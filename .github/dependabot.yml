@@ -79,6 +79,15 @@ updates:
       # and the next release brings a tag of its own.
       - dependency-name: otel/opentelemetry-collector
         update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+      # Keycloak's tag moves by hand; its digest still moves. A rebuild
+      # of a release is tagged with a numeric suffix (26.8.2-3) beside
+      # the release tag (26.8.2), and Dependabot reads that suffix as a
+      # version segment (26.8.2.3), newer than the release, so it would
+      # always propose a tag TestHarnessImagesArePinned refuses.
+      # Ignoring one suffix cannot hold: a `versions` entry with a dash
+      # matches nothing, and the next rebuild brings a tag of its own.
+      - dependency-name: keycloak/keycloak
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
     groups:
       compose-images:
         patterns: ["*"]
