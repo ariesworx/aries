@@ -76,6 +76,8 @@ func testKey(t *testing.T, seed string) (line, fingerprint string) {
 
 // testCertificate returns an OpenSSH user certificate in authorized_keys
 // form: a key signed by an authority, which is not a plain public key.
+// The principal is what SignCert requires; the store still refuses the
+// certificate.
 func testCertificate(t *testing.T) string {
 	t.Helper()
 	sum := sha256.Sum256([]byte("authority"))
@@ -88,7 +90,13 @@ func testCertificate(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert := &ssh.Certificate{Key: pub, CertType: ssh.UserCert, KeyId: "alice", ValidBefore: ssh.CertTimeInfinity}
+	cert := &ssh.Certificate{
+		Key:             pub,
+		CertType:        ssh.UserCert,
+		KeyId:           "alice",
+		ValidPrincipals: []string{"alice"},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
 	if err := cert.SignCert(rand.Reader, ca); err != nil {
 		t.Fatal(err)
 	}
