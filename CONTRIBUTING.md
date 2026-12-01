@@ -22,6 +22,11 @@ itself), need not sign. To
 contribute on behalf of a company, contact Ariesworx first (section 6.3
 of the agreement).
 
+Client work runs on a server of its own, one project per client
+([One person, several clients' projects](docs/server.md#one-person-several-clients-projects)).
+Nothing from a client's repository, and no client's name, is filed on
+the server this project dogfoods or committed here.
+
 ## The `Aries:` trailer
 
 `main` takes squash merges whose message is your commits' messages, so

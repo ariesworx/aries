@@ -449,6 +449,14 @@ the drill and the alert. *Issues:* new, "Restore drill in smoke.sh"
 and "Alert when the newest backup is older than a day"; the docs can
 ride with S1.
 
+**As built (the encryption and the recovery point, 1 Dec 2026).**
+[Backups and restore](../server.md#backups-and-restore) now says every
+dump, the daily one and the one `ariesd upgrade` takes, is encrypted
+to a public key whose private half stays off the server, and that the
+ciphertext goes to a bucket the VM cannot shorten. The recovery point
+is stated there: a daily dump can lose a day of commits the server had
+accepted. The smoke-test drill and the age alert are not built.
+
 **S3. One key per client: a written recipe** (C1, F2). A section of
 `docs/server.md` ("One person, several clients' projects"): a principal
 per client in that client's project alone, its key in
@@ -460,6 +468,12 @@ plainly: an agent under the same operating-system user can read what
 that user can, so the strong form is an operating-system user, a VM or
 a container per client. *Cost:* small, docs only, `go test ./scripts/`.
 *Issues:* new, "docs: one person, several clients' projects".
+
+**As built (1 Dec 2026).** The section is
+[One person, several clients' projects](../server.md#one-person-several-clients-projects).
+It also states the end of a project as question 5 decided it: archive
+stops a project, delete is the release after the next minor, and a
+dump keeps the rows until it rotates.
 
 **S4. Delete a project, and export one whole** (C2, F7). `aries admin
 project delete PROJECT`: server admins only, of an archived project,
