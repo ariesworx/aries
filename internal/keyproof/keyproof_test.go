@@ -101,7 +101,14 @@ func TestParseOffer(t *testing.T) {
 	t.Parallel()
 	s := signer(t, "ed25519")
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey())))
-	cert := &ssh.Certificate{Key: s.PublicKey(), CertType: ssh.UserCert, ValidBefore: ssh.CertTimeInfinity}
+	// SignCert refuses a certificate with no principals. The offer is
+	// refused because the key is a certificate.
+	cert := &ssh.Certificate{
+		Key:             s.PublicKey(),
+		CertType:        ssh.UserCert,
+		ValidPrincipals: []string{"alice"},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
 	if err := cert.SignCert(rand.Reader, signer(t, "ed25519")); err != nil {
 		t.Fatal(err)
 	}
