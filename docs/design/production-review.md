@@ -8,13 +8,18 @@ needs v1.0.0, and the slices that would get there, ranked, each with
 its cost and the Aries issue it fits where there is one. It is
 written against `main` at 94fceb02; a line number is that commit's. It
 changes no code and files no issue: the new work it proposes is for
-the maintainer to file.
+the maintainer to file. **Decided, 1 December 2026:** the maintainer
+accepted the twelve answers in §6. Three tighten this review's
+recommendation: delete and export are built in the release after the
+next minor; every dump is encrypted to a key kept off the machine; and
+the dispatcher stays off a client's repository until its dogfood trial.
+The other nine stand as recommended.
 
 It follows [domain-review.md](domain-review.md) and
 [cli-review.md](cli-review.md) in form: what was read (§1), the
 requirements (§2), findings with their citations (§3), what holds
 v1.0.0 (§4), ranked slices (§5), and questions for the maintainer, each
-with this review's recommendation (§6).
+with this review's recommendation and the maintainer's decision (§6).
 
 No client is named here, nor anywhere in this repository (AGENTS.md
 rule 1). "A client" below is any organization the maintainer does work
@@ -167,7 +172,8 @@ The design must make its reach a set of projects chosen by an admin
 question 6). The comment on `ScopeTeam`, "for everyone on the server"
 (`internal/store/memory.go:34`), contradicts the package's own doc two
 lines above (`memory.go:24`) and should say "the project's members"
-until that design lands.
+until that design lands. Corrected 1 December 2026, with question 6:
+the comment says "the project's members".
 
 **F4. Inside a project, every member sees everything.** As designed:
 "every member of a project reads every issue, comment, memory outside
@@ -532,49 +538,103 @@ provider), by removing their block on `aries-foz66bi6`. *Cost:* large.
 
 ## 6. Questions for the maintainer
 
-Each has this review's recommendation.
+Each has this review's recommendation and, under it, the maintainer's
+decision of 1 December 2026. The three that tighten the recommendation
+are questions 5, 8 and 10.
 
 1. **Who will use the client server: you and your agents alone, or
    clients' engineers and subcontractors too?** *Recommendation:* you
    alone at first; S9 and S10 wait until someone else needs in, and
    F4 and F6 are read as written for then.
+   *Decided:* the maintainer and their agents alone. An agent uses a
+   key of that client's project, not the server admin's. S9 and S10
+   wait until someone else needs in. F4 and F6 are read as written for
+   then.
 2. **One client server for every client, or one per client?**
    *Recommendation:* one, separate from the dogfood server, with a
    project per client; a server of its own for a client whose contract
    asks for separate infrastructure.
+   *Decided:* as recommended. One server, separate from the dogfood
+   server, with a project per client. A client whose contract asks for
+   separate infrastructure gets a server of its own.
 3. **Where will it run, and reached how?** *Recommendation:* a small
    cloud VM in a private network (a VPN, or IAP as the enterprise
    example), `tls: files` with a private CA or ACME if it has a public
    name; not open to the internet until L-5 (`aries-bt467whn`) is
    fixed.
+   *Decided:* a small cloud VM on a private network (a VPN, or IAP as
+   the enterprise example), with `tls: files` and a private CA. It has
+   no public name until L-5 (`aries-bt467whn`) is fixed. ACME against a
+   real certificate authority has run on the dogfood machine; that does
+   not make a public name the default here.
 4. **Can client work start on v0.x, with the support line of §4?**
    *Recommendation:* yes; keep v1.0.0 held.
+   *Decided:* yes, on a tagged minor release, and v1.0.0 stays held.
+   The client server tracks a tag. The support line is §4's, read
+   against whichever minor is current.
 5. **Is a project delete and a whole-project export needed before the
    first client, or before the first client leaves?**
    *Recommendation:* before the first client leaves, but build it
    soon: it is the one requirement with no workaround short of `psql`.
+   *Decided:* before the first client leaves. The first issue does not
+   wait on it. File both now, and build them in the release after the
+   next minor, because a new op bumps the protocol. The guide that goes
+   out with the server says the end state: archive stops a project,
+   delete erases it, and dumps keep it until they rotate.
 6. **Should organization memory reach only the projects an admin
    names, never the whole server?** *Recommendation:* yes, written
    into `aries-iakie56e` now, before its design (S5).
+   *Decided:* yes, and written here before `aries-iakie56e` is
+   designed. An organization memory reaches the projects an admin
+   names, a new project joins none, and `prime` shows none from outside
+   the set. `ScopeTeam`'s comment says "the project's members" from
+   this decision; that scope already reached no other project.
 7. **Should pseudonyms come before any client's person gets a
    principal?** *Recommendation:* yes, as decision 97 says; while you
    are alone, they need not block.
+   *Decided:* yes, as decision 97. They do not block the maintainer's
+   own first issue. No other person's principal is created until
+   pseudonyms exist.
 8. **Will the dispatcher run on client repositories?**
    *Recommendation:* not until agent principals exist, or only from a
    checkout whose key is that client's alone (F16); the guard, yes, in
    every client repository.
+   *Decided:* it stays off a client's repository until the dogfood
+   trial with stored briefs has run. After that, only from a checkout
+   whose key is that client's alone: a member of that one project, and
+   not a server admin. The guard is on in every client repository, and
+   stays described as experimental.
 9. **Does any client need sign-in at their own identity provider?**
    *Recommendation:* no until one asks; keys with an end date meet a
    subcontractor's case. If one does, pull S10 forward.
+   *Decided:* no until a client asks. A principal in one project, with
+   a key that has an end date, covers a subcontractor. S10 stays behind
+   v1.0.0 until then.
 10. **How should backups be encrypted?** *Recommendation:* encrypt the
     dump to a public key before it leaves the machine, and keep the
     private key off it; or a bucket with a retention the VM cannot
     shorten and the provider's encryption, if you trust the provider
     with client data already.
+    *Decided:* one scheme. Encrypt every dump, the daily one and the
+    one `ariesd upgrade` takes before migrations, to a public key whose
+    private half is off the server. The ciphertext goes to a bucket
+    whose retention the VM cannot shorten. The guide states the
+    recovery point beside it: a daily dump can lose a day of commits
+    the server had accepted.
 11. **Should the README's status and the deployment guides say that
     Aries is supported for the maintainer's own use at v0.x, with §4's
     support line, once S1 to S3 are done?** *Recommendation:* yes (S6),
     and not before S1 has run on a real machine.
+    *Decided:* yes, once S1 to S3 have run, and the sentence stays
+    narrow: the latest minor, for the maintainer's own client work,
+    keys only, one daemon, on a private network. It does not call Aries
+    production-ready. Sign-in, the dispatcher, the outcome record and a
+    public listener stay outside it. The guard is turned on and stays
+    described as experimental.
 12. **Which slices should be filed?** *Recommendation:* S2's two
     issues, S3, S4's two, S6, S7 and S8 as new issues; S5 as a comment
     on `aries-iakie56e`; S1, S9 and S10 already have theirs.
+    *Decided:* file S2's two, S3, S4's two, S6 and S8 now. S6 waits on
+    S1 having run. File S7 and do it with the first client issue. S5 is
+    question 6, plus the `ScopeTeam` comment. S1, S9 and S10 already
+    have their issues.

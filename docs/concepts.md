@@ -589,7 +589,9 @@ Each project's memories are in its own schema, whether its server
 holds one project or several, so today `team` and `project` reach the
 same people: the project's. `team` is for what holds across the team's
 projects, such as a review rule, and will reach further in a later
-release; the scope is stored, and `recall --scope` filters by it, now. An agent remembers in `project` scope unless the
+release. That reach is the projects an admin names, a new project
+joins none, and `prime` shows none from outside the set. The scope is
+stored, and `recall --scope` filters by it, now. An agent remembers in `project` scope unless the
 memory is the person's own preference, when it uses `user` and asks if
 unsure, and uses `team` only when someone chose it.
 
