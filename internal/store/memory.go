@@ -31,7 +31,8 @@ type Scope string
 
 // Scopes.
 const (
-	// ScopeTeam is for everyone on the server: conventions, decisions.
+	// ScopeTeam is for the project's members: conventions, decisions.
+	// It does not leave the project.
 	ScopeTeam Scope = "team"
 	// ScopeProject is for the project's members: repository facts. It is
 	// the default.
