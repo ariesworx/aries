@@ -1541,7 +1541,9 @@ as long as it is, though the config file still names it
 A server can hold many projects, each in a schema of its own in the one
 database, with its own writer, so a busy project does not queue
 another's writes. They share the one Postgres, the one ariesd and the
-machine. Another schema beside them, the control store, records the
+machine. A server used for client work is one of these, set up as
+[One person, several clients' projects](#one-person-several-clients-projects)
+says, and it is a different machine from the one you dogfood on. Another schema beside them, the control store, records the
 projects, the principals and their keys, and which principal is a member
 of which project. You opt in: a server with no `control_schema` setting
 is the server of one project it was.
@@ -2167,8 +2169,12 @@ person.
   its owner, and the command then resumes. The project is served at
   once to server admins; add its members with
   `aries admin member add NAME --project NAME`.
-- **No project is removed**, and ariesd never drops a schema. A project
-  you no longer want is archived.
+- **Archive stops a project. It does not erase it.** ariesd never drops
+  a schema. Archiving stops the project being served. Delete, which
+  drops the schema and the project's row, is not built yet: it comes in
+  the release after the next minor. Until then a dump keeps the
+  project's rows until that dump rotates
+  ([Backups and restore](#backups-and-restore)).
 - **Archiving** keeps the project's schema, members and name, and
   serves it to no one: its connections are closed, its claims end, and
   its store closes with them, after one more sweep for a claim that a
@@ -2448,6 +2454,66 @@ until the pool retires the connection, idle for 30 minutes or an hour
 old ([Sizing Postgres](#sizing-postgres)). A store that reopens ends the
 claims that expired while it was closed, and those of anyone who lost
 their access meanwhile, before it serves its first request.
+
+## One person, several clients' projects
+
+One server holds every client's project, and it is not the server you
+dogfood on. Each client is one project. A client whose contract asks
+for a machine of its own gets one; that is the exception.
+
+The server is a small cloud VM on a private network, a VPN or an IAP
+tunnel, installed with the `private` profile: `tls: files` and a
+private CA ([Profiles](#profiles)). It has no public DNS name, and it
+is not open to the internet. A public name waits until the listener
+limits how fast new connections arrive.
+
+**A principal per client, in that client's project alone.** It is a
+member, not a server admin. The server admin's key stays on the
+operator's own machine. It is not copied to a machine where an agent
+runs, and it is not the key a client's checkout offers.
+
+From the operator's machine, in a checkout that signs in as a server
+admin, for a client whose project is `acme` and whose agent principal
+is `alice`:
+
+```sh
+aries admin project add acme
+aries admin principal add alice
+aries admin member add alice --project acme
+aries admin key add alice alice.pub --expires 90d
+```
+
+`project add` prints the `.aries.yaml` for that client's repository.
+The principal is a member of `acme` and of nothing else. `key add
+--expires` is what gives the key its end ([Keys that
+end](#keys-that-end)); `principal add` takes a public key but not an
+end. `90d` is ninety days on the server's clock. A subcontractor's key
+ends the same way, and they are a member of that one project.
+
+**On the machine where that client's agents run,** the checkout offers
+that principal's key and no other:
+
+```sh
+export ARIES_KEY_FILE=~/.ssh/acme_alice
+```
+
+`ARIES_KEY_FILE` holds the path. The private key stays out of the
+repository. `key:` in `.aries.yaml` can name a key only when the file
+is inside the repository and left untracked; a committed key is a key
+every clone holds. `aries whoami` in that checkout names `alice`.
+
+**The guard in that repository** denies what an agent there must not
+do. In `.aries/guard.yaml`, a `run:` deny for `aries admin` keeps an
+agent from administering the server, and a `path:` deny for any other
+client's key file keeps the file tools off it. The guard reads a
+command it is shown. It does not stop a process that already has the
+operating system's right to open the file.
+
+**The limit.** An agent running as an operating-system user can read
+every file that user can read. Two clients' keys in one home directory
+are one user's keys. The form that holds the line is an operating-system
+user, a VM or a container per client, each with that client's
+`ARIES_KEY_FILE` and no other.
 
 ## A project's workflow
 
@@ -4527,7 +4593,10 @@ sudo -u aries -H ariesd upgrade
      is refused, and the file is mode 0600. Upgrade never deletes one: it
      is the only way back past the release's migrations, so remove old
      ones yourself once you are sure of the release, and copy the one you
-     keep off the machine with the daily dumps.
+     keep off the machine with the daily dumps, encrypted the same way
+     ([Encrypt a dump before it leaves](#encrypt-a-dump-before-it-leaves)).
+     The plaintext stays on the server: it is what a failed upgrade
+     restores from.
    - **`--dump FILE` gives one you took yourself**, for a Postgres that
      `pg_dump` cannot reach as ariesd's role, or a dump you would rather
      take as `postgres` ([The daily dump](#the-daily-dump)). It must be in
@@ -4806,9 +4875,12 @@ ls -l /var/backups/aries
   `postgres`'s alone, mode 0600.
 - **`Persistent=true`** runs a dump the machine slept or was off
   through, when it is next up.
-- **Copy the files off the machine every day**: to object storage with
-  versioning and a retention the machine cannot shorten, or with your
-  backup tool. A dump on the server's own disk goes with it.
+- **Copy the ciphertext off the machine every day**, after
+  [encrypting the dump](#encrypt-a-dump-before-it-leaves). The copy goes
+  to a bucket whose retention the VM cannot shorten. A dump that stays
+  only on the server's disk goes with the disk. The recovery point of
+  this daily copy is a day: it can lose a day of commits the server had
+  accepted.
 - **One project alone**, to hand to another server or keep apart:
   `sudo -u postgres pg_dump --format=custom --schema=project_web
   --file=web.dump aries`. A project's schema holds its issues and their
@@ -4823,6 +4895,43 @@ ls -l /var/backups/aries
   pg_dump --format=custom --file=aries.dump "$DSN"`, where `DSN` is the
   config file's. A managed service also keeps its own snapshots
   ([Managed services](#managed-services)).
+
+### Encrypt a dump before it leaves
+
+Every dump is encrypted before a copy of it leaves the server: the
+daily file in `/var/backups/aries`, and the one `ariesd upgrade` takes
+before migrations. The key is a public key. Its private half is
+generated on a machine that is not the server, and it is never copied
+to the server.
+
+`age` is one way. On the operator's machine:
+
+```sh
+age-keygen -o ~/aries-backup.key
+```
+
+`~/aries-backup.key` stays there, with the rest of your secrets. Copy
+only the recipient line it prints, `age1…`, to the server, for example
+as `/etc/aries/backup.recipients`, mode 0644. It holds no secret. After
+each dump, on the server:
+
+```sh
+age -r "$(cat /etc/aries/backup.recipients)" -o /var/backups/aries/aries-Mon.dump.age /var/backups/aries/aries-Mon.dump
+```
+
+Copy `aries-Mon.dump.age` to the bucket. Leave the plaintext dump on
+the server for the week the timer keeps, and for an upgrade's
+rollback. To read a copy back, on the machine that holds the private
+key: `age -d -i ~/aries-backup.key -o aries-Mon.dump aries-Mon.dump.age`,
+then [restore](#restore) from that file.
+
+Any other public-key encryption meets the same rule when the private
+key stays off the server and only the ciphertext is what the bucket
+stores. The server's disk encryption does not. A bucket that can
+shorten its own retention does not either.
+
+Not run: encrypting a dump, or copying one to a bucket. The dump and
+the restore below were run without this step.
 
 ### Restore
 
