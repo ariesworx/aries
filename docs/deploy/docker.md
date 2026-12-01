@@ -251,14 +251,16 @@ docker compose --profile telemetry logs -f collector
 
 - **The images are pinned by tag and digest** in the compose file
   (`name:tag@sha256:…`; the digest is what Docker pulls): the
-  Collector's core distribution at 0.162.0, and Prometheus at 3.15.0.
+  Collector's core distribution at 0.162.0, and Prometheus at 3.16.0.
   Dependabot proposes a new digest when a tag is rebuilt and a new tag
-  when one is released, after a cooldown. The Collector's tag is the
-  exception and is bumped by hand: Dependabot reads its 32-bit x86
-  image (`0.162.0-386`) as a newer release than `0.162.0`, so
-  `.github/dependabot.yml` ignores the Collector's new tags and keeps
-  only its digest current. To move it, take a release's
-  multi-architecture tag and its digest, 14 days after it was published.
+  when one is released, after a cooldown. Two tags are bumped by hand,
+  and Dependabot keeps only their digests current: the Collector's,
+  because it reads the 32-bit x86 image (`0.162.0-386`) as a newer
+  release than `0.162.0`, and Keycloak's, because it reads a rebuild
+  (`26.8.2-3`) as a newer release than `26.8.2`. To move either, take
+  the release's multi-architecture tag and its digest, 14 days after
+  it was published, or sooner when an advisory names a fix in that
+  image.
 - **A trace of your own.** Give `aries` a W3C trace context and look for
   its trace id in the collector's output: the server's span is under
   yours, with the write beneath it and you named by a stand-in, which
@@ -370,10 +372,11 @@ docker compose --profile identity up -d --wait
 docker compose --profile identity logs --no-log-prefix keycloak | grep -A 9 'Keycloak ready'
 ```
 
-The first start pulls Keycloak 26.8.1, the release
-[spike/identity](../../spike/identity/RESULTS.md) ran against, pinned
-by digest. Once the image is pulled, a start, the first included,
-took about half a minute on an Apple silicon Mac. `ARIES_IDENTITY_PORT` sets the port, 8180 by default.
+The first start pulls Keycloak 26.8.2, pinned by digest.
+[spike/identity](../../spike/identity/RESULTS.md) ran against 26.8.1.
+Once the image is pulled, a start, the first included, took about half
+a minute on an Apple silicon Mac. `ARIES_IDENTITY_PORT` sets the port,
+8180 by default.
 
 | | |
 |---|---|
