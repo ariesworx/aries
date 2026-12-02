@@ -56,9 +56,9 @@ acting through which client beyond the session's harness name, and a gate
 decision that refuses an agent's channel by what the server knows of the
 connection, not by what the client says. An open effort adds agent
 principals with a sponsoring human and has the server refuse human-gate
-decisions from agent principals. As of this writing no pull request for it
-is open in this repository to link to; this design depends only on its
-outcome, stated in [§5.2](#52-how-this-sits-beside-agent-identities).
+decisions from agent principals
+([#374](https://github.com/ariesworx/aries/pull/374)). This design depends
+only on its outcome, stated in [§5.2](#52-how-this-sits-beside-agent-identities).
 
 ## 3. How Microsoft 365 Copilot reaches an MCP server
 
