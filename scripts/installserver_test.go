@@ -252,6 +252,70 @@ func runInstallServer(t *testing.T, args ...string) (int, string) {
 	return 0, stderr.String()
 }
 
+// ariesOwned is what the aries user may replace: the binaries in
+// /opt/aries/bin (which `ariesd upgrade`, running as aries, swaps), the
+// link to them in /usr/local/bin, and anything under aries's home.
+var ariesOwned = `(?:/opt/aries/bin/[A-Za-z0-9._-]+|/usr/local/bin/ariesd|\$home/[A-Za-z0-9._/-]+|/var/lib/aries/[A-Za-z0-9._/-]+)`
+
+// TestInstallServerNeverRunsAriesOwnedFilesAsRoot holds the installer, which
+// runs as root, to one rule: it executes nothing the aries user may
+// replace. /opt/aries/bin is aries's, so that `ariesd upgrade` can swap
+// the binary, which makes `/opt/aries/bin/ariesd version` run as root a
+// way for anything running as aries to become root at the next run. Such a
+// file runs as aries (`sudo -u aries -H`) or not at all. A path that is
+// only named (a test, a link, a unit's ExecStart, a message) is not a
+// command; /usr/local/bin/aries, which root installs into a directory root
+// owns, is not covered.
+func TestInstallServerNeverRunsAriesOwnedFilesAsRoot(t *testing.T) {
+	t.Parallel()
+	// A path is run where a command can start: the line's start, or after
+	// $(, ( , | , ; , & , ` or then, do, else, exec, env and the like, with
+	// VAR=value words between.
+	run := regexp.MustCompile("(?:^|[$(|;&`]|\\b(?:then|do|else|exec|command|env|nohup|time|xargs)\\b)\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(" + ariesOwned + ")")
+	sudo := regexp.MustCompile(`\bsudo\b[^|;&)]*?\s-u\s+(\S+)`)
+	owned := regexp.MustCompile(ariesOwned)
+	script := read(t, installServer)
+	for i, line := range strings.Split(script, "\n") {
+		code := strings.TrimSpace(line)
+		if strings.HasPrefix(code, "#") {
+			continue
+		}
+		if m := run.FindStringSubmatch(code); m != nil {
+			t.Errorf("%s:%d runs %s as root: %s\nrun it as aries (sudo -u aries -H ...), or not at all", installServer, i+1, m[1], code)
+		}
+		for _, sm := range sudo.FindAllStringSubmatchIndex(code, -1) {
+			if user := code[sm[2]:sm[3]]; user != "aries" && owned.MatchString(code[sm[1]:]) {
+				t.Errorf("%s:%d runs an aries-owned file as %s, not aries: %s", installServer, i+1, user, code)
+			}
+		}
+	}
+	// Step 4 still reports the installed version, as aries.
+	if !strings.Contains(script, "sudo -u aries -H /opt/aries/bin/ariesd version") {
+		t.Errorf("%s has no `sudo -u aries -H /opt/aries/bin/ariesd version`: step 4 reports the installed ariesd's version, as aries", installServer)
+	}
+}
+
+// TestServerGuideRunsAriesdAsAries holds the guide's step 3 to the same
+// rule: the guide's steps run as root, so its check of the new binary
+// runs as aries.
+func TestServerGuideRunsAriesdAsAries(t *testing.T) {
+	t.Parallel()
+	step := guideSection(t, "### 3. Install ariesd")
+	inBlock := false
+	for _, line := range strings.Split(step, "\n") {
+		if strings.HasPrefix(line, "```") {
+			inBlock = !inBlock
+			continue
+		}
+		if inBlock && regexp.MustCompile(`^(?:/usr/local/bin/|/opt/aries/bin/)?ariesd\s`).MatchString(strings.TrimSpace(line)) {
+			t.Errorf("%s, step 3, runs %q as root, from a file the aries user may replace; run it as `sudo -u aries -H ariesd ...`", serverGuide, line)
+		}
+	}
+	if !strings.Contains(step, "sudo -u aries -H ariesd version") {
+		t.Errorf("%s, step 3, does not check the install with `sudo -u aries -H ariesd version`", serverGuide)
+	}
+}
+
 // TestInstallServerOptions checks the refusals that come before the
 // installer looks at the machine, so they hold on any system: each exits
 // 2 and says what to do instead.

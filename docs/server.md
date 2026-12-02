@@ -353,7 +353,7 @@ install -d -o aries -g aries -m 0755 /opt/aries/bin
 cd /var/lib/aries
 curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sudo -u aries -H sh -s -- --server --dir /opt/aries/bin --require-signature
 ln -sfn /opt/aries/bin/ariesd /usr/local/bin/ariesd
-ariesd version
+sudo -u aries -H ariesd version
 ```
 
 - **The shell must be real.** sshd runs a forced command through the
@@ -363,7 +363,8 @@ ariesd version
   keys when PAM is off.
 - **Aries owns the binary's directory**, so `ariesd upgrade` can
   replace it without root. `/usr/local/bin/ariesd` gives the forced
-  command a path that never changes.
+  command a path that never changes. Because `aries` can replace the
+  binary, root never runs it: the check above runs as `aries`.
 - The installer checks the release's signature and checksum
   ([Install](install.md)).
 
