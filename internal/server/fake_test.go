@@ -102,6 +102,13 @@ func (c *fakeControl) Standing(principal string) (known, disabled bool) {
 	return c.members[principal], false
 }
 
+func (c *fakeControl) Kind(name string) (store.PrincipalKind, bool) {
+	if c.members[name] {
+		return store.KindPerson, true
+	}
+	return "", false
+}
+
 func (c *fakeControl) Access(principal, project string) store.Access {
 	acc := store.Access{}
 	if project == projA {

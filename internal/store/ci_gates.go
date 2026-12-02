@@ -246,7 +246,13 @@ func (s *Store) reportCheck(ctx context.Context, actor Actor, r Report, result C
 				ErrInvalid, g.ID, g.ID)
 		}
 		refuse := func(why GateReason) error {
-			return &GateError{ID: g.ID, Gate: g.ID, Approvers: g.Approvers, Check: g.Check, Reason: why, Op: verb}
+			return &GateError{ID: g.ID, Gate: g.ID, Approvers: g.Approvers, Check: g.Check, Reason: why, Op: verb,
+				Actor: w.actor.Principal, ActorKind: w.actor.Kind}
+		}
+		// GatePassed: a failure is a report, not a waive, so a service
+		// may still report it and an agent may not.
+		if why := w.nonPersonRefusal(g, GatePassed); why != "" {
+			return refuse(why)
 		}
 		if !w.approves(g) {
 			return refuse(GateNotApprover)

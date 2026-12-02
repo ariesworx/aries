@@ -136,7 +136,7 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 		if err != nil {
 			return err
 		}
-		if c.active(w.now) && c.Holder != w.actor {
+		if c.active(w.now) && !c.Holder.same(w.actor) {
 			own := c.Holder.Principal == w.actor.Principal
 			if !own || !take {
 				return &HeldError{ID: target, By: c.Holder.Principal, Own: own, Session: c.Holder.Session}

@@ -108,6 +108,9 @@ func TestCIGateWho(t *testing.T) {
 	}{
 		{"the named CI principal from its job", ciJob, ""},
 		{"the named CI principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop"}, ""},
+		{"a service principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop", Kind: KindService}, ""},
+		{"an agent principal from the session ci", Actor{Principal: "ci-example", Session: proto.CISession, Machine: "runner", Kind: KindAgent}, GateNotCI},
+		{"an agent principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop", Kind: KindAgent}, GateNotCI},
 		{"the named CI principal from an agent's session", Actor{Principal: "ci-example", Session: "s1", Machine: "m"}, GateNotCI},
 		{"another CI principal", ciOther, GateNotApprover},
 		{"an admin not named", danaCLI, GateNotApprover},

@@ -219,7 +219,7 @@ func keepLate(ctx context.Context, w *wtx, before Issue, c claimRow, epoch int64
 		Body: fmt.Sprintf("your %s %s, delivered late, was kept as comment %s: %s", op, made, cm.ID, why)}); err != nil {
 		return "", err
 	}
-	if !c.active(w.now) || c.Holder == w.actor {
+	if !c.active(w.now) || c.Holder.same(w.actor) {
 		return cm.ID, nil
 	}
 	return cm.ID, w.notify(ctx, InboxItem{To: c.Holder.Principal, Session: c.Holder.Session, Kind: InboxConflict, Issue: before.ID,

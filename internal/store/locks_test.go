@@ -660,3 +660,33 @@ func TestLocksRead(t *testing.T) {
 		t.Errorf("Locks(Bad Name) = %v, want invalid", err)
 	}
 }
+
+// A request's kind is the server's note of the principal. A hold and a
+// place are recorded without it, so a later request that carries a kind
+// is still the same session: it renews, and does not join the queue again.
+func TestLockIdentityIgnoresKind(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	if _, err := s.AcquireLock(ctx, alice, LockAcquire{Name: "deploy"}); err != nil {
+		t.Fatal(err)
+	}
+	again := alice
+	again.Kind = KindPerson
+	st, err := s.AcquireLock(ctx, again, LockAcquire{Name: "deploy"})
+	if err != nil || st.Held == nil || st.Held.Epoch != 1 {
+		t.Fatalf("AcquireLock again with a kind set = %+v, %v; want the same hold at epoch 1", st, err)
+	}
+	if _, err := s.AcquireLock(ctx, bob, LockAcquire{Name: "deploy", Wait: true}); err != nil {
+		t.Fatal(err)
+	}
+	bobKind := bob
+	bobKind.Kind = KindPerson
+	st, err = s.AcquireLock(ctx, bobKind, LockAcquire{Name: "deploy", Wait: true})
+	if err != nil || st.Held != nil || st.Position != 1 {
+		t.Fatalf("waiting again with a kind set = %+v, %v; want the same place, not a second one", st, err)
+	}
+	if got, want := lockOps(t, s, "deploy"), []Op{OpLockAcquire, OpLockWait}; !slices.Equal(got, want) {
+		t.Errorf("lock events = %v, want %v: the kind must not record a second wait", got, want)
+	}
+}

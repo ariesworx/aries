@@ -262,7 +262,7 @@ type lockView struct {
 
 // heldBy returns the hold of actor, or -1.
 func (v *lockView) heldBy(a Actor) int {
-	return slices.IndexFunc(v.holds, func(h holdRow) bool { return h.Holder == a })
+	return slices.IndexFunc(v.holds, func(h holdRow) bool { return h.Holder.same(a) })
 }
 
 // holdOf returns the hold of principal at epoch, or -1.
@@ -272,7 +272,7 @@ func (v *lockView) holdOf(principal string, epoch int64) int {
 
 // placeOf returns the place of actor in the queue, or -1.
 func (v *lockView) placeOf(a Actor) int {
-	return slices.IndexFunc(v.places, func(p placeRow) bool { return p.holder == a })
+	return slices.IndexFunc(v.places, func(p placeRow) bool { return p.holder.same(a) })
 }
 
 func (v *lockView) heldNow() []LockHold {

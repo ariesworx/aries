@@ -201,8 +201,8 @@ func printProjects(w io.Writer, res proto.ProjectsResult) {
 }
 
 // principalUsage is the usage of `aries admin principal`.
-const principalUsage = "admin principal add NAME [--pubkey FILE]... [--project P | --no-project] [--kind person|service] [--owner NAME] [--display-name D] [--invite ADDRESS --provider P]" +
-	" | list [--created-by NAME] [-n N] [--after NAME] | set NAME [--display-name D] [--kind person|service] [--owner NAME] | show NAME | disable NAME | enable NAME | whois STAND-IN"
+const principalUsage = "admin principal add NAME [--pubkey FILE]... [--project P | --no-project] [--kind person|service|agent] [--owner NAME] [--display-name D] [--invite ADDRESS --provider P]" +
+	" | list [--created-by NAME] [-n N] [--after NAME] | set NAME [--display-name D] [--kind person|service|agent] [--owner NAME] | show NAME | disable NAME | enable NAME | whois STAND-IN"
 
 func adminPrincipal(ctx context.Context, r *runner, args []string) error {
 	const usage = principalUsage
@@ -214,8 +214,8 @@ func adminPrincipal(ctx context.Context, r *runner, args []string) error {
 	fs.BoolVar(&add.Unassigned, "no-project", false, "add the principal to no project (server admins only)")
 	fs.Var(&keyFiles, "pubkey", "a public key file to add with the principal, such as ~/.ssh/id_ed25519.pub, or - for standard input (repeatable)")
 	fs.Var(&keyFiles, "key", "the old name of --pubkey")
-	kind := fs.String("kind", "", "person (the default) or service; a service needs --owner")
-	owner := fs.String("owner", "", "the person a service answers to")
+	kind := fs.String("kind", "", "person (the default), service or agent; a service or an agent needs --owner, a person")
+	owner := fs.String("owner", "", "the person a service or an agent answers to")
 	display := fs.String("display-name", "", "what people see beside the name; empty clears it (principal set)")
 	fs.StringVar(&add.Invite, "invite", "", "an address to invite for the new principal, at --provider (server admins only)")
 	fs.StringVar(&add.Provider, "provider", "", "the provider --invite's address signs in at")
@@ -227,8 +227,8 @@ func adminPrincipal(ctx context.Context, r *runner, args []string) error {
 	if len(pos) == 0 {
 		return usagef(usage, "admin principal needs add, list, set, show, disable, enable or whois")
 	}
-	if *kind != "" && *kind != proto.KindPerson && *kind != proto.KindService {
-		return usagef(usage, "--kind must be person or service")
+	if *kind != "" && *kind != proto.KindPerson && *kind != proto.KindService && *kind != proto.KindAgent {
+		return usagef(usage, "--kind must be person, service or agent")
 	}
 	switch action := pos[0]; action {
 	case "set":

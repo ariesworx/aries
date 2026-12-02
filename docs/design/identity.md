@@ -82,6 +82,8 @@ All in the control schema, written through `Control.write` in one transaction wi
 | `display_name` | `text NULL`, at most 128 characters, safetext | What people see beside the handle (aries.md §17.2). Not unique |
 | `owner` | `text NULL REFERENCES principals(name)` | The person who answers for a service principal; required for `service`, empty for `person` |
 
+**As built (2 Dec 2026).** Kind `agent` is allowed, and `owner` is required for `agent` as for `service` (control migration `0007_agent_principals.sql`). An agent has keys and no identity. It decides no human gate. The check is the server's, from this table, not a field the client sends. Roles and delegated session grants are not built.
+
 The display name sits on the row, not in a table of its own as aries.md §17.7 proposed: that table existed to escape Dolt's history (`dolt_ignore`), and Postgres keeps none. The event that changes it names the field and never its value (aries.md §17.2). aries.md §17.12's question 6 is moot after decision 79.
 
 ### 3.2 `identities` (decision 60)
@@ -422,6 +424,8 @@ steps:
 ## 8. Agents at a desk
 
 An agent run by a person uses that person's signed-in key, as it uses their key today, and is told apart by session. One sign-in per machine per day serves any number of sessions. When the day ends, `aries mcp` sessions are closed and refused until the person signs in again ([§9.4](#94-signing-in-without-a-terminal)); unattended work belongs to service principals, which is the intent of decision 58.
+
+**As built (2 Dec 2026).** An agent can be a principal of kind `agent`, sponsored by a person, with a key of its own. Human gates are refused for that kind. An agent that still uses the person's key is unchanged from the paragraph above.
 
 ## 9. The Claude Desktop extension
 

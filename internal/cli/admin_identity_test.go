@@ -36,11 +36,11 @@ func TestAdminIdentityUsage(t *testing.T) {
 		{"identity remove takes a positive id", []string{"admin", "identity", "remove", "0"}, "identity remove needs one identity's id"},
 		{"principal set needs a name", []string{"admin", "principal", "set", "--kind", "person"}, "principal set needs one name"},
 		{"principal set needs a change", []string{"admin", "principal", "set", "bob"}, "principal set needs --display-name, --kind or --owner"},
-		{"principal set, a kind there is not", []string{"admin", "principal", "set", "bob", "--kind", "robot"}, "--kind must be person or service"},
+		{"principal set, a kind there is not", []string{"admin", "principal", "set", "bob", "--kind", "robot"}, "--kind must be person, service or agent"},
 		{"principal set takes no key", []string{"admin", "principal", "set", "bob", "--kind", "person", "--key", "a.pub"}, "principal set does not take --key"},
 		{"principal show needs a name", []string{"admin", "principal", "show"}, "principal show needs one name"},
 		{"principal show takes no flags", []string{"admin", "principal", "show", "bob", "--kind", "person"}, "principal show does not take --kind"},
-		{"principal add, a kind there is not", []string{"admin", "principal", "add", "bob", "--kind", "robot"}, "--kind must be person or service"},
+		{"principal add, a kind there is not", []string{"admin", "principal", "add", "bob", "--kind", "robot"}, "--kind must be person, service or agent"},
 		{"principal add, an invitation without a provider", []string{"admin", "principal", "add", "bob", "--invite", "bob@example.com"},
 			"--invite needs --provider"},
 		{"principal add, a provider without an invitation", []string{"admin", "principal", "add", "bob", "--provider", "google"},
@@ -58,8 +58,8 @@ func TestAdminIdentityUsage(t *testing.T) {
 	}
 	help := helpText(t, "admin")
 	for _, want := range []string{
-		"admin principal add NAME [--pubkey FILE]... [--project P | --no-project] [--kind person|service] [--owner NAME] [--display-name D] [--invite ADDRESS --provider P]",
-		"set NAME [--display-name D] [--kind person|service] [--owner NAME] | show NAME",
+		"admin principal add NAME [--pubkey FILE]... [--project P | --no-project] [--kind person|service|agent] [--owner NAME] [--display-name D] [--invite ADDRESS --provider P]",
+		"set NAME [--display-name D] [--kind person|service|agent] [--owner NAME] | show NAME",
 		"admin invite add NAME ADDRESS --provider P | list [--pending] | remove ID",
 		"admin identity list NAME | remove ID",
 	} {

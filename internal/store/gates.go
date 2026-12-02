@@ -155,6 +155,10 @@ const (
 	// GateNotPerson: the request came from an agent's session, not the
 	// session cli.
 	GateNotPerson GateReason = "not person"
+	// GateNotHuman: the principal is an agent or a service. The server
+	// knows the kind from the key that authenticated; the session string
+	// is not consulted.
+	GateNotHuman GateReason = "not human"
 	// GateNotAdmin: a waive, which is for admins.
 	GateNotAdmin GateReason = "not admin"
 	// GateNotCI: a ci gate's report came from an agent's session, not a
@@ -178,6 +182,22 @@ type GateError struct {
 	Reason    GateReason
 	// Op names the change that was refused, such as "close".
 	Op string
+	// Actor and ActorKind name the principal a GateNotHuman or an
+	// agent's GateNotCI refused, for the message.
+	Actor     string
+	ActorKind PrincipalKind
+}
+
+// kindPhrase is how a message names a principal's kind.
+func kindPhrase(k PrincipalKind) string {
+	switch k {
+	case KindAgent:
+		return "an agent"
+	case KindService:
+		return "a service"
+	default:
+		return "not a person"
+	}
 }
 
 // ApproverText names who may pass the gate, in a message.
@@ -202,9 +222,14 @@ func (e *GateError) Error() string {
 		return fmt.Sprintf("%v: %s is a gate; only %s may pass it, with gate pass", ErrInvalid, e.ID, e.ApproverText())
 	case GateNotPerson:
 		return fmt.Sprintf("gate %s is passed by a person at their own terminal, not from an agent's session", e.Gate)
+	case GateNotHuman:
+		return fmt.Sprintf("gate %s is decided by a person; %s is %s and cannot decide it", e.Gate, e.Actor, kindPhrase(e.ActorKind))
 	case GateNotAdmin:
 		return fmt.Sprintf("waiving gate %s is for admins", e.Gate)
 	case GateNotCI:
+		if e.ActorKind == KindAgent {
+			return fmt.Sprintf("gate %s is reported by a service principal or a person, and %s is an agent", e.Gate, e.Actor)
+		}
 		return fmt.Sprintf("gate %s is reported from a CI job or a person's terminal, not from an agent's session", e.Gate)
 	case GateNoCheck:
 		return fmt.Sprintf("%v: issue %s has no ci gate for check %s", ErrNotFound, e.ID, e.Check)
@@ -368,14 +393,49 @@ func (w *wtx) approves(g *gateRow) bool {
 	return w.admin && w.actor.Principal != g.CreatedBy
 }
 
-// inPerson reports whether w's actor is a person at their own terminal:
-// the session cli, which no agent harness's session is.
+// inPerson reports whether w's actor's session is a person's terminal:
+// the session cli, which no agent harness's session is. The session is
+// the client's word. Who may decide a human gate is the principal's
+// kind, which [wtx.humanPrincipal] reads.
 func (w *wtx) inPerson() bool { return w.actor.Session == proto.CLISession }
+
+// humanPrincipal reports whether w's actor may act as a person. Empty
+// kind is a person: a server of one project has no kinds, and a store
+// caller that names none is naming a person, as every principal was
+// before agents had a kind. An agent, a service, or any other kind is not.
+func (w *wtx) humanPrincipal() bool {
+	switch w.actor.Kind {
+	case "", KindPerson:
+		return true
+	default:
+		return false
+	}
+}
+
+// nonPersonRefusal is why w's actor's kind may not make decision outcome
+// on g, or "" when the kind may. An agent decides no gate. A service
+// may pass, fail or rearm a ci gate, and decides no human gate and
+// waives none. A person is not refused here; the session is
+// ([wtx.sessionRefusal]). Fail asks with outcome GatePassed: a failure
+// is a report, not a waive.
+func (w *wtx) nonPersonRefusal(g *gateRow, outcome GateOutcome) GateReason {
+	if w.humanPrincipal() {
+		return ""
+	}
+	if w.actor.Kind == KindService && g.Kind == GateCI && outcome != GateWaived {
+		return ""
+	}
+	if g.Kind == GateCI && outcome != GateWaived {
+		return GateNotCI
+	}
+	return GateNotHuman
+}
 
 // sessionRefusal is why w's actor's session may not make decision
 // outcome on g, or "" when it may. A person decides at their own
 // terminal; a ci gate's pass, failure or rearm may come from a CI job's
-// session too. A waive is a person's, whatever the gate.
+// session too. A waive is a person's, whatever the gate. The kind is
+// [wtx.nonPersonRefusal]'s, checked first.
 func (w *wtx) sessionRefusal(g *gateRow, outcome GateOutcome) GateReason {
 	switch {
 	case w.inPerson():
@@ -388,10 +448,11 @@ func (w *wtx) sessionRefusal(g *gateRow, outcome GateOutcome) GateReason {
 	return GateNotCI
 }
 
-// mayRelease reports whether w's actor may undo g's hold: one who could
-// pass or waive it, in person.
+// mayRelease reports whether w's actor may undo g's hold: a person who
+// could pass or waive it, at their own terminal. An agent or a service
+// cannot, whatever session it sends.
 func (w *wtx) mayRelease(g *gateRow) bool {
-	return w.inPerson() && (w.approves(g) || w.admin)
+	return w.humanPrincipal() && w.inPerson() && (w.approves(g) || w.admin)
 }
 
 // heldError is the GateError for a change op to id, which gate holds.
@@ -675,10 +736,11 @@ func (s *Store) tellHeld(ctx context.Context, w *wtx, id, from IssueID) error {
 
 // PassGate passes an open human gate: it closes the gate's issue, which
 // lets what it held become ready, and tells the assignees of what it held
-// (gate.passed). Only those the gate names, or the project's admins other
-// than its creator when it names none, may pass it, and only from the
-// session cli: anyone else is refused with a [*GateError]. A closed gate,
-// or an issue that is no gate, is refused with ErrInvalid.
+// (gate.passed). Only a person the gate names, or a person among the
+// project's admins other than its creator when it names none, may pass
+// it, and only from the session cli. An agent or a service is refused
+// whatever session it sends. Anyone else is refused with a [*GateError].
+// A closed gate, or an issue that is no gate, is refused with ErrInvalid.
 func (s *Store) PassGate(ctx context.Context, actor Actor, id IssueID, reason string) (Gate, error) {
 	return s.decide(ctx, actor, id, reason, GatePassed)
 }
@@ -731,7 +793,14 @@ func (s *Store) decide(ctx context.Context, actor Actor, id IssueID, reason stri
 			return fmt.Errorf("%w: issue %s is not a gate", ErrInvalid, id)
 		}
 		refuse := func(r GateReason) error {
-			return &GateError{ID: id, Gate: id, Approvers: g.Approvers, Check: g.Check, Reason: r, Op: verb}
+			return &GateError{ID: id, Gate: id, Approvers: g.Approvers, Check: g.Check, Reason: r, Op: verb,
+				Actor: w.actor.Principal, ActorKind: w.actor.Kind}
+		}
+		// The kind is the server's, from the key. It is checked before
+		// the session, which the client chooses, and before who is an
+		// admin: an agent who is also an admin still cannot waive.
+		if why := w.nonPersonRefusal(g, outcome); why != "" {
+			return refuse(why)
 		}
 		switch {
 		case outcome == GateWaived && !w.admin:

@@ -87,6 +87,75 @@ func TestGateHoldsThePlanUntilPassed(t *testing.T) {
 	}
 }
 
+// An agent principal cannot decide a human gate, whatever session string
+// it sends. The session is the client's word: an agent that holds a
+// person's key and sends the session cli is that person, and this test
+// does not pretend otherwise. What the server can know is the kind of
+// the principal the key authenticated. An actor whose kind is agent, or
+// service, is refused even from the session cli; a person, and a caller
+// that names no kind, is not.
+func TestAgentKindCannotDecideHumanGate(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, newDSN(t), Options{Admins: []string{"dana"}})
+	ctx := t.Context()
+	as := func(a Actor, k PrincipalKind) Actor {
+		a.Kind = k
+		return a
+	}
+	// The residual: the same principal as the person, kind unset, session
+	// cli. An agent process that presents the person's key looks like this,
+	// and the server cannot tell them apart.
+	is := mustCreate(t, s, NewIssue{Title: "shared key"})
+	shared := mustGate(t, s, alice, NewGate{Blocks: is.ID, Approvers: []string{"carol"}})
+	if _, err := s.PassGate(ctx, carolCLI, shared.ID, "the person's own key"); err != nil {
+		t.Fatalf("PassGate by a person principal from cli = %v, want it passed: a key with no agent kind is still that person", err)
+	}
+
+	tests := []struct {
+		name string
+		by   Actor
+		want GateReason // "" passes
+	}{
+		{"an agent principal sending the session cli", as(carolCLI, KindAgent), GateNotHuman},
+		{"an agent principal from a harness session", as(carol, KindAgent), GateNotHuman},
+		{"a service principal sending the session cli", as(carolCLI, KindService), GateNotHuman},
+		{"a person principal from cli", as(carolCLI, KindPerson), ""},
+		{"a caller that names no kind, from cli", carolCLI, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			held := mustCreate(t, s, NewIssue{Title: tc.name})
+			g := mustGate(t, s, alice, NewGate{Blocks: held.ID, Approvers: []string{"carol"}})
+			_, err := s.PassGate(ctx, tc.by, g.ID, "")
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("PassGate by %s kind %q session %s = %v, want it passed", tc.by.Principal, tc.by.Kind, tc.by.Session, err)
+			case tc.want != "" && !gateErr(err, tc.want):
+				t.Errorf("PassGate by %s kind %q session %s = %v, want a GateError (%s)", tc.by.Principal, tc.by.Kind, tc.by.Session, err, tc.want)
+			}
+		})
+	}
+
+	// Waive and rearm are a person's too, an admin agent included.
+	held := mustCreate(t, s, NewIssue{Title: "waive"})
+	g := mustGate(t, s, alice, NewGate{Blocks: held.ID, Approvers: []string{"carol"}})
+	agentAdmin := as(danaCLI, KindAgent)
+	if _, err := s.WaiveGate(ctx, agentAdmin, g.ID, "an agent admin"); !gateErr(err, GateNotHuman) {
+		t.Errorf("WaiveGate by an agent admin from cli = %v, want a GateError (not a person)", err)
+	}
+	if _, err := s.RearmGate(ctx, as(carolCLI, KindAgent), g.ID, ""); !gateErr(err, GateNotHuman) {
+		t.Errorf("RearmGate by an agent from cli = %v, want a GateError (not a person)", err)
+	}
+	// Releasing the hold is the same decision: an agent sending cli
+	// cannot remove the edge.
+	if err := s.RemoveDep(ctx, as(carolCLI, KindAgent), held.ID, g.ID, DepBlocks, ""); !gateErr(err, GateHeld) {
+		t.Errorf("RemoveDep by an agent from cli = %v, want the hold kept", err)
+	}
+	if err := s.RemoveDep(ctx, carolCLI, held.ID, g.ID, DepBlocks, ""); err != nil {
+		t.Errorf("RemoveDep by a person from cli = %v, want it allowed", err)
+	}
+}
+
 // Who passes a human gate (decision 68): the principals it names, or the
 // project's admins when it names none; only from the session cli; its
 // creator only when named.

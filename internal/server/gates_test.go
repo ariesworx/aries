@@ -180,3 +180,38 @@ func TestGateWithoutApproversTellsAdmins(t *testing.T) {
 		t.Errorf("carol, a member of %s, has a gate.pending item for %s; only admins pass it", projA, g.ID)
 	}
 }
+
+// An agent principal that sends the session cli cannot pass a human gate.
+// The server stamps the kind from the principal the connection
+// authenticated as, which a hello cannot name. A service is refused the
+// same way. The sponsoring person, from cli, still passes: an agent that
+// presents that person's key is that person, which the server cannot see.
+func TestAgentPrincipalCannotPassHumanGate(t *testing.T) {
+	t.Parallel()
+	m := newMulti(t, Limits{}, nil)
+	p := m.project(t, projA, "alice=admin")
+	ctx := t.Context()
+	if _, err := m.ctl.AddNewPrincipal(ctx, dana, store.NewPrincipal{Name: "worker", Project: p.ID, Kind: store.KindAgent, Owner: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ctl.AddNewPrincipal(ctx, dana, store.NewPrincipal{Name: "ci-bot", Project: p.ID, Kind: store.KindService, Owner: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	person := mustDialTo(t, m.Server, store.Actor{Principal: "alice", Session: proto.CLISession, Machine: "laptop-a"}, p.ID)
+	is := mustAsk[proto.WriteResult](person, proto.OpCreate, proto.CreateArgs{Title: "plan"})
+	g := mustAsk[proto.Gate](person, proto.OpGateAdd, proto.GateAddArgs{Blocks: is.ID, Approvers: []string{"alice", "worker", "ci-bot"}})
+	worker := mustDialTo(t, m.Server, store.Actor{Principal: "worker", Session: proto.CLISession, Machine: "laptop-a"}, p.ID)
+	if _, perr := ask[proto.Gate](worker, proto.OpGatePass, proto.GateArgs{ID: g.ID}); perr == nil || perr.Code != proto.CodeForbidden ||
+		!strings.Contains(perr.Message, "worker") || !strings.Contains(perr.Message, "agent") {
+		t.Errorf("gate.pass by an agent principal sending the session cli = %+v, want forbidden naming worker as an agent", perr)
+	}
+	ci := mustDialTo(t, m.Server, store.Actor{Principal: "ci-bot", Session: proto.CLISession, Machine: "runner"}, p.ID)
+	if _, perr := ask[proto.Gate](ci, proto.OpGatePass, proto.GateArgs{ID: g.ID}); perr == nil || perr.Code != proto.CodeForbidden ||
+		!strings.Contains(perr.Message, "service") {
+		t.Errorf("gate.pass by a service principal sending the session cli = %+v, want forbidden naming the service", perr)
+	}
+	got := mustAsk[proto.Gate](person, proto.OpGatePass, proto.GateArgs{ID: g.ID})
+	if got.Outcome != "passed" || got.By != "alice" {
+		t.Errorf("gate.pass by the sponsoring person from cli = %+v, want passed by alice", got)
+	}
+}
