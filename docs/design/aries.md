@@ -2213,6 +2213,8 @@ The other three are not kinds. A **timer** is `defer_until`, which the schema an
 - Who is told: the approvers when a gate is added (`gate.pending`), and the assignees of the issues it held when it passes (`gate.passed`), which is how a waiting agent learns, through its inbox line.
 - An agent sees a gate as a blocker in `blocked` and `show`, with its kind and approvers, in the result alone. No MCP tool creates or passes one.
 - **Who approves is a principal, not a person.** Until agents have identities of their own (decision 8, §17.6), an agent holding its person's key can run `aries gate pass` in a shell. As with `aries away`, the server accepts a human gate's pass only from the session `cli`: a speed bump, not a wall (§7, As built, authorization and holds). Whether the gate's creator may pass it is decision 3.
+
+**As built (2 Dec 2026, agent principals).** A principal's kind may be `agent`, owned by a person, in control migration `0007_agent_principals.sql`. The server reads the kind from the control store on each request and refuses an agent every gate decision, and a service every human-gate decision, whatever session the client sends. The session check remains for a person. An agent that authenticates with a person's key is still that person: the kind follows the key. No protocol field was added, and `Proto` stays 11. A server of one project has no kinds. Roles, delegated grants and workload tokens for agents are not in this.
 - **bd import** maps bd's `gate` issues, today tasks labeled `bd-type:gate`, to `human` gates with no approvers.
 
 ### 20.4 How CI results reach the server

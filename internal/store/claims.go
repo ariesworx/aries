@@ -205,8 +205,8 @@ func LeaseText(d time.Duration) string {
 // session taking again keeps the epoch and only extends the lease, which
 // is not an event.
 func takeClaim(ctx context.Context, w *wtx, c claimRow, lease time.Duration) (Claim, error) {
-	same := c.active(w.now) && c.Holder == w.actor
-	if !same && c.Holder.Principal != "" && c.Holder != w.actor {
+	same := c.active(w.now) && c.Holder.same(w.actor)
+	if !same && c.Holder.Principal != "" && !c.Holder.same(w.actor) {
 		// The holder lost it: to another session of its principal, or,
 		// once the lease lapsed, to anyone, before the reaper got to it.
 		why := "lease expired; "

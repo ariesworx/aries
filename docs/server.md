@@ -1488,21 +1488,23 @@ the guide's commands they follow were
 
 ## Principals
 
-A principal is a name for a person or an agent identity, such as `alice`.
-It comes from the key that authenticated, never from the client: sshd
-runs a forced command that names it, and nothing the client sends can
-change that.
+A principal is a name for a person, an agent or a service, such as
+`alice`. It comes from the key that authenticated, never from the client:
+sshd runs a forced command that names it, and nothing the client sends
+can change that. The kind is the server's too, read from the control
+store on each request. A client cannot choose it.
 
 - **Name rules:** lowercase, starting with a letter, then letters, digits,
   `.`, `_` or `-`, up to 64 characters. `ariesd` (the claim reaper and
   the daemon's own changes), `import` (the bd importer, `control init` and `control invite`),
   `ariesd-upgrade` (the health check of `ariesd upgrade`) and
   `ariesd-status` ([`ariesd status`](#ariesd-status)) are reserved.
-- **Agents on someone's machine** use that person's key, so their work is
-  theirs. Give an agent that runs on its own, in CI or in a cloud sandbox,
-  its own principal and key (for example `ci-bot`). Its work then shows
-  under its own name, and its key can be revoked alone. A key belongs to
-  one principal.
+- **Agents on someone's machine** that still use that person's key are
+  that person: the server cannot tell the processes apart. Give each
+  agent a principal of its own
+  ([Agent principals](#agent-principals)). A CI job is a service
+  principal, such as `ci-bot`, not an agent. A key belongs to one
+  principal.
 
 Where the key and its principal are recorded depends on the server:
 
@@ -1517,6 +1519,43 @@ Where the key and its principal are recorded depends on the server:
 On a server of many projects what a principal may reach is its
 memberships, managed with `aries admin` ([Managing access](#managing-access)).
 A key says who someone is and nothing else.
+
+### Agent principals
+
+An agent principal is a worker run for a person, its owner. The owner
+is the sponsor: a person, not the agent itself and not another agent or
+a service. An admin adds it and a key for it. The agent cannot.
+
+```sh
+aries admin principal add worker --kind agent --owner alice --pubkey /path/to/worker.pub
+aries admin key add worker /path/to/worker.pub --expires 30d
+```
+
+Point the agent's `key:` in `.aries.yaml`, or `ARIES_KEY_FILE`, at that
+key's private half. The person's own key stays on the person's account.
+A key may end (`--expires`, a duration or a time); an agent's key should,
+so a copy of it stops working. Adding the new key and removing the old
+one is the rotation: nobody changes their own keys, so the sponsor or
+another admin does it.
+
+The server refuses an agent every human gate — pass, waive and rearm —
+and every ci-gate report, whatever session the client sends, `cli`
+included. It refuses a service a human gate the same way. A service
+still reports a ci gate it is named on. A person passes a human gate
+from the session `cli`, as before.
+
+An agent that authenticates with a person's key is that person. The
+kind follows the key. Moving an agent off a person's key is what closes
+the gap: until then, a pass from the session `cli` with that key is the
+person's, and a pass from any other session is still refused.
+
+A server of one project has no principal kinds. Everyone it admits is a
+person, and the session check is all it has. Agent principals are a
+server of many projects, which is where the control store keeps kinds.
+
+Existing keys are unchanged. A principal from before this is a person,
+and a v0.8 or v0.9 client never sends a kind. Creating an agent needs
+this server: an older one refuses `kind` `agent` as not a kind.
 
 ## Admins
 

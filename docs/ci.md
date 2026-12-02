@@ -524,7 +524,9 @@ put it:
   inside the job, which is another credential in the job.
 - **The session `ci` is not a credential.** Anyone holding the key or
   the sign-in can set `CI=true`. Refusing an agent's session is a speed
-  bump against an agent that signs in as CI, not a wall.
+  bump against an agent that signs in as CI, not a wall. An agent
+  principal cannot report a ci gate at all, and neither an agent nor a
+  service can decide a human gate, whatever session it sends.
 - **Evidence is text others read.** It is shown to every member and to
   agents, as data. Do not put secrets in a reason or a URL; the server
   refuses what looks like one, which is no promise that it finds every

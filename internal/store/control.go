@@ -332,6 +332,9 @@ type index struct {
 	// active holds the principals whose state is active, and disabled
 	// those whose state is disabled. A name in neither has no row.
 	active, disabled map[string]bool
+	// kinds holds each principal's kind, disabled ones included. A name
+	// absent from it has no row.
+	kinds map[string]PrincipalKind
 	// projects holds every project, in every state, by id.
 	projects map[string]Project
 	// roles holds every membership, of disabled principals and of
@@ -507,6 +510,27 @@ func (c *Control) Access(principal, project string) Access {
 	return a
 }
 
+// setKind records name's kind. The map is made when a write lands
+// before the index was loaded, which does not happen for a store that
+// opened.
+func (ix *index) setKind(name string, k PrincipalKind) {
+	if ix.kinds == nil {
+		ix.kinds = map[string]PrincipalKind{}
+	}
+	ix.kinds[name] = k
+}
+
+// Kind returns the kind of principal, from memory, and whether the
+// control store has a row for it. A server admin the config file names
+// who has no row is not known. It reads memory only, as [Control.Access]
+// does, and follows this store's writes the same way.
+func (c *Control) Kind(name string) (PrincipalKind, bool) {
+	c.ix.mu.RLock()
+	defer c.ix.mu.RUnlock()
+	k, ok := c.ix.kinds[name]
+	return k, ok
+}
+
 // Standing reports what the server knows of principal whatever project
 // it asks for: known, when it has a row or the config file names it a
 // server admin, and disabled, when its row is disabled. A principal that
@@ -554,14 +578,27 @@ func (c *Control) load(ctx context.Context) error {
 	}
 	defer end()
 	active, disabled := map[string]bool{}, map[string]bool{}
-	for state, set := range map[PrincipalState]map[string]bool{PrincipalActive: active, PrincipalDisabled: disabled} {
-		names, err := queryStrings(ctx, q, `SELECT name FROM principals WHERE state = $1`, string(state))
-		if err != nil {
+	kinds := map[string]PrincipalKind{}
+	krows, err := q.QueryContext(ctx, `SELECT name, state, kind FROM principals`)
+	if err != nil {
+		return fmt.Errorf("load index: %w", err)
+	}
+	defer func() { _ = krows.Close() }()
+	for krows.Next() {
+		var name, state, kind string
+		if err := krows.Scan(&name, &state, &kind); err != nil {
 			return fmt.Errorf("load index: %w", err)
 		}
-		for _, n := range names {
-			set[n] = true
+		kinds[name] = PrincipalKind(kind)
+		switch PrincipalState(state) {
+		case PrincipalActive:
+			active[name] = true
+		case PrincipalDisabled:
+			disabled[name] = true
 		}
+	}
+	if err := krows.Err(); err != nil {
+		return fmt.Errorf("load index: %w", err)
 	}
 	rows, err := q.QueryContext(ctx, `SELECT fingerprint, principal, "key", expires_at FROM principal_keys`)
 	if err != nil {
@@ -598,7 +635,7 @@ func (c *Control) load(ctx context.Context) error {
 	}
 	c.ix.mu.Lock()
 	c.ix.byFingerprint, c.ix.active, c.ix.disabled, c.ix.projects, c.ix.roles = keys, active, disabled, projects, roles
-	c.ix.identities, c.ix.tokens = identities, tokens
+	c.ix.identities, c.ix.tokens, c.ix.kinds = identities, tokens, kinds
 	c.ix.mu.Unlock()
 	return nil
 }

@@ -7,19 +7,22 @@ The [CLI reference](cli.md) and the [agent guide](agents.md) build on it.
 
 ## Identity: principals and sessions
 
-- A **principal** is a person or a service, such as `alice`. The
-  server decides it from the SSH key that connected, so a client cannot
-  claim to be anyone else
+- A **principal** is a person, an agent or a service, such as `alice`.
+  The server decides it from the SSH key that connected, so a client
+  cannot claim to be anyone else
   ([Security](security-model.md#identity-comes-from-ssh-keys)). A key
   belongs to one principal, and a principal may have several. Nobody adds
   or removes a key of their own account: an admin does
   ([Principals](server.md#principals)).
-- A principal is a **person** or a **service**. A service, such as a
-  CI job or an unattended agent, answers to an owner, a person, and
+- A **person** signs in, or uses a key an admin added. An **agent** is a
+  worker run for a person, its owner (the sponsor): it has a key of its
+  own, and the server refuses it every human gate whatever session it
+  sends. A **service**, such as a CI job, answers to an owner too, and
   signs in with its platform's token by a **trust rule**, which names
   the repository or the cloud account whose jobs it admits, or by a key;
-  never as a person does
-  ([Service principals](server.md#service-principals)). Either may have
+  it reports ci gates and decides no human gate
+  ([Service principals](server.md#service-principals),
+  [Agent principals](server.md#agent-principals)). Any of them may have
   a **display name**, what people see beside its name.
 - A person's **identities** are their accounts at the company's identity
   provider: an address at a provider, such as `bob@example.com` at
@@ -116,13 +119,16 @@ for a person to approve before any of it starts.
   removing its edge to the gate, or moving it out from under a gated
   parent is refused too, unless you could pass the gate yourself. Setting
   a held issue's status back to `open` is allowed and undoes nothing.
-- **Who passes it.** The principals the gate names; when it names none,
-  the project's admins, but not the one who made it (a person working
-  alone names themselves). Only from your own terminal: a pass from an
-  agent's session, `aries gate pass` run in an agent's shell included, is
-  refused, since the agent signs in with your key. That is a speed bump,
-  not a wall: an agent holding your key can pass your gates until agents
-  have identities of their own.
+- **Who passes it.** A person the gate names; when it names none, the
+  project's admins, but not the one who made it (a person working
+  alone names themselves). Only from your own terminal, and only a
+  principal whose kind is person. An agent principal, and a service, are
+  refused whatever session string they send: the server reads the kind
+  from the key that authenticated, not from the client. A pass from an
+  agent's session is still refused when the key is a person's, which is
+  a speed bump, not a wall: an agent that holds your private key is you,
+  until it uses a key of its own
+  ([Agent principals](server.md#agent-principals)).
 - **Waive and rearm.** `aries gate waive ID --reason TEXT` passes a gate
   as an admin may, whoever it names, on the record. `aries gate rearm ID`
   reopens a passed gate, by its approvers or an admin, so that it holds

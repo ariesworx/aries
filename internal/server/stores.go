@@ -217,6 +217,10 @@ type SignIns interface {
 type Index interface {
 	Access(principal, project string) store.Access
 	Standing(principal string) (known, disabled bool)
+	// Kind is the principal's kind from memory, and whether it has a
+	// row. A human gate refuses an agent or a service by this, not by
+	// the session the client sent.
+	Kind(name string) (store.PrincipalKind, bool)
 	IsServerAdmin(principal string) bool
 	Admins() []string
 	ProjectAdmins(project string) []string

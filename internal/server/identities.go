@@ -247,13 +247,17 @@ func identityRuleErr(op string, e *store.IdentityError) *proto.Error {
 	case store.IdentityRuleService:
 		fix = fmt.Sprintf("a service signs in by a key or a trust rule: invite an address for a person, or make %s a person with `aries admin principal set %s --kind person`",
 			e.Principal, e.Principal)
+		if e.Kind == store.KindAgent {
+			fix = fmt.Sprintf("an agent signs in by a key, never by an identity: invite an address for a person, or make %s a person with `aries admin principal set %s --kind person`",
+				e.Principal, e.Principal)
+		}
 		if op == proto.OpPrincipalSet {
 			fix = fmt.Sprintf("remove its identities first: `aries admin identity list %s` lists them, and `aries admin identity remove ID` removes one", e.Principal)
 		}
 	case store.IdentityRuleOwner:
-		fix = "give --owner NAME, a person other than the service itself, who answers for it"
+		fix = "give --owner NAME, a person other than the principal itself, who answers for it"
 	case store.IdentityRulePersonOwner:
-		fix = "leave --owner out for a person, or make it a service with --kind service --owner NAME"
+		fix = "leave --owner out for a person, or make it a service or an agent with --kind service --owner NAME, or --kind agent --owner NAME"
 	case store.IdentityRuleOwns:
 		fix = fmt.Sprintf("give %s's services another owner first, with `aries admin principal set NAME --owner OWNER`; `aries admin principal list` shows each one's owner", e.Principal)
 	case store.IdentityRuleBound:

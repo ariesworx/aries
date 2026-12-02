@@ -714,3 +714,70 @@ func TestControlInvitesPaging(t *testing.T) {
 		}
 	}
 }
+
+// An agent is a principal with a sponsoring person, visible to the
+// daemon's index as soon as it is added. It has no identity. Its owner
+// is a person other than itself, and a person who already sponsors one
+// stays a person.
+func TestAgentPrincipal(t *testing.T) {
+	t.Parallel()
+	c := newControl(t)
+	ctx := t.Context()
+	mustProject(t, c, projA)
+	mustPrincipal(t, c, "alice", projA+"=admin")
+	mustPrincipal(t, c, "bob", projA+"=member")
+
+	p, err := c.AddNewPrincipal(ctx, dana, NewPrincipal{Name: "worker", Project: projA, Kind: KindAgent, Owner: "alice"})
+	if err != nil || p.Kind != KindAgent || p.Owner != "alice" {
+		t.Fatalf("AddNewPrincipal(worker) = %+v, %v", p, err)
+	}
+	if k, ok := c.Kind("worker"); !ok || k != KindAgent {
+		t.Errorf("Kind(worker) = %q, %v; want agent without a reload", k, ok)
+	}
+	if k, ok := c.Kind("alice"); !ok || k != KindPerson {
+		t.Errorf("Kind(alice) = %q, %v; want person", k, ok)
+	}
+	if _, ok := c.Kind("dana"); ok {
+		t.Errorf("Kind(dana) is known; a server admin with no row has none")
+	}
+	if _, _, err := c.Invite(ctx, dana, "worker", Invitation{Provider: "google", Address: "worker@example.com"}); !identityRule(IdentityRuleService)(err) {
+		t.Errorf("Invite(worker) = %v, want refused: an agent has no identity", err)
+	}
+	if _, err := c.AddNewPrincipal(ctx, dana, NewPrincipal{Name: "ci", Kind: KindService, Owner: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		in   NewPrincipal
+	}{
+		{"no owner", NewPrincipal{Name: "a2", Kind: KindAgent}},
+		{"owns itself", NewPrincipal{Name: "a2", Kind: KindAgent, Owner: "a2"}},
+		{"owned by an agent", NewPrincipal{Name: "a2", Kind: KindAgent, Owner: "worker"}},
+		{"owned by a service", NewPrincipal{Name: "a2", Kind: KindAgent, Owner: "ci"}},
+		{"with an invitation", NewPrincipal{Name: "a2", Kind: KindAgent, Owner: "alice", Invite: &Invitation{Provider: "google", Address: "a2@example.com"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := c.AddNewPrincipal(ctx, dana, tc.in); !identityRule(IdentityRuleOwner)(err) && !identityRule(IdentityRuleService)(err) {
+				t.Errorf("AddNewPrincipal(%+v) = %v, want an identity rule", tc.in, err)
+			}
+		})
+	}
+	if _, _, err := c.SetPrincipal(ctx, dana, "alice", PrincipalChange{Kind: KindAgent, Owner: "bob"}); !identityRule(IdentityRuleOwns)(err) {
+		t.Errorf("SetPrincipal(alice, agent) = %v, want refused: she sponsors worker", err)
+	}
+	moved, changed, err := c.SetPrincipal(ctx, dana, "worker", PrincipalChange{Owner: "bob"})
+	if err != nil || !changed || moved.Owner != "bob" || moved.Kind != KindAgent {
+		t.Fatalf("SetPrincipal(worker, owner bob) = %+v, %t, %v", moved, changed, err)
+	}
+	if k, ok := c.Kind("worker"); !ok || k != KindAgent {
+		t.Errorf("Kind(worker) after the sponsor changed = %q, %v; want agent", k, ok)
+	}
+	back, _, err := c.SetPrincipal(ctx, dana, "worker", PrincipalChange{Kind: KindPerson})
+	if err != nil || back.Kind != KindPerson || back.Owner != "" {
+		t.Fatalf("SetPrincipal(worker, person) = %+v, %v; want a person with no owner", back, err)
+	}
+	if k, ok := c.Kind("worker"); !ok || k != KindPerson {
+		t.Errorf("Kind(worker) after it became a person = %q, %v", k, ok)
+	}
+}

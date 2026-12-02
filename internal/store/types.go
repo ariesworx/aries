@@ -129,10 +129,27 @@ const (
 
 // Actor identifies who made a change: the authenticated principal, the
 // client session and the machine.
+//
+// Kind is the principal's kind as the server resolved it from the
+// control store. A client never sends it. Empty means the caller did
+// not resolve one, which a human gate treats as a person: a server of
+// one project has no kinds, and a store test names a person directly.
+// A server of many projects sets it on every connection, from the
+// principal the key authenticated, and a human gate then refuses an
+// agent or a service whatever session the client sent.
 type Actor struct {
-	Principal string `json:"principal"`
-	Session   string `json:"session"`
-	Machine   string `json:"machine"`
+	Principal string        `json:"principal"`
+	Session   string        `json:"session"`
+	Machine   string        `json:"machine"`
+	Kind      PrincipalKind `json:"-"`
+}
+
+// same reports whether a and b are the same principal, session and
+// machine. Kind is not part of that. The server sets it on a request,
+// and a row read back does not carry it, so comparing with == would
+// treat a person as someone else than the row that recorded them.
+func (a Actor) same(b Actor) bool {
+	return a.Principal == b.Principal && a.Session == b.Session && a.Machine == b.Machine
 }
 
 // validate refuses an actor whose principal, session or machine is

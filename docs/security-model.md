@@ -394,16 +394,20 @@ which keys `aries` offers decides who you are.
   so a project admin who may add keys to someone can tell that a key is
   on the server: a new key is added, and one already there is refused.
 - **A gate is passed by whom it names, from where it says.** A human
-  gate's approvers pass it from the session `cli`, their own terminal; a
+  gate is decided by a person principal the gate names, from the session
+  `cli`, their own terminal. An agent principal, and a service, are
+  refused whatever session they send: the server reads the kind from
+  the principal the key authenticated, and the client cannot set it. A
   ci gate's principals report its check from the session `ci`, a CI
-  job's, or `cli` ([CI gates](ci.md#who-may-report)). A session is the
-  client's word, not a credential: refusing an agent's session is a speed
-  bump against an agent that signs in with a person's or CI's key, not a
-  wall. A CI pass is worth what the CI principal's trust rule, or its
-  key, and the workflow it admits are worth: whoever can edit a
-  workflow the rule admits can pass the gate ([What this
-  costs](ci.md#what-this-costs), [Service principals](#service-principals)). A report's evidence
-  is refused when it looks like a secret, and a link with a user or
+  job's, or `cli` ([CI gates](ci.md#who-may-report)); an agent reports
+  none. A session is the client's word, not a credential. Refusing an
+  agent's session is still a speed bump when the key is a person's: an
+  agent that holds that private key is that person. A CI pass is worth
+  what the CI principal's trust rule, or its key, and the workflow it
+  admits are worth: whoever can edit a workflow the rule admits can pass
+  the gate ([What this costs](ci.md#what-this-costs),
+  [Service principals](#service-principals)). A report's evidence is
+  refused when it looks like a secret, and a link with a user or a
   password is refused outright.
 - **Every change is an event**, written in the same transaction as the
   change, with its principal, session and time. Clients cannot edit or

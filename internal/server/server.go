@@ -1066,6 +1066,12 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 		case adminOp(f.Op):
 			res, perr = s.admin(rctx, sess, f.Op, f.Args)
 		default:
+			// The kind is the control store's, read again on each
+			// request so a principal made an agent is refused at the
+			// next one. A client cannot set it: the hello carries no kind.
+			if s.cfg.Control != nil {
+				sess.actor.Kind = s.principalKind(sess.actor.Principal)
+			}
 			res, perr = sess.proj.dispatch(rctx, sess.actor, f.Op, f.Args)
 		}
 		cancel()
@@ -1152,6 +1158,19 @@ func (s *Server) busyControlWrites(principal string, wait time.Duration) *proto.
 	return proto.Errf(proto.CodeBusy,
 		fmt.Sprintf("wait %s and retry; the server's operator can raise control_writes_per_second and control_write_burst under limits: in ariesd's config", wait),
 		fmt.Sprintf("%s is over the limit on access changes (%g a second, bursts of %d)", principal, l.ControlWriteRate, l.ControlWriteBurst))
+}
+
+// principalKind is the kind the control store records for name. The
+// caller has a control store. A server admin the config file names who
+// has no row is a person: standing has already refused a principal with
+// no row who is not one. A human gate fails closed on every kind but
+// person, and on the empty kind only for a server of one project,
+// which has no control store and so never calls this.
+func (s *Server) principalKind(name string) store.PrincipalKind {
+	if k, ok := s.cfg.Control.Kind(name); ok {
+		return k
+	}
+	return store.KindPerson
 }
 
 // handshake reads the bridge frame and the client's hello, and answers with
@@ -1351,6 +1370,11 @@ func (s *Server) handshake(ctx context.Context, c net.Conn, given *proto.Frame, 
 		s.cfg.Logger.InfoContext(ctx, "connection closed: access ended during the handshake", "event", logs.ConnAccessEnded)
 		s.cfg.Telemetry.Count(telemetry.ConnectionsDropped, telemetry.DropAccess)
 		return refuse(e)
+	}
+	// Set before the welcome, and again on each request (serveConn): a
+	// gate decision reads it, and the client never sends it.
+	if s.cfg.Control != nil {
+		sess.actor.Kind = s.principalKind(sess.actor.Principal)
 	}
 	w.Session = sess.actor.Session
 	w.Principal = sess.actor.Principal

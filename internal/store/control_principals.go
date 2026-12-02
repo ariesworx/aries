@@ -34,11 +34,14 @@ const (
 // §3.1).
 type PrincipalKind string
 
-// Principal kinds. A person may have identities to sign in with; a
-// service never does, and answers to an owner, a person.
+// Principal kinds. A person may have identities to sign in with. A
+// service never does, and answers to an owner, a person. An agent is a
+// worker run for a sponsor, who is that owner: it has keys of its own
+// and never decides a human gate.
 const (
 	KindPerson  PrincipalKind = "person"
 	KindService PrincipalKind = "service"
+	KindAgent   PrincipalKind = "agent"
 )
 
 // Principal is one identity on the server: a person, or an agent or
@@ -79,8 +82,9 @@ type NewPrincipal struct {
 	// Keys are its first public keys, each one line as [Control.AddKey]
 	// takes it.
 	Keys []string
-	// Kind is a person when empty. A service needs an Owner, who is a
-	// person; a person has none.
+	// Kind is a person when empty. A service or an agent needs an Owner,
+	// who is a person; a person has none. An agent is a worker with
+	// keys of its own. It decides no human gate.
 	Kind  PrincipalKind
 	Owner string
 	// DisplayName is what people see beside the name; empty for none.
@@ -219,7 +223,10 @@ func (c *Control) AddNewPrincipal(ctx context.Context, actor Actor, in NewPrinci
 		if err := w.event(ctx, OpPrincipalAdd, name, nil, out); err != nil {
 			return err
 		}
-		w.indexed(func(ix *index) { ix.active[name] = true })
+		w.indexed(func(ix *index) {
+			ix.active[name] = true
+			ix.setKind(name, kind)
+		})
 		if project != "" {
 			if _, err := w.addMember(ctx, name, project, RoleMember); err != nil {
 				return err

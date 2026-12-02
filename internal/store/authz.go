@@ -78,7 +78,7 @@ func (w *wtx) guard(ctx context.Context, c claimRow, op string) error {
 // it, that its claim ended, and why. A lapsed claim is told too: the
 // reaper would have, and this write ends the claim before it can.
 func (w *wtx) ended(ctx context.Context, c claimRow, why string) error {
-	if c.Holder.Principal == "" || c.Holder == w.actor {
+	if c.Holder.Principal == "" || c.Holder.same(w.actor) {
 		return nil
 	}
 	lapsed := ""

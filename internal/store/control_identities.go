@@ -184,13 +184,15 @@ func validAddress(a string) error {
 	return nil
 }
 
-// validKind refuses, with ErrInvalid, a kind that is neither a person
-// nor a service.
+// validKind refuses, with ErrInvalid, a kind that is neither a person,
+// a service nor an agent.
 func validKind(k PrincipalKind) error {
-	if k != KindPerson && k != KindService {
-		return fmt.Errorf("%w: kind %q must be %s or %s", ErrInvalid, k, KindPerson, KindService)
+	switch k {
+	case KindPerson, KindService, KindAgent:
+		return nil
+	default:
+		return fmt.Errorf("%w: kind %q must be %s, %s or %s", ErrInvalid, k, KindPerson, KindService, KindAgent)
 	}
-	return nil
 }
 
 // maxDisplayName bounds a display name, in characters, as its column
@@ -216,11 +218,11 @@ type IdentityRule string
 
 // The rules an [*IdentityError] gives.
 const (
-	// IdentityRuleService: Principal is, or would become, a service, and
-	// a service signs in by a trust rule or a key, never by an identity.
+	// IdentityRuleService: Principal is, or would become, a service or an
+	// agent, and neither signs in by an identity.
 	IdentityRuleService IdentityRule = "service"
-	// IdentityRuleOwner: a service needs an Owner who is a person other
-	// than itself; Owner is the one given, if any.
+	// IdentityRuleOwner: a service or an agent needs an Owner who is a
+	// person other than itself; Owner is the one given, if any.
 	IdentityRuleOwner IdentityRule = "owner"
 	// IdentityRulePersonOwner: a person answers to nobody, so has no
 	// owner.
@@ -238,24 +240,40 @@ const (
 type IdentityError struct {
 	Principal string
 	Rule      IdentityRule
-	Owner     string
-	ID        int64
+	// Kind is the kind the change asked for, when the message depends
+	// on it. Empty is read as a service, which is what the rule meant
+	// before agents had a kind.
+	Kind  PrincipalKind
+	Owner string
+	ID    int64
 }
 
 func (e *IdentityError) Error() string {
 	why := ""
 	switch e.Rule {
 	case IdentityRuleService:
-		why = fmt.Sprintf("%s is a service, or has identities: a service signs in by a key or a trust rule, never by an identity", e.Principal)
+		if e.Kind == KindAgent {
+			why = fmt.Sprintf("%s is an agent, or has identities: an agent signs in by a key, never by an identity", e.Principal)
+		} else {
+			why = fmt.Sprintf("%s is a service, or has identities: a service signs in by a key or a trust rule, never by an identity", e.Principal)
+		}
 	case IdentityRuleOwner:
-		why = fmt.Sprintf("service %s needs an owner who is a person other than itself", e.Principal)
+		what := "service"
+		if e.Kind == KindAgent {
+			what = "agent"
+		}
+		why = fmt.Sprintf("%s %s needs an owner who is a person other than itself", what, e.Principal)
 		if e.Owner != "" {
-			why = fmt.Sprintf("service %s needs an owner who is a person other than itself, and %s is not", e.Principal, e.Owner)
+			why = fmt.Sprintf("%s %s needs an owner who is a person other than itself, and %s is not", what, e.Principal, e.Owner)
 		}
 	case IdentityRulePersonOwner:
 		why = fmt.Sprintf("%s is a person, and a person has no owner", e.Principal)
 	case IdentityRuleOwns:
-		why = fmt.Sprintf("%s owns services, which answer to a person, so it cannot be a service", e.Principal)
+		if e.Kind == KindAgent {
+			why = fmt.Sprintf("%s owns services or agents, which answer to a person, so it cannot be an agent", e.Principal)
+		} else {
+			why = fmt.Sprintf("%s owns services, which answer to a person, so it cannot be a service", e.Principal)
+		}
 	case IdentityRuleBound:
 		why = fmt.Sprintf("identity %d of %s is bound to a sign-in, so it is no invitation", e.ID, e.Principal)
 	}
@@ -292,9 +310,10 @@ func (w *cwtx) ownIdentities(principal string) error {
 }
 
 // kindRules refuses, with an *IdentityError, principal name as kind with
-// owner: a service needs an owner who is another principal and a person
-// (ErrNotFound when there is none of that name), a person has no owner,
-// and a service has no identities, nor is one invited for it.
+// owner: a service or an agent needs an owner who is another principal
+// and a person (ErrNotFound when there is none of that name), a person
+// has no owner, and a service or an agent has no identities, nor is one
+// invited for it.
 func (w *cwtx) kindRules(ctx context.Context, name string, kind PrincipalKind, owner string, invited bool) error {
 	if kind == KindPerson {
 		if owner != "" {
@@ -303,17 +322,17 @@ func (w *cwtx) kindRules(ctx context.Context, name string, kind PrincipalKind, o
 		return nil
 	}
 	if invited {
-		return &IdentityError{Principal: name, Rule: IdentityRuleService}
+		return &IdentityError{Principal: name, Rule: IdentityRuleService, Kind: kind}
 	}
 	if owner == "" || owner == name {
-		return &IdentityError{Principal: name, Rule: IdentityRuleOwner, Owner: owner}
+		return &IdentityError{Principal: name, Rule: IdentityRuleOwner, Owner: owner, Kind: kind}
 	}
 	o, err := readPrincipal(ctx, w.tx, owner)
 	if err != nil {
 		return err
 	}
 	if o.Kind != KindPerson {
-		return &IdentityError{Principal: name, Rule: IdentityRuleOwner, Owner: owner}
+		return &IdentityError{Principal: name, Rule: IdentityRuleOwner, Owner: owner, Kind: kind}
 	}
 	return nil
 }
@@ -358,7 +377,7 @@ func (c *Control) Invite(ctx context.Context, actor Actor, principal string, inv
 			return err
 		}
 		if p.Kind != KindPerson {
-			return &IdentityError{Principal: principal, Rule: IdentityRuleService}
+			return &IdentityError{Principal: principal, Rule: IdentityRuleService, Kind: p.Kind}
 		}
 		out, changed, err = w.invite(ctx, principal, inv)
 		return err
@@ -612,15 +631,21 @@ func (c *Control) SetPrincipal(ctx context.Context, actor Actor, name string, ch
 		if err := w.kindRules(ctx, name, next.Kind, next.Owner, false); err != nil {
 			return err
 		}
-		if next.Kind == KindService && cur.Kind == KindPerson {
-			if err := w.mayServe(ctx, name); err != nil {
+		if cur.Kind == KindPerson && next.Kind != KindPerson {
+			// A person with an identity, or who sponsors a service or
+			// an agent, stays a person.
+			if err := w.mayServe(ctx, name, next.Kind); err != nil {
 				return err
 			}
 		}
-		if next.Kind == KindPerson && cur.Kind == KindService {
+		if cur.Kind == KindService && next.Kind != KindService {
+			// Trust rules name a service. An agent signs in by a key.
 			if err := w.hasTrustRules(ctx, name); err != nil {
 				return err
 			}
+		}
+		if next.Kind != cur.Kind {
+			w.indexed(func(ix *index) { ix.setKind(name, next.Kind) })
 		}
 		var fields []string
 		if next.DisplayName != cur.DisplayName {
@@ -655,8 +680,9 @@ func (c *Control) SetPrincipal(ctx context.Context, actor Actor, name string, ch
 }
 
 // mayServe refuses, with an *IdentityError, making person name a
-// service while it has an identity or owns a service.
-func (w *cwtx) mayServe(ctx context.Context, name string) error {
+// service or an agent (kind) while it has an identity or owns a
+// service or an agent.
+func (w *cwtx) mayServe(ctx context.Context, name string, kind PrincipalKind) error {
 	var ids, owns int
 	if err := w.tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM identities WHERE principal = $1),
   (SELECT COUNT(*) FROM principals WHERE owner = $1)`, name).Scan(&ids, &owns); err != nil {
@@ -664,9 +690,9 @@ func (w *cwtx) mayServe(ctx context.Context, name string) error {
 	}
 	switch {
 	case ids > 0:
-		return &IdentityError{Principal: name, Rule: IdentityRuleService}
+		return &IdentityError{Principal: name, Rule: IdentityRuleService, Kind: kind}
 	case owns > 0:
-		return &IdentityError{Principal: name, Rule: IdentityRuleOwns}
+		return &IdentityError{Principal: name, Rule: IdentityRuleOwns, Kind: kind}
 	}
 	return nil
 }

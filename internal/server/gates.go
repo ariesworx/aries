@@ -176,6 +176,18 @@ func wireGate(g store.Gate) proto.Gate {
 	return out
 }
 
+// gateKindPhrase is how a refusal names a principal's kind.
+func gateKindPhrase(k store.PrincipalKind) string {
+	switch k {
+	case store.KindAgent:
+		return "an agent"
+	case store.KindService:
+		return "a service"
+	default:
+		return "not a person"
+	}
+}
+
 // gateErr refuses what a gate does not allow, naming who may pass it and
 // the command a person runs.
 func gateErr(e *store.GateError) *proto.Error {
@@ -200,11 +212,20 @@ func gateErr(e *store.GateError) *proto.Error {
 		return proto.Errf(proto.CodeForbidden,
 			fmt.Sprintf(proto.FixGate+" a person to run `aries gate %s %s` at their own terminal, outside an agent session", e.Op, e.Gate),
 			fmt.Sprintf("gate %s is decided by a person at their own terminal, and this request came from an agent's session", e.Gate))
+	case store.GateNotHuman:
+		return proto.Errf(proto.CodeForbidden,
+			fmt.Sprintf(proto.FixGate+" a person to run `aries gate %s %s` at their own terminal, with their own key; %s is %s and cannot decide a human gate", e.Op, e.Gate, e.Actor, gateKindPhrase(e.ActorKind)),
+			fmt.Sprintf("gate %s is decided by a person; %s is %s and cannot decide it", e.Gate, e.Actor, gateKindPhrase(e.ActorKind)))
 	case store.GateNotAdmin:
 		return proto.Errf(proto.CodeForbidden,
 			fmt.Sprintf(proto.FixGate+" %s to pass gate %s, or a project admin to waive it", who, e.Gate),
 			fmt.Sprintf("waiving gate %s is for the project's admins", e.Gate))
 	case store.GateNotCI:
+		if e.ActorKind == store.KindAgent {
+			return proto.Errf(proto.CodeForbidden,
+				fmt.Sprintf(proto.FixGate+" the service principal gate %s names to report check %s, or a person named by it at their own terminal; %s is an agent and cannot report it", e.Gate, e.Check, e.Actor),
+				fmt.Sprintf("gate %s is reported by a service principal or a person, and %s is an agent", e.Gate, e.Actor))
+		}
 		return proto.Errf(proto.CodeForbidden,
 			fmt.Sprintf(proto.FixGate+" CI to report check %s as %s, from its job; a person named by the gate may run `aries gate %s %s` at their own terminal", e.Check, who, e.Op, e.Gate),
 			fmt.Sprintf("gate %s takes reports from a CI job or a person's terminal, and this request came from an agent's session", e.Gate))

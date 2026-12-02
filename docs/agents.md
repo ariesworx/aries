@@ -521,9 +521,11 @@ approvers. `show` gives an issue's `held`, the gates that hold it, and
 `update` when it sets a parent, say `held` when the issue lands under a
 gate, so that it does not vanish from `ready` unexplained. An agent hears that
 a gate passed through its `inbox` (`gate.passed`) when it is the
-assignee of what the gate held. Running `aries gate pass` in the agent's
-shell is refused too: a pass counts only from the person's own
-terminal, the session `cli`, which an agent's harness session is not.
+assignee of what the gate held. Running `aries gate pass` in the agent's shell is refused. A pass
+counts only from a person principal at their own terminal, the session
+`cli`. An agent principal is refused even if it sends that session: the
+server knows the kind from the key. An agent that still uses a person's
+key is that person, and only the session stands in the way.
 
 A [ci gate](ci.md) waits for CI to report a check, such as `build` or
 `landed`, on the issue it names as its subject. An agent sees it and

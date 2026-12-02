@@ -126,8 +126,10 @@ type ProjectsResult struct {
 // it to no project instead. Keys are its first public keys,
 // each one line as KeyAddArgs.Key is, at most MaxKeysPerAdd.
 //
-// Kind is person (the default) or service; a service needs Owner, a
-// person it answers to. DisplayName is what people see beside the name.
+// Kind is person (the default), service or agent. A service or an
+// agent needs Owner, a person it answers to. DisplayName is what people
+// see beside the name. An agent decides no human gate, whatever session
+// it sends.
 // Invite, with Provider, invites that address for the principal as
 // invite.add does, which only a server admin may. The principal and all
 // of it are added together or not at all.
@@ -147,6 +149,7 @@ type PrincipalAddArgs struct {
 const (
 	KindPerson  = "person"
 	KindService = "service"
+	KindAgent   = "agent"
 )
 
 // PrincipalSetArgs changes the principal Name: its DisplayName when
