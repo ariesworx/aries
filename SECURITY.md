@@ -27,14 +27,13 @@ Aries is maintained by a small team, so these are commitments of effort,
 not a contract:
 
 - We acknowledge a report within 5 days.
-- We tell you whether we think it is a vulnerability, and how severe,
-  within 14 days.
-- We keep you informed until it is fixed, and tell you before it is
-  published. We aim to fix a confirmed vulnerability within 90 days, and
-  sooner when it is severe or being exploited.
-- We publish a GitHub security advisory with the fix, and name you in it
-  unless you ask us not to. We ask you to keep the details private until
-  then.
+- We aim to ship a fix within 14 days of confirming it is a
+  vulnerability, and sooner when it is severe or being exploited. We
+  keep you informed until then, and tell you before the advisory is
+  published.
+- We aim to reach full resolution within 90 days: a GitHub security
+  advisory is published with the fix, and we name you in it unless you
+  ask us not to. We ask you to keep the details private until then.
 
 We will not take action against anyone who reports in good faith, tests
 only against their own installation and gives us time to fix the problem.
