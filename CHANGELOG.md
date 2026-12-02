@@ -23,7 +23,8 @@ had another name then, and its notes say Aries and `aries` today.
 - The dispatcher's after-merge sweep reworks PRs that conflict or fail
   their required checks after handoff (experimental, `aries dispatch`).
 - Fixes: provider files for sign-in go under `/etc/aries/login/` and the
-  refusal says so when AppArmor denies one; Go 1.27.4 (GO-2026-6859).
+  refusal says so when AppArmor denies one; `ariesd-serve` may read its
+  own AppArmor label (PR 369); Go 1.27.4 (GO-2026-6859).
 - Notes: [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md).
 
 ## v0.8.0 (2026-10-27)
