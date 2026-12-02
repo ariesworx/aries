@@ -249,8 +249,8 @@ on every file.
 **WiX's `.msi` fits the product's goal best**: an organization deploys
 an `.msi` through its device management without wrapping it, and
 Windows Installer removes the `PATH` entry it added. It is the costliest
-to build (a Windows runner, the .NET SDK, and the maintenance fee if
-Ariesworx LLC's revenue passes WiX's line; §8, 6). **NSIS is the
+to build (a Windows runner, the .NET SDK, and WiX's maintenance fee
+if it applies; §8, 6). **NSIS is the
 cheapest**: it builds on the Ubuntu runner the release already uses,
 under zlib, but it is an `.exe`, and its `PATH` handling is a plug-in.
 Inno Setup sits between and has no advantage here that WiX or NSIS
@@ -388,7 +388,7 @@ the maintainer's to review and merge (rule 3; the memory `merges`).
 | D-U-N-S number | free from Dun & Bradstreet for Apple's enrollment | once |
 | Azure Artifact Signing, Basic | about 9.99 USD a month (Microsoft Learn, Read; **Not confirmed**) | monthly |
 | or an OV code-signing certificate with a cloud key | a few hundred USD (CAs' price lists vary; not read for this) | yearly |
-| WiX's Open Source Maintenance Fee | a GitHub sponsorship, if Ariesworx LLC's revenue passes WiX's line | while used |
+| WiX's Open Source Maintenance Fee | a GitHub sponsorship, if WiX's terms apply | while used |
 | A designer for the mark | the maintainer's to set | once |
 | A macOS runner | billed by the minute on a private repository; free for a public one | per release |
 

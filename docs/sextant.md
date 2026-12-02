@@ -208,7 +208,7 @@ even the Go runtime's.
 - It sets no budget and stops no spend. A budget is an alert rule on
   its figures, and a hard stop is set at each model provider (decision
   99).
-- It reads one `ariesd`. Several servers, and a hosted service, come
-  after it is proved against one.
+- It reads one `ariesd`. Several servers come after it is proved
+  against one.
 - It replaces nothing of `aries cost`, which stays exact and on demand;
   Sextant samples.

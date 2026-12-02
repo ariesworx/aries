@@ -287,9 +287,8 @@ the rules that wait on flow). Planned in
 [sextant.md](docs/design/sextant.md#5-slices): flow (X2) and a release
 of its own (X5).
 
-**Bearings**, an orchestrator that runs and supervises many agents on
-top of Aries, is a design only; its stages B0 to B5 are planned in the
-[Bearings plan](docs/design/bearings.md#6-plan).
+**Bearings**, an orchestrator for enterprise use, is developed
+separately.
 
 ## Names
 
@@ -304,7 +303,8 @@ The mark on that theme (Celestial Fix — Airy) lives in
 
 - **Aries** is the coordination server and its client, `ariesd` and
   `aries`.
-- **Bearings** is the orchestrator planned on top of it, a design only.
+- **Bearings** is an orchestrator for enterprise use, developed
+  separately.
 - **Sextant** is observability of the agents' work: metrics,
   monitoring, tracing, and cost and usage reporting, a binary of its own
   in this repository ([decision 98](docs/design/aries.md#14-decisions)).

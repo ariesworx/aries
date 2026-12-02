@@ -25,7 +25,7 @@ Aries already answers each of these, but only when someone asks:
 `digest` (closed, newly ready, due, tokens and cost in a window),
 `ready`, `blocked`, gates and `who`. Nothing turns them into series over
 time that a dashboard draws and an alert watches. That is what a team
-pays for: governance and cost control of agent work (the product goal),
+needs: governance and cost control of agent work (the project's goal),
 not a tracker's request latency.
 
 §16 cannot simply grow to hold this. Its metrics carry no principal,
@@ -210,25 +210,16 @@ departs from §2 and §3:
 
 ## 7. Questions for the maintainer
 
-1. **License and repository.** Aries is AGPL-3.0-only with a CLA that
-   lets Ariesworx LLC license it otherwise (decision 82). Is Sextant
-   (a) in this repository under the AGPL, (b) in this repository under
-   another license, or (c) in a repository of its own, licensed
-   commercially? *Recommended:* (c), if Sextant is what is sold, so that
-   Aries stays a complete open tool and the boundary between them is
-   the public API, which is what v0 already uses. *Answered 19 Oct
-   2026:* (a), in this repository under the AGPL. The CLA still lets
-   Ariesworx LLC license it otherwise. Sextant is a binary of its own,
-   and `aries` links none of it (rule 4).
+1. **License and repository.** Is Sextant in this repository under the
+   AGPL, or in a repository of its own? *Answered 19 Oct 2026:* in this
+   repository under the AGPL (decision 98). Sextant is a binary of its
+   own, and `aries` links none of it (rule 4).
 2. **People.** Should per-person spend exist at all in v0, by name,
    before pseudonyms (X4)? *Recommended:* no. *Answered 19 Oct 2026:*
    no.
-3. **Hosted or self-hosted.** Is the product a binary a customer runs
-   beside `ariesd`, a hosted service that reads many customers' servers,
-   or both? v0 is the binary either way; a hosted service changes what
-   leaves a customer's network, and needs its own design. *Answered 19
-   Oct 2026:* the binary, against one `ariesd`, proved out before it
-   reads several servers or becomes a hosted service.
+3. **One server or several.** Does v0 read one `ariesd` or several?
+   *Answered 19 Oct 2026:* one `ariesd`, proved out before it reads
+   several servers.
 4. **Budgets.** Should a budget per account be data in Aries (so an
    agent can see it, and `start` could warn), or only an alert rule in
    Sextant? *Recommended:* an alert rule in v0; budgets in Aries are a
