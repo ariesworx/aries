@@ -192,7 +192,7 @@ A view of spend, of coordination problems, or of every running
 workflow across teams or servers is not investigated here. Bearings is
 a separately developed enterprise option; it talks to Aries only
 through Aries' public interface (the same ops, event export and
-metrics a client already uses).
+metrics the `aries` client already uses).
 
 Aries already records, per project and per server, the data such a
 consumer would need: token usage and cost, Sextant's metrics, events,
