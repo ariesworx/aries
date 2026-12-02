@@ -227,6 +227,7 @@ development.
 | [Release notes](docs/releases/v0.8.0.md) | What v0.8.0 adds, breaks, removes and supports; [v0.7.0's](docs/releases/v0.7.0.md) are kept beside them |
 | [Changelog](CHANGELOG.md) | One entry per release, newest first, each linking its full notes |
 | [Security model](docs/security-model.md) | Identity, host keys, the database role, untrusted text, releases, CI checks |
+| [Security policy](SECURITY.md) | How to report a vulnerability privately, and which releases get fixes |
 
 **Building Aries**
 
