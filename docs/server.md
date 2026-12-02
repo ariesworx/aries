@@ -1541,9 +1541,9 @@ as long as it is, though the config file still names it
 A server can hold many projects, each in a schema of its own in the one
 database, with its own writer, so a busy project does not queue
 another's writes. They share the one Postgres, the one ariesd and the
-machine. A server used for client work is one of these, set up as
+machine. One person serving several clients' projects sets up one as
 [One person, several clients' projects](#one-person-several-clients-projects)
-says, and it is a different machine from the one you dogfood on. Another schema beside them, the control store, records the
+says. Another schema beside them, the control store, records the
 projects, the principals and their keys, and which principal is a member
 of which project. You opt in: a server with no `control_schema` setting
 is the server of one project it was.

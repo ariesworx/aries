@@ -169,8 +169,8 @@ Evidence is a file, a test or a section. "Searched" names the patterns looked fo
 | One-line install, no sudo; a Docker test server | Built, tested | `install.sh`, `internal/release/install_test.go`; `deploy/docker/smoke.sh` |
 | Migration from one predecessor tool | Built, tested | `internal/bdimport` |
 | Migration from the trackers enterprises run | Absent | |
-| AGPL-3.0-only, with a commercial license beside it | License decided and done; the contributor license agreement the commercial license depends on is not yet in place | `LICENSE`; decision 82 (replacing decision 4) |
-| A vulnerability disclosure policy, a support statement, an SLA | Absent | No `SECURITY.md` at the repository root |
+| AGPL-3.0-only | License decided and done; the contributor license agreement is not yet in place | `LICENSE`; decision 82 (replacing decision 4) |
+| A vulnerability disclosure policy and a statement of supported versions | Absent | No `SECURITY.md` at the repository root |
 
 ## 1. Organizing work
 
@@ -391,11 +391,11 @@ Each needs a minimum sample before it speaks, or it will mislead a small team. T
 |---|---|
 | A security review of their own | Well prepared: a written security model, a recorded internal review, signed releases with provenance, static analysis and vulnerability scanning in CI, a small dependency list. No published disclosure policy (`SECURITY.md`), no software bill of materials |
 | Single sign-on and lifecycle from the directory | No (§4) |
-| An SLA, a recovery time, a support contact | None; pre-1.0 and says so; one maintainer is implied by the release process (inferred) |
+| A recovery time and a contact for problems | None; pre-1.0 and says so; one maintainer is implied by the release process (inferred) |
 | A migration path from their tracker | One predecessor tool only |
 | A way for non-engineers to see it | No |
 | Their operating system and cloud | One distribution; private access built for one cloud |
-| A license | AGPL-3.0-only since 15 Oct 2026 (Apache-2.0 before): an obstacle where procurement bars the AGPL, which the commercial license of decision 82 is there to answer |
+| A license | AGPL-3.0-only since 15 Oct 2026 (Apache-2.0 before): an obstacle where procurement bars the AGPL |
 | Proof of scale | A ten-minute soak with 25 sessions on a laptop |
 
 **Where the design choices help and where they will be the reason for "no".**
@@ -479,18 +479,18 @@ Sizes are rough: **days** (under a week), **weeks** (one to four), **a stage** (
 
 Answered by the maintainer on 19 Oct 2026, each in place, except question 9; decisions 96 to 99 in [aries.md §14](aries.md#14-decisions) record what they settle.
 
-1. **Who is the buyer and who are the readers?** If "team and enterprise" includes managers, product owners and finance, the product needs a view for them; if it means engineering teams inside an enterprise, a static report may be all it ever needs. Decision 12 and the dropped web view assume the second. *Answered 19 Oct 2026:* Engineering teams, with managers, product owners and finance reading through Sextant (sextant.md) and Bearings' UI (bearings.md §3.20).
+1. **Who are the readers?** If "team and enterprise" includes managers, product owners and finance, the product needs a view for them; if it means engineering teams inside an enterprise, a static report may be all it ever needs. Decision 12 and the dropped web view assume the second. *Answered 19 Oct 2026:* Engineering teams, with managers, product owners and finance reading through Sextant (sextant.md) and Bearings' UI (bearings.md §3.20).
 2. **Is SSH-only a principle or a stage?** Decisions 9 and 20 say "for now". Identity federation by certificate (E1) keeps it; sign-on by OpenID Connect, hosted sandboxes and webhooks do not. *Answered 19 Oct 2026:* A stage. HTTPS is the transport (decision 86) and SSH is off by default.
-3. **Is Bearings part of the first product that meets the goal?** Or is the first product Aries with budgets, policy, audit and feedback, coordinating agents that harnesses and people start? *Answered 19 Oct 2026:* No. The first product is Aries with budgets, policy, audit and feedback, coordinating agents that harnesses and people start, with Sextant; Bearings is 1.x, and the client-side dispatcher (dispatcher.md) is an internal, experimental loop until Bearings' B0 replaces it.
+3. **Is Bearings part of the first product that meets the goal?** Or is the first product Aries with budgets, policy, audit and feedback, coordinating agents that harnesses and people start? *Answered 19 Oct 2026:* No. The first product is Aries with budgets, policy, audit and feedback, coordinating agents that harnesses and people start, with Sextant; Bearings, an orchestrator for enterprise use, is developed separately, and the client-side dispatcher (dispatcher.md) is an internal, experimental loop until Bearings' B0 replaces it.
 4. **What is an agent, as an identity?** One per harness process, one per role, one per pool? Who is accountable for it, and whose budget does it draw on? *Answered 19 Oct 2026:* One principal per agent role, owned by a person or a service, with a grant bound to each worker's session: each worker is told apart and accountable by its session, and principals do not pile up, since a principal cannot be removed while its name is in every log (aries.md §15, on removing a principal). Its budget is its owner's. Bearings' question 10 is answered the same way.
 5. **What should happen when a budget is spent?** Refuse the next `start`, park running work for a person, or only alert? Who may raise it? Does a subscription's amortized cost count against it, or only list price? *Answered 19 Oct 2026:* Only alert, for now. The hard stops are set per model provider, and later managed for every provider in one place by Bearings' gateway (bearings.md §8, question 16).
 6. **What does a self-hosted model cost?** Zero, a plan whose fee is the hardware, or compute time at a rate? The answer decides whether "cheaper model" comparisons mean anything. *Answered 19 Oct 2026:* Zero at first. Later, a cost per token from the hardware's depreciation and its power (aries-ntxxdf2f).
 7. **What is the unit above a project?** One server per enterprise with projects as repositories, a team layer between, or several servers? This decides where cross-project reports, shared memory and shared prices live. *Answered 19 Oct 2026:* One organization per server, with projects as its schemas and Bearings in a schema of its own (Bearings decision 31); memory shared across projects is organization memory (aries-iakie56e).
 8. **Is the predecessor tool's feature list still a commitment** (§4, "You asked to port every feature"), now that the goal is stated differently? *Answered 19 Oct 2026:* No. Each remaining feature is built on evidence, and the 1.x epics carried from it (G3, G4, G5, stage 7) are reviewed against the goal to be cut or deferred.
-9. **Must the audit trail satisfy a named standard?** That decides how much of E5 is needed and whether the database's own history can be called an audit trail at all. *Answered 19 Oct 2026:* Not yet; to be answered later. FedRAMP is the target (supply-chain.md §11, question 7), whose audit controls are NIST SP 800-53's, and Bearings' question 23, answered provisionally with a hash chain and signed checkpoints, covers tamper evidence.
+9. **Must the audit trail satisfy a named standard?** That decides how much of E5 is needed and whether the database's own history can be called an audit trail at all. *Answered 19 Oct 2026:* Not yet; to be answered later. FedRAMP is the target (supply-chain.md §11, question 7), whose audit controls are NIST SP 800-53's, and tamper evidence is developed separately, outside this repository.
 10. **Is a person's name in the event log forever acceptable** to the first enterprise that would run this? If not, §15.6 depth 2 should be built before data accumulates under real names. *Answered 19 Oct 2026:* No. Build pseudonyms before v1.0.0 (aries.md §15.6, depth 2; aries-k723g26u).
 11. **Is the relational fallback still on the table?** If an enterprise's platform team refuses to run Dolt, is there an answer, and should the store interface be kept honest by a test against a second database? *Answered 19 Oct 2026:* It became the store: Postgres replaced Dolt (decision 79).
-12. **Who operates and supports it?** Self-hosted only, or also offered as a service? An SLA needs an answer to this before E10 is sized. *Answered 19 Oct 2026:* Self-hosted first: an organization installs it under its own authorization, and the project supplies the evidence (supply-chain.md §11, question 7). A hosted service, with an authorization of the project's own, comes later.
+12. **Who operates it?** This decides how E10 is sized. *Answered 19 Oct 2026:* Self-hosted: an organization installs it under its own authorization, and the project supplies the evidence (supply-chain.md §11, question 7).
 
 ## What was not reviewed, and confidence
 

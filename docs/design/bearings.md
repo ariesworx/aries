@@ -554,7 +554,7 @@ thresholds under which Bearings refuses to apply a promotion.
 definitions, deploy files, `go.mod` and its like, and the policy files,
 a change to which parks for a person; required checks run from `main`'s
 workflow definitions, not the branch's (the host's setting, which
-Bearings verifies at policy apply and the compliance report shows);
+Bearings verifies at policy apply and the audit trail records);
 "weakens a test" defined deterministically as the test count or the
 coverage of changed packages falling; a policy statement that **a merge
 to `main` does not deploy**, or a `ci` deploy gate a person or policy
@@ -846,7 +846,7 @@ downward; decisions belong to them alone, membership only reads
 Separation among people (§8 Q15): recommended as a policy rule at the
 organization only, that a `budget_owner` who extended an envelope is not
 the sole decider of a budget escalation it funds; advisory below, shown
-by the compliance report.
+in the audit trail.
 
 **Tiers, and the confirmation the model cannot complete** (finding 1).
 
@@ -975,7 +975,7 @@ with §3.18's tiers for a browser (a click; a dialog and fresh sign-in).
 First for what a chat client renders badly: live boards (project,
 portfolio, organization); spend, burn and forecast against envelopes;
 reallocations with reasons; breakers and pauses; policy versions and
-diffs; the audit trail, compliance reports and exceptions; review after
+diffs; the audit trail and exceptions; review after
 the fact with a change's diff before a rollback; the confirmation page;
 the secret input for a provider key (§3.24). No form for day-to-day work
 on individual issues (decision 27). Served to leads, budget owners,
@@ -1070,10 +1070,9 @@ enterprise review §4 it closes. Revised after review round 1 (findings
 | Hard limits (§3.16) | ariesd by scope and role; Bearings by holding no credential | The same, and the autonomy window's bound |
 | The audit trail with the surface (§3.16, §3.17) | Every event: principal, session, surface, policy commit, proposal id | "Reading the log beyond one issue; the access log: absent" |
 | `aries audit SCOPE --since --until [--actor] [--surface] [--kind] [--export jsonl]`, `--head`; the leads' `audit` | A read across the logs the caller may read; export | "Exporting the audit trail: designed in part" |
-| Tamper evidence (finding 17) | Each event carries the hash of its predecessor over a **canonical encoding** (the event's columns in a fixed order, JSON with sorted keys, no whitespace, RFC 8785); `aries audit --head` returns a **signed checkpoint** (the head hash, the count, store time) for an external verifier to pull, so ariesd makes no outbound call; a verifier for exported JSONL ships with `aries` | "Tamper evidence: absent" |
+| Tamper evidence and compliance reports (finding 17) | Developed separately, outside this repository; they read the export above | "Tamper evidence: absent"; "Show us the audit log for last quarter" |
 | The audit stream (finding 18) | Stays decision 30's: access changes, plus **ids-only** lines for control acts (pause, level, envelope, escalation decided, policy applied); no `reason` text; every new event name registered in `internal/logs` and kept from 1.0 (decision 88) | A SIEM reads control acts as it reads access changes |
-| Compliance reports (`aries report compliance SCOPE PERIOD`, the leads' `report`, the UI) | From the logs: what ran under which policy commit; overrides, who and why; escalations, decisions, time to decision, fallbacks applied; breaker trips; rollbacks; separation-of-duties checks per merge; where one person held two roles; analysis history | "Show us the audit log for last quarter" |
-| Retention (finding 16) | Structural policy; periods never shorter than the compliance period or the idempotency and conflict windows; pruning only behind a signed checkpoint that records the head hash, as bookkeeping with one `retention.prune` event of counts; transcripts and Bearings' own rows under the same rule in the Bearings schema | "Retention, deletion, erasure: absent" (deletion of a project or person stays hard limit 6, a person's act) |
+| Retention (finding 16) | Structural policy; periods never shorter than the compliance period or the idempotency and conflict windows; pruning recorded as bookkeeping with one `retention.prune` event of counts; transcripts and Bearings' own rows under the same rule in the Bearings schema | "Retention, deletion, erasure: absent" (deletion of a project or person stays hard limit 6, a person's act) |
 | The analysis setting (§3.17) | Structural policy, audited | Notice and works-agreement obligations (aries.md §17.7) |
 
 Erasure, residency and encryption at rest stay where aries.md §17.7 and
@@ -1169,7 +1168,7 @@ decision 31). Nothing here is written into aries.md.
 | Policy in force (§3.18) | `policy.apply` and `policy.cosign` (scope `policy`): commit, tree hash, approvers, and the levels, bounds, envelopes and hard limits by scope; ariesd validates monotonicity and the second signer; every event records the commit |
 | Envelopes at `start` (§3.22) | Enterprise review E3 as designed there, read from `policy.apply` and `budget.adjust`; `usage.source` set from the reporting scope; gateway usage keyed apart from client reports, batched |
 | Outcome ops (§3.16) | `merge.intent`, `rollback` (scope `merge`); `landed` as G1 has it |
-| Audit (§3.21) | `audit` read across logs by time, actor, surface, kind; `prev_hash` over the canonical encoding; `audit --head` signed checkpoints; retention pruning behind a checkpoint |
+| Audit (§3.21) | `audit` read across logs by time, actor, surface, kind, with an export; retention pruning as a counted event |
 | Time (§3.18) | Every window that authorizes an act checked on `wtx.now` and the grant's `auth_time` |
 | Names (§3.17) | `provider_key.*` for key metadata events if the metadata is ever mirrored; the ops are Bearings' (`bearings keys`), and `keys`/`key.add` stay the SSH keys' |
 
@@ -1450,7 +1449,7 @@ MCP with reads and the pause, then the machinery, then control, then D.
 | M1 | Tier 2: opaque confirmations completed on a re-authenticated surface, `resume`, `rollback`, `level`, `budget_adjust`, `decide`, `proposal_decide`, `intent`, `prioritize`, `reallocate`, `provider_keys` by path, `policy_draft` as a bot naming the lead; `aries confirm` (§3.18, §3.19) | A3, D0 | A tier-2 call from the assistant changes nothing; an `aries confirm` without a fresh sign-in is refused by ariesd; the completed act applies once, as the same person |
 | U0 | The web UI for seeing: BFF sign-in, sessions, live boards by SSE, exceptions, audit, policy diffs, the confirmation page; the `web` build tag and the gate's step; the CSP and `npm ci` verifications (§3.20) | M0 | A board follows the log with no polling; CSP, CSRF and `safetext` by test; the release carries the assets and `go build` without Node passes |
 | U1 | Controls in the UI, tier 1 then tier 2 with the fresh sign-in: pause, decide, proposals, intent, priorities, reallocate, level, budgets, rollback with the diff, the secret input, policy drafts | M1, U0 | The same control API; the record shows surface `web`; a tier-2 click without a fresh sign-in is refused |
-| U2 | Governance and budget views: envelopes, burn, forecast, reallocations with reasons, compliance reports, retention, transcripts for auditors (§3.21, §3.22) | A4, U0 | The compliance report for a period reconstructs every escalation, override, trip and rollback from the logs alone; a verifier checks an export against a checkpoint |
+| U2 | Governance and budget views: envelopes, burn, forecast, reallocations with reasons, retention, transcripts for auditors (§3.21, §3.22) | A4, U0 | Every escalation, override, trip and rollback in a period is read back from the logs alone |
 | D1 | Level C class by class by policy pull request citing W1's statistics; dynamic reallocation (§3.22) | D0, K1 | Applied proposals are reverted by one command each; a class past the revert threshold is demoted |
 | D2 | Level D in one project an organization chooses: planning agents, `review` gates, merges to `main` after verification, discovered work within policy, the D preconditions (§3.5, §3.13, §3.16) | D1, M1 | A week with no person acting during execution: every merge verified and reversible, every escalation answered or held, spend inside the envelope, the compliance report complete |
 
@@ -1494,7 +1493,7 @@ row says what the design makes of them.
 | 25 | "We want to enable bearings to run projects and portfolios with minimal human involvement during execution. We want to create a true dark factory for organizations." People set intent and policy and handle exceptions; during execution Bearings and the wingman act within policy, up to merging to `main` after verification. Levels A to D; promotion measured; the machinery of §3.16. Narrows decisions 2, 8, 9, 10, 11, 17, 18 and 19 (table below); principle 5 and §3.5 amended. The figure for Aries's part: "aries helps them find their way in the dark." |
 | 26 | "We would want to expose bearings to its human leads primarily through an MCP." A leads' MCP server, separate from `aries mcp`, over HTTPS with OAuth, acting as the signed-in lead by token exchange, tiered so that a steered assistant cannot take a high-impact act without the person's re-authenticated confirmation (§3.19). *Cost the review found (§8 Q2, Q3): connectors make the control plane internet-facing, and shell-capable clients cannot use tier 2 yet.* |
 | 27 | "I would not want a team of developers or product managers to engage in click-ops with the bearings UI for day-to-day operations and work." Read, after decision 29, in its narrower sense: no forms in the UI for the daily work on individual issues; execution is Bearings' and the wingman's; control of Bearings is a lead's, on both surfaces (§3.18, §3.20). |
-| 28 | "The webUI and bearings must also provide governance and budget management." Governance: policy as code with its review trail, separation of duties with split custody, hard limits, the audit trail with the surface, tamper evidence, compliance reports, retention, the analysis setting (§3.21). Budgets: hierarchical envelopes enforced by governor, gateway and ariesd, the spent-envelope action as a setting, reallocation within an envelope as events, a generic cost intake, forecasts, cost per outcome; envelopes optional except in dark-factory mode (§3.22). |
+| 28 | "The webUI and bearings must also provide governance and budget management." Governance: policy as code with its review trail, separation of duties with split custody, hard limits, the audit trail with the surface, retention, the analysis setting (§3.21). Budgets: hierarchical envelopes enforced by governor, gateway and ariesd, the spent-envelope action as a setting, reallocation within an envelope as events, a generic cost intake, forecasts, cost per outcome; envelopes optional except in dark-factory mode (§3.22). |
 | 29 | "I would prefer to give human leads the option to control, authenticated and authorized of course, the ability to control bearings through the MCP and UI in that order of preference." One Go control API behind both surfaces; control roles `lead`, `budget_owner`, `policy_owner`, `auditor`; operational controls direct as events, structural policy by a pull request a bot opens naming the lead; confirmation tiers on both surfaces (§3.18). Supersedes the observe-only reading of decision 27. |
 | 30 | A requirement, not yet a decision: "Are we able to do AI API key management in bearings so we can ensure we use the right models and allocate the correct costs?" Answered with custody in a secret store by reference, in a gateway process of its own, and a model gateway that mints lease-bound session tokens, checks every call against the allowlist, meters it and enforces envelopes mid-session (§3.24); §3.7.2 amended. The decision is §8 Q16. |
 
@@ -1609,9 +1608,8 @@ accepted. Question 20 had no recommendation and stays open.
 22. **Are budgets optional?** Recommended: envelopes optional, the
     accounting not, an envelope at every level a condition of
     dark-factory mode (§3.22). *Provisional, 19 Oct 2026:* as recommended. With hard stops at the providers (question 16), an envelope pauses and alerts rather than being the only stop.
-23. **Tamper evidence:** a hash chain with signed checkpoints an external
-    verifier pulls (§3.21), or Postgres's own means? Recommended: the
-    chain. *Provisional, 19 Oct 2026:* the chain. It covers tamper evidence for the enterprise review's question 9, which is otherwise left open.
+23. **Tamper evidence.** Developed separately, outside this repository
+    (§3.21).
 24. **The wingman as Go with structured judgments** (§3.17), not a
     harness session with tools? Recommended: Go; a harness session would
     give the most privileged host a shell and the largest injection
