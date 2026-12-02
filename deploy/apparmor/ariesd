@@ -169,6 +169,9 @@ profile ariesd-serve flags=(attach_disconnected) {
   # that rule does not match.
   signal peer=@{profile_name}//&unconfined,
 
+  # ariesd reads its own AppArmor label at start, so that a refused
+  # provider file can say which profile refused it (internal/server/apparmor.go).
+  owner @{PROC}/@{pid}/attr/apparmor/current r,
   owner @{PROC}/@{pid}/cgroup r,
   owner @{PROC}/@{pid}/mountinfo r,
   @{sys}/fs/cgroup/** r,
