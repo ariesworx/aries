@@ -1001,7 +1001,9 @@ install_ariesd() {
 	fi
 	ensure_dir /opt/aries/bin aries aries 755
 	if [ -x /opt/aries/bin/ariesd ]; then
-		ok "$(/opt/aries/bin/ariesd version 2>&1 | head -n 1) in /opt/aries/bin (ariesd upgrade replaces it)"
+		# As aries, never as root: aries may replace this file (ariesd upgrade
+		# does), so root must not run it.
+		ok "$( (cd "$home" && sudo -u aries -H /opt/aries/bin/ariesd version 2>&1) | head -n 1) in /opt/aries/bin (ariesd upgrade replaces it)"
 	else
 		run_installer aries "$home" --server --dir /opt/aries/bin
 	fi
