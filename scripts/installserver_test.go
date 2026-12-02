@@ -517,6 +517,24 @@ func TestAppArmorProfilesInstalledAndParsed(t *testing.T) {
 	}
 }
 
+// TestAriesdServeReadsItsAppArmorLabel holds the ariesd-serve profile to
+// the read appArmorProfile makes at every start. Without the rule the
+// kernel denies it, the process thinks it is unconfined, and a refused
+// provider file never names the profile (p5-machine run 46916055175).
+func TestAriesdServeReadsItsAppArmorLabel(t *testing.T) {
+	t.Parallel()
+	src := read(t, "deploy/apparmor/ariesd")
+	i := strings.Index(src, "profile ariesd-serve")
+	j := strings.Index(src, "profile ariesd-admin")
+	if i < 0 || j < i {
+		t.Fatal("deploy/apparmor/ariesd has no ariesd-serve profile before ariesd-admin")
+	}
+	const rule = "owner @{PROC}/@{pid}/attr/apparmor/current r,"
+	if !strings.Contains(src[i:j], rule) {
+		t.Errorf("ariesd-serve has no %q; without it the kernel denies the read at start", rule)
+	}
+}
+
 // scriptUbuntuVersions returns the Ubuntu releases the installer accepts,
 // from its ubuntu_versions line.
 func scriptUbuntuVersions(t *testing.T) []string {
