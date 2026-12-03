@@ -178,9 +178,28 @@ func TestExportedLogsCarryNoText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, man, lines := soakedLog(t, tc.cfg)
 			recs := man.Logs()
-			// The same records: one for each line of the journal.
-			if len(recs) != len(lines) || len(recs) < 100 {
-				t.Fatalf("%d records exported for %d lines of the journal, want one each", len(recs), len(lines))
+			// The journal warns once when it has no stand-in key. That
+			// line is written to stderr only: the export tap sees the
+			// records the calls logged, not the warning.
+			var journal []jsonLine
+			warns := 0
+			for _, l := range lines {
+				if l.str(logs.KeyEvent) == string(logs.TelemetryKeyUnavailable) {
+					warns++
+					continue
+				}
+				journal = append(journal, l)
+			}
+			wantWarn := 1
+			if tc.who == "p_" {
+				wantWarn = 0
+			}
+			if warns != wantWarn {
+				t.Fatalf("%d stand-in-key warnings, want %d", warns, wantWarn)
+			}
+			// The same records: one for each line of the journal, apart from that warning.
+			if len(recs) != len(journal) || len(recs) < 100 {
+				t.Fatalf("%d records exported for %d lines of the journal, want one each", len(recs), len(journal))
 			}
 			events, withWho := map[string]int{}, 0
 			for _, r := range recs {
