@@ -383,6 +383,9 @@ func (c *Control) RememberOrg(ctx context.Context, actor Actor, in NewOrgMemory)
 	}
 	var out OrgMemory
 	err := c.write(ctx, actor, func(w *cwtx) error {
+		if err := w.allowOrg(ctx, opOrgMemory, OrgWrite); err != nil {
+			return err
+		}
 		if done, err := replayOrg(ctx, w.wtx, in.IdempotencyKey, "org.remember", orgRememberArgs{
 			Key: in.Key, Body: in.Body, Kind: in.Kind, Tags: in.Tags, Pinned: in.Pinned, Rev: in.Rev,
 		}, in.Key, &out); done || err != nil {
@@ -614,6 +617,9 @@ func (c *Control) ForgetOrg(ctx context.Context, actor Actor, key string, rev Re
 	}
 	var out OrgMemory
 	err := c.write(ctx, actor, func(w *cwtx) error {
+		if err := w.allowOrg(ctx, opOrgMemory, OrgWrite); err != nil {
+			return err
+		}
 		if done, err := replayOrg(ctx, w.wtx, idem, "org.forget", orgForgetArgs{key, rev}, key, &out); done || err != nil {
 			return err
 		}
@@ -661,6 +667,9 @@ func (c *Control) PinOrg(ctx context.Context, actor Actor, key string, pinned bo
 	}
 	var out OrgMemory
 	err := c.write(ctx, actor, func(w *cwtx) error {
+		if err := w.allowOrg(ctx, opOrgMemory, OrgWrite); err != nil {
+			return err
+		}
 		cur, found, err := loadOrgMemory(ctx, w.tx, key)
 		switch {
 		case err != nil:

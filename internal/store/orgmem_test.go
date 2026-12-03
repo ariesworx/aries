@@ -12,8 +12,25 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/secretscan"
 )
+
+// The organization-memory mechanics run as server admins at a terminal:
+// a write is a person's, from the session cli.
+var (
+	orgAlice = Actor{Principal: "alice", Session: proto.CLISession, Machine: "laptop-a"}
+	orgBob   = Actor{Principal: "bob", Session: proto.CLISession, Machine: "laptop-b"}
+	orgCarol = Actor{Principal: "carol", Session: proto.CLISession, Machine: "laptop-c"}
+)
+
+func openOrgStore(t *testing.T, opts ControlOptions) *Control {
+	t.Helper()
+	if opts.Admins == nil {
+		opts.Admins = []string{"alice", "bob", "carol", "dana", "sam"}
+	}
+	return openControl(t, newDSN(t), opts)
+}
 
 // TestScopeKey is the pure check of the one server-wide key (design,
 // organization-memory.md §2, §7). It takes no database.
@@ -244,7 +261,7 @@ func orgEqual(a, b OrgMemory) bool {
 func clockOrg(t *testing.T) (*Control, *clock) {
 	t.Helper()
 	clk := &clock{t: time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)}
-	return openControl(t, newDSN(t), ControlOptions{Now: clk.now}), clk
+	return openOrgStore(t, ControlOptions{Now: clk.now}), clk
 }
 
 // A remember creates one note at rev 1, authored by the actor, and an
@@ -252,7 +269,7 @@ func clockOrg(t *testing.T) (*Control, *clock) {
 func TestRememberOrgCreates(t *testing.T) {
 	t.Parallel()
 	c, clk := clockOrg(t)
-	m := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "deploy.window", Body: "Deploys go out on weekday mornings.",
+	m := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "deploy.window", Body: "Deploys go out on weekday mornings.",
 		Tags: ptr([]string{"ops", "deploy", "ops"})})
 	want := OrgMemory{ID: m.ID, Scope: ServerScope(), Key: "deploy.window", Body: "Deploys go out on weekday mornings.",
 		Tags: []string{"deploy", "ops"}, Kind: OrgMemoryNote, Author: "alice", UpdatedBy: "alice",
@@ -264,7 +281,7 @@ func TestRememberOrgCreates(t *testing.T) {
 	if err != nil || more != 0 || len(got) != 1 || !orgEqual(got[0], want) {
 		t.Fatalf("RecallOrg by key = %+v, more %d, %v; want %+v", got, more, err, want)
 	}
-	other := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "Deploy.window", Body: "other case"})
+	other := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "Deploy.window", Body: "other case"})
 	if other.ID == m.ID || other.Rev != 1 {
 		t.Fatalf("a key that differs by case = %+v, want a second record", other)
 	}
@@ -307,15 +324,15 @@ func TestRememberOrgReplace(t *testing.T) {
 	t.Parallel()
 	c, clk := clockOrg(t)
 	ctx := t.Context()
-	m := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "k", Body: "one", Tags: ptr([]string{"ops"}), Pinned: ptr(true)})
+	m := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "k", Body: "one", Tags: ptr([]string{"ops"}), Pinned: ptr(true)})
 	clk.add(time.Hour)
-	got := mustRememberOrg(t, c, bob, NewOrgMemory{Key: "k", Body: "two", Rev: m.Rev})
+	got := mustRememberOrg(t, c, orgBob, NewOrgMemory{Key: "k", Body: "two", Rev: m.Rev})
 	if got.Body != "two" || !slices.Equal(got.Tags, []string{"ops"}) || !got.Pinned || got.Rev != 2 ||
 		got.UpdatedBy != "bob" || got.Author != "alice" || !got.UpdatedAt.Equal(clk.now()) || got.Kind != OrgMemoryNote {
 		t.Errorf("replace of the body = %+v, want body two, tags and pin kept, rev 2 by bob at %v", got, clk.now())
 	}
 	clk.add(time.Hour)
-	pinned := mustRememberOrg(t, c, bob, NewOrgMemory{Key: "k", Body: "two", Pinned: ptr(false), Rev: got.Rev})
+	pinned := mustRememberOrg(t, c, orgBob, NewOrgMemory{Key: "k", Body: "two", Pinned: ptr(false), Rev: got.Rev})
 	if pinned.Pinned || pinned.Rev != 3 || !pinned.UpdatedAt.Equal(got.UpdatedAt) {
 		t.Errorf("unpin through remember = %+v, want rev 3 with updated_at %v", pinned, got.UpdatedAt)
 	}
@@ -324,16 +341,16 @@ func TestRememberOrgReplace(t *testing.T) {
 		t.Fatalf("events = %+v, %v; want the pin-only replace recorded as memory.unpin", evs, err)
 	}
 	seq := controlSeq(t, c)
-	same, err := c.RememberOrg(ctx, bob, NewOrgMemory{Key: "k", Body: "two", Rev: pinned.Rev})
+	same, err := c.RememberOrg(ctx, orgBob, NewOrgMemory{Key: "k", Body: "two", Rev: pinned.Rev})
 	if err != nil || same.Rev != pinned.Rev || controlSeq(t, c) != seq {
 		t.Errorf("RememberOrg of what is stored = %+v, %v; want rev %d and no event", same, err, pinned.Rev)
 	}
-	_, err = c.RememberOrg(ctx, bob, NewOrgMemory{Key: "k", Body: "three", Rev: 1})
+	_, err = c.RememberOrg(ctx, orgBob, NewOrgMemory{Key: "k", Body: "three", Rev: 1})
 	var ce *OrgMemoryConflictError
 	if !errors.As(err, &ce) || !errors.Is(err, ErrConflict) || ce.Current != pinned.Rev || ce.By != "bob" || ce.Rev != 1 {
 		t.Errorf("stale rev = %v, want a conflict at rev %d by bob", err, pinned.Rev)
 	}
-	_, err = c.RememberOrg(ctx, bob, NewOrgMemory{Key: "k", Body: "again"})
+	_, err = c.RememberOrg(ctx, orgBob, NewOrgMemory{Key: "k", Body: "again"})
 	if !errors.As(err, &ce) || ce.Rev != 0 || ce.Current != pinned.Rev {
 		t.Errorf("rev 0 on a live key = %v, want a conflict naming rev %d", err, pinned.Rev)
 	}
@@ -346,9 +363,9 @@ func TestOrgMemoryTombstoneAndRevive(t *testing.T) {
 	t.Parallel()
 	c, clk := clockOrg(t)
 	ctx := t.Context()
-	m := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "k", Body: "one", Tags: ptr([]string{"ops"}), Pinned: ptr(true)})
+	m := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "k", Body: "one", Tags: ptr([]string{"ops"}), Pinned: ptr(true)})
 	clk.add(time.Minute)
-	gone, err := c.ForgetOrg(ctx, bob, "k", m.Rev, "")
+	gone, err := c.ForgetOrg(ctx, orgBob, "k", m.Rev, "")
 	if err != nil || gone.ID != m.ID || gone.Rev != 2 || gone.Body != "one" || gone.UpdatedBy != "bob" {
 		t.Fatalf("ForgetOrg = %+v, %v; want the memory as it was, at rev 2 by bob", gone, err)
 	}
@@ -369,16 +386,16 @@ func TestOrgMemoryTombstoneAndRevive(t *testing.T) {
 	if err := after.unmarshal(evs[1].After); err != nil || after.Body != "" || after.Pinned || len(after.Tags) != 0 || after.Rev != 2 || after.Key != "k" {
 		t.Errorf("forget after = %+v, %v; want an empty body at rev 2", after, err)
 	}
-	_, err = c.ForgetOrg(ctx, bob, "k", 0, "")
+	_, err = c.ForgetOrg(ctx, orgBob, "k", 0, "")
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("ForgetOrg of a tombstone = %v, want ErrNotFound", err)
 	}
-	_, err = c.PinOrg(ctx, bob, "k", true)
+	_, err = c.PinOrg(ctx, orgBob, "k", true)
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("PinOrg of a tombstone = %v, want ErrNotFound", err)
 	}
 	clk.add(time.Minute)
-	back := mustRememberOrg(t, c, carolActor, NewOrgMemory{Key: "k", Body: "revived"})
+	back := mustRememberOrg(t, c, orgCarol, NewOrgMemory{Key: "k", Body: "revived"})
 	if back.ID != m.ID || back.Rev != 3 || back.Author != "carol" || back.UpdatedBy != "carol" ||
 		!back.CreatedAt.Equal(clk.now()) || back.Kind != OrgMemoryNote || back.Pinned || len(back.Tags) != 0 {
 		t.Errorf("revive = %+v, want id %s at rev 3 by carol, unpinned, with no tags", back, m.ID)
@@ -394,7 +411,7 @@ func TestOrgMemoryTombstoneAndRevive(t *testing.T) {
 // refused, and replacing one is still allowed.
 func TestOrgMemoryCap(t *testing.T) {
 	t.Parallel()
-	c := openControl(t, newDSN(t), ControlOptions{Limits: ControlLimits{OrgMemories: 3}})
+	c := openOrgStore(t, ControlOptions{Limits: ControlLimits{OrgMemories: 3}})
 	ctx := t.Context()
 	rows := func(key string) int {
 		t.Helper()
@@ -405,35 +422,35 @@ func TestOrgMemoryCap(t *testing.T) {
 		return n
 	}
 	for _, k := range []string{"a", "b", "c"} {
-		mustRememberOrg(t, c, alice, NewOrgMemory{Key: k, Body: "x"})
+		mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: k, Body: "x"})
 	}
-	if _, err := c.RememberOrg(ctx, alice, NewOrgMemory{Key: "d", Body: "x"}); !errors.As(err, new(*OrgMemoryLimitError)) || !errors.Is(err, ErrInvalid) {
+	if _, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "d", Body: "x"}); !errors.As(err, new(*OrgMemoryLimitError)) || !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a live key past the cap = %v, want OrgMemoryLimitError", err)
 	}
 	var le *OrgMemoryLimitError
-	_, err := c.RememberOrg(ctx, alice, NewOrgMemory{Key: "d", Body: "x"})
+	_, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "d", Body: "x"})
 	if !errors.As(err, &le) || le.Principal != "alice" || le.Max != 3 || strings.Contains(err.Error(), " d") {
 		t.Errorf("cap error = %v, want alice at 3 and no key in the text", err)
 	}
 	for _, k := range []string{"a", "b"} {
-		if _, err := c.ForgetOrg(ctx, alice, k, 0, ""); err != nil {
+		if _, err := c.ForgetOrg(ctx, orgAlice, k, 0, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	mustRememberOrg(t, c, alice, NewOrgMemory{Key: "d", Body: "x"})
+	mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "d", Body: "x"})
 	if rows("a") != 0 || rows("b") != 1 {
 		t.Errorf("after a new key at the cap: %d rows for a, %d for b; want the oldest tombstone, a, deleted", rows("a"), rows("b"))
 	}
-	b := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "b", Body: "back"})
+	b := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "b", Body: "back"})
 	if b.Rev != 3 || b.ID == "" {
 		t.Errorf("revived b = %+v, want rev 3", b)
 	}
-	if _, err := c.RememberOrg(ctx, alice, NewOrgMemory{Key: "c", Body: "replaced", Rev: 1}); err != nil {
+	if _, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "c", Body: "replaced", Rev: 1}); err != nil {
 		t.Errorf("replacing a live key at the cap: %v, want it allowed", err)
 	}
 	// Bob's memories are his own cap. The key is the scope's, so this one
 	// is not alice's "a".
-	if _, err := c.RememberOrg(ctx, bob, NewOrgMemory{Key: "bob", Body: "bob"}); err != nil {
+	if _, err := c.RememberOrg(ctx, orgBob, NewOrgMemory{Key: "bob", Body: "bob"}); err != nil {
 		t.Errorf("bob's first memory at alice's cap: %v", err)
 	}
 }
@@ -443,7 +460,7 @@ func TestOrgMemoryCap(t *testing.T) {
 // size is invalid. The project store refuses scope server and writes no row.
 func TestOrgMemoryRefuses(t *testing.T) {
 	t.Parallel()
-	c := openControl(t, newDSN(t), ControlOptions{})
+	c := openOrgStore(t, ControlOptions{})
 	ctx := t.Context()
 	secret := "AKIA" + "FAKEFAKEFAKEFAKE"
 	for _, tc := range []struct {
@@ -457,7 +474,7 @@ func TestOrgMemoryRefuses(t *testing.T) {
 		{"tag", NewOrgMemory{Key: "aws", Body: "x", Tags: ptr([]string{secret})}, "tag", secretscan.KindAWSAccessKey},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := c.RememberOrg(ctx, alice, tc.in)
+			_, err := c.RememberOrg(ctx, orgAlice, tc.in)
 			var se *SecretError
 			if !errors.Is(err, ErrInvalid) || !errors.As(err, &se) || se.Field != tc.field || se.Kind != tc.kind {
 				t.Fatalf("RememberOrg = %v, want a SecretError for %s %s", err, tc.field, tc.kind)
@@ -471,19 +488,19 @@ func TestOrgMemoryRefuses(t *testing.T) {
 		t.Error("a refused remember left a row")
 	}
 	for _, kind := range []OrgMemoryKind{"lesson", "Note", "policy"} {
-		_, err := c.RememberOrg(ctx, alice, NewOrgMemory{Key: "k", Body: "x", Kind: kind})
+		_, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "k", Body: "x", Kind: kind})
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "note") {
 			t.Errorf("kind %q = %v, want ErrInvalid naming note", kind, err)
 		}
 	}
-	small := openControl(t, newDSN(t), ControlOptions{MemoryLimits: Limits{MemoryBody: 8}})
-	if _, err := small.RememberOrg(ctx, alice, NewOrgMemory{Key: "k", Body: "0123456789"}); !errors.Is(err, ErrInvalid) {
+	small := openOrgStore(t, ControlOptions{MemoryLimits: Limits{MemoryBody: 8}})
+	if _, err := small.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "k", Body: "0123456789"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a body past memory_body_bytes = %v, want ErrInvalid", err)
 	}
-	if _, err := c.RememberOrg(ctx, alice, NewOrgMemory{Scope: ScopeKey{Kind: "project"}, Key: "k", Body: "x"}); !errors.Is(err, ErrInvalid) {
+	if _, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Scope: ScopeKey{Kind: "project"}, Key: "k", Body: "x"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("scope project = %v, want ErrInvalid", err)
 	}
-	if _, err := c.RememberOrg(ctx, alice, NewOrgMemory{Key: "k", Body: "short"}); err != nil {
+	if _, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "k", Body: "short"}); err != nil {
 		t.Errorf("a short note = %v", err)
 	}
 
@@ -492,7 +509,7 @@ func TestOrgMemoryRefuses(t *testing.T) {
 	if err := s.r.QueryRowContext(ctx, `SELECT COUNT(*) FROM memories`).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Remember(ctx, alice, NewMemory{Scope: "server", Key: "k", Body: "x"}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Remember(ctx, orgAlice, NewMemory{Scope: "server", Key: "k", Body: "x"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("Store.Remember scope server = %v, want ErrInvalid", err)
 	}
 	var after int
@@ -508,32 +525,32 @@ func TestOrgMemoryRefuses(t *testing.T) {
 // the first id and rev and writes nothing.
 func TestOrgMemoryIdempotency(t *testing.T) {
 	t.Parallel()
-	c := openControl(t, newDSN(t), ControlOptions{})
+	c := openOrgStore(t, ControlOptions{})
 	ctx := t.Context()
 	in := NewOrgMemory{Key: "k", Body: "b", IdempotencyKey: "mcp-1"}
-	first := mustRememberOrg(t, c, alice, in)
+	first := mustRememberOrg(t, c, orgAlice, in)
 	seq := controlSeq(t, c)
-	again, err := c.RememberOrg(ctx, alice, in)
+	again, err := c.RememberOrg(ctx, orgAlice, in)
 	want := OrgMemory{ID: first.ID, Scope: ServerScope(), Key: "k", Rev: first.Rev}
 	if err != nil || !orgEqual(again, want) || controlSeq(t, c) != seq {
 		t.Fatalf("a repeated remember = %+v, %v; want %+v and nothing written", again, err, want)
 	}
 	var ie *IdemError
-	if _, err := c.RememberOrg(ctx, alice, NewOrgMemory{Key: "k2", Body: "b", IdempotencyKey: "mcp-1"}); !errors.As(err, &ie) {
+	if _, err := c.RememberOrg(ctx, orgAlice, NewOrgMemory{Key: "k2", Body: "b", IdempotencyKey: "mcp-1"}); !errors.As(err, &ie) {
 		t.Errorf("the key reused for another remember = %v, want an IdemError", err)
 	}
 	same := NewOrgMemory{Key: "k", Body: "b", Rev: first.Rev, IdempotencyKey: "mcp-3"}
 	for range 2 {
-		got, err := c.RememberOrg(ctx, alice, same)
+		got, err := c.RememberOrg(ctx, orgAlice, same)
 		if err != nil || got.Rev != first.Rev || controlSeq(t, c) != seq {
 			t.Fatalf("RememberOrg of what is stored = rev %d, %v; want rev %d and nothing written", got.Rev, err, first.Rev)
 		}
 	}
-	gone, err := c.ForgetOrg(ctx, alice, "k", 0, "mcp-2")
+	gone, err := c.ForgetOrg(ctx, orgAlice, "k", 0, "mcp-2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := c.ForgetOrg(ctx, alice, "k", 0, "mcp-2"); err != nil || again.ID != gone.ID || again.Rev != gone.Rev || again.Body != "" {
+	if again, err := c.ForgetOrg(ctx, orgAlice, "k", 0, "mcp-2"); err != nil || again.ID != gone.ID || again.Rev != gone.Rev || again.Body != "" {
 		t.Errorf("a repeated forget = %+v, %v; want id %s rev %d and no body", again, err, gone.ID, gone.Rev)
 	}
 	if controlSeq(t, c) == seq {
@@ -547,14 +564,14 @@ func TestOrgMemoryClockAndRecall(t *testing.T) {
 	t.Parallel()
 	c, clk := clockOrg(t)
 	ctx := t.Context()
-	old := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "old", Body: "first"})
+	old := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "old", Body: "first"})
 	if !old.CreatedAt.Equal(clk.now()) || !old.UpdatedAt.Equal(clk.now()) {
 		t.Fatalf("created at %v, want the clock %v", old.CreatedAt, clk.now())
 	}
 	clk.add(time.Hour)
-	newer := mustRememberOrg(t, c, alice, NewOrgMemory{Key: "new", Body: "second"})
+	newer := mustRememberOrg(t, c, orgAlice, NewOrgMemory{Key: "new", Body: "second"})
 	clk.add(time.Hour)
-	pinned, err := c.PinOrg(ctx, bob, "old", true)
+	pinned, err := c.PinOrg(ctx, orgBob, "old", true)
 	if err != nil || !pinned.Pinned || pinned.Rev != 2 || pinned.UpdatedBy != "bob" || !pinned.UpdatedAt.Equal(old.UpdatedAt) {
 		t.Fatalf("PinOrg = %+v, %v; want pinned at rev 2 by bob, updated at %v", pinned, err, old.UpdatedAt)
 	}
@@ -562,7 +579,7 @@ func TestOrgMemoryClockAndRecall(t *testing.T) {
 	if err != nil || evs[len(evs)-1].Op != OpMemoryPin {
 		t.Fatalf("last event = %+v, %v; want memory.pin", evs, err)
 	}
-	if again, err := c.PinOrg(ctx, bob, "old", true); err != nil || again.Rev != pinned.Rev {
+	if again, err := c.PinOrg(ctx, orgBob, "old", true); err != nil || again.Rev != pinned.Rev {
 		t.Errorf("pinning a pinned memory = %+v, %v; want no change", again, err)
 	}
 	got, _, err := c.RecallOrg(ctx, OrgMemoryQuery{})
@@ -599,13 +616,13 @@ func TestRememberOrgConcurrentCreates(t *testing.T) {
 	dsn := newDSN(t)
 	cs := make([]*Control, raceStores)
 	for i := range cs {
-		cs[i] = openControl(t, dsn, ControlOptions{MaxAttempts: 50})
+		cs[i] = openControl(t, dsn, ControlOptions{MaxAttempts: 50, Admins: []string{"alice", "bob", "carol", "dana", "sam"}})
 	}
 	errs := make([]error, raceWriters)
 	var wg sync.WaitGroup
 	for w := range raceWriters {
 		wg.Go(func() {
-			_, errs[w] = cs[w%raceStores].RememberOrg(t.Context(), alice, NewOrgMemory{Key: "shared", Body: fmt.Sprintf("writer %d", w)})
+			_, errs[w] = cs[w%raceStores].RememberOrg(t.Context(), orgAlice, NewOrgMemory{Key: "shared", Body: fmt.Sprintf("writer %d", w)})
 		})
 	}
 	wg.Wait()
