@@ -21,9 +21,9 @@ import (
 // it merges. aries reads YAML or JSON, checks it as the server will, and
 // sends JSON, so ariesd parses no YAML. No MCP tool sets or reads it.
 
-const workflowUsage = "admin workflow show | set FILE [--rev N] | diff FILE | check FILE"
+const workflowUsage = "admin workflow show | set FILE [--rev N] [--server] | diff FILE | check FILE"
 
-const workflowCmdUsage = "workflow show | set FILE [--rev N] | diff FILE | check FILE"
+const workflowCmdUsage = "workflow show | set FILE [--rev N] [--server] | diff FILE | check FILE"
 
 // maxWorkflowFile bounds the file aries reads: the server keeps at most
 // 64 KiB of JSON, and YAML with its comments may be a few times that.
@@ -45,6 +45,7 @@ func cmdWorkflow(ctx context.Context, r *runner, args []string) error {
 func runWorkflow(ctx context.Context, r *runner, args []string, name, usage string) error {
 	fs := r.newFlags(name)
 	rev := fs.Int64("rev", 0, "the rev you read with show: refuse the set if another was applied since")
+	server := fs.Bool("server", false, "set the server workflow, the floor every project shares")
 	pos, err := parse(fs, args, usage)
 	if err != nil {
 		return err
@@ -54,6 +55,9 @@ func runWorkflow(ctx context.Context, r *runner, args []string, name, usage stri
 	}
 	if set(fs, "rev") && pos[0] != "set" {
 		return usagef(usage, "only workflow set takes --rev")
+	}
+	if *server && pos[0] != "set" {
+		return usagef(usage, "only workflow set takes --server")
 	}
 	switch pos[0] {
 	case "show":
@@ -67,7 +71,7 @@ func runWorkflow(ctx context.Context, r *runner, args []string, name, usage stri
 		}
 		switch pos[0] {
 		case "set":
-			return setWorkflow(ctx, r, pos[1], *rev)
+			return setWorkflow(ctx, r, pos[1], *rev, *server)
 		case "diff":
 			return diffWorkflow(ctx, r, pos[1], false)
 		}
@@ -114,13 +118,17 @@ func (r *runner) readWorkflow(file string) (json.RawMessage, proto.Workflow, err
 	return raw, w, nil
 }
 
-func setWorkflow(ctx context.Context, r *runner, file string, rev int64) error {
+func setWorkflow(ctx context.Context, r *runner, file string, rev int64, server bool) error {
 	raw, _, err := r.readWorkflow(file)
 	if err != nil {
 		return err
 	}
+	in := proto.WorkflowSetArgs{Workflow: raw, Rev: rev}
+	if server {
+		in.Scope = "server"
+	}
 	var out proto.WorkflowSetResult
-	if err := r.call(ctx, proto.OpWorkflowSet, proto.WorkflowSetArgs{Workflow: raw, Rev: rev}, &out); err != nil {
+	if err := r.call(ctx, proto.OpWorkflowSet, in, &out); err != nil {
 		return err
 	}
 	if r.json {
@@ -129,6 +137,10 @@ func setWorkflow(ctx context.Context, r *runner, file string, rev int64) error {
 	}
 	if !out.Changed {
 		_, _ = fmt.Fprintf(r.env.Stdout, "workflow unchanged at rev %d: %s is what the server has\n", out.Rev, esc(file))
+		return nil
+	}
+	if server {
+		_, _ = fmt.Fprintf(r.env.Stdout, "server workflow rev %d set from %s; a project cannot drop a required line of it\n", out.Rev, esc(file))
 		return nil
 	}
 	_, _ = fmt.Fprintf(r.env.Stdout, "workflow rev %d set from %s; it applies to issues created from now on\n", out.Rev, esc(file))

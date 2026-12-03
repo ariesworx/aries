@@ -197,6 +197,7 @@ type OrgMemory interface {
 	IsOrgAdmin(name string) bool
 	InAudience(project string) bool
 	RecallOrg(ctx context.Context, q store.OrgMemoryQuery) ([]store.OrgMemory, int, error)
+	PinnedOrg(ctx context.Context, limit int) ([]store.OrgMemory, error)
 	RememberOrg(ctx context.Context, actor store.Actor, in store.NewOrgMemory) (store.OrgMemory, error)
 	ForgetOrg(ctx context.Context, actor store.Actor, key string, rev store.Rev, idem string) (store.OrgMemory, error)
 	PinOrg(ctx context.Context, actor store.Actor, key string, pinned bool) (store.OrgMemory, error)
@@ -206,6 +207,8 @@ type OrgMemory interface {
 	GrantOrgAdmin(ctx context.Context, actor store.Actor, principal string) (store.OrgAdmin, bool, error)
 	RevokeOrgAdmin(ctx context.Context, actor store.Actor, principal string) (store.OrgAdmin, error)
 	OrgAdmins(ctx context.Context, actor store.Actor) ([]store.OrgAdmin, error)
+	SetServerWorkflow(ctx context.Context, actor store.Actor, w proto.Workflow, expected int64) (int64, bool, error)
+	ServerWorkflow(ctx context.Context) (store.WorkflowSetting, error)
 }
 
 // TrustRules is the trust rules of service principals, and their

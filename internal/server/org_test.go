@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -169,5 +170,78 @@ func TestOrgNeedsManyProjects(t *testing.T) {
 	_, perr = call[proto.WriteResult](t, s, aliceCLI, proto.OpRemember, proto.RememberArgs{Scope: "server", Key: "k", Body: "v"})
 	if perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, "this server holds one project") {
 		t.Fatalf("remember server on one project = %+v", perr)
+	}
+}
+
+// prime shows pinned organization notes only to a project in the audience,
+// ahead of that project's own pinned memories, and within the same limit.
+// start does not show them.
+func TestPrimeOrg(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	danaC := mustDialTo(t, m.Server, danaCLI, projA)
+	aliceC := mustDialTo(t, m.Server, aliceCLI, projA)
+	mustAsk[proto.WriteResult](danaC, proto.OpRemember, proto.RememberArgs{Scope: "server", Key: "org-pin", Body: "from the organization", Pinned: new(true)})
+	mustAsk[proto.WriteResult](danaC, proto.OpRemember, proto.RememberArgs{Scope: "server", Key: "org-note", Body: "unpinned"})
+	mustAsk[proto.WriteResult](aliceC, proto.OpRemember, proto.RememberArgs{Key: "proj-pin", Body: "from the project", Pinned: new(true)})
+
+	before := mustAsk[proto.RecallResult](aliceC, proto.OpRecall, proto.RecallArgs{Prime: true, Limit: 10})
+	if len(before.Memories) != 1 || before.Memories[0].Key != "proj-pin" {
+		t.Fatalf("prime before the grant = %+v, want only the project pin", before.Memories)
+	}
+	mustAsk[proto.AudienceWriteResult](danaC, proto.OpMemoryGrant, proto.AudienceArgs{Project: "proj-a"})
+	got := mustAsk[proto.RecallResult](aliceC, proto.OpRecall, proto.RecallArgs{Prime: true, Limit: 10})
+	if len(got.Memories) != 2 || got.Memories[0].Key != "org-pin" || got.Memories[0].Scope != "server" || got.Memories[1].Key != "proj-pin" {
+		t.Fatalf("prime after the grant = %+v, want the organization pin, then the project's", got.Memories)
+	}
+	one := mustAsk[proto.RecallResult](aliceC, proto.OpRecall, proto.RecallArgs{Prime: true, Limit: 1})
+	if len(one.Memories) != 1 || one.Memories[0].Key != "org-pin" {
+		t.Fatalf("prime of one = %+v, want the organization pin alone", one.Memories)
+	}
+	other := mustAsk[proto.RecallResult](mustDialTo(t, m.Server, carolCLI, projB), proto.OpRecall, proto.RecallArgs{Prime: true})
+	for _, mem := range other.Memories {
+		if mem.Scope == "server" {
+			t.Fatalf("prime on an ungranted project includes %s", mem.Key)
+		}
+	}
+	id := mustAsk[proto.CreateResult](aliceC, proto.OpCreate, proto.CreateArgs{Title: "work"}).ID
+	started := mustAsk[proto.StartResult](aliceC, proto.OpStart, proto.StartArgs{ID: id})
+	for _, mem := range started.Memories {
+		if mem.Scope == "server" {
+			t.Fatalf("start includes %s; organization memory stays out of start", mem.Key)
+		}
+	}
+}
+
+// The server workflow is a floor an org admin sets. A project set that
+// drops a required check is refused. Create still uses the project document.
+func TestServerWorkflowFloor(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	danaC := mustDialTo(t, m.Server, danaCLI, projA)
+	const serverDoc = `{"version":1,"types":{"default":{"checks":["landed"],"acceptance":["Tests run"]},"epic":{"approve":{"approvers":["bob"]}}}}`
+	_, perr := ask[proto.WorkflowSetResult](mustDialTo(t, m.Server, bobCLI, projA), proto.OpWorkflowSet,
+		proto.WorkflowSetArgs{Workflow: json.RawMessage(serverDoc), Scope: "server"})
+	if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Fix, "workflow set --server") {
+		t.Fatalf("a member setting the server workflow = %+v", perr)
+	}
+	set := mustAsk[proto.WorkflowSetResult](danaC, proto.OpWorkflowSet, proto.WorkflowSetArgs{Workflow: json.RawMessage(serverDoc), Scope: "server"})
+	if set.Rev != 1 || !set.Changed {
+		t.Fatalf("server workflow = %+v, want rev 1", set)
+	}
+	aliceC := mustDialTo(t, m.Server, aliceCLI, projA)
+	loose := `{"version":1,"types":{"default":{"checks":["build"]}}}`
+	_, perr = ask[proto.WorkflowSetResult](aliceC, proto.OpWorkflowSet, proto.WorkflowSetArgs{Workflow: json.RawMessage(loose)})
+	if perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, "landed") || !strings.Contains(perr.Fix, "rev 1") {
+		t.Fatalf("a project set that drops landed = %+v", perr)
+	}
+	kept := `{"version":1,"types":{"default":{"checks":["landed","build"],"acceptance":["Design note"]}}}`
+	proj := mustAsk[proto.WorkflowSetResult](aliceC, proto.OpWorkflowSet, proto.WorkflowSetArgs{Workflow: json.RawMessage(kept)})
+	if proj.Rev != 1 || !proj.Changed {
+		t.Fatalf("a project set that keeps landed = %+v", proj)
+	}
+	made := mustAsk[proto.CreateResult](aliceC, proto.OpCreate, proto.CreateArgs{Title: "work"})
+	if made.Items != 1 {
+		t.Fatalf("create's items = %d, want the project document's one item; the floor is not merged at create yet", made.Items)
 	}
 }
