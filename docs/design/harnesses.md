@@ -173,8 +173,8 @@ the fields of §4 and dropping the line, as `capture.Claude` does:
    `CODEX_HOME`, named by the thread id of its log's first line; the
    Gemini chat of the session id it chose. This is the path that holds
    when a hook does not run (a changed hook not yet trusted in Codex,
-   Gemini under `-p` if it skips them), and it is Bearings' capture
-   (bearings.md §3.7.1). Both send the same ids, so a run read by both
+   Gemini under `-p` if it skips them), and it is Bearings' capture.
+   Both send the same ids, so a run read by both
    counts once.
 
 **The budget.** The cap counts a day's Opus output tokens (rule 3,

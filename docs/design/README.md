@@ -7,7 +7,6 @@ These documents say why Aries is built the way it is. The user guides in
 |---|---|
 | [aries.md](aries.md) | The plan: principles, architecture, data model, bd parity, MCP tools, memory, coordination, offline use, upgrades, developer experience, cost tracking, the stages and the decisions |
 | [database.md](database.md) | Why Dolt; the Postgres fallback; vector search and embeddings |
-| [bearings.md](bearings.md) | Bearings, the orchestrator planned on top of Aries, for Linux and macOS (Windows through WSL2): components, defaults, plan, decisions and open questions |
 | [dispatcher.md](dispatcher.md) | Design, 17 October 2026, proposed: a client-side dispatcher that keeps N headless agent runs busy on one machine, shaped for Bearings to replace: wake-ups, picking work, the run lock, the budget check, briefs, the after-merge sweep, merges under the dispatch rule, cleanup on close, harnesses, the credential, failure drills and the questions for the maintainer. The loop and the sweep's resume and rework are built (its As built notes); merges under the dispatch rule and the notices are not |
 | [harnesses.md](harnesses.md) | Research, 29 October 2026: driving Codex CLI, Gemini CLI and Cursor's CLI headless from the dispatcher, each fact marked as tried on the CLI or read in its documentation: launch, JSON output, models, session ids and resume, permissions and how the guard's deny list maps, hooks, the transcripts, tokens, timings and OpenTelemetry each records, credentials and each provider's terms for unattended runs, a proposal for reading their usage without a hook (Q8), and what Aries needs per harness. It decides nothing and nothing in it is built |
 | [open-weight-models.md](open-weight-models.md) | Research and a proposal, 28 October 2026: open-source and open-weight models for Aries and Bearings. Hosted inference providers and local serving (Ollama, llama.cpp, vLLM), which now speak Anthropic's Messages format as well as OpenAI's; the harnesses that can drive them headless and what that costs in quality; routes, which map a project's model labels to a harness, an endpoint and a model with fallback at a run's start; credentials (the dispatcher's named keys until Bearings' gateway, and nothing in ariesd); usage and prices for hosted and local models; what leaves the machine and the models' licenses; the recommendation (Claude Code against Anthropic-compatible endpoints, no new harness) and the slices. Nothing in it is built |
@@ -43,5 +42,5 @@ These documents say why Aries is built the way it is. The user guides in
 - **The status lives in the README.** The [roadmap](../../README.md#roadmap)
   says which stage is in progress; `aries.md` §13 holds the plan behind
   it.
-- **Decisions are numbered.** `aries.md` §14 and `bearings.md` §7 list
+- **Decisions are numbered.** `aries.md` §14 lists
   them, and code comments cite them, for example "decision D2".

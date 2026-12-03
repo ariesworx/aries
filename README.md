@@ -235,7 +235,7 @@ development.
 
 | Guide | Covers |
 |---|---|
-| [Design documents](docs/design/README.md) | Principles, architecture, decisions, each stage's design, Bearings, and the research and reviews behind them |
+| [Design documents](docs/design/README.md) | Principles, architecture, decisions, each stage's design, and the research and reviews behind them |
 | [Contributing](CONTRIBUTING.md) | From a clone to a passing gate, trying a change against a real server, opening a pull request |
 | [Releasing](RELEASING.md) | How releases are built, signed and published |
 | [AGENTS.md](AGENTS.md) | The rules every contributor follows, person or agent |

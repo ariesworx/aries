@@ -240,11 +240,11 @@ Risk: the two paths race for the same machine, and a person who pauses
   aries-ssgn3lve's research) codes rule 4 for the dispatcher alone.
 
 - Bearings' plan says otherwise again. Its merge train queues "until
-  the server runs" and "a human merges" (bearings.md:194-198), and its
-  decision 17 is "Unattended work never merges into `main`"
-  (bearings.md:1462). Rule 4 lets the coordinator, and later the
+  the server runs" and "a human merges", and its
+  decision 17 is "Unattended work never merges into `main`".
+  Rule 4 lets the coordinator, and later the
   dispatcher, queue PRs into `main`'s merge queue unattended. Bearings
-  also resolves conflicts "by rebasing" (bearings.md:174-176), while the
+  also resolves conflicts "by rebasing", while the
   memory `workflow` step 5 says to merge `origin/main` and never rebase
   a pushed branch.
 
@@ -304,20 +304,20 @@ Risk: each path stops on half the evidence.
 
 Bearings would add a third place: its plan puts dispatch policy, pools,
 budgets and merge mode in `bearings.toml` and a policy repository
-(bearings.md:1297-1330), with the policy in force applied to ariesd by
-`policy.apply` (bearings.md:1160).
+with the policy in force applied to ariesd by
+`policy.apply`.
 
 ## 4. How long the dispatcher lives
 
 Decision 96 removes the loop "when Bearings' B0 takes it over"
 (aries.md:738). B0 is the supervisor, typed state, the provider
-allowlist and one provider (bearings.md:1390); dispatch policy is B2
-and the merge train B3 (bearings.md:1391-1393). Bearings is 1.x work
-(bearings.md:1406) and "still waits for v1.0.0" (decision 100,
+allowlist and one provider; dispatch policy is B2
+and the merge train B3. Bearings is 1.x work
+and "still waits for v1.0.0" (decision 100,
 aries.md:742), which decision 93 holds "as long as possible". So the
 dispatcher, and with it two paths, will run for a long time, and B0
-alone would not take over picking, briefs or merges. bearings.md never
-mentions the dispatcher or briefs, so nothing in Bearings' plan yet
+alone would not take over picking, briefs or merges. The Bearings
+design never mentioned the dispatcher or briefs, so nothing in Bearings' plan yet
 says which of the dispatcher's rules it inherits. Whatever the two
 paths share must therefore live where both, and Bearings after them,
 read it: in Aries.
@@ -422,5 +422,5 @@ None is decided here.
     §12 (pre-registered, one at a time), or a fix that ships by review?
 11. Bearings' decision 17 and its train ("a human merges") conflict with
     rule 4's unattended queueing into `main`. Which one should the
-    dispatcher's sweep follow, and should bearings.md say which of the
+    dispatcher's sweep follow, and should the Bearings design say which of the
     dispatcher's rules B0 to B3 inherit?
