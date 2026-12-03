@@ -3054,7 +3054,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `telemetry.listen` | The loopback address, `HOST:PORT`, of the listener for `/metrics`, `/healthz` and `/readyz` ([Observability](#observability)). An address that is not loopback is refused | none: no listener | `ARIESD_TELEMETRY_LISTEN` |
 | `telemetry.max_requests` | With `telemetry.listen`: requests the listener serves at once. One more is answered `503`; twice as many connections may be open, and one more is closed | 8 | |
 | `telemetry.per_project` | Whether metrics name the project. `false` leaves it off every instrument | `true` | |
-| `telemetry.principals` | How a person appears on a span and on a log record exported over OTLP ([Traces](#traces), People): `pseudonym`, a stable stand-in; `name`; or `omit`, nothing. It does not change the log on stderr, nor the audit stream there. Any other value is refused | `pseudonym` | |
+| `telemetry.principals` | How a person appears on a span and on a log record exported over OTLP ([Traces](#traces), People): `pseudonym`, a stable stand-in; `name`; or `omit`, nothing. The log on stderr and the audit stream always use the stand-in, the same `p_` handle, whatever this is set to. Any other value is refused | `pseudonym` | |
 | `telemetry.audit_log` | Whether each access change in the control store's log is also written as a log line with `audit=true` ([The audit stream](#the-audit-stream)). `false` writes none; the event log is the record either way | `true` | |
 | `telemetry.principals_key` | The file that holds the key the stand-ins are made with. ariesd makes it, mode 0600, when it exports traces with stand-ins. A relative path is under the home directory of the user ariesd runs as. A file that cannot be read or made does not stop ariesd, whether the path is this default or one you set: its spans then say nothing about who, and its log and status say why ([Traces](#traces), People) | `telemetry/principals.key` | |
 
@@ -3538,11 +3538,11 @@ contract: one is added, never renamed or removed, so an alert or a
 parser written against them keeps working.
 
 ```text
-time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-8000-00000000000a principal=alice session=s-abcdefgh machine=laptop event=request.refused op=show dur_ms=2 code=not_found req=3f2a9c0e51b7d684 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=00f067aa0ba902b7
+time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-8000-00000000000a principal=p_0123456789abcdef session=s_fedcba9876543210 machine=laptop event=request.refused op=show dur_ms=2 code=not_found req=3f2a9c0e51b7d684 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=00f067aa0ba902b7
 ```
 
 ```json
-{"time":"2026-10-12T09:30:00.123Z","level":"INFO","msg":"request","project":"0190a8a0-0000-7000-8000-00000000000a","principal":"alice","session":"s-abcdefgh","machine":"laptop","event":"request.refused","op":"show","dur_ms":2,"code":"not_found","req":"3f2a9c0e51b7d684","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}
+{"time":"2026-10-12T09:30:00.123Z","level":"INFO","msg":"request","project":"0190a8a0-0000-7000-8000-00000000000a","principal":"p_0123456789abcdef","session":"s_fedcba9876543210","machine":"laptop","event":"request.refused","op":"show","dur_ms":2,"code":"not_found","req":"3f2a9c0e51b7d684","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}
 ```
 
 - **Match `event`, not `msg`.** `event` is a stable name for what the
@@ -3563,8 +3563,9 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 - **Nothing a person or an agent wrote is logged:** no issue's title or
   body, no memory's text, no comment, no key and no DSN. A line does
   carry what a client called itself and asked for, as it came:
-  `session`, `machine`, `harness` and `op`. An `err` is the server's own
-  error, which may name an issue's id, a principal or a project.
+  `machine`, `harness` and `op`. `principal` and `session` are handles,
+  below. An `err` is the server's own error. Where that text quotes a
+  principal the same line names, the quote is the handle too.
 
 ### Fields
 
@@ -3573,12 +3574,12 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `time`, `level`, `msg` | When, `DEBUG`, `INFO`, `WARN` or `ERROR`, and a sentence for a person |
 | `event` | The line's stable name, from [Events](#events) |
 | `project` | A project's UUID. With `control_schema`, on every line about one project |
-| `principal`, `session` | Whose connection or request the line is about; on a claim's line, the holder; on an audit line, who made the change |
+| `principal`, `session` | Whose connection or request the line is about, as a handle (`p_` and 16 hex digits) and a session stand-in (`s_` and 16 hex digits); on a claim's line, the holder; on an audit line, who made the change. A server admin resolves a principal's handle with `aries admin principal whois` |
 | `machine`, `harness` | What the client called its machine and its agent harness |
 | `op`, `code`, `dur_ms` | A request's operation, a refusal's code, and how long the request took in milliseconds |
 | `req`, `trace_id`, `span_id` | The request's id and its span's ids, above |
 | `audit`, `seq`, `at`, `target`, `subject`, `fingerprint`, `role` | The [audit stream](#the-audit-stream)'s. `subject` and `fingerprint` are also on other lines about a principal or a key that is not the line's `principal` |
-| `by`, `admin`, `created_by`, `added_by` | A principal other than the line's own: whose change caused it, a configured server admin, and who made that admin's row or added its key |
+| `by`, `admin`, `created_by`, `added_by` | A principal other than the line's own, as the same handle: whose change caused it, a configured server admin, and who made that admin's row or added its key |
 | `err`, `detail`, `cause`, `fix`, `effect` | An error's text; what the database driver, the SDK or the HTTP server said; why something is wrong, what to do about it, and what follows meanwhile |
 | `issue`, `epoch`, `reason` | A claim's issue and number, and a few fixed words for why (`membership removed`, `principal disabled`, `project archived`, `key removed`, `idle`, `to make room`, `archived`, `connection limit`) |
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
@@ -3592,7 +3593,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `provider`, `grant`, `flow`, `signins` | [Sign-in](#sign-in): a provider's name in the settings, a sign-in's id (random, no secret), how it came (`loopback`, `url`, `workload`), and how many ended sign-ins a prune deleted. No token, code, address or subject is ever on a line |
 | `trust_rule` | A [service principal's](#service-principals) sign-in: the trust rule it matched, a name an admin chose. It stays in the journal, and is not exported |
 | `log`, `clock`, `history`, `behind`, `since`, `was_behind_since`, `direction`, `step`, `steps`, `from`, `to`, `forward_since_start`, `backward_since_start` | [The server's clock](#the-servers-clock): which history, the two times, how far behind and since when, and a step's direction, size and count |
-| `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins, and the listener's address |
+| `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles, and the listener's address |
 | `push`, `push_interval`, `push_headers`, `pull`, `per_project`, `traces`, `trace_headers`, `sampler`, `logs`, `log_headers`, `principals`, `service` | What telemetry is on ([Observability](#observability)). Header counts, never their names or values |
 | `signal`, `failed`, `failures_not_logged` | An export that failed or recovered: `metrics`, `traces` or `logs`, and how many failures |
 
@@ -3693,17 +3694,17 @@ invited or removed. ariesd also writes each as a log line with
 `audit=true`, for a SIEM that reads the journal:
 
 ```text
-level=INFO msg=audit event=audit.key.add audit=true seq=41 at=2026-10-12T09:30:00.123456Z principal=dana session=s-d op=key.add target=SHA256:fw8YS1jLRFPv61bKxSwx+1PRkYi+gXIIutriFmX8Bic fingerprint=SHA256:fw8YS1jLRFPv61bKxSwx+1PRkYi+gXIIutriFmX8Bic subject=carol
-level=INFO msg=audit event=audit.member.set audit=true seq=42 at=2026-10-12T09:30:02.200100Z principal=dana session=s-d op=member.set target=0190a8a0-0000-7000-8000-00000000000a/carol project=0190a8a0-0000-7000-8000-00000000000a subject=carol role=member
+level=INFO msg=audit event=audit.key.add audit=true seq=41 at=2026-10-12T09:30:00.123456Z principal=p_0123456789abcdef session=s_fedcba9876543210 op=key.add target=SHA256:fw8YS1jLRFPv61bKxSwx+1PRkYi+gXIIutriFmX8Bic fingerprint=SHA256:fw8YS1jLRFPv61bKxSwx+1PRkYi+gXIIutriFmX8Bic subject=p_abcdef0123456789
+level=INFO msg=audit event=audit.member.set audit=true seq=42 at=2026-10-12T09:30:02.200100Z principal=p_0123456789abcdef session=s_fedcba9876543210 op=member.set target=0190a8a0-0000-7000-8000-00000000000a/p_abcdef0123456789 project=0190a8a0-0000-7000-8000-00000000000a subject=p_abcdef0123456789 role=member
 ```
 
 | Field | Holds |
 |---|---|
 | `seq`, `at` | The event's number in the control store's log, and its time there. `seq` is what to deduplicate on, and what finds the event |
-| `principal`, `session` | Who made the change |
+| `principal`, `session` | Who made the change, as a handle and a session stand-in |
 | `op` | What it was: `project.add`, `key.remove` and so on |
-| `target` | What it changed, as the event log names it: a project's UUID, a principal's name (an identity's events too), a key's fingerprint, or `PROJECT/PRINCIPAL` for a membership |
-| `project`, `subject`, `fingerprint`, `role` | The target's parts, where it has them: the project, the principal it changed, the key's fingerprint, and the role a membership was set to |
+| `target` | What it changed: a project's UUID, a principal's handle (an identity's events too), a key's fingerprint, or `PROJECT/HANDLE` for a membership. A trust rule's name stays as the event log has it |
+| `project`, `subject`, `fingerprint`, `role` | The target's parts, where it has them: the project, the principal it changed as a handle, the key's fingerprint, and the role a membership was set to |
 
 - **Fingerprints, never keys.** No line holds a key's text or its
   comment.
@@ -4194,16 +4195,18 @@ is exported.
 | `omit` | Neither |
 
 - **A stand-in is the start of an HMAC-SHA-256** of the principal's
-  name under a key of 256 random bits. ariesd makes the key the first
-  time it exports traces with stand-ins, and keeps it in
-  `telemetry: principals_key:`, by default
-  `/var/lib/aries/telemetry/principals.key`, mode 0600. It reads the
-  file at each start. The backend never sees the key or a name.
-- **Without the key, spans say nothing about who, and ariesd says
-  so.** A key that cannot be made or read never stops ariesd, and it
-  never makes one up in memory or sends the name in its place: spans
-  carry no principal and no session until the key is there. That holds
-  for the default path and for one you set. The log has it at error
+  name under a key of 256 random bits. ariesd makes the key at start,
+  so the journal can use it, and also when it exports traces with
+  stand-ins. It keeps the key in `telemetry: principals_key:`, by
+  default `/var/lib/aries/telemetry/principals.key`, mode 0600, and
+  reads the file at each start. The backend never sees the key or a
+  name, and the log never writes the key.
+- **Without the key, spans and the journal say nothing about who, and
+  ariesd says so.** A key that cannot be made or read never stops
+  ariesd, and it never makes one up in memory or writes the name in
+  its place: spans carry no principal and no session until the key is
+  there, and neither does the journal. That holds for the default path
+  and for one you set. The log has it at error
   level, with the cause and each fix on a line of its own; the status
   report has `TRACES SAY NOTHING ABOUT WHO` with the cause; `whois`
   answers that the server has no key, and why. ariesd looks for the
@@ -4238,10 +4241,16 @@ is exported.
   anonymous.** What they did, when, and in which project is all still
   there, under one stand-in, and on a small team that is often enough
   to tell who it is.
-- **The setting does not change ariesd's own log**, which names
-  principals and sessions as before ([Logs](#logs)). Whoever can read
-  the journal can read the databases; if you ship the journal to a
-  third party, filter it in the collector.
+- **The journal and the audit stream use the same stand-in**, whatever
+  `telemetry: principals:` is set to ([Logs](#logs)). A line carries
+  `p_` and `s_`, never the principal's name or the session id. With no
+  key, those fields are left out: the name is not written in their
+  place. `aries admin principal whois` resolves a principal's handle
+  for a server admin, who may list principals, and prints the display
+  name when the principal has one. A session's stand-in cannot be
+  resolved. Whoever can read the journal can read the databases; the
+  handle is what a copy of the journal shows. A machine name is what
+  the client called its machine, and can still contain a person's name.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 
@@ -4310,17 +4319,18 @@ the rule of [Traces](#traces):
 | `trace_id`, `span_id` | Its own trace and span id |
 | `project`, `op`, `code`, `req`, `issue`, `fingerprint` | The attribute, when the value has that id's shape: a UUID, an op ariesd knows (any other is `unknown`), a code, 16 hex digits, an issue's id, a key's fingerprint |
 | Numbers, booleans, times, durations and the fixed words (`dur_ms`, `audit`, `seq`, `at`, `reason`, `role`, `connections` and the like) | The attribute |
-| `principal`, `session`, `by`, `subject`, `admin`, `created_by`, `added_by` | The attribute as `telemetry: principals:` allows, exactly as a span's (People, above): a stand-in by default, the name with `name`, nothing with `omit`, and nothing, never the name, while the key of the stand-ins is unavailable. A session is treated as a principal is |
+| `principal`, `session`, `by`, `subject`, `admin`, `created_by`, `added_by` | The attribute as `telemetry: principals:` allows, exactly as a span's (People, above): a stand-in by default, the name with `name`, nothing with `omit`, and nothing, never the name, while the key of the stand-ins is unavailable. A session is treated as a principal is. The journal already wrote the stand-in; the record is made from the name, so the stand-in on the record is the same handle |
 | `err`, `detail`, `cause`, `fix`, `effect`, `target`, `machine`, `harness`, `name`, `schema`, `path`, `url` and every other field | **Nothing.** An error's text can quote what it refused or name a person, so it stays in the journal, under every setting |
 
 - **To read the rest, go to the journal.** A record's `req`, its trace
   id, or its time and `event` find the line, which has the `err`.
 - **The audit stream is exported with the rest,** with `audit=true`,
   `seq`, `op`, the `project`, the `fingerprint` and the `role`. Who made
-  the change and whom it changed are stand-ins by default, which a
-  server admin resolves with `aries admin principal whois`; an audit
-  trail that must name people outside the machine needs `principals:
-  name`, or the journal.
+  the change and whom it changed are stand-ins by default, the same
+  handles as in the journal, which a server admin resolves with
+  `aries admin principal whois`. An audit trail that must name people
+  outside the machine needs `principals: name` on the exported record.
+  The journal keeps the handle either way.
 - **The same key makes the stand-ins** as for spans, so one person is
   one stand-in in a trace and in a log record. Exporting logs makes the
   key, as exporting traces does, and the same directory must exist

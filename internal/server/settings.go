@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ariesworx/aries/internal/handle"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/lazyregexp"
 	"github.com/ariesworx/aries/internal/logs"
@@ -838,11 +839,13 @@ func NewLogger(w io.Writer, level, format string) (*slog.Logger, error) {
 		return nil, fmt.Errorf("log level %q is not debug, info, warn or error; fix: set log_level: or %s to one of them", level, EnvLogLevel)
 	}
 	opts := &slog.HandlerOptions{Level: l}
+	// The journal handler writes handles in place of principal names.
+	// BindJournal gives it the server's key once telemetry has opened it.
 	switch format {
 	case "text":
-		return slog.New(logs.NewHandler(slog.NewTextHandler(w, opts), LogIDs)), nil
+		return slog.New(logs.NewHandler(handle.NewJournal(slog.NewTextHandler(w, opts)), LogIDs)), nil
 	case "json":
-		return slog.New(logs.NewHandler(slog.NewJSONHandler(w, opts), LogIDs)), nil
+		return slog.New(logs.NewHandler(handle.NewJournal(slog.NewJSONHandler(w, opts)), LogIDs)), nil
 	}
 	return nil, fmt.Errorf("log format %q is not text or json; fix: set log_format: or %s to text or json", format, EnvLogFormat)
 }

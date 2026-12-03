@@ -636,10 +636,12 @@ func principalWhois(ctx context.Context, s *Server, sess *session, in proto.Prin
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
 	states := make(map[string]string, len(all))
+	displays := make(map[string]string, len(all))
 	names := make([]string, 0, len(all))
 	for _, p := range all {
 		names = append(names, p.Name)
 		states[p.Name] = string(p.State)
+		displays[p.Name] = p.DisplayName
 	}
 	// A server admin of the config file signs in without a row.
 	names = append(names, s.cfg.Control.Admins()...)
@@ -649,7 +651,9 @@ func principalWhois(ctx context.Context, s *Server, sess *session, in proto.Prin
 			"check that the stand-in is from this server's traces; one made under a key file that was since deleted cannot be resolved by anyone",
 			fmt.Sprintf("%s is the stand-in of no principal of this server under its current key", in.StandIn))
 	}
-	return proto.PrincipalWhoisResult{StandIn: in.StandIn, Name: name, State: states[name]}, nil
+	// DisplayName is what a person is called. whois is a server admin's,
+	// and listing principals is a server admin's, so the two stay together.
+	return proto.PrincipalWhoisResult{StandIn: in.StandIn, Name: name, State: states[name], DisplayName: displays[name]}, nil
 }
 
 // memberSet adds a membership or changes its role. Taking the admin

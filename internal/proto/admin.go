@@ -209,12 +209,14 @@ type PrincipalWhoisArgs struct {
 	StandIn string `json:"stand_in"`
 }
 
-// PrincipalWhoisResult is the principal a stand-in is for, and its
-// state.
+// PrincipalWhoisResult is the principal a stand-in is for, its state,
+// and its display name when it has one. whois is for server admins,
+// who may list principals, so the display name is theirs to see.
 type PrincipalWhoisResult struct {
-	StandIn string `json:"stand_in"`
-	Name    string `json:"name"`
-	State   string `json:"state,omitempty"`
+	StandIn     string `json:"stand_in"`
+	Name        string `json:"name"`
+	State       string `json:"state,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 // PrincipalsArgs lists principals, as AdminListArgs pages them: all of

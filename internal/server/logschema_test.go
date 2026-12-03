@@ -27,10 +27,11 @@ import (
 var slogKeys = []string{"time", "level", "msg"}
 
 // clientIDs are the fields of the journal that hold what the client
-// called itself or asked for: its session, its machine, its harness and
-// the op it sent. They are ids the journal records as they came, and
-// are not exported (session) or exported only as a known op.
-var clientIDs = []string{logs.KeySession, "machine", "harness", logs.KeyOp}
+// called itself or asked for and that the journal keeps as they came:
+// its machine and its harness, and the op it sent. A session id is a
+// stand-in, as a principal's name is a handle. They are not exported
+// (machine, harness) or exported only as a known op.
+var clientIDs = []string{"machine", "harness", logs.KeyOp}
 
 var reqShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
@@ -311,7 +312,7 @@ func TestRequestID(t *testing.T) {
 	for _, perr := range []*proto.Error{first, second} {
 		ls := byReq[perr.Req]
 		if len(ls) != 1 || ls[0].str(logs.KeyEvent) != string(logs.RequestRefused) || ls[0].str(logs.KeyOp) != proto.OpShow ||
-			ls[0].str(logs.KeyCode) != string(perr.Code) || ls[0].str(logs.KeyPrincipal) != "alice" {
+			ls[0].str(logs.KeyCode) != string(perr.Code) || ls[0].str(logs.KeyPrincipal) != loggedPerson("alice") {
 			t.Errorf("the lines with req %s = %v, want the one refusal of alice's show, with its code %s", perr.Req, ls, perr.Code)
 		}
 	}

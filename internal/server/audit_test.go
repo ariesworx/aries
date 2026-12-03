@@ -1,16 +1,22 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/handle"
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
+
+// journalKey is the key jsonLogged uses when the server exports no
+// telemetry. It is not a secret: it only makes handles repeatable in tests.
+var journalKey = bytes.Repeat([]byte{0x11}, handle.KeyBytes)
 
 // jsonLine is one line of the daemon's log in JSON.
 type jsonLine map[string]any
@@ -34,7 +40,41 @@ func jsonLogged(t *testing.T, m *multi) *syncBuffer {
 		t.Fatal(err)
 	}
 	m.cfg.Logger = log
+	// The production logger writes handles. A server that exports
+	// telemetry uses that key, so a line and a span agree; a test
+	// without one uses journalKey.
+	if m.tel != nil {
+		BindJournal(log, m.tel)
+	} else {
+		BindJournalNamer(log, handle.KeyNamer(journalKey))
+	}
 	return buf
+}
+
+// loggedPerson and loggedSession are what the journal writes for name
+// and id when jsonLogged used journalKey.
+func loggedPerson(name string) string {
+	return handle.New(journalKey, handle.Person, name).String()
+}
+
+func loggedSession(id string) string {
+	if id == "" {
+		return ""
+	}
+	return handle.New(journalKey, handle.Session, id).String()
+}
+
+// loggedTarget is what an audit line writes for the event's target.
+func loggedTarget(op store.Op, target string) string {
+	principal, project, ok := handle.TargetPrincipal(string(op), target)
+	if !ok {
+		return target
+	}
+	h := loggedPerson(principal)
+	if project != "" {
+		return project + "/" + h
+	}
+	return h
 }
 
 // logLines decodes the JSON lines in text.
@@ -159,7 +199,8 @@ func TestAuditStream(t *testing.T) {
 		seen[string(e.Op)] = true
 		at, _ := time.Parse(time.RFC3339Nano, l.str(logs.KeyAt))
 		if l.str(logs.KeyEvent) != string(ev) || l[logs.KeySeq] != float64(e.Seq) || l.str(logs.KeyOp) != string(e.Op) ||
-			l.str(logs.KeyTarget) != e.Target || l.str(logs.KeyPrincipal) != e.Actor.Principal || l.str(logs.KeySession) != e.Actor.Session ||
+			l.str(logs.KeyTarget) != loggedTarget(e.Op, e.Target) || l.str(logs.KeyPrincipal) != loggedPerson(e.Actor.Principal) ||
+			l.str(logs.KeySession) != loggedSession(e.Actor.Session) ||
 			!at.Equal(e.At) || l.str("level") != "INFO" {
 			t.Errorf("audit line %d = %v\nwant the event %+v", i, l, e)
 		}
@@ -189,22 +230,23 @@ func TestAuditStream(t *testing.T) {
 		t.Fatalf("no %s line for %s", ev, target)
 		return nil
 	}
+	hal := loggedPerson("hal")
 	for _, tc := range []struct {
 		name   string
 		ev     logs.Event
 		target string
 		want   map[string]string
 	}{
-		{"a principal added", logs.AuditPrincipalAdd, "hal", map[string]string{"subject": "hal", "project": "", "fingerprint": "", "role": ""}},
-		{"a principal disabled", logs.AuditPrincipalDisable, "hal", map[string]string{"subject": "hal"}},
-		{"a key added", logs.AuditKeyAdd, fp, map[string]string{"subject": "hal", "fingerprint": fp, "project": ""}},
-		{"a key removed", logs.AuditKeyRemove, fp, map[string]string{"subject": "hal", "fingerprint": fp}},
-		{"a membership set", logs.AuditMemberSet, projA + "/hal", map[string]string{"subject": "hal", "project": projA, "role": "admin"}},
-		{"a membership removed", logs.AuditMemberRemove, projA + "/hal", map[string]string{"subject": "hal", "project": projA, "role": ""}},
+		{"a principal added", logs.AuditPrincipalAdd, hal, map[string]string{"subject": hal, "project": "", "fingerprint": "", "role": ""}},
+		{"a principal disabled", logs.AuditPrincipalDisable, hal, map[string]string{"subject": hal}},
+		{"a key added", logs.AuditKeyAdd, fp, map[string]string{"subject": hal, "fingerprint": fp, "project": ""}},
+		{"a key removed", logs.AuditKeyRemove, fp, map[string]string{"subject": hal, "fingerprint": fp}},
+		{"a membership set", logs.AuditMemberSet, projA + "/" + hal, map[string]string{"subject": hal, "project": projA, "role": "admin"}},
+		{"a membership removed", logs.AuditMemberRemove, projA + "/" + hal, map[string]string{"subject": hal, "project": projA, "role": ""}},
 		{"a project archived", logs.AuditProjectArchive, projB, map[string]string{"subject": "", "project": projB}},
-		{"a principal set", logs.AuditPrincipalSet, "hal", map[string]string{"subject": "hal", "project": ""}},
-		{"an identity invited", logs.AuditIdentityInvite, "hal", map[string]string{"subject": "hal", "fingerprint": ""}},
-		{"an identity removed", logs.AuditIdentityRemove, "hal", map[string]string{"subject": "hal"}},
+		{"a principal set", logs.AuditPrincipalSet, hal, map[string]string{"subject": hal, "project": ""}},
+		{"an identity invited", logs.AuditIdentityInvite, hal, map[string]string{"subject": hal, "fingerprint": ""}},
+		{"an identity removed", logs.AuditIdentityRemove, hal, map[string]string{"subject": hal}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := find(tc.ev, tc.target)
@@ -224,6 +266,12 @@ func TestAuditStream(t *testing.T) {
 	// Nor an invited address, or a display name: they are personal.
 	if all := out.String(); strings.Contains(all, "hal.invited") || strings.Contains(all, "Hal Example") {
 		t.Errorf("the log holds an invited address or a display name:\n%s", all)
+	}
+	// Nor a principal's name: the line carries the handle.
+	for _, name := range []string{`"hal"`, `"dana"`, `"alice"`, `"erin"`} {
+		if strings.Contains(out.String(), name) {
+			t.Errorf("the log holds the principal name %s:\n%s", name, out.String())
+		}
 	}
 }
 

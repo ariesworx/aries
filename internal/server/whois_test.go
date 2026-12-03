@@ -45,6 +45,10 @@ func TestWhois(t *testing.T) {
 	if got, perr := whois(d, alices); perr != nil || got != (proto.PrincipalWhoisResult{StandIn: alices, Name: "alice", State: "active"}) {
 		t.Errorf("whois %s by a server admin = %+v, %v; want alice, active", alices, got, perr)
 	}
+	mustAsk[proto.PrincipalResult](d, proto.OpPrincipalSet, proto.PrincipalSetArgs{Name: "alice", DisplayName: new("Alice Example")})
+	if got, perr := whois(d, alices); perr != nil || got.Name != "alice" || got.DisplayName != "Alice Example" || got.State != "active" {
+		t.Errorf("whois after a display name = %+v, %v; want alice, Alice Example, active", got, perr)
+	}
 	// A server admin the config file names signs in without a row.
 	if got, perr := whois(d, danas); perr != nil || got.Name != "dana" || got.State != "" {
 		t.Errorf("whois %s = %+v, %v; want dana, who has no row", danas, got, perr)

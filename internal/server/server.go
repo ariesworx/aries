@@ -928,10 +928,14 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 	}
 	if err != nil {
 		key := ""
-		if sess != nil {
+		attrs := []any{"err", err}
+		// The principal is a field of its own, so the journal can write
+		// the handle and take the name out of the error's text.
+		if sess != nil && sess.actor.Principal != "" {
 			key = sess.key
+			attrs = append(attrs, logs.KeyPrincipal, sess.actor.Principal)
 		}
-		s.refusals.line(hctx, log, key, s.now(), slog.LevelInfo, logs.HandshakeFailed, "handshake failed", "err", err)
+		s.refusals.line(hctx, log, key, s.now(), slog.LevelInfo, logs.HandshakeFailed, "handshake failed", attrs...)
 		return
 	}
 	if sess == nil {

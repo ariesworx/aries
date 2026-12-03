@@ -92,8 +92,10 @@ const (
 	// number, a boolean, a time or a duration: never text a client
 	// chose.
 	KindWord
-	// KindPrincipal is a principal's name, and KindSession a session's id. They
-	// are exported as telemetry: principals: allows.
+	// KindPrincipal is a principal's name, and KindSession a session's id.
+	// The journal and the audit stream write the handle in their place
+	// (internal/handle). An exported record writes what telemetry:
+	// principals: allows, which by default is that same handle.
 	KindPrincipal
 	KindSession
 	// The rest are ids, each exported only in its own shape: a project's

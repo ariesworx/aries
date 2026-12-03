@@ -388,12 +388,19 @@ func adminPrincipal(ctx context.Context, r *runner, args []string) error {
 	return usagef(usage, "unknown principal action %q", pos[0])
 }
 
-// printWhois says whose a stand-in is, and that the principal is
-// disabled when it is.
+// printWhois says whose a stand-in is. A display name, and a state
+// other than active, follow the principal's name.
 func printWhois(w io.Writer, res proto.PrincipalWhoisResult) {
-	note := ""
+	var extra []string
+	if res.DisplayName != "" {
+		extra = append(extra, esc(res.DisplayName))
+	}
 	if res.State != "" && res.State != "active" {
-		note = " (" + esc(res.State) + ")"
+		extra = append(extra, esc(res.State))
+	}
+	note := ""
+	if len(extra) > 0 {
+		note = " (" + strings.Join(extra, ", ") + ")"
 	}
 	_, _ = fmt.Fprintf(w, "%s is %s%s\n", esc(res.StandIn), esc(res.Name), note)
 }
