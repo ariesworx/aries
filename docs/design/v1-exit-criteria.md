@@ -106,12 +106,13 @@ as the client's machine
 [#394](https://github.com/ariesworx/aries/issues/394). §17.12
 question 13 had recommended not erasing history now
 ([§17.12](aries.md#1712-decisions-for-the-maintainer)). The rewrite
-is the decision.
+is the decision. On 3 December 2026 the maintainer decided it lands
+in v0.11.0, after D1.
 
 How we know: a migration that leaves a stored principal as a handle,
 including a row written before it, with a test of both; `record_machine`
-decides what the event stores for the machine; the release notes say
-so. D1 lands before this migration.
+decides what the event stores for the machine; the v0.11.0 notes say
+so, and say D1 landed first.
 
 **I5. A release promises keys alone.** Must. Done.
 
@@ -231,6 +232,14 @@ notes; the eight soaks, in
 [v0.9.0](../releases/v0.9.0.md#what-the-release-candidate-ran). L-5
 is S4.
 
+How we know: the v1.0.0 notes dispose of each line in the table, by a
+recorded run (date and where) or by a sentence that the line stays
+unverified and is accepted for the production release. Before the
+tag, one sweep of every "Not verified" bullet from v0.5.0 through the
+last minor confirms each was closed by a later note, is in the table,
+or no longer applies. A gap that sweep finds is added to the table
+and disposed the same way.
+
 **D5. Windows is an online client.** Must. Not built.
 
 `aries` is built for Windows. The outbox and the cache have not run
@@ -342,8 +351,8 @@ refusal with a fix, the row in the Limits table
 ([docs/server.md](../server.md#limits)), and the finding's disposition
 saying fixed. The v0.11.0 notes name it.
 
-**S5. Secret scanning, push protection, and Dependabot security
-updates.** Must. Done.
+**S5. Secret scanning, push protection, validity checks, and Dependabot
+security updates.** Must. Done.
 
 On 3 December 2026 this repository enabled secret scanning, push
 protection, validity checks, and Dependabot security updates.
@@ -438,11 +447,15 @@ Must. Not built.
 The final release candidate runs on the dogfood server for 30 days.
 The 30 days start over only when that candidate changes for a store
 fix, a protocol fix, or an auth fix. D3, the restore of the upgrade
-dump, happens during the 30 days.
+dump, happens during the 30 days. The run passes only if, through
+those 30 days, the server loses no data, no authentication check is
+bypassed, the process does not crash in a loop, and a backup is taken
+every night.
 
 How we know: the v1.0.0 notes name the day the candidate went on the
 server, the day the 30 days ended, every restart and why it did or
-did not start the window over, and the date of D3 inside the window.
+did not start the window over, the date of D3 inside the window, and
+that the four pass conditions held.
 
 **U6. What stays experimental is named, and stays out.** Must. Partly
 built.
@@ -476,12 +489,17 @@ and the v1.0.0 notes name it as in the release.
 Must. Not built.
 
 A GitHub milestone named v1.0 on this repository holds
-[#392](https://github.com/ariesworx/aries/issues/392) through
-[#397](https://github.com/ariesworx/aries/issues/397), and one issue
-for each Must whose status in this document is not done and which is
-not already one of those six. The README links this document as the
-roadmap. There is no second copy of the tracker. `area:` labels wait
-on U4.
+[#392](https://github.com/ariesworx/aries/issues/392),
+[#393](https://github.com/ariesworx/aries/issues/393),
+[#394](https://github.com/ariesworx/aries/issues/394),
+[#395](https://github.com/ariesworx/aries/issues/395), and
+[#397](https://github.com/ariesworx/aries/issues/397), plus one issue
+for each other Must whose status in this document is not built.
+[#396](https://github.com/ariesworx/aries/issues/396), the hash
+chain, is tracked and is not on the milestone. It is out of scope
+until after v1.0, and closing it is not required to close v1.0. The
+README links this document as the roadmap. There is no second copy of
+the tracker. `area:` labels wait on U4.
 
 This pull request does not open the milestone or the issues.
 
@@ -515,9 +533,10 @@ of the notes U2's tag writes.
   v0.10.0 adds no hash column, chain or verification op. The v0.10.0
   and v0.9.1 notes repeat it. Pull request 391 leaves it deferred.
   Filed as [#396](https://github.com/ariesworx/aries/issues/396),
-  which says not to schedule it before v1.0.0 has shipped. Enterprise
-  review question 9 answered tamper evidence as developed separately,
-  and not yet.
+  which says not to schedule it before v1.0.0 has shipped. It is
+  tracked, and it is not on the v1.0 milestone (U8). Closing it is
+  not required to close v1.0. Enterprise review question 9 answered
+  tamper evidence as developed separately, and not yet.
 - **Sign-in against a real provider, its security review, and a guide
   per provider** (N0, `aries-sqjvkqdz`). Decision 91 moves them to
   1.x. [v0.5.0, Coming in 1.x](../releases/v0.5.0.md#coming-in-1x).
@@ -565,19 +584,17 @@ already on v0.10.0. Its dump has been taken. Its grant has been run.
 **v0.11.0, before the tag.** The unreleased notes on `main` cover the
 journal handles (I3) and say there is no migration. Before that
 release is tagged it also carries D1, after the numbered decision is
-written, and S4, the connection rate. D1 lands before I4. The notes
-record I6: `navigator` signs in with its own key over HTTPS. A new op
-in this release, which delete is if it is a new operation, raises the
-protocol once (rule 10). This release does not include I4. It does
-not include the hash chain
+written, then I4, and S4, the connection rate. On 3 December 2026 the
+maintainer decided that I4, the rewrite of stored names to handles,
+including machine names
+([#392](https://github.com/ariesworx/aries/issues/392) and
+[#394](https://github.com/ariesworx/aries/issues/394)), lands in
+v0.11.0 after D1. The notes record I6: `navigator` signs in with its
+own key over HTTPS. A new op in this release, which delete is if it
+is a new operation, raises the protocol once (rule 10). This release
+does not include the hash chain
 ([#396](https://github.com/ariesworx/aries/issues/396)). S2, the
 Monday `vuln` run, needs no release.
-
-**The next minor.** I4
-([#392](https://github.com/ariesworx/aries/issues/392) and
-[#394](https://github.com/ariesworx/aries/issues/394)). The migration
-rewrites names already stored, and `record_machine` is part of it.
-It follows D1.
 
 **Before the final release candidate.** P3, the second surface
 review, including the interfaces O3 freezes. U7, the blocker refusal.
