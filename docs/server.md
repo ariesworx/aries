@@ -523,7 +523,7 @@ forced command names the principal, so sshd, not the client, decides who
 connects:
 
 ```sh
-install -d -o aries -g aries -m 0700 /var/lib/aries/.ssh
+sudo -u aries -H install -d -m 0700 /var/lib/aries/.ssh
 echo 'restrict,command="/usr/local/bin/ariesd stdio --principal alice" ssh-ed25519 AAAA… alice@example.com' >> /var/lib/aries/.ssh/authorized_keys
 chown aries:aries /var/lib/aries/.ssh/authorized_keys
 chmod 0600 /var/lib/aries/.ssh/authorized_keys
@@ -1208,7 +1208,7 @@ and for `acme`, its cache, which `ProtectSystem=strict` otherwise keeps
 read-only:
 
 ```sh
-install -d -o aries -g aries -m 0700 /var/lib/aries/acme
+sudo -u aries -H install -d -m 0700 /var/lib/aries/acme
 printf '[Service]\nReadWritePaths=/var/lib/aries/acme\n' > /etc/systemd/system/ariesd.service.d/acme.conf
 systemctl daemon-reload
 ```
