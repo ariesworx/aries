@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -612,5 +615,28 @@ func TestOpenWorkload(t *testing.T) {
 	}
 	if wl, err := OpenWorkload(WorkloadSettings{}, login, "", time.Now); wl != nil || err != nil {
 		t.Errorf("OpenWorkload(none) = %+v, %v", wl, err)
+	}
+}
+
+// A workload provider's failure is logged on one line, whatever its
+// error's text holds: a token's issuer or audience, which is the
+// requester's and unverified, may reach the error.
+func TestWorkloadFailedLogsOneLine(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	srv := &Server{now: time.Now, refusals: sampler{n: 5}, cfg: Config{Logger: slog.New(slog.NewTextHandler(&buf, nil))}}
+	a := &authServer{s: srv}
+	a.workloadFailed(t.Context(), &oidc.Workload{}, errors.New("issuer \"x\"\nlevel=ERROR msg=forged\r\x1b[31m\u202e"))
+	got := buf.String()
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("the line is not alone:\n%q", got)
+	}
+	for _, bad := range []string{"\r", "\x1b", "\u202e"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("the log holds %q: %q", bad, got)
+		}
+	}
+	if !strings.Contains(got, `msg="the provider could not be reached or read"`) || !strings.Contains(got, `\\n`) {
+		t.Errorf("the log does not show the err escaped: %q", got)
 	}
 }

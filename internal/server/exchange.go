@@ -297,7 +297,18 @@ func (a *authServer) workloadErr(ctx context.Context, p *oidc.Workload, claims m
 // read.
 func (a *authServer) workloadFailed(ctx context.Context, p *oidc.Workload, err error) {
 	a.s.refusals.line(ctx, a.s.cfg.Logger, "provider:"+p.Name(), a.s.now(), slog.LevelWarn, logs.SignInProviderFailed,
-		"the provider could not be reached or read", "provider", p.Name(), "err", err)
+		"the provider could not be reached or read", "provider", p.Name(), "err", oneLine(err))
+}
+
+// oneLine is err's text for a log line. A verifier's error can carry
+// a claim of a token that is the requester's own and not yet verified
+// (an issuer, an audience), so the text is escaped to one line, with no
+// control or bidirectional character (safetext). The line breaks are
+// replaced again by name: safetext has done it, and that form is the one
+// CodeQL's go/log-injection query recognizes.
+func oneLine(err error) string {
+	s := strings.ReplaceAll(safetext.Line(err.Error()), "\n", `\n`)
+	return strings.ReplaceAll(s, "\r", `\r`)
 }
 
 // The refusals of spentTokens.spend.
