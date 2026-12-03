@@ -179,6 +179,9 @@ func nextStep(pe *proto.Error) string {
 		}
 		return "call finish with ticked: [numbers met] and waived: {number: reason} for the rest; show lists the items"
 	case proto.CodeForbidden:
+		if strings.HasPrefix(pe.Fix, proto.FixOrgMemory) {
+			return "tell the user an org admin records organization memory with `aries admin memory set` from their own terminal; never run `aries admin` yourself"
+		}
 		if strings.HasPrefix(pe.Fix, proto.FixGate) {
 			return "passing a gate is a person's act at their own terminal: tell the user it waits for the approvers named above; never run aries gate yourself"
 		}

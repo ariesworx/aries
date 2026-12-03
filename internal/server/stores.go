@@ -187,6 +187,25 @@ type Control interface {
 	ControlUpkeep
 	SignIns
 	TrustRules
+	OrgMemory
+}
+
+// OrgMemory is organization memory and who may read it
+// (docs/design/organization-memory.md). The reads do not apply the
+// audience; the server does.
+type OrgMemory interface {
+	IsOrgAdmin(name string) bool
+	InAudience(project string) bool
+	RecallOrg(ctx context.Context, q store.OrgMemoryQuery) ([]store.OrgMemory, int, error)
+	RememberOrg(ctx context.Context, actor store.Actor, in store.NewOrgMemory) (store.OrgMemory, error)
+	ForgetOrg(ctx context.Context, actor store.Actor, key string, rev store.Rev, idem string) (store.OrgMemory, error)
+	PinOrg(ctx context.Context, actor store.Actor, key string, pinned bool) (store.OrgMemory, error)
+	GrantAudience(ctx context.Context, actor store.Actor, project string) (store.OrgAudience, bool, error)
+	RevokeAudience(ctx context.Context, actor store.Actor, project string) (store.OrgAudience, error)
+	Audience(ctx context.Context, actor store.Actor) ([]store.OrgAudience, error)
+	GrantOrgAdmin(ctx context.Context, actor store.Actor, principal string) (store.OrgAdmin, bool, error)
+	RevokeOrgAdmin(ctx context.Context, actor store.Actor, principal string) (store.OrgAdmin, error)
+	OrgAdmins(ctx context.Context, actor store.Actor) ([]store.OrgAdmin, error)
 }
 
 // TrustRules is the trust rules of service principals, and their

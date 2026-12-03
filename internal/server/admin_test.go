@@ -162,6 +162,12 @@ func adminRequests() []struct {
 		{proto.OpTrustShow, proto.TrustArgs{Name: "ci-main"}},
 		{proto.OpTrustSet, proto.TrustSetArgs{Name: "ci-main", State: proto.TrustDisabled}},
 		{proto.OpTrustRemove, proto.TrustArgs{Name: "ci-main"}},
+		{proto.OpMemoryGrant, proto.AudienceArgs{Project: "proj-a"}},
+		{proto.OpMemoryRevoke, proto.AudienceArgs{Project: "proj-a"}},
+		{proto.OpMemoryAudience, proto.Empty{}},
+		{proto.OpOrgAdminGrant, proto.OrgAdminArgs{Name: "alice"}},
+		{proto.OpOrgAdminRevoke, proto.OrgAdminArgs{Name: "alice"}},
+		{proto.OpOrgAdminList, proto.Empty{}},
 	}
 }
 
@@ -916,7 +922,7 @@ func TestAdminOpsClassified(t *testing.T) {
 		}
 		read := op == proto.OpProjects || op == proto.OpPrincipals || op == proto.OpMembers || op == proto.OpKeys || op == proto.OpStatus ||
 			op == proto.OpPrincipalWhois || op == proto.OpPrincipalShow || op == proto.OpInvites || op == proto.OpIdentities || op == proto.OpSignIns ||
-			op == proto.OpTrustRules || op == proto.OpTrustShow
+			op == proto.OpTrustRules || op == proto.OpTrustShow || op == proto.OpMemoryAudience || op == proto.OpOrgAdminList
 		if readOps[op] != read || controlWrites[op] == read {
 			t.Errorf("%s: read op %t, control write %t; a list, a principal shown, the status and a stand-in's lookup are reads and everything else a control write", op, readOps[op], controlWrites[op])
 		}
@@ -1050,16 +1056,16 @@ func TestReleasedClientsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		release string
 		proto   int
-	}{{"v0.2.x", 2}, {"v0.3.x", 3}, {"v0.4.x", 4}, {"a build of protocol 5", 5}, {"a build of protocol 6", 6}, {"a build of protocol 7", 7}, {"v0.5.0", 8}, {"v0.6.0", 9}} {
+	}{{"v0.2.x", 2}, {"v0.3.x", 3}, {"v0.4.x", 4}, {"a build of protocol 5", 5}, {"a build of protocol 6", 6}, {"a build of protocol 7", 7}, {"v0.5.0", 8}, {"v0.6.0", 9}, {"v0.7.0", 10}} {
 		t.Run(tc.release, func(t *testing.T) {
 			w, err := handshake(t, s, &proto.Frame{T: proto.FrameBridge, Principal: "alice"},
 				&proto.Frame{T: proto.FrameHello, Version: "v0.4.0", Proto: tc.proto, Project: project, Session: "s", Machine: "m"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := fmt.Sprintf("aries speaks protocol %d; the server (v0.2.0) needs protocols 10 to 11", tc.proto)
+			want := fmt.Sprintf("aries speaks protocol %d; the server (v0.2.0) needs protocols 11 to 12", tc.proto)
 			if w.T != proto.FrameWelcome || w.Err == nil || w.Err.Code != proto.CodeVersion || w.Err.Message != want || w.Err.Fix != fix ||
-				w.Min != 10 || w.Max != 11 {
+				w.Min != 11 || w.Max != 12 {
 				t.Fatalf("a protocol %d hello = %+v (%+v)\nwant a welcome refusing it with code version, %q\nfix %q", tc.proto, w, w.Err, want, fix)
 			}
 		})

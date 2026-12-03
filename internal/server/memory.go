@@ -16,6 +16,9 @@ import (
 const startMemories = 5
 
 func remember(ctx context.Context, pr *served, a store.Actor, in proto.RememberArgs) (any, *proto.Error) {
+	if in.Scope == "server" {
+		return orgRemember(ctx, pr, a, in)
+	}
 	nm := store.NewMemory{Scope: store.Scope(in.Scope), Key: in.Key, Body: in.Body, Tags: in.Tags,
 		Pinned: in.Pinned, Rev: store.Rev(in.Rev), IdempotencyKey: in.Idem}
 	var issue string
@@ -32,6 +35,10 @@ func remember(ctx context.Context, pr *served, a store.Actor, in proto.RememberA
 }
 
 func recall(ctx context.Context, pr *served, a store.Actor, in proto.RecallArgs) (any, *proto.Error) {
+	if in.Scope == "server" {
+		return nil, proto.Errf(proto.CodeInvalid, "search organization memory with `aries org`",
+			"recall does not read organization memory")
+	}
 	if in.Prime {
 		if in.Scope != "" || in.Key != "" || in.Tag != "" || in.Text != "" {
 			return nil, proto.Errf(proto.CodeInvalid, "send prime with only a limit, or recall without prime",
@@ -52,6 +59,9 @@ func recall(ctx context.Context, pr *served, a store.Actor, in proto.RecallArgs)
 }
 
 func forget(ctx context.Context, pr *served, a store.Actor, in proto.ForgetArgs) (any, *proto.Error) {
+	if in.Scope == "server" {
+		return orgForget(ctx, pr, a, in)
+	}
 	m, err := pr.store.Forget(ctx, a, store.Scope(in.Scope), in.Key, store.Rev(in.Rev), in.Idem)
 	if err != nil {
 		return nil, pr.memoryErr(ctx, proto.OpForget, "", err)
@@ -60,6 +70,9 @@ func forget(ctx context.Context, pr *served, a store.Actor, in proto.ForgetArgs)
 }
 
 func pin(ctx context.Context, pr *served, a store.Actor, in proto.PinArgs) (any, *proto.Error) {
+	if in.Scope == "server" {
+		return orgPin(ctx, pr, a, in)
+	}
 	m, err := pr.store.PinMemory(ctx, a, store.Scope(in.Scope), in.Key, in.Pinned)
 	if err != nil {
 		return nil, pr.memoryErr(ctx, proto.OpPin, "", err)

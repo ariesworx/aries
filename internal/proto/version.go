@@ -22,6 +22,13 @@ import (
 // 10). TestReleasedClients pins which clients are refused, and what each
 // is told.
 //
+// Protocol 12 is v0.10.0's: organization memory's read (`org`) and the
+// admin writes that grant its audience and the org-admin role
+// (organization-memory.md). A protocol 11 server refuses those ops, and
+// a protocol 11 client never sends them. It moves ProtoMin to 11,
+// v0.8.0's and v0.9.x's: v0.7.0's clients, which speak protocol 10, are
+// no longer served.
+//
 // Protocol 11 is the release after v0.7.0's: the op brief records the
 // brief a session is started with (BriefArgs, design §22), which a
 // protocol 10 server refuses as an unknown op and a protocol 10 client
@@ -57,9 +64,9 @@ import (
 // It is read leniently, so a bridge from before a binary swap works
 // against the daemon after it, and the reverse.
 const (
-	Proto    = 11
-	ProtoMin = 10
-	ProtoMax = 11
+	Proto    = 12
+	ProtoMin = 11
+	ProtoMax = 12
 )
 
 // CheckProto returns nil when the client protocol version p is in

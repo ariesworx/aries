@@ -44,7 +44,7 @@ var opArgs = map[string]any{
 	proto.OpLockAcquire: proto.LockAcquireArgs{}, proto.OpLockRenew: proto.LockRenewArgs{}, proto.OpLockRelease: proto.LockReleaseArgs{},
 	proto.OpLockLeave: proto.LockLeaveArgs{}, proto.OpLocks: proto.LocksArgs{},
 	proto.OpWorkflowSet: proto.WorkflowSetArgs{}, proto.OpWorkflow: proto.WorkflowArgs{},
-	proto.OpBrief: proto.BriefArgs{},
+	proto.OpBrief: proto.BriefArgs{}, proto.OpOrg: proto.OrgArgs{},
 
 	proto.OpProjectAdd: proto.ProjectAddArgs{}, proto.OpProjects: proto.AdminListArgs{}, proto.OpProjectArchive: proto.ProjectArgs{},
 	proto.OpProjectActivate: proto.ProjectArgs{}, proto.OpPrincipalAdd: proto.PrincipalAddArgs{}, proto.OpPrincipals: proto.PrincipalsArgs{},
@@ -57,6 +57,8 @@ var opArgs = map[string]any{
 	proto.OpIdentityRemove: proto.IdentityArgs{}, proto.OpSignIns: proto.SignInsArgs{}, proto.OpSignInEnd: proto.SignInEndArgs{},
 	proto.OpTrustAdd: proto.TrustAddArgs{}, proto.OpTrustRules: proto.TrustRulesArgs{}, proto.OpTrustShow: proto.TrustArgs{},
 	proto.OpTrustSet: proto.TrustSetArgs{}, proto.OpTrustRemove: proto.TrustArgs{},
+	proto.OpMemoryGrant: proto.AudienceArgs{}, proto.OpMemoryRevoke: proto.AudienceArgs{}, proto.OpMemoryAudience: proto.Empty{},
+	proto.OpOrgAdminGrant: proto.OrgAdminArgs{}, proto.OpOrgAdminRevoke: proto.OrgAdminArgs{}, proto.OpOrgAdminList: proto.Empty{},
 }
 
 // soaked returns a copy of args, a struct, with plantedText and the

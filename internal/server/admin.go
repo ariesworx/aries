@@ -67,6 +67,12 @@ var adminHandlers = map[string]adminHandler{
 	proto.OpTrustShow:        adminTyped(trustShow),
 	proto.OpTrustSet:         adminTyped(trustSet),
 	proto.OpTrustRemove:      adminTyped(trustRemove),
+	proto.OpMemoryGrant:      adminTyped(memoryGrant),
+	proto.OpMemoryRevoke:     adminTyped(memoryRevoke),
+	proto.OpMemoryAudience:   adminTyped(memoryAudience),
+	proto.OpOrgAdminGrant:    adminTyped(orgAdminGrant),
+	proto.OpOrgAdminRevoke:   adminTyped(orgAdminRevoke),
+	proto.OpOrgAdminList:     adminTyped(orgAdminList),
 }
 
 // adminTyped decodes args strictly into A and calls fn.

@@ -34,6 +34,9 @@ var opScopes = sync.OnceValue(func() map[string][]string {
 		proto.OpAccept: ciOnly, proto.OpClaims: ciOnly, proto.OpUsage: ciOnly, proto.OpPin: ciOnly,
 		// Memory and the inbox.
 		proto.OpRemember: both, proto.OpRecall: both, proto.OpForget: both, proto.OpInbox: both, proto.OpAck: both,
+		// Organization memory: an agent reads it with org. Recording it,
+		// and granting who may read it, stay on the command line.
+		proto.OpOrg: both,
 		// Conflicts: an agent proposes; a person resolves.
 		proto.OpConflicts: both, proto.OpPropose: both, proto.OpResolve: none,
 		// Gates: anyone adds and lists; a CI job reports a ci gate's check
@@ -64,6 +67,8 @@ var opScopes = sync.OnceValue(func() map[string][]string {
 		proto.OpInviteRemove: none, proto.OpIdentities: none, proto.OpIdentityRemove: none,
 		proto.OpSignIns: none, proto.OpSignInEnd: none,
 		proto.OpTrustAdd: none, proto.OpTrustRules: none, proto.OpTrustShow: none, proto.OpTrustSet: none, proto.OpTrustRemove: none,
+		proto.OpMemoryGrant: none, proto.OpMemoryRevoke: none, proto.OpMemoryAudience: none,
+		proto.OpOrgAdminGrant: none, proto.OpOrgAdminRevoke: none, proto.OpOrgAdminList: none,
 	}
 })
 

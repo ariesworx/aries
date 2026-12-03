@@ -20,7 +20,11 @@ type served struct {
 	// which a server of one project is not told.
 	id, schema string
 	store      Store
-	account    string
+	// ctl is the control store when the server holds many projects.
+	// Organization memory lives there. A server of one project leaves
+	// it nil.
+	ctl     Control
+	account string
 	// log is the daemon's logger, naming the project when the server
 	// holds many.
 	log *slog.Logger
