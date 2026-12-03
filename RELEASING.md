@@ -125,8 +125,11 @@ When to cut the first one is the maintainer's call.
 
 Until v1.0.0, which is held as long as possible, every release is a
 plain minor version: v0.5.0 next, then v0.6.0 and on, not
-`v1.0.0-beta.N` or `-rc.N` (decision 93). `aries upgrade` installs
-each, as it does any release that is not a prerelease.
+`v1.0.0-beta.N` or `-rc.N` (decision 93). The exception is a security
+fix, which ships as a patch of the newest minor release
+([SECURITY.md](SECURITY.md#supported-versions)), such as v0.9.1.
+`aries upgrade` installs each, as it does any release that is not a
+prerelease.
 
 1. Update the release notes, `docs/releases/vX.Y.Z.md`
    ([v0.5.0's](docs/releases/v0.5.0.md) is the model), by pull request:
