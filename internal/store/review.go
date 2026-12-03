@@ -61,7 +61,7 @@ func reviewWaits(ctx context.Context, q querier, id IssueID) ([]ReviewWait, erro
 // runs in the write that made the issue, after the issue exists, and
 // does nothing where no workflow is set or the profile names neither.
 func (s *Store) profileGates(ctx context.Context, w *wtx, id IssueID, t IssueType) error {
-	doc, _, err := readWorkflow(ctx, w.tx)
+	doc, _, _, err := w.workflowInForce(ctx)
 	if err != nil || doc == nil {
 		return err
 	}

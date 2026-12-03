@@ -807,14 +807,14 @@ project document; the queued answer keeps the words it has.
 
 The migration creates `settings`. `Floor` and its tests land with the
 memory work, so the floor ships in v0.10.0 (§8.4). `workflow.set` of
-scope `server` and the merge at `create` ship in the same release when
-they are ready. A later minor that carries only those callers adds
-behavior on an existing op and no protocol bump (§3).
-
-Until `workflow.set` accepts scope `server`, that value stays
-`invalid`, with the fix it has today, and projects keep the workflow
-they have. `Floor` is still in the binary, covered by its tests, with
-no caller until the set path lands.
+scope `server` records the document. `create` merges it: the new issue
+gets the effective profile's acceptance items, and its event records
+the project rev and, when a server document is set, the server rev and
+the merged document. Checks, a review, an approval, close-out lines and
+ci principals come from that merge, so the project document does not
+have to repeat them. A later set of either document changes no issue
+already created. A server rev of 0 records the project rev only, as W0
+does. No protocol bump (§3): the stamp only gains fields.
 
 ## 7. Test plan
 

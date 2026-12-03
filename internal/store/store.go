@@ -78,6 +78,11 @@ type Options struct {
 	// their keys. Like IsAdmin it must be fast, read no database, and be
 	// safe for concurrent use.
 	IsMember func(principal string) bool
+	// ServerFloor, when set, is the server workflow in force and its rev,
+	// read inside an issue write. Rev 0 means none has been set. It must
+	// be safe to call again and must not use this store's writer. Nil on
+	// a server of one project.
+	ServerFloor ServerFloorFunc
 	// AllowUnsafeAccount opens the store even when the database role is a
 	// superuser or holds rights beyond its database (account.go). Off,
 	// Open refuses such a role with an [*UnsafeAccountError]; ariesd turns
@@ -434,6 +439,9 @@ type wtx struct {
 	window time.Duration
 	// lim are the store's limits.
 	lim Limits
+	// floor is Options.ServerFloor, read while the attempt applies a
+	// workflow to a new issue.
+	floor ServerFloorFunc
 	// closedChanged is set when the attempt closed or reopened an issue,
 	// or changed a closed one, so the similar-title cache is stale once
 	// it commits.
@@ -842,7 +850,7 @@ func (s *Store) writeOnce(ctx context.Context, actor Actor, settle bool, fn func
 			return false, errors.Join(fmt.Errorf("%w: the clock stepped forward again while a step was settled", errRetry), rollback(tx))
 		}
 	}
-	w := &wtx{tx: tx, actor: actor, admin: s.IsAdmin(actor.Principal), now: v.at, lim: s.opts.Limits, window: s.opts.IdemWindow}
+	w := &wtx{tx: tx, actor: actor, admin: s.IsAdmin(actor.Principal), now: v.at, lim: s.opts.Limits, window: s.opts.IdemWindow, floor: s.opts.ServerFloor}
 	if err := fn(w); err != nil {
 		return false, errors.Join(err, rollback(tx))
 	}
