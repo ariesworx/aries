@@ -229,7 +229,11 @@ of §3, with `scope` as an enum and `stage` as a string. A harness then
 validates the shape before the call, and an agent never writes a
 template by hand. That costs about 250 tokens and the read (below)
 about 90, so the budget rises to **3,200**, as decision 76 raised it to
-3,000 for stage 6's tools (Q5). Descriptions stay terse: what counts
+3,000 for stage 6's tools (Q5). Organization memory's `org` tool,
+decided 3 December 2026, raises the budget in force from 3,000 to
+3,100 before this tier
+([organization-memory.md](organization-memory.md) §4). This tier
+remeasures from that total. Descriptions stay terse: what counts
 lives in the memory `lessons` and the brief, not in the schema.
 
 The CLI takes the same fields from L1's template text, with `--lesson
@@ -394,13 +398,17 @@ The design, as it stands for when those two conditions hold:
 - **Organization lessons are organization memories of the kind
   `lesson`** (Q16), with their provenance as a field. What the
   distillation proposes, and survives §12's evaluation, a person with
-  the organization role approves.
+  the organization role approves. The column arrives in organization
+  memory's migration as `note` only; `lesson` is added when this tier
+  lands (Q16, revised 3 December 2026).
 - **A new project starts from the defaults**, not from lessons in its
   prime. What survived evaluation is already built into `aries` and
   `ariesd` as defaults (§12). A new project gets the server's default
   workflow (design §21.9), and `aries admin playbook export` writes the
   playbook as files its repository commits. Organization lessons are
-  read on request, through `recall` and the CLI.
+  read on request, through the `org` tool and `aries org`
+  ([organization-memory.md](organization-memory.md)), not through
+  `recall`.
 
 The admin ops of this tier (`--all-projects`, approval, the playbook
 export and seed) are deferred with it. They take the protocol of the
@@ -576,7 +584,12 @@ by the revision and its reason.
 14. **Who reads raw lessons across projects.** *Recommended:* server
     admins and the role that writes organization memory, which the
     distillation's service principal holds. *Answered 19 Oct 2026:* as
-    recommended. Deferred with the tier (§10).
+    recommended. Deferred with the tier (§10). *Revised 3 December
+    2026 for the writer:* the role is `org-admin`, held by a person and
+    granted by a server admin
+    ([organization-memory.md](organization-memory.md) §5). A service
+    principal does not write organization memory. The cross-project
+    read of raw lessons stays deferred with this tier.
 15. **How a new project starts from them.** *Recommended:* organization
     lessons in prime and start within their caps, and the playbook as a
     seed when the project is created. *Answered 19 Oct 2026:* as
@@ -592,10 +605,19 @@ by the revision and its reason.
     provenance as a field, so that prime has one ranked list of
     organization guidance and one cap; settled in aries-iakie56e's
     design. *Answered 19 Oct 2026:* as recommended; aries-iakie56e's
-    design builds it so. Deferred with the tier (§10).
+    design builds it so. Deferred with the tier (§10). *Revised 3
+    December 2026:* `0008_organization_memory` adds `kind`, constrained
+    to `note`. This tier's migration widens the check to `note` and
+    `lesson` and adds provenance. v0.10.0 does not accept `lesson`,
+    and `prime` and `start` omit that kind even after it exists
+    (Q15).
 17. **The organization role across projects.** Reading every project's
     `factory` lessons gives the role every project's issue ids and
     evidence. *Recommended:* accept it for the role, since it already
     writes what every project reads, and record each cross-project read
     as an event in the control store. *Answered 19 Oct 2026:* as
-    recommended. Deferred with the tier (§10).
+    recommended. Deferred with the tier (§10). *Revised 3 December
+    2026:* the role is `org-admin`
+    ([organization-memory.md](organization-memory.md) §5). Holding it
+    does not open every project's issues. The cross-project lesson
+    read, and its control-store event, stay deferred with this tier.
