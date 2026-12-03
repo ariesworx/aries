@@ -256,7 +256,7 @@ You asked to port every feature. Every bd feature is listed here as **Port** (sa
 - The MCP tool set is 23 tools at about 2,560 estimated tokens (about 1.9k real ones). Fitting 2,400 would have meant dropping fields or merging the three memory tools, so the budget rose to 2,600, and descriptions that restated a default or the instructions were trimmed.
 - `import-bd` reads bd's memory records (`{"_type":"memory","key":…,"value":…}`, its `kv.memory.*` entries) as `project` memories authored by the importer, stripping a `kv.memory.` prefix if an export keeps it. A key already stored is kept, since bd records no time. `export-bd` writes no memories.
 
-**As built (team scope stays in its project, 1 Dec 2026).** A server of many projects stores each project's memories in that project's schema, so `team` reaches that project's members and no other project. The table above is the first draft's. Organization memory, still undesigned, reaches only the projects an admin names; a new project joins none, and `prime` shows none from outside the set ([production-review.md](production-review.md) §6, question 6, decided 1 December 2026).
+**As built (team scope stays in its project, 1 Dec 2026).** A server of many projects stores each project's memories in that project's schema, so `team` reaches that project's members and no other project. The table above is the first draft's. Organization memory, still undesigned, reaches only the projects an admin names; a new project joins none, and `prime` shows none from outside the set (decided 1 December 2026).
 
 ## 7. Coordination beyond bd
 
