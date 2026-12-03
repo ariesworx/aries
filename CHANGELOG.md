@@ -7,9 +7,30 @@ and `scripts/changelog_test.go` fails if a tag has no entry or no notes
 file, if the entries are out of order, or if a link does not resolve.
 
 Until v1.0.0, which is held as long as possible, every release is a
-minor version (decision 93). Entries for v0.1.0 to v0.4.0 were written
+minor version (decision 93), except a security fix, which ships as a patch
+of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to v0.4.0 were written
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
+
+## v0.9.1 (2026-12-03)
+
+- A security patch of v0.9.0. Protocol 11, accepting 10, unchanged:
+  v0.9.0's `aries` and `ariesd` work against v0.9.1's, in either
+  direction, except that `aries admin principal add --kind agent` needs a
+  v0.9.1 `aries` and server. Control migration 0007 widens the principal
+  kinds: `ariesd upgrade` takes a dump first, and v0.9.0's `ariesd`
+  refuses the schema after it.
+- A human gate is decided by the principal's kind, which the server reads
+  from the control store, not by the session the client sends: an agent
+  principal (new, owned by a person, with a key of its own) is refused
+  every human gate and CI gate report, and a service every human gate. An
+  agent that still uses a person's key is that person (PR 374).
+- `install-server.sh` no longer runs a file `aries` can replace as root,
+  or follows a link `aries` planted when it makes a directory, and
+  `/opt/aries` is made `root:root` first (PRs 375, 377, 379).
+- A workload provider's failure is logged escaped on one line, closing
+  CodeQL's log-injection alert 4 (PR 380).
+- Notes: [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md).
 
 ## v0.9.0 (2026-12-02)
 
