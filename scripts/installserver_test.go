@@ -383,11 +383,11 @@ func TestEnsureDirDoesNotFollowSymlinks(t *testing.T) {
 	_, fn := ensureDirFunc(t)
 	dir := t.TempDir()
 	home := filepath.Join(dir, "home")
-	if err := os.Mkdir(home, 0o755); err != nil {
+	if err := os.Mkdir(home, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(dir, "target")
-	if err := os.Mkdir(target, 0o755); err != nil {
+	if err := os.Mkdir(target, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(home, ".ssh")
@@ -423,11 +423,11 @@ create)
 esac
 `
 	script := filepath.Join(dir, "ensure-dir-harness.sh")
-	if err := os.WriteFile(script, []byte(harness), 0o700); err != nil {
+	if err := os.WriteFile(script, []byte(harness), 0o700); err != nil { //nolint:gosec // an executable fixture in a test directory
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("sh", script, "refuse", link)
+	cmd := exec.Command("sh", script, "refuse", link) //nolint:gosec // a test harness that wraps the repository's ensure_dir
 	cmd.Env = append(os.Environ(), "home="+home)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -440,8 +440,8 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o755 {
-		t.Errorf("symlink target mode is %o, not 0755: ensure_dir followed the link and changed it", info.Mode().Perm())
+	if info.Mode().Perm() != 0o750 {
+		t.Errorf("symlink target mode is %o, not 0750: ensure_dir followed the link and changed it", info.Mode().Perm())
 	}
 	if info, err = os.Lstat(link); err != nil {
 		t.Fatal(err)
@@ -450,7 +450,7 @@ esac
 	}
 
 	fresh := filepath.Join(home, "acme")
-	cmd = exec.Command("sh", script, "create", fresh)
+	cmd = exec.Command("sh", script, "create", fresh) //nolint:gosec // a test harness that wraps the repository's ensure_dir
 	cmd.Env = append(os.Environ(), "home="+home)
 	out, err = cmd.CombinedOutput()
 	if err != nil {
