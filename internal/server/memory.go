@@ -44,11 +44,11 @@ func recall(ctx context.Context, pr *served, a store.Actor, in proto.RecallArgs)
 			return nil, proto.Errf(proto.CodeInvalid, "send prime with only a limit, or recall without prime",
 				"prime ranks every memory, so it takes no scope, key, tag or text")
 		}
-		ms, err := pr.store.PrimeMemories(ctx, a, in.Limit)
+		ms, err := pr.primeMemories(ctx, a, in.Limit)
 		if err != nil {
 			return nil, pr.memoryErr(ctx, proto.OpRecall, "", err)
 		}
-		return proto.RecallResult{Memories: wireMemories(ms)}, nil
+		return proto.RecallResult{Memories: ms}, nil
 	}
 	ms, more, err := pr.store.Recall(ctx, a, store.MemoryQuery{Scope: store.Scope(in.Scope), Key: in.Key, Tag: in.Tag,
 		Text: in.Text, Limit: in.Limit})
@@ -78,6 +78,40 @@ func pin(ctx context.Context, pr *served, a store.Actor, in proto.PinArgs) (any,
 		return nil, pr.memoryErr(ctx, proto.OpPin, "", err)
 	}
 	return proto.WriteResult{ID: m.ID, Rev: int64(m.Rev)}, nil
+}
+
+// primeMemories is what prime shows: pinned organization notes of a
+// project in the audience, newest first, then the project's own memories.
+// They share the limit. A project outside the audience, and a server of
+// one project, gets the project's list alone. Start does not call this.
+func (pr *served) primeMemories(ctx context.Context, a store.Actor, limit int) ([]proto.Memory, error) {
+	if pr.ctl == nil || !pr.ctl.InAudience(pr.id) {
+		ms, err := pr.store.PrimeMemories(ctx, a, limit)
+		if err != nil {
+			return nil, err
+		}
+		return wireMemories(ms), nil
+	}
+	n := limit
+	if n <= 0 {
+		n = store.DefaultRecall
+	}
+	if n > store.MaxPage {
+		n = store.MaxPage
+	}
+	rows, err := pr.ctl.PinnedOrg(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	org := wireOrg(rows)
+	if len(org) >= n {
+		return org[:n], nil
+	}
+	ms, err := pr.store.PrimeMemories(ctx, a, n-len(org))
+	if err != nil {
+		return nil, err
+	}
+	return append(org, wireMemories(ms)...), nil
 }
 
 // issueMemories lists the memories relevant to the issue start took. A

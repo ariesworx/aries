@@ -18,8 +18,7 @@ func workflowSet(ctx context.Context, pr *served, a store.Actor, in proto.Workfl
 	switch in.Scope {
 	case "", "project":
 	case "server":
-		return nil, proto.Errf(proto.CodeInvalid, "apply it to each project for now, with `aries admin workflow set FILE` in the project's repository",
-			"a server's default workflow is not built yet")
+		return serverWorkflowSet(ctx, pr, a, in)
 	default:
 		return nil, proto.Errf(proto.CodeInvalid, "give scope project, or leave it out", fmt.Sprintf("scope %q is not a workflow's scope", in.Scope))
 	}
@@ -27,11 +26,58 @@ func workflowSet(ctx context.Context, pr *served, a store.Actor, in proto.Workfl
 	if err != nil {
 		return nil, proto.Errf(proto.CodeInvalid, workflowFix, "workflow: "+err.Error())
 	}
+	if perr := pr.floor(ctx, w); perr != nil {
+		return nil, perr
+	}
 	rev, changed, err := pr.store.SetWorkflow(ctx, a, w, in.Rev)
 	if err != nil {
 		return nil, pr.workflowErr(ctx, err)
 	}
 	return proto.WorkflowSetResult{Rev: rev, Changed: changed}, nil
+}
+
+// serverWorkflowSet records the server workflow, the floor every project
+// shares. A server of one project has no control store to keep it in.
+func serverWorkflowSet(ctx context.Context, pr *served, a store.Actor, in proto.WorkflowSetArgs) (any, *proto.Error) {
+	if pr.ctl == nil {
+		return nil, proto.Errf(proto.CodeInvalid, "apply it to each project for now, with `aries admin workflow set FILE` in the project's repository",
+			"a server's default workflow is not built yet")
+	}
+	w, err := proto.ParseWorkflow(in.Workflow)
+	if err != nil {
+		return nil, proto.Errf(proto.CodeInvalid, workflowFix, "workflow: "+err.Error())
+	}
+	rev, changed, err := pr.ctl.SetServerWorkflow(ctx, a, w, in.Rev)
+	if err != nil {
+		return nil, pr.workflowErr(ctx, err)
+	}
+	return proto.WorkflowSetResult{Rev: rev, Changed: changed}, nil
+}
+
+// floor refuses w when it would drop a required line of the server
+// workflow. A server with no document, and a server of one project,
+// keeps today's project workflow.
+func (pr *served) floor(ctx context.Context, w proto.Workflow) *proto.Error {
+	if pr.ctl == nil {
+		return nil
+	}
+	sw, err := pr.ctl.ServerWorkflow(ctx)
+	if err != nil {
+		return pr.mapErr(ctx, proto.OpWorkflowSet, "", 0, err)
+	}
+	if sw.Workflow == nil {
+		return nil
+	}
+	if _, err := proto.Floor(*sw.Workflow, w); err != nil {
+		var fe *proto.FloorError
+		if errors.As(err, &fe) {
+			return proto.Errf(proto.CodeInvalid,
+				fmt.Sprintf("keep %s; the server workflow (rev %d) requires it", fe.Line, sw.Rev),
+				fe.Error())
+		}
+		return proto.Errf(proto.CodeInvalid, workflowFix, err.Error())
+	}
+	return nil
 }
 
 // workflowFix is the fix of a document the server refused.
