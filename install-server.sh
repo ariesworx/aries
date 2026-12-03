@@ -1020,6 +1020,11 @@ install_ariesd() {
 	else
 		act usermod -p '*' aries
 	fi
+	# /opt/aries must not belong to aries: GNU install -d -o aries on
+	# /opt/aries/bin would also create the parent as aries, and aries
+	# could then replace bin with a link that a later root install -d
+	# would follow.
+	ensure_dir /opt/aries root root 755
 	ensure_dir /opt/aries/bin aries aries 755
 	if [ -x /opt/aries/bin/ariesd ]; then
 		# As aries, never as root: aries may replace this file (ariesd upgrade

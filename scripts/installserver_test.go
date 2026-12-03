@@ -471,6 +471,109 @@ esac
 	}
 }
 
+// TestInstallServerAndGuideKeepOptAriesRootOwned holds the installer
+// and the guide to one rule: /opt/aries is root:root before
+// /opt/aries/bin is created as aries. GNU install -d -o aries on the
+// bin path would also create the parent as aries, and aries could then
+// replace bin with a link that a later root install -d would follow.
+func TestInstallServerAndGuideKeepOptAriesRootOwned(t *testing.T) {
+	t.Parallel()
+	script := read(t, installServer)
+	parent := "ensure_dir /opt/aries root root 755"
+	child := "ensure_dir /opt/aries/bin aries aries 755"
+	pi, ci := strings.Index(script, parent), strings.Index(script, child)
+	if pi < 0 {
+		t.Errorf("%s does not make /opt/aries root:root before /opt/aries/bin: want %q", installServer, parent)
+	}
+	if ci < 0 {
+		t.Errorf("%s has no %q", installServer, child)
+	}
+	if pi >= 0 && ci >= 0 && pi > ci {
+		t.Errorf("%s makes /opt/aries/bin before /opt/aries is root:root; aries could then replace bin with a link", installServer)
+	}
+	guide := read(t, serverGuide)
+	gParent, gChild := "install -d -o root -g root -m 0755 /opt/aries\n", "install -d -o aries -g aries -m 0755 /opt/aries/bin"
+	gi, gj := strings.Index(guide, gParent), strings.Index(guide, gChild)
+	if gi < 0 {
+		t.Errorf("%s does not create /opt/aries as root with `install -d -o root -g root -m 0755 /opt/aries`", serverGuide)
+	}
+	if gj < 0 {
+		t.Errorf("%s does not create /opt/aries/bin as aries with `install -d -o aries -g aries -m 0755 /opt/aries/bin`", serverGuide)
+	}
+	if gi >= 0 && gj >= 0 && gi > gj {
+		t.Errorf("%s creates /opt/aries/bin before /opt/aries is root:root", serverGuide)
+	}
+}
+
+// TestEnsureDirRefusesSymlinkOutsideHome is the /opt/aries/bin case: a
+// path not under aries's home takes ensure_dir's root install -d -o
+// branch, which must still refuse a planted link and leave the target
+// alone.
+func TestEnsureDirRefusesSymlinkOutsideHome(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	_, fn := ensureDirFunc(t)
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	opt := filepath.Join(dir, "opt", "aries")
+	if err := os.MkdirAll(opt, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.Mkdir(target, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(opt, "bin")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := `set -eu
+say() { printf '%s\n' "$*"; }
+die() { printf 'install-server.sh: %s\n' "$1" >&2; if [ -n "${2:-}" ]; then printf 'fix: %s\n' "$2" >&2; fi; exit 1; }
+ok() { printf '   ok: %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+dry=0
+changes=0
+act() { printf '   run: %s\n' "$*"; "$@"; }
+` + fn + `
+ensure_dir "$1" aries aries 755
+`
+	script := filepath.Join(dir, "ensure-dir-harness.sh")
+	if err := os.WriteFile(script, []byte(harness), 0o700); err != nil { //nolint:gosec // an executable fixture in a test directory
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", script, link) //nolint:gosec // a test harness that wraps the repository's ensure_dir
+	cmd.Env = append(os.Environ(), "home="+home)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("ensure_dir on a symlink outside aries's home = exit 0, output:\n%s\nwant a refusal, and the target left alone", out)
+	}
+	if !strings.Contains(string(out), "is a symbolic link") {
+		t.Errorf("ensure_dir on a symlink outside aries's home printed:\n%s\nwant it to say the path is a symbolic link", out)
+	}
+	if strings.Contains(string(out), "install -d") {
+		t.Errorf("ensure_dir followed a link and ran install -d:\n%s", out)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o750 {
+		t.Errorf("symlink target mode is %o, not 0750: ensure_dir followed the link and changed it", info.Mode().Perm())
+	}
+	if info, err = os.Lstat(link); err != nil {
+		t.Fatal(err)
+	} else if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is no longer a symlink", link)
+	}
+}
+
 // TestInstallServerOptions checks the refusals that come before the
 // installer looks at the machine, so they hold on any system: each exits
 // 2 and says what to do instead.
