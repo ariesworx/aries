@@ -188,6 +188,7 @@ func init() {
 		{"forget", "forget KEY [--scope S] [--rev N]", "delete a memory", cmdForget},
 		{"pin", "pin KEY [--scope S]", "pin a memory, so prime always shows it", cmdPin},
 		{"unpin", "unpin KEY [--scope S]", "unpin a memory", cmdUnpin},
+		{"org", "org [TEXT...] [--key K] [--tag T] [-n N]", "search organization memories, pinned then newest first", cmdOrg},
 		{"prime", "prime [--hook[=AGENT]]", "orient a session: your in-progress issues, top ready work, memories, notices", cmdPrime},
 		{"usage", "usage --hook[=AGENT]", "send the session's token counts from the agent's transcript (run by its hooks)", cmdUsage},
 		{"guard", guardUsage, "check an agent's tool call against the repository's .aries/guard.yaml, as Claude Code's PreToolUse hook; or say whether commands are allowed", cmdGuard},

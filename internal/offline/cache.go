@@ -176,7 +176,7 @@ func AnsweredOffline(op string) bool {
 // §18.6).
 func RefusedOffline(op string) bool {
 	switch op {
-	case proto.OpReady, proto.OpBlocked, proto.OpList, proto.OpWho, proto.OpClaims, proto.OpGates, proto.OpDates, proto.OpLocks:
+	case proto.OpReady, proto.OpBlocked, proto.OpList, proto.OpWho, proto.OpClaims, proto.OpGates, proto.OpDates, proto.OpLocks, proto.OpOrg:
 		return true
 	}
 	return false
@@ -202,7 +202,8 @@ func unkept(op string) string {
 	case proto.OpPrices, proto.OpCost, proto.OpHours, proto.OpPlans:
 		return "the project's accounts are not what a session was given"
 	case proto.OpProjects, proto.OpPrincipals, proto.OpPrincipalShow, proto.OpPrincipalWhois, proto.OpMembers, proto.OpKeys,
-		proto.OpInvites, proto.OpIdentities, proto.OpSignIns, proto.OpTrustRules, proto.OpTrustShow:
+		proto.OpInvites, proto.OpIdentities, proto.OpSignIns, proto.OpTrustRules, proto.OpTrustShow,
+		proto.OpMemoryAudience, proto.OpOrgAdminList:
 		// What the server holds of access stays off people's machines
 		// (§18.6, "What a cache means for access").
 		return "it is an admin's read of the server's access"

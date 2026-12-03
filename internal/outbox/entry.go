@@ -102,7 +102,8 @@ func Unqueued(op string) (why string, ok bool) {
 		proto.OpPrincipalAdd, proto.OpPrincipalDisable, proto.OpPrincipalEnable, proto.OpPrincipalSet,
 		proto.OpMemberSet, proto.OpMemberRemove, proto.OpKeyAdd, proto.OpKeyRemove,
 		proto.OpInviteAdd, proto.OpInviteRemove, proto.OpIdentityRemove, proto.OpSignInEnd,
-		proto.OpTrustAdd, proto.OpTrustSet, proto.OpTrustRemove:
+		proto.OpTrustAdd, proto.OpTrustSet, proto.OpTrustRemove,
+		proto.OpMemoryGrant, proto.OpMemoryRevoke, proto.OpOrgAdminGrant, proto.OpOrgAdminRevoke:
 		return "it is an admin's act on a state the client cannot see", true
 	case proto.OpPin:
 		return "it pins or unpins a memory on a state the client cannot see", true

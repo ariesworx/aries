@@ -26,6 +26,14 @@ type RememberIn struct {
 	idem string
 }
 
+// OrgIn searches organization memories. There is no scope: the server
+// decides whether this project may see them.
+type OrgIn struct {
+	Text string `json:"text,omitempty" jsonschema:"in key or body"`
+	Tag  string `json:"tag,omitempty"`
+	Key  string `json:"key,omitempty"`
+}
+
 // RecallIn searches memories.
 type RecallIn struct {
 	Text  string `json:"text,omitempty" jsonschema:"in key or body"`
@@ -119,11 +127,34 @@ func (s *Server) registerMemory() {
 	add(s, tool{name: "recall", desc: "Search memories; key gives one whole.", ann: readOnly, retry: true,
 		enums: enums{"scope": scopes}},
 		func(ctx context.Context, c Conn, in RecallIn) (Memories, error) { return recall(ctx, c, in) })
+	add(s, tool{name: "org", desc: "Search organization memories; key gives one whole.", ann: readOnly, retry: true, read: proto.OpOrg},
+		func(ctx context.Context, c Conn, in OrgIn) (Memories, error) { return orgRecall(ctx, c, in) })
 	add(s, tool{name: "forget", desc: "Delete a memory.", ann: write, retry: true, enums: enums{"scope": scopes}},
 		func(ctx context.Context, c Conn, in ForgetIn) (proto.WriteResult, error) {
 			var out proto.WriteResult
 			return out, c.Call(ctx, proto.OpForget, proto.ForgetArgs{Scope: in.Scope, Key: in.Key, Rev: in.Rev, Idem: in.idem}, &out)
 		})
+}
+
+// orgRecall is the org tool. A key gives the body whole, as recall does.
+func orgRecall(ctx context.Context, c Conn, in OrgIn) (Memories, error) {
+	var r proto.RecallResult
+	if err := c.Call(ctx, proto.OpOrg, proto.OrgArgs{Text: in.Text, Tag: in.Tag, Key: in.Key}, &r); err != nil {
+		return Memories{}, err
+	}
+	n := maxMemoryText
+	if in.Key != "" {
+		n = wholeMemoryText
+	}
+	for {
+		ms, cutAny := compactMemories(r.Memories, n)
+		out := Memories{Memories: ms, More: r.More, Truncated: cutAny}
+		out.fit()
+		if size(out) <= MaxResultTokens || n <= maxMemoryText {
+			return out, nil
+		}
+		n = max(n*3/4, maxMemoryText)
+	}
 }
 
 // recall is the recall tool: bodies are cut to maxMemoryText, then the

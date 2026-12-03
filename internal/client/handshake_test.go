@@ -151,12 +151,12 @@ func server(lo, hi int) func(*proto.Frame) *proto.Frame {
 }
 
 // TestDialSpeaksOneVersion pins the one version a client of this build
-// speaks, 11 (10 was v0.7.0's, 9 v0.6.0's, 8 v0.5.0's; decisions 78, 88 and 93): a server
-// whose range holds it welcomes it, a later release among them; any
-// other, v0.7.0's, which accepts 10 alone, among them, refuses it with
-// code version, which a new client against an old server is told, and the
-// client takes that refusal as it is, after one hello, rather than say
-// hello again in another version.
+// speaks, 12 (11 was v0.8.0's and v0.9.x's, 10 v0.7.0's, 8 v0.5.0's;
+// decisions 78, 88 and 93): a server whose range holds it welcomes it, a
+// later release among them; any other, v0.9.1's, which accepts 10 and 11,
+// among them, refuses it with code version, which a new client against an
+// old server is told, and the client takes that refusal as it is, after
+// one hello, rather than say hello again in another version.
 func TestDialSpeaksOneVersion(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -164,15 +164,16 @@ func TestDialSpeaksOneVersion(t *testing.T) {
 		lo, hi  int
 		welcome bool
 	}{
-		{"a server of 11", 11, 11, true},
-		{"a server of 10 and 11", 10, 11, true},
+		{"a server of 12", 12, 12, true},
 		{"a server of 11 and 12", 11, 12, true},
-		{"a server of 9 to 11", 9, 11, true},
+		{"a server of 12 and 13", 12, 13, true},
+		{"a server of 10 to 12", 10, 12, true},
+		{"a server of 11 alone, as v0.9.1's", 11, 11, false},
+		{"a server of 10 and 11", 10, 11, false},
 		{"a server of 10 alone, as v0.7.0's", 10, 10, false},
-		{"a server of 9 and 10", 9, 10, false},
 		{"a server of 8 alone, as v0.5.0's", 8, 8, false},
 		{"a server of 6 and 7", 6, 7, false},
-		{"a server of 12 and 13", 12, 13, false},
+		{"a server of 13 and 14", 13, 14, false},
 		{"a server of 3 and 4", 3, 4, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,8 +189,8 @@ func TestDialSpeaksOneVersion(t *testing.T) {
 			case err != nil:
 				t.Fatalf("Dial to %s = %v, want it welcomed", tc.name, err)
 			}
-			if !slices.Equal(hellos, []int{11}) || conns != 1 {
-				t.Errorf("Dial to %s said hello speaking %v on %d SSH connections; want [11] on 1", tc.name, hellos, conns)
+			if !slices.Equal(hellos, []int{12}) || conns != 1 {
+				t.Errorf("Dial to %s said hello speaking %v on %d SSH connections; want [12] on 1", tc.name, hellos, conns)
 			}
 		})
 	}

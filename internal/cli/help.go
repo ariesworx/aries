@@ -63,6 +63,7 @@ var helpGroups = []helpGroup{
 		{"forget", "delete a memory"},
 		{"pin", "pin a memory, so prime always shows it"},
 		{"unpin", "unpin a memory"},
+		{"org", "search organization memories, pinned then newest first"},
 	}},
 	{"Cost and usage", []helpLine{
 		{"cost", "report the cost of tokens, and the hours logged"},
@@ -293,6 +294,10 @@ var examples = map[string][]example{
 	"unpin": {
 		{"Unpin a project memory", "aries unpin deploy-steps"},
 		{"Unpin one of your own", "aries unpin style --scope user"},
+	},
+	"org": {
+		{"Organization memories that mention deploy", "aries org deploy"},
+		{"One by its key", "aries org --key deploy-steps"},
 	},
 	"cost": {
 		{"The last week's cost by account", "aries cost --since 7d"},

@@ -108,6 +108,7 @@ var handlers = map[string]handler{
 	proto.OpWorkflowSet: typed(workflowSet),
 	proto.OpWorkflow:    typed(workflow),
 	proto.OpBrief:       typed(brief),
+	proto.OpOrg:         typed(orgRead),
 }
 
 // typed decodes args strictly into A and calls fn.

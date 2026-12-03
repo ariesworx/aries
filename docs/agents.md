@@ -341,10 +341,12 @@ aries guard --check --headless "go test ./..." "gh pr merge 1"
 
 ## Tools
 
-The MCP server offers 24 tools: `prime`, `start`, `finish`, `handoff`,
+The MCP server offers 25 tools: `prime`, `start`, `finish`, `handoff`,
 `ready`, `blocked`, `list`, `show`, `create`, `update`, `close`, `reopen`,
 `dep`, `label`, `comment`, `comments`, `history`, `digest`, `who`,
-`inbox`, `remember`, `recall`, `forget` and `gate`. There are no admin
+`inbox`, `remember`, `recall`, `forget`, `org` and `gate`. `org` searches
+organization memory and returns nothing when this project is outside its
+audience. There are no admin
 tools: import, export, setup, upgrade, prices, plans and server settings
 stay on the command line. Hours are logged by people, with `aries hours`; no
 tool logs them. Nor is there a tool for cost reports: a person runs

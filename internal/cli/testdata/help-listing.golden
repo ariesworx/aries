@@ -32,6 +32,7 @@ Memory:
   forget
   pin
   unpin
+  org
 Cost and usage:
   cost
   hours

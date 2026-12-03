@@ -137,4 +137,9 @@ const (
 	// FixSignIn: auth, the caller's sign-in ended, was ended, or does
 	// not check out: the person signs in again, at a terminal.
 	FixSignIn = "run `aries login`"
+	// FixOrgMemory: forbidden, an organization memory is recorded by an
+	// org admin or a server admin, from their own terminal. aries mcp
+	// rewords a fix that opens with this so the agent tells the user
+	// and does not run the admin command itself.
+	FixOrgMemory = "an org admin records organization memory"
 )

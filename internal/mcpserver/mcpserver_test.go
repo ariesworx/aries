@@ -187,7 +187,7 @@ func TestTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ro := []string{"blocked", "comments", "digest", "history", "list", "prime", "ready", "recall", "show", "who"}
+	ro := []string{"blocked", "comments", "digest", "history", "list", "org", "prime", "ready", "recall", "show", "who"}
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
@@ -207,12 +207,12 @@ func TestTools(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{"blocked", "close", "comment", "comments", "create", "dep", "digest", "finish", "forget", "gate", "handoff", "history",
-		"inbox", "label", "list", "prime", "ready", "recall", "remember", "reopen", "show", "start", "update", "who"}
+		"inbox", "label", "list", "org", "prime", "ready", "recall", "remember", "reopen", "show", "start", "update", "who"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v\nwant    %v", names, want)
 	}
-	// Design §5 aims for about 2k tokens for the whole verb set. These 24
-	// tools are about 8.1 KiB, some 2k real tokens; the budget below is
+	// Design §5 aims for about 2k tokens for the whole verb set. These 25
+	// tools are about 9 KiB, some 2k real tokens; the budget below is
 	// in Tokens' deliberately high estimate, raised from 2,200 to 2,400
 	// for the inbox and the structured handoff (finish's ticked and waived
 	// fit by trimming descriptions), to 2,600 for remember, recall and
@@ -224,7 +224,9 @@ func TestTools(t *testing.T) {
 	// its description and trimming handoff's and digest's. Decision 76
 	// raised it to 3,000 for stage 6's agent tools: the gate tool and
 	// create's and update's dates (G0), a cross-project link, and
-	// reservations. aries-pidxyzub spent about 110 of it on descriptions
+	// reservations. Organization memory's read, org, raised it to 3,100
+	// (docs/design/organization-memory.md): 25 tools, about 32 over 3,000,
+	// with headroom under 3,100. aries-pidxyzub spent about 110 of it on descriptions
 	// that tell finish, handoff and close apart and say what waived and
 	// take are for (TestDescriptionsSteer). Counted is
 	// what a model reads: names, descriptions and input schemas;
@@ -246,7 +248,7 @@ func TestTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("tool schemas cost ~%d tokens (%d bytes)", Tokens(b), len(b))
-	if got, budget := Tokens(b), 3000; got > budget {
+	if got, budget := Tokens(b), 3100; got > budget {
 		t.Errorf("tool schemas cost ~%d tokens (%d bytes), budget %d", got, len(b), budget)
 	}
 }

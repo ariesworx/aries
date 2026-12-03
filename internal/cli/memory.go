@@ -100,6 +100,36 @@ func (r *runner) wroteMemory(key, scope string, out proto.WriteResult) error {
 	return nil
 }
 
+func cmdOrg(ctx context.Context, r *runner, args []string) error {
+	const usage = "org [TEXT...] [--key K] [--tag T] [-n N]"
+	fs := r.newFlags("org")
+	var in proto.OrgArgs
+	fs.StringVar(&in.Key, "key", "", "only the memory with this key")
+	fs.StringVar(&in.Tag, "tag", "", "only memories with this tag")
+	fs.IntVar(&in.Limit, "n", 0, "show at most N (default 20, at most 500)")
+	pos, err := parse(fs, args, usage)
+	if err != nil {
+		return err
+	}
+	in.Text = strings.Join(pos, " ")
+	var out proto.RecallResult
+	if err := r.call(ctx, proto.OpOrg, in, &out); err != nil {
+		return err
+	}
+	if r.json {
+		if out.Memories == nil {
+			out.Memories = []proto.Memory{}
+		}
+		r.emit(out)
+		return nil
+	}
+	if len(out.Memories) == 0 {
+		return nil
+	}
+	printMemories(r.env.Stdout, out)
+	return nil
+}
+
 func cmdRecall(ctx context.Context, r *runner, args []string) error {
 	const usage = "recall [TEXT...] [--key K] [--tag T] [--scope S] [-n N]"
 	fs := r.newFlags("recall")

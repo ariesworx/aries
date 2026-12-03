@@ -612,6 +612,8 @@ var waitedOn = map[string]bool{
 	proto.OpPrincipalSet: true, proto.OpInviteAdd: true, proto.OpInviteRemove: true, proto.OpIdentityRemove: true,
 	proto.OpSignInEnd: true,
 	proto.OpTrustAdd:  true, proto.OpTrustSet: true, proto.OpTrustRemove: true,
+	proto.OpMemoryGrant: true, proto.OpMemoryRevoke: true,
+	proto.OpOrgAdminGrant: true, proto.OpOrgAdminRevoke: true,
 }
 
 // RequestTimeout is how long [Conn.Call] waits for the server to answer

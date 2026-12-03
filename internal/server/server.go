@@ -368,7 +368,7 @@ func (s *Server) openProject(ctx context.Context, p store.Project) (*served, err
 	if err != nil {
 		return nil, err
 	}
-	pr := &served{id: p.ID, schema: p.Schema, store: st, account: p.Account, log: s.cfg.Logger.With("project", p.ID), timeout: s.cfg.RequestTimeout,
+	pr := &served{id: p.ID, schema: p.Schema, store: st, ctl: s.cfg.Control, account: p.Account, log: s.cfg.Logger.With("project", p.ID), timeout: s.cfg.RequestTimeout,
 		tel: s.cfg.Telemetry, conflictAge: s.cfg.ConflictAge, dueSoon: s.cfg.DueSoon}
 	pr.used.Store(s.now().UnixNano())
 	pr.log.InfoContext(ctx, "project store opened", "event", logs.ProjectOpened, "name", p.Name, "schema", p.Schema)

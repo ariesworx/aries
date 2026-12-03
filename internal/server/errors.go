@@ -55,6 +55,10 @@ func command(op string) string {
 		return "resolve"
 	case proto.OpBrief:
 		return "dispatch brief"
+	case proto.OpMemoryGrant, proto.OpMemoryRevoke, proto.OpMemoryAudience:
+		return "admin memory"
+	case proto.OpOrgAdminGrant, proto.OpOrgAdminRevoke, proto.OpOrgAdminList:
+		return "admin org-admin"
 	}
 	if adminOp(op) {
 		return "admin " + strings.ReplaceAll(op, ".", " ")
@@ -410,6 +414,21 @@ func accessErr(e *store.AccessError) *proto.Error {
 		return proto.Errf(proto.CodeForbidden,
 			fmt.Sprintf("ask a server admin to add %s to the project; a project admin adds only a principal that already belongs to a project, or one they created", e.Principal),
 			msg+fmt.Sprintf("%s belongs to no project and %s did not create it", e.Principal, e.Actor))
+	case store.AccessOrgPerson:
+		return proto.Errf(proto.CodeForbidden, "a person records it from their own terminal",
+			msg+"an agent or a service does not record organization memory")
+	case store.AccessOrgDisabled:
+		return proto.Errf(proto.CodeForbidden, "ask a server admin to enable the principal",
+			msg+e.Actor+" is disabled")
+	case store.AccessOrgSession:
+		return proto.Errf(proto.CodeForbidden, "run it from your own terminal",
+			msg+"it is run from a person's own terminal")
+	case store.AccessOrgRole:
+		return proto.Errf(proto.CodeForbidden, proto.FixOrgMemory+" with `aries admin memory set` from their own terminal",
+			msg+"it is for an org admin or a server admin")
+	case store.AccessOrgRoleGrant:
+		return proto.Errf(proto.CodeForbidden, "ask a server admin to grant the role",
+			msg+"granting the role is for server admins")
 	}
 	return proto.Errf(proto.CodeForbidden, "ask a server admin (admins: in ariesd's config) to run it", msg+"it is for server admins")
 }

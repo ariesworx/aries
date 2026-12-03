@@ -29,6 +29,10 @@ type RememberArgs struct {
 	Pinned *bool     `json:"pinned,omitempty"`
 	Rev    int64     `json:"rev,omitempty"`
 	Idem   string    `json:"idem,omitempty"`
+	// Kind is the organization memory's kind when Scope is server.
+	// Empty means note. Any other value is refused. Project scopes
+	// ignore it.
+	Kind string `json:"kind,omitempty"`
 }
 
 // RecallArgs selects memories the caller can see; empty fields match

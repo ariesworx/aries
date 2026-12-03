@@ -183,7 +183,7 @@ var rateFlags = []string{"input", "output", "cache-write", "cache-write-1h", "ca
 // status),
 // with the rest, so flags given before the group are its own.
 func cmdAdmin(ctx context.Context, r *runner, args []string) error {
-	const usage = "admin price|plan|project|principal|member|key|invite|identity|signin|trust|workflow|status ..."
+	const usage = "admin price|plan|project|principal|member|key|invite|identity|signin|trust|workflow|memory|org-admin|status ..."
 	i := slices.IndexFunc(args, func(a string) bool { return slices.Contains(adminGroups, a) })
 	if i < 0 {
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -213,6 +213,10 @@ func cmdAdmin(ctx context.Context, r *runner, args []string) error {
 		return adminTrust(ctx, r, rest)
 	case "workflow":
 		return adminWorkflow(ctx, r, rest)
+	case "memory":
+		return adminMemory(ctx, r, rest)
+	case "org-admin":
+		return adminOrgAdmin(ctx, r, rest)
 	case "status":
 		return adminStatus(ctx, r, rest)
 	}

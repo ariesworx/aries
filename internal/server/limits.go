@@ -324,11 +324,12 @@ var readOps = map[string]bool{
 	proto.OpHistory: true, proto.OpDigest: true, proto.OpWho: true, proto.OpInbox: true, proto.OpWatch: true,
 	proto.OpClaims: true, proto.OpRecall: true, proto.OpPrices: true, proto.OpCost: true,
 	proto.OpHours: true, proto.OpPlans: true, proto.OpConflicts: true, proto.OpGates: true, proto.OpDates: true, proto.OpLocks: true,
-	proto.OpWorkflow: true,
+	proto.OpWorkflow: true, proto.OpOrg: true,
 	proto.OpProjects: true, proto.OpPrincipals: true, proto.OpMembers: true, proto.OpKeys: true,
 	proto.OpStatus: true, proto.OpPrincipalWhois: true,
 	proto.OpPrincipalShow: true, proto.OpInvites: true, proto.OpIdentities: true, proto.OpSignIns: true,
 	proto.OpTrustRules: true, proto.OpTrustShow: true,
+	proto.OpMemoryAudience: true, proto.OpOrgAdminList: true,
 }
 
 // controlWrites are the operations that write to the control store.
@@ -342,6 +343,8 @@ var controlWrites = map[string]bool{
 	proto.OpPrincipalSet: true, proto.OpInviteAdd: true, proto.OpInviteRemove: true, proto.OpIdentityRemove: true,
 	proto.OpSignInEnd: true,
 	proto.OpTrustAdd:  true, proto.OpTrustSet: true, proto.OpTrustRemove: true,
+	proto.OpMemoryGrant: true, proto.OpMemoryRevoke: true,
+	proto.OpOrgAdminGrant: true, proto.OpOrgAdminRevoke: true,
 }
 
 // adminOp reports whether op manages access (proto's admin.go): one of
@@ -351,7 +354,8 @@ var controlWrites = map[string]bool{
 func adminOp(op string) bool {
 	switch op {
 	case proto.OpProjects, proto.OpPrincipals, proto.OpMembers, proto.OpKeys, proto.OpStatus, proto.OpPrincipalWhois,
-		proto.OpPrincipalShow, proto.OpInvites, proto.OpIdentities, proto.OpSignIns, proto.OpTrustRules, proto.OpTrustShow:
+		proto.OpPrincipalShow, proto.OpInvites, proto.OpIdentities, proto.OpSignIns, proto.OpTrustRules, proto.OpTrustShow,
+		proto.OpMemoryAudience, proto.OpOrgAdminList:
 		return true
 	}
 	return controlWrites[op]
