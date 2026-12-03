@@ -42,7 +42,7 @@ func controlCmd(ctx context.Context, env adminEnv, args []string) error {
 // names the SQL that creates the database, owned by ariesd's role, since
 // the usual cause is that nobody has yet.
 func openControl(ctx context.Context, s server.Settings, db *store.DB, opts store.ControlOptions) (*store.Control, error) {
-	opts.Admins, opts.Limits, opts.AllowUnsafeAccount = s.Admins, s.Limits.Control, s.AllowUnsafeAccount
+	opts.Admins, opts.Limits, opts.MemoryLimits, opts.AllowUnsafeAccount = s.Admins, s.Limits.Control, s.Limits.Limits, s.AllowUnsafeAccount
 	opts.InviteTTL = time.Duration(s.Login.InviteTTL)
 	var ctl *store.Control
 	var err error

@@ -437,7 +437,7 @@ func (w *world) startMany() error {
 		return err
 	}
 	ctl, err := db.OpenControl(ctx, controlSchema, store.ControlOptions{Admins: o.admins, Now: o.now, Clock: clk,
-		Limits: o.limits.Control, Logger: o.logger, Tracer: server.StoreTracer(o.telemetry, "")})
+		Limits: o.limits.Control, MemoryLimits: o.limits.Limits, Logger: o.logger, Tracer: server.StoreTracer(o.telemetry, "")})
 	if err != nil {
 		cancel()
 		return errors.Join(err, db.Close())

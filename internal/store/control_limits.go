@@ -41,11 +41,17 @@ type ControlLimits struct {
 	// GrantsPerTrustRule caps the live sign-ins one trust rule gives at
 	// once: the jobs of a matrix, each with a token of its own.
 	GrantsPerTrustRule int `yaml:"grants_per_trust_rule"`
+	// OrgMemories caps the organization memories one principal may author
+	// at one scope key, tombstones included. Replacing one is no new
+	// memory. It is not memories_per_scope: that key is the project
+	// store's, and the two structs share one limits: map.
+	OrgMemories int `yaml:"org_memories_per_scope"`
 }
 
 // DefaultControlLimits are the limits a zero field takes.
 var DefaultControlLimits = ControlLimits{Projects: 500, Principals: 5000, PrincipalsPerCreator: 500, Keys: 20, Members: 1000,
-	Identities: 8, Invites: 1000, Grants: 64, TrustRules: 1000, TrustRulesPerPrincipal: 16, GrantsPerTrustRule: 64}
+	Identities: 8, Invites: 1000, Grants: 64, TrustRules: 1000, TrustRulesPerPrincipal: 16, GrantsPerTrustRule: 64,
+	OrgMemories: 1000}
 
 // The limits' names, as a [*ControlLimitError] gives them.
 const (
@@ -61,6 +67,7 @@ const (
 	limitTrustRules        = "trust_rules_per_server"
 	limitTrustPerPrincipal = "trust_rules_per_principal"
 	limitGrantsPerRule     = "grants_per_trust_rule"
+	limitOrgMemories       = "org_memories_per_scope"
 )
 
 // withDefaults returns l with each zero field set from
@@ -71,7 +78,7 @@ func (l ControlLimits) withDefaults() ControlLimits {
 		{&l.Projects, &d.Projects}, {&l.Principals, &d.Principals}, {&l.PrincipalsPerCreator, &d.PrincipalsPerCreator},
 		{&l.Keys, &d.Keys}, {&l.Members, &d.Members}, {&l.Identities, &d.Identities}, {&l.Invites, &d.Invites},
 		{&l.Grants, &d.Grants}, {&l.TrustRules, &d.TrustRules}, {&l.TrustRulesPerPrincipal, &d.TrustRulesPerPrincipal},
-		{&l.GrantsPerTrustRule, &d.GrantsPerTrustRule},
+		{&l.GrantsPerTrustRule, &d.GrantsPerTrustRule}, {&l.OrgMemories, &d.OrgMemories},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -90,7 +97,7 @@ func (l ControlLimits) Validate() error {
 		{limitProjects, l.Projects}, {limitPrincipals, l.Principals}, {limitPerCreator, l.PrincipalsPerCreator},
 		{limitKeys, l.Keys}, {limitMembers, l.Members}, {limitIdentities, l.Identities}, {limitInvites, l.Invites},
 		{limitGrants, l.Grants}, {limitTrustRules, l.TrustRules}, {limitTrustPerPrincipal, l.TrustRulesPerPrincipal},
-		{limitGrantsPerRule, l.GrantsPerTrustRule},
+		{limitGrantsPerRule, l.GrantsPerTrustRule}, {limitOrgMemories, l.OrgMemories},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%w: limit %s is %d; give a positive number, or leave it out for the default", ErrInvalid, f.name, f.v)
