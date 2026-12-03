@@ -4,7 +4,7 @@
 
 > a tool that an enterprise or team can use to help organize work and coordinate AI agents using a variety of foundational and open-source models to develop a product, maintain a product, and provide the team and enterprise with adequate governance, cost control, and feedback/improvement recommendations to continually refine and improve how work gets coordinated across a team and enterprise leveraging AI agents.
 
-Scope: the client (`aries`), the server (`ariesd`) and Bearings, which is a design with no code ([bearings.md](bearings.md)).
+Scope: the client (`aries`), the server (`ariesd`) and Bearings, which is developed separately.
 
 **How to read the classifications.** Every capability below is one of:
 
@@ -16,7 +16,7 @@ Scope: the client (`aries`), the server (`ariesd`) and Bearings, which is a desi
 | **Decided** | A numbered decision records it; no design says how |
 | **Absent** | Not in the code, the designs or the decisions. The search made is said |
 
-A design is never counted as a capability. "Aries §n" is [aries.md](aries.md); "Bearings §n" is [bearings.md](bearings.md); "the server guide" is [docs/server.md](../server.md).
+A design is never counted as a capability. "Aries §n" is [aries.md](aries.md); "Bearings §n" refers to the Bearings design, which is developed separately; "the server guide" is [docs/server.md](../server.md).
 
 ## Summary
 
@@ -136,7 +136,7 @@ Evidence is a file, a test or a section. "Searched" names the patterns looked fo
 | Stalled work (48 hours without an event) | Built, tested | `digest.go:19` |
 | Cycle time, rework, lapse, override or waiver rates | Absent | The events exist (`issue.reopen`, `claim.expire`, `acceptance.waive`, `admin.override`, `claim.take`); searched `digest.go` for each: none is counted |
 | Trends over time; comparison across people, harnesses, models, projects | Absent | |
-| Recommendations | Absent | Not in aries.md or bearings.md (searched `recommend`, `retro`, `improve`); the one recommendation designed is per sync conflict (Aries §8) |
+| Recommendations | Absent | Not in aries.md or the Bearings design (searched `recommend`, `retro`, `improve`); the one recommendation designed is per sync conflict (Aries §8) |
 | Conflict log | Designed | Bearings §3.4 |
 | Memory as carried learning | Built, tested | As §1; nothing prompts an agent or a person to record a lesson when work goes badly |
 
@@ -479,11 +479,11 @@ Sizes are rough: **days** (under a week), **weeks** (one to four), **a stage** (
 
 Answered by the maintainer on 19 Oct 2026, each in place, except question 9; decisions 96 to 99 in [aries.md §14](aries.md#14-decisions) record what they settle.
 
-1. **Who are the readers?** If "team and enterprise" includes managers, product owners and finance, the product needs a view for them; if it means engineering teams inside an enterprise, a static report may be all it ever needs. Decision 12 and the dropped web view assume the second. *Answered 19 Oct 2026:* Engineering teams, with managers, product owners and finance reading through Sextant (sextant.md) and Bearings' UI (bearings.md §3.20).
+1. **Who are the readers?** If "team and enterprise" includes managers, product owners and finance, the product needs a view for them; if it means engineering teams inside an enterprise, a static report may be all it ever needs. Decision 12 and the dropped web view assume the second. *Answered 19 Oct 2026:* Engineering teams, with managers, product owners and finance reading through Sextant (sextant.md) and Bearings' UI.
 2. **Is SSH-only a principle or a stage?** Decisions 9 and 20 say "for now". Identity federation by certificate (E1) keeps it; sign-on by OpenID Connect, hosted sandboxes and webhooks do not. *Answered 19 Oct 2026:* A stage. HTTPS is the transport (decision 86) and SSH is off by default.
 3. **Is Bearings part of the first product that meets the goal?** Or is the first product Aries with budgets, policy, audit and feedback, coordinating agents that harnesses and people start? *Answered 19 Oct 2026:* No. The first product is Aries with budgets, policy, audit and feedback, coordinating agents that harnesses and people start, with Sextant; Bearings, an orchestrator for enterprise use, is developed separately, and the client-side dispatcher (dispatcher.md) is an internal, experimental loop until Bearings' B0 replaces it.
 4. **What is an agent, as an identity?** One per harness process, one per role, one per pool? Who is accountable for it, and whose budget does it draw on? *Answered 19 Oct 2026:* One principal per agent role, owned by a person or a service, with a grant bound to each worker's session: each worker is told apart and accountable by its session, and principals do not pile up, since a principal cannot be removed while its name is in every log (aries.md §15, on removing a principal). Its budget is its owner's. Bearings' question 10 is answered the same way.
-5. **What should happen when a budget is spent?** Refuse the next `start`, park running work for a person, or only alert? Who may raise it? Does a subscription's amortized cost count against it, or only list price? *Answered 19 Oct 2026:* Only alert, for now. The hard stops are set per model provider, and later managed for every provider in one place by Bearings' gateway (bearings.md §8, question 16).
+5. **What should happen when a budget is spent?** Refuse the next `start`, park running work for a person, or only alert? Who may raise it? Does a subscription's amortized cost count against it, or only list price? *Answered 19 Oct 2026:* Only alert, for now. The hard stops are set per model provider, and later managed for every provider in one place by Bearings' gateway.
 6. **What does a self-hosted model cost?** Zero, a plan whose fee is the hardware, or compute time at a rate? The answer decides whether "cheaper model" comparisons mean anything. *Answered 19 Oct 2026:* Zero at first. Later, a cost per token from the hardware's depreciation and its power (aries-ntxxdf2f).
 7. **What is the unit above a project?** One server per enterprise with projects as repositories, a team layer between, or several servers? This decides where cross-project reports, shared memory and shared prices live. *Answered 19 Oct 2026:* One organization per server, with projects as its schemas and Bearings in a schema of its own (Bearings decision 31); memory shared across projects is organization memory (aries-iakie56e).
 8. **Is the predecessor tool's feature list still a commitment** (§4, "You asked to port every feature"), now that the goal is stated differently? *Answered 19 Oct 2026:* No. Each remaining feature is built on evidence, and the 1.x epics carried from it (G3, G4, G5, stage 7) are reviewed against the goal to be cut or deferred.

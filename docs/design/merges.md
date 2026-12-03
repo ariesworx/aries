@@ -4,7 +4,7 @@
 (§10: the maintainer accepted all nine recommendations). M1 is built
 (§9, As built); nothing else in it is. It compares three places the rule could
 live, chooses the server setting, and amends Bearings' decision 17 to
-follow the rule ([bearings.md §7](bearings.md#7-decisions)).
+follow the rule.
 
 ## 1. Why
 
@@ -50,7 +50,7 @@ Three things are wrong with prose:
   in one path and prose in the other.
 - **Bearings cannot read prose.** Its merge train needs the rule as
   data, and its plan says otherwise today: "a human merges"
-  (bearings.md §3.5) and "Unattended work never merges into `main`"
+  and "Unattended work never merges into `main`"
   (decision 17).
 
 ## 2. The rule, as inputs
@@ -193,7 +193,7 @@ once), and a project choosing among them by flags or a short list in
 | **One standard for the team** | Yes, the server's; the answer to prs-check.md Q3 ("a project/team based standard not an individual developer's settings") | Yes, if every runner reads `origin/main`; a runner on a stale fetch reads an older rule | No: each runner's flags are its own |
 | **How the coordinator reads it** | `aries prs merges`, which reads the setting | Same, which reads the snapshot | Same, with flags |
 | **How the dispatcher's sweep reads it** | In process, the same code | Same | Same |
-| **How Bearings reads it** | Through the server, as `policy.apply` builds on `workflow.set` (aries.md §21.9; bearings.md §3.18) | From the repository, which Bearings' policy repository would then copy or point at | It links the same package |
+| **How Bearings reads it** | Through the server, as `policy.apply` builds on `workflow.set` (aries.md §21.9) | From the repository, which Bearings' policy repository would then copy or point at | It links the same package |
 | **A project with several repositories** | One setting per project, paths qualified by repository if needed | One file per repository, each its own rule | Flags per runner |
 | **Offline** | The read is cacheable (`internal/offline`); a classifier that cannot reach the server holds everything (§2, fail closed) | Works offline; but the epic and freeze inputs need the server anyway | As B |
 | **A floor across projects** | A server admin's default that projects may tighten and not loosen, as the workflow's (aries.md §21.9) | None | Built in |
@@ -321,8 +321,8 @@ recommended:
   since its rules come from the setting rather than from flags.
 - **Bearings follows it for free.** Its train calls the same command or
   links the same package, and its P0 `policy.apply` sets the document
-  through the same op, with Bearings' cosign on top (bearings.md
-  §3.18), not a second store.
+  through the same op, with Bearings' cosign on top, not a second
+  store.
 
 Against it: the most work, a protocol bump, and an apply step a person
 must remember after the file's pull request merges, until Bearings'
@@ -341,8 +341,8 @@ guard's file later without the guard moving.
 
 ## 8. Bearings, and what it inherits from the dispatcher
 
-**Decision 17 is amended** (bearings.md §7, with §3.5, §3.14 and
-decision 10): unattended work queues into `main` only what the
+**Decision 17 is amended** (with Bearings' merge-train and
+unattended-operation design, and decision 10): unattended work queues into `main` only what the
 project's merge rule passes, through the host's queue and branch
 protection, and everything else waits for a person. Below level D that
 replaces "a human merges"; at level D, decision 25 and §3.16's
@@ -368,7 +368,7 @@ where a later stage builds the full version:
 | The sweep's resume and rework rules (§8) | **B1** | Patrol (§3.3) and handoff (§3.6) |
 | Never run `aries land`; landing from the session `cli` (§8) | **B0** | Unchanged until a server CI reaches reports `landed` itself |
 | Queueing merges under the merge rule (§8, this design) | **B3** | The train in queue mode (§3.5), calling the classifier of §3 |
-| Conflicts: merge `origin/main`, never rebase a pushed branch (the memory `workflow` step 5) | **B3** | Unchanged; bearings.md §3.4 is amended to match (decision 8) |
+| Conflicts: merge `origin/main`, never rebase a pushed branch (the memory `workflow` step 5) | **B3** | Unchanged; Bearings' conflict handling is amended to match (decision 8) |
 | The state file and `log.jsonl` (§9, §12) | Not inherited | Typed state as Aries events (§3.2) |
 
 ## 9. Slices
@@ -438,5 +438,5 @@ this file's history.
 5. **The opener:** until briefs are stored (aries-2qx4mlm2), the command reports it as unverified and does not queue on it; the coordinator's judgment covers it meanwhile (§6).
 6. **The freeze:** a lock `merges/freeze` that any member or agent may take and only a person may release; a draft stays the hold for one pull request (§2, M4).
 7. **Evidence:** M1 does not wait for the trial, since it is read-only and widens nothing; widening the rule still waits (the memory `holds` item 3) (§9).
-8. **Rebase or merge:** B3's train merges `origin/main` and never rebases a pushed branch, as the memory `workflow` step 5 says; bearings.md §3.4 is amended to match (§8).
+8. **Rebase or merge:** B3's train merges `origin/main` and never rebases a pushed branch, as the memory `workflow` step 5 says; Bearings' conflict handling is amended to match (§8).
 9. **The name:** `aries prs merges`; `aries merges check FILE` stays free for M3 (§3, §9).

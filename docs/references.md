@@ -13,8 +13,7 @@ says why the source matters for a specific part of Aries:
   and events.
 - `sextant` is observability of the agents' work: cost and telemetry
   export.
-- `bearings` is the dark factory manager, the orchestrator planned on
-  top of Aries (a design only; no code yet).
+- `bearings` is the orchestrator, developed separately.
 - The **learning loop** covers lessons, outcome records and
   experiments.
 
@@ -127,9 +126,8 @@ All links were checked on 26 Oct 2026.
   Drew Breunig, 2026 · blog (talk write-up) · *both*
   A current overview of how context engineering changed as models
   improved. Its framing, knowing when to be deterministic and when
-  to let the model decide, matches the `bearings` principle "Go
-  supervises; LLMs judge"
-  ([bearings.md](design/bearings.md#1-principles)).
+  to let the model decide, matches the Bearings principle "Go
+  supervises; LLMs judge".
 
 ## Multi-agent coordination
 

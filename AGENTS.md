@@ -12,8 +12,7 @@ Aries is a public, AGPL-3.0-only Go module: an issue tracker, shared memory
 and coordination layer for AI coding agents, stored in Postgres. `aries` is the
 client (a CLI for people and an MCP server for agents); `ariesd` is the
 server daemon and the sshd forced-command bridge. Bearings, the orchestrator,
-is a design only ([docs/design/bearings.md](docs/design/bearings.md)); no
-Bearings code exists yet.
+is developed separately.
 
 Read [README.md](README.md) for the overview, the roadmap and the map of
 the guides in `docs/`, and [docs/design/aries.md](docs/design/aries.md)

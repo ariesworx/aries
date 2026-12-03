@@ -225,5 +225,4 @@ departs from §2 and §3:
    Sextant? *Recommended:* an alert rule in v0; budgets in Aries are a
    separate 1.x design. *Answered 19 Oct 2026:* as recommended. Hard
    stops on spend are set at each model provider (enterprise review,
-   question 5), and later managed in one place by Bearings' gateway
-   (bearings.md §8, question 16).
+   question 5), and later managed in one place by Bearings' gateway.

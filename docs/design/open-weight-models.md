@@ -75,7 +75,7 @@ Two facts shape the rest of this note:
 
 ### 1.3 Through a gateway
 
-A gateway (LiteLLM, or Bearings' own, [bearings.md](bearings.md) §3.24)
+A gateway (LiteLLM, or Bearings' own)
 sits between the harness and any of the above, translates one format to
 the other, holds the provider keys and meters each call. Bearings'
 design already routes "self-hosted models behind OpenAI-compatible
@@ -183,7 +183,7 @@ endpoints:
   on an endpoint, and a label (or an issue label `data:local`) that
   allows only endpoints without it, is the data rule of §6 as
   configuration.
-- **Bearings takes the same file.** Its label affinity (bearings.md §3.9)
+- **Bearings takes the same file.** Its label affinity
   and provider allowlist (principle 6) read the project's labels; the
   machine's endpoints become the gateway's routes, and its allowlist the
   policy's (§7).
@@ -209,7 +209,7 @@ model variables, and set them only from a route.
 
 | Kind | Example | Today | Under Bearings |
 |---|---|---|---|
-| A provider's API key | Anthropic, a hosted open-weight provider, a router | One key, `ANTHROPIC_API_KEY`, kept by `internal/credential` and read by `aries dispatch run` | In the gateway's secret store by reference, never in the agent's environment; the agent holds a session token bound to its lease (bearings.md §3.24) |
+| A provider's API key | Anthropic, a hosted open-weight provider, a router | One key, `ANTHROPIC_API_KEY`, kept by `internal/credential` and read by `aries dispatch run` | In the gateway's secret store by reference, never in the agent's environment; the agent holds a session token bound to its lease |
 | A subscription login | A Claude plan, a provider's coding plan | Ruled out of unattended runs (Bearings decision 14); a person's own sessions only | Unchanged: it cannot pass through a gateway, and policy may forbid it in a scope |
 | A local endpoint | Ollama on the developer's machine | Nothing to keep | Nothing to keep; the gateway routes to it and meters it |
 | A shared self-hosted endpoint | vLLM on a team's GPU server, behind a proxy with a key | Would be one more named credential | The gateway's route, keyed in its store; the server's own access control is its operator's |
@@ -268,7 +268,7 @@ model's rates, set by an admin (`aries admin price set`,
   says it cost nothing, which is the marginal truth on a machine already
   paid for), or price it at a **computed rate**: a GPU-hour or a
   machine's monthly cost over the tokens it serves, which is what
-  bearings.md §3.22 means by "self-hosted models still have a cost" and
+  Bearings means by "self-hosted models still have a cost" and
   proposes a `unit` (`gpu_hour`) on prices for, as a 1.x addition.
 - **The dispatcher's cap** (dispatcher.md §6) counts a day's Opus
   output tokens; tokens of another model do not count toward it, so a
@@ -372,9 +372,8 @@ Filed as issues, each citing this note:
 | Routes | ar-yxlvp53v | `.aries/models.yaml` and the machine's `models.yaml`; labels to routes with fallback at start; named credentials (`aries dispatch key NAME`); `endpoint=` in the `brief:` record; `data:local`; docs/agents.md's dispatcher section and the price guidance | This note merged |
 | Trial | ar-2kx7c65e | One local model under Claude Code on three to five low-risk issues against the local dev server, read by outcome and cost beside Claude's; a comment with the result. The maintainer installs the serving software | Routes |
 
-The Bearings side needs no issue of its own yet: K1's slice
-(bearings.md §6) takes the routes file and the Anthropic format when it
-is built, and this note is linked from §3.24.
+The Bearings side needs no issue of its own yet: its first slice
+takes the routes file and the Anthropic format when it is built.
 
 ## Sources
 
