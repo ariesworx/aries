@@ -12,6 +12,25 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
+## v0.10.0 (2026-12-03)
+
+- Protocol 12, accepting 11: v0.8.0's and v0.9.x's `aries` keep working
+  against a v0.10.0 server, v0.7.0's (protocol 10) is refused, and
+  `aries` v0.10.0 needs a v0.10.0 server; upgrade `ariesd` first, then
+  the clients. Control migration 0008 adds organization memory: `ariesd
+  upgrade` takes a dump first, and v0.9.1's `ariesd` refuses the schema
+  after it. No project schema changes.
+- Organization memory, on a server of many projects: the person-only
+  org-admin role (no keys, principals or upgrades) and a project
+  audience (PRs 384, 385); the read-only `org` tool, `aries org` and
+  `aries admin memory`, with the MCP schema budget raised from 3,000 to
+  3,100, measured at 3,032 (PR 387). `prime` shows pinned notes to a
+  granted project only (PR 388). The audience starts empty.
+- The server workflow floor: `aries admin workflow set FILE --server`,
+  which a project may add to and may not loosen, merged into a new
+  issue at create (PRs 388, 389). An issue already created is unchanged.
+- Notes: [docs/releases/v0.10.0.md](docs/releases/v0.10.0.md).
+
 ## v0.9.1 (2026-12-03)
 
 - A security patch of v0.9.0. Protocol 11, accepting 10, unchanged:

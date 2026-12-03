@@ -20,7 +20,7 @@ Aries is for teams, and single developers, who run several agents on
 one codebase and need them to agree on who does what, what is ready,
 what was learned and what has really landed.
 
-> **Status: v0.9.1 is the current release; stage 5 of 7 done.** Not
+> **Status: v0.10.0 is the current release; stage 5 of 7 done.** Not
 > ready for production use yet: v1.0.0, the production release, is
 > held as long as possible, and until then releases are minor versions,
 > and a security fix is a patch of the newest one
@@ -33,6 +33,12 @@ what was learned and what has really landed.
 >   server, observability, work while the server cannot be reached, and
 >   a project's workflow, where *closed* means *landed*. None of the
 >   offline work has run on Windows.
+> - v0.10.0 speaks protocol 12 and accepts 11: v0.7.0's `aries` is
+>   refused, and the control store migrates once (0008), so the upgrade
+>   takes a dump first. It adds organization memory, the org-admin role
+>   and a project audience, and the server workflow floor, which a new
+>   issue is created under
+>   ([notes](docs/releases/v0.10.0.md)).
 > - v0.9.1 is a security patch that keeps protocol 11 and migrates the
 >   control store once: a human gate is decided by the kind of principal
 >   that asks, an agent now has a principal of its own, and the server
@@ -232,7 +238,7 @@ development.
 | [Deployment examples](docs/deploy/README.md) | Local, team and enterprise deployments, with costs, and a Docker test server |
 | [Installing Aries](docs/install.md) | Install options, manual downloads, verifying releases, upgrades |
 | [Upgrading to 0.5](docs/upgrade-to-0.5.md) | From v0.4.0 to v0.5.0: reinstalling `aries`, what to remove, and setting up a new server |
-| [Release notes](docs/releases/v0.9.1.md) | What v0.9.1 fixes, breaks and supports; [v0.9.0's](docs/releases/v0.9.0.md) are kept beside them |
+| [Release notes](docs/releases/v0.10.0.md) | What v0.10.0 adds, breaks and supports; [v0.9.1's](docs/releases/v0.9.1.md) are kept beside them |
 | [Changelog](CHANGELOG.md) | One entry per release, newest first, each linking its full notes |
 | [Security model](docs/security-model.md) | Identity, host keys, the database role, untrusted text, releases, CI checks |
 | [Security policy](SECURITY.md) | How to report a vulnerability privately, and which releases get fixes |
@@ -265,10 +271,10 @@ Beside the stages, **a project's workflow**
 ([§21](docs/design/aries.md#21-a-projects-workflow-the-flow-aries-enforces)):
 default acceptance items (W0), close means landed (W1), `aries land`
 (W2), review and approval (W3) and the close-out checklist (W4) are
-built, in v0.5.0; a server-wide default (W5) is not.
+built, in v0.5.0; the server-wide default (W5) ships in v0.10.0.
 
 **Releases.** Releases are minor versions, v0.5.0, v0.6.0 and on, and a
-security fix is a patch of the newest one (v0.9.1), until
+security fix is a patch of the newest one (v0.10.0), until
 v1.0.0, which is held as long as possible
 ([decision 93](docs/design/aries.md#14-decisions)). From v0.5.0 on, a
 release that changes the protocol keeps accepting the one before it,
@@ -281,9 +287,10 @@ and the names a dashboard or an alert relies on are kept.
 | [v0.7.0](docs/releases/v0.7.0.md) | Released 22 Oct 2026 | Protocol 10, which no longer accepts v0.5.0's `aries`: prices by prompt length; the guard; and the dispatcher and outcome record, experimental |
 | [v0.8.0](docs/releases/v0.8.0.md) | Released 27 Oct 2026 | Protocol 11, which no longer accepts v0.6.0's `aries`: briefs stored on the issue they start, joined to the claim |
 | [v0.9.0](docs/releases/v0.9.0.md) | Released 2 Dec 2026 | Protocol 11 unchanged and no migration: a dump before a release's migrations, `ariesd control invite`, and the dispatcher's sweep, experimental |
-| [v0.9.1](docs/releases/v0.9.1.md) | Current, released 3 Dec 2026 | A security patch, protocol 11 unchanged and one control migration: human gates decided by the principal's kind, agent principals, and an installer that never runs what `aries` can replace as root |
+| [v0.9.1](docs/releases/v0.9.1.md) | Released 3 Dec 2026 | A security patch, protocol 11 unchanged and one control migration: human gates decided by the principal's kind, agent principals, and an installer that never runs what `aries` can replace as root |
+| [v0.10.0](docs/releases/v0.10.0.md) | Current, released 3 Dec 2026 | Protocol 12, which no longer accepts v0.7.0's `aries`, and control migration 0008: organization memory, the org-admin role and a project audience, and the server workflow floor merged into a new issue |
 | A later minor release | Planned | ACME against a real CA (it has run only against a test CA) and the security review's other deferred findings ([Not in v0.6.0](docs/releases/v0.6.0.md#not-in-this-release)) |
-| Before v1.0.0 | Planned | Organization memory, the server-wide default workflow (W5) that builds on it, and pseudonymous names in every log ([decision 97](docs/design/aries.md#14-decisions)) |
+| Before v1.0.0 | Planned | Pseudonymous names in every log ([decision 97](docs/design/aries.md#14-decisions)). Organization memory and the server-wide default workflow (W5) shipped in v0.10.0 |
 | 1.x | Planned | Sign-in against a real identity provider, with its security review; a remote MCP endpoint; GitHub's sign-in; a Claude Desktop extension; and stage 6's G3 to G5 ([Coming in 1.x](docs/releases/v0.5.0.md#coming-in-1x)) |
 
 **Sextant**, cost and flow of the agents' work as series a dashboard
