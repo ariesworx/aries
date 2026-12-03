@@ -64,7 +64,14 @@ server admin and returns the display name. With no key the field is
 [§15.6, As built](aries.md#156-identity-beyond-one-key-at-a-time-investigation-12-oct-2026),
 [§16.4](aries.md#164-what-is-measured), decision 97, pull request 391).
 There is no protocol change and no migration. The v0.10.0 tag does
-not have it.
+not have it. Three gaps in that change are filed on their own: a
+client machine name is logged as given
+([#394](https://github.com/ariesworx/aries/issues/394)), a trust
+rule's name stays on an audit target
+([#395](https://github.com/ariesworx/aries/issues/395)), and a name
+evicted from the journal's 256-name cache can reappear in later free
+text
+([#397](https://github.com/ariesworx/aries/issues/397)).
 
 **I4. A handle in the project event log.** Must. Not built.
 
@@ -73,7 +80,8 @@ display name shown to those who may list principals
 ([enterprise review, question 10](enterprise-review.md#open-questions-for-the-maintainer)).
 The project's event log still holds principal names. Replacing those
 is §15.6 depth 3 and is a migration (the v0.11.0 notes and pull
-request 391). The issue is filed. Its id is not in this repository.
+request 391). Filed as
+[#392](https://github.com/ariesworx/aries/issues/392).
 
 How we know: a migration, and a test that a new event stores the
 handle. The release notes say what happens to names already written.
@@ -110,8 +118,8 @@ that is current when it happens.
 up to 200 names, the display names the caller may see, so a member's
 `who` and `list` can show a display name beside a handle. whois
 covers a server admin (I3). A member-facing read is a new operation
-(pull request 391, [identity.md](identity.md) slice N1). The issue is
-filed. Its id is not in this repository.
+(pull request 391, [identity.md](identity.md) slice N1). Filed as
+[#393](https://github.com/ariesworx/aries/issues/393).
 
 How we know: the op, a test of who may see a display name, and the
 protocol bump rule 10 requires for a new op.
@@ -453,8 +461,10 @@ criteria.
   [organization-memory.md](organization-memory.md#out-of-scope) says
   v0.10.0 adds no hash column, chain or verification op. The v0.10.0
   and v0.9.1 notes repeat it. Pull request 391 leaves it deferred.
-  Enterprise review question 9 answered tamper evidence as developed
-  separately, and not yet.
+  Filed as [#396](https://github.com/ariesworx/aries/issues/396),
+  which says not to schedule it before v1.0.0 has shipped. Enterprise
+  review question 9 answered tamper evidence as developed separately,
+  and not yet.
 - **Sign-in against a real provider, its security review, and a guide
   per provider** (N0, `aries-sqjvkqdz`). Decision 91 moves them to
   1.x. [v0.5.0, Coming in 1.x](../releases/v0.5.0.md#coming-in-1x).
@@ -488,7 +498,10 @@ v0.10.0. Dates are not set here.
 
 **v0.11.0, already started.** Pull request 391 is on `main`. The notes
 say there is no protocol change and no migration. Cutting it closes
-I3. It does not close I4, and it does not take a dump. S2 can be
+I3. It does not close I4
+([#392](https://github.com/ariesworx/aries/issues/392)), and it does
+not take a dump. It does not take the hash chain
+([#396](https://github.com/ariesworx/aries/issues/396)). S2 can be
 recorded as soon as the Monday run is green. It does not need a
 release.
 
@@ -497,7 +510,9 @@ the step the v0.10.0 notes leave after the upgrade. If that upgrade
 has already happened, the notes record it and this row is done. This
 draft does not know.
 
-**The next minor that migrates.** I4, once its shape is answered. D1
+**The next minor that migrates.** I4
+([#392](https://github.com/ariesworx/aries/issues/392)), once its
+shape is answered. D1
 fits the same release if the maintainer wants delete and export in the
 migration that operators are about to run. A new op, including I7 if
 it is taken, raises the protocol in whichever minor it joins. v0.11.0
@@ -517,54 +532,58 @@ elapsed.
 
 ## Open questions
 
-1. **I4's migration.** Do new events store a handle, and names already
-   written stay, or does the migration rewrite them? §17.12 question
-   13 recommends not erasing history, and recommends project delete
-   first when a contract requires data gone. Decision 97 and
-   enterprise question 10 say a person's name in the log, forever, is
-   not acceptable. A client's machine name can still contain a
-   person's name (§15.6, As built). Is `record_machine` (§17.7) part
-   of I4?
-2. **The two follow-ups of pull request 391.** Event-log names and the
-   §17.7 `names` read are filed. Their ids are not in this repository.
-   Cite them here once someone has checked the tracker.
-3. **Which decision records project deletion and the whole-project
+1. **I4's migration
+   ([#392](https://github.com/ariesworx/aries/issues/392)).** Do new
+   events store a handle, and names already written stay, or does the
+   migration rewrite them? §17.12 question 13 recommends not erasing
+   history, and recommends project delete first when a contract
+   requires data gone. Decision 97 and enterprise question 10 say a
+   person's name in the log, forever, is not acceptable. A client's
+   machine name is logged as given
+   ([#394](https://github.com/ariesworx/aries/issues/394)). #392
+   leaves that out of this migration.
+2. **Which decision records project deletion and the whole-project
    export?** v0.9.0 says "decided" and names none. The server guide's
    "release after the next minor" (1 December 2026) names no release.
    v0.10.0 still excludes both.
-4. **L-5.** Should, as here, or Must, as the 2 December survey had it?
-5. **The support window.** Newest minor only, as SECURITY.md says
+3. **L-5.** Should, as here, or Must, as the 2 December survey had it?
+4. **The support window.** Newest minor only, as SECURITY.md says
    today, or 1.x and the last 0.x minor?
-6. **U5.** Is a stable period on the dogfood server a Must, and how
+5. **U5.** Is a stable period on the dogfood server a Must, and how
    long is it?
-7. **Sextant.** Decision 100 required the start, which has happened.
+6. **Sextant.** Decision 100 required the start, which has happened.
    Do X2 and X5 have to finish before the tag?
-8. **U6.** Confirm that none of the merge-rule slices, the blocker
+7. **U6.** Confirm that none of the merge-rule slices, the blocker
    refusal, the live trials, the guard for Codex and Gemini, token
    capture for those CLIs, or lessons is a v1.0 dependency.
-9. **Windows.** A run of the outbox and the cache, or a sentence that
+8. **Windows.** A run of the outbox and the cache, or a sentence that
    Windows is a client without offline mode?
-10. **GitHub settings.** Are secret scanning, push protection and
-    Dependabot security updates still off, and is turning them on a
-    criterion?
-11. **The dogfood server.** The README still says stage 3a has not run
+9. **GitHub settings.** Are secret scanning, push protection and
+   Dependabot security updates still off, and is turning them on a
+   criterion?
+10. **The dogfood server.** The README still says stage 3a has not run
     on a cloud provider's machine. The 2 December survey says that
     server covers it. What does the server run now, and have the
     v0.10.0 dump, the grant, and an agent key of its own been done?
     This draft marks none of those done.
-12. **D4's reach.** Is the Must the lines a current guide or the latest
+11. **D4's reach.** Is the Must the lines a current guide or the latest
     notes still state, which is the list above, or every "Not verified"
     bullet back to v0.5.0, including ones no current page repeats?
-13. **CLA 1.1.** Decision 84 adopted CLA 1.0 without counsel's review
+12. **CLA 1.1.** Decision 84 adopted CLA 1.0 without counsel's review
     and says a reviewed agreement would be version 1.1. The v0.9.1
     notes say 1.1 is not in that release. Nothing says whether 1.1 is
     in or out of v1.0.
-14. **A public roadmap.** The 2 December survey found no milestone, no
-    `area:` labels and no open GitHub issues, and asked whether the
-    public repository should mirror the tracker. Domain review: `area:`
-    labels only after the glossary. This draft adds no criterion until
+13. **A public roadmap.** The 2 December survey found no milestone and
+    no `area:` labels, and at that time no open GitHub issues. The
+    repository now has open issues for the pull request 391
+    follow-ups,
+    [#392](https://github.com/ariesworx/aries/issues/392) through
+    [#397](https://github.com/ariesworx/aries/issues/397). Whether it
+    should also carry a v1.0 milestone and `area:` labels is still
+    open. Domain review: those labels only after the glossary (U4).
+    This draft adds no criterion for the milestone or the labels until
     you say so.
-15. **S6 and decision 90.** Do signed installers wait with the
+14. **S6 and decision 90.** Do signed installers wait with the
     supply-chain slices after SC1, or are they a separate Should?
-16. **P3.** Is a second surface review required, or is a sentence that
+15. **P3.** Is a second surface review required, or is a sentence that
     the 15 October review plus the release notes are the freeze enough?
