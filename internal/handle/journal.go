@@ -26,14 +26,68 @@ import (
 // Free text (the message, and err, fix, cause, detail, effect) is
 // scrubbed for principal names that have appeared as a principal field
 // in this process, matched without regard to case and only as a whole
-// word. lock and check are left as logged. A name that has never been
-// a field is left in the text: the journal does not guess which words
-// are people.
+// word. The journal remembers at most [rememberedNames] of them and
+// forgets the least recently seen. A reserved principal, a name shorter
+// than [minRemembered], and the words "to", "or", "admin" and "error"
+// are handles in their fields and are not remembered, so a later
+// sentence can still say them. Reserved principals are whatever set
+// [SetReserved] was given, the store's own, not a list kept here. lock
+// and check are left as logged. A name that has never been a field is
+// left in the text: the journal does not guess which words are people.
 type Journal struct {
 	next   slog.Handler
 	names  *names
 	attrs  []slog.Attr
 	prefix string
+}
+
+// rememberedNames is how many principal names one journal keeps for
+// scrubbing later lines. Past it, the least recently seen name is
+// forgotten and may appear again in free text.
+const rememberedNames = 256
+
+// minRemembered is the shortest principal name scrubbed out of free
+// text. A shorter name is still a handle in its field. Two characters
+// is also a word ("to", "or"), and one character is a letter.
+const minRemembered = 3
+
+// reservedNames is the store's reserved principals, as given to
+// [SetReserved], not a copy of that list.
+var reservedNames struct {
+	sync.RWMutex
+	names []string
+}
+
+// SetReserved makes the journal treat names as reserved principals: a
+// handle in the field, and not scrubbed from later text. names is the
+// store's reserved set, kept as given and not copied, so a name added
+// there is reserved here too. Nil reserves nothing.
+func SetReserved(names []string) {
+	reservedNames.Lock()
+	reservedNames.names = names
+	reservedNames.Unlock()
+}
+
+func isReserved(name string) bool {
+	reservedNames.RLock()
+	defer reservedNames.RUnlock()
+	for _, reserved := range reservedNames.names {
+		if strings.EqualFold(reserved, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// stopWord reports whether name is a word a sentence uses, ignoring
+// case: to, or, admin, error.
+func stopWord(name string) bool {
+	switch strings.ToLower(name) {
+	case "to", "or", "admin", "error":
+		return true
+	default:
+		return false
+	}
 }
 
 // names is the namer a Journal and those derived from it share, the
@@ -42,8 +96,18 @@ type Journal struct {
 type names struct {
 	mu     sync.RWMutex
 	n      Namer
-	seen   []string
+	byKey  map[string]*seenName
+	head   *seenName // least recently seen
+	tail   *seenName // most recently seen
 	warned bool
+}
+
+// seenName is one remembered principal. key is the name folded to
+// lower case, and name is the spelling first seen, which is what the
+// handle is made from.
+type seenName struct {
+	key, name  string
+	prev, next *seenName
 }
 
 // NewJournal returns a Journal over next. A nil next discards.
@@ -68,25 +132,93 @@ func (s *names) namer() Namer {
 	return s.n
 }
 
-// note records a principal name so a later line can scrub it.
+// note records a principal name so a later line can scrub it. A
+// reserved principal, a short name and a stop word are not recorded.
+// A name already recorded becomes the most recently seen.
 func (s *names) note(name string) {
-	if name == "" || len(name) < 2 {
+	if !rememberable(name) {
 		return
 	}
+	key := strings.ToLower(name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, have := range s.seen {
-		if strings.EqualFold(have, name) {
-			return
-		}
+	if s.byKey == nil {
+		s.byKey = make(map[string]*seenName)
 	}
-	s.seen = append(s.seen, name)
+	if rec, ok := s.byKey[key]; ok {
+		s.promote(rec)
+		return
+	}
+	if len(s.byKey) >= rememberedNames {
+		s.evict()
+	}
+	rec := &seenName{key: key, name: name}
+	s.byKey[key] = rec
+	s.push(rec)
 }
 
-func (s *names) known() []string {
+// remembered is the spellings first seen, for scrubbing. Seeing a name
+// again marks it recent and keeps that spelling.
+func (s *names) remembered() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return slices.Clone(s.seen)
+	out := make([]string, 0, len(s.byKey))
+	for _, rec := range s.byKey {
+		out = append(out, rec.name)
+	}
+	return out
+}
+
+func (s *names) promote(rec *seenName) {
+	if s.tail == rec {
+		return
+	}
+	s.unlink(rec)
+	s.push(rec)
+}
+
+func (s *names) push(rec *seenName) {
+	rec.prev, rec.next = s.tail, nil
+	if s.tail != nil {
+		s.tail.next = rec
+	} else {
+		s.head = rec
+	}
+	s.tail = rec
+}
+
+func (s *names) unlink(rec *seenName) {
+	if rec.prev != nil {
+		rec.prev.next = rec.next
+	} else {
+		s.head = rec.next
+	}
+	if rec.next != nil {
+		rec.next.prev = rec.prev
+	} else {
+		s.tail = rec.prev
+	}
+	rec.prev, rec.next = nil, nil
+}
+
+func (s *names) evict() {
+	old := s.head
+	if old == nil {
+		return
+	}
+	s.unlink(old)
+	delete(s.byKey, old.key)
+}
+
+// rememberable reports whether name may be scrubbed from a later line.
+func rememberable(name string) bool {
+	if len(name) < minRemembered {
+		return false
+	}
+	if stopWord(name) || isReserved(name) {
+		return false
+	}
+	return true
 }
 
 // warnOnce writes one line the first time a field had to say
@@ -162,14 +294,17 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 	n := ns.namer()
 	attrs = flatten(attrs)
 	op := attrText(attrs, logs.KeyOp)
-	// repl maps a name or a session id to the text written for it.
+	// repl maps a name or a session id to the text written for its field.
 	repl := map[string]string{}
+	// text maps a lowercased name or session id to the handle scrubbed
+	// into free text. A reserved, short or stop-word principal is absent.
+	text := map[string]string{}
 	var missing bool
 	put := func(name string, kind Kind, principal bool) {
 		if name == "" {
 			return
 		}
-		if _, ok := lookup(repl, name); ok {
+		if _, ok := repl[name]; ok {
 			return
 		}
 		h, ok := standIn(n, kind, name)
@@ -179,49 +314,61 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 		}
 		if principal {
 			ns.note(name)
+			if rememberable(name) {
+				text[strings.ToLower(name)] = h
+			}
+			return
+		}
+		if len(name) >= 2 {
+			text[strings.ToLower(name)] = h
 		}
 	}
 	for _, a := range attrs {
-		switch fieldKey(a.Key) {
-		case logs.KeyPrincipal, logs.KeyBy, logs.KeySubject, "admin", "created_by", "added_by":
+		key := fieldKey(a.Key)
+		switch logs.KindOf(key) {
+		case logs.KindPrincipal:
 			if s, ok := textOf(a.Value); ok {
 				put(s, Person, true)
 			}
-		case logs.KeySession:
+		case logs.KindSession:
 			if s, ok := textOf(a.Value); ok {
 				put(s, Session, false)
 			}
-		case "admins":
-			if items, _, ok := nameList(a.Value); ok {
-				for _, name := range items {
-					put(name, Person, true)
+		default:
+			switch key {
+			case "admins":
+				if items, _, ok := nameList(a.Value); ok {
+					for _, name := range items {
+						put(name, Person, true)
+					}
 				}
-			}
-		case logs.KeyTarget:
-			if s, ok := textOf(a.Value); ok {
-				if principal, _, ok := TargetPrincipal(op, s); ok {
-					put(principal, Person, true)
+			case logs.KeyTarget:
+				if s, ok := textOf(a.Value); ok {
+					if principal, _, ok := TargetPrincipal(op, s); ok {
+						put(principal, Person, true)
+					}
 				}
 			}
 		}
 	}
-	for _, name := range ns.known() {
-		if _, ok := lookup(repl, name); ok {
+	for _, name := range ns.remembered() {
+		low := strings.ToLower(name)
+		if _, ok := text[low]; ok {
 			continue
 		}
 		h, _ := standIn(n, Person, name)
-		repl[name] = h
+		text[low] = h
 	}
 	out := make([]slog.Attr, 0, len(attrs))
 	for _, a := range attrs {
 		key := fieldKey(a.Key)
-		switch {
-		case key == logs.KeyPrincipal || key == logs.KeyBy || key == logs.KeySubject || key == "admin" || key == "created_by" || key == "added_by" || key == logs.KeySession:
+		switch kind := logs.KindOf(key); {
+		case kind == logs.KindPrincipal || kind == logs.KindSession:
 			s, ok := textOf(a.Value)
 			if !ok || s == "" {
 				continue
 			}
-			h, ok := lookup(repl, s)
+			h, ok := repl[s]
 			if !ok || h == "" {
 				h = Unavailable
 				missing = true
@@ -235,7 +382,7 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 			}
 			next := make([]string, len(items))
 			for i, name := range items {
-				h, ok := lookup(repl, name)
+				h, ok := repl[name]
 				if !ok || h == "" {
 					h = Unavailable
 					missing = true
@@ -260,7 +407,7 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 			a.Value = slog.StringValue(next)
 		case scrubbed(key):
 			if s, textOK := textOf(a.Value); textOK {
-				scrubbedText, gap := scrub(s, repl)
+				scrubbedText, gap := scrub(s, text)
 				if gap {
 					missing = true
 				}
@@ -269,7 +416,7 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 		}
 		out = append(out, a)
 	}
-	msg, gap := scrub(msg, repl)
+	msg, gap := scrub(msg, text)
 	if gap {
 		missing = true
 	}
@@ -340,7 +487,7 @@ func rewriteTarget(op, target string, repl map[string]string) (string, bool) {
 	if !ok {
 		return target, false
 	}
-	h, ok := lookup(repl, principal)
+	h, ok := repl[principal]
 	if !ok || h == "" {
 		h = Unavailable
 	}
@@ -361,71 +508,46 @@ func scrubbed(key string) bool {
 	}
 }
 
-// scrub replaces each name in repl where it stands as its own word,
-// ignoring case. A name of one letter is left. gap says a replacement
-// was [Unavailable].
+// scrub replaces each name in repl where it stands as its own word.
+// repl is keyed by the lowercased name, so the match ignores case, and
+// the walk is one pass over the text. gap says a replacement was
+// [Unavailable].
 func scrub(text string, repl map[string]string) (string, bool) {
 	if text == "" || len(repl) == 0 {
 		return text, false
 	}
-	names := make([]string, 0, len(repl))
-	for name := range repl {
-		if len(name) >= 2 {
-			names = append(names, name)
-		}
-	}
-	slices.SortFunc(names, func(a, b string) int { return len(b) - len(a) })
-	var gap bool
-	for _, name := range names {
-		var used bool
-		text, used = replaceToken(text, name, repl[name])
-		if used && repl[name] == Unavailable {
-			gap = true
-		}
-	}
-	return text, gap
-}
-
-func replaceToken(text, name, handle string) (string, bool) {
-	if name == "" || len(text) < len(name) {
-		return text, false
-	}
 	var b strings.Builder
 	b.Grow(len(text))
-	used := false
+	var gap bool
 	i := 0
 	for i < len(text) {
-		end := i + len(name)
-		if end <= len(text) && strings.EqualFold(text[i:end], name) &&
-			(i == 0 || !nameByte(text[i-1])) &&
-			(end == len(text) || !nameByte(text[end])) {
-			b.WriteString(handle)
-			used = true
-			i = end
+		if !nameByte(text[i]) {
+			b.WriteByte(text[i])
+			i++
 			continue
 		}
-		b.WriteByte(text[i])
-		i++
+		j := i + 1
+		for j < len(text) && nameByte(text[j]) {
+			j++
+		}
+		word := text[i:j]
+		if h, ok := repl[strings.ToLower(word)]; ok && h != "" {
+			b.WriteString(h)
+			if h == Unavailable {
+				gap = true
+			}
+		} else {
+			b.WriteString(word)
+		}
+		i = j
 	}
-	return b.String(), used
+	return b.String(), gap
 }
 
 // nameByte is a byte that can continue a principal's name.
 func nameByte(c byte) bool {
 	return c == '.' || c == '_' || c == '-' || (c >= '0' && c <= '9') ||
 		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-func lookup(repl map[string]string, name string) (string, bool) {
-	if h, ok := repl[name]; ok {
-		return h, true
-	}
-	for k, h := range repl {
-		if strings.EqualFold(k, name) {
-			return h, true
-		}
-	}
-	return "", false
 }
 
 func attrText(attrs []slog.Attr, key string) string {
@@ -460,30 +582,56 @@ func textOf(v slog.Value) (string, bool) {
 }
 
 // nameList is the principal names in an admins value: a string, a
-// []string, or a []any of those. single says the value was one string.
+// []string, or a []any of those. A comma-separated string is several
+// names. single says the value was one name, written back as a string.
 func nameList(v slog.Value) (items []string, single, ok bool) {
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
-		return []string{v.String()}, true, true
+		s := v.String()
+		return splitNames(s), !strings.Contains(s, ","), true
 	case slog.KindAny:
 		switch x := v.Any().(type) {
 		case string:
-			return []string{x}, true, true
+			return splitNames(x), !strings.Contains(x, ","), true
 		case []string:
-			return x, false, true
+			return flattenNames(x), false, true
 		case []any:
 			out := make([]string, 0, len(x))
 			for _, e := range x {
 				switch s := e.(type) {
 				case string:
-					out = append(out, s)
+					out = append(out, splitNames(s)...)
 				case fmt.Stringer:
-					out = append(out, s.String())
+					out = append(out, splitNames(s.String())...)
 				}
 			}
 			return out, false, true
 		}
 	}
 	return nil, false, false
+}
+
+// splitNames is one principal, or several separated by commas.
+func splitNames(s string) []string {
+	if !strings.Contains(s, ",") {
+		return []string{s}
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func flattenNames(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		out = append(out, splitNames(s)...)
+	}
+	return out
 }

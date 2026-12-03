@@ -11,7 +11,13 @@ import (
 
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/store"
 )
+
+func init() {
+	// The journal reads the store's reserved set; it does not keep one.
+	SetReserved(store.ReservedPrincipals)
+}
 
 func newTestJournal() *Journal {
 	j := NewJournal(slog.DiscardHandler)
@@ -131,6 +137,27 @@ func TestJournalAdminsShapes(t *testing.T) {
 			t.Fatalf("admins []any wrote %s", buf.String())
 		}
 	})
+	t.Run("a comma-separated string", func(t *testing.T) {
+		t.Parallel()
+		j := newTestJournal()
+		var buf bytes.Buffer
+		j.next = slog.NewJSONHandler(&buf, nil)
+		log := slog.New(j)
+		log.Info("m", "admins", "alice, dana")
+		log.Info("later alice and dana")
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("lines = %q", buf.String())
+		}
+		if strings.Contains(lines[0], "alice") || strings.Contains(lines[0], "dana") ||
+			!strings.Contains(lines[0], alice.String()) || !strings.Contains(lines[0], dana.String()) {
+			t.Fatalf("admins string wrote %s", lines[0])
+		}
+		if strings.Contains(lines[1], "alice") || strings.Contains(lines[1], "dana") ||
+			!strings.Contains(lines[1], alice.String()) || !strings.Contains(lines[1], dana.String()) {
+			t.Fatalf("the names were not split before they were remembered: %s", lines[1])
+		}
+	})
 }
 
 // The message is scrubbed, and the match ignores case and stops at a
@@ -224,6 +251,139 @@ func TestJournalAuditWithoutKeyUsesPlaceholder(t *testing.T) {
 	}
 	if nWarn != 1 {
 		t.Fatalf("%d warnings, want 1:\n%s", nWarn, raw)
+	}
+}
+
+// A reserved principal is still a handle in its field. It is not
+// remembered, so a later sentence can say the word. The names are the
+// store's reserved set.
+func TestJournalDoesNotRememberReservedPrincipals(t *testing.T) {
+	t.Parallel()
+	if len(store.ReservedPrincipals) == 0 {
+		t.Fatal("the store has no reserved principals")
+	}
+	for _, name := range store.ReservedPrincipals {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			j := newTestJournal()
+			var buf bytes.Buffer
+			j.next = slog.NewJSONHandler(&buf, nil)
+			log := slog.New(j)
+			log.Info("reaped", "by", name)
+			log.Info("wait until " + name + " restarts")
+			lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("lines = %q", buf.String())
+			}
+			want, _ := KeyNamer(testKey).Principal(name)
+			got := decodeObject(t, lines[0])
+			if got["by"] != want.String() {
+				t.Fatalf("by = %v, want %s", got["by"], want)
+			}
+			later := decodeObject(t, lines[1])
+			if later["msg"] != "wait until "+name+" restarts" {
+				t.Fatalf("msg = %v, want the reserved name left in the sentence", later["msg"])
+			}
+		})
+	}
+}
+
+// A short name, or a word a sentence uses, is a handle in its field and
+// is left in later text.
+func TestJournalDoesNotRememberShortOrCommonNames(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"to", "or", "admin", "error", "ab", "x"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			j := newTestJournal()
+			var buf bytes.Buffer
+			j.next = slog.NewJSONHandler(&buf, nil)
+			log := slog.New(j)
+			log.Info("seen", "principal", name)
+			log.Info("still " + name + " here")
+			lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("lines = %q", buf.String())
+			}
+			want, _ := KeyNamer(testKey).Principal(name)
+			got := decodeObject(t, lines[0])
+			if got["principal"] != want.String() {
+				t.Fatalf("principal = %v, want %s", got["principal"], want)
+			}
+			later := decodeObject(t, lines[1])
+			if later["msg"] != "still "+name+" here" {
+				t.Fatalf("msg = %v, want the word left in the sentence", later["msg"])
+			}
+		})
+	}
+}
+
+// The cache is bounded. The least recently seen name is the one a later
+// sentence may say again; a name just seen is still scrubbed.
+func TestJournalForgetsTheLeastRecentlySeenName(t *testing.T) {
+	t.Parallel()
+	j := newTestJournal()
+	var buf bytes.Buffer
+	j.next = slog.NewJSONHandler(&buf, nil)
+	log := slog.New(j)
+	name := func(i int) string { return fmt.Sprintf("n%03d", i) }
+	for i := range rememberedNames {
+		log.Info("seen", "principal", name(i))
+	}
+	log.Info("again", "principal", name(0))
+	log.Info("overflow", "principal", name(rememberedNames))
+	buf.Reset()
+	kept, dropped := name(0), name(1)
+	log.Info("later " + kept + " and " + dropped)
+	raw := buf.String()
+	handle, _ := KeyNamer(testKey).Principal(kept)
+	if strings.Contains(raw, kept) || !strings.Contains(raw, handle.String()) {
+		t.Fatalf("the name just seen was forgotten:\n%s", raw)
+	}
+	if !strings.Contains(raw, dropped) {
+		t.Fatalf("the least recently seen name was still scrubbed:\n%s", raw)
+	}
+}
+
+// Every principal field and every session field is rewritten because of
+// its kind, including one added to the log schema later.
+func TestJournalRewritesByKind(t *testing.T) {
+	t.Parallel()
+	alice, _ := KeyNamer(testKey).Principal("alice")
+	sess, _ := KeyNamer(testKey).Session("s-abcdefgh")
+	var principals, sessions int
+	for _, key := range logs.Keys() {
+		switch logs.KindOf(key) {
+		case logs.KindPrincipal:
+			principals++
+			t.Run(key, func(t *testing.T) {
+				t.Parallel()
+				j := newTestJournal()
+				var buf bytes.Buffer
+				j.next = slog.NewJSONHandler(&buf, nil)
+				slog.New(j).Info("m", key, "alice")
+				got := decodeObject(t, buf.String())
+				if got[key] != alice.String() {
+					t.Fatalf("%s = %v, want %s\n%s", key, got[key], alice, buf.String())
+				}
+			})
+		case logs.KindSession:
+			sessions++
+			t.Run(key, func(t *testing.T) {
+				t.Parallel()
+				j := newTestJournal()
+				var buf bytes.Buffer
+				j.next = slog.NewJSONHandler(&buf, nil)
+				slog.New(j).Info("m", key, "s-abcdefgh")
+				got := decodeObject(t, buf.String())
+				if got[key] != sess.String() {
+					t.Fatalf("%s = %v, want %s\n%s", key, got[key], sess, buf.String())
+				}
+			})
+		}
+	}
+	if principals == 0 || sessions == 0 {
+		t.Errorf("the schema has %d principal fields and %d session fields", principals, sessions)
 	}
 }
 

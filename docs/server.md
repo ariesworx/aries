@@ -3567,8 +3567,16 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
   below. The message, and `err`, `fix`, `cause`, `detail` and `effect`,
   are scrubbed of a principal's name once that name has appeared as a
   principal field in this process: the match ignores case and stops at
-  a word boundary. A name that has never been a field can remain in
-  that text. `lock` and `check` are left as logged.
+  a word boundary (letters, digits, `.`, `_` and `-`). The journal
+  remembers at most 256 such names and forgets the least recently seen.
+  It does not remember a name shorter than 3 characters, a reserved
+  principal (`ariesd`, `import`, `ariesd-upgrade`, `ariesd-status`:
+  the store's reserved set), or the words `to`, `or`, `admin` and
+  `error`. The field is still the handle, and the word can remain in a
+  later sentence, so "until ariesd restarts" stays readable after the
+  reaper logs `by`. A name that has never been a field, or that has
+  been forgotten, can remain in that text. `lock` and `check` are left
+  as logged. A comma-separated `admins` string is split into names.
 
 ### Fields
 
@@ -3596,7 +3604,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `provider`, `grant`, `flow`, `signins` | [Sign-in](#sign-in): a provider's name in the settings, a sign-in's id (random, no secret), how it came (`loopback`, `url`, `workload`), and how many ended sign-ins a prune deleted. No token, code, address or subject is ever on a line |
 | `trust_rule` | A [service principal's](#service-principals) sign-in: the trust rule it matched, a name an admin chose. It stays in the journal, and is not exported |
 | `log`, `clock`, `history`, `behind`, `since`, `was_behind_since`, `direction`, `step`, `steps`, `from`, `to`, `forward_since_start`, `backward_since_start` | [The server's clock](#the-servers-clock): which history, the two times, how far behind and since when, and a step's direction, size and count |
-| `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles, and the listener's address |
+| `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles (a comma-separated string is split into names), and the listener's address |
 | `push`, `push_interval`, `push_headers`, `pull`, `per_project`, `traces`, `trace_headers`, `sampler`, `logs`, `log_headers`, `principals`, `service` | What telemetry is on ([Observability](#observability)). Header counts, never their names or values |
 | `signal`, `failed`, `failures_not_logged` | An export that failed or recovered: `metrics`, `traces` or `logs`, and how many failures |
 

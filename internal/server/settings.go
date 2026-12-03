@@ -840,7 +840,9 @@ func NewLogger(w io.Writer, level, format string) (*slog.Logger, error) {
 	}
 	opts := &slog.HandlerOptions{Level: l}
 	// The journal handler writes handles in place of principal names.
+	// Reserved principals are the store's set, not a list kept beside it.
 	// BindJournal gives it the server's key once telemetry has opened it.
+	handle.SetReserved(store.ReservedPrincipals)
 	switch format {
 	case "text":
 		return slog.New(logs.NewHandler(handle.NewJournal(slog.NewTextHandler(w, opts)), LogIDs)), nil
