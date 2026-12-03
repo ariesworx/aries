@@ -223,6 +223,7 @@ func (l Limits) WithDefaults() Limits {
 		{&l.SignInsPendingPerAddr, &d.SignInsPendingPerAddr}, {&l.DPoPProofs, &d.DPoPProofs},
 		{&l.Control.TrustRules, &d.Control.TrustRules}, {&l.Control.TrustRulesPerPrincipal, &d.Control.TrustRulesPerPrincipal},
 		{&l.Control.GrantsPerTrustRule, &d.Control.GrantsPerTrustRule}, {&l.Control.OrgMemories, &d.Control.OrgMemories},
+		{&l.Control.OrgAdmins, &d.Control.OrgAdmins},
 		{&l.WorkloadTokens, &d.WorkloadTokens},
 	} {
 		if *f.v == 0 {

@@ -347,6 +347,12 @@ type index struct {
 	// roles holds every membership, of disabled principals and of
 	// projects in every state too.
 	roles map[membership]Role
+	// orgAdmins holds the principals who have the org-admin role,
+	// disabled ones included. IsOrgAdmin also requires that the
+	// principal is not disabled.
+	orgAdmins map[string]bool
+	// audience holds the project ids allowed to read organization memory.
+	audience map[string]bool
 	// identities holds every identity, for the status report's counts.
 	identities map[int64]indexedIdentity
 	// tokens holds the access tokens of the sign-ins not ended, by hash,
@@ -640,9 +646,14 @@ func (c *Control) load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load index: %w", err)
 	}
+	orgAdmins, audience, err := loadOrgScope(ctx, q)
+	if err != nil {
+		return fmt.Errorf("load index: %w", err)
+	}
 	c.ix.mu.Lock()
 	c.ix.byFingerprint, c.ix.active, c.ix.disabled, c.ix.projects, c.ix.roles = keys, active, disabled, projects, roles
 	c.ix.identities, c.ix.tokens, c.ix.kinds = identities, tokens, kinds
+	c.ix.orgAdmins, c.ix.audience = orgAdmins, audience
 	c.ix.mu.Unlock()
 	return nil
 }
@@ -680,6 +691,27 @@ func loadProjects(ctx context.Context, q querier) (map[string]Project, map[membe
 		roles[m] = r
 	}
 	return projects, roles, mrows.Err()
+}
+
+// loadOrgScope reads the org-admin names and the audience for the index.
+func loadOrgScope(ctx context.Context, q querier) (map[string]bool, map[string]bool, error) {
+	admins, err := queryStrings(ctx, q, `SELECT principal FROM org_admins`)
+	if err != nil {
+		return nil, nil, err
+	}
+	projects, err := queryStrings(ctx, q, `SELECT project FROM org_audience WHERE scope_kind = $1 AND scope_id = $2`, "server", "")
+	if err != nil {
+		return nil, nil, err
+	}
+	orgAdmins := map[string]bool{}
+	for _, name := range admins {
+		orgAdmins[name] = true
+	}
+	audience := map[string]bool{}
+	for _, id := range projects {
+		audience[id] = true
+	}
+	return orgAdmins, audience, nil
 }
 
 // queryStrings runs query, which selects one string column, and returns

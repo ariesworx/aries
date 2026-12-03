@@ -82,6 +82,19 @@ const (
 	// removes a trust rule of their own principal (decision 19's
 	// reasoning, docs/design/identity.md §7.1).
 	AccessOwnTrust AccessReason = "own trust rule"
+	// AccessOrgPerson: the actor is an agent or a service. Organization
+	// memory and the org-admin role are a person's.
+	AccessOrgPerson AccessReason = "not a person"
+	// AccessOrgDisabled: the actor's row is disabled, so the role and
+	// the server-admin powers are both off (decision 20).
+	AccessOrgDisabled AccessReason = "disabled"
+	// AccessOrgSession: the session is not a person's terminal.
+	AccessOrgSession AccessReason = "terminal"
+	// AccessOrgRole: the actor is neither an org admin nor a server admin.
+	AccessOrgRole AccessReason = "org admin"
+	// AccessOrgRoleGrant: granting or revoking the org-admin role is a
+	// server admin's act. An org admin does not hold it.
+	AccessOrgRoleGrant AccessReason = "org role"
 )
 
 // AccessError refuses a change to the control store that Actor, the
@@ -133,6 +146,16 @@ func (e *AccessError) Error() string {
 		why = "nobody invites an identity onto their own principal, so it is for another server admin"
 	case AccessOwnTrust:
 		why = "nobody manages a trust rule of their own principal, so it is for another server admin"
+	case AccessOrgPerson:
+		why = "an agent or a service does not record organization memory, so it is for a person"
+	case AccessOrgDisabled:
+		why = e.Actor + " is disabled"
+	case AccessOrgSession:
+		why = "it is run from a person's own terminal"
+	case AccessOrgRole:
+		why = "it is for an org admin or a server admin"
+	case AccessOrgRoleGrant:
+		why = "granting the role is for server admins"
 	}
 	return fmt.Sprintf("%s may not %s: %s", e.Actor, what, why)
 }
