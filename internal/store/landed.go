@@ -125,6 +125,10 @@ func stampedProfiles(ctx context.Context, q querier, id IssueID) ([]stampedProfi
 	var out []stampedProfile
 	docs := map[int64]*proto.Workflow{}
 	for _, st := range stamps {
+		if st.Applied != nil {
+			out = append(out, stampedProfile{doc: st.Applied, typ: st.Type})
+			continue
+		}
 		doc, ok := docs[st.Rev]
 		if !ok {
 			if doc, err = workflowAt(ctx, q, st.Rev); err != nil {

@@ -72,6 +72,78 @@ func Floor(server, project Workflow) (Workflow, error) {
 	return out, nil
 }
 
+// ApplyFloor is the workflow create uses. It keeps every required line
+// of server — a check, a review, an approval, an approver, a close-out
+// line, a ci principal — and adds the project's. A zero server document
+// returns project. Naming a type replaces that type's acceptance items.
+// A type the project does not name keeps the server's profile. Unlike
+// Floor, a project document that omits a required line does not fail:
+// the line stays, and the project document is left as it was.
+func ApplyFloor(server, project Workflow) Workflow {
+	if workflowZero(server) {
+		return project
+	}
+	out := Workflow{Version: server.Version, CI: append([]string{}, server.CI...)}
+	if project.Version != 0 {
+		out.Version = project.Version
+	}
+	if project.CI != nil {
+		out.CI = appendUnique(server.CI, project.CI)
+	}
+	out.Types = map[string]WorkflowProfile{}
+	names := make([]string, 0, len(server.Types))
+	for name := range server.Types {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		sp := copyProfile(server.Types[name])
+		pp, named := project.Types[name]
+		if !named {
+			out.Types[name] = sp
+			continue
+		}
+		out.Types[name] = uniteProfile(sp, copyProfile(pp))
+	}
+	for name, pp := range project.Types {
+		if _, ok := server.Types[name]; !ok {
+			out.Types[name] = copyProfile(pp)
+		}
+	}
+	return out
+}
+
+func uniteProfile(server, project WorkflowProfile) WorkflowProfile {
+	project.Checks = appendUnique(server.Checks, project.Checks)
+	project.Closeout = appendUnique(server.Closeout, project.Closeout)
+	project.Review = uniteApprovers(server.Review, project.Review)
+	project.Approve = uniteApprovers(server.Approve, project.Approve)
+	return project
+}
+
+func uniteApprovers(server, project *WorkflowApprovers) *WorkflowApprovers {
+	if server == nil {
+		return project
+	}
+	if project == nil {
+		return server
+	}
+	return &WorkflowApprovers{Approvers: appendUnique(server.Approvers, project.Approvers)}
+}
+
+func copyProfile(p WorkflowProfile) WorkflowProfile {
+	p.Acceptance = append([]WorkflowItem{}, p.Acceptance...)
+	p.Checks = append([]string{}, p.Checks...)
+	p.Closeout = append([]string{}, p.Closeout...)
+	if p.Review != nil {
+		p.Review = &WorkflowApprovers{Approvers: append([]string{}, p.Review.Approvers...)}
+	}
+	if p.Approve != nil {
+		p.Approve = &WorkflowApprovers{Approvers: append([]string{}, p.Approve.Approvers...)}
+	}
+	return p
+}
+
 func workflowZero(w Workflow) bool {
 	return w.Version == 0 && len(w.CI) == 0 && len(w.Types) == 0
 }

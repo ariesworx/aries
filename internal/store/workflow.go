@@ -52,9 +52,19 @@ type WorkflowSetting struct {
 // made under: the setting's rev, and the profile applied (a type, or
 // default), empty when its type got none.
 type WorkflowStamp struct {
-	Rev  int64  `json:"rev"`
-	Type string `json:"type,omitempty"`
+	Rev    int64  `json:"rev"`
+	Server int64  `json:"server,omitempty"`
+	Type   string `json:"type,omitempty"`
+	// Applied is the document create merged from the server floor and the
+	// project document, set only when Server is not 0. A later read uses
+	// it and does not ask the control store. A stamp without it is the
+	// project's own profile at Rev.
+	Applied *proto.Workflow `json:"applied,omitempty"`
 }
+
+// ServerFloorFunc reads the server workflow in force. Rev 0 means none
+// has been set.
+type ServerFloorFunc func(context.Context) (proto.Workflow, int64, error)
 
 // The bounds of the workflow limits (design §21.10). A document is read
 // whole by every create.
@@ -321,12 +331,37 @@ func sortedNames[V any](m map[string]V) []string {
 // stamp to record, nil when no workflow is set. It refuses, with
 // ErrInvalid, text and defaults that together pass the
 // acceptance_items_per_issue limit.
+// workflowInForce is the workflow a new issue is made under: the
+// project's, or that document merged with the server floor when one is
+// set. serverRev is 0 when there is no floor. doc is nil when neither
+// is set.
+func (w *wtx) workflowInForce(ctx context.Context) (doc *proto.Workflow, projRev, serverRev int64, err error) {
+	proj, projRev, err := readWorkflow(ctx, w.tx)
+	if err != nil || w.floor == nil {
+		return proj, projRev, 0, err
+	}
+	server, serverRev, err := w.floor(ctx)
+	if err != nil || serverRev == 0 {
+		return proj, projRev, 0, err
+	}
+	var projectDoc proto.Workflow
+	if proj != nil {
+		projectDoc = *proj
+	}
+	merged := proto.ApplyFloor(server, projectDoc)
+	return &merged, projRev, serverRev, nil
+}
+
 func (w *wtx) workflowDefaults(ctx context.Context, t IssueType, text string) (string, int, *WorkflowStamp, error) {
-	doc, rev, err := readWorkflow(ctx, w.tx)
+	doc, rev, serverRev, err := w.workflowInForce(ctx)
 	if err != nil || doc == nil {
 		return text, 0, nil, err
 	}
-	stamp := &WorkflowStamp{Rev: rev}
+	stamp := &WorkflowStamp{Rev: rev, Server: serverRev}
+	if serverRev != 0 {
+		applied := *doc
+		stamp.Applied = &applied
+	}
 	p, name, ok := doc.Profile(string(t))
 	if !ok {
 		return text, 0, stamp, nil

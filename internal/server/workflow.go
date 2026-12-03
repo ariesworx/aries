@@ -80,6 +80,25 @@ func (pr *served) floor(ctx context.Context, w proto.Workflow) *proto.Error {
 	return nil
 }
 
+// serverFloorOf is the project's view of the server workflow, when ctl
+// is a control store. A server of one project, and a fake that only
+// answers the index, has none.
+func serverFloorOf(ctl any) store.ServerFloorFunc {
+	src, ok := ctl.(interface {
+		ServerWorkflow(context.Context) (store.WorkflowSetting, error)
+	})
+	if !ok || src == nil {
+		return nil
+	}
+	return func(ctx context.Context) (proto.Workflow, int64, error) {
+		sw, err := src.ServerWorkflow(ctx)
+		if err != nil || sw.Workflow == nil {
+			return proto.Workflow{}, 0, err
+		}
+		return *sw.Workflow, sw.Rev, nil
+	}
+}
+
 // workflowFix is the fix of a document the server refused.
 const workflowFix = "correct the file and apply it again; `aries workflow check FILE` reads it the same way"
 
