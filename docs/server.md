@@ -3564,8 +3564,11 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
   body, no memory's text, no comment, no key and no DSN. A line does
   carry what a client called itself and asked for, as it came:
   `machine`, `harness` and `op`. `principal` and `session` are handles,
-  below. An `err` is the server's own error. Where that text quotes a
-  principal the same line names, the quote is the handle too.
+  below. The message, and `err`, `fix`, `cause`, `detail` and `effect`,
+  are scrubbed of a principal's name once that name has appeared as a
+  principal field in this process: the match ignores case and stops at
+  a word boundary. A name that has never been a field can remain in
+  that text. `lock` and `check` are left as logged.
 
 ### Fields
 
@@ -3574,7 +3577,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `time`, `level`, `msg` | When, `DEBUG`, `INFO`, `WARN` or `ERROR`, and a sentence for a person |
 | `event` | The line's stable name, from [Events](#events) |
 | `project` | A project's UUID. With `control_schema`, on every line about one project |
-| `principal`, `session` | Whose connection or request the line is about, as a handle (`p_` and 16 hex digits) and a session stand-in (`s_` and 16 hex digits); on a claim's line, the holder; on an audit line, who made the change. A server admin resolves a principal's handle with `aries admin principal whois` |
+| `principal`, `session` | Whose connection or request the line is about, as a handle (`p_` and 16 hex digits) and a session stand-in (`s_` and 16 hex digits); on a claim's line, the holder; on an audit line, who made the change. With no stand-in key the field is `unavailable`, and the journal warns once. A server admin resolves a principal's handle with `aries admin principal whois` |
 | `machine`, `harness` | What the client called its machine and its agent harness |
 | `op`, `code`, `dur_ms` | A request's operation, a refusal's code, and how long the request took in milliseconds |
 | `req`, `trace_id`, `span_id` | The request's id and its span's ids, above |
@@ -3585,8 +3588,8 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
 | `after`, `oldest`, `connections`, `own`, `lines`, `per_minute` | Connections: how long one idled or how long before a retry, whether the one closed was the oldest waiting, how many were dropped and whether the admin's own was one, and how many refusal lines the cap left out of how many allowed |
 | `agents`, `inbox`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
-| `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. A check's name is text a person chose, so it stays in the journal and is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
-| `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. A lock's name is text a person chose, so it stays in the journal and is never exported ([Logs over OTLP](#logs-over-otlp)) |
+| `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. `check` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
+| `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. `lock` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)) |
 | `path`, `keys` | The keys file, or the stand-in key's file, and how many keys were written |
 | `mode`, `urls` | The HTTPS listener's TLS mode (`acme`, `files` or `proxy`) and the server's URLs |
 | `transports` | At start: the transports served, `https`, `ssh` or both |
@@ -4201,12 +4204,13 @@ is exported.
   default `/var/lib/aries/telemetry/principals.key`, mode 0600, and
   reads the file at each start. The backend never sees the key or a
   name, and the log never writes the key.
-- **Without the key, spans and the journal say nothing about who, and
-  ariesd says so.** A key that cannot be made or read never stops
-  ariesd, and it never makes one up in memory or writes the name in
-  its place: spans carry no principal and no session until the key is
-  there, and neither does the journal. That holds for the default path
-  and for one you set. The log has it at error
+- **Without the key, spans say nothing about who, and the journal
+  writes `unavailable`, and ariesd says so.** A key that cannot be
+  made or read never stops ariesd, and it never makes one up in memory
+  or writes the name in its place: spans carry no principal and no
+  session until the key is there, and a journal field that would have
+  named someone is `unavailable`. The journal warns once. That holds
+  for the default path and for one you set. The log has it at error
   level, with the cause and each fix on a line of its own; the status
   report has `TRACES SAY NOTHING ABOUT WHO` with the cause; `whois`
   answers that the server has no key, and why. ariesd looks for the
@@ -4244,8 +4248,8 @@ is exported.
 - **The journal and the audit stream use the same stand-in**, whatever
   `telemetry: principals:` is set to ([Logs](#logs)). A line carries
   `p_` and `s_`, never the principal's name or the session id. With no
-  key, those fields are left out: the name is not written in their
-  place. `aries admin principal whois` resolves a principal's handle
+  key, those fields are `unavailable` and the journal warns once: the
+  name is not written, and the actor is not dropped. `aries admin principal whois` resolves a principal's handle
   for a server admin, who may list principals, and prints the display
   name when the principal has one. A session's stand-in cannot be
   resolved. Whoever can read the journal can read the databases; the

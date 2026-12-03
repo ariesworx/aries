@@ -32,6 +32,11 @@ const (
 // file telemetry keeps for it.
 const KeyBytes = 32
 
+// Unavailable is what a journal writes for a principal or a session
+// when it has no key. It is not a name and not a handle: [Valid] and
+// [ValidSession] refuse it. The journal warns once when it uses it.
+const Unavailable = "unavailable"
+
 const (
 	personPrefix  = "p_"
 	sessionPrefix = "s_"

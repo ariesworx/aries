@@ -143,7 +143,8 @@ func TestJournalOmitsPrincipalNames(t *testing.T) {
 			namer: false,
 			attrs: []any{"event", "request.done", "principal", "alice", "session", "s-abcdefgh", "subject", "dana", "op", "principal.add", "target", "alice",
 				"err", "alice is disabled"},
-			want:   map[string]string{"principal": "", "session": "", "subject": "", "target": "", "err": " is disabled"},
+			want: map[string]string{"principal": Unavailable, "session": Unavailable, "subject": Unavailable, "target": Unavailable,
+				"err": Unavailable + " is disabled"},
 			absent: []string{"alice", "dana", "s-abcdefgh"},
 		},
 	} {
@@ -155,10 +156,7 @@ func TestJournalOmitsPrincipalNames(t *testing.T) {
 				j.SetNamer(namer)
 			}
 			slog.New(j).Info("a line", tc.attrs...)
-			var got map[string]any
-			if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-				t.Fatalf("line %q is not JSON: %v", buf.String(), err)
-			}
+			got := decodeObject(t, buf.String())
 			for k, want := range tc.want {
 				s := fieldText(got[k])
 				if k == "admins" {
