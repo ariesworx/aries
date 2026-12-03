@@ -349,6 +349,7 @@ command as this user:
 ```sh
 useradd --system --create-home --home-dir /var/lib/aries --shell /bin/sh aries
 usermod -p '*' aries
+install -d -o root -g root -m 0755 /opt/aries
 install -d -o aries -g aries -m 0755 /opt/aries/bin
 cd /var/lib/aries
 curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sudo -u aries -H sh -s -- --server --dir /opt/aries/bin --require-signature
