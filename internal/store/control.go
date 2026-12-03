@@ -38,6 +38,12 @@ type ControlOptions struct {
 	// Limits bound the rows the store holds. Zero fields take
 	// [DefaultControlLimits].
 	Limits ControlLimits
+	// MemoryLimits are the size limits an organization memory shares
+	// with a project memory: body, key and tags. Zero fields take
+	// [DefaultLimits]. The count is [ControlLimits.OrgMemories], not
+	// [Limits.Memories]. The daemon passes the same limits it gives
+	// each project store.
+	MemoryLimits Limits
 	// InviteTTL is how long an invitation stays open unused
 	// ([Control.Invite]), from [MinInviteTTL] to [MaxInviteTTL]. Zero
 	// takes [DefaultInviteTTL].
@@ -183,6 +189,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 	s, err := db.open(ctx, schema, Options{
 		Admins: opts.Admins, Now: opts.Now, Clock: opts.Clock, Logger: opts.Logger, AllowUnsafeAccount: opts.AllowUnsafeAccount,
 		MaxAttempts: opts.MaxAttempts, Readers: opts.Readers, Tracer: opts.Tracer, ReadOnly: opts.ReadOnly,
+		Limits: opts.MemoryLimits,
 	}, controlSchema, opts.Operator)
 	if err != nil {
 		return nil, err
