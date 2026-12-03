@@ -26,6 +26,19 @@ Nothing from another organization's repository, and no
 organization's name, is filed on the server this project dogfoods or
 committed here (AGENTS.md rule 1).
 
+A draft of version 1.1, not in effect, is in
+[cla-1.1-draft.md](cla-1.1-draft.md). Version 1.0 remains the agreement
+the `cla` check enforces; it still posts [CLA.md](CLA.md).
+
+### Generated content
+
+If any part of a contribution was produced with an automated tool,
+including an AI model, you must have the right to submit that part
+under the contributor license agreement, and you should say so when
+a maintainer asks. Version 1.0 of the agreement also states this in
+section 6.6. The 1.1 draft keeps the same rule here as project policy
+and removes it from the agreement; that draft is not in effect.
+
 ## The `Aries:` trailer
 
 `main` takes squash merges whose message is your commits' messages, so
