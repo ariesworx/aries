@@ -104,6 +104,7 @@ func rewrite(n Namer, attrs []slog.Attr) []slog.Attr {
 	op := attrText(attrs, logs.KeyOp)
 	// repl maps a name on the line to the handle written for it, or to
 	// "" when there is no key: the name is then left out, not written.
+	repl := map[string]string{}
 	remember := func(name string) {
 		if name == "" {
 			return
