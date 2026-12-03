@@ -567,7 +567,15 @@ meta() {
 }
 
 # ensure_dir PATH OWNER GROUP MODE makes a directory, or sets what differs.
+# GNU install -d follows a symbolic link and would then change the
+# target's owner or mode. A path under aries's home is one aries can
+# replace with a link, so those operations run as aries; a link already
+# there is refused, not followed.
 ensure_dir() {
+	if [ -L "$1" ]; then
+		die "$1 is a symbolic link; the installer will not follow it" \
+			"move it aside, and run this again"
+	fi
 	if [ -d "$1" ]; then
 		_have_meta=$(stat -c '%U %G %a' "$1")
 		if [ "$_have_meta" = "$2 $3 $4" ]; then
@@ -576,7 +584,20 @@ ensure_dir() {
 		fi
 		note "$1 is $_have_meta, not $2 $3 $4"
 	fi
-	act install -d -o "$2" -g "$3" -m "$4" "$1"
+	case $1 in
+	"$home"|"$home"/*)
+		# As aries, never as root: aries may replace this path with a
+		# link, and install -d as root would follow it.
+		if [ "$2" != aries ] || [ "$3" != aries ]; then
+			die "$1 is in $home; this installer sets such a directory's owner only as aries" \
+				"report it at https://github.com/ariesworx/aries/issues"
+		fi
+		act sudo -u aries -H install -d -m "$4" "$1"
+		;;
+	*)
+		act install -d -o "$2" -g "$3" -m "$4" "$1"
+		;;
+	esac
 }
 
 # put PATH MODE OWNER GROUP GENERATOR [SOURCE] writes the file GENERATOR

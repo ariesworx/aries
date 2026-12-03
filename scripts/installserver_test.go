@@ -316,6 +316,161 @@ func TestServerGuideRunsAriesdAsAries(t *testing.T) {
 	}
 }
 
+// homeDirInstall is a root `install -d` (with -o or -g) whose path is
+// aries's home or under it, which GNU install would follow a link
+// through. /var/lib/aries-releases is not aries's home.
+var homeDirInstall = regexp.MustCompile(`(?m)^[ \t]*install[ \t]+-d\b[^\n]*[ \t]-(o|g)\b[^\n]*(?:\$home|/var/lib/aries)(?:/|"|'|\s|$)`)
+
+// TestInstallServerAndGuideCreateAriesHomeDirsAsAries holds the installer
+// and the guide to the same rule: a directory under aries's home is
+// made or adjusted as aries, never with install -d -o as root, which
+// follows a link. The installer does this in ensure_dir; the guide's
+// commands for .ssh and the ACME cache do it the same way.
+func TestInstallServerAndGuideCreateAriesHomeDirsAsAries(t *testing.T) {
+	t.Parallel()
+	script := read(t, installServer)
+	_, fn := ensureDirFunc(t)
+	if !strings.Contains(fn, `[ -L "$1" ]`) {
+		t.Errorf("%s's ensure_dir does not refuse a symbolic link", installServer)
+	}
+	if !strings.Contains(fn, `sudo -u aries -H install -d`) {
+		t.Errorf("%s's ensure_dir does not run install -d as aries for a path under aries's home", installServer)
+	}
+	if homeDirInstall.MatchString(fn) {
+		t.Errorf("%s's ensure_dir still runs install -d as root with -o or -g on a path that may be under aries's home:\n%s", installServer, fn)
+	}
+	if loc := homeDirInstall.FindStringIndex(script); loc != nil {
+		line := strings.Count(script[:loc[0]], "\n") + 1
+		t.Errorf("%s:%d runs install -d as root with -o or -g on a path in aries's home: %s\nrun it as aries (sudo -u aries -H install -d ...)", installServer, line, strings.Split(script[loc[0]:], "\n")[0])
+	}
+	guide := read(t, serverGuide)
+	for _, want := range []string{"/var/lib/aries/.ssh", "/var/lib/aries/acme"} {
+		if !strings.Contains(guide, "sudo -u aries -H install -d -m 0700 "+want) {
+			t.Errorf("%s does not create %s as aries with `sudo -u aries -H install -d -m 0700 %s`", serverGuide, want, want)
+		}
+	}
+}
+
+// ensureDirFunc returns the installer line where ensure_dir is defined
+// and the function's source, from its leading comment through its
+// closing brace.
+func ensureDirFunc(t *testing.T) (int, string) {
+	t.Helper()
+	script := read(t, installServer)
+	const begin = "# ensure_dir PATH OWNER GROUP MODE makes a directory, or sets what differs.\n"
+	i := strings.Index(script, begin)
+	if i < 0 {
+		t.Fatalf("%s has no ensure_dir comment: the test looks for the line %q", installServer, strings.TrimSuffix(begin, "\n"))
+	}
+	rest := script[i:]
+	end := strings.Index(rest, "\n}\n")
+	if end < 0 {
+		t.Fatalf("%s: cannot find the end of ensure_dir", installServer)
+	}
+	return strings.Count(script[:i], "\n") + 1, rest[:end+2]
+}
+
+// TestEnsureDirDoesNotFollowSymlinks runs the installer's ensure_dir in
+// a throwaway tree: a link at the path is refused and its target is
+// left as it was, and a missing path under aries's home is created
+// with install -d as aries (sudo is stubbed). It failed on the old
+// function, which followed the link and changed the target's mode.
+func TestEnsureDirDoesNotFollowSymlinks(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	_, fn := ensureDirFunc(t)
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.Mkdir(target, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, ".ssh")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := `set -eu
+say() { printf '%s\n' "$*"; }
+die() { printf 'install-server.sh: %s\n' "$1" >&2; if [ -n "${2:-}" ]; then printf 'fix: %s\n' "$2" >&2; fi; exit 1; }
+ok() { printf '   ok: %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+dry=0
+changes=0
+act() { printf '   run: %s\n' "$*"; "$@"; }
+sudo() {
+	if [ "$1" = -u ] && [ "$2" = aries ] && [ "$3" = -H ]; then
+		shift 3
+		"$@"
+	else
+		printf 'unexpected sudo: %s\n' "$*" >&2
+		exit 99
+	fi
+}
+` + fn + `
+case $1 in
+refuse)
+	ensure_dir "$2" aries aries 700
+	;;
+create)
+	ensure_dir "$2" aries aries 700
+	;;
+esac
+`
+	script := filepath.Join(dir, "ensure-dir-harness.sh")
+	if err := os.WriteFile(script, []byte(harness), 0o700); err != nil { //nolint:gosec // an executable fixture in a test directory
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("sh", script, "refuse", link) //nolint:gosec // a test harness that wraps the repository's ensure_dir
+	cmd.Env = append(os.Environ(), "home="+home)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("ensure_dir on a symlink = exit 0, output:\n%s\nwant a refusal, and the target left alone", out)
+	}
+	if !strings.Contains(string(out), "is a symbolic link") {
+		t.Errorf("ensure_dir on a symlink printed:\n%s\nwant it to say the path is a symbolic link", out)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o750 {
+		t.Errorf("symlink target mode is %o, not 0750: ensure_dir followed the link and changed it", info.Mode().Perm())
+	}
+	if info, err = os.Lstat(link); err != nil {
+		t.Fatal(err)
+	} else if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is no longer a symlink", link)
+	}
+
+	fresh := filepath.Join(home, "acme")
+	cmd = exec.Command("sh", script, "create", fresh) //nolint:gosec // a test harness that wraps the repository's ensure_dir
+	cmd.Env = append(os.Environ(), "home="+home)
+	out, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("ensure_dir creating %s: %v\n%s", fresh, err, out)
+	}
+	if !strings.Contains(string(out), "sudo -u aries -H install -d") {
+		t.Errorf("creating a path under aries's home ran:\n%s\nwant sudo -u aries -H install -d", out)
+	}
+	info, err = os.Lstat(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		t.Errorf("%s is not a directory: %s", fresh, info.Mode())
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Errorf("%s mode is %o, not 0700", fresh, info.Mode().Perm())
+	}
+}
+
 // TestInstallServerOptions checks the refusals that come before the
 // installer looks at the machine, so they hold on any system: each exits
 // 2 and says what to do instead.
