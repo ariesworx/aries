@@ -1,7 +1,7 @@
 # Organization memory
 
-**Design, 3 December 2026, proposed for v0.10.0 (aries-iakie56e).**
-Nothing in it is built.
+**Design, 3 December 2026, proposed for v0.10.0 (aries-iakie56e).
+The maintainer answered §8 the same day.** Nothing in it is built.
 
 Organization memory is guidance written once and read by many projects
 on one server. Decision 93 pulled it forward into the minor releases
@@ -33,38 +33,45 @@ does not specify it.
 - Organization memories in the control store: create, replace, forget,
   pin, recall, compare-and-swap on `rev`, tombstones, the secrets
   lint, and the same size limits as a project memory.
-- An audience: the projects a server admin names. A project outside it
-  reads none. A new project joins none. `prime` shows none outside the
-  set (design §6, as built 1 December 2026).
-- Reads from a project that is in the audience, through the `recall`
-  and `prime` the members and their agents already call.
-- Writes, grants, revokes, and pins as a person's act from the session
-  `cli`, by a server admin, refused to agent and service principals
-  the way a human gate is refused after v0.9.1.
-- The control `settings` table, addressed by the same scope key, so
-  W5's server document has a row to occupy. §6 says what v0.10.0
-  enforces of that document.
-- Protocol 12. Project schemas gain no migration.
+- An audience: the projects an org admin or a server admin names. A
+  project outside it reads none through the member's tool. A new
+  project joins none. The migration leaves the audience empty. `prime`
+  shows pinned organization memories to a granted project and to no
+  other (design §6, as built 1 December 2026; §8.1).
+- A memory kind column, `note` only. `lesson` waits for the lesson
+  tier (§8.7).
+- Reads through a dedicated MCP tool, `org`, and `aries org`. `recall`
+  does not gain scope `server`. `prime` still shows the pinned rows.
+- Writes, pins, audience grants, and the server workflow document as a
+  person's act from the session `cli`, by an org admin or a server
+  admin. Agent and service principals stay read-only, the way a human
+  gate is refused after v0.9.1.
+- The role `org-admin`, server-wide, with those powers and without
+  server-ops rights (§5).
+- The control `settings` table, addressed by the same scope key. The
+  floor function ships in v0.10.0. `workflow.set` of the server
+  document and the merge at `create` ship in v0.10.0 if they are ready
+  (§6, §8.4).
+- Protocol 12, `ProtoMin` 11. Project schemas gain no migration.
 
 ### Later
 
-- W5's create-time merge, when it does not land in the same release.
-  The key and the `settings` table are in v0.10.0 either way, so a
-  later minor adds behavior on `workflow.set` and no second protocol
-  bump. §6 and question 4.
-- A lesson as an organization memory of kind `lesson`, with
-  provenance, approval, and the cross-project lesson read
+- `workflow.set` of the server document and the merge at `create`, if
+  either misses v0.10.0. The key, the `settings` table, and `Floor`
+  are in v0.10.0 either way, so a later minor adds behavior on an
+  existing op and no second protocol bump (§6).
+- Memory kind `lesson`, with provenance, approval, and the
+  cross-project lesson read
   ([lessons.md](lessons.md#10-lessons-across-the-organization), L2f,
-  aries-ymuolcla). v0.10.0 has no `kind` column. L2f's migration adds
-  it. That revises the sentence in lessons.md that this design would
-  build the kind: the column waits until that tier has a second
-  project and an injection test, which is the condition decision 101
-  already set.
+  aries-ymuolcla). `0008` constrains `kind` to `note`. The lesson
+  tier's migration widens the check to `note` and `lesson` once a
+  second project and an injection test exist (decision 101). `prime`
+  and `start` still omit kind `lesson`.
 - A scope kind between the server and a project. The check constraint
   admits `server` only. A later migration widens it. v0.10.0 writes
   no such row.
-- A role narrower than server admin for who may write (enterprise
-  review E6's `policy` role). v0.10.0 uses server admin.
+- Enterprise review E6's `policy` role, narrower still than org admin.
+  v0.10.0's writer is org admin, plus a server admin.
 - Search by meaning. Recall stays key, tag, and text, as project
   recall is.
 - A propose-then-approve aggregate. The write is the approval. §5.
@@ -124,6 +131,8 @@ pair, and uses the other words as follows.
 | Audience | The set of projects allowed to read the server scope key. Membership is a project id, granted or revoked. It does not copy memories |
 | Floor | W5's rule for the server workflow document: a project document keeps every required line of the server document. The audience does not apply to it |
 | Server admin | A principal `admins:` names who is not disabled (`Control.IsServerAdmin`). A project admin is a member with role `admin`, and is not a server admin |
+| Org admin | A person granted the server-wide role `org-admin`. They write organization memory, grant the audience, and set the server workflow. They gain no key, principal, or upgrade right. A server admin keeps those org powers without holding the role |
+| Memory kind | `note` in v0.10.0. `lesson` is a later value of the same column. Distinct from the scope key's kind |
 | Person | A principal of kind `person`, or of empty kind. An agent and a service are not people (`wtx.humanPrincipal`) |
 
 *Key* in this document is a memory key. An SSH key, an idempotency
@@ -145,6 +154,7 @@ changeable part is the audience.
 | Memory key | value | The project memory's pattern: 1 to `memory_key_bytes` bytes, letters, digits, and `._:/@+-`, starting with a letter or a digit, compared byte for byte |
 | Body | value | 1 to `memory_body_bytes` bytes, safe text, secrets lint |
 | Tags | value, a set | At most `tags_per_memory`, each within `memory_tag_bytes`, the project tag pattern, sorted |
+| Kind | value | `note` only. Empty on a write means `note`. Any other value is `invalid`. The check widens when `lesson` is added |
 | Pinned | value | A pin raises `rev` and leaves `updated_at` |
 | Author | value, principal name | The authenticated principal of the first remember. The client does not send it |
 | Updated by | value, principal name | The authenticated principal of the last content write |
@@ -196,12 +206,14 @@ the guide. This one leaves it, because the behavior is not built
    `safetext`, the same checks as a project memory.
 5. The author and the updater are the actor of the write. A disabled
    principal has already failed the handshake (decision 20).
-6. A write, a pin, a grant, and a revoke are a server admin of kind
-   person (empty kind counts as a person), from the session `cli`.
-   §5 is the matrix.
-7. A read of a memory returns it to a member of a project in the
-   audience, and to a server admin. Anyone else gets an empty recall,
-   the same shape as a scope with no rows.
+6. A write, a pin, an audience grant, and an audience revoke are an
+   org admin or a server admin, of kind person (empty kind counts as a
+   person), from the session `cli`. §5 is the matrix. Granting the
+   org-admin role itself is a server admin's act, not an org admin's.
+7. A read returns rows to a member of a project in the audience, and
+   to an org admin or a server admin on a connection they already
+   have. Anyone else gets an empty result, exit 0, the same shape as
+   a scope with no rows. The role does not create a project membership.
 8. The audience lists active projects only. A grant of an unknown
    project is `not_found`, as `member.set` of an unknown project is. A
    project that exists and is not active (creating or archived) is
@@ -229,30 +241,27 @@ the guide. This one leaves it, because the behavior is not built
 ### What prime and start show
 
 `prime` for a project in the audience includes **pinned** organization
-memories, and no unpinned ones. They are ordered before the project's
+memories of kind `note`, and no unpinned ones (§8.1). A project
+outside the audience gets none. They are ordered before the project's
 pinned memories, newest first within the band, and they share the cap
 and the data fence `prime` already puts around memories
 (`internal/mcpserver/prime.go`: the note that memories are quoted
 data). The query reads at most as many pinned rows as `prime` asked
 for, so the cost stays bounded as the table grows. Tags are stored so
 a later ranking can match them to issue labels; v0.10.0's prime does
-not.
+not. When the check later admits `lesson`, `prime` and `start` still
+omit that kind (decision 101).
 
 `start` does not include organization memories. Its five slots stay
 the project memories relevant to that issue. An organization memory
 has no issue link, and decision 101 already keeps organization
 lessons out of `start`.
 
-A project outside the audience receives neither list. A server admin
-recalling from a project outside the audience still receives the
-rows, so the admin can read what they are about to grant.
-
-Question 1 asks the maintainer to confirm the pinned-only rule. The
-1 December decision says `prime` shows organization memory inside the
-set and is silent on pinned against unpinned. Lessons.md keeps
-lessons out of `prime` because that surface is read as instructions.
-Pinned organization memories are a named set an admin chose to show
-every session, which is a smaller surface than every row.
+A project outside the audience receives neither list. An org admin or
+a server admin, on a connection they already have, still receives the
+rows from `aries org` and `aries admin memory show`, so they can read
+what they are about to grant (§8.10). The role does not open a project
+the principal cannot already open.
 
 ## 3. Storage and migration
 
@@ -295,13 +304,15 @@ CREATE TABLE org_memories (
   body       TEXT         NOT NULL,
   pinned     BOOLEAN      NOT NULL DEFAULT FALSE,
   deleted    BOOLEAN      NOT NULL DEFAULT FALSE,
+  kind       VARCHAR(16)  NOT NULL DEFAULT 'note',
   author     VARCHAR(255) NOT NULL,
   updated_by VARCHAR(255) NOT NULL,
   created_at TIMESTAMP(6) NOT NULL,
   updated_at TIMESTAMP(6) NOT NULL,
   rev        BIGINT       NOT NULL,
   PRIMARY KEY (id),
-  CONSTRAINT org_memories_scope CHECK (scope_kind = 'server' AND scope_id = '')
+  CONSTRAINT org_memories_scope CHECK (scope_kind = 'server' AND scope_id = ''),
+  CONSTRAINT org_memories_kind CHECK (kind IN ('note'))
 );
 CREATE UNIQUE INDEX org_memories_key ON org_memories (scope_kind, scope_id, mem_key);
 CREATE INDEX org_memories_recent ON org_memories (updated_at);
@@ -328,12 +339,22 @@ CREATE TABLE org_audience (
   CONSTRAINT org_audience_scope CHECK (scope_kind = 'server' AND scope_id = '')
 );
 CREATE INDEX org_audience_project ON org_audience (project);
+
+-- The org-admin role. One row per principal, server-wide, not a
+-- project membership. members.role stays member or admin.
+CREATE TABLE org_admins (
+  principal VARCHAR(64)  NOT NULL,
+  added_by  VARCHAR(255) NOT NULL,
+  added_at  TIMESTAMP(6) NOT NULL,
+  rev       BIGINT       NOT NULL,
+  PRIMARY KEY (principal)
+);
 ```
 
 `settings` is created empty. W5 writes the row `name = 'workflow'`
-when a server admin sets the server document. Until that set, reads
-of the server workflow find no row, and a project's workflow behaves
-as it does today.
+when an org admin or a server admin sets the server document. Until
+that set, reads of the server workflow find no row, and a project's
+workflow behaves as it does today.
 
 Sizes (`memory_body_bytes` 4,096, `memory_key_bytes` 128,
 `tags_per_memory` 20, `memory_tag_bytes` 64) are the project store's
@@ -343,6 +364,7 @@ control limit, because `ControlLimits` is a separate struct:
 | Limit | Default | Counts |
 |---|---|---|
 | `org_memories_per_scope` | 1000 | Live memories and tombstones one author holds at one scope key. A new key of `limits:`, on `ControlLimits`. `memories_per_scope` stays the project store's count; the two structs share one `limits:` map, so the keys differ |
+| `org_admins_per_server` | 20 | Principals who hold org admin, disabled ones included. The set is the people who write guidance. `principals_per_server` already bounds principals; this cap refuses a grant of every one of them |
 
 The audience needs no separate cap. A project is granted once, and
 `projects_per_server` (500) already bounds projects (rule 18). The
@@ -353,31 +375,45 @@ implementation records that sentence next to the limit in
 ### The index
 
 The control index the daemon already keeps in memory gains the set of
-project ids in the audience, refreshed in the grant and revoke write
-the way memberships are. `prime` and `recall` consult that set and
-open a control-store read only when the project is in it, or the
-caller is a server admin. Memory bodies stay in Postgres. A body is
-up to 4 KiB and there may be a thousand; they do not belong in the
-index. W5's workflow document is at most 16 KiB
-([§21.10](aries.md#2110-what-changes-on-the-server)) and is a
-candidate for the same index when W5 lands. v0.10.0 puts the audience
-set in the index, and the workflow document when the set path is
-built.
+project ids in the audience and the set of org-admin principal names,
+refreshed in the grant and revoke writes the way memberships are.
+`prime` and `org` consult the audience set and open a control-store
+read only when the project is in it, or the caller is an org admin or
+a server admin. A write's authorization reads the `org_admins` row
+inside the transaction, so the index is a cache of a committed grant
+and not the lock. Memory bodies stay in Postgres. A body is up to 4
+KiB and there may be a thousand; they do not belong in the index.
+W5's workflow document is at most 16 KiB
+([§21.10](aries.md#2110-what-changes-on-the-server)) and joins the
+index when that set path is built. v0.10.0 puts the audience and the
+org-admin names in the index.
 
 ### Backfill
 
 None. Upgrade creates empty tables. No `team` row moves. No existing
 project enters the audience. The first `prime` after upgrade matches
-the `prime` from before it, until a server admin grants a project and
-pins a memory.
+the `prime` from before it, until an org admin or a server admin
+grants a project and pins a memory.
+
+On the dogfood server, the step after `ariesd upgrade` to v0.10.0 is
+one grant, from a person's terminal, which also exercises the path:
+
+```text
+aries admin memory grant aries
+```
+
+`aries` is that server's project name. The command is not part of the
+migration. The audience in a fresh database, and in every upgraded
+one, starts empty.
 
 ### Protocol
 
-`memory.grant` and `memory.revoke` are new ops, and `memory.audience`
-is a new read. Rule 10 makes that one bump for the release. Later
-changes before v0.10.0 ships join 12. Scope `server` on the existing
-`remember`, `recall`, `forget`, and `pin` arguments is a new accepted
-value of a field the wire already has; it rides the same bump so a
+`org`, `memory.grant`, `memory.revoke`, `memory.audience`,
+`org_admin.grant`, and `org_admin.revoke` are new ops. Rule 10 makes
+that one bump for the release. Later changes before v0.10.0 ships join
+12. Scope `server` on `remember`, `forget`, and `pin` is a new accepted
+value of a field the wire already has, used by the admin writes. `recall`
+does not accept it. The new ops and that value ride the same bump, so a
 v0.10 client is refused by a v0.9 server at the handshake, with code
 `version` and the fix to run `ariesd upgrade`, rather than failing on
 the first of those calls.
@@ -400,8 +436,8 @@ health check is answered whatever protocol it speaks
 
 v0.7.0 speaks protocol 10. Moving `ProtoMin` to 11 refuses those
 clients, which is the step v0.8.0 took with v0.6.0's protocol 9 and
-v0.7.0 took with v0.5.0's protocol 8. Question 8 asks the maintainer
-to confirm that drop.
+v0.7.0 took with v0.5.0's protocol 8. The maintainer confirmed that
+drop (§8.8).
 
 `workflow.set`'s `scope` field already exists and v0.10.0 still
 refuses `server` until the W5 slice accepts it. Accepting a value the
@@ -453,11 +489,17 @@ revoke return the audience row's `rev` and whether it changed.
 
 | Op | Args | Who | Token scopes besides `cli` |
 |---|---|---|---|
-| `remember`, `forget`, `pin` with scope `server` | The args those ops already have. `issue` is refused | Server admin, person, session `cli` | None for scope `server`. Project scopes stay as they are (`remember` and `forget` open to `mcp` and `ci`; `pin` open to `ci`) |
-| `recall` with scope `server` | The args `recall` already has, including `prime` | A member of an audience project, or a server admin | `mcp` and `ci`, as `recall` is today |
-| `memory.grant` | Project name | Server admin, person, session `cli` | None |
-| `memory.revoke` | Project name | Server admin, person, session `cli` | None |
-| `memory.audience` | None | Server admin, person, session `cli` | None |
+| `remember`, `forget`, `pin` with scope `server` | The args those ops already have. `issue` is refused. Kind empty means `note`; any other kind is `invalid` | Org admin or server admin, person, session `cli` | None for scope `server`. Project scopes stay as they are (`remember` and `forget` open to `mcp` and `ci`; `pin` open to `ci`) |
+| `org` | Key, tag, text, limit. No scope argument: the op is the server scope | A member of an audience project, or an org admin or a server admin on a connection they have | `mcp` and `ci` |
+| `memory.grant` | Project name | Org admin or server admin, person, session `cli` | None |
+| `memory.revoke` | Project name | Org admin or server admin, person, session `cli` | None |
+| `memory.audience` | None | Org admin or server admin, person, session `cli` | None |
+| `org_admin.grant` | Principal name | Server admin, person, session `cli` | None |
+| `org_admin.revoke` | Principal name | Server admin, person, session `cli` | None |
+
+`recall` does not accept scope `server`. The read is `org`. `prime`
+still asks the store for pinned notes when it builds its own result;
+that path is the `prime` op, not a scope value on `recall`.
 
 The project name is the form `aries admin member` already takes. The
 row stores the project's id. New ops go in the scope table with no
@@ -476,6 +518,7 @@ session that can run `aries remember` cannot reach them by adding a
 flag.
 
 ```text
+aries org [TEXT...] [--key K] [--tag T] [-n N]
 aries admin memory show [KEY]
 aries admin memory set KEY --body TEXT [--tag T ...] [--rev N] [--pin]
 aries admin memory forget KEY [--rev N]
@@ -483,17 +526,29 @@ aries admin memory pin KEY | unpin KEY
 aries admin memory grant PROJECT
 aries admin memory revoke PROJECT
 aries admin memory projects
+aries admin org-admin grant NAME
+aries admin org-admin revoke NAME
+aries admin org-admin list
 ```
 
-`aries recall --scope server` is the member's read, from a checkout
-of a project in the audience. From any other project it prints no rows
-and exits 0. `aries remember`, `aries forget`, and `aries pin` keep
-rejecting scope `server` in the client, as usage, and the message names
-`aries admin memory set`, `forget`, or `pin`. The client's check today
-says the scope must be `project`, `user`, or `team`
-(`internal/cli/memory.go`); `recall` joins `server` to that list, and
-the three writes do not. A client that sends the op anyway is refused
-by the server with `forbidden` and the same next step.
+The role's spelling on the wire and in `--role` checks is `org-admin`.
+It is not a value of `aries admin member add --role`, which stays
+`member` or `admin`. A project admin who passes `--role org-admin`
+there gets the usage error that flag already gives for an unknown
+project role.
+
+`aries org` is the member's read, from a checkout of a project in the
+audience. From any other project it prints no rows and exits 0. An org
+admin or a server admin sees the rows from a checkout they can already
+open. `aries recall`, `aries remember`, `aries forget`, and `aries pin`
+keep rejecting scope `server` in the client, as usage. The three writes
+name `aries admin memory`. `recall` names `aries org`. The client's
+check today says the scope must be `project`, `user`, or `team`
+(`internal/cli/memory.go`); none of the four joins `server`. A client
+that sends scope `server` on `recall` is refused `invalid`, and the fix
+names `org`. A client that sends it on `remember` or `forget` without
+being an org admin or a server admin in session `cli` is refused
+`forbidden`.
 
 `set` of the body in force, with the same tags and pin, writes nothing
 and returns the current `rev`, as `workflow set` of the document in
@@ -503,20 +558,41 @@ a terminal, the same choice W0 made for the workflow.
 
 ### MCP
 
-The `recall` tool's scope enum gains `server`. The `remember` and
-`forget` enums stay `project`, `user`, `team`. A client that sends
-scope `server` on those two anyway is refused `forbidden`, and
+One new read-only tool, `org`. Its input is key, tag, and text, the
+same three `recall` uses, and no scope. The description is `Search
+organization memories; key gives one whole.` `remember` and `forget`
+do not gain `server` in their scope enums. A client that sends scope
+`server` on those two is refused `forbidden`, and
 `internal/mcpserver/errors.go` rewords the fix as the agent's next
-step: tell the user a server admin records organization memory with
+step: tell the user an org admin records organization memory with
 `aries admin memory set`. The agent is not told to run `aries admin`
 itself (rule 12).
 
 `prime` text includes a pinned organization memory as another memory
-line inside the existing data fence, with its scope visible. The tool
-schema adds one enum value. The budget stays 3,000 estimated tokens
-(`TestTools`). Descriptions are not lengthened to explain the server
-scope; `recall`'s description stays the one sentence it is. Question 6
-covers the budget.
+line inside the existing data fence, with its scope visible. That line
+is a result of `prime`, not a field of the `org` tool's schema.
+
+**Schema budget.** `TestTools` marshals `{name, description,
+inputSchema}` for every tool and counts `Tokens`, one token per three
+bytes (`(len+2)/3`), which overestimates. Measured 3 December 2026 by
+registering `org` through `add` and listing tools the same way, on the
+24 tools `main` has:
+
+| | Tools | Tokens | Bytes |
+|---|---|---|---|
+| Current schema | 24 | 2945 | 8833 |
+| The `org` tool | | 87 | 261 |
+| Schema with `org` | 25 | 3032 | 9095 |
+
+3032 is 32 over the budget of 3,000, so the tool does not fit. The
+budget rises to **3100**. That covers the measured 3032 and leaves 68
+tokens, about one short field, which is the headroom the last raises
+left when they moved by a hundred (2,600, then 2,700, then 3,000 for
+the gate tool, decision 76). Trimming 32 tokens out of descriptions
+that were already cut to reach 3,000 would hide the new verb. The
+implementation changes the `3000` in `TestTools` to `3100` and the
+comment that cites the budget. Lessons.md's later raise to 3,200 was
+counted from 3,000 before this tool; that tier remeasures from 3100.
 
 ### Errors
 
@@ -526,10 +602,14 @@ cause, and a fix that names the next action (rule 11).
 | Case | Code | Fix, in short |
 |---|---|---|
 | Scope `server` where the server has one project | `invalid` | Record it with `aries remember` in this project |
-| Scope `server` on `remember` or `forget` from MCP, CI, or a session other than `cli` | `forbidden` | A server admin runs `aries admin memory set` from their own terminal |
-| Caller is not a server admin | `forbidden` | Ask a server admin |
+| Scope `server` on `remember` or `forget` from MCP, CI, or a session other than `cli` | `forbidden` | An org admin runs `aries admin memory set` from their own terminal |
+| Caller is not an org admin or a server admin | `forbidden` | Ask an org admin |
 | Caller is an agent or a service principal | `forbidden` | A person records it from their own terminal |
-| Stale or colliding `rev` | `conflict` | `recall` the key and send that rev |
+| Org-admin grant of an agent or a service | `invalid` | The role is for a person |
+| Org-admin grant by an org admin | `forbidden` | A server admin grants the role |
+| Org admins at `org_admins_per_server` | `invalid` | Revoke one, or raise the limit |
+| Stale or colliding `rev` | `conflict` | `aries org` the key and send that rev |
+| Kind other than `note` | `invalid` | Leave kind unset; v0.10.0 records `note` |
 | Cap, live rows | `invalid` | Forget some, or raise `org_memories_per_scope` |
 | Secret in the key, body, or a tag | `invalid` | Record where the secret is kept, not the secret |
 | `issue` set on scope `server` | `invalid` | Link it with a project memory |
@@ -539,11 +619,11 @@ cause, and a fix that names the next action (rule 11).
 
 ### Offline
 
-`memory.grant`, `memory.revoke`, and scope `server` on `remember`,
-`forget`, and `pin` are `outbox.Unqueued`, with the admin ops and
-`workflow.set`. A queued `recall` of scope `server` is refused, the
-way `ready` is refused offline: the audience may have changed, and a
-cached body must not be served as current. `prime`'s cache keeps
+`memory.grant`, `memory.revoke`, `org_admin.grant`, `org_admin.revoke`,
+and scope `server` on `remember`, `forget`, and `pin` are
+`outbox.Unqueued`, with the admin ops and `workflow.set`. `org` is
+refused offline, the way `ready` is: the audience may have changed, and
+a cached body must not be served as current. `prime`'s cache keeps
 answering the last `prime`, and already says so. That answer can still
 contain a pinned organization memory after a revoke, or lack one after
 a grant, until the next live `prime`. That is the cache's existing
@@ -555,9 +635,11 @@ In the control event log, same transaction as the write (rule 7):
 
 | Op | Target | State |
 |---|---|---|
-| `memory.create`, `memory.update`, `memory.forget`, `memory.pin`, `memory.unpin` | `memory:<id>` | Before and after: scope key, memory key, body, tags, pin, rev. The colon keeps the target from parsing as an issue id, so a project board never takes it for one. A forget's after state has an empty body |
+| `memory.create`, `memory.update`, `memory.forget`, `memory.pin`, `memory.unpin` | `memory:<id>` | Before and after: scope key, memory key, kind, body, tags, pin, rev. The colon keeps the target from parsing as an issue id, so a project board never takes it for one. A forget's after state has an empty body |
 | `memory.grant` | `audience:<project id>` | After: the project id, who granted, rev |
 | `memory.revoke` | `audience:<project id>` | Before: the membership removed |
+| `org_admin.grant` | `principal:<name>` | After: the principal, who granted, rev |
+| `org_admin.revoke` | `principal:<name>` | Before: the row removed |
 
 The idempotency result of `remember` and `forget` stores the id and
 the rev only, so the idempotency row holds no more of the body than
@@ -565,8 +647,10 @@ the event does. Grant and revoke are idempotent by the row, as
 `member.set` is, and take no idempotency key.
 
 The control log is a server admin's. Members read the current memory
-through `recall`, not through this log. v0.10.0 adds no `history` of
-an organization memory.
+through `org`, not through this log. v0.10.0 adds no `history` of an
+organization memory. An org admin's grant and revoke of a project are
+the same events a server admin's are: the actor's principal is the
+difference.
 
 ## 5. Permissions
 
@@ -578,15 +662,38 @@ sending `cli` is still an agent. W5's set of the server document uses
 the same two checks (§6). The project's own `workflow.set` is left as
 W0 built it.
 
-| Actor | Read memories of an audience project | Read from outside it | Write, pin, grant, revoke |
-|---|---|---|---|
-| Server admin, kind person, session `cli` | Yes | Yes | Yes |
-| Server admin, kind person, any other session | Yes, through `recall` and `prime` | Yes, through `recall` | `forbidden`, fix: run it in your own terminal |
-| Server admin, kind agent or service, session `cli` included | Yes, if the principal can connect | Yes | `forbidden`, fix: a person records it |
-| Project admin, member, or agent using a person's key, project in the audience | Yes | Empty recall, exit 0 | `forbidden`, fix: ask a server admin |
-| Service principal that is a member of an audience project, scopes `mcp` or `ci` | Yes, `recall` | Empty | `forbidden` |
-| Stranger, or a principal with no role in the project | The handshake already refuses the project | | |
-| Disabled server admin | No (decision 20) | No | No |
+| Actor | Read in an audience project | Read outside it | Write, pin, grant a project, set the server workflow | Grant org admin |
+|---|---|---|---|---|
+| Server admin, person, session `cli` | Yes | Yes | Yes | Yes |
+| Org admin, person, session `cli` | Yes | Yes, on a connection they have | Yes | `forbidden` |
+| Either, person, any other session | Yes, through `org` and `prime` | Yes, through `org` | `forbidden`, fix: run it in your own terminal | `forbidden` |
+| Either, kind agent or service, session `cli` included | Yes, if they can connect | Yes | `forbidden`, fix: a person records it | The grant is refused `invalid` |
+| Project admin or member, person, project in the audience | Yes | Empty, exit 0 | `forbidden`, fix: ask an org admin | `forbidden` |
+| Service principal, member of an audience project, scope `mcp` or `ci` | Yes, the `org` tool | Empty | `forbidden` | `forbidden` |
+| Stranger, or a principal with no role in the project | The handshake already refuses the project | | | |
+| Disabled principal | No (decision 20). An org-admin row stays and works again if the principal is enabled | | | |
+
+Org admin is a row of `org_admins`, not a `members.role` and not a
+name in `admins:`. A server admin does not need the row. A disabled
+principal keeps the row and loses the power, as a disabled principal
+keeps memberships and loses access. There is no "last org admin": a
+server admin still holds the powers, so revoking the last org admin
+is allowed.
+
+The grant refuses an unknown principal with `not_found`, a disabled
+one with `invalid`, and an agent or a service with `invalid`. A second
+grant of the same person returns the row and writes no event. Past
+`org_admins_per_server` the next grant is `invalid`. Revoke of a
+principal who does not hold the role is `not_found`.
+
+What the role does not include: keys, principals, memberships,
+projects, invites, trust rules, prices, plans, upgrade, and
+`aries admin status`. Those stay with the server admin and, for
+upgrade, with the operator's shell. An org admin who is also a project
+admin keeps that project's rights from the membership, not from this
+role. `workflow.set` of a project document stays a project admin's or
+a server admin's, as W0 has it. `workflow.set` of scope `server` is
+the org admin's and the server admin's.
 
 An agent that authenticates with a person's key is that person. The
 session check is what stops that agent's harness: the harness session
@@ -624,9 +731,11 @@ When the handle work replaces names in logs, these columns are in its
 set along with every other event. This design does not migrate old
 rows and does not special-case new ones. Organization-memory writes
 are an admin's acts from a terminal, so the rows accumulate at the
-rate of those acts, not at the rate of issue traffic. They still
-carry names until the handle lands. Question 9 asks whether that
-handle should ship in v0.10.0 ahead of the first granted audience.
+rate of those acts, not at the rate of issue traffic. They carry
+names until the handle lands. The handle work (aries-k723g26u) lands
+in v0.10.0 before the first audience is granted when it is ready, and
+organization memory does not wait on it (§8.9). The dogfood grant in
+§3 is the moment names start to accumulate in these rows.
 
 Counts of who wrote memories stay the per-author cap inside the store.
 v0.10.0 exports no per-person series. Decision 97's rule that
@@ -682,8 +791,9 @@ project rev only, as W0 does today.
 `aries admin workflow set --server FILE` is the command §21.9 names.
 It writes the `settings` row at the scope key, through `workflow.set`
 with `scope: server`, which the server refuses until this slice. The
-set is a server admin, kind person, session `cli`, the same two checks
-as `aries admin memory set`. A project admin's `workflow.set` of the
+set is an org admin or a server admin, kind person, session `cli`, the
+same two checks as `aries admin memory set`. A project admin's
+`workflow.set` of the
 project document stays authorized as W0 has it, and additionally fails
 `Floor` when the file would loosen a required line. The refusal names
 the line and the server rev, and the fix says to keep that line.
@@ -695,15 +805,16 @@ project document; the queued answer keeps the words it has.
 
 ### What v0.10.0 wires
 
-The migration creates `settings`. The pure `Floor` and its tests land
-with the memory work, so W5 cannot grow a second notion of the key.
-Whether `workflow.set` of scope `server` and the `create` merge land
-in v0.10.0 or the next minor is question 4. The protocol consequence
-is in §3: the later minor needs no bump.
+The migration creates `settings`. `Floor` and its tests land with the
+memory work, so the floor ships in v0.10.0 (§8.4). `workflow.set` of
+scope `server` and the merge at `create` ship in the same release when
+they are ready. A later minor that carries only those callers adds
+behavior on an existing op and no protocol bump (§3).
 
-Until the slice lands, `scope: server` on `workflow.set` stays
-`invalid`, with the fix it has today. Projects keep the workflow they
-have.
+Until `workflow.set` accepts scope `server`, that value stays
+`invalid`, with the fix it has today, and projects keep the workflow
+they have. `Floor` is still in the binary, covered by its tests, with
+no caller until the set path lands.
 
 ## 7. Test plan
 
@@ -731,9 +842,10 @@ packages, as a skipped store test proves nothing.
 ### Store and migration, against Postgres
 
 - Open a control schema, apply files `0001` through `0007` only, call
-  `OpenControl`, and assert the recorded version is 8, the four tables
-  exist, `org_audience` and `org_memories` and `settings` are empty,
-  and a project schema beside it still records `0004` as its latest.
+  `OpenControl`, and assert the recorded version is 8, the five tables
+  exist (`settings`, `org_memories`, `org_memory_tags`, `org_audience`,
+  `org_admins`), all empty, `kind` rejects any value but `note`, and a
+  project schema beside it still records `0004` as its latest.
 - The same from a schema stopped at `0006`, the v0.9.0 stamp: versions
   7 and 8 both apply, in order, and the audience is empty.
 - Stamp `control_migrations` at version 99 and assert `OpenControl`
@@ -765,47 +877,56 @@ that dump.
 
 ### API, CLI, and MCP
 
-- e2e, in-process daemon: a server admin grants project A and not B,
-  sets and pins a memory. `recall --scope server` and `prime` from A
-  return it, inside `prime`'s data fence. From B, recall is empty and
-  `prime` has no server-scoped line. A second set of the same body
-  reports unchanged.
+- e2e, in-process daemon: a server admin grants an org admin; that
+  person grants project A and not B, sets a memory of kind `note`, and
+  pins it. `aries org` and `prime` from A return it, inside `prime`'s
+  data fence. From B, `org` is empty, exit 0, and `prime` has no
+  server-scoped line. The org admin, connected to B, still reads the
+  row. A second set of the same body reports unchanged. Kind `lesson`
+  is `invalid`.
 - A protocol 11 client creates, remembers, and recalls in a project as
   before. It does not send the new ops, and the server still accepts
   it. A client speaking 12 against a server whose maximum is 11 is
   refused at the handshake with code `version`. `TestReleasedClients`
   gains the v0.9.1 client on protocol 11, accepted by a v0.10 server,
   and a protocol 10 client refused.
-- CLI: `aries admin memory` from a project admin, from an agent
-  principal, from a service principal, and from a person's agent
-  session each fails with the code and the fix in §5. `--json` is one
-  document.
-- MCP: the tool list is unchanged. `recall`'s enum contains `server`;
-  `remember` and `forget` do not. `TestTools` stays at or under 3,000
-  estimated tokens. A raw `remember` of scope `server` is `forbidden`
-  and the reworded fix does not tell the agent to run `aries admin`.
-- Offline: the new writes are in the unqueued list `internal/outbox`
-  tests hold to every op, and `internal/offline` tests hold the reads.
-  Scope `server` recall is refused offline. A cached `prime` still
-  renders.
+- CLI: `aries admin memory` and `aries admin workflow set --server`
+  from a project admin, from an agent principal, from a service
+  principal, and from a person's agent session each fail with the code
+  and the fix in §5. An org admin's `aries admin org-admin grant` and
+  `aries admin key add` fail. A server admin's grant of the role
+  succeeds, and a grant of an agent fails `invalid`. `--json` is one
+  document. `member add --role org-admin` stays a usage error.
+- MCP: the tool list gains `org` and no other name. `recall`,
+  `remember`, and `forget` enums stay `project`, `user`, `team`.
+  `TestTools` uses budget 3100 and the measured total is 3032 (§4).
+  A raw `remember` of scope `server` is `forbidden` and the reworded
+  fix does not tell the agent to run `aries admin`. `org` from a
+  project outside the audience is an empty list, not an error.
+- Offline: the new writes, including both org-admin ops, are in the
+  unqueued list `internal/outbox` tests hold to every op, and
+  `internal/offline` tests hold the reads. `org` is refused offline.
+  A cached `prime` still renders.
 
 ### Permission tests
 
 Table-driven over kind (`person`, `agent`, `service`, empty), role
-(server admin, project admin, member, non-member), and session
-(`cli`, an agent session, `ci`), against a real control store. Each
-row asserts the code and that the refused write left no event. A
-grant's event is asserted for the one row that succeeds, including
-the actor's principal name, session, and the project id, and the
-absence of the memory body on a grant event.
+(server admin, org admin, project admin, member, non-member), and
+session (`cli`, an agent session, `ci`), against a real control store.
+Each refused write leaves no event. One audience grant by an org admin
+records `memory.grant` with that principal and the project id, and no
+memory body. One `org_admin.grant` by a server admin records
+`org_admin.grant`. An org admin's attempt to grant the role, add a
+key, or add a principal leaves the control tables unchanged. The cap
+test fills `org_admins_per_server` and refuses one more.
 
 ### Docs and the gate
 
 The implementation pull request updates `docs/concepts.md`,
 `docs/cli.md`, `docs/agents.md`, the limits table in `docs/server.md`,
 and a short as-built pointer in design §6. `go test ./scripts/` holds
-those links. This design pull request adds this file and the index
-row only, and runs the same package.
+those links. The guides stay as they are until that implementation,
+because the behavior is not built (rule 17).
 
 Before that implementation pull request: the store and server tests
 above with `-race`, `scripts/gate.sh --quick` for the packages
@@ -813,76 +934,69 @@ touched, and `-count=3` on the concurrent remember test. The full
 gate, including the https e2e transport, stays with CI. The dogfood
 upgrade, dump listed and read back, stays with the release operator.
 
-## 8. Questions for the maintainer
+## 8. Decisions
 
-1. **What `prime` shows.** Pinned organization memories only, for a
-   project in the audience, inside the fence `prime` already draws,
-   ordered before the project's pins. Unpinned rows are `recall`
-   only. `start` stays project memories.
-   *Recommended:* yes. The 1 December decision puts organization
-   memory in `prime` for the audience; pinning is how an admin chooses
-   the lines every session sees. The alternative, no organization text
-   in `prime` until an injection test exists, matches the lesson rule
-   and means v0.10.0 is `recall` only.
+Answered by the maintainer, 3 December 2026. The sections above follow
+these answers. Where an answer changes the recommendation that was
+proposed the same day, the change is named.
 
-2. **Who may write.** A server admin, kind person, session `cli`.
-   Project admins read and do not write. Agent and service principals
-   do not write, session `cli` included. No new role in v0.10.0.
-   *Recommended:* yes. E6's `policy` role can narrow this later
-   without a new aggregate.
+1. **What `prime` shows.** Pinned organization memories only, and only
+   for a project in the audience. Unpinned rows are the `org` read.
+   `start` stays project memories.
+   *Answered:* yes.
 
-3. **Who may grant a project.** Server admins only. A project admin
-   cannot put its own project in the audience.
-   *Recommended:* yes, so one list decides which projects read the
-   guidance, and a project is not surprised by its own admin. The
-   alternative, a project admin opts its own project in and still
-   cannot write, is a smaller step and splits the list.
+2. **Who may write.** The recommendation was a server admin only, with
+   no new role.
+   *Answered:* add the role `org-admin` in v0.10.0, separate from
+   server admin, so a person who is not a server admin can hold it. The
+   role writes and pins organization memory, grants projects, and sets
+   the server workflow. It has no server-ops rights: keys, upgrades,
+   principals. Server admins keep the org powers as well. Writes stay
+   a person's, from the session `cli`. Agents and service principals
+   are read-only. §5 is that role.
 
-4. **W5 in this release.** The scope key, the empty `settings` table,
-   and `Floor` with its tests ship in v0.10.0. The server
-   `workflow.set` and the `create` merge ship in v0.10.0 if they are
-   ready, and otherwise in the next minor, with no further protocol
-   bump.
-   *Recommended:* ship the slice in v0.10.0. The floor is the reason
-   the key exists in this release. Splitting is safe if the slice
-   slips; the table is already there.
+3. **Who may grant a project.** An org admin or a server admin. A
+   project admin cannot.
+   *Answered:* yes, with org admin added by decision 2.
 
-5. **The audience after upgrade.** Empty. No existing project is
-   granted. The first `prime` matches the previous release until an
-   admin grants.
-   *Recommended:* yes. Granting every current project would show new
-   text in `prime` on the morning of the upgrade, including on a
-   server whose admin has not read it. The cost is that the feature
-   looks idle until the grant.
+4. **W5 in this release.** `Floor` ships in v0.10.0. `workflow.set` of
+   the server document and the merge at `create` ship in v0.10.0 if
+   they are ready, and otherwise in the next minor with no further
+   protocol bump. An org admin can set the server document.
+   *Answered:* yes.
 
-6. **The MCP budget.** Add `server` to `recall`'s enum only. Keep the
-   schema budget at 3,000. Do not add a tool.
-   *Recommended:* yes. One enum value fits. A new tool, or a longer
-   description, spends the budget decision 76 left for later tools.
+5. **The audience after upgrade.** The migration leaves it empty. No
+   existing project is granted by the upgrade.
+   *Answered:* yes. On the dogfood server, the step after the upgrade
+   is `aries admin memory grant aries`, one admin act, which also
+   exercises the grant (§3).
 
-7. **The lesson kind.** No `kind` column in 0008. L2f adds it, with
-   provenance, when its own conditions hold. lessons.md's sentence
-   that this design builds kind `lesson` is revised in that later
-   change.
-   *Recommended:* yes. An unused column freezes a taxonomy before the
-   lesson tier is allowed into `prime`.
+6. **The MCP read.** The recommendation was one enum value `server` on
+   `recall`, and the budget left at 3,000.
+   *Answered:* a dedicated tool, `org`, instead of that enum value.
+   Measured with `TestTools`'s count (`Tokens` on the JSON of name,
+   description, and input schema): the 24 tools cost 2945 tokens
+   (8833 bytes); `org` costs 87 tokens (261 bytes); the 25 tools cost
+   3032 tokens (9095 bytes). That is 32 over 3,000, so the budget
+   rises to 3100 (§4).
+
+7. **The lesson kind.** The recommendation was no `kind` column in
+   `0008`.
+   *Answered:* add the column in `0008`, constrained to `note`. Add
+   `lesson` when the lesson tier lands. lessons.md records that
+   revision.
 
 8. **Protocol 12, `ProtoMin` 11.** v0.8.0 and v0.9.x clients keep
-   working. v0.7.0's protocol 10 is refused at the handshake, the same
-   step each bump since v0.6.0 has taken.
-   *Recommended:* yes. Keeping `ProtoMin` at 10 would carry a second
-   previous protocol, which no bump since v0.5.0 has done.
+   working. v0.7.0's protocol 10 is refused at the handshake.
+   *Answered:* yes.
 
 9. **Pseudonyms and the first rows.** Store principal names as every
-   control event does. Do not add a handle column here. Prefer the
-   handle work (aries-k723g26u) in v0.10.0 before the first audience
-   is granted, so the new events are born under it; ship organization
-   memory anyway if the handle slips, because the writes are an
-   admin's and the audience starts empty.
-   *Recommended:* yes. Designing the handle is a separate document.
+   control event does. Land the handle (aries-k723g26u) in v0.10.0
+   before the first audience is granted when that work is ready.
+   Organization memory does not wait on it.
+   *Answered:* yes.
 
-10. **Recall outside the audience.** An empty result, exit 0, for a
-    member. `forbidden` would tell that project that guidance exists
-    and that it was excluded.
-    *Recommended:* empty. Server admins still read the rows, so the
-    admin's CLI is how the set is inspected.
+10. **Read outside the audience.** An empty result, exit 0, for a
+    member. An org admin or a server admin still reads every row, on a
+    connection they already have.
+    *Answered:* yes.
