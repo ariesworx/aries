@@ -340,20 +340,27 @@ func TestRunDaemonTelemetryOffByDefault(t *testing.T) {
 	if err := d.stop(); err != nil {
 		t.Fatalf("runDaemon = %v, want nil", err)
 	}
-	if out := d.log.String(); strings.Contains(out, "telemetry") || strings.Contains(out, "systemd") {
-		t.Errorf("a daemon with nothing configured logged about telemetry or systemd:\n%s", out)
+	out := d.log.String()
+	// Nothing is exported and no listener starts. The journal still
+	// makes the stand-in key, so its lines can name people by handles,
+	// and says that it made it.
+	if strings.Contains(out, "telemetry on") || strings.Contains(out, "telemetry listener") || strings.Contains(out, "systemd") {
+		t.Errorf("a daemon with nothing configured logged about exporting or systemd:\n%s", out)
 	}
-	// It made no key: nothing it exports needs one.
-	if _, err := os.Stat(d.key); !os.IsNotExist(err) {
-		t.Errorf("a daemon that exports no trace made the stand-in key %s (stat: %v)", d.key, err)
+	if !strings.Contains(out, "telemetry: made the key") {
+		t.Errorf("the log does not say the stand-in key was made:\n%s", out)
+	}
+	if fi, err := os.Stat(d.key); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the stand-in key %s: %v, %v; want a file of mode 0600", d.key, fi, err)
 	}
 }
 
-// The key of principals' stand-ins is made only when traces are
-// exported with stand-ins. A daemon that cannot make it starts and
-// serves all the same (design §16: telemetry never fails the server):
-// its spans say nothing about who, and its log and its status say why
-// and what to do.
+// The key of principals' stand-ins is made at start, so the journal can
+// name people by handles, and also when traces are exported with
+// stand-ins. A daemon that cannot make it starts and serves all the
+// same (design §16: telemetry never fails the server): its spans and
+// its journal say nothing about who, and its log and its status say
+// why and what to do.
 func TestRunDaemonStandInKey(t *testing.T) {
 	// Serial: counts the process's goroutines (noLeak).
 	traces := map[string]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://127.0.0.1:1/v1/traces", "OTEL_BSP_SCHEDULE_DELAY": "60000"}
@@ -413,11 +420,13 @@ func TestRunDaemonStandInKey(t *testing.T) {
 		env              map[string]string
 		wantKey          bool
 	}{
+		// The journal names people by handles, so the key is made even
+		// when traces carry names or nothing, and when nothing is exported.
 		{"traces with stand-ins", "", traces, true},
-		{"traces with names", "name", traces, false},
-		{"traces with nobody", "omit", traces, false},
-		{"metrics alone", "", map[string]string{"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "http://127.0.0.1:1/v1/metrics"}, false},
-		{"traces set to none", "", map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1", "OTEL_TRACES_EXPORTER": "none"}, false},
+		{"traces with names", "name", traces, true},
+		{"traces with nobody", "omit", traces, true},
+		{"metrics alone", "", map[string]string{"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "http://127.0.0.1:1/v1/metrics"}, true},
+		{"traces set to none", "", map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1", "OTEL_TRACES_EXPORTER": "none"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			noLeak(t)

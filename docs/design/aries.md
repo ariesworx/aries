@@ -1118,6 +1118,8 @@ Not tried, and needed before a design: that `aries`'s in-process SSH client offe
 
 1. **In telemetry only:** the stand-ins of §16.4. Designed there.
 2. **A name that is not a person's name.** Nothing stops an operator naming principals `u-7f3a2c` today, but then every list shows only that. A display name and an external identity (the single sign-on subject) on the principal's row in the control store, shown by `aries` to those who may list principals, would let the name in every project's log be an opaque handle while people still see who is who. Forgetting a person is then deleting one row. This is a small change to the control store and the clients, and none to a project's database.
+
+**As built (the journal and the audit stream, 3 Dec 2026).** Decision 97's handle in the logs ariesd writes is the stand-in §16.4 already makes: `p_` and 16 hex digits, HMAC-SHA-256 under the same key, one constructor (`internal/handle`). The stderr log and the audit stream write it wherever they wrote a principal's name, and `s_` for a session id. With no key the field is `unavailable` and the journal warns once. Free text is scrubbed of a name that has appeared as a principal field, case-insensitively and as a whole word, except a reserved principal, a name shorter than 3 characters, and the words to, or, admin and error: those stay in the sentence, and the field is still the handle. The journal remembers at most 256 names and forgets the least recently seen. `aries admin principal whois` resolves a handle for a server admin, who may list principals, and returns the display name along with the principal's name. A display name stays on the reads that already list principals. The project's event log still holds principal names; replacing those is the third depth. A client's machine name can still contain a person's name.
 3. **Renaming, or erasing a name already written.** A project's event log is its history and Dolt keeps it; a principal's name is in it as text. Changing that means an id in place of the name throughout a project's schema, and a migration of every log. Large, and only worth it if 2 does not satisfy a legal requirement.
 
 **What would have to be chosen:** whether certificates become a second way in beside keys or the way for servers above some size; whether membership may follow a group; and which of the depths above is wanted. Until then, keys and names work as §15.2 and §15.3 describe.
@@ -1220,7 +1222,7 @@ ariesd is 10.1 MB today with about 11 modules, so it roughly doubles. That is ag
 | `omit` | Nothing about who |
 
 - It governs what leaves the machine through telemetry: spans, and log records exported over OTLP. Sessions are stand-ins or omitted with the principal, since a session id can name a person's machine.
-- **It does not change the journal or the audit stream.** Those are the server's own records, an access change with no actor is not an audit record, and whoever can read the journal can read the databases. An operator who ships the journal to a third party filters it in the collector, and the guide shows how.
+- **The journal and the audit stream** write that same stand-in whatever this is set to (As built, 3 Dec 2026, under §15.6). An access change with no actor is not an audit record. Whoever can read the journal can read the databases; the line itself carries the handle.
 - A stand-in hides a name from the backend. It does not make a person anonymous: what they did, when and in which project is still there. The guide says so.
 
 **The Go runtime's metrics** (decision 33). Measured 12 Oct 2026 on an Apple M4 Max with Go 1.27.1: reading the fifteen an operator wants (heap, GC, goroutines, scheduler latency, CPU, the memory limit) from the standard library's `runtime/metrics` takes 0.45 µs and allocates nothing; reading every metric the runtime has takes 1.6 µs. Done once for each export or scrape, that is nothing. The older `runtime.ReadMemStats` takes 22 µs and stops the world, and is not used. So the cost of the standard library is about sixty lines of code and names of our own choosing. The contrib module that does the same reading (`go.opentelemetry.io/contrib/instrumentation/runtime`) adds 86 KB and one module, and gives the names of OpenTelemetry's semantic conventions, which ready-made dashboards expect. ariesd uses the module, for the names; it is below version 1, so if it breaks, the sixty lines replace it.
@@ -1559,6 +1561,8 @@ The name is the only one of the three that is ever written into a project's data
 | The file ariesd writes for sshd | The external identity, in a `principals="…"` option. It is rewritten without it when the identity is removed |
 | sshd's own log | The certificate's key id and serial, which are the authority's choice and usually an address. Outside Aries's control; the guide says so |
 | `aries admin principal list` and `show` | All three, to those who may see them |
+
+**As built (3 Dec 2026).** The journal and the audit stream show §16.4's pseudonym, not the name in the row above. §15.6's As built says what ariesd writes. `aries admin principal whois` returns the display name to a server admin.
 
 ### 17.3 Certificates, a second way in
 

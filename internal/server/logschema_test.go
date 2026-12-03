@@ -27,10 +27,11 @@ import (
 var slogKeys = []string{"time", "level", "msg"}
 
 // clientIDs are the fields of the journal that hold what the client
-// called itself or asked for: its session, its machine, its harness and
-// the op it sent. They are ids the journal records as they came, and
-// are not exported (session) or exported only as a known op.
-var clientIDs = []string{logs.KeySession, "machine", "harness", logs.KeyOp}
+// called itself or asked for and that the journal keeps as they came:
+// its machine and its harness, and the op it sent. A session id is a
+// stand-in, as a principal's name is a handle. They are not exported
+// (machine, harness) or exported only as a known op.
+var clientIDs = []string{"machine", "harness", logs.KeyOp}
 
 var reqShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
@@ -177,9 +178,28 @@ func TestExportedLogsCarryNoText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, man, lines := soakedLog(t, tc.cfg)
 			recs := man.Logs()
-			// The same records: one for each line of the journal.
-			if len(recs) != len(lines) || len(recs) < 100 {
-				t.Fatalf("%d records exported for %d lines of the journal, want one each", len(recs), len(lines))
+			// The journal warns once when it has no stand-in key. That
+			// line is written to stderr only: the export tap sees the
+			// records the calls logged, not the warning.
+			var journal []jsonLine
+			warns := 0
+			for _, l := range lines {
+				if l.str(logs.KeyEvent) == string(logs.TelemetryKeyUnavailable) {
+					warns++
+					continue
+				}
+				journal = append(journal, l)
+			}
+			wantWarn := 1
+			if tc.who == "p_" {
+				wantWarn = 0
+			}
+			if warns != wantWarn {
+				t.Fatalf("%d stand-in-key warnings, want %d", warns, wantWarn)
+			}
+			// The same records: one for each line of the journal, apart from that warning.
+			if len(recs) != len(journal) || len(recs) < 100 {
+				t.Fatalf("%d records exported for %d lines of the journal, want one each", len(recs), len(journal))
 			}
 			events, withWho := map[string]int{}, 0
 			for _, r := range recs {
@@ -311,7 +331,7 @@ func TestRequestID(t *testing.T) {
 	for _, perr := range []*proto.Error{first, second} {
 		ls := byReq[perr.Req]
 		if len(ls) != 1 || ls[0].str(logs.KeyEvent) != string(logs.RequestRefused) || ls[0].str(logs.KeyOp) != proto.OpShow ||
-			ls[0].str(logs.KeyCode) != string(perr.Code) || ls[0].str(logs.KeyPrincipal) != "alice" {
+			ls[0].str(logs.KeyCode) != string(perr.Code) || ls[0].str(logs.KeyPrincipal) != loggedPerson("alice") {
 			t.Errorf("the lines with req %s = %v, want the one refusal of alice's show, with its code %s", perr.Req, ls, perr.Code)
 		}
 	}

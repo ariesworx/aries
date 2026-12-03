@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/handle"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -360,5 +361,25 @@ func TestValidStandIn(t *testing.T) {
 		if got := ValidStandIn(s); got != want {
 			t.Errorf("ValidStandIn(%q) = %t, want %t", s, got, want)
 		}
+	}
+}
+
+// The stand-in on a span is the handle the journal writes, from the
+// same constructor, so a trace and a log line name one person alike.
+func TestStandInIsTheHandle(t *testing.T) {
+	t.Parallel()
+	tel, _, err := NewManual(Config{Ops: testOps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
+	key := tel.who.state.Load().key
+	got, ok := tel.StandIn("alice")
+	want := handle.New(key, handle.Person, "alice").String()
+	if !ok || got != want || !ValidStandIn(got) {
+		t.Fatalf("StandIn = %q, %t; handle = %q", got, ok, want)
+	}
+	if tel.who.session("s-abcdefgh") != handle.New(key, handle.Session, "s-abcdefgh").String() {
+		t.Fatal("a session's stand-in is not the handle")
 	}
 }

@@ -70,14 +70,18 @@ type Config struct {
 	// Principals is how a person appears on a span: PrincipalsPseudonym,
 	// which empty also means, PrincipalsName or PrincipalsOmit.
 	Principals string
-	// KeyFile is the file that holds the key the stand-ins of
-	// PrincipalsPseudonym are made with. It is made, mode 0600, the
-	// first time spans are exported with stand-ins, and never without
-	// that. When it cannot be read or made, spans say nothing about who
-	// until it can ([Telemetry.RetryKey]); that never stops a start.
+	// KeyFile is the file that holds the key the stand-ins are made with.
+	// It is made, mode 0600, the first time spans are exported with
+	// stand-ins or Journal is set, and never without that. When it
+	// cannot be read or made, spans and the journal say nothing about
+	// who until it can ([Telemetry.RetryKey]); that never stops a start.
 	// KeyFileErr is why no file could be named, when KeyFile is empty.
 	KeyFile    string
 	KeyFileErr error
+	// Journal says the daemon's own log names people by handles, so the
+	// key is made even when nothing is exported and whatever principals:
+	// is set to. The journal never writes a name in place of a missing key.
+	Journal bool
 }
 
 // Telemetry records ariesd's measurements and exports them. A nil

@@ -3,13 +3,14 @@ package main
 import (
 	"bytes"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/handle"
+	"github.com/ariesworx/aries/internal/server"
 	"github.com/ariesworx/aries/internal/store"
 )
 
@@ -116,8 +117,15 @@ func TestServeAuditLogSetting(t *testing.T) {
 			if got := s.run(t, "", controlCmd, "init", "--name", "acme", "--authorized-keys", keys); got.err != nil {
 				t.Fatalf("control init: %v\n%s", got.err, got.stderr)
 			}
-			var log bytes.Buffer
-			d, err := openDaemon(t.Context(), s.settings(t), slog.New(slog.NewTextHandler(&log, nil)))
+			var raw bytes.Buffer
+			log, err := server.NewLogger(&raw, "info", "text")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The key the journal uses. It is not a secret.
+			key := bytes.Repeat([]byte{0x11}, handle.KeyBytes)
+			server.BindJournalNamer(log, handle.KeyNamer(key))
+			d, err := openDaemon(t.Context(), s.settings(t), log)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,12 +136,20 @@ func TestServeAuditLogSetting(t *testing.T) {
 				t.Fatal(err)
 			}
 			d.srv.Audit(t.Context())
+			danaH := handle.New(key, handle.Person, "dana").String()
+			halH := handle.New(key, handle.Person, "hal").String()
+			sessH := handle.New(key, handle.Session, "s-d").String()
 			line := "msg=audit event=audit.principal.add audit=true"
-			if got := strings.Contains(log.String(), line) && strings.Contains(log.String(), " principal=dana session=s-d op=principal.add target=hal subject=hal"); got != tc.want {
-				t.Errorf("the log has the audit line for the new principal: %t, want %t:\n%s", got, tc.want, log.String())
+			who := " principal=" + danaH + " session=" + sessH + " op=principal.add target=" + halH + " subject=" + halH
+			out := raw.String()
+			if got := strings.Contains(out, line) && strings.Contains(out, who); got != tc.want {
+				t.Errorf("the log has the audit line for the new principal: %t, want %t:\n%s", got, tc.want, out)
 			}
-			if strings.Contains(log.String(), "audit=true") != tc.want {
-				t.Errorf("the log has audit lines: %t, want %t:\n%s", !tc.want, tc.want, log.String())
+			if tc.want && (strings.Contains(out, "principal=dana") || strings.Contains(out, "target=hal") || strings.Contains(out, "subject=hal")) {
+				t.Errorf("the audit line names a principal:\n%s", out)
+			}
+			if strings.Contains(raw.String(), "audit=true") != tc.want {
+				t.Errorf("the log has audit lines: %t, want %t:\n%s", !tc.want, tc.want, raw.String())
 			}
 		})
 	}

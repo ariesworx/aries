@@ -68,6 +68,9 @@ func NewHandler(next slog.Handler, ids IDs) *Handler {
 	return &Handler{next: next, sh: &shared{ids: ids}}
 }
 
+// Unwrap returns the handler this one writes the journal to.
+func (h *Handler) Unwrap() slog.Handler { return h.next }
+
 // Tap has every record that is logged from now on given to h as well,
 // through this Handler and every one derived from it; nil stops that. h
 // must not block: it is called on the goroutine that logged.

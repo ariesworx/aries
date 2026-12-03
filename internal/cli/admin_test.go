@@ -103,6 +103,12 @@ func TestPrintAdminLists(t *testing.T) {
 		{"whose a stand-in is", func(w *bytes.Buffer) {
 			printWhois(w, proto.PrincipalWhoisResult{StandIn: "p_0123456789abcdef", Name: "alice", State: "active"})
 		}, "p_0123456789abcdef is alice\n"},
+		{"a stand-in with a display name", func(w *bytes.Buffer) {
+			printWhois(w, proto.PrincipalWhoisResult{StandIn: "p_0123456789abcdef", Name: "alice", DisplayName: "Alice Example", State: "active"})
+		}, "p_0123456789abcdef is alice (Alice Example)\n"},
+		{"a disabled principal with a display name", func(w *bytes.Buffer) {
+			printWhois(w, proto.PrincipalWhoisResult{StandIn: "p_0123456789abcdef", Name: "bob", DisplayName: "Bob Example", State: "disabled"})
+		}, "p_0123456789abcdef is bob (Bob Example, disabled)\n"},
 		{"a disabled principal's stand-in", func(w *bytes.Buffer) {
 			printWhois(w, proto.PrincipalWhoisResult{StandIn: "p_0123456789abcdef", Name: "bob", State: "disabled"})
 		}, "p_0123456789abcdef is bob (disabled)\n"},

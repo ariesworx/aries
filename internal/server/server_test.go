@@ -1280,3 +1280,36 @@ func TestNewLogger(t *testing.T) {
 		t.Error("NewLogger accepted level loud")
 	}
 }
+
+// NewLogger points the journal at the store's reserved principals, so
+// the reaper's name stays in a later sentence.
+func TestNewLoggerLeavesReservedNames(t *testing.T) {
+	t.Parallel()
+	for _, name := range store.ReservedPrincipals {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			log, err := NewLogger(&buf, "info", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			log.Info("reaped", "by", name)
+			log.Info("wait until " + name + " restarts")
+			var later struct {
+				Msg string `json:"msg"`
+			}
+			found := false
+			for line := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
+				if err := json.Unmarshal([]byte(line), &later); err != nil {
+					t.Fatalf("line %q: %v", line, err)
+				}
+				if later.Msg == "wait until "+name+" restarts" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("the reserved name was scrubbed from the later sentence:\n%s", buf.String())
+			}
+		})
+	}
+}

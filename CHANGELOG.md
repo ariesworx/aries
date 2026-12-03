@@ -12,6 +12,14 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
+## v0.11.0 (unreleased)
+
+- ariesd's stderr log and its audit stream name a principal by the same
+  `p_` handle a span uses, and a session by `s_`. A server admin resolves
+  a handle with `aries admin principal whois`, which also prints the
+  display name. No protocol change and no migration.
+- Notes: [docs/releases/v0.11.0.md](docs/releases/v0.11.0.md).
+
 ## v0.10.0 (2026-12-03)
 
 - Protocol 12, accepting 11: v0.8.0's and v0.9.x's `aries` keep working

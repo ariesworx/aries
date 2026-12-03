@@ -296,10 +296,13 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	keyFile, keyErr := principalsKey(s)
 	tel, err := telemetry.New(ctx, telemetry.Config{Version: version.Version, Getenv: getenv, Logger: log,
 		Pull: s.Telemetry.Listen != "", PerProject: s.Telemetry.ByProject(), Ops: server.Ops(), Projects: s.Limits.Control.Projects,
-		Principals: s.Telemetry.Principals, KeyFile: keyFile, KeyFileErr: keyErr})
+		Principals: s.Telemetry.Principals, KeyFile: keyFile, KeyFileErr: keyErr, Journal: true})
 	if err != nil {
 		return err
 	}
+	// The journal names people by the same handle a span does. Until the
+	// key exists, a line leaves the name out rather than writing it.
+	server.BindJournal(log, tel)
 	// With OTEL_LOGS_EXPORTER=otlp every line the journal gets from here
 	// on is also exported (design §16.4). The journal never depends on
 	// it: the export is taken off before telemetry stops, so the lines
@@ -671,7 +674,7 @@ func warnOfAdmins(ctx context.Context, ctl *store.Control, admins []string, log 
 		}
 		if !trusted(p.CreatedBy) {
 			log.WarnContext(ctx, "a configured server admin was set up by someone who is no server admin", "event", logs.AdminWarning, "admin", a, "created_by", p.CreatedBy,
-				"fix", "check with "+a+" that every key `aries admin key list "+a+"` shows is theirs, or take the name out of admins:")
+				"fix", "check with that principal that every key `aries admin key list` shows for them is theirs, or take the name out of admins:")
 		}
 		keys, err := ctl.Keys(ctx, a)
 		if err != nil {
@@ -681,7 +684,7 @@ func warnOfAdmins(ctx context.Context, ctl *store.Control, admins []string, log 
 		for _, k := range keys {
 			if !trusted(k.AddedBy) {
 				log.WarnContext(ctx, "a configured server admin was set up by someone who is no server admin", "event", logs.AdminWarning, "admin", a, "fingerprint", k.Fingerprint, "added_by", k.AddedBy,
-					"fix", "check with "+a+" that the key is theirs, or have another server admin run `aries admin key remove "+k.Fingerprint+"`")
+					"fix", "check with that principal that the key is theirs, or have another server admin remove the fingerprint on this line")
 			}
 		}
 	}

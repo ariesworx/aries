@@ -1,9 +1,7 @@
 package telemetry
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,12 +14,13 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/ariesworx/aries/internal/handle"
 	"github.com/ariesworx/aries/internal/logs"
 )
 
 // How a person appears in what leaves the machine through telemetry: a
-// span's principal and session (design §16.4, decision 32). It does not
-// change the daemon's own log.
+// span's principal and session (design §16.4, decision 32). The daemon's
+// own log writes the same handle, whatever this is set to.
 const (
 	// PrincipalsPseudonym, the default, puts a stable stand-in in place
 	// of each name: the same person is the same stand-in in every span,
@@ -43,16 +42,12 @@ func ValidPrincipals(mode string) bool {
 	return false
 }
 
-// A stand-in is its prefix and standInHex hex digits: the first 8 bytes
-// of an HMAC-SHA-256 under a key of keySize random bytes. 64 bits is
-// ample to tell the people of one server apart, and too few to be what
-// keeps a name hidden: the key does that.
-const (
-	principalPrefix = "p_"
-	sessionPrefix   = "s_"
-	standInHex      = 16
-	keySize         = 32
-)
+// A stand-in is the handle of internal/handle: the first 8 bytes of an
+// HMAC-SHA-256 under a key of keySize random bytes. 64 bits is ample to
+// tell the people of one server apart, and too few to be what keeps a
+// name hidden: the key does that. keySize is that package's key, so the
+// file and the handle cannot disagree about it.
+const keySize = handle.KeyBytes
 
 // people is how principals and sessions appear on spans.
 type people struct {
@@ -61,11 +56,13 @@ type people struct {
 	// why none could be.
 	path    string
 	pathErr error
-	// wanted says spans are to carry stand-ins, so the key is made when
-	// its file is not there. Without it an existing file is still read,
-	// so that stand-ins made earlier can be resolved.
-	wanted bool
-	log    *slog.Logger
+	// wanted says the key is made when its file is not there: spans are
+	// to carry stand-ins, or the journal names people by handles
+	// (journal). Without it an existing file is still read, so that
+	// stand-ins made earlier can be resolved.
+	wanted  bool
+	journal bool
+	log     *slog.Logger
 	// state is the key, or why there is none; RetryKey replaces it.
 	state atomic.Pointer[keyState]
 }
@@ -110,7 +107,10 @@ func openPeople(cfg Config, wanted, memory bool, log *slog.Logger) (*people, err
 		return p, fmt.Errorf("telemetry: principals %q is not %s, %s or %s; fix: set telemetry: principals: to one of them in ariesd's config file, or leave it out for %s",
 			cfg.Principals, PrincipalsPseudonym, PrincipalsName, PrincipalsOmit, PrincipalsPseudonym)
 	}
-	p.wanted = wanted && p.mode == PrincipalsPseudonym
+	// The journal names people by handles whatever principals: is set
+	// to, so it wants the key even when spans carry the name or nothing.
+	p.journal = cfg.Journal
+	p.wanted = cfg.Journal || (wanted && p.mode == PrincipalsPseudonym)
 	if p.path == "" && memory && p.wanted {
 		key := make([]byte, keySize)
 		_, _ = rand.Read(key) // crypto/rand.Read never fails
@@ -179,7 +179,12 @@ func (p *people) orDoWithout() string {
 // the one event, and what varies is in a field: a message is fixed text
 // (internal/logs).
 func (p *people) report(prob *keyProblem) {
-	p.log.Error("telemetry: spans say nothing about who: the key for principals' stand-ins is unavailable", "event", logs.TelemetryKeyUnavailable)
+	if p.mode == PrincipalsPseudonym {
+		p.log.Error("telemetry: spans say nothing about who: the key for principals' stand-ins is unavailable", "event", logs.TelemetryKeyUnavailable)
+	}
+	if p.journal {
+		p.log.Error("the journal names nobody until the key for principals' stand-ins is there", "event", logs.TelemetryKeyUnavailable)
+	}
 	if p.path != "" {
 		p.log.Error("the key's file", "event", logs.TelemetryKeyUnavailable, "path", p.path)
 	}
@@ -311,15 +316,6 @@ func makeKey(path string) ([]byte, error) {
 	return key, nil
 }
 
-// standIn is prefix and the stand-in for value under key. domain keeps
-// a session's stand-in apart from that of a principal of the same text.
-func standIn(key []byte, prefix, domain, value string) string {
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(domain))
-	mac.Write([]byte(value))
-	return prefix + hex.EncodeToString(mac.Sum(nil))[:standInHex]
-}
-
 // plainID reports whether s may go on a span as it is: 1 to 255 bytes
 // of printable ASCII with no space, as a principal's name and the
 // session ids Aries makes are.
@@ -343,7 +339,7 @@ func (p *people) principal(name string) string {
 		return name
 	case p.mode == PrincipalsPseudonym:
 		if key := p.state.Load().key; key != nil {
-			return standIn(key, principalPrefix, "", name)
+			return handle.New(key, handle.Person, name).String()
 		}
 	}
 	return ""
@@ -359,7 +355,7 @@ func (p *people) session(id string) string {
 		return id
 	case p.mode == PrincipalsPseudonym:
 		if key := p.state.Load().key; key != nil {
-			return standIn(key, sessionPrefix, "session\x00", id)
+			return handle.New(key, handle.Session, id).String()
 		}
 	}
 	return ""
@@ -367,32 +363,42 @@ func (p *people) session(id string) string {
 
 // ValidStandIn reports whether s has the form of a principal's
 // stand-in: p_ and 16 lowercase hex digits.
-func ValidStandIn(s string) bool {
-	hexDigits, ok := strings.CutPrefix(s, principalPrefix)
-	if !ok || len(hexDigits) != standInHex {
-		return false
-	}
-	for i := range len(hexDigits) {
-		if c := hexDigits[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
-}
+func ValidStandIn(s string) bool { return handle.Valid(s) }
 
 // StandIn returns the stand-in for the principal name under this
 // server's key, whatever telemetry: principals: is set to. It reports
 // false when the server has no key: it has made no stand-in since the
 // key file was last deleted.
 func (t *Telemetry) StandIn(principal string) (string, bool) {
-	if t == nil {
+	h, ok := t.PrincipalHandle(principal)
+	if !ok {
 		return "", false
+	}
+	return h.String(), true
+}
+
+// PrincipalHandle is the handle the journal, a span and whois share for
+// name. It reports false when the server has no key.
+func (t *Telemetry) PrincipalHandle(name string) (handle.Handle, bool) {
+	return t.handle(handle.Person, name)
+}
+
+// SessionHandle is the stand-in the journal and a span share for a
+// session id. It reports false when the server has no key.
+func (t *Telemetry) SessionHandle(id string) (handle.Handle, bool) {
+	return t.handle(handle.Session, id)
+}
+
+func (t *Telemetry) handle(kind handle.Kind, value string) (handle.Handle, bool) {
+	if t == nil {
+		return handle.Handle{}, false
 	}
 	key := t.who.state.Load().key
 	if key == nil {
-		return "", false
+		return handle.Handle{}, false
 	}
-	return standIn(key, principalPrefix, "", principal), true
+	h := handle.New(key, kind, value)
+	return h, !h.IsZero()
 }
 
 // NoKey says why this server can resolve no stand-in, as a clause for a
