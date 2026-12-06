@@ -798,30 +798,49 @@ from §3, §4 and §8:
   endpoint but `pulls` are refused. Opening a pull request takes
   `title`, `body`, `head`, `base`, `draft` and `maintainer_can_modify`,
   each once, `head` only as `-F 'head={branch}'`, the branch checked
-  out, and `@FILE` for `body` alone. Of the options, `--jq` (`-q`),
-  `--paginate`, `--slurp` and `--silent`; `-H` (a method override),
-  `--input`, `--hostname`, `-i` (which could hide `-X` as `-iX`) and
-  the rest are refused. A command that sets or exports a `GH_`
-  variable, which could point `{owner}/{repo}` elsewhere, is denied
-  whole (rule `builtin`). `FuzzGHAPI` holds what passes to that form.
+  out, and `@FILE` for `body` alone, a relative path inside the
+  checkout (no leading `/` or `~`, no `..`, not `-`, and inside once
+  its links are followed). Of the options, `--jq` (`-q`) with a filter
+  that is written out (an unknown one could expand into more
+  arguments: `--jq {.,-fevent=APPROVE}`) and does not read the
+  environment (`env`, `$ENV`: gh's jq can, and the environment holds
+  its token), `--paginate`, `--slurp` and `--silent`; `-H` (a method
+  override), `--input`, `--hostname`, `-i` (which could hide `-X` as
+  `-iX`) and the rest are refused. `FuzzGHAPI` holds what passes to
+  that form, every argument known.
+- **The repository** `{owner}/{repo}` names is the one gh finds from its
+  directory and environment, so the call is denied whole (rule
+  `builtin`) when the same command changes directory before it (`cd`,
+  `pushd`, `env -C`), or sets, exports or reads into a `GH_` or `GIT_`
+  variable (an assignment, `env`, `export`, `declare`, `read`, `printf
+  -v`, `mapfile` and the like, an unknown argument to one counting as
+  such). What was done before the command is beyond its reach: `gh
+  repo set-default`, a changed remote, a `cd` in an earlier call that
+  left the session in another repository, or a `GH_REPO` in the
+  session's own environment.
 - **The coarse copy** (§8) of a `gh api` rule is no longer `Bash(gh api
-  *)`, which Claude Code applies whatever the hook allows, but the forms
-  the guard never allows: `Bash(gh api -*)`, `Bash(gh api graphql*)`,
-  and `-X`, `--method`, `-H`, `--header`, `--input`, `--hostname`, `-i`
-  and `--include` anywhere after the endpoint. It cannot tell one
-  endpoint from another, so a post by fields alone to another endpoint
-  is the guard's to deny; where the guard does not run, no allow rule
-  covers `gh api`, so Claude Code asks in a Desktop session, and a
-  dispatched run's hook fails closed. `aries setup claude-code --write`
-  takes out the `Bash(gh api *)` an earlier `aries` wrote, unless the
-  policy still renders it.
-- **The built-in rule's fix** names the two forms. The starting file's
-  deny 2 keeps its own fix until the maintainer changes it. This
+  *)`, which Claude Code applies whatever the hook allows, but every
+  form that can write and those the guard never allows: `Bash(gh api
+  -*)`, `Bash(gh api graphql*)`, and `-X`, `--method`, `-f`, `-F`,
+  `--field`, `--raw-field`, `-H`, `--header`, `--input`, `--hostname`,
+  `-i` and `--include` anywhere after the endpoint. The maintainer chose
+  to keep Claude Code's fallback hard: the hook continues when `aries`
+  is missing, the copy is then the only check, and auto mode grants an
+  ask. So reads pass to the guard's check, and every post is denied by
+  Claude Code, opening a pull request included: the guard's reading of
+  that post applies only where this copy is not in force, and where it
+  is, a coordinator opens a cloud worker's pull request. `aries setup
+  claude-code --write` takes out the `Bash(gh api *)` an earlier `aries`
+  wrote, unless the policy still renders it, and
+  `TestGuardSettingsInStep` fails while this repository's settings hold
+  it.
+- **The built-in rule's fix** names the read and the open. The starting
+  file's deny 2 keeps its own fix until the maintainer changes it. This
   repository's `.claude/settings.json`, the maintainer's, takes the new
-  rules by `aries setup claude-code --write` (`TestGuardSettingsInStep`
-  holds it to them); while it holds `Bash(gh api *)`, Claude Code denies
-  a cloud worker's calls there.
-- **The brief template** (version 6) points to these calls in steps 6
-  and 12, where `gh pr` fails. It cannot quote them: `{branch}` is one
-  of its slots, and `{owner}` and `{repo}` would be refused as unknown
-  ones.
+  rules by `aries setup claude-code --write`; while it holds `Bash(gh
+  api *)`, Claude Code denies a cloud worker's reads there too.
+- **The brief template** (version 6) tells a worker where `gh pr` fails
+  to read its checks with the `gh api` reads docs/agents.md gives (step
+  12), and to leave opening the pull request to its coordinator (step
+  6). It cannot quote the calls: `{branch}` is one of its slots, and
+  `{owner}` and `{repo}` would be refused as unknown ones.

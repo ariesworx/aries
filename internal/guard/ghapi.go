@@ -52,9 +52,10 @@ const ghAPIFix = "gh api may only read a pull request, its checks and its runs, 
 	"gh api 'repos/{owner}/{repo}/pulls' -f title=T -f base=main -F 'head={branch}' -F body=@FILE to open one"
 
 // ghEnvRule denies a gh api call the guard would let through when the
-// same command sets a GH_ variable: GH_REPO and GH_HOST change what
-// {owner}/{repo} names.
-var ghEnvRule = Rule{Words: []string{"gh", "api"}, Fix: "set no GH_ variable in a command that runs gh api"}
+// same command sets a GH_ or GIT_ variable (GH_REPO, GH_HOST, GIT_DIR,
+// GIT_WORK_TREE, GIT_CONFIG_*) or changes its directory, any of which
+// changes the repository {owner}/{repo} names.
+var ghEnvRule = Rule{Words: []string{"gh", "api"}, Fix: "run gh api alone, from the checkout's directory, with no GH_ or GIT_ variable set in the command"}
 
 // ghAPIRule reports whether r is a rule that denies gh api: its words
 // alone, with nothing narrowing them.
@@ -102,7 +103,10 @@ var (
 
 // ghAPI reads a gh command's arguments, those after the program, as a
 // gh api call. tail says unknown arguments follow (xargs).
-func ghAPI(args []Word, tail bool) ghAPICall {
+//
+// inside reports whether a relative path names a file inside the
+// checkout, for a body read from a file.
+func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
 	if len(args) == 0 || !args[0].Known || args[0].Text != "api" {
 		return ghAPICall{}
 	}
@@ -155,11 +159,27 @@ func ghAPI(args []Word, tail bool) ghAPICall {
 		case t == "--paginate" || t == "--slurp" || t == "--silent":
 		case t == "--jq" || t == "-q":
 			i++ // the filter, which jq runs on what was read
-			if i >= len(args) {
+			switch {
+			case i >= len(args):
 				c.why = "with --jq and no filter"
 				return c
+			case !args[i].Known:
+				c.unsure = true
+				return c
+			case !ghAPIFilter(args[i].Text):
+				c.why = "with a jq filter that reads the environment"
+				return c
 			}
-		case eq && name == "--jq", strings.HasPrefix(t, "-q") && len(t) > 2:
+		case eq && name == "--jq":
+			if !ghAPIFilter(strings.TrimPrefix(t, "--jq=")) {
+				c.why = "with a jq filter that reads the environment"
+				return c
+			}
+		case strings.HasPrefix(t, "-q") && len(t) > 2:
+			if !ghAPIFilter(t[2:]) {
+				c.why = "with a jq filter that reads the environment"
+				return c
+			}
 		case t == "-f" || t == "--raw-field" || t == "-F" || t == "--field":
 			i++
 			if i >= len(args) {
@@ -238,6 +258,9 @@ func ghAPI(args []Word, tail bool) ghAPICall {
 		case f.typed && strings.HasPrefix(f.value, "@") && f.key != "body":
 			c.why = "opening a pull request with a field other than body read from a file"
 			return c
+		case f.typed && strings.HasPrefix(f.value, "@") && !ghAPIBodyFile(f.value[1:], inside):
+			c.why = "reading the body from a file other than a relative path inside the checkout"
+			return c
 		}
 		seen[f.key] = true
 		head = head || f.key == "head"
@@ -248,6 +271,29 @@ func ghAPI(args []Word, tail bool) ghAPICall {
 	}
 	c.porcelain = ghWords(post)
 	return c
+}
+
+// ghAPIEnv finds env and $ENV in a jq filter: gh's jq reads the
+// environment through them, and the environment holds gh's token.
+var ghAPIEnv = lazyregexp.New(`(^|[^A-Za-z0-9_])\$?(env|ENV)([^A-Za-z0-9_]|$)`)
+
+// ghAPIFilter reports whether a jq filter is one the guard lets run: one
+// that does not read the environment.
+func ghAPIFilter(f string) bool { return !ghAPIEnv.MatchString(f) }
+
+// ghAPIBodyFile reports whether a body's file is a relative path inside
+// the checkout: no leading / or ~, no .. segment, not standard input,
+// and inside once its links are followed.
+func ghAPIBodyFile(p string, inside func(string) bool) bool {
+	if p == "" || p == "-" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") || strings.Contains(p, "\\") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return inside(p)
 }
 
 // ghAPISegsMatch reports whether an endpoint's segments match a

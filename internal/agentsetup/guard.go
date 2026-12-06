@@ -39,6 +39,10 @@ const guardFallback = `echo '{"systemMessage":"aries guard did not run: the arie
 // own REST calls through (docs/design/guard.md §14, gh api).
 var retiredDeny = []string{"Bash(gh api *)"}
 
+// RetiredDeny are the deny rules an earlier aries wrote that setup now
+// takes out unless the policy renders them (retiredDeny).
+func RetiredDeny() []string { return slices.Clone(retiredDeny) }
+
 // guardHarness is the one harness the guard is set up for.
 const guardHarness = "claude-code"
 

@@ -71,17 +71,20 @@ func coarseRule(r Rule) []string {
 }
 
 // ghAPICoarse is a gh api rule's coarse copy. The guard lets through a
-// gh api call that opens or reads a pull request (ghapi.go), so Bash(gh
-// api *) would deny what it allows; Claude Code's rules cannot say
-// "every endpoint but these", so the copy denies the forms the guard
-// never allows: an option first, graphql, a method, a header, a body
-// from a file, another host, and -i, which could hide -X after it (-iX).
-// A post made by fields alone to another endpoint is the guard's to
-// deny; without the guard no allow rule covers gh api, so Claude Code
-// asks, and a headless run's failed hook blocks.
+// gh api call that reads a pull request, its checks or its runs
+// (ghapi.go), so Bash(gh api *) would deny what it allows; Claude Code's
+// rules cannot say "every endpoint but these", so the copy denies every
+// form that can write, and the forms the guard never allows: an option
+// first, graphql, a method, a field (which makes a post), a header, a
+// body from a file, another host, and -i, which could hide -X after it
+// (-iX). So where this copy is in force, opening a pull request through
+// gh api is denied too, though the guard reads it: the copy holds alone
+// when the hook's aries is missing, and auto mode grants an ask.
 var ghAPICoarse = []string{
 	"Bash(gh api -*)", "Bash(gh api graphql*)",
 	"Bash(gh api * -X*)", "Bash(gh api * --method*)",
+	"Bash(gh api * -f*)", "Bash(gh api * -F*)",
+	"Bash(gh api * --field*)", "Bash(gh api * --raw-field*)",
 	"Bash(gh api * -H*)", "Bash(gh api * --header*)",
 	"Bash(gh api * --input*)", "Bash(gh api * --hostname*)",
 	"Bash(gh api * -i*)", "Bash(gh api * --include*)",

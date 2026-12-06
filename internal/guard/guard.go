@@ -108,7 +108,7 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	case ch.denied != nil:
 		return *ch.denied
 	case ch.ghAPI && ch.ghEnv:
-		return denial(p, ghEnvRule, "`gh api` with a GH_ variable set in the same command", false)
+		return denial(p, ghEnvRule, "`gh api` with a GH_ or GIT_ variable set in the same command", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -152,9 +152,9 @@ type checker struct {
 	// what it did from the session's directory.
 	dirChanged bool
 	// ghAPI says a gh api call passed a deny rule as the porcelain it
-	// stands for (ghapi.go); ghEnv that the command sets or exports a
-	// GH_ variable, which could name another repository or host for
-	// {owner}/{repo}.
+	// stands for (ghapi.go); ghEnv that the command sets, exports or
+	// reads into a GH_ or GIT_ variable, which could name another
+	// repository or host for {owner}/{repo}.
 	ghAPI, ghEnv bool
 }
 
@@ -189,7 +189,7 @@ func (ch *checker) command(cmd Command) bool {
 
 // assign checks NAME=value against the policy's env: rules.
 func (ch *checker) assign(a Assign) bool {
-	if strings.HasPrefix(a.Name, "GH_") {
+	if ghRepoVar(a.Name) {
 		ch.ghEnv = true
 	}
 	e, listed := ch.p.Env[a.Name]
@@ -272,6 +272,22 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 	return Rule{}, "", false
 }
 
+// ghRepoVar reports whether a variable's name could change the
+// repository gh api's {owner}/{repo} names: GH_ and GIT_ variables.
+func ghRepoVar(name string) bool {
+	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")
+}
+
+// insideTop reports whether a relative path from the session's
+// directory names a file inside the repository, its links followed.
+func (ch *checker) insideTop(rel string) bool {
+	if ch.dirChanged {
+		return false
+	}
+	_, in := relTo(ch.c.Top, resolve(filepath.Join(ch.c.Cwd, rel), 0))
+	return in
+}
+
 // relTo is p's slash-separated path from top, when it is inside top.
 func relTo(top, p string) (string, bool) {
 	if top == "" {
@@ -333,9 +349,10 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		return false
 	case "cd", "pushd", "popd":
 		defer func() { ch.dirChanged = true }()
-	case "export", "declare", "typeset", "readonly", "local":
+	case "export", "declare", "typeset", "readonly", "local", "read", "printf", "mapfile", "readarray", "getopts", "let":
 		for _, a := range args {
-			if !a.Known || strings.HasPrefix(a.Text, "GH_") {
+			// printf -vNAME and read's -a NAME name the variable too.
+			if !a.Known || ghRepoVar(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a")) {
 				ch.ghEnv = true
 			}
 		}
@@ -349,7 +366,10 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	}
 	var api ghAPICall
 	if name == "gh" {
-		api = ghAPI(args, tail)
+		api = ghAPI(args, tail, ch.insideTop)
+		if api.ok() && ch.dirChanged {
+			api.why = "after the directory changed in the same command"
+		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {

@@ -30,6 +30,8 @@ deny:
 		"Bash(gh pr merge *)",
 		"Bash(gh api -*)", "Bash(gh api graphql*)",
 		"Bash(gh api * -X*)", "Bash(gh api * --method*)",
+		"Bash(gh api * -f*)", "Bash(gh api * -F*)",
+		"Bash(gh api * --field*)", "Bash(gh api * --raw-field*)",
 		"Bash(gh api * -H*)", "Bash(gh api * --header*)",
 		"Bash(gh api * --input*)", "Bash(gh api * --hostname*)",
 		"Bash(gh api * -i*)", "Bash(gh api * --include*)",
@@ -49,7 +51,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:32]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:36]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

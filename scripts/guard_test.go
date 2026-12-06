@@ -3,6 +3,8 @@ package scripts_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -115,6 +117,11 @@ func TestGuardSettingsInStep(t *testing.T) {
 		}
 		hooked := len(tg.MissingHooks(settings, e)) == 0
 		missing := tg.MissingDeny(settings, e)
+		for _, r := range agentsetup.RetiredDeny() {
+			if !slices.Contains(e.Deny, r) && strings.Contains(string(settings), strconv.Quote(r)) {
+				t.Errorf(".claude/settings.json still holds %q, which would deny what the guard allows: run `aries setup claude-code --write`", r)
+			}
+		}
 		switch {
 		case hooked && len(missing) > 0:
 			t.Errorf(".claude/settings.json runs the guard but lacks %d of %s's deny rules, %q first: run `aries setup claude-code --write`",

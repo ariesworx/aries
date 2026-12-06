@@ -1,6 +1,8 @@
 package guard
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,9 @@ import (
 func TestDecideGHAPI(t *testing.T) {
 	t.Parallel()
 	top, p := repo(t)
+	if err := os.Symlink("/etc/passwd", filepath.Join(top, "out")); err != nil {
+		t.Fatal(err)
+	}
 	const repoPulls = "'repos/{owner}/{repo}/pulls'"
 	const open = " -f title='fix: x' -f base=main -F 'head={branch}'"
 	for _, tc := range []struct {
@@ -49,7 +54,7 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api " + repoPulls + open + " -F body=@pr.md", Allow, ""},
 		{"gh api " + repoPulls + open + " -F draft=true -F maintainer_can_modify=false", Allow, ""},
 		{"gh api " + repoPulls + " --raw-field title=x --field 'head={branch}' --raw-field=base=main", Allow, ""},
-		{"gh api " + repoPulls + " -ftitle=x '-Fhead={branch}' --field=body=@-", Allow, ""},
+		{"gh api " + repoPulls + " -ftitle=x '-Fhead={branch}' --field=body=@docs/pr.md", Allow, ""},
 		{"gh api " + repoPulls + open + " --jq .html_url", Allow, ""},
 
 		// The method, however it is spelled.
@@ -116,11 +121,48 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api " + repoPulls + open + " -f body=\"$(cat pr.md)\"", Deny, "cannot be ruled out"},
 		{"echo 12 | xargs gh api", Deny, "cannot be ruled out"},
 
+		// A jq filter is read: one not known could add arguments, and jq
+		// can read the environment, which holds gh's token.
+		{"gh api 'repos/{owner}/{repo}/pulls/12/reviews' --jq {.,-fevent=APPROVE}", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq {.,-XPATCH,-fstate=closed}", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12/reviews' -q {.,-fevent=APPROVE}", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' -q {.,-XPATCH,-fstate=closed}", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12/reviews' -q *", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq $X", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' -q \"$X\"", Deny, "cannot be ruled out"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq '$ENV.GH_TOKEN'", Deny, "environment"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq 'env.GH_TOKEN'", Deny, "environment"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq=env", Deny, "environment"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' '-q[env][]'", Deny, "environment"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq '.environment_url'", Allow, ""},
+
+		// Another directory is another repository for {owner}/{repo}.
+		{"cd ../other && gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "directory"},
+		{"cd /tmp; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "directory"},
+		{"env -C ../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "directory"},
+		{"env --chdir=../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "directory"},
+		{"(cd ../other && gh api 'repos/{owner}/{repo}/pulls/12')", Deny, "directory"},
+		{"GIT_DIR=../other/.git gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"GIT_WORK_TREE=../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"export GIT_DIR=x; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"set -a; read GH_REPO <<< example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"set -a; printf -v GH_REPO example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"set -a; printf -vGH_REPO example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+
+		// A body read from a file: a relative path inside the checkout.
+		{"gh api " + repoPulls + open + " -F body=@/etc/passwd", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@../x.md", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@docs/../../x.md", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F 'body=@~/x.md'", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@-", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@out", Deny, "inside the checkout"}, // a link out, made below
+
 		// A GH_ variable could point {owner}/{repo} elsewhere.
-		{"GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GH_ variable"},
-		{"export GH_HOST=example.com; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GH_ variable"},
-		{"env GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GH_ variable"},
-		{"gh api 'repos/{owner}/{repo}/pulls/12'; export GH_REPO=x", Deny, "GH_ variable"},
+		{"GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"export GH_HOST=example.com; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"env GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12'; export GH_REPO=x", Deny, "GIT_ variable"},
 	} {
 		v := p.Decide(bash(top, tc.cmd), Headless)
 		if v.Answer != tc.answer {
@@ -192,9 +234,14 @@ func FuzzGHAPI(f *testing.F) {
 				continue
 			}
 			args := c.Words[1:]
-			api := ghAPI(args, false)
+			api := ghAPI(args, false, func(string) bool { return true })
 			if !api.ok() {
 				continue
+			}
+			for _, w := range args {
+				if !w.Known {
+					t.Fatalf("%q is allowed with an argument not known", cmd)
+				}
 			}
 			var pw []string
 			for _, w := range api.porcelain {
