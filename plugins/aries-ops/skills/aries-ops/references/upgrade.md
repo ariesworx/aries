@@ -29,7 +29,11 @@ operator names the version in their reply.
   Its `clock:` line must not say the restarted daemon would refuse to
   start (docs/server.md#when-the-clock-is-behind-the-servers-history).
   Its `migrations:` line says whether the upgrade will dump the database
-  first, and lists the migrations by schema.
+  first, and lists the migrations by schema. Its `clients:` line says
+  which protocols the release accepts and lists the sessions seen in
+  the last 7 days that it would refuse, by project, principal and
+  client version: those clients need `aries upgrade` (docs/server.md#upgrades,
+  step 3).
 
 ## 2. Before
 

@@ -4677,6 +4677,24 @@ sudo -u aries -H ariesd upgrade
    or how many and, for each schema with any, their numbers and names,
    such as `project web (schema project_web): 0005_briefs`. It takes no
    dump.
+
+   `upgrade --check` then asks the staged release which protocols it
+   accepts (`ariesd protocols`), and reads each project's registry of
+   sessions, the one `aries who` reads, for those seen in the last 7
+   days whose client spoke a protocol outside that range: the clients
+   the new server will refuse at their next connection. Its line
+   starting `clients:` says the range and whether any would be refused,
+   then, for each project, a line for each principal's sessions of one
+   client, such as `project web: bob, aries v0.8.0 (protocol 11), 2
+   sessions, last seen 2026-12-09 12:00 UTC`; upgrade those clients
+   (`aries upgrade`) and restart their agents, before the server or
+   right after it, as the table at the top of this section says. `--since 30d` widens the window; the registry keeps a session
+   for `agent_keep` (7 days by default) after it was last seen, and
+   each principal's latest session for good. The window ends at the
+   latest session seen in the project, a time the server wrote, not at
+   this machine's clock. A session last seen before the server recorded
+   protocols (v0.11.0) is counted as of unknown protocol, and a release
+   older than `ariesd protocols` is reported as one that cannot say.
 4. Swaps the binary.
 5. With `systemd_unit:` set, or `--restart`, restarts the unit through the
    sudo rule from [step 5](#5-run-ariesd-under-systemd). It then checks

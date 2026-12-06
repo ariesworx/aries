@@ -155,8 +155,12 @@ func TestOrgMemoryMigration(t *testing.T) {
 				t.Fatalf("open the project schema: %v", err)
 			}
 			t.Cleanup(func() { _ = st.Close() })
-			if got, err := db.Migrated(ctx, p.Schema, false); err != nil || got != 4 {
-				t.Errorf("project schema %s is at %d, %v; want 0004", p.Schema, got, err)
+			names, merr := Migrations(false)
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			if got, err := db.Migrated(ctx, p.Schema, false); err != nil || got != len(names) {
+				t.Errorf("project schema %s is at %d, %v; want %d, this binary's latest", p.Schema, got, err, len(names))
 			}
 		})
 	}
