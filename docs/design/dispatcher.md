@@ -550,6 +550,26 @@ Write tools and `--body-file`. Three changes:
   failing tests make the gap visible, and the run lists what it could not
   run under "Not run".
 
+**As built: the run's environment drops the provider's variables (6
+December 2026, ar-ffdzw3as).** `Dispatcher.runEnv` dropped an inherited
+`ANTHROPIC_API_KEY` and `CLAUDE_CODE_*` and passed every other
+`ANTHROPIC_*` variable through, so a person whose shell was set up for
+Claude Code against another provider (`ANTHROPIC_BASE_URL`,
+`ANTHROPIC_MODEL`) started runs that sent the brief, the issue and the
+code to that endpoint, under a model the label did not name, with the
+dispatcher's key as the credential
+([open-weight-models.md](open-weight-models.md) §3.2). It now drops every
+variable that begins `ANTHROPIC_`, which covers those Claude Code's
+environment-variable reference lists as moving the endpoint, the
+credentials or the model (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`,
+`ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*`,
+and the Bedrock, Vertex, Foundry and Google Cloud settings, read at
+code.claude.com/docs/en/env-vars on 6 December 2026) and one added
+later, and sets `ANTHROPIC_API_KEY` from the dispatcher's key alone. The
+provider selectors `CLAUDE_CODE_USE_*` and `CLAUDE_CODE_SUBAGENT_MODEL`
+were already dropped by the `CLAUDE_CODE_` prefix. A later slice's routes
+set these from the project's model labels only.
+
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and
 aries-x5zjzld7 in a Desktop session) waived the workflow's "CI green"

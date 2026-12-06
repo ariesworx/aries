@@ -464,9 +464,16 @@ func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *gua
 }
 
 // runEnv is a run's environment: the dispatcher's, without a session or
-// a key of its own or the marks of a Claude Code session around it, with
-// the run's session and the key, and the Go variables the gate sets
-// (AGENTS.md, Commands), so that no command needs them written in front:
+// a key of its own or the marks of a Claude Code session around it, and
+// without any ANTHROPIC_ variable, which would move the run's endpoint,
+// credentials or model (ANTHROPIC_BASE_URL and ANTHROPIC_MODEL from a
+// shell set up for another provider, ANTHROPIC_DEFAULT_*, the cloud
+// providers' settings), so that the run goes where its label says, never
+// where the person's shell points (ar-ffdzw3as); the CLAUDE_CODE_ ones,
+// CLAUDE_CODE_USE_* and CLAUDE_CODE_SUBAGENT_MODEL among them, go the
+// same way. It has the run's session and the key, and the Go variables
+// the gate sets (AGENTS.md, Commands), so that no command needs them
+// written in front:
 // an allow rule does not match a command that starts with an assignment.
 // It also sets ARIES_REQUIRE_POSTGRES=1, so that a test needing Postgres
 // fails rather than skips, and puts pgDir, when not empty, first on PATH,
@@ -477,8 +484,8 @@ func (d *Dispatcher) runEnv(session, issue, pgDir string) []string {
 	for _, kv := range d.Environ {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
-		case k == "ARIES_SESSION", k == "ANTHROPIC_API_KEY", k == proto.LockEpochEnv, k == "CLAUDECODE",
-			strings.HasPrefix(k, "CLAUDE_CODE_"):
+		case k == "ARIES_SESSION", k == proto.LockEpochEnv, k == "CLAUDECODE",
+			strings.HasPrefix(k, "ANTHROPIC_"), strings.HasPrefix(k, "CLAUDE_CODE_"):
 			continue
 		}
 		env = append(env, kv)
