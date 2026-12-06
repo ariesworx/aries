@@ -81,10 +81,14 @@ func coarseRule(r Rule) []string {
 // it, so the copy also denies what could become an option once expanded
 // or unquoted: a $ or a backquote, a brace list or range (a comma, ..),
 // a glob (? or [) or a quote in a word after the first, a double quote,
-// a backslash, a first word that opens with a quote and a dash, and a
-// tab, which separates words as a space does. A newline needs no rule:
-// Claude Code splits a command at one, and inside quotes it is no
-// separator.
+// a backslash, a first word that opens with a quote and a dash, a tab,
+// which separates words as a space does, and spellings of gh and api
+// that no rule above names: a backslash right after gh or api (a
+// backslash before a newline joins the lines), two spaces after gh,
+// and a tab after alias. An unescaped newline needs no rule: Claude Code
+// splits a command at one, and inside quotes it is no separator. The
+// copy covers these forms, not every one: the guard is the exact check,
+// and a hook that fails closed is ar-fpg7aoum's.
 // The reads docs/agents.md gives use none of these; a bare * glob in a
 // later word, which could match a file named like an option, is the one
 // form Claude Code's * cannot name, and the guard's to deny. So where
@@ -105,6 +109,7 @@ var ghAPICoarse = []string{
 	"Bash(gh api * *'*)", `Bash(gh api *"*)`, `Bash(gh api *\*)`,
 	"Bash(gh api '-*)", "Bash(gh api ''*)",
 	"Bash(gh api *\t*)", "Bash(gh api\t*)", "Bash(gh\t*)",
+	`Bash(gh \*)`, `Bash(gh\*)`, `Bash(gh api\*)`, "Bash(gh  *)", "Bash(gh alias\t*)",
 }
 
 // Allowed is the policy's allow list as Claude Code's rules, for the

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ariesworx/aries/internal/lazyregexp"
 )
 
 // Mode is the kind of session a call comes from.
@@ -388,6 +390,10 @@ func (ch *checker) insideTop(rel string) bool {
 	return in && !gitDir(r)
 }
 
+// gitPath finds a .git path segment anywhere in an argument, after an
+// = (dd of=) included: .git, x/.git, .git/config.
+var gitPath = lazyregexp.New(`(^|[/=])\.git(/|$)`)
+
 // gitDir reports whether a path from the repository's top is its .git
 // or under it: the repository's configuration, which can hold a token
 // (http.extraheader) and names its remotes.
@@ -473,6 +479,11 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.ghRepoCommand(name, args)
+	for _, a := range args {
+		if a.Known && gitPath.MatchString(a.Text) {
+			ch.ghEnv = true // a program may write there: the remotes gh api reads
+		}
+	}
 	var api ghAPICall
 	if name == "gh" {
 		api = ghAPI(args, tail, ch.insideTop)

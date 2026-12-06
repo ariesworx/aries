@@ -312,7 +312,7 @@ a `GH_` or `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH`, or
 loops over one; turns on `set -a` or makes a nameref (`declare -n`);
 runs `git remote`, `git config` naming a `remote.*`, `url.*` or
 `include*` key anywhere among its words, or `gh repo set-default`; or
-writes a file under `.git`. `gh alias` is denied outright, since an
+names a path under `.git` in any argument or redirection. `gh alias` is denied outright, since an
 alias can stand for any `gh api` call. A default repository, a remote
 or a gh alias set in an earlier command is beyond what the guard reads.
 

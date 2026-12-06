@@ -170,6 +170,16 @@ func TestDecideGHAPI(t *testing.T) {
 		{"cat x > .git/config && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"cat x >> .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"cat x | tee .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"cp x .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"mv x ./.git/config && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"install -m 644 x .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"dd if=x of=.git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"ln -sf /tmp/c .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"truncate -s 0 .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"perl -pi -e s/x/y/ .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"cp x /abs/top/.git; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"ls docs/git && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
+		{"ls .github && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 		{"gh alias set ap 'api -X PUT repos/{owner}/{repo}/pulls/1/merge' && gh ap", Deny, "`gh alias`"},
 		{"gh alias list", Deny, "`gh alias`"},
 		{"git config user.name x && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
@@ -198,7 +208,7 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api " + repoPulls + open + " -F body=@-", Deny, "inside the checkout"},
 		{"gh api " + repoPulls + open + " -F body=@.git/config", Deny, "inside the checkout"},
 		{"gh api " + repoPulls + open + " -F body=@./.git/config", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@docs/.git/config", Allow, ""},
+		{"gh api " + repoPulls + open + " -F body=@docs/.git/config", Deny, "repository"}, // any .git segment
 		{"gh api " + repoPulls + open + " -F body=@", Deny, "inside the checkout"},
 		{"gh api " + repoPulls + open + " -F body=@out", Deny, "inside the checkout"}, // a link out, made below
 

@@ -820,8 +820,10 @@ from §3, §4 and §8:
   assignment exports, or makes a nameref (`declare -n`), which the guard
   does not follow; or runs `git remote`, `git config` of a `remote.*`,
   `url.*` or `include*` key (or one not known), `git -c` or
-  `--config-env` of those, or `gh repo set-default`; or writes a file
-  under the top's `.git` (a redirection or `tee`). `git config` is
+  `--config-env` of those, or `gh repo set-default`; or names a path
+  under `.git` in any argument or redirection of any of its commands
+  (`cp x .git/config`, `dd of=.git/config`, `> .git/config`), whatever
+  the program, since the guard cannot know which programs write. `git config` is
   read whole, any of its words taken as the key, since its options take
   values (`--file`, `--default`, `--comment`, `--blob`) and git 2.46
   puts a verb (`set`) before the key. What was done before the command
@@ -849,8 +851,13 @@ from §3, §4 and §8:
   `[` in a word after the first, a double quote, a backslash, and a
   first word that opens with `'-` or `''`, and a tab, which separates
   words as a space does (gh 2.89 posts `<TAB>-fevent=APPROVE`), after
-  `gh`, after `api` or anywhere later. A newline needs no rule: Claude
-  Code splits a command at one, and inside quotes it separates nothing. The guide's reads use none
+  `gh`, after `api` or anywhere later; a backslash right after `gh` or
+  `api` (`gh \<newline>api`: a backslash before a newline joins the
+  lines), two spaces after `gh`, and a tab after `alias`. An unescaped
+  newline needs no rule: Claude Code splits a command at one, and
+  inside quotes it separates nothing. The copy covers these forms, not
+  every spelling the shell accepts: the guard is the exact check, and
+  a hook that fails closed is the next step (ar-fpg7aoum). The guide's reads use none
   of these, so there a `--jq` filter is unquoted. A bare `*` glob in a
   later word, which could match a file named like an option, cannot be
   named by Claude Code's `*` and is the guard's to deny

@@ -43,6 +43,7 @@ deny:
 		"Bash(gh api * *'*)", `Bash(gh api *"*)`, `Bash(gh api *\*)`,
 		"Bash(gh api '-*)", "Bash(gh api ''*)",
 		"Bash(gh api *\t*)", "Bash(gh api\t*)", "Bash(gh\t*)",
+		`Bash(gh \*)`, `Bash(gh\*)`, `Bash(gh api\*)`, "Bash(gh  *)", "Bash(gh alias\t*)",
 		"Bash(gh alias *)",
 		"Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push * +*)",
 		"Bash(git push -f*)", "Bash(git push * -f*)",
@@ -60,7 +61,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:51]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:56]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }
@@ -86,7 +87,7 @@ func TestCoarseGHAPI(t *testing.T) {
 	t.Parallel()
 	matches := func(rule, cmd string) bool {
 		body := strings.TrimSuffix(strings.TrimPrefix(rule, "Bash("), ")")
-		re := "^" + strings.ReplaceAll(regexp.QuoteMeta(body), `\*`, ".*") + "$"
+		re := "(?s)^" + strings.ReplaceAll(regexp.QuoteMeta(body), `\*`, ".*") + "$"
 		return regexp.MustCompile(re).MatchString(cmd)
 	}
 	denied := func(cmd string) bool {
@@ -137,6 +138,13 @@ func TestCoarseGHAPI(t *testing.T) {
 		"gh api 'repos/{owner}/{repo}/pulls/1/merge'\t-XPUT",
 		"gh api\t-XPUT 'repos/{owner}/{repo}/pulls/1/merge'",
 		"gh\tapi 'repos/{owner}/{repo}/pulls/1/merge' -XPUT",
+		"gh \\\napi 'repos/o/r/pulls/1/merge' -XPUT",
+		"gh\\\n api 'repos/o/r/pulls/1/merge' -XPUT",
+		"gh api\\\n -XPUT X",
+		"gh api\\\n X -XPUT",
+		"gh  api X -XPUT",
+		"gh  alias set ap x",
+		"gh alias\tset ap x",
 	} {
 		if !denied(cmd) {
 			t.Errorf("%q: no coarse rule denies it", cmd)
