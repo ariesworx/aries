@@ -599,17 +599,19 @@ func (t tally) sum() string {
 	return ChecksPass
 }
 
-// ranSteps is the jobRan of GH: `gh run view RUN --json jobs`, one call
-// for each canceled check, the run and the job read from its link.
+// ranSteps is the jobRan of GH: `gh run view --job JOB --json jobs`, one
+// call for each canceled check, the job read from its link. It reads the
+// job by its id whatever the run's attempt; `gh run view RUN` would list
+// the latest attempt's jobs alone.
 func (g *GH) ranSteps(ctx context.Context) jobRan {
 	return func(link string) (bool, bool, error) {
-		run, job, ok := actionsJob(link)
+		_, job, ok := actionsJob(link)
 		if !ok {
 			return false, false, nil
 		}
-		out, err := forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", "run", "view", run, "--json", "jobs")
+		out, err := forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", "run", "view", "--job", job, "--json", "jobs")
 		if err != nil {
-			return false, true, fmt.Errorf("gh run view %s: %w", run, err)
+			return false, true, fmt.Errorf("gh run view --job %s: %w", job, err)
 		}
 		ran, err := jobRanSteps(out, job)
 		return ran, true, err

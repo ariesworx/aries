@@ -139,8 +139,8 @@ func TestGHCanceledJob(t *testing.T) {
 			if err != nil || len(prs) != 1 || prs[0].Checks != tc.want {
 				t.Errorf("Open = %+v, %v; want checks %q", prs, err, tc.want)
 			}
-			if len(views) != 1 || views[0] != "run view 5 --json jobs" {
-				t.Errorf("gh was asked %q, want one run view 5 --json jobs", views)
+			if len(views) != 1 || views[0] != "run view --job 7 --json jobs" {
+				t.Errorf("gh was asked %q, want one run view --job 7 --json jobs", views)
 			}
 		})
 	}

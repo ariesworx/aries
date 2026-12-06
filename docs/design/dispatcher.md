@@ -156,14 +156,16 @@ Checked before every start, never mid-run:
   startup failure, a stale check, and a check canceled before its job
   ran a step. A check's own times cannot tell that: GitHub starts a
   queued job's check run at its creation and ends it seconds later.
-  So for each canceled check the dispatcher reads its job, by the run
-  and job ids in the check's link, with `gh run view RUN --json jobs`
-  through the same timeout and retries (an outage there is an outage),
-  and counts it infra when the job ran no step: one in progress, or
-  completed other than skipped. A check canceled after its job ran a
-  step (at its timeout, say), a canceled check that is not an Actions
-  job, and one that failed, errored, timed out or wants an action are
-  the change's failure. A PR whose checks never ran stays infra until a
+  So for each canceled check the dispatcher reads its job, by the job
+  id in the check's link, with `gh run view --job JOB --json jobs`,
+  which finds the job whatever the run's attempt, through the same
+  timeout and retries (an outage there is an outage). It counts the
+  check infra when the job ran no step (a step has run when it is in
+  progress, or completed other than skipped). These are the change's
+  failure: a check canceled after its job ran a step (at its timeout,
+  say), a canceled check that is not an Actions job, a canceled check
+  whose job could not be read (other than an outage), and one that
+  failed, errored, timed out or wants an action. A PR whose checks never ran stays infra until a
   person reruns them.
 - **Per run:** a wall-clock limit of 90 minutes (SIGINT, 30 seconds,
   then SIGTERM, as aries-uyip3scn measured), and with an API key,
