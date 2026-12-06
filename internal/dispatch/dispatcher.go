@@ -22,7 +22,10 @@ import (
 // those marked optional; one Dispatcher serves one project from one
 // goroutine.
 type Dispatcher struct {
-	Cfg      Config
+	Cfg Config
+	// RunsLock is the run-slot lock of the principal it acts as
+	// (RunsLock), whose capacity is Cfg.Capacity.
+	RunsLock string
 	Tracker  Tracker
 	Launcher Launcher
 	Git      Git
@@ -394,6 +397,10 @@ func (d *Dispatcher) postgres(id string) string {
 // lock, in session, in dir on branch, with text as its brief; resume
 // resumes the session instead of starting it.
 func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch, text string, resume bool) (Process, error) {
+	if d.RunsLock == "" {
+		// A programming error the tests catch: the command sets it.
+		return nil, errors.New("the dispatcher has no run-slot lock")
+	}
 	pg := ""
 	if d.FindPostgres != nil {
 		pg = d.FindPostgres()
@@ -404,7 +411,7 @@ func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch
 	}
 	sp := Spec{Issue: id, Session: session, Model: model, Dir: dir, Branch: branch, Brief: text,
 		Env: append(d.runEnv(session, id, pg), guard.EnvPolicy+"="+snap), Log: filepath.Join(d.RunLogs, session+".log"),
-		Capacity: d.Cfg.Capacity, Lease: d.Cfg.Lease, Policy: snap, Allowed: guard.Allowed(pol), Denied: guard.Coarse(pol),
+		Lock: d.RunsLock, Capacity: d.Cfg.Capacity, Lease: d.Cfg.Lease, Policy: snap, Allowed: guard.Allowed(pol), Denied: guard.Coarse(pol),
 		Resume: resume}
 	p, err := d.Launcher.Launch(ctx, sp)
 	if err != nil {
@@ -549,7 +556,7 @@ func (d *Dispatcher) ended(ctx context.Context, r *Run, e Exit) {
 			r.Cleaned = true
 		}
 		r.BranchDone = true
-		d.release(ctx, r.Issue, r.Session, "The lock "+RunsLock+" refused the run before it started; aries dispatch released the claim and tries again later.")
+		d.release(ctx, r.Issue, r.Session, "The lock "+d.RunsLock+" refused the run before it started; aries dispatch released the claim and tries again later.")
 		return
 	}
 	sr, err := d.Tracker.Show(ctx, r.Issue)

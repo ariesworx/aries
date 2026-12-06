@@ -165,6 +165,36 @@ func TestRunEnvCarriesPostgres(t *testing.T) {
 	}
 }
 
+// A run is launched under its principal's run-slot lock, at the
+// configured capacity, and a dispatcher given none starts nothing.
+func TestRunTakesItsPrincipalsLock(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.tracker.add("ar-1", "feature", "model:opus")
+	cfg := DefaultConfig()
+	cfg.Capacity = 3
+	d, l := w.dispatcher(cfg)
+	d.RunsLock = "dispatch/runs/bob"
+	if err := d.Wake(t.Context(), WakeStart); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.sessions(); len(got) != 1 {
+		t.Fatalf("launched %d runs; want 1", len(got))
+	}
+	if sp := l.spec(l.sessions()[0]); sp.Lock != "dispatch/runs/bob" || sp.Capacity != 3 {
+		t.Errorf("the run's lock = %q at %d; want dispatch/runs/bob at 3", sp.Lock, sp.Capacity)
+	}
+
+	w2 := newWorld(t)
+	w2.tracker.add("ar-1", "feature", "model:opus")
+	d2, l2 := w2.dispatcher(DefaultConfig())
+	d2.RunsLock = ""
+	_ = d2.Wake(t.Context(), WakeStart)
+	if got := l2.sessions(); len(got) != 0 {
+		t.Errorf("a dispatcher with no run-slot lock launched %d runs", len(got))
+	}
+}
+
 // With no Postgres the run still starts, with a note in its brief and
 // ARIES_REQUIRE_POSTGRES=1 and its PATH unchanged, and the dispatcher says
 // so.

@@ -36,6 +36,9 @@ type Exec struct {
 	Environ []string
 	// Session is the dispatcher's own session, for what it reads.
 	Session string
+	// RunsLock is the run-slot lock whose holders Slots counts: its
+	// principal's (RunsLock).
+	RunsLock string
 }
 
 // errorDoc is a refusal as `aries --json` prints it.
@@ -78,6 +81,22 @@ func (e *Exec) run(ctx context.Context, session, stdin string, out any, args ...
 		return fmt.Errorf("aries %s printed what is not its JSON: %w", args[0], err)
 	}
 	return nil
+}
+
+// Principal runs `aries whoami` in the dispatcher's own session and
+// returns the principal the server takes it for, whose run-slot lock its
+// runs take (RunsLock).
+func (e *Exec) Principal(ctx context.Context) (string, error) {
+	var out struct {
+		Principal string `json:"principal"`
+	}
+	if err := e.run(ctx, e.Session, "", &out, "whoami"); err != nil {
+		return "", err
+	}
+	if out.Principal == "" {
+		return "", errors.New("aries whoami named no principal")
+	}
+	return out.Principal, nil
 }
 
 // Ready runs `aries ready -n N`.
@@ -154,9 +173,9 @@ func (e *Exec) Paused(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-// Slots counts who holds RunsLock.
+// Slots counts who holds its principal's run-slot lock, e.RunsLock.
 func (e *Exec) Slots(ctx context.Context) (int, error) {
-	return e.holders(ctx, RunsLock)
+	return e.holders(ctx, e.RunsLock)
 }
 
 // holders counts who holds lock name.

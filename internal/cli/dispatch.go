@@ -77,7 +77,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	cfg := dispatch.DefaultConfig()
 	fs.BoolVar(&cfg.DryRun, "dry-run", false, "say what it would start, skip and queue, and why; start nothing")
 	once := fs.Bool("once", false, "wake once, then exit; runs started keep running")
-	fs.IntVar(&cfg.Capacity, "capacity", cfg.Capacity, "the lock "+dispatch.RunsLock+"'s capacity: runs at once, of every dispatcher")
+	fs.IntVar(&cfg.Capacity, "capacity", cfg.Capacity, "the capacity of your principal's run-slot lock, "+dispatch.RunsLockPattern+": runs at once of all your dispatchers and sessions, not the project's")
 	fs.Int64Var(&cfg.OpusCap, "cap", cfg.OpusCap, "a UTC day's Opus output tokens past which it starts nothing")
 	budget := fs.String("max-budget-usd", "", "each run's --max-budget-usd")
 	models := fs.String("models", "", "start only issues whose model label is one of these (haiku,sonnet,opus)")
@@ -136,6 +136,16 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 			return err
 		}
 	}
+	env := r.env.Environ()
+	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4)}
+	principal, err := tracker.Principal(ctx)
+	if err != nil {
+		return err
+	}
+	if tracker.RunsLock, err = dispatch.RunsLock(principal); err != nil {
+		return err
+	}
+	r.notef("runs take slots of %s, %s's own, %d at once", tracker.RunsLock, esc(principal), cfg.Capacity)
 	state, err := dispatch.LoadState(paths.State)
 	if err != nil {
 		return err
@@ -155,11 +165,12 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 			state.Clear()
 		}
 		state.PID, state.Since, state.DryRun = os.Getpid(), r.env.Now().UTC(), false
+		state.RunsLock, state.Capacity = tracker.RunsLock, cfg.Capacity
 		if err := save(state); err != nil {
 			return err
 		}
 		defer func() {
-			state.PID = 0
+			state.PID, state.RunsLock, state.Capacity = 0, "", 0
 			_ = save(state)
 			_ = os.Remove(paths.Stop)
 		}()
@@ -174,11 +185,10 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		defer func() { _ = f.Close() }()
 		logf = f
 	}
-	env := r.env.Environ()
 	d := &dispatch.Dispatcher{
-		Cfg: cfg,
-		Tracker: &dispatch.Exec{Aries: aries, Dir: top, Environ: env,
-			Session: "dispatch-" + randomHex(4)},
+		Cfg:          cfg,
+		RunsLock:     tracker.RunsLock,
+		Tracker:      tracker,
 		Launcher:     &dispatch.Claude{Aries: aries, MaxBudgetUSD: *budget},
 		Git:          &dispatch.ExecGit{Top: top, Remote: "origin", Base: base},
 		Forge:        &dispatch.GH{Dir: top},
@@ -397,6 +407,9 @@ func printDispatchStatus(w io.Writer, s *dispatch.State, running bool, stop stri
 	}
 	if !s.WokeAt.IsZero() {
 		p("last wake: %s, %s", esc(s.Wake), when(s.WokeAt))
+	}
+	if running && s.RunsLock != "" {
+		p("run slots: %s, %d at once (this principal's)", esc(s.RunsLock), s.Capacity)
 	}
 	if f := (dispatch.Filter{Models: s.Models, Labels: s.Labels}); running && f.Active() {
 		p("scope: %s", esc(f.String()))

@@ -57,7 +57,7 @@ func (c *calls) count(prefix string) int {
 	return n
 }
 
-// slots stands in for the server's lock dispatch/runs, shared by the
+// slots stands in for the server's lock dispatch/runs/alice, shared by the
 // launchers of every dispatcher in a test, as the server's lock is: a
 // launch past its capacity is refused, as `aries lock run` without
 // --wait refuses a full lock.
@@ -563,7 +563,7 @@ func (w *world) dispatcher(cfg Config) (*Dispatcher, *fakeLauncher) {
 	l := newLauncher(w.calls, w.slots)
 	n := 0
 	d := &Dispatcher{
-		Cfg: cfg, Tracker: w.tracker, Launcher: l, Git: w.git, Forge: w.forge,
+		Cfg: cfg, RunsLock: "dispatch/runs/alice", Tracker: w.tracker, Launcher: l, Git: w.git, Forge: w.forge,
 		Out: w.out, Log: w.log, Now: func() time.Time { return w.now },
 		Worktrees: "/repo/.aries-dispatch/worktrees", RunLogs: w.t.TempDir(), Key: "sk-test-not-a-key",
 		Environ:     []string{"PATH=/usr/bin", "ARIES_SESSION=outer", "ANTHROPIC_API_KEY=outer-key", "CLAUDE_CODE_SESSION_ID=outer", "CLAUDECODE=1", "GOFLAGS=-mod=mod"},

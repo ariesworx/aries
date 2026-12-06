@@ -32,7 +32,7 @@ type Tracker interface {
 	// Comment posts body as a comment on id, from the dispatcher's own
 	// session.
 	Comment(ctx context.Context, id, body string) error
-	// Slots is how many hold RunsLock now.
+	// Slots is how many hold the principal's run-slot lock now.
 	Slots(ctx context.Context) (int, error)
 	// Watch calls wake with a source (WakeInbox, WakeEvent, WakeResync)
 	// for each inbox item and issue event the server pushes, until ctx
@@ -50,7 +50,7 @@ type Started struct {
 	Branch  string                 `json:"branch"`
 }
 
-// Launcher starts headless runs under the lock RunsLock. [Claude] starts
+// Launcher starts headless runs under the run-slot lock Spec.Lock. [Claude] starts
 // Claude Code; tests stand in for it.
 type Launcher interface {
 	// Launch starts the run sp describes, in its own process group.
@@ -71,7 +71,9 @@ type Spec struct {
 	Env []string
 	// Log is the file its output goes to.
 	Log string
-	// Capacity and Lease are the lock's.
+	// Lock is the run-slot lock it runs under, its principal's
+	// (RunsLock); Capacity and Lease are the lock's.
+	Lock     string
 	Capacity int
 	Lease    time.Duration
 	// Policy is the run's snapshot of the policy, which Env names to the
