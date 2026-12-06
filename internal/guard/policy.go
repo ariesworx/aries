@@ -93,7 +93,8 @@ var builtinOptions = map[string][]string{
 // one, whatever it says (docs/design/guard.md §3, decision 4).
 var builtinDeny = []Rule{
 	{Words: []string{"gh", "pr", "merge"}, Fix: "merges are the coordinator's: hand off with the PR's link"},
-	{Words: []string{"gh", "api"}, Fix: "gh api is not allowed: use gh pr view, gh pr checks or gh run view"},
+	{Words: []string{"gh", "api"}, Fix: ghAPIFix},
+	{Words: []string{"gh", "alias"}, Fix: "write the gh command out; aliases are not read"},
 	{Words: []string{"git", "push"}, Flags: []string{"--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "-d"},
 		Fix: "push without force to your own branch: git push -u origin HEAD"},
 	{Words: []string{"git", "push"}, Refs: []string{"main"}, Fix: "push to your branch, never main: git push -u origin HEAD"},

@@ -269,6 +269,53 @@ command's arguments, and that only that call was refused. Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
 
+**gh api.** A rule that denies `gh api` alone lets through the REST
+calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr
+checks` and `gh run view` do, for a session where GitHub answers REST
+alone and `gh pr` fails (a cloud session), and the guard decides each
+as the command it stands for: a policy that allows `gh pr view` allows
+reading a pull request through `gh api`, and one that denies `gh pr
+create` denies opening one. Every other `gh api` call is denied. It
+reads only this form: the endpoint first, quoted, under
+`repos/{owner}/{repo}/`, which gh fills from the repository of the
+session's directory; no `-X` or `--method`, since fields alone make a
+post; and of the options only `--jq` (`-q`), with a filter written out
+that does not read the environment (`env`, `$ENV`), `--paginate`,
+`--slurp` and `--silent`. Opening a pull request this way is the
+guard's reading alone: Claude Code's copy of the rules (below) denies
+every `gh api` call with a field, so where that copy is in force, as
+in this repository, a session reads through `gh api` and leaves opening
+the pull request to its coordinator:
+
+```sh
+gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha            # gh pr view
+gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'       # gh pr list
+gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'        # gh pr checks
+gh api 'repos/{owner}/{repo}/rules/branches/main'                # the required checks
+gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'               # gh run view
+gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \
+  -F 'head={branch}' -F body=@pr.md                              # gh pr create, the guard only
+```
+
+Reads may also name `pulls/N/commits`, `files`, `comments` and
+`reviews`, `issues/N/comments`, a commit's `check-suites`, `status` and
+`statuses`, `actions/runs/N` and its `jobs`, and `actions/jobs/N`; a
+commit is 7 to 40 hex digits or `{branch}`. Opening a pull request
+takes `title`, `body`, `head`, `base`, `draft` and
+`maintainer_can_modify`, each once, with `head` exactly `-F
+'head={branch}'`, the branch checked out, and a file read (`@FILE`) for
+`body` alone, from a relative path inside the checkout and outside its
+`.git`. A command that
+could point `{owner}/{repo}` elsewhere is denied: one that changes its
+directory before `gh api` (`cd`, `env -C`); sets, exports or reads into
+a `GH_` or `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH`, or
+loops over one; turns on `set -a` or makes a nameref (`declare -n`);
+runs `git remote`, `git config` naming a `remote.*`, `url.*` or
+`include*` key anywhere among its words, or `gh repo set-default`; or
+names a path under `.git` in any argument or redirection. `gh alias` is denied outright, since an
+alias can stand for any `gh api` call. A default repository, a remote
+or a gh alias set in an earlier command is beyond what the guard reads.
+
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch
 as origin has it, taken once at the session's start: by `aries prime
@@ -277,8 +324,8 @@ data directory (pruned 30 days after it was last taken), and by `aries
 dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
-built-in denies (`gh pr merge`, `gh api`, force pushes, pushes to `main`)
-and decides nothing else. When it cannot read its snapshot, it applies
+built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
+alias`, force pushes, pushes to `main`) and decides nothing else. When it cannot read its snapshot, it applies
 the built-in denies and says so in a Desktop session, and denies every
 call in a headless run; `prime --hook` says at the session's start when
 the policy it took does not load.
@@ -295,7 +342,22 @@ project's `.claude/settings.json`, the PreToolUse hook
 and a coarse copy of the policy's denies in `permissions.deny`, in
 Claude Code's own form (`Bash(gh pr merge *)`, `Bash(git push * --force*)`,
 `Edit(.mcp.json)`), which Claude Code applies even when the guard does
-not run and in a folder it does not trust. It keeps your own rules and
+not run and in a folder it does not trust. A hook's allow cannot loosen
+a deny rule, so `gh api` is not `Bash(gh api *)` there but every form
+that can write and those the guard never allows: an option first,
+`graphql`, `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field`, `-H`,
+`--header`, `--input`, `--hostname`, `-i` and `--include`, and, since
+Claude Code reads the text before the shell expands it, whatever could
+become an option once expanded or unquoted: `$`, a backquote, a comma
+or `..` (a brace list or range), a quote, `?` or `[` in a word after
+the first, a double quote, a backslash, a first word opening with a
+quote and a dash, and a tab. So write a read as the guide does, the endpoint alone
+in single quotes and a `--jq` filter unquoted. Reads stay open to the
+guard's check; a post, opening a pull request included, is denied,
+since this copy is the only check when the hook's `aries` is missing,
+and auto mode grants what Claude Code would ask. `--write` takes out the
+`Bash(gh api *)` an earlier `aries` wrote there, unless the policy
+still renders it. It keeps your own rules and
 hooks, writes no `permissions.allow` (the guard's allow is the one allow
 list), and `--check` reports the hook or any of the rules missing; a
 rule the policy drops stays until you remove it, since it reads the same
@@ -837,14 +899,17 @@ change to this section.
   merged pull requests: an issue awaiting landing still shows there
   (ar-keq5vebz).
 - **Pull requests.** A cloud session reaches GitHub through `gh api`'s
-  REST calls alone: GraphQL, and with it `gh pr`, is refused. The
-  guard denies `gh api` in every session it runs in, so until a worker
-  can open and read its own pull request under the guard
-  (ar-hzav63zy), it pushes its branch, hands off `partial` with the
-  pull request's title and body from the template in the note, and
-  tells its coordinator. The coordinator, a session the guard does not
-  run in (one started outside the checkout), opens the pull request,
-  notes its link on the issue and watches its CI.
+  REST calls alone: GraphQL, and with it `gh pr`, is refused. A worker
+  reads pull requests, their checks and their runs with the `gh api`
+  calls the guard lets through ([gh api](#the-guard-claude-code)), once
+  the repository's `.claude/settings.json` holds the guard's coarse
+  copy of `gh api` in place of `Bash(gh api *)`, which denies them all
+  (`aries setup claude-code --write` makes the change). It cannot open
+  one: that copy denies every `gh api` call with a field. So it pushes
+  its branch, hands off `partial` with the pull request's title and
+  body from the template in the note, and tells its coordinator, which
+  opens the pull request, notes its link on the issue and watches its
+  CI.
 
 ## Give an agent its own identity
 

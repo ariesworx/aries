@@ -102,6 +102,13 @@ func TestGuard(t *testing.T) {
 		t.Errorf("apply of a new rule: %s %v\n%s", res, err, up)
 	}
 
+	// A rule an earlier aries wrote, which would deny what the guard
+	// now allows, is taken out unless the policy still renders it.
+	old := strings.Replace(string(out), `"Bash(gh pr merge *)"`, `"Bash(gh pr merge *)", "Bash(gh api *)"`, 1)
+	if up, res, err := g.Apply([]byte(old), e); err != nil || res != Updated || strings.Contains(string(up), `"Bash(gh api *)"`) {
+		t.Errorf("apply over a retired rule: %s %v\n%s", res, err, up)
+	}
+
 	rm, res, err := g.Remove(out, e)
 	if err != nil || res != Removed {
 		t.Fatalf("remove: %s %v", res, err)

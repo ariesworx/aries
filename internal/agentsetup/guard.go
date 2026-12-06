@@ -31,6 +31,18 @@ var guardHook = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string
 // quote, so that it stays one word in single quotes for the shell.
 const guardFallback = `echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Claude Code still apply. fix: install or upgrade aries (aries upgrade)"}'`
 
+// retiredDeny are rules an earlier aries wrote that the coarse copy no
+// longer holds, and that would deny what the guard now allows: Claude
+// Code applies a deny rule whatever a hook decides. Apply takes each
+// out unless the policy renders it again. Bash(gh api *) gave way to the
+// narrower gh api rules when the guard began to let a pull request's
+// own REST calls through (docs/design/guard.md §14, gh api).
+var retiredDeny = []string{"Bash(gh api *)"}
+
+// RetiredDeny are the deny rules an earlier aries wrote that setup now
+// takes out unless the policy renders them (retiredDeny).
+func RetiredDeny() []string { return slices.Clone(retiredDeny) }
+
 // guardHarness is the one harness the guard is set up for.
 const guardHarness = "claude-code"
 
@@ -42,6 +54,9 @@ func applyGuard(content []byte, e Entry) ([]byte, Result, error) {
 		return nil, Unchanged, err
 	}
 	out, added, err := editDeny(out, func(have []string) []string {
+		have = slices.DeleteFunc(have, func(d string) bool {
+			return slices.Contains(retiredDeny, d) && !slices.Contains(e.Deny, d)
+		})
 		for _, d := range e.Deny {
 			if !slices.Contains(have, d) {
 				have = append(have, d)

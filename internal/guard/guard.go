@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ariesworx/aries/internal/lazyregexp"
 )
 
 // Mode is the kind of session a call comes from.
@@ -95,6 +97,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
 	ch := &checker{p: p, c: c}
+	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
 	for _, cmd := range s.Commands {
 		if !ch.command(cmd) {
@@ -107,6 +110,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	switch {
 	case ch.denied != nil:
 		return *ch.denied
+	case ch.ghAPI && ch.ghEnv:
+		return denial(p, ghEnvRule, "`gh api` in a command that may change the repository it names (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -149,6 +154,11 @@ type checker struct {
 	// dirChanged says a cd came before: a relative path no longer names
 	// what it did from the session's directory.
 	dirChanged bool
+	// ghAPI says a gh api call passed a deny rule as the porcelain it
+	// stands for (ghapi.go); ghEnv that the command sets, exports or
+	// reads into a GH_ or GIT_ variable, which could name another
+	// repository or host for {owner}/{repo}.
+	ghAPI, ghEnv bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -182,6 +192,9 @@ func (ch *checker) command(cmd Command) bool {
 
 // assign checks NAME=value against the policy's env: rules.
 func (ch *checker) assign(a Assign) bool {
+	if ghRepoVar(a.Name) {
+		ch.ghEnv = true
+	}
 	e, listed := ch.p.Env[a.Name]
 	switch {
 	case !listed:
@@ -222,7 +235,10 @@ func (ch *checker) writes(target Word) bool {
 		ch.deny(denial(ch.p, r, "writing a file that matches `"+pat+"`", false))
 		return false
 	}
-	_, inside := relTo(ch.c.Top, resolve(abs, 0))
+	rel, inside := relTo(ch.c.Top, resolve(abs, 0))
+	if inside && gitDir(rel) {
+		ch.ghEnv = true // the remotes gh api's {owner}/{repo} reads
+	}
 	return inside
 }
 
@@ -260,6 +276,129 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 		return policyRule, File, true
 	}
 	return Rule{}, "", false
+}
+
+// ghRepoVar reports whether a variable's name could change the
+// repository gh api's {owner}/{repo} names: GH_ and GIT_ variables, and
+// those that move gh's and git's configuration or the programs found.
+func ghRepoVar(name string) bool {
+	switch name {
+	case "HOME", "XDG_CONFIG_HOME", "PATH":
+		return true
+	}
+	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")
+}
+
+// loops notes a for loop over a name that could change gh api's
+// repository.
+func (ch *checker) loops(names []string) {
+	for _, n := range names {
+		if ghRepoVar(n) {
+			ch.ghEnv = true
+		}
+	}
+}
+
+// ghRepoCommand notes a command that changes, in the same command line,
+// the repository gh api's {owner}/{repo} names, or whose variables the
+// guard does not follow: git remote; git config of remote.*, url.* or
+// include*, or with an unknown key; git -c or --config-env of those;
+// gh repo set-default; set -a (allexport); and a nameref (declare -n).
+func (ch *checker) ghRepoCommand(name string, args []Word) {
+	repoKey := func(w Word) bool {
+		if !w.Known {
+			return true
+		}
+		k := strings.ToLower(w.Text)
+		return strings.HasPrefix(k, "remote.") || strings.HasPrefix(k, "url.") || strings.HasPrefix(k, "include")
+	}
+	switch name {
+	case "git":
+		withValue := ch.p.Options["git"]
+		i := 0
+		for ; i < len(args); i++ {
+			a := args[i]
+			if !a.Known {
+				ch.ghEnv = true
+				return
+			}
+			t := a.Text
+			if !strings.HasPrefix(t, "-") {
+				break
+			}
+			switch {
+			case (t == "-c" || t == "--config-env") && i+1 < len(args):
+				if repoKey(args[i+1]) {
+					ch.ghEnv = true
+				}
+				i++
+			case strings.HasPrefix(t, "-c") && len(t) > 2:
+				if repoKey(Word{Text: t[2:], Known: true}) {
+					ch.ghEnv = true
+				}
+			case strings.HasPrefix(t, "--config-env="):
+				if repoKey(Word{Text: strings.TrimPrefix(t, "--config-env="), Known: true}) {
+					ch.ghEnv = true
+				}
+			case takesValue(withValue, t):
+				i++
+			}
+		}
+		if i >= len(args) {
+			return
+		}
+		switch args[i].Text {
+		case "remote":
+			ch.ghEnv = true
+		case "config":
+			// Any word may be the key: options take values (--file,
+			// --default, --comment, --blob), and git 2.46 puts a verb
+			// (set, unset) before it.
+			for _, a := range args[i+1:] {
+				if repoKey(a) {
+					ch.ghEnv = true
+				}
+			}
+		}
+	case "gh":
+		if len(args) >= 2 && args[0].Known && args[0].Text == "repo" && (!args[1].Known || args[1].Text == "set-default") {
+			ch.ghEnv = true
+		}
+	case "set":
+		for _, a := range args {
+			t := a.Text
+			if !a.Known || t == "allexport" || len(t) > 1 && (t[0] == '-' || t[0] == '+') && t[1] != '-' && strings.ContainsRune(t[1:], 'a') {
+				ch.ghEnv = true
+			}
+		}
+	case "declare", "typeset", "local":
+		for _, a := range args {
+			if a.Known && len(a.Text) > 1 && a.Text[0] == '-' && strings.ContainsRune(a.Text[1:], 'n') {
+				ch.ghEnv = true
+			}
+		}
+	}
+}
+
+// insideTop reports whether a relative path from the session's
+// directory names a file inside the repository, its links followed.
+func (ch *checker) insideTop(rel string) bool {
+	if ch.dirChanged {
+		return false
+	}
+	r, in := relTo(ch.c.Top, resolve(filepath.Join(ch.c.Cwd, rel), 0))
+	return in && !gitDir(r)
+}
+
+// gitPath finds a .git path segment anywhere in an argument, after an
+// = (dd of=) included: .git, x/.git, .git/config.
+var gitPath = lazyregexp.New(`(^|[/=])\.git(/|$)`)
+
+// gitDir reports whether a path from the repository's top is its .git
+// or under it: the repository's configuration, which can hold a token
+// (http.extraheader) and names its remotes.
+func gitDir(rel string) bool {
+	return rel == ".git" || strings.HasPrefix(rel, ".git/")
 }
 
 // relTo is p's slash-separated path from top, when it is inside top.
@@ -323,6 +462,14 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		return false
 	case "cd", "pushd", "popd":
 		defer func() { ch.dirChanged = true }()
+	case "export", "declare", "typeset", "readonly", "local", "read", "printf", "mapfile", "readarray", "getopts", "let":
+		for _, a := range args {
+			// printf -vNAME and read's -a NAME name the variable too.
+			name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a"), "=")
+			if !a.Known || ghRepoVar(name) {
+				ch.ghEnv = true
+			}
+		}
 	case "tee":
 		for _, a := range args {
 			if a.Known && strings.HasPrefix(a.Text, "-") {
@@ -331,11 +478,24 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 			ch.writes(a)
 		}
 	}
-	ch.denyRules(prog.Text, args, tail)
+	ch.ghRepoCommand(name, args)
+	for _, a := range args {
+		if a.Known && gitPath.MatchString(a.Text) {
+			ch.ghEnv = true // a program may write there: the remotes gh api reads
+		}
+	}
+	var api ghAPICall
+	if name == "gh" {
+		api = ghAPI(args, tail, ch.insideTop)
+		if api.ok() && ch.dirChanged {
+			api.why = "after the directory changed in the same command"
+		}
+	}
+	ch.denyRules(prog.Text, args, tail, api)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w
 	}
-	ok := ch.allowRules(prog.Text, args)
+	ok := ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain)
 	if name == "find" {
 		for _, inner := range findActions(args) {
 			if !ch.words(inner, false, depth+1) {
@@ -357,6 +517,7 @@ func (ch *checker) script(src Word, depth int) bool {
 		return false
 	}
 	s := Parse(src.Text)
+	ch.loops(s.LoopNames)
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
 	}
@@ -456,14 +617,32 @@ func takesValue(withValue []string, opt string) bool {
 	return slices.Contains(withValue, opt)
 }
 
-func (ch *checker) denyRules(prog string, args []Word, tail bool) {
+// denyRules checks a command against the deny rules. api is the command
+// read as a gh api call: one the guard reads as a porcelain command
+// passes a rule that denies gh api, and is checked as that command.
+func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall) {
 	name := path.Base(filepath.ToSlash(prog))
+	if api.ok() {
+		ch.ghAPI = true
+		ch.denyRules(prog, api.porcelain, false, ghAPICall{})
+	}
 	for _, rules := range [][]Rule{ch.p.Deny, builtinDeny} {
 		for _, r := range rules {
 			if len(r.Words) == 0 || !ch.progMatches(r.Words[0], prog, true) {
 				continue
 			}
 			m, rest := ch.matchWords(name, r.Words[1:], args, tail)
+			if m == matched && api.api && ghAPIRule(r) {
+				if api.ok() {
+					continue
+				}
+				subject := "`gh api` " + api.why
+				if api.why == "" {
+					subject = "`gh api`"
+				}
+				ch.deny(denial(ch.p, r, subject, api.unsure))
+				return
+			}
 			if m == matched {
 				switch {
 				case len(r.Flags) > 0:

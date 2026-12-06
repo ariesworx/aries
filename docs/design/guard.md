@@ -762,3 +762,127 @@ Edit and Write call refused. So:
 - **Headless runs** are unchanged and fail closed: the dispatcher's
   `--settings` hook runs its own `aries` with no fallback and
   `"onFailure": "block"`, and a block from either hook wins.
+
+**As built (gh api, 6 December 2026; ar-hzav63zy).** A cloud session
+(claude.ai/code) reaches GitHub through REST `gh api` alone: GraphQL,
+and with it `gh pr create`, `view`, `checks` and `list`, is refused. The
+built-in rule and the starting file's deny 2 denied `gh api`, so in such
+a session the guard allowed only commands that fail. Where this departs
+from §3, §4 and §8:
+
+- **A rule of `gh api` alone** (its words, with no `flags:`, `refs:` or
+  `config:`), built in or in the file, lets through a call
+  (`internal/guard/ghapi.go`) that does what a porcelain command does,
+  and the guard decides that call as that command, against every deny
+  and allow rule: opening a pull request is `gh pr create`; reading
+  `pulls` is `gh pr list`; reading `pulls/N` and its `commits`,
+  `files`, `comments` and `reviews`, and `issues/N/comments`, is `gh pr
+  view`; a commit's `check-runs`, `check-suites`, `status` and
+  `statuses`, and `rules/branches/NAME`, are `gh pr checks`; and
+  `actions/runs/N`, its `jobs`, `actions/jobs/N` and its `logs` are `gh
+  run view`. The policy that allows the porcelain allows the call, one
+  that denies it denies it, and the built-in rules alone decide nothing
+  of it. So the allow applies wherever the policy allows the porcelain,
+  in a cloud container or not: it grants nothing the porcelain did not,
+  and telling a cloud container apart would be a guess from its
+  environment. Every other `gh api` call is denied, its reason saying
+  which part was not read, never the argument.
+- **The form** is narrow so that it can be checked: the endpoint is the
+  first argument, under `repos/{owner}/{repo}/`, placeholders gh fills
+  from the repository of the session's directory, so a literal owner,
+  another repository, `..`, an empty or encoded segment, a URL or
+  `graphql` is refused; the endpoint and `{branch}` are quoted, since
+  the parser reads an unquoted `{…}` as unknown. No `-X` or `--method`
+  in any spelling (`-XPOST`, `--method=POST`): gh reads with no fields
+  and posts with them, so the fields say the method, and fields on any
+  endpoint but `pulls` are refused. Opening a pull request takes
+  `title`, `body`, `head`, `base`, `draft` and `maintainer_can_modify`,
+  each once, `head` only as `-F 'head={branch}'`, the branch checked
+  out, and `@FILE` for `body` alone, a relative path inside the
+  checkout (no leading `/` or `~`, no `..`, not `-`, and inside once
+  its links are followed). Of the options, `--jq` (`-q`) with a filter
+  that is written out (an unknown one could expand into more
+  arguments: `--jq {.,-fevent=APPROVE}`) and does not read the
+  environment (`env`, `$ENV`: gh's jq can, and the environment holds
+  its token), `--paginate`, `--slurp` and `--silent`; `-H` (a method
+  override), `--input`, `--hostname`, `-i` (which could hide `-X` as
+  `-iX`) and the rest are refused. `FuzzGHAPI` holds what passes to
+  that form, every argument known.
+- **The repository** `{owner}/{repo}` names is the one gh finds from its
+  directory, its environment, the repository's remotes and gh's own
+  configuration, so the call is denied whole (rule `builtin`) when the
+  same command could change any of them: it changes directory before it
+  (`cd`, `pushd`, `env -C`); sets, exports or reads into a `GH_` or
+  `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH` (an assignment,
+  `env`, `export`, `declare`, `read`, `printf -v`, `mapfile` and the
+  like, an unknown argument to one counting as such), or names one in a
+  `for` loop; turns on `set -a` (`set -o allexport`), under which any
+  assignment exports, or makes a nameref (`declare -n`), which the guard
+  does not follow; or runs `git remote`, `git config` of a `remote.*`,
+  `url.*` or `include*` key (or one not known), `git -c` or
+  `--config-env` of those, or `gh repo set-default`; or names a path
+  under `.git` in any argument or redirection of any of its commands
+  (`cp x .git/config`, `dd of=.git/config`, `> .git/config`), whatever
+  the program, since the guard cannot know which programs write. `git config` is
+  read whole, any of its words taken as the key, since its options take
+  values (`--file`, `--default`, `--comment`, `--blob`) and git 2.46
+  puts a verb (`set`) before the key. What was done before the command
+  is beyond its reach: `gh repo set-default`, a changed remote, a `cd`
+  in an earlier call that left the session in another repository, or a
+  `GH_REPO` in the session's own environment. A body's file is checked
+  before the command runs, and is never under `.git`, whose
+  configuration can hold a token (`http.extraheader`); a checkout in
+  the same command could put a link in its place, which reads text from
+  elsewhere and writes nothing.
+- **`gh alias`** is a built-in deny (`Bash(gh alias *)` in the coarse
+  copy): an alias can stand for any `gh api` call, and neither layer
+  reads what one expands to. Running an alias defined before the
+  session, or one written into gh's `config.yml` some other way, is
+  beyond the guard's reach.
+- **The coarse copy** (§8) of a `gh api` rule is no longer `Bash(gh api
+  *)`, which Claude Code applies whatever the hook allows, but every
+  form that can write and those the guard never allows: `Bash(gh api
+  -*)`, `Bash(gh api graphql*)`, and `-X`, `--method`, `-f`, `-F`,
+  `--field`, `--raw-field`, `-H`, `--header`, `--input`, `--hostname`,
+  `-i` and `--include` anywhere after the endpoint. Claude Code matches
+  the text before the shell expands it, so the copy also denies what
+  could become an option once expanded or unquoted: `$` and a
+  backquote, a comma and `..` (brace lists and ranges), a quote, `?` or
+  `[` in a word after the first, a double quote, a backslash, and a
+  first word that opens with `'-` or `''`, and a tab, which separates
+  words as a space does (gh 2.89 posts `<TAB>-fevent=APPROVE`), after
+  `gh`, after `api` or anywhere later; a backslash right after `gh` or
+  `api` (`gh \<newline>api`: a backslash before a newline joins the
+  lines), two spaces after `gh`, and a tab after `alias`. An unescaped
+  newline needs no rule: Claude Code splits a command at one, and
+  inside quotes it separates nothing. The copy covers these forms, not
+  every spelling the shell accepts: the guard is the exact check, and
+  a hook that fails closed is the next step (ar-fpg7aoum). The guide's reads use none
+  of these, so there a `--jq` filter is unquoted. A bare `*` glob in a
+  later word, which could match a file named like an option, cannot be
+  named by Claude Code's `*` and is the guard's to deny
+  (`TestCoarseGHAPI`). The maintainer chose
+  to keep Claude Code's fallback hard: the hook continues when `aries`
+  is missing, the copy is then the only check, and auto mode grants an
+  ask. So reads pass to the guard's check, and every post is denied by
+  Claude Code, opening a pull request included: the guard's reading of
+  that post applies only where this copy is not in force, and where it
+  is, a coordinator opens a cloud worker's pull request. `aries setup
+  claude-code --write` takes out the `Bash(gh api *)` an earlier `aries`
+  wrote, unless the policy still renders it, and
+  `TestGuardSettingsInStep` fails while this repository's settings hold
+  it.
+- **Wrappers.** A prefix that runs another program (`command`, `env`,
+  `timeout`, `xargs`, `bash -c`) hides a command from every coarse rule,
+  not only `gh api`'s, as it did before this change (§2, "What prefix
+  rules miss"); the guard reads through them.
+- **The built-in rule's fix** names the read and the open. The starting
+  file's deny 2 keeps its own fix until the maintainer changes it. This
+  repository's `.claude/settings.json`, the maintainer's, takes the new
+  rules by `aries setup claude-code --write`; while it holds `Bash(gh
+  api *)`, Claude Code denies a cloud worker's reads there too.
+- **The brief template** (version 6) tells a worker where `gh pr` fails
+  to read its checks with the `gh api` reads docs/agents.md gives (step
+  12), and to leave opening the pull request to its coordinator (step
+  6). It cannot quote the calls: `{branch}` is one of its slots, and
+  `{owner}` and `{repo}` would be refused as unknown ones.

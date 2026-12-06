@@ -52,6 +52,8 @@ type Command struct {
 type Script struct {
 	Commands   []Command
 	Unreadable string
+	// LoopNames are the names for loops assign to.
+	LoopNames []string
 }
 
 // Parse reads src as POSIX sh, with bash's [[ … ]], |&, &>, <<<, $'…' and
@@ -302,10 +304,12 @@ func (p *parser) forLoop(depth int) {
 		p.fail("arithmetic")
 		return
 	}
-	if _, plain, ok := p.word(depth); !ok || !plain {
+	name, plain, ok := p.word(depth)
+	if !ok || !plain {
 		p.fail("a for loop without a name")
 		return
 	}
+	p.out.LoopNames = append(p.out.LoopNames, name.Text)
 	p.blanks()
 	if !p.peek("in") || (len(p.src) > p.pos+2 && !isBreak(p.src[p.pos+2])) {
 		return

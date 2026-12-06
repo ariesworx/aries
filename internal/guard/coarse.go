@@ -17,7 +17,8 @@ import "strings"
 // the command; one with refs as a push whose last refspec, or its
 // destination after `:`, is the ref; one with config as `git -c KEY`; a
 // path: rule as Edit(path), which Claude Code also applies to the Write
-// tool. Each rule appears once, in order.
+// tool. A rule of gh api alone is ghAPICoarse, since the guard lets
+// some gh api calls through it. Each rule appears once, in order.
 func Coarse(p *Policy) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -45,6 +46,9 @@ func coarseRule(r Rule) []string {
 		return out
 	}
 	words := strings.Join(r.Words, " ")
+	if ghAPIRule(r) {
+		return append(out, ghAPICoarse...)
+	}
 	if len(r.Flags)+len(r.Refs)+len(r.Config) == 0 {
 		return append(out, "Bash("+words+" *)")
 	}
@@ -64,6 +68,48 @@ func coarseRule(r Rule) []string {
 		out = append(out, "Bash("+words+" -c "+key+"*)", "Bash("+words+" * -c "+key+"*)")
 	}
 	return out
+}
+
+// ghAPICoarse is a gh api rule's coarse copy. The guard lets through a
+// gh api call that reads a pull request, its checks or its runs
+// (ghapi.go), so Bash(gh api *) would deny what it allows; Claude Code's
+// rules cannot say "every endpoint but these", so the copy denies every
+// form that can write, and the forms the guard never allows: an option
+// first, graphql, a method, a field (which makes a post), a header, a
+// body from a file, another host, and -i, which could hide -X after it
+// (-iX). Claude Code matches the command's text before the shell expands
+// it, so the copy also denies what could become an option once expanded
+// or unquoted: a $ or a backquote, a brace list or range (a comma, ..),
+// a glob (? or [) or a quote in a word after the first, a double quote,
+// a backslash, a first word that opens with a quote and a dash, a tab,
+// which separates words as a space does, and spellings of gh and api
+// that no rule above names: a backslash right after gh or api (a
+// backslash before a newline joins the lines), two spaces after gh,
+// and a tab after alias. An unescaped newline needs no rule: Claude Code
+// splits a command at one, and inside quotes it is no separator. The
+// copy covers these forms, not every one: the guard is the exact check,
+// and a hook that fails closed is ar-fpg7aoum's.
+// The reads docs/agents.md gives use none of these; a bare * glob in a
+// later word, which could match a file named like an option, is the one
+// form Claude Code's * cannot name, and the guard's to deny. So where
+// this copy is in force, opening a pull request through gh api is
+// denied too, though the guard reads it: the copy holds alone when the
+// hook's aries is missing, and auto mode grants an ask.
+var ghAPICoarse = []string{
+	"Bash(gh api -*)", "Bash(gh api graphql*)",
+	"Bash(gh api * -X*)", "Bash(gh api * --method*)",
+	"Bash(gh api * -f*)", "Bash(gh api * -F*)",
+	"Bash(gh api * --field*)", "Bash(gh api * --raw-field*)",
+	"Bash(gh api * -H*)", "Bash(gh api * --header*)",
+	"Bash(gh api * --input*)", "Bash(gh api * --hostname*)",
+	"Bash(gh api * -i*)", "Bash(gh api * --include*)",
+	"Bash(gh api *$*)", "Bash(gh api *`*)",
+	"Bash(gh api *,*)", "Bash(gh api *..*)",
+	"Bash(gh api * *?*)", "Bash(gh api * *[*)",
+	"Bash(gh api * *'*)", `Bash(gh api *"*)`, `Bash(gh api *\*)`,
+	"Bash(gh api '-*)", "Bash(gh api ''*)",
+	"Bash(gh api *\t*)", "Bash(gh api\t*)", "Bash(gh\t*)",
+	`Bash(gh \*)`, `Bash(gh\*)`, `Bash(gh api\*)`, "Bash(gh  *)", "Bash(gh alias\t*)",
 }
 
 // Allowed is the policy's allow list as Claude Code's rules, for the
