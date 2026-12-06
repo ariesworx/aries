@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,9 +33,12 @@ type BlockedError struct {
 	Blockers []IssueID
 	More     int
 	Via      IssueID
-	// all is every unclosed blocker of Via, or of ID, in id order: what
-	// a forced start records it overrode.
-	all []IssueID
+	// held maps ID and each unclosed ancestor that has unclosed blockers
+	// to all of them, in id order, and deferred lists ID and each
+	// ancestor deferred, nearest first: what a forced start records it
+	// overrode, every level and not only the nearest.
+	held     map[IssueID][]IssueID
+	deferred []IssueID
 	// Deferred is set when ID, or DeferredVia, its nearest deferred
 	// ancestor, is deferred: by status, or until Until, which is zero
 	// for a deferral by status.
@@ -123,8 +127,7 @@ func (e *ForceError) Unwrap() error { return ErrForbidden }
 // ForceStartIssue is [Store.StartIssue] for a person at their own
 // terminal: it takes issue id even when an open blocker or a deferral
 // holds it back, and records in the start's event what it overrode
-// (blockers_overridden with every blocker and blockers_via, the
-// ancestor they are of; deferral_overridden and deferral_via). A gate
+// (blockers_overridden, deferrals_overridden; see overrides). A gate
 // still holds it. It
 // refuses an empty id with ErrInvalid, and any actor that is not a
 // person in the session cli with a [*ForceError], whatever the issue.
@@ -154,9 +157,10 @@ func (w *wtx) mayForce(id IssueID) error {
 }
 
 // startHolds returns what holds issue id back from a start at now, by
-// ready's rule (blockedCTE), or nil when nothing does: the unclosed
-// blockers of id or of its nearest unclosed ancestor that has any, and
-// the deferral of id or of its nearest deferred ancestor.
+// ready's rule (blockedCTE), or nil when nothing does. A refusal names
+// the unclosed blockers of id or of its nearest unclosed ancestor that
+// has any, and the deferral of id or of its nearest deferred ancestor;
+// a forced start records those of every level (overrides).
 func startHolds(ctx context.Context, q querier, id IssueID, now time.Time) (*BlockedError, error) {
 	rows, err := q.QueryContext(ctx, `WITH RECURSIVE
 anc (id, parent_id, status, defer_until, depth) AS (
@@ -184,20 +188,31 @@ ORDER BY a.depth, t.id`, string(id))
 		if err := rows.Scan(&at, &status, &deferUntil, &target); err != nil {
 			return nil, fmt.Errorf("blockers of %s: %w", id, err)
 		}
-		if !e.Deferred && (status == StatusDeferred || deferUntil.Valid && deferUntil.Time.After(now)) {
-			e.Deferred = true
-			if at != id {
-				e.DeferredVia = at
-			}
-			if deferUntil.Valid && deferUntil.Time.After(now) {
-				e.Until = deferUntil.Time.UTC()
+		// An ancestor has a row for each of its blockers, and one when it
+		// has none: its deferral is noted once.
+		if (status == StatusDeferred || deferUntil.Valid && deferUntil.Time.After(now)) && !slices.Contains(e.deferred, at) {
+			e.deferred = append(e.deferred, at)
+			if !e.Deferred {
+				e.Deferred = true
+				if at != id {
+					e.DeferredVia = at
+				}
+				if deferUntil.Valid && deferUntil.Time.After(now) {
+					e.Until = deferUntil.Time.UTC()
+				}
 			}
 		}
-		if !target.Valid || blockersAt != "" && blockersAt != at {
+		if !target.Valid {
+			continue
+		}
+		if e.held == nil {
+			e.held = map[IssueID][]IssueID{}
+		}
+		e.held[at] = append(e.held[at], IssueID(target.String))
+		if blockersAt != "" && blockersAt != at {
 			continue
 		}
 		blockersAt = at
-		e.all = append(e.all, IssueID(target.String))
 		if len(e.Blockers) < MaxNamedBlockers {
 			e.Blockers = append(e.Blockers, IssueID(target.String))
 		} else {
@@ -217,25 +232,22 @@ ORDER BY a.depth, t.id`, string(id))
 }
 
 // overrides is what a forced start records in its event of the holds it
-// overrode, or nil when nothing held the issue: every blocker, not only
-// those a refusal names, the ancestor they are of, and the deferral and
-// the ancestor deferred.
+// overrode, or nil when nothing held the issue, at every level and not
+// only the nearest a refusal names: blockers_overridden maps the issue
+// and each ancestor with unclosed blockers to all of them, and
+// deferrals_overridden lists the issue and each ancestor deferred,
+// nearest first. Each level's blockers are bounded by deps_per_issue,
+// and the levels by the depth of the tree.
 func (e *BlockedError) overrides() map[string]any {
 	if e == nil {
 		return nil
 	}
 	m := map[string]any{}
-	if len(e.all) > 0 {
-		m["blockers_overridden"] = e.all
-		if e.Via != "" {
-			m["blockers_via"] = e.Via
-		}
+	if len(e.held) > 0 {
+		m["blockers_overridden"] = e.held
 	}
-	if e.Deferred {
-		m["deferral_overridden"] = true
-		if e.DeferredVia != "" {
-			m["deferral_via"] = e.DeferredVia
-		}
+	if len(e.deferred) > 0 {
+		m["deferrals_overridden"] = e.deferred
 	}
 	return m
 }

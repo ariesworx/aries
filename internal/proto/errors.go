@@ -127,8 +127,8 @@ const (
 	// FixBlocked: invalid, a start by id of an issue an open blocker or
 	// a deferral holds back; the fix names the blockers.
 	FixBlocked = "start what is ready"
-	// FixForce: forbidden, a forced start from an agent's session, or by
-	// a principal that is not a person.
+	// FixForce: forbidden, a forced start from a session other than
+	// cli, or by a principal whose kind is not a person's.
 	FixForce = "ask a person to start it"
 	// FixGateAdd: invalid, an issue is made a gate only by gate add.
 	FixGateAdd = "add a gate with"

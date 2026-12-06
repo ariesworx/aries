@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -180,20 +181,18 @@ func TestForceStart(t *testing.T) {
 		return a
 	}
 	for _, tc := range []struct {
-		name  string
-		actor Actor
-		in    NewIssue
-		block bool
-		want  map[string]any // the event's overrides; nil when refused
+		name    string
+		actor   Actor
+		in      NewIssue
+		block   bool
+		refused bool
 	}{
-		{"a person at their own terminal, blocked", bobCLI, NewIssue{}, true,
-			map[string]any{"blockers_overridden": []any{string(blocker.ID)}}},
-		{"a person at their own terminal, deferred", as(bobCLI, KindPerson), NewIssue{DeferUntil: &later}, false,
-			map[string]any{"deferral_overridden": true}},
-		{"a person at their own terminal, nothing holding it", bobCLI, NewIssue{}, false, map[string]any{}},
-		{"an agent's session", bob, NewIssue{}, true, nil},
-		{"an agent principal sending the session cli", as(bobCLI, KindAgent), NewIssue{}, true, nil},
-		{"a service principal sending the session cli", as(bobCLI, KindService), NewIssue{}, true, nil},
+		{"a person at their own terminal, blocked", bobCLI, NewIssue{}, true, false},
+		{"a person at their own terminal, deferred", as(bobCLI, KindPerson), NewIssue{DeferUntil: &later}, false, false},
+		{"a person at their own terminal, nothing holding it", bobCLI, NewIssue{}, false, false},
+		{"an agent's session", bob, NewIssue{}, true, true},
+		{"an agent principal sending the session cli", as(bobCLI, KindAgent), NewIssue{}, true, true},
+		{"a service principal sending the session cli", as(bobCLI, KindService), NewIssue{}, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.in.Title = tc.name
@@ -204,7 +203,7 @@ func TestForceStart(t *testing.T) {
 				}
 			}
 			got, _, err := s.ForceStartIssue(ctx, tc.actor, id, 0, false)
-			if tc.want == nil {
+			if tc.refused {
 				fe, ok := errors.AsType[*ForceError](err)
 				if !ok || !errors.Is(err, ErrForbidden) || fe.ID != id || fe.Actor != tc.actor.Principal || fe.Kind != tc.actor.Kind {
 					t.Fatalf("ForceStartIssue by %+v = %v, want a ForceError wrapping ErrForbidden", tc.actor, err)
@@ -225,10 +224,18 @@ func TestForceStart(t *testing.T) {
 			if err := json.Unmarshal(evs[len(evs)-1].After, &after); err != nil {
 				t.Fatal(err)
 			}
-			for _, k := range []string{"blockers_overridden", "blockers_via", "deferral_overridden", "deferral_via"} {
-				if fmt.Sprint(after[k]) != fmt.Sprint(tc.want[k]) {
-					t.Errorf("the start's event has %s = %v, want %v", k, after[k], tc.want[k])
-				}
+			// The event's overrides: the issue's own blocker, its own
+			// deferral, or neither.
+			var want, rec [2]any
+			if tc.block {
+				want[0] = map[string]any{string(id): []any{string(blocker.ID)}}
+			}
+			if tc.in.DeferUntil != nil {
+				want[1] = []any{string(id)}
+			}
+			rec[0], rec[1] = after["blockers_overridden"], after["deferrals_overridden"]
+			if !reflect.DeepEqual(rec, want) {
+				t.Errorf("the start's event has blockers_overridden, deferrals_overridden = %v, want %v", rec, want)
 			}
 		})
 	}
@@ -264,24 +271,40 @@ func TestStartBlockedNamesSome(t *testing.T) {
 	}
 }
 
-// A forced start records every blocker it overrode, not only those a
-// refusal names, and the ancestor they and the deferral are of.
+// A forced start records every hold it overrode, at every level and
+// not only the nearest a refusal names: the blockers of the issue and of
+// its parent, all of them past the five a refusal names, and both
+// deferrals.
 func TestForceStartRecordsEveryHold(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	later := time.Now().UTC().Add(time.Hour)
+	blocker := func(title string) string {
+		t.Helper()
+		return string(mustCreate(t, s, NewIssue{Title: title}).ID)
+	}
 	epic := mustCreate(t, s, NewIssue{Title: "epic", Type: TypeEpic, DeferUntil: &later})
-	var all []any
+	var ofEpic []any
 	for i := range MaxNamedBlockers + 2 {
-		b := mustCreate(t, s, NewIssue{Title: fmt.Sprintf("blocker %d", i)})
-		if err := s.AddDep(ctx, alice, epic.ID, b.ID, DepBlocks, ""); err != nil {
+		b := blocker(fmt.Sprintf("epic's blocker %d", i))
+		if err := s.AddDep(ctx, alice, epic.ID, IssueID(b), DepBlocks, ""); err != nil {
 			t.Fatal(err)
 		}
-		all = append(all, string(b.ID))
+		ofEpic = append(ofEpic, b)
 	}
-	slices.SortFunc(all, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
-	child := mustCreate(t, s, NewIssue{Title: "child", ParentID: epic.ID})
+	slices.SortFunc(ofEpic, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	child := mustCreate(t, s, NewIssue{Title: "child", ParentID: epic.ID, Status: StatusDeferred})
+	own := blocker("child's blocker")
+	if err := s.AddDep(ctx, alice, child.ID, IssueID(own), DepBlocks, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// The refusal names the nearest level alone.
+	be := blockedErr(func() error { _, _, err := s.StartIssue(ctx, bob, child.ID, 0, false); return err }())
+	if be == nil || !slices.Equal(be.Blockers, []IssueID{IssueID(own)}) || be.Via != "" || !be.Deferred || be.DeferredVia != "" {
+		t.Fatalf("StartIssue(child) = %+v, want the child's own blocker and deferral named", be)
+	}
 	if _, _, err := s.ForceStartIssue(ctx, bobCLI, child.ID, 0, false); err != nil {
 		t.Fatal(err)
 	}
@@ -289,17 +312,14 @@ func TestForceStartRecordsEveryHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var after struct {
-		Blockers []any  `json:"blockers_overridden"`
-		Via      string `json:"blockers_via"`
-		Deferral bool   `json:"deferral_overridden"`
-		DefVia   string `json:"deferral_via"`
-	}
+	var after map[string]any
 	if err := json.Unmarshal(evs[len(evs)-1].After, &after); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(after.Blockers, all) || after.Via != string(epic.ID) || !after.Deferral || after.DefVia != string(epic.ID) {
-		t.Errorf("the forced start recorded %+v; want all %d blockers %v via %s, and the deferral via %s",
-			after, len(all), all, epic.ID, epic.ID)
+	wantBlockers := map[string]any{string(child.ID): []any{own}, string(epic.ID): ofEpic}
+	wantDeferrals := []any{string(child.ID), string(epic.ID)}
+	if !reflect.DeepEqual(after["blockers_overridden"], wantBlockers) || !reflect.DeepEqual(after["deferrals_overridden"], wantDeferrals) {
+		t.Errorf("the forced start recorded blockers %v and deferrals %v\nwant blockers %v and deferrals %v",
+			after["blockers_overridden"], after["deferrals_overridden"], wantBlockers, wantDeferrals)
 	}
 }
