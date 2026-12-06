@@ -779,17 +779,25 @@ change to this section.
 - **Give workers a principal of their own.** Every session started
   from one cloud environment signs in with the key that environment
   holds, so a coordinator and its workers on one environment are one
-  principal to the server, and the server cannot tell their acts
-  apart. Make two principals of kind `agent` owned by the person
-  ([Give an agent its own identity](#give-an-agent-its-own-identity)),
-  for example `alice-cloud` for coordinators and `alice-cloud-worker`
-  for workers, each with its own key and an end (`aries admin key add
-  … --expires 2160h`). Then make two cloud environments with the same
-  setup script, one holding each key, and start workers on the
-  workers' environment alone. The setup script writes the key from an
-  environment variable to a 0600 file and points `ARIES_KEY_FILE` at
-  it. An environment's variables are stored in plain text in its
-  settings, so give that key nothing else and an end. Neither
+  principal to the server: the same rights, told apart only by the
+  session id each sends, which the server does not check, so a worker
+  may take over its coordinator's claims. Make two principals of kind
+  `agent` owned by the person, for example `alice-cloud` for
+  coordinators and `alice-cloud-worker` for workers, each with a key
+  of its own that has an end:
+
+  ```sh
+  aries admin principal add alice-cloud-worker --kind agent --owner alice
+  aries admin key add alice-cloud-worker worker.pub --expires 90d
+  ```
+
+  Then make two cloud environments with the same setup script, one
+  holding each key, and start workers on the workers' environment
+  alone. The setup script writes the key from an environment variable
+  to a 0600 file and points `ARIES_KEY_FILE` at it
+  ([Give an agent its own identity](#give-an-agent-its-own-identity)).
+  An environment's variables are stored in plain text in its settings,
+  so give that principal no more than the workers need. Neither
   principal reports `landed`: an agent passes no ci gate, so the
   workflow's `ci` names a CI service or the person, whose own machine
   lands each merge with `aries land` or a scheduled pull
