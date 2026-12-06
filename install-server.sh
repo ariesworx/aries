@@ -628,10 +628,20 @@ put() {
 		die "$1 exists and differs from docs/server.md's; nothing in it was changed" \
 			"make it the guide's (the + lines above), or move it aside, and run this again"
 	fi
-	changes=$((changes + 1))
 	wrote=1
-	if [ "$dry" = 1 ] && [ -n "${6:-}" ]; then
-		say "   would write $1, mode $2, owner $3:$4: $6, $(wc -l <"$tmp/new" | tr -d ' ') lines"
+	if [ -n "${6:-}" ]; then
+		install_new "$1" "$2" "$3" "$4" "$6, $(wc -l <"$tmp/new" | tr -d ' ') lines"
+	else
+		install_new "$1" "$2" "$3" "$4"
+	fi
+}
+
+# install_new PATH MODE OWNER GROUP [WHAT] writes $tmp/new to PATH, and
+# counts the change. A dry run prints the text, or WHAT in its place.
+install_new() {
+	changes=$((changes + 1))
+	if [ "$dry" = 1 ] && [ -n "${5:-}" ]; then
+		say "   would write $1, mode $2, owner $3:$4: $5"
 		return 0
 	fi
 	if [ "$dry" = 1 ]; then
@@ -1653,14 +1663,22 @@ start_ariesd() {
 	journalctl -u ariesd -n 3 --no-pager -o cat 2>/dev/null | sed 's/^/   | /' || true
 }
 
-# the_aries_yaml prints the first project's .aries.yaml, with PROJECT.
+# the_aries_yaml prints the first project's .aries.yaml, with PROJECT,
+# and fails when sshd's host key has no fingerprint to pin.
 the_aries_yaml() {
+	if [ "$ssh_on" = 1 ]; then
+		_fpr=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null | cut -d' ' -f2)
+		case $_fpr in
+		SHA256:?*) ;;
+		*) return 1 ;;
+		esac
+	fi
 	printf 'project: %s\nserver:\n' "$1"
 	[ "$https_on" = 0 ] || printf '  url: %s\n' "$(the_url)"
 	if [ "$ssh_on" = 1 ]; then
 		printf '  host: %s\n' "$(the_host)"
 		[ -z "$port" ] || [ "$port" = 22 ] || printf '  port: %s\n' "$port"
-		printf '  host_key: %s\n' "$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)"
+		printf '  host_key: %s\n' "$_fpr"
 	fi
 }
 
@@ -1670,32 +1688,24 @@ the_aries_yaml() {
 # the serial console. It is rewritten when what it says changes, such as
 # SSH turned on.
 write_aries_yaml() {
-	the_aries_yaml "$1" >"$tmp/aries.yaml" || die "cannot make $first_project" "report it at https://github.com/ariesworx/aries/issues"
-	if [ -f "$first_project" ] && [ ! -L "$first_project" ] && cmp -s "$tmp/aries.yaml" "$first_project"; then
+	the_aries_yaml "$1" >"$tmp/new" || die "cannot read the fingerprint of sshd's host key, /etc/ssh/ssh_host_ed25519_key.pub; $first_project was not written" \
+		"check that file (ssh-keygen -lf), and run this again"
+	if [ -f "$first_project" ] && [ ! -L "$first_project" ] && cmp -s "$tmp/new" "$first_project"; then
 		ok "$first_project"
 		meta "$first_project" 644 root root
 		return 0
 	fi
-	changes=$((changes + 1))
-	if [ "$dry" = 1 ]; then
-		say "   would write $first_project, mode 644, owner root:root, with the text above"
-		return 0
-	fi
-	say "   write $first_project, mode 644, owner root:root"
-	pending=/etc/aries/.first-project.aries.yaml.install-server
-	install -o root -g root -m 0644 "$tmp/aries.yaml" "$pending" || die "cannot write $first_project" "read the error above"
-	mv -f "$pending" "$first_project" || die "cannot write $first_project" "read the error above"
-	pending=
+	install_new "$first_project" 644 root root "the text below"
 }
 
 connect() {
 	step 14 'Connect a repository'
 	if [ -e "$config" ]; then _project=$(setting project); else _project='<made by step 5>'; fi
-	say "   Commit this as .aries.yaml in the project's repository:"
-	say
-	the_aries_yaml "$_project"
-	say
 	write_aries_yaml "$_project"
+	say "   Commit this as .aries.yaml in the project's repository (it is $first_project):"
+	say
+	cat "$tmp/new"
+	say
 	if [ "$https_on" = 1 ] && [ "$tls" = files ]; then
 		say "   If machines do not trust the certificate's CA, add server.ca: the CA's certificate in PEM (docs/cli.md)."
 	fi

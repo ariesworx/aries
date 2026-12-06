@@ -25,10 +25,12 @@ func TestAdminServerUsage(t *testing.T) {
 	}{
 		{"no project", []string{"admin", "--server", "https://aries.example.com", "project", "list"}, "--server needs --project"},
 		{"a project by name", []string{"admin", "--server", "https://aries.example.com", "--project", "acme", "project", "list"}, "--project must be the project's lowercase UUID"},
-		{"a URL not https", []string{"admin", "--server", "http://aries.example.com", "--project", id, "project", "list"}, "server.url"},
-		{"no URL", []string{"admin", "project", "list", "--project", id, "--server"}, "--server needs a value"},
+		{"a URL not https", []string{"admin", "--server", "http://aries.example.com", "--project", id, "project", "list"}, "--server http://aries.example.com"},
+		{"no URL", []string{"admin", "--project", id, "--server"}, "--server needs a value"},
 		{"twice", []string{"admin", "--server", "https://a.example.com", "--server=https://b.example.com", "--project", id, "project", "list"}, "--server is given twice"},
-		{"two projects", []string{"admin", "--server", "https://a.example.com", "--project", id, "member", "list", "--project", id}, "--project is given twice"},
+		{"two projects", []string{"admin", "--server", "https://a.example.com", "--project", id, "--project", id, "member", "list"}, "--project is given twice"},
+		// After the group's word, a flag is the group's, which has no --server.
+		{"a server after the group", []string{"admin", "project", "list", "--server", "https://aries.example.com"}, "-server"},
 		{"a CA without a server", []string{"admin", "--ca", "ca.pem", "project", "list"}, "--ca is for --server"},
 		{"a CA not there", []string{"admin", "--server", "https://aries.example.com", "--project", id, "--ca", "missing.pem", "project", "list"}, "cannot read --ca missing.pem"},
 		{"a CA that is a key", []string{"admin", "--server", "https://aries.example.com", "--project", id, "--ca", "ca.pem", "project", "list"}, "--ca ca.pem holds a private key"},
@@ -64,9 +66,17 @@ func TestAdminServerArgs(t *testing.T) {
 	}{
 		{"none", []string{"member", "add", "bob", "--project", "acme"}, []string{"member", "add", "bob", "--project", "acme"}, ""},
 		{"before the group", []string{"--server", "https://aries.example.com", "--project", id, "member", "add", "bob"}, []string{"member", "add", "bob"}, "https://aries.example.com"},
-		{"after it, inline", []string{"member", "add", "bob", "--server=https://aries.example.com", "-project=" + id}, []string{"member", "add", "bob"}, "https://aries.example.com"},
-		{"after --", []string{"--server", "https://aries.example.com", "--project", id, "memory", "set", "k", "--", "--project", "x"},
-			[]string{"memory", "set", "k", "--", "--project", "x"}, "https://aries.example.com"},
+		{"inline", []string{"--server=https://aries.example.com", "-project=" + id, "member", "add", "bob"}, []string{"member", "add", "bob"}, "https://aries.example.com"},
+		// The group's own --project, after its word, is the group's: the
+		// project a principal joins, which need not be the connection's.
+		{"the group's project", []string{"--server", "https://aries.example.com", "--project", id, "principal", "add", "bob", "--project", "first"},
+			[]string{"principal", "add", "bob", "--project", "first"}, "https://aries.example.com"},
+		// After the group's word, --server is the group's too, which
+		// refuses it.
+		{"after the group", []string{"member", "add", "bob", "--server", "https://aries.example.com", "--project", id},
+			[]string{"member", "add", "bob", "--server", "https://aries.example.com", "--project", id}, ""},
+		{"flags of the group before its word", []string{"--server", "https://aries.example.com", "--role", "admin", "--project", id, "member", "add", "bob"},
+			[]string{"--role", "admin", "member", "add", "bob"}, "https://aries.example.com"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

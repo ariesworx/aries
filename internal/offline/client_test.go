@@ -323,3 +323,33 @@ func TestWhoseSignedIn(t *testing.T) {
 		t.Errorf("Whose with alice's sign-in ended = %q, want what the keys say", who)
 	}
 }
+
+// A Client given a Config keeps what it keeps for that config's server
+// and project, never for the .aries.yaml of the directory it runs in:
+// `aries admin --server` run inside another project's checkout.
+func TestClientConfigOverridesDir(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	c := r.newClient(t, nil)
+	inRepo, _, err := c.Local()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "00000000-0000-4000-8000-0000000000b2"
+	cfg, err := client.ServerConfig("https://aries.example.com", other, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Config = cfg
+	l, got, err := c.Local()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != cfg {
+		t.Errorf("Local returned the config %+v, want the one given", got)
+	}
+	if l.project != other || l.server == inRepo.server || l.dir == inRepo.dir || filepath.Dir(l.dir) != filepath.Dir(inRepo.dir) {
+		t.Errorf("Local with a Config is project %s, server %s, in %s; want project %s, another server than %s, beside %s",
+			l.project, l.server, l.dir, other, inRepo.server, inRepo.dir)
+	}
+}

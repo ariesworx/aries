@@ -51,6 +51,14 @@ func TestAdminServer(t *testing.T) {
 	if config != want {
 		t.Fatalf("project add over --server printed\n%s\nwant\n%s", config, want)
 	}
+	// The group's own --project, after its word, is the group's: the
+	// installer's "Add someone" line, given --server.
+	if got := d.ok(append(server, "principal", "add", "carol", "--project", "web")...); got != "principal carol added, a member of project web\n" {
+		t.Errorf("principal add --project web over --server for the first project: %q", got)
+	}
+	if got := d.ok(append(server, "principal", "add", "erin")...); got != "principal erin added, a member of project first\n" {
+		t.Errorf("principal add over --server, with no --project of its own: %q", got)
+	}
 	// The printed config connects.
 	inWeb := d.in(config)
 	if got := inWeb.ok("admin", "member", "add", "alice"); got != "alice added to project web as member\n" {

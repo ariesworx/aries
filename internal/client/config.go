@@ -392,19 +392,36 @@ func ParseConfig(b []byte) (*Config, error) {
 // would be without `key:` ([Offered]), and has no Root: no repository
 // holds it.
 func ServerConfig(url, project, ca string) (*Config, error) {
-	switch {
-	case url == "":
-		return nil, errors.New("--server needs the server's https:// URL")
-	case !uuidRE.MatchString(project):
-		return nil, errors.New("--project must be the project's lowercase UUID with --server: the server takes a connection for a project by its id")
-	case ca != "" && !strings.HasPrefix(strings.TrimSpace(ca), "-----BEGIN"):
-		return nil, errors.New("server.ca is not a CA's certificate in PEM")
+	bad := func(fix, msg string) error { return proto.Errf(proto.CodeInvalid, fix, msg) }
+	const giveCA = "give --ca the file of the server's CA certificate, in PEM; ask the server's operator for it"
+	if url == "" {
+		return nil, bad("give --server the URL clients use, such as https://aries.example.com", "--server needs the server's https:// URL")
+	}
+	u, err := keyproof.NormalizeURL(url)
+	if err != nil {
+		return nil, bad("give --server the URL clients use, such as https://aries.example.com", fmt.Sprintf("--server %s: %v", url, err))
+	}
+	if !uuidRE.MatchString(project) {
+		return nil, bad("give --project the project's UUID: `aries admin project list` shows it, and the installer writes the first project's to /etc/aries/first-project.aries.yaml",
+			"--project must be the project's lowercase UUID with --server: the server takes a connection for a project by its id")
+	}
+	if ca != "" {
+		// What comes before the first block is left out, such as the
+		// text `openssl x509 -text` prints above it.
+		i := strings.Index(ca, "-----BEGIN")
+		if i < 0 {
+			return nil, bad(giveCA, "--ca holds no certificate in PEM")
+		}
+		ca = ca[i:]
+		if _, err := parseCerts([]byte(ca)); err != nil {
+			return nil, bad(giveCA, "--ca holds no CA certificate in PEM that parses")
+		}
 	}
 	c := &Config{Project: project}
-	c.Server.URL, c.Server.CA = url, ca
+	c.Server.URL, c.Server.CA = u, ca
 	c.Server.Port, c.Server.User = 22, "aries"
 	if err := c.validate(); err != nil {
-		return nil, err
+		return nil, bad("check --server, --project and --ca", err.Error())
 	}
 	return c, nil
 }

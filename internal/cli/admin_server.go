@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/client"
@@ -21,12 +22,13 @@ const maxCAFile = 64 << 10
 const adminServerUsage = "admin --server URL --project UUID [--ca FILE] GROUP ..."
 
 // adminServer takes --server URL, --project UUID and --ca FILE out of
-// an admin command's arguments, wherever they are before a "--", and,
-// when --server is there, sets the runner to connect to that server for
-// that project instead of the one .aries.yaml names: for a new
-// server's first admin, before any repository has a .aries.yaml. The
-// project is the handshake's, so it must be the UUID, and it is what
-// every command acts on; --project is not passed on to the group.
+// an admin command's arguments before the group's word, and, when
+// --server is there, sets the runner to connect to that server for that
+// project instead of the one .aries.yaml names: for a new server's
+// first admin, before any repository has a .aries.yaml. The project is
+// the handshake's, so it must be the UUID, and it is what a command
+// acts on unless the group's own --project, after the group's word,
+// names another. Flags after the group's word are the group's alone.
 // Without --server the arguments are returned as they were, --project
 // with them, and --ca is refused.
 //
@@ -42,7 +44,7 @@ func (r *runner) adminServer(args []string) ([]string, error) {
 	refuse := func(format string, a ...any) error { return usagef(adminServerUsage, format, a...) }
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a == "--" {
+		if a == "--" || slices.Contains(adminGroups, a) {
 			rest = append(rest, args[i:]...)
 			break
 		}
@@ -94,7 +96,7 @@ func (r *runner) adminServer(args []string) ([]string, error) {
 	}
 	cfg, err := client.ServerConfig(url, project, pem)
 	if err != nil {
-		return nil, proto.Errf(proto.CodeInvalid, "usage: aries "+adminServerUsage, err.Error())
+		return nil, err
 	}
 	r.server = cfg
 	return rest, nil
