@@ -411,6 +411,14 @@ window's in `digest`.
   once they close. Plan an epic as children made with `parent`, ordered
   among themselves with `dep`; no `dep` from the epic to its children is
   needed, and one is refused ([Parents and their children](concepts.md#parents-and-their-children)).
+- **A blocked issue is not started.** `start` with an `id` refuses an
+  issue that an open blocker or a deferral holds back, its own or a
+  parent's, naming the blockers, and the agent is told to pick other
+  work or tell the user: work built on an unmerged blocker may have to be
+  redone. An issue already in progress is left alone. Only a person
+  starts a held issue anyway, with `aries start ID --force` at their own
+  terminal; the `start` tool has no such argument, and `--force` from an
+  agent's session is refused ([Dependencies](concepts.md#dependencies-ready-and-blocked)).
 - **Agents propose, people resolve conflicts.** See [Conflicts](#conflicts).
 - **Agents hold work back; people let it go.** See [Gates](#gates).
 - **Dates.** `create` and `update` take `defer_until` (not ready before)

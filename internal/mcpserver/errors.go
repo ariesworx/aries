@@ -95,6 +95,11 @@ func explain(err error) toolErr {
 	return e
 }
 
+// blockedStep is the agent's next step when start refuses an issue an
+// open blocker or a deferral holds back, or a forced start: starting it
+// anyway is a person's act, and the agent has no force.
+const blockedStep = "this issue waits for the open blockers or the deferral named above, and work built on an unmerged blocker may have to be redone: do not start it or work around it; pick other work with ready, or tell the user it waits for them (a person may start it anyway from their own terminal)"
+
 // signInFix is the agent's next step when the user's sign-in at the
 // server has ended: the person signs in again, at a terminal.
 const signInFix = "the user's sign-in at the server has ended: tell the user to run `aries login` in a terminal; never run it yourself, since signing in is the person's act"
@@ -163,6 +168,8 @@ func nextStep(pe *proto.Error) string {
 			return "call forget on memories that no longer hold, or tell the user" + personFix(pe)
 		case strings.HasPrefix(pe.Fix, proto.FixGate):
 			return "a gate holds this until a person passes it: do not work around it; pick other work with ready, or tell the user it waits for the approvers named above"
+		case strings.HasPrefix(pe.Fix, proto.FixBlocked):
+			return blockedStep
 		case strings.HasPrefix(pe.Fix, proto.FixGateAdd):
 			return "call gate with action add to hold an issue back; create and update do not make gates"
 		}
@@ -184,6 +191,9 @@ func nextStep(pe *proto.Error) string {
 		}
 		if strings.HasPrefix(pe.Fix, proto.FixGate) {
 			return "passing a gate is a person's act at their own terminal: tell the user it waits for the approvers named above; never run aries gate yourself"
+		}
+		if strings.HasPrefix(pe.Fix, proto.FixForce) {
+			return blockedStep
 		}
 		if strings.HasPrefix(pe.Fix, proto.FixAsk) {
 			return "someone else holds this issue: do not change it; leave a comment, pick other work with start, or tell the user"

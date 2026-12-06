@@ -124,6 +124,12 @@ const (
 	// change is a gate's approvers' or a person's to make; the fix names
 	// who.
 	FixGate = "wait for"
+	// FixBlocked: invalid, a start by id of an issue an open blocker or
+	// a deferral holds back; the fix names the blockers.
+	FixBlocked = "start what is ready"
+	// FixForce: forbidden, a forced start from an agent's session, or by
+	// a principal that is not a person.
+	FixForce = "ask a person to start it"
 	// FixGateAdd: invalid, an issue is made a gate only by gate add.
 	FixGateAdd = "add a gate with"
 	// FixLand: acceptance, a check the issue's workflow requires has not

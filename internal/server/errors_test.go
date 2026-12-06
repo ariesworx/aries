@@ -64,6 +64,9 @@ func TestFixPhrases(t *testing.T) {
 	items := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "items", Acceptance: "- [ ] one\n- [ ] two"})
 	gated := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "gated"})
 	gate := mustCall[proto.Gate](t, s, alice, proto.OpGateAdd, proto.GateAddArgs{Blocks: gated.ID, Approvers: []string{"carol"}})
+	blocker := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "blocker"})
+	waiting := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "waiting"})
+	mustCall[proto.Empty](t, s, alice, proto.OpDepAdd, proto.DepArgs{From: waiting.ID, To: blocker.ID})
 	// idle has one issue, which alice holds, so nothing else is ready.
 	idle := newServer(t)
 	only := mustCall[proto.WriteResult](t, idle, alice, proto.OpCreate, proto.CreateArgs{Title: "only"})
@@ -113,6 +116,8 @@ func TestFixPhrases(t *testing.T) {
 		{"held by another principal", s, bob, proto.OpUpdate, proto.UpdateArgs{ID: held.ID, Rev: heldRev, Title: &title},
 			proto.CodeForbidden, proto.FixAsk},
 		{"behind a gate", s, bob, proto.OpStart, proto.StartArgs{ID: gated.ID}, proto.CodeInvalid, proto.FixGate},
+		{"behind an open blocker", s, bob, proto.OpStart, proto.StartArgs{ID: waiting.ID}, proto.CodeInvalid, proto.FixBlocked},
+		{"forced from an agent's session", s, bob, proto.OpStart, proto.StartArgs{ID: waiting.ID, Force: true}, proto.CodeForbidden, proto.FixForce},
 		{"a gate closed", s, bob, proto.OpClose, proto.CloseArgs{ID: gate.ID}, proto.CodeInvalid, proto.FixGate},
 		{"a gate passed by someone else", s, bob, proto.OpGatePass, proto.GateArgs{ID: gate.ID}, proto.CodeForbidden, proto.FixGate},
 		{"an issue made a gate", s, bob, proto.OpCreate, proto.CreateArgs{Title: "x", Type: "gate"}, proto.CodeInvalid, proto.FixGateAdd},

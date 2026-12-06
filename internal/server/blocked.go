@@ -1,0 +1,76 @@
+package server
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/store"
+)
+
+// forceProto is the first protocol whose clients can send start's force.
+const forceProto = 13
+
+// clientProtoKey is the context key of the protocol the request's client
+// speaks.
+type clientProtoKey struct{}
+
+// withClientProto returns ctx carrying p, the protocol the connection's
+// client said hello in.
+func withClientProto(ctx context.Context, p int) context.Context {
+	return context.WithValue(ctx, clientProtoKey{}, p)
+}
+
+// clientProto is the protocol the request's client speaks, or
+// proto.Proto when ctx does not say, as for Server.Dispatch, whose
+// caller is this build.
+func clientProto(ctx context.Context) int {
+	if p, ok := ctx.Value(clientProtoKey{}).(int); ok && p > 0 {
+		return p
+	}
+	return proto.Proto
+}
+
+// blockedErr refuses the start of an issue an open blocker or a deferral
+// holds back, naming them. Its fix offers a person `aries start --force`,
+// or, to a client too old to send force, the upgrade that brings it
+// (p is the client's protocol).
+func blockedErr(e *store.BlockedError, p int) *proto.Error {
+	waits := ""
+	if len(e.Blockers) > 0 {
+		waits = fmt.Sprintf("; %s waits for %s to close", e.ID, e.BlockerText())
+		if e.Via != "" {
+			waits = fmt.Sprintf("; %s waits for its ancestor %s's blockers, %s, to close", e.ID, e.Via, e.BlockerText())
+		}
+	}
+	if e.Deferred {
+		of := e.ID
+		if e.DeferredVia != "" {
+			of = e.DeferredVia
+		}
+		if waits == "" {
+			waits = fmt.Sprintf("; %s is deferred", of)
+		} else {
+			waits += fmt.Sprintf(", and %s is deferred", of)
+		}
+	}
+	force := fmt.Sprintf("a person who must start it anyway runs `aries start %s --force` at their own terminal", e.ID)
+	if p < forceProto {
+		force = fmt.Sprintf("a person who must start it anyway upgrades aries (`aries upgrade`) and runs `aries start %s --force` at their own terminal", e.ID)
+	}
+	return proto.Errf(proto.CodeInvalid,
+		fmt.Sprintf("%s (`aries ready`)%s; %s", proto.FixBlocked, waits, force),
+		fmt.Sprintf("%s %s", e.ID, e.Holds()))
+}
+
+// forceErr refuses a forced start that is not a person's at their own
+// terminal.
+func forceErr(e *store.ForceError) *proto.Error {
+	fix := fmt.Sprintf("%s anyway with `aries start %s --force` at their own terminal, outside an agent session; `aries ready` lists the work nothing holds", proto.FixForce, e.ID)
+	if e.Kind != "" && e.Kind != store.KindPerson {
+		return proto.Errf(proto.CodeForbidden, fix,
+			fmt.Sprintf("a blocked issue is started anyway by a person; %s is %s", e.Actor, gateKindPhrase(e.Kind)))
+	}
+	return proto.Errf(proto.CodeForbidden, fix,
+		"a blocked issue is started anyway by a person at their own terminal, and this request came from an agent's session")
+}

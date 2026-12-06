@@ -221,8 +221,8 @@ var examples = map[string][]example{
 	},
 	"start": {
 		{"Claim the top ready issue", "aries start"},
-		{"Claim one and check its branch out here", "aries start ar-a1b2c3d4 --new-branch"},
 		{"Claim it for 4 hours, in a worktree of its own", "aries start ar-a1b2c3d4 --for 4h --worktree ../login-fix"},
+		{"Start one an open blocker holds back, as a person, anyway", "aries start ar-a1b2c3d4 --force"},
 	},
 	"finish": {
 		{"Close it with a note for whoever comes next", `aries finish ar-a1b2c3d4 --reason fixed --handoff "PR open; CI green"`},
