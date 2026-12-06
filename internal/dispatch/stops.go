@@ -18,10 +18,10 @@ const (
 // the day turns, logged once as a stop; the rest are logged at each wake.
 var lasting = map[string]bool{HoldStop: true, HoldAuth: true, HoldFailures: true, HoldBudget: true}
 
-// Inputs are what Hold reads besides the state: the stop asked for, why
+// Inputs are what Hold reads besides the state: the stop asked for; why
 // the forge could not be reached in this wake ("" when it answered or
-// was not asked) and whether it refused gh's sign-in, the pause lock, the day's Opus output so far, and the
-// free slots.
+// was not asked) and whether it refused gh's sign-in; the pause lock;
+// the day's Opus output so far; and the free slots.
 type Inputs struct {
 	Stop       string
 	Forge      string

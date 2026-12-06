@@ -220,12 +220,13 @@ func tail(path string, n int64) []byte {
 // authWords are what an authentication or billing failure of the model
 // says: every later run would fail the same way. keyWords name the
 // model's key or billing alone; the rest are general, and a line that
-// names the forge's CLI or host (forgeWords) is the forge refusing gh,
-// which is no reason to stop every run.
+// names the forge's host (forgeWords) or its CLI, gh, as a word of its
+// own (namesGH) is the forge refusing gh, which is no reason to stop
+// every run.
 var (
 	keyWords   = []string{"invalid api key", "/login", "credit balance is too low", "x-api-key"}
 	authWords  = []string{"authentication", "oauth", "401", "unauthorized"}
-	forgeWords = []string{"gh auth", "gh pr", "gh api", "gh:", "github", "http 401", "bad credentials"}
+	forgeWords = []string{"github", "http 401", "bad credentials"}
 )
 
 // Classify says how a run ended from its exit code and output: Claude
@@ -274,11 +275,31 @@ func authish(s string) bool {
 		return true
 	}
 	for line := range strings.SplitSeq(s, "\n") {
-		if containsAny(line, authWords) && !containsAny(line, forgeWords) {
+		if containsAny(line, authWords) && !containsAny(line, forgeWords) && !namesGH(line) {
 			return true
 		}
 	}
 	return false
+}
+
+// namesGH reports whether line names gh, the forge's CLI, as a word of
+// its own: "gh auth login", "gh: HTTP 401", not "high:" or "through".
+func namesGH(line string) bool {
+	for i := 0; ; {
+		j := strings.Index(line[i:], "gh")
+		if j < 0 {
+			return false
+		}
+		at := i + j
+		if (at == 0 || !wordByte(line[at-1])) && (at+2 == len(line) || !wordByte(line[at+2])) {
+			return true
+		}
+		i = at + 2
+	}
+}
+
+func wordByte(c byte) bool {
+	return c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 func containsAny(s string, words []string) bool {

@@ -151,13 +151,20 @@ Checked before every start, never mid-run:
   wake), holds starts (`hold [forge]`, naming `gh auth status` when the
   forge refused gh's sign-in), counts it toward neither the CI-failure
   stop nor the auth stop, and starts again by itself at the first wake
-  in which the forge answers. Checks whose runner never ran sum to
-  `infra`, which counts toward nothing and is read again at the next
-  wake: a startup failure, a stale check, and a check cancelled before
-  it started, read from gh's `startedAt` and `completedAt` (no start,
-  or an end no later than the start). A check cancelled after it
-  started is the change's failure, as is one that failed, errored,
-  timed out or wants an action.
+  in which the forge answers. Checks that never ran sum to `infra`,
+  which counts toward nothing and is read again at the next wake: a
+  startup failure, a stale check, and a check canceled before its job
+  ran a step. A check's own times cannot tell that: GitHub starts a
+  queued job's check run at its creation and ends it seconds later.
+  So for each canceled check the dispatcher reads its job, by the run
+  and job ids in the check's link, with `gh run view RUN --json jobs`
+  through the same timeout and retries (an outage there is an outage),
+  and counts it infra when the job ran no step: one in progress, or
+  completed other than skipped. A check canceled after its job ran a
+  step (at its timeout, say), a canceled check that is not an Actions
+  job, and one that failed, errored, timed out or wants an action are
+  the change's failure. A PR whose checks never ran stays infra until a
+  person reruns them.
 - **Per run:** a wall-clock limit of 90 minutes (SIGINT, 30 seconds,
   then SIGTERM, as aries-uyip3scn measured), and with an API key,
   `--max-budget-usd`.

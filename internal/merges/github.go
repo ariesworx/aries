@@ -86,7 +86,7 @@ func (g *GH) Open(ctx context.Context) ([]PR, error) {
 // gh exits non-zero when one failed or is pending, and prints them all
 // the same; a pull request with none is an empty list.
 func (g *GH) Required(ctx context.Context, n int) ([]Check, error) {
-	out, err := g.gh(ctx, "pr", "checks", strconv.Itoa(n), "--required", "--json", "name,bucket,startedAt,completedAt")
+	out, err := g.gh(ctx, "pr", "checks", strconv.Itoa(n), "--required", "--json", "name,bucket,link")
 	var cs []Check
 	if jerr := json.Unmarshal(bytes.TrimSpace(out), &cs); jerr == nil && len(bytes.TrimSpace(out)) > 0 {
 		return cs, nil
@@ -122,7 +122,7 @@ func (g *GH) Diff(ctx context.Context, n int) ([]Change, error) {
 func Read(ctx context.Context, f Forge, pr PR) (PR, error) {
 	cs, err := f.Required(ctx, pr.Number)
 	if forge.IsUnavailable(err) {
-		return pr, err
+		return pr, fmt.Errorf("pull request %d: %w", pr.Number, err)
 	}
 	if err != nil {
 		pr.ChecksErr = err.Error()
@@ -131,7 +131,7 @@ func Read(ctx context.Context, f Forge, pr PR) (PR, error) {
 	listed := pr.Files
 	diff, err := f.Diff(ctx, pr.Number)
 	if forge.IsUnavailable(err) {
-		return pr, err
+		return pr, fmt.Errorf("pull request %d: %w", pr.Number, err)
 	}
 	if err != nil {
 		pr.FilesErr = err.Error()

@@ -476,10 +476,10 @@ func (g *GH) Open(ctx context.Context) ([]OpenPR, error) {
 			continue
 		}
 		cs, err := checks.Required(ctx, prs[i].Number)
-		switch {
-		case err == nil:
-			prs[i].Checks = requiredRollup(cs)
-		case forge.IsUnavailable(err):
+		if err == nil {
+			prs[i].Checks, err = requiredRollup(cs, g.ranSteps(ctx))
+		}
+		if forge.IsUnavailable(err) {
 			return nil, err
 		}
 	}
@@ -533,11 +533,10 @@ func parseOpen(b []byte) ([]OpenPR, error) {
 
 // requiredRollup sums required checks up by gh's buckets as rollup sums a
 // PR's: a failed one is ChecksFail, one not finished ChecksPending, one
-// cancelled before it started ChecksInfra and after ChecksFail, all
-// passed or skipped ChecksPass, none "".
-func requiredRollup(cs []merges.Check) string {
+// canceled as canceled says, all passed or skipped ChecksPass, none "".
+func requiredRollup(cs []merges.Check, ran jobRan) (string, error) {
 	if len(cs) == 0 {
-		return ""
+		return "", nil
 	}
 	var t tally
 	for _, c := range cs {
@@ -546,12 +545,14 @@ func requiredRollup(cs []merges.Check) string {
 		case "fail":
 			t.fail = true
 		case "cancel":
-			t.cancelled(c.StartedAt, c.CompletedAt)
+			if err := t.canceled(c.Link, ran); err != nil {
+				return "", err
+			}
 		default:
 			t.pending = true
 		}
 	}
-	return t.sum()
+	return t.sum(), nil
 }
 
 // tally is what a PR's checks came to: any failure is ChecksFail; else
@@ -559,35 +560,31 @@ func requiredRollup(cs []merges.Check) string {
 // whose runner never ran, ChecksInfra; else ChecksPass.
 type tally struct{ fail, pending, infra bool }
 
-// cancelled counts a cancelled check: infra when it never started, the
-// change's failure when it was cancelled after it started.
-func (t *tally) cancelled(startedAt, completedAt string) {
-	if neverStarted(startedAt, completedAt) {
+// jobRan reports whether the Actions job behind a check's link ran any
+// step; ok is false when the link names no Actions job.
+type jobRan func(link string) (ran, ok bool, err error)
+
+// canceled counts a canceled check: infra when its job ran no step, as
+// a job canceled in the queue, before a runner took it, has none; the
+// change's failure when it ran one (canceled at its timeout, say), when
+// its link names no Actions job, or when the job could not be read. A
+// check's own times cannot tell: GitHub starts a queued job's check run
+// at its creation. A forge that could not be reached is returned.
+func (t *tally) canceled(link string, ran jobRan) error {
+	if ran == nil {
+		t.fail = true
+		return nil
+	}
+	r, ok, err := ran(link)
+	switch {
+	case forge.IsUnavailable(err):
+		return err
+	case err == nil && ok && !r:
 		t.infra = true
-	} else {
+	default:
 		t.fail = true
 	}
-}
-
-// neverStarted reports whether a check, by the times gh gives, never
-// began: it has no start (empty, or the zero time gh prints for none), or
-// it completed no later than it started, as a run cancelled in the queue
-// does. A start or an end that cannot be read, or no end beside a start,
-// counts as started, so that a check whose times are unknown stays the
-// change's to answer for.
-func neverStarted(startedAt, completedAt string) bool {
-	if startedAt == "" {
-		return true
-	}
-	start, err := time.Parse(time.RFC3339, startedAt)
-	if err != nil {
-		return false
-	}
-	if start.IsZero() || start.Year() <= 1 {
-		return true
-	}
-	end, err := time.Parse(time.RFC3339, completedAt)
-	return err == nil && end.Year() > 1 && !end.After(start)
+	return nil
 }
 
 func (t tally) sum() string {
@@ -602,7 +599,88 @@ func (t tally) sum() string {
 	return ChecksPass
 }
 
-// PR runs `gh pr view BRANCH --json number,url,state,statusCheckRollup`.
+// ranSteps is the jobRan of GH: `gh run view RUN --json jobs`, one call
+// for each canceled check, the run and the job read from its link.
+func (g *GH) ranSteps(ctx context.Context) jobRan {
+	return func(link string) (bool, bool, error) {
+		run, job, ok := actionsJob(link)
+		if !ok {
+			return false, false, nil
+		}
+		out, err := forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", "run", "view", run, "--json", "jobs")
+		if err != nil {
+			return false, true, fmt.Errorf("gh run view %s: %w", run, err)
+		}
+		ran, err := jobRanSteps(out, job)
+		return ran, true, err
+	}
+}
+
+// actionsJob reads the run and job ids from an Actions check's link,
+// …/actions/runs/RUN/job/JOB.
+func actionsJob(link string) (run, job string, ok bool) {
+	_, rest, found := strings.Cut(link, "/actions/runs/")
+	if !found {
+		return "", "", false
+	}
+	run, rest, found = strings.Cut(rest, "/job/")
+	if !found {
+		return "", "", false
+	}
+	job, _, _ = strings.Cut(rest, "?")
+	job = strings.TrimSuffix(job, "/")
+	if !isNumber(run) || !isNumber(job) {
+		return "", "", false
+	}
+	return run, job, true
+}
+
+func isNumber(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// jobRanSteps reads `gh run view --json jobs` and reports whether job
+// ran a step: one in progress, or completed other than skipped. A job
+// the run does not list counts as having run, so that what cannot be
+// read stays the change's.
+func jobRanSteps(b []byte, job string) (bool, error) {
+	var v struct {
+		Jobs []struct {
+			ID    int64 `json:"databaseId"`
+			Steps []struct {
+				Status     string `json:"status"`
+				Conclusion string `json:"conclusion"`
+			} `json:"steps"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return true, fmt.Errorf("gh run view printed what is not its JSON: %w", err)
+	}
+	for _, j := range v.Jobs {
+		if strconv.FormatInt(j.ID, 10) != job {
+			continue
+		}
+		for _, st := range j.Steps {
+			status, concl := strings.ToLower(st.Status), strings.ToLower(st.Conclusion)
+			if status == "in_progress" || (status == "completed" && concl != "skipped" && concl != "") {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	return true, nil
+}
+
+// PR runs `gh pr view BRANCH --json number,url,state,statusCheckRollup`,
+// and `gh run view` for each canceled check (canceled).
 func (g *GH) PR(ctx context.Context, branch string) (*PR, error) {
 	out, err := forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", "pr", "view", branch, "--json", "number,url,state,headRefOid,statusCheckRollup")
 	if err != nil {
@@ -611,20 +689,19 @@ func (g *GH) PR(ctx context.Context, branch string) (*PR, error) {
 		}
 		return nil, fmt.Errorf("gh pr view: %w", err)
 	}
-	return parsePR(out)
+	return parsePR(out, g.ranSteps(ctx))
 }
 
-// ghCheck is one entry of gh's statusCheckRollup: a check run (status
-// and conclusion) or a commit status (state).
+// ghCheck is one entry of gh's statusCheckRollup: a check run (status,
+// conclusion and its details link) or a commit status (state).
 type ghCheck struct {
-	Status      string `json:"status"`
-	Conclusion  string `json:"conclusion"`
-	State       string `json:"state"`
-	StartedAt   string `json:"startedAt"`
-	CompletedAt string `json:"completedAt"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	State      string `json:"state"`
+	DetailsURL string `json:"detailsUrl"`
 }
 
-func parsePR(b []byte) (*PR, error) {
+func parsePR(b []byte, ran jobRan) (*PR, error) {
 	var v struct {
 		Number int       `json:"number"`
 		URL    string    `json:"url"`
@@ -635,17 +712,21 @@ func parsePR(b []byte) (*PR, error) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, fmt.Errorf("gh pr view printed what is not its JSON: %w", err)
 	}
-	return &PR{Number: v.Number, URL: v.URL, State: v.State, Head: v.Head, Checks: rollup(v.Checks)}, nil
+	checks, err := rollup(v.Checks, ran)
+	if err != nil {
+		return nil, err
+	}
+	return &PR{Number: v.Number, URL: v.URL, State: v.State, Head: v.Head, Checks: checks}, nil
 }
 
 // rollup sums a PR's checks up as tally says, none being "". A check
 // that failed, errored, timed out or wants an action is the work's
-// (ChecksFail), and so is one cancelled after it started. One cancelled
-// before it started (neverStarted), that failed to start or went stale
-// never ran, and is the forge's (ChecksInfra).
-func rollup(checks []ghCheck) string {
+// (ChecksFail). One that failed to start or went stale never ran, and
+// is the forge's (ChecksInfra); a canceled one is either, as canceled
+// says.
+func rollup(checks []ghCheck, ran jobRan) (string, error) {
 	if len(checks) == 0 {
-		return ""
+		return "", nil
 	}
 	var t tally
 	for _, c := range checks {
@@ -658,14 +739,16 @@ func rollup(checks []ghCheck) string {
 		case "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED":
 			t.fail = true
 		case "CANCELLED":
-			t.cancelled(c.StartedAt, c.CompletedAt)
+			if err := t.canceled(c.DetailsURL, ran); err != nil {
+				return "", err
+			}
 		case "STARTUP_FAILURE", "STALE":
 			t.infra = true
 		default: // "", PENDING, EXPECTED, or a check run not COMPLETED
 			t.pending = true
 		}
 	}
-	return t.sum()
+	return t.sum(), nil
 }
 
 // RepoTop returns the top of the main worktree of the repository holding

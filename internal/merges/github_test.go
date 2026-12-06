@@ -40,10 +40,10 @@ func TestGH(t *testing.T) {
 		"pr list --state open --limit 200 --json number,url,title,baseRefName,headRefName,headRefOid,isDraft,files": {out: `[
 {"number":9,"url":"https://example.com/pr/9","title":"b","baseRefName":"main","headRefName":"docs/ar-a1b2c3d4-x","headRefOid":"def","isDraft":true,"files":[]},
 {"number":8,"url":"https://example.com/pr/8","title":"a","baseRefName":"main","headRefName":"fix/ar-b1b2c3d4-y","headRefOid":"abc","isDraft":false,"files":[{"path":"docs/a.md"},{"path":"go.sum"}]}]`},
-		"pr checks 8 --required --json name,bucket,startedAt,completedAt": {out: `[{"name":"lint","bucket":"pass"},{"name":"test","bucket":"fail"}]`, err: errors.New("exit status 1")},
-		"pr diff 8 --color never": {out: "diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-x\n+y\n"},
-		"pr checks 9 --required --json name,bucket,startedAt,completedAt": {err: errors.New("exit status 1: no required checks reported on the 'docs/ar-a1b2c3d4-x' branch")},
-		"pr diff 9 --color never": {err: errors.New("exit status 1: HTTP 406: the diff exceeded the maximum number of lines")},
+		"pr checks 8 --required --json name,bucket,link": {out: `[{"name":"lint","bucket":"pass"},{"name":"test","bucket":"fail"}]`, err: errors.New("exit status 1")},
+		"pr diff 8 --color never":                        {out: "diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-x\n+y\n"},
+		"pr checks 9 --required --json name,bucket,link": {err: errors.New("exit status 1: no required checks reported on the 'docs/ar-a1b2c3d4-x' branch")},
+		"pr diff 9 --color never":                        {err: errors.New("exit status 1: HTTP 406: the diff exceeded the maximum number of lines")},
 	}
 	g := &GH{Run: f.run}
 	ctx := context.Background()

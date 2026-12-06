@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -228,20 +231,32 @@ func TestCommandWaitDelay(t *testing.T) {
 	if err != nil {
 		t.Skip("no sh")
 	}
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	// The orphaned sleep would outlive the test: kill it at the end.
+	t.Cleanup(func() {
+		b, err := os.ReadFile(pidFile) //nolint:gosec // the test's own file, under t.TempDir
+		if err != nil {
+			return
+		}
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	// The background sleep keeps stdout open after sh is killed.
-	_, err = command(ctx, 200*time.Millisecond, t.TempDir(), sh, "-c", "sleep 2 & wait")
+	_, err = command(ctx, 200*time.Millisecond, dir, sh, "-c", `sleep 30 & echo $! > "$1"; wait`, "sh", pidFile)
 	took := time.Since(start)
 	if err == nil {
 		t.Error("a command killed at its timeout did not fail")
 	}
-	if took > 1500*time.Millisecond {
+	if took > 5*time.Second {
 		t.Errorf("Command returned after %v, want about its timeout and wait delay", took)
 	}
-	// Let the orphaned sleep end, so the run leaves no process behind.
-	time.Sleep(2500*time.Millisecond - took)
 }
 
 func TestPolicyDefaults(t *testing.T) {

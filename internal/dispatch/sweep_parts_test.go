@@ -70,49 +70,79 @@ func TestGHOpen(t *testing.T) {
 
 func TestRequiredRollup(t *testing.T) {
 	t.Parallel()
-	const at, later = "2026-12-06T10:00:00Z", "2026-12-06T10:03:00Z"
 	tests := []struct {
 		name   string
 		checks []merges.Check
 		want   string
+		down   bool
 	}{
-		{"none", nil, ""},
-		{"passed and skipped", []merges.Check{{Bucket: "pass"}, {Bucket: "skipping"}}, ChecksPass},
-		{"one pending", []merges.Check{{Bucket: "pass"}, {Bucket: "pending"}}, ChecksPending},
-		{"a failure beats pending", []merges.Check{{Bucket: "pending"}, {Bucket: "fail"}}, ChecksFail},
-		{"cancelled with no start", []merges.Check{{Bucket: "cancel"}}, ChecksInfra},
-		{"cancelled in the queue", []merges.Check{{Bucket: "cancel", StartedAt: at, CompletedAt: at}}, ChecksInfra},
-		{"cancelled after start", []merges.Check{{Bucket: "cancel", StartedAt: at, CompletedAt: later}}, ChecksFail},
-		{"infra and a failure", []merges.Check{{Bucket: "cancel"}, {Bucket: "fail"}}, ChecksFail},
-		{"infra and pending", []merges.Check{{Bucket: "cancel"}, {Bucket: "pending"}}, ChecksPending},
+		{name: "none", want: ""},
+		{name: "passed and skipped", checks: []merges.Check{{Bucket: "pass"}, {Bucket: "skipping"}}, want: ChecksPass},
+		{name: "one pending", checks: []merges.Check{{Bucket: "pass"}, {Bucket: "pending"}}, want: ChecksPending},
+		{name: "a failure beats pending", checks: []merges.Check{{Bucket: "pending"}, {Bucket: "fail"}}, want: ChecksFail},
+		{name: "canceled in the queue", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}}, want: ChecksInfra},
+		{name: "canceled after its steps began", checks: []merges.Check{{Bucket: "cancel", Link: startedJob}}, want: ChecksFail},
+		{name: "canceled, another app's check", checks: []merges.Check{{Bucket: "cancel", Link: otherApp}}, want: ChecksFail},
+		{name: "canceled, the forge down", checks: []merges.Check{{Bucket: "cancel", Link: downJob}}, down: true},
+		{name: "infra and a failure", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}, {Bucket: "fail"}}, want: ChecksFail},
+		{name: "infra and pending", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}, {Bucket: "pending"}}, want: ChecksPending},
 	}
 	for _, tc := range tests {
-		if got := requiredRollup(tc.checks); got != tc.want {
-			t.Errorf("%s: requiredRollup = %q; want %q", tc.name, got, tc.want)
+		got, err := requiredRollup(tc.checks, fakeJobs)
+		if forge.IsUnavailable(err) != tc.down || got != tc.want {
+			t.Errorf("%s: requiredRollup = %q, %v; want %q (unavailable %v)", tc.name, got, err, tc.want, tc.down)
 		}
 	}
 }
 
-func TestNeverStarted(t *testing.T) {
+// GH reads a canceled required check's job with gh run view, once, and
+// counts it infra when the job ran no step; a forge down for that read
+// fails the list.
+func TestGHCanceledJob(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		started, completed string
-		want               bool
+	list := `[{"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[],"commits":[],"isCrossRepository":false}]`
+	for _, tc := range []struct {
+		name, jobs string
+		down       bool
+		want       string
 	}{
-		{"", "", true},
-		{"", "2026-12-06T10:00:00Z", true},
-		{"0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z", true},
-		{"2026-12-06T10:00:00Z", "2026-12-06T10:00:00Z", true},
-		{"2026-12-06T10:00:05Z", "2026-12-06T10:00:00Z", true},
-		{"2026-12-06T10:00:00Z", "2026-12-06T10:00:01Z", false},
-		{"2026-12-06T10:00:00Z", "", false},
-		{"2026-12-06T10:00:00Z", "0001-01-01T00:00:00Z", false},
-		{"not a time", "2026-12-06T10:00:01Z", false},
-	}
-	for _, tc := range tests {
-		if got := neverStarted(tc.started, tc.completed); got != tc.want {
-			t.Errorf("neverStarted(%q, %q) = %v; want %v", tc.started, tc.completed, got, tc.want)
-		}
+		{name: "queued", jobs: `{"jobs":[{"databaseId":7,"steps":[]}]}`, want: ChecksInfra},
+		{name: "started", jobs: `{"jobs":[{"databaseId":7,"steps":[{"status":"completed","conclusion":"success"}]}]}`, want: ChecksFail},
+		{name: "down", down: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var views []string
+			run := func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+				switch {
+				case args[0] == "pr" && args[1] == "list":
+					return []byte(list), nil
+				case args[0] == "pr" && args[1] == "checks":
+					return []byte(`[{"name":"test","bucket":"cancel","link":"https://example.com/o/r/actions/runs/5/job/7"}]`), errors.New("exit status 1")
+				case args[0] == "run" && args[1] == "view":
+					views = append(views, strings.Join(args, " "))
+					if tc.down {
+						return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: "HTTP 502: Bad Gateway"}
+					}
+					return []byte(tc.jobs), nil
+				}
+				return nil, errors.New("unexpected")
+			}
+			noWait := forge.Policy{Attempts: 1}
+			prs, err := (&GH{Dir: t.TempDir(), Run: run, Policy: noWait}).Open(t.Context())
+			if tc.down {
+				if !forge.IsUnavailable(err) {
+					t.Errorf("Open = %v, want unavailable", err)
+				}
+				return
+			}
+			if err != nil || len(prs) != 1 || prs[0].Checks != tc.want {
+				t.Errorf("Open = %+v, %v; want checks %q", prs, err, tc.want)
+			}
+			if len(views) != 1 || views[0] != "run view 5 --json jobs" {
+				t.Errorf("gh was asked %q, want one run view 5 --json jobs", views)
+			}
+		})
 	}
 }
 

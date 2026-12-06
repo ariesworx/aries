@@ -573,7 +573,7 @@ func (d *Dispatcher) reconcile(ctx context.Context) {
 		if pr != nil {
 			r.PR = pr.URL
 			if pr.Checks == ChecksInfra {
-				d.say("%s's PR %s: checks that never ran (cancelled, a startup failure or stale); not counted, read again at the next wake", r.Issue, pr.URL)
+				d.say("%s's PR %s: checks that never ran (canceled before a step ran, a startup failure or stale); not counted, and they stay so until a person reruns them", r.Issue, pr.URL)
 			}
 			if pr.Checks == ChecksPass || pr.Checks == ChecksFail {
 				r.CI, r.Head = pr.Checks, pr.Head
@@ -611,12 +611,11 @@ func (d *Dispatcher) pr(ctx context.Context, r *Run) *PR {
 // and records the first such in the wake: it holds starts, and counts
 // toward neither stop.
 func (d *Dispatcher) forgeFailed(err error) bool {
-	if !forge.IsUnavailable(err) {
+	u, ok := errors.AsType[*forge.Unavailable](err)
+	if !ok {
 		return false
 	}
 	if d.forgeDown == "" {
-		var u *forge.Unavailable
-		errors.As(err, &u)
 		d.forgeDown, d.forgeAuth = errText(err), u.Auth
 	}
 	return true

@@ -127,9 +127,10 @@ type Git interface {
 	Policy(ctx context.Context) (b []byte, present bool, err error)
 }
 
-// Checks are a PR's checks, summed up. ChecksInfra is checks whose
-// runner never ran (cancelled, a startup failure, stale): the forge's
-// trouble, not the work's, so it counts toward no stop.
+// Checks are a PR's checks, summed up. ChecksInfra is checks that never
+// ran: one canceled before its job ran a step, a startup failure, or a
+// stale check. That is the forge's trouble, not the work's, so it counts
+// toward no stop.
 const (
 	ChecksPass    = "pass"
 	ChecksFail    = "fail"
