@@ -36,7 +36,7 @@ func reviewsText(rs []ReviewWait) string {
 	for i, r := range rs {
 		who := "an admin"
 		if len(r.Approvers) > 0 {
-			who = strings.Join(r.Approvers, " or ")
+			who = proto.ApproverNames(r.Approvers, " or ")
 		}
 		s[i] = fmt.Sprintf("gate %s, passed by %s from their terminal", r.Gate, who)
 	}

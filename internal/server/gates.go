@@ -188,6 +188,26 @@ func gateKindPhrase(k store.PrincipalKind) string {
 	}
 }
 
+// adminReportFix is the fix of a refused report of a ci gate that names
+// the role @admins: a project admin reports it from their own terminal,
+// as a person, never as a CI job, a service or an agent.
+func adminReportFix(e *store.GateError) string {
+	land := ""
+	if e.Check == "landed" {
+		land = "`aries land` once it merges, or "
+	}
+	return fmt.Sprintf(proto.FixGate+" a project admin to report check %s at their own terminal (%s`aries gate pass %s`); an admin may waive it (`aries gate waive %s --reason TEXT`)",
+		e.Check, land, e.Gate, e.Gate)
+}
+
+// notCIActor names, for a refusal, what a report came from.
+func notCIActor(e *store.GateError) string {
+	if e.ActorKind == store.KindAgent {
+		return e.Actor + ", an agent"
+	}
+	return "an agent's session"
+}
+
 // gateErr refuses what a gate does not allow, naming who may pass it and
 // the command a person runs.
 func gateErr(e *store.GateError) *proto.Error {
@@ -221,6 +241,10 @@ func gateErr(e *store.GateError) *proto.Error {
 			fmt.Sprintf(proto.FixGate+" %s to pass gate %s, or a project admin to waive it", who, e.Gate),
 			fmt.Sprintf("waiving gate %s is for the project's admins", e.Gate))
 	case store.GateNotCI:
+		if e.NamesAdmins() {
+			return proto.Errf(proto.CodeForbidden, adminReportFix(e),
+				fmt.Sprintf("gate %s is reported by a project admin at their own terminal, and this request came from %s", e.Gate, notCIActor(e)))
+		}
 		if e.ActorKind == store.KindAgent {
 			return proto.Errf(proto.CodeForbidden,
 				fmt.Sprintf(proto.FixGate+" the service principal gate %s names to report check %s, or a person named by it at their own terminal; %s is an agent and cannot report it", e.Gate, e.Check, e.Actor),
@@ -233,6 +257,9 @@ func gateErr(e *store.GateError) *proto.Error {
 		return proto.Errf(proto.CodeNotFound,
 			fmt.Sprintf("add one with `aries gate add --kind ci --check %s --issue %s --approver PRINCIPAL`; `aries gate list` lists the gates", e.Check, e.ID),
 			fmt.Sprintf("%s has no ci gate for check %s", e.ID, e.Check))
+	}
+	if e.Check != "" && e.NamesAdmins() {
+		return proto.Errf(proto.CodeForbidden, adminReportFix(e), fmt.Sprintf("only %s may %s gate %s", who, e.Op, e.Gate))
 	}
 	if e.Check != "" {
 		return proto.Errf(proto.CodeForbidden,

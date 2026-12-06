@@ -37,9 +37,10 @@ a second. They need `aries` on `PATH` and a `.aries.yaml`, which this
 repository does not commit: each contributor keeps their own, untracked,
 at the top of their checkout, and a worktree reads the main worktree's.
 The workflow is committed as a template, `.aries/workflow.example.yaml`,
-naming `alice`; the copy a project admin applies,
-`.aries/workflow.yaml`, is untracked too and names the server's own
-principals, so nothing a new user copies names a real one (rule 1).
+naming the role `@admins` and no principal; the copy a project admin
+applies, `.aries/workflow.yaml`, is untracked too and may name the
+server's own principals, so nothing a new user copies names a real one
+(rule 1).
 Without one, the hooks print nothing and the `aries` tools refuse,
 saying that no `.aries.yaml` was found: work without them. A
 contributor who keeps the backlog on the Docker test server rebuilds it

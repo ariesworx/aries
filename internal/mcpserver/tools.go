@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -468,11 +469,14 @@ type Updated struct {
 // and the person's command. An agent never passes a gate (rule 12).
 func gateLine(g proto.Gate) string {
 	if g.Kind == proto.GateCI {
+		if slices.Contains(g.Approvers, proto.RoleAdmins) {
+			return g.ID + ", waits for a project admin to report " + g.Check + " on " + g.Subject + " from their own terminal"
+		}
 		return g.ID + ", waits for CI to report " + g.Check + " on " + g.Subject
 	}
 	who := "an admin"
 	if len(g.Approvers) > 0 {
-		who = strings.Join(g.Approvers, " or ")
+		who = proto.ApproverNames(g.Approvers, " or ")
 	}
 	return g.ID + ", passed by " + who + ": a person runs `aries gate pass " + g.ID + "`"
 }
