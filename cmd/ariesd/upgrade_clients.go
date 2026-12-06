@@ -58,7 +58,7 @@ func parseProtocols(out []byte) (protoRange, error) {
 			return protoRange{}, fmt.Errorf("unexpected line %q", sc.Text())
 		}
 		f := strings.Fields(sc.Text())
-		if len(f) != 3 || f[0] != "protocols" {
+		if len(f) != 3 || f[0] != "protocols" || !digits(f[1]) || !digits(f[2]) {
 			return protoRange{}, fmt.Errorf("unexpected line %q", sc.Text())
 		}
 		lo, err1 := strconv.Atoi(f[1])
@@ -72,6 +72,20 @@ func parseProtocols(out []byte) (protoRange, error) {
 		return protoRange{}, errors.New("it printed nothing")
 	}
 	return r, nil
+}
+
+// digits reports whether s is one or more ASCII digits, with no sign,
+// which strconv.Atoi would accept.
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // runProtocols runs `<path> protocols`, path being the release's staged,
@@ -94,12 +108,16 @@ type clientsAt struct {
 	// label names the project for people: "project NAME".
 	label  string
 	report store.ClientReport
+	// err is why the project's registry could not be read; the others
+	// are reported all the same.
+	err error
 }
 
 // readClients reads, in each project's schema the restarted daemon
 // would serve, the sessions seen within window whose protocol r
-// excludes. Like readSchemas it changes nothing, beside the running
-// daemon.
+// excludes. A project it cannot read is reported with its error, and
+// the rest are read. Like readSchemas it changes nothing, beside the
+// running daemon.
 func readClients(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, r protoRange, window time.Duration) ([]clientsAt, error) {
 	var out []clientsAt
 	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, label, schema string, control bool) error {
@@ -107,10 +125,10 @@ func readClients(ctx context.Context, env adminEnv, fl server.Settings, cfgPath 
 			return nil
 		}
 		rep, err := db.ClientsOutside(ctx, schema, r.lo, r.hi, window, clientsShown)
-		if err != nil {
+		if err != nil && ctx.Err() != nil {
 			return err
 		}
-		out = append(out, clientsAt{label: label, report: rep})
+		out = append(out, clientsAt{label: label, report: rep, err: err})
 		return nil
 	})
 	return out, err
@@ -134,30 +152,45 @@ func checkClients(ctx context.Context, w io.Writer, env adminEnv, d upgradeDeps,
 
 // printClients writes the clients lines: one that says what the release
 // accepts and whether it refuses any client seen, then, by project, a
-// line for each principal's sessions of one client it refuses, the
-// count of those past the cap, and the sessions whose protocol is not
-// known.
+// line for each principal's sessions of one client it refuses, saying
+// whether that client is older than the release, and so needs `aries
+// upgrade`, or newer; the count of those past the cap; the sessions
+// whose protocol is not known; and a project whose registry records no
+// client or could not be read. The window ends at each project's latest
+// session, which for a project idle for long is not now, and the line
+// says so.
 func printClients(w io.Writer, tag string, r protoRange, window time.Duration, projects []clientsAt) {
-	since := proto.Span(window)
+	seen := "seen in the " + proto.Span(window) + " up to each project's latest session"
 	refused := false
 	for _, p := range projects {
 		refused = refused || len(p.report.Outside) > 0 || p.report.More > 0
 	}
 	if !refused {
-		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse none of the clients seen in the last %s\n",
-			tag, r.lo, r.hi, since)
+		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse none of the clients %s\n", tag, r.lo, r.hi, seen)
 	} else {
-		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse these clients seen in the last %s; upgrade them (aries upgrade):\n",
-			tag, r.lo, r.hi, since)
+		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse these clients, %s:\n", tag, r.lo, r.hi, seen)
 	}
 	for _, p := range projects {
+		switch {
+		case p.err != nil:
+			_, _ = fmt.Fprintf(w, "  %s: not checked: %v\n", p.label, p.err)
+			continue
+		case p.report.NotRecorded:
+			_, _ = fmt.Fprintf(w, "  %s: not recorded: its schema has not run migration %04d, which records clients\n",
+				p.label, store.ClientsMigration)
+			continue
+		}
 		for _, c := range p.report.Outside {
 			v := "aries " + c.Version
 			if c.Version == "" {
 				v = "aries of unknown version"
 			}
-			_, _ = fmt.Fprintf(w, "  %s: %s, %s (protocol %d), %s, last seen %s\n",
-				p.label, c.Principal, v, c.Proto, plural(c.Sessions, "session"), c.LastSeen.UTC().Format("2006-01-02 15:04 UTC"))
+			side := "older: aries upgrade"
+			if c.Proto > r.hi {
+				side = "newer than " + tag
+			}
+			_, _ = fmt.Fprintf(w, "  %s: %s, %s (protocol %d), %s, last seen %s; %s\n",
+				p.label, c.Principal, v, c.Proto, plural(c.Sessions, "session"), c.LastSeen.UTC().Format("2006-01-02 15:04 UTC"), side)
 		}
 		if p.report.More > 0 {
 			_, _ = fmt.Fprintf(w, "  %s: %d more principals or versions\n", p.label, p.report.More)

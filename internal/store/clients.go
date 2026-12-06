@@ -31,7 +31,15 @@ type ClientReport struct {
 	// Latest is when the schema's most recent session was seen, the end
 	// of the window; zero when no session has been.
 	Latest time.Time
+	// NotRecorded is set when the schema has not run ClientsMigration,
+	// so its registry holds no client: a schema no binary that records
+	// them has opened. Nothing else is set then.
+	NotRecorded bool
 }
+
+// ClientsMigration is the project migration that records each
+// session's client, 0005_agent_clients.
+const ClientsMigration = 5
 
 // ClientsOutside reports the sessions in schema's registry seen within
 // window whose client spoke a protocol outside lo to hi: those a server
@@ -39,11 +47,19 @@ type ClientReport struct {
 // at the latest last_seen in the schema, a time the store wrote, rather
 // than at this machine's clock, which the store does not trust (design
 // §14). Like Migrated it reads one schema beside the daemon that serves
-// it, in one read-only transaction, and takes no writer's lock. A window
-// or limit that is not positive is refused with ErrInvalid.
+// it, in one read-only transaction, and takes no writer's lock. A schema
+// short of ClientsMigration, including one never opened, is reported
+// NotRecorded without being queried. A window or limit that is not
+// positive is refused with ErrInvalid.
 func (db *DB) ClientsOutside(ctx context.Context, schema string, lo, hi int, window time.Duration, limit int) (ClientReport, error) {
 	if window <= 0 || limit <= 0 {
 		return ClientReport{}, fmt.Errorf("%w: the window and the limit must be positive", ErrInvalid)
+	}
+	switch v, err := db.Migrated(ctx, schema, false); {
+	case err != nil:
+		return ClientReport{}, err
+	case v < ClientsMigration:
+		return ClientReport{NotRecorded: true}, nil
 	}
 	sdb := db.sqlDB(schema, 1)
 	defer func() { _ = sdb.Close() }()

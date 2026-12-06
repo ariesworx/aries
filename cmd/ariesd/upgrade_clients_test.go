@@ -76,7 +76,7 @@ func TestProtocolsCommand(t *testing.T) {
 		t.Errorf("protocols x = %v, want a usage error", err)
 	}
 	for _, bad := range []string{"", "protocols 12\n", "protocols 13 12\n", "protocols 0 1\n", "protocols a b\n",
-		"protocols 12 13\nprotocols 12 13\n", "proto 12 13\n", "protocols 12 13 14\n"} {
+		"protocols 12 13\nprotocols 12 13\n", "proto 12 13\n", "protocols 12 13 14\n", "protocols +12 13\n", "protocols 12 +13\n"} {
 		if r, err := parseProtocols([]byte(bad)); err == nil {
 			t.Errorf("parseProtocols(%q) = %+v, want an error", bad, r)
 		}
@@ -108,9 +108,12 @@ func TestUpgradeCheckListsClientsRefused(t *testing.T) {
 				{label: "project web", report: store.ClientReport{Outside: []store.ClientsSeen{
 					{Principal: "alice", Version: "v0.7.0", Proto: 10, Sessions: 1, LastSeen: seen.Add(time.Hour)},
 					{Principal: "bob", Version: "", Proto: 11, Sessions: 2, LastSeen: seen},
+					{Principal: "erin", Version: "v0.4.0", Proto: 14, Sessions: 1, LastSeen: seen},
 				}, More: 3, Unknown: 4}},
 				{label: "project api"},
 				{label: "project docs", report: store.ClientReport{Unknown: 1}},
+				{label: "project old", report: store.ClientReport{NotRecorded: true}},
+				{label: "project lost", err: errors.New("schema project_lost: connection reset")},
 			}, nil
 		}
 		return r
@@ -123,12 +126,15 @@ func TestUpgradeCheckListsClientsRefused(t *testing.T) {
 	}
 	want := "ariesd v0.2.0, latest v0.3.0: run ariesd upgrade\n" +
 		"migrations: none to run, so upgrade takes no dump\n" +
-		"clients: v0.3.0 accepts protocols 12 to 13, and would refuse these clients seen in the last 7d; upgrade them (aries upgrade):\n" +
-		"  project web: alice, aries v0.7.0 (protocol 10), 1 session, last seen 2026-12-09 13:00 UTC\n" +
-		"  project web: bob, aries of unknown version (protocol 11), 2 sessions, last seen 2026-12-09 12:00 UTC\n" +
+		"clients: v0.3.0 accepts protocols 12 to 13, and would refuse these clients, seen in the 7d up to each project's latest session:\n" +
+		"  project web: alice, aries v0.7.0 (protocol 10), 1 session, last seen 2026-12-09 13:00 UTC; older: aries upgrade\n" +
+		"  project web: bob, aries of unknown version (protocol 11), 2 sessions, last seen 2026-12-09 12:00 UTC; older: aries upgrade\n" +
+		"  project web: erin, aries v0.4.0 (protocol 14), 1 session, last seen 2026-12-09 12:00 UTC; newer than v0.3.0\n" +
 		"  project web: 3 more principals or versions\n" +
 		"  project web: 4 sessions of unknown protocol, seen before ariesd recorded it\n" +
-		"  project docs: 1 session of unknown protocol, seen before ariesd recorded it\n"
+		"  project docs: 1 session of unknown protocol, seen before ariesd recorded it\n" +
+		"  project old: not recorded: its schema has not run migration 0005, which records clients\n" +
+		"  project lost: not checked: schema project_lost: connection reset\n"
 	if out != want {
 		t.Errorf("stdout\n%s\nwant\n%s", out, want)
 	}
@@ -150,7 +156,7 @@ func TestUpgradeCheckListsClientsRefused(t *testing.T) {
 		return []clientsAt{{label: "project web"}}, nil
 	}
 	if out, err := r.run(t, "--check"); err != nil ||
-		!strings.HasSuffix(out, "clients: v0.3.0 accepts protocols 12 to 13, and would refuse none of the clients seen in the last 7d\n") {
+		!strings.HasSuffix(out, "clients: v0.3.0 accepts protocols 12 to 13, and would refuse none of the clients seen in the 7d up to each project's latest session\n") {
 		t.Errorf("none refused: %q, %v", out, err)
 	}
 

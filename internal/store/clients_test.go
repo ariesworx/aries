@@ -56,6 +56,17 @@ func TestTouchSessionRecordsTheClient(t *testing.T) {
 	}
 }
 
+func TestClientsMigration(t *testing.T) {
+	t.Parallel()
+	names, err := Migrations(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) < ClientsMigration || names[ClientsMigration-1] != "0005_agent_clients" {
+		t.Errorf("project migration %d is not 0005_agent_clients: %v", ClientsMigration, names)
+	}
+}
+
 func TestValidClientVersion(t *testing.T) {
 	t.Parallel()
 	for v, want := range map[string]bool{
@@ -138,6 +149,27 @@ func TestClientsOutside(t *testing.T) {
 		if _, err := db.ClientsOutside(ctx, d.Schema, 12, 13, tc.window, tc.limit); !errors.Is(err, ErrInvalid) {
 			t.Errorf("ClientsOutside(window %s, limit %d) = %v, want ErrInvalid", tc.window, tc.limit, err)
 		}
+	}
+	// A schema the store has not migrated to record clients says so,
+	// whether it is at the migration before or was never opened, and
+	// is not queried.
+	older := newDSN(t)
+	prev := openStore(t, older, Options{})
+	if _, err := prev.w.ExecContext(ctx, `ALTER TABLE agents DROP COLUMN client_version, DROP COLUMN proto`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prev.w.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= $1`, ClientsMigration); err != nil {
+		t.Fatal(err)
+	}
+	do, err := ParseDSN(older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := testDB(t, older).ClientsOutside(ctx, do.Schema, 12, 13, week, 10); err != nil || !got.NotRecorded || len(got.Outside) != 0 {
+		t.Errorf("ClientsOutside on a schema at migration %d = %+v, %v; want not recorded", ClientsMigration-1, got, err)
+	}
+	if got, err := db.ClientsOutside(ctx, "never_opened", 12, 13, week, 10); err != nil || !got.NotRecorded {
+		t.Errorf("ClientsOutside on a schema never opened = %+v, %v; want not recorded", got, err)
 	}
 	// A schema no session has reached reports nothing.
 	empty := newDSN(t)

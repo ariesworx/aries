@@ -75,11 +75,6 @@ func (c Client) validate() error {
 	return nil
 }
 
-// TouchAgent is TouchSession with a harness alone.
-func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) error {
-	return s.TouchSession(ctx, actor, Client{Harness: harness})
-}
-
 // TouchSession records that actor's session is present, its client
 // being c. It writes only when the row is new, the machine or anything c
 // says changed, or last_seen is at least AgentTouchEvery old, and
