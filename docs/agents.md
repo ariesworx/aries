@@ -325,18 +325,32 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`) and decides nothing else. When it cannot read its snapshot, it applies
-the built-in denies and says so in a Desktop session, and denies every
-call in a headless run; `prime --hook` says at the session's start when
-the policy it took does not load.
+alias`, force pushes, pushes to `main`) and decides nothing else. When it cannot read its snapshot, or its input,
+it denies every call in a headless run. In a Desktop session it says so
+in one line, and in a repository that uses the guard, one with
+`.aries/guard.yaml` or an `.aries.yaml`, it denies every shell command,
+with the fix, and applies the built-in denies to the file tools; in a
+repository that uses neither, it applies the built-in denies. So a
+`.aries/guard.yaml` on the default branch that does not load refuses
+every shell command of every Desktop session in that repository until
+it is fixed there. `prime --hook` says at the session's start when the
+policy it took does not load. A call whose directory is outside any git
+repository, when Claude Code's project directory is a repository that
+uses the guard, gets the policy's denials: the built-in and the file's
+denies, the file's path denies of files in the repository, and a write
+to the session's snapshot are refused (`gh pr merge 1 -R owner/repo`
+from `/tmp` among them). A command the guard cannot read is asked in a
+Desktop session and denied in a headless run, as inside the
+repository, since a write it cannot follow could reach the snapshot.
+The policy's allows and its other asks do not apply there.
 
 **Installing it.** `aries setup claude-code --write` adds, to a
 project's `.claude/settings.json`, the PreToolUse hook
 
 ```json
 {"matcher": "Bash|Edit|Write|NotebookEdit",
- "hooks": [{"type": "command", "timeout": 5, "onFailure": "continue",
-   "command": "aries guard --hook || echo '{\"systemMessage\":\"aries guard did not run: …\"}'"}]}
+ "hooks": [{"type": "command", "timeout": 5, "onFailure": "block",
+   "command": "out=$(aries guard --hook) && case \"$out\" in \"\"|\"{\"*\"}\") printf '%s\\n' \"$out\";; *) false;; esac || { u=; for d in \"${CLAUDE_PROJECT_DIR:-.}\" \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/..\"; do if [ -f \"$d/.aries/guard.yaml\" ] || [ -f \"$d/.aries.yaml\" ]; then u=1; fi; done; if [ -n \"$u\" ]; then echo '{… \"permissionDecision\":\"deny\" …}'; else echo '{\"systemMessage\":\"aries guard did not run: …\"}'; fi; }"}]}
 ```
 
 and a coarse copy of the policy's denies in `permissions.deny`, in
@@ -353,9 +367,12 @@ or `..` (a brace list or range), a quote, `?` or `[` in a word after
 the first, a double quote, a backslash, a first word opening with a
 quote and a dash, and a tab. So write a read as the guide does, the endpoint alone
 in single quotes and a `--jq` filter unquoted. Reads stay open to the
-guard's check; a post, opening a pull request included, is denied,
-since this copy is the only check when the hook's `aries` is missing,
-and auto mode grants what Claude Code would ask. `--write` takes out the
+guard's check; a post, opening a pull request included, is denied.
+The copy is a second layer, not a complete one: Claude Code matches a
+rule from the start of the command's text, so a wrapper in front
+(`env`, `command`, `timeout`, `xargs`, `sh -c`) hides a denied command
+from every rule. The guard reads through those, which is why its hook
+fails closed (below). `--write` takes out the
 `Bash(gh api *)` an earlier `aries` wrote there, unless the policy
 still renders it. It keeps your own rules and
 hooks, writes no `permissions.allow` (the guard's allow is the one allow
@@ -366,22 +383,50 @@ dispatched run gets the hook through `--settings`, failing closed, and
 the same lists in `--allowedTools` and `--disallowedTools`
 ([What a run may run](cli.md#the-dispatcher-experimental)).
 
-**An older aries.** Claude Code reads a PreToolUse hook's exit 2 as a
-block of the call, and an `aries` from before the guard exits 2 for the
-unknown command `guard`, as does one that crashes. So the hook's command
-ends in `|| echo …`: when `aries` exits other than 0, or is not on the
-session's `PATH`, the hook prints a one-line `systemMessage` instead,
-which Claude Code shows you (`aries guard did not run: … fix: install
-or upgrade aries`), and decides nothing, so the call goes on under
-Claude Code's own rules and the `permissions.deny` copy. A teammate who
-pulls the settings before upgrading `aries` is told at each call rather
-than refused. `"onFailure": "continue"` keeps a hook that fails all
-the same from blocking, as Claude Code does on Windows without Git Bash,
-where the command runs in PowerShell. `--write` itself runs the `aries`
-it would write (`--command`, by default the one on your `PATH`) as
-`aries guard --hook`, and refuses, writing nothing, when that fails:
-upgrade it (`aries upgrade`), or name one with the guard by `--command`.
-A dispatched run's own hook has no fallback and still fails closed.
+**When aries cannot run: the hook fails closed.** In a repository that
+uses the guard, the hook refuses the call when the guard cannot decide
+it. The hook keeps what `aries` prints and passes it on only when
+`aries` exits 0 and it is empty or starts with `{` and ends with `}`,
+since Claude Code lets a call go on after a hook that exits 0 printing
+invalid JSON. Otherwise, an `aries` that is not on the session's
+`PATH`, crashes, predates the guard (it exits 2 for the unknown command
+`guard`), exits other than 0 after printing a decision, or prints what
+is not one JSON object, runs the command after `||`. That command looks for `.aries/guard.yaml` or `.aries.yaml`
+in Claude Code's project directory (or the hook's directory when
+`CLAUDE_PROJECT_DIR` is not set), at the top of the git repository the
+hook runs in, and at that repository's main worktree, and where it
+finds one, denies the call with the fix (`aries guard did not run: …
+fix: … install or upgrade aries (aries upgrade), or … run aries setup
+claude-code --write`), for the shell and file tools alike, since it
+cannot tell which tool called it. What it does not find stays open:
+a hook run outside the repository with no project directory set; and a
+linked worktree whose only mark is an untracked `.aries.yaml` in the
+main worktree, where git is missing or older than 2.31, which lacks
+`--path-format`. A hook
+that fails all the same, passing its 5 seconds, or on Windows without
+Git Bash, where PowerShell cannot parse the command and exits other
+than 0, is refused by `"onFailure": "block"`, which needs
+Claude Code 2.1.295 or later; an older one ignores it and lets such a
+call go on. A repository with neither file has no policy for the guard
+to apply, so there the command after `||` prints only the line
+`aries guard did not run: …`, and the call goes on under Claude Code's
+own rules and the `permissions.deny` copy. A teammate who pulls the
+settings before installing or upgrading `aries` is refused at each call
+in the shell and file tools until they do; they can still do so outside
+Claude Code. `--write` updates a hook an earlier `aries` wrote to this
+one, and sets `"onFailure": "block"` whatever the hook had: one that
+failed open (`|| echo '…'` with `"onFailure": "continue"`), the first
+form that failed closed (`|| if …; fi`), and any hook that runs
+`out=$(aries guard --hook) && case "$out" in … esac`, with whatever
+follows, a custom one of your own included; `--check` reports such a
+hook until then, and `--remove` deletes it as setup's own. Setup cannot
+tell a fallback of yours after that start from one it wrote, so it
+takes every such hook as its own. To keep a hook of your own, give it
+another form, and `--write` adds setup's beside it. `--write` itself runs the `aries` it would write
+(`--command`, by default the one on your `PATH`) as `aries guard
+--hook`, and refuses, writing nothing, when that fails: upgrade it
+(`aries upgrade`), or name one with the guard by `--command`. A
+dispatched run's own hook has no fallback and fails closed too.
 
 **What the maintainer reviews.** `.aries/guard.yaml` decides what every
 unattended run and every Desktop session may run, so a change to it is a

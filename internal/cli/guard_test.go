@@ -109,3 +109,43 @@ func TestGuardHook(t *testing.T) {
 		t.Errorf("curl: %d %q", code, out)
 	}
 }
+
+// With no snapshot of the policy, an Aries project (one with an
+// .aries.yaml, even one that does not load) refuses a shell command,
+// and a repository with neither it nor a policy file is only told
+// (docs/design/guard.md §14, ar-fpg7aoum).
+func TestGuardHookFailsClosedInAriesProject(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, config, want string
+	}{
+		{name: "aries project", config: "server:\n  url: https://aries.example.com\n", want: `"permissionDecision":"deny"`},
+		{name: "config that does not load", config: "not: [yaml\n", want: `"permissionDecision":"deny"`},
+		{name: "neither"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.config != "" {
+				if err := os.WriteFile(filepath.Join(top, ".aries.yaml"), []byte(tc.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			data := t.TempDir()
+			in, _ := json.Marshal(map[string]any{"session_id": "sess-none", "cwd": top, "hook_event_name": "PreToolUse",
+				"tool_name": "Bash", "tool_input": map[string]string{"command": "go test ./..."}})
+			var out, errb bytes.Buffer
+			code := Run(t.Context(), []string{"guard", "--hook"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb,
+				Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }})
+			if code != ExitOK || errb.Len() > 0 || !strings.Contains(out.String(), `"systemMessage":"aries guard: policy not applied`) {
+				t.Fatalf("%d %q, stderr %q; want exit 0 and a system message", code, out.String(), errb.String())
+			}
+			if got := strings.Contains(out.String(), `"permissionDecision"`); (tc.want != "") != got || !strings.Contains(out.String(), tc.want) {
+				t.Errorf("%q; want %q", out.String(), tc.want)
+			}
+		})
+	}
+}

@@ -386,9 +386,10 @@ func guardDeny(root string) ([]string, error) {
 // guardRuns refuses to write a guard hook whose aries cannot run it,
 // running command as the hook does, with the hook's timeout: an aries
 // from before `guard` exits 2 for the unknown command, which Claude Code
-// reads as a block of the call. The hook itself fails open then
-// (agentsetup's guard.go), so this is to tell the person now rather than
-// at each tool call. Without Env.RunProgram it runs nothing.
+// reads as a block of the call. The hook itself then refuses the call in
+// a repository that uses the guard (agentsetup's guard.go), so this is to
+// tell the person now rather than at each tool call. Without
+// Env.RunProgram it runs nothing.
 func (r *runner) guardRuns(ctx context.Context, command string) error {
 	if r.env.RunProgram == nil {
 		return nil

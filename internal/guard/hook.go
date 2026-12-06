@@ -21,8 +21,17 @@ type Hook struct {
 	// DataDir is aries's data directory, where snapshots and the count of
 	// denials are kept; "" when there is none.
 	DataDir string
+	// Project reports whether the repository whose top is dir is an
+	// Aries project, one with an .aries.yaml; nil for none. With the
+	// policy file, it says whether the repository uses the guard
+	// (UsesGuard).
+	Project func(dir string) bool
 	Now     func() time.Time
 }
+
+// EnvProjectDir is the variable Claude Code sets for a hook to the
+// project's directory (Hooks reference, "Reference scripts by path").
+const EnvProjectDir = "CLAUDE_PROJECT_DIR"
 
 // hookInput is the part of Claude Code's PreToolUse input the guard
 // reads (Hooks reference, "PreToolUse input").
@@ -52,9 +61,13 @@ type specific struct {
 
 // Run decides the call on Stdin and returns the JSON to print, or nil
 // to print nothing (no decision, or not in a git repository). It never
-// fails: when it cannot read its policy or its input, a Desktop session
-// gets the built-in denies and a line saying so, and a headless run gets
-// a denial (docs/design/guard.md §6).
+// fails. When it cannot read its policy or its input, a headless run gets
+// a denial; a Desktop session in a repository that uses the guard
+// (UsesGuard) gets a denial of every shell command, and the built-in
+// denies for the file tools, whose paths Claude Code's own rules match
+// exactly; one in a repository that does not gets the built-in denies.
+// A Desktop session also gets a line saying so (docs/design/guard.md §6,
+// §14).
 func (h Hook) Run() []byte {
 	headless := h.Getenv(EnvPolicy) != ""
 	var in hookInput
@@ -69,14 +82,18 @@ func (h Hook) Run() []byte {
 		}
 	}
 	if err != nil {
-		if headless {
+		msg := "aries guard: policy not applied: " + err.Error()
+		switch {
+		case headless:
 			return h.out(failClosed(err), "")
+		case h.UsesGuard(Top(h.Getenv(EnvProjectDir))):
+			return h.out(shellClosed(err), msg)
 		}
-		return h.out(Verdict{}, "aries guard: policy not applied: "+err.Error())
+		return h.out(Verdict{}, msg)
 	}
 	top := Top(in.Cwd)
 	if top == "" {
-		return nil
+		return h.outside(in)
 	}
 	pol, mode, protected, perr := h.policy(in.SessionID, headless)
 	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
@@ -90,8 +107,12 @@ func (h Hook) Run() []byte {
 	case perr != nil && mode == Headless:
 		v = failClosed(perr)
 	case perr != nil:
-		v = BuiltinPolicy().Decide(c, Desktop)
 		msg = "aries guard: policy not applied: " + perr.Error()
+		if c.Tool == "Bash" && h.UsesGuard(top) {
+			v = shellClosed(perr)
+		} else {
+			v = BuiltinPolicy().Decide(c, Desktop)
+		}
 	default:
 		v = pol.Decide(c, mode)
 	}
@@ -99,6 +120,65 @@ func (h Hook) Run() []byte {
 		count(h.DataDir, h.now(), in.SessionID, mode, in.ToolName, v.Rule)
 	}
 	return h.out(v, msg)
+}
+
+// outside decides a call made outside any git repository: nothing,
+// unless Claude Code's project directory is a repository that uses the
+// guard. Then the session's policy decides it, as for a call in that
+// repository with the snapshot protected, and its denials stand: the
+// built-in denies (`gh pr merge 1 -R owner/repo` from /tmp), the policy
+// file's, its path denies of files in the repository, a write to the
+// session's snapshot, and in a headless run what cannot be read. So does
+// a Desktop session's ask for what it cannot read: that ask is what
+// keeps a write the guard cannot follow (`cd DIR && echo x > s.yaml`,
+// a path in a variable) from reaching the snapshot unasked. Its allows
+// and its other asks are the repository's, not given to a call made
+// outside it. A policy that cannot be read gives the built-in denies,
+// and a headless run's a denial of every call (failClosed).
+func (h Hook) outside(in hookInput) []byte {
+	top := Top(h.Getenv(EnvProjectDir))
+	if !h.UsesGuard(top) {
+		return nil
+	}
+	pol, mode, protected, perr := h.policy(in.SessionID, h.Getenv(EnvPolicy) != "")
+	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
+		Cwd: in.Cwd, Top: top, Getenv: h.Getenv, Protected: protected}
+	if c.FilePath == "" {
+		c.FilePath = in.ToolInput.NotebookPath
+	}
+	var v Verdict
+	switch {
+	case perr != nil && mode == Headless:
+		v = failClosed(perr)
+	case perr != nil:
+		v = BuiltinPolicy().Decide(c, Desktop)
+	default:
+		v = pol.Decide(c, mode)
+	}
+	switch {
+	case v.Answer == Ask && v.Rule == "unreadable":
+		return h.out(v, "")
+	case v.Answer != Deny:
+		return nil
+	}
+	if h.DataDir != "" {
+		count(h.DataDir, h.now(), in.SessionID, mode, in.ToolName, v.Rule)
+	}
+	return h.out(v, "")
+}
+
+// UsesGuard reports whether the repository whose top is top uses the
+// guard: it has the policy file, or it is an Aries project (Project).
+// One that does neither has no policy for the guard to fail to read, so
+// a Desktop session there is never shut out by it; "" uses none.
+func (h Hook) UsesGuard(top string) bool {
+	if top == "" {
+		return false
+	}
+	if fi, err := os.Stat(filepath.Join(top, File)); err == nil && fi.Mode().IsRegular() {
+		return true
+	}
+	return h.Project != nil && h.Project(top)
 }
 
 // policy reads the session's snapshot: the one EnvPolicy names, else the
@@ -152,6 +232,16 @@ func failClosed(err error) Verdict {
 	return Verdict{Answer: Deny, Rule: "unavailable",
 		Reason: "aries guard: the guard could not read its policy, so nothing runs: " + err.Error() + ".\n" +
 			"fix: stop, and hand off saying the guard could not read its policy; the dispatcher's log has more."}
+}
+
+// shellClosed is a Desktop session's denial of a shell command when the
+// guard cannot decide in a repository that uses it: Claude Code's own
+// rules cannot read through a wrapper, so they are no check of a shell
+// command alone (coarse.go).
+func shellClosed(err error) Verdict {
+	return Verdict{Answer: Deny, Rule: "unavailable",
+		Reason: "aries guard: the guard could not read its policy, so no shell command runs: " + err.Error() + ".\n" +
+			"fix: stop, and tell the person: a new session takes a new snapshot of the policy, `aries guard --check` shows what is wrong with " + File + ", and `aries setup claude-code --write` repairs the hook."}
 }
 
 // out renders a verdict and a message for the person as the hook's
