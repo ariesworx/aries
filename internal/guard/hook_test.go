@@ -236,32 +236,91 @@ func TestHookFails(t *testing.T) {
 
 // Outside a git repository the hook prints nothing, unless Claude Code's
 // project directory is a repository that uses the guard: then a call
-// from outside it still gets the built-in denies, and nothing else.
+// from outside it gets the denials of the session's policy, the
+// snapshot's protection included, and nothing else; a headless run's
+// too, which also denies what it cannot read. Each denial is counted,
+// with the session's mode.
 func TestHookOutsideRepository(t *testing.T) {
 	t.Parallel()
-	h := newHookEnv(t)
-	h.snapshot(t, "s", Desktop, h.policy, true)
-	call := func(cmd string) map[string]any {
-		in := h.input("s", "Bash", map[string]any{"command": cmd})
-		in["cwd"] = t.TempDir()
-		return h.run(t, in)
+	type env int
+	const (
+		noProjectDir env = iota
+		notGuard
+		guardDesktop
+		guardHeadless
+		guardHeadlessNoSnapshot
+	)
+	for _, tc := range []struct {
+		name  string
+		env   env
+		tool  string
+		input func(h *hookEnv) map[string]any
+		want  string
+	}{
+		{"no project directory", noProjectDir, "Bash", bashIn("gh pr merge 1 -R owner/repo"), ""},
+		{"project not using the guard", notGuard, "Bash", bashIn("gh pr merge 1 -R owner/repo"), ""},
+		{"built-in deny", guardDesktop, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
+		{"the policy file's deny", guardDesktop, "Bash", bashIn("sudo ls"), "deny"},
+		{"the policy file's path deny", guardDesktop, "Edit", func(h *hookEnv) map[string]any {
+			return map[string]any{"file_path": filepath.Join(h.top, ".mcp.json")}
+		}, "deny"},
+		{"the session's snapshot", guardDesktop, "Write", func(h *hookEnv) map[string]any {
+			return map[string]any{"file_path": filepath.Join(SnapshotDir(h.data), "s.yaml"), "content": "version: 1\n"}
+		}, "deny"},
+		{"an allow is not given", guardDesktop, "Bash", bashIn("go test ./..."), ""},
+		{"no decision", guardDesktop, "Bash", bashIn("ls"), ""},
+		{"an ask is not given", guardDesktop, "Bash", bashIn("eval x"), ""},
+		{"headless deny", guardHeadless, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
+		{"headless, unreadable", guardHeadless, "Bash", bashIn("eval x"), "deny"},
+		{"headless, allowed", guardHeadless, "Bash", bashIn("go test ./..."), ""},
+		{"headless, no snapshot", guardHeadlessNoSnapshot, "Bash", bashIn("ls"), "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			h.snapshot(t, "s", Desktop, h.policy, true)
+			mode := "desktop"
+			switch tc.env {
+			case noProjectDir:
+			case notGuard:
+				h.env[EnvProjectDir] = h.top
+			default:
+				h.env[EnvProjectDir], h.project = h.top, true
+			}
+			switch tc.env {
+			case guardHeadless:
+				p := filepath.Join(t.TempDir(), "run.yaml")
+				if err := WriteSnapshot(p, Snapshot(Headless, h.policy, true)); err != nil {
+					t.Fatal(err)
+				}
+				h.env[EnvPolicy], mode = p, "headless"
+			case guardHeadlessNoSnapshot:
+				h.env[EnvPolicy], mode = filepath.Join(t.TempDir(), "missing.yaml"), "headless"
+			}
+			in := h.input("s", tc.tool, tc.input(h))
+			in["cwd"] = t.TempDir()
+			doc := h.run(t, in)
+			a, reason := decision(doc)
+			if a != tc.want {
+				t.Fatalf("%v: %q (%s); want %q", tc.input(h), a, reason, tc.want)
+			}
+			if a == "" && doc != nil {
+				t.Errorf("no decision, yet output: %v", doc)
+			}
+			b, err := os.ReadFile(filepath.Join(SnapshotDir(h.data), "denials.jsonl"))
+			switch {
+			case a != "deny" && err == nil:
+				t.Errorf("counted without a denial: %s", b)
+			case a == "deny" && (err != nil || !strings.Contains(string(b), `"mode":"`+mode+`"`) || strings.Count(string(b), "\n") != 1):
+				t.Errorf("denial count %q, %v; want one line with mode %s", b, err, mode)
+			}
+		})
 	}
-	if doc := call("gh pr merge 1 -R owner/repo"); doc != nil {
-		t.Errorf("outside a repository, no project directory: %v", doc)
-	}
-	h.env[EnvProjectDir] = h.top
-	if doc := call("gh pr merge 1 -R owner/repo"); doc != nil {
-		t.Errorf("outside a repository, project not using the guard: %v", doc)
-	}
-	h.project = true
-	if a, _ := decision(call("gh pr merge 1 -R owner/repo")); a != "deny" {
-		t.Errorf("gh pr merge outside a guard project's repository: %q; want deny", a)
-	}
-	for _, cmd := range []string{"ls", "go test ./...", "eval x"} {
-		if doc := call(cmd); doc != nil {
-			t.Errorf("%q outside a guard project's repository: %v; want no decision", cmd, doc)
-		}
-	}
+}
+
+// bashIn is a Bash call's input, for tables.
+func bashIn(cmd string) func(*hookEnv) map[string]any {
+	return func(*hookEnv) map[string]any { return map[string]any{"command": cmd} }
 }
 
 // With no policy file on origin/main, the snapshot says so and the

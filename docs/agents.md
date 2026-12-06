@@ -335,9 +335,12 @@ repository that uses neither, it applies the built-in denies. So a
 every shell command of every Desktop session in that repository until
 it is fixed there. `prime --hook` says at the session's start when the
 policy it took does not load. A call whose directory is outside any git
-repository gets the built-in denies, and nothing else, when Claude
-Code's project directory is a repository that uses the guard, so `gh pr
-merge 1 -R owner/repo` from `/tmp` is refused.
+repository, when Claude Code's project directory is a repository that
+uses the guard, gets the policy's denials and nothing else: the
+built-in and the file's denies, the file's path denies of files in the
+repository, and a write to the session's snapshot are refused (`gh pr
+merge 1 -R owner/repo` from `/tmp` among them), but its allows and asks
+do not apply there.
 
 **Installing it.** `aries setup claude-code --write` adds, to a
 project's `.claude/settings.json`, the PreToolUse hook
@@ -414,8 +417,10 @@ failed open (`|| echo '…'` with `"onFailure": "continue"`), the first
 form that failed closed (`|| if …; fi`), and any hook that runs
 `out=$(aries guard --hook) && case "$out" in … esac`, with whatever
 follows, a custom one of your own included; `--check` reports such a
-hook until then. To keep a hook of your own, give it another form, and
-`--write` adds setup's beside it. `--write` itself runs the `aries` it would write
+hook until then, and `--remove` deletes it as setup's own. Setup cannot
+tell a fallback of yours after that start from one it wrote, so it
+takes every such hook as its own. To keep a hook of your own, give it
+another form, and `--write` adds setup's beside it. `--write` itself runs the `aries` it would write
 (`--command`, by default the one on your `PATH`) as `aries guard
 --hook`, and refuses, writing nothing, when that fails: upgrade it
 (`aries upgrade`), or name one with the guard by `--command`. A

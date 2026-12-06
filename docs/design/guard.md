@@ -950,10 +950,21 @@ stays as a second layer, which no longer has to be complete:
   (`mustJSON`), not as `&` and the like, so that the hook's command
   reads in `.claude/settings.json` as it runs.
 - **A call outside any repository**, which the guard otherwise leaves
-  undecided, gets the built-in denies, and only their denials, when
-  Claude Code's project directory is a repository that uses the guard:
-  `gh pr merge 1 -R owner/repo` from `/tmp` is refused. The policy
-  file's rules stay the repository's own.
+  undecided, is decided by the session's policy when Claude Code's
+  project directory is a repository that uses the guard, as a call in
+  that repository would be, with the session's snapshot protected, and
+  only the denials stand: the built-in denies (`gh pr merge 1 -R
+  owner/repo` from `/tmp`), the policy file's, its path denies of files
+  in the repository, a write to the snapshot, and in a headless run what
+  cannot be read. Its allows and asks are the repository's and are not
+  given to a call made outside it. A snapshot that cannot be read gives
+  the built-in denies, and a headless run's denies every call. Each
+  denial is counted like any other.
+- **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
+  guard --hook) && case "$out" in` as its own, whatever fallback
+  follows, so `--write` replaces a person's fallback and `--remove`
+  deletes it; it cannot tell one of a person's in that form from one it
+  wrote. docs/agents.md says so.
 - **The guard itself**, when it runs in a Desktop session and cannot
   read its snapshot or its input, denies a Bash call, rule
   `unavailable`, with a fix, in a repository that uses the guard, and

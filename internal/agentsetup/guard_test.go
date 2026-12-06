@@ -380,7 +380,11 @@ func hookRepo(t *testing.T, file string, projectDir, worktree bool) hookEnv {
 	if err != nil {
 		t.Skip("needs git")
 	}
-	top := t.TempDir()
+	// A path the shell must keep whole: quotes, a space and a $.
+	top := filepath.Join(t.TempDir(), `it's "a" $repo`)
+	if err := os.Mkdir(top, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	gitOf(t, top, "init", "-q")
 	if file != "" {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, file)), 0o700); err != nil {
@@ -400,8 +404,8 @@ func hookRepo(t *testing.T, file string, projectDir, worktree bool) hookEnv {
 		e.dir, e.projectDir = t.TempDir(), top
 	case worktree:
 		gitOf(t, top, "commit", "-q", "--allow-empty", "-m", "first")
-		e.dir = filepath.Join(t.TempDir(), "wt")
-		gitOf(t, top, "worktree", "add", "-q", e.dir)
+		e.dir = filepath.Join(t.TempDir(), `wt 'x' "y"`)
+		gitOf(t, top, "worktree", "add", "-q", "-b", "wt", e.dir)
 	default:
 		e.dir = filepath.Join(top, "internal", "x")
 		if err := os.MkdirAll(e.dir, 0o700); err != nil {

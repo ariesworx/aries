@@ -124,25 +124,34 @@ func (h Hook) Run() []byte {
 
 // outside decides a call made outside any git repository: nothing,
 // unless Claude Code's project directory is a repository that uses the
-// guard, whose session then still gets the built-in denies, and only
-// their denials, so that `gh pr merge 1 -R owner/repo` from /tmp is
-// refused. The policy file's rules are the repository's, and a call
-// outside it is not theirs to allow.
+// guard. Then the session's policy decides it, as for a call in that
+// repository with the snapshot protected, and only its denials stand:
+// the built-in denies (`gh pr merge 1 -R owner/repo` from /tmp), the
+// policy file's, its path denies of files in the repository, a write to
+// the session's snapshot, and in a headless run what cannot be read. Its
+// allows and asks are the repository's, not given to a call made
+// outside it. A policy that cannot be read gives the built-in denies,
+// and a headless run's a denial of every call (failClosed).
 func (h Hook) outside(in hookInput) []byte {
 	top := Top(h.Getenv(EnvProjectDir))
 	if !h.UsesGuard(top) {
 		return nil
 	}
-	mode := Desktop
-	if h.Getenv(EnvPolicy) != "" {
-		mode = Headless
-	}
+	pol, mode, protected, perr := h.policy(in.SessionID, h.Getenv(EnvPolicy) != "")
 	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
-		Cwd: in.Cwd, Top: top, Getenv: h.Getenv}
+		Cwd: in.Cwd, Top: top, Getenv: h.Getenv, Protected: protected}
 	if c.FilePath == "" {
 		c.FilePath = in.ToolInput.NotebookPath
 	}
-	v := BuiltinPolicy().Decide(c, mode)
+	var v Verdict
+	switch {
+	case perr != nil && mode == Headless:
+		v = failClosed(perr)
+	case perr != nil:
+		v = BuiltinPolicy().Decide(c, Desktop)
+	default:
+		v = pol.Decide(c, mode)
+	}
 	if v.Answer != Deny {
 		return nil
 	}
