@@ -125,11 +125,14 @@ func (h Hook) Run() []byte {
 // outside decides a call made outside any git repository: nothing,
 // unless Claude Code's project directory is a repository that uses the
 // guard. Then the session's policy decides it, as for a call in that
-// repository with the snapshot protected, and only its denials stand:
-// the built-in denies (`gh pr merge 1 -R owner/repo` from /tmp), the
-// policy file's, its path denies of files in the repository, a write to
-// the session's snapshot, and in a headless run what cannot be read. Its
-// allows and asks are the repository's, not given to a call made
+// repository with the snapshot protected, and its denials stand: the
+// built-in denies (`gh pr merge 1 -R owner/repo` from /tmp), the policy
+// file's, its path denies of files in the repository, a write to the
+// session's snapshot, and in a headless run what cannot be read. So does
+// a Desktop session's ask for what it cannot read: that ask is what
+// keeps a write the guard cannot follow (`cd DIR && echo x > s.yaml`,
+// a path in a variable) from reaching the snapshot unasked. Its allows
+// and its other asks are the repository's, not given to a call made
 // outside it. A policy that cannot be read gives the built-in denies,
 // and a headless run's a denial of every call (failClosed).
 func (h Hook) outside(in hookInput) []byte {
@@ -152,7 +155,10 @@ func (h Hook) outside(in hookInput) []byte {
 	default:
 		v = pol.Decide(c, mode)
 	}
-	if v.Answer != Deny {
+	switch {
+	case v.Answer == Ask && v.Rule == "unreadable":
+		return h.out(v, "")
+	case v.Answer != Deny:
 		return nil
 	}
 	if h.DataDir != "" {

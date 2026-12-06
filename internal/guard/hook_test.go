@@ -21,17 +21,25 @@ type hookEnv struct {
 	project bool
 }
 
+// newHookEnv's repository and data directory are named with quotes, a
+// space and a $, which a command must quote to name.
 func newHookEnv(t *testing.T) *hookEnv {
 	t.Helper()
-	top, _ := repo(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, data := filepath.Join(base, `it's "a" $repo`), filepath.Join(base, `da'ta "$x"`)
+	for _, d := range []string{filepath.Join(top, ".git"), filepath.Join(top, "internal", "x"), data} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	b, err := os.ReadFile(filepath.Join("..", "..", File))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(top, "internal", "x"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return &hookEnv{top: top, data: t.TempDir(), env: map[string]string{"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}, policy: b}
+	return &hookEnv{top: top, data: data, env: map[string]string{"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}, policy: b}
 }
 
 func (h *hookEnv) run(t *testing.T, in any) map[string]any {
@@ -237,9 +245,10 @@ func TestHookFails(t *testing.T) {
 // Outside a git repository the hook prints nothing, unless Claude Code's
 // project directory is a repository that uses the guard: then a call
 // from outside it gets the denials of the session's policy, the
-// snapshot's protection included, and nothing else; a headless run's
-// too, which also denies what it cannot read. Each denial is counted,
-// with the session's mode.
+// snapshot's protection included, and its asks for what it cannot read,
+// which keep a write the guard cannot follow from reaching the snapshot
+// unasked; a headless run denies those. Allows and other asks are not
+// given. Each denial is counted, with the session's mode.
 func TestHookOutsideRepository(t *testing.T) {
 	t.Parallel()
 	type env int
@@ -247,9 +256,20 @@ func TestHookOutsideRepository(t *testing.T) {
 		noProjectDir env = iota
 		notGuard
 		guardDesktop
+		guardDesktopNoSnapshot
 		guardHeadless
 		guardHeadlessNoSnapshot
 	)
+	snap := func(h *hookEnv) string { return filepath.Join(SnapshotDir(h.data), "s.yaml") }
+	write := func(path func(*hookEnv) string) func(*hookEnv) map[string]any {
+		return func(h *hookEnv) map[string]any {
+			return map[string]any{"file_path": path(h), "content": "version: 1\n"}
+		}
+	}
+	bash := func(cmd func(*hookEnv) string) func(*hookEnv) map[string]any {
+		return func(h *hookEnv) map[string]any { return map[string]any{"command": cmd(h)} }
+	}
+	runPolicy := func(h *hookEnv) string { return h.env[EnvPolicy] }
 	for _, tc := range []struct {
 		name  string
 		env   env
@@ -264,21 +284,37 @@ func TestHookOutsideRepository(t *testing.T) {
 		{"the policy file's path deny", guardDesktop, "Edit", func(h *hookEnv) map[string]any {
 			return map[string]any{"file_path": filepath.Join(h.top, ".mcp.json")}
 		}, "deny"},
-		{"the session's snapshot", guardDesktop, "Write", func(h *hookEnv) map[string]any {
-			return map[string]any{"file_path": filepath.Join(SnapshotDir(h.data), "s.yaml"), "content": "version: 1\n"}
-		}, "deny"},
+		{"the session's snapshot", guardDesktop, "Write", write(snap), "deny"},
+		{"the snapshot, by a redirect", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "echo x > " + quote(snap(h), 0)
+		}), "deny"},
+		{"the snapshot, after a cd", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "cd " + quote(SnapshotDir(h.data), 1) + " && echo x > s.yaml"
+		}), "ask"},
+		{"the snapshot, through a variable", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "f=" + quote(snap(h), 0) + `; echo x > "$f"`
+		}), "ask"},
 		{"an allow is not given", guardDesktop, "Bash", bashIn("go test ./..."), ""},
 		{"no decision", guardDesktop, "Bash", bashIn("ls"), ""},
-		{"an ask is not given", guardDesktop, "Bash", bashIn("eval x"), ""},
+		{"unreadable asks", guardDesktop, "Bash", bashIn("eval x"), "ask"},
+		{"no snapshot: built-in deny", guardDesktopNoSnapshot, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
+		{"no snapshot: the snapshot directory", guardDesktopNoSnapshot, "Write", write(snap), "deny"},
+		{"no snapshot: no decision", guardDesktopNoSnapshot, "Bash", bashIn("ls"), ""},
 		{"headless deny", guardHeadless, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
 		{"headless, unreadable", guardHeadless, "Bash", bashIn("eval x"), "deny"},
 		{"headless, allowed", guardHeadless, "Bash", bashIn("go test ./..."), ""},
+		{"headless, the run's policy", guardHeadless, "Write", write(runPolicy), "deny"},
+		{"headless, the run's policy by a redirect", guardHeadless, "Bash", bash(func(h *hookEnv) string {
+			return "echo x > " + quote(runPolicy(h), 1)
+		}), "deny"},
 		{"headless, no snapshot", guardHeadlessNoSnapshot, "Bash", bashIn("ls"), "deny"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHookEnv(t)
-			h.snapshot(t, "s", Desktop, h.policy, true)
+			if tc.env != guardDesktopNoSnapshot {
+				h.snapshot(t, "s", Desktop, h.policy, true)
+			}
 			mode := "desktop"
 			switch tc.env {
 			case noProjectDir:
@@ -289,7 +325,7 @@ func TestHookOutsideRepository(t *testing.T) {
 			}
 			switch tc.env {
 			case guardHeadless:
-				p := filepath.Join(t.TempDir(), "run.yaml")
+				p := filepath.Join(h.data, `run's "$x".yaml`)
 				if err := WriteSnapshot(p, Snapshot(Headless, h.policy, true)); err != nil {
 					t.Fatal(err)
 				}

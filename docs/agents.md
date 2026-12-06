@@ -336,11 +336,13 @@ every shell command of every Desktop session in that repository until
 it is fixed there. `prime --hook` says at the session's start when the
 policy it took does not load. A call whose directory is outside any git
 repository, when Claude Code's project directory is a repository that
-uses the guard, gets the policy's denials and nothing else: the
-built-in and the file's denies, the file's path denies of files in the
-repository, and a write to the session's snapshot are refused (`gh pr
-merge 1 -R owner/repo` from `/tmp` among them), but its allows and asks
-do not apply there.
+uses the guard, gets the policy's denials: the built-in and the file's
+denies, the file's path denies of files in the repository, and a write
+to the session's snapshot are refused (`gh pr merge 1 -R owner/repo`
+from `/tmp` among them). A command the guard cannot read is asked in a
+Desktop session and denied in a headless run, as inside the
+repository, since a write it cannot follow could reach the snapshot.
+The policy's allows and its other asks do not apply there.
 
 **Installing it.** `aries setup claude-code --write` adds, to a
 project's `.claude/settings.json`, the PreToolUse hook

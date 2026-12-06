@@ -953,13 +953,22 @@ stays as a second layer, which no longer has to be complete:
   undecided, is decided by the session's policy when Claude Code's
   project directory is a repository that uses the guard, as a call in
   that repository would be, with the session's snapshot protected, and
-  only the denials stand: the built-in denies (`gh pr merge 1 -R
-  owner/repo` from `/tmp`), the policy file's, its path denies of files
-  in the repository, a write to the snapshot, and in a headless run what
-  cannot be read. Its allows and asks are the repository's and are not
-  given to a call made outside it. A snapshot that cannot be read gives
-  the built-in denies, and a headless run's denies every call. Each
-  denial is counted like any other.
+  its denials stand: the built-in denies (`gh pr merge 1 -R owner/repo`
+  from `/tmp`), the policy file's, its path denies of files in the
+  repository, a write to the snapshot, and in a headless run what cannot
+  be read. A Desktop session's ask for what it cannot read stands too,
+  rather than a denial of it: that ask is what keeps a write the guard
+  cannot follow (`cd DIR && echo x > s.yaml`, a path in a variable) from
+  reaching the snapshot or the file `ARIES_GUARD_POLICY` names unasked,
+  inside the repository as outside, and denying it outside alone would
+  refuse there what is asked inside. The policy's allows and its other
+  asks are the repository's and are not given to a call made outside it.
+  A snapshot that cannot be read gives the built-in denies, and a
+  headless run's denies every call. Each denial is counted like any
+  other. Two gaps older than this change are left to issues of their
+  own: a call from another git repository is decided against that
+  repository's top, and `cp` or `rm` into the snapshot directory is not
+  checked by path.
 - **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
   guard --hook) && case "$out" in` as its own, whatever fallback
   follows, so `--write` replaces a person's fallback and `--remove`
