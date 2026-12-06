@@ -754,6 +754,72 @@ line for the request. `aries` itself starts no span and exports nothing.
   flag.** The `tracestate` goes with the request and is put on no span
   and no log line.
 
+## Agents in Claude Code cloud sessions
+
+A Claude Code cloud session (claude.ai/code) runs in a container of its
+own, started fresh from the cloud environment's settings and setup
+script, as root, with GitHub reached through a proxy. Agents work there
+as on a workstation, with these differences. Where an issue would
+change a point, the point names it; when that issue ships, so does a
+change to this section.
+
+- **One repository per session.** Start a worker's session on the one
+  repository it works in. The session then starts in that checkout and
+  Claude Code loads its `.mcp.json`, and with it the `aries` tools. A
+  session on several repositories starts in their parent directory,
+  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup).
+- **Commit as the person the work is under.** Set `GIT_AUTHOR_NAME` and
+  `GIT_AUTHOR_EMAIL` on the cloud environment to the person who answers
+  for the work, for example `alice` and `alice@example.com`, so that a
+  contributor agreement check sees someone who signed. Keep the agent
+  in a `Co-Authored-By:` trailer. Do not add the agent's account to
+  the check's allow list: that exempts every contributor's agent
+  commits, not only yours. An environment variable reaches only the
+  sessions started after it is set.
+- **Run Postgres's tests as another user.** In Aries's own repository,
+  the tests that need Postgres start it through `internal/pgtest`, and
+  Postgres refuses to run as root, as does `pgtest`. Have the setup
+  script create an ordinary user, and run those tests as it with one
+  plain command:
+
+  ```sh
+  runuser -u tester -- env HOME=/home/tester \
+    PATH=/usr/lib/postgresql/MAJOR/bin:/usr/local/go/bin:/usr/bin:/bin \
+    GOCACHE=/home/tester/.cache/go-build GOFLAGS=-mod=readonly \
+    GOTOOLCHAIN=local ARIES_REQUIRE_POSTGRES=1 go -C DIR test ./PKG/
+  ```
+
+  (MAJOR is `version.PostgresMajor`; `scripts/install-postgres.sh`
+  prints the directory.) Never `sudo`, `su` or `doas`, which this
+  repository's guard policy denies, and never a script of your own
+  around the switch, which Claude Code's auto mode refuses. If that
+  command is refused too, leave the Postgres tests to CI and say so in
+  the handoff.
+- **Briefing a worker.** A brief is recorded for a session
+  ([Briefs](#briefs)), and a cloud session has no id until it exists.
+  Until a brief can be recorded first (ar-nwkbcihu), a coordinator
+  starts the worker with a holding prompt that tells it to wait, finds
+  its session in `aries who`, then runs `aries dispatch brief ID
+  --record --model M --session S --note NOTE` and sends the printed
+  brief. Start workers one at a time, so each new session in `aries
+  who` is the one just started. If the brief is refused for a link in
+  the issue that looks like a secret, render it without `--record`,
+  replace the link with a pointer to `show ID`, and record the edited
+  text with `aries dispatch brief ID --record --model M --session S
+  --text -` (without `--note`, which `--text` refuses) (ar-hwjof24i).
+- **Picking work.** Before picking from `aries ready`, check it against
+  merged pull requests: an issue awaiting landing still shows there
+  (ar-keq5vebz).
+- **Pull requests.** A cloud session reaches GitHub through `gh api`'s
+  REST calls alone: GraphQL, and with it `gh pr`, is refused. The
+  guard denies `gh api` in every session it runs in, so until a worker
+  can open and read its own pull request under the guard
+  (ar-hzav63zy), it pushes its branch, hands off `partial` with the
+  pull request's title and body from the template in the note, and
+  tells its coordinator. The coordinator, a session the guard does not
+  run in (one started outside the checkout), opens the pull request,
+  notes its link on the issue and watches its CI.
+
 ## Give an agent its own identity
 
 An agent started from your terminal has your environment: your home
