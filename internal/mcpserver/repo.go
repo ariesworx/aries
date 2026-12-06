@@ -46,9 +46,20 @@ func DialRepo(ctx context.Context, dir string, opts client.Options) (*RepoConn, 
 		}
 		return nil, proto.Errf(proto.CodeInvalid, "correct "+client.ConfigFile+"; see docs/cli.md, Connect a repository", err.Error())
 	}
+	return DialConfig(ctx, cfg, opts)
+}
+
+// DialConfig connects to the server cfg names: a repository's config,
+// or one built from the command line (client.ServerConfig), which has
+// no Root and is named for its server's URL.
+func DialConfig(ctx context.Context, cfg *client.Config, opts client.Options) (*RepoConn, error) {
 	c, err := client.Dial(ctx, cfg, opts)
 	if err != nil {
 		return nil, err
 	}
-	return &RepoConn{Conn: c, name: filepath.Base(cfg.Root), config: cfg.Warning()}, nil
+	name := cfg.Server.URL
+	if cfg.Root != "" {
+		name = filepath.Base(cfg.Root)
+	}
+	return &RepoConn{Conn: c, name: name, config: cfg.Warning()}, nil
 }

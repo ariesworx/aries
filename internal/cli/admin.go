@@ -37,7 +37,8 @@ const adminUsage = "admin project add NAME [--prefix P] [--account A] | list | a
 	" | " + workflowUsage +
 	" | admin memory show [KEY] | set KEY --body TEXT [--tag T]... [--rev N] [--pin] | forget KEY [--rev N] | pin KEY | unpin KEY | grant PROJECT | revoke PROJECT | projects" +
 	" | admin org-admin grant NAME | revoke NAME | list" +
-	" | admin status [-n N] [--after NAME]"
+	" | admin status [-n N] [--after NAME]" +
+	" | " + adminServerUsage
 
 // only refuses a flag the action does not take: any that was given and
 // is not among allowed. --json is always allowed.
@@ -139,7 +140,7 @@ func adminProject(ctx context.Context, r *runner, args []string) error {
 // project. The config is read first, so that a project is not created
 // and then left without the one thing its admin needs next.
 func projectAdd(ctx context.Context, r *runner, in proto.ProjectAddArgs) error {
-	cfg, err := client.LoadConfig(r.dir)
+	cfg, err := r.config()
 	if err != nil {
 		return err
 	}

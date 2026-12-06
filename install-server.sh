@@ -34,7 +34,7 @@ usage: install-server.sh --admin NAME --admin-key FILE [--host HOST]
                          [--url URL] [--listen ADDR] [--tls acme|files|proxy]
                          [--cert FILE --key FILE] [--acme-email ADDR] [--acme-directory URL]
                          [--trusted ADDRS] [--port PORT]
-                         [--project NAME] [--version vX.Y.Z] [--releases SOURCE]
+                         [--project NAME] [--prefix P] [--version vX.Y.Z] [--releases SOURCE]
                          [--dsn URL [--db-password-file FILE]]
                          [--apparmor] [--dry-run]
 
@@ -42,7 +42,7 @@ Sets up an Aries server on Ubuntu 24.04 LTS or 26.04 LTS, as root,
 following docs/server.md: Postgres, its role and database for ariesd,
 ariesd and aries, the config file, TLS, the systemd unit, the first
 admin, and sshd when SSH is on. Prints the .aries.yaml a repository
-commits.
+commits, and writes it to /etc/aries/first-project.aries.yaml.
 
   --admin NAME       the first server admin's principal name
   --admin-key FILE   that admin's SSH public key (a .pub file): it signs
@@ -77,6 +77,8 @@ commits.
                      separated, which alone may connect (default 127.0.0.1)
   --port PORT        sshd's port, if not 22, for .aries.yaml
   --project NAME     the code name of the first project (default: first)
+  --prefix P         what the first project's issue ids start with
+                     (default: ar)
   --version V        the aries release to install (default: the latest)
   --releases SOURCE  where releases are read from, as install.sh's
                      ARIES_RELEASES; also written to the config file
@@ -125,6 +127,7 @@ pgdg_list=/etc/apt/sources.list.d/pgdg.list
 
 raw_url=https://raw.githubusercontent.com/ariesworx/aries/main
 config=/etc/aries/ariesd.yaml
+first_project=/etc/aries/first-project.aries.yaml
 home=/var/lib/aries
 authorized=$home/.ssh/authorized_keys
 keys_file=$home/.ssh/aries_keys
@@ -165,18 +168,18 @@ usage_die() { # message fix
 }
 have() { _have=$(command -v "$1" 2>&1) && [ -n "$_have" ]; }
 
-admin='' admin_key='' host='' port='' project=first version='' dry=0 apparmor=0
+admin='' admin_key='' host='' port='' project=first prefix='' version='' dry=0 apparmor=0
 dsn_opt='' db_password_file=''
 profile=internet enable_ssh=0 disable_ssh=0 plan=0 url='' listen='' tls='' cert_opt='' key_opt='' acme_email='' acme_directory='' trusted=''
 releases=${ARIES_RELEASES:-}
 while [ $# -gt 0 ]; do
 	case $1 in
-	--admin | --admin-key | --host | --port | --project | --version | --releases | --dsn | --db-password-file | \
+	--admin | --admin-key | --host | --port | --project | --prefix | --version | --releases | --dsn | --db-password-file | \
 		--profile | --url | --listen | --tls | --cert | --key | --acme-email | --acme-directory | --trusted)
 		[ $# -ge 2 ] || usage_die "$1 needs a value" "run with -h for the options"
 		_opt=$1 _val=$2
 		shift ;;
-	--admin=* | --admin-key=* | --host=* | --port=* | --project=* | --version=* | --releases=* | --dsn=* | --db-password-file=* | \
+	--admin=* | --admin-key=* | --host=* | --port=* | --project=* | --prefix=* | --version=* | --releases=* | --dsn=* | --db-password-file=* | \
 		--profile=* | --url=* | --listen=* | --tls=* | --cert=* | --key=* | --acme-email=* | --acme-directory=* | --trusted=*)
 		_opt=${1%%=*} _val=${1#*=} ;;
 	--apparmor | --dry-run | --enable-ssh | --disable-ssh | --plan) _opt=$1 ;;
@@ -189,6 +192,7 @@ while [ $# -gt 0 ]; do
 	--host) host=$_val ;;
 	--port) port=$_val ;;
 	--project) project=$_val ;;
+	--prefix) prefix=$_val ;;
 	--version) version=$_val ;;
 	--releases) releases=$_val ;;
 	--dsn) dsn_opt=$_val ;;
@@ -238,6 +242,9 @@ admin_key_blob=$(printf '%s\n' "$admin_line" | cut -d' ' -f2)
 admin_key_comment=$(printf '%s\n' "$admin_line" | cut -s -d' ' -f3)
 if ! printf '%s\n' "$project" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || [ ${#project} -gt 64 ]; then
 	usage_die "--project $project is not a code name" "use lowercase letters and digits, with inner hyphens, such as acme"
+fi
+if [ -n "$prefix" ] && { ! printf '%s\n' "$prefix" | grep -Eq '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' || [ ${#prefix} -gt 32 ]; }; then
+	usage_die "--prefix $prefix is not an issue-id prefix" "use a lowercase letter, then lowercase letters and digits, with inner hyphens, at most 32, such as acme"
 fi
 if [ -n "$host" ]; then
 	printf '%s\n' "$host" | grep -Eq '^[A-Za-z0-9.:-]+$' ||
@@ -430,6 +437,7 @@ print_plan() {
 	fi
 	say "writes:"
 	say "  /etc/aries/ariesd.yaml"
+	say "  $first_project"
 	say "  /etc/systemd/system/ariesd.service"
 	say "  /etc/sudoers.d/aries"
 	if [ "$https_on" = 1 ]; then
@@ -620,10 +628,20 @@ put() {
 		die "$1 exists and differs from docs/server.md's; nothing in it was changed" \
 			"make it the guide's (the + lines above), or move it aside, and run this again"
 	fi
-	changes=$((changes + 1))
 	wrote=1
-	if [ "$dry" = 1 ] && [ -n "${6:-}" ]; then
-		say "   would write $1, mode $2, owner $3:$4: $6, $(wc -l <"$tmp/new" | tr -d ' ') lines"
+	if [ -n "${6:-}" ]; then
+		install_new "$1" "$2" "$3" "$4" "$6, $(wc -l <"$tmp/new" | tr -d ' ') lines"
+	else
+		install_new "$1" "$2" "$3" "$4"
+	fi
+}
+
+# install_new PATH MODE OWNER GROUP [WHAT] writes $tmp/new to PATH, and
+# counts the change. A dry run prints the text, or WHAT in its place.
+install_new() {
+	changes=$((changes + 1))
+	if [ "$dry" = 1 ] && [ -n "${5:-}" ]; then
+		say "   would write $1, mode $2, owner $3:$4: $5"
 		return 0
 	fi
 	if [ "$dry" = 1 ]; then
@@ -1101,8 +1119,10 @@ the_https() {
 
 # the_config prints the config file, with PROJECT.
 the_config() {
-	printf 'dsn: %s\nproject: %s\nsystemd_unit: ariesd.service\nadmins: [%s]\ncontrol_schema: %s\ntransports: %s\n' \
-		"$(the_dsn)" "$1" "$admin" "$control_schema" "$(the_transports)"
+	printf 'dsn: %s\nproject: %s\n' "$(the_dsn)" "$1"
+	[ -z "$prefix" ] || printf 'prefix: %s\n' "$prefix"
+	printf 'systemd_unit: ariesd.service\nadmins: [%s]\ncontrol_schema: %s\ntransports: %s\n' \
+		"$admin" "$control_schema" "$(the_transports)"
 	[ -z "$releases" ] || printf 'releases: %s\n' "$releases"
 	[ "$https_on" = 0 ] || the_https
 }
@@ -1160,6 +1180,13 @@ write_config() {
 		*) die "$config does not name $admin under admins:; nothing was changed" \
 			"run again with --admin set to an admin it names ($(setting admins)), or add $admin there and restart ariesd" ;;
 		esac
+		# The project is adopted with the config's prefix, and an adopted
+		# project keeps it.
+		_have=$(setting prefix)
+		if [ -n "$prefix" ] && [ "$prefix" != "${_have:-ar}" ]; then
+			die "$config gives the first project the prefix ${_have:-ar}, not $prefix; nothing was changed" \
+				"an adopted project keeps its prefix: run again without --prefix, or with --prefix ${_have:-ar}"
+		fi
 		ok "$config, project $(setting project)"
 		# The config is the operator's from here: turning a transport on
 		# or off is theirs to set (docs/server.md, SSH on and off).
@@ -1636,24 +1663,58 @@ start_ariesd() {
 	journalctl -u ariesd -n 3 --no-pager -o cat 2>/dev/null | sed 's/^/   | /' || true
 }
 
+# the_aries_yaml prints the first project's .aries.yaml, with PROJECT,
+# and fails when sshd's host key has no fingerprint to pin.
+the_aries_yaml() {
+	if [ "$ssh_on" = 1 ]; then
+		_fpr=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null | cut -d' ' -f2)
+		case $_fpr in
+		SHA256:?*) ;;
+		*) return 1 ;;
+		esac
+	fi
+	printf 'project: %s\nserver:\n' "$1"
+	[ "$https_on" = 0 ] || printf '  url: %s\n' "$(the_url)"
+	if [ "$ssh_on" = 1 ]; then
+		printf '  host: %s\n' "$(the_host)"
+		[ -z "$port" ] || [ "$port" = 22 ] || printf '  port: %s\n' "$port"
+		printf '  host_key: %s\n' "$_fpr"
+	fi
+}
+
+# write_aries_yaml writes the first project's .aries.yaml to
+# $first_project, which holds no secret, so that it is read from the
+# machine rather than from this run's output: on a cloud machine that is
+# the serial console. It is rewritten when what it says changes, such as
+# SSH turned on.
+write_aries_yaml() {
+	the_aries_yaml "$1" >"$tmp/new" || die "cannot read the fingerprint of sshd's host key, /etc/ssh/ssh_host_ed25519_key.pub; $first_project was not written" \
+		"check that file (ssh-keygen -lf), and run this again"
+	if [ -f "$first_project" ] && [ ! -L "$first_project" ] && cmp -s "$tmp/new" "$first_project"; then
+		ok "$first_project"
+		meta "$first_project" 644 root root
+		return 0
+	fi
+	install_new "$first_project" 644 root root "the text below"
+}
+
 connect() {
 	step 14 'Connect a repository'
 	if [ -e "$config" ]; then _project=$(setting project); else _project='<made by step 5>'; fi
-	say "   Commit this as .aries.yaml in the project's repository:"
+	write_aries_yaml "$_project"
+	say "   Commit this as .aries.yaml in the project's repository (it is $first_project):"
 	say
-	say "project: $_project"
-	say "server:"
-	[ "$https_on" = 0 ] || say "  url: $(the_url)"
-	if [ "$ssh_on" = 1 ]; then
-		say "  host: $(the_host)"
-		[ -z "$port" ] || [ "$port" = 22 ] || say "  port: $port"
-		say "  host_key: $(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)"
-	fi
+	cat "$tmp/new"
 	say
 	if [ "$https_on" = 1 ] && [ "$tls" = files ]; then
 		say "   If machines do not trust the certificate's CA, add server.ca: the CA's certificate in PEM (docs/cli.md)."
 	fi
 	say "   Then, as $admin, in that repository: aries whoami"
+	if [ "$https_on" = 1 ]; then
+		_ca=
+		[ "$tls" != files ] || _ca=' --ca CA.pem'
+		say "   With no .aries.yaml at hand: aries admin --server $(the_url) --project $_project$_ca project list"
+	fi
 	# --key until v0.7.0: the latest release is still v0.6.0, whose aries has no
 	# --pubkey (the new one takes both). Moves to --pubkey with v0.7.0.
 	say "   Add someone: aries admin principal add NAME --key FILE --project $project"

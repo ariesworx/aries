@@ -102,7 +102,15 @@ sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.examp
 It prints each step as it goes, each thing it finds already done, and
 each command it runs; it ends with the `.aries.yaml` to commit
 ([step 7](#7-connect-a-repository)): the server's URL and, with SSH on,
-the host key sshd presents now. [Rotating the host key](#rotating-the-host-key)
+the host key sshd presents now. It also writes that file to
+`/etc/aries/first-project.aries.yaml`, mode 0644, owner `root:root`,
+which holds no secret, so that it is read from the machine (`sudo cat`,
+since `/etc/aries` is `root:aries` 0750) rather than from the run's
+output, which on a cloud machine is the serial console; a later run
+rewrites it when what it says changes, such as SSH turned on. Until a
+repository has the file, the first admin can run `aries admin` with
+the server on the command line: `aries admin --server URL --project
+UUID [--ca FILE]` ([Where aries looks for the file](cli.md#where-aries-looks-for-the-file)). [Rotating the host key](#rotating-the-host-key)
 says how to change that key later without refusing every client.
 
 | Option | Does |
@@ -122,6 +130,7 @@ says how to change that key later without refusing every client.
 | `--port PORT` | With SSH on: sshd's port, for `.aries.yaml`, if not 22 |
 | `--plan` | Print what the options serve and which files the run would write, and stop: before it checks the machine, so it runs anywhere |
 | `--project NAME` | The name the first project is adopted under (`control init --name`). Default `first` |
+| `--prefix P` | What the first project's issue ids start with, written to the config file as `prefix:`. Default `ar`. An adopted project keeps its prefix: a rerun with another stops, and changes nothing |
 | `--version vX.Y.Z` | The release of `ariesd` and `aries` to install. Default the latest |
 | `--releases SOURCE` | Where releases are read from ([Install](install.md#where-releases-are-read-from)), also written to the config file as `releases:` for `ariesd upgrade`. Default `$ARIES_RELEASES`, or GitHub |
 | `--dsn URL` | Use the Postgres this `postgres://` URL names, on another machine or a managed service, in place of installing one: [Managed services](#managed-services). Its role and database are made beforehand. No password in it: the installer refuses one |
@@ -146,7 +155,7 @@ Its steps, and the sections of this guide each one follows:
 | 11 | Adopt the database as the first project | [Opt in](#opt-in) step 2, with the first admin's key from step 8's file; with `--disable-ssh`, also the keys of the `aries` account's `authorized_keys` |
 | 12 | Remove what served SSH | With `--disable-ssh`, [SSH on and off](#ssh-on-and-off): sshd's drop-in, `authorized_keys`, the keys file and its drop-in, and the bridge's AppArmor profile; skipped without |
 | 13 | Start ariesd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd), and with SSH [Keys from the store](#keys-from-the-store) step 3 |
-| 14 | Connect a repository | [7. Connect a repository](#7-connect-a-repository) |
+| 14 | Connect a repository | [7. Connect a repository](#7-connect-a-repository): prints the `.aries.yaml`, and writes it to `/etc/aries/first-project.aries.yaml` |
 
 - **Run it again at any time.** Each step checks before it acts, so a
   second run changes nothing and ends `Nothing to change`, and a run

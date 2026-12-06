@@ -48,6 +48,7 @@ Agree each with the operator, and write them into the record:
 | `--trusted ADDRS` | With `proxy`: the proxy's addresses (docs/server.md#behind-a-proxy) |
 | `--port PORT` | With SSH on: sshd's port, if not 22 |
 | `--project NAME` | The first project's code name; default `first` |
+| `--prefix P` | What the first project's issue ids start with; default `ar`. Ask the operator: it cannot change once the project is adopted |
 | `--version vX.Y.Z` | The release; pin it rather than take the latest |
 | `--releases SOURCE` | A mirror, only if the server reads releases from one (docs/install.md#where-releases-are-read-from) |
 | `--dsn URL` | Only for a Postgres on another machine or a managed service, whose role and database are made first (references/database.md, docs/server.md#managed-services). No password in it: the installer refuses one |
@@ -94,8 +95,10 @@ what to do.
 
 The same command without `--dry-run`, once the operator approves it.
 It prints each step and each command; it ends with the `.aries.yaml`
-for the first project. Then run the dry run again: it must say
-`Nothing to change`.
+for the first project, which it also writes to
+`/etc/aries/first-project.aries.yaml` (docs/server.md#with-the-installer):
+read it there with `sudo -n cat`, not from a console log. It holds no
+secret. Then run the dry run again: it must say `Nothing to change`.
 
 ## 6. What the installer leaves to you
 

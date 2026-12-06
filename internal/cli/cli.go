@@ -257,6 +257,9 @@ type runner struct {
 	dir string
 	// conn is the connection connect opened, if any; Run closes it.
 	conn *mcpserver.RepoConn
+	// server is the config `aries admin --server` built, which connect
+	// dials in place of the repository's (adminServer); nil otherwise.
+	server *client.Config
 	// session overrides the environment's session id (prime and usage
 	// --hook).
 	session string
@@ -553,7 +556,7 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 		// here would be a bug, and connects to nothing.
 		return nil, errors.New("help connects to no server")
 	}
-	c, err := mcpserver.DialRepo(ctx, r.dir, r.clientOptions())
+	c, err := r.dial(ctx)
 	if err != nil {
 		r.missed(err)
 		return nil, err

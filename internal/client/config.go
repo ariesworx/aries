@@ -382,6 +382,50 @@ func ParseConfig(b []byte) (*Config, error) {
 	return &c, nil
 }
 
+// ServerConfig is the config of a server named on the command line, for
+// `aries admin --server URL --project UUID` where no .aries.yaml is at
+// hand, such as a new server's first admin on their own machine: the
+// server's https:// URL, the UUID of a project there, which the
+// handshake names, and the CA's certificate in PEM when the system's
+// roots do not trust the server's, or "". It is held to the rules of a
+// file's (ParseConfig), names no key, so the key offered is the one it
+// would be without `key:` ([Offered]), and has no Root: no repository
+// holds it.
+func ServerConfig(url, project, ca string) (*Config, error) {
+	bad := func(fix, msg string) error { return proto.Errf(proto.CodeInvalid, fix, msg) }
+	const giveCA = "give --ca the file of the server's CA certificate, in PEM; ask the server's operator for it"
+	if url == "" {
+		return nil, bad("give --server the URL clients use, such as https://aries.example.com", "--server needs the server's https:// URL")
+	}
+	u, err := keyproof.NormalizeURL(url)
+	if err != nil {
+		return nil, bad("give --server the URL clients use, such as https://aries.example.com", fmt.Sprintf("--server %s: %v", url, err))
+	}
+	if !uuidRE.MatchString(project) {
+		return nil, bad("give --project the project's UUID: `aries admin project list` shows it, and the installer writes the first project's to /etc/aries/first-project.aries.yaml",
+			"--project must be the project's lowercase UUID with --server: the server takes a connection for a project by its id")
+	}
+	if ca != "" {
+		// What comes before the first block is left out, such as the
+		// text `openssl x509 -text` prints above it.
+		i := strings.Index(ca, "-----BEGIN")
+		if i < 0 {
+			return nil, bad(giveCA, "--ca holds no certificate in PEM")
+		}
+		ca = ca[i:]
+		if _, err := parseCerts([]byte(ca)); err != nil {
+			return nil, bad(giveCA, "--ca holds no CA certificate in PEM that parses")
+		}
+	}
+	c := &Config{Project: project}
+	c.Server.URL, c.Server.CA = u, ca
+	c.Server.Port, c.Server.User = 22, "aries"
+	if err := c.validate(); err != nil {
+		return nil, bad("check --server, --project and --ca", err.Error())
+	}
+	return c, nil
+}
+
 func (c *Config) validate() error {
 	switch {
 	case !uuidRE.MatchString(c.Project):
