@@ -22,9 +22,12 @@ func TestLanded(t *testing.T) {
 		{"closed by hand, no check", "done", time.Time{}, false},
 		{"the check passed after the close", "done", after, false},
 	} {
-		if got := Landed(tc.reason, tc.passed, t0); got != tc.want {
-			t.Errorf("%s: Landed(%q, %v) = %v, want %v", tc.name, tc.reason, tc.passed, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Landed(tc.reason, tc.passed, t0); got != tc.want {
+				t.Errorf("Landed(%q, %v) = %v, want %v", tc.reason, tc.passed, got, tc.want)
+			}
+		})
 	}
 }
 

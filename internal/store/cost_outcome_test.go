@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/proto"
 )
 
 // outcomeFixture records, from 12:00 on the test clock, four issues and
@@ -259,5 +261,62 @@ func TestCostReportLandedByCheck(t *testing.T) {
 	}
 	if len(r.Landed) != 1 || r.Landed[0].ID != merged.ID {
 		t.Errorf("landed issues = %+v, want %s alone", r.Landed, merged.ID)
+	}
+}
+
+// A close is a landing only by what stood at its time: an issue closed
+// by hand before its landed check passed stays closed, and one closed
+// as landed, reopened and closed again for another reason is grouped by
+// its last close.
+func TestCostReportLandedByLastClose(t *testing.T) {
+	t.Parallel()
+	s, clk := clockStore(t)
+	ctx := t.Context()
+	t0 := clk.now()
+	mustSetPrice(t, s, "example-large", day("2026-01-01"), rates(1_000_000, 2_000_000, 0, 0, 0))
+	early := mustCreate(t, s, NewIssue{Title: "closed before its check passed"})
+	again := mustCreate(t, s, NewIssue{Title: "landed, reopened, abandoned"})
+	start := func(a Actor, id IssueID) {
+		t.Helper()
+		if _, _, err := s.StartIssue(ctx, a, id, time.Hour, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish := func(a Actor, id IssueID, reason string) {
+		t.Helper()
+		if _, _, err := s.FinishIssue(ctx, a, id, 0, Finish{Reason: reason}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start(alice, early.ID)
+	start(bob, again.ID)
+	clk.add(time.Minute)
+	finish(alice, early.ID, "done")
+	finish(bob, again.ID, ReasonLanded)
+	clk.add(time.Minute)
+	if _, err := s.AddGate(ctx, alice, NewGate{Kind: GateCI, Check: proto.CheckLanded, Subject: early.ID, Approvers: []string{ciJob.Principal}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PassCheck(ctx, ciJob, landed(early.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReopenIssue(ctx, bob, again.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	start(bob, again.ID)
+	clk.add(time.Minute)
+	finish(bob, again.ID, "abandoned")
+	clk.add(time.Hour)
+	mustAddUsage(t, s, alice, rec("a1", "example-large", t0.Add(30*time.Second), 100, 0))
+	mustAddUsage(t, s, bob, rec("b1", "example-large", t0.Add(30*time.Second), 10, 0))
+	r, err := s.CostReport(ctx, CostFilter{By: CostByOutcome, Since: t0.Add(-time.Hour), Until: t0.Add(2 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := outcomeText(r.Groups), "closed 2 110/0 $110000000"; !strings.Contains(got, want) || strings.Contains(got, "landed 1") {
+		t.Errorf("groups = %q, want %q and no landed issue", got, want)
+	}
+	if len(r.Landed) != 0 {
+		t.Errorf("landed issues = %+v, want none", r.Landed)
 	}
 }

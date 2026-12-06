@@ -803,9 +803,10 @@ group `(human)`.
 ## Glossary
 
 One meaning for each word, as the code uses it. The last column names
-the file that holds the term and a name in it; a test
-(`scripts/glossary_test.go`) fails when that name leaves that file, so a
-rename in the code changes this table too.
+the file that holds the term and the names it declares for it; a test
+(`scripts/glossary_test.go`) fails when a name is no longer declared in
+that file (a comment or a use does not count), so a rename in the code
+changes this table too.
 
 ### Terms
 
@@ -820,7 +821,7 @@ rename in the code changes this table too.
 | **Claim** | An issue's current lease to one session, under an epoch | `internal/store/claims.go` `Claim` |
 | **Close** | Ending an issue; refused while an item, gate, check or review waits | `internal/store/issues.go` `CloseIssue` |
 | **Conflict** | An update made offline whose fields met another's, parked for a person to resolve | `internal/proto/conflicts.go` `Conflict` |
-| **Coordinator** | The session or person that starts other sessions on issues, briefs them and queues merges | `internal/brief/brief.go` `coordinator` |
+| **Coordinator** | The session or person that starts other sessions on issues, briefs them and queues merges; it writes a brief's hand-written part | `internal/brief/brief.go` `HandBegin` |
 | **Dispatcher** | The client-side loop that keeps headless runs busy (`aries dispatch run`) | `internal/dispatch/dispatcher.go` `Dispatcher` |
 | **Epoch** | A counter that rises with each new holder of a claim or a lock | `internal/store/claims.go` `Epoch` |
 | **Event** | A row of a project's append-only log, written in the same transaction as its change | `internal/store/types.go` `Event` |
@@ -831,7 +832,7 @@ rename in the code changes this table too.
 | **Inbox item** | A notice to a principal: a claim lost, a handoff, a mention, an assignment, a conflict, a gate or lock change, a sign-in | `internal/store/inbox.go` `InboxItem` |
 | **Landed** | An issue landed when a close of it gave the reason `landed` (the closing pass's), or its `landed` check had passed by then: closed by hand after its change merged still counts. `aries cost --group-by outcome` and `aries outcome` both use this rule | `internal/proto/landed.go` `Landed` `CheckLanded` `ReasonLanded` |
 | **Lease** | How long a claim or a lock grant lasts unless renewed | `internal/store/claims.go` `DefaultLease` |
-| **Lesson** | A note about how the agent factory works, posted as a comment beginning `lesson:` at handoff | `internal/outcome/capture.go` `Lessons` |
+| **Lesson** | A note about how the agent factory works, posted as a comment beginning `lesson:` at handoff | `internal/outcome/record.go` `Lessons` |
 | **Lock** | A named mutex or semaphore with a first-in-first-out queue, in a project | `internal/store/locks.go` `Lock` |
 | **Memory** | A keyed note that outlasts sessions, in a scope | `internal/store/memory.go` `Memory` |
 | **Merge rule** | The classifier that says which pull requests may be queued without a person | `internal/merges/classify.go` `Classify` `Verdict` |

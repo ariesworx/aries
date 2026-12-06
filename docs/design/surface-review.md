@@ -16,7 +16,9 @@ it, and decides nothing. Each item gets one finding:
   [Questions for the maintainer](#questions-for-the-maintainer)).
 
 References are `file:line` at that commit. "Undocumented" means no guide
-in `docs/`, `README.md` or `RELEASING.md` names the item.
+in `docs/`, `README.md` or `RELEASING.md` names the item. Since then
+`internal/server/dispatch.go` became `route.go` (ar-2kyq4u3p, 6
+December 2026); its citations here are as the review read them.
 
 ## Summary
 

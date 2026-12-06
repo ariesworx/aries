@@ -574,7 +574,10 @@ Where the build departs from, or settles, the design:
   issue's `landed` check had passed (the coordinator's finish after the
   closing pass could not tick items, workflow step 5). The rule is
   `proto.Landed`, which `aries cost --group-by outcome` uses too
-  (docs/concepts.md, Glossary; domain-review.md R4).
+  (docs/concepts.md, Glossary; domain-review.md R4). Both read the
+  landed check's state when asked, not as it stood at the close: if a
+  revert rearms the check and it passes again later, an earlier close
+  by hand stops counting as landed in later reports.
 - **Runs' kind** is read from the session: `cli` is a person's, `ci` a
   service's, any other an agent's; no principal is read.
 - **Briefs** go to the agents' run whose session their `session=`
