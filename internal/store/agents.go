@@ -44,16 +44,53 @@ var harnessPattern = lazyregexp.New(`^[a-z0-9-]{1,32}$`)
 // lowercase letters, digits and hyphens.
 func ValidHarness(h string) bool { return h == "" || harnessPattern.MatchString(h) }
 
-// TouchAgent records that actor's session is present, running under
-// harness. It writes only when the row is new, the machine or harness
-// changed, or last_seen is at least AgentTouchEvery old, and records no
-// event. An empty harness keeps the one already recorded, so a client
-// that does not send one does not erase it; a harness that is not valid
-// is refused with ErrInvalid. A new session past the Sessions limit drops
-// the principal's least recently seen rows.
+// Client is what a session's hello said of its client: the harness it
+// runs under, aries's version and the protocol it speaks. An empty
+// field, or a protocol of 0, says nothing, and keeps what is known.
+type Client struct {
+	Harness string
+	Version string
+	Proto   int
+}
+
+// versionPattern is what a client version the registry records may look
+// like: a release's tag, or a build's version of the same characters.
+var versionPattern = lazyregexp.New(`^[0-9A-Za-z.+_-]{1,64}$`)
+
+// ValidClientVersion reports whether v may be recorded as a client's
+// version: empty, or 1-64 letters, digits, dots, pluses, underscores and
+// hyphens.
+func ValidClientVersion(v string) bool { return v == "" || versionPattern.MatchString(v) }
+
+// validate refuses with ErrInvalid what the registry would not record.
+func (c Client) validate() error {
+	switch {
+	case !ValidHarness(c.Harness):
+		return fmt.Errorf("%w: harness %q must be 1-32 lowercase letters, digits or hyphens", ErrInvalid, c.Harness)
+	case !ValidClientVersion(c.Version):
+		return fmt.Errorf("%w: client version %.40q must be 1-64 letters, digits, dots, pluses, underscores or hyphens", ErrInvalid, c.Version)
+	case c.Proto < 0:
+		return fmt.Errorf("%w: protocol %d is below 0", ErrInvalid, c.Proto)
+	}
+	return nil
+}
+
+// TouchAgent is TouchSession with a harness alone.
 func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) error {
-	if !ValidHarness(harness) {
-		return fmt.Errorf("%w: harness %q must be 1-32 lowercase letters, digits or hyphens", ErrInvalid, harness)
+	return s.TouchSession(ctx, actor, Client{Harness: harness})
+}
+
+// TouchSession records that actor's session is present, its client
+// being c. It writes only when the row is new, the machine or anything c
+// says changed, or last_seen is at least AgentTouchEvery old, and
+// records no event. An empty field of c, or a protocol of 0, keeps the
+// one already recorded, so a client that does not send one does not
+// erase it; one that is not valid is refused with ErrInvalid. A new
+// session past the Sessions limit drops the principal's least recently
+// seen rows.
+func (s *Store) TouchSession(ctx context.Context, actor Actor, c Client) error {
+	if err := c.validate(); err != nil {
+		return err
 	}
 	if err := actor.validate(); err != nil {
 		return err
@@ -66,7 +103,7 @@ func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) err
 		return err
 	}
 	switch a, err := readAgent(ctx, s.r, actor); {
-	case err == nil && a.fresh(actor, harness, now):
+	case err == nil && a.fresh(actor, c, now):
 		return nil
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return err
@@ -75,8 +112,8 @@ func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) err
 		a, err := readAgent(ctx, w.tx, actor)
 		if errors.Is(err, sql.ErrNoRows) {
 			if _, err := w.exec(ctx, `INSERT INTO agents
-  (principal, session, machine, harness, started, last_seen, rev) VALUES ($1, $2, $3, $4, $5, $6, 1)`,
-				actor.Principal, actor.Session, actor.Machine, harness, w.now, w.now); err != nil {
+  (principal, session, machine, harness, client_version, proto, started, last_seen, rev) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)`,
+				actor.Principal, actor.Session, actor.Machine, c.Harness, c.Version, c.Proto, w.now, w.now); err != nil {
 				return fmt.Errorf("insert agent %s/%s: %w", actor.Principal, actor.Session, err)
 			}
 			w.quiet = true
@@ -85,12 +122,13 @@ func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) err
 		if err != nil {
 			return err
 		}
-		if a.fresh(actor, harness, w.now) {
+		if a.fresh(actor, c, w.now) {
 			return nil
 		}
-		n, err := w.exec(ctx, `UPDATE agents SET machine = $1, harness = $2, last_seen = $3, rev = rev + 1
-  WHERE principal = $4 AND session = $5 AND rev = $6`,
-			actor.Machine, a.harness(harness), w.now, actor.Principal, actor.Session, a.rev)
+		m := a.merge(c)
+		n, err := w.exec(ctx, `UPDATE agents SET machine = $1, harness = $2, client_version = $3, proto = $4, last_seen = $5, rev = rev + 1
+  WHERE principal = $6 AND session = $7 AND rev = $8`,
+			actor.Machine, m.Harness, m.Version, m.Proto, w.now, actor.Principal, actor.Session, a.rev)
 		if err != nil {
 			return fmt.Errorf("update agent %s/%s: %w", actor.Principal, actor.Session, err)
 		}
@@ -102,39 +140,49 @@ func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) err
 	})
 }
 
-// sessionRow is what TouchAgent reads of a session's row: known is its harness.
+// sessionRow is what TouchSession reads of a session's row: known is
+// its client as recorded.
 type sessionRow struct {
-	machine, known string
-	seen           time.Time
-	rev            int64
+	machine string
+	known   Client
+	seen    time.Time
+	rev     int64
 }
 
 // readAgent reads actor's session's row, or returns sql.ErrNoRows.
 func readAgent(ctx context.Context, q querier, actor Actor) (sessionRow, error) {
 	var a sessionRow
-	err := q.QueryRowContext(ctx, `SELECT machine, harness, last_seen, rev FROM agents
-  WHERE principal = $1 AND session = $2`, actor.Principal, actor.Session).Scan(&a.machine, &a.known, &a.seen, &a.rev)
+	err := q.QueryRowContext(ctx, `SELECT machine, harness, client_version, proto, last_seen, rev FROM agents
+  WHERE principal = $1 AND session = $2`, actor.Principal, actor.Session).
+		Scan(&a.machine, &a.known.Harness, &a.known.Version, &a.known.Proto, &a.seen, &a.rev)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sessionRow{}, fmt.Errorf("read agent %s/%s: %w", actor.Principal, actor.Session, err)
 	}
 	return a, err
 }
 
-// harness is the harness a touch with harness records: the one given, or
-// the one known when it is empty. It is worked out on each attempt from
-// the argument, not kept, so a rerun goes from the row it reads.
-func (a sessionRow) harness(harness string) string {
-	if harness == "" {
-		return a.known
+// merge is the client a touch with c records: each field c gives, and
+// the known one where c says nothing. It is worked out on each attempt
+// from the argument, not kept, so a rerun goes from the row it reads.
+func (a sessionRow) merge(c Client) Client {
+	m := a.known
+	if c.Harness != "" {
+		m.Harness = c.Harness
 	}
-	return harness
+	if c.Version != "" {
+		m.Version = c.Version
+	}
+	if c.Proto != 0 {
+		m.Proto = c.Proto
+	}
+	return m
 }
 
-// fresh reports whether a touch of actor with harness at now has nothing
-// to write: the machine and harness are the row's, and the row was seen
+// fresh reports whether a touch of actor with c at now has nothing to
+// write: the machine and client are the row's, and the row was seen
 // less than AgentTouchEvery ago.
-func (a sessionRow) fresh(actor Actor, harness string, now time.Time) bool {
-	return a.machine == actor.Machine && a.harness(harness) == a.known && now.Sub(a.seen) < AgentTouchEvery
+func (a sessionRow) fresh(actor Actor, c Client, now time.Time) bool {
+	return a.machine == actor.Machine && a.merge(c) == a.known && now.Sub(a.seen) < AgentTouchEvery
 }
 
 // Who returns the sessions seen within since of the server's now (0

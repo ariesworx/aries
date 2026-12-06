@@ -51,6 +51,12 @@ type upgradeDeps struct {
 	// schemas reads how far each schema the restarted daemon would
 	// migrate has run.
 	schemas func(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error)
+	// protocols runs a staged release's `ariesd protocols`, and clients
+	// reads each project's registry for the sessions seen within window
+	// that a server accepting r would refuse. A nil protocols skips the
+	// question.
+	protocols func(ctx context.Context, path string) (protoRange, error)
+	clients   func(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, r protoRange, window time.Duration) ([]clientsAt, error)
 	// dump writes a dump of the database to file, which exists, empty.
 	dump func(ctx context.Context, s server.Settings, file string) error
 	// now is the time a dump is named by and a --dump is judged fresh by.
@@ -77,6 +83,8 @@ func osUpgradeDeps() upgradeDeps {
 		clock:      clockPreflight,
 		migrations: runMigrations,
 		schemas:    readSchemas,
+		protocols:  runProtocols,
+		clients:    readClients,
 		dump:       pgDump,
 		now:        time.Now,
 		restart:    systemctlRestart,
@@ -87,11 +95,11 @@ func osUpgradeDeps() upgradeDeps {
 	}
 }
 
-// upgradeCmd runs `ariesd upgrade [--check] [--to vX.Y.Z] [--rollback]
-// [--restart] [--dump FILE]`.
+// upgradeCmd runs `ariesd upgrade [--check [--since D]] [--to vX.Y.Z]
+// [--rollback] [--restart] [--dump FILE]`.
 func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string) error {
 	var fl server.Settings
-	var cfgPath, to, dumpFile string
+	var cfgPath, to, dumpFile, sinceFlag string
 	var check, rollback, restart bool
 	fs, err := adminFlags("upgrade", args, &fl, &cfgPath, func(fs *flag.FlagSet) {
 		fs.StringVar(&fl.Socket, "socket", "", "unix socket path")
@@ -100,9 +108,19 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 		fs.BoolVar(&rollback, "rollback", false, "restore the binary the last upgrade replaced")
 		fs.BoolVar(&restart, "restart", false, "restart the systemd unit (systemd_unit, default ariesd) and health-check it")
 		fs.StringVar(&dumpFile, "dump", "", "a dump taken in the last hour, which upgrade checks instead of taking its own before migrations")
+		fs.StringVar(&sinceFlag, "since", "", "with --check, the window of sessions to name those the release would refuse (default 7d)")
 	})
 	if err != nil {
 		return err
+	}
+	since := defaultClientsSince
+	if sinceFlag != "" {
+		if !check {
+			return usageError("--since is for --check")
+		}
+		if since, err = proto.ParseDuration(sinceFlag); err != nil {
+			return usageError(fmt.Sprintf("--since %q is %v", sinceFlag, err))
+		}
 	}
 	switch {
 	case fs.NArg() > 0:
@@ -183,12 +201,7 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 			}
 		}
 		if ok && cmp < 0 {
-			plan, err := checkPlan(ctx, env, d, fl, cfgPath, rels, rel)
-			if err != nil {
-				_, _ = fmt.Fprintf(env.stdout, "migrations: not checked: %v\n", err)
-			} else {
-				plan.print(env.stdout, rel.Tag)
-			}
+			checkRelease(ctx, env, d, fl, cfgPath, rels, rel, since)
 		}
 		return nil
 	}
@@ -278,27 +291,45 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 		rel.Tag, herr, cur, unit, releasesURL)
 }
 
-// checkPlan fetches rel, stages it beside the binary as an upgrade
-// would, asks it what it migrates and removes it: what `upgrade --check`
-// reports on its migrations line.
-func checkPlan(ctx context.Context, env adminEnv, d upgradeDeps, fl server.Settings, cfgPath string, rels *release.Client, rel *release.Release) (migrationPlan, error) {
+// checkRelease fetches rel, stages it beside the binary as an upgrade
+// would, asks it what it migrates and which protocols it accepts, and
+// removes it: what `upgrade --check` reports on its migrations and
+// clients lines. A release it cannot stage is reported on both.
+func checkRelease(ctx context.Context, env adminEnv, d upgradeDeps, fl server.Settings, cfgPath string, rels *release.Client, rel *release.Release, since time.Duration) {
+	p, err := stageRelease(ctx, d, rels, rel)
+	if err != nil {
+		_, _ = fmt.Fprintf(env.stdout, "migrations: not checked: %v\n", err)
+		if d.protocols != nil {
+			_, _ = fmt.Fprintf(env.stdout, "clients: not checked: %v\n", err)
+		}
+		return
+	}
+	defer func() { _ = os.Remove(p) }()
+	if plan, err := planMigrations(ctx, env, d, fl, cfgPath, p); err != nil {
+		_, _ = fmt.Fprintf(env.stdout, "migrations: not checked: %v\n", err)
+	} else {
+		plan.print(env.stdout, rel.Tag)
+	}
+	if d.protocols != nil {
+		checkClients(ctx, env.stdout, env, d, fl, cfgPath, p, rel.Tag, since)
+	}
+}
+
+// stageRelease fetches rel and stages it beside the binary, returning
+// the staged file's path, which the caller removes.
+func stageRelease(ctx context.Context, d upgradeDeps, rels *release.Client, rel *release.Release) (string, error) {
 	exe := d.exe
 	if exe == "" {
 		var err error
 		if exe, err = release.Executable(); err != nil {
-			return migrationPlan{}, err
+			return "", err
 		}
 	}
 	bin, err := rels.Fetch(ctx, rel, "ariesd", d.goos, d.goarch)
 	if err != nil {
-		return migrationPlan{}, fetchFailure(rel.Tag, err)
+		return "", fetchFailure(rel.Tag, err)
 	}
-	p, err := release.Swap{Exe: exe, GOOS: d.goos}.Stage(bin)
-	if err != nil {
-		return migrationPlan{}, err
-	}
-	defer func() { _ = os.Remove(p) }()
-	return planMigrations(ctx, env, d, fl, cfgPath, p)
+	return release.Swap{Exe: exe, GOOS: d.goos}.Stage(bin)
 }
 
 // upgradeSource returns d.releases, or the client for the source that

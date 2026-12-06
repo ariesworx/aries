@@ -413,7 +413,7 @@ func TestSecRegistry(t *testing.T) {
 	s := newServer(t)
 	for i := range 300 {
 		a := store.Actor{Principal: "mallory", Session: fmt.Sprintf("%04d", i) + strings.Repeat("s", 251), Machine: strings.Repeat("m", 255)}
-		if err := s.cfg.Store.TouchAgent(t.Context(), a, "claude-code"); err != nil {
+		if err := s.cfg.Store.TouchSession(t.Context(), a, store.Client{Harness: "claude-code"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -433,7 +433,7 @@ func TestSecMentions(t *testing.T) {
 	// a minute over these requests delivers a second allowance.
 	s, _ := newServerClock(t, Limits{}, fixedNow)
 	for _, p := range []string{"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"} {
-		if err := s.cfg.Store.TouchAgent(t.Context(), store.Actor{Principal: p, Session: "x", Machine: "m"}, ""); err != nil {
+		if err := s.cfg.Store.TouchSession(t.Context(), store.Actor{Principal: p, Session: "x", Machine: "m"}, store.Client{}); err != nil {
 			t.Fatal(err)
 		}
 	}

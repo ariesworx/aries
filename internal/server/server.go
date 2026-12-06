@@ -810,8 +810,9 @@ type session struct {
 	// actor is the principal from the bridge frame, and the session and
 	// machine from the hello.
 	actor store.Actor
-	// harness is what the hello said the client runs under, unchecked.
-	harness string
+	// harness is what the hello said the client runs under, and version
+	// aries's version, both unchecked.
+	harness, version string
 	// enc is shared by the request loop and the pusher; only the request
 	// loop reads dec.
 	enc *proto.Encoder
@@ -1340,7 +1341,7 @@ func (s *Server) handshake(ctx context.Context, c net.Conn, given *proto.Frame, 
 	if e := mayTakeSession(sess.signedIn, sess.actor.Session); e != nil {
 		return refuse(e)
 	}
-	sess.harness = f.Harness
+	sess.harness, sess.version = f.Harness, f.Version
 	if e := s.slots.acquire(sess.key, s.cfg.Limits.Conns, s.cfg.Limits.ConnsPerPrincipal); e != nil {
 		return refuse(e)
 	}

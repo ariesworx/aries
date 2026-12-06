@@ -709,8 +709,8 @@ func renew(ctx context.Context, pr *served, a store.Actor, in proto.RenewArgs) (
 		return nil, pr.mapErr(ctx, proto.OpRenew, "", 0, err)
 	}
 	// A running agent renews every minute, which keeps it in `who`. The
-	// harness was recorded at the handshake; empty keeps it.
-	pr.touch(ctx, pr.log.With("principal", a.Principal, "session", a.Session), a, "")
+	// client was recorded at the handshake; saying nothing keeps it.
+	pr.touch(ctx, pr.log.With("principal", a.Principal, "session", a.Session), a, store.Client{})
 	out := proto.ClaimsResult{Claims: []proto.Claim{}}
 	for _, c := range cs {
 		out.Claims = append(out.Claims, wireClaim(c))
