@@ -29,7 +29,9 @@ built into the per-user cache.
                 come from Go's test cache. Skips go mod verify, go mod
                 tidy -diff, govulncheck and the builds for other systems
   --pgtest-lock hold the Aries lock pgtest/HOST (HOST is this machine's
-                name; capacity 2) around each whole-suite test command,
+                name, lowercased, with - for any character a lock's name
+                may not have, and cut to 52 characters; capacity 2)
+                around each whole-suite test command,
                 through aries lock run --wait, so that agents testing in
                 parallel on one machine do not run out of System V shared
                 memory. The same as ARIES_GATE_PGTEST_LOCK=1. Needs aries
@@ -89,6 +91,11 @@ if [ "$pgtest_lock" = 1 ]; then
 	pgtest_host=$(hostname 2>/dev/null) || pgtest_host=
 	[ -n "$pgtest_host" ] ||
 		die "cannot read this machine's name for the lock pgtest/HOST" "run the gate without --pgtest-lock"
+	# HOST as a lock's name may have it (lowercase letters, digits and
+	# . _ -, at most 59 with "pgtest/"): a Mac's name is often mixed case,
+	# and aries refuses a name in capitals. Byte by byte, so that a letter
+	# outside ASCII is a - for each of its bytes, whatever the locale.
+	pgtest_host=$(printf '%s' "$pgtest_host" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9._-' '-' | cut -c 1-52)
 fi
 goversion=$(go env GOVERSION) ||
 	die "go does not run in $root" "install Go at the go line in go.mod; with mise, run: mise install"
