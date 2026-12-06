@@ -160,6 +160,19 @@ func TestUpgradeCheckListsClientsRefused(t *testing.T) {
 		t.Errorf("none refused: %q, %v", out, err)
 	}
 
+	// None refused among the projects read, beside one not read: the
+	// line does not claim the whole server.
+	r.d.clients = func(context.Context, adminEnv, server.Settings, string, protoRange, time.Duration) ([]clientsAt, error) {
+		return []clientsAt{{label: "project web"}, {label: "project old", report: store.ClientReport{NotRecorded: true}},
+			{label: "project lost", err: errors.New("connection reset")}}, nil
+	}
+	if out, err := r.run(t, "--check"); err != nil || !strings.HasSuffix(out,
+		"clients: v0.3.0 accepts protocols 12 to 13, and would refuse none of the clients it could read, seen in the 7d up to each project's latest session:\n"+
+			"  project old: not recorded: its schema has not run migration 0005, which records clients\n"+
+			"  project lost: not checked: connection reset\n") {
+		t.Errorf("none refused, some unread: %q, %v", out, err)
+	}
+
 	// A release that cannot say, and a registry that cannot be read.
 	r.d.protocols = func(context.Context, string) (protoRange, error) { return protoRange{}, errors.New("exit status 2") }
 	if out, err := r.run(t, "--check"); err != nil ||

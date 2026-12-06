@@ -161,13 +161,17 @@ func checkClients(ctx context.Context, w io.Writer, env adminEnv, d upgradeDeps,
 // says so.
 func printClients(w io.Writer, tag string, r protoRange, window time.Duration, projects []clientsAt) {
 	seen := "seen in the " + proto.Span(window) + " up to each project's latest session"
-	refused := false
+	refused, unread := false, false
 	for _, p := range projects {
 		refused = refused || len(p.report.Outside) > 0 || p.report.More > 0
+		unread = unread || p.err != nil || p.report.NotRecorded
 	}
-	if !refused {
+	switch {
+	case !refused && unread:
+		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse none of the clients it could read, %s:\n", tag, r.lo, r.hi, seen)
+	case !refused:
 		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse none of the clients %s\n", tag, r.lo, r.hi, seen)
-	} else {
+	default:
 		_, _ = fmt.Fprintf(w, "clients: %s accepts protocols %d to %d, and would refuse these clients, %s:\n", tag, r.lo, r.hi, seen)
 	}
 	for _, p := range projects {

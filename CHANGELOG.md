@@ -19,7 +19,8 @@ had another name then, and its notes say Aries and `aries` today.
   a handle with `aries admin principal whois`, which also prints the
   display name. No protocol change.
 - `ariesd upgrade --check` names the clients the release would refuse,
-  by principal and version, from the sessions seen in the last 7 days.
+  by principal and version, from the sessions of the 7 days up to each
+  project's latest session.
   Project migration 0005 records each session's client version and
   protocol: `ariesd upgrade` takes a dump first. New `ariesd protocols`.
 - Notes: [docs/releases/v0.11.0.md](docs/releases/v0.11.0.md).
