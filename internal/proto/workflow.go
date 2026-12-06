@@ -32,8 +32,24 @@ const WorkflowDefault = "default"
 // summary lists them. gate is not one: a gate's lifecycle is its own.
 var WorkflowTypes = []string{"bug", "feature", "task", "epic", "chore"}
 
-// Workflow is the document: its version, the principals that may report
-// a required check, and a profile for each type it names.
+// RoleAdmins is a role a workflow may name wherever it names principals,
+// in ci and in a profile's approvers: the project's admins, as the server
+// answers when the gate is decided, not when the issue is made. A role
+// starts with @, which no principal's name may hold, so a document that
+// names one names no person and may be committed and applied on any
+// server. A gate keeps the role as written. Naming it, unlike leaving
+// approvers empty, lets the admin who made the gated issue pass it too.
+const RoleAdmins = "@admins"
+
+// Roles are the roles a workflow may name.
+var Roles = []string{RoleAdmins}
+
+// IsRole reports whether name is written as a role: it starts with @. A
+// known one is among [Roles].
+func IsRole(name string) bool { return strings.HasPrefix(name, "@") }
+
+// Workflow is the document: its version, the principals (or roles) that
+// may report a required check, and a profile for each type it names.
 type Workflow struct {
 	Version int                        `json:"version"`
 	CI      []string                   `json:"ci,omitempty"`

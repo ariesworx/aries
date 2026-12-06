@@ -384,11 +384,14 @@ WHERE g.outcome IS NULL AND g.issue_id <> $1 ORDER BY g.issue_id`, string(id))
 	return out, nil
 }
 
-// approves reports whether w's actor is one g names, or, when g names
-// none, an admin who did not make it. It does not look at the session.
+// approves reports whether w's actor is one g names, or an admin where g
+// names the role [proto.RoleAdmins], or, when g names none, an admin who
+// did not make it. The role is read as the store answers now, so a change
+// of admins strands no gate. It does not look at the session.
 func (w *wtx) approves(g *gateRow) bool {
 	if len(g.Approvers) > 0 {
-		return slices.Contains(g.Approvers, w.actor.Principal)
+		return slices.Contains(g.Approvers, w.actor.Principal) ||
+			w.admin && slices.Contains(g.Approvers, proto.RoleAdmins)
 	}
 	return w.admin && w.actor.Principal != g.CreatedBy
 }
@@ -553,7 +556,11 @@ func (n *NewGate) normalize(limit int) error {
 	}
 	var approvers []string
 	for _, a := range n.Approvers {
-		if !PrincipalPattern.MatchString(a) || Reserved(a) {
+		if proto.IsRole(a) {
+			if err := checkRole("approver", a); err != nil {
+				return err
+			}
+		} else if !PrincipalPattern.MatchString(a) || Reserved(a) {
 			return fmt.Errorf("%w: approver %q is not a principal name, or is reserved", ErrInvalid, a)
 		}
 		if !slices.Contains(approvers, a) {
@@ -684,13 +691,16 @@ func (s *Store) insertGate(ctx context.Context, w *wtx, id IssueID, in NewGate) 
 // 68), at most approvers_per_gate of them, as many as it could have
 // named, so that a server of many admins tells a bounded few. The
 // project's own admins come first (Options.ListAdmins), then the
-// configured ones. A ci gate's principals are CI jobs, which read no
+// configured ones. A gate that names the role [proto.RoleAdmins] waits
+// for the principals it names and the admins, its creator among them,
+// who may pass it. A ci gate's principals are CI jobs, which read no
 // inbox: none.
 func (s *Store) waitsFor(g Gate) []string {
 	if g.Kind != GateHuman {
 		return nil
 	}
-	if len(g.Approvers) > 0 {
+	role := slices.Contains(g.Approvers, proto.RoleAdmins)
+	if len(g.Approvers) > 0 && !role {
 		return g.Approvers
 	}
 	var listed []string
@@ -698,8 +708,11 @@ func (s *Store) waitsFor(g Gate) []string {
 		listed = s.opts.ListAdmins()
 	}
 	var out []string
-	for _, p := range slices.Concat(listed, s.opts.Admins) {
-		if p == g.CreatedBy || slices.Contains(out, p) || !s.IsAdmin(p) {
+	for _, p := range slices.Concat(g.Approvers, listed, s.opts.Admins) {
+		if proto.IsRole(p) || p == g.CreatedBy && !role || slices.Contains(out, p) {
+			continue
+		}
+		if !slices.Contains(g.Approvers, p) && !s.IsAdmin(p) {
 			continue
 		}
 		if out = append(out, p); len(out) == s.opts.Limits.GateApprovers {
