@@ -382,6 +382,33 @@ func ParseConfig(b []byte) (*Config, error) {
 	return &c, nil
 }
 
+// ServerConfig is the config of a server named on the command line, for
+// `aries admin --server URL --project UUID` where no .aries.yaml is at
+// hand, such as a new server's first admin on their own machine: the
+// server's https:// URL, the UUID of a project there, which the
+// handshake names, and the CA's certificate in PEM when the system's
+// roots do not trust the server's, or "". It is held to the rules of a
+// file's (ParseConfig), names no key, so the key offered is the one it
+// would be without `key:` ([Offered]), and has no Root: no repository
+// holds it.
+func ServerConfig(url, project, ca string) (*Config, error) {
+	switch {
+	case url == "":
+		return nil, errors.New("--server needs the server's https:// URL")
+	case !uuidRE.MatchString(project):
+		return nil, errors.New("--project must be the project's lowercase UUID with --server: the server takes a connection for a project by its id")
+	case ca != "" && !strings.HasPrefix(strings.TrimSpace(ca), "-----BEGIN"):
+		return nil, errors.New("server.ca is not a CA's certificate in PEM")
+	}
+	c := &Config{Project: project}
+	c.Server.URL, c.Server.CA = url, ca
+	c.Server.Port, c.Server.User = 22, "aries"
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 func (c *Config) validate() error {
 	switch {
 	case !uuidRE.MatchString(c.Project):

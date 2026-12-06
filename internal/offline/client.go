@@ -32,6 +32,11 @@ func NoQueue(getenv func(string) string) bool {
 type Client struct {
 	// Dir is where the search for .aries.yaml starts.
 	Dir string
+	// Config, when set, is the config in place of the one Dir's search
+	// finds: one built from the command line (client.ServerConfig), so
+	// that what is kept for it is its server's and project's, never
+	// those of a repository the command happens to run in.
+	Config *client.Config
 	// GOOS, Getenv and UserHomeDir find the data directory ([DataDir])
 	// and the keys the process would offer ([client.Offered]).
 	GOOS        string
@@ -49,9 +54,12 @@ type Client struct {
 // the checkout's config, which it returns too. The config is read on
 // every call, as a dial reads it.
 func (c *Client) Local() (*Local, *client.Config, error) {
-	cfg, err := client.LoadConfig(c.Dir)
-	if err != nil {
-		return nil, nil, err
+	cfg := c.Config
+	if cfg == nil {
+		var err error
+		if cfg, err = client.LoadConfig(c.Dir); err != nil {
+			return nil, nil, err
+		}
 	}
 	root, err := DataDir(c.GOOS, c.Getenv, c.UserHomeDir)
 	if err != nil {
