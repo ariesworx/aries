@@ -3,6 +3,7 @@ package e2e
 import (
 	"fmt"
 	"maps"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -575,6 +576,43 @@ func TestTopIDsEmpty(t *testing.T) {
 	}
 }
 
+// An open connection shows in connGoroutines at both its ends, the
+// client's and the daemon's, over either transport: over HTTPS the
+// client's reader alone was once all the leak check could see of one,
+// and a reader not yet run, which a dump right after Dial can find, was
+// once not seen at all.
+func TestConnGoroutinesBothEnds(t *testing.T) {
+	// Serial: counts the process's goroutines (connGoroutines).
+	for _, tc := range []struct {
+		name string
+		opts daemonOpts
+	}{{"ssh", daemonOpts{ssh: true}}, {"https", daemonOpts{https: true}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Serial: counts the process's goroutines (connGoroutines).
+			w := newWorld(t, tc.opts)
+			u := w.newUser("alice", "")
+			base := connGoroutines()
+			// On one processor the reader Dial starts last has not run when
+			// Dial returns, as on a loaded machine: its stack is then only
+			// the wrapper of `go c.read()`, and the line that names run.
+			defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+			c, err := mcpserver.DialRepo(t.Context(), u.repo, client.Options{Version: "v0.2.0", Session: "open",
+				Machine: "m", Getenv: func(string) string { return "" }})
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer func() { _ = c.Close() }()
+			grown := newGoroutines(base, connGoroutines())
+			if grown["client.(*Conn).run in goroutine"] == 0 {
+				t.Errorf("an open connection's goroutines = %v, want the client's reader", grown)
+			}
+			if grown["server.(*Server).handle("]+grown["server.(*web).connect("] == 0 {
+				t.Errorf("an open connection's goroutines = %v, want the daemon's end of it", grown)
+			}
+		})
+	}
+}
+
 // The leak check counts only what the soak left running: goroutines of
 // another world, as an earlier test under -shuffle may leave, are in the
 // baseline, while a connection the soak opened and never closed is
@@ -604,9 +642,21 @@ func TestCheckLeaksBaseline(t *testing.T) {
 		t.Errorf("checkLeaks with another world's connection open before the run = %v, want none", vs)
 	}
 
+	// open fails the test if c has ended: a leak check that passes on a
+	// connection the server or the network closed proves nothing.
+	open := func(c *mcpserver.RepoConn) {
+		t.Helper()
+		select {
+		case <-c.Done():
+			t.Fatalf("the leaked connection ended during the check: %v", c.Err())
+		default:
+		}
+	}
+
 	s = newSoak(t, cfg)
-	dial(s.user("alice", s.a), "leaked")
+	leaked := dial(s.user("alice", s.a), "leaked")
 	s.checkLeaks(2 * time.Second)
+	open(leaked)
 	if vs := s.mon.violations(); len(vs) != 1 || !strings.Contains(vs[0].msg, "after every session closed") {
 		t.Errorf("checkLeaks with the run's own connection left open = %v, want one leak", vs)
 	}
@@ -631,8 +681,9 @@ func TestCheckLeaksBaseline(t *testing.T) {
 		}
 		pause(t.Context(), 20*time.Millisecond)
 	}
-	dial(s.user("alice", s.a), "leaked")
+	leaked = dial(s.user("alice", s.a), "leaked")
 	s.checkLeaks(2 * time.Second)
+	open(leaked)
 	if vs := s.mon.violations(); len(vs) != 1 || !strings.Contains(vs[0].msg, "after every session closed") {
 		t.Errorf("checkLeaks with another world's connection closed during the run and the run's own left open = %v, want one leak", vs)
 	}
