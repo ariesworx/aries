@@ -58,6 +58,9 @@
 # 8180 is left alone. It needs curl and openssl, and pulls one more
 # image.
 set -euo pipefail
+# A trace context from the caller (an agent harness exports one) would
+# reach every aries the test runs; the test sets its own per call.
+unset TRACEPARENT TRACESTATE
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 port=${ARIES_PORT:-2223}
