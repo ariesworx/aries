@@ -10,7 +10,7 @@ import (
 
 // A brief recorded over the op is joined to the claim the next start
 // takes; show returns it, its text only with full.
-func TestDispatchBrief(t *testing.T) {
+func TestRouteBrief(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -35,7 +35,7 @@ func TestDispatchBrief(t *testing.T) {
 }
 
 // Each refusal of a brief is invalid with a Fix naming the next step.
-func TestDispatchBriefRefusals(t *testing.T) {
+func TestRouteBriefRefusals(t *testing.T) {
 	t.Parallel()
 	s := newServerWith(t, Limits{Limits: store.Limits{BriefBytes: 32}})
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})

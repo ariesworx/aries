@@ -463,8 +463,8 @@ func TestMultiProjectsApart(t *testing.T) {
 		t.Errorf("who in b lists %d agents, want alice's one session there", len(who.Agents))
 	}
 	// A request with no connection has no project.
-	if _, perr := m.Dispatch(t.Context(), alice, proto.OpList, nil); perr == nil || perr.Code != proto.CodeUnavailable {
-		t.Errorf("Dispatch on a server of many projects = %v, want unavailable", perr)
+	if _, perr := m.Route(t.Context(), alice, proto.OpList, nil); perr == nil || perr.Code != proto.CodeUnavailable {
+		t.Errorf("Route on a server of many projects = %v, want unavailable", perr)
 	}
 }
 

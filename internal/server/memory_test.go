@@ -18,7 +18,7 @@ func memKeys(ms []proto.Memory) []string {
 	return out
 }
 
-func TestDispatchMemory(t *testing.T) {
+func TestRouteMemory(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	is := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work", Labels: []string{"api"}})
@@ -61,7 +61,7 @@ func TestDispatchMemory(t *testing.T) {
 
 // Identity is the connection's: no memory argument names an author, an
 // owner or a principal.
-func TestDispatchMemoryIdentityIsImplicit(t *testing.T) {
+func TestRouteMemoryIdentityIsImplicit(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	for _, args := range []string{
@@ -69,14 +69,14 @@ func TestDispatchMemoryIdentityIsImplicit(t *testing.T) {
 		`{"key":"k","body":"b","owner":"bob","scope":"user"}`,
 		`{"key":"k","body":"b","principal":"bob"}`,
 	} {
-		_, perr := s.Dispatch(t.Context(), alice, proto.OpRemember, json.RawMessage(args))
+		_, perr := s.Route(t.Context(), alice, proto.OpRemember, json.RawMessage(args))
 		if perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, "unknown field") {
 			t.Errorf("remember %s = %+v, want an unknown field refusal", args, perr)
 		}
 	}
 }
 
-func TestDispatchMemoryRefusals(t *testing.T) {
+func TestRouteMemoryRefusals(t *testing.T) {
 	t.Parallel()
 	s := newServerWith(t, Limits{Limits: store.Limits{Memories: 1}})
 	mustCall[proto.WriteResult](t, s, alice, proto.OpRemember, proto.RememberArgs{Key: "k", Body: "one"})
@@ -126,7 +126,7 @@ func TestDispatchMemoryRefusals(t *testing.T) {
 
 // start returns the memories relevant to the issue it takes, and prime's
 // recall ranks them for the caller; neither shows another's user scope.
-func TestDispatchMemoriesInStartAndPrime(t *testing.T) {
+func TestRouteMemoriesInStartAndPrime(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	is := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work", Labels: []string{"api"}})

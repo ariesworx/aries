@@ -55,7 +55,7 @@ func TestBlockedErr(t *testing.T) {
 }
 
 // A request's context carries its client's protocol; one that does not
-// is this build's, as Server.Dispatch's callers are.
+// is this build's, as Server.Route's callers are.
 func TestClientProto(t *testing.T) {
 	t.Parallel()
 	if got := clientProto(context.Background()); got != proto.Proto {

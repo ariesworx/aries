@@ -172,7 +172,7 @@ func adminRequests() []struct {
 }
 
 // A server of one project refuses every admin op, on a connection and
-// through Dispatch, and says how a server opts in.
+// through Route, and says how a server opts in.
 func TestAdminNeedsManyProjects(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
@@ -187,7 +187,7 @@ func TestAdminNeedsManyProjects(t *testing.T) {
 		}
 		for name, perr := range map[string]*proto.Error{
 			"connection": func() *proto.Error { _, e := ask[json.RawMessage](c, r.op, r.args); return e }(),
-			"Dispatch":   func() *proto.Error { _, e := call[json.RawMessage](t, s, dana, r.op, r.args); return e }(),
+			"Route":      func() *proto.Error { _, e := call[json.RawMessage](t, s, dana, r.op, r.args); return e }(),
 		} {
 			if perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, "this server holds one project") ||
 				!strings.Contains(perr.Fix, "control_schema") || !strings.Contains(perr.Fix, "docs/server.md, Serving many projects, Opt in") {

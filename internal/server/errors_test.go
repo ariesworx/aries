@@ -11,7 +11,7 @@ import (
 // A change that does not fit the issue's state (store.StateError) is
 // refused as invalid, with the store's message and a fix chosen by the
 // reason, each pinned whole.
-func TestDispatchStateErrors(t *testing.T) {
+func TestRouteStateErrors(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	held := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "held"})

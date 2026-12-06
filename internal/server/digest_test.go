@@ -53,7 +53,7 @@ func TestParseSince(t *testing.T) {
 	}
 }
 
-func TestDispatchDigest(t *testing.T) {
+func TestRouteDigest(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	p1 := 1

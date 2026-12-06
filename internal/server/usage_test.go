@@ -20,7 +20,7 @@ func usageRec(id string, at time.Time, in int64) proto.UsageRecord {
 		Tokens: proto.Tokens{Input: i64(in), Output: i64(0)}}
 }
 
-func TestDispatchUsage(t *testing.T) {
+func TestRouteUsage(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	now := time.Now().UTC()
@@ -51,7 +51,7 @@ func TestDispatchUsage(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, perr := s.Dispatch(t.Context(), alice, proto.OpUsage, json.RawMessage(tc.args))
+			_, perr := s.Route(t.Context(), alice, proto.OpUsage, json.RawMessage(tc.args))
 			if perr == nil || perr.Code != tc.code || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
 				t.Fatalf("usage(%s) = %+v; want %s naming %q, fix with %q", tc.name, perr, tc.code, tc.msg, tc.fix)
 			}
@@ -59,7 +59,7 @@ func TestDispatchUsage(t *testing.T) {
 	}
 }
 
-func TestDispatchUsageLimits(t *testing.T) {
+func TestRouteUsageLimits(t *testing.T) {
 	t.Parallel()
 	s := newServerWith(t, Limits{Limits: store.Limits{UsageRecords: 2, UsagePerDay: 3}})
 	now := time.Now().UTC()
@@ -83,13 +83,13 @@ func TestDispatchUsageLimits(t *testing.T) {
 	}
 }
 
-func TestDispatchShowUsageAndAccount(t *testing.T) {
+func TestRouteShowUsageAndAccount(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	epic := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "epic", Type: "epic", Account: "acme"})
 	task := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "task", Parent: epic.ID})
 	// Account is optional: without one, the issue inherits the default.
-	raw, perr := s.Dispatch(t.Context(), alice, proto.OpCreate, json.RawMessage(`{"title":"with no account"}`))
+	raw, perr := s.Route(t.Context(), alice, proto.OpCreate, json.RawMessage(`{"title":"with no account"}`))
 	if perr != nil {
 		t.Fatalf("create without account: %v", perr)
 	}

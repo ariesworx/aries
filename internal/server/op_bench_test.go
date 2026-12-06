@@ -26,7 +26,7 @@ import (
 )
 
 // The benchmarks of this file measure a request end to end in the
-// daemon: a frame read from a unix socket, decoded, dispatched to a
+// daemon: a frame read from a unix socket, decoded, routed to a
 // real store on a real Postgres, and its answer encoded and written
 // (docs/design/profile-ariesd.md). The client side is a socket and
 // two byte slices: it builds each request before the clock starts and
@@ -97,7 +97,7 @@ func seedProject(b *testing.B) seeded {
 		if err != nil {
 			b.Fatal(err)
 		}
-		res, perr := s.Dispatch(b.Context(), a, op, raw)
+		res, perr := s.Route(b.Context(), a, op, raw)
 		if perr != nil {
 			b.Fatalf("seed %s: %v", op, perr)
 		}

@@ -8,11 +8,11 @@ import (
 	"github.com/ariesworx/aries/internal/store"
 )
 
-// TestDispatchHeldIssue maps each guarded write on an issue alice holds,
+// TestRouteHeldIssue maps each guarded write on an issue alice holds,
 // by each kind of actor, to its protocol outcome: the holder's principal
 // and admins pass, anyone else gets forbidden with a fix naming the
 // holder (S-1, D1).
-func TestDispatchHeldIssue(t *testing.T) {
+func TestRouteHeldIssue(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	alice2 := store.Actor{Principal: "alice", Session: "s-a2", Machine: "desktop"}
@@ -69,7 +69,7 @@ func TestDispatchHeldIssue(t *testing.T) {
 }
 
 // The admin's override is on the record, as the admin.
-func TestDispatchAdminOverrideInHistory(t *testing.T) {
+func TestRouteAdminOverrideInHistory(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	c := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "x"})

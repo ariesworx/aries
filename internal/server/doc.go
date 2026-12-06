@@ -25,7 +25,7 @@
 // socket, and [Server.Serve] accepts on it until its context ends. Each
 // connection gets a goroutine that checks the peer, reads the bridge frame
 // and the hello, answers with a welcome, then answers requests in order.
-// [Server.Dispatch] decodes each op's arguments strictly and calls the
+// [Server.Route] decodes each op's arguments strictly and calls the
 // store; a refusal is a [proto.Error] whose fix names the next action. A
 // connection that sends watch gets a second goroutine, which pushes its
 // new inbox items and never outlives the connection. A reaper goroutine

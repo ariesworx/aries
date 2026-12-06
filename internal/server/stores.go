@@ -10,7 +10,7 @@ import (
 
 // What the server asks of its stores, by area (decision 79, slice P0).
 // The server holds a project's store as a [Store] and the control store
-// as a [Control], so that its own logic (dispatch, error mapping,
+// as a [Control], so that its own logic (routing, error mapping,
 // authorization at the handshake, limits, the registry) can be tested
 // against a fake, and so that the store's insides can change without
 // the server. [*store.Store] and [*store.Control] are the

@@ -13,19 +13,19 @@ import (
 	"github.com/ariesworx/aries/internal/store"
 )
 
-// Dispatch runs one operation for actor. args is the raw JSON of the op's
+// Route runs one operation for actor. args is the raw JSON of the op's
 // *Args type; unknown fields are refused, since every field of every
 // protocol version in range is known here. It returns the op's *Result,
 // or a refusal: invalid for an unknown op or bad arguments, else the
-// store's error as mapErr words it. Dispatch is safe for concurrent use.
+// store's error as mapErr words it. Route is safe for concurrent use.
 // It applies no write rate limit, and refuses watch, which needs a
 // connection to push to, and the ops that manage access (proto's
 // admin.go), which need a server of many projects.
 //
-// Dispatch is for a server of one project (Config.Store). A server of
+// Route is for a server of one project (Config.Store). A server of
 // many (Config.Control) knows a request's project only from its
 // connection, and refuses here with unavailable.
-func (s *Server) Dispatch(ctx context.Context, actor store.Actor, op string, args json.RawMessage) (any, *proto.Error) {
+func (s *Server) Route(ctx context.Context, actor store.Actor, op string, args json.RawMessage) (any, *proto.Error) {
 	if s.single == nil {
 		return nil, proto.Errf(proto.CodeUnavailable, "send the request on a connection, which names its project",
 			"this server holds many projects, and the request names none")
@@ -33,11 +33,11 @@ func (s *Server) Dispatch(ctx context.Context, actor store.Actor, op string, arg
 	if adminOp(op) {
 		return nil, oneProject()
 	}
-	return s.single.dispatch(ctx, actor, op, args)
+	return s.single.route(ctx, actor, op, args)
 }
 
-// dispatch runs one operation for actor in pr, as Dispatch describes.
-func (pr *served) dispatch(ctx context.Context, actor store.Actor, op string, args json.RawMessage) (any, *proto.Error) {
+// route runs one operation for actor in pr, as Route describes.
+func (pr *served) route(ctx context.Context, actor store.Actor, op string, args json.RawMessage) (any, *proto.Error) {
 	h, ok := handlers[op]
 	if !ok {
 		return nil, proto.Errf(proto.CodeInvalid, proto.FixUpgrade+" aries to match the server, or check the operation name",
@@ -46,7 +46,7 @@ func (pr *served) dispatch(ctx context.Context, actor store.Actor, op string, ar
 	return h(ctx, pr, actor, args)
 }
 
-// handler runs one op, as Dispatch does, for actor a in project pr.
+// handler runs one op, as Route does, for actor a in project pr.
 type handler func(ctx context.Context, pr *served, a store.Actor, args json.RawMessage) (any, *proto.Error)
 
 // handlers maps each op to its handler.

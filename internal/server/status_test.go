@@ -318,7 +318,7 @@ func TestArchiveSweepsAsTheStoreCloses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, perr := pr.dispatch(t.Context(), carol, proto.OpStart, args); perr != nil {
+		if _, perr := pr.route(t.Context(), carol, proto.OpStart, args); perr != nil {
 			t.Fatalf("the start in flight: %v", perr)
 		}
 	})

@@ -22,7 +22,7 @@ func withClientProto(ctx context.Context, p int) context.Context {
 }
 
 // clientProto is the protocol the request's client speaks, or
-// proto.Proto when ctx does not say, as for Server.Dispatch, whose
+// proto.Proto when ctx does not say, as for Server.Route, whose
 // caller is this build.
 func clientProto(ctx context.Context) int {
 	if p, ok := ctx.Value(clientProtoKey{}).(int); ok && p > 0 {

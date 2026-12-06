@@ -13,14 +13,14 @@ import (
 	"github.com/ariesworx/aries/internal/wsconn"
 )
 
-// TestScopesAtDispatch walks every op the protocol names over a real
+// TestScopesAtRoute walks every op the protocol names over a real
 // connection of each scope, cli, mcp and ci, each in the session it may
 // take (transport.md §6.8, §12.4 item 2): an op is refused for its scope
 // exactly when opScopes does not open it to that scope, and cli is
 // refused none. Each op is sent with empty arguments, so what is not
 // refused for its scope is refused for its arguments, or answered; what
 // is checked is only whether the refusal is the scopes'.
-func TestScopesAtDispatch(t *testing.T) {
+func TestScopesAtRoute(t *testing.T) {
 	t.Parallel()
 	w := newSignInWorld(t, nil)
 	ops := protoOps(t)

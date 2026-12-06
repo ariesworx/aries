@@ -12,7 +12,7 @@ import (
 	"github.com/ariesworx/aries/internal/store"
 )
 
-func TestDispatchInbox(t *testing.T) {
+func TestRouteInbox(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	mustCall[proto.ClaimsResult](t, s, bob, proto.OpRenew, proto.RenewArgs{}) // bob is known: he has connected
@@ -58,7 +58,7 @@ func TestDispatchInbox(t *testing.T) {
 
 // Handoff fields go in through finish and handoff and come back from
 // start and show; the worktree only to its author (TestWorktreeOnlyToItsAuthor).
-func TestDispatchStructuredHandoff(t *testing.T) {
+func TestRouteStructuredHandoff(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})

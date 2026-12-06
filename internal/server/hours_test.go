@@ -17,7 +17,7 @@ func fixedNow() time.Time { return time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 
 // A person logs, lists and undoes their hours; show, digest and cost
 // carry them.
-func TestDispatchHours(t *testing.T) {
+func TestRouteHours(t *testing.T) {
 	t.Parallel()
 	s, _ := newServerClock(t, Limits{}, fixedNow)
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -72,7 +72,7 @@ func TestDispatchHours(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, perr := s.Dispatch(t.Context(), tc.actor, tc.op, json.RawMessage(tc.args))
+			_, perr := s.Route(t.Context(), tc.actor, tc.op, json.RawMessage(tc.args))
 			if perr == nil || perr.Code != tc.code || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
 				t.Fatalf("%s(%s) = %+v; want %s naming %q, fix with %q", tc.op, tc.args, perr, tc.code, tc.msg, tc.fix)
 			}
@@ -87,7 +87,7 @@ func TestDispatchHours(t *testing.T) {
 }
 
 // A retried log whose entry was since undone says so.
-func TestDispatchHoursLogRetriedAfterUndo(t *testing.T) {
+func TestRouteHoursLogRetriedAfterUndo(t *testing.T) {
 	t.Parallel()
 	s, _ := newServerClock(t, Limits{}, fixedNow)
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -104,7 +104,7 @@ func TestDispatchHoursLogRetriedAfterUndo(t *testing.T) {
 
 // Rule 18: past limits: hours_per_day a new entry is refused, naming the
 // limit and how to combine entries.
-func TestDispatchHoursLimit(t *testing.T) {
+func TestRouteHoursLimit(t *testing.T) {
 	t.Parallel()
 	s, _ := newServerClock(t, Limits{Limits: store.Limits{HoursPerDay: 1}}, fixedNow)
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -118,7 +118,7 @@ func TestDispatchHoursLimit(t *testing.T) {
 
 // An entry that would take a day past 24 hours is refused with how much
 // more the day holds.
-func TestDispatchHoursDayFull(t *testing.T) {
+func TestRouteHoursDayFull(t *testing.T) {
 	t.Parallel()
 	s, _ := newServerClock(t, Limits{}, fixedNow)
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -130,7 +130,7 @@ func TestDispatchHoursDayFull(t *testing.T) {
 	}
 }
 
-func TestDispatchPlans(t *testing.T) {
+func TestRoutePlans(t *testing.T) {
 	t.Parallel()
 	s, _ := newServerClock(t, Limits{}, fixedNow)
 	set := proto.PlanSetArgs{Name: "team", From: "2026-09", Fee: 10_000_000, Seats: 3, Principals: []string{"bob", "alice"}}
@@ -160,7 +160,7 @@ func TestDispatchPlans(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, perr := s.Dispatch(t.Context(), tc.actor, proto.OpPlanSet, json.RawMessage(tc.args))
+			_, perr := s.Route(t.Context(), tc.actor, proto.OpPlanSet, json.RawMessage(tc.args))
 			if perr == nil || perr.Code != tc.code || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
 				t.Fatalf("plan.set(%s) = %+v; want %s naming %q, fix with %q", tc.args, perr, tc.code, tc.msg, tc.fix)
 			}
@@ -169,7 +169,7 @@ func TestDispatchPlans(t *testing.T) {
 }
 
 // Rule 18: past limits: plans_per_project a new plan row is refused, naming the limit.
-func TestDispatchPlansLimit(t *testing.T) {
+func TestRoutePlansLimit(t *testing.T) {
 	t.Parallel()
 	s, _ := newServerClock(t, Limits{Limits: store.Limits{Plans: 1}}, fixedNow)
 	mustCall[proto.PlanSetResult](t, s, dana, proto.OpPlanSet, proto.PlanSetArgs{Name: "a", From: "2026-09", Fee: 1, Seats: 1})
@@ -182,7 +182,7 @@ func TestDispatchPlansLimit(t *testing.T) {
 
 // A cost report carries every group's amortized cost, an exact decimal,
 // once the server has a plan.
-func TestDispatchCostAmortized(t *testing.T) {
+func TestRouteCostAmortized(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	now := fixedNow().Add(-time.Hour)
