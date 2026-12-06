@@ -3371,15 +3371,15 @@ release's on 26.04: install them again as above. The installer shows
 how the installed file differs, and leaves it to you.
 
 **Run the operator's commands through `aa-exec`** from then on, as the
-`aries` user as before:
+`aries` user as before, in its home directory, as [Upgrades](#upgrades)
+says:
 
 ```sh
-cd /var/lib/aries
-sudo -u aries -H aa-exec -p ariesd-admin -- ariesd upgrade --check
-sudo -u aries -H aa-exec -p ariesd-admin -- ariesd upgrade
-sudo -u aries -H aa-exec -p ariesd-admin -- ariesd control init --name acme
-sudo -u aries -H aa-exec -p ariesd-admin -- ariesd import-bd bd.jsonl
-sudo -u aries -H aa-exec -p ariesd-admin -- ariesd export-bd -o back.jsonl
+sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd upgrade --check'
+sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd upgrade'
+sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd control init --name acme'
+sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd import-bd bd.jsonl'
+sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd export-bd -o back.jsonl'
 ```
 
 - With SSH off, `aa-exec` is not needed: the path carries
@@ -4618,13 +4618,22 @@ dump. So `ariesd upgrade` does not install a release that migrates the
 database without a fresh dump of it: it takes one itself, or checks the
 one you give it, as step 3 below says.
 
-On the server, as the `aries` user:
+On the server, as the `aries` user, in its home directory:
 
 ```sh
-cd /var/lib/aries
-sudo -u aries -H ariesd upgrade --check
-sudo -u aries -H ariesd upgrade
+sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --check'
+sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
 ```
+
+- **The `cd` runs as `aries`, inside `sh -c`.** On Ubuntu `useradd`
+  makes `/var/lib/aries` mode 0750 (`HOME_MODE` in `/etc/login.defs`),
+  as [step 3](#3-install-ariesd) and the installer run it, so an admin who is not
+  root cannot enter it: `cd /var/lib/aries` before `sudo` fails with
+  `Permission denied`. Without a `cd`, the command runs in the admin's
+  own directory, which `aries` cannot read, and the `pg_dump` of step 3
+  may fail on it.
+- Under the [AppArmor profiles](#confine-ariesd-with-apparmor), put
+  `aa-exec -p ariesd-admin --` before `ariesd`, inside the quotes.
 
 `ariesd upgrade` does this, in order:
 
@@ -4667,7 +4676,18 @@ sudo -u aries -H ariesd upgrade
      take as `postgres` ([The daily dump](#the-daily-dump)). It must be in
      `pg_dump`'s custom format and written within the last hour, and the
      `aries` user must be able to read it, so copy it into
-     `/var/lib/aries/upgrade-dumps` first.
+     `/var/lib/aries/upgrade-dumps` first. With the daily dump's timer,
+     take one now, list the dumps newest first, and copy the newest,
+     whose name is the day's (`aries-Mon.dump` here); a backup job of
+     your own names its files its own way:
+
+     ```sh
+     sudo systemctl start aries-backup.service
+     sudo ls -lt /var/backups/aries
+     sudo install -d -o aries -g aries -m 0700 /var/lib/aries/upgrade-dumps
+     sudo install -o aries -g aries -m 0600 /var/backups/aries/aries-Mon.dump /var/lib/aries/upgrade-dumps/before-upgrade.dump
+     sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --dump /var/lib/aries/upgrade-dumps/before-upgrade.dump'
+     ```
    - **A release that cannot list its migrations**, one older than the
      command, is taken to carry some: upgrade dumps first.
 
@@ -4714,9 +4734,14 @@ upgrade that failed partway, the restored version may not serve the
 schemas the new one reached. To go back all the way, stop ariesd,
 restore the dump upgrade took or checked in step 3, whose path it
 printed on a line starting `dump:` ([Restore](#restore)), and run
-`ariesd upgrade --rollback --restart`. A dump upgrade took is the
-`aries` user's: give `pg_restore` its path as root, or as `postgres`
-after copying it where that user can read it.
+`sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restart'`.
+A dump upgrade took is the `aries` user's, in a directory `postgres`
+cannot read: copy it into `postgres`'s first, then restore that copy,
+`/var/backups/aries/before-upgrade.dump`:
+
+```sh
+sudo install -o postgres -g postgres -m 0600 /var/lib/aries/upgrade-dumps/ariesd-TIME-FROM-to-TO.dump /var/backups/aries/before-upgrade.dump
+```
 
 **Keys and the upgrade.** sshd runs nothing of Aries's to find a key
 ([Keys from the store](#keys-from-the-store)), so an upgrade has no
@@ -4747,7 +4772,7 @@ static tree, or the absolute path of a directory that holds one.
 | Set | Where | Note |
 |---|---|---|
 | `releases:` | The config file | The usual way on a server |
-| `ARIES_RELEASES` | The environment of `ariesd upgrade` | Wins over `releases:`. `sudo` does not pass your shell's variables on, so write `sudo -u aries -H env ARIES_RELEASES=… ariesd upgrade` |
+| `ARIES_RELEASES` | The environment of `ariesd upgrade` | Wins over `releases:`. `sudo` does not pass your shell's variables on, so write `sudo -u aries -H sh -c 'cd /var/lib/aries && ARIES_RELEASES=… ariesd upgrade'` |
 
 ```yaml
 releases: https://releases.example.com/aries
@@ -4767,7 +4792,7 @@ them:
 sudo install -d -o aries -g aries /var/lib/aries-releases/v0.6.0
 sudo install -o aries -g aries -m 0644 ariesd_0.6.0_linux_amd64.tar.gz checksums.txt checksums.txt.sig \
   /var/lib/aries-releases/v0.6.0/
-sudo -u aries -H env ARIES_RELEASES=/var/lib/aries-releases ariesd upgrade --to v0.6.0
+sudo -u aries -H sh -c 'cd /var/lib/aries && ARIES_RELEASES=/var/lib/aries-releases ariesd upgrade --to v0.6.0'
 ```
 
 `--to` needs no `index.json`; an upgrade to the latest release reads
@@ -4947,8 +4972,8 @@ ls -l /var/backups/aries
   this daily copy is a day: it can lose a day of commits the server had
   accepted.
 - **One project alone**, to hand to another server or keep apart:
-  `sudo -u postgres pg_dump --format=custom --schema=project_web
-  --file=web.dump aries`. A project's schema holds its issues and their
+  `cd / && sudo -u postgres pg_dump --format=custom --schema=project_web
+  --file=/var/backups/aries/web.dump aries`. A project's schema holds its issues and their
   history, not who may reach it: that is the control store's.
 - **A cron line does the same**, if you prefer cron: `15 3 * * *
   postgres pg_dump --format=custom
@@ -4956,9 +4981,10 @@ ls -l /var/backups/aries
   `/etc/cron.d/aries-backup`.
 - **With Postgres on another machine**, dump from the server with the
   client programs the installer installs, as ariesd's role, which owns
-  everything in its database: `cd /var/lib/aries && sudo -u aries -H
-  pg_dump --format=custom --file=aries.dump "$DSN"`, where `DSN` is the
-  config file's. A managed service also keeps its own snapshots
+  everything in its database: `sudo -u aries -H sh -c 'cd /var/lib/aries
+  && pg_dump --format=custom --file=aries.dump "DSN"'`, where `DSN` is
+  the config file's `dsn:`, which names its password file
+  (`passfile=`) and holds no password, as the installer writes it. A managed service also keeps its own snapshots
   ([Managed services](#managed-services)).
 
 ### Encrypt a dump before it leaves
@@ -4981,8 +5007,13 @@ as `/etc/aries/backup.recipients`, mode 0644. It holds no secret. After
 each dump, on the server:
 
 ```sh
-age -r "$(cat /etc/aries/backup.recipients)" -o /var/backups/aries/aries-Mon.dump.age /var/backups/aries/aries-Mon.dump
+sudo age -R /etc/aries/backup.recipients -o /var/backups/aries/aries-Mon.dump.age /var/backups/aries/aries-Mon.dump
 ```
+
+It runs as root: `/etc/aries` is `aries`'s group's and
+`/var/backups/aries` `postgres`'s, and an admin who is not root reads
+neither. `aries-Mon.dump` is the day's dump of the timer above
+(`sudo ls -lt /var/backups/aries` lists them, newest first).
 
 Copy `aries-Mon.dump.age` to the bucket. Leave the plaintext dump on
 the server for the week the timer keeps, and for an upgrade's
@@ -5003,14 +5034,23 @@ the restore below were run without this step.
 A restore replaces the database with the dump's rows and loses what
 was written since. Stop ariesd first, so that nothing writes meanwhile.
 
+The commands below restore `/var/backups/aries/aries-Mon.dump`: a file
+of the [daily dump](#the-daily-dump), named by its weekday. Name the
+one you restore instead. With that timer, the newest is first in
+`sudo ls -lt /var/backups/aries`; a backup job of your own names its
+files its own way; and a dump `ariesd upgrade` took is the `aries`
+user's, which [Upgrades](#upgrades) copies to
+`/var/backups/aries/before-upgrade.dump` first. `postgres` must be able
+to read the file, and `cd /` gives it a directory it can.
+
 **The whole database:**
 
 ```sh
-systemctl stop ariesd
+sudo systemctl stop ariesd
 cd /
 sudo -u postgres dropdb aries
 sudo -u postgres pg_restore --create --dbname postgres /var/backups/aries/aries-Mon.dump
-systemctl start ariesd
+sudo systemctl start ariesd
 sudo -u aries -H ariesd status
 ```
 
@@ -5022,11 +5062,11 @@ it comes back owned by `aries`.
 projects lose nothing:
 
 ```sh
-systemctl stop ariesd
+sudo systemctl stop ariesd
 cd /
 sudo -u postgres psql -d aries -c 'DROP SCHEMA project_web CASCADE' -c 'CREATE SCHEMA project_web AUTHORIZATION aries'
 sudo -u postgres pg_restore --dbname aries --schema project_web /var/backups/aries/aries-Mon.dump
-systemctl start ariesd
+sudo systemctl start ariesd
 ```
 
 `pg_restore --schema` restores what is in the schema and not the schema
