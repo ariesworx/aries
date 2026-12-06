@@ -222,3 +222,42 @@ func TestCostReportOutcomeOnlyWhenAsked(t *testing.T) {
 		t.Errorf("a report by issue lists %d landed issues, want none", len(r.Landed))
 	}
 }
+
+// An issue closed by hand after its landed check passed counts as
+// landed, as the outcome record counts it (proto.Landed); one closed by
+// hand with no check passed stays closed.
+func TestCostReportLandedByCheck(t *testing.T) {
+	t.Parallel()
+	s, clk := clockStore(t)
+	ctx := t.Context()
+	t0 := clk.now()
+	mustSetPrice(t, s, "example-large", day("2026-01-01"), rates(1_000_000, 2_000_000, 0, 0, 0))
+	byHand := mustCreate(t, s, NewIssue{Title: "made before the workflow"})
+	merged := startedUnder(t, s, "merged, closed by hand")
+	clk.add(time.Minute)
+	if _, err := s.PassCheck(ctx, ciJob, landed(merged.ID)); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(time.Minute)
+	if _, _, err := s.FinishIssue(ctx, alice, merged.ID, 0, Finish{Reason: "merged", Accept: Acceptance{Tick: []int{1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustShow(t, s, merged.ID); got.Status != StatusClosed || got.CloseReason != "merged" {
+		t.Fatalf("after the finish = %s (%q); want closed, merged", got.Status, got.CloseReason)
+	}
+	if _, err := s.CloseIssue(ctx, alice, byHand.ID, 0, "done"); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(time.Hour)
+	mustAddUsage(t, s, alice, rec("a1", "example-large", t0.Add(30*time.Second), 100, 0))
+	r, err := s.CostReport(ctx, CostFilter{By: CostByOutcome, Since: t0.Add(-time.Hour), Until: t0.Add(2 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := outcomeText(r.Groups), "landed 1 100/0 $100000000 per issue $100000000"; !strings.HasPrefix(got, want) {
+		t.Errorf("groups = %q, want it to begin %q", got, want)
+	}
+	if len(r.Landed) != 1 || r.Landed[0].ID != merged.ID {
+		t.Errorf("landed issues = %+v, want %s alone", r.Landed, merged.ID)
+	}
+}
