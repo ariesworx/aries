@@ -35,6 +35,9 @@ func TestHold(t *testing.T) {
 		{name: "failures before budget", state: State{Failures: 2}, in: Inputs{Free: 4, OpusOutput: cfg.OpusCap}, rule: HoldFailures},
 		{name: "budget before pause", in: Inputs{Free: 4, OpusOutput: cfg.OpusCap, Paused: true}, rule: HoldBudget},
 		{name: "pause before slots", in: Inputs{Paused: true}, rule: HoldPause},
+		{name: "forge down", in: Inputs{Free: 4, Forge: "HTTP 503"}, rule: HoldForge},
+		{name: "budget before forge", in: Inputs{Free: 4, OpusOutput: cfg.OpusCap, Forge: "HTTP 503"}, rule: HoldBudget},
+		{name: "forge before pause", in: Inputs{Paused: true, Forge: "HTTP 503"}, rule: HoldForge},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

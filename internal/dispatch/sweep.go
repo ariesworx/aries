@@ -132,6 +132,7 @@ func (d *Dispatcher) sweep(ctx context.Context) {
 	}
 	prs, err := d.Forge.Open(ctx)
 	if err != nil {
+		d.forgeFailed(err)
 		d.say("sweep: the open PRs could not be read: %v", err)
 		sw.Due = true
 		return

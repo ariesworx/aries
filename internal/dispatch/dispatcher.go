@@ -13,6 +13,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/agenttel"
 	"github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -64,6 +65,9 @@ type Dispatcher struct {
 	Template *brief.Template
 
 	procs map[string]Process
+	// forgeDown is why the forge could not be reached in this wake, or
+	// "": it holds starts (HoldForge) until a wake in which it answers.
+	forgeDown string
 	// interrupts are the runs interrupted, by session.
 	interrupts map[string]*interrupt
 }
@@ -138,6 +142,7 @@ func (d *Dispatcher) save() {
 // says what it would do; it claims, makes, launches and writes nothing.
 func (d *Dispatcher) Wake(ctx context.Context, source string) error {
 	d.init()
+	d.forgeDown = ""
 	d.say("wake %s", source)
 	d.log(record{Event: "wake", Source: source})
 	d.State.Wake, d.State.WokeAt = source, d.Now().UTC()
@@ -178,6 +183,11 @@ func (d *Dispatcher) fill(ctx context.Context) {
 			return
 		}
 		dec := d.judge(ctx, s.ID, now)
+		if dec.Rule == RuleForge {
+			d.decided(dec)
+			d.held(Hold(d.Cfg, d.State, Inputs{Forge: d.forgeDown, Free: 1}))
+			return
+		}
 		if dec.Action == ActStart && free <= 0 {
 			dec = Decision{Action: ActQueue, Issue: dec.Issue, Model: dec.Model, Rule: RuleSlots, Why: why[RuleSlots]}
 		}
@@ -197,8 +207,8 @@ func (d *Dispatcher) fill(ctx context.Context) {
 // readHold reads what holds a start: first what needs no read of aries,
 // then the budget, the pause and the slots.
 func (d *Dispatcher) readHold(ctx context.Context, now time.Time) (Inputs, string, string) {
-	in := Inputs{Stop: d.stopRequest()}
-	rule, whyHeld := Hold(d.Cfg, d.State, Inputs{Stop: in.Stop, Free: 1})
+	in := Inputs{Stop: d.stopRequest(), Forge: d.forgeDown}
+	rule, whyHeld := Hold(d.Cfg, d.State, Inputs{Stop: in.Stop, Forge: in.Forge, Free: 1})
 	if rule != "" {
 		return in, rule, whyHeld
 	}
@@ -268,6 +278,9 @@ func (d *Dispatcher) judge(ctx context.Context, id string, now time.Time) Decisi
 	var pr *PR
 	if h := sr.Handoff; h != nil && h.Branch != "" && d.Forge != nil && (h.State == "partial" || h.State == "blocked") {
 		if pr, err = d.Forge.PR(ctx, h.Branch); err != nil {
+			if d.forgeFailed(err) {
+				return Decision{Action: ActSkip, Issue: id, Rule: RuleForge, Why: why[RuleForge] + ": " + errText(err)}
+			}
 			return Decision{Action: ActSkip, Issue: id, Rule: RuleUnreadable, Why: why[RuleUnreadable] + ": " + errText(err)}
 		}
 	}
@@ -553,6 +566,9 @@ func (d *Dispatcher) reconcile(ctx context.Context) {
 		}
 		if pr != nil {
 			r.PR = pr.URL
+			if pr.Checks == ChecksInfra {
+				d.say("%s's PR %s: checks that never ran (cancelled, a startup failure or stale); not counted, read again at the next wake", r.Issue, pr.URL)
+			}
 			if pr.Checks == ChecksPass || pr.Checks == ChecksFail {
 				r.CI, r.Head = pr.Checks, pr.Head
 				if !d.State.Counted(r) {
@@ -570,16 +586,31 @@ func (d *Dispatcher) reconcile(ctx context.Context) {
 }
 
 // pr reads the run's PR, or nil when it has none or it could not be read:
-// it is read again at the next wake.
+// it is read again at the next wake. A forge that could not be reached
+// is recorded for the wake (forgeFailed).
 func (d *Dispatcher) pr(ctx context.Context, r *Run) *PR {
 	if d.Forge == nil || r.Branch == "" {
 		return nil
 	}
 	pr, err := d.Forge.PR(ctx, r.Branch)
 	if err != nil {
+		d.forgeFailed(err)
 		return nil
 	}
 	return pr
+}
+
+// forgeFailed reports whether err says the forge could not be reached,
+// and records the first such in the wake: it holds starts, and counts
+// toward neither stop.
+func (d *Dispatcher) forgeFailed(err error) bool {
+	if !forge.IsUnavailable(err) {
+		return false
+	}
+	if d.forgeDown == "" {
+		d.forgeDown = errText(err)
+	}
+	return true
 }
 
 // cleanup removes the worktree of an ended run of its own whose issue is

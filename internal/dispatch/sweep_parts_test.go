@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/merges"
 )
 
@@ -77,7 +78,9 @@ func TestRequiredRollup(t *testing.T) {
 		{[]string{"pass", "skipping"}, ChecksPass},
 		{[]string{"pass", "pending"}, ChecksPending},
 		{[]string{"pending", "fail"}, ChecksFail},
-		{[]string{"cancel"}, ChecksFail},
+		{[]string{"cancel"}, ChecksInfra},
+		{[]string{"cancel", "fail"}, ChecksFail},
+		{[]string{"cancel", "pending"}, ChecksPending},
 	}
 	for _, tc := range tests {
 		var cs []merges.Check
@@ -200,5 +203,36 @@ func TestExecGitReworkWorktree(t *testing.T) {
 
 	if _, err := g.ReworkWorktree(ctx, filepath.Join(top, ".aries-dispatch", "worktrees", "ar-9"), "fix/ar-9-gone"); err == nil {
 		t.Error("a branch the remote lacks gave a worktree")
+	}
+}
+
+// GH's calls go through the forge's policy: an outage is retried and
+// then *forge.Unavailable, from Open even when only the checks fail to
+// read, and from PR; a branch with no PR is an answer, nil.
+func TestGHForgeOutage(t *testing.T) {
+	t.Parallel()
+	noWait := forge.Policy{Attempts: 2, Sleep: func(context.Context, time.Duration) error { return nil }}
+	list := `[{"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[],"commits":[],"isCrossRepository":false}]`
+	calls := 0
+	run := func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+		calls++
+		switch {
+		case args[1] == "list":
+			return []byte(list), nil
+		case args[1] == "view" && args[2] == "none":
+			return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: `no pull requests found for branch "none"`}
+		}
+		return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: "HTTP 503: Service Unavailable"}
+	}
+	g := &GH{Dir: t.TempDir(), Run: run, Policy: noWait}
+	if _, err := g.Open(t.Context()); !forge.IsUnavailable(err) {
+		t.Errorf("Open = %v, want unavailable", err)
+	}
+	calls = 0
+	if _, err := g.PR(t.Context(), "fix/ar-2-y"); !forge.IsUnavailable(err) || calls != 2 {
+		t.Errorf("PR = %v after %d calls, want unavailable after 2", err, calls)
+	}
+	if pr, err := g.PR(t.Context(), "none"); pr != nil || err != nil {
+		t.Errorf("PR of a branch with none = %v, %v", pr, err)
 	}
 }

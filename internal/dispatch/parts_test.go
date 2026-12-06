@@ -271,6 +271,12 @@ func TestClassify(t *testing.T) {
 		{"killed with nothing printed", 137, "", OutcomeFailed},
 		{"a crash", 2, "panic: oops\n", OutcomeFailed},
 		{"no result, exit 0", 0, "", OutcomeOK},
+		// The forge refusing gh is not the model's key failing.
+		{"gh's 401", 1, `{"type":"result","is_error":true,"result":"gh pr create failed: HTTP 401: Bad credentials (https://api.example.com/graphql)"}`, OutcomeFailed},
+		{"gh signed out", 1, `{"type":"result","is_error":true,"result":"To get started with GitHub CLI, please run:  gh auth login"}`, OutcomeFailed},
+		{"gh's authentication, no result", 1, "gh: authentication required: run gh auth login\n", OutcomeFailed},
+		{"the model's 401 beside a gh line", 1, "gh pr view: no pull requests found\nAPI Error: 401 unauthorized\n", OutcomeAuth},
+		{"the model's key beside gh's 401", 1, `{"type":"result","is_error":true,"result":"HTTP 401 from gh; then Invalid API key · Please run /login"}`, OutcomeAuth},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -298,7 +304,13 @@ func TestRollup(t *testing.T) {
 		{"one running", []ghCheck{run("COMPLETED", "SUCCESS"), run("IN_PROGRESS", "")}, ChecksPending},
 		{"a status pending", []ghCheck{{State: "PENDING"}}, ChecksPending},
 		{"a status error", []ghCheck{{State: "ERROR"}}, ChecksFail},
-		{"cancelled", []ghCheck{run("COMPLETED", "CANCELLED")}, ChecksFail},
+		{"timed out is the work's", []ghCheck{run("COMPLETED", "TIMED_OUT")}, ChecksFail},
+		// The runner never ran: the forge's, not the work's.
+		{"cancelled", []ghCheck{run("COMPLETED", "CANCELLED")}, ChecksInfra},
+		{"startup failure", []ghCheck{run("COMPLETED", "SUCCESS"), run("COMPLETED", "STARTUP_FAILURE")}, ChecksInfra},
+		{"stale", []ghCheck{run("COMPLETED", "STALE")}, ChecksInfra},
+		{"a failure beats infra", []ghCheck{run("COMPLETED", "CANCELLED"), run("COMPLETED", "FAILURE")}, ChecksFail},
+		{"pending beats infra", []ghCheck{run("COMPLETED", "CANCELLED"), run("QUEUED", "")}, ChecksPending},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

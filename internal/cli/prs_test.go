@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -158,5 +160,22 @@ func TestLoadMergeRulesFile(t *testing.T) {
 	}
 	if _, _, _, err := loadMergeRules(context.Background(), r, top, "main", "ops/none.yaml"); err == nil {
 		t.Error("a missing file: no error")
+	}
+}
+
+// TestForgeRefusal holds that a forge that was not reached is refused as
+// unavailable, with a fix that says so, and any other failure with the
+// command's own fix.
+func TestForgeRefusal(t *testing.T) {
+	t.Parallel()
+	down := fmt.Errorf("gh pr list: %w", &forge.Unavailable{Op: "gh pr list", Err: errors.New("HTTP 503")})
+	var pe *proto.Error
+	if !errors.As(forgeRefusal(down, "check gh", "read the open pull requests"), &pe) ||
+		pe.Code != proto.CodeUnavailable || pe.Fix != forge.Fix || !strings.Contains(pe.Message, "could not be reached") {
+		t.Errorf("an outage is refused as %+v", pe)
+	}
+	if !errors.As(forgeRefusal(errors.New("gh pr list: unknown flag"), "check gh", "read"), &pe) ||
+		pe.Code != proto.CodeInvalid || pe.Fix != "check gh" {
+		t.Errorf("another failure is refused as %+v", pe)
 	}
 }

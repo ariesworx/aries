@@ -217,10 +217,16 @@ func tail(path string, n int64) []byte {
 	return b
 }
 
-// authWords are what an authentication or billing failure says: every
-// later run would fail the same way.
-var authWords = []string{"invalid api key", "authentication", "/login", "oauth", "401", "unauthorized",
-	"credit balance is too low", "x-api-key"}
+// authWords are what an authentication or billing failure of the model
+// says: every later run would fail the same way. keyWords name the
+// model's key or billing alone; the rest are general, and a line that
+// names the forge's CLI or host (forgeWords) is the forge refusing gh,
+// which is no reason to stop every run.
+var (
+	keyWords   = []string{"invalid api key", "/login", "credit balance is too low", "x-api-key"}
+	authWords  = []string{"authentication", "oauth", "401", "unauthorized"}
+	forgeWords = []string{"gh auth", "gh pr", "gh api", "gh:", "github", "http 401", "bad credentials"}
+)
 
 // Classify says how a run ended from its exit code and output: Claude
 // Code's JSON result, when it printed one, else what aries printed
@@ -264,7 +270,19 @@ func Classify(code int, out []byte) Exit {
 
 func authish(s string) bool {
 	s = strings.ToLower(s)
-	for _, w := range authWords {
+	if containsAny(s, keyWords) {
+		return true
+	}
+	for line := range strings.SplitSeq(s, "\n") {
+		if containsAny(line, authWords) && !containsAny(line, forgeWords) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAny(s string, words []string) bool {
+	for _, w := range words {
 		if strings.Contains(s, w) {
 			return true
 		}

@@ -6,6 +6,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
 // fakeGH answers gh's argv from a table: the joined args to output and
@@ -77,5 +80,24 @@ func TestGH(t *testing.T) {
 	}
 	if _, err := broken.Required(ctx, 1); err == nil {
 		t.Error("Required with gh failing: no error")
+	}
+}
+
+// TestGHOutage holds that a forge that is down is retried and then read
+// as unavailable, not as an answer about the pull requests.
+func TestGHOutage(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	run := func(context.Context, string, string, ...string) ([]byte, error) {
+		calls++
+		return nil, errors.New("exit status 1: HTTP 502: Bad Gateway")
+	}
+	g := &GH{Run: run, Policy: forge.Policy{Attempts: 2, Sleep: func(context.Context, time.Duration) error { return nil }}}
+	_, err := g.Open(t.Context())
+	if !forge.IsUnavailable(err) || calls != 2 {
+		t.Errorf("Open = %v after %d calls, want unavailable after 2", err, calls)
+	}
+	if _, err := g.Required(t.Context(), 8); !forge.IsUnavailable(err) {
+		t.Errorf("Required = %v, want unavailable", err)
 	}
 }

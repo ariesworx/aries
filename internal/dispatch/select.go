@@ -51,6 +51,7 @@ const (
 	RuleOnlyLabels     = "only-labels"
 	RuleFailedBefore   = "failed-before"
 	RuleUnreadable     = "unreadable"
+	RuleForge          = "forge"
 	RuleHeld           = "held"
 	RuleSlots          = "slots"
 	RuleLaunch         = "launch"
@@ -74,6 +75,7 @@ var why = map[string]string{
 	RuleOnlyLabels:     "it lacks a label --labels requires",
 	RuleFailedBefore:   "a run of this dispatcher on it failed or was stopped; a person looks first",
 	RuleUnreadable:     "show failed, so it could not be judged",
+	RuleForge:          "the forge could not be reached to read its PR",
 	RuleHeld:           "another session claimed it first",
 	RuleSlots:          "no slot of the lock " + RunsLock + " is free",
 	RuleLaunch:         "the run could not be started",

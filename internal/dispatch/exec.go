@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/merges"
@@ -441,24 +442,26 @@ func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	return gitx.ShowFile(ctx, g.Top, g.Remote+"/"+g.Base, guard.File)
 }
 
-// GH is the Forge over the gh binary, in the repository at Dir.
+// GH is the Forge over the gh binary, in the repository at Dir. Each call
+// has forge.Default's timeout and retries (or Policy's), and a forge that
+// could not be reached is a *forge.Unavailable.
 type GH struct {
 	Dir string
 	// Run runs gh; nil runs the real one. Tests replace it.
 	Run merges.Run
+	// Policy is each call's timeout and retries; the zero value is
+	// forge.Default.
+	Policy forge.Policy
 }
 
 // Open runs `gh pr list` for the open PRs with their merge state, labels
 // and commits, and `gh pr checks N --required` for each PR an issue names
 // that does not conflict: the sweep acts on those alone (dispatcher.md
 // §8). A PR whose required checks could not be read has none, so the
-// sweep leaves it until the next.
+// sweep leaves it until the next; a forge that could not be reached
+// fails the whole list.
 func (g *GH) Open(ctx context.Context) ([]OpenPR, error) {
-	run := g.Run
-	if run == nil {
-		run = runGH
-	}
-	out, err := run(ctx, g.Dir, "gh", "pr", "list", "--state", "open", "--limit", strconv.Itoa(merges.MaxOpen),
+	out, err := forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", "pr", "list", "--state", "open", "--limit", strconv.Itoa(merges.MaxOpen),
 		"--json", "number,url,headRefName,headRefOid,mergeable,labels,commits,isCrossRepository")
 	if err != nil {
 		return nil, fmt.Errorf("gh pr list: %w", err)
@@ -467,29 +470,20 @@ func (g *GH) Open(ctx context.Context) ([]OpenPR, error) {
 	if err != nil {
 		return nil, err
 	}
-	checks := &merges.GH{Dir: g.Dir, Run: g.Run}
+	checks := &merges.GH{Dir: g.Dir, Run: g.Run, Policy: g.Policy}
 	for i := range prs {
 		if prs[i].Issue == "" || prs[i].Mergeable == MergeConflicting {
 			continue
 		}
-		if cs, err := checks.Required(ctx, prs[i].Number); err == nil {
+		cs, err := checks.Required(ctx, prs[i].Number)
+		switch {
+		case err == nil:
 			prs[i].Checks = requiredRollup(cs)
+		case forge.IsUnavailable(err):
+			return nil, err
 		}
 	}
 	return prs, nil
-}
-
-// runGH runs gh in dir and returns its standard output, with the first
-// line of its standard error in the error when it fails.
-func runGH(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // gh, with arguments built here
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return stdout.Bytes(), fmt.Errorf("%w: %s", err, firstLine(stderr.String()))
-	}
-	return stdout.Bytes(), nil
 }
 
 // parseOpen reads `gh pr list --json …`: each PR's issue from the last of
@@ -538,41 +532,54 @@ func parseOpen(b []byte) ([]OpenPR, error) {
 }
 
 // requiredRollup sums required checks up by gh's buckets as rollup sums a
-// PR's: a failed or cancelled one is ChecksFail, one not finished
-// ChecksPending, all passed or skipped ChecksPass, none "".
+// PR's: a failed one is ChecksFail, one not finished ChecksPending, a
+// cancelled one ChecksInfra, all passed or skipped ChecksPass, none "".
 func requiredRollup(cs []merges.Check) string {
 	if len(cs) == 0 {
 		return ""
 	}
-	pending := false
+	var t tally
 	for _, c := range cs {
 		switch c.Bucket {
 		case "pass", "skipping":
-		case "fail", "cancel":
-			return ChecksFail
+		case "fail":
+			t.fail = true
+		case "cancel":
+			t.infra = true
 		default:
-			pending = true
+			t.pending = true
 		}
 	}
-	if pending {
+	return t.sum()
+}
+
+// tally is what a PR's checks came to: any failure is ChecksFail; else
+// any not finished, ChecksPending, since a rerun may still pass; else any
+// whose runner never ran, ChecksInfra; else ChecksPass.
+type tally struct{ fail, pending, infra bool }
+
+func (t tally) sum() string {
+	switch {
+	case t.fail:
+		return ChecksFail
+	case t.pending:
 		return ChecksPending
+	case t.infra:
+		return ChecksInfra
 	}
 	return ChecksPass
 }
 
 // PR runs `gh pr view BRANCH --json number,url,state,statusCheckRollup`.
 func (g *GH) PR(ctx context.Context, branch string) (*PR, error) {
-	cmd := exec.CommandContext(ctx, "gh", "pr", "view", branch, "--json", "number,url,state,headRefOid,statusCheckRollup") //nolint:gosec // gh, with a branch start named
-	cmd.Dir = g.Dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if strings.Contains(stderr.String(), "no pull requests found") {
+	out, err := forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", "pr", "view", branch, "--json", "number,url,state,headRefOid,statusCheckRollup")
+	if err != nil {
+		if !forge.IsUnavailable(err) && strings.Contains(err.Error(), "no pull requests found") {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("gh pr view: %s", firstLine(stderr.String()+" "+err.Error()))
+		return nil, fmt.Errorf("gh pr view: %w", err)
 	}
-	return parsePR(stdout.Bytes())
+	return parsePR(out)
 }
 
 // ghCheck is one entry of gh's statusCheckRollup: a check run (status
@@ -597,13 +604,18 @@ func parsePR(b []byte) (*PR, error) {
 	return &PR{Number: v.Number, URL: v.URL, State: v.State, Head: v.Head, Checks: rollup(v.Checks)}, nil
 }
 
-// rollup sums a PR's checks up: a failure of any is ChecksFail; one not
-// finished, ChecksPending; all passed or skipped, ChecksPass; none, "".
+// rollup sums a PR's checks up as tally says, none being "". A check
+// that failed, errored, timed out or wants an action is the work's
+// (ChecksFail); one cancelled, that failed to start or went stale never
+// ran its steps, and is the forge's (ChecksInfra). gh's rollup does not
+// say whether a cancelled run had begun its steps, so every cancelled one
+// is infra: one cancelled by a person or by a newer push is no CI
+// failure either.
 func rollup(checks []ghCheck) string {
 	if len(checks) == 0 {
 		return ""
 	}
-	pending := false
+	var t tally
 	for _, c := range checks {
 		result := c.Conclusion
 		if c.State != "" {
@@ -611,16 +623,15 @@ func rollup(checks []ghCheck) string {
 		}
 		switch strings.ToUpper(result) {
 		case "SUCCESS", "NEUTRAL", "SKIPPED":
-		case "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE":
-			return ChecksFail
+		case "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED":
+			t.fail = true
+		case "CANCELLED", "STARTUP_FAILURE", "STALE":
+			t.infra = true
 		default: // "", PENDING, EXPECTED, or a check run not COMPLETED
-			pending = true
+			t.pending = true
 		}
 	}
-	if pending {
-		return ChecksPending
-	}
-	return ChecksPass
+	return t.sum()
 }
 
 // RepoTop returns the top of the main worktree of the repository holding

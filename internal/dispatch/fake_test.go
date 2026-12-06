@@ -488,23 +488,37 @@ type fakeForge struct {
 	open []OpenPR
 	// opens counts the lists of open PRs.
 	opens atomic.Int64
+	// down, when set, is every call's error: the forge is not reached.
+	down error
 }
 
 func (f *fakeForge) Open(context.Context) ([]OpenPR, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opens.Add(1)
+	if f.down != nil {
+		return nil, f.down
+	}
 	return slices.Clone(f.open), nil
 }
 
 func (f *fakeForge) PR(_ context.Context, branch string) (*PR, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down != nil {
+		return nil, f.down
+	}
 	if pr := f.prs[branch]; pr != nil {
 		c := *pr
 		return &c, nil
 	}
 	return nil, nil
+}
+
+func (f *fakeForge) setDown(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = err
 }
 
 func (f *fakeForge) set(branch string, pr PR) {

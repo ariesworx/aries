@@ -127,11 +127,14 @@ type Git interface {
 	Policy(ctx context.Context) (b []byte, present bool, err error)
 }
 
-// Checks are a PR's checks, summed up.
+// Checks are a PR's checks, summed up. ChecksInfra is checks whose
+// runner never ran (cancelled, a startup failure, stale): the forge's
+// trouble, not the work's, so it counts toward no stop.
 const (
 	ChecksPass    = "pass"
 	ChecksFail    = "fail"
 	ChecksPending = "pending"
+	ChecksInfra   = "infra"
 )
 
 // PR is a pull request, as the forge reports it.
@@ -140,7 +143,8 @@ type PR struct {
 	URL    string
 	// State is OPEN, MERGED or CLOSED.
 	State string
-	// Checks is ChecksPass, ChecksFail, ChecksPending, or "" with none.
+	// Checks is ChecksPass, ChecksFail, ChecksPending, ChecksInfra, or ""
+	// with none.
 	Checks string
 	// Head is the commit the PR's branch is at, which its checks ran on.
 	Head string

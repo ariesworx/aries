@@ -91,8 +91,7 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 		if host != nil {
 			closed, err := host.Closed(ctx, from)
 			if err != nil {
-				return proto.Errf(proto.CodeInvalid, "check that `gh auth status` passes here, or run without gh on PATH",
-					fmt.Sprintf("read the closed pull requests: %v", err))
+				return forgeRefusal(err, "check that `gh auth status` passes here, or run without gh on PATH", "read the closed pull requests")
 			}
 			for _, ch := range closed {
 				if id, ok := st.issueOfBranch(ctx, ch.Branch); ok && !slices.Contains(ids, id) {

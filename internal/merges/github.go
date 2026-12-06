@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
 // Forge reads a CI host's open pull requests: their fields and changed
@@ -24,7 +25,7 @@ type Forge interface {
 // Run runs a command in dir and returns its standard output, and an
 // error naming the first line of its standard error when it fails; the
 // output is returned either way.
-type Run func(ctx context.Context, dir, name string, args ...string) ([]byte, error)
+type Run = forge.Run
 
 // GH is the Forge over the gh on PATH, signed in as whoever gh is, in the
 // repository Dir. It runs `gh pr list`, `gh pr checks` and `gh pr diff`
@@ -33,17 +34,18 @@ type GH struct {
 	Dir string
 	// Run runs gh; nil runs the real one. Tests replace it.
 	Run Run
+	// Policy is each call's timeout and retries; the zero value is
+	// forge.Default.
+	Policy forge.Policy
 }
 
 // MaxOpen is the most open pull requests one run lists.
 const MaxOpen = 200
 
+// gh calls gh under the forge's policy: a forge that could not be
+// reached is a *forge.Unavailable.
 func (g *GH) gh(ctx context.Context, args ...string) ([]byte, error) {
-	run := g.Run
-	if run == nil {
-		run = runCommand
-	}
-	return run(ctx, g.Dir, "gh", args...)
+	return forge.Call(ctx, g.Policy, g.Run, g.Dir, "gh", args...)
 }
 
 // Open lists the open pull requests, oldest first.
@@ -135,19 +137,4 @@ func Read(ctx context.Context, f Forge, pr PR) PR {
 		}
 	}
 	return pr
-}
-
-func runCommand(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // fixed binary, explicit argv, no shell
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			first, _, _ := strings.Cut(msg, "\n")
-			return stdout.Bytes(), fmt.Errorf("%w: %s", err, first)
-		}
-		return stdout.Bytes(), err
-	}
-	return stdout.Bytes(), nil
 }

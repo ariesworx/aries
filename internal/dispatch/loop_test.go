@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/version"
@@ -593,6 +594,62 @@ func TestAuthStop(t *testing.T) {
 	}
 	if len(l.sessions()) != 1 || !strings.Contains(w.out.String(), "hold [auth]: ") {
 		t.Errorf("after an auth failure:\n%s", w.out.String())
+	}
+}
+
+// A forge that cannot be reached holds starts, counts toward neither the
+// CI-failure stop nor the auth stop, and the dispatcher starts again by
+// itself once it answers; checks whose runner never ran count as nothing.
+func TestForgeOutage(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.tracker.add("ar-1", "task", "model:opus")
+	w.tracker.add("ar-2", "task", "model:opus")
+	d, l := w.dispatcher(DefaultConfig())
+	ctx := t.Context()
+	if err := d.Wake(ctx, WakeStart); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.State.Runs) != 2 {
+		t.Fatalf("started %d runs, want 2", len(d.State.Runs))
+	}
+	for _, r := range d.State.Runs {
+		l.proc(r.Session).end(Exit{Code: 0, Outcome: OutcomeOK})
+	}
+	d.reapReady(ctx)
+	w.forge.setDown(fmt.Errorf("gh pr view: %w", &forge.Unavailable{Op: "gh pr view", Err: errors.New("HTTP 503: Service Unavailable")}))
+	w.tracker.add("ar-3", "task", "model:opus")
+	for range 3 {
+		if err := d.Wake(ctx, WakeTimer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(l.sessions()); n != 2 {
+		t.Errorf("started %d runs while the forge was down, want 2", n)
+	}
+	if !strings.Contains(w.out.String(), "hold ["+HoldForge+"]: ") || d.State.Hold != HoldForge {
+		t.Errorf("hold %q; output:\n%s", d.State.Hold, w.out.String())
+	}
+	if d.State.Failures != 0 || d.State.Stopped != "" {
+		t.Errorf("an outage counted: failures %d, stopped %q", d.State.Failures, d.State.Stopped)
+	}
+
+	// Back, with both PRs' checks never run: infra, which counts nothing.
+	w.forge.setDown(nil)
+	for i, r := range d.State.Runs {
+		w.forge.set(r.Branch, PR{Number: 10 + i, URL: fmt.Sprintf("https://example.com/pr/%d", 10+i), State: "OPEN", Checks: ChecksInfra})
+	}
+	if err := d.Wake(ctx, WakeTimer); err != nil {
+		t.Fatal(err)
+	}
+	if d.State.Failures != 0 || d.State.Stopped != "" {
+		t.Errorf("infra checks counted: failures %d, stopped %q", d.State.Failures, d.State.Stopped)
+	}
+	if n := len(l.sessions()); n != 3 {
+		t.Errorf("started %d runs once the forge answered, want 3\n%s", n, w.out.String())
+	}
+	if d.State.Hold == HoldForge {
+		t.Errorf("still held for the forge")
 	}
 }
 
