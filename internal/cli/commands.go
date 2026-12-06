@@ -908,10 +908,22 @@ func cmdVersion(_ context.Context, r *runner, args []string) error {
 	if _, err := parse(r.newFlags("version"), args, "version"); err != nil {
 		return err
 	}
+	// A dev build is any whose version is not a release's: "dev", which a
+	// build without -ldflags reports, or anything else no release is named.
+	dev := !proto.ValidVersion(r.env.Version)
 	if r.json {
-		r.emit(map[string]any{"version": r.env.Version, "protocol": proto.Proto})
+		r.emit(map[string]any{"version": r.env.Version, "protocol": proto.Proto, "dev": dev})
 		return nil
 	}
-	_, _ = fmt.Fprintf(r.env.Stdout, "aries %s\n", r.env.Version)
+	if !dev {
+		_, _ = fmt.Fprintf(r.env.Stdout, "aries %s (protocol %d)\n", r.env.Version, proto.Proto)
+		return nil
+	}
+	// It speaks the protocol of its commit, which on main is often one no
+	// release has yet: say so before the handshake refuses it.
+	_, _ = fmt.Fprintf(r.env.Stdout, "aries %s (protocol %d, a dev build)\n", r.env.Version, proto.Proto)
+	if !r.quiet {
+		_, _ = fmt.Fprintln(r.env.Stderr, `aries: note: a dev build speaks the protocol of the commit it was built from, which a server on an older release may refuse; keep a released aries beside it for that server (docs/install.md, "A dev build beside a release")`)
+	}
 	return nil
 }

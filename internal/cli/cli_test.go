@@ -67,9 +67,9 @@ func TestRunWithoutServer(t *testing.T) {
 		{name: "gate add has no --by", args: []string{"-C", empty, "gate", "add", "--kind", "ci", "--check", "build", "--issue", "ar-a", "--by", "ci-x"},
 			code: ExitUsage, stderr: "flag provided but not defined: -by"},
 		{name: "start has no --branch", args: []string{"start", "--branch"}, code: ExitUsage, stderr: "flag provided but not defined: -branch"},
-		{name: "version", args: []string{"version"}, code: ExitOK, stdout: "aries v0.3.0\n"},
-		{name: "version json", args: []string{"--json", "version"}, code: ExitOK, stdout: `{"protocol":13,"version":"v0.3.0"}`},
-		{name: "version json after the command", args: []string{"version", "--json"}, code: ExitOK, stdout: `{"protocol":13,"version":"v0.3.0"}`},
+		{name: "version", args: []string{"version"}, code: ExitOK, stdout: "aries v0.3.0 (protocol 13)\n"},
+		{name: "version json", args: []string{"--json", "version"}, code: ExitOK, stdout: `{"dev":false,"protocol":13,"version":"v0.3.0"}`},
+		{name: "version json after the command", args: []string{"version", "--json"}, code: ExitOK, stdout: `{"dev":false,"protocol":13,"version":"v0.3.0"}`},
 		{name: "remember rejects server scope", args: []string{"-C", empty, "remember", "k", "body", "--scope", "server"}, code: ExitUsage,
 			stderr: `scope must be project, user or team, not "server"`},
 		{name: "org takes no scope", args: []string{"-C", empty, "org", "--scope", "project"}, code: ExitUsage,
@@ -200,6 +200,36 @@ func TestVersionJSON(t *testing.T) {
 	}
 	if got, ok := doc["protocol"].(float64); !ok || got != proto.Proto {
 		t.Errorf("aries version --json protocol = %#v, want the number %d", doc["protocol"], proto.Proto)
+	}
+}
+
+// A build that is not a release says so, and that a server on an older
+// release may refuse it, before anyone tries; --json says so in a field
+// and prints nothing else. A release prints no note.
+func TestVersionDevBuild(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		version, stdout, stderr string
+		json                    bool
+	}{
+		{version: "dev", stdout: "aries dev (protocol 13, a dev build)\n",
+			stderr: "aries: note: a dev build speaks the protocol of the commit it was built from, which a server on an older release may refuse; keep a released aries beside it for that server (docs/install.md, \"A dev build beside a release\")\n"},
+		{version: "v0.10.0-dirty-x", stdout: "aries v0.10.0-dirty-x (protocol 13)\n"},
+		{version: "(devel)", stdout: "aries (devel) (protocol 13, a dev build)\n", stderr: "aries: note: a dev build"},
+		{version: "dev", json: true, stdout: `{"dev":true,"protocol":13,"version":"dev"}` + "\n"},
+		{version: "v0.10.0", stdout: "aries v0.10.0 (protocol 13)\n"},
+	} {
+		args := []string{"version"}
+		if tc.json {
+			args = append(args, "--json")
+		}
+		var out, errb bytes.Buffer
+		code := Run(t.Context(), args, Env{Stdout: &out, Stderr: &errb,
+			Getenv: func(string) string { return "" }, Version: tc.version})
+		if code != ExitOK || out.String() != tc.stdout || !strings.HasPrefix(errb.String(), tc.stderr) || tc.stderr == "" && errb.Len() > 0 {
+			t.Errorf("aries %s with version %q: exit %d\nstdout %q (want %q)\nstderr %q (want %q)",
+				strings.Join(args, " "), tc.version, code, out.String(), tc.stdout, errb.String(), tc.stderr)
+		}
 	}
 }
 

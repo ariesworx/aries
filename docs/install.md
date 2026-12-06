@@ -156,6 +156,36 @@ manager's own directory, which changes with the Go version. Prefer the
 script. On a server, put `ariesd` where
 [step 3](server.md#3-install-ariesd) installs it.
 
+### A dev build beside a release
+
+A build without a release's version, from `go build`, `go install` or a
+checkout, reports `dev` and speaks the protocol of the commit it was
+built from. On `main` that is often a protocol no release speaks yet,
+and a server on the last release refuses it at the handshake with exit
+code 3. `aries version` says so before you try:
+
+```console
+$ aries version
+aries dev (protocol 13, a dev build)
+aries: note: a dev build speaks the protocol of the commit it was built from, …
+```
+
+To work on Aries and still reach a server that runs a release, keep the
+release's `aries` on `PATH` and the dev build under another directory,
+called by its path:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --version v0.10.0
+go build -o ~/aries-dev/aries ./cmd/aries
+~/aries-dev/aries version
+```
+
+Or the other way round: install the release into a directory of its
+own with `--dir`, as in `sh -s -- --version v0.10.0 --dir ~/aries-release`,
+and call it by that path. Install the release the server runs: the
+dev build's refusal names the server's version. `aries upgrade`
+replaces only the binary it is run as.
+
 ## Verify a download by hand
 
 Work from a checkout of the release's tag, so the public key comes from the

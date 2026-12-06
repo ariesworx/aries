@@ -743,7 +743,7 @@ Memories are notes kept across sessions, in `project` (the default),
 | `admin org-admin` | The org-admin role, server-wide, for server admins from their own terminal. `admin org-admin grant NAME` and `revoke NAME` give or take the role; `list` names who holds it. An org admin records organization memory and grants projects; a server admin can do both without the role. The role does not manage keys, principals or upgrades |
 | `admin status` | What the server knows of itself and its projects now ([Watching a server](server.md#watching-a-server)). A server admin sees the server (version and protocol range, uptime, open stores and connections beside their limits, the keys file it writes for sshd and whether its last write failed, the times its clock was set and whether it is behind the server's own history ([The server's clock](server.md#the-servers-clock)), ariesd's own memory and goroutines, Postgres's own figures and ariesd's pool of connections to it, projects and principals by state, and identities as bound, pending or lapsed once there are any) and a row for every project; a project admin sees the rows of the active projects they administer; anyone else is refused. A row gives the project's state, whether its store is open, its schema's size on disk, its connections and how many of them came in by the hand-maintained `authorized_keys`, the sessions seen in five minutes, the writes of the last minute, and the median and 99th percentile latency of its latest 256 writes. `-n N` and `--after NAME` page the projects. It changes nothing |
 | `upgrade` | Replace `aries` with the latest release after checking its signature and checksum. `--check` reports and changes nothing; `--rollback` restores the binary the last upgrade replaced. It never runs on its own |
-| `version` | Print the version (`--json` adds the protocol) |
+| `version` | Print the version and the protocol it speaks; a dev build says so, and that a server on an older release may refuse it ([A dev build beside a release](install.md#a-dev-build-beside-a-release)) |
 
 ## The live board
 
@@ -1234,8 +1234,9 @@ server sent one, as above. A few refusals add a field of their own beside
 Every document `--json` prints, a refusal's included, only gains fields
 within 1.x: a field may be added to any of them, and none is removed or
 changes its type. A script should ignore the fields it does not know.
-`version --json` gives `version`, the release, and `protocol`, the
-protocol it speaks, as a number.
+`version --json` gives `version`, the release, `protocol`, the
+protocol it speaks, as a number, and `dev`, true for a build whose
+version is not a release's.
 
 A refusal exits 1 like any other failure, and `--json` gives its code.
 When another principal holds an issue, a change to it is refused with
