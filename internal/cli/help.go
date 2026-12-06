@@ -389,8 +389,8 @@ var examples = map[string][]example{
 		{"Put the replaced binary back", "aries upgrade --rollback"},
 	},
 	"version": {
-		{"This binary's version", "aries version"},
-		{"With the protocol it speaks", "aries --json version"},
+		{"This binary's version, the protocol it speaks, and whether it is a dev build", "aries version"},
+		{"The same as JSON", "aries --json version"},
 	},
 	"admin": {
 		{"Add bob as a principal, with a public key", "aries admin principal add bob --key bob.pub"},
