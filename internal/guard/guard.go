@@ -233,7 +233,10 @@ func (ch *checker) writes(target Word) bool {
 		ch.deny(denial(ch.p, r, "writing a file that matches `"+pat+"`", false))
 		return false
 	}
-	_, inside := relTo(ch.c.Top, resolve(abs, 0))
+	rel, inside := relTo(ch.c.Top, resolve(abs, 0))
+	if inside && gitDir(rel) {
+		ch.ghEnv = true // the remotes gh api's {owner}/{repo} reads
+	}
 	return inside
 }
 
@@ -346,14 +349,13 @@ func (ch *checker) ghRepoCommand(name string, args []Word) {
 		case "remote":
 			ch.ghEnv = true
 		case "config":
+			// Any word may be the key: options take values (--file,
+			// --default, --comment, --blob), and git 2.46 puts a verb
+			// (set, unset) before it.
 			for _, a := range args[i+1:] {
-				if a.Known && strings.HasPrefix(a.Text, "-") {
-					continue
-				}
 				if repoKey(a) {
 					ch.ghEnv = true
 				}
-				break // the key is the first word that is not an option
 			}
 		}
 	case "gh":
@@ -382,8 +384,15 @@ func (ch *checker) insideTop(rel string) bool {
 	if ch.dirChanged {
 		return false
 	}
-	_, in := relTo(ch.c.Top, resolve(filepath.Join(ch.c.Cwd, rel), 0))
-	return in
+	r, in := relTo(ch.c.Top, resolve(filepath.Join(ch.c.Cwd, rel), 0))
+	return in && !gitDir(r)
+}
+
+// gitDir reports whether a path from the repository's top is its .git
+// or under it: the repository's configuration, which can hold a token
+// (http.extraheader) and names its remotes.
+func gitDir(rel string) bool {
+	return rel == ".git" || strings.HasPrefix(rel, ".git/")
 }
 
 // relTo is p's slash-separated path from top, when it is inside top.

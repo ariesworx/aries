@@ -161,6 +161,17 @@ func TestDecideGHAPI(t *testing.T) {
 		{"git config $K x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"git -c url.x.insteadOf=y status && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"gh repo set-default example/other && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config --file .git/config remote.origin.url X; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config -f .git/config remote.origin.url X; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config --comment x remote.origin.url X; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config --default x remote.origin.url; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config --blob x remote.origin.url X; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config set remote.origin.url X; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"cat x > .git/config && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"cat x >> .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"cat x | tee .git/config; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"gh alias set ap 'api -X PUT repos/{owner}/{repo}/pulls/1/merge' && gh ap", Deny, "`gh alias`"},
+		{"gh alias list", Deny, "`gh alias`"},
 		{"git config user.name x && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 		{"git status && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 
@@ -185,6 +196,9 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api " + repoPulls + open + " -F body=@docs/../../x.md", Deny, "inside the checkout"},
 		{"gh api " + repoPulls + open + " -F 'body=@~/x.md'", Deny, "inside the checkout"},
 		{"gh api " + repoPulls + open + " -F body=@-", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@.git/config", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@./.git/config", Deny, "inside the checkout"},
+		{"gh api " + repoPulls + open + " -F body=@docs/.git/config", Allow, ""},
 		{"gh api " + repoPulls + open + " -F body=@", Deny, "inside the checkout"},
 		{"gh api " + repoPulls + open + " -F body=@out", Deny, "inside the checkout"}, // a link out, made below
 

@@ -304,14 +304,17 @@ commit is 7 to 40 hex digits or `{branch}`. Opening a pull request
 takes `title`, `body`, `head`, `base`, `draft` and
 `maintainer_can_modify`, each once, with `head` exactly `-F
 'head={branch}'`, the branch checked out, and a file read (`@FILE`) for
-`body` alone, from a relative path inside the checkout. A command that
+`body` alone, from a relative path inside the checkout and outside its
+`.git`. A command that
 could point `{owner}/{repo}` elsewhere is denied: one that changes its
 directory before `gh api` (`cd`, `env -C`); sets, exports or reads into
 a `GH_` or `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH`, or
 loops over one; turns on `set -a` or makes a nameref (`declare -n`);
-or runs `git remote`, `git config` of `remote.*`, `url.*` or
-`include*`, or `gh repo set-default`. A default repository or a remote
-changed in an earlier command is beyond what the guard reads.
+runs `git remote`, `git config` naming a `remote.*`, `url.*` or
+`include*` key anywhere among its words, or `gh repo set-default`; or
+writes a file under `.git`. `gh alias` is denied outright, since an
+alias can stand for any `gh api` call. A default repository, a remote
+or a gh alias set in an earlier command is beyond what the guard reads.
 
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch
@@ -321,8 +324,8 @@ data directory (pruned 30 days after it was last taken), and by `aries
 dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
-built-in denies (`gh pr merge`, `gh api` but for the calls above, force
-pushes, pushes to `main`) and decides nothing else. When it cannot read its snapshot, it applies
+built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
+alias`, force pushes, pushes to `main`) and decides nothing else. When it cannot read its snapshot, it applies
 the built-in denies and says so in a Desktop session, and denies every
 call in a headless run; `prime --hook` says at the session's start when
 the policy it took does not load.
@@ -347,8 +350,8 @@ that can write and those the guard never allows: an option first,
 Claude Code reads the text before the shell expands it, whatever could
 become an option once expanded or unquoted: `$`, a backquote, a comma
 or `..` (a brace list or range), a quote, `?` or `[` in a word after
-the first, a double quote, a backslash, and a first word opening with a
-quote and a dash. So write a read as the guide does, the endpoint alone
+the first, a double quote, a backslash, a first word opening with a
+quote and a dash, and a tab. So write a read as the guide does, the endpoint alone
 in single quotes and a `--jq` filter unquoted. Reads stay open to the
 guard's check; a post, opening a pull request included, is denied,
 since this copy is the only check when the hook's `aries` is missing,

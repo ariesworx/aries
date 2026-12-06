@@ -820,13 +820,23 @@ from §3, §4 and §8:
   assignment exports, or makes a nameref (`declare -n`), which the guard
   does not follow; or runs `git remote`, `git config` of a `remote.*`,
   `url.*` or `include*` key (or one not known), `git -c` or
-  `--config-env` of those, or `gh repo set-default`. What was done
-  before the command is beyond its reach: `gh repo set-default`, a
-  changed remote, a `cd` in an earlier call that left the session in
-  another repository, or a `GH_REPO` in the session's own environment.
-  A body's file is checked before the command runs; a checkout in the
-  same command could put a link in its place, which reads text from
+  `--config-env` of those, or `gh repo set-default`; or writes a file
+  under the top's `.git` (a redirection or `tee`). `git config` is
+  read whole, any of its words taken as the key, since its options take
+  values (`--file`, `--default`, `--comment`, `--blob`) and git 2.46
+  puts a verb (`set`) before the key. What was done before the command
+  is beyond its reach: `gh repo set-default`, a changed remote, a `cd`
+  in an earlier call that left the session in another repository, or a
+  `GH_REPO` in the session's own environment. A body's file is checked
+  before the command runs, and is never under `.git`, whose
+  configuration can hold a token (`http.extraheader`); a checkout in
+  the same command could put a link in its place, which reads text from
   elsewhere and writes nothing.
+- **`gh alias`** is a built-in deny (`Bash(gh alias *)` in the coarse
+  copy): an alias can stand for any `gh api` call, and neither layer
+  reads what one expands to. Running an alias defined before the
+  session, or one written into gh's `config.yml` some other way, is
+  beyond the guard's reach.
 - **The coarse copy** (§8) of a `gh api` rule is no longer `Bash(gh api
   *)`, which Claude Code applies whatever the hook allows, but every
   form that can write and those the guard never allows: `Bash(gh api
@@ -837,7 +847,10 @@ from §3, §4 and §8:
   could become an option once expanded or unquoted: `$` and a
   backquote, a comma and `..` (brace lists and ranges), a quote, `?` or
   `[` in a word after the first, a double quote, a backslash, and a
-  first word that opens with `'-` or `''`. The guide's reads use none
+  first word that opens with `'-` or `''`, and a tab, which separates
+  words as a space does (gh 2.89 posts `<TAB>-fevent=APPROVE`), after
+  `gh`, after `api` or anywhere later. A newline needs no rule: Claude
+  Code splits a command at one, and inside quotes it separates nothing. The guide's reads use none
   of these, so there a `--jq` filter is unquoted. A bare `*` glob in a
   later word, which could match a file named like an option, cannot be
   named by Claude Code's `*` and is the guard's to deny
@@ -852,6 +865,10 @@ from §3, §4 and §8:
   wrote, unless the policy still renders it, and
   `TestGuardSettingsInStep` fails while this repository's settings hold
   it.
+- **Wrappers.** A prefix that runs another program (`command`, `env`,
+  `timeout`, `xargs`, `bash -c`) hides a command from every coarse rule,
+  not only `gh api`'s, as it did before this change (§2, "What prefix
+  rules miss"); the guard reads through them.
 - **The built-in rule's fix** names the read and the open. The starting
   file's deny 2 keeps its own fix until the maintainer changes it. This
   repository's `.claude/settings.json`, the maintainer's, takes the new

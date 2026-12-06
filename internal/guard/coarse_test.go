@@ -42,6 +42,8 @@ deny:
 		"Bash(gh api * *?*)", "Bash(gh api * *[*)",
 		"Bash(gh api * *'*)", `Bash(gh api *"*)`, `Bash(gh api *\*)`,
 		"Bash(gh api '-*)", "Bash(gh api ''*)",
+		"Bash(gh api *\t*)", "Bash(gh api\t*)", "Bash(gh\t*)",
+		"Bash(gh alias *)",
 		"Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push * +*)",
 		"Bash(git push -f*)", "Bash(git push * -f*)",
 		"Bash(git push --force-with-lease*)", "Bash(git push * --force-with-lease*)",
@@ -58,7 +60,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:47]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:51]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }
@@ -131,6 +133,10 @@ func TestCoarseGHAPI(t *testing.T) {
 		"gh api X --input body.json",
 		"gh api X -H 'X-HTTP-Method-Override: PUT'",
 		"gh api X -iXPUT",
+		"gh api 'repos/{owner}/{repo}/pulls/12/reviews'\t-fevent=APPROVE",
+		"gh api 'repos/{owner}/{repo}/pulls/1/merge'\t-XPUT",
+		"gh api\t-XPUT 'repos/{owner}/{repo}/pulls/1/merge'",
+		"gh\tapi 'repos/{owner}/{repo}/pulls/1/merge' -XPUT",
 	} {
 		if !denied(cmd) {
 			t.Errorf("%q: no coarse rule denies it", cmd)

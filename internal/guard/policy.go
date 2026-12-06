@@ -94,6 +94,7 @@ var builtinOptions = map[string][]string{
 var builtinDeny = []Rule{
 	{Words: []string{"gh", "pr", "merge"}, Fix: "merges are the coordinator's: hand off with the PR's link"},
 	{Words: []string{"gh", "api"}, Fix: ghAPIFix},
+	{Words: []string{"gh", "alias"}, Fix: "write the gh command out; aliases are not read"},
 	{Words: []string{"git", "push"}, Flags: []string{"--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "-d"},
 		Fix: "push without force to your own branch: git push -u origin HEAD"},
 	{Words: []string{"git", "push"}, Refs: []string{"main"}, Fix: "push to your branch, never main: git push -u origin HEAD"},

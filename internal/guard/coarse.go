@@ -81,7 +81,10 @@ func coarseRule(r Rule) []string {
 // it, so the copy also denies what could become an option once expanded
 // or unquoted: a $ or a backquote, a brace list or range (a comma, ..),
 // a glob (? or [) or a quote in a word after the first, a double quote,
-// a backslash, and a first word that opens with a quote and a dash.
+// a backslash, a first word that opens with a quote and a dash, and a
+// tab, which separates words as a space does. A newline needs no rule:
+// Claude Code splits a command at one, and inside quotes it is no
+// separator.
 // The reads docs/agents.md gives use none of these; a bare * glob in a
 // later word, which could match a file named like an option, is the one
 // form Claude Code's * cannot name, and the guard's to deny. So where
@@ -101,6 +104,7 @@ var ghAPICoarse = []string{
 	"Bash(gh api * *?*)", "Bash(gh api * *[*)",
 	"Bash(gh api * *'*)", `Bash(gh api *"*)`, `Bash(gh api *\*)`,
 	"Bash(gh api '-*)", "Bash(gh api ''*)",
+	"Bash(gh api *\t*)", "Bash(gh api\t*)", "Bash(gh\t*)",
 }
 
 // Allowed is the policy's allow list as Claude Code's rules, for the
