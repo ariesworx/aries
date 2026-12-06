@@ -838,6 +838,19 @@ change to this section.
   the check's allow list: that exempts every contributor's agent
   commits, not only yours. An environment variable reaches only the
   sessions started after it is set.
+
+  Set the author alone. Never set `GIT_COMMITTER_NAME`,
+  `GIT_COMMITTER_EMAIL`, `user.name` or `user.email` (in the
+  environment, a git config or `git -c`), nor a signing key: the
+  harness commits and signs as the committer with its own key, so the
+  person's key never reaches an agent. Overriding the committer leaves
+  a signature that matches nobody, which GitHub shows as Unverified.
+  With the author the person's and the signature the harness's, a
+  branch's commits show Partially verified when the person has
+  vigilant mode on, which is expected. The merge queue squashes them
+  into a commit GitHub signs, so `main` shows Verified, and a branch
+  rule that requires signed commits on `main` holds. A guard deny
+  that refuses a change to the git identity is coming (ar-f6n4cnqf).
 - **Give workers a principal of their own.** Every session started
   from one cloud environment signs in with the key that environment
   holds, so a coordinator and its workers on one environment are one
