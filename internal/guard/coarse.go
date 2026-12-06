@@ -77,9 +77,17 @@ func coarseRule(r Rule) []string {
 // form that can write, and the forms the guard never allows: an option
 // first, graphql, a method, a field (which makes a post), a header, a
 // body from a file, another host, and -i, which could hide -X after it
-// (-iX). So where this copy is in force, opening a pull request through
-// gh api is denied too, though the guard reads it: the copy holds alone
-// when the hook's aries is missing, and auto mode grants an ask.
+// (-iX). Claude Code matches the command's text before the shell expands
+// it, so the copy also denies what could become an option once expanded
+// or unquoted: a $ or a backquote, a brace list or range (a comma, ..),
+// a glob (? or [) or a quote in a word after the first, a double quote,
+// a backslash, and a first word that opens with a quote and a dash.
+// The reads docs/agents.md gives use none of these; a bare * glob in a
+// later word, which could match a file named like an option, is the one
+// form Claude Code's * cannot name, and the guard's to deny. So where
+// this copy is in force, opening a pull request through gh api is
+// denied too, though the guard reads it: the copy holds alone when the
+// hook's aries is missing, and auto mode grants an ask.
 var ghAPICoarse = []string{
 	"Bash(gh api -*)", "Bash(gh api graphql*)",
 	"Bash(gh api * -X*)", "Bash(gh api * --method*)",
@@ -88,6 +96,11 @@ var ghAPICoarse = []string{
 	"Bash(gh api * -H*)", "Bash(gh api * --header*)",
 	"Bash(gh api * --input*)", "Bash(gh api * --hostname*)",
 	"Bash(gh api * -i*)", "Bash(gh api * --include*)",
+	"Bash(gh api *$*)", "Bash(gh api *`*)",
+	"Bash(gh api *,*)", "Bash(gh api *..*)",
+	"Bash(gh api * *?*)", "Bash(gh api * *[*)",
+	"Bash(gh api * *'*)", `Bash(gh api *"*)`, `Bash(gh api *\*)`,
+	"Bash(gh api '-*)", "Bash(gh api ''*)",
 }
 
 // Allowed is the policy's allow list as Claude Code's rules, for the

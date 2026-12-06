@@ -809,21 +809,39 @@ from §3, §4 and §8:
   `-iX`) and the rest are refused. `FuzzGHAPI` holds what passes to
   that form, every argument known.
 - **The repository** `{owner}/{repo}` names is the one gh finds from its
-  directory and environment, so the call is denied whole (rule
-  `builtin`) when the same command changes directory before it (`cd`,
-  `pushd`, `env -C`), or sets, exports or reads into a `GH_` or `GIT_`
-  variable (an assignment, `env`, `export`, `declare`, `read`, `printf
-  -v`, `mapfile` and the like, an unknown argument to one counting as
-  such). What was done before the command is beyond its reach: `gh
-  repo set-default`, a changed remote, a `cd` in an earlier call that
-  left the session in another repository, or a `GH_REPO` in the
-  session's own environment.
+  directory, its environment, the repository's remotes and gh's own
+  configuration, so the call is denied whole (rule `builtin`) when the
+  same command could change any of them: it changes directory before it
+  (`cd`, `pushd`, `env -C`); sets, exports or reads into a `GH_` or
+  `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH` (an assignment,
+  `env`, `export`, `declare`, `read`, `printf -v`, `mapfile` and the
+  like, an unknown argument to one counting as such), or names one in a
+  `for` loop; turns on `set -a` (`set -o allexport`), under which any
+  assignment exports, or makes a nameref (`declare -n`), which the guard
+  does not follow; or runs `git remote`, `git config` of a `remote.*`,
+  `url.*` or `include*` key (or one not known), `git -c` or
+  `--config-env` of those, or `gh repo set-default`. What was done
+  before the command is beyond its reach: `gh repo set-default`, a
+  changed remote, a `cd` in an earlier call that left the session in
+  another repository, or a `GH_REPO` in the session's own environment.
+  A body's file is checked before the command runs; a checkout in the
+  same command could put a link in its place, which reads text from
+  elsewhere and writes nothing.
 - **The coarse copy** (§8) of a `gh api` rule is no longer `Bash(gh api
   *)`, which Claude Code applies whatever the hook allows, but every
   form that can write and those the guard never allows: `Bash(gh api
   -*)`, `Bash(gh api graphql*)`, and `-X`, `--method`, `-f`, `-F`,
   `--field`, `--raw-field`, `-H`, `--header`, `--input`, `--hostname`,
-  `-i` and `--include` anywhere after the endpoint. The maintainer chose
+  `-i` and `--include` anywhere after the endpoint. Claude Code matches
+  the text before the shell expands it, so the copy also denies what
+  could become an option once expanded or unquoted: `$` and a
+  backquote, a comma and `..` (brace lists and ranges), a quote, `?` or
+  `[` in a word after the first, a double quote, a backslash, and a
+  first word that opens with `'-` or `''`. The guide's reads use none
+  of these, so there a `--jq` filter is unquoted. A bare `*` glob in a
+  later word, which could match a file named like an option, cannot be
+  named by Claude Code's `*` and is the guard's to deny
+  (`TestCoarseGHAPI`). The maintainer chose
   to keep Claude Code's fallback hard: the hook continues when `aries`
   is missing, the copy is then the only check, and auto mode grants an
   ask. So reads pass to the guard's check, and every post is denied by

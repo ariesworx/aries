@@ -142,12 +142,42 @@ func TestDecideGHAPI(t *testing.T) {
 		{"env -C ../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "directory"},
 		{"env --chdir=../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "directory"},
 		{"(cd ../other && gh api 'repos/{owner}/{repo}/pulls/12')", Deny, "directory"},
-		{"GIT_DIR=../other/.git gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"GIT_WORK_TREE=../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"export GIT_DIR=x; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"set -a; read GH_REPO <<< example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"set -a; printf -v GH_REPO example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"set -a; printf -vGH_REPO example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
+		{"GIT_DIR=../other/.git gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"GIT_WORK_TREE=../other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"export GIT_DIR=x; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"set -a; read GH_REPO <<< example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"set -a; printf -v GH_REPO example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"set -a; printf -vGH_REPO example/other; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+
+		// A remote, a default repository or gh's configuration changed in
+		// the same command.
+		{"git remote set-url origin https://example.com/example/other && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git remote add upstream https://example.com/x; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git -C . remote rename origin x; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config remote.origin.gh-resolved base && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config --local Remote.Origin.URL x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config url.https://example.com/.insteadOf https://github.com/ && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config include.path x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config $K x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git -c url.x.insteadOf=y status && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"gh repo set-default example/other && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"git config user.name x && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
+		{"git status && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
+
+		// Variables that move gh's configuration, and ways of setting one
+		// the guard does not follow.
+		{"HOME=/tmp/h gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"XDG_CONFIG_HOME=/tmp/h gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"export HOME=/tmp/h; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"set -a; declare -n r=GH_REPO; r=x; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"declare -n r=HOME; r=/tmp; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"set -a; : ${GH_REPO:=x}; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"set -o allexport; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"set -ea; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		{"for GH_REPO in x; do gh api 'repos/{owner}/{repo}/pulls/1'; done", Deny, "repository"},
+		{"for HOME in /tmp; do gh api 'repos/{owner}/{repo}/pulls/1'; done", Deny, "repository"},
+		{"set -e; gh api 'repos/{owner}/{repo}/pulls/1'", None, ""},
+		{"for i in 1 2; do gh api 'repos/{owner}/{repo}/pulls/1'; done", Allow, ""},
 
 		// A body read from a file: a relative path inside the checkout.
 		{"gh api " + repoPulls + open + " -F body=@/etc/passwd", Deny, "inside the checkout"},
@@ -159,10 +189,10 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api " + repoPulls + open + " -F body=@out", Deny, "inside the checkout"}, // a link out, made below
 
 		// A GH_ variable could point {owner}/{repo} elsewhere.
-		{"GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"export GH_HOST=example.com; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"env GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "GIT_ variable"},
-		{"gh api 'repos/{owner}/{repo}/pulls/12'; export GH_REPO=x", Deny, "GIT_ variable"},
+		{"GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"export GH_HOST=example.com; gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"env GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
+		{"gh api 'repos/{owner}/{repo}/pulls/12'; export GH_REPO=x", Deny, "repository"},
 	} {
 		v := p.Decide(bash(top, tc.cmd), Headless)
 		if v.Answer != tc.answer {

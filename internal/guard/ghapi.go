@@ -21,7 +21,10 @@ import (
 //
 //   - the endpoint first, under repos/{owner}/{repo}/, whose
 //     placeholders gh fills from the repository of the session's
-//     directory, so no other repository can be named;
+//     directory, so the call names no other repository unless that
+//     repository's remote, gh's default or the session's directory was
+//     changed before the command, which the guard cannot see (one
+//     changed in the same command is denied: guard.go's ghRepoCommand);
 //   - no -X or --method: gh reads with no fields and posts with them, so
 //     the fields alone say the method, and the one post is opening a
 //     pull request, whose head is -F head={branch}, the branch gh finds
@@ -55,7 +58,7 @@ const ghAPIFix = "gh api may only read a pull request, its checks and its runs, 
 // same command sets a GH_ or GIT_ variable (GH_REPO, GH_HOST, GIT_DIR,
 // GIT_WORK_TREE, GIT_CONFIG_*) or changes its directory, any of which
 // changes the repository {owner}/{repo} names.
-var ghEnvRule = Rule{Words: []string{"gh", "api"}, Fix: "run gh api alone, from the checkout's directory, with no GH_ or GIT_ variable set in the command"}
+var ghEnvRule = Rule{Words: []string{"gh", "api"}, Fix: "run gh api in a command of its own, from the checkout's directory, setting no variable"}
 
 // ghAPIRule reports whether r is a rule that denies gh api: its words
 // alone, with nothing narrowing them.
@@ -258,6 +261,9 @@ func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
 		case f.typed && strings.HasPrefix(f.value, "@") && f.key != "body":
 			c.why = "opening a pull request with a field other than body read from a file"
 			return c
+		// The body's file is checked before the command runs: a git
+		// checkout earlier in the same command could put a link in its
+		// place, which only lets the body be text read from elsewhere.
 		case f.typed && strings.HasPrefix(f.value, "@") && !ghAPIBodyFile(f.value[1:], inside):
 			c.why = "reading the body from a file other than a relative path inside the checkout"
 			return c

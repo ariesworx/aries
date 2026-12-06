@@ -305,11 +305,13 @@ takes `title`, `body`, `head`, `base`, `draft` and
 `maintainer_can_modify`, each once, with `head` exactly `-F
 'head={branch}'`, the branch checked out, and a file read (`@FILE`) for
 `body` alone, from a relative path inside the checkout. A command that
-changes its directory before `gh api` (`cd`, `env -C`) or sets, exports
-or reads into a `GH_` or `GIT_` variable (`GH_REPO`, `GIT_DIR`), any of
-which could point `{owner}/{repo}` elsewhere, is denied. A default
-repository set earlier with `gh repo set-default`, or a changed remote,
-is beyond what the guard reads.
+could point `{owner}/{repo}` elsewhere is denied: one that changes its
+directory before `gh api` (`cd`, `env -C`); sets, exports or reads into
+a `GH_` or `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH`, or
+loops over one; turns on `set -a` or makes a nameref (`declare -n`);
+or runs `git remote`, `git config` of `remote.*`, `url.*` or
+`include*`, or `gh repo set-default`. A default repository or a remote
+changed in an earlier command is beyond what the guard reads.
 
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch
@@ -341,10 +343,16 @@ not run and in a folder it does not trust. A hook's allow cannot loosen
 a deny rule, so `gh api` is not `Bash(gh api *)` there but every form
 that can write and those the guard never allows: an option first,
 `graphql`, `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field`, `-H`,
-`--header`, `--input`, `--hostname`, `-i` and `--include`. Reads stay
-open to the guard's check; a post, opening a pull request included, is
-denied, since this copy is the only check when the hook's `aries` is
-missing, and auto mode grants what Claude Code would ask. `--write` takes out the
+`--header`, `--input`, `--hostname`, `-i` and `--include`, and, since
+Claude Code reads the text before the shell expands it, whatever could
+become an option once expanded or unquoted: `$`, a backquote, a comma
+or `..` (a brace list or range), a quote, `?` or `[` in a word after
+the first, a double quote, a backslash, and a first word opening with a
+quote and a dash. So write a read as the guide does, the endpoint alone
+in single quotes and a `--jq` filter unquoted. Reads stay open to the
+guard's check; a post, opening a pull request included, is denied,
+since this copy is the only check when the hook's `aries` is missing,
+and auto mode grants what Claude Code would ask. `--write` takes out the
 `Bash(gh api *)` an earlier `aries` wrote there, unless the policy
 still renders it. It keeps your own rules and
 hooks, writes no `permissions.allow` (the guard's allow is the one allow
