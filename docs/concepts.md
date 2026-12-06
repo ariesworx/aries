@@ -4,6 +4,8 @@ This page explains the ideas behind every `aries` command and MCP tool:
 identity, issues, claims, handoffs, the inbox, the registry of who is at
 work and memory.
 The [CLI reference](cli.md) and the [agent guide](agents.md) build on it.
+The [Glossary](#glossary) at the end gives each word one meaning, and
+how the guides qualify the words that have more than one.
 
 ## Identity: principals and sessions
 
@@ -739,7 +741,7 @@ end of the window**, read from the issue's close and reopen events:
 
 | Group | Holds |
 |---|---|
-| `landed` | issues whose last close gave the reason `landed` (what the closing pass of a required check writes, or a person who closes with that reason) |
+| `landed` | issues whose last close was a landing ([Glossary](#glossary)): it gave the reason `landed`, which the closing pass of a required check writes, or the issue's `landed` check had passed by then, as when a person closes a merged issue by hand. `aries outcome` counts the same issues landed |
 | `closed` | issues closed for any other reason: by hand, forced, abandoned. The reason is free text, so Aries does not split them |
 | `open` | issues never closed, or reopened since, in progress or not |
 | `(unattributed)` | tokens nobody held an issue for |
@@ -797,3 +799,84 @@ window that reaches now also counts entries for tomorrow (UTC), already
 today east of it. In `aries cost` the hours go with their issue's
 account, epic or issue, or with who logged them; by model they are the
 group `(human)`.
+
+## Glossary
+
+One meaning for each word, as the code uses it. The last column names
+the file that holds the term and a name in it; a test
+(`scripts/glossary_test.go`) fails when that name leaves that file, so a
+rename in the code changes this table too.
+
+### Terms
+
+| Term | Meaning | In the code |
+|---|---|---|
+| **Acceptance item** | A line of an issue's checklist, ticked or waived with a reason; `close` and `finish` refuse while one is open | `internal/store/acceptance.go` `AcceptanceItem` |
+| **Actor** | The principal, session and machine a write names | `internal/store/types.go` `Actor` |
+| **Agent** | A session in the registry of who is at work | `internal/store/agents.go` `Agent` |
+| **Attribution** | The rule, applied when read, that gives a usage record to the issue its session held | `internal/store/attribution.go` `IssueUsage` |
+| **Brief** | The text a worker's session starts with, rendered from `.aries/brief.txt` and recorded as a comment whose first line is `brief:` | `internal/brief/brief.go` `Template` |
+| **Check** | A named requirement a ci gate stands for, such as `landed`, passed by a report from CI | `internal/proto/gates.go` `GateCI` `Check` |
+| **Claim** | An issue's current lease to one session, under an epoch | `internal/store/claims.go` `Claim` |
+| **Close** | Ending an issue; refused while an item, gate, check or review waits | `internal/store/issues.go` `CloseIssue` |
+| **Conflict** | An update made offline whose fields met another's, parked for a person to resolve | `internal/proto/conflicts.go` `Conflict` |
+| **Coordinator** | The session or person that starts other sessions on issues, briefs them and queues merges | `internal/brief/brief.go` `coordinator` |
+| **Dispatcher** | The client-side loop that keeps headless runs busy (`aries dispatch run`) | `internal/dispatch/dispatcher.go` `Dispatcher` |
+| **Epoch** | A counter that rises with each new holder of a claim or a lock | `internal/store/claims.go` `Epoch` |
+| **Event** | A row of a project's append-only log, written in the same transaction as its change | `internal/store/types.go` `Event` |
+| **Finish** | Close, handoff, ticks, waivers and discovered work in one write | `internal/store/work.go` `Finish` |
+| **Gate** | An issue of type `gate`, `human` or `ci`, that holds back the issues it blocks | `internal/proto/gates.go` `Gate` |
+| **Guard** | The hook that checks a harness's commands against `.aries/guard.yaml` before they run | `internal/guard/hook.go` `Hook` |
+| **Handoff** | A note with a state (`done`, `partial`, `blocked`) left on an issue for whoever continues | `internal/store/handoffs.go` `Handoff` `HandoffDone` |
+| **Inbox item** | A notice to a principal: a claim lost, a handoff, a mention, an assignment, a conflict, a gate or lock change, a sign-in | `internal/store/inbox.go` `InboxItem` |
+| **Landed** | An issue landed when a close of it gave the reason `landed` (the closing pass's), or its `landed` check had passed by then: closed by hand after its change merged still counts. `aries cost --group-by outcome` and `aries outcome` both use this rule | `internal/proto/landed.go` `Landed` `CheckLanded` `ReasonLanded` |
+| **Lease** | How long a claim or a lock grant lasts unless renewed | `internal/store/claims.go` `DefaultLease` |
+| **Lesson** | A note about how the agent factory works, posted as a comment beginning `lesson:` at handoff | `internal/outcome/capture.go` `Lessons` |
+| **Lock** | A named mutex or semaphore with a first-in-first-out queue, in a project | `internal/store/locks.go` `Lock` |
+| **Memory** | A keyed note that outlasts sessions, in a scope | `internal/store/memory.go` `Memory` |
+| **Merge rule** | The classifier that says which pull requests may be queued without a person | `internal/merges/classify.go` `Classify` `Verdict` |
+| **Outbox** | The queue of writes made while the server could not be reached | `internal/outbox/outbox.go` `Outbox` |
+| **Outcome record** | What an issue's run led to, computed by rule and posted as an `outcome:` comment | `internal/outcome/record.go` `Record` |
+| **Plan** | A subscription plan, over which usage is amortized | `internal/store/plan.go` `Plan` |
+| **Price** | A model's rates, by prompt-length tier | `internal/store/price.go` `Price` |
+| **Principal** | Who a key or a sign-in authenticates: a `person` or a `service` | `internal/store/control_principals.go` `Principal` |
+| **Project** | A tenant of a server, with a schema of its own | `internal/store/control_projects.go` `Project` |
+| **Ready** | Open, with no open blocker or open child; worked out when read | `internal/store/graph.go` `Ready` |
+| **Review** | The workflow's review an issue waits for before it closes | `internal/proto/workflow.go` `Review` |
+| **Route** | The server's sending of an op to its handler. Not dispatch: that word is the dispatcher's | `internal/server/route.go` `Route` |
+| **Scope** | Who a memory reaches: `project`, `team` or `user` | `internal/store/memory.go` `Scope` |
+| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` |
+| **Sign-in** | A grant from an identity provider, bound to a key, with an end | `internal/store/control_signin.go` `Grant` |
+| **Trust rule** | The rule by which a service principal signs in with its platform's token | `internal/store/control_trust.go` `TrustRule` |
+| **Usage record** | The tokens a session spent, with the model and the time | `internal/store/usage.go` `UsageRecord` |
+| **Workflow** | A project's flow: default items by type, required checks and the review, applied from `.aries/workflow.yaml` | `internal/proto/workflow.go` `Workflow` |
+
+### Words with more than one meaning
+
+These guides qualify each of these words where it could be read two
+ways. Commands and names on the wire keep the word they have.
+
+| Word | Say | For |
+|---|---|---|
+| session | **Aries session** | the session a claim is held under |
+| | **Desktop session id** | Claude Desktop's `local_…` id, which no claim carries |
+| | **SSH session**, **TLS session** | the transport's own |
+| scope | **memory scope** | `project`, `team` or `user` |
+| | **token scope** | `cli`, `mcp` or `ci`, checked for each op |
+| | **lesson scope** | `factory` or `project` |
+| project | **project** (a server's) | a tenant of a server |
+| | **repository** | the git repository that holds `.aries/` |
+| | **the memory scope `project`** | memories every principal of the project reads |
+| gate | **gate** | an issue of type `gate` |
+| | **gate script** | `scripts/gate.sh`, a contributor's checks |
+| dispatch | **dispatcher** | the client-side loop, `aries dispatch` |
+| | **route** | the server's sending of an op to its handler |
+| key | **SSH key**, **memory key**, **idempotency key**, **API key** | each by what it unlocks or names |
+| landed | **landed** | as defined above; never only "closed with reason `landed`" |
+| blocked | **status `blocked`** | a note anyone may set or clear |
+| | **blocked** (derived) | an open blocker or open child holds it |
+| | **handoff state `blocked`** | the handoff's own state |
+| conflict | **offline conflict** | a parked conflict to resolve |
+| | **refusal `conflict`** | the error code for a stale rev or a held claim |
+| | **merge conflict** | git's |
+| claim, lease | **claim** | an issue's holding; **lease** is how long it lasts, for a claim or a lock |

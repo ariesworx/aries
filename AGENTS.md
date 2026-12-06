@@ -17,7 +17,10 @@ is developed separately.
 Read [README.md](README.md) for the overview, the roadmap and the map of
 the guides in `docs/`, and [docs/design/aries.md](docs/design/aries.md)
 for the principles and architecture. The README's status line says which
-stage is in progress.
+stage is in progress. The glossary in
+[docs/concepts.md](docs/concepts.md#glossary) gives each word of the
+domain one meaning; use it in code, docs and issues, and change it with
+the code (a test in `scripts/` holds it there).
 
 <!-- aries:begin -->
 ## Issue tracking: aries

@@ -581,6 +581,14 @@ small for `landed`; a test fails when a glossary term no longer
 appears in the code (decided, §8 question 2). *Briefs:* the template can name the glossary as the
 meaning of its words, one line. *AGENTS.md:* a pointer from "What this
 is".
+*As built (6 December 2026, ar-2kyq4u3p):* the glossary is
+`docs/concepts.md`, Glossary, with a table of the qualified words;
+`scripts/glossary_test.go` fails when a name a term cites leaves its
+file. `landed` is `proto.Landed`, which cost and the outcome record
+share. The server's routing is `Server.Route` in
+`internal/server/route.go`; this review's line citations of
+`dispatch.go` are as it was read. The brief template's line is left
+for a change that bumps its version.
 
 **R5. Name the contexts inside the store and the server without moving
 code (L1, L4, L5, L6).** Give `internal/store/doc.go` an "Areas" section
