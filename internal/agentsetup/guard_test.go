@@ -64,7 +64,7 @@ func TestGuard(t *testing.T) {
             "type": "command",
             "command": ` + string(mustJSON("aries guard --hook || "+guardFallback)) + `,
             "timeout": 5,
-            "onFailure": "continue"
+            "onFailure": "block"
           }
         ]
       }
@@ -142,7 +142,7 @@ func TestGuardIsClaudeCodeProjects(t *testing.T) {
 		}
 	}
 	snip := guardOf(t, "claude-code").Snippet(Entry{Command: "/opt/star fix/aries", Deny: []string{"Bash(gh api *)"}})
-	for _, want := range []string{`"command": "'/opt/star fix/aries' guard --hook || echo `, `"Bash(gh api *)"`, `"PreToolUse"`} {
+	for _, want := range []string{`"command": "'/opt/star fix/aries' guard --hook || if `, `"Bash(gh api *)"`, `"PreToolUse"`} {
 		if !strings.Contains(snip, want) {
 			t.Errorf("snippet lacks %s:\n%s", want, snip)
 		}
@@ -173,81 +173,157 @@ func guardHookOf(t *testing.T, settings []byte) (command, onFailure string) {
 	return h.Command, h.OnFailure
 }
 
-// The guard's hook, run as Claude Code runs a shell-form hook (`sh -c`),
-// never blocks a call when the aries on PATH cannot run the guard: one
-// that predates `guard` exits 2, which Claude Code reads as "block", and
-// the hook instead exits 0 with a systemMessage, which Claude Code shows
-// the person, and no decision, so the call goes on through Claude Code's
-// own rules (docs/design/guard.md §6). An aries that runs the guard is
-// passed through as it answered.
-func TestGuardHookFailsOpen(t *testing.T) {
+// claudeDecides is what Claude Code makes of a PreToolUse hook's run,
+// as its Hooks reference has it (docs/design/guard.md §2): exit 0
+// applies the JSON printed, or makes no decision when nothing is;
+// exit 2 blocks; and any other exit, output that is not JSON, or a
+// timeout is a failure, which blocks under "onFailure": "block" and
+// otherwise lets the call go on. It returns deny, block, the decision,
+// or "" for none.
+func claudeDecides(exit int, stdout string, timedOut bool, onFailure string) string {
+	failed := func() string {
+		if onFailure == "block" {
+			return "block"
+		}
+		return ""
+	}
+	switch {
+	case timedOut:
+		return failed()
+	case exit == 2:
+		return "block"
+	case exit != 0:
+		return failed()
+	case strings.TrimSpace(stdout) == "":
+		return ""
+	}
+	var out struct {
+		Specific struct {
+			Decision string `json:"permissionDecision"`
+		} `json:"hookSpecificOutput"`
+	}
+	if json.Unmarshal([]byte(stdout), &out) != nil {
+		return failed()
+	}
+	return out.Specific.Decision
+}
+
+// The guard's hook fails closed (ar-fpg7aoum) in a repository that uses
+// the guard, one with .aries/guard.yaml or .aries.yaml in Claude Code's
+// project directory: an aries that is missing, fails, prints what is
+// not JSON or passes the timeout refuses the call. In a repository with
+// neither it fails open where aries cannot run, with a line for the
+// person: such a project has no policy for the guard to apply.
+func TestGuardHookFailsClosed(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("stands in for aries with POSIX shell scripts")
 	}
 	deny := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no"}}`
-	tests := []struct {
-		name string
-		// script is the aries on PATH, as a shell script's body; "" puts
-		// none there.
-		script string
-		// want is the hook's stdout; "" with note wants the note.
-		want string
-		note bool
-	}{
-		{name: "predates guard", note: true,
-			script: `echo 'aries: unknown command "guard"' >&2; echo 'fix: run ` + "`aries help`" + ` for the commands' >&2; exit 2`},
-		{name: "not on PATH", note: true},
-		{name: "crashes", note: true, script: `echo 'panic: runtime error' >&2; exit 2`},
-		{name: "denies", script: `printf '%s\n' '` + deny + `'`, want: deny + "\n"},
-		{name: "no decision", script: `exit 0`},
-	}
 	settings, _, err := applyGuard(nil, DefaultEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	command, onFailure := guardHookOf(t, settings)
-	if onFailure != "continue" {
-		t.Errorf("the guard's hook has onFailure %q, want continue: a hook that fails must not block a Desktop session", onFailure)
+	if onFailure != "block" {
+		t.Errorf("the guard's hook has onFailure %q, want block: a guard that fails must not let the call go on", onFailure)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			bin := t.TempDir()
-			if tc.script != "" {
-				if err := os.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil { //nolint:gosec // a stand-in the test runs
-					t.Fatal(err)
+	type failure struct {
+		name string
+		// script is the aries on PATH, as a shell script's body; "" puts
+		// none there.
+		script string
+		// timedOut stands for a hook Claude Code stopped at its timeout,
+		// which a test does not wait for.
+		timedOut bool
+		// open is the decision where the repository does not use the
+		// guard.
+		closed, open string
+	}
+	failures := []failure{
+		{name: "not on PATH", closed: "deny", open: ""},
+		{name: "predates guard", closed: "deny", open: "",
+			script: `echo 'aries: unknown command "guard"' >&2; echo 'fix: run ` + "`aries help`" + ` for the commands' >&2; exit 2`},
+		{name: "crashes", closed: "deny", open: "", script: `echo 'panic: runtime error' >&2; exit 2`},
+		{name: "exits 1", closed: "deny", open: "", script: `exit 1`},
+		{name: "malformed output", closed: "block", open: "block", script: `echo '{"hookSpecificOutput":'`},
+		{name: "times out", closed: "block", open: "block", timedOut: true, script: `exit 0`},
+		{name: "denies", closed: "deny", open: "deny", script: `printf '%s\n' '` + deny + `'`},
+		{name: "no decision", closed: "", open: "", script: `exit 0`},
+	}
+	for _, repo := range []struct {
+		name, file string
+	}{
+		{"policy file", ".aries/guard.yaml"},
+		{"aries project", ".aries.yaml"},
+		{"neither", ""},
+	} {
+		for _, tc := range failures {
+			t.Run(repo.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				project := t.TempDir()
+				if repo.file != "" {
+					if err := os.MkdirAll(filepath.Dir(filepath.Join(project, repo.file)), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(project, repo.file), []byte("version: 1\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}
-			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", command) //nolint:gosec // the command setup writes, run as Claude Code runs it
-			cmd.Env = []string{"PATH=" + bin}
-			cmd.Stdin = strings.NewReader(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`)
-			var stdout, stderr strings.Builder
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("sh -c %q with %s: %v; want exit 0, which Claude Code does not read as a block\nstderr: %s", command, tc.name, err, stderr.String())
-			}
-			if !tc.note {
-				if got := stdout.String(); got != tc.want {
-					t.Errorf("sh -c %q printed %q, want %q", command, got, tc.want)
+				bin := t.TempDir()
+				if tc.script != "" {
+					if err := os.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil { //nolint:gosec // a stand-in the test runs
+						t.Fatal(err)
+					}
 				}
-				return
-			}
-			var out map[string]any
-			if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
-				t.Fatalf("sh -c %q printed %q: %v; want one JSON object", command, stdout.String(), err)
-			}
-			msg, _ := out["systemMessage"].(string)
-			if len(out) != 1 || !strings.Contains(msg, "aries guard did not run") || !strings.Contains(msg, "fix: ") || strings.Contains(msg, "\n") {
-				t.Errorf("sh -c %q printed %s; want only a one-line systemMessage saying the guard did not run, with a fix", command, stdout.String())
-			}
-		})
+				cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", command) //nolint:gosec // the command setup writes, run as Claude Code runs it
+				cmd.Env = []string{"PATH=" + bin, "CLAUDE_PROJECT_DIR=" + project}
+				cmd.Dir = t.TempDir() // Claude Code's project directory, not the hook's, says which repository it is
+				cmd.Stdin = strings.NewReader(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`)
+				var stdout, stderr strings.Builder
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				exit := 0
+				if err := cmd.Run(); err != nil {
+					ee, ok := err.(*exec.ExitError) //nolint:errorlint // Run returns it unwrapped
+					if !ok {
+						t.Fatalf("sh -c %q: %v", command, err)
+					}
+					exit = ee.ExitCode()
+				}
+				want := tc.open
+				if repo.file != "" {
+					want = tc.closed
+				}
+				if got := claudeDecides(exit, stdout.String(), tc.timedOut, onFailure); got != want {
+					t.Errorf("sh -c %q exited %d, printed %q: Claude Code would %q; want %q\nstderr: %s", command, exit, stdout.String(), got, want, stderr.String())
+				}
+				if tc.script != "" && !strings.Contains(tc.script, "exit 2") && !strings.Contains(tc.script, "exit 1") {
+					return // aries ran: its own output is all there is
+				}
+				var out struct {
+					Specific struct {
+						Reason string `json:"permissionDecisionReason"`
+					} `json:"hookSpecificOutput"`
+					SystemMessage string `json:"systemMessage"`
+				}
+				if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
+					t.Fatalf("sh -c %q printed %q: %v; want one JSON object", command, stdout.String(), err)
+				}
+				msg := out.SystemMessage
+				if !strings.Contains(msg, "aries guard did not run") || !strings.Contains(msg, "fix: ") || strings.Contains(msg, "\n") {
+					t.Errorf("system message %q; want one line saying the guard did not run, with a fix", msg)
+				}
+				if r := out.Specific.Reason; repo.file != "" && (!strings.Contains(r, "fix: ") || !strings.Contains(r, "aries setup claude-code")) {
+					t.Errorf("reason %q; want a fix naming aries setup claude-code", r)
+				}
+			})
+		}
 	}
 }
 
 // An install from before the hook's fallback, or with another wording of
-// it, is updated in place: the command becomes setup's, onFailure is
-// added where the person has none, and the person's other keys stay.
+// it, or one that fails open, is updated in place: the command becomes
+// setup's, onFailure becomes block, and the person's other keys stay.
 func TestGuardHookUpgrade(t *testing.T) {
 	t.Parallel()
 	g := guardOf(t, "claude-code")
@@ -264,9 +340,12 @@ func TestGuardHookUpgrade(t *testing.T) {
 	tests := []struct {
 		name, in, onFailure string
 	}{
-		{name: "before the fallback", in: hook("aries guard --hook", ""), onFailure: "continue"},
-		{name: "another wording", in: hook(`aries guard --hook || echo '{"systemMessage":"older words"}'`, ""), onFailure: "continue"},
-		{name: "the person's onFailure", in: hook("aries guard --hook", `, "onFailure": "block"`), onFailure: "block"},
+		{name: "before the fallback", in: hook("aries guard --hook", ""), onFailure: "block"},
+		{name: "another wording", in: hook(`aries guard --hook || echo '{"systemMessage":"older words"}'`, ""), onFailure: "block"},
+		{name: "fails open", in: hook(`aries guard --hook || echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Claude Code still apply. fix: install or upgrade aries (aries upgrade)"}'`,
+			`, "onFailure": "continue"`), onFailure: "block"},
+		{name: "a fallback that fails closed, another wording", in: hook(`aries guard --hook || if [ -f .aries.yaml ]; then echo '{"x":1}'; else echo '{"y":2}'; fi`,
+			`, "onFailure": "continue"`), onFailure: "block"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

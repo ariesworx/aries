@@ -8,8 +8,12 @@ import "strings"
 // claude-code` writes. Claude Code matches a rule against the command's
 // text, `*` standing for any text and a trailing ` *` also matching the
 // bare command, and a deny rule matches past a leading VAR=value. The
-// guard is the exact check; this copy is the layer that holds when the
-// guard does not run, so it errs toward denying, never toward allowing.
+// guard is the exact check; this copy is a second layer, and not a
+// complete one: a rule matches from the command's start, so a wrapper
+// in front (command, env, timeout, xargs, sh -c) hides a denied command
+// from every rule. The guard's hook therefore fails closed where the
+// guard cannot run (internal/agentsetup's guardHook, ar-fpg7aoum). The
+// copy errs toward denying, never toward allowing.
 
 // Coarse is the deny rules of p, the built-in ones first, as Claude
 // Code's rules: a run: rule of words alone as Bash(words *); one with
@@ -88,13 +92,12 @@ func coarseRule(r Rule) []string {
 // and a tab after alias. An unescaped newline needs no rule: Claude Code
 // splits a command at one, and inside quotes it is no separator. The
 // copy covers these forms, not every one: the guard is the exact check,
-// and a hook that fails closed is ar-fpg7aoum's.
+// and its hook fails closed (ar-fpg7aoum).
 // The reads docs/agents.md gives use none of these; a bare * glob in a
 // later word, which could match a file named like an option, is the one
-// form Claude Code's * cannot name, and the guard's to deny. So where
-// this copy is in force, opening a pull request through gh api is
-// denied too, though the guard reads it: the copy holds alone when the
-// hook's aries is missing, and auto mode grants an ask.
+// form Claude Code's * cannot name, and the guard's to deny. Opening a
+// pull request through gh api is denied here too, though the guard
+// reads it: a hook's allow cannot loosen a deny rule.
 var ghAPICoarse = []string{
 	"Bash(gh api -*)", "Bash(gh api graphql*)",
 	"Bash(gh api * -X*)", "Bash(gh api * --method*)",

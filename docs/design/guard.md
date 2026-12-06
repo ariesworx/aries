@@ -886,3 +886,64 @@ from §3, §4 and §8:
   12), and to leave opening the pull request to its coordinator (step
   6). It cannot quote the calls: `{branch}` is one of its slots, and
   `{owner}` and `{repo}` would be refused as unknown ones.
+
+**As built (the hook fails closed, 6 December 2026; ar-fpg7aoum).**
+The coarse copy cannot be complete (a wrapper hides any command from
+it, and each review of ar-hzav63zy found another spelling), so the
+maintainer decided that the guard's hook fails closed wherever the
+guard cannot decide a call, in a Desktop session too. This departs
+from §6's decision 1 for a repository that uses the guard; the copy
+stays as a second layer, which no longer has to be complete:
+
+- **Using the guard** is told apart by files, not by the settings,
+  since the hook is in a committed `.claude/settings.json` that a
+  contributor without `aries` also reads: a repository uses the guard
+  when its top holds `.aries/guard.yaml`, or it is an Aries project, one
+  with an `.aries.yaml` as `aries` finds it (a file that does not load
+  counts). One with neither has no policy for the guard to fail to
+  read, so nothing there changes: no session is shut out by an `aries`
+  its project does not use.
+- **The hook's command** that setup writes is `aries guard --hook || if
+  [ -f "${CLAUDE_PROJECT_DIR:-.}/.aries/guard.yaml" ] || [ -f
+  "${CLAUDE_PROJECT_DIR:-.}/.aries.yaml" ]; then echo '{…deny…}'; else
+  echo '{…systemMessage…}'; fi`, with `"onFailure": "block"`. An `aries`
+  that is missing or exits other than 0 runs the `if`: in a repository
+  that uses the guard, by Claude Code's project directory, a denial
+  whose reason names the fix (install or upgrade `aries`, or `aries
+  setup claude-code --write`) and a line for the person; in one that
+  does not, the line alone, as before. The shell cannot tell which tool
+  called the hook, so it denies the file tools too. `.aries.yaml` is
+  looked for in the project directory alone: a worktree whose project
+  directory has none, and reads the main worktree's, is told apart by
+  the policy file. `onFailure: "block"` refuses what the command cannot
+  catch: output that is not JSON, a timeout, and on Windows without Git
+  Bash a command Windows PowerShell 5.1 cannot parse (`||`), which
+  blocks every call of a project that has the hook until Git for
+  Windows is installed. A Claude Code older than 2.1.295 ignores the
+  key and lets those calls go on.
+- **The guard itself**, when it runs in a Desktop session and cannot
+  read its snapshot or its input, denies a Bash call, rule
+  `unavailable`, with a fix, in a repository that uses the guard, and
+  still says so in one line; the file tools keep the built-in denies,
+  since Claude Code's own `Edit(path)` rules match a path exactly. In a
+  repository that does not use the guard it behaves as before. Input
+  that is not JSON names no directory: the guard takes the project's
+  from `CLAUDE_PROJECT_DIR`, and fails open without it. Headless runs
+  are unchanged: every call is denied.
+- **Upgrading.** Setup takes a hook of the form an earlier `aries`
+  wrote, with `|| echo '…'` and `"onFailure": "continue"`, as its own,
+  and `--write` replaces its command and sets `onFailure` to `block`,
+  whatever the person had there (`hookStyle.ownOnFailure`); `--check`
+  reports the hook missing until then, and `TestGuardSettingsInStep`
+  holds this repository's settings to it. A person who wants the guard
+  off removes the hook (`--remove`).
+- **The dispatcher's** `--settings` hook already failed closed and is
+  unchanged.
+- **Tests.** `TestGuardHookFailsClosed` (`internal/agentsetup`) runs the
+  command setup writes under `/bin/sh` with a stand-in `aries` that is
+  missing, exits 1 or 2, prints what is not JSON, decides or does not,
+  in a repository with the policy file, an `.aries.yaml` or neither, and
+  applies Claude Code's documented reading of the result (§2), a
+  timeout included; `TestHookFails` (`internal/guard`) and
+  `TestGuardHookFailsClosedInAriesProject` (`internal/cli`) cover the
+  guard's own failures.

@@ -33,7 +33,8 @@ import (
 // a single program word, bare or single-quoted as shellQuote writes it,
 // naming aries or the program setup was given, then the hook's verb (prime,
 // usage or guard) and --hook, with or without =AGENT, and for a style
-// with a fallback, with or without ` || echo '…'` after it. Any other
+// with a fallback, with or without ` || echo '…'`, or ` || if …; then
+// echo '…'; else echo '…'; fi`, after it. Any other
 // hook, a person's compound command that ends in `aries prime --hook`
 // included, is left alone.
 
@@ -68,6 +69,11 @@ type hookStyle struct {
 	// onFailure is written as Claude Code's "onFailure" in a new hook,
 	// and in one of Aries's that has none; "" writes none.
 	onFailure string
+	// ownOnFailure: onFailure is setup's, not the person's: it replaces
+	// another value, and a hook with another is not registered. The
+	// guard's is, so that a hook that failed open is made to fail
+	// closed.
+	ownOnFailure bool
 }
 
 var (
@@ -114,7 +120,7 @@ var (
 	shellSafe = lazyregexp.New(`^[A-Za-z0-9_./:@%+=,-]+$`)
 	// hookCmd splits a hook's command into its program, one word as
 	// shellQuote writes it, its verb, and any fallback after it.
-	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| echo '[^']*')?$`)
+	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
 )
 
 // shellQuote quotes s for the POSIX shell the harness runs hooks with.
@@ -226,9 +232,16 @@ func (s hookStyle) ours(h object, e Entry, harness string) bool {
 }
 
 // exact reports whether h runs exactly the command setup writes, async
-// or not as setup writes it. Its timeout is the person's to change.
+// or not as setup writes it, and with setup's onFailure where that is
+// setup's (ownOnFailure). Its timeout is the person's to change.
 func (s hookStyle) exact(h object, e Entry, harness string) bool {
 	cmd, ok := hookParts(h)
+	if s.ownOnFailure {
+		var v string
+		if raw, has := h.get("onFailure"); !has || json.Unmarshal(raw, &v) != nil || v != s.onFailure {
+			return false
+		}
+	}
 	return ok && cmd == s.command(e, harness) && async(h) == s.async
 }
 
@@ -240,12 +253,13 @@ func async(h object) bool {
 }
 
 // fix is h, one of this style's hooks, with the command setup writes,
-// and the style's onFailure where h has none. A hook async where the
+// and the style's onFailure where h has none, or has another and the
+// style's is setup's (ownOnFailure). A hook async where the
 // style is not, or the reverse, also gets the style's async setting and
 // timeout, which go together; its other keys are kept.
 func (s hookStyle) fix(h object, e Entry, harness string) object {
 	h = h.set("command", mustJSON(s.command(e, harness)))
-	if _, ok := h.get("onFailure"); s.onFailure != "" && !ok {
+	if _, ok := h.get("onFailure"); s.onFailure != "" && (!ok || s.ownOnFailure) {
 		h = h.set("onFailure", mustJSON(s.onFailure))
 	}
 	if async(h) == s.async {
