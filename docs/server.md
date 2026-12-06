@@ -1647,7 +1647,7 @@ and what was not.
    one, and import the principals and keys of `authorized_keys`:
 
    ```sh
-   sudo -u aries -H ariesd control init --name acme
+   sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd control init --name acme'
    ```
 
    ```text
@@ -2283,7 +2283,7 @@ $ aries admin invite remove 7
   as the `aries` account, the way `control init` runs:
 
   ```console
-  $ sudo -u aries -H aa-exec -p ariesd-admin -- ariesd control invite --provider entra alice alice@example.com
+  $ sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd control invite --provider entra alice alice@example.com'
   invitation 1 for alice: alice@example.com at entra, open until 2026-10-23 09:00 UTC (added); alice's first `aries login --provider entra` binds it
   ```
 
@@ -4982,9 +4982,11 @@ ls -l /var/backups/aries
 - **With Postgres on another machine**, dump from the server with the
   client programs the installer installs, as ariesd's role, which owns
   everything in its database: `sudo -u aries -H sh -c 'cd /var/lib/aries
-  && pg_dump --format=custom --file=aries.dump "DSN"'`, where `DSN` is
-  the config file's `dsn:`, which names its password file
-  (`passfile=`) and holds no password, as the installer writes it. A managed service also keeps its own snapshots
+  && pg_dump --format=custom --file=aries.dump "DSN"'`. Replace `DSN`
+  with the config file's `dsn:` and keep the double quotes around it:
+  a DSN holds `?` and `&`, which the shell would otherwise act on. As
+  the installer writes it, it names its password file (`passfile=`)
+  and holds no password. A managed service also keeps its own snapshots
   ([Managed services](#managed-services)).
 
 ### Encrypt a dump before it leaves
@@ -5390,7 +5392,7 @@ outside it.
 | `… may not …: it is for …` | An `aries admin` command by someone who may not run it ([Managing access](#managing-access)) | Ask the admin the fix names |
 | `ariesd upgrade` restores or installs the binary, then `sudo -n systemctl restart …: fork/exec /usr/bin/sudo: permission denied` | On Ubuntu 26.04, AppArmor profiles from before 14 October 2026: `sudo` is sudo-rs there, at a path the old operator's profile does not name | Install this release's profiles ([Confine ariesd with AppArmor](#confine-ariesd-with-apparmor)), then `sudo systemctl restart ariesd` |
 | `ariesd could not open the database of an active project` from `ariesd upgrade` | A project's database is gone, not granted, or failed to migrate | `journalctl -u ariesd` names it and why; fix it or archive the project, then restart |
-| `the control store … holds no active project` at start | `control_schema` is set and `control init` has not run | `sudo -u aries -H ariesd control init --name NAME` |
+| `the control store … holds no active project` at start | `control_schema` is set and `control init` has not run | `sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd control init --name NAME'` |
 | ariesd does not start, and `systemctl status ariesd` shows `status=75/TEMPFAIL` under `not starting: the server's clock is behind its own history` | The clock is behind the latest event of the database named, by more than `clock_behind_tolerance`: the clock was reset or set back, the machine booted without its time, or the database was written by a clock that ran ahead | `timedatectl`; correct the clock and `systemctl start ariesd`. If the history is what is wrong, start once with the `--accept-clock-behind` the refusal prints, or set `clock_behind: warn` ([The server's clock](#the-servers-clock)). systemd does not retry this exit |
 | After a boot, ariesd and every timer wait for good; `systemctl list-jobs` shows `time-sync.target start waiting` | `systemd-time-wait-sync` is enabled with its shipped `TimeoutStartSec=infinity`, and no time server answers | Add the drop-in of [Start ariesd after the clock is set](#start-ariesd-after-the-clock-is-set), which bounds the wait at 90 seconds; `systemctl stop systemd-time-wait-sync` lets this boot go on |
 | `clock behind history` in the log, or `CLOCK BEHIND HISTORY` in `aries admin status` | The clock went back under a running ariesd, or it started with `clock_behind: warn` or `--accept-clock-behind` | Correct the clock. Until it has caught up, timestamps are ahead of it and leases run at half speed; with `clock_behind: stop`, ariesd will not start again while this lasts |
