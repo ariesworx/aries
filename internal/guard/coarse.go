@@ -17,7 +17,8 @@ import "strings"
 // the command; one with refs as a push whose last refspec, or its
 // destination after `:`, is the ref; one with config as `git -c KEY`; a
 // path: rule as Edit(path), which Claude Code also applies to the Write
-// tool. Each rule appears once, in order.
+// tool. A rule of gh api alone is ghAPICoarse, since the guard lets
+// some gh api calls through it. Each rule appears once, in order.
 func Coarse(p *Policy) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -45,6 +46,9 @@ func coarseRule(r Rule) []string {
 		return out
 	}
 	words := strings.Join(r.Words, " ")
+	if ghAPIRule(r) {
+		return append(out, ghAPICoarse...)
+	}
 	if len(r.Flags)+len(r.Refs)+len(r.Config) == 0 {
 		return append(out, "Bash("+words+" *)")
 	}
@@ -64,6 +68,23 @@ func coarseRule(r Rule) []string {
 		out = append(out, "Bash("+words+" -c "+key+"*)", "Bash("+words+" * -c "+key+"*)")
 	}
 	return out
+}
+
+// ghAPICoarse is a gh api rule's coarse copy. The guard lets through a
+// gh api call that opens or reads a pull request (ghapi.go), so Bash(gh
+// api *) would deny what it allows; Claude Code's rules cannot say
+// "every endpoint but these", so the copy denies the forms the guard
+// never allows: an option first, graphql, a method, a header, a body
+// from a file, another host, and -i, which could hide -X after it (-iX).
+// A post made by fields alone to another endpoint is the guard's to
+// deny; without the guard no allow rule covers gh api, so Claude Code
+// asks, and a headless run's failed hook blocks.
+var ghAPICoarse = []string{
+	"Bash(gh api -*)", "Bash(gh api graphql*)",
+	"Bash(gh api * -X*)", "Bash(gh api * --method*)",
+	"Bash(gh api * -H*)", "Bash(gh api * --header*)",
+	"Bash(gh api * --input*)", "Bash(gh api * --hostname*)",
+	"Bash(gh api * -i*)", "Bash(gh api * --include*)",
 }
 
 // Allowed is the policy's allow list as Claude Code's rules, for the

@@ -762,3 +762,66 @@ Edit and Write call refused. So:
 - **Headless runs** are unchanged and fail closed: the dispatcher's
   `--settings` hook runs its own `aries` with no fallback and
   `"onFailure": "block"`, and a block from either hook wins.
+
+**As built (gh api, 6 December 2026; ar-hzav63zy).** A cloud session
+(claude.ai/code) reaches GitHub through REST `gh api` alone: GraphQL,
+and with it `gh pr create`, `view`, `checks` and `list`, is refused. The
+built-in rule and the starting file's deny 2 denied `gh api`, so in such
+a session the guard allowed only commands that fail. Where this departs
+from §3, §4 and §8:
+
+- **A rule of `gh api` alone** (its words, with no `flags:`, `refs:` or
+  `config:`), built in or in the file, lets through a call
+  (`internal/guard/ghapi.go`) that does what a porcelain command does,
+  and the guard decides that call as that command, against every deny
+  and allow rule: opening a pull request is `gh pr create`; reading
+  `pulls` is `gh pr list`; reading `pulls/N` and its `commits`,
+  `files`, `comments` and `reviews`, and `issues/N/comments`, is `gh pr
+  view`; a commit's `check-runs`, `check-suites`, `status` and
+  `statuses`, and `rules/branches/NAME`, are `gh pr checks`; and
+  `actions/runs/N`, its `jobs`, `actions/jobs/N` and its `logs` are `gh
+  run view`. The policy that allows the porcelain allows the call, one
+  that denies it denies it, and the built-in rules alone decide nothing
+  of it. So the allow applies wherever the policy allows the porcelain,
+  in a cloud container or not: it grants nothing the porcelain did not,
+  and telling a cloud container apart would be a guess from its
+  environment. Every other `gh api` call is denied, its reason saying
+  which part was not read, never the argument.
+- **The form** is narrow so that it can be checked: the endpoint is the
+  first argument, under `repos/{owner}/{repo}/`, placeholders gh fills
+  from the repository of the session's directory, so a literal owner,
+  another repository, `..`, an empty or encoded segment, a URL or
+  `graphql` is refused; the endpoint and `{branch}` are quoted, since
+  the parser reads an unquoted `{…}` as unknown. No `-X` or `--method`
+  in any spelling (`-XPOST`, `--method=POST`): gh reads with no fields
+  and posts with them, so the fields say the method, and fields on any
+  endpoint but `pulls` are refused. Opening a pull request takes
+  `title`, `body`, `head`, `base`, `draft` and `maintainer_can_modify`,
+  each once, `head` only as `-F 'head={branch}'`, the branch checked
+  out, and `@FILE` for `body` alone. Of the options, `--jq` (`-q`),
+  `--paginate`, `--slurp` and `--silent`; `-H` (a method override),
+  `--input`, `--hostname`, `-i` (which could hide `-X` as `-iX`) and
+  the rest are refused. A command that sets or exports a `GH_`
+  variable, which could point `{owner}/{repo}` elsewhere, is denied
+  whole (rule `builtin`). `FuzzGHAPI` holds what passes to that form.
+- **The coarse copy** (§8) of a `gh api` rule is no longer `Bash(gh api
+  *)`, which Claude Code applies whatever the hook allows, but the forms
+  the guard never allows: `Bash(gh api -*)`, `Bash(gh api graphql*)`,
+  and `-X`, `--method`, `-H`, `--header`, `--input`, `--hostname`, `-i`
+  and `--include` anywhere after the endpoint. It cannot tell one
+  endpoint from another, so a post by fields alone to another endpoint
+  is the guard's to deny; where the guard does not run, no allow rule
+  covers `gh api`, so Claude Code asks in a Desktop session, and a
+  dispatched run's hook fails closed. `aries setup claude-code --write`
+  takes out the `Bash(gh api *)` an earlier `aries` wrote, unless the
+  policy still renders it.
+- **The built-in rule's fix** names the two forms. The starting file's
+  deny 2 keeps its own fix until the maintainer changes it. This
+  repository's `.claude/settings.json`, the maintainer's, takes the new
+  rules by `aries setup claude-code --write` (`TestGuardSettingsInStep`
+  holds it to them); while it holds `Bash(gh api *)`, Claude Code denies
+  a cloud worker's calls there.
+- **The brief template** (version 6) points to these calls in steps 6
+  and 12, where `gh pr` fails. It cannot quote them: `{branch}` is one
+  of its slots, and `{owner}` and `{repo}` would be refused as unknown
+  ones.

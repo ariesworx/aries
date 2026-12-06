@@ -17,6 +17,18 @@ var briefCommands = []string{
 	"scripts/gate.sh --quick --pgtest-lock",
 }
 
+// ghAPICommands are the gh api calls docs/agents.md gives for a session
+// where gh pr fails (The guard, gh api), which the brief template points
+// to; each must stay in that guide as written.
+var ghAPICommands = []string{
+	"gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha",
+	"gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'",
+	"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
+	"gh api 'repos/{owner}/{repo}/rules/branches/main'",
+	"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'",
+	"gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \\\n  -F 'head={branch}' -F body=@pr.md",
+}
+
 // testTierCommands are the commands AGENTS.md's Test tiers and
 // CONTRIBUTING.md's short soak name.
 var testTierCommands = []string{
@@ -59,8 +71,14 @@ func TestGuardAllowsWorkersCommands(t *testing.T) {
 			t.Errorf("AGENTS.md's Test tiers no longer say %q: update testTierCommands", c)
 		}
 	}
+	guide := read(t, "docs/agents.md")
+	for _, c := range ghAPICommands {
+		if !strings.Contains(guide, c) {
+			t.Errorf("docs/agents.md no longer says %q: update ghAPICommands", c)
+		}
+	}
 	env := map[string]string{"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}
-	cmds := append(append(append([]string{}, briefCommands...), testTierCommands...), agentsCommands(t)...)
+	cmds := append(append(append(append([]string{}, briefCommands...), testTierCommands...), ghAPICommands...), agentsCommands(t)...)
 	for _, c := range cmds {
 		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: top, Top: top, Getenv: func(k string) string { return env[k] }}, guard.Headless)
 		if v.Answer != guard.Allow {

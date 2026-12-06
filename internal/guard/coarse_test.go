@@ -27,7 +27,12 @@ deny:
 	}
 	got := Coarse(p)
 	want := []string{
-		"Bash(gh pr merge *)", "Bash(gh api *)",
+		"Bash(gh pr merge *)",
+		"Bash(gh api -*)", "Bash(gh api graphql*)",
+		"Bash(gh api * -X*)", "Bash(gh api * --method*)",
+		"Bash(gh api * -H*)", "Bash(gh api * --header*)",
+		"Bash(gh api * --input*)", "Bash(gh api * --hostname*)",
+		"Bash(gh api * -i*)", "Bash(gh api * --include*)",
 		"Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push * +*)",
 		"Bash(git push -f*)", "Bash(git push * -f*)",
 		"Bash(git push --force-with-lease*)", "Bash(git push * --force-with-lease*)",
@@ -44,7 +49,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:23]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:32]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

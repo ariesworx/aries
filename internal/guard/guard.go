@@ -107,6 +107,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	switch {
 	case ch.denied != nil:
 		return *ch.denied
+	case ch.ghAPI && ch.ghEnv:
+		return denial(p, ghEnvRule, "`gh api` with a GH_ variable set in the same command", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -149,6 +151,11 @@ type checker struct {
 	// dirChanged says a cd came before: a relative path no longer names
 	// what it did from the session's directory.
 	dirChanged bool
+	// ghAPI says a gh api call passed a deny rule as the porcelain it
+	// stands for (ghapi.go); ghEnv that the command sets or exports a
+	// GH_ variable, which could name another repository or host for
+	// {owner}/{repo}.
+	ghAPI, ghEnv bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -182,6 +189,9 @@ func (ch *checker) command(cmd Command) bool {
 
 // assign checks NAME=value against the policy's env: rules.
 func (ch *checker) assign(a Assign) bool {
+	if strings.HasPrefix(a.Name, "GH_") {
+		ch.ghEnv = true
+	}
 	e, listed := ch.p.Env[a.Name]
 	switch {
 	case !listed:
@@ -323,6 +333,12 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		return false
 	case "cd", "pushd", "popd":
 		defer func() { ch.dirChanged = true }()
+	case "export", "declare", "typeset", "readonly", "local":
+		for _, a := range args {
+			if !a.Known || strings.HasPrefix(a.Text, "GH_") {
+				ch.ghEnv = true
+			}
+		}
 	case "tee":
 		for _, a := range args {
 			if a.Known && strings.HasPrefix(a.Text, "-") {
@@ -331,11 +347,15 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 			ch.writes(a)
 		}
 	}
-	ch.denyRules(prog.Text, args, tail)
+	var api ghAPICall
+	if name == "gh" {
+		api = ghAPI(args, tail)
+	}
+	ch.denyRules(prog.Text, args, tail, api)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w
 	}
-	ok := ch.allowRules(prog.Text, args)
+	ok := ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain)
 	if name == "find" {
 		for _, inner := range findActions(args) {
 			if !ch.words(inner, false, depth+1) {
@@ -456,14 +476,32 @@ func takesValue(withValue []string, opt string) bool {
 	return slices.Contains(withValue, opt)
 }
 
-func (ch *checker) denyRules(prog string, args []Word, tail bool) {
+// denyRules checks a command against the deny rules. api is the command
+// read as a gh api call: one the guard reads as a porcelain command
+// passes a rule that denies gh api, and is checked as that command.
+func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall) {
 	name := path.Base(filepath.ToSlash(prog))
+	if api.ok() {
+		ch.ghAPI = true
+		ch.denyRules(prog, api.porcelain, false, ghAPICall{})
+	}
 	for _, rules := range [][]Rule{ch.p.Deny, builtinDeny} {
 		for _, r := range rules {
 			if len(r.Words) == 0 || !ch.progMatches(r.Words[0], prog, true) {
 				continue
 			}
 			m, rest := ch.matchWords(name, r.Words[1:], args, tail)
+			if m == matched && api.api && ghAPIRule(r) {
+				if api.ok() {
+					continue
+				}
+				subject := "`gh api` " + api.why
+				if api.why == "" {
+					subject = "`gh api`"
+				}
+				ch.deny(denial(ch.p, r, subject, api.unsure))
+				return
+			}
 			if m == matched {
 				switch {
 				case len(r.Flags) > 0:
