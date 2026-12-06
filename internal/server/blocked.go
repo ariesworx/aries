@@ -63,14 +63,16 @@ func blockedErr(e *store.BlockedError, p int) *proto.Error {
 		fmt.Sprintf("%s %s", e.ID, e.Holds()))
 }
 
-// forceErr refuses a forced start that is not a person's at their own
-// terminal.
+// forceErr refuses a forced start that is not from a person's own
+// terminal: a principal whose kind is not a person, or a session other
+// than cli. It refuses whatever holds the issue, so it names force, not
+// a blocked issue.
 func forceErr(e *store.ForceError) *proto.Error {
 	fix := fmt.Sprintf("%s anyway with `aries start %s --force` at their own terminal, outside an agent session; `aries ready` lists the work nothing holds", proto.FixForce, e.ID)
-	if e.Kind != "" && e.Kind != store.KindPerson {
+	if e.NotPerson() {
 		return proto.Errf(proto.CodeForbidden, fix,
-			fmt.Sprintf("a blocked issue is started anyway by a person; %s is %s", e.Actor, gateKindPhrase(e.Kind)))
+			fmt.Sprintf("start --force is a person's; %s is %s", e.Actor, gateKindPhrase(e.Kind)))
 	}
 	return proto.Errf(proto.CodeForbidden, fix,
-		"a blocked issue is started anyway by a person at their own terminal, and this request came from an agent's session")
+		fmt.Sprintf("start --force is made from a person's own terminal (the session %s), and this request came from the session %q", proto.CLISession, e.Session))
 }

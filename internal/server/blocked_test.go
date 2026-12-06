@@ -97,3 +97,33 @@ func TestStartBlocked(t *testing.T) {
 	// The forced issue is in progress: its session renews it without force.
 	mustCall[proto.StartResult](t, s, bobCLI, proto.OpStart, proto.StartArgs{ID: work.ID})
 }
+
+// A refused force names force, not a blocked issue, since it is refused
+// whatever holds the issue; and it names the session it came from, which
+// may be a CI job's as well as an agent's.
+func TestForceErr(t *testing.T) {
+	t.Parallel()
+	const fix = "ask a person to start it anyway with `aries start tst-w --force` at their own terminal, outside an agent session; `aries ready` lists the work nothing holds"
+	for _, tc := range []struct {
+		name string
+		e    store.ForceError
+		msg  string
+	}{
+		{"an agent's session", store.ForceError{ID: "tst-w", Actor: "bob", Session: "s-1"},
+			`start --force is made from a person's own terminal (the session cli), and this request came from the session "s-1"`},
+		{"a CI job's session", store.ForceError{ID: "tst-w", Actor: "bob", Kind: store.KindPerson, Session: proto.CISession},
+			`start --force is made from a person's own terminal (the session cli), and this request came from the session "` + proto.CISession + `"`},
+		{"an agent principal", store.ForceError{ID: "tst-w", Actor: "bot", Kind: store.KindAgent, Session: proto.CLISession},
+			"start --force is a person's; bot is an agent"},
+		{"a service principal", store.ForceError{ID: "tst-w", Actor: "ci-main", Kind: store.KindService, Session: proto.CLISession},
+			"start --force is a person's; ci-main is a service"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := forceErr(&tc.e)
+			if got.Code != proto.CodeForbidden || got.Message != tc.msg || got.Fix != fix {
+				t.Errorf("forceErr(%+v) = %+v\nwant forbidden, %q\nfix %q", tc.e, got, tc.msg, fix)
+			}
+		})
+	}
+}

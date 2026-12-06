@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -224,7 +225,7 @@ func TestForceStart(t *testing.T) {
 			if err := json.Unmarshal(evs[len(evs)-1].After, &after); err != nil {
 				t.Fatal(err)
 			}
-			for _, k := range []string{"blockers_overridden", "deferral_overridden"} {
+			for _, k := range []string{"blockers_overridden", "blockers_via", "deferral_overridden", "deferral_via"} {
 				if fmt.Sprint(after[k]) != fmt.Sprint(tc.want[k]) {
 					t.Errorf("the start's event has %s = %v, want %v", k, after[k], tc.want[k])
 				}
@@ -260,5 +261,45 @@ func TestStartBlockedNamesSome(t *testing.T) {
 	be := blockedErr(func() error { _, _, err := s.StartIssue(ctx, bob, work.ID, 0, false); return err }())
 	if be == nil || !slices.Equal(be.Blockers, all[:MaxNamedBlockers]) || be.More != 2 {
 		t.Errorf("StartIssue with %d blockers = %+v, want the first %d named and 2 more", len(all), be, MaxNamedBlockers)
+	}
+}
+
+// A forced start records every blocker it overrode, not only those a
+// refusal names, and the ancestor they and the deferral are of.
+func TestForceStartRecordsEveryHold(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	later := time.Now().UTC().Add(time.Hour)
+	epic := mustCreate(t, s, NewIssue{Title: "epic", Type: TypeEpic, DeferUntil: &later})
+	var all []any
+	for i := range MaxNamedBlockers + 2 {
+		b := mustCreate(t, s, NewIssue{Title: fmt.Sprintf("blocker %d", i)})
+		if err := s.AddDep(ctx, alice, epic.ID, b.ID, DepBlocks, ""); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, string(b.ID))
+	}
+	slices.SortFunc(all, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	child := mustCreate(t, s, NewIssue{Title: "child", ParentID: epic.ID})
+	if _, _, err := s.ForceStartIssue(ctx, bobCLI, child.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := s.History(ctx, child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after struct {
+		Blockers []any  `json:"blockers_overridden"`
+		Via      string `json:"blockers_via"`
+		Deferral bool   `json:"deferral_overridden"`
+		DefVia   string `json:"deferral_via"`
+	}
+	if err := json.Unmarshal(evs[len(evs)-1].After, &after); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(after.Blockers, all) || after.Via != string(epic.ID) || !after.Deferral || after.DefVia != string(epic.ID) {
+		t.Errorf("the forced start recorded %+v; want all %d blockers %v via %s, and the deferral via %s",
+			after, len(all), all, epic.ID, epic.ID)
 	}
 }

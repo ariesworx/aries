@@ -32,6 +32,9 @@ type BlockedError struct {
 	Blockers []IssueID
 	More     int
 	Via      IssueID
+	// all is every unclosed blocker of Via, or of ID, in id order: what
+	// a forced start records it overrode.
+	all []IssueID
 	// Deferred is set when ID, or DeferredVia, its nearest deferred
 	// ancestor, is deferred: by status, or until Until, which is zero
 	// for a deferral by status.
@@ -91,21 +94,27 @@ func (e *BlockedError) BlockerText() string {
 // Unwrap makes errors.Is hold for ErrInvalid.
 func (e *BlockedError) Unwrap() error { return ErrInvalid }
 
-// ForceError refuses a forced start of issue ID: force is a person's, at
-// their own terminal (the session cli). Actor and Kind name the
-// principal refused; a Kind that is a person's means the session was
-// not cli. It wraps ErrForbidden.
+// ForceError refuses a forced start of issue ID, whatever holds it:
+// force is for a person, which the server knows by the principal's kind
+// (an empty kind counts as a person), at their own terminal, the session
+// cli. Actor, Kind and Session name what was refused; a Kind that is a
+// person's means Session was not cli. It wraps ErrForbidden.
 type ForceError struct {
-	ID    IssueID
-	Actor string
-	Kind  PrincipalKind
+	ID      IssueID
+	Actor   string
+	Kind    PrincipalKind
+	Session string
 }
 
+// NotPerson reports whether the principal's kind, not its session, was
+// refused.
+func (e *ForceError) NotPerson() bool { return e.Kind != "" && e.Kind != KindPerson }
+
 func (e *ForceError) Error() string {
-	if e.Kind != "" && e.Kind != KindPerson {
-		return fmt.Sprintf("%v: issue %s: a blocked issue is started anyway by a person; %s is %s", ErrForbidden, e.ID, e.Actor, kindPhrase(e.Kind))
+	if e.NotPerson() {
+		return fmt.Sprintf("%v: issue %s: a forced start is a person's; %s is %s", ErrForbidden, e.ID, e.Actor, kindPhrase(e.Kind))
 	}
-	return fmt.Sprintf("%v: issue %s: a blocked issue is started anyway by a person at their own terminal, not from an agent's session", ErrForbidden, e.ID)
+	return fmt.Sprintf("%v: issue %s: a forced start is made from the session cli, not from session %q", ErrForbidden, e.ID, e.Session)
 }
 
 // Unwrap makes errors.Is hold for ErrForbidden.
@@ -114,7 +123,9 @@ func (e *ForceError) Unwrap() error { return ErrForbidden }
 // ForceStartIssue is [Store.StartIssue] for a person at their own
 // terminal: it takes issue id even when an open blocker or a deferral
 // holds it back, and records in the start's event what it overrode
-// (blockers_overridden, deferral_overridden). A gate still holds it. It
+// (blockers_overridden with every blocker and blockers_via, the
+// ancestor they are of; deferral_overridden and deferral_via). A gate
+// still holds it. It
 // refuses an empty id with ErrInvalid, and any actor that is not a
 // person in the session cli with a [*ForceError], whatever the issue.
 func (s *Store) ForceStartIssue(ctx context.Context, actor Actor, id IssueID, lease time.Duration, take bool) (Issue, Claim, error) {
@@ -139,7 +150,7 @@ func (w *wtx) mayForce(id IssueID) error {
 	if w.humanPrincipal() && w.inPerson() {
 		return nil
 	}
-	return &ForceError{ID: id, Actor: w.actor.Principal, Kind: w.actor.Kind}
+	return &ForceError{ID: id, Actor: w.actor.Principal, Kind: w.actor.Kind, Session: w.actor.Session}
 }
 
 // startHolds returns what holds issue id back from a start at now, by
@@ -186,6 +197,7 @@ ORDER BY a.depth, t.id`, string(id))
 			continue
 		}
 		blockersAt = at
+		e.all = append(e.all, IssueID(target.String))
 		if len(e.Blockers) < MaxNamedBlockers {
 			e.Blockers = append(e.Blockers, IssueID(target.String))
 		} else {
@@ -205,17 +217,25 @@ ORDER BY a.depth, t.id`, string(id))
 }
 
 // overrides is what a forced start records in its event of the holds it
-// overrode, or nil when nothing held the issue.
+// overrode, or nil when nothing held the issue: every blocker, not only
+// those a refusal names, the ancestor they are of, and the deferral and
+// the ancestor deferred.
 func (e *BlockedError) overrides() map[string]any {
 	if e == nil {
 		return nil
 	}
 	m := map[string]any{}
-	if len(e.Blockers) > 0 {
-		m["blockers_overridden"] = e.Blockers
+	if len(e.all) > 0 {
+		m["blockers_overridden"] = e.all
+		if e.Via != "" {
+			m["blockers_via"] = e.Via
+		}
 	}
 	if e.Deferred {
 		m["deferral_overridden"] = true
+		if e.DeferredVia != "" {
+			m["deferral_via"] = e.DeferredVia
+		}
 	}
 	return m
 }

@@ -472,10 +472,12 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"start what is ready (`aries ready`); ar-x waits for ar-a to close; a person who must start it anyway runs `aries start ar-x --force` at their own terminal",
 			"ar-x is blocked by ar-a, which is open"),
 			"invalid: ar-x is blocked by ar-a, which is open\nfix: " + blockedStep},
+		// FixForce opens with FixAsk's "ask ": nextStep must read it
+		// first, or a refused force reads as an issue someone holds.
 		{"a forced start from an agent's session", proto.Errf(proto.CodeForbidden,
 			"ask a person to start it anyway with `aries start ar-x --force` at their own terminal, outside an agent session; `aries ready` lists the work nothing holds",
-			"a blocked issue is started anyway by a person at their own terminal, and this request came from an agent's session"),
-			"forbidden: a blocked issue is started anyway by a person at their own terminal, and this request came from an agent's session\nfix: " + blockedStep},
+			"start --force is made from a person's own terminal (the session cli), and this request came from the session \"s-1\""),
+			"forbidden: start --force is made from a person's own terminal (the session cli), and this request came from the session \"s-1\"\nfix: " + blockedStep},
 		{"type gate", proto.Errf(proto.CodeInvalid, "add a gate with `aries gate add --blocks ID`", "an issue becomes a gate only through gate add"),
 			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates"},
 		{"upgrade", proto.Errf(proto.CodeInvalid, "upgrade aries to match the server", `unknown operation "inbox"`),

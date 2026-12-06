@@ -192,6 +192,7 @@ func nextStep(pe *proto.Error) string {
 		if strings.HasPrefix(pe.Fix, proto.FixGate) {
 			return "passing a gate is a person's act at their own terminal: tell the user it waits for the approvers named above; never run aries gate yourself"
 		}
+		// FixForce opens with FixAsk's "ask ", so it is read first.
 		if strings.HasPrefix(pe.Fix, proto.FixForce) {
 			return blockedStep
 		}

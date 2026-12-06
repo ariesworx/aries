@@ -415,10 +415,13 @@ window's in `digest`.
   issue that an open blocker or a deferral holds back, its own or a
   parent's, naming the blockers, and the agent is told to pick other
   work or tell the user: work built on an unmerged blocker may have to be
-  redone. An issue already in progress is left alone. Only a person
-  starts a held issue anyway, with `aries start ID --force` at their own
-  terminal; the `start` tool has no such argument, and `--force` from an
-  agent's session is refused ([Dependencies](concepts.md#dependencies-ready-and-blocked)).
+  redone. An issue already in progress is left alone. A held issue is
+  started anyway with `aries start ID --force` from a person's own
+  terminal; the `start` tool has no such argument. The server refuses
+  `--force` from any session other than `cli`, and for agent and service
+  principals; it cannot tell a person from an agent that sends `cli`
+  under a principal whose kind is a person's or unset, a gap it shares
+  with `gate pass` (ar-thkvjidh) ([Dependencies](concepts.md#dependencies-ready-and-blocked)).
 - **Agents propose, people resolve conflicts.** See [Conflicts](#conflicts).
 - **Agents hold work back; people let it go.** See [Gates](#gates).
 - **Dates.** `create` and `update` take `defer_until` (not ready before)

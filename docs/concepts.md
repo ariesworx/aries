@@ -82,8 +82,12 @@ children. An issue already in progress is left alone: a blocker added
 while someone works on it does not stop that session renewing its claim,
 or another of its principal's sessions taking it over. A person who must
 start a held issue anyway runs `aries start ID --force` at their own
-terminal; it is refused from an agent's session, no MCP tool has it,
-and the start's history records the blockers it overrode. A
+terminal, and the start's history records every blocker and deferral it
+overrode. No MCP tool has it. The server knows a person only by the
+session `cli` and the principal's kind: it refuses `--force` from any
+other session and for agent and service principals, and takes a
+principal of no kind as a person, as it does for `gate pass`
+(ar-thkvjidh tracks closing that gap for both). A
 [gate](#gates) holds the issue whatever `--force` says.
 
 ### Parents and their children
