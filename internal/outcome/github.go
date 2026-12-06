@@ -7,17 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/gitx"
 )
 
 // Exec runs a command in dir and returns its standard output.
-type Exec func(ctx context.Context, dir, name string, args ...string) ([]byte, error)
+type Exec = forge.Run
 
 // GitHub is the host GitHub, read through `gh` with whatever account gh
 // is signed in to, in the repository Dir (decision 67: the client reads
@@ -35,6 +35,9 @@ type GitHub struct {
 	// real ones.
 	Exec  Exec
 	Fetch func(ctx context.Context, dir, remote, refspec string) error
+	// Policy is each gh call's timeout and retries; the zero value is
+	// forge.Default.
+	Policy forge.Policy
 
 	prs   []ghPR
 	queue []ghRun
@@ -77,11 +80,7 @@ type ghRun struct {
 const runFields = "databaseId,attempt,conclusion,status,headSha,headBranch,event,createdAt,updatedAt,workflowName"
 
 func (g *GitHub) gh(ctx context.Context, out any, args ...string) error {
-	run := g.Exec
-	if run == nil {
-		run = execCommand
-	}
-	b, err := run(ctx, g.Dir, "gh", args...)
+	b, err := forge.Call(ctx, g.Policy, g.Exec, g.Dir, "gh", args...)
 	if err != nil {
 		return fmt.Errorf("gh %s: %w", strings.Join(args[:min(2, len(args))], " "), err)
 	}
@@ -121,22 +120,6 @@ func decodeAll(b []byte, out any) error {
 		return err
 	}
 	return json.Unmarshal(joined, out)
-}
-
-func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // fixed binary, explicit argv, no shell
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			first, _, _ := strings.Cut(msg, "\n")
-			return nil, fmt.Errorf("%w: %s", err, first)
-		}
-		return nil, err
-	}
-	return out, nil
 }
 
 func (g *GitHub) list(ctx context.Context) ([]ghPR, error) {

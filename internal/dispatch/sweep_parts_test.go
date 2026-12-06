@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/merges"
 )
 
@@ -70,23 +71,78 @@ func TestGHOpen(t *testing.T) {
 func TestRequiredRollup(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		buckets []string
-		want    string
+		name   string
+		checks []merges.Check
+		want   string
+		down   bool
 	}{
-		{nil, ""},
-		{[]string{"pass", "skipping"}, ChecksPass},
-		{[]string{"pass", "pending"}, ChecksPending},
-		{[]string{"pending", "fail"}, ChecksFail},
-		{[]string{"cancel"}, ChecksFail},
+		{name: "none", want: ""},
+		{name: "passed and skipped", checks: []merges.Check{{Bucket: "pass"}, {Bucket: "skipping"}}, want: ChecksPass},
+		{name: "one pending", checks: []merges.Check{{Bucket: "pass"}, {Bucket: "pending"}}, want: ChecksPending},
+		{name: "a failure beats pending", checks: []merges.Check{{Bucket: "pending"}, {Bucket: "fail"}}, want: ChecksFail},
+		{name: "canceled in the queue", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}}, want: ChecksInfra},
+		{name: "canceled after its steps began", checks: []merges.Check{{Bucket: "cancel", Link: startedJob}}, want: ChecksFail},
+		{name: "canceled, another app's check", checks: []merges.Check{{Bucket: "cancel", Link: otherApp}}, want: ChecksFail},
+		{name: "canceled, the forge down", checks: []merges.Check{{Bucket: "cancel", Link: downJob}}, down: true},
+		{name: "infra and a failure", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}, {Bucket: "fail"}}, want: ChecksFail},
+		{name: "infra and pending", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}, {Bucket: "pending"}}, want: ChecksPending},
 	}
 	for _, tc := range tests {
-		var cs []merges.Check
-		for _, b := range tc.buckets {
-			cs = append(cs, merges.Check{Name: b, Bucket: b})
+		got, err := requiredRollup(tc.checks, fakeJobs)
+		if forge.IsUnavailable(err) != tc.down || got != tc.want {
+			t.Errorf("%s: requiredRollup = %q, %v; want %q (unavailable %v)", tc.name, got, err, tc.want, tc.down)
 		}
-		if got := requiredRollup(cs); got != tc.want {
-			t.Errorf("requiredRollup(%v) = %q; want %q", tc.buckets, got, tc.want)
-		}
+	}
+}
+
+// GH reads a canceled required check's job with gh run view, once, and
+// counts it infra when the job ran no step; a forge down for that read
+// fails the list.
+func TestGHCanceledJob(t *testing.T) {
+	t.Parallel()
+	list := `[{"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[],"commits":[],"isCrossRepository":false}]`
+	for _, tc := range []struct {
+		name, jobs string
+		down       bool
+		want       string
+	}{
+		{name: "queued", jobs: `{"jobs":[{"databaseId":7,"steps":[]}]}`, want: ChecksInfra},
+		{name: "started", jobs: `{"jobs":[{"databaseId":7,"steps":[{"status":"completed","conclusion":"success"}]}]}`, want: ChecksFail},
+		{name: "down", down: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var views []string
+			run := func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+				switch {
+				case args[0] == "pr" && args[1] == "list":
+					return []byte(list), nil
+				case args[0] == "pr" && args[1] == "checks":
+					return []byte(`[{"name":"test","bucket":"cancel","link":"https://example.com/o/r/actions/runs/5/job/7"}]`), errors.New("exit status 1")
+				case args[0] == "run" && args[1] == "view":
+					views = append(views, strings.Join(args, " "))
+					if tc.down {
+						return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: "HTTP 502: Bad Gateway"}
+					}
+					return []byte(tc.jobs), nil
+				}
+				return nil, errors.New("unexpected")
+			}
+			noWait := forge.Policy{Attempts: 1}
+			prs, err := (&GH{Dir: t.TempDir(), Run: run, Policy: noWait}).Open(t.Context())
+			if tc.down {
+				if !forge.IsUnavailable(err) {
+					t.Errorf("Open = %v, want unavailable", err)
+				}
+				return
+			}
+			if err != nil || len(prs) != 1 || prs[0].Checks != tc.want {
+				t.Errorf("Open = %+v, %v; want checks %q", prs, err, tc.want)
+			}
+			if len(views) != 1 || views[0] != "run view --job 7 --json jobs" {
+				t.Errorf("gh was asked %q, want one run view --job 7 --json jobs", views)
+			}
+		})
 	}
 }
 
@@ -200,5 +256,36 @@ func TestExecGitReworkWorktree(t *testing.T) {
 
 	if _, err := g.ReworkWorktree(ctx, filepath.Join(top, ".aries-dispatch", "worktrees", "ar-9"), "fix/ar-9-gone"); err == nil {
 		t.Error("a branch the remote lacks gave a worktree")
+	}
+}
+
+// GH's calls go through the forge's policy: an outage is retried and
+// then *forge.Unavailable, from Open even when only the checks fail to
+// read, and from PR; a branch with no PR is an answer, nil.
+func TestGHForgeOutage(t *testing.T) {
+	t.Parallel()
+	noWait := forge.Policy{Attempts: 2, Sleep: func(context.Context, time.Duration) error { return nil }}
+	list := `[{"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[],"commits":[],"isCrossRepository":false}]`
+	calls := 0
+	run := func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+		calls++
+		switch {
+		case args[1] == "list":
+			return []byte(list), nil
+		case args[1] == "view" && args[2] == "none":
+			return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: `no pull requests found for branch "none"`}
+		}
+		return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: "HTTP 503: Service Unavailable"}
+	}
+	g := &GH{Dir: t.TempDir(), Run: run, Policy: noWait}
+	if _, err := g.Open(t.Context()); !forge.IsUnavailable(err) {
+		t.Errorf("Open = %v, want unavailable", err)
+	}
+	calls = 0
+	if _, err := g.PR(t.Context(), "fix/ar-2-y"); !forge.IsUnavailable(err) || calls != 2 {
+		t.Errorf("PR = %v after %d calls, want unavailable after 2", err, calls)
+	}
+	if pr, err := g.PR(t.Context(), "none"); pr != nil || err != nil {
+		t.Errorf("PR of a branch with none = %v, %v", pr, err)
 	}
 }

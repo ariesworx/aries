@@ -11,16 +11,21 @@ const (
 	HoldPause       = "pause"
 	HoldSlots       = "slots"
 	HoldUnreachable = "unreachable"
+	HoldForge       = "forge"
 )
 
 // lasting are the holds that stop the dispatcher until a person acts or
 // the day turns, logged once as a stop; the rest are logged at each wake.
 var lasting = map[string]bool{HoldStop: true, HoldAuth: true, HoldFailures: true, HoldBudget: true}
 
-// Inputs are what Hold reads besides the state: the stop asked for, the
-// pause lock, the day's Opus output so far, and the free slots.
+// Inputs are what Hold reads besides the state: the stop asked for; why
+// the forge could not be reached in this wake ("" when it answered or
+// was not asked) and whether it refused gh's sign-in; the pause lock;
+// the day's Opus output so far; and the free slots.
 type Inputs struct {
 	Stop       string
+	Forge      string
+	ForgeAuth  bool
 	Paused     bool
 	OpusOutput int64
 	Free       int
@@ -38,6 +43,10 @@ func Hold(cfg Config, s *State, in Inputs) (rule, why string) {
 		return HoldFailures, fmt.Sprintf("%d CI failures in a row on PRs its runs opened; look at them, then run again with --clear", s.Failures)
 	case in.OpusOutput >= cfg.OpusCap:
 		return HoldBudget, fmt.Sprintf("today's Opus output is %d tokens, at or past the cap of %d (UTC day)", in.OpusOutput, cfg.OpusCap)
+	case in.Forge != "" && in.ForgeAuth:
+		return HoldForge, "the forge refused gh's sign-in (" + in.Forge + "); run `gh auth status` and sign gh in; not a CI failure or the model's key, and starts resume by themselves once gh is signed in"
+	case in.Forge != "":
+		return HoldForge, "the forge could not be reached (" + in.Forge + "); not a CI failure, and starts resume by themselves once it answers"
 	case in.Paused:
 		return HoldPause, "the lock " + PauseLock + " is held"
 	case in.Free <= 0:

@@ -140,6 +140,33 @@ Checked before every start, never mid-run:
   its own reasons (auth, the API, a timeout) is not a CI failure; the
   first auth failure stops the dispatcher at once, since every later run
   would fail the same way.
+- **The forge down is not a CI failure** (As built, 6 December 2026,
+  ar-ycscvork). Every gh call has a timeout of its own and a bounded
+  retry (`internal/forge`): a minute an attempt, three attempts, 2s
+  and then 4s between them or the wait a `Retry-After` asked for, none
+  over 30s. A forge still not reached (a 5xx, a 429 or rate limit, a
+  network error, a timeout) or refusing gh's sign-in is
+  `forge.Unavailable`: a wake that meets one asks the forge nothing
+  more (the rest of its PR reads, and its sweep, wait for the next
+  wake), holds starts (`hold [forge]`, naming `gh auth status` when the
+  forge refused gh's sign-in), counts it toward neither the CI-failure
+  stop nor the auth stop, and starts again by itself at the first wake
+  in which the forge answers. Checks that never ran sum to `infra`,
+  which counts toward nothing and is read again at the next wake: a
+  startup failure, a stale check, and a check canceled before its job
+  ran a step. A check's own times cannot tell that: GitHub starts a
+  queued job's check run at its creation and ends it seconds later.
+  So for each canceled check the dispatcher reads its job, by the job
+  id in the check's link, with `gh run view --job JOB --json jobs`,
+  which finds the job whatever the run's attempt, through the same
+  timeout and retries (an outage there is an outage). It counts the
+  check infra when the job ran no step (a step has run when it is in
+  progress, or completed other than skipped). These are the change's
+  failure: a check canceled after its job ran a step (at its timeout,
+  say), a canceled check that is not an Actions job, a canceled check
+  whose job could not be read (other than an outage), and one that
+  failed, errored, timed out or wants an action. A PR whose checks never ran stays infra until a
+  person reruns them.
 - **Per run:** a wall-clock limit of 90 minutes (SIGINT, 30 seconds,
   then SIGTERM, as aries-uyip3scn measured), and with an API key,
   `--max-budget-usd`.
@@ -375,7 +402,8 @@ design here:
   the next sweep that still finds the PR broken at that head and held
   names it `held`.
 - **Holds.** Every resume and new run waits on what holds fill (§6, §12):
-  a stop, auth, two CI failures, the budget, the pause and the slots,
+  a stop, auth, two CI failures, the budget, the forge down (§6), the
+  pause and the slots,
   read once a wake, and each takes a slot. A held rework is said
   (`sweep: ID PR N waits [RULE]`) and makes the next wake sweep again.
 - **The record.** Each rework posts one comment on the issue whose first
@@ -805,6 +833,11 @@ It departs from or settles the design here:
 - **CI results** are read from `gh pr view BRANCH` for each ended run,
   and count once per run. Auth is read from the run's JSON result or
   output (an invalid key, `/login`, OAuth, 401, a low credit balance).
+  *Since 6 December 2026* (ar-ycscvork) a line that names gh or the
+  forge (`gh auth`, `HTTP 401`, GitHub) is the forge refusing gh, not
+  the model's key, and its 401, `authentication` or `unauthorized`
+  does not stop the dispatcher; an invalid key, `/login`, `x-api-key`
+  or a low credit balance still does, wherever it is said.
   The auth and CI stops last until `dispatch run --clear`; the budget
   stop lasts the UTC day. Each lasting stop is logged once.
 - **Stop** writes a request file beside the state, which the loop reads
@@ -832,6 +865,7 @@ stands in for `gcloud`. Each result is a comment on aries-hzuyf4mt.
 | Budget stop | Past the cap it starts nothing, lets runs end, reports once |
 | Two CI failures | After the second in a row it starts nothing and reports; a green between resets |
 | Auth failure | The first run that fails for auth stops it, counted apart from CI |
+| Forge outage | With gh's calls failing (HTTP 503), it holds starts as `forge`, counts no CI failure or auth stop, and starts again by itself once gh answers |
 | Kill switch | `stop` starts nothing more; `--now` ends runs within 40 seconds; the pause lock stops a second dispatcher on another machine |
 | A run that dies (SIGKILL) | Its claim lapses and its slot frees within the lease, and the issue returns to `ready` |
 | The dispatcher killed and restarted | It adopts live runs and starts no duplicate |

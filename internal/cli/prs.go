@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/proto"
@@ -75,20 +76,20 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	var forge merges.Forge
+	var host merges.Forge
 	switch _, lerr := exec.LookPath("gh"); {
 	case r.env.MergesForge != nil:
-		forge = r.env.MergesForge(top)
+		host = r.env.MergesForge(top)
 	case lerr == nil:
-		forge = &merges.GH{Dir: top}
+		host = &merges.GH{Dir: top}
 	default:
 		return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`)", "gh is not on PATH: the pull requests cannot be read")
 	}
 	doc := mergesDoc{Rule: rule}
-	doc.PRs, err = mergeVerdicts(ctx, forge, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
+	doc.PRs, err = mergeVerdicts(ctx, host, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
 		merges.Context{Base: base, RulesPath: rulesPath}, want)
 	if err != nil {
-		return proto.Errf(proto.CodeInvalid, "check that `gh auth status` passes here", "read the open pull requests: "+err.Error())
+		return forgeRefusal(err, "check that `gh auth status` passes here", "read the open pull requests")
 	}
 	if r.json {
 		r.emit(doc)
@@ -137,6 +138,16 @@ func loadMergeRules(ctx context.Context, r *runner, top, base, file string) (*me
 
 // mergeVerdicts reads each open pull request, or those of want, and its
 // issue, and classifies it. A number of want that is not open is held.
+// forgeRefusal is the refusal for a forge call that failed while doing
+// what: one that did not reach the forge says so, with forge.Fix; any
+// other has fix.
+func forgeRefusal(err error, fix, what string) error {
+	if forge.IsUnavailable(err) {
+		return proto.Errf(proto.CodeUnavailable, forge.Fix, what+": "+err.Error())
+	}
+	return proto.Errf(proto.CodeInvalid, fix, what+": "+err.Error())
+}
+
 func mergeVerdicts(ctx context.Context, f merges.Forge, st merges.Store, rules *merges.Rules, c merges.Context, want []int) ([]merges.Verdict, error) {
 	open, err := f.Open(ctx)
 	if err != nil {
@@ -147,7 +158,10 @@ func mergeVerdicts(ctx context.Context, f merges.Forge, st merges.Store, rules *
 		if len(want) > 0 && !slices.Contains(want, pr.Number) {
 			continue
 		}
-		pr = merges.Read(ctx, f, pr)
+		pr, err = merges.Read(ctx, f, pr)
+		if err != nil {
+			return nil, err
+		}
 		if id, ok := gitx.IDFromBranch(pr.Branch, ""); ok {
 			pr.Issue = merges.ReadIssue(ctx, st, id)
 		}

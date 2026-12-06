@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -38,10 +40,15 @@ func TestPrsUsage(t *testing.T) {
 type fakeForge struct {
 	open []merges.PR
 	err  error
+	// down, when set, is what Required returns for every pull request.
+	down error
 }
 
 func (f *fakeForge) Open(context.Context) ([]merges.PR, error) { return f.open, f.err }
 func (f *fakeForge) Required(_ context.Context, n int) ([]merges.Check, error) {
+	if f.down != nil {
+		return nil, f.down
+	}
 	if n == 3 {
 		return nil, errors.New("gh pr checks: HTTP 502")
 	}
@@ -158,5 +165,39 @@ func TestLoadMergeRulesFile(t *testing.T) {
 	}
 	if _, _, _, err := loadMergeRules(context.Background(), r, top, "main", "ops/none.yaml"); err == nil {
 		t.Error("a missing file: no error")
+	}
+}
+
+// TestMergeVerdictsForgeDown holds that prs merges stops at the first
+// pull request whose reads meet a forge that could not be reached,
+// rather than holding each as unreadable.
+func TestMergeVerdictsForgeDown(t *testing.T) {
+	t.Parallel()
+	rules, err := merges.Load([]byte("version: 1\nclasses:\n  docs:\n    checks: green\n    paths:\n      allow: [\"docs/**\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := &forge.Unavailable{Op: "gh pr checks", Err: errors.New("HTTP 503")}
+	f := &fakeForge{open: []merges.PR{{Number: 1, Base: "main", Branch: "docs/ar-a1b2c3d4-guide"}}, down: down}
+	_, err = mergeVerdicts(t.Context(), f, fakeMergeStore{}, rules, merges.Context{Base: "main"}, nil)
+	if !forge.IsUnavailable(err) {
+		t.Errorf("mergeVerdicts = %v, want the forge unavailable", err)
+	}
+}
+
+// TestForgeRefusal holds that a forge that was not reached is refused as
+// unavailable, with a fix that says so, and any other failure with the
+// command's own fix.
+func TestForgeRefusal(t *testing.T) {
+	t.Parallel()
+	down := fmt.Errorf("gh pr list: %w", &forge.Unavailable{Op: "gh pr list", Err: errors.New("HTTP 503")})
+	var pe *proto.Error
+	if !errors.As(forgeRefusal(down, "check gh", "read the open pull requests"), &pe) ||
+		pe.Code != proto.CodeUnavailable || pe.Fix != forge.Fix || !strings.Contains(pe.Message, "could not be reached") {
+		t.Errorf("an outage is refused as %+v", pe)
+	}
+	if !errors.As(forgeRefusal(errors.New("gh pr list: unknown flag"), "check gh", "read"), &pe) ||
+		pe.Code != proto.CodeInvalid || pe.Fix != "check gh" {
+		t.Errorf("another failure is refused as %+v", pe)
 	}
 }
