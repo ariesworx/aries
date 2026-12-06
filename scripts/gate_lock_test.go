@@ -56,16 +56,10 @@ release
 exit "$rc"
 `
 
-// hostName is the machine's name as gate.sh takes it.
-func hostName(t *testing.T) string {
-	t.Helper()
-	out, err := exec.Command("hostname").Output()
-	if err != nil {
-		t.Skipf("no hostname: %v", err)
-	}
-	return strings.TrimSpace(string(out))
-}
-
+// lockTree is a gate tree with the stand-in aries, and a stand-in
+// hostname that prints the file hostname: build-1 unless a test writes
+// another, so that what the lock is named does not depend on the machine
+// the test runs on.
 func lockTree(t *testing.T) gateTree {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -73,6 +67,8 @@ func lockTree(t *testing.T) gateTree {
 	}
 	g := newGateTree(t)
 	g.write(t, "fakebin/aries", standInAries)
+	g.write(t, "fakebin/hostname", "#!/bin/sh\n"+`cat "$(dirname "$0")/../hostname"`+"\n")
+	g.write(t, "hostname", "build-1\n")
 	return g
 }
 
@@ -121,8 +117,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func TestGatePgtestLock(t *testing.T) {
 	t.Parallel()
-	host := hostName(t)
-	lock := "aries lock run pgtest/" + host + " --capacity 2 --wait -- sh -c "
+	const lock = "aries lock run pgtest/build-1 --capacity 2 --wait -- sh -c "
 	const quickTest = "ARIES_REQUIRE_POSTGRES=1 scripts/leftovers.sh go test ./..."
 	for _, tc := range []struct {
 		name  string
@@ -235,6 +230,43 @@ func TestGatePgtestLock(t *testing.T) {
 			t.Errorf("%d slots still held after the interrupt", n)
 		}
 		_ = os.Remove(filepath.Join(g.root, "block"))
+	})
+
+	// A lock's name is a lowercase letter or digit, then lowercase
+	// letters, digits and . _ / -, at most 59 in all (store.ValidLockName),
+	// and a machine's name is often none of that: a Mac's is mixed case.
+	for _, tc := range []struct{ name, host, lock string }{
+		{"a mixed-case name is lowercased", "Alices-MacBook-Pro.local", "pgtest/alices-macbook-pro.local"},
+		{"characters a lock name may not have become -", "Bob's Mac mini_2", "pgtest/bob-s-mac-mini_2"},
+		{"bytes outside ASCII become -", "café", "pgtest/caf--"}, // é is two bytes in UTF-8
+		{"a long name is cut to fit", strings.Repeat("a", 60), "pgtest/" + strings.Repeat("a", 52)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := lockTree(t)
+			g.write(t, "hostname", tc.host+"\n")
+			out, status, calls := g.run(t, "--quick", "--pgtest-lock")
+			if status != 0 {
+				t.Errorf("exited %d:\n%s", status, out)
+			}
+			want := "aries lock run " + tc.lock + " --capacity 2 --wait -- sh -c "
+			if !slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, want) }) {
+				t.Errorf("ran\n  %s\nwant a call starting %q", strings.Join(calls, "\n  "), want)
+			}
+			if len(tc.lock) > 59 {
+				t.Fatalf("the case's lock %q is longer than a lock's name may be", tc.lock)
+			}
+		})
+	}
+
+	t.Run("a machine with no name", func(t *testing.T) {
+		t.Parallel()
+		g := lockTree(t)
+		g.write(t, "hostname", "")
+		out, status, _ := g.run(t, "--quick", "--pgtest-lock")
+		if status != 2 || !strings.Contains(out, "cannot read this machine's name") || !strings.Contains(out, "fix: ") {
+			t.Errorf("exited %d, want 2 saying the name could not be read:\n%s", status, out)
+		}
 	})
 
 	t.Run("asked for without aries on PATH", func(t *testing.T) {

@@ -125,7 +125,10 @@ the gate as `scripts/gate.sh --quick --pgtest-lock`, or with
 `ARIES_GATE_PGTEST_LOCK=1` in the environment. The script then runs each
 whole-suite test command (`go test` over `./...`, and the end-to-end suite
 over HTTPS) under `aries lock run pgtest/HOST --capacity 2 --wait`, HOST
-being the machine's name from `hostname`: at most two such runs hold the
+being the machine's name from `hostname` as a lock's name may have it
+(lowercased, each character other than a letter, a digit, `.`, `_` or
+`-` made a `-`, and cut to 52 characters, so a Mac's mixed-case name
+works): at most two such runs hold the
 lock, a third waits in its queue rather than failing, and the hold is
 released when the tests end, fail, or the script is interrupted or
 terminated. The lock lives on the Aries server, so the machine needs
