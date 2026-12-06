@@ -903,15 +903,30 @@ stays as a second layer, which no longer has to be complete:
   counts). One with neither has no policy for the guard to fail to
   read, so nothing there changes: no session is shut out by an `aries`
   its project does not use.
+- **What Claude Code does with a failed hook** ([Hooks
+  reference](https://code.claude.com/docs/en/hooks), read 6 December
+  2026): a PreToolUse hook that exits 0 printing invalid JSON, two
+  documents concatenated included, is a non-blocking error, and the
+  call goes on. `onFailure` (command, http and mcp_tool hooks, Claude
+  Code 2.1.295 or later, per that page) is documented for a hook that
+  cannot start, exits other than 0 or 2 (even with JSON that allows),
+  or times out, and with `"block"` such a failure acts as exit 2. It is
+  not documented to cover invalid JSON on exit 0, so the command never
+  relies on it for that. A hook's `deny` prevents the call (deny >
+  defer > ask > allow between hooks); how it ranks against auto mode's
+  classifier is not documented.
 - **The hook's command** that setup writes is `out=$(aries guard
-  --hook) && case "$out" in ""|"{"*) printf '%s\n' "$out";; *) false;;
-  esac || { …fallback…; }`, with `"onFailure": "block"`. What `aries`
-  prints reaches Claude Code only when it exits 0 and the output is
-  empty or starts with `{`: a decision printed before a non-zero exit (a
-  panic after the guard wrote, a process killed mid-write) would
-  otherwise be followed by the fallback's, two documents that are not
-  JSON, and its refusal would rest on Claude Code reading that as a
-  failure. Every other run, `aries` missing included, runs the
+  --hook) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *)
+  false;; esac || { …fallback…; }`, with `"onFailure": "block"`. What
+  `aries` prints reaches Claude Code only when it exits 0 and the output
+  is empty or starts with `{` and ends with `}`: a decision printed
+  before a non-zero exit (a panic after the guard wrote, a process
+  killed mid-write) would otherwise be followed by the fallback's, and
+  output cut short or followed by more would pass, both invalid JSON on
+  exit 0, which lets the call go on. `aries guard --hook` prints one
+  JSON object on one line or nothing, so the one shape the pattern
+  passes and is not JSON, two objects with nothing between, is not one
+  it prints. Every other run, `aries` missing included, runs the
   fallback: in a repository that uses the guard, a denial whose reason
   names the fix (install or upgrade `aries`, or `aries setup
   claude-code --write`) and a line for the person; in one that does
@@ -925,12 +940,12 @@ stays as a second layer, which no longer has to be complete:
   directory set, and, where git is missing or older than 2.31, a linked
   worktree whose one mark is an untracked `.aries.yaml` in the main
   worktree. A committed policy file marks every worktree.
-- **What only `onFailure: "block"` refuses**: output that starts with
-  `{` and does not parse, a timeout, and on Windows without Git Bash a
-  command Windows PowerShell 5.1 cannot parse (`||`), which blocks
-  every call of a project that has the hook until Git for Windows is
-  installed. A Claude Code older than 2.1.295 ignores the key and lets
-  those calls go on.
+- **What only `onFailure: "block"` refuses**, each a documented case: a
+  timeout, and on Windows without Git Bash a command Windows PowerShell
+  5.1 cannot parse (`||`), a non-zero exit, which blocks every call of
+  a project that has the hook until Git for Windows is installed. A
+  Claude Code older than 2.1.295 ignores the key and lets those calls
+  go on.
 - **Setup writes `&`, `<` and `>` as themselves** in the JSON it writes
   (`mustJSON`), not as `&` and the like, so that the hook's command
   reads in `.claude/settings.json` as it runs.

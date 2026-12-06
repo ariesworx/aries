@@ -18,13 +18,17 @@ import (
 // guardHook is the guard's PreToolUse hook: its matcher and timeout, in
 // seconds, are the design's (§3, §11). It fails closed (§14,
 // ar-fpg7aoum). aries's output is kept (capture) and printed only when
-// aries exits 0 and it is empty or starts with `{`; otherwise, an aries
-// that is missing, exits other than 0 whatever it printed first (one
-// that predates `guard` exits 2), or prints what is not JSON, runs
-// guardFallback instead, which refuses the call where the repository
-// uses the guard. onFailure "block" refuses it where the hook fails all
-// the same: JSON that does not parse, a timeout, or, on Windows without
-// Git Bash, a command PowerShell cannot parse. Claude Code's own deny
+// aries exits 0 and it is empty or starts with `{` and ends with `}`;
+// otherwise, an aries that is missing, exits other than 0 whatever it
+// printed first (one that predates `guard` exits 2), or prints what is
+// not one JSON object, runs guardFallback instead, which refuses the
+// call where the repository uses the guard. Claude Code lets a call go
+// on after a hook that exits 0 printing invalid JSON, and documents
+// onFailure for a hook that cannot start, exits other than 0 or 2, or
+// times out, not for that, so the command catches it itself.
+// onFailure "block" refuses the documented cases where the hook fails
+// all the same: a timeout, or, on Windows without Git Bash, a command
+// PowerShell cannot parse. Claude Code's own deny
 // rules are no check of a shell command alone: a wrapper hides a
 // command from them (internal/guard/coarse.go). A headless run fails
 // closed through the dispatcher's own hook as well.

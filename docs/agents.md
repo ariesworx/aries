@@ -345,7 +345,7 @@ project's `.claude/settings.json`, the PreToolUse hook
 ```json
 {"matcher": "Bash|Edit|Write|NotebookEdit",
  "hooks": [{"type": "command", "timeout": 5, "onFailure": "block",
-   "command": "out=$(aries guard --hook) && case \"$out\" in \"\"|\"{\"*) printf '%s\\n' \"$out\";; *) false;; esac || { u=; for d in \"${CLAUDE_PROJECT_DIR:-.}\" \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/..\"; do if [ -f \"$d/.aries/guard.yaml\" ] || [ -f \"$d/.aries.yaml\" ]; then u=1; fi; done; if [ -n \"$u\" ]; then echo '{… \"permissionDecision\":\"deny\" …}'; else echo '{\"systemMessage\":\"aries guard did not run: …\"}'; fi; }"}]}
+   "command": "out=$(aries guard --hook) && case \"$out\" in \"\"|\"{\"*\"}\") printf '%s\\n' \"$out\";; *) false;; esac || { u=; for d in \"${CLAUDE_PROJECT_DIR:-.}\" \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/..\"; do if [ -f \"$d/.aries/guard.yaml\" ] || [ -f \"$d/.aries.yaml\" ]; then u=1; fi; done; if [ -n \"$u\" ]; then echo '{… \"permissionDecision\":\"deny\" …}'; else echo '{\"systemMessage\":\"aries guard did not run: …\"}'; fi; }"}]}
 ```
 
 and a coarse copy of the policy's denies in `permissions.deny`, in
@@ -381,11 +381,12 @@ the same lists in `--allowedTools` and `--disallowedTools`
 **When aries cannot run: the hook fails closed.** In a repository that
 uses the guard, the hook refuses the call when the guard cannot decide
 it. The hook keeps what `aries` prints and passes it on only when
-`aries` exits 0 and it is empty or starts with `{`. Otherwise, an
-`aries` that is not on the session's `PATH`, crashes, predates the
-guard (it exits 2 for the unknown command `guard`), exits other than 0
-after printing a decision, or prints what is not JSON, runs the command
-after `||`. That command looks for `.aries/guard.yaml` or `.aries.yaml`
+`aries` exits 0 and it is empty or starts with `{` and ends with `}`,
+since Claude Code lets a call go on after a hook that exits 0 printing
+invalid JSON. Otherwise, an `aries` that is not on the session's
+`PATH`, crashes, predates the guard (it exits 2 for the unknown command
+`guard`), exits other than 0 after printing a decision, or prints what
+is not one JSON object, runs the command after `||`. That command looks for `.aries/guard.yaml` or `.aries.yaml`
 in Claude Code's project directory (or the hook's directory when
 `CLAUDE_PROJECT_DIR` is not set), at the top of the git repository the
 hook runs in, and at that repository's main worktree, and where it
@@ -397,9 +398,9 @@ a hook run outside the repository with no project directory set; and a
 linked worktree whose only mark is an untracked `.aries.yaml` in the
 main worktree, where git is missing or older than 2.31, which lacks
 `--path-format`. A hook
-that fails all the same, printing JSON that does not parse, passing its
-5 seconds, or on Windows without Git Bash, where PowerShell cannot
-parse the command, is refused by `"onFailure": "block"`, which needs
+that fails all the same, passing its 5 seconds, or on Windows without
+Git Bash, where PowerShell cannot parse the command and exits other
+than 0, is refused by `"onFailure": "block"`, which needs
 Claude Code 2.1.295 or later; an older one ignores it and lets such a
 call go on. A repository with neither file has no policy for the guard
 to apply, so there the command after `||` prints only the line

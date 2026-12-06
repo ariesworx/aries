@@ -174,12 +174,13 @@ func guardHookOf(t *testing.T, settings []byte) (command, onFailure string) {
 }
 
 // claudeDecides is what Claude Code makes of a PreToolUse hook's run,
-// as its Hooks reference has it (docs/design/guard.md §2): exit 0
-// applies the JSON printed, or makes no decision when nothing is;
-// exit 2 blocks; and any other exit, output that is not JSON, or a
-// timeout is a failure, which blocks under "onFailure": "block" and
-// otherwise lets the call go on. It returns deny, block, the decision,
-// or "" for none.
+// as its Hooks reference has it (docs/design/guard.md §2, §14): exit 0
+// applies the JSON printed, or makes no decision when nothing is, or
+// when what is printed is not JSON (a non-blocking error, which
+// onFailure is not documented to cover); exit 2 blocks; and any other
+// exit or a timeout is a failure, which blocks under "onFailure":
+// "block" and otherwise lets the call go on. It returns deny, block,
+// the decision, or "" for none.
 func claudeDecides(exit int, stdout string, timedOut bool, onFailure string) string {
 	failed := func() string {
 		if onFailure == "block" {
@@ -203,7 +204,7 @@ func claudeDecides(exit int, stdout string, timedOut bool, onFailure string) str
 		} `json:"hookSpecificOutput"`
 	}
 	if json.Unmarshal([]byte(stdout), &out) != nil {
-		return failed()
+		return "" // printing invalid JSON is a non-blocking error: the call goes on
 	}
 	return out.Specific.Decision
 }
@@ -257,7 +258,8 @@ func TestGuardHookFailsClosed(t *testing.T) {
 		{name: "denies, then exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `printf '%s\n' '` + deny + `'; exit 1`},
 		{name: "allows, then exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `printf '%s\n' '` + allow + `'; exit 1`},
 		{name: "prints what is not JSON", closed: "deny", open: "", caught: true, fellBack: true, script: `echo 'panic: runtime error'`},
-		{name: "malformed JSON", closed: "block", open: "block", script: `echo '{"hookSpecificOutput":'`},
+		{name: "JSON cut short", closed: "deny", open: "", caught: true, fellBack: true, script: `echo '{"hookSpecificOutput":'`},
+		{name: "JSON, then more", closed: "deny", open: "", caught: true, fellBack: true, script: `printf '%s\n%s\n' '` + deny + `' 'panic: x'`},
 		{name: "times out", closed: "block", open: "block", timedOut: true, script: `exit 0`},
 		{name: "denies", closed: "deny", open: "deny", caught: true, script: `printf '%s\n' '` + deny + `'`},
 		{name: "allows", closed: "allow", open: "allow", caught: true, script: `printf '%s\n' '` + allow + `'`},

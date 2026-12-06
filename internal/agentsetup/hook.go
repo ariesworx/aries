@@ -70,8 +70,8 @@ type hookStyle struct {
 	// aries's exit code.
 	fallback string
 	// capture keeps aries's output and prints it only when aries exits 0
-	// and it is empty or starts with `{` (captureCmd); otherwise the
-	// fallback runs, and nothing aries printed reaches the harness.
+	// and it is empty or one `{…}` (captureCmd); otherwise the fallback
+	// runs, and nothing aries printed reaches the harness.
 	capture bool
 	// onFailure is written as Claude Code's "onFailure" in a new hook,
 	// and in one of Aries's that has none; "" writes none.
@@ -134,9 +134,12 @@ var (
 
 // captureCmd is a captured hook's command for cmd: aries's output is
 // printed only when it exits 0 and the output is empty or starts with
-// `{`; else the command fails, and the fallback after it runs.
+// `{` and ends with `}`; else the command fails, and the fallback after
+// it runs. Claude Code lets a call go on when a hook exits 0 having
+// printed what is not JSON, and does not document onFailure as covering
+// that, so output cut short or followed by more never reaches it.
 func captureCmd(cmd string) string {
-	return `out=$(` + cmd + `) && case "$out" in ""|"{"*) printf '%s\n' "$out";; *) false;; esac`
+	return `out=$(` + cmd + `) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *) false;; esac`
 }
 
 // shellQuote quotes s for the POSIX shell the harness runs hooks with.
