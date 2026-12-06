@@ -566,7 +566,7 @@ telemetry_checks() {
   fi
   local name='     -> Name: ' traced server_span attempt_span stand_in rules log all bad t0 alive_took alive dead
   local metrics0 traces0 logs0 warned_metrics warned_traces warned_logs recovered queries query refused_took frozen_took frozen_restart
-  local req seq subject
+  local req seq subject session
 
   echo "smoke: telemetry: a trace from the test's own TRACEPARENT"
   expect "status says people are named by stand-ins" '^traces: people are named by stand-ins' alice admin status
@@ -612,24 +612,26 @@ telemetry_checks() {
   await 30 "its log record arrives, in the test's trace and under the server's span" record_arrived \
     "^record event=request.refused trace=$trace_id span=$server_span .* principal=$stand_in session=s_[0-9a-f]{16} .* op=show .* code=not_found req=[0-9a-f]{16} "
   req=$(sed -n 's/.* req=\([0-9a-f]*\) .*/\1/p' <<<"$last")
+  session=$(sed -n 's/.* session=\(s_[0-9a-f]*\) .*/\1/p' <<<"$last")
   # The journal has the same line, found by the request's id, with the
-  # name the record leaves out.
+  # same handles the record carries (docs/server.md, Fields).
   last=$("${compose[@]}" logs --no-log-prefix aries 2>&1 | grep -F " req=$req " || true)
-  grep -Eq " principal=alice .* event=request.refused op=show .* code=not_found req=$req trace_id=$trace_id span_id=$server_span\$" <<<"$last" ||
-    fail "ariesd's own log has no line for the refused request, by its id $req, naming alice and the trace" "$last"
+  grep -Eq " principal=$stand_in session=$session .* event=request.refused op=show .* code=not_found req=$req trace_id=$trace_id span_id=$server_span\$" <<<"$last" ||
+    fail "ariesd's own log has no line for the refused request, by its id $req, with the record's handles and the trace" "$last"
   passed=$((passed + 1))
   # An access change is a record of the audit stream at the collector:
   # who made it and whom it changed are stand-ins, which a server admin
   # resolves, and the line in the server's log, by the event's number,
-  # has the names.
+  # has the same handles. frank is the last principal added.
   expect "an access change" '^principal frank added, a member of project first$' alice admin principal add frank
-  last=$("${compose[@]}" logs --no-log-prefix aries 2>&1 | grep -E ' event=audit[.]principal[.]add audit=true seq=[0-9]+ at=[^ ]+ principal=alice session=[^ ]+ op=principal[.]add target=frank subject=frank$' || true)
+  last=$("${compose[@]}" logs --no-log-prefix aries 2>&1 | grep -E " event=audit[.]principal[.]add audit=true seq=[0-9]+ at=[^ ]+ principal=$stand_in session=s_[0-9a-f]{16} op=principal[.]add target=p_[0-9a-f]{16} subject=p_[0-9a-f]{16}\$" | tail -n 1 || true)
   seq=$(sed -n 's/.* seq=\([0-9]*\) .*/\1/p' <<<"$last")
-  [[ $seq =~ ^[0-9]+$ ]] || fail "ariesd's own log has no one audit line for the principal alice added, naming alice and frank" "$last"
-  passed=$((passed + 1))
-  await 30 "its audit record arrives, with the event's number" record_arrived \
-    "^record event=audit.principal.add trace= span= event=audit.principal.add audit=true seq=$seq at=[^ ]+ principal=$stand_in session=s_[0-9a-f]{16} op=principal.add subject=p_[0-9a-f]{16} "
-  subject=$(sed -n 's/.* subject=\(p_[0-9a-f]*\) .*/\1/p' <<<"$last")
+  [[ $seq =~ ^[0-9]+$ ]] || fail "ariesd's own log has no audit line for the principal alice added, by handles" "$last"
+  subject=$(sed -n 's/.* subject=\(p_[0-9a-f]*\)$/\1/p' <<<"$last")
+  [[ $last == *" target=$subject subject=$subject" ]] || fail "the audit line's target is not the handle of whom it changed" "$last"
+  passed=$((passed + 2))
+  await 30 "its audit record arrives, with the event's number and the journal's handle for whom it changed" record_arrived \
+    "^record event=audit.principal.add trace= span= event=audit.principal.add audit=true seq=$seq at=[^ ]+ principal=$stand_in session=s_[0-9a-f]{16} op=principal.add subject=$subject "
   expect "a server admin resolves whom it changed" "^$subject is frank\$" alice admin principal whois "$subject"
   await 10 "the membership it gave is a record too" record_arrived \
     "^record event=audit.member.set .* audit=true seq=$((seq + 1)) .* principal=$stand_in .* op=member.set project=$project subject=$subject role=member "
@@ -1018,7 +1020,7 @@ login_by_url() {
 # there, signs in by URL; his commands then connect with the sign-in; and
 # aries logout ends it. alice, whom nobody invited, is refused.
 signin_checks() {
-  local issuer=http://keycloak.localhost:$ARIES_IDENTITY_PORT/realms/aries token tokenfile
+  local issuer=http://keycloak.localhost:$ARIES_IDENTITY_PORT/realms/aries token tokenfile granted
   echo "smoke: sign-in: bob, invited at the server's provider, signs in by URL through the server"
   last=$(curl -sS --max-time 20 --cacert "$work/ca.pem" "https://localhost:$https_port/.well-known/aries") || fail "no /.well-known/aries"
   grep -q '"auth":\["key","signin"\],"providers":\[{"name":"keycloak","kind":"oidc"}\]' <<<"$last" ||
@@ -1049,10 +1051,13 @@ signin_checks() {
   if "${compose[@]}" logs --no-log-prefix aries 2>&1 | grep -Fq -- "$token"; then
     fail "ariesd's log holds a token"
   fi
-  "${compose[@]}" logs --no-log-prefix aries 2>&1 | grep -Eq ' event=signin[.]granted principal=bob provider=keycloak grant=g-' ||
-    fail "ariesd logged no signin.granted for bob" "$("${compose[@]}" logs --no-log-prefix aries 2>&1 | grep signin | tail -n 5)"
+  # The log names bob by his handle, which a server admin resolves.
+  last=$("${compose[@]}" logs --no-log-prefix aries 2>&1)
+  granted=$(sed -n 's/.* event=signin[.]granted principal=\(p_[0-9a-f]\{16\}\) provider=keycloak grant=g-.*/\1/p' <<<"$last" | tail -n 1)
+  [[ -n $granted ]] || fail "ariesd logged no signin.granted, with a principal's handle" "$(grep signin <<<"$last" | tail -n 5)"
   token=
   passed=$((passed + 2))
+  expect "a server admin resolves the handle of the sign-in" "^$granted is bob\$" alice admin principal whois "$granted"
   smoke_data=$work/data-bob expect "logout ends it" '^signed out of https://localhost:[0-9]+ [(]sign-in g-' bob logout
   smoke_data=$work/data-bob expect "and bob is back on his key" '^key +SHA256:' bob whoami
   expect "and the server ended it" 'ended [(]logout[)]' alice admin signin list bob
@@ -1542,11 +1547,17 @@ for ((i = 0; i < 120; i++)); do
   grep -q " event=key.expired fingerprint=$erin_fp " <<<"$last" && break
   sleep 1
 done
-grep -Eq " event=key[.]expired fingerprint=$erin_re subject=erin at=[^ ]+ connections=1\$" <<<"$last" ||
-  fail "ariesd did not log the key's end, with the one connection it closed" "$(grep -E 'key[.]expired|conn[.]dropped' <<<"$last" | tail -n 5)"
-grep -Eq ' event=conn[.]dropped reason="key expired" by=ariesd connections=1 ' <<<"$last" ||
-  fail "ariesd did not log the connection it closed at the key's end" "$(grep -E 'conn[.]dropped' <<<"$last" | tail -n 5)"
+# ariesd's log names a principal by its handle (docs/server.md, Fields),
+# which a server admin resolves: erin's, the subject of the key's end,
+# and ariesd's own, which closed the connection.
+erin_handle=$(sed -n "s|.* event=key[.]expired fingerprint=$erin_re subject=\(p_[0-9a-f]\{16\}\) at=[^ ]* connections=1\$|\1|p" <<<"$last" | tail -n 1)
+[[ -n $erin_handle ]] ||
+  fail "ariesd did not log the key's end, with its principal's handle and the one connection it closed" "$(grep -E 'key[.]expired|conn[.]dropped' <<<"$last" | tail -n 5)"
+by_handle=$(sed -n 's|.* event=conn[.]dropped reason="key expired" by=\(p_[0-9a-f]\{16\}\) connections=1 .*|\1|p' <<<"$last" | tail -n 1)
+[[ -n $by_handle && $by_handle != "$erin_handle" ]] ||
+  fail "ariesd did not log the connection it closed at the key's end, by its own handle" "$(grep -E 'conn[.]dropped' <<<"$last" | tail -n 5)"
 passed=$((passed + 2))
+expect "a server admin resolves the handle of the key's end" "^$erin_handle is erin\$" alice admin principal whois "$erin_handle"
 for ((i = 0; i < 30; i++)); do
   kill -0 "$key_watch" 2>/dev/null || break
   sleep 0.5
@@ -1576,13 +1587,20 @@ if unnamed=$(grep -Ev ' event=[a-z_]+([.][a-z_]+)+( |$)' <<<"$last"); then
   fail "a line of ariesd's log names no event" "$(head -n 5 <<<"$unnamed")"
 fi
 passed=$((passed + 1))
-grep -Eq ' event=audit[.]key[.]add audit=true seq=[0-9]+ at=[^ ]+ principal=alice session=[^ ]+ op=key[.]add target=SHA256:[^ ]+ fingerprint=SHA256:[^ ]+ subject=carol$' <<<"$last" ||
-  fail "the audit stream has no line for the key alice added to carol" "$(grep -F ' audit=true ' <<<"$last" | tail -n 10)"
+# The audit line names who made the change and whom it changed by their
+# handles, and the session by its stand-in.
+audit=$(grep -E " event=audit[.]key[.]add audit=true seq=[0-9]+ at=[^ ]+ principal=p_[0-9a-f]{16} session=s_[0-9a-f]{16} op=key[.]add target=$carol_re fingerprint=$carol_re subject=p_[0-9a-f]{16}\$" <<<"$last" | tail -n 1 || true)
+[[ -n $audit ]] ||
+  fail "the audit stream has no line for the key added to carol, with handles for who added it and whom it changed" "$(grep -F ' audit=true ' <<<"$last" | tail -n 10)"
 passed=$((passed + 1))
 if grep -Eq 'ssh-ed25519 AAAA' <<<"$last"; then
   fail "ariesd's log holds a key's text" "$(grep -E 'ssh-ed25519 AAAA' <<<"$last" | cut -c1-200 | head -n 3)"
 fi
 passed=$((passed + 1))
+handle=$(sed -n 's/.* principal=\(p_[0-9a-f]*\) .*/\1/p' <<<"$audit")
+expect "a server admin resolves who added carol's key" "^$handle is alice\$" alice admin principal whois "$handle"
+handle=$(sed -n 's/.* subject=\(p_[0-9a-f]*\)$/\1/p' <<<"$audit")
+expect "a server admin resolves whom the key was added to" "^$handle is carol\$" alice admin principal whois "$handle"
 
 if [[ -n $telemetry ]]; then
   telemetry_checks

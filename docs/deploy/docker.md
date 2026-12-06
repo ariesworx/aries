@@ -230,10 +230,16 @@ docker compose --profile telemetry logs -f collector
 
 | You set | It does |
 |---|---|
-| `ARIES_TELEMETRY=1` | ariesd serves `/metrics`, `/healthz` and `/readyz` on `127.0.0.1:9464` inside the container, pushes metrics, traces and the records of its log lines ([Logs over OTLP](../server.md#logs-over-otlp)) to `http://127.0.0.1:4318`, and keeps the key for people's stand-ins on the volume (`/state/telemetry/principals.key`), so a rebuild keeps them |
+| `ARIES_TELEMETRY=1` | ariesd serves `/metrics`, `/healthz` and `/readyz` on `127.0.0.1:9464` inside the container, and pushes metrics, traces and the records of its log lines ([Logs over OTLP](../server.md#logs-over-otlp)) to `http://127.0.0.1:4318` |
 | `--profile telemetry` | Runs an OpenTelemetry Collector with [deploy/observability/collector.yaml](../../deploy/observability/collector.yaml): it receives what ariesd pushes, scrapes ariesd's `/metrics`, and prints every metric, span and log record in full |
 | `--profile prometheus` | Runs a Prometheus with [prometheus.yaml](../../deploy/observability/prometheus.yaml) and the alert rules of [alerts.yaml](../../deploy/observability/alerts.yaml) and [alerts-sextant.yaml](../../deploy/observability/alerts-sextant.yaml), scraping ariesd |
 
+- **The key for people's stand-ins is on the volume**
+  (`/state/telemetry/principals.key`), with telemetry on or off, so a
+  rebuild keeps them. ariesd's own log names a principal by the same
+  `p_` handle a span carries, and writes `unavailable` without the key
+  ([Fields](../server.md#fields)); `aries admin principal whois`
+  resolves a handle for a server admin.
 - **Both run in the server's network namespace** (`network_mode:
   service:aries`). ariesd's listener answers on loopback alone and has
   no authentication, and ariesd pushes to loopback; a collector in a
@@ -274,7 +280,7 @@ docker compose --profile telemetry logs -f collector
 - **The audit stream, at the collector.** Change who has access, and
   the change is a log record with `audit: Bool(true)`, naming who made
   it and whom it changed by stand-ins; the same line in the server's own
-  log has the names, under the same `seq`.
+  log has the same handles, under the same `seq`.
 
   ```sh
   ./aries admin principal add erin
@@ -628,7 +634,9 @@ comes in by `authorized_keys`; that a key added to `authorized_keys`
 by hand keeps its principal, whoever tries to add it to the control
 database and whichever was there first; and that ariesd's log has no
 failed write, names an event on every line, has the audit stream's line
-for a key an admin added, and holds no key's text. It checks that
+for a key an admin added, with handles that `aries admin principal
+whois` resolves to the admin and the key's principal, and holds no
+key's text. It checks that
 `aries admin status` shows Postgres's figures and each project's
 schema's size, as text and as JSON, to a server admin and not to anyone
 else; that the server's container reaches Postgres and this machine
@@ -639,8 +647,9 @@ file. It runs the server fourteen hours east of UTC (`ARIES_TZ`), and
 gives a key an end a minute away ([Keys that end](../server.md#keys-that-end)):
 the keys file's line carries it in UTC with its `Z`, which sshd honors
 there where it refuses a line whose digits lack the `Z`; at the end the
-line goes, the connection the key signed in is closed and logged, and
-the key is refused, by sshd with SSH on and saying when it ended over
+line goes, the connection the key signed in is closed and logged, with
+the handle of the key's principal, which `whois` resolves, and the key
+is refused, by sshd with SSH on and saying when it ended over
 HTTPS. It removes its server and volumes, prints one line (on 16
 October 2026: 156 checks over HTTPS, 169 with SSH on), and exits
 non-zero on the first failure. CI
@@ -702,12 +711,13 @@ minutes):
 - **A log record, with its trace.** A request the test traces and the
   server refuses arrives as a log record in the test's trace, with the
   id of the server's own span for it, its `code` and its `req`; and the
-  server's own log has that line, found by the `req`, with the name the
-  record leaves out.
+  server's own log has that line, found by the `req`, with the same
+  handles for the principal and the session as the record.
 - **The audit stream.** A principal added with `aries admin` is a line of
-  the audit stream in the server's log, naming who added whom, and a
-  record at the collector with the same `seq`, where both are stand-ins
-  that `whois` resolves; the membership it gave is the next record.
+  the audit stream in the server's log, naming who added whom by their
+  handles, and a record at the collector with the same `seq` and the
+  same handles, which `whois` resolves; the membership it gave is the
+  next record.
 - **No text in a record.** Every field of a record that names a person
   holds a stand-in, and no record has a field that holds text: an
   error, a target, a machine's name, a path.
@@ -785,7 +795,8 @@ Keycloak's and 17 the sign-in's through the server:
   signed in; his identity is bound; alice sees his sign-in live; the
   status shows one live, and Keycloak's keys from a file, nothing
   fetched; the token's file is 0600, and the token is in no line of
-  ariesd's log, which has `signin.granted`; `aries logout` ends it, bob
+  ariesd's log, which has `signin.granted` with a handle that `whois`
+  resolves to bob; `aries logout` ends it, bob
   is back on his key, and the server lists it ended by logout. alice,
   whom nobody invited at Keycloak, is refused with the fix to ask for an
   invitation.

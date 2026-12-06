@@ -66,18 +66,21 @@ db_secret=/aries-db/password
 db_files=/etc/aries/postgres
 pgpass=$db_files/pgpass
 dsn="postgres://aries@$db_host:5432/aries?sslmode=disable&passfile=$pgpass"
-# ariesd's telemetry, with ARIES_TELEMETRY=1: its loopback listener,
-# the collector it pushes to, and the key its stand-ins for people are
-# made with, which is on the volume so that a person keeps one stand-in
-# across a rebuild. Its log records are exported too, which a server
-# has to ask for (OTEL_LOGS_EXPORTER=otlp), so that the harness has all
-# three signals. A test server exports metrics every 5 seconds and
-# holds a finished span or log record for at most one, where a real server's defaults
-# are 60 and 5, so that what was just done can be looked at. None of
-# these values is a secret, so they may be arguments of env.
+# The key people's stand-ins are made with, in every mode: ariesd's log
+# names a principal by its handle, made with this key, and writes
+# `unavailable` without one (docs/server.md, Fields). It is on the
+# volume, so that a person keeps one handle across a rebuild.
+telemetry_key=$state/telemetry/principals.key
+# ariesd's telemetry, with ARIES_TELEMETRY=1: its loopback listener and
+# the collector it pushes to. Its log records are exported too, which a
+# server has to ask for (OTEL_LOGS_EXPORTER=otlp), so that the harness
+# has all three signals. A test server exports metrics every 5 seconds
+# and holds a finished span or log record for at most one, where a real
+# server's defaults are 60 and 5, so that what was just done can be
+# looked at. None of these values is a secret, so they may be arguments
+# of env.
 telemetry_listen=127.0.0.1:9464
 telemetry_endpoint=http://127.0.0.1:4318
-telemetry_key=$state/telemetry/principals.key
 telemetry_env=("OTEL_EXPORTER_OTLP_ENDPOINT=$telemetry_endpoint" OTEL_LOGS_EXPORTER=otlp OTEL_METRIC_EXPORT_INTERVAL=5000
   OTEL_BSP_SCHEDULE_DELAY=1000 OTEL_BLRP_SCHEDULE_DELAY=1000)
 
@@ -169,8 +172,8 @@ setting() { sed -n "s/^$1: //p" "$config"; }
 
 # write_config PROJECT ADMINS writes the config file, mode 0600: the DSN,
 # which holds no password, the project, the admins and the control
-# schema; and, with ARIES_TELEMETRY=1, ariesd's own listener and the
-# stand-ins' key.
+# schema; the stand-ins' key; and, with ARIES_TELEMETRY=1, ariesd's own
+# listener.
 write_config() {
   {
     printf 'dsn: %s\nproject: %s\nadmins: [%s]\ncontrol_schema: %s\n' "$dsn" "$1" "$2" "$control_schema"
@@ -186,8 +189,9 @@ write_config() {
       printf 'https:\n  listen: ":8443"\n  public_urls: [https://localhost:%s]\n  tls:\n    mode: files\n    files:\n      cert: %s/cert.pem\n      key: %s/key.pem\n' \
         "$https_port" "$tls_dir" "$tls_dir"
     fi
+    printf 'telemetry:\n  principals_key: %s\n' "$telemetry_key"
     if telemetry_on; then
-      printf 'telemetry:\n  listen: %s\n  principals_key: %s\n' "$telemetry_listen" "$telemetry_key"
+      printf '  listen: %s\n' "$telemetry_listen"
     fi
     if identity_on; then
       local iss
@@ -276,26 +280,15 @@ make_tls() {
   log "made a test CA and a certificate for localhost and 127.0.0.1 in $tls_dir"
 }
 
-# watch_self brings the config in step with ARIES_TELEMETRY, which may
-# differ from the start that wrote it: on, ariesd's listener and the
-# stand-ins' key are named and the key's directory is made; off, they
-# are not named. The key is never removed here: deleting it makes every
-# earlier stand-in unlinkable, which is for whoever runs the server to
-# choose.
+# watch_self makes the stand-ins' key's directory, in which ariesd makes
+# the key at its first start, and says whether its telemetry is on. The
+# config, which main writes on every start, names the key in every mode
+# and ariesd's listener with ARIES_TELEMETRY=1, which may differ from the
+# start that wrote it. The key is never removed here: deleting it makes
+# every earlier stand-in unlinkable, which is for whoever runs the server
+# to choose.
 watch_self() {
-  local has=0
-  if grep -q '^  listen: ' "$config"; then
-    has=1
-  fi
-  if telemetry_on; then
-    install -d -o aries -g aries -m 0700 "$state/telemetry"
-    if ((has)); then
-      return 0
-    fi
-  elif ((!has)); then
-    return 0
-  fi
-  write_config "$(setting project)" "$(setting admins | tr -d '[]')"
+  install -d -o aries -g aries -m 0700 "$state/telemetry"
   if telemetry_on; then
     log "ariesd serves /metrics, /healthz and /readyz on $telemetry_listen, and pushes metrics, traces and log records to $telemetry_endpoint"
   else
