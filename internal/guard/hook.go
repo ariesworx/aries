@@ -93,7 +93,7 @@ func (h Hook) Run() []byte {
 	}
 	top := Top(in.Cwd)
 	if top == "" {
-		return nil
+		return h.outside(in)
 	}
 	pol, mode, protected, perr := h.policy(in.SessionID, headless)
 	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
@@ -120,6 +120,36 @@ func (h Hook) Run() []byte {
 		count(h.DataDir, h.now(), in.SessionID, mode, in.ToolName, v.Rule)
 	}
 	return h.out(v, msg)
+}
+
+// outside decides a call made outside any git repository: nothing,
+// unless Claude Code's project directory is a repository that uses the
+// guard, whose session then still gets the built-in denies, and only
+// their denials, so that `gh pr merge 1 -R owner/repo` from /tmp is
+// refused. The policy file's rules are the repository's, and a call
+// outside it is not theirs to allow.
+func (h Hook) outside(in hookInput) []byte {
+	top := Top(h.Getenv(EnvProjectDir))
+	if !h.UsesGuard(top) {
+		return nil
+	}
+	mode := Desktop
+	if h.Getenv(EnvPolicy) != "" {
+		mode = Headless
+	}
+	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
+		Cwd: in.Cwd, Top: top, Getenv: h.Getenv}
+	if c.FilePath == "" {
+		c.FilePath = in.ToolInput.NotebookPath
+	}
+	v := BuiltinPolicy().Decide(c, mode)
+	if v.Answer != Deny {
+		return nil
+	}
+	if h.DataDir != "" {
+		count(h.DataDir, h.now(), in.SessionID, mode, in.ToolName, v.Rule)
+	}
+	return h.out(v, "")
 }
 
 // UsesGuard reports whether the repository whose top is top uses the

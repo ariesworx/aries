@@ -62,7 +62,7 @@ func TestGuard(t *testing.T) {
         "hooks": [
           {
             "type": "command",
-            "command": ` + string(mustJSON("aries guard --hook || "+guardFallback)) + `,
+            "command": ` + string(mustJSON(captureCmd("aries guard --hook")+" || "+guardFallback)) + `,
             "timeout": 5,
             "onFailure": "block"
           }
@@ -142,7 +142,7 @@ func TestGuardIsClaudeCodeProjects(t *testing.T) {
 		}
 	}
 	snip := guardOf(t, "claude-code").Snippet(Entry{Command: "/opt/star fix/aries", Deny: []string{"Bash(gh api *)"}})
-	for _, want := range []string{`"command": "'/opt/star fix/aries' guard --hook || if `, `"Bash(gh api *)"`, `"PreToolUse"`} {
+	for _, want := range []string{`"command": "out=$('/opt/star fix/aries' guard --hook) && case `, `2>/dev/null`, `"Bash(gh api *)"`, `"PreToolUse"`} {
 		if !strings.Contains(snip, want) {
 			t.Errorf("snippet lacks %s:\n%s", want, snip)
 		}
@@ -209,11 +209,13 @@ func claudeDecides(exit int, stdout string, timedOut bool, onFailure string) str
 }
 
 // The guard's hook fails closed (ar-fpg7aoum) in a repository that uses
-// the guard, one with .aries/guard.yaml or .aries.yaml in Claude Code's
-// project directory: an aries that is missing, fails, prints what is
-// not JSON or passes the timeout refuses the call. In a repository with
-// neither it fails open where aries cannot run, with a line for the
-// person: such a project has no policy for the guard to apply.
+// the guard, one with .aries/guard.yaml or .aries.yaml at Claude Code's
+// project directory, at the top of the repository the hook runs in, or
+// at its main worktree's: an aries that is missing, fails (whatever it
+// printed first), prints what is not JSON or passes the timeout refuses
+// the call. In a repository with neither it fails open where aries
+// cannot run, with a line for the person: such a project has no policy
+// for the guard to apply.
 func TestGuardHookFailsClosed(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -238,87 +240,203 @@ func TestGuardHookFailsClosed(t *testing.T) {
 		timedOut bool
 		// open is the decision where the repository does not use the
 		// guard.
-		closed, open string
+		closed, open     string
+		caught, fellBack bool
 	}
+	allow := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"yes"}}`
+	// caught marks a run whose decision must hold with no onFailure at
+	// all, so it does not rest on Claude Code's reading of a failed hook;
+	// the others are failures only onFailure can catch. fellBack marks a
+	// run where aries failed and the fallback printed instead.
 	failures := []failure{
-		{name: "not on PATH", closed: "deny", open: ""},
-		{name: "predates guard", closed: "deny", open: "",
+		{name: "not on PATH", closed: "deny", open: "", caught: true, fellBack: true},
+		{name: "predates guard", closed: "deny", open: "", caught: true, fellBack: true,
 			script: `echo 'aries: unknown command "guard"' >&2; echo 'fix: run ` + "`aries help`" + ` for the commands' >&2; exit 2`},
-		{name: "crashes", closed: "deny", open: "", script: `echo 'panic: runtime error' >&2; exit 2`},
-		{name: "exits 1", closed: "deny", open: "", script: `exit 1`},
-		{name: "malformed output", closed: "block", open: "block", script: `echo '{"hookSpecificOutput":'`},
+		{name: "crashes", closed: "deny", open: "", caught: true, fellBack: true, script: `echo 'panic: runtime error' >&2; exit 2`},
+		{name: "exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `exit 1`},
+		{name: "denies, then exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `printf '%s\n' '` + deny + `'; exit 1`},
+		{name: "allows, then exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `printf '%s\n' '` + allow + `'; exit 1`},
+		{name: "prints what is not JSON", closed: "deny", open: "", caught: true, fellBack: true, script: `echo 'panic: runtime error'`},
+		{name: "malformed JSON", closed: "block", open: "block", script: `echo '{"hookSpecificOutput":'`},
 		{name: "times out", closed: "block", open: "block", timedOut: true, script: `exit 0`},
-		{name: "denies", closed: "deny", open: "deny", script: `printf '%s\n' '` + deny + `'`},
-		{name: "no decision", closed: "", open: "", script: `exit 0`},
+		{name: "denies", closed: "deny", open: "deny", caught: true, script: `printf '%s\n' '` + deny + `'`},
+		{name: "allows", closed: "allow", open: "allow", caught: true, script: `printf '%s\n' '` + allow + `'`},
+		{name: "no decision", closed: "", open: "", caught: true, script: `exit 0`},
 	}
-	for _, repo := range []struct {
-		name, file string
-	}{
-		{"policy file", ".aries/guard.yaml"},
-		{"aries project", ".aries.yaml"},
-		{"neither", ""},
-	} {
+	// Each layout is a repository, and where the hook runs in it. Claude
+	// Code sets CLAUDE_PROJECT_DIR for a hook; without it, the hook finds
+	// the repository's top, and a linked worktree's main worktree, by git.
+	type layout struct {
+		name string
+		// file is the one that marks the repository as using the guard,
+		// at its top; "" for none.
+		file string
+		// projectDir sets CLAUDE_PROJECT_DIR; else the hook runs in a
+		// subdirectory of the repository, or in a linked worktree of it.
+		projectDir, worktree bool
+		closed               bool
+	}
+	layouts := []layout{
+		{name: "policy file", file: ".aries/guard.yaml", projectDir: true, closed: true},
+		{name: "aries project", file: ".aries.yaml", projectDir: true, closed: true},
+		{name: "neither", projectDir: true},
+		{name: "policy file, subdirectory", file: ".aries/guard.yaml", closed: true},
+		{name: "aries project, subdirectory", file: ".aries.yaml", closed: true},
+		{name: "aries project, worktree", file: ".aries.yaml", worktree: true, closed: true},
+		{name: "neither, subdirectory"},
+	}
+	for _, l := range layouts {
 		for _, tc := range failures {
-			t.Run(repo.name+"/"+tc.name, func(t *testing.T) {
+			t.Run(l.name+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
-				project := t.TempDir()
-				if repo.file != "" {
-					if err := os.MkdirAll(filepath.Dir(filepath.Join(project, repo.file)), 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(project, repo.file), []byte("version: 1\n"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				bin := t.TempDir()
-				if tc.script != "" {
-					if err := os.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil { //nolint:gosec // a stand-in the test runs
-						t.Fatal(err)
-					}
-				}
-				cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", command) //nolint:gosec // the command setup writes, run as Claude Code runs it
-				cmd.Env = []string{"PATH=" + bin, "CLAUDE_PROJECT_DIR=" + project}
-				cmd.Dir = t.TempDir() // Claude Code's project directory, not the hook's, says which repository it is
-				cmd.Stdin = strings.NewReader(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`)
-				var stdout, stderr strings.Builder
-				cmd.Stdout, cmd.Stderr = &stdout, &stderr
-				exit := 0
-				if err := cmd.Run(); err != nil {
-					ee, ok := err.(*exec.ExitError) //nolint:errorlint // Run returns it unwrapped
-					if !ok {
-						t.Fatalf("sh -c %q: %v", command, err)
-					}
-					exit = ee.ExitCode()
-				}
+				r := hookRepo(t, l.file, l.projectDir, l.worktree)
+				exit, stdout, stderr := r.run(t, command, tc.script, "Bash")
 				want := tc.open
-				if repo.file != "" {
+				if l.closed {
 					want = tc.closed
 				}
-				if got := claudeDecides(exit, stdout.String(), tc.timedOut, onFailure); got != want {
-					t.Errorf("sh -c %q exited %d, printed %q: Claude Code would %q; want %q\nstderr: %s", command, exit, stdout.String(), got, want, stderr.String())
+				failure := onFailure
+				if tc.caught {
+					failure = "continue"
 				}
-				if tc.script != "" && !strings.Contains(tc.script, "exit 2") && !strings.Contains(tc.script, "exit 1") {
-					return // aries ran: its own output is all there is
+				if got := claudeDecides(exit, stdout, tc.timedOut, failure); got != want {
+					t.Errorf("sh -c %q exited %d, printed %q: with onFailure %q Claude Code would %q; want %q\nstderr: %s",
+						command, exit, stdout, failure, got, want, stderr)
 				}
-				var out struct {
-					Specific struct {
-						Reason string `json:"permissionDecisionReason"`
-					} `json:"hookSpecificOutput"`
-					SystemMessage string `json:"systemMessage"`
-				}
-				if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
-					t.Fatalf("sh -c %q printed %q: %v; want one JSON object", command, stdout.String(), err)
-				}
-				msg := out.SystemMessage
-				if !strings.Contains(msg, "aries guard did not run") || !strings.Contains(msg, "fix: ") || strings.Contains(msg, "\n") {
-					t.Errorf("system message %q; want one line saying the guard did not run, with a fix", msg)
-				}
-				if r := out.Specific.Reason; repo.file != "" && (!strings.Contains(r, "fix: ") || !strings.Contains(r, "aries setup claude-code")) {
-					t.Errorf("reason %q; want a fix naming aries setup claude-code", r)
+				if tc.fellBack {
+					checkFallback(t, stdout, l.closed)
 				}
 			})
 		}
 	}
+
+	// The shell cannot tell the tool that called it, so a guard repository
+	// refuses the file tools too when aries does not run.
+	for _, tool := range []string{"Edit", "Write", "NotebookEdit"} {
+		t.Run("policy file/not on PATH/"+tool, func(t *testing.T) {
+			t.Parallel()
+			r := hookRepo(t, ".aries/guard.yaml", true, false)
+			exit, stdout, _ := r.run(t, command, "", tool)
+			if got := claudeDecides(exit, stdout, false, "continue"); got != "deny" {
+				t.Errorf("%s with no aries: %q; want deny", tool, got)
+			}
+			checkFallback(t, stdout, true)
+		})
+	}
+}
+
+// checkFallback checks what the fallback printed: one JSON object with a
+// one-line message for the person, and, where it refuses, a reason with
+// the fix.
+func checkFallback(t *testing.T, stdout string, closed bool) {
+	t.Helper()
+	var out struct {
+		Specific struct {
+			Reason string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+		SystemMessage string `json:"systemMessage"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("the fallback printed %q: %v; want one JSON object", stdout, err)
+	}
+	msg := out.SystemMessage
+	if !strings.Contains(msg, "aries guard did not run") || !strings.Contains(msg, "fix: ") || strings.Contains(msg, "\n") {
+		t.Errorf("system message %q; want one line saying the guard did not run, with a fix", msg)
+	}
+	if r := out.Specific.Reason; closed && (!strings.Contains(r, "fix: ") || !strings.Contains(r, "aries setup claude-code")) {
+		t.Errorf("reason %q; want a fix naming aries setup claude-code", r)
+	}
+}
+
+// hookEnv is where a test runs the guard's hook command: a repository,
+// the directory the hook runs in, and Claude Code's project directory,
+// if set.
+type hookEnv struct {
+	dir, projectDir string
+	// git is the directory holding a link to git, put on the hook's PATH
+	// beside the stand-in aries.
+	git string
+}
+
+// gitOf runs git with no configuration of the developer's.
+func gitOf(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=alice@example.com"}, args...)...) //nolint:gosec // the test's own repository
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// hookRepo makes a git repository with file at its top ("" for none),
+// left untracked, and returns where the hook runs: with projectDir, in
+// a directory outside it, with CLAUDE_PROJECT_DIR naming it; else in a
+// subdirectory of it, or in a linked worktree of it.
+func hookRepo(t *testing.T, file string, projectDir, worktree bool) hookEnv {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("needs git")
+	}
+	top := t.TempDir()
+	gitOf(t, top, "init", "-q")
+	if file != "" {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, file)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(top, file), []byte("version: 1\n"), 0o600); err != nil { //nolint:gosec // the test's own repository
+			t.Fatal(err)
+		}
+	}
+	links := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(links, "git")); err != nil {
+		t.Fatal(err)
+	}
+	e := hookEnv{git: links}
+	switch {
+	case projectDir:
+		e.dir, e.projectDir = t.TempDir(), top
+	case worktree:
+		gitOf(t, top, "commit", "-q", "--allow-empty", "-m", "first")
+		e.dir = filepath.Join(t.TempDir(), "wt")
+		gitOf(t, top, "worktree", "add", "-q", e.dir)
+	default:
+		e.dir = filepath.Join(top, "internal", "x")
+		if err := os.MkdirAll(e.dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return e
+}
+
+// run runs command as Claude Code runs a hook, with script as the aries
+// on PATH ("" for none) and a call of tool on stdin.
+func (e hookEnv) run(t *testing.T, command, script, tool string) (exit int, stdout, stderr string) {
+	t.Helper()
+	bin := t.TempDir()
+	if script != "" {
+		if err := os.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a stand-in the test runs
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", command) //nolint:gosec // the command setup writes, run as Claude Code runs it
+	cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + e.git, "HOME=" + t.TempDir(),
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	if e.projectDir != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_PROJECT_DIR="+e.projectDir)
+	}
+	cmd.Dir = e.dir
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"PreToolUse","tool_name":"` + tool + `","tool_input":{}}`)
+	var out, errb strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError) //nolint:errorlint // Run returns it unwrapped
+		if !ok {
+			t.Fatalf("sh -c %q: %v", command, err)
+		}
+		exit = ee.ExitCode()
+	}
+	return exit, out.String(), errb.String()
 }
 
 // An install from before the hook's fallback, or with another wording of
@@ -345,6 +463,10 @@ func TestGuardHookUpgrade(t *testing.T) {
 		{name: "fails open", in: hook(`aries guard --hook || echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Claude Code still apply. fix: install or upgrade aries (aries upgrade)"}'`,
 			`, "onFailure": "continue"`), onFailure: "block"},
 		{name: "a fallback that fails closed, another wording", in: hook(`aries guard --hook || if [ -f .aries.yaml ]; then echo '{"x":1}'; else echo '{"y":2}'; fi`,
+			`, "onFailure": "continue"`), onFailure: "block"},
+		{name: "the first form that fails closed", in: hook(`aries guard --hook || if [ -f "${CLAUDE_PROJECT_DIR:-.}/.aries/guard.yaml" ] || [ -f "${CLAUDE_PROJECT_DIR:-.}/.aries.yaml" ]; then echo '{"a":1}'; else echo '{"b":2}'; fi`,
+			`, "onFailure": "block"`), onFailure: "block"},
+		{name: "a captured hook of the person's", in: hook(`out=$(aries guard --hook) && case "$out" in *) printf '%s\n' "$out";; esac || { echo mine; }`,
 			`, "onFailure": "continue"`), onFailure: "block"},
 	}
 	for _, tc := range tests {

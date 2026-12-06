@@ -234,14 +234,33 @@ func TestHookFails(t *testing.T) {
 	}
 }
 
-// Outside a git repository the hook prints nothing.
+// Outside a git repository the hook prints nothing, unless Claude Code's
+// project directory is a repository that uses the guard: then a call
+// from outside it still gets the built-in denies, and nothing else.
 func TestHookOutsideRepository(t *testing.T) {
 	t.Parallel()
 	h := newHookEnv(t)
-	in := h.input("s", "Bash", map[string]any{"command": "gh pr merge 1"})
-	in["cwd"] = t.TempDir()
-	if doc := h.run(t, in); doc != nil {
-		t.Errorf("outside a repository: %v", doc)
+	h.snapshot(t, "s", Desktop, h.policy, true)
+	call := func(cmd string) map[string]any {
+		in := h.input("s", "Bash", map[string]any{"command": cmd})
+		in["cwd"] = t.TempDir()
+		return h.run(t, in)
+	}
+	if doc := call("gh pr merge 1 -R owner/repo"); doc != nil {
+		t.Errorf("outside a repository, no project directory: %v", doc)
+	}
+	h.env[EnvProjectDir] = h.top
+	if doc := call("gh pr merge 1 -R owner/repo"); doc != nil {
+		t.Errorf("outside a repository, project not using the guard: %v", doc)
+	}
+	h.project = true
+	if a, _ := decision(call("gh pr merge 1 -R owner/repo")); a != "deny" {
+		t.Errorf("gh pr merge outside a guard project's repository: %q; want deny", a)
+	}
+	for _, cmd := range []string{"ls", "go test ./...", "eval x"} {
+		if doc := call(cmd); doc != nil {
+			t.Errorf("%q outside a guard project's repository: %v; want no decision", cmd, doc)
+		}
 	}
 }
 

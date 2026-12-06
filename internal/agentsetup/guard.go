@@ -17,34 +17,40 @@ import (
 
 // guardHook is the guard's PreToolUse hook: its matcher and timeout, in
 // seconds, are the design's (§3, §11). It fails closed (§14,
-// ar-fpg7aoum): an aries that is missing or exits other than 0 (one
-// that predates `guard` exits 2, which Claude Code reads as a block
-// with aries's usage as the reason) runs guardFallback instead, which
-// refuses the call where the repository uses the guard, and
-// onFailure "block" refuses it where the hook fails all the same: output
-// that is not JSON, a timeout, or, on Windows without Git Bash, a
-// command PowerShell cannot parse. Claude Code's own deny rules are no
-// check of a shell command alone: a wrapper hides a command from them
-// (internal/guard/coarse.go). A headless run fails closed through the
-// dispatcher's own hook as well.
+// ar-fpg7aoum). aries's output is kept (capture) and printed only when
+// aries exits 0 and it is empty or starts with `{`; otherwise, an aries
+// that is missing, exits other than 0 whatever it printed first (one
+// that predates `guard` exits 2), or prints what is not JSON, runs
+// guardFallback instead, which refuses the call where the repository
+// uses the guard. onFailure "block" refuses it where the hook fails all
+// the same: JSON that does not parse, a timeout, or, on Windows without
+// Git Bash, a command PowerShell cannot parse. Claude Code's own deny
+// rules are no check of a shell command alone: a wrapper hides a
+// command from them (internal/guard/coarse.go). A headless run fails
+// closed through the dispatcher's own hook as well.
 var guardHook = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|Edit|Write|NotebookEdit"}, timeout: 5,
-	fallback: guardFallback, onFailure: "block", ownOnFailure: true}
+	capture: true, fallback: guardFallback, onFailure: "block", ownOnFailure: true}
 
 // guardFallback is what the hook runs when aries does not: in a
-// repository that uses the guard, one whose Claude Code project
-// directory holds .aries/guard.yaml or .aries.yaml, a denial with the
-// fix, and a line for the person; in one that does not, the line alone,
-// which decides nothing, so a project with no policy is not shut out by
-// an aries it does not use. The guard draws the same line when it runs
-// and cannot read its policy (guard.Hook.UsesGuard). It holds no single
-// quote, so that each echo's text stays one word in single quotes for
-// the shell.
-const guardFallback = `if [ -f "${CLAUDE_PROJECT_DIR:-.}/.aries/guard.yaml" ] || [ -f "${CLAUDE_PROJECT_DIR:-.}/.aries.yaml" ]; ` +
-	`then echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",` +
+// repository that uses the guard, a denial with the fix and a line for
+// the person; in one that does not, the line alone, which decides
+// nothing, so a project with no policy is not shut out by an aries it
+// does not use. A repository uses the guard when .aries/guard.yaml or
+// .aries.yaml is in Claude Code's project directory (or the hook's
+// directory, without one), at the top of the repository the hook runs
+// in, or at its main worktree's, as git finds them; git that is missing
+// or too old for --path-format finds none. The guard draws the same
+// line when it runs and cannot read its policy (guard.Hook.UsesGuard).
+// It holds no single quote, so that each echo's text stays one word in
+// single quotes for the shell.
+const guardFallback = `{ u=; for d in "${CLAUDE_PROJECT_DIR:-.}" "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
+	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
+	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
+	`if [ -n "$u" ]; then echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",` +
 	`"permissionDecisionReason":"aries guard did not run: the aries on PATH is missing, failed, or predates guard, and this repository uses the guard, so nothing runs. ` +
 	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup claude-code --write"},` +
 	`"systemMessage":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup claude-code --write"}'; ` +
-	`else echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Claude Code still apply. fix: install or upgrade aries (aries upgrade)"}'; fi`
+	`else echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Claude Code still apply. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
 
 // retiredDeny are rules an earlier aries wrote that the coarse copy no
 // longer holds, and that would deny what the guard now allows: Claude

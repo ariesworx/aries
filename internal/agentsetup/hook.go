@@ -34,7 +34,10 @@ import (
 // naming aries or the program setup was given, then the hook's verb (prime,
 // usage or guard) and --hook, with or without =AGENT, and for a style
 // with a fallback, with or without ` || echo '…'`, or ` || if …; then
-// echo '…'; else echo '…'; fi`, after it. Any other
+// echo '…'; else echo '…'; fi`, after it; and for a captured style
+// (hookStyle.capture), `out=$(PROGRAM VERB --hook) && case "$out" in …
+// esac`, with or without ` || { …; }` after it, whatever the braces
+// hold, a person's own included. Any other
 // hook, a person's compound command that ends in `aries prime --hook`
 // included, is left alone.
 
@@ -62,17 +65,20 @@ type hookStyle struct {
 	version int
 	// own: the file is Aries's alone, deleted when Remove empties it.
 	own bool
-	// fallback, when set, is an echo the command runs after `||`, when
+	// fallback, when set, is what the command runs after `||`, when
 	// aries exits other than 0: what the harness reads instead of
 	// aries's exit code.
 	fallback string
+	// capture keeps aries's output and prints it only when aries exits 0
+	// and it is empty or starts with `{` (captureCmd); otherwise the
+	// fallback runs, and nothing aries printed reaches the harness.
+	capture bool
 	// onFailure is written as Claude Code's "onFailure" in a new hook,
 	// and in one of Aries's that has none; "" writes none.
 	onFailure string
-	// ownOnFailure: onFailure is setup's, not the person's: it replaces
-	// another value, and a hook with another is not registered. The
-	// guard's is, so that a hook that failed open is made to fail
-	// closed.
+	// ownOnFailure: onFailure is setup's, not the person's: Apply
+	// replaces another value, and Registered is false for a hook of
+	// Aries's (ours) that has another, so --check reports it.
 	ownOnFailure bool
 }
 
@@ -121,7 +127,17 @@ var (
 	// hookCmd splits a hook's command into its program, one word as
 	// shellQuote writes it, its verb, and any fallback after it.
 	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
+	// hookCaptureCmd splits a captured hook's command (captureCmd) into
+	// its program and verb; any fallback in braces may follow.
+	hookCaptureCmd = lazyregexp.New(`^out=\$\(([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?\) && case "\$out" in .* esac( \|\| \{ .*; \})?$`)
 )
+
+// captureCmd is a captured hook's command for cmd: aries's output is
+// printed only when it exits 0 and the output is empty or starts with
+// `{`; else the command fails, and the fallback after it runs.
+func captureCmd(cmd string) string {
+	return `out=$(` + cmd + `) && case "$out" in ""|"{"*) printf '%s\n' "$out";; *) false;; esac`
+}
 
 // shellQuote quotes s for the POSIX shell the harness runs hooks with.
 func shellQuote(s string) string {
@@ -145,6 +161,9 @@ func (s hookStyle) command(e Entry, harness string) string {
 	cmd := shellQuote(e.Command) + " " + s.verb + " --hook"
 	if harness != "claude-code" {
 		cmd += "=" + harness
+	}
+	if s.capture {
+		cmd = captureCmd(cmd)
 	}
 	if s.fallback != "" {
 		cmd += " || " + s.fallback
@@ -227,6 +246,9 @@ func (s hookStyle) ours(h object, e Entry, harness string) bool {
 		return true
 	}
 	m := hookCmd.FindStringSubmatch(cmd)
+	if m == nil && s.capture {
+		m = hookCaptureCmd.FindStringSubmatch(cmd)
+	}
 	return m != nil && m[2] == s.verb && (m[3] == "" || s.fallback != "") &&
 		(program(m[1]) == "aries" || program(m[1]) == program(e.Command))
 }
