@@ -36,9 +36,6 @@ type Exec struct {
 	Environ []string
 	// Session is the dispatcher's own session, for what it reads.
 	Session string
-	// RunsLock is the run-slot lock whose holders Slots counts: its
-	// principal's (RunsLock).
-	RunsLock string
 }
 
 // errorDoc is a refusal as `aries --json` prints it.
@@ -173,9 +170,9 @@ func (e *Exec) Paused(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-// Slots counts who holds its principal's run-slot lock, e.RunsLock.
-func (e *Exec) Slots(ctx context.Context) (int, error) {
-	return e.holders(ctx, e.RunsLock)
+// Slots counts who holds lock, its principal's run-slot lock.
+func (e *Exec) Slots(ctx context.Context, lock string) (int, error) {
+	return e.holders(ctx, lock)
 }
 
 // holders counts who holds lock name.

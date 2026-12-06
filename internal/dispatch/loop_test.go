@@ -166,7 +166,8 @@ func TestRunEnvCarriesPostgres(t *testing.T) {
 }
 
 // A run is launched under its principal's run-slot lock, at the
-// configured capacity, and a dispatcher given none starts nothing.
+// configured capacity, and a dispatcher given none panics before it
+// claims anything.
 func TestRunTakesItsPrincipalsLock(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -189,9 +190,19 @@ func TestRunTakesItsPrincipalsLock(t *testing.T) {
 	w2.tracker.add("ar-1", "feature", "model:opus")
 	d2, l2 := w2.dispatcher(DefaultConfig())
 	d2.RunsLock = ""
-	_ = d2.Wake(t.Context(), WakeStart)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("Wake with no run-slot lock did not panic")
+			}
+		}()
+		_ = d2.Wake(t.Context(), WakeStart)
+	}()
 	if got := l2.sessions(); len(got) != 0 {
 		t.Errorf("a dispatcher with no run-slot lock launched %d runs", len(got))
+	}
+	if calls := w2.calls.all(); len(calls) != 0 {
+		t.Errorf("a dispatcher with no run-slot lock claimed or made something: %v", calls)
 	}
 }
 
@@ -503,7 +514,7 @@ func TestLockRefusedReleases(t *testing.T) {
 // dispatcher's launch would.
 type freeSlots struct{ *fakeTracker }
 
-func (freeSlots) Slots(context.Context) (int, error) { return 0, nil }
+func (freeSlots) Slots(context.Context, string) (int, error) { return 0, nil }
 
 // Past the day's cap the dispatcher starts nothing, says so once, and
 // lets running runs end (design §6).

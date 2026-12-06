@@ -32,8 +32,8 @@ type Tracker interface {
 	// Comment posts body as a comment on id, from the dispatcher's own
 	// session.
 	Comment(ctx context.Context, id, body string) error
-	// Slots is how many hold the principal's run-slot lock now.
-	Slots(ctx context.Context) (int, error)
+	// Slots is how many hold lock, the principal's run-slot lock, now.
+	Slots(ctx context.Context, lock string) (int, error)
 	// Watch calls wake with a source (WakeInbox, WakeEvent, WakeResync)
 	// for each inbox item and issue event the server pushes, until ctx
 	// ends or the watch does.

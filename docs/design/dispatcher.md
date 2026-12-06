@@ -132,16 +132,31 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
 - **The name** is `dispatch/runs/` and the principal `aries whoami`
   names (`RunsLock`, `internal/dispatch/config.go`). A lock's name is at
   most 59 bytes and a principal's 64, so a principal longer than 45
-  bytes keeps its first 36, a dash and the first 8 hex digits of its
+  bytes keeps its first 36, a slash and the first 8 hex digits of its
   SHA-256: two long principals with one beginning still get locks of
-  their own. `dispatch run` asks `aries whoami` at start, through the
+  their own, and the slash, which a principal's name never holds, keeps
+  a shortened name from being a real principal's. `dispatch run` asks `aries whoami` at start, through the
   binary as it asks everything else, says on standard error which lock
   its runs take slots of, and keeps it in the state file, where `dispatch
-  status` shows it as `run slots:` while it runs.
+  status` shows it as `run slots:` while it runs. `dispatch slot` prints
+  it with no dispatcher running, for a session started by hand (a
+  Desktop session, a cloud worker), which takes a slot with `aries lock
+  acquire dispatch/runs/PRINCIPAL --capacity 4 --for 4h` and releases it
+  at its handoff. The dispatcher holds the name in one place,
+  `Dispatcher.RunsLock`, and panics at its first wake without one, before
+  it claims anything (rule 15).
 - **The capacity** is still `--capacity N`, default 4, now per
   principal: all of one principal's dispatchers, Desktop sessions and
-  cloud workers share its 4, and no other principal's runs take one.
+  cloud workers share its 4. No other principal's runs take one by
+  convention only: a lock's name carries no access check, so any
+  principal of the project can take a slot of `dispatch/runs/bob`.
   The slots rule and the hold say "its principal's run lock".
+- **Upgrading with runs alive:** runs a dispatcher adopts from a state
+  file written before this hold the old shared `dispatch/runs`, which the
+  new count does not read, so a dispatcher restarted across the upgrade
+  may start up to 4 more beside them until they end. Drain it first
+  (`aries dispatch stop`, then let its runs end); the shared lock is not
+  counted.
 - **Not per principal:** `dispatch/pause` still stops every dispatcher
   of the project (the kill switch, §12), and `pgtest/HOST` still bounds
   one machine's test suites.

@@ -267,6 +267,50 @@ case "$1 $2" in
 esac
 `
 
+// dispatch slot names the caller's run-slot lock with no dispatcher
+// running, through whoami in the caller's own session, and takes nothing.
+func TestDispatchSlot(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	e := newDispatchEnv(t)
+	e.aries = filepath.Join(t.TempDir(), "aries")
+	if err := os.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil { //nolint:gosec // a script the test runs
+		t.Fatal(err)
+	}
+	record := filepath.Join(t.TempDir(), "record")
+	e.environ = []string{"PATH=" + os.Getenv("PATH"), "RECORD=" + record, "ARIES_SESSION=desk-1"}
+	code, out, errb := e.run(t, "dispatch", "slot")
+	if code != ExitOK || out != "dispatch/runs/alice\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+	if want := "`aries lock acquire dispatch/runs/alice --capacity 4 --for 4h`"; !strings.Contains(errb, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, errb)
+	}
+	code, out, _ = e.run(t, "--json", "dispatch", "slot")
+	var doc struct {
+		Principal, Lock string
+		Capacity        int
+	}
+	if err := json.Unmarshal([]byte(out), &doc); code != ExitOK || err != nil || doc != (struct {
+		Principal, Lock string
+		Capacity        int
+	}{"alice", "dispatch/runs/alice", 4}) {
+		t.Errorf("--json: exit %d, %v, %+v\n%s", code, err, doc, out)
+	}
+	b, err := os.ReadFile(record) //nolint:gosec // the stand-in's record, in the test's directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(b)); got != "whoami\nwhoami" {
+		t.Errorf("dispatch slot ran aries %q; want whoami alone", got)
+	}
+	if code, _, _ := e.run(t, "dispatch", "slot", "extra"); code != ExitUsage {
+		t.Errorf("dispatch slot extra: exit %d", code)
+	}
+}
+
 // A dry run, end to end through aries's wiring: it reads ready, each
 // issue, the cost, the pause lock and the slots, says what it would
 // start and skip and why, and claims, makes, writes and starts nothing,

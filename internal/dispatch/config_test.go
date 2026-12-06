@@ -27,8 +27,8 @@ func TestRunsLock(t *testing.T) {
 		{"short", "alice", "dispatch/runs/alice", true},
 		{"dots, dashes and digits", "bob-cloud.worker_2", "dispatch/runs/bob-cloud.worker_2", true},
 		{"exactly fits", fits, RunsLockPrefix + fits, true},
-		{"one too long", fits + "c", RunsLockPrefix + (fits + "c")[:36] + "-" + shortHash(fits+"c"), true},
-		{"longest principal", longest, RunsLockPrefix + longest[:36] + "-" + shortHash(longest), true},
+		{"one too long", fits + "c", RunsLockPrefix + (fits + "c")[:36] + "/" + shortHash(fits+"c"), true},
+		{"longest principal", longest, RunsLockPrefix + longest[:36] + "/" + shortHash(longest), true},
 		{"empty", "", "", false},
 		{"upper case", "Alice", "", false},
 		{"slash", "alice/bob", "", false},
@@ -70,5 +70,28 @@ func TestRunsLockLongPrincipalsDiffer(t *testing.T) {
 	}
 	if a == b {
 		t.Errorf("RunsLock gave two principals one lock, %q", a)
+	}
+}
+
+// A shortened name is no principal's own: a principal named as the
+// shortened part would be, 36 bytes, a dash and the hash, is short
+// enough to keep its name whole, and so gets another lock.
+func TestRunsLockShortenedIsNoPrincipals(t *testing.T) {
+	t.Parallel()
+	long := "a" + strings.Repeat("y", 60)
+	short, err := RunsLock(long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookalike := long[:36] + "-" + shortHash(long)
+	other, err := RunsLock(lookalike)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if short == other {
+		t.Errorf("RunsLock(%q) and RunsLock(%q) are both %q", long, lookalike, short)
+	}
+	if !strings.Contains(strings.TrimPrefix(short, RunsLockPrefix), "/") {
+		t.Errorf("RunsLock(%q) = %q: its hash is not set apart by a slash", long, short)
 	}
 }

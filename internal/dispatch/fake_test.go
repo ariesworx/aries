@@ -253,7 +253,7 @@ func (f *fakeTracker) setPaused(p bool) {
 	f.paused = p
 }
 
-func (f *fakeTracker) Slots(context.Context) (int, error) {
+func (f *fakeTracker) Slots(context.Context, string) (int, error) {
 	f.lockReads.Add(1)
 	return f.slots.count(), nil
 }

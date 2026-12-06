@@ -96,10 +96,12 @@ const hashLen = 8
 
 // RunsLock is the name of principal's run-slot lock: dispatch/runs/ and
 // the principal, as whoami reports it. A principal too long for that to
-// fit a lock's name keeps as much of itself as leaves room for a dash
+// fit a lock's name keeps as much of itself as leaves room for a slash
 // and the first 8 hex digits of its SHA-256, so that two long principals
-// with one beginning still get locks of their own. A principal the store
-// would not take is refused.
+// with one beginning still get locks of their own. The slash, which a
+// lock's name may hold and a principal's never does, keeps a shortened
+// name from being any principal's own. A principal the store would not
+// take is refused.
 func RunsLock(principal string) (string, error) {
 	if !validPrincipal(principal) {
 		return "", fmt.Errorf("dispatch: %q is not a principal's name: a lowercase letter, then up to %d of lowercase letters, digits and . _ -",
@@ -109,7 +111,7 @@ func RunsLock(principal string) (string, error) {
 		return RunsLockPrefix + principal, nil
 	}
 	keep := maxLockName - len(RunsLockPrefix) - 1 - hashLen
-	return RunsLockPrefix + principal[:keep] + "-" + shortHash(principal), nil
+	return RunsLockPrefix + principal[:keep] + "/" + shortHash(principal), nil
 }
 
 // shortHash is the first hashLen hex digits of s's SHA-256.

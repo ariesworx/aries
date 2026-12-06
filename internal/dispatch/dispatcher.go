@@ -87,6 +87,12 @@ type interrupt struct {
 }
 
 func (d *Dispatcher) init() {
+	if d.RunsLock == "" {
+		// A programming error the tests catch: the command always sets
+		// it, and a dispatcher without one would claim issues and make
+		// worktrees for runs it cannot launch (rule 15).
+		panic("dispatch: a Dispatcher needs RunsLock, its principal's run-slot lock")
+	}
 	if d.procs == nil {
 		d.procs = map[string]Process{}
 		d.interrupts = map[string]*interrupt{}
@@ -245,7 +251,7 @@ func (d *Dispatcher) inputs(ctx context.Context, in Inputs, now time.Time) (Inpu
 	if err != nil {
 		return in, err
 	}
-	held, err := d.Tracker.Slots(ctx)
+	held, err := d.Tracker.Slots(ctx, d.RunsLock)
 	if err != nil {
 		return in, err
 	}
@@ -397,10 +403,6 @@ func (d *Dispatcher) postgres(id string) string {
 // lock, in session, in dir on branch, with text as its brief; resume
 // resumes the session instead of starting it.
 func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch, text string, resume bool) (Process, error) {
-	if d.RunsLock == "" {
-		// A programming error the tests catch: the command sets it.
-		return nil, errors.New("the dispatcher has no run-slot lock")
-	}
 	pg := ""
 	if d.FindPostgres != nil {
 		pg = d.FindPostgres()
@@ -875,7 +877,7 @@ func (d *Dispatcher) lockFreed(ctx context.Context) bool {
 	if err != nil || paused {
 		return false
 	}
-	held, err := d.Tracker.Slots(ctx)
+	held, err := d.Tracker.Slots(ctx, d.RunsLock)
 	return err == nil && held < d.Cfg.Capacity
 }
 

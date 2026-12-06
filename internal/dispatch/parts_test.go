@@ -82,8 +82,7 @@ func TestExec(t *testing.T) {
 			`{"name":"dispatch/runs/alice.cloud","capacity":4,"holders":[{"by":"alice.cloud","session":"c"}]}]}`,
 		replyPrefix+"WHOAMI="+`{"principal":"alice","project":"0f6e5c1a-1111-4222-8333-444455556666","session":"dispatch-1"}`,
 	)
-	e := &Exec{Aries: testBinary(t), Dir: t.TempDir(), Environ: append(env, "ARIES_SESSION=outer"), Session: "dispatch-1",
-		RunsLock: "dispatch/runs/alice"}
+	e := &Exec{Aries: testBinary(t), Dir: t.TempDir(), Environ: append(env, "ARIES_SESSION=outer"), Session: "dispatch-1"}
 	ctx := t.Context()
 
 	if p, err := e.Principal(ctx); err != nil || p != "alice" {
@@ -103,7 +102,7 @@ func TestExec(t *testing.T) {
 	if n, err := e.OpusOutput(ctx, time.Date(2026, 10, 20, 15, 4, 5, 0, time.UTC)); err != nil || n != 1020 {
 		t.Errorf("OpusOutput = %d, %v; want 1020", n, err)
 	}
-	if n, err := e.Slots(ctx); err != nil || n != 2 {
+	if n, err := e.Slots(ctx, "dispatch/runs/alice"); err != nil || n != 2 {
 		t.Errorf("Slots = %d, %v; want 2", n, err)
 	}
 	if err := e.Handoff(ctx, "ar-1", "run-1", "why it ended", true); err != nil {
