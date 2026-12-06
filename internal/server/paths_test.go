@@ -14,7 +14,7 @@ import (
 // session's work touched, ready ranks down and marks an issue that
 // overlaps them for another principal, and show lists the issue's files
 // and who holds the overlapping work.
-func TestDispatchPaths(t *testing.T) {
+func TestRoutePaths(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	p0, p3 := 0, 3
@@ -67,12 +67,12 @@ func TestDispatchPaths(t *testing.T) {
 
 // The path fields are optional: a client that sends none of them is
 // served by every op that takes them, and no paths are recorded.
-func TestDispatchWithoutPaths(t *testing.T) {
+func TestRouteWithoutPaths(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	raw := func(a store.Actor, op, args string) json.RawMessage {
 		t.Helper()
-		res, perr := s.Dispatch(t.Context(), a, op, json.RawMessage(args))
+		res, perr := s.Route(t.Context(), a, op, json.RawMessage(args))
 		if perr != nil {
 			t.Fatalf("%s %s: %v", op, args, perr)
 		}
@@ -96,7 +96,7 @@ func TestDispatchWithoutPaths(t *testing.T) {
 	}
 }
 
-func TestDispatchPathsRefused(t *testing.T) {
+func TestRoutePathsRefused(t *testing.T) {
 	t.Parallel()
 	s := newServerWith(t, Limits{Limits: store.Limits{Paths: 2}})
 	is := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "x"})

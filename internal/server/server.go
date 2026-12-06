@@ -1076,7 +1076,7 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 			if s.cfg.Control != nil {
 				sess.actor.Kind = s.principalKind(sess.actor.Principal)
 			}
-			res, perr = sess.proj.dispatch(withClientProto(rctx, sess.proto), sess.actor, f.Op, f.Args)
+			res, perr = sess.proj.route(withClientProto(rctx, sess.proto), sess.actor, f.Op, f.Args)
 		}
 		cancel()
 		if ok && controlWrites[f.Op] {

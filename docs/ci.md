@@ -332,7 +332,7 @@ What the job holds, and where each part is kept:
   manifests name that the file does not list fails, and so does a line
   for something no manifest names. Aries's tests also hold what each
   binary links, every workflow's Actions (pinned by commit, with a
-  version comment) and the tools the gate runs.
+  version comment) and the tools the gate script runs.
 - **A cooldown.** A version the branch takes was published at least 14
   days before (30 for a new major version), unless the pull request is
   labeled `security-fix`, which skips the wait and not the review.

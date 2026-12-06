@@ -10,7 +10,7 @@ import (
 
 // A create-type request sent twice with one key is applied once; the same
 // key on another request is refused, naming the key.
-func TestDispatchIdempotency(t *testing.T) {
+func TestRouteIdempotency(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	in := proto.CreateArgs{Title: "once", Idem: "cli-0001"}
@@ -51,7 +51,7 @@ func TestDispatchIdempotency(t *testing.T) {
 // Acceptance items come back from start and show, are set with accept or
 // finish, and hold close and finish until each is ticked or waived;
 // close's force overrides.
-func TestDispatchAcceptance(t *testing.T) {
+func TestRouteAcceptance(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	a := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work", Acceptance: "- one\n- [x] two\n- three"})
@@ -93,7 +93,7 @@ func TestDispatchAcceptance(t *testing.T) {
 }
 
 // create and show name up to three similar closed issues.
-func TestDispatchSimilar(t *testing.T) {
+func TestRouteSimilar(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	old := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "Login fails with expired token"})

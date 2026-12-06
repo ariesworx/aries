@@ -44,7 +44,7 @@ import (
 // The close reason of the closing pass and the reopen reason of a check
 // that failed after it.
 const (
-	ReasonLanded      = "landed"
+	ReasonLanded      = proto.ReasonLanded
 	ReasonCheckFailed = "check failed"
 )
 

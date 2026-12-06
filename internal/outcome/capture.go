@@ -106,17 +106,19 @@ func (c *Capture) Issue(ctx context.Context, id string) (Issue, error) {
 }
 
 // outcomes lists the issue's outcomes in time order: each close, landed
-// when the closing pass closed it or its landed check had passed, and
-// each change closed unmerged while the issue was open.
+// when it was a landing by proto.Landed (the closing pass closed it, or
+// its landed check had passed by then), and each change closed unmerged
+// while the issue was open.
 func outcomes(show proto.ShowResult, events []proto.Event, changes []Change) []outcomeAt {
 	var out []outcomeAt
+	passed := proto.LandedAt(show.Checks)
 	for i := range events {
 		e := &events[i]
 		if e.Op != "issue.close" {
 			continue
 		}
 		kind := Closed
-		if str(e.After, "close_reason") == "landed" || landedBy(show, e.At) {
+		if proto.Landed(str(e.After, "close_reason"), passed, e.At) {
 			kind = Landed
 		}
 		out = append(out, outcomeAt{kind: kind, at: e.At, close: e})
@@ -129,13 +131,6 @@ func outcomes(show proto.ShowResult, events []proto.Event, changes []Change) []o
 	}
 	slices.SortStableFunc(out, func(a, b outcomeAt) int { return a.at.Compare(b.at) })
 	return out
-}
-
-// landedBy says the issue's landed check had passed by t.
-func landedBy(show proto.ShowResult, t time.Time) bool {
-	return slices.ContainsFunc(show.Checks, func(g proto.Gate) bool {
-		return g.Check == "landed" && g.Outcome == "passed" && g.At != nil && !g.At.After(t)
-	})
 }
 
 // closedAt says the issue was closed at t, by its events.

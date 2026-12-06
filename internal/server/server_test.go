@@ -175,7 +175,7 @@ func call[R any](t *testing.T, s *Server, a store.Actor, op string, args any) (R
 		t.Fatal(err)
 	}
 	var out R
-	res, perr := s.Dispatch(t.Context(), a, op, raw)
+	res, perr := s.Route(t.Context(), a, op, raw)
 	if perr != nil {
 		return out, perr
 	}
@@ -198,7 +198,7 @@ func mustCall[R any](t *testing.T, s *Server, a store.Actor, op string, args any
 	return out
 }
 
-func TestDispatchRoundTrip(t *testing.T) {
+func TestRouteRoundTrip(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	p1 := 1
@@ -261,7 +261,7 @@ func TestDispatchRoundTrip(t *testing.T) {
 	}
 }
 
-func TestDispatchErrors(t *testing.T) {
+func TestRouteErrors(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "a"})
@@ -322,7 +322,7 @@ func TestDispatchErrors(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, perr := s.Dispatch(t.Context(), alice, tc.op, raw)
+			_, perr := s.Route(t.Context(), alice, tc.op, raw)
 			if perr == nil {
 				t.Fatal("succeeded")
 			}
@@ -1040,7 +1040,7 @@ func TestResolveSocket(t *testing.T) {
 	}
 }
 
-func TestDispatchWork(t *testing.T) {
+func TestRouteWork(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "first", Acceptance: "it works"})
@@ -1127,7 +1127,7 @@ func TestDispatchWork(t *testing.T) {
 	}
 }
 
-func TestDispatchClaims(t *testing.T) {
+func TestRouteClaims(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -1216,7 +1216,7 @@ func TestHandshakeRegistersAgent(t *testing.T) {
 	}
 }
 
-func TestDispatchWho(t *testing.T) {
+func TestRouteWho(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})

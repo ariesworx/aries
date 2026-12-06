@@ -355,7 +355,7 @@ func encodes(t *testing.T, s *Server, a store.Actor, op string, args any) json.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, perr := s.Dispatch(t.Context(), a, op, raw)
+	res, perr := s.Route(t.Context(), a, op, raw)
 	if perr != nil {
 		t.Fatalf("%s: %v", op, perr)
 	}

@@ -7,7 +7,9 @@ what the garbage collector costs. It ends with the changes worth
 making, ranked. It decides nothing, and no product code was changed for
 it: every number comes from a benchmark or a test added beside the
 code ([§5](#5-the-benchmarks-added)), or from a prototype kept outside
-the repository.
+the repository. File and line citations are at the commit below:
+`internal/server/dispatch.go` has since become `route.go`
+(ar-2kyq4u3p, 6 December 2026).
 
 | | |
 |---|---|

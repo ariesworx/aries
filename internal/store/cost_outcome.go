@@ -23,8 +23,10 @@ import (
 // The groups of a report by outcome, besides proto's CostUnattributed
 // for usage nobody held. An issue's outcome is how it stood at the end
 // of the window, from its close and reopen events before then: landed
-// when its last close gave the reason ReasonLanded, closed when it gave
-// another, open when it was never closed or was reopened since.
+// when its last close was a landing by proto.Landed (it gave the reason
+// ReasonLanded, or the issue's landed check had passed by then), as the
+// outcome record decides; closed when it was another close; open when
+// it was never closed or was reopened since.
 const (
 	OutcomeLanded = "landed"
 	OutcomeClosed = "closed"
@@ -87,8 +89,12 @@ func loadOutcomes(ctx context.Context, q querier, ids []IssueID, until time.Time
 		for i, id := range chunk {
 			args[i] = string(id)
 		}
+		passed, err := landedChecks(ctx, q, args)
+		if err != nil {
+			return nil, err
+		}
 		query := `SELECT id, type, title, status, close_reason, closed_at, created_at FROM issues WHERE id IN (` + placeholders(1, len(args)) + `)` //nolint:gosec // placeholders only; values are arguments
-		err := scanAll(ctx, q, "issue outcomes", query, args, func(rs *sql.Rows) error {
+		err = scanAll(ctx, q, "issue outcomes", query, args, func(rs *sql.Rows) error {
 			var id IssueID
 			var status string
 			var reason sql.NullString
@@ -99,7 +105,7 @@ func loadOutcomes(ctx context.Context, q querier, ids []IssueID, until time.Time
 			}
 			o.created = o.created.UTC()
 			if status == string(StatusClosed) && closedAt.Valid && closedAt.Time.Before(until) {
-				o.kind = outcomeKind(reason.String)
+				o.kind = outcomeKind(reason.String, passed[id], closedAt.Time)
 				o.firstClose, o.lastClose = closedAt.Time.UTC(), closedAt.Time.UTC()
 			}
 			out[id] = o
@@ -134,7 +140,7 @@ func loadOutcomes(ctx context.Context, q querier, ids []IssueID, until time.Time
 				Reason string `json:"close_reason"`
 			}
 			_ = json.Unmarshal(e.After, &a) // a malformed state has no reason
-			o.kind = outcomeKind(a.Reason)
+			o.kind = outcomeKind(a.Reason, passed[id], e.At)
 			if o.firstClose.IsZero() {
 				o.firstClose = e.At
 			}
@@ -144,12 +150,34 @@ func loadOutcomes(ctx context.Context, q querier, ids []IssueID, until time.Time
 	return out, nil
 }
 
-// outcomeKind is the group of an issue closed for reason.
-func outcomeKind(reason string) string {
-	if reason == ReasonLanded {
+// outcomeKind is the group of an issue closed at t for reason, whose
+// landed check passed at passed (zero if it has not).
+func outcomeKind(reason string, passed, t time.Time) string {
+	if proto.Landed(reason, passed, t) {
 		return OutcomeLanded
 	}
 	return OutcomeClosed
+}
+
+// landedChecks reads when the landed check of each of ids, a chunk of
+// issue ids as query arguments, passed, for those whose has.
+func landedChecks(ctx context.Context, q querier, ids []any) (map[IssueID]time.Time, error) {
+	n := len(ids)
+	args := append(slices.Clone(ids), proto.GateCI, proto.CheckLanded, string(CheckPassed))
+	query := `SELECT subject, decided_at FROM gates WHERE subject IN (` + placeholders(1, n) + //nolint:gosec // placeholders only; values are arguments
+		`) AND kind = ` + placeholder(n+1) + ` AND check_name = ` + placeholder(n+2) +
+		` AND outcome = ` + placeholder(n+3) + ` AND decided_at IS NOT NULL`
+	out := map[IssueID]time.Time{}
+	err := scanAll(ctx, q, "landed checks", query, args, func(rs *sql.Rows) error {
+		var id IssueID
+		var at time.Time
+		if err := rs.Scan(&id, &at); err != nil {
+			return err
+		}
+		out[id] = at.UTC()
+		return nil
+	})
+	return out, err
 }
 
 // issueSum is what one issue was attributed in a window, and the part

@@ -66,7 +66,7 @@ func TestPushEvents(t *testing.T) {
 // claims lists every live claim, longest held first, with its holder and
 // when it was taken, and the server's clock; a limit leaves the rest
 // counted in more.
-func TestDispatchActiveClaims(t *testing.T) {
+func TestRouteActiveClaims(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	one := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "one"})

@@ -15,7 +15,7 @@ import (
 // invented list rates, in micro-dollars per million tokens
 var testRates = proto.Rates{Input: 2_000_000, Output: 10_000_000, CacheWrite: 2_500_000, CacheWrite1h: 4_000_000, CacheRead: 200_000}
 
-func TestDispatchPrices(t *testing.T) {
+func TestRoutePrices(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	set := proto.PriceSetArgs{Model: "example-large", From: "2026-01-01", Rates: testRates}
@@ -51,7 +51,7 @@ func TestDispatchPrices(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, perr := s.Dispatch(t.Context(), tc.actor, proto.OpPriceSet, json.RawMessage(tc.args))
+			_, perr := s.Route(t.Context(), tc.actor, proto.OpPriceSet, json.RawMessage(tc.args))
 			if perr == nil || perr.Code != tc.code || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
 				t.Fatalf("price.set(%s) = %+v; want %s naming %q, fix with %q", tc.args, perr, tc.code, tc.msg, tc.fix)
 			}
@@ -60,7 +60,7 @@ func TestDispatchPrices(t *testing.T) {
 }
 
 // Rule 18: past limits: prices_per_project a new price is refused, naming the limit.
-func TestDispatchPricesLimit(t *testing.T) {
+func TestRoutePricesLimit(t *testing.T) {
 	t.Parallel()
 	s := newServerWith(t, Limits{Limits: store.Limits{Prices: 1}})
 	mustCall[proto.PriceSetResult](t, s, dana, proto.OpPriceSet, proto.PriceSetArgs{Model: "example-large", From: "2026-01-01", Rates: testRates})
@@ -85,7 +85,7 @@ func TestPricesAndCostAreReads(t *testing.T) {
 
 // show, digest and cost carry the list-price equivalent as an exact
 // decimal of US dollars.
-func TestDispatchCost(t *testing.T) {
+func TestRouteCost(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	mustCall[proto.PriceSetResult](t, s, dana, proto.OpPriceSet, proto.PriceSetArgs{Model: "example-large", From: "2026-01-01", Rates: testRates})
@@ -137,7 +137,7 @@ func TestDispatchCost(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, perr := s.Dispatch(t.Context(), alice, proto.OpCost, json.RawMessage(tc.args))
+			_, perr := s.Route(t.Context(), alice, proto.OpCost, json.RawMessage(tc.args))
 			if perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, "aries cost -h") {
 				t.Fatalf("cost(%s) = %+v; want invalid naming %q, fix with aries cost -h", tc.args, perr, tc.msg)
 			}
@@ -148,7 +148,7 @@ func TestDispatchCost(t *testing.T) {
 // The longest window back from now passes on a clock that moves between
 // readings, as a real one does: both ends come from one reading. Taking
 // since in the server and until in the store refused since 366d always.
-func TestDispatchCostLongestWindow(t *testing.T) {
+func TestRouteCostLongestWindow(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	clock := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
@@ -166,7 +166,7 @@ func TestDispatchCostLongestWindow(t *testing.T) {
 
 // A report names at most MaxUsageModels unpriced models and counts the
 // rest, so a client can say how many it does not list.
-func TestDispatchCostUnpricedMore(t *testing.T) {
+func TestRouteCostUnpricedMore(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	now := time.Now().UTC()
@@ -185,7 +185,7 @@ func TestDispatchCostUnpricedMore(t *testing.T) {
 
 // A server with no prices sends no cost in show and digest, rather than
 // calling every token unpriced.
-func TestDispatchUsageCostWithoutPrices(t *testing.T) {
+func TestRouteUsageCostWithoutPrices(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
@@ -201,7 +201,7 @@ func TestDispatchUsageCostWithoutPrices(t *testing.T) {
 
 // A report by outcome gives each group's issues, a landed issue's cost
 // and its rework, whole on the wire.
-func TestDispatchCostByOutcome(t *testing.T) {
+func TestRouteCostByOutcome(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	mustCall[proto.PriceSetResult](t, s, dana, proto.OpPriceSet, proto.PriceSetArgs{Model: "example-large", From: "2026-01-01", Rates: testRates})
