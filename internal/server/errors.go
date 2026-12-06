@@ -502,7 +502,7 @@ func unmetErr(op string, e *store.AcceptanceError) *proto.Error {
 		for i, r := range e.Reviews {
 			who[i] = fmt.Sprintf("`aries gate pass %s`", r.Gate)
 			if len(r.Approvers) > 0 {
-				who[i] += " (" + strings.Join(r.Approvers, " or ") + ")"
+				who[i] += " (" + proto.ApproverNames(r.Approvers, " or ") + ")"
 			}
 		}
 		fix := proto.FixReview + " of " + string(e.ID) + ": a named approver or an admin runs " + strings.Join(who, " and ") + " in their own terminal, then finish it"

@@ -205,8 +205,11 @@ func (e *GateError) ApproverText() string {
 	if len(e.Approvers) == 0 {
 		return "the project's admins"
 	}
-	return strings.Join(e.Approvers, ", ")
+	return proto.ApproverNames(e.Approvers, ", ")
 }
+
+// NamesAdmins reports whether the gate names the role [proto.RoleAdmins].
+func (e *GateError) NamesAdmins() bool { return slices.Contains(e.Approvers, proto.RoleAdmins) }
 
 func (e *GateError) Error() string {
 	switch e.Reason {
@@ -385,15 +388,28 @@ WHERE g.outcome IS NULL AND g.issue_id <> $1 ORDER BY g.issue_id`, string(id))
 }
 
 // approves reports whether w's actor is one g names, or an admin where g
-// names the role [proto.RoleAdmins], or, when g names none, an admin who
-// did not make it. The role is read as the store answers now, so a change
-// of admins strands no gate. It does not look at the session.
+// names the role [proto.RoleAdmins] ([wtx.roleApproves]), or, when g
+// names none, an admin who did not make it. Apart from the role on a ci
+// gate, it does not look at the session.
 func (w *wtx) approves(g *gateRow) bool {
 	if len(g.Approvers) > 0 {
-		return slices.Contains(g.Approvers, w.actor.Principal) ||
-			w.admin && slices.Contains(g.Approvers, proto.RoleAdmins)
+		return slices.Contains(g.Approvers, w.actor.Principal) || w.roleApproves(g)
 	}
 	return w.admin && w.actor.Principal != g.CreatedBy
+}
+
+// roleApproves reports whether g names the role [proto.RoleAdmins] and
+// w's actor is an admin, as the store answers now, so a change of admins
+// strands no gate. On a ci gate the role is a person's, at their own
+// terminal: a project admin reports landed (`aries land`, docs/ci.md),
+// and an admin's service principal, agent or CI job does not report as
+// the role. A human gate's kind and session are checked by the gate's
+// own rules ([wtx.nonPersonRefusal], [wtx.sessionRefusal]).
+func (w *wtx) roleApproves(g *gateRow) bool {
+	if !w.admin || !slices.Contains(g.Approvers, proto.RoleAdmins) {
+		return false
+	}
+	return g.Kind != GateCI || w.humanPrincipal() && w.inPerson()
 }
 
 // inPerson reports whether w's actor's session is a person's terminal:
@@ -693,7 +709,8 @@ func (s *Store) insertGate(ctx context.Context, w *wtx, id IssueID, in NewGate) 
 // project's own admins come first (Options.ListAdmins), then the
 // configured ones. A gate that names the role [proto.RoleAdmins] waits
 // for the principals it names and the admins, its creator among them,
-// who may pass it. A ci gate's principals are CI jobs, which read no
+// who may pass it: the named ones first, so that at the cap they can
+// leave every admin untold. A ci gate's principals are CI jobs, which read no
 // inbox: none.
 func (s *Store) waitsFor(g Gate) []string {
 	if g.Kind != GateHuman {

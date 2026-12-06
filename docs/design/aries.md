@@ -2501,7 +2501,7 @@ So the failures are of two kinds. What is typed by hand depends on whoever files
 | B. A row of the control store, per project | One place for every project's setting, beside memberships | Every `create` reads across stores, or through the in-memory index, which then holds every project's workflow; the issue's log no longer holds the version it was made under |
 | C. The pinned memory, parsed | Nothing new to learn | Memories are agents' to write (`remember`); a setting that an agent's `remember` can change enforces nothing |
 
-**The document,** applied as a whole, in YAML or JSON. `aries` parses it, with the YAML parser it already links for `.aries.yaml`, and sends JSON, so ariesd gains no parser. What this repository would apply, with `alice` for its maintainer:
+**The document,** applied as a whole, in YAML or JSON. `aries` parses it, with the YAML parser it already links for `.aries.yaml`, and sends JSON, so ariesd gains no parser. What this repository would apply, naming the role `@admins` (§21.15) rather than its maintainer:
 
 ```yaml
 # .aries/workflow.yaml: applied with `aries admin workflow set`
@@ -2524,7 +2524,7 @@ types:
   epic:
     acceptance: []
     checks: []
-    approve: {approvers: [alice]}   # a human gate on the epic at create (§21.6); or "@admins"
+    approve: {approvers: ["@admins"]}   # a human gate on the epic at create (§21.6); principals may be named instead
     closeout:
       - git fetch --prune and git worktree prune; delete merged branches
       - Put the main checkout back on main; archive finished sessions
@@ -2780,10 +2780,13 @@ Everything: this is a design. In particular: what `create` costs when it reads t
 - **The syntax.** A name that starts with `@` is a role; no principal name can (`PrincipalPattern`). One role exists, `proto.RoleAdmins`, `@admins`: the project's admins (`Store.IsAdmin`, so in a server of many projects the control store's project and server admins). It may stand in `ci` and in a profile's `review` or `approve` approvers, alone or beside principals. `SetWorkflow` and the server workflow's set skip the membership check for a known role and refuse an unknown one (`invalid`, naming the key and the roles there are). `gate add` takes it too, by the same check. YAML needs it quoted.
 - **Stamped as the role.** A gate keeps the approvers as the workflow wrote them, `@admins` included; `wtx.approves` resolves the role when the gate is decided, from the admins of that moment. So a change of maintainer strands no open issue's `landed` check, which stamping names at create would. The issue's own stamp is unchanged (W1): the rev and profile, from which a report's first gate takes the `ci` list.
 - **The creator.** A gate naming `@admins` is passed by any admin, its creator included, still only from the session `cli` and only by a person (decision 68's other rules stand). Naming the role is naming oneself among the approvers, which decision 68 always allowed; empty approvers keep their meaning, an admin other than the creator.
-- **Who is told.** `gate.pending` goes to the principals the gate names and to the admins, the creator among them, at most `approvers_per_gate`; the actor is not told of their own write, as for any notice.
+- **On a ci gate the role is a person's.** `ci: ["@admins"]` is for a server CI cannot reach (§21.8), where a project admin reports `landed` with `aries land`. So `wtx.roleApproves` lets an admin report as the role only as a person (`humanPrincipal`) in the session `cli`: an admin's service principal, an agent that is an admin, and an admin in session `ci` are refused (`not approver`, or `not ci` for an agent). A CI job reports as a principal the list names beside the role. A human gate's kind and session rules apply unchanged, so a service admin decides no `@admins` human gate.
+- **Messages.** A refusal, `gate list`, `show` and the agent's lines name the role in words, `a project admin` (`proto.ApproverNames`), never as a principal; a refused report of a ci gate naming the role has the fix: a project admin reports it at their own terminal (`aries land`, or `aries gate pass G`), or an admin waives it.
+- **Who is told.** `gate.pending` goes to the principals the gate names and to the admins, the creator among them, at most `approvers_per_gate`. The named principals come first, so a gate that names as many as the cap tells no admin. The actor is not told of their own write, as for any notice.
+- **The merge rule** (merges.md, `internal/merges`) reads a passed approval gate as the epic's approval. With `@admins` the epic's maker may have passed it, so in a project of one admin it is that admin's own approval, not a second person's; merges.md says so.
 - **Protocol.** No op, argument or result field changes; the change is in what a value means, which an older server refuses at `workflow set` (`invalid`, not a principal name). It joins protocol 13, the next release's: a client of 13 meets no server older than 13, and an older client that sends `@admins` to a new server is served. No new bump.
 - **This repository.** `.aries/workflow.example.yaml` names `@admins` where it named `alice`, so the copy a project admin applies needs no edit.
-- **Tests.** `store.TestSetWorkflowTakesRoles`, `TestApprovalByAdminsRole`, `TestAdminsRoleTellsAdmins`, `TestCheckReportedByAdminsRole`.
+- **Tests.** `store.TestSetWorkflowTakesRoles`, `TestApprovalByAdminsRole`, `TestAdminsRoleTellsAdmins`, `TestAdminsRoleReportsOnlyInPerson`, `TestAdminsRoleHumanGate`, `TestAdminsRoleFanOutCapped`, `TestCheckReportedByAdminsRole`; `server.TestGateErrNamesTheRole`.
 - **Not built:** named groups kept in the control store; a role other than `@admins`.
 
 ## 22. Briefs, stored on the issue they start

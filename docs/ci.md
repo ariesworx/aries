@@ -414,8 +414,9 @@ recommends them for one maintainer:
    landed. The gate is the workflow's: its `ci`
    names the principal who runs `aries land` (`ci: [alice]`), or the
    role `@admins` (`ci: ["@admins"]`), which lets whoever is a project
-   admin when the commit lands report it and keeps a person's name out
-   of a committed file, and the report is a person's act, so it is made from the session `cli` even
+   admin when the commit lands report it, as a person from their own
+   terminal (never a service principal, an agent or a CI job), and keeps
+   a person's name out of a committed file, and the report is a person's act, so it is made from the session `cli` even
    when an agent's environment says otherwise. What a pass is worth is
    what your checkout of the default branch saw, as much as your key.
 

@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"strings"
 
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -79,7 +78,7 @@ func reportLine(r *proto.GateReport) string {
 // checkLine is one of an issue's checks in show: the check, then how it
 // stands, then its gate.
 func checkLine(g proto.Gate) string {
-	state := "waits for " + strings.Join(g.Approvers, ", ")
+	state := "waits for " + proto.ApproverNames(g.Approvers, ", ")
 	switch {
 	case g.Outcome == "waived":
 		state = "waived by " + g.By

@@ -48,6 +48,20 @@ var Roles = []string{RoleAdmins}
 // known one is among [Roles].
 func IsRole(name string) bool { return strings.HasPrefix(name, "@") }
 
+// ApproverNames names approvers in a message, joined by sep: a principal
+// as it is, and the role [RoleAdmins] in words, so that a refusal's fix
+// never reads it as a principal's name.
+func ApproverNames(approvers []string, sep string) string {
+	out := make([]string, len(approvers))
+	for i, a := range approvers {
+		out[i] = a
+		if a == RoleAdmins {
+			out[i] = "a project admin"
+		}
+	}
+	return strings.Join(out, sep)
+}
+
 // Workflow is the document: its version, the principals (or roles) that
 // may report a required check, and a profile for each type it names.
 type Workflow struct {
