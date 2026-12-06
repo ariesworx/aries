@@ -14,8 +14,8 @@ import (
 )
 
 // repoWorkflow is this repository's workflow template,
-// .aries/workflow.example.yaml, which names alice where the applied copy
-// names the server's principals.
+// .aries/workflow.example.yaml, which names the role @admins and no
+// principal.
 func repoWorkflow(t *testing.T) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "..", ".aries", "workflow.example.yaml"))
@@ -26,8 +26,8 @@ func repoWorkflow(t *testing.T) []byte {
 }
 
 // This repository's workflow template reads as a workflow: the one its
-// maintainer copies, names the server's principals in, and applies
-// (design §21.3). It names no real principal.
+// maintainer copies and applies (design §21.3). It names a role where it
+// would name principals, and so no principal at all.
 func TestRepoWorkflow(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -41,7 +41,7 @@ func TestRepoWorkflow(t *testing.T) {
 	}
 	def := w.Types[proto.WorkflowDefault]
 	if len(def.Acceptance) != 4 || !slices.Equal(def.Checks, []string{"landed"}) || w.Types["epic"].Approve == nil ||
-		!slices.Equal(w.Types["epic"].Approve.Approvers, []string{"alice"}) || !slices.Equal(w.CI, []string{"alice"}) ||
+		!slices.Equal(w.Types["epic"].Approve.Approvers, []string{proto.RoleAdmins}) || !slices.Equal(w.CI, []string{proto.RoleAdmins}) ||
 		len(w.Types["chore"].Acceptance) != 1 {
 		t.Errorf("the repository's workflow = %+v", w)
 	}

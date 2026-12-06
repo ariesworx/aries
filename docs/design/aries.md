@@ -2524,7 +2524,7 @@ types:
   epic:
     acceptance: []
     checks: []
-    approve: {approvers: [alice]}   # a human gate on the epic at create (§21.6)
+    approve: {approvers: [alice]}   # a human gate on the epic at create (§21.6); or "@admins"
     closeout:
       - git fetch --prune and git worktree prune; delete merged branches
       - Put the main checkout back on main; archive finished sessions
@@ -2534,7 +2534,8 @@ types:
 ```
 
 - **Keys.** `types` maps an issue type (`bug`, `feature`, `task`, `epic`, `chore`) or `default` to a **profile**: `acceptance` (items, each a line or a `{text, check}`), `checks` (required check names, `[a-z0-9][a-z0-9._-]{0,63}` as G1's), `review` and `approve` (§21.6), `closeout` (lines). A named type replaces `default` whole, so what a type gets is read in one place. `gate` cannot be named: a gate's lifecycle is §20's. `ci` names the principals that may report a required check.
-- **Checked at set:** the types and keys are known, so a typo is refused rather than ignored; each line passes `internal/safetext` and the secrets lint (`internal/secretscan`), as a memory does, since it will be copied into issues; every named principal is a member of the project; a bound check is among its profile's `checks`; the caps of §21.10.
+- **Roles.** Where the document names principals, in `ci` and in `approvers`, it may name the role `@admins` instead (§21.15, As built for roles), so that a committed file names no person (rule 1).
+- **Checked at set:** the types and keys are known, so a typo is refused rather than ignored; each line passes `internal/safetext` and the secrets lint (`internal/secretscan`), as a memory does, since it will be copied into issues; every named principal is a member of the project, and every role one the server knows; a bound check is among its profile's `checks`; the caps of §21.10.
 - **A version.** The row's `rev` is the workflow's version; `aries admin workflow set FILE --rev N` refuses a stale apply (rule 6). Each set records `workflow.set` with the document before and after.
 - **The file belongs in the repository,** reviewed in a pull request like the code it governs, as formulas are (decision 71); the server never reads the repository. `aries admin workflow diff FILE` prints what an apply would change, and `aries workflow check FILE` exits 1 when the server's differs, for a CI job that can reach the server.
 
@@ -2774,6 +2775,16 @@ Everything: this is a design. In particular: what `create` costs when it reads t
 - **MCP.** `handoff` gains `ticked` and `waived`, validated like `finish`'s; the refusal for a required check now tells the agent to hand off with them.
 - **CLI.** Unchanged: `aries handoff` has no tick flag, `aries accept` does that.
 - **Tests.** `store.TestHandoffTicksLetLandedClose`, `TestHandoffWaivesItem`, `TestHandoffTicksNeedDone`, and e2e `TestHandoffTicksLand`.
+
+**As built (ar-zwt2ttfo, a workflow names a role, 6 Dec 2026).** A committed workflow had to name real principals under `ci` and `approvers`, against rule 1, and approvers left empty did not help a project whose sessions all run as its one admin: decision 68 bars the gate's creator, who made every epic. What was built:
+- **The syntax.** A name that starts with `@` is a role; no principal name can (`PrincipalPattern`). One role exists, `proto.RoleAdmins`, `@admins`: the project's admins (`Store.IsAdmin`, so in a server of many projects the control store's project and server admins). It may stand in `ci` and in a profile's `review` or `approve` approvers, alone or beside principals. `SetWorkflow` and the server workflow's set skip the membership check for a known role and refuse an unknown one (`invalid`, naming the key and the roles there are). `gate add` takes it too, by the same check. YAML needs it quoted.
+- **Stamped as the role.** A gate keeps the approvers as the workflow wrote them, `@admins` included; `wtx.approves` resolves the role when the gate is decided, from the admins of that moment. So a change of maintainer strands no open issue's `landed` check, which stamping names at create would. The issue's own stamp is unchanged (W1): the rev and profile, from which a report's first gate takes the `ci` list.
+- **The creator.** A gate naming `@admins` is passed by any admin, its creator included, still only from the session `cli` and only by a person (decision 68's other rules stand). Naming the role is naming oneself among the approvers, which decision 68 always allowed; empty approvers keep their meaning, an admin other than the creator.
+- **Who is told.** `gate.pending` goes to the principals the gate names and to the admins, the creator among them, at most `approvers_per_gate`; the actor is not told of their own write, as for any notice.
+- **Protocol.** No op, argument or result field changes; the change is in what a value means, which an older server refuses at `workflow set` (`invalid`, not a principal name). It joins protocol 13, the next release's: a client of 13 meets no server older than 13, and an older client that sends `@admins` to a new server is served. No new bump.
+- **This repository.** `.aries/workflow.example.yaml` names `@admins` where it named `alice`, so the copy a project admin applies needs no edit.
+- **Tests.** `store.TestSetWorkflowTakesRoles`, `TestApprovalByAdminsRole`, `TestAdminsRoleTellsAdmins`, `TestCheckReportedByAdminsRole`.
+- **Not built:** named groups kept in the control store; a role other than `@admins`.
 
 ## 22. Briefs, stored on the issue they start
 
