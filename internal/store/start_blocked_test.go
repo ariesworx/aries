@@ -85,7 +85,7 @@ func TestStartRefusesBlocked(t *testing.T) {
 		deferVia  IssueID
 		deferDate bool
 	}{
-		{"own blockers", own, []IssueID{blocker, blocker2}, "", false, "", false},
+		{"own blockers", own, slices.Sorted(slices.Values([]IssueID{blocker, blocker2})), "", false, "", false},
 		{"conditional-blocks", cond, []IssueID{blocker}, "", false, "", false},
 		{"an issue's own blocker, on an epic", epic, []IssueID{blocker}, "", false, "", false},
 		{"a parent's blocker", child, []IssueID{blocker}, epic, false, "", false},
