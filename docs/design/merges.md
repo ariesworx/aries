@@ -359,7 +359,7 @@ where a later stage builds the full version:
 |---|---|---|
 | Picking: model labels; never `human`, an epic, a `done` handoff, `waiting:maintainer` or release signing (§4; the memory `dispatch` rules 1-2) | **B0**, as they stand | B2's dispatch policy and label affinity (§3.9), keeping every exclusion |
 | Claim before launch, under the run's session (§4) | **B0** | The supervisor's lease coupling (§3.1) |
-| Pace: `dispatch/runs`, capacity 4, and `pgtest/HOST` (§5) | **B0**, the same locks | B2's governor (§3.7), still on Aries locks so the Desktop path counts too (factory review step 2) |
+| Pace: `dispatch/runs`, capacity 4 (since 6 December 2026 one lock per principal, `dispatch/runs/PRINCIPAL`: dispatcher.md §5, As built), and `pgtest/HOST` (§5) | **B0**, the same locks | B2's governor (§3.7), still on Aries locks so the Desktop path counts too (factory review step 2) |
 | Pause: `dispatch/pause` (§12) | **B0** | The governor's stop and, later, §3.16's pauses |
 | Budget: the day's Opus output, the per-run wall clock and `--max-budget-usd` (§6) | **B0** | B2's governor and envelopes (§3.22) |
 | Stops: two CI failures in a row, the first auth failure (§6) | **B0** | B2's circuit breakers (§3.14) |

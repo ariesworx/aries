@@ -30,6 +30,10 @@ type State struct {
 	PID    int       `json:"pid,omitempty"`
 	Since  time.Time `json:"since,omitzero"`
 	DryRun bool      `json:"dry_run,omitempty"`
+	// RunsLock is the run-slot lock of the principal it runs as, and
+	// Capacity that lock's capacity, while one runs.
+	RunsLock string `json:"runs_lock,omitempty"`
+	Capacity int    `json:"capacity,omitempty"`
 	// Models and Labels are the filters in force (--models, --labels).
 	Models []string `json:"models,omitempty"`
 	Labels []string `json:"labels,omitempty"`

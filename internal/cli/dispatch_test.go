@@ -218,6 +218,11 @@ func TestDispatchStatusAndStop(t *testing.T) {
 		t.Errorf("status shows a PR a live session holds before it is named:\n%s", sb.String())
 	}
 	sb.Reset()
+	printDispatchStatus(&sb, &dispatch.State{PID: 9, RunsLock: "dispatch/runs/alice", Capacity: 4}, true, "")
+	if want := "run slots: dispatch/runs/alice, 4 at once (this principal's)"; !strings.Contains(sb.String(), want) {
+		t.Errorf("status lacks %q:\n%s", want, sb.String())
+	}
+	sb.Reset()
 	printDispatchStatus(&sb, &dispatch.State{Models: f.Models}, false, "")
 	if strings.Contains(sb.String(), "scope:") {
 		t.Errorf("a stopped dispatcher's status shows a scope:\n%s", sb.String())
@@ -257,9 +262,54 @@ case "$1 $2" in
   "show ar-2") echo '{"issue":{"id":"ar-2","title":"b","status":"open","type":"bug","priority":2,"labels":["human","model:opus"]}}' ;;
   "cost "*) echo '{"by":"model","groups":[{"key":"claude-opus-5-5","output":12,"cost_usd":"0"}],"total":{"key":"","cost_usd":"0"}}' ;;
   "lock list") echo '{"locks":[]}' ;;
+  "whoami ") echo '{"principal":"alice","project":"0f6e5c1a-1111-4222-8333-444455556666"}' ;;
   *) echo '{"error":{"code":"invalid","message":"the stand-in does not do that"}}'; exit 1 ;;
 esac
 `
+
+// dispatch slot names the caller's run-slot lock with no dispatcher
+// running, through whoami in the caller's own session, and takes nothing.
+func TestDispatchSlot(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	e := newDispatchEnv(t)
+	e.aries = filepath.Join(t.TempDir(), "aries")
+	if err := os.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil { //nolint:gosec // a script the test runs
+		t.Fatal(err)
+	}
+	record := filepath.Join(t.TempDir(), "record")
+	e.environ = []string{"PATH=" + os.Getenv("PATH"), "RECORD=" + record, "ARIES_SESSION=desk-1"}
+	code, out, errb := e.run(t, "dispatch", "slot")
+	if code != ExitOK || out != "dispatch/runs/alice\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+	if want := "`aries lock acquire dispatch/runs/alice --capacity 4 --for 4h`"; !strings.Contains(errb, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, errb)
+	}
+	code, out, _ = e.run(t, "--json", "dispatch", "slot")
+	var doc struct {
+		Principal, Lock string
+		Capacity        int
+	}
+	if err := json.Unmarshal([]byte(out), &doc); code != ExitOK || err != nil || doc != (struct {
+		Principal, Lock string
+		Capacity        int
+	}{"alice", "dispatch/runs/alice", 4}) {
+		t.Errorf("--json: exit %d, %v, %+v\n%s", code, err, doc, out)
+	}
+	b, err := os.ReadFile(record) //nolint:gosec // the stand-in's record, in the test's directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(b)); got != "whoami\nwhoami" {
+		t.Errorf("dispatch slot ran aries %q; want whoami alone", got)
+	}
+	if code, _, _ := e.run(t, "dispatch", "slot", "extra"); code != ExitUsage {
+		t.Errorf("dispatch slot extra: exit %d", code)
+	}
+}
 
 // A dry run, end to end through aries's wiring: it reads ready, each
 // issue, the cost, the pause lock and the slots, says what it would
@@ -320,6 +370,10 @@ func TestDispatchDryRun(t *testing.T) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
 	}
+	// It names the principal's own run-slot lock, and counts its holders.
+	if want := "runs take slots of dispatch/runs/alice, alice's own, 4 at once"; !strings.Contains(errb, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, errb)
+	}
 	// The filters skip with a rule of their own, and are named.
 	code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "haiku,sonnet")
 	if code != ExitOK || !strings.Contains(out, "only models haiku,sonnet") || !strings.Contains(out, "skip ar-1 [only-models]: ") || strings.Contains(out, "would start") {
@@ -339,11 +393,14 @@ func TestDispatchDryRun(t *testing.T) {
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 		cmd, _, _ := strings.Cut(line, " ")
-		if cmd != "ready" && cmd != "show" && cmd != "cost" && cmd != "lock" {
+		if cmd != "ready" && cmd != "show" && cmd != "cost" && cmd != "lock" && cmd != "whoami" {
 			t.Errorf("a dry run ran aries %s", line)
 		}
 		if strings.HasPrefix(line, "lock ") && !strings.HasPrefix(line, "lock list ") {
 			t.Errorf("a dry run ran aries %s", line)
+		}
+		if line == "lock list dispatch/runs" {
+			t.Errorf("a dry run counted the shared lock's holders, not alice's: %s", line)
 		}
 	}
 	paths := dispatch.PathsFor(e.data, "0f6e5c1a-1111-4222-8333-444455556666")

@@ -6,7 +6,7 @@
 // The loop is throwaway: Bearings' B0 replaces it, so it is kept apart
 // from internal/cli, which only wires it to the process. What it calls is
 // permanent and lives elsewhere: `aries watch --events`, the locks
-// dispatch/runs, dispatch/pause and pgtest/HOST (`aries lock`), claims
+// dispatch/runs/PRINCIPAL, dispatch/pause and pgtest/HOST (`aries lock`), claims
 // (`aries start`), `aries cost`, and internal/credential for the API key.
 // It reaches them through the aries binary itself ([Exec]), as a script
 // would, so each run's claim is taken under the run's own session.

@@ -97,7 +97,7 @@ func standinAries() int {
 	return 0
 }
 
-// standinRun is `aries lock run dispatch/runs … -- claude -p …` in the
+// standinRun is `aries lock run dispatch/runs/PRINCIPAL … -- claude -p …` in the
 // mode runEnv names, printing what each prints.
 func standinRun() int {
 	switch os.Getenv(runEnv) {
@@ -111,7 +111,7 @@ func standinRun() int {
 		fmt.Println(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"tool failed"}`)
 		return 1
 	case "refused":
-		fmt.Fprintln(os.Stderr, "aries: dispatch/runs is full: 4 of 4 hold it")
+		fmt.Fprintln(os.Stderr, "aries: dispatch/runs/alice is full: 4 of 4 hold it")
 		fmt.Fprintln(os.Stderr, "fix: retry later, or wait with --wait")
 		return 1
 	case "hang":

@@ -50,7 +50,7 @@ func Hold(cfg Config, s *State, in Inputs) (rule, why string) {
 	case in.Paused:
 		return HoldPause, "the lock " + PauseLock + " is held"
 	case in.Free <= 0:
-		return HoldSlots, "no slot of the lock " + RunsLock + " is free"
+		return HoldSlots, "no slot of its principal's run lock, " + RunsLockPattern + ", is free"
 	}
 	return "", ""
 }
