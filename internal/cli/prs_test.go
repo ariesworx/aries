@@ -40,10 +40,15 @@ func TestPrsUsage(t *testing.T) {
 type fakeForge struct {
 	open []merges.PR
 	err  error
+	// down, when set, is what Required returns for every pull request.
+	down error
 }
 
 func (f *fakeForge) Open(context.Context) ([]merges.PR, error) { return f.open, f.err }
 func (f *fakeForge) Required(_ context.Context, n int) ([]merges.Check, error) {
+	if f.down != nil {
+		return nil, f.down
+	}
 	if n == 3 {
 		return nil, errors.New("gh pr checks: HTTP 502")
 	}
@@ -160,6 +165,23 @@ func TestLoadMergeRulesFile(t *testing.T) {
 	}
 	if _, _, _, err := loadMergeRules(context.Background(), r, top, "main", "ops/none.yaml"); err == nil {
 		t.Error("a missing file: no error")
+	}
+}
+
+// TestMergeVerdictsForgeDown holds that prs merges stops at the first
+// pull request whose reads meet a forge that could not be reached,
+// rather than holding each as unreadable.
+func TestMergeVerdictsForgeDown(t *testing.T) {
+	t.Parallel()
+	rules, err := merges.Load([]byte("version: 1\nclasses:\n  docs:\n    checks: green\n    paths:\n      allow: [\"docs/**\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := &forge.Unavailable{Op: "gh pr checks", Err: errors.New("HTTP 503")}
+	f := &fakeForge{open: []merges.PR{{Number: 1, Base: "main", Branch: "docs/ar-a1b2c3d4-guide"}}, down: down}
+	_, err = mergeVerdicts(t.Context(), f, fakeMergeStore{}, rules, merges.Context{Base: "main"}, nil)
+	if !forge.IsUnavailable(err) {
+		t.Errorf("mergeVerdicts = %v, want the forge unavailable", err)
 	}
 }
 

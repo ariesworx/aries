@@ -192,17 +192,56 @@ func TestCallCanceled(t *testing.T) {
 func TestCallSleepCanceled(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	s := &script{steps: []step{{err: errExit, stderr: "HTTP 503"}}}
-	p := Policy{Timeout: time.Second, Attempts: 3, Backoff: time.Hour, MaxWait: time.Hour}
+	defer cancel()
+	// The context is live through the first attempt, and ends 50ms into
+	// the hour's wait that follows it: only the wait can see the end.
+	calls := 0
+	run := func(actx context.Context, _, _ string, _ ...string) ([]byte, error) {
+		calls++
+		if actx.Err() != nil {
+			t.Errorf("attempt %d began with its context ended", calls)
+		}
+		time.AfterFunc(50*time.Millisecond, cancel)
+		return nil, &ExitError{Err: errExit, Stderr: "HTTP 503"}
+	}
+	p := Policy{Timeout: time.Minute, Attempts: 3, Backoff: time.Hour, MaxWait: time.Hour}
 	start := time.Now()
-	_, err := Call(ctx, p, s.run, "dir", "gh")
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("err = %v, want context.Canceled", err)
+	_, err := Call(ctx, p, run, "dir", "gh")
+	took := time.Since(start)
+	if !errors.Is(err, context.Canceled) || IsUnavailable(err) {
+		t.Errorf("err = %v, want context.Canceled and not unavailable", err)
 	}
-	if time.Since(start) > 10*time.Second {
-		t.Errorf("Call waited %v after its context ended", time.Since(start))
+	if calls != 1 {
+		t.Errorf("calls = %d, want 1: the wait is where the end is seen", calls)
 	}
+	if took < 50*time.Millisecond || took > 10*time.Second {
+		t.Errorf("Call returned after %v, want just past the 50ms at which its context ended", took)
+	}
+}
+
+// TestCommandWaitDelay holds that a command timed out returns even when
+// a child it started still holds its output open: the wait gives up
+// after waitDelay instead of waiting for the child.
+func TestCommandWaitDelay(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	// The background sleep keeps stdout open after sh is killed.
+	_, err = command(ctx, 200*time.Millisecond, t.TempDir(), sh, "-c", "sleep 2 & wait")
+	took := time.Since(start)
+	if err == nil {
+		t.Error("a command killed at its timeout did not fail")
+	}
+	if took > 1500*time.Millisecond {
+		t.Errorf("Command returned after %v, want about its timeout and wait delay", took)
+	}
+	// Let the orphaned sleep end, so the run leaves no process behind.
+	time.Sleep(2500*time.Millisecond - took)
 }
 
 func TestPolicyDefaults(t *testing.T) {

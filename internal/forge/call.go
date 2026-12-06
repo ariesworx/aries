@@ -115,11 +115,21 @@ func (e *ExitError) Error() string {
 
 func (e *ExitError) Unwrap() error { return e.Err }
 
+// waitDelay is how long Command waits, once its context ends and the
+// command is killed, for the command's output to close: a child it
+// started can hold it open after it is gone.
+const waitDelay = 5 * time.Second
+
 // Command runs name in dir once, with no timeout or retry of its own:
 // Call adds those. A failure is an *ExitError.
 func Command(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+	return command(ctx, waitDelay, dir, name, args...)
+}
+
+func command(ctx context.Context, wait time.Duration, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // gh, with an explicit argv and no shell
 	cmd.Dir = dir
+	cmd.WaitDelay = wait
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

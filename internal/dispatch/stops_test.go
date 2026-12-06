@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/proto"
@@ -17,6 +18,8 @@ func TestHold(t *testing.T) {
 		state State
 		in    Inputs
 		rule  string
+		// whyHas, when set, is what the why must name.
+		whyHas string
 	}{
 		{name: "nothing holds it", in: Inputs{Free: 4}, rule: ""},
 		{name: "one slot is enough", in: Inputs{Free: 1, OpusOutput: cfg.OpusCap - 1}, rule: ""},
@@ -36,6 +39,7 @@ func TestHold(t *testing.T) {
 		{name: "budget before pause", in: Inputs{Free: 4, OpusOutput: cfg.OpusCap, Paused: true}, rule: HoldBudget},
 		{name: "pause before slots", in: Inputs{Paused: true}, rule: HoldPause},
 		{name: "forge down", in: Inputs{Free: 4, Forge: "HTTP 503"}, rule: HoldForge},
+		{name: "forge refused gh", in: Inputs{Free: 4, Forge: "HTTP 401", ForgeAuth: true}, rule: HoldForge, whyHas: "gh auth status"},
 		{name: "budget before forge", in: Inputs{Free: 4, OpusOutput: cfg.OpusCap, Forge: "HTTP 503"}, rule: HoldBudget},
 		{name: "forge before pause", in: Inputs{Paused: true, Forge: "HTTP 503"}, rule: HoldForge},
 	}
@@ -48,6 +52,9 @@ func TestHold(t *testing.T) {
 			}
 			if rule != "" && why == "" {
 				t.Errorf("hold %s says no why", rule)
+			}
+			if !strings.Contains(why, tc.whyHas) {
+				t.Errorf("hold %s says %q; want it to name %q", rule, why, tc.whyHas)
 			}
 		})
 	}

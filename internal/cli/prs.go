@@ -158,7 +158,10 @@ func mergeVerdicts(ctx context.Context, f merges.Forge, st merges.Store, rules *
 		if len(want) > 0 && !slices.Contains(want, pr.Number) {
 			continue
 		}
-		pr = merges.Read(ctx, f, pr)
+		pr, err = merges.Read(ctx, f, pr)
+		if err != nil {
+			return nil, err
+		}
 		if id, ok := gitx.IDFromBranch(pr.Branch, ""); ok {
 			pr.Issue = merges.ReadIssue(ctx, st, id)
 		}

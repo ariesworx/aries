@@ -292,6 +292,9 @@ func TestClassify(t *testing.T) {
 func TestRollup(t *testing.T) {
 	t.Parallel()
 	run := func(status, conclusion string) ghCheck { return ghCheck{Status: status, Conclusion: conclusion} }
+	cancelled := func(started, completed string) ghCheck {
+		return ghCheck{Status: "COMPLETED", Conclusion: "CANCELLED", StartedAt: started, CompletedAt: completed}
+	}
 	tests := []struct {
 		name   string
 		checks []ghCheck
@@ -305,8 +308,14 @@ func TestRollup(t *testing.T) {
 		{"a status pending", []ghCheck{{State: "PENDING"}}, ChecksPending},
 		{"a status error", []ghCheck{{State: "ERROR"}}, ChecksFail},
 		{"timed out is the work's", []ghCheck{run("COMPLETED", "TIMED_OUT")}, ChecksFail},
-		// The runner never ran: the forge's, not the work's.
-		{"cancelled", []ghCheck{run("COMPLETED", "CANCELLED")}, ChecksInfra},
+		{"action required is the work's", []ghCheck{run("COMPLETED", "ACTION_REQUIRED")}, ChecksFail},
+		{"neutral passes", []ghCheck{run("COMPLETED", "NEUTRAL")}, ChecksPass},
+		// A cancel counts as the forge's only when the check never started.
+		{"cancelled with no start", []ghCheck{run("COMPLETED", "CANCELLED")}, ChecksInfra},
+		{"cancelled before start, zero time", []ghCheck{cancelled("0001-01-01T00:00:00Z", "2026-12-06T10:00:00Z")}, ChecksInfra},
+		{"cancelled in the queue", []ghCheck{cancelled("2026-12-06T10:00:00Z", "2026-12-06T10:00:00Z")}, ChecksInfra},
+		{"cancelled after start", []ghCheck{cancelled("2026-12-06T10:00:00Z", "2026-12-06T10:04:12Z")}, ChecksFail},
+		{"cancelled, start unreadable", []ghCheck{cancelled("soon", "2026-12-06T10:04:12Z")}, ChecksFail},
 		{"startup failure", []ghCheck{run("COMPLETED", "SUCCESS"), run("COMPLETED", "STARTUP_FAILURE")}, ChecksInfra},
 		{"stale", []ghCheck{run("COMPLETED", "STALE")}, ChecksInfra},
 		{"a failure beats infra", []ghCheck{run("COMPLETED", "CANCELLED"), run("COMPLETED", "FAILURE")}, ChecksFail},

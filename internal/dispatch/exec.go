@@ -532,8 +532,9 @@ func parseOpen(b []byte) ([]OpenPR, error) {
 }
 
 // requiredRollup sums required checks up by gh's buckets as rollup sums a
-// PR's: a failed one is ChecksFail, one not finished ChecksPending, a
-// cancelled one ChecksInfra, all passed or skipped ChecksPass, none "".
+// PR's: a failed one is ChecksFail, one not finished ChecksPending, one
+// cancelled before it started ChecksInfra and after ChecksFail, all
+// passed or skipped ChecksPass, none "".
 func requiredRollup(cs []merges.Check) string {
 	if len(cs) == 0 {
 		return ""
@@ -545,7 +546,7 @@ func requiredRollup(cs []merges.Check) string {
 		case "fail":
 			t.fail = true
 		case "cancel":
-			t.infra = true
+			t.cancelled(c.StartedAt, c.CompletedAt)
 		default:
 			t.pending = true
 		}
@@ -557,6 +558,37 @@ func requiredRollup(cs []merges.Check) string {
 // any not finished, ChecksPending, since a rerun may still pass; else any
 // whose runner never ran, ChecksInfra; else ChecksPass.
 type tally struct{ fail, pending, infra bool }
+
+// cancelled counts a cancelled check: infra when it never started, the
+// change's failure when it was cancelled after it started.
+func (t *tally) cancelled(startedAt, completedAt string) {
+	if neverStarted(startedAt, completedAt) {
+		t.infra = true
+	} else {
+		t.fail = true
+	}
+}
+
+// neverStarted reports whether a check, by the times gh gives, never
+// began: it has no start (empty, or the zero time gh prints for none), or
+// it completed no later than it started, as a run cancelled in the queue
+// does. A start or an end that cannot be read, or no end beside a start,
+// counts as started, so that a check whose times are unknown stays the
+// change's to answer for.
+func neverStarted(startedAt, completedAt string) bool {
+	if startedAt == "" {
+		return true
+	}
+	start, err := time.Parse(time.RFC3339, startedAt)
+	if err != nil {
+		return false
+	}
+	if start.IsZero() || start.Year() <= 1 {
+		return true
+	}
+	end, err := time.Parse(time.RFC3339, completedAt)
+	return err == nil && end.Year() > 1 && !end.After(start)
+}
 
 func (t tally) sum() string {
 	switch {
@@ -585,9 +617,11 @@ func (g *GH) PR(ctx context.Context, branch string) (*PR, error) {
 // ghCheck is one entry of gh's statusCheckRollup: a check run (status
 // and conclusion) or a commit status (state).
 type ghCheck struct {
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	State      string `json:"state"`
+	Status      string `json:"status"`
+	Conclusion  string `json:"conclusion"`
+	State       string `json:"state"`
+	StartedAt   string `json:"startedAt"`
+	CompletedAt string `json:"completedAt"`
 }
 
 func parsePR(b []byte) (*PR, error) {
@@ -606,11 +640,9 @@ func parsePR(b []byte) (*PR, error) {
 
 // rollup sums a PR's checks up as tally says, none being "". A check
 // that failed, errored, timed out or wants an action is the work's
-// (ChecksFail); one cancelled, that failed to start or went stale never
-// ran its steps, and is the forge's (ChecksInfra). gh's rollup does not
-// say whether a cancelled run had begun its steps, so every cancelled one
-// is infra: one cancelled by a person or by a newer push is no CI
-// failure either.
+// (ChecksFail), and so is one cancelled after it started. One cancelled
+// before it started (neverStarted), that failed to start or went stale
+// never ran, and is the forge's (ChecksInfra).
 func rollup(checks []ghCheck) string {
 	if len(checks) == 0 {
 		return ""
@@ -625,7 +657,9 @@ func rollup(checks []ghCheck) string {
 		case "SUCCESS", "NEUTRAL", "SKIPPED":
 		case "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED":
 			t.fail = true
-		case "CANCELLED", "STARTUP_FAILURE", "STALE":
+		case "CANCELLED":
+			t.cancelled(c.StartedAt, c.CompletedAt)
+		case "STARTUP_FAILURE", "STALE":
 			t.infra = true
 		default: // "", PENDING, EXPECTED, or a check run not COMPLETED
 			t.pending = true

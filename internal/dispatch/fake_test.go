@@ -490,6 +490,8 @@ type fakeForge struct {
 	opens atomic.Int64
 	// down, when set, is every call's error: the forge is not reached.
 	down error
+	// views counts the reads of one branch's PR.
+	views atomic.Int64
 }
 
 func (f *fakeForge) Open(context.Context) ([]OpenPR, error) {
@@ -505,6 +507,7 @@ func (f *fakeForge) Open(context.Context) ([]OpenPR, error) {
 func (f *fakeForge) PR(_ context.Context, branch string) (*PR, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.views.Add(1)
 	if f.down != nil {
 		return nil, f.down
 	}

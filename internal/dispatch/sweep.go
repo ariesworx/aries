@@ -124,6 +124,11 @@ func (d *Dispatcher) may(ctx context.Context, g *startGate, now time.Time) strin
 // on the issue naming the merge. A dry run says what it would do.
 func (d *Dispatcher) sweep(ctx context.Context) {
 	sw := &d.State.Sweep
+	if d.forgeDown != "" {
+		d.say("sweep: waits for the forge, which could not be reached in this wake")
+		sw.Due = true
+		return
+	}
 	main, err := d.Git.RemoteHead(ctx)
 	if err != nil {
 		d.say("sweep: the default branch could not be read: %v", err)

@@ -29,10 +29,13 @@ type PR struct {
 }
 
 // Check is one required check and its bucket as gh names it: pass, fail,
-// pending, skipping or cancel.
+// pending, skipping or cancel; and when it started and completed, as gh
+// prints them ("" or the zero time when it did not).
 type Check struct {
-	Name   string `json:"name"`
-	Bucket string `json:"bucket"`
+	Name        string `json:"name"`
+	Bucket      string `json:"bucket"`
+	StartedAt   string `json:"startedAt,omitempty"`
+	CompletedAt string `json:"completedAt,omitempty"`
 }
 
 // Change is one changed path: Old is the path it had before a rename or

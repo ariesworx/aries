@@ -619,10 +619,20 @@ func TestForgeOutage(t *testing.T) {
 	d.reapReady(ctx)
 	w.forge.setDown(fmt.Errorf("gh pr view: %w", &forge.Unavailable{Op: "gh pr view", Err: errors.New("HTTP 503: Service Unavailable")}))
 	w.tracker.add("ar-3", "task", "model:opus")
+	d.State.Sweep.Due = true
 	for range 3 {
+		views, opens := w.forge.views.Load(), w.forge.opens.Load()
 		if err := d.Wake(ctx, WakeTimer); err != nil {
 			t.Fatal(err)
 		}
+		// Two ended runs' PRs, and a sweep due: the first read meets the
+		// outage, and nothing more is asked of the forge in the wake.
+		if v, o := w.forge.views.Load()-views, w.forge.opens.Load()-opens; v != 1 || o != 0 {
+			t.Errorf("a wake with the forge down read %d PRs and listed the open ones %d times, want 1 and 0", v, o)
+		}
+	}
+	if !d.State.Sweep.Due {
+		t.Error("the sweep skipped for the outage is no longer due")
 	}
 	if n := len(l.sessions()); n != 2 {
 		t.Errorf("started %d runs while the forge was down, want 2", n)

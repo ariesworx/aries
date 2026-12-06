@@ -146,15 +146,18 @@ Checked before every start, never mid-run:
   and then 4s between them or the wait a `Retry-After` asked for, none
   over 30s. A forge still not reached (a 5xx, a 429 or rate limit, a
   network error, a timeout) or refusing gh's sign-in is
-  `forge.Unavailable`: a wake that meets one holds starts
-  (`hold [forge]`), counts it toward neither the CI-failure stop nor
-  the auth stop, and starts again by itself at the first wake in which
-  the forge answers. Checks whose runner never ran (cancelled, a
-  startup failure, stale) sum to `infra`, which counts toward nothing
-  and is read again at the next wake; a check that failed, errored,
-  timed out or wants an action is still the work's. gh's rollup does
-  not say whether a cancelled run began its steps, so every cancelled
-  check is infra.
+  `forge.Unavailable`: a wake that meets one asks the forge nothing
+  more (the rest of its PR reads, and its sweep, wait for the next
+  wake), holds starts (`hold [forge]`, naming `gh auth status` when the
+  forge refused gh's sign-in), counts it toward neither the CI-failure
+  stop nor the auth stop, and starts again by itself at the first wake
+  in which the forge answers. Checks whose runner never ran sum to
+  `infra`, which counts toward nothing and is read again at the next
+  wake: a startup failure, a stale check, and a check cancelled before
+  it started, read from gh's `startedAt` and `completedAt` (no start,
+  or an end no later than the start). A check cancelled after it
+  started is the change's failure, as is one that failed, errored,
+  timed out or wants an action.
 - **Per run:** a wall-clock limit of 90 minutes (SIGINT, 30 seconds,
   then SIGTERM, as aries-uyip3scn measured), and with an API key,
   `--max-budget-usd`.

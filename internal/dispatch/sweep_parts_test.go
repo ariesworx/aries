@@ -70,25 +70,48 @@ func TestGHOpen(t *testing.T) {
 
 func TestRequiredRollup(t *testing.T) {
 	t.Parallel()
+	const at, later = "2026-12-06T10:00:00Z", "2026-12-06T10:03:00Z"
 	tests := []struct {
-		buckets []string
-		want    string
+		name   string
+		checks []merges.Check
+		want   string
 	}{
-		{nil, ""},
-		{[]string{"pass", "skipping"}, ChecksPass},
-		{[]string{"pass", "pending"}, ChecksPending},
-		{[]string{"pending", "fail"}, ChecksFail},
-		{[]string{"cancel"}, ChecksInfra},
-		{[]string{"cancel", "fail"}, ChecksFail},
-		{[]string{"cancel", "pending"}, ChecksPending},
+		{"none", nil, ""},
+		{"passed and skipped", []merges.Check{{Bucket: "pass"}, {Bucket: "skipping"}}, ChecksPass},
+		{"one pending", []merges.Check{{Bucket: "pass"}, {Bucket: "pending"}}, ChecksPending},
+		{"a failure beats pending", []merges.Check{{Bucket: "pending"}, {Bucket: "fail"}}, ChecksFail},
+		{"cancelled with no start", []merges.Check{{Bucket: "cancel"}}, ChecksInfra},
+		{"cancelled in the queue", []merges.Check{{Bucket: "cancel", StartedAt: at, CompletedAt: at}}, ChecksInfra},
+		{"cancelled after start", []merges.Check{{Bucket: "cancel", StartedAt: at, CompletedAt: later}}, ChecksFail},
+		{"infra and a failure", []merges.Check{{Bucket: "cancel"}, {Bucket: "fail"}}, ChecksFail},
+		{"infra and pending", []merges.Check{{Bucket: "cancel"}, {Bucket: "pending"}}, ChecksPending},
 	}
 	for _, tc := range tests {
-		var cs []merges.Check
-		for _, b := range tc.buckets {
-			cs = append(cs, merges.Check{Name: b, Bucket: b})
+		if got := requiredRollup(tc.checks); got != tc.want {
+			t.Errorf("%s: requiredRollup = %q; want %q", tc.name, got, tc.want)
 		}
-		if got := requiredRollup(cs); got != tc.want {
-			t.Errorf("requiredRollup(%v) = %q; want %q", tc.buckets, got, tc.want)
+	}
+}
+
+func TestNeverStarted(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		started, completed string
+		want               bool
+	}{
+		{"", "", true},
+		{"", "2026-12-06T10:00:00Z", true},
+		{"0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z", true},
+		{"2026-12-06T10:00:00Z", "2026-12-06T10:00:00Z", true},
+		{"2026-12-06T10:00:05Z", "2026-12-06T10:00:00Z", true},
+		{"2026-12-06T10:00:00Z", "2026-12-06T10:00:01Z", false},
+		{"2026-12-06T10:00:00Z", "", false},
+		{"2026-12-06T10:00:00Z", "0001-01-01T00:00:00Z", false},
+		{"not a time", "2026-12-06T10:00:01Z", false},
+	}
+	for _, tc := range tests {
+		if got := neverStarted(tc.started, tc.completed); got != tc.want {
+			t.Errorf("neverStarted(%q, %q) = %v; want %v", tc.started, tc.completed, got, tc.want)
 		}
 	}
 }

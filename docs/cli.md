@@ -538,13 +538,15 @@ day: past the cap, it starts nothing more that day and lets runs end.
 Two CI failures in a row on PRs its runs opened stop it, and a green
 one between resets the count. Each PR's result counts once per commit:
 a lost run and its replacement on one branch that read the same failing
-checks are one failure, not two. Checks that never ran (cancelled, a
-startup failure, stale) count as nothing. The first run that fails to
+checks are one failure, not two. Checks that never ran (cancelled
+before they started, a startup failure, stale) count as nothing; a
+check cancelled after it started is a failure. The first run that fails to
 authenticate to the model's provider stops it at once; gh refused by
 the forge does not. A forge that cannot be reached, after each gh
 call's timeout and retries, holds starts (`hold [forge]`) without
-counting toward either stop, and the next wake in which it answers
-starts again. A run past 90 minutes is interrupted. Each stop is
+counting toward either stop (naming `gh auth status` when the forge
+refused gh's sign-in), and the next wake in which it answers starts
+again. A run past 90 minutes is interrupted. Each stop is
 logged once and shown by `status`. The cap is an alert before the
 provider's own: set a spend limit on the key in the provider's console.
 
@@ -623,8 +625,10 @@ writes nothing. It reads the CI host through the `gh` on PATH, signed
 in as you, in this repository (`gh pr list`, `gh pr checks --required`
 and `gh pr diff`, never `gh api`), and each pull request's issue,
 named by its branch, from the server. Each gh call has a timeout and a
-bounded retry; a forge still not reached after them is refused with
-code `unavailable` and a fix that says the forge could not be reached. It is CLI only, never an MCP
+bounded retry; a forge still not reached after them stops the command
+at that call, refused with code `unavailable` and a fix that says the
+forge could not be reached, rather than holding each pull request as
+unreadable. It is CLI only, never an MCP
 tool, and needs no newer server.
 
 ```text

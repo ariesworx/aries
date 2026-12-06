@@ -86,7 +86,7 @@ func (g *GH) Open(ctx context.Context) ([]PR, error) {
 // gh exits non-zero when one failed or is pending, and prints them all
 // the same; a pull request with none is an empty list.
 func (g *GH) Required(ctx context.Context, n int) ([]Check, error) {
-	out, err := g.gh(ctx, "pr", "checks", strconv.Itoa(n), "--required", "--json", "name,bucket")
+	out, err := g.gh(ctx, "pr", "checks", strconv.Itoa(n), "--required", "--json", "name,bucket,startedAt,completedAt")
 	var cs []Check
 	if jerr := json.Unmarshal(bytes.TrimSpace(out), &cs); jerr == nil && len(bytes.TrimSpace(out)) > 0 {
 		return cs, nil
@@ -116,18 +116,26 @@ func (g *GH) Diff(ctx context.Context, n int) ([]Change, error) {
 // Read reads one open pull request in full: its required checks and its
 // diff, whose paths it joins to those the list gave, so that a path
 // either names is classified. What it cannot read it records on the
-// pull request, for the classifier to hold on.
-func Read(ctx context.Context, f Forge, pr PR) PR {
+// pull request, for the classifier to hold on; a forge that could not be
+// reached is returned instead, as a *forge.Unavailable, since every later
+// read would meet it too.
+func Read(ctx context.Context, f Forge, pr PR) (PR, error) {
 	cs, err := f.Required(ctx, pr.Number)
+	if forge.IsUnavailable(err) {
+		return pr, err
+	}
 	if err != nil {
 		pr.ChecksErr = err.Error()
 	}
 	pr.Checks = cs
 	listed := pr.Files
 	diff, err := f.Diff(ctx, pr.Number)
+	if forge.IsUnavailable(err) {
+		return pr, err
+	}
 	if err != nil {
 		pr.FilesErr = err.Error()
-		return pr
+		return pr, nil
 	}
 	pr.Files = diff
 	known := paths(diff)
@@ -136,5 +144,5 @@ func Read(ctx context.Context, f Forge, pr PR) PR {
 			pr.Files = append(pr.Files, c)
 		}
 	}
-	return pr
+	return pr, nil
 }
