@@ -47,9 +47,13 @@ func TestStart(t *testing.T) {
 		t.Fatalf("start held: %v", err)
 	}
 
-	// By id, an issue ready does not list can be taken too.
-	if got, _, err := s.StartIssue(ctx, bob, top.ID, 0, false); err != nil || got.Assignee != "bob" {
-		t.Fatalf("start blocked by id: %+v, %v", got, err)
+	// By id, an issue ready leaves out for an open blocker is refused;
+	// a person at their own terminal takes it with force.
+	if _, _, err := s.StartIssue(ctx, bob, top.ID, 0, false); blockedErr(err) == nil {
+		t.Fatalf("start blocked by id = %v, want a BlockedError", err)
+	}
+	if got, _, err := s.ForceStartIssue(ctx, bobCLI, top.ID, 0, false); err != nil || got.Assignee != "bob" {
+		t.Fatalf("forced start blocked by id: %+v, %v", got, err)
 	}
 	if got, _, err := s.StartIssue(ctx, bob, "", 0, false); err != nil || got.ID != blocker.ID {
 		t.Fatalf("start next: %+v, %v", got, err)

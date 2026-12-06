@@ -563,7 +563,20 @@ func start(ctx context.Context, pr *served, a store.Actor, in proto.StartArgs) (
 	if perr != nil {
 		return nil, perr
 	}
-	is, claim, err := pr.store.StartIssue(ctx, a, store.IssueID(in.ID), d, in.Take)
+	var is store.Issue
+	var claim store.Claim
+	var err error
+	if in.Force {
+		is, claim, err = pr.store.ForceStartIssue(ctx, a, store.IssueID(in.ID), d, in.Take)
+	} else {
+		is, claim, err = pr.store.StartIssue(ctx, a, store.IssueID(in.ID), d, in.Take)
+	}
+	if blocked, ok := errors.AsType[*store.BlockedError](err); ok {
+		return nil, blockedErr(blocked, clientProto(ctx))
+	}
+	if refused, ok := errors.AsType[*store.ForceError](err); ok {
+		return nil, forceErr(refused)
+	}
 	if errors.Is(err, store.ErrNothingReady) {
 		return nil, proto.Errf(proto.CodeNotFound, proto.FixSeeBlocked+" with `aries blocked`, or create an issue",
 			"nothing is ready to start")

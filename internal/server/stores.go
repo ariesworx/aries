@@ -72,6 +72,7 @@ type Graph interface {
 // inbox and the events pushed to a watching session.
 type Work interface {
 	StartIssue(ctx context.Context, actor store.Actor, id store.IssueID, lease time.Duration, take bool) (store.Issue, store.Claim, error)
+	ForceStartIssue(ctx context.Context, actor store.Actor, id store.IssueID, lease time.Duration, take bool) (store.Issue, store.Claim, error)
 	FinishIssue(ctx context.Context, actor store.Actor, id store.IssueID, epoch int64, f store.Finish) (store.Issue, []store.IssueID, error)
 	HandoffIssue(ctx context.Context, actor store.Actor, id store.IssueID, epoch int64, h store.HandoffNote, release bool, idem string, paths []string) (store.Issue, error)
 	ReplayFinish(ctx context.Context, actor store.Actor, id store.IssueID, epoch int64, f store.Finish) (store.Finished, error)

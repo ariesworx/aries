@@ -72,6 +72,24 @@ closed. The other types (`related`, `discovered-from`, `duplicates`,
   their own or a parent's, or are waiting on open children of their own:
   `blocked` says `waiting on 3 open children`.
 
+`start ID` takes the issue named, and so refuses one that `ready`
+leaves out for an open `blocks` or `conditional-blocks` target, or a
+deferral, its own or any parent's: work that builds on a blocker's
+change may have to be redone if that change fails or never merges. The
+refusal names the open blockers. `waits-for` does not hold it, as it
+does not hold it in `ready`, and neither do the issue's own open
+children. An issue already in progress is left alone: a blocker added
+while someone works on it does not stop that session renewing its claim,
+or another of its principal's sessions taking it over. A person who must
+start a held issue anyway runs `aries start ID --force` at their own
+terminal, and the start's history records every blocker and deferral it
+overrode, the issue's own and every parent's. No MCP tool has it. The server knows a person only by the
+session `cli` and the principal's kind: it refuses `--force` from any
+other session and for agent and service principals, and takes a
+principal of no kind as a person, as it does for `gate pass`
+(ar-thkvjidh tracks closing that gap for both). A
+[gate](#gates) holds the issue whatever `--force` says.
+
 ### Parents and their children
 
 An issue made with `--parent ID` (or given one with `update --parent`)

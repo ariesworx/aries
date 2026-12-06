@@ -25,13 +25,14 @@ type started struct {
 // it, so it covers a working day. `aries away` extends it.
 const cliLease = "8h"
 
-const startUsage = "start [ID] [--for DURATION] [--take] [--new-branch | --worktree DIR]"
+const startUsage = "start [ID] [--for DURATION] [--take] [--force] [--new-branch | --worktree DIR]"
 
 func cmdStart(ctx context.Context, r *runner, args []string) error {
 	const usage = startUsage
 	fs := r.newFlags("start")
 	lease := fs.String("for", cliLease, "how long the claim lasts (1m to 24h); `aries away` extends it")
 	take := fs.Bool("take", false, "take it over from another session of yours that holds it")
+	force := fs.Bool("force", false, "start ID even though an open blocker or a deferral holds it back (a person's, at their own terminal)")
 	branch := fs.Bool("new-branch", false, "create or switch to the issue's branch here")
 	worktree := fs.String("worktree", "", "create a worktree at DIR on the issue's branch")
 	pos, err := parse(fs, args, usage)
@@ -44,7 +45,10 @@ func cmdStart(ctx context.Context, r *runner, args []string) error {
 	if *branch && *worktree != "" {
 		return usagef(usage, "give --new-branch or --worktree, not both")
 	}
-	in := proto.StartArgs{Lease: *lease, Take: *take}
+	if *force && len(pos) == 0 {
+		return usagef(usage, "--force starts the issue named: give its id")
+	}
+	in := proto.StartArgs{Lease: *lease, Take: *take, Force: *force}
 	if len(pos) == 1 {
 		in.ID = pos[0]
 	}

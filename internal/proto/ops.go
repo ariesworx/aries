@@ -543,11 +543,17 @@ type HistoryResult struct {
 // how long the claim lasts unless renewed, as a duration such as 15m or 8h
 // (1m to 24h); empty takes the server's default, 15m. Take takes over a
 // live claim another session of the caller's own principal holds; without
-// it such a start is refused.
+// it such a start is refused. A start by id refuses an issue an open
+// blocker or a deferral holds back (code invalid, FixBlocked); Force,
+// which needs an id, starts it anyway, and is a person's at their own
+// terminal alone (the session cli; code forbidden, FixForce, otherwise).
+// aries mcp never sends it. Force is protocol 13's: a protocol 12
+// server refuses it as an unknown field.
 type StartArgs struct {
 	ID    string `json:"id,omitempty"`
 	Lease string `json:"lease,omitempty"`
 	Take  bool   `json:"take,omitempty"`
+	Force bool   `json:"force,omitempty"`
 }
 
 // StartResult is the issue taken, in full, its latest handoff note with

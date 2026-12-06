@@ -27,6 +27,10 @@ const MaxDiscovered = 20
 //     live claim, with a [*HeldError] whose Own is set, unless take is
 //     set, which takes the claim over under a new epoch;
 //   - an issue another principal holds, with a [*HeldError];
+//   - by id, an issue not in progress that an open blocker or a
+//     deferral holds back, its own or an ancestor's, with a
+//     [*BlockedError] ([Store.ForceStartIssue] overrides it);
+//   - an issue a gate holds, or a gate, with a [*GateError];
 //   - a closed issue, or a lease out of range, with ErrInvalid.
 func (s *Store) StartIssue(ctx context.Context, actor Actor, id IssueID, lease time.Duration, take bool) (Issue, Claim, error) {
 	if id != "" {
@@ -41,7 +45,7 @@ func (s *Store) StartIssue(ctx context.Context, actor Actor, id IssueID, lease t
 		return Issue{}, Claim{}, err
 	}
 	if id != "" {
-		return s.start(ctx, actor, id, nil, lease, take)
+		return s.start(ctx, actor, id, nil, lease, take, false)
 	}
 	// With no id, the ready issues are ranked on a read, so the project's
 	// writer is not held for a query that grows with the project. The
@@ -63,7 +67,7 @@ func (s *Store) StartIssue(ctx context.Context, actor Actor, id IssueID, lease t
 	if len(ranked) == 0 {
 		return Issue{}, Claim{}, ErrNothingReady
 	}
-	return s.start(ctx, actor, "", ranked, lease, take)
+	return s.start(ctx, actor, "", ranked, lease, take, false)
 }
 
 // startCandidates is how many of the issues ranked on a read StartIssue
@@ -85,11 +89,17 @@ func (s *Store) topReady(ctx context.Context, actor Actor, now time.Time) ([]Iss
 // start is StartIssue's write. With an id it takes that issue. Without
 // one it takes the first of ranked, the issues ranked on a read, that is
 // still ready, and if none is, the issue rankReady ranks first under the
-// writer.
-func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []IssueID, lease time.Duration, take bool) (Issue, Claim, error) {
+// writer. With force, which needs an id, an open blocker or a deferral
+// does not refuse it, and the start's event records what it overrode.
+func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []IssueID, lease time.Duration, take, force bool) (Issue, Claim, error) {
 	var out Issue
 	var claim Claim
 	err := s.write(ctx, actor, func(w *wtx) error {
+		if force {
+			if err := w.mayForce(id); err != nil {
+				return err
+			}
+		}
 		target := id
 		for _, c := range ranked {
 			ok, err := readyNow(ctx, w.tx, c, w.now)
@@ -132,6 +142,18 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 			}
 			return heldError(target, g, "start")
 		}
+		// An issue taken by id may be one ready leaves out. One already
+		// in progress is left alone: a blocker added since does not
+		// refuse its renewal, or its next session.
+		var holds *BlockedError
+		if id != "" && before.Status != StatusInProgress {
+			if holds, err = startHolds(ctx, w.tx, target, w.now); err != nil {
+				return err
+			}
+			if holds != nil && !force {
+				return holds
+			}
+		}
 		c, err := loadClaim(ctx, w.tx, target)
 		if err != nil {
 			return err
@@ -160,7 +182,7 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 		if err != nil {
 			return err
 		}
-		return w.issueEvent(ctx, OpIssueUpdate, before, out, nil)
+		return w.issueEvent(ctx, OpIssueUpdate, before, out, holds.overrides())
 	})
 	if err != nil {
 		return Issue{}, Claim{}, err

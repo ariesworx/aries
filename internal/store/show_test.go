@@ -20,14 +20,16 @@ func TestShowIssueMatchesItsParts(t *testing.T) {
 	blocker := mustCreate(t, s, NewIssue{Title: "blocker"})
 	after := mustCreate(t, s, NewIssue{Title: "after"})
 	held := mustCreate(t, s, NewIssue{Title: "held", Paths: []string{"internal/a/x.go"}})
+	mustStart(t, s, carol, held.ID)
+	// Started before its blocker is added: a start by id refuses an
+	// issue an open blocker holds back, and leaves one in progress alone.
+	mustStart(t, s, bob, is.ID)
 	if err := s.AddDep(ctx, alice, is.ID, blocker.ID, DepBlocks, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AddDep(ctx, alice, after.ID, is.ID, DepRelated, ""); err != nil {
 		t.Fatal(err)
 	}
-	mustStart(t, s, carol, held.ID)
-	mustStart(t, s, bob, is.ID)
 	clk.add(time.Minute)
 	if _, err := s.Accept(ctx, bob, is.ID, Acceptance{Tick: []int{1}}); err != nil {
 		t.Fatal(err)
