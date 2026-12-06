@@ -3,6 +3,7 @@ package e2e
 import (
 	"fmt"
 	"maps"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -577,7 +578,9 @@ func TestTopIDsEmpty(t *testing.T) {
 
 // An open connection shows in connGoroutines at both its ends, the
 // client's and the daemon's, over either transport: over HTTPS the
-// client's reader alone was once all the leak check could see of one.
+// client's reader alone was once all the leak check could see of one,
+// and a reader not yet run, which a dump right after Dial can find, was
+// once not seen at all.
 func TestConnGoroutinesBothEnds(t *testing.T) {
 	// Serial: counts the process's goroutines (connGoroutines).
 	for _, tc := range []struct {
@@ -589,6 +592,10 @@ func TestConnGoroutinesBothEnds(t *testing.T) {
 			w := newWorld(t, tc.opts)
 			u := w.newUser("alice", "")
 			base := connGoroutines()
+			// On one processor the reader Dial starts last has not run when
+			// Dial returns, as on a loaded machine: its stack is then only
+			// the wrapper of `go c.read()`, and the line that names run.
+			defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 			c, err := mcpserver.DialRepo(t.Context(), u.repo, client.Options{Version: "v0.2.0", Session: "open",
 				Machine: "m", Getenv: func(string) string { return "" }})
 			if err != nil {
@@ -596,7 +603,7 @@ func TestConnGoroutinesBothEnds(t *testing.T) {
 			}
 			defer func() { _ = c.Close() }()
 			grown := newGoroutines(base, connGoroutines())
-			if grown["client.(*Conn).read("] == 0 {
+			if grown["client.(*Conn).run in goroutine"] == 0 {
 				t.Errorf("an open connection's goroutines = %v, want the client's reader", grown)
 			}
 			if grown["server.(*Server).handle("]+grown["server.(*web).connect("] == 0 {

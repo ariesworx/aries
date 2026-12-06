@@ -843,8 +843,14 @@ func (s *soak) eveOptions(session string) client.Options {
 // the bridge, the client's reader and the SSH server's. Each end of a
 // connection over either transport has one, so that a leak is seen
 // from the daemon's side as well as the client's.
+//
+// The client's reader is named by the line saying run started it, not
+// by its read frame: Dial starts it last and returns, and until the
+// scheduler first runs it, which on a loaded machine can be after a
+// dump, its stack is only the wrapper of `go c.read()`. The daemon's
+// goroutines have all run by then, since they answered the handshake.
 var leakPatterns = []string{"server.(*Server).handle(", "server.(*web).connect(", "server.(*Server).watch.func",
-	"server.Bridge(", "client.(*Conn).read(", "e2e.(*world).serveSSH("}
+	"server.Bridge(", "client.(*Conn).run in goroutine", "e2e.(*world).serveSSH("}
 
 // connGoroutines returns the ids of the running goroutines that match
 // each of leakPatterns. Go never reuses a goroutine's id.
