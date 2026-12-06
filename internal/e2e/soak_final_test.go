@@ -839,10 +839,12 @@ func (s *soak) eveOptions(session string) client.Options {
 }
 
 // leakPatterns name the goroutines that serve or hold a connection: the
-// daemon's handler and watch pushes, the bridge, the client's reader and
-// the SSH server's.
-var leakPatterns = []string{"server.(*Server).handle(", "server.(*Server).watch.func", "server.Bridge(",
-	"client.(*Conn).read(", "e2e.(*world).serveSSH("}
+// daemon's handler of the socket and of a WebSocket, its watch pushes,
+// the bridge, the client's reader and the SSH server's. Each end of a
+// connection over either transport has one, so that a leak is seen
+// from the daemon's side as well as the client's.
+var leakPatterns = []string{"server.(*Server).handle(", "server.(*web).connect(", "server.(*Server).watch.func",
+	"server.Bridge(", "client.(*Conn).read(", "e2e.(*world).serveSSH("}
 
 // connGoroutines returns the ids of the running goroutines that match
 // each of leakPatterns. Go never reuses a goroutine's id.
@@ -891,9 +893,13 @@ func newGoroutines(base, now map[string]map[uint64]bool) map[string]int {
 // checkLeaks: once every session has closed, within wait, the daemon
 // serves no connection, pushes to no watch, and the SSH server and
 // clients hold none beyond those running before the run, as another
-// test's may be; the goroutines are back near where they started.
+// test's may be; the goroutines are back near where they started. It
+// takes two clean looks in a row, a poll apart, to pass: one look is a
+// single dump of the goroutines, and a leak must not pass on one that
+// happened to miss it.
 func (s *soak) checkLeaks(wait time.Duration) {
 	deadline := time.Now().Add(wait)
+	clean := 0
 	for {
 		grown := newGoroutines(s.connBase, connGoroutines())
 		s.w.connsMu.Lock()
@@ -901,9 +907,14 @@ func (s *soak) checkLeaks(wait time.Duration) {
 		s.w.connsMu.Unlock()
 		n := runtime.NumGoroutine()
 		if len(grown) == 0 && conns == 0 && n <= s.baseline+24 {
-			return
+			if clean++; clean == 2 {
+				return
+			}
+		} else {
+			clean = 0
 		}
-		if time.Now().After(deadline) {
+		// A clean look past the deadline gets the one more it needs.
+		if clean == 0 && time.Now().After(deadline) {
 			s.mon.fail("", "after every session closed: goroutines %v more than before the run, %d SSH connections open, %d goroutines (%d before the run)",
 				grown, conns, n, s.baseline)
 			return
