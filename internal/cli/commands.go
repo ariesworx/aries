@@ -380,7 +380,7 @@ func printSummaries(w io.Writer, issues []proto.Summary, extra func(i int) strin
 }
 
 func cmdList(ctx context.Context, r *runner, args []string) error {
-	const usage = "list [--status S,S] [--all] [-t TYPE] [-p N,N] [--assignee A] [--parent ID] [--label L]... [-n N] [--cursor C]"
+	const usage = "list [--status S,S] [--all] [-t TYPE] [-p N,N] [--assignee A] [--parent ID] [--label L]... [-n N] [--cursor C] [--flat]"
 	fs := r.newFlags("list")
 	var status, types, prios, labels listFlag
 	var in proto.ListArgs
@@ -392,6 +392,7 @@ func cmdList(ctx context.Context, r *runner, args []string) error {
 	fs.Var(&labels, "label", "labels, all required")
 	fs.Var(&labels, "l", "labels")
 	all := fs.Bool("all", false, "include closed issues")
+	flat := fs.Bool("flat", false, "one row per issue in the server's order, not nested")
 	fs.StringVar(&in.Assignee, "assignee", "", "assignee")
 	fs.StringVar(&in.Parent, "parent", "", "parent issue id")
 	fs.IntVar(&in.Limit, "n", 0, "page size (default 50)")
@@ -422,28 +423,105 @@ func cmdList(ctx context.Context, r *runner, args []string) error {
 		r.emit(out)
 		return nil
 	}
-	printList(r.env.Stdout, out.Issues)
+	if *flat {
+		printList(r.env.Stdout, out.Issues)
+	} else {
+		printTree(r.env.Stdout, out.Issues)
+	}
 	if out.Next != "" {
 		_, _ = fmt.Fprintf(r.env.Stderr, "more: aries list --cursor %s\n", esc(out.Next))
 	}
 	return nil
 }
 
-// printList is printSummaries with each issue's dates, if it has any.
+// printList is printSummaries with each issue's dates, if it has any:
+// `list --flat`.
 func printList(w io.Writer, issues []proto.Summary) {
-	printSummaries(w, issues, func(i int) string {
-		var ds []string
-		if t := issues[i].DeferUntil; t != nil {
-			ds = append(ds, "not before "+when(*t))
+	printSummaries(w, issues, func(i int) string { return listDates(issues[i]) })
+}
+
+// listDates is the column of an issue's dates in a list, or "".
+func listDates(is proto.Summary) string {
+	var ds []string
+	if t := is.DeferUntil; t != nil {
+		ds = append(ds, "not before "+when(*t))
+	}
+	if t := is.Due; t != nil {
+		ds = append(ds, "due "+when(*t))
+	}
+	if len(ds) == 0 {
+		return ""
+	}
+	return "\t" + strings.Join(ds, "; ")
+}
+
+// printTree is `aries list`: printList's rows with each child under its
+// parent, indented two spaces a level, in the server's order within each
+// level. A type other than task is marked before the title, and a child
+// whose parent is not on the page names it after the title.
+func printTree(w io.Writer, issues []proto.Summary) {
+	var b bytes.Buffer
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	for _, row := range nest(issues) {
+		is := issues[row.i]
+		title := esc(is.Title)
+		if is.Type != "" && is.Type != "task" {
+			title = "[" + esc(is.Type) + "] " + title
 		}
-		if t := issues[i].Due; t != nil {
-			ds = append(ds, "due "+when(*t))
+		if row.depth == 0 && is.Parent != "" {
+			title += " (parent " + esc(is.Parent) + ")"
 		}
-		if len(ds) == 0 {
-			return ""
+		_, _ = fmt.Fprintf(tw, "%s%s\tP%d\t%s\t%s%s\n", strings.Repeat("  ", row.depth), esc(is.ID), is.Priority,
+			esc(is.Status), title, listDates(is))
+	}
+	_ = tw.Flush()
+	_, _ = w.Write(b.Bytes())
+}
+
+// treeRow is one row of printTree: issues[i], depth levels down.
+type treeRow struct{ i, depth int }
+
+// nest orders issues as a tree: each issue whose parent is not among
+// them, in their order, each followed by its children, in their order,
+// and theirs. Should parents ever form a cycle, which the store refuses,
+// its issues come last, from the first of them, rather than not at all.
+func nest(issues []proto.Summary) []treeRow {
+	at := make(map[string]int, len(issues))
+	for i, is := range issues {
+		if _, dup := at[is.ID]; !dup {
+			at[is.ID] = i
 		}
-		return "\t" + strings.Join(ds, "; ")
-	})
+	}
+	children := make([][]int, len(issues))
+	var roots []int
+	for i, is := range issues {
+		if p, ok := at[is.Parent]; ok && is.Parent != "" && p != i {
+			children[p] = append(children[p], i)
+		} else {
+			roots = append(roots, i)
+		}
+	}
+	out := make([]treeRow, 0, len(issues))
+	seen := make([]bool, len(issues))
+	var walk func(i, depth int)
+	walk = func(i, depth int) {
+		seen[i] = true
+		out = append(out, treeRow{i, depth})
+		for _, c := range children[i] {
+			if !seen[c] {
+				walk(c, depth+1)
+			}
+		}
+	}
+	for _, i := range roots {
+		walk(i, 0)
+	}
+	for i := range issues {
+		if !seen[i] {
+			walk(i, 0)
+		}
+	}
+	return out
 }
 
 // limitArgs parses the arguments of a command whose only flag is -n.

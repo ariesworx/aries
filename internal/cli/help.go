@@ -160,8 +160,8 @@ var examples = map[string][]example{
 	},
 	"list": {
 		{"Open bugs at priority 0 or 1", "aries list -t bug -p 0,1"},
-		{"Everything assigned to alice, closed issues too", "aries list --assignee alice --all"},
 		{"An epic's children in progress", "aries list --status in_progress --parent ar-a1b2c3d4"},
+		{"One row per issue, not nested, for a script that reads the text", "aries list --flat"},
 	},
 	"dispatch": {
 		{"Say what it would start, skip and queue, and why, once", "aries dispatch run --dry-run --once"},

@@ -100,6 +100,11 @@ type Summary struct {
 	Title    string `json:"title"`
 	Status   string `json:"status"`
 	Priority int    `json:"priority"`
+	// Type and Parent, in list, are the issue's type and its parent's id,
+	// empty when it has none; `aries list` nests its rows by them. Ready
+	// and blocked leave them out.
+	Type   string `json:"type,omitempty"`
+	Parent string `json:"parent,omitempty"`
 	// Overlaps, in ready, are the issues other sessions hold whose paths
 	// overlap this one's; ready lists such issues after the rest.
 	Overlaps []string `json:"overlaps,omitempty"`

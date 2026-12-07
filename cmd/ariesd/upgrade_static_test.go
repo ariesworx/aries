@@ -54,7 +54,8 @@ func TestUpgradeServerFromStaticTree(t *testing.T) {
 				t.Fatalf("upgrade --check = %q, %v, want %q", out, err, want)
 			}
 			out, err = r.run(t)
-			want := "ariesd upgraded v0.2.0 -> v0.3.0 (ariesd.service restarted and healthy)\n"
+			want := "ariesd upgraded v0.2.0 -> v0.3.0 (ariesd.service restarted and healthy)\n" +
+				"migrations applied: none, as the schemas record them\n"
 			if err != nil || out != want {
 				t.Fatalf("upgrade = %q, %v, want %q", out, err, want)
 			}

@@ -10,6 +10,7 @@
 //	ariesd migrations
 //	ariesd protocols
 //	ariesd status [--json] [--config FILE] [--socket PATH]
+//	ariesd status --schema [--json] [--config FILE] [--dsn DSN]
 //	ariesd version
 //
 // serve is the long-running daemon: it owns the Postgres store and serves
@@ -32,9 +33,11 @@
 // and refuses without one. A migration that fails leaves the schema as
 // it was; one that succeeds is undone only from that dump. migrations
 // lists the migrations this binary carries, which upgrade asks of the
-// release it is about to install. status
+// release it is about to install; after a restart, upgrade reads each
+// schema again and prints the migrations it records as run. status
 // asks the running daemon, over its socket and as its own user, for the
-// report `aries admin status` gives a server admin.
+// report `aries admin status` gives a server admin; status --schema
+// reads the database instead, for the migrations each schema records.
 //
 // serve exports metrics and traces when it is configured to
 // (docs/server.md, Observability): pushed over OTLP/HTTP to the endpoint
@@ -83,6 +86,7 @@ const usage = `usage:
   ariesd migrations
   ariesd protocols
   ariesd status [--json] [--config FILE] [--socket PATH]
+  ariesd status --schema [--json] [--config FILE] [--dsn DSN]
   ariesd version
 
 The database DSN, a postgres:// URL, comes from --dsn (no password
@@ -134,7 +138,10 @@ principals_key: (default telemetry/principals.key in its home directory).
 Until serve can make that file its traces say nothing about who, and its
 log and its status say why; $OTEL_TRACES_EXPORTER=none sends metrics
 alone. status prints what the running daemon knows of itself and its
-projects; run it as the user ariesd runs as.
+projects; run it as the user ariesd runs as. status --schema reads the
+database instead, daemon or not, for each schema's last migration and
+what this binary would run at its start; under the AppArmor profiles it
+needs the operator's (aa-exec -p ariesd-admin).
 
 Every command that opens the store refuses a server older than Postgres
 16, and a database role that is a superuser or holds rights beyond its

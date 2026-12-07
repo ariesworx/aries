@@ -29,7 +29,7 @@ func (r *upgradeRig) pending() {
 func TestUpgradeDumpsBeforeMigrations(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "v0.2.0", "v0.3.0", "systemd_unit: ariesd\n")
-	r.pending()
+	r.migratesAtStart(true)
 	out, err := r.run(t)
 	if err != nil {
 		t.Fatal(err)

@@ -24,7 +24,7 @@ arguments.
 | `ariesd-stdio` | The binary's path, `/opt/aries/bin/ariesd`, which `/usr/local/bin/ariesd` links to: AppArmor resolves the link | `ariesd stdio`, the bridge sshd runs for every connection, and `ariesd status`. Installed only with SSH on |
 | `ariesd-default` | The binary's path, with SSH off, in the bridge's place | Whatever runs from the path with no profile asked for: `ariesd status` and the operator's commands run without `aa-exec`. It has the operator's rules, so those commands are confined either way. Installed only with SSH off |
 | `ariesd-serve` | The unit's `AppArmorProfile=ariesd-serve` | `ariesd serve`, the daemon |
-| `ariesd-admin` | The operator: `aa-exec -p ariesd-admin -- ariesd …` | `control init`, `import-bd`, `export-bd`, `upgrade` |
+| `ariesd-admin` | The operator: `aa-exec -p ariesd-admin -- ariesd …` | `control init`, `import-bd`, `export-bd`, `upgrade`, `status --schema` |
 
 - **The path carries the smallest profile**, because sshd runs the
   bridge with no way to ask for another, and outside the systemd unit:
@@ -54,6 +54,10 @@ arguments.
   as the `aries` user (`sudo -u aries -H ariesd status`). root
   cannot run it directly: the config file is the `aries` user's, mode
   0600, and the bridge's profile gives root no capability to read it.
+  `ariesd status --schema` is the operator's: it reads the database,
+  which the bridge's profile does not reach, so with SSH on it runs
+  through `aa-exec -p ariesd-admin --`, as `upgrade` does. That has not
+  been run on a confined server.
 - **The operator's commands get the widest**, because `upgrade` reaches
   the network, replaces the binary and runs `sudo`, which nothing that
   listens should be able to do. With SSH on, a command run without

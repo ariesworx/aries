@@ -45,6 +45,125 @@ func show(s Script) []string {
 	return out
 }
 
+// A word the shell could split into several, or expand into names of
+// files, is unknown and says so (Split): an unquoted expansion, a
+// backquote, a glob, a brace list (its closing brace after a quote
+// included), and "$@" or an array's [@] in double quotes. A quoted
+// expansion is unknown but one word.
+func TestParseSplit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		word         string
+		known, split bool
+	}{
+		{"msg", true, false},
+		{"'a b'", true, false},
+		{`"a b"`, true, false},
+		{"$M", false, true},
+		{"${M}", false, true},
+		{"$*", false, true},
+		{"$@", false, true},
+		{"$(cat f)", false, true},
+		{"`cat f`", false, true},
+		{"x$(cat f)", false, true},
+		{"msg*", false, true},
+		{"m?g", false, true},
+		{"[ab]", false, true},
+		{"{a,b}", false, true},
+		{`{y,"--author=Eve <e@example.com>"}`, false, true},
+		{`{y,'--author=x'}`, false, true},
+		{`x{a,b}`, false, true},
+		{`"$M"`, false, false},
+		{`"$(cat f)"`, false, false},
+		{`"x$(cat <<'EOF'` + "\nmsg\nEOF\n)\"", false, false},
+		{`"$@"`, false, true},
+		{`"${a[@]}"`, false, true},
+		{`"x$@y"`, false, true},
+		{"$'a b'", true, false},
+		{"{}", true, false},
+		{`"{a,b}"`, true, false},
+		{`a"}"`, true, false},
+
+		// The third review of PR 419: quoting inside a brace list, a
+		// bracket whose dash is quoted or escaped, and indirection.
+		{`{x$'\'',"--author=Eve <e@example.com>"}`, false, true},
+		{`{"x$(: '"')","--author=Eve <e@example.com>"}`, false, true},
+		{`{"$(echo "'")","--author=x"}`, false, true},
+		{`["-"]-author=x`, false, true},
+		{`[\-]-author=x`, false, true},
+		{`[$'-']-author=x`, false, true},
+		{`["u"]ser.name`, false, true},
+		{`[a"]"`, true, false},
+		{`"${!x}"`, false, true},
+		{`"${!x[@]}"`, false, true},
+		{`${!x}`, false, true},
+		{`"$(echo '{')"`, false, false},
+		{`"x}"`, true, false},
+	} {
+		// A substitution's own command comes before the one holding it.
+		s := Parse("x " + tc.word)
+		if s.Unreadable != "" || len(s.Commands) == 0 || len(s.Commands[len(s.Commands)-1].Words) != 2 {
+			t.Errorf("%s: %+v", tc.word, s)
+			continue
+		}
+		w := s.Commands[len(s.Commands)-1].Words[1]
+		if w.Known != tc.known || w.Split != tc.split {
+			t.Errorf("%s: known %v, split %v; want %v, %v", tc.word, w.Known, w.Split, tc.known, tc.split)
+		}
+	}
+}
+
+// In a script that makes a nameref (declare, typeset or local with n
+// among its flags, or a flag word not known) or holds an indirect
+// ${!…}, a parameter expansion in double quotes could stand for "$@" or
+// an array's [@], so every such word splits; elsewhere "$MSG" is one
+// word. A command substitution in double quotes is one word in either.
+func TestParseNamerefSplits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		src   string
+		split bool
+	}{
+		{`x "$r"`, false},
+		{`x "a${r}b"`, false},
+		{`declare -n r='arr[@]'; x "$r"`, true},
+		{`local -n r=a; x "$r"`, true},
+		{`typeset -n r=a; x "$r"`, true},
+		{`declare -rn r=a; x "$r"`, true},
+		{`declare +n r; x "$r"`, true},
+		{`declare $F r=a; x "$r"`, true},
+		{`builtin declare -n r=a; x "$r"`, true},
+		{`x "$r"; declare -n r=a`, true},
+		{`echo ${!p}; x "$r"`, true},
+		{`y="${!p}"; x "a${r}"`, true},
+		{`{ declare -n r=a; }; x "$r"`, true},
+		{`(local -n r=a); x "$r"`, true},
+		{`if true; then typeset -n r=a; fi; x "$r"`, true},
+		{`while true; do declare -n r=a; done; x "$r"`, true},
+		{`x "$(declare -n r=a)"; x "$r"`, true},
+		{`declare -r X=1; x "$r"`, false},
+		{`declare -x X=1; x "$r"`, false},
+		{`local r=a; x "$r"`, false},
+		{`declare -n r=a; x "$(cat f)"`, false},
+		{`declare -n r=a; x 'lit'`, false},
+	} {
+		s := Parse(tc.src)
+		var last *Command
+		for i := range s.Commands {
+			if c := &s.Commands[i]; len(c.Words) > 0 && c.Words[0].Text == "x" {
+				last = c
+			}
+		}
+		if s.Unreadable != "" || last == nil || len(last.Words) != 2 {
+			t.Errorf("%s: %+v", tc.src, s)
+			continue
+		}
+		if w := last.Words[1]; w.Split != tc.split {
+			t.Errorf("%s: split %v; want %v", tc.src, w.Split, tc.split)
+		}
+	}
+}
+
 func TestParse(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
