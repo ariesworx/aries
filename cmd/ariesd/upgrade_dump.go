@@ -111,6 +111,23 @@ type schemaAt struct {
 	schema  string
 	control bool
 	version int
+	// applied is what the schema's table records, in order, where it
+	// was read.
+	applied []store.AppliedMigration
+}
+
+// readApplied reads the migrations schema has run, as its table records
+// them.
+func readApplied(ctx context.Context, db *store.DB, label, schema string, control bool) (schemaAt, error) {
+	applied, err := db.Applied(ctx, schema, control)
+	if err != nil {
+		return schemaAt{}, err
+	}
+	sc := schemaAt{label: label, schema: schema, control: control, applied: applied}
+	if len(applied) > 0 {
+		sc.version = applied[len(applied)-1].Version
+	}
+	return sc, nil
 }
 
 // readSchemas reads how far each schema the restarted daemon would
@@ -121,17 +138,49 @@ type schemaAt struct {
 func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error) {
 	var out []schemaAt
 	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, label, schema string, control bool) error {
-		v, err := db.Migrated(ctx, schema, control)
+		sc, err := readApplied(ctx, db, label, schema, control)
 		if err != nil {
 			return err
 		}
-		out = append(out, schemaAt{label: label, schema: schema, control: control, version: v})
+		out = append(out, sc)
 		return nil
 	})
+	return out, err
+}
+
+// rereadSchemas reads again the schemas readSchemas read before an
+// upgrade, by name. It opens no store: the binary that runs the upgrade
+// refuses to open a control store the new release has migrated, and the
+// list of projects is the one read before.
+func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, before []schemaAt) ([]schemaAt, error) {
+	db, _, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = db.Close() }()
+	out := make([]schemaAt, 0, len(before))
+	for _, b := range before {
+		sc, err := readApplied(ctx, db, b.label, b.schema, b.control)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sc)
+	}
 	return out, nil
+}
+
+// openSchemaDB opens the database the settings name, with the settings
+// it resolved.
+func openSchemaDB(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) (*store.DB, server.Settings, error) {
+	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
+	if err != nil {
+		return nil, s, err
+	}
+	if s.DSN == "" {
+		return nil, s, errors.New("no database DSN; fix: set $ARIESD_DSN or dsn: in the config file")
+	}
+	db, err := store.OpenDB(ctx, s.DSN, store.DBOptions{Conns: 2})
+	return db, s, err
 }
 
 // eachSchema calls fn for each schema the restarted daemon would serve:
@@ -141,22 +190,15 @@ func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath 
 // first error.
 func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string,
 	fn func(db *store.DB, label, schema string, control bool) error) error {
-	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
-	if err != nil {
-		return err
-	}
-	if s.DSN == "" {
-		return errors.New("no database DSN; fix: set $ARIESD_DSN or dsn: in the config file")
-	}
-	d, err := store.ParseDSN(s.DSN)
-	if err != nil {
-		return err
-	}
-	db, err := store.OpenDB(ctx, s.DSN, store.DBOptions{Conns: 2})
+	db, s, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	d, err := store.ParseDSN(s.DSN)
+	if err != nil {
+		return err
+	}
 	if s.ControlSchema == "" {
 		return fn(db, "project "+s.Project, d.Schema, false)
 	}
@@ -209,6 +251,8 @@ func pendingMigrations(target migrationSet, schemas []schemaAt) []pendingSchema 
 // pending migrations by schema, or, with unknown set, that the release
 // could not say, which is taken as migrations to come.
 type migrationPlan struct {
+	// schemas is how far each schema had run when the plan was made.
+	schemas []schemaAt
 	pending []pendingSchema
 	unknown error
 }
@@ -227,9 +271,78 @@ func planMigrations(ctx context.Context, env adminEnv, d upgradeDeps, fl server.
 	}
 	target, err := d.migrations(ctx, path)
 	if err != nil {
-		return migrationPlan{unknown: err}, nil
+		return migrationPlan{schemas: schemas, unknown: err}, nil
 	}
-	return migrationPlan{pending: pendingMigrations(target, schemas)}, nil
+	return migrationPlan{schemas: schemas, pending: pendingMigrations(target, schemas)}, nil
+}
+
+// printApplied writes what the restarted daemon migrated, as each
+// schema's own table records it, which is the check that the release's
+// migrations ran: a line starting "migrations applied:", then a line
+// for each schema that ran any, and one for each schema where a
+// migration the plan listed has not run. before is how far each schema
+// had run when the plan was made, and after the same schemas read
+// again; a schema after holds that before does not is not the
+// upgrade's.
+func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) {
+	type key struct {
+		schema  string
+		control bool
+	}
+	was := make(map[key]int, len(before))
+	for _, sc := range before {
+		was[key{sc.schema, sc.control}] = sc.version
+	}
+	recorded := make(map[key]map[string]bool, len(after))
+	var lines []string
+	ran := 0
+	for _, sc := range after {
+		k := key{sc.schema, sc.control}
+		v, ok := was[k]
+		if !ok {
+			continue
+		}
+		recorded[k] = make(map[string]bool, len(sc.applied))
+		var names []string
+		for _, a := range sc.applied {
+			recorded[k][a.Name] = true
+			if a.Version > v {
+				names = append(names, a.Name)
+			}
+		}
+		if len(names) > 0 {
+			ran += len(names)
+			lines = append(lines, fmt.Sprintf("  %s (schema %s): %s\n", sc.label, sc.schema, strings.Join(names, " ")))
+		}
+	}
+	notRun := 0
+	for _, ps := range plan.pending {
+		var names []string
+		for _, n := range ps.names {
+			if !recorded[key{ps.schema, ps.control}][n] {
+				names = append(names, n)
+			}
+		}
+		if len(names) > 0 {
+			notRun += len(names)
+			lines = append(lines, fmt.Sprintf("  %s (schema %s): not run: %s\n", ps.label, ps.schema, strings.Join(names, " ")))
+		}
+	}
+	head := "none"
+	if ran > 0 {
+		head = strconv.Itoa(ran)
+	}
+	head = "migrations applied: " + head + ", as the schemas record them"
+	switch {
+	case notRun == 1:
+		head += "; 1 the release carries has not run"
+	case notRun > 1:
+		head += fmt.Sprintf("; %d the release carries have not run", notRun)
+	}
+	_, _ = fmt.Fprintln(w, head)
+	for _, l := range lines {
+		_, _ = io.WriteString(w, l)
+	}
 }
 
 // print writes the plan as `upgrade --check` reports it: a line starting

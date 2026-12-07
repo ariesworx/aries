@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 )
 
 // What `ariesd upgrade` needs of the store before it installs a release:
@@ -54,6 +55,53 @@ func (db *DB) Migrated(ctx context.Context, schema string, control bool) (int, e
 		return 0, fmt.Errorf("schema %s: read schema version: %w", schema, err)
 	}
 	return int(v), nil
+}
+
+// AppliedMigration is a migration a schema has run, as the schema's own
+// table records it: the row each migration writes in the transaction
+// that runs it.
+type AppliedMigration struct {
+	Version   int
+	Name      string
+	AppliedAt time.Time
+}
+
+// Applied returns the migrations the schema has run, in order, as its
+// table records them: of a project's migrations, or with control of the
+// control store's. A schema none has run in has none. Like [DB.Migrated]
+// it changes nothing and runs beside the daemon that serves the schema.
+func (db *DB) Applied(ctx context.Context, schema string, control bool) ([]AppliedMigration, error) {
+	sc := projectSchema
+	if control {
+		sc = controlSchema
+	}
+	sdb := db.sqlDB(schema, 1)
+	defer func() { _ = sdb.Close() }()
+	n, err := countTables(ctx, sdb, sc.table)
+	if err != nil {
+		return nil, fmt.Errorf("schema %s: read tables: %w", schema, err)
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	rows, err := sdb.QueryContext(ctx, `SELECT version, name, applied_at FROM `+sc.table+` ORDER BY version`) //nolint:gosec // sc.table is a constant
+	if err != nil {
+		return nil, fmt.Errorf("schema %s: read migrations: %w", schema, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AppliedMigration
+	for rows.Next() {
+		var a AppliedMigration
+		if err := rows.Scan(&a.Version, &a.Name, &a.AppliedAt); err != nil {
+			return nil, fmt.Errorf("schema %s: read migrations: %w", schema, err)
+		}
+		a.AppliedAt = a.AppliedAt.UTC()
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("schema %s: read migrations: %w", schema, err)
+	}
+	return out, nil
 }
 
 // ServerMajor returns the major version of the Postgres db is connected

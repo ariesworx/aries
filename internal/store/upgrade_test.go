@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMigrationNames(t *testing.T) {
@@ -44,6 +45,18 @@ func TestMigrated(t *testing.T) {
 	// The project's schema has never run the control store's migrations.
 	if got, err := db.Migrated(t.Context(), d.Schema, true); err != nil || got != 0 {
 		t.Errorf("Migrated(control) = %d, %v; want 0", got, err)
+	}
+	applied, err := db.Applied(t.Context(), d.Schema, false)
+	if err != nil || len(applied) != len(names) {
+		t.Fatalf("Applied = %v, %v; want %d", applied, err, len(names))
+	}
+	for i, a := range applied {
+		if a.Version != i+1 || a.Name != names[i] || a.AppliedAt.IsZero() || a.AppliedAt.Location() != time.UTC {
+			t.Errorf("Applied[%d] = %+v, want version %d %s at a time in UTC", i, a, i+1, names[i])
+		}
+	}
+	if got, err := db.Applied(t.Context(), d.Schema, true); err != nil || len(got) != 0 {
+		t.Errorf("Applied(control) = %v, %v; want none", got, err)
 	}
 	major, err := db.ServerMajor(t.Context())
 	if err != nil || major < 16 {

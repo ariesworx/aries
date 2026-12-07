@@ -51,6 +51,9 @@ type upgradeDeps struct {
 	// schemas reads how far each schema the restarted daemon would
 	// migrate has run.
 	schemas func(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error)
+	// reread reads again, after the restart, the schemas that schemas
+	// read before it, for the migrations the restarted daemon ran.
+	reread func(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, before []schemaAt) ([]schemaAt, error)
 	// protocols runs a staged release's `ariesd protocols`, and clients
 	// reads each project's registry for the sessions seen within window
 	// that a server accepting r would refuse. A nil protocols skips the
@@ -83,6 +86,7 @@ func osUpgradeDeps() upgradeDeps {
 		clock:      clockPreflight,
 		migrations: runMigrations,
 		schemas:    readSchemas,
+		reread:     rereadSchemas,
 		protocols:  runProtocols,
 		clients:    readClients,
 		dump:       pgDump,
@@ -238,13 +242,15 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 		}
 	}
 	var dumped string
+	var plan migrationPlan
 	swap := release.Swap{Exe: exe, GOOS: d.goos, Check: func(ctx context.Context, p string) error {
 		if err := d.check(ctx, p, rel.Tag); err != nil {
 			return err
 		}
 		// The release is verified and staged, and nothing is installed:
 		// ask it what it migrates, and dump first if anything.
-		plan, err := planMigrations(ctx, env, d, fl, cfgPath, p)
+		var err error
+		plan, err = planMigrations(ctx, env, d, fl, cfgPath, p)
 		if err != nil {
 			return dumpRefusal{fmt.Errorf("read how far the database has migrated: %w; fix: nothing was changed; make sure Postgres is running and retry", err)}
 		}
@@ -267,13 +273,29 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 	if unit == "" {
 		_, _ = fmt.Fprintf(env.stdout, "installed ariesd %s (was %s); restart it to run the new version: sudo systemctl restart ariesd\n",
 			rel.Tag, cur)
+		if plan.needsDump() {
+			_, _ = fmt.Fprintln(env.stdout, "migrations: they run when ariesd starts again; then read them with ariesd status --schema")
+		}
 		return nil
+	}
+	// What the restarted daemon migrated, read from the schemas
+	// themselves, whether or not it then answered: a release that failed
+	// its health check may have migrated what the old binary refuses.
+	applied := func() {
+		after, err := d.reread(ctx, env, fl, cfgPath, plan.schemas)
+		if err != nil {
+			_, _ = fmt.Fprintf(env.stdout, "migrations applied: not read: %v; fix: read them with ariesd status --schema\n", err)
+			return
+		}
+		printApplied(env.stdout, plan, plan.schemas, after)
 	}
 	herr := restartHealthy(ctx, d, s, unit, rel.Tag)
 	if herr == nil {
 		_, _ = fmt.Fprintf(env.stdout, "ariesd upgraded %s -> %s (%s restarted and healthy)\n", cur, rel.Tag, unit)
+		applied()
 		return nil
 	}
+	applied()
 	// Put the old binary back and restart it, then say what happened.
 	if err := swap.Rollback(); err != nil {
 		return fmt.Errorf("ariesd %s is unhealthy (%w), and restoring %s failed: %w; fix: copy %s over %s by hand, then restart %s",
