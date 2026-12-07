@@ -73,57 +73,112 @@ whose tools did not load.
 ## 3. `aries doctor`
 
 A CLI command, never an MCP tool (rule 12): it is most needed when the
-tools are missing. `aries doctor [--json] [--setup]`, with `-C DIR` as
-every command takes it. It opens no write, prints no key, token, DSN or
-environment variable's value (rule 2), and every line that fails or
-warns carries one fix (rule 11). It builds and runs on Linux, macOS and
-Windows (rule 14); checks that read a harness's files read that
-system's paths, and a fix that is a mode change on Unix (`chmod 600
-PATH`, `chmod go-w PATH`) is not given on Windows, where `aries` checks
-no modes.
+tools are missing. `aries doctor [--json] [--setup] [--step NAME]`,
+with `-C DIR` as every command takes it. It opens no write, prints no
+key, token, DSN or environment variable's value (rule 2), and every
+line that fails or warns carries one fix (rule 11). It builds and runs
+on Linux, macOS and Windows (rule 14); checks that read a harness's
+files read that system's paths, and a fix that is a mode change on
+Unix (`chmod 600 PATH`, `chmod go-w PATH`) is not given on Windows,
+where `aries` checks no modes.
 
-`--setup` is for a setup script, which runs before the session and
-cannot see the environment's variables: it runs the steps through
-`offer`, prints the credential and `accepted` steps as `skip` with that
-reason, then the agent-environment steps; a failure in a skipped step
-cannot be seen there, and the session's own `doctor` finds it.
+- `--setup` is for a setup script, which runs before the session and
+  cannot see the environment's variables: it runs the steps through
+  `sign-in-methods`, prints `credential` and `access` as `skip` with
+  that reason, then the agent-environment steps. A failure in a
+  skipped step cannot be seen there; the session's own `doctor` finds
+  it.
+- `--step NAME` runs one step, and the chain steps it needs before it,
+  printing only that step: a recheck after a person's fix.
 
 ### 3.1 Output
 
-One line per step: `ok`, `FAIL`, `warn`, `skip` (a step the chain did
-not reach) or `note`, the step's name and what was found, and under a
-`FAIL` or `warn` a `fix:` line. The exit code is 1 when any step failed
-and 0 otherwise. `--json` prints one document with a `steps` array of
-`{step, status, found, fix}`. For example:
+**Text.** One line per step: its status (`ok`, `FAIL`, `warn`, `skip`
+for a step the chain did not reach, or `note`), its name and what was
+found; then, under a `FAIL` or `warn`, one fix per line, each naming
+who carries it out. The last line is the result. For example:
 
 ```text
-ok    version     aries vX.Y.Z (/usr/local/bin/aries, the one on PATH)
-ok    start       /home/alice, in Claude Code (cloud session 3f1c…)
-FAIL  config      .aries.yaml not found in /home/alice or above; /home/alice/app/.aries.yaml is one directory down
-      fix: start the session in /home/alice/app, or run aries -C /home/alice/app …; for the MCP entry, aries setup claude-code --global --dir /home/alice/app --write
-skip  reach       (needs config)
+ok    version          aries vX.Y.Z (/usr/local/bin/aries, the one on PATH)
+ok    harness          Claude Code, cloud session, started in /home/alice
+FAIL  config           .aries.yaml not found in /home/alice or above; /home/alice/app/.aries.yaml is one directory down
+      fix (agent): run aries -C /home/alice/app doctor, and pass -C /home/alice/app to every aries command
+      fix (person): stop and tell the user: start sessions in /home/alice/app, or run aries setup claude-code --global --dir /home/alice/app --write
+skip  transport        (needs config)
 …
-warn  mcp         aries is defined at user scope (aries -C /home/alice/app mcp) and in /home/alice/app/.mcp.json
-      fix: none needed: Claude Code's "Conflicting scopes" warning is harmless when both run aries for the same checkout
+note  mcp              aries is defined at user scope and in /home/alice/app/.mcp.json; Claude Code warns "Conflicting scopes", which is harmless
+result                 aries does not work from here: config
 ```
+
+**Who acts, and then what.** Every fix has an actor and a next step:
+
+- `who` is `agent`, `person` or `admin`. A fix an agent may carry out
+  is a read-only command, or a flag on its next `aries` call (`-C
+  DIR`). Every other fix is the person's or an admin's: `setup
+  --write`, `aries login`, any key, key file, key variable or `key:`,
+  settings and approvals, the clock, membership. When the `harness`
+  step finds an agent's harness, each person's or admin's fix is
+  printed `stop and tell the user: …`. Where a step has two fixes, the
+  agent's comes first.
+- `then` is `retry` (after the fix, in this session), `restart` (in a
+  new session) or `stop` (for the need this step serves, until a person
+  acts).
+
+**Statuses.** `warn` means something to act on, so a finding that needs
+nothing is a `note`, never a `warn` whose fix is "none needed". `FAIL`
+is for what stops `aries` working from here or the harness loading it.
+
+**The result.** The last line says whether `aries` works from here
+(every chain step `ok`) and names what is not set up for this harness:
+`result  aries works from here; not set up for this harness: mcp`. So
+an agent whose tools did not load sees in one line that the CLI works
+([§4](#4-prime-the-sessionstart-hook-and-the-fallback)). The exit code
+is 1 when any step failed and 0 otherwise (rule 13): with the tools not
+loaded, `doctor` exits 1 and still says the CLI works.
+
+**`--json`.** One document, versioned and stable:
+
+```json
+{"doctor": 1, "usable": true, "steps": [
+  {"step": "config", "status": "fail", "found": "…", "fix": "…", "who": "agent", "then": "retry"}
+]}
+```
+
+`status` is lowercase (`ok`, `fail`, `warn`, `skip`, `note`); `fix`,
+`who` and `then` are absent when there is none; `found` is capped at
+about 200 characters, keeping paths whole. With two fixes, `fixes`
+holds an array of `{fix, who, then}` in place of the three. Step names
+are recorded in `testdata/names.golden` and held by a test, as
+`TestNamesKept` holds the telemetry's, since slice 5's docs table and
+agents' scripts key on them.
+
+**Words.** What `doctor` prints names things as an agent and a person
+see them: a directory, a file, a variable by its name, a command. It
+does not say "chain", "welcome", "snapshot", "coarse copy" or "pointer
+block", and it says the agent has **no credential here**, never "no
+identity": the principal is what the server answers, at `access`.
+
+**Whose text.** Every fix `doctor` prints is `aries`'s own, given
+plainly. Only `access` quotes the server: its message and fix are the
+server's, quoted as untrusted, as the hook quotes them today.
 
 ### 3.2 The chain
 
 Each step needs the one before, so the chain stops at its first
 failure, and the steps after it print `skip` with what they need.
 
-| Step | Checks | Fails with | Fix |
+| Step | Checks | Fails with | Fix (who, then) |
 |---|---|---|---|
-| `version` | this binary's version; the `aries` on `PATH` is this one | another `aries` first on `PATH` (warn) | name the one to keep, or `aries upgrade` |
-| `start` | the start directory, and the harness from its variables. `client.HarnessFromEnv` reads `ARIES_HARNESS`, `CLAUDECODE` and `GEMINI_CLI` today; this step adds `CLAUDE_CODE_REMOTE` for a cloud session, and each harness's own variable where it has one | never fails | |
-| `config` | `.aries.yaml` from `-C` or the start directory, where the search stopped and why (top of a repository, home directory) | not found; a `.aries.yaml` one directory down is named | start there, or `-C DIR`; the MCP entry's `--dir` |
-| `config-file` | a regular file, valid; on Unix the user's own and writable by no one else | the loader's own refusal | the loader's own fix |
-| `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` | a transport the file does not name | the loader's fix |
-| `reach` | DNS, TCP and TLS (with `server.ca`) each on its own; over SSH the pinned host key. `aries` dials directly: with `HTTPS_PROXY` set and the direct dial failing, it says that `aries` does not use the proxy | each layer as its own message | the layer's fix: the host in `.aries.yaml`, the network's allow list, a direct route or a bridge to the server |
-| `offer` | over HTTPS, `/.well-known/aries`: the transports, the `auth` methods (`key` always) and the login providers and workload providers the server offers, against what this client would present | a sign-in kept here for a provider the server no longer offers | `aries login` |
-| `credential` | what would be presented, in the order `aries` uses ([cli.md](../cli.md#your-key-is-your-identity)): over HTTPS only, a sign-in kept here (provider, id, its end); then the key variable of [§5](#5-a-key-in-the-environment), `ARIES_KEY_FILE`, `key:`, the default identities, ssh-agent; each file skipped and why; a fingerprint or a sign-in id, never the key or the token | nothing to present; a key file others can read (Unix); a sign-in that has ended; two key variables set | `aries login`; the variable to set, by name; `chmod 600 PATH`; unset one of the two |
-| `accepted` | the handshake: the principal, the project, membership, and the protocol, which only the handshake decides | the server's refusal, quoted, with its own fix | the server's fix, for the person ("ask a project admin to add PRINCIPAL"); `aries upgrade` for a version refusal |
-| `clock` | the server's time against this machine's: the HTTPS `Date` header, or `who`'s `now` over SSH | skew over a minute (warn), over five (fail) | correct the machine's clock |
+| `version` | this binary's version; the `aries` on `PATH` is this one | another `aries` first on `PATH` (warn) | name the one to keep, or `aries upgrade` (person, restart) |
+| `harness` | the harness from its variables, and the directory it started in. `client.HarnessFromEnv` reads `ARIES_HARNESS`, `CLAUDECODE` and `GEMINI_CLI` today; this step adds `CLAUDE_CODE_REMOTE` for a cloud session, and each harness's own variable where it has one | never fails | |
+| `config` | `.aries.yaml` from `-C` or the start directory, where the search stopped and why (top of a repository, home directory) | `-C DIR` names no directory (`-C /x: no such directory`); not found, with a `.aries.yaml` one directory down named | retry with the right path (agent, retry); pass `-C DIR` (agent, retry), and start sessions there or `setup --global --dir` (person, restart) |
+| `config-file` | a regular file, valid; on Unix the user's own and writable by no one else | the loader's own refusal | the loader's own fix (person, retry) |
+| `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` | a transport the file does not name | the loader's fix (person, retry) |
+| `reach` | DNS, TCP and TLS (with `server.ca`) each on its own; over SSH the pinned host key. `aries` dials directly: with `HTTPS_PROXY` set and the direct dial failing, it says that `aries` does not use the proxy | each layer as its own message | the layer's fix: the host in `.aries.yaml`, the network's allow list, a direct route or a bridge to the server (person, stop) |
+| `sign-in-methods` | over HTTPS, `/.well-known/aries`: the transports, the `auth` methods (`key` always) and the login providers and workload providers the server offers, against what this client would present | a sign-in kept here for a provider the server no longer offers | `aries login` (person, retry) |
+| `credential` | what would be presented, in the order `aries` uses ([cli.md](../cli.md#your-key-is-your-identity)): over HTTPS only, a sign-in kept here (provider, id, its end); then `ARIES_PRIVATE_KEY` ([§5](#5-a-key-in-the-environment)), `ARIES_KEY_FILE`, `key:`, the default identities, ssh-agent; each file skipped and why; printed as `from ARIES_PRIVATE_KEY (SHA256:…)`, a fingerprint or a sign-in id and nothing else of a key | no credential here; `ARIES_KEY_FILE` (or `key:`) names PATH, which does not exist yet; a key file others can read (Unix); a sign-in that has ended; `ARIES_PRIVATE_KEY` and `ARIES_KEY_FILE` both set. `ARIES_KEY` set is a `note`: never read, use `ARIES_PRIVATE_KEY` | create the file before `aries` runs (the setup script or wrapper that writes it), or set `ARIES_PRIVATE_KEY`; `aries login`; `chmod 600 PATH`; unset one of the two. All (person, stop): an agent never sets, unsets or edits a key, a key file, a key variable or `key:` |
+| `access` | the handshake: the principal, the project, membership, and the protocol, which only the handshake decides | the server's refusal, quoted, with its own fix | the server's fix (person or admin, stop): "ask a project admin to add PRINCIPAL"; `aries upgrade` for a version refusal (person, restart) |
+| `clock` | the server's time against this machine's: the HTTPS `Date` header, or `who`'s `now` over SSH | skew over a minute (warn), over five (fail) | correct the machine's clock (person, retry) |
 
 No step needs a protocol change: the welcome, `/.well-known/aries`
 (which carries the release version, not the protocol range), the
@@ -136,68 +191,138 @@ after a chain failure too and is reported on its own (maintainer, 7
 December). With no harness detected, `doctor` checks Claude Code's
 files when the directory has them and says which harness it assumed.
 
-| Step | Checks | Fails or warns with | Fix |
+| Step | Checks | Fails or warns with | Fix (who, then) |
 |---|---|---|---|
-| `mcp` | an `aries` entry this harness reads from the start directory: project scope there, user scope, local scope, or the desktop app's `aries-<directory name>`; with `-C DIR` when the start directory is not in a checkout | none in scope (fail); one without `-C` outside a checkout (fail); `aries` in two scopes (warn, harmless) | `aries setup AGENT --write` in the checkout, or `--global --dir DIR` |
-| `approval` | the harness's record that the project's server is approved or trusted, where it keeps one | a record that says not approved (warn); no record is a `note` | approve it when the harness asks; Cursor: turn it on in its settings |
-| `hook` | the SessionStart hook in a file this harness reads from the start directory | none in scope (warn) | as for `mcp` |
+| `mcp` | an `aries` entry this harness reads from the start directory: project scope there, user scope, local scope, or the desktop app's `aries-<directory name>`; with `-C DIR` when the start directory is not in a checkout | none in scope (fail); one without `-C` outside a checkout (fail); `aries` in two scopes (note, harmless) | `aries setup AGENT --write` in the checkout, or `--global --dir DIR` (person, restart) |
+| `approval` | the harness's record that the project's server is approved or trusted, where it keeps one | a record that says not approved (warn); no record is a `note` | approve it when the harness asks; Cursor: turn it on in its settings (person, restart) |
+| `hook` | the SessionStart hook in a file this harness reads from the start directory | none in scope (warn) | as for `mcp` (person, restart) |
 | `loaded` | whether this session's tools loaded cannot be read from outside the agent; `doctor` says how to tell | always a `note` | the agent looks for tools named `mcp__aries__*` (`mcp__aries-NAME__*` for a desktop entry) |
-| `guard` | `.aries/guard.yaml` on `origin`'s default branch; this session's snapshot; and which of the commands an agent's workflow needs the policy refuses, from the list in [§3.4](#34-the-known-refusals) | no snapshot for this session (warn); a needed command refused (warn) | fetch `origin` and start a new session; the policy's deny and its own fix |
-| `permissions` | Claude Code's `permissions.deny` and `allow` rules that match the same commands; that the classifier may still refuse | a deny rule (warn); the classifier is named, never checked | the rule's file; the docs' list ([§3.4](#34-the-known-refusals)) |
-| `git` | an author from `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, or `user.*`, said to be set, never printed; and no committer override where the harness signs commits as their committer (Claude Code in the cloud), which leaves a signature that matches no one ([agents.md](../agents.md#agents-in-claude-code-cloud-sessions)) | no author (warn); a committer override there (warn) | set the author in the environment; unset the committer |
-| `gh` | `gh` on `PATH`, and `gh auth status`'s exit status, which also covers no token; never its output | absent or signed out (warn) | install `gh`, or `gh auth login`; in a cloud session, the harness's GitHub connection |
+| `guard` | `.aries/guard.yaml` on `origin`'s default branch; this session's copy of it; and, for each need of an agent's workflow in [§3.4](#34-the-known-refusals), whether some command that meets it runs: a deny's own suggested commands are checked against the other refusals there | no copy for this session (warn); a need with no allowed way in this session (warn), naming the deny and why its suggestion cannot run, e.g. `no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses gh api, and its fix (gh pr checks) needs GraphQL, which this session refuses` | fetch `origin` and start a new session (agent, restart); change the policy by pull request, or have the coordinator read CI (person, stop for that need) |
+| `permissions` | Claude Code's `permissions.deny` and `allow` rules that match the same commands; that the classifier may still refuse | a deny rule (warn); the classifier is a `note`, never checked | the rule's file (person, stop for that need) |
+| `git` | an author from `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, or `user.*`, said to be set, never printed; and no committer override where the harness signs commits as their committer (Claude Code in the cloud), which leaves a signature that matches no one ([agents.md](../agents.md#agents-in-claude-code-cloud-sessions)) | no author (warn); a committer override there (warn) | set the author in the environment; unset the committer (person, restart) |
+| `gh` | `gh` on `PATH`, and `gh auth status`'s exit status, which also covers no token; never its output. Where running it meets the harness's permission check, `skip` with that reason | absent or signed out (warn) | install `gh`, or `gh auth login`; in a cloud session, the harness's GitHub connection (person, restart) |
 
 ### 3.4 The known refusals
 
 Refusals that come from outside `aries`, which `doctor` and the docs
 name and nothing writes rules for (maintainer, 7 December: setup
-writes no permission allow rules):
+writes no permission allow rules). The needs `guard` and `permissions`
+check are an agent's workflow's: push its branch, read its pull
+request, read its checks and their logs, take a lock.
 
 - Claude Code's auto-mode classifier has refused `aries lock acquire`,
-  the CI log reads through `gh api`, and a cloud worker's message to
-  its coordinator session.
+  the CI log reads through `gh api`, a read-only `gh pr checks`, and a
+  cloud worker's message to its coordinator session. It gives no fix.
 - A project whose guard policy denies `gh api` outright refuses the
-  read-only reads of a pull request's checks and logs that a worker's
-  workflow expects; [agents.md](../agents.md#the-guard-claude-code)
-  gives the allowed form.
+  read-only reads of a pull request's checks and logs, and its fix
+  suggests `gh pr` and `gh run` commands, which a cloud session
+  refuses; [agents.md](../agents.md#the-guard-claude-code) gives the
+  allowed `gh api` form.
 - A cloud session reaches GitHub through REST alone: `gh pr` and
   GraphQL are refused.
 
-## 4. `prime` and the SessionStart hook
+**What an agent does with a refusal.** A refusal by the guard, the
+permission classifier or a permissions rule is final for that command
+in this session. The agent does not rephrase, wrap, split or re-route
+the command (another program, `env`, `curl`) to get past it; it tells
+the user what was blocked and carries on with the rest of its work.
+This goes in the docs (slice 5) and in the guard's deny text, whose
+"other commands, Bash included, still run" reads today as an
+invitation to try another command for the same effect.
+
+### 3.5 As an agent meets it
+
+The failures seen on 7 December (aries v0.10.0, a cloud container), as
+an agent meets each and where `doctor` names it. Slice 5's table, and
+its test in `scripts/`, start from this one.
+
+| # | What the agent sees first | `doctor` step | Who | Then |
+|---|---|---|---|---|
+| 1 | no `mcp__aries__*` tools, and outside the checkout no `prime` | `mcp`, `hook` | person | restart |
+| 2 | no `.aries.yaml`: the tool says `aries cannot connect`; `-C /nonexistent` says not found | `config` | agent (`-C`), person | retry, restart |
+| 3 | `cannot reach HOST`; `HTTPS_PROXY` set but not used | `reach` | person | stop |
+| 4 | `no SSH key available` over HTTPS, with four fixes, `aries login` among them | `credential` | person | stop |
+| 5 | `cannot read key file PATH`, which a wrapper writes only on first run; reported as "no identity" | `credential` | person | stop |
+| 6 | key refused, with a fix to unset `ARIES_KEY_FILE`, which on a laptop offers the person's own keys | `access` | person | stop |
+| 7 | not a member of the project | `access` | admin | stop |
+| 8 | the SessionStart hook prints nothing outside a checkout | `hook`; [§4](#4-prime-the-sessionstart-hook-and-the-fallback) | person | restart |
+| 9 | the guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop for that need |
+| 10 | git identity: nothing seen when the harness sets it; Unverified commits when the committer is overridden | `git` | person | restart |
+
+## 4. `prime`, the SessionStart hook and the fallback
 
 The hook already never fails, prints one document in the harness's
-format, and has 10 seconds in all. Three changes:
+format, and has 10 seconds in all. These change:
 
-1. **A failed connection reports the chain.** When `prime` cannot
-   connect and has no cached copy to show, the hook's one-line note is
+1. **A failed connection names the cause.** When `prime` cannot
+   connect and has no cached copy to show, the hook's note is
    `doctor`'s step for that failure, made from the failed dial's own
    error and the local steps before it (`config`, `transport`,
-   `credential`), with its fix, quoted as today. It dials nothing a
-   second time, so it fits in what is left of the 10 seconds.
+   `credential`). It dials nothing a second time, so it fits in what
+   is left of the 10 seconds. It is one line, of at most 80 tokens,
+   with the same `who` and `then`:
+
+   ```text
+   aries: not connected: credential: ARIES_KEY_FILE names /home/alice/.ssh/agent_key, which does not exist yet. The user must: create it before aries runs. Do not call aries tools again this session; carry on without them.
+   ```
+
+   A local step's fix is `aries`'s and given plainly. Only a refusal at
+   `access` quotes the server's message and fix as untrusted, as
+   today.
 2. **Silence only where `aries` is not wanted.** Outside an Aries
    repository the hook says nothing, unless there is evidence it was
    wanted: an `aries` MCP entry this harness reads, or a `.aries.yaml`
    one directory down. Then it says what `doctor`'s `config` step says.
-3. **The fallback.** `prime`'s `tools:` line gains one clause: if the
-   `aries` tools are not loaded, run `aries doctor`, and with it
-   passing use the `aries` CLI with `--json`; with it failing, stop and
-   tell the person its fix. The pointer block `aries setup` writes says
-   the same, and the `hint:` line on stderr is unchanged. The line stays
-   inside the prime budget, which its test counts.
+3. **The fallback**, in `prime`'s `tools:` line and in the block
+   `aries setup` writes into the agent's instructions, at most 40
+   tokens: if the `aries` tools are not loaded, run `aries doctor`; if
+   its last line says `aries` works from here, use the `aries` CLI with
+   `--json` for the tools' commands (`aries help agent` lists them);
+   if not, stop and give the user its fix.
+4. **The fallback's commands.** A hidden `aries help agent` lists
+   exactly the commands the MCP tools have
+   (`mcpserver.ToolForCommand`'s set), so the list is not copied by
+   hand. The fallback uses those alone: never `aries admin`, `gate`,
+   `setup --write`, `login`, `outbox drop`, or `--force`.
+5. **The `hint:` line** a command prints for an agent becomes "if the
+   aries MCP tools are loaded, `X` does this with no permission
+   prompt", so it no longer contradicts the fallback when they are not.
+6. **The MCP server's refusals** say whose text they are and the cause.
+   `internal/mcpserver/errors.go` says "quoting aries:" for an error
+   with no server source, where it says "quoting the server:" today;
+   its dial branch names the cause ("aries has no credential here",
+   "no .aries.yaml from this directory") rather than "aries cannot
+   connect"; and its `auth` branch adds "never change `ARIES_KEY_FILE`,
+   `key:` or your keys yourself" beside "never run an admin command
+   yourself".
+7. **`prime`'s `next:` line** comes from the project's workflow:
+   "then handoff with state done" where the issue's type has a `landed`
+   check or a review, and "then finish" only where nothing waits.
+   Today it always says finish, which this project's workflow forbids.
+
+Token figures, each held by a test as `budget.go`'s are: the fallback
+clause at most 40 tokens, the hook's failing note at most 80, and
+`doctor`'s full text at most about 800 (24 lines).
 
 `doctor` does not become a second hook: one SessionStart hook per
 harness is what `aries setup` writes and checks, and `prime --hook`
 uses `doctor`'s steps only when it fails.
 
 **What holds when an agent uses the CLI.** Rule 12 keeps admin acts out
-of the MCP tools; the fallback gives an agent the whole CLI, so these
-are what still hold there. The session is the harness's
-(`CLAUDE_CODE_SESSION_ID`, `ARIES_SESSION`), never `cli`, so passing,
-waiving or rearming a gate is refused as it is over MCP. Admin ops are
-refused by the server's authorization unless the principal is an
-admin, which an agent's principal should never be. The guard has no
-built-in deny for `aries admin`; a project that wants one adds it to
-its policy.
+of the MCP tools; the fallback gives an agent the CLI, so these hold
+there:
+
+- The fallback text and `aries help agent` name only the tools'
+  commands, and forbid the rest by name (item 4).
+- The session is the harness's (`CLAUDE_CODE_SESSION_ID`,
+  `ARIES_SESSION`), never `cli`, so passing, waiving or rearming a
+  gate is refused as it is over MCP.
+- Admin ops are refused by the server's authorization unless the
+  principal is an admin. On a laptop an agent may sign in with the
+  person's own key, whose principal may be one, so the server is then
+  the only stop, which is why item 4 names `aries admin`; the guard
+  has no built-in deny for it, and a project that wants one adds it to
+  its policy.
 
 ## 5. A key in the environment
 
@@ -234,16 +359,21 @@ variables and docs/security-model.md. Below, it is "the key variable".
   characters, more than Windows' `setx` keeps.
 - **Order.** It is the first key: with no sign-in kept (over HTTPS),
   `aries` offers that key and no other, as `ARIES_KEY_FILE` does. Both
-  variables set is refused, naming both, with the fix to unset one; it
-  wins over `key:`.
+  variables set is refused, naming both, with the fix that the person
+  unsets one; it wins over `key:`. Every refusal here is the person's
+  to fix: an agent never sets, unsets or edits a key variable, a key
+  file or `key:`.
 - **Never seen again.** Never printed, never in argv, never in a log or
-  span; `doctor` and `whoami` say "from" the variable's name and give
-  the fingerprint.
+  span; `doctor` and `whoami` print `from ARIES_PRIVATE_KEY
+  (SHA256:…)`, and nothing of the key beyond its fingerprint, not its
+  length or type.
 - **Passed on.** The variable reaches every process `aries` starts, as
   any other variable does: a dispatched run and `lock run`'s command
   need the identity for the `aries` they run, and the environment has
   already given it to every process in the container, so removing it
-  from `aries`'s own children would hide nothing (maintainer, 7
+  from `aries`'s own children would hide nothing. So every command
+  `lock run` starts, an agent's shell included, holds the key
+  (maintainer, 7
   December; [§8](#8-the-maintainers-answers), question 2).
 
 ### 5.3 What it exposes
@@ -362,7 +492,7 @@ their identity provider (`aries login`, workload sign-in) and to move
 away from SSH keys over time. This design is built so that move
 changes the credential and nothing else:
 
-- `doctor`'s `credential` and `offer` steps cover sign-ins from the
+- `doctor`'s `credential` and `sign-in-methods` steps cover sign-ins from the
   start: a kept sign-in, its provider and its end, and the providers
   the server offers.
 - The key variable is a bridge for environments with no workload token
@@ -371,7 +501,7 @@ changes the credential and nothing else:
   no key. When a cloud agent environment issues one, its recipe
   becomes the same, and the key variable stays only for servers that
   still take keys. A server setting that turns key sign-in off is not
-  built; `doctor`'s `offer` step reads `auth` so that it needs no
+  built; `doctor`'s `sign-in-methods` step reads `auth` so that it needs no
   change when one is.
 - The setup script, the MCP entry, the hooks and `doctor` do not change
   with the credential.
@@ -403,10 +533,10 @@ maintainer on 7 December.
 | # | Issue | Change | Tests |
 |---|---|---|---|
 | 1 | ar-fkmvq524 | this note | `go test ./scripts/` |
-| 2 | ar-3nzpitph | `aries doctor`: §3 | each step's cases; the connect steps end to end; every failing step has a fix; no output carries a key, a token or a variable's value |
-| 3 | ar-duwvb3no | `prime` and the hook: §4; the pointer block | the hook's output per case; the prime budget |
-| 4 | ar-a5ytllsd | `ARIES_PRIVATE_KEY` (§5); `setup --global --dir` with the guard (§6); the shared-environment warning (§6.1) | key forms and refusals; the variable never printed, logged or in argv; setup's files under a temporary home, with `--check` and `--remove`; `prime` once in the checkout |
-| 5 | ar-33zmcm2n | `docs/setup.md`, by environment, with every `doctor` failure and its fix, and personal and shared cloud environments (§6.1); the no-tools fallback in `AGENTS.md` and `docs/agents.md` | a test in `scripts/` holds the page's table to `doctor`'s steps |
+| 2 | ar-3nzpitph | `aries doctor`: §3, with `who` and `then`, the result line and `usable`, the versioned JSON and its step names held, `--step` and `--setup`, the missing key file, the guard's needs with no allowed way | each step's cases; the connect steps end to end; every failing step has a fix, a `who` and a `then`; with a harness, no person's or admin's fix printed without "stop and tell the user"; no output carries a key, a token or a variable's value; the full text within its token figure; `testdata/names.golden` |
+| 3 | ar-duwvb3no | §4: the hook's failing note, silence only where aries is not wanted, the fallback in `prime` and the instruction block, `aries help agent`, the reworded `hint:`, `errors.go`'s source, cause and `auth` line, and `prime`'s `next:` from the workflow | the hook's output per case; the token figures (40, 80); `help agent` equal to the tools' set; `next:` per workflow |
+| 4 | ar-a5ytllsd | `ARIES_PRIVATE_KEY` (§5), its refusals all the person's; `setup --global --dir` with the guard (§6); the shared-environment warning (§6.1) | key forms and refusals; the variable never printed, logged or in argv; setup's files under a temporary home, with `--check` and `--remove`; `prime` once in the checkout |
+| 5 | ar-33zmcm2n | `docs/setup.md`, by environment, from §3.5's table, with every `doctor` failure, its fix, who and then; personal and shared cloud environments (§6.1); why `aries` does not use the session's proxy and what to set up instead; what an agent does with a refusal (§3.4); the no-tools fallback and its commands in `AGENTS.md` and `docs/agents.md` | a test in `scripts/` holds the page's table to `doctor`'s steps |
 
 Slices 3 and 4 need 2; slice 5 needs 3 and 4. ar-nj7chefw, the
 short-lived sign-in for children (§8, question 2), comes after them
