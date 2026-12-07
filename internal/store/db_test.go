@@ -227,13 +227,18 @@ func killLockHolder(t *testing.T, dsn, schema string) {
 	hi, lo := lockParts(writerKey(schema))
 	var ok bool
 	if err := db.QueryRowContext(t.Context(), `SELECT pg_terminate_backend(pid) FROM pg_locks
-  WHERE locktype = 'advisory' AND granted AND classid = $1 AND objid = $2 AND objsubid = 1`, hi, lo).Scan(&ok); err != nil || !ok {
+  WHERE locktype = 'advisory' AND granted AND classid = $1 AND objid = $2 AND objsubid = 1 AND `+thisDatabase, hi, lo).Scan(&ok); err != nil || !ok {
 		t.Fatalf("end the holder of %s's lock: %v, %v", schema, ok, err)
 	}
 	// The lock goes when the backend has gone.
 	waitFor(t, dsn, `SELECT NOT EXISTS (SELECT 1 FROM pg_locks
-  WHERE locktype = 'advisory' AND classid = $1 AND objid = $2 AND objsubid = 1)`, hi, lo)
+  WHERE locktype = 'advisory' AND classid = $1 AND objid = $2 AND objsubid = 1 AND `+thisDatabase+`)`, hi, lo)
 }
+
+// thisDatabase limits a query of pg_locks to the locks of the connection's
+// database: another test's database on the same server takes advisory
+// locks of the same keys, for schemas of the same name.
+const thisDatabase = `database = (SELECT oid FROM pg_database WHERE datname = current_database())`
 
 // waitFor polls Postgres until query, which selects one boolean, is
 // true: for what another process does, which nothing here can wait on.
@@ -341,7 +346,7 @@ func TestWriterTakingOverWaitsForTheWriteInFlight(t *testing.T) {
 	// The second's write waits on the first's, in Postgres's lock table.
 	hi, lo := lockParts(barrierKey("web"))
 	waitFor(t, dsn, `SELECT EXISTS (SELECT 1 FROM pg_locks
-  WHERE locktype = 'advisory' AND NOT granted AND classid = $1 AND objid = $2 AND objsubid = 1)`, hi, lo)
+  WHERE locktype = 'advisory' AND NOT granted AND classid = $1 AND objid = $2 AND objsubid = 1 AND `+thisDatabase+`)`, hi, lo)
 	select {
 	case <-done:
 		t.Fatal("the second wrote while the first's write was still in flight")

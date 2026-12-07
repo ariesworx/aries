@@ -39,6 +39,21 @@ func pgOf(t testing.TB) *pgtest.Server {
 	return srv
 }
 
+// pgAlone is pgOf for a test that needs its server to itself: one that
+// makes roles, which are the server's (pgtest.Pool.Alone). It is called
+// before anything else takes a server for the test.
+func pgAlone(t testing.TB) *pgtest.Server {
+	t.Helper()
+	srv, err := pgs.Alone(t)
+	if errors.Is(err, pgtest.ErrNoPostgres) {
+		t.Skip("postgres is not on PATH: run scripts/install-postgres.sh to run the store integration tests")
+	}
+	if err != nil {
+		t.Fatalf("postgres: %v", err)
+	}
+	return srv
+}
+
 // newDSN returns a fresh database on the test's Postgres server, owned by
 // the locked-down role its DSN names, or skips when Postgres is missing.
 // The database is dropped when the test ends, after the cleanups of what

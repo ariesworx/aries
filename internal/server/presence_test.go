@@ -278,11 +278,12 @@ func js(v any) string {
 // restart ended.
 func TestPostgresRestartBetweenRequests(t *testing.T) {
 	t.Parallel()
+	pg := pgAlone(t) // it restarts it
 	m := adminWorld(t, Limits{})
 	c := mustDialTo(t, m.Server, alice, projA)
 	mustAsk[proto.CreateResult](c, proto.OpCreate, proto.CreateArgs{Title: "before the restart"})
 	waitUntil(t, "alice's session to be noted", func() bool { return seen(c, alice) })
-	if err := pgOf(t).Restart(t.Context()); err != nil {
+	if err := pg.Restart(t.Context()); err != nil {
 		t.Fatalf("restart postgres: %v", err)
 	}
 	d := mustDialTo(t, m.Server, bob, projA)

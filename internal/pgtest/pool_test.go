@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,7 +46,12 @@ func take(t *testing.T, p *Pool, holder string) *Server {
 func servers(p *Pool) (started, idle int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.all), len(p.idle)
+	for _, s := range p.all {
+		if st := p.state[s]; st.holders == 0 && !st.dropping {
+			idle++
+		}
+	}
+	return len(p.all), idle
 }
 
 // A holder has one server however often it asks, and gives it up only
@@ -96,49 +102,131 @@ func TestPoolServersAreNotShared(t *testing.T) {
 	_ = p.release("TestC")
 }
 
-// At its limit the pool starts no more servers: a holder waits for one
-// to be given up.
-func TestPoolWaitsAtItsLimit(t *testing.T) {
+// At its limit the pool starts no more servers: holders share the ones
+// it has, each on the one fewest others hold.
+func TestPoolSharesAtItsLimit(t *testing.T) {
+	t.Parallel()
+	p := newPool(t, 2)
+	a, b := take(t, p, "TestA"), take(t, p, "TestB")
+	c := take(t, p, "TestC")
+	_ = p.release("TestA")
+	d := take(t, p, "TestD")
+	if started, _ := servers(p); started != 2 {
+		t.Errorf("%d servers started in a pool of at most 2", started)
+	}
+	if c != a && c != b {
+		t.Fatal("the third holder was given a server the pool had not started")
+	}
+	// A's server was left to C alone, and B's to B: D shares the one
+	// with one holder, either, and makes a database on it beside the
+	// other holder's.
+	if d != a && d != b {
+		t.Fatal("the fourth holder was given a server the pool had not started")
+	}
+	for name, s := range map[string]*Server{"TestC": c, "TestD": d} {
+		dsn, err := s.NewDatabase(t.Context())
+		if err != nil {
+			t.Fatalf("NewDatabase on the server of %s = %v", name, err)
+		}
+		if err := s.DropDatabase(dsn); err != nil {
+			t.Errorf("DropDatabase on the server of %s = %v", name, err)
+		}
+	}
+	for _, h := range []string{"TestB", "TestC", "TestD"} {
+		_ = p.release(h)
+	}
+}
+
+// waitFor waits until cond, read under p's lock, holds, failing t after
+// patience with what never happened.
+func waitFor(t *testing.T, p *Pool, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
+		p.mu.Lock()
+		ok := cond()
+		p.mu.Unlock()
+		if ok {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal(what)
+		}
+	}
+}
+
+// A holder that takes its server alone waits until no one else holds
+// it, and meanwhile the pool gives it to no one else, so that it is not
+// starved by holders who share. At the limit, a holder who would share
+// waits for it too.
+func TestPoolAlone(t *testing.T) {
 	t.Parallel()
 	p := newPool(t, 1)
 	a := take(t, p, "TestA")
-	got := make(chan *Server, 1)
+	alone := make(chan *Server, 1)
+	go func() {
+		s, err := p.takeAlone("TestAlone")
+		if err != nil {
+			t.Errorf("takeAlone = %v", err)
+		}
+		alone <- s
+	}()
+	waitFor(t, p, "the holder who takes it alone never waited", func() bool { return p.waiting == 1 })
+	shared := make(chan *Server, 1)
 	go func() {
 		s, err := p.take("TestB")
 		if err != nil {
 			t.Errorf("take(TestB) = %v", err)
 		}
-		got <- s
+		shared <- s
 	}()
-	// Until the second holder is waiting, a release proves nothing.
-	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
-		p.mu.Lock()
-		waiting := p.waiting
-		p.mu.Unlock()
-		if waiting == 1 {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the second holder never waited for a server: the pool started one past its limit, or take hangs")
-		}
-	}
+	waitFor(t, p, "a holder who shares was not kept waiting while another waited to take the server alone",
+		func() bool { return p.waiting == 2 })
 	select {
-	case <-got:
-		t.Fatal("the second holder was given a server while the only one was held")
+	case <-alone:
+		t.Fatal("the server was given alone while another held it")
 	default:
 	}
 	_ = p.release("TestA")
 	select {
-	case b := <-got:
-		if b != a {
-			t.Errorf("the waiting holder was given another server than the one given up")
+	case s := <-alone:
+		if s != a {
+			t.Errorf("the holder who waited was given another server")
 		}
 	case <-time.After(patience):
-		t.Fatal("the waiting holder was not given the server that was given up")
+		t.Fatal("the holder who takes it alone was not given the server once it was free")
 	}
-	if started, _ := servers(p); started != 1 {
-		t.Errorf("%d servers started in a pool of at most 1", started)
+	select {
+	case <-shared:
+		t.Fatal("a holder shared the server another holds alone")
+	case <-time.After(50 * time.Millisecond):
 	}
+	_ = p.release("TestAlone")
+	select {
+	case <-shared:
+	case <-time.After(patience):
+		t.Fatal("the holder who shares was not given the server once it was given up")
+	}
+	_ = p.release("TestB")
+}
+
+// A test takes its server alone first, or not at all: one that already
+// shares a server cannot have it to itself.
+func TestPoolAloneAfterSharing(t *testing.T) {
+	t.Parallel()
+	p := newPool(t, 1)
+	take(t, p, "TestA")
+	if _, err := p.takeAlone("TestA"); err == nil || !strings.Contains(err.Error(), "Alone") {
+		t.Errorf("takeAlone after take = %v, want a refusal naming Alone", err)
+	}
+	_ = p.release("TestA")
+	s, err := p.takeAlone("TestB")
+	if err != nil {
+		t.Fatalf("takeAlone = %v", err)
+	}
+	if again := take(t, p, "TestB"); again != s {
+		t.Errorf("a take after takeAlone gave another server than the holder's")
+	}
+	_ = p.release("TestB")
 	_ = p.release("TestB")
 }
 

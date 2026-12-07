@@ -72,6 +72,7 @@ func superuserDSN(t *testing.T, dsn string) string {
 // the caller explicitly allows it (ariesd allows it only with --dev).
 func TestOpenRefusesUnsafeAccount(t *testing.T) {
 	t.Parallel()
+	pgAlone(t) // it makes roles
 	dsn := newDSN(t)
 	root, err := sql.Open("pgx", superuserDSN(t, dsn))
 	if err != nil {

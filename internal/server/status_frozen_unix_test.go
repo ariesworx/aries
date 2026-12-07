@@ -112,6 +112,7 @@ func printed(t *testing.T, res proto.StatusResult) (text, doc string) {
 // holds in memory is still there.
 func TestStatusWithPostgresFrozen(t *testing.T) {
 	// Serial: bounds elapsed time (pace), which a test running beside it would stretch.
+	pg := pgAlone(t) // it freezes it
 	m := adminWorld(t, Limits{})
 	d := mustDialTo(t, m.Server, dana, projA)
 	a := mustDialTo(t, m.Server, alice, projA)
@@ -133,7 +134,7 @@ func TestStatusWithPostgresFrozen(t *testing.T) {
 	}
 
 	// The control database is in the same Postgres, and frozen with it.
-	thaw := freeze(t, pgOf(t), m.ctl.Ping)
+	thaw := freeze(t, pg, m.ctl.Ping)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, perr, took, late := timed(tc.report, thaw)
@@ -201,6 +202,7 @@ func TestNewConnectionWithPostgresFrozen(t *testing.T) {
 	// Long enough for a request once Postgres answers again on a busy
 	// machine, and short enough to wait out here.
 	const timeout = 4 * time.Second
+	pg := pgAlone(t) // it freezes it
 	m := adminWorld(t, Limits{})
 	m.cfg.RequestTimeout = timeout
 	if !mustDialTo(t, m.Server, dana, projA).alive() { // project a's store is open, b's closed
@@ -213,7 +215,7 @@ func TestNewConnectionWithPostgresFrozen(t *testing.T) {
 		return a
 	}
 
-	thaw := freeze(t, pgOf(t), m.ctl.Ping)
+	thaw := freeze(t, pg, m.ctl.Ping)
 
 	t.Run("status, store open", func(t *testing.T) {
 		late, start := pace(statusReadTimeout), time.Now()
