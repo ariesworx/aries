@@ -465,6 +465,18 @@ types:
   their own terminal: a project of one person approves its own epics.
   A role the server does not know is refused at set.
 
+- **Who reports a required check.** `ci` may name a service principal
+  for CI (`ci: [ci-landed, "@admins"]`), signed in by a trust rule in a
+  job on every push to the default branch, which reports `landed` with
+  `aries land` from the session `ci`
+  ([CI gates](ci.md#landed-from-ci-on-every-push)), beside the role
+  `@admins`, whose report is a person's, from their own terminal. Both
+  may stand on one gate: the first pass decides it, and a later pass by
+  either changes nothing. A service's pass is worth what the default
+  branch held when the job ran for the push, as far as its rule admits
+  that job alone; a person's, what their checkout saw. An agent reports
+  no check, under any name.
+
 - **Default items, at create.** The server appends the profile's
   `acceptance` items to the acceptance text of every issue it creates,
   after the creator's own and each once, in the create's own write: a

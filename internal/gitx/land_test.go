@@ -31,6 +31,30 @@ func TestIssueOfMessage(t *testing.T) {
 	}
 }
 
+// The null commit is the one a CI system names as the commit before the
+// first push of a branch: all zeros, as long as SHA-1's or SHA-256's.
+func TestIsNullCommit(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		rev  string
+		want bool
+	}{
+		{strings.Repeat("0", 40), true},
+		{strings.Repeat("0", 64), true},
+		{"", false},
+		{"0", false},
+		{"0000000", false},
+		{strings.Repeat("0", 39) + "1", false},
+		{"4b825dc642cb6eb9a060e54bf8d69288fbee4904", false},
+		{"main", false},
+	}
+	for _, tc := range tests {
+		if got := IsNullCommit(tc.rev); got != tc.want {
+			t.Errorf("IsNullCommit(%q) = %v; want %v", tc.rev, got, tc.want)
+		}
+	}
+}
+
 func commitHash(t *testing.T, dir string, msg ...string) string {
 	t.Helper()
 	args := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty"}

@@ -237,6 +237,11 @@ the base repository's permissions. `actions/checkout` is pinned by
 commit, as every action should be; update the pin with the version you
 use.
 
+The `Report landed` step reports the one commit the push left at the
+head of the default branch. A push that carries several, as a merge
+queue's batch or a push of more than one commit does, needs the job
+below, which reports each.
+
 **With a stored key** (a server with SSH alone, or no workload provider
 for GitHub): give the job the key as the [GitLab example](#gitlab-ci)
 does, written under `umask 077` by the shell's own `printf` so that it
@@ -253,6 +258,124 @@ and removed in a step that always runs:
           printf '%s\n' "$ARIES_CI_PRIVATE_KEY" > "$key"
           echo "ARIES_KEY_FILE=$key" >> "$GITHUB_ENV"
 ```
+
+## Landed from CI on every push
+
+Where CI can reach the server, a job on every push to the default
+branch reports `landed` for each commit the push brought, as `aries
+land` does on a person's machine ([below](#a-server-ci-cannot-reach)),
+with no person's machine in the loop: an issue whose pull request
+merged closes, landed, minutes after the merge, whoever is away.
+
+1. **The service principal, its rule and its membership.** A server
+   admin adds a service owned by the person who answers for it, a
+   member of the project, and a trust rule that admits this one job:
+   the repository by its ids, the default branch, the push event and
+   the workflow file. `OWNER/REPO` is the repository's, and `gh api
+   repos/OWNER/REPO --jq '.owner.id, .id'` prints its two ids:
+
+   ```sh
+   aries admin principal add ci-landed --kind service --owner alice
+   aries admin trust add ci-landed-push --principal ci-landed --provider github-actions \
+       --claim repository_owner_id=111111111 --claim repository_id=123456789 \
+       --claim ref=refs/heads/main --claim event_name=push \
+       --claim workflow_ref=OWNER/REPO/.github/workflows/aries-landed.yml@refs/heads/main
+   ```
+
+   A server of many projects makes the principal a member of the
+   project of the admin's connection (`aries admin member add` for
+   another). The same workflow run for a pull request, by hand or on
+   another branch, and every other workflow, are admitted by no rule.
+2. **The workflow's `ci`.** The project's
+   [workflow](concepts.md#the-workflow) names the service among those
+   who report its checks, beside the role `@admins` if a person's `aries
+   land` should still count, and a project admin applies it:
+
+   ```yaml
+   ci: [ci-landed, "@admins"]
+   ```
+
+3. **The job.** `.github/workflows/aries-landed.yml`, which the trust
+   rule names:
+
+   ```yaml
+   name: aries-landed
+   on:
+     push:
+       branches: [main]
+   permissions:
+     contents: read
+   concurrency:
+     group: aries-landed
+     cancel-in-progress: false # each push's commits, in the order pushed
+   jobs:
+     landed:
+       runs-on: ubuntu-latest
+       timeout-minutes: 10
+       permissions:
+         contents: read
+         id-token: write # the job's OIDC token, which aries exchanges
+       env:
+         ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+           with:
+             fetch-depth: 0 # the history back to the push's before
+         - name: Write .aries.yaml
+           if: vars.ARIES_YAML != ''
+           env:
+             ARIES_YAML: ${{ vars.ARIES_YAML }}
+           run: printf '%s\n' "$ARIES_YAML" > .aries.yaml
+         - name: Sign in to aries
+           run: |
+             curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --require-signature
+             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+             "$HOME/.local/bin/aries" login --workload github-actions
+         - name: Report landed
+           env:
+             BEFORE: ${{ github.event.before }}
+             BRANCH: ${{ github.ref_name }}
+           run: aries land --from "$BEFORE" --branch "$BRANCH"
+         - name: Sign out of aries
+           if: always()
+           run: aries logout
+   ```
+
+   The job connects with the repository's committed `.aries.yaml`; a
+   repository that commits none keeps its text, which holds no secret,
+   in the repository variable `ARIES_YAML`, and the job writes it.
+
+What it does, and what it does not:
+
+- **Every commit of the push.** `aries land --from` the push's `before`
+  reads the commits after it along the default branch's first parents,
+  at most 500, and reports `landed` for the issue each names, as on a
+  person's machine; one that names none is skipped with a note. The
+  first push of the branch has no commit before it, which GitHub sends
+  as forty zeros: `aries land` then reads HEAD alone.
+- **From the session `ci`.** Where `CI=true` and no agent harness names
+  a session, `aries land` reports from the session `ci`, which a
+  sign-in of scope `ci` needs; on a person's machine it reports from
+  the session `cli`, as before. The events name `ci-landed`.
+- **A second report changes nothing.** A pass of a gate already passed
+  is a no-op, so this job, a person's `aries land`, the `post-merge`
+  hook and the pull job may all run over the same commits, and a rerun
+  of the job reports nothing twice.
+- **A run that cannot reach the server fails**, at the sign-in or at the
+  first report, and lands nothing past the commit it stopped at;
+  nothing is queued. Re-run the failed job (GitHub runs it again for
+  the same push, so the same commits), or let a person's `aries land`
+  or the pull job catch up: the next push reports only its own
+  commits. A force push to the default branch, whose `before` is gone
+  from the history, fails it the same way.
+- **What a pass is worth.** The service's pass is what the default
+  branch held when GitHub ran the job for the push, as far as the rule
+  admits that job alone: whoever can push to the default branch, or
+  change this workflow there, can make it report. A person's pass
+  through `@admins` is what their checkout saw, as much as their key.
+  Both may stand on one gate, since the first pass decides it and a
+  later one, by either, changes nothing; a failure, as a revert's, is
+  reported by `aries gate fail` and reopens it whoever passed it.
 
 ## GitLab CI
 
@@ -389,8 +512,10 @@ someone adds it, as for `build`. Having `start` add it is planned for
 
 ## A server CI cannot reach
 
-A server on a laptop, or behind a VPN or an IAP a hosted runner cannot
-use, never hears from the `landed` job above. There are four ways out,
+A server CI can reach is landed by the job of [Landed from CI on every
+push](#landed-from-ci-on-every-push). A server on a laptop, or behind a
+VPN or an IAP a hosted runner cannot use, never hears from it, nor from
+the `landed` step of the GitHub Actions example. There are four ways out,
 in the order [design §21.8](design/aries.md#218-when-ci-cannot-reach-the-server)
 recommends them for one maintainer:
 
@@ -417,7 +542,9 @@ recommends them for one maintainer:
    admin when the commit lands report it, as a person from their own
    terminal (never a service principal, an agent or a CI job), and keeps
    a person's name out of a committed file, and the report is a person's act, so it is made from the session `cli` even
-   when an agent's environment says otherwise. What a pass is worth is
+   when an agent's environment says otherwise (in a CI job, where
+   `CI=true`, it is the job's, from the session `ci`: [Landed from CI
+   on every push](#landed-from-ci-on-every-push)). What a pass is worth is
    what your checkout of the default branch saw, as much as your key.
 
    - **Where it starts.** The last commit reported is kept per server
@@ -494,8 +621,9 @@ put it:
   branch, and so change the workflow in it, gets a job that a rule
   pinning only the repository admits, which can report `build` passed.
   Narrow the rule to what the job needs: `event_name=pull_request` for
-  the build report, `ref=refs/heads/main` and `event_name=push` for
-  `landed`, `environment=NAME` for a protected environment whose
+  the build report, `ref=refs/heads/main`, `event_name=push` and the
+  workflow file's `workflow_ref` for `landed` ([Landed from CI on every
+  push](#landed-from-ci-on-every-push)), `environment=NAME` for a protected environment whose
   reviewers GitHub enforces, or `job_workflow_ref` to a reviewed
   reusable workflow at a branch nobody pushes to unreviewed. Branch
   protection and required checks stay the host's job; a ci gate adds a
