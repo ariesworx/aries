@@ -1140,7 +1140,7 @@ since a token goes to the provider its issuer names.
   id) and `email` for `google`; `tid` and `oid` for `azure`. A value is
   matched exactly, as a string: no pattern, no empty value, never `sub`
   alone. More claims narrow it (`ref`, `event_name`, `environment`,
-  `job_workflow_ref`; Google's nested
+  `workflow_ref`, `job_workflow_ref`; Google's nested
   `google.compute_engine.project_id`, written with dots). 1 to 16
   claims. `set --claim` replaces every claim.
 - **Who signs in.** A token signs in as the one service whose active
