@@ -48,12 +48,17 @@ func TestHTTPSStalledReaderIsClosed(t *testing.T) {
 	// Ask for answers until the server's writes stall: this client
 	// never reads, so the answers and pongs fill both ends. The ping
 	// is the finding's trigger, the requests supply the volume a
-	// loopback buffer takes.
+	// loopback buffer takes. The op is one the server does not know,
+	// which is refused without asking the store (invalid, or busy once
+	// past the write rate), and the refusal is written like any answer:
+	// a query for each of the thousands of answers a buffer takes cost
+	// this test most of a minute, and once more than its patience
+	// (ar-5jzke3bz).
 	go func() {
 		st := wsconn.Stream(c)
 		enc := proto.NewEncoder(st)
 		for id := uint64(1); c.Ping() == nil; id++ {
-			req, _ := proto.Request(id, proto.OpReady, proto.LimitArgs{})
+			req, _ := proto.Request(id, "no.such.op", struct{}{})
 			if enc.Encode(req) != nil {
 				return
 			}
