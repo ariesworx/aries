@@ -47,6 +47,9 @@
 // kinds are declared in events.go and the inbox kinds in inbox.go, grouped
 // by these areas; a test holds them there.
 //
+// types.go declares the types every area shares: the issue, the actor,
+// and [Op], whose values are in events.go.
+//
 // Work tracking is the core: issues.go, graph.go, notes.go, list.go,
 // show.go, similar.go, dates.go, paths.go, import.go, id.go, start_blocked.go,
 // claims.go, work.go, handoffs.go, lapse.go, acceptance.go, gates.go,

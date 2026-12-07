@@ -91,9 +91,17 @@
 // hours.go. Identity and access: the control store's interfaces
 // (Control, Index, ProjectAdmin, PrincipalAdmin, SignIns, TrustRules),
 // admin.go, keys.go, expiry.go, conns.go, identities.go, signin.go,
-// signinpending.go, exchange.go, trust.go, scopes.go and project.go.
-// Transport: server.go, https.go, bridge.go, tls.go and listen.go.
-// Operations: status.go, audit.go, observe.go, settings.go and trace.go.
+// signinpending.go, exchange.go, trust.go, trail.go (what an account left
+// behind), scopes.go, project.go, settings_workload.go (the workload:
+// setting) and kinds.go (the kinds: setting).
+// Transport: server.go, https.go, bridge.go, tls.go, listen.go, errors.go
+// (an op's refusals as the protocol words them), and the peer check of
+// the socket: peer_linux.go, peer_other.go and platform.go.
+// Operations: status.go, localstatus.go (`ariesd status`), audit.go,
+// observe.go, trace.go, journal.go (the log), settings.go, limits.go,
+// clock.go (the one store.Clock), registry.go (the open project stores),
+// probe.go (the health check), dbfiles.go (the database's secret files)
+// and apparmor.go (where the profile lets ariesd read).
 //
 // The design is docs/design/aries.md: §2 for the transport and the
 // trust model, the "As built" notes in §7 for claims, the inbox,
