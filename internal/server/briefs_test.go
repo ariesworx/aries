@@ -34,6 +34,26 @@ func TestRouteBrief(t *testing.T) {
 	}
 }
 
+// A brief naming no session, recorded before the worker's session
+// exists, is bound by the first session to start the issue.
+func TestRouteBriefWithoutSession(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	is := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "work"})
+	coord := store.Actor{Principal: "alice", Session: "s-coord", Machine: "laptop-a"}
+	got := mustCall[proto.BriefResult](t, s, coord, proto.OpBrief, proto.BriefArgs{ID: is.ID, Harness: "claude-code-desktop",
+		Model: "claude-opus-5-5", Template: "brief@3", Text: "Do the work.\n"})
+	if got.State != "pending" || got.Claim != nil {
+		t.Fatalf("brief = %+v", got)
+	}
+	mustCall[proto.StartResult](t, s, bob, proto.OpStart, proto.StartArgs{ID: is.ID})
+	sh := mustCall[proto.ShowResult](t, s, alice, proto.OpShow, proto.ShowArgs{ID: is.ID})
+	if b := sh.Brief; b == nil || b.Comment != got.ID || b.Session != "" || b.State != "bound" || b.Claim == nil ||
+		b.Claim.By != "bob" || b.Claim.Session != bob.Session {
+		t.Fatalf("show's brief = %+v", b)
+	}
+}
+
 // Each refusal of a brief is invalid with a Fix naming the next step.
 func TestRouteBriefRefusals(t *testing.T) {
 	t.Parallel()
@@ -44,6 +64,9 @@ func TestRouteBriefRefusals(t *testing.T) {
 	ok := proto.BriefArgs{ID: is.ID, Harness: "claude-code", Model: "claude-opus-5-5", Template: "brief@3", Text: "brief"}
 	with := func(f func(*proto.BriefArgs)) proto.BriefArgs { a := ok; f(&a); return a }
 	coord := store.Actor{Principal: "alice", Session: "s-coord", Machine: "laptop-a"}
+	briefed := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "briefed"})
+	mustCall[proto.StartResult](t, s, alice, proto.OpStart, proto.StartArgs{ID: briefed.ID})
+	mustCall[proto.BriefResult](t, s, coord, proto.OpBrief, with(func(a *proto.BriefArgs) { a.ID, a.Session = briefed.ID, alice.Session }))
 	for _, tc := range []struct {
 		name     string
 		actor    store.Actor
@@ -53,6 +76,10 @@ func TestRouteBriefRefusals(t *testing.T) {
 		{"over the cap", coord, with(func(a *proto.BriefArgs) { a.Text = strings.Repeat("x", 33) }), "brief must be 1-32 bytes", "brief_bytes under limits:"},
 		{"a secret", coord, with(func(a *proto.BriefArgs) { a.Text = "key " + "AKIA" + "FAKEFAKEFAKEFAKE" }), "looks like it holds a secret", "never a secret in a brief"},
 		{"its own claim", alice, with(func(a *proto.BriefArgs) { a.ID = held.ID }), "never briefs itself", "from its own session"},
+		{"held, naming no session", coord, with(func(a *proto.BriefArgs) { a.ID = held.ID }), "names no session",
+			"--session " + alice.Session},
+		{"held and briefed, naming no session", coord, with(func(a *proto.BriefArgs) { a.ID = briefed.ID }), "has its brief already",
+			"once this claim ends"},
 		{"a bad effort", coord, with(func(a *proto.BriefArgs) { a.Effort = "huge" }), "effort must be one of", "aries dispatch brief -h"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

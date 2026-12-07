@@ -329,6 +329,32 @@ the CLI and `aries outcome` share one statement of each.
   `session=` is the Desktop's `local_…` id, which no claim carries, so
   its briefs still match by order until a Desktop brief can name the
   claim's session.
+  **A brief may name no session (7 December 2026, ar-nwkbcihu).** A
+  coordinator that starts a worker in a cloud or Desktop session cannot
+  know its session before it starts, since the harness sets it then. So
+  `aries dispatch brief ID --record` takes no `--session` for a Desktop
+  brief (a headless brief names its run's session, which its text
+  renders): the record says `session=none`, the brief waits, a later one
+  replaces it, and the first session to `start` the issue joins it to
+  the claim it takes, as any waiting brief is joined. **Whichever session
+  starts first takes it**, whatever session the brief names, as before:
+  an agent picking the issue from `ready` before the worker starts, which
+  matters more now that a cloud worker takes minutes to start. The
+  coordinator starts the worker right after recording and checks the
+  claim in `show`. Not joined: a start by the recorder's own session (a
+  session never briefs itself), and a session taking again its own claim
+  whose lease ran out before the reaper ended it, which resumes its work
+  rather than starting fresh, though the start raises the epoch. While
+  another session holds a live claim on the issue, a brief naming no
+  session is refused (`invalid`), naming that session, since neither
+  that claim nor the next is surely the one meant: with a fix to give it
+  as `--session` to brief that claim or to record once the claim ends,
+  or, when that claim has its brief already, refused as `claim_has_one`
+  with only the second. The `brief` op's arguments are unchanged:
+  `session` was already optional. One brief per claim holds as before.
+  The dispatcher still names its run's session, having claimed first.
+  Such a brief matches a run by order, as a `local_…` one does, until
+  outcome reads the stored claim.
 
 ## 8. The after-merge sweep
 
