@@ -31,6 +31,10 @@ func TestAdminServerUsage(t *testing.T) {
 		{"two projects", []string{"admin", "--server", "https://a.example.com", "--project", id, "--project", id, "member", "list"}, "--project is given twice"},
 		// After the group's word, a flag is the group's, which has no --server.
 		{"a server after the group", []string{"admin", "project", "list", "--server", "https://aries.example.com"}, "-server"},
+		// The scan knows only its own three flags, so the value of another
+		// that is a group's word ends it, and the --project after it is
+		// not seen: refused, never misread. docs/cli.md says so.
+		{"another flag whose value is a group's word", []string{"admin", "--server", "https://aries.example.com", "--display-name", "key", "--project", id, "principal", "add", "bob"}, "--server needs --project"},
 		{"a CA without a server", []string{"admin", "--ca", "ca.pem", "project", "list"}, "--ca is for --server"},
 		{"a CA not there", []string{"admin", "--server", "https://aries.example.com", "--project", id, "--ca", "missing.pem", "project", "list"}, "cannot read --ca missing.pem"},
 		{"a CA that is a key", []string{"admin", "--server", "https://aries.example.com", "--project", id, "--ca", "ca.pem", "project", "list"}, "--ca ca.pem holds a private key"},

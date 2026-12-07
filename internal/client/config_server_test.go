@@ -29,7 +29,12 @@ func TestServerConfig(t *testing.T) {
 		{name: "a URL not https", url: "http://aries.example.com", project: project, err: "--server http://aries.example.com"},
 		{name: "no project", url: "https://aries.example.com", err: "--project"},
 		{name: "a project by name", url: "https://aries.example.com", project: "acme", err: "--project"},
-		{name: "a CA not PEM", url: "https://aries.example.com", project: project, ca: "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n", err: "--ca holds no CA certificate"},
+		{name: "a CA not PEM", url: "https://aries.example.com", project: project, ca: "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n", err: "--ca holds no CA certificate in PEM that parses: the file is not a CA's certificate in PEM"},
+		// The refusal says which way the file is wrong, not only that it is.
+		{name: "a CA that is a public key", url: "https://aries.example.com", project: project, ca: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n",
+			err: "--ca holds no CA certificate in PEM that parses: the file holds a PUBLIC KEY block"},
+		{name: "a CA that does not parse", url: "https://aries.example.com", project: project, ca: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+			err: "--ca holds no CA certificate in PEM that parses: the file holds a certificate that does not parse"},
 		{name: "a CA of text alone", url: "https://aries.example.com", project: project, ca: "a CA\n", err: "--ca holds no certificate in PEM"},
 	}
 	for _, tc := range tests {

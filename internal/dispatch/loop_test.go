@@ -1045,6 +1045,50 @@ func TestRunEnvAgentTelemetry(t *testing.T) {
 	}
 }
 
+// A run goes to the provider and the model its label names, with the
+// dispatcher's key (ar-ffdzw3as): no variable of the person's shell that
+// moves Claude Code's endpoint, credentials or model reaches it, those of
+// Claude Code's environment-variable reference among them (read 6 December
+// 2026), and the dispatcher's own key is the only ANTHROPIC_ variable it has.
+func TestRunEnvDropsEndpointAndModelVariables(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	d, _ := w.dispatcher(DefaultConfig())
+	dropped := []string{
+		"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+		"ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL",
+		"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME", "ANTHROPIC_CUSTOM_MODEL_OPTION", "ANTHROPIC_CUSTOM_HEADERS",
+		"ANTHROPIC_BETAS", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+		"ANTHROPIC_AWS_BASE_URL", "ANTHROPIC_AWS_API_KEY", "ANTHROPIC_AWS_WORKSPACE_ID",
+		"ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_VERTEX_PROJECT_ID", "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+		"ANTHROPIC_FOUNDRY_BASE_URL", "ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY",
+		"ANTHROPIC_FOUNDRY_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+		"ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_SOME_LATER_VARIABLE",
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_OAUTH_TOKEN",
+	}
+	d.Environ = []string{"PATH=/usr/bin", "HOME=/home/alice", "ANTHROPIC_API_KEY=outer-key"}
+	for _, k := range dropped {
+		d.Environ = append(d.Environ, k+"=from-the-shell")
+	}
+	env := d.runEnv("s-1", "ar-1", "")
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(dropped, k) || strings.Contains(kv, "from-the-shell") || strings.Contains(kv, "outer-key") {
+			t.Errorf("the run's environment keeps %s", k)
+		}
+		if strings.HasPrefix(k, "ANTHROPIC_") && kv != "ANTHROPIC_API_KEY="+d.Key {
+			t.Errorf("the run's environment has %s, which is not the dispatcher's key", k)
+		}
+	}
+	for _, want := range []string{"PATH=/usr/bin", "HOME=/home/alice", "ANTHROPIC_API_KEY=" + d.Key} {
+		if !slices.Contains(env, want) {
+			t.Errorf("the run's environment lacks %s: %q", want, env)
+		}
+	}
+}
+
 // A run reads a snapshot of the remote default branch's policy, taken at
 // its launch and marked headless, which its environment names; its tool
 // lists are rendered from that policy, the coarse copy of its denies

@@ -440,6 +440,8 @@ print_plan() {
 	say "  $first_project"
 	say "  /etc/systemd/system/ariesd.service"
 	say "  /etc/sudoers.d/aries"
+	say "  $home/telemetry/ (and ariesd: the key for principals' stand-ins in it)"
+	say "  /etc/systemd/system/ariesd.service.d/stand-ins.conf"
 	if [ "$https_on" = 1 ]; then
 		case $tls in
 		files)
@@ -692,6 +694,14 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 [Install]
 WantedBy=multi-user.target
+EOF
+}
+
+# file: /etc/systemd/system/ariesd.service.d/stand-ins.conf
+stand_ins_dropin() {
+	cat <<'EOF'
+[Service]
+ReadWritePaths=/var/lib/aries/telemetry
 EOF
 }
 
@@ -1304,6 +1314,15 @@ run_ariesd_unit() {
 	put /etc/systemd/system/ariesd.service 644 root root ariesd_unit
 	[ "$wrote" = 0 ] || { daemon_reload=1; restart_ariesd=1; }
 	ensure_dir /etc/systemd/system/ariesd.service.d root root 755
+	# The key ariesd names principals in its journal by, and in traces,
+	# is in a directory ariesd may write to and does not make: made
+	# before the drop-in names it, since systemd starts no unit whose
+	# ReadWritePaths is not there. The drop-in's name is for this alone:
+	# an operator's own for telemetry's variables, which may hold a
+	# token, is never one this compares and shows.
+	ensure_dir "$home/telemetry" aries aries 700
+	put /etc/systemd/system/ariesd.service.d/stand-ins.conf 644 root root stand_ins_dropin
+	[ "$wrote" = 0 ] || { daemon_reload=1; restart_ariesd=1; }
 	# The keys file is SSH's; the capability to bind a port below 1024,
 	# and ACME's cache, are HTTPS's.
 	if [ "$ssh_on" = 1 ]; then

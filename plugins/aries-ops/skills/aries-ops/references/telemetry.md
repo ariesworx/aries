@@ -15,6 +15,8 @@ collector.
   `ls /etc/systemd/system/ariesd.service.d/`. Do not print a drop-in
   or `systemctl show -p Environment` until you know it holds no token
   (`sudo -n grep -c OTEL_EXPORTER_OTLP_HEADERS FILE` prints 0).
+- The stand-ins' key's directory, which the installer and the guide's
+  step 5 make: `test -d /var/lib/aries/telemetry && echo there`.
 - A collector already there: `systemctl list-units --type=service
   --no-pager | grep -i -e otel -e collector -e agent`; ask the operator
   which is theirs.
@@ -30,12 +32,19 @@ prometheus.yaml, dashboard.json). Each step is a change, shown first:
    `deploy/observability/collector.yaml` adapted to the operator's
    backend. Its exporter's credential is the operator's to put in place;
    you never write it.
-2. **ariesd pushes to it**: a drop-in for the unit with
+2. **ariesd pushes to it**: a drop-in of its own for the unit,
+   `/etc/systemd/system/ariesd.service.d/otel.conf`, with
    `Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`.
-3. **Stand-ins for people in traces**: the directory
-   `/var/lib/aries/telemetry` (0700, `aries`) and its drop-in with
-   `ReadWritePaths=/var/lib/aries/telemetry`. Or, if the operator
-   wants people left out, `telemetry: principals: omit`.
+   Never put it in a drop-in the installer writes (`stand-ins.conf`,
+   `keys.conf`, `acme.conf`, `https.conf`, `apparmor.conf`): a rerun
+   shows the difference and stops.
+3. **Stand-ins for people in traces**: check that the directory
+   `/var/lib/aries/telemetry` is there (Look, above). Only on a server
+   set up before the installer and step 5 made it, make it (0700,
+   `aries`) and its drop-in, `stand-ins.conf`, with
+   `ReadWritePaths=/var/lib/aries/telemetry`, as
+   docs/server.md#5-run-ariesd-under-systemd says. If the operator
+   wants people left out of traces, `telemetry: principals: omit`.
 4. **The listener**, for the collector to scrape, `telemetry: listen:
    127.0.0.1:9464` (docs/server.md#the-listener-metrics-to-scrape-and-health).
    That is a line under the config file's `telemetry:` block, in a
@@ -61,8 +70,8 @@ token is a secret: it lives only in `/etc/aries/telemetry.env`, mode
 0600, owned by root, read by systemd.
 
 1. With a yes, make the empty file: `sudo -n install -m 0600 -o root -g
-   root /dev/null /etc/aries/telemetry.env`, and the drop-in naming it
-   (`EnvironmentFile=/etc/aries/telemetry.env`).
+   root /dev/null /etc/aries/telemetry.env`, and the drop-in naming it,
+   `otel.conf` (`EnvironmentFile=/etc/aries/telemetry.env`).
 2. **The operator writes the two lines themselves**, in a terminal of
    their own (`sudoedit /etc/aries/telemetry.env`): the endpoint and
    the header with the token. You give them the variable names; never
