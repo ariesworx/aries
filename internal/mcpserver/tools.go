@@ -322,6 +322,9 @@ type Started struct {
 	Memories []Memory `json:"memories,omitempty"`
 	// Branch is the suggested git branch; start does not create it.
 	Branch string `json:"branch"`
+	// Warning says the issue's last handoff was done: its work may only
+	// be waiting to land (proto.HandedOffWarning).
+	Warning string `json:"warning,omitempty"`
 	// Truncated: long text was cut; show with full: true has it all.
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -879,7 +882,8 @@ func start(ctx context.Context, c Conn, in StartIn) (Started, int64, error) {
 	}
 	is := r.Issue
 	out := Started{ID: is.ID, Rev: is.Rev, Title: is.Title, Type: is.Type, Priority: is.Priority, Body: is.Body,
-		Acceptance: is.Acceptance, Items: itemLines(r.Items), Branch: gitx.Branch(is.Type, is.ID, is.Title)}
+		Acceptance: is.Acceptance, Items: itemLines(r.Items), Branch: gitx.Branch(is.Type, is.ID, is.Title),
+		Warning: proto.HandedOffWarning(r.Handoff)}
 	if len(out.Items) > 0 {
 		out.Acceptance = ""
 	}

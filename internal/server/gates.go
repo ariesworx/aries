@@ -125,10 +125,19 @@ func dates(ctx context.Context, pr *served, _ store.Actor, in proto.DatesArgs) (
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpDates, "", 0, err)
 	}
-	return proto.DatesResult{Since: d.Since.UTC(), Until: d.Now.UTC(), Ready: digestItems(d.Ready),
+	out := proto.DatesResult{Since: d.Since.UTC(), Until: d.Now.UTC(), Ready: digestItems(d.Ready),
 		DueSoon: digestItems(d.DueSoon), Overdue: digestItems(d.Overdue), Landing: digestItems(d.Landing), Truncated: d.Capped,
 		Totals: proto.DateTotals{Ready: d.Ready.Total, DueSoon: d.DueSoon.Total, Overdue: d.Overdue.Total,
-			Landing: d.Landing.Total}}, nil
+			Landing: d.Landing.Total}}
+	for _, sc := range d.Stale {
+		w := proto.StaleCheck{Check: sc.Check, Waiting: sc.Waiting}
+		if !sc.Last.IsZero() {
+			last := sc.Last.UTC()
+			w.Last = &last
+		}
+		out.Stale = append(out.Stale, w)
+	}
+	return out, nil
 }
 
 // issueDate reads a create's or update's date argument named name: nil

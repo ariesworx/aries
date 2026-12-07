@@ -141,9 +141,22 @@ type DatesResult struct {
 	DueSoon []DigestItem `json:"due_soon,omitempty"`
 	Overdue []DigestItem `json:"overdue,omitempty"`
 	// Landing lists the issues awaiting landing, as DigestResult's.
-	Landing   []DigestItem `json:"landing,omitempty"`
+	Landing []DigestItem `json:"landing,omitempty"`
+	// Stale lists the checks issues awaiting landing have waited for
+	// more than a day with no report of them since: whatever reports
+	// them has probably stopped.
+	Stale     []StaleCheck `json:"stale,omitempty"`
 	Totals    DateTotals   `json:"totals"`
 	Truncated bool         `json:"truncated,omitempty"`
+}
+
+// StaleCheck is a required check that has gone unreported while issues
+// awaiting landing wait for it: Last is its latest report on any issue,
+// nil when it was never reported, and Waiting counts the issues.
+type StaleCheck struct {
+	Check   string     `json:"check"`
+	Last    *time.Time `json:"last,omitempty"`
+	Waiting int        `json:"waiting"`
 }
 
 // DateTotals counts each of DatesResult's lists in full.
