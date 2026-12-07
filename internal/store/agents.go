@@ -53,14 +53,24 @@ type Client struct {
 	Proto   int
 }
 
-// versionPattern is what a client version the registry records may look
-// like: a release's tag, or a build's version of the same characters.
-var versionPattern = lazyregexp.New(`^[0-9A-Za-z.+_-]{1,64}$`)
-
 // ValidClientVersion reports whether v may be recorded as a client's
 // version: empty, or 1-64 letters, digits, dots, pluses, underscores and
-// hyphens.
-func ValidClientVersion(v string) bool { return v == "" || versionPattern.MatchString(v) }
+// hyphens, as a release's tag or a build's version is. A loop rather
+// than a package-level pattern, which ariesd would allocate at every
+// start (TestInitAllocations).
+func ValidClientVersion(v string) bool {
+	if len(v) > 64 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c == '.', c == '+', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 // validate refuses with ErrInvalid what the registry would not record.
 func (c Client) validate() error {
