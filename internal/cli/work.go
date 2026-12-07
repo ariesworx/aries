@@ -14,11 +14,13 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
-// started is start's JSON output: the server's result and the suggested
-// branch.
+// started is start's JSON output: the server's result, the suggested
+// branch, and the warning for an issue handed off done
+// (proto.HandedOffWarning).
 type started struct {
 	proto.StartResult
-	Branch string `json:"branch"`
+	Branch  string `json:"branch"`
+	Warning string `json:"warning,omitempty"`
 }
 
 // cliLease is how long a claim taken from a terminal lasts: nothing renews
@@ -58,6 +60,7 @@ func cmdStart(ctx context.Context, r *runner, args []string) error {
 	}
 	is := out.Issue
 	out.Branch = gitx.Branch(is.Type, is.ID, is.Title)
+	out.Warning = proto.HandedOffWarning(out.Handoff)
 	note := ""
 	switch {
 	case *branch:
@@ -76,7 +79,7 @@ func cmdStart(ctx context.Context, r *runner, args []string) error {
 		r.emit(out)
 		return nil
 	}
-	printIssue(r.env.Stdout, proto.ShowResult{Issue: is, Claim: out.Claim, Items: out.Items})
+	printIssue(r.env.Stdout, proto.ShowResult{Issue: is, Claim: out.Claim, Items: out.Items, Lapse: out.Lapse})
 	printItems(r.env.Stdout, out.Items)
 	printHandoff(r.env.Stdout, out.Handoff)
 	if len(out.Memories) > 0 {
@@ -84,6 +87,7 @@ func cmdStart(ctx context.Context, r *runner, args []string) error {
 		printMemories(r.env.Stdout, proto.RecallResult{Memories: out.Memories})
 	}
 	_, _ = fmt.Fprintf(r.env.Stdout, "\nbranch: %s%s\n", esc(out.Branch), esc(note))
+	r.warn(out.Warning)
 	return nil
 }
 

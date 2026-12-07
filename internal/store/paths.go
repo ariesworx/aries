@@ -82,6 +82,11 @@ type Files struct {
 type ReadyIssue struct {
 	Summary
 	Overlaps []IssueID
+	// HandedOff is when the issue's last handoff, of state done, was
+	// made, for an issue handed off (handedOffJoin); zero otherwise. Ready
+	// lists such issues after the rest, and start with no id skips them:
+	// their work is done and waits to land.
+	HandedOff time.Time
 }
 
 // maxEventPaths bounds the paths one issue.paths event lists, so the log
@@ -520,30 +525,50 @@ const readyBatch = 200
 // overlaps; it inspects limit*5 when that is more.
 const minReadyScan = 500
 
+// rankedReady is what rankReady returns: the ids Ready lists, best
+// first, the overlaps of those that have any, and the time of the done
+// handoff of those handed off (handedOffJoin).
+type rankedReady struct {
+	ids      []IssueID
+	overlaps map[IssueID][]IssueID
+	handed   map[IssueID]time.Time
+}
+
+// startable is r's ids that start with no id may take: those not handed
+// off, in order.
+func (r rankedReady) startable() []IssueID {
+	return slices.DeleteFunc(slices.Clone(r.ids), func(id IssueID) bool {
+		_, ok := r.handed[id]
+		return ok
+	})
+}
+
 // rankReady returns the ids Ready lists for actor at now, best first, at
-// most limit, and the overlaps of those that have any. While no other
-// session holds an issue with paths, it is readyFilter's order. Otherwise
-// it inspects the first max(limit*5, minReadyScan) ready ids, and ranks
-// one whose paths overlap a held issue's after every one that does not,
-// keeping readyFilter's order within each group: it reads their paths a
-// batch at a time, and stops once it has limit without overlaps. Issues
-// past those inspected are never reached, since there are at least limit
-// before them, so the work under the writer (StartIssue runs it there) is
-// bounded however long the backlog.
-func rankReady(ctx context.Context, q querier, actor Actor, now time.Time, limit int) ([]IssueID, map[IssueID][]IssueID, error) {
+// most limit, with the overlaps of those that have any and the handoff
+// times of those handed off. While no other session holds an issue with
+// paths, it is readyOrder's: priority, age, id, with the issues handed
+// off (handedOffJoin) after the rest. Otherwise it inspects the first
+// max(limit*5, minReadyScan) ready ids, and ranks one whose paths overlap
+// a held issue's after every one that does not, and the handed-off ones
+// after both, keeping readyOrder's order within each group: it reads
+// their paths a batch at a time, and stops once it has limit without
+// overlaps. Issues past those inspected are never reached, since there
+// are at least limit before them, so the work under the writer
+// (StartIssue runs it there) is bounded however long the backlog.
+func rankReady(ctx context.Context, q querier, actor Actor, now time.Time, limit int) (rankedReady, error) {
 	held, err := loadHeld(ctx, q, actor, now)
 	if err != nil {
-		return nil, nil, err
+		return rankedReady{}, err
 	}
 	if held == nil {
-		ids, err := readyIDList(ctx, q, now, limit)
-		return ids, nil, err
+		ids, handed, err := readyIDList(ctx, q, now, limit)
+		return rankedReady{ids: ids, handed: handed}, err
 	}
-	all, err := readyIDList(ctx, q, now, max(limit*5, minReadyScan))
+	all, handed, err := readyIDList(ctx, q, now, max(limit*5, minReadyScan))
 	if err != nil {
-		return nil, nil, err
+		return rankedReady{}, err
 	}
-	var free, contested []IssueID
+	var free, contested, done []IssueID
 	overlaps := map[IssueID][]IssueID{}
 	for batch := range slices.Chunk(all, readyBatch) {
 		if len(free) >= limit {
@@ -551,50 +576,66 @@ func rankReady(ctx context.Context, q querier, actor Actor, now time.Time, limit
 		}
 		ps, err := pathsOf(ctx, q, batch)
 		if err != nil {
-			return nil, nil, err
+			return rankedReady{}, err
 		}
 		for _, id := range batch {
-			if o := held.match(ps[id], id); len(o) > 0 {
+			o := held.match(ps[id], id)
+			if len(o) > 0 {
 				overlaps[id] = o
+			}
+			switch _, isDone := handed[id]; {
+			case isDone:
+				done = append(done, id)
+			case len(o) > 0:
 				contested = append(contested, id)
-			} else {
+			default:
 				free = append(free, id)
 			}
 		}
 	}
-	out := slices.Concat(free, contested)
+	out := slices.Concat(free, contested, done)
 	out = out[:min(len(out), limit)]
-	kept := map[IssueID][]IssueID{}
+	r := rankedReady{ids: out, overlaps: map[IssueID][]IssueID{}, handed: map[IssueID]time.Time{}}
 	for _, id := range out {
 		if o, ok := overlaps[id]; ok {
-			kept[id] = o
+			r.overlaps[id] = o
+		}
+		if at, ok := handed[id]; ok {
+			r.handed[id] = at
 		}
 	}
-	return out, kept, nil
+	return r, nil
 }
 
-// readyIDList returns the ready ids in readyFilter's order, at most limit.
-func readyIDList(ctx context.Context, q querier, now time.Time, limit int) ([]IssueID, error) {
-	rows, err := q.QueryContext(ctx, blockedCTE+`SELECT i.id FROM issues i `+readyFilter+` LIMIT $2`, now, limit)
+// readyIDList returns the ready ids in readyOrder, at most limit, and
+// the time of the done handoff of each handed off.
+func readyIDList(ctx context.Context, q querier, now time.Time, limit int) ([]IssueID, map[IssueID]time.Time, error) {
+	rows, err := q.QueryContext(ctx, blockedCTE+`SELECT i.id, h.at FROM issues i LEFT JOIN `+handedOffJoin+`
+`+readyWhere+readyOrder+` LIMIT $2`, now, limit)
 	if err != nil {
-		return nil, fmt.Errorf("ready: %w", err)
+		return nil, nil, fmt.Errorf("ready: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []IssueID
+	handed := map[IssueID]time.Time{}
 	for rows.Next() {
 		var id IssueID
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("ready: %w", err)
+		var at sql.NullTime
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, nil, fmt.Errorf("ready: %w", err)
 		}
 		out = append(out, id)
+		if at.Valid {
+			handed[id] = at.Time.UTC()
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("ready: %w", err)
+		return nil, nil, fmt.Errorf("ready: %w", err)
 	}
-	return out, nil
+	return out, handed, nil
 }
 
-// readyNow reports whether issue id is ready at now as readyFilter has
+// readyNow reports whether issue id is ready at now as readyWhere has
 // it: open, not a template, neither blocked nor deferred, on itself or an
 // ancestor, and not waiting on a child, as blockedCTE defines them. Where
 // that query reads the whole project, this reads the issue and its

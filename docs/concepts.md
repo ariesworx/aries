@@ -69,7 +69,13 @@ closed. The other types (`related`, `discovered-from`, `duplicates`,
   own that is not closed. They come out highest priority first, then
   oldest first, except that an issue whose files overlap work another
   session holds comes after the rest
-  ([Files](#files-what-an-issue-touches)).
+  ([Files](#files-what-an-issue-touches)), and an issue *handed off*,
+  whose last handoff has state `done` with no reopen since, comes after
+  those, marked *awaiting landing* with the handoff's time: its work is
+  done and waits for its change to merge and land
+  ([Required checks](#the-workflow)). `start` with no id never takes a
+  handed-off issue; `start ID` takes it, with a one-line warning to
+  check its pull request first.
 - **Blocked** issues are not closed and have at least one open blocker,
   their own or a parent's, or are waiting on open children of their own:
   `blocked` says `waiting on 3 open children`.
@@ -301,7 +307,14 @@ it or link it.
 
 When a lease runs out, the server returns the issue to `open`. So a
 session that crashes lets its work go within 15 minutes, and nothing stays
-stuck. A claim also ends at once, the same way, when its holder loses
+stuck. The session that next starts it is told, in one line of `start`
+and `show`: who held it, under which epoch, when the lease ran out, the
+branch it likely used and the files the issue's commits touched, from
+any session, so that it continues that work rather than starting beside
+it. The line stays until a handoff follows, by that holder or a later
+one, or a claim is released, and is not shown to the session that held
+the claim when it takes the issue again; it is read from the event log
+and stored nowhere. A claim also ends at once, the same way, when its holder loses
 access to the project: the session is told in its inbox (`claim.lost`),
 and the issue is ready for someone else.
 
@@ -452,6 +465,18 @@ types:
   their own terminal: a project of one person approves its own epics.
   A role the server does not know is refused at set.
 
+- **Who reports a required check.** `ci` may name a service principal
+  for CI (`ci: [ci-landed, "@admins"]`), signed in by a trust rule in a
+  job on every push to the default branch, which reports `landed` with
+  `aries land` from the session `ci`
+  ([CI gates](ci.md#landed-from-ci-on-every-push)), beside the role
+  `@admins`, whose report is a person's, from their own terminal. Both
+  may stand on one gate: the first pass decides it, and a later pass by
+  either changes nothing. A service's pass is worth what the default
+  branch held when the job ran for the push, as far as its rule admits
+  that job alone; a person's, what their checkout saw. An agent reports
+  no check, under any name.
+
 - **Default items, at create.** The server appends the profile's
   `acceptance` items to the acceptance text of every issue it creates,
   after the creator's own and each once, in the create's own write: a
@@ -506,8 +531,12 @@ types:
   it, recording the checks it overrode. What an issue requires is read
   from its own log, the workflow it was made under, so a later set
   changes nothing it requires. Meanwhile the issue waits in progress,
-  holding nothing once its claim lapses: `prime` and `digest` list it
-  as *awaiting landing*, with its checks' last reports.
+  or open once its claim is released or lapses: `prime` and `digest`
+  list it as *awaiting landing*, with its checks' last reports, and
+  `ready` lists it last, marked so. When such issues have waited more
+  than a day for a check and no issue of the project has had a report
+  of it in that time, `prime` names the check in a notice: whatever
+  reports it, `aries land` or a CI job, has probably stopped.
 - **Review before close.** A profile's `review: {approvers: [...]}`
   makes, in the create's own write, a [human gate](#gates) on the new
   issue that holds nothing: the issue can be started and worked as any
@@ -843,6 +872,7 @@ changes this table too.
 | **Handoff** | A note with a state (`done`, `partial`, `blocked`) left on an issue for whoever continues | `internal/store/handoffs.go` `Handoff` `HandoffDone` |
 | **Inbox item** | A notice to a principal: a claim lost, a handoff, a mention, an assignment, a conflict, a gate or lock change, a sign-in | `internal/store/inbox.go` `InboxItem` |
 | **Landed** | An issue landed when a close of it gave the reason `landed` (the closing pass's), or its `landed` check had passed by then: closed by hand after its change merged still counts. `aries cost --group-by outcome` and `aries outcome` both use this rule | `internal/proto/landed.go` `Landed` `CheckLanded` `ReasonLanded` |
+| **Lapse** | An issue's last claim, ended when its lease ran out with no handoff since, which `start` and `show` tell the next starter; worked out when read | `internal/store/lapse.go` `Lapse` `LastLapse` |
 | **Lease** | How long a claim or a lock grant lasts unless renewed | `internal/store/claims.go` `DefaultLease` |
 | **Lesson** | A note about how the agent factory works, posted as a comment beginning `lesson:` at handoff | `internal/outcome/record.go` `Lessons` |
 | **Lock** | A named mutex or semaphore with a first-in-first-out queue, in a project | `internal/store/locks.go` `Lock` |

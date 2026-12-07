@@ -210,6 +210,11 @@ func TestSetupUpgradesHooks(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, _, errb := runIn(t, home, "-C", sub, "setup", "claude-code", "--check")
+			// This repository has no guard policy, which setup says first
+			// (setup_policy_test.go); what follows is the check's own.
+			if i := strings.Index(errb, "aries: aries is not set up"); i > 0 && strings.HasPrefix(errb, "aries: warning: ") {
+				errb = errb[i:]
+			}
 			if want := "aries: aries is not set up for Claude Code in .claude/settings.json " + tc.hint + "\n" +
 				"fix: run `aries setup claude-code --write`\n"; code != ExitFailure || errb != want {
 				t.Fatalf("check of the old install: exit %d\n%s\nwant %d\n%s", code, errb, ExitFailure, want)

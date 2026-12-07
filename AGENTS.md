@@ -94,7 +94,7 @@ says: a dump first, the same variables, and the CA checked after.
 | `internal/depcheck` | Tests only, of the dependency policy (rule 4) against `deps.allow` at the root: `go.mod`'s and the tools module's direct modules both ways, each binary's linked modules on the systems the release builds against `testdata/links-aries.golden` and `links-ariesd.golden` (`-update`), and Sextant's, held to ariesd's scope, against `links-sextant.golden`, with no package of Sextant's in `aries`, and each module's scope, every workflow's `uses:` (by owner/repo, pinned by commit with a version comment; `./` is exempt), and no `go run` or `go install` of `pkg@version` in a workflow or script; every workflow job has a `timeout-minutes`; and `TestCooldown`, which `.github/workflows/deps.yml` runs with `ARIES_DEPS_BASE` set to a pull request's base (it skips without it): a module version the branch takes was published 14 days before, 30 for a new major version, unless the pull request is labeled `security-fix` |
 | `internal/tools/pin` | A module of its own, never built into anything, whose `go.mod` and `go.sum` pin the gate's Go tools: govulncheck, as a `tool` line. Not `internal/tools/go.mod`, which would take `releasekey` and `releaseindex` out of the main module. golangci-lint is not here: its Action installs it by version |
 | `internal/tools/releasekey`, `internal/tools/releaseindex` | The signing tool; and the tool that lays a release's files out as a static tree and writes its `index.json`, which signs nothing and needs no secret ([RELEASING.md](RELEASING.md#publishing-to-a-static-host)) |
-| `internal/tools/cla` | The contributor license agreement check that `cla.yml` runs from the base branch (decision 94): who must sign a pull request, its one comment, and signatures recorded on the `cla-signatures` branch, through GitHub's API with the workflow's token alone. Tested against a fake API in memory |
+| `internal/tools/cla` | The contributor license agreement check that `cla.yml` runs from the base branch (decision 94): who must sign a pull request, its one comment, and signatures recorded on the `cla-signatures` branch, each with the version of the agreement it signs (only `CLA.md`'s, decision 102, passes), through GitHub's API with the workflow's token alone. Tested against a fake API in memory |
 | `internal/tools/trailer` | The `Aries:` trailer check that `trailer.yml` runs on pull requests (CONTRIBUTING.md, "The `Aries:` trailer"): the commits from the event's base to its head, merges left out, each read by `internal/gitx`'s `IssueOfMessage` as `aries land` reads it; it fails unless one names an issue and all name the same, and the label `no-issue` exempts a pull request. Reads git and the event file only. Tested with commits it is given and with a real repository |
 | `internal/version` | Build version, and `Postgres`, the pinned Postgres release, its major version and the oldest the store opens, with the SHA-256 of its source archive (`postgres.sha256`); its tests keep every copy of a tool pin in step |
 | `internal/pgtest` | Starts a throwaway Postgres for tests, in a temporary directory with a unix socket and no TCP port, with a superuser only it uses and the locked-down role `aries` the tests connect as, and drops a test's database when the test is done with it. `Pool` is a test binary's servers: each test holds one alone while it runs, so tests run in parallel |
@@ -291,10 +291,11 @@ and what a test that passes there does not do.
    may name a real principal or account; a repository variable or an
    untracked file holds those. The one exception is the copyright
    holder, Ariesworx LLC, where the project's legal standing is the
-   subject: the README's license notice, `CLA.md`, the CLA's paragraph in
+   subject: the README's license notice, `CLA.md` and `CLA-1.0.md` (its
+   earlier version, kept for the record), the CLA's paragraph in
    `CONTRIBUTING.md`, the design decisions and release notes on the
-   license and the CLA (decisions 82 and 84, with the CLA's governing
-   law) and the publisher of record a design names; and the repository's
+   license and the CLA (decisions 82, 84 and 102, with the CLA's
+   governing law) and the publisher of record a design names; and the repository's
    address, `github.com/ariesworx/aries`, which is also the module path.
    Commit authorship is not content and is left as it is.
 2. **No secret in argv, logs, output or the repository.** `ariesd` refuses

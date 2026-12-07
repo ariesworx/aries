@@ -313,22 +313,59 @@ waiting (id, n) AS (
 )
 `
 
-// readyFilter selects and orders the ready issues of blockedCTE, best
-// first. Ready and StartIssue share it, through rankReady, so start takes
-// what ready shows first.
-const readyFilter = readyWhere + `
-ORDER BY i.priority, i.created_at, i.id`
+// readyOrder orders the ready issues of blockedCTE, best first, joined
+// with handedOffJoin as h: the issues handed off after the rest, then by
+// priority and age. Ready and StartIssue share it, through rankReady, so
+// start takes what ready shows first.
+const readyOrder = `
+ORDER BY h.at IS NOT NULL, i.priority, i.created_at, i.id`
 
-// readyWhere is readyFilter's condition alone, which ReadyCount counts.
-// The three sets that hold an issue back are one union under NOT EXISTS,
-// not three NOT INs: the planner cannot estimate a recursive CTE, and
-// with NOT IN it left the deferred set as a subplan rescanned for each
-// open issue (1.2 s at 50,000 issues), and with a NOT EXISTS for each set
-// joined the blocked set by nested loop (3 s). Over the union it is one
-// hash anti join (35 ms).
+// readyWhere is the ready issues' condition, which ReadyCount counts
+// alone. The three sets that hold an issue back are one union under NOT
+// EXISTS, not three NOT INs: the planner cannot estimate a recursive CTE,
+// and with NOT IN it left the deferred set as a subplan rescanned for
+// each open issue (1.2 s at 50,000 issues), and with a NOT EXISTS for
+// each set joined the blocked set by nested loop (3 s). Over the union it
+// is one hash anti join (35 ms).
 const readyWhere = `WHERE i.status = 'open' AND i.template = FALSE AND i.type <> 'gate'
   AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM blocked UNION SELECT id FROM deferred UNION SELECT id FROM waiting) held
     WHERE held.id = i.id)`
+
+// handedOffJoin joins issues i, as h, to i's last handoff note, as
+// lastHandoff reads it (a note with no fields has no state), when its
+// state is done and no reopen of i came after it: h.at is the note's
+// time and h.author its author. Such an issue is handed off: its work is
+// done, and it waits to land (design §21.5) whether its claim is held,
+// released or lapsed. A LEFT JOIN of it leaves h.at null for every other
+// issue. A reopen (a person's, or a check's failure after it passed)
+// means more work is wanted, so it is no longer handed off; a later
+// handoff of another state, or none, says the same. The dispatcher skips
+// the same issues (dispatch rule 2).
+//
+// After is by the event log's order, never by time: a note is dated a
+// microsecond past the issue's latest comment when the clock has not
+// moved past it (insertCommentRow), so it may be dated after a reopen
+// written later, and two writes may read the clock alike. The note's own
+// event is its comment.add, found by the comment's id; a note with none
+// (one bd import wrote) counts as before every reopen.
+const handedOffJoin = `LATERAL (SELECT c.id, c.created_at AS at, c.author, ho.state FROM comments c
+  LEFT JOIN handoffs ho ON ho.comment_id = c.id
+  WHERE c.issue_id = i.id AND c.kind = '` + string(CommentHandoff) + `' ORDER BY c.created_at DESC, c.id DESC LIMIT 1) h
+  ON h.state = '` + string(HandoffDone) + `'
+  AND NOT EXISTS (SELECT 1 FROM events r WHERE r.target = i.id AND r.op = '` + string(OpIssueReopen) + `'
+    AND r.seq > COALESCE((SELECT e.seq FROM events e WHERE e.target = i.id AND e.op = '` + string(OpCommentAdd) + `'
+      AND e.after_state->>'id' = h.id), 0))`
+
+// handedOffNow reports whether issue id is handed off (handedOffJoin)
+// now, on q.
+func handedOffNow(ctx context.Context, q querier, id IssueID) (bool, error) {
+	var handed bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM issues i JOIN `+handedOffJoin+` WHERE i.id = $1)`,
+		string(id)).Scan(&handed); err != nil {
+		return false, fmt.Errorf("handed off %s: %w", id, err)
+	}
+	return handed, nil
+}
 
 // clampLimit returns def when n is not positive, and otherwise n capped
 // at maxN.
@@ -345,7 +382,8 @@ func clampLimit(n, def, maxN int) int {
 // unclosed child, and not a template. Ordered by priority, then age, except that an issue whose
 // paths overlap those of an issue another session than actor's holds
 // comes after every issue that does not, with those held issues as its
-// Overlaps. At most limit (0 means 10, at most 500). Computed at read
+// Overlaps, and an issue handed off (its last handoff done, see
+// handedOffJoin) comes after both, with the handoff's time as HandedOff. At most limit (0 means 10, at most 500). Computed at read
 // time, from one snapshot.
 func (s *Store) Ready(ctx context.Context, actor Actor, limit int) ([]ReadyIssue, error) {
 	limit = clampLimit(limit, 10, 500)
@@ -354,17 +392,17 @@ func (s *Store) Ready(ctx context.Context, actor Actor, limit int) ([]ReadyIssue
 		return nil, fmt.Errorf("ready: %w", err)
 	}
 	defer end()
-	ids, overlaps, err := rankReady(ctx, tx, actor, s.now(), limit)
+	r, err := rankReady(ctx, tx, actor, s.now(), limit)
 	if err != nil {
 		return nil, err
 	}
-	sums, err := loadSummaries(ctx, tx, ids)
+	sums, err := loadSummaries(ctx, tx, r.ids)
 	if err != nil {
 		return nil, fmt.Errorf("ready: %w", err)
 	}
 	out := make([]ReadyIssue, len(sums))
 	for i, sm := range sums {
-		out[i] = ReadyIssue{Summary: sm, Overlaps: overlaps[sm.ID]}
+		out[i] = ReadyIssue{Summary: sm, Overlaps: r.overlaps[sm.ID], HandedOff: r.handed[sm.ID]}
 	}
 	return out, nil
 }
