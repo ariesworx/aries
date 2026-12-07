@@ -98,7 +98,7 @@ says: a dump first, the same variables, and the CA checked after.
 | `internal/tools/cla` | The contributor license agreement check that `cla.yml` runs from the base branch (decision 94): who must sign a pull request, its one comment, and signatures recorded on the `cla-signatures` branch, each with the version of the agreement it signs (only `CLA.md`'s, decision 102, passes), through GitHub's API with the workflow's token alone. Tested against a fake API in memory |
 | `internal/tools/trailer` | The `Aries:` trailer check that `trailer.yml` runs on pull requests (CONTRIBUTING.md, "The `Aries:` trailer"): the commits from the event's base to its head, merges left out, each read by `internal/gitx`'s `IssueOfMessage` as `aries land` reads it; it fails unless one names an issue and all name the same, and the label `no-issue` exempts a pull request. Reads git and the event file only. Tested with commits it is given and with a real repository |
 | `internal/version` | Build version, and `Postgres`, the pinned Postgres release, its major version and the oldest the store opens, with the SHA-256 of its source archive (`postgres.sha256`); its tests keep every copy of a tool pin in step |
-| `internal/pgtest` | Starts a throwaway Postgres for tests, in a temporary directory with a unix socket and no TCP port, with a superuser only it uses and the locked-down role `aries` the tests connect as, and drops a test's database when the test is done with it. `Pool` is a test binary's servers: each test holds one alone while it runs, so tests run in parallel |
+| `internal/pgtest` | Starts a throwaway Postgres for tests, in a temporary directory with a unix socket and no TCP port, with a superuser only it uses and the locked-down role `aries` the tests connect as, and drops a test's database when the test is done with it; `Template` is a database built once on each server, which a test's database is copied from. `Pool` is a test binary's servers: each test holds one alone while it runs, so tests run in parallel |
 | `internal/iaptest` | A fake `gcloud` for tests of the IAP transport: the test binary, re-executed from `PATH` |
 | `internal/exectest` | `WriteFile`, for a program a test writes and then runs: `os.WriteFile` under `syscall.ForkLock`, so that no process another test starts meanwhile inherits the file open for writing and makes running it fail with `text file busy` (golang/go#22315) |
 | `internal/e2e` | End-to-end tests: CLI and MCP through an in-process SSH server to a real daemon and store, or with `ARIES_E2E_TRANSPORT=https` over the daemon's HTTPS listener (`https_test.go`; the gate runs both). The SSH server can read the keys file the daemon writes, before its own keys, as sshd reads its `AuthorizedKeysFile`. `TestSoak` (`soak*_test.go`) is the gate of stages 3 and 3a ([CONTRIBUTING.md](CONTRIBUTING.md#the-soak-test)); with `ARIES_SOAK_TELEMETRY` it runs with the daemon's telemetry on, and holds the instruments, the spans and the audit stream to the event logs or gives the daemon a collector that is not there (`soak_telemetry_test.go`); with `ARIES_SOAK_PARTITION` it is the gate of stage 5, cutting agents off from the server for minutes at a time and holding every write they queued to their outboxes and the event logs (`soak_partition_test.go`) |
@@ -272,7 +272,13 @@ one for every two processors, four at most. A test's database is
 dropped when the test ends (the store's and `cmd/ariesd`'s `newDSN`,
 the server's `newDatabase`, bdimport's `newStore` and the e2e world's,
 over `pgtest.Pool`): get a test's database from those, not from
-`NewDatabase` directly.
+`NewDatabase` directly. Where a test only opens a store, its database
+is a copy of a template migrated once on each server
+(`pgtest.Template`: the store's `newStore` and `newControl`, the
+server's `newServerConfig` and `newMultiWith`'s control store,
+bdimport's `newStore`,
+a world of one project); a test of migrating or of opening an empty
+database takes an empty one.
 
 **Tests.** A test begins with `t.Parallel()`, or with a comment
 `// Serial:` and the reason it cannot run beside another; a test in
