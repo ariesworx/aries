@@ -209,6 +209,8 @@ func TestClaudeSettingsPinProviderVariables(t *testing.T) {
 	if err := json.Unmarshal([]byte(argv[i+1]), &settings); err != nil {
 		t.Fatalf("--settings %s: %v", argv[i+1], err)
 	}
+	// Kept by hand; do not derive it from pinnedEnv, or the test checks
+	// nothing.
 	pinned := []string{
 		// The provider.
 		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",

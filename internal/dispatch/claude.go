@@ -63,7 +63,12 @@ const (
 // --model opus, and with these pins the run went to the default endpoint
 // with the built-in model ID. The list is the variables of that kind the
 // 2.1.337 binary reads. ANTHROPIC_API_KEY is not among them: the key
-// reaches a run in its environment alone, never its argv (rule 2).
+// reaches a run in its environment alone, never its argv (rule 2). The
+// pins outrank the process's environment too, so the routes slice
+// (ar-yxlvp53v, docs/design/open-weight-models.md §4) must take a route's
+// variables out of them: its endpoint and model may go in --settings,
+// being no secret, but an empty ANTHROPIC_AUTH_TOKEN pin cannot stand
+// while a route's token comes by the environment.
 var pinnedEnv = []string{
 	// The provider.
 	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",

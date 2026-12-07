@@ -230,6 +230,13 @@ What each layer holds:
   endpoint names, at start, and puts it in the run's environment as
   `ANTHROPIC_AUTH_TOKEN` (or the harness's variable) and nowhere else:
   not argv, the brief, the state file, the log or Aries (rule 2).
+  A run's `--settings` pins `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`
+  and the model variables empty (dispatcher.md, "a run's settings pin
+  the provider's variables"), and `--settings` outranks the process's
+  environment, so a route takes its variables out of those pins: its
+  endpoint and model may go in `--settings` themselves, being no secret,
+  and the empty `ANTHROPIC_AUTH_TOKEN` pin cannot stand while the token
+  comes by the environment.
   `aries dispatch key` gains a name. A hosted provider's key should
   carry a spend limit set in that provider's console, as the Anthropic
   key does (dispatcher.md §11), since Claude Code's `--max-budget-usd`

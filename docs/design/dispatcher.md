@@ -628,7 +628,10 @@ and `ANTHROPIC_DEFAULT_OPUS_MODEL` moved a run started the dispatcher's
 way; with the run's `--settings`, and every pinned variable set in all
 three files, the run went to the default endpoint with the built-in
 model ID and the dispatcher's key, and with the base URL pinned to a
-stand-in instead, to the stand-in. `--setting-sources` was the other
+stand-in instead, to the stand-in. A settings file's `"model"` key does
+not override `--model` (checked the same way for each of the three
+files), and subagents follow `CLAUDE_CODE_SUBAGENT_MODEL`, which is
+pinned. `--setting-sources` was the other
 way, and was not taken: leaving out the project's settings drops its
 hooks and its approval of the project's MCP server, which a run uses, and
 leaving out the user's only moves the question to which user settings
@@ -637,12 +640,18 @@ are read. `CLAUDE_CONFIG_DIR` still reaches the run, for the same reason.
 replace (the run then spends that key, at the default endpoint; the
 dispatcher's key reaches a run in its environment alone, never its
 argv); managed settings, which outrank `--settings` and are the
-organization's; the proxy variables, which are the network's; and a
-variable a later Claude Code adds, until `pinnedEnv` lists it. A
-repository's own hooks run with the run's environment whatever is
-pinned: this keeps a run's endpoint from being moved by a setting meant
-for interactive use, and does not make a hostile repository safe to
-dispatch.
+organization's; the proxy and TLS variables, which are the network's
+(pinning `NODE_EXTRA_CA_CERTS` empty would break a run behind a proxy
+that needs its CA), so a settings file's `HTTPS_PROXY` with
+`NODE_EXTRA_CA_CERTS`, or with `CLAUDE_CODE_CLIENT_CERT` and its key,
+could still expose the key to a proxy that intercepts TLS, a gap left
+open; and a variable a later Claude Code adds, until `pinnedEnv` lists
+it. A repository's own hooks run with the run's environment whatever is
+pinned, and so does an `apiKeyHelper` its settings name: it does not
+replace the key, which `ANTHROPIC_API_KEY` outranks, but it is a command
+run with the key in its environment. This keeps a run's endpoint from
+being moved by a setting meant for interactive use, and does not make a
+hostile repository safe to dispatch.
 
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and
