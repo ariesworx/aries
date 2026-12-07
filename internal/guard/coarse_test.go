@@ -54,6 +54,15 @@ deny:
 		"Bash(git push -d*)", "Bash(git push * -d*)",
 		"Bash(git push * main)", "Bash(git push * main *)", "Bash(git push *:main)", "Bash(git push *:main *)",
 		"Bash(git push *:refs/heads/main)", "Bash(git push *:refs/heads/main *)",
+		"Bash(git -c user.*)", "Bash(git * -c user.*)",
+		"Bash(git -c author.*)", "Bash(git * -c author.*)",
+		"Bash(git -c committer.*)", "Bash(git * -c committer.*)",
+		"Bash(git -c gpg.*)", "Bash(git * -c gpg.*)",
+		"Bash(git -c commit.gpgsign*)", "Bash(git * -c commit.gpgsign*)",
+		"Bash(git -c include*)", "Bash(git * -c include*)",
+		"Bash(git commit --author*)", "Bash(git commit * --author*)",
+		"Bash(git commit --gpg-sign*)", "Bash(git commit * --gpg-sign*)",
+		"Bash(git commit --no-gpg-sign*)", "Bash(git commit * --no-gpg-sign*)",
 		"Bash(find -exec*)", "Bash(find * -exec*)",
 		"Bash(git -c alias.*)", "Bash(git * -c alias.*)",
 		"Edit(.mcp.json)", "Edit(.claude/**)",
@@ -61,7 +70,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:56]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:74]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

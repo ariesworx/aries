@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -98,6 +99,41 @@ var builtinDeny = []Rule{
 	{Words: []string{"git", "push"}, Flags: []string{"--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "-d"},
 		Fix: "push without force to your own branch: git push -u origin HEAD"},
 	{Words: []string{"git", "push"}, Refs: []string{"main"}, Fix: "push to your branch, never main: git push -u origin HEAD"},
+	{Words: []string{"git"}, Config: identityKeys, Fix: identityFix},
+	{Words: []string{"git", "config"}, Config: identityKeys, Fix: identityFix},
+	{Words: []string{"git", "commit"}, Flags: []string{"--author", "--gpg-sign", "--no-gpg-sign"}, Fix: identityFix},
+}
+
+// An agent's git identity is the session's (ar-f6n4cnqf): its
+// environment sets the author (GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL), for
+// attribution and the CLA, and the committer and the signature are the
+// harness's. Overriding the committer while the harness signs makes the
+// forge show the commit as unverified. identityKeys are the git config
+// keys that would override them, as git -c, --config-env or git config
+// would set them: the user's and the author's and committer's names and
+// emails, the signing key, gpg's settings, commit.gpgsign, and an
+// include, which could set any of them from a file.
+var identityKeys = []string{"user.*", "author.*", "committer.*", "gpg.*", "commit.gpgsign", "include*"}
+
+// identityVars are the variables that would override the identity:
+// the committer's, and git configuration carried in the environment
+// (identityVar).
+var identityVars = []string{"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"}
+
+// identityFix is the fix of every identity denial, and names the rule.
+const identityFix = "the git identity is the session's: commit without -c user.*, git config of user.* or gpg.*, --author or GIT_COMMITTER_*; the environment sets the author, and the committer and the signature are the harness's"
+
+// identityRule is the built-in rule of a variable that overrides the
+// identity, for the denials of assignments, exports and loops.
+var identityRule = Rule{Fix: identityFix}
+
+// identityVar reports whether setting a variable of this name would
+// override the git identity: a committer's variable, or one that
+// carries git configuration (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
+// GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n), which could hold any key.
+func identityVar(name string) bool {
+	return slices.Contains(identityVars, name) ||
+		strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
 }
 
 // BuiltinPolicy is the policy of a repository with no policy file: the

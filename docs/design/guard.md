@@ -1010,3 +1010,77 @@ stays as a second layer, which no longer has to be complete:
   `TestHookFails` and `TestHookOutsideRepository` (`internal/guard`)
   and `TestGuardHookFailsClosedInAriesProject` (`internal/cli`) cover
   the guard's own failures.
+
+**As built (the git identity, 7 December 2026; ar-f6n4cnqf).** An
+agent's git identity is the session's: its environment sets the author
+(`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`), for attribution and the CLA,
+and the committer and the signature are the harness's. A session that
+overrode the committer while the harness signed made GitHub show its
+commit Unverified (`unknown_key`). This adds to §3's built-in denies,
+which hold with or without a policy file, whatever it says; each
+denial is rule `builtin`, with one fix that names the rule ("the git
+identity is the session's: …"):
+
+- **`git -c`** and `--config-env`, in every spelling the `config:` rule
+  reads (`-c KEY=…`, `-cKEY=…`, `--config-env=KEY=…`, keys compared
+  without case), of `user.*`, `author.*`, `committer.*`, `gpg.*`,
+  `commit.gpgsign` and `include*`. `author.*` and `committer.*` (git
+  2.22) set the same names and emails as `user.*`, and an include
+  (`include.path`, `includeIf.*`) can set any of them from a file. A
+  pattern that ends in `*` and has no other wildcard now also matches
+  by prefix, so `include*` holds `includeIf.gitdir:/x/.path`, which
+  `path.Match`'s `*` does not cross; a policy file's `config:` reads
+  its patterns the same way.
+- **`git config`** that writes one of those keys, in any scope or file:
+  a set (`git config KEY VALUE`, the verb `set`), `--unset`,
+  `--unset-all`, `--add`, `--replace-all` and the verb `unset`, and a
+  section renamed or removed, to or from one that holds them (`user`,
+  `gpg`, `commit`); and `--edit` (`-e`, the verb `edit`) whatever it
+  names, since what the editor writes is not known. Reads are not
+  denied: a key alone, `--get` and its kin, `--list`, the verbs `get`
+  and `list`. An unknown word where a key or a value could be (`git
+  config $KEY x`, `git config --global $KEY`, arguments `xargs` adds)
+  is denied as uncertain. This rule is built in alone; a file's
+  `config:` stays `git -c`'s.
+- **Variables:** `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` and
+  `GIT_COMMITTER_DATE`, and those that carry git configuration past the
+  `-c` rule, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, set in front of a
+  command, as a command of their own, through `env`, by `export`,
+  `declare`, `typeset`, `readonly`, `local`, `read`, `printf -v`,
+  `mapfile` and the like, or named by a `for` loop. A file's `env:`
+  cannot allow them. `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` are not
+  denied here: the session sets them, and one set in front of a command
+  is left to the policy's `env:` and Claude Code's rules, as before.
+- **`git commit`** with `--author`, `--gpg-sign` or `--no-gpg-sign`, also
+  as `--flag=value`. `-S`, `--gpg-sign`'s short form, is not denied: a
+  message written next to its option (`-mSubject`) holds the letter,
+  and `flags:` matches a short flag inside a cluster. The values of
+  commit's options that take one apart from it (`-m`, `-F`, `-C`,
+  `--fixup` and the like, or a cluster that ends in one, `-am`) are
+  skipped, so that a message, written out or from `"$(cat <<'EOF' …
+  )"`, is read neither as a flag nor as an unknown word that could be
+  one.
+- **The coarse copy** holds `git -c KEY` for each key (`Bash(git -c
+  user.*)`, `Bash(git * -c user.*)`, …) and `git commit`'s flags
+  (`Bash(git commit --author*)`, `Bash(git commit * --author*)`, …).
+  These also deny a commit whose message, written in the command, holds
+  ` --author`: write such a message to a file and commit with `-F`.
+  `git config` has no copy, since a prefix rule cannot tell its writes
+  from its reads, nor do the variables, since Claude Code reads a deny
+  rule past a leading `VAR=value`. A key in mixed case
+  (`commit.gpgSign`) and `--config-env` pass the copy; the guard is the
+  exact check. This repository's `.claude/settings.json` takes the new
+  rules by `aries setup claude-code --write`.
+- **Beyond its reach:** a configuration file written some other way (the
+  Edit tool, a redirection into `.git/config` or `~/.gitconfig`) or read
+  from somewhere else (`HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`,
+  `GIT_CONFIG_SYSTEM`, `GIT_DIR`); git's other commands that sign (`git
+  tag -s`, `git merge -S`, `git commit-tree -S`); and what was set before
+  the session.
+- **Tests.** `TestDecideDeniesIdentityOverride` holds each spelling,
+  bare, through wrappers and in compound commands, with the built-in
+  rules alone and with the starting file; `TestDecideIdentityUnsure`
+  the unknown words; `TestDecideIdentityAllows` the reads, other keys
+  and messages that only mention an override; and `TestCoarseIdentity`
+  the copy, matched as Claude Code matches a deny rule.
