@@ -596,12 +596,62 @@ provider selectors `CLAUDE_CODE_USE_*` and `CLAUDE_CODE_SUBAGENT_MODEL`
 were already dropped by the `CLAUDE_CODE_` prefix. A later slice's routes
 set these from the project's model labels only.
 
-This closes the person's shell environment and no more. **Still open:** a
-settings file's `env` block (the person's user settings, or the project's
-and local settings in `-p` mode) can set `ANTHROPIC_BASE_URL` for a run
-whatever `runEnv` drops (ar-6ybdukuk), and `runEnv` still passes the
+This closes the person's shell environment and no more; the settings
+files are the next note's. **Still open:** `runEnv` still passes the
 variables that make Claude Code export content in its telemetry
 (ar-iy5q6555).
+
+**As built: a run's settings pin the provider's variables (7 December
+2026, ar-6ybdukuk).** Claude Code also takes environment variables from
+the `env` block of its settings files, over the process's own: the
+person's user settings (in `CLAUDE_CONFIG_DIR`, or `~/.claude`), and the
+project's `.claude/settings.json` and `.claude/settings.local.json`,
+which apply in `-p` mode. So a person's or a repository's
+`"env": {"ANTHROPIC_BASE_URL": …}` still sent a dispatcher run, with the
+dispatcher's key, to that endpoint, and `ANTHROPIC_DEFAULT_OPUS_MODEL`
+moved what `--model opus` ran. The run's `--settings`, which outranks all
+three, now carries an `env` block that pins each variable choosing the
+provider, the endpoint, credentials other than the dispatcher's key,
+headers sent with every request, or the model to the empty value
+(`pinnedEnv`, `internal/dispatch/claude.go`): the `CLAUDE_CODE_USE_*`
+provider switches, `ANTHROPIC_BASE_URL`, `ANTHROPIC_UNIX_SOCKET` and each
+provider's base URL, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_PROFILE` and the federation and workspace ids,
+`ANTHROPIC_CUSTOM_HEADERS` and `ANTHROPIC_BETAS`, and `ANTHROPIC_MODEL`,
+`ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*` and
+`CLAUDE_CODE_SUBAGENT_MODEL`: the variables of that kind the Claude Code
+2.1.337 binary reads. Under an empty value Claude Code takes its default.
+The documentation promises that only for provider selection, so it was
+checked against that binary with loopback stand-ins, no real key and no
+request leaving the machine: each of the three files' `ANTHROPIC_BASE_URL`
+and `ANTHROPIC_DEFAULT_OPUS_MODEL` moved a run started the dispatcher's
+way; with the run's `--settings`, and every pinned variable set in all
+three files, the run went to the default endpoint with the built-in
+model ID and the dispatcher's key, and with the base URL pinned to a
+stand-in instead, to the stand-in. A settings file's `"model"` key does
+not override `--model` (checked the same way for each of the three
+files), and subagents follow `CLAUDE_CODE_SUBAGENT_MODEL`, which is
+pinned. `--setting-sources` was the other
+way, and was not taken: leaving out the project's settings drops its
+hooks and its approval of the project's MCP server, which a run uses, and
+leaving out the user's only moves the question to which user settings
+are read. `CLAUDE_CONFIG_DIR` still reaches the run, for the same reason.
+**Not pinned:** `ANTHROPIC_API_KEY`, which a settings file can still
+replace (the run then spends that key, at the default endpoint; the
+dispatcher's key reaches a run in its environment alone, never its
+argv); managed settings, which outrank `--settings` and are the
+organization's; the proxy and TLS variables, which are the network's
+(pinning `NODE_EXTRA_CA_CERTS` empty would break a run behind a proxy
+that needs its CA), so a settings file's `HTTPS_PROXY` with
+`NODE_EXTRA_CA_CERTS`, or with `CLAUDE_CODE_CLIENT_CERT` and its key,
+could still expose the key to a proxy that intercepts TLS, a gap left
+open; and a variable a later Claude Code adds, until `pinnedEnv` lists
+it. A repository's own hooks run with the run's environment whatever is
+pinned, and so does an `apiKeyHelper` its settings name: it does not
+replace the key, which `ANTHROPIC_API_KEY` outranks, but it is a command
+run with the key in its environment. This keeps a run's endpoint from
+being moved by a setting meant for interactive use, and does not make a
+hostile repository safe to dispatch.
 
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and
