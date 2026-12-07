@@ -3,12 +3,16 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"io/fs"
+	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ariesworx/aries/internal/cli"
+	"github.com/ariesworx/aries/internal/offline"
 )
 
 // doctorDoc is `aries doctor --json`'s document, as far as these tests
@@ -68,6 +72,75 @@ func TestDoctorWorks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDoctorLeavesTheOutbox pins that doctor sends nothing queued and
+// writes nothing to the data directory: with a write queued while the
+// server was away, a doctor that reaches it leaves the data directory
+// byte for byte as it was, and the next command delivers the write.
+func TestDoctorLeavesTheOutbox(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		opts daemonOpts
+	}{{"over SSH", daemonOpts{ssh: true}}, {"over HTTPS", daemonOpts{https: true}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, tc.opts)
+			alice, bob := w.newUser("alice", ""), w.newUser("bob", "")
+			id := strings.TrimSpace(alice.ok("create", "Commented on while away"))
+			w.stop()
+			if out := alice.ok("comment", id, "written while away"); !strings.HasPrefix(out, "queued ") {
+				t.Fatalf("aries comment with the server away printed %q, want it queued", out)
+			}
+			w.start()
+
+			data := alice.env[offline.EnvDataDir]
+			before := snapshot(t, data)
+			r := alice.run("v0.2.0", "doctor", "--json")
+			if d := decode[doctorDoc](t, r.stdout); !d.Usable || r.stderr != "" {
+				t.Errorf("aries doctor --json: exit %d, usable %t, stderr %q, want usable and nothing on stderr\n%s", r.code, d.Usable, r.stderr, r.stdout)
+			}
+			after := snapshot(t, data)
+			if !maps.Equal(before, after) {
+				t.Errorf("aries doctor changed the data directory:\nbefore %v\nafter  %v", before, after)
+			}
+			if n := bob.comments(id); n != 0 {
+				t.Errorf("after aries doctor, %s has %d comments, want the queued one still queued", id, n)
+			}
+			if r := alice.run("v0.2.0", "ready"); r.stderr != "aries: outbox: delivered 1\n" {
+				t.Errorf("the command after doctor said %q, want the queued comment delivered", r.stderr)
+			}
+		})
+	}
+}
+
+// snapshot is every file under dir, by its path, with its mode and
+// contents.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		var b []byte
+		if fi.Mode().IsRegular() {
+			if b, err = os.ReadFile(path); err != nil { //nolint:gosec // the test's data directory
+				return err
+			}
+		}
+		out[path] = fi.Mode().String() + " " + string(b)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // TestDoctorUnknownKey pins that a key the server does not know fails at

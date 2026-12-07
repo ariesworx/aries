@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // Version is the version of the JSON document, its "doctor" field.
@@ -250,14 +251,19 @@ func Run(ctx context.Context, in Input) *Report {
 			}
 		}
 		r.Step = s.Name
-		r.Found = capFound(r.Found)
+		r.Found = capFound(safetext.Line(r.Found))
+		for i := range r.Fixes {
+			r.Fixes[i].Fix = safetext.Line(r.Fixes[i].Fix)
+		}
 		rep.Steps = append(rep.Steps, r)
 		if s.Name == in.Step {
 			break
 		}
 	}
 	rep.agent = st.harness != ""
-	rep.Usable = ran && failed == "" && !in.Setup
+	// Usable only once the chain has run to its end: --step on an earlier
+	// step has not checked what follows it.
+	rep.Usable = ran && failed == "" && !in.Setup && (in.Step == "" || in.Step == "clock")
 	if in.Step != "" {
 		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step })
 	}
@@ -340,8 +346,9 @@ func kindOf(name string) Kind {
 // maxFound caps what a step prints of what it found.
 const maxFound = 200
 
-// capFound cuts s to about maxFound bytes, at a space, so that no path
-// is cut through.
+// capFound cuts s, which safetext.Line has escaped, to about maxFound
+// bytes, at a space, so that no path is cut through. With no space to cut
+// at, it cuts before an escape that would not fit whole.
 func capFound(s string) string {
 	if len(s) <= maxFound {
 		return s
@@ -349,8 +356,23 @@ func capFound(s string) string {
 	cut := strings.LastIndexByte(s[:maxFound], ' ')
 	if cut <= 0 {
 		cut = maxFound
+		if i := strings.LastIndexByte(s[:cut], '\\'); i >= 0 && i+escapeLen(s[i:]) > cut {
+			cut = i
+		}
 	}
 	return strings.ToValidUTF8(strings.TrimRight(s[:cut], ",;:"), "") + "…"
+}
+
+// escapeLen is the length of the escape safetext.Line wrote at the start
+// of s: \n, \xhh or \uhhhh.
+func escapeLen(s string) int {
+	switch {
+	case strings.HasPrefix(s, `\x`):
+		return 4
+	case strings.HasPrefix(s, `\u`):
+		return 6
+	}
+	return 2
 }
 
 // state is one run's: the input, and what earlier steps found that

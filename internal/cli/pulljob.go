@@ -172,12 +172,20 @@ func appendBounded(path, text string, limit int) error {
 	return os.WriteFile(path, b, 0o600) //nolint:gosec // the job's own log in the data directory
 }
 
+// runProgramWaitDelay bounds how long RunProgram waits, once the program
+// has exited or been killed, for a child of it that holds its output.
+const runProgramWaitDelay = 2 * time.Second
+
 // RunProgram runs name with args and waits, for Env.RunProgram: what
 // `aries setup pull-job --write` starts a scheduler with. A failure
 // carries the program's output.
 func RunProgram(ctx context.Context, name string, args ...string) error {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput() //nolint:gosec // a fixed scheduler program with explicit argv, no shell
-	if err != nil {
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // a fixed scheduler program with explicit argv, no shell
+	cmd.WaitDelay = runProgramWaitDelay
+	out, err := cmd.CombinedOutput()
+	// ErrWaitDelay alone says the program exited 0 and a child of it kept
+	// its output open: the program succeeded.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
 	}
 	return nil

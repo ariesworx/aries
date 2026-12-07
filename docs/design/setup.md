@@ -280,8 +280,13 @@ for these:
   `note`, since the session reaches GitHub through its proxy without
   `gh`'s own sign-in.
 - `--step` with an agent step runs that step alone, with `usable`
-  false; `--setup`'s result line says that `aries` reaches its server,
+  false, and with a step `aries` needs before `clock` `usable` is false
+  too; `--setup`'s result line says that `aries` reaches its server,
   and `usable` is false.
+- `guard` in a checkout with no `origin` remote says so, with a
+  person's fix (add the remote, or clone from it), rather than offering
+  `git fetch origin`; `gh`'s fixes offer connecting GitHub to the cloud
+  environment only in a cloud session.
 - Not yet read: Claude Desktop's entry and the other harnesses' hooks
   are checked without tests of their own, Codex's TOML entry for `-C`,
   and permissions' `allow` rules.

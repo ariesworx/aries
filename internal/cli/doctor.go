@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/doctor"
@@ -11,6 +12,9 @@ import (
 )
 
 const doctorUsage = "doctor [--step NAME] [--setup]"
+
+// doctorWhoTimeout bounds the who that reads the server's time over SSH.
+const doctorWhoTimeout = 10 * time.Second
 
 // cmdDoctor checks, in order, what aries needs to work from here, then
 // the agent's environment, and prints each step with its fixes
@@ -62,8 +66,13 @@ func (r *runner) doctorConnect(ctx context.Context, cfg *client.Config) (doctor.
 	defer func() { _ = c.Close() }()
 	a := doctor.Access{Principal: c.Principal(), Session: c.Session()}
 	if via, _ := cfg.Transport(r.env.Getenv); via == client.TransportSSH {
+		// A server that took the handshake and never answers must not
+		// hold doctor: the time is a nicety, and clock says when it is
+		// not known.
+		wctx, cancel := context.WithTimeout(ctx, doctorWhoTimeout)
+		defer cancel()
 		var who proto.WhoResult
-		if err := c.Call(ctx, proto.OpWho, proto.WhoArgs{Limit: 1}, &who); err == nil {
+		if err := c.Call(wctx, proto.OpWho, proto.WhoArgs{Limit: 1}, &who); err == nil {
 			a.Now = who.Now
 		}
 	}

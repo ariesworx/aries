@@ -71,8 +71,14 @@ func stepGuard(ctx context.Context, st *state) Result {
 	var found []string
 	var fs []Fix
 	policy, src := guard.BuiltinPolicy(), "the built-in rules ("+"origin/"+base+" has no "+guard.File+")"
+	origin := gitx.HasRemote(ctx, top, "origin")
 	b, present, err := gitx.ShowFile(ctx, top, "origin/"+base, guard.File)
 	switch {
+	case !origin:
+		// git fetch origin would fail: there is nothing to fetch from.
+		found = append(found, "this checkout has no remote named origin, so only the built-in rules apply")
+		fs = append(fs, person(Restart, "add the origin remote (git remote add origin URL), or clone from it, and start a new session"))
+		src = "the built-in rules"
 	case err != nil:
 		found = append(found, "origin/"+base+" is not here, so only the built-in rules apply")
 		fs = append(fs, agent("git fetch origin"), person(Restart, "start a new session after the fetch"))
@@ -88,7 +94,10 @@ func stepGuard(ctx context.Context, st *state) Result {
 	}
 	if session := client.SessionFromEnv(st.in.Getenv); session != "" && !st.hasCopy(session) {
 		found = append(found, "this session has no copy of the policy, which the SessionStart hook takes")
-		fs = append(fs, agent("git fetch origin"), person(Restart, "start a new session"))
+		if origin {
+			fs = append(fs, agent("git fetch origin"))
+		}
+		fs = append(fs, person(Restart, "start a new session"))
 	}
 	for _, n := range needs {
 		if why := st.guardNeed(policy, n, top); why != "" {

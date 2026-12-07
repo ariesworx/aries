@@ -336,10 +336,16 @@ func stepLoaded(_ context.Context, st *state) Result {
 
 func stepGit(ctx context.Context, st *state) Result {
 	get := st.in.Getenv
+	// git -C fails in a directory that is not there, which config reports;
+	// git's config is then read where the session started.
+	dir := st.in.Dir
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		dir = st.in.Cwd
+	}
 	run := func(args ...string) bool {
 		cctx, cancel := context.WithTimeout(ctx, programTimeout)
 		defer cancel()
-		return st.in.Run(cctx, "git", append([]string{"-C", st.in.Dir}, args...)...) == nil
+		return st.in.Run(cctx, "git", append([]string{"-C", dir}, args...)...) == nil
 	}
 	var r Result
 	switch {
@@ -368,7 +374,10 @@ func stepGit(ctx context.Context, st *state) Result {
 }
 
 func stepGh(ctx context.Context, st *state) Result {
-	const connect = ", or connect GitHub to the cloud environment"
+	connect := ""
+	if st.cloud {
+		connect = ", or connect GitHub to the cloud environment"
+	}
 	if _, err := st.in.LookPath("gh"); err != nil {
 		return Result{Status: Warn, Found: "gh is not on PATH", Fixes: fixes(person(Restart, "install gh%s", connect))}
 	}
