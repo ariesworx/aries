@@ -593,7 +593,13 @@ window's in `digest`.
   `waived` on `handoff` need state `done`; before protocol 9 (v0.5.0)
   only `finish` took them, so an agent that handed off without them left
   its issue open after landing. `prime` lists such issues as `awaiting landing`, with what
-  each waits for ([Required checks](concepts.md#the-workflow)).
+  each waits for ([Required checks](concepts.md#the-workflow)), and
+  `ready` lists an issue handed off `done` after every other, marked
+  `handed_off`, even once its claim lapses and it is open again;
+  `start` with no id never takes one. `start` with its id takes it
+  with a `warning`: check its pull request (it may have merged, or
+  failed CI) before redoing any work. A `prime` notice names a check
+  that has had no report for over a day while issues wait for it.
   Where it requires a review, `finish` is refused the same way until a
   person passes the review gate from their own terminal: the agent
   hands off, tells the user the issue waits for the approvers the
@@ -1006,9 +1012,11 @@ change to this section.
   replace the link with a pointer to `show ID`, and record the edited
   text with `aries dispatch brief ID --record --model M
   --text -` (without `--note`, which `--text` refuses) (ar-hwjof24i).
-- **Picking work.** Before picking from `aries ready`, check it against
-  merged pull requests: an issue awaiting landing still shows there
-  (ar-keq5vebz).
+- **Picking work.** `aries ready` lists an issue handed off `done`
+  last, marked `awaiting landing`: leave it to the landed report, or
+  check its pull request before starting a session on it. A `prime`
+  notice that a check has gone unreported for over a day means the
+  landed report has stopped: run it before trusting `ready`.
 - **Pull requests.** A cloud session reaches GitHub through `gh api`'s
   REST calls alone: GraphQL, and with it `gh pr`, is refused. A worker
   reads pull requests, their checks and their runs with the `gh api`

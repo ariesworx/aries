@@ -108,6 +108,10 @@ type Summary struct {
 	// Overlaps, in ready, are the issues other sessions hold whose paths
 	// overlap this one's; ready lists such issues after the rest.
 	Overlaps []string `json:"overlaps,omitempty"`
+	// HandedOff, in ready, is when the issue's last handoff, of state
+	// done, was made: its work is done and waits to land. Ready lists
+	// such issues after the rest, and start with no id skips them.
+	HandedOff *time.Time `json:"handed_off,omitempty"`
 	// Due and DeferUntil are the issue's dates, in list and ready.
 	Due        *time.Time `json:"due,omitempty"`
 	DeferUntil *time.Time `json:"defer_until,omitempty"`

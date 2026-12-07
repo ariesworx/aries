@@ -99,6 +99,26 @@ func landingItems(items []proto.DigestItem) []DateItem {
 	return out
 }
 
+// staleNotice is the one notice that names the checks issues awaiting
+// landing have waited for, unreported, for more than
+// proto.StaleReportAfter (DatesResult.Stale); empty when there are none.
+// fit cuts it, as every notice, to 300 bytes.
+func staleNotice(stale []proto.StaleCheck) string {
+	if len(stale) == 0 {
+		return ""
+	}
+	var checks []string
+	for _, sc := range stale {
+		last := "never reported"
+		if sc.Last != nil {
+			last = "last " + stamp(*sc.Last)
+		}
+		checks = append(checks, fmt.Sprintf("%s (%s, %d waiting)", sc.Check, last, sc.Waiting))
+	}
+	return fmt.Sprintf("checks unreported for over %s while issues await landing: %s; is whatever reports them (aries land, a CI job) running?",
+		proto.Span(proto.StaleReportAfter), strings.Join(checks, ", "))
+}
+
 // KeepPrime keeps p in cache, as this machine's copy of the principal's
 // prime, without its notices, which are said afresh when it is shown. A
 // nil cache keeps nothing.
@@ -214,6 +234,9 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 	case err == nil:
 		p.Overdue, p.DueSoon, p.ReadyByDate = dateItems(d.Overdue), dateItems(d.DueSoon), dateItems(d.Ready)
 		p.Landing = landingItems(d.Landing)
+		if n := staleNotice(d.Stale); n != "" {
+			p.Notices = append(p.Notices, n)
+		}
 	case c.Err() != nil:
 		return nil, err
 	}
@@ -343,7 +366,11 @@ func (p *Prime) Text() string {
 			fmt.Fprintf(&b, "  (%s)\n", empty)
 		}
 		for _, s := range list {
-			fmt.Fprintf(&b, "  %s P%d %s\n", esc(s.ID), s.Priority, strconv.Quote(s.Title))
+			fmt.Fprintf(&b, "  %s P%d %s", esc(s.ID), s.Priority, strconv.Quote(s.Title))
+			if s.HandedOff != nil {
+				fmt.Fprintf(&b, " awaiting landing, handed off %s", stamp(*s.HandedOff))
+			}
+			b.WriteString("\n")
 		}
 	}
 	section("in progress", "none", p.Working)
