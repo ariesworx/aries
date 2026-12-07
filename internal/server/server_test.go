@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1186,20 +1187,22 @@ func TestRouteClaims(t *testing.T) {
 	s.Reap(t.Context()) // nothing expired: a no-op
 }
 
-// A welcomed connection registers its session, with the hello's harness;
-// a harness the store would refuse is dropped, not fatal. The upgrade's
-// health probe is welcomed but is no agent, so it is not registered.
+// A welcomed connection registers its session, with the hello's
+// harness, client version and protocol; a harness or version the store
+// would refuse is dropped, not fatal. The upgrade's health probe is
+// welcomed but is no agent, so it is not registered.
 func TestHandshakeRegistersAgent(t *testing.T) {
 	t.Parallel()
-	s := newServer(t)
+	s, dsn := newServerDSN(t, Limits{})
 	bridge := func(p string) *proto.Frame { return &proto.Frame{T: proto.FrameBridge, Principal: p} }
-	hello := func(session, harness string) *proto.Frame {
-		return &proto.Frame{T: proto.FrameHello, Proto: proto.Proto, Project: project, Session: session, Machine: "laptop-a", Harness: harness}
+	hello := func(session, harness, version string) *proto.Frame {
+		return &proto.Frame{T: proto.FrameHello, Version: version, Proto: proto.Proto, Project: project, Session: session,
+			Machine: "laptop-a", Harness: harness}
 	}
 	for _, fs := range [][]*proto.Frame{
-		{bridge("alice"), hello("s-1", "claude-code")},
-		{bridge("bob"), hello("s-2", "Not A Harness")},
-		{bridge(ProbePrincipal), hello("upgrade-probe", "")},
+		{bridge("alice"), hello("s-1", "claude-code", "v0.11.0")},
+		{bridge("bob"), hello("s-2", "Not A Harness", "(devel)")},
+		{bridge(ProbePrincipal), hello("upgrade-probe", "", "v0.4.0")},
 	} {
 		if f, err := handshake(t, s, fs...); err != nil || f.Err != nil {
 			t.Fatalf("handshake: %v %+v", err, f)
@@ -1213,6 +1216,31 @@ func TestHandshakeRegistersAgent(t *testing.T) {
 	want := map[string]string{"alice/s-1 on laptop-a": "claude-code", "bob/s-2 on laptop-a": ""}
 	if !maps.Equal(got, want) {
 		t.Fatalf("who after handshakes = %v, want %v", got, want)
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	clients := map[string]string{}
+	rows, err := db.QueryContext(t.Context(), `SELECT principal, session, client_version, proto FROM agents`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var p, sess, v string
+		var n int
+		if err := rows.Scan(&p, &sess, &v, &n); err != nil {
+			t.Fatal(err)
+		}
+		clients[p+"/"+sess] = fmt.Sprintf("%s %d", v, n)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	wantClients := map[string]string{"alice/s-1": fmt.Sprintf("v0.11.0 %d", proto.Proto), "bob/s-2": fmt.Sprintf(" %d", proto.Proto)}
+	if !maps.Equal(clients, wantClients) {
+		t.Errorf("clients recorded = %q, want %q", clients, wantClients)
 	}
 }
 

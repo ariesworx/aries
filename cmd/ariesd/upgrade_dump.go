@@ -119,54 +119,67 @@ type schemaAt struct {
 // activated, by the binary then running, and is not among them. It
 // changes nothing, beside the running daemon.
 func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error) {
-	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
-	if err != nil {
-		return nil, err
-	}
-	if s.DSN == "" {
-		return nil, errors.New("no database DSN; fix: set $ARIESD_DSN or dsn: in the config file")
-	}
-	d, err := store.ParseDSN(s.DSN)
-	if err != nil {
-		return nil, err
-	}
-	db, err := store.OpenDB(ctx, s.DSN, store.DBOptions{Conns: 2})
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = db.Close() }()
 	var out []schemaAt
-	add := func(label, schema string, control bool) error {
+	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, label, schema string, control bool) error {
 		v, err := db.Migrated(ctx, schema, control)
 		if err != nil {
 			return err
 		}
 		out = append(out, schemaAt{label: label, schema: schema, control: control, version: v})
 		return nil
-	}
-	if s.ControlSchema == "" {
-		return out, add("project "+s.Project, d.Schema, false)
-	}
-	if err := add("control store", s.ControlSchema, true); err != nil {
-		return nil, err
-	}
-	ctl, err := openControl(ctx, s, db, store.ControlOptions{ReadOnly: true})
+	})
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// eachSchema calls fn for each schema the restarted daemon would serve:
+// the one project's, or the control store's and each active project's,
+// labeled for people ("control store", "project NAME"). It opens the
+// database read-only, beside the running daemon, and stops at fn's
+// first error.
+func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string,
+	fn func(db *store.DB, label, schema string, control bool) error) error {
+	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
+	if err != nil {
+		return err
+	}
+	if s.DSN == "" {
+		return errors.New("no database DSN; fix: set $ARIESD_DSN or dsn: in the config file")
+	}
+	d, err := store.ParseDSN(s.DSN)
+	if err != nil {
+		return err
+	}
+	db, err := store.OpenDB(ctx, s.DSN, store.DBOptions{Conns: 2})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	if s.ControlSchema == "" {
+		return fn(db, "project "+s.Project, d.Schema, false)
+	}
+	if err := fn(db, "control store", s.ControlSchema, true); err != nil {
+		return err
+	}
+	ctl, err := openControl(ctx, s, db, store.ControlOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
 	projects, err := ctl.Projects(ctx)
 	if err = closeControl(err, ctl); err != nil {
-		return nil, fmt.Errorf("control schema %s: %w", s.ControlSchema, err)
+		return fmt.Errorf("control schema %s: %w", s.ControlSchema, err)
 	}
 	for _, p := range projects {
 		if p.State != store.ProjectActive {
 			continue
 		}
-		if err := add("project "+p.Name, p.Schema, false); err != nil {
-			return nil, err
+		if err := fn(db, "project "+p.Name, p.Schema, false); err != nil {
+			return err
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // pendingSchema is a schema and the migrations the release will run in

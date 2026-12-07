@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+// TouchAgent is TouchSession with a harness alone, as most of the
+// store's tests of the registry note a session. The server calls
+// TouchSession.
+func (s *Store) TouchAgent(ctx context.Context, actor Actor, harness string) error {
+	return s.TouchSession(ctx, actor, Client{Harness: harness})
+}
+
 // agentRow reads an agent's rev and last_seen straight from the table.
 func agentRow(t *testing.T, s *Store, a Actor) (rev int64, seen time.Time) {
 	t.Helper()

@@ -81,7 +81,7 @@ type Work interface {
 	RenewClaims(ctx context.Context, actor store.Actor, lease time.Duration, allSessions bool, paths map[store.IssueID][]string) ([]store.Claim, error)
 	ActiveClaims(ctx context.Context, limit int) ([]store.Claim, int, error)
 	AwayMax() time.Duration
-	TouchAgent(ctx context.Context, actor store.Actor, harness string) error
+	TouchSession(ctx context.Context, actor store.Actor, c store.Client) error
 	WhoPage(ctx context.Context, since time.Duration, limit int) ([]store.Agent, int, error)
 	SessionsSeen(ctx context.Context, since time.Duration) (int, error)
 	Inbox(ctx context.Context, actor store.Actor, all bool, limit int) (store.InboxPage, error)

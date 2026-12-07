@@ -4706,6 +4706,39 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    or how many and, for each schema with any, their numbers and names,
    such as `project web (schema project_web): 0005_briefs`. It takes no
    dump.
+
+   `upgrade --check` then asks the staged release which protocols it
+   accepts (`ariesd protocols`), and reads each project's registry of
+   sessions, the one `aries who` reads, for those seen in the 7 days up
+   to the project's latest session whose client spoke a protocol
+   outside that range: the clients the new server will refuse at their
+   next connection. Its line starting `clients:` says the range and
+   whether any would be refused, then, for each project, a line for
+   each principal's sessions of one client, such as `project web: bob,
+   aries v0.8.0 (protocol 11), 2 sessions, last seen 2026-12-09 12:00
+   UTC; older: aries upgrade`. Upgrade an older client (`aries
+   upgrade`) and restart its agents, before the server or right after
+   it, as the table at the top of this section says. A client marked
+   `newer than` the release, as after a rollback, needs the server
+   upgraded past that release instead.
+
+   `--since 30d` widens the window. The registry keeps a session for
+   `agent_keep` (7 days by default) after it was last seen, and each
+   principal's latest session for good. The window ends at the latest
+   session seen in the project, a time the server wrote, not at this
+   machine's clock, so for a project idle for weeks it is those weeks
+   ago: read each line's `last seen`. Some sessions or projects cannot
+   be read this way, and the line says which:
+   - A session last seen before the server recorded protocols (v0.11.0)
+     is counted as of unknown protocol.
+   - A project whose schema has not run migration 0005, which records
+     clients, says `not recorded`. ariesd migrates every active project
+     when it starts, so that is a project the running daemon has not
+     opened since its upgrade to v0.11.0.
+   - A project whose registry could not be read says `not checked`, and
+     the others are reported all the same.
+   - A release older than `ariesd protocols` is reported as one that
+     cannot say.
 4. Swaps the binary.
 5. With `systemd_unit:` set, or `--restart`, restarts the unit through the
    sudo rule from [step 5](#5-run-ariesd-under-systemd). It then checks

@@ -233,8 +233,8 @@ func TestConnClosedWhileSessionNoted(t *testing.T) {
 		t.Errorf("project a's store counts %d connections after the hang-up, want %d", got, first)
 	}
 	buf := make([]byte, 1<<20)
-	if stacks := string(buf[:runtime.Stack(buf, true)]); strings.Contains(stacks, ".TouchAgent(") {
-		t.Errorf("a goroutine is still in TouchAgent after the handler returned:\n%s", stacks)
+	if stacks := string(buf[:runtime.Stack(buf, true)]); strings.Contains(stacks, ".TouchSession(") {
+		t.Errorf("a goroutine is still in TouchSession after the handler returned:\n%s", stacks)
 	}
 	if got := g.events(); !slices.Equal(got, []string{"begin", "end"}) {
 		t.Errorf("writes = %v, want the one note, begun and ended", got)

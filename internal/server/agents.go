@@ -26,10 +26,10 @@ import (
 // (end), so the goroutine that makes the first note never outlives the
 // connection, or the handler's hold on the project's store.
 type presence struct {
-	pr      *served
-	log     *slog.Logger
-	actor   store.Actor
-	harness string
+	pr     *served
+	log    *slog.Logger
+	actor  store.Actor
+	client store.Client
 	// done is closed when the first note has ended; stop gives it up.
 	done chan struct{}
 	stop context.CancelFunc
@@ -44,20 +44,27 @@ type presence struct {
 // in the handshake's trace. Nothing is noted for the upgrade's probe: it
 // is a health check, not an agent to list in who.
 func (s *Server) present(ctx context.Context, log *slog.Logger, sess *session) *presence {
-	p := &presence{pr: sess.proj, log: log, actor: sess.actor, harness: sess.harness, done: make(chan struct{}), stop: func() {}}
+	p := &presence{pr: sess.proj, log: log, actor: sess.actor, done: make(chan struct{}), stop: func() {},
+		client: store.Client{Harness: sess.harness, Version: sess.version, Proto: sess.proto}}
 	if sess.actor.Principal == ProbePrincipal {
 		p.noted = true
 		close(p.done)
 		return p
 	}
-	if !store.ValidHarness(p.harness) {
-		log.InfoContext(ctx, "ignored harness", "event", logs.AgentHarness, "harness", fmt.Sprintf("%.40q", p.harness))
-		p.harness = ""
+	if !store.ValidHarness(p.client.Harness) {
+		log.InfoContext(ctx, "ignored harness", "event", logs.AgentHarness, "harness", fmt.Sprintf("%.40q", p.client.Harness))
+		p.client.Harness = ""
+	}
+	// The version is what the hello said, unchecked, and the registry
+	// keeps one only for `upgrade --check` to print: one it would refuse
+	// is dropped without a line, as a dev build's may be.
+	if !store.ValidClientVersion(p.client.Version) {
+		p.client.Version = ""
 	}
 	ctx, p.stop = context.WithCancel(ctx)
 	go func() {
 		defer close(p.done)
-		p.noted = p.pr.touch(ctx, p.log, p.actor, p.harness)
+		p.noted = p.pr.touch(ctx, p.log, p.actor, p.client)
 	}()
 	return p
 }
@@ -75,7 +82,7 @@ func (p *presence) ensure(ctx context.Context) {
 		return
 	}
 	if !p.noted {
-		p.noted = p.pr.touch(ctx, p.log, p.actor, p.harness)
+		p.noted = p.pr.touch(ctx, p.log, p.actor, p.client)
 	}
 }
 
@@ -102,13 +109,14 @@ func (p *presence) end() {
 }
 
 // touch records that a's session is present, within pr.timeout, and
-// reports whether it did. harness is one the store accepts
-// (store.ValidHarness). Presence is best effort: a failure is logged and
-// never fails the connection or the request that caused it.
-func (pr *served) touch(ctx context.Context, log *slog.Logger, a store.Actor, harness string) bool {
+// reports whether it did. c is a client the store accepts
+// (store.ValidHarness, store.ValidClientVersion). Presence is best
+// effort: a failure is logged and never fails the connection or the
+// request that caused it.
+func (pr *served) touch(ctx context.Context, log *slog.Logger, a store.Actor, c store.Client) bool {
 	tctx, cancel := context.WithTimeout(ctx, pr.timeout)
 	defer cancel()
-	err := pr.store.TouchAgent(tctx, a, harness)
+	err := pr.store.TouchSession(tctx, a, c)
 	if err != nil && ctx.Err() == nil {
 		log.ErrorContext(ctx, "register agent", "event", logs.AgentRegister, "err", err)
 	}

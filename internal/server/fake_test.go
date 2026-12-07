@@ -44,11 +44,11 @@ func (f *fakeStore) Create(context.Context, store.Actor, store.NewIssue) (store.
 	return store.Created{}, f.err
 }
 
-func (f *fakeStore) TouchAgent(context.Context, store.Actor, string) error { return nil }
-func (f *fakeStore) Migrated() int                                         { return 0 }
-func (f *fakeStore) ClockState() store.ClockState                          { return store.ClockState{} }
-func (f *fakeStore) ReapClaims(context.Context) ([]store.Claim, error)     { return nil, nil }
-func (f *fakeStore) ReapLocks(context.Context) ([]store.LockEnd, error)    { return nil, nil }
+func (f *fakeStore) TouchSession(context.Context, store.Actor, store.Client) error { return nil }
+func (f *fakeStore) Migrated() int                                                 { return 0 }
+func (f *fakeStore) ClockState() store.ClockState                                  { return store.ClockState{} }
+func (f *fakeStore) ReapClaims(context.Context) ([]store.Claim, error)             { return nil, nil }
+func (f *fakeStore) ReapLocks(context.Context) ([]store.LockEnd, error)            { return nil, nil }
 
 func (f *fakeStore) EndClaims(context.Context, store.Actor, func(string) string) ([]store.Claim, error) {
 	return nil, nil
