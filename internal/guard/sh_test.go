@@ -83,6 +83,22 @@ func TestParseSplit(t *testing.T) {
 		{"{}", true, false},
 		{`"{a,b}"`, true, false},
 		{`a"}"`, true, false},
+
+		// The third review of PR 419: quoting inside a brace list, a
+		// bracket whose dash is quoted or escaped, and indirection.
+		{`{x$'\'',"--author=Eve <e@example.com>"}`, false, true},
+		{`{"x$(: '"')","--author=Eve <e@example.com>"}`, false, true},
+		{`{"$(echo "'")","--author=x"}`, false, true},
+		{`["-"]-author=x`, false, true},
+		{`[\-]-author=x`, false, true},
+		{`[$'-']-author=x`, false, true},
+		{`["u"]ser.name`, false, true},
+		{`[a"]"`, true, false},
+		{`"${!x}"`, false, true},
+		{`"${!x[@]}"`, false, true},
+		{`${!x}`, false, true},
+		{`"$(echo '{')"`, false, false},
+		{`"x}"`, true, false},
 	} {
 		// A substitution's own command comes before the one holding it.
 		s := Parse("x " + tc.word)

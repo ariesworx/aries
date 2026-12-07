@@ -1079,10 +1079,18 @@ identity is the session's: …"):
   {y,"--author=…"}`, `-m msg*` beside a file of that name, `-m $M`,
   `-m "$@"`): it is read as any other argument, unknown, and the
   command is uncertain. The parser marks such a word (`Word.Split`): an
-  unquoted expansion or backquote, a glob, a brace list, and `"$@"` or
-  an array's `[@]` in double quotes. A brace list whose closing brace
-  comes after a quote (`{y,"--author=…"}`) was read as one known word,
-  and is now unknown.
+  unquoted expansion or backquote, a glob, a brace list, and in double
+  quotes `"$@"`, an array's `[@]` and an indirect `${!x}` (whose `x`
+  could be `@` or `arr[@]`). A bracket or a brace list is found by the
+  parser's own reading of the word's quotes, an unquoted `[` or `{` and
+  an unquoted `]` or `}` after it, so that quoting between them does
+  not hide one: `{y,"--author=…"}`, `{x$'\'',"--author=…"}`, `{"x$(:
+  '"')","--author=…"}`, and a bracket whose dash is quoted or escaped
+  (`["-"]-author=…`, `[\-]-author=…`, `[$'-']-author=…`, beside a file
+  of that name; `git config ["u"]ser.name`) were read as one known
+  word, or as unknown but one word, and git took each as `--author` or
+  `user.name`. A quoted `]` or `}` closes nothing (`[a"]"` stays a
+  word), and find's `{}` alone is no brace list.
 - **How `flags:` reads an argument** (`option`), for every rule with
   flags, a file's and the built-in push rules alike: a long flag
   matches as written, as `--flag=value`, and by any abbreviation of one

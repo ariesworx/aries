@@ -263,6 +263,20 @@ func TestDecideIdentityUnsure(t *testing.T) {
 		"git commit -F $(cat f)",
 		"git commit --mes $(cat f)",
 		"git commit -am $(cat f)",
+
+		// The third review: a brace list past $'…' or quotes in a
+		// substitution, a glob bracket with a quoted or escaped dash,
+		// and indirection, each of which git took as --author.
+		`git commit -q --allow-empty -m {x$'\'',"--author=Eve <e@example.com>"}`,
+		`git commit -m {"x$(: '"')","--author=Eve <e@example.com>"}`,
+		`git commit -m {"$(echo "'")","--author=Eve <e@example.com>"}`,
+		`git commit -m msg ["-"]-author=Eve\ \<e@example.com\>`,
+		`git commit -m msg [\-]-author=Eve`,
+		`git commit -m msg [$'-']-author=Eve`,
+		`git commit -m [\-]-author=Eve x`,
+		`git config ["u"]ser.name Eve`,
+		`git -c ["u"]ser.email=e@example.com commit -m z`,
+		`set -- y '--author=Eve <e@example.com>'; x=@; git commit -m "${!x}"`,
 	} {
 		for _, p := range []*Policy{BuiltinPolicy(), file} {
 			v := p.Decide(bash(top, cmd), Headless)

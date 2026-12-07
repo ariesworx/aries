@@ -563,6 +563,11 @@ func isDup(s string) bool {
 func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	var b strings.Builder
 	known, plain, split := true, true, false
+	// An unquoted [ or { seen before, which an unquoted ] or } after it
+	// makes a glob or a brace list. A quoted ] or } does not close one,
+	// and the main loop alone knows what is quoted: $'…', "…" with the
+	// substitutions in it.
+	bracket, brace := false, false
 	start := p.pos
 	if p.pos < len(p.src) && p.src[p.pos] == '~' {
 		known = false
@@ -625,14 +630,13 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 			known, split = false, true
 			b.WriteByte(c)
 			p.pos++
-		case '[':
-			if strings.ContainsRune(p.rest(), ']') {
-				known, split = false, true
-			}
+		case '[', '{':
+			bracket, brace = bracket || c == '[', brace || c == '{'
 			b.WriteByte(c)
 			p.pos++
-		case '{':
-			if p.braceCloses() && (p.pos != start || p.rest() != "{}") {
+		case ']', '}':
+			// find's {} alone is a word, not a brace list.
+			if c == ']' && bracket || c == '}' && brace && p.src[start:p.pos+1] != "{}" {
 				known, split = false, true
 			}
 			b.WriteByte(c)
@@ -652,46 +656,10 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	return Word{Text: b.String(), Known: known, Split: split && !known}, plain, true
 }
 
-// braceCloses reports whether the `{` at the parser's position has an
-// unquoted `}` after it in the same word, past any quotes between
-// ({y,"--x"}), which makes it a brace expansion the shell could split.
-func (p *parser) braceCloses() bool {
-	for i := p.pos + 1; i < len(p.src) && !isMeta(p.src[i]); i++ {
-		switch p.src[i] {
-		case '}':
-			return true
-		case '\\':
-			i++
-		case '\'':
-			end := strings.IndexByte(p.src[i+1:], '\'')
-			if end < 0 {
-				return false
-			}
-			i += end + 1
-		case '"':
-			for i++; i < len(p.src) && p.src[i] != '"'; i++ {
-				if p.src[i] == '\\' {
-					i++
-				}
-			}
-		}
-	}
-	return false
-}
-
-// rest is the unquoted remainder of the word at the parser's position,
-// up to its first quote, expansion or end.
-func (p *parser) rest() string {
-	i := p.pos
-	for i < len(p.src) && !isMeta(p.src[i]) && !strings.ContainsRune(`'"\$`+"`", rune(p.src[i])) {
-		i++
-	}
-	return p.src[p.pos:i]
-}
-
 // doubleQuoted reads the inside of "…" after its opening quote into b,
 // and reports whether its text is known, and whether it could be split
-// all the same: "$@", and an expansion ${…} naming @ ("${a[@]}").
+// all the same: "$@", an expansion ${…} naming @ ("${a[@]}"), and an
+// indirect one, ${!…}, whose name could be @ or an array's [@].
 func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split bool) {
 	known = true
 	for p.pos < len(p.src) && !p.failed() {
@@ -714,7 +682,8 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split bool)
 			start := p.pos
 			if p.dollar(depth, b) {
 				known = false
-				if span := p.src[start:p.pos]; span == "$@" || strings.HasPrefix(span, "${") && strings.Contains(span, "@") {
+				if span := p.src[start:p.pos]; span == "$@" || strings.HasPrefix(span, "${!") ||
+					strings.HasPrefix(span, "${") && strings.Contains(span, "@") {
 					split = true
 				}
 			}
