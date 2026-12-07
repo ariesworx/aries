@@ -45,6 +45,9 @@ func briefErr(e *store.BriefError) *proto.Error {
 	case store.BriefOwnClaim:
 		return proto.Errf(proto.CodeInvalid,
 			"the brief is recorded by whoever starts the session, from its own session, before the session starts the issue", msg)
+	case store.BriefHeld:
+		return proto.Errf(proto.CodeInvalid,
+			"to brief the session that holds it, record it with --session "+e.Session+"; to brief the next session, record it once that claim ends", msg)
 	default:
 		return proto.Errf(proto.CodeInvalid,
 			"a claim has one brief: record the next session's brief before it starts the issue, naming its session", msg)

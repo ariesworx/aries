@@ -564,16 +564,18 @@ func newUUID() string {
 // session: a Desktop brief by default, with its hand-written section.
 // It reads the issue and writes nothing, unless --record: then it
 // records the brief on the issue (design §22), with the model, effort and
-// session given, and prints only the text to send. With --text it
+// session given, and prints only the text to send. Without --session the
+// record names none, and the first session to start the issue joins it
+// to its claim: a coordinator need not know the worker's session. With --text it
 // records that text instead of rendering one: how the dispatcher
 // records the brief it rendered for a run.
 func dispatchBrief(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("dispatch brief")
 	harness := fs.String("harness", brief.Desktop, "the harness the brief is for: "+brief.Desktop+" (a Desktop session) or "+brief.Headless+" (a headless run)")
 	note := fs.String("note", "", "a Desktop brief's hand-written section: what this session needs that the issue and the steps do not say")
-	session := fs.String("session", "", "the session the brief is for, as the record names it: the desktop's local_… id, or a headless run's session")
+	session := fs.String("session", "", "the session the brief is for, as the record names it: a headless run's session, or a session that holds the issue; without it, a recorded brief is joined to the first session that starts the issue")
 	worktree := fs.String("worktree", "", "a headless brief's worktree")
-	record := fs.Bool("record", false, "record the brief on the issue, with --model, --effort and --session, and print the text to send")
+	record := fs.Bool("record", false, "record the brief on the issue, with --model, --effort and any --session, and print the text to send")
 	model := fs.String("model", "", "the record's full model id, such as claude-sonnet-5-5")
 	effort := fs.String("effort", "default", "the record's effort: low, medium, high, xhigh, max or default")
 	given := fs.String("text", "", "with --record: the brief to record, or - for standard input, instead of one rendered here")
@@ -589,8 +591,8 @@ func dispatchBrief(ctx context.Context, r *runner, args []string) error {
 		return usagef(dispatchUsage, "--harness must be %s or %s", brief.Desktop, brief.Headless)
 	case *note != "" && *harness != brief.Desktop:
 		return usagef(dispatchUsage, "--note is for a Desktop brief; a headless brief has no hand-written section")
-	case *record && (*model == "" || *session == ""):
-		return usagef(dispatchUsage, "--record needs --model and --session, which its first line names")
+	case *record && *model == "":
+		return usagef(dispatchUsage, "--record needs --model, which its first line names")
 	case *given != "" && !*record:
 		return usagef(dispatchUsage, "--text is the brief to record: give --record too")
 	case *template != "" && *given == "":

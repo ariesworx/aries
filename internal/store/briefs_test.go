@@ -150,6 +150,85 @@ func TestRecordBriefJoinsLiveClaim(t *testing.T) {
 	}
 }
 
+// A coordinator that starts a worker in a cloud or Desktop session
+// cannot know its session before it starts, so a brief may name none:
+// it waits, a later one replaces it, and the first session to start the
+// issue binds it. While another session holds the issue, one naming no
+// session is refused, naming the holder's session; once that claim
+// ends, it waits for the next start again.
+func TestRecordBriefWithoutSession(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	is := mustCreate(t, s, NewIssue{})
+	first, err := s.RecordBrief(ctx, coordinator, is.ID, briefFields(""), "first", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.RecordBrief(ctx, coordinator, is.ID, briefFields(""), "second", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.State != BriefPending || second.State != BriefPending || second.Session != "" {
+		t.Fatalf("recorded %+v, then %+v", first, second)
+	}
+	if _, _, err := s.StartIssue(ctx, worker, is.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := s.Briefs(ctx, is.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bs) != 2 || bs[0].State != BriefReplaced || bs[1].Comment != second.Comment || bs[1].State != BriefBound ||
+		bs[1].Claim == nil || bs[1].Claim.Session != worker.Session || bs[1].Claim.Epoch != 1 {
+		t.Fatalf("briefs after start = %+v", bs)
+	}
+	cs, err := s.Comments(ctx, is.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec, _, ok := briefrec.ParseComment(cs[len(cs)-1].Body); !ok || rec.Session != "none" {
+		t.Errorf("the record names session %q, want none", rec.Session)
+	}
+
+	// Refused while the worker holds the issue, whatever its claim's brief.
+	late := mustCreate(t, s, NewIssue{})
+	if _, _, err := s.StartIssue(ctx, worker, late.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []IssueID{is.ID, late.ID} {
+		_, err := s.RecordBrief(ctx, coordinator, id, briefFields(""), "after", "")
+		be, ok := errors.AsType[*BriefError](err)
+		if !ok || be.Reason != BriefHeld || be.Session != worker.Session || !errors.Is(err, ErrInvalid) {
+			t.Errorf("a brief naming no session on %s, held: %v", id, err)
+		}
+	}
+	// The unbriefed claim still takes one naming its session.
+	if b, err := s.RecordBrief(ctx, coordinator, late.ID, briefFields(worker.Session), "late", ""); err != nil || b.State != BriefBound {
+		t.Errorf("a brief naming the holder's session = %+v, %v", b, err)
+	}
+
+	// Once the claim ends, one naming no session waits for the next start.
+	if _, err := s.HandoffIssue(ctx, worker, is.ID, 1, HandoffNote{Note: "yours"}, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.RecordBrief(ctx, coordinator, is.ID, briefFields(""), "next", "")
+	if err != nil || next.State != BriefPending {
+		t.Fatalf("after the claim ended = %+v, %v", next, err)
+	}
+	if _, c, err := s.StartIssue(ctx, bob, is.ID, 0, false); err != nil || c.Epoch != 2 {
+		t.Fatalf("start: %v (epoch %d)", err, c.Epoch)
+	}
+	v, err := s.ShowIssue(ctx, alice, is.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Brief == nil || v.Brief.Comment != next.Comment || v.Brief.Claim == nil || v.Brief.Claim.Session != bob.Session ||
+		v.Brief.Claim.Principal != "bob" || v.Brief.Claim.Epoch != 2 {
+		t.Errorf("show after the second start: brief %+v", v.Brief)
+	}
+}
+
 // A brief recorded while another waits replaces it: the first stays as
 // history and is never joined.
 func TestRecordBriefReplacesPending(t *testing.T) {

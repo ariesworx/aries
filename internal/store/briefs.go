@@ -92,11 +92,15 @@ const (
 	BriefOwnClaim BriefReason = "own_claim"
 	// BriefClaimHasOne: the claim the brief names has its brief already.
 	BriefClaimHasOne BriefReason = "claim_has_one"
+	// BriefHeld: the brief names no session while another session holds
+	// the issue, so neither that claim nor the next is surely the one it
+	// is for.
+	BriefHeld BriefReason = "held"
 )
 
 // BriefError refuses a brief. Field and Kind are set for BriefSecret,
-// naming the field and what it looks like, never the text; Session for
-// the two claim reasons. It wraps ErrInvalid.
+// naming the field and what it looks like, never the text; Session, the
+// holder's, for the claim reasons. It wraps ErrInvalid.
 type BriefError struct {
 	Issue   IssueID
 	Reason  BriefReason
@@ -111,6 +115,8 @@ func (e *BriefError) Error() string {
 		return fmt.Sprintf("%v: the brief's %s looks like it holds a secret (%s)", ErrInvalid, e.Field, e.Kind)
 	case BriefOwnClaim:
 		return fmt.Sprintf("%v: session %s holds %s, and a session never briefs itself", ErrInvalid, e.Session, e.Issue)
+	case BriefHeld:
+		return fmt.Sprintf("%v: session %s holds %s, and the brief names no session", ErrInvalid, e.Session, e.Issue)
 	default:
 		return fmt.Sprintf("%v: the claim of session %s on %s has its brief already", ErrInvalid, e.Session, e.Issue)
 	}
@@ -162,12 +168,16 @@ func (f BriefFields) secrets(id IssueID, text string) error {
 // the issue's live claim when that claim is another session's, has no
 // brief, and is the session f names; otherwise it waits for the next
 // start that takes a new claim, replacing a brief that waits already.
-// With an idempotency key, a repeat returns the first brief and writes
-// nothing. RecordBrief refuses, with ErrInvalid: missing or malformed
-// fields; a text that is empty, unsafe or over Limits.BriefBytes; and,
-// with a [*BriefError], what looks like a secret, a brief from the
-// session that holds the claim, and one naming a claim that has one. A
-// missing issue is ErrNotFound. Effort defaults to "default".
+// f may name no session, for a session whose id its starter cannot know
+// before it starts: such a brief waits for the next start, whichever
+// session takes it. With an idempotency key, a repeat returns the first
+// brief and writes nothing. RecordBrief refuses, with ErrInvalid:
+// missing or malformed fields; a text that is empty, unsafe or over
+// Limits.BriefBytes; and, with a [*BriefError], what looks like a
+// secret, a brief from the session that holds the claim, one naming a
+// claim that has one, and one naming no session while another session
+// holds the issue. A missing issue is ErrNotFound. Effort defaults to
+// "default".
 func (s *Store) RecordBrief(ctx context.Context, actor Actor, id IssueID, f BriefFields, text, idem string) (Brief, error) {
 	if err := id.Validate(); err != nil {
 		return Brief{}, err
@@ -209,6 +219,9 @@ func (s *Store) RecordBrief(ctx context.Context, actor Actor, id IssueID, f Brie
 		live := c.active(w.now)
 		if live && c.Holder.Session == w.actor.Session && c.Holder.Principal == w.actor.Principal {
 			return &BriefError{Issue: id, Reason: BriefOwnClaim, Session: c.Holder.Session}
+		}
+		if live && f.Session == "" {
+			return &BriefError{Issue: id, Reason: BriefHeld, Session: c.Holder.Session}
 		}
 		join := live && f.Session != "" && c.Holder.Session == f.Session
 		if join {

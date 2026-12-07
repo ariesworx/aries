@@ -52,18 +52,19 @@ func TestDispatchBrief(t *testing.T) {
 	}
 
 	// With --record, the coordinator's session records it on the issue
-	// (design §22), and the worker's start joins it to its claim.
+	// (design §22) before the worker's session exists, naming none, and
+	// the worker's start joins it to its claim.
 	alice.env["ARIES_SESSION"] = "s-coordinator"
 	var doc struct {
 		Template, SHA256, Brief, Comment string
 		Recorded                         *proto.BriefResult
 	}
-	if err := json.Unmarshal([]byte(alice.ok("--json", "dispatch", "brief", id, "--record", "--model", "claude-sonnet-5-5", "--session", "local_0000")), &doc); err != nil {
+	if err := json.Unmarshal([]byte(alice.ok("--json", "dispatch", "brief", id, "--record", "--model", "claude-sonnet-5-5")), &doc); err != nil {
 		t.Fatal(err)
 	}
 	rec, text, ok := brief.ParseComment(doc.Comment)
 	if !ok || rec.Harness != brief.Desktop || rec.Model != "claude-sonnet-5-5" || rec.Effort != "default" ||
-		rec.Session != "local_0000" || rec.Template != doc.Template || !strings.HasPrefix(doc.Template, "brief@") {
+		rec.Session != "none" || rec.Template != doc.Template || !strings.HasPrefix(doc.Template, "brief@") {
 		t.Errorf("record %+v from %q", rec, doc.Comment)
 	}
 	if doc.SHA256 != brief.Hash(text) || doc.SHA256 != brief.Hash(doc.Brief) {
@@ -89,5 +90,12 @@ func TestDispatchBrief(t *testing.T) {
 	// The worker never briefs itself.
 	if e := alice.refused(proto.CodeInvalid, "dispatch", "brief", id, "--record", "--model", "m", "--session", "s-worker"); !strings.Contains(e.Message, "never briefs itself") {
 		t.Errorf("a brief from the claim's session: %+v", e)
+	}
+	// While the worker holds it, a brief naming no session is refused,
+	// naming the session to give.
+	alice.env["ARIES_SESSION"] = "s-coordinator"
+	if e := alice.refused(proto.CodeInvalid, "dispatch", "brief", id, "--record", "--model", "m"); !strings.Contains(e.Message, "names no session") ||
+		!strings.Contains(e.Fix, "--session s-worker") {
+		t.Errorf("a brief naming no session on a held issue: %+v", e)
 	}
 }

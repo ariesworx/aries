@@ -812,15 +812,21 @@ it for the hooks too.
 
 Whoever starts a session for an issue, a coordinator or `aries dispatch
 run`, records the brief it starts it with:
-`aries dispatch brief ID --record --model M --session S [--effort E]`
+`aries dispatch brief ID --record --model M [--session S] [--effort E]`
 renders the brief, records it on the issue and prints the text to send.
 Record it before the session starts the issue: the session's `start`
-joins it to the claim it takes. Recorded are the brief verbatim, the
+joins it to the claim it takes. A starter that cannot know the
+session's id before it exists, as with a cloud or Desktop session,
+leaves out `--session`: the record names none, and the first session to
+start the issue takes it. While another session holds the issue, such a
+brief is refused, naming that session: give it with `--session` to
+brief that claim. Recorded are the brief verbatim, the
 harness, model and effort it runs on, the session as the starter names
 it, the template it was rendered from and its SHA-256; who recorded it,
 from the key, and from which session; and the claim's principal,
 session and epoch once a start joins it
 ([design §22](design/aries.md#22-briefs-stored-on-the-issue-they-start)).
+A claim has one brief.
 
 It is a comment of kind `brief`, so everyone who may read the issue may
 read it: `aries show` prints its record and its claim, `aries comments`
@@ -941,17 +947,15 @@ change to this section.
   around the switch, which Claude Code's auto mode refuses. If that
   command is refused too, leave the Postgres tests to CI and say so in
   the handoff.
-- **Briefing a worker.** A brief is recorded for a session
-  ([Briefs](#briefs)), and a cloud session has no id until it exists.
-  Until a brief can be recorded first (ar-nwkbcihu), a coordinator
-  starts the worker with a holding prompt that tells it to wait, finds
-  its session in `aries who`, then runs `aries dispatch brief ID
-  --record --model M --session S --note NOTE` and sends the printed
-  brief. Start workers one at a time, so each new session in `aries
-  who` is the one just started. If the brief is refused for a link in
+- **Briefing a worker.** A cloud session has no id until it exists, so
+  a coordinator records the brief without `--session` before it starts
+  the worker ([Briefs](#briefs)): `aries dispatch brief ID --record
+  --model M --note NOTE`, then starts the worker with the printed brief,
+  and the worker's `start` joins the record to its claim. If the brief
+  is refused for a link in
   the issue that looks like a secret, render it without `--record`,
   replace the link with a pointer to `show ID`, and record the edited
-  text with `aries dispatch brief ID --record --model M --session S
+  text with `aries dispatch brief ID --record --model M
   --text -` (without `--note`, which `--text` refuses) (ar-hwjof24i).
 - **Picking work.** Before picking from `aries ready`, check it against
   merged pull requests: an issue awaiting landing still shows there
