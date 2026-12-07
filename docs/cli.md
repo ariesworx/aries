@@ -211,17 +211,19 @@ fix: if the server's host key was changed, confirm its new key with the admin ou
 The server's admin adds your public key with your principal name
 ([Principals](server.md#principals)): send them the `.pub` file, never
 the file beside it. `aries` runs its own SSH client, so it does not use
-your `~/.ssh/config`. Which keys it offers the server is decided in this
-order, and nowhere else:
+your `~/.ssh/config`. Over HTTPS a sign-in kept on this machine
+([Sign in](#sign-in)) comes before any key. Which keys it offers the
+server is decided in this order, and nowhere else:
 
 | | Where the key comes from | What `aries` offers |
 |---|---|---|
-| 1 | **`ARIES_KEY_FILE`**, an environment variable that holds the *path* of a key file, any path (`~/` is your home directory). It is yours alone, since `.aries.yaml` is committed and shared | That key and no other |
-| 2 | **`key:`** in `.aries.yaml`, which may name only a file inside the repository: a relative path that, with symbolic links resolved, stays under the repository's root. A path outside it is refused, and the fix says to use `ARIES_KEY_FILE` | That key and no other |
-| 3 | **Your default identities**, when neither is set: `~/.ssh/id_rsa`, `id_ecdsa`, `id_ecdsa_sk`, `id_ed25519` and `id_ed25519_sk`, the files `ssh` tries, in its order, and only those that exist | Each one it can use |
-| 4 | **ssh-agent** (the OpenSSH agent's named pipe on Windows), after those | The keys it holds that are not already offered, in its order, until five keys are offered in all |
+| 1 | **`ARIES_PRIVATE_KEY`**, an environment variable that holds the key *itself*: an unencrypted OpenSSH private key, as its text or as the base64 of the whole text, header and footer lines included. For an environment that can keep a secret in a variable but cannot write a file, such as a cloud agent's ([below](#a-key-in-the-environment)). Set with `ARIES_KEY_FILE` too, it is refused, naming both | That key and no other |
+| 2 | **`ARIES_KEY_FILE`**, an environment variable that holds the *path* of a key file, any path (`~/` is your home directory). It is yours alone, since `.aries.yaml` is committed and shared | That key and no other |
+| 3 | **`key:`** in `.aries.yaml`, which may name only a file inside the repository: a relative path that, with symbolic links resolved, stays under the repository's root. A path outside it is refused, and the fix says to use `ARIES_KEY_FILE` | That key and no other |
+| 4 | **Your default identities**, when none is set: `~/.ssh/id_rsa`, `id_ecdsa`, `id_ecdsa_sk`, `id_ed25519` and `id_ed25519_sk`, the files `ssh` tries, in its order, and only those that exist | Each one it can use |
+| 5 | **ssh-agent** (the OpenSSH agent's named pipe on Windows), after those | The keys it holds that are not already offered, in its order, until five keys are offered in all |
 
-A key named by 1 or 2 is the only key offered, whatever your `~/.ssh` and
+A key from 1, 2 or 3 is the only key offered, whatever your `~/.ssh` and
 ssh-agent hold, as with OpenSSH's `IdentitiesOnly`. The file may be the
 private key, or its `.pub`: for a `.pub`, for a private key that is
 passphrase-protected, and for a private key that is missing while its
@@ -233,7 +235,7 @@ that other users can read (any group or other bit in its mode) is
 refused, with the fix `chmod 600`, as `ssh` refuses it; a `.pub` is not
 checked. Windows modes are not checked.
 
-With neither set (3 and 4) `aries` does what `ssh` does, so that a person
+With none set (4 and 5) `aries` does what `ssh` does, so that a person
 whose key is `~/.ssh/id_ed25519` has nothing to configure:
 
 - A default file that other users can read is skipped, saying so and
@@ -271,14 +273,47 @@ and file, says what was skipped or left out, and names
 a key (more than one line, or the opening of a private key) is refused
 without being repeated. `aries` reads no variable named `ARIES_KEY`:
 earlier instructions for continuous integration put a private key's
-contents in one. `aries` never looks at its value. When it is set and
-sign-in fails, the refusal says once that it is not read.
+contents in one, piped to `ssh-add`. `aries` never looks at its value.
+When it is set and sign-in fails, the refusal says once that it is not
+read; the key's text goes in `ARIES_PRIVATE_KEY`.
+
+#### A key in the environment
+
+`ARIES_PRIVATE_KEY` holds the key's text, for an environment that can
+give a process a secret variable but has no step that writes a file from
+one. `aries` reads it directly:
+
+- **Its form.** The private key's text as `ssh-keygen` writes it, or the
+  base64 of that whole text, for a settings page that does not keep
+  newlines (`base64 -w0 KEYFILE` on Linux, `base64 -i KEYFILE` on macOS).
+  `aries` tells the two apart. A value that is neither, or a
+  passphrase-protected key, is refused, and the refusal never repeats
+  the value. Use an ed25519 key: an RSA key's base64 passes 1024
+  characters, more than Windows' `setx` keeps.
+- **Never shown.** `aries whoami`, `aries prime` and `aries doctor` say
+  `from ARIES_PRIVATE_KEY (SHA256:…)`, the key's fingerprint and nothing
+  else of it. `aries` never prints it, logs it or passes it in a
+  command's arguments.
+- **Passed on.** Like any variable, it reaches every process `aries`
+  starts: a command `aries lock run` runs, and a dispatched run, hold the
+  key too, as every process in that environment does already.
+- **Every refusal is yours to fix**, never an agent's: an agent does not
+  set, unset or edit a key variable, a key file or `key:`.
+
+A key in the environment reaches every process there and lasts until its
+end, so give it to an agent principal of its own, owned by you, with no
+admin role, a member of only the projects the work needs, and with an
+end ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)).
+Keep it to an environment of your own, never one shared with others
+([security model](security-model.md#credentials-in-cloud-environments)).
 
 ### Environment variables
 
 | Variable | Holds |
 |---|---|
+| `ARIES_PRIVATE_KEY` | The key itself, as its text or the base64 of its text, to sign in with: then the only key offered, ahead of `ARIES_KEY_FILE`, which may not be set with it ([A key in the environment](#a-key-in-the-environment)). Never printed |
 | `ARIES_KEY_FILE` | The path of the key file to sign in with: then the only key offered (above). Never the key itself |
+| `ARIES_KEY` | Never read: a name deployments gave a key's text for `ssh-add`. A refusal says once that it is set; use `ARIES_PRIVATE_KEY` |
 | `ARIES_TRANSPORT` | `ssh` or `https`: the transport, where `.aries.yaml` names the server both ways ([HTTPS or SSH](#https-or-ssh)). Unset, `server.url` wins |
 | `SSH_AUTH_SOCK` | ssh-agent's socket |
 | `HOME`, or `USERPROFILE` on Windows | Your home directory: `~/` in `ARIES_KEY_FILE`, and `~/.ssh` for the default identities |
@@ -783,7 +818,7 @@ Memories are notes kept across sessions, in `project` (the default),
 | `doctor` | Check, in order, what `aries` needs to work from here and what the agent's harness needs, and name what is broken with its fix ([Check a setup](#check-a-setup-aries-doctor)). CLI only, never an MCP tool: it is most needed when the tools are missing |
 | `outbox` | List the writes that wait for the server and the ones it refused, for your principal on this machine; `outbox retry N` sends a refused entry again, `outbox drop N` removes an entry for good, and `outbox stats` shows the counts; `--host-key KEY` reaches what was queued under a host key the server had before. It never connects ([When the server cannot be reached](#when-the-server-cannot-be-reached)) |
 | `cache` | Say what this machine keeps of what was read from the server for this project, shown while the server cannot be reached; `cache clear` deletes it. It never connects ([What is shown from the cache](#what-is-shown-from-the-cache)) |
-| `setup AGENT` | Set an agent up for this repository (`setup post-merge` is no agent: git's hook that runs `aries land`, [offered](ci.md#a-server-ci-cannot-reach) and never written unasked, and `setup pull-job [--every DURATION] [--key-file PATH]` no agent either: a per-user scheduled job, a launchd agent, a systemd user timer or a Task Scheduler task, that runs `aries pull-job --run`, also never written unasked and removed with `--remove`, taking out only its own); see [Set up an agent](agents.md#set-up-an-agent). For Claude Code, a project's `.claude/settings.json` also gets the guard: `aries guard --hook` as a PreToolUse hook for Bash, Edit, Write and NotebookEdit, which lets the call go on with a one-line message when that `aries` cannot run the guard, and a coarse copy of `.aries/guard.yaml`'s denies (the built-in ones without the file) in `permissions.deny`, beside your own rules; `--write` refuses, writing nothing, when the `aries` it would write fails to run `guard --hook` (one from before the guard), and `--check` reports either missing ([The guard](agents.md#the-guard-claude-code)). With `--global`, or for Claude Desktop, `--key-file PATH` also names the key file the agent signs in with, in your own files only ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)) |
+| `setup AGENT` | Set an agent up for this repository (`setup post-merge` is no agent: git's hook that runs `aries land`, [offered](ci.md#a-server-ci-cannot-reach) and never written unasked, and `setup pull-job [--every DURATION] [--key-file PATH]` no agent either: a per-user scheduled job, a launchd agent, a systemd user timer or a Task Scheduler task, that runs `aries pull-job --run`, also never written unasked and removed with `--remove`, taking out only its own); see [Set up an agent](agents.md#set-up-an-agent). For Claude Code, a project's `.claude/settings.json` also gets the guard: `aries guard --hook` as a PreToolUse hook for Bash, Edit, Write and NotebookEdit, which lets the call go on with a one-line message when that `aries` cannot run the guard, and a coarse copy of `.aries/guard.yaml`'s denies (the built-in ones without the file) in `permissions.deny`, beside your own rules; `--write` refuses, writing nothing, when the `aries` it would write fails to run `guard --hook` (one from before the guard), and `--check` reports either missing ([The guard](agents.md#the-guard-claude-code)). With `--global`, or for Claude Desktop, `--key-file PATH` also names the key file the agent signs in with, in your own files only ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)). For Claude Code, `--global --dir DIR` writes your own files for one checkout: the MCP entry, the hooks and the guard each run `aries -C DIR`, with DIR's policy's coarse copy in `permissions.deny` ([One checkout for every session](agents.md#one-checkout-for-every-session---global---dir)) |
 | `usage --hook[=AGENT]` | Send the token counts in the session's transcripts that earlier runs have not sent. Run by Claude Code's Stop, SubagentStop and SessionEnd hooks, which `setup claude-code` installs, with the hook's JSON on stdin; bare `--hook` is Claude Code's, the only agent captured so far. It always exits 0 and sends only counts ([Token usage hooks](agents.md#token-usage-hooks-claude-code)) |
 | `guard --hook` / `guard --check` | Check an agent's tool call against the repository's policy, `.aries/guard.yaml` ([The guard](agents.md#the-guard-claude-code)). `--hook` is Claude Code's PreToolUse hook: the call's JSON on stdin, and on stdout its decision (allow, deny with a fix, ask) or nothing; it reads the session's snapshot of the policy, never the worktree's file, and always exits 0. `--check` loads the policy, the repository's or `--policy FILE`, says what is wrong with it on one line, and with commands as arguments prints each one's decision, `--headless` deciding as for a headless run; it exits 1 when the file is wrong or a command is not allowed |
 | `admin price` | `admin price list` lists the model prices, in US dollars per million tokens. `admin price set MODEL --from DATE --input USD --output USD --cache-write USD --cache-write-1h USD --cache-read USD` sets a model's rates from a date (midnight UTC) or an RFC 3339 time, and prints `added`, `replaced` (the same model and `--from`) or `unchanged`. Every rate must be given, 0 where the model charges nothing, with at most six decimals. For a model priced by prompt length, add `--over TOKENS --over-input USD --over-output USD --over-cache-write USD --over-cache-write-1h USD --over-cache-read USD` (all six together): requests whose prompt is over that many tokens are priced at those rates ([Prices by prompt length](server.md#prices)). Setting is for admins ([Prices](server.md#prices)) |
@@ -1293,7 +1328,8 @@ principal. The server
 says who a key is, so `aries` notes, at each connection, the principal the
 server took the key for, and uses that while the server is away:
 
-- With a key configured (`ARIES_KEY_FILE`, or `key:`), the write goes
+- With a key configured (`ARIES_PRIVATE_KEY`, `ARIES_KEY_FILE` or
+  `key:`), by its fingerprint, the write goes
   to the outbox of the principal the server last took that key for.
 - With none configured, it goes to the outbox of the key the server
   accepted the last time none was configured, as long as that key is

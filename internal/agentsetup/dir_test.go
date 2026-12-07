@@ -1,0 +1,151 @@
+package agentsetup
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// An entry for one checkout (Entry.Dir, `aries setup claude-code --global
+// --dir DIR`): the MCP entry, the hooks and the guard each run aries with
+// -C DIR, at user scope, and remove takes them out again.
+func TestEntryDir(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		dir, quoted string
+	}{
+		{"/home/alice/app", "/home/alice/app"},
+		{"/home/alice/my app", "'/home/alice/my app'"},
+		{"/home/alice/it's", `'/home/alice/it'\''s'`},
+	} {
+		t.Run(tc.dir, func(t *testing.T) {
+			t.Parallel()
+			a := Agents["claude-code"]
+			e := DefaultEntry
+			e.Dir, e.Deny = tc.dir, []string{"Bash(git push --force *)"}
+			targets := a.DirTargets()
+			var kinds []string
+			for _, tg := range targets {
+				kinds = append(kinds, tg.Kind.String()+" "+tg.Path)
+			}
+			if want := []string{"mcp .claude.json", "pointer .claude/CLAUDE.md", "hook .claude/settings.json", "guard .claude/settings.json"}; !slices.Equal(kinds, want) {
+				t.Fatalf("DirTargets() = %v, want %v", kinds, want)
+			}
+			files := map[string][]byte{}
+			for _, tg := range targets {
+				out, res, err := tg.Apply(files[tg.Path], e)
+				if err != nil || res != Added {
+					t.Fatalf("%s Apply = %v, %v; want added", tg.Kind, res, err)
+				}
+				files[tg.Path] = out
+			}
+			var mcp struct {
+				Servers map[string]struct {
+					Command string            `json:"command"`
+					Args    []string          `json:"args"`
+					Env     map[string]string `json:"env"`
+				} `json:"mcpServers"`
+			}
+			if err := json.Unmarshal(files[".claude.json"], &mcp); err != nil {
+				t.Fatal(err)
+			}
+			s, ok := mcp.Servers[ServerName]
+			if !ok || s.Command != "aries" || !slices.Equal(s.Args, []string{"-C", tc.dir, "mcp"}) || s.Env[HarnessEnv] != "claude-code" || len(s.Env) != 1 {
+				t.Errorf(".claude.json's %s entry = %+v, want aries -C %s mcp with %s=claude-code alone", ServerName, s, tc.dir, HarnessEnv)
+			}
+			settings := string(files[".claude/settings.json"])
+			for _, want := range []string{
+				`"command": "aries -C ` + tc.quoted + ` prime --hook"`,
+				`"command": "aries -C ` + tc.quoted + ` usage --hook"`,
+				`"command": "out=$(aries -C ` + tc.quoted + ` guard --hook) && case`,
+				`"Bash(git push --force *)"`,
+			} {
+				if !strings.Contains(settings, strings.ReplaceAll(want, `\`, `\\`)) {
+					t.Errorf("settings lack %s:\n%s", want, settings)
+				}
+			}
+			if strings.Contains(settings, `"allow"`) {
+				t.Errorf("settings hold a permissions allow rule:\n%s", settings)
+			}
+			for _, tg := range targets {
+				if !tg.Registered(files[tg.Path], e) {
+					t.Errorf("%s is not registered after Apply:\n%s", tg.Kind, files[tg.Path])
+				}
+				// The same parts for another checkout, or none, are not these.
+				other := e
+				other.Dir = "/home/alice/other"
+				if tg.Kind != KindPointer && tg.Registered(files[tg.Path], other) {
+					t.Errorf("%s is registered for another checkout", tg.Kind)
+				}
+			}
+			for _, tg := range slices.Backward(targets) {
+				out, res, err := tg.Remove(files[tg.Path], e)
+				if err != nil || res != Removed {
+					t.Fatalf("%s Remove = %v, %v; want removed", tg.Kind, res, err)
+				}
+				files[tg.Path] = out
+			}
+			if left := string(files[".claude/settings.json"]); strings.Contains(left, "aries") || strings.Contains(left, "git push") {
+				t.Errorf("settings after Remove still hold aries's parts:\n%s", left)
+			}
+		})
+	}
+}
+
+// A hook without -C and one with it are the same hook of Aries's: setup
+// with --dir replaces a --global hook that has none, and the reverse, so
+// a session never primes twice from one settings file.
+func TestEntryDirReplacesHook(t *testing.T) {
+	t.Parallel()
+	a := Agents["claude-code"]
+	hook := a.DirTargets()[2]
+	plain, _, err := applyHooks(a.hooks, nil, DefaultEntry, a.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := DefaultEntry
+	e.Dir = "/home/alice/app"
+	out, res, err := hook.Apply(plain, e)
+	if err != nil || res != Updated || strings.Count(string(out), "prime --hook") != 1 || !strings.Contains(string(out), "aries -C /home/alice/app prime --hook") {
+		t.Errorf("Apply with Dir over a hook without -C = %v, %v:\n%s\nwant the one hook updated", res, err, out)
+	}
+	back, res, err := hook.Apply(out, DefaultEntry)
+	if err != nil || res != Updated || strings.Contains(string(back), "-C") {
+		t.Errorf("Apply without Dir over a hook with -C = %v, %v:\n%s\nwant the one hook updated", res, err, back)
+	}
+}
+
+// PrimesHere is how `aries -C DIR prime --hook` tells that DIR's own
+// settings run prime at a session's start.
+func TestPrimesHere(t *testing.T) {
+	t.Parallel()
+	a := Agents["claude-code"]
+	project, _, err := applyHooks(a.hooks, nil, DefaultEntry, a.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := DefaultEntry
+	e.Dir = "/home/alice/app"
+	withDir, _, err := applyHooks(a.hooks, nil, e, a.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usageOnly := `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "aries usage --hook"}]}]}}`
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{"the project's hooks", string(project), true},
+		{"a prime hook with -C", string(withDir), true},
+		{"usage hooks alone", usageOnly, false},
+		{"a person's own hook", `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "make prime"}]}]}}`, false},
+		{"no file", "", false},
+		{"not JSON", "{", false},
+	} {
+		if got := a.PrimesHere([]byte(tc.content)); got != tc.want {
+			t.Errorf("PrimesHere(%s) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

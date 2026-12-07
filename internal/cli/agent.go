@@ -116,6 +116,8 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	}
 	if in.Cwd != "" && r.dir == "." {
 		r.dir = in.Cwd
+	} else if r.primedByCheckout(agent, in.Cwd) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
 	defer cancel()
@@ -145,6 +147,25 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	r.emit(agent.HookOutput(text + note))
 }
 
+// primedByCheckout reports whether a hook given -C, as `aries setup
+// --global --dir` writes it, would prime a session a second time: the
+// session's directory, cwd, is inside -C's, whose own settings run
+// prime as the session starts (docs/design/setup.md §6).
+func (r *runner) primedByCheckout(agent agentsetup.Agent, cwd string) bool {
+	if cwd == "" || r.dir == "." || agent.Hook == "" {
+		return false
+	}
+	dir, err := filepath.Abs(r.dir)
+	if err != nil {
+		return false
+	}
+	if rel, err := filepath.Rel(dir, cwd); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(agent.Hook))) //nolint:gosec // the checkout's own settings, which the harness reads too
+	return err == nil && agent.PrimesHere(b)
+}
+
 // guardSnapshot takes the Desktop session's snapshot of the guard's
 // policy (docs/design/guard.md §8): the default branch's .aries/guard.yaml
 // as origin has it, never the worktree's, which the agent can edit, kept
@@ -153,13 +174,12 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 // takes none. It returns a line for the session's context when the guard
 // cannot apply what it took, or "": the guard says the same on each call
 // (§6). A repository whose origin has no default branch gets the
-// built-in denies, as one with no policy file does.
+// built-in denies, as one with no policy file does. The repository is
+// -C's when it was given, else the hook input's directory (primeHook
+// has made r.dir that), so a user-scope hook for one checkout takes
+// that checkout's policy in a session started anywhere.
 func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
-	dir := in.Cwd
-	if dir == "" {
-		dir = r.dir
-	}
-	abs, err := filepath.Abs(dir)
+	abs, err := filepath.Abs(r.dir)
 	if err != nil || in.SessionID == "" {
 		return ""
 	}

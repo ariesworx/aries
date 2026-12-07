@@ -24,6 +24,12 @@ func setUp(harness string) Fix {
 	return person(Restart, "run aries setup %s --write in the checkout; start sessions there", harness)
 }
 
+// globalDir is the fix that has every Claude Code session serve the
+// checkout dir, wherever it starts (docs/design/setup.md §6).
+func globalDir(dir string) Fix {
+	return person(Restart, "run aries setup claude-code --global --dir %s --write", dir)
+}
+
 // dirs are the directories whose project files the harness reads: the
 // one the session started in and, when that is inside a checkout, the
 // checkout's top.
@@ -171,8 +177,12 @@ func stepMCP(_ context.Context, st *state) Result {
 	if !st.inCheckout() {
 		works := slices.DeleteFunc(slices.Clone(found), func(e entry) bool { return e.dir == "" })
 		if len(works) == 0 {
-			return Result{Status: Fail, Found: fmt.Sprintf("aries is defined %s without -C, and %s has no %s above it", st.describe(found[0]), st.in.Cwd, client.ConfigFile),
+			r := Result{Status: Fail, Found: fmt.Sprintf("aries is defined %s without -C, and %s has no %s above it", st.describe(found[0]), st.in.Cwd, client.ConfigFile),
 				Fixes: fixes(person(Restart, "start sessions in the checkout, or have the entry pass -C and the checkout's path"))}
+			if h == "claude-code" {
+				r.Fixes = append(r.Fixes, person(Restart, "run aries setup claude-code --global --dir CHECKOUT --write, CHECKOUT the checkout's path"))
+			}
+			return r
 		}
 		found = works
 	}

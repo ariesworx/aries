@@ -19,6 +19,8 @@ type hookEnv struct {
 	// project is what Hook.Project answers: whether the repository has
 	// an .aries.yaml.
 	project bool
+	// projectDir is Hook.ProjectDir: -C's directory, or "".
+	projectDir string
 }
 
 // newHookEnv's repository and data directory are named with quotes, a
@@ -52,8 +54,8 @@ func (h *hookEnv) run(t *testing.T, in any) map[string]any {
 		}
 	}
 	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
-		Project: func(string) bool { return h.project },
-		Now:     func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+		Project: func(string) bool { return h.project }, ProjectDir: h.projectDir,
+		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
 	if out == nil {
 		return nil
 	}
@@ -361,6 +363,55 @@ func TestHookOutsideRepository(t *testing.T) {
 				t.Errorf("counted without a denial: %s", b)
 			case a == "deny" && (err != nil || !strings.Contains(string(b), `"mode":"`+mode+`"`) || strings.Count(string(b), "\n") != 1):
 				t.Errorf("denial count %q, %v; want one line with mode %s", b, err, mode)
+			}
+		})
+	}
+}
+
+// A hook run as `aries -C DIR guard --hook` (Hook.ProjectDir) takes DIR's
+// repository for the session's project in place of Claude Code's project
+// directory: a call outside any repository is decided as one in it, and
+// with no snapshot, a shell call in a repository that does not use the
+// guard is refused when DIR's does.
+func TestHookProjectDir(t *testing.T) {
+	t.Parallel()
+	other := t.TempDir() // a repository that does not use the guard
+	if err := os.Mkdir(filepath.Join(other, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		snapshot bool
+		env      string // CLAUDE_PROJECT_DIR
+		cwd      func(h *hookEnv) string
+		command  string
+		want     string
+	}{
+		{"outside a repository", true, "", func(*hookEnv) string { return t.TempDir() }, "gh pr merge 1 -R owner/repo", "deny"},
+		{"outside, over Claude Code's project directory", true, other, func(*hookEnv) string { return t.TempDir() }, "gh pr merge 1 -R owner/repo", "deny"},
+		{"in another repository, with no snapshot", false, other, func(*hookEnv) string { return other }, "ls", "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			h.project = false // the policy file alone says the repository uses the guard
+			if err := os.MkdirAll(filepath.Join(h.top, filepath.Dir(File)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(h.top, File), h.policy, 0o600); err != nil { //nolint:gosec // the test's own temporary repository
+				t.Fatal(err)
+			}
+			h.projectDir = h.top
+			if tc.env != "" {
+				h.env[EnvProjectDir] = tc.env
+			}
+			if tc.snapshot {
+				h.snapshot(t, "s", Desktop, h.policy, true)
+			}
+			in := h.input("s", "Bash", map[string]any{"command": tc.command})
+			in["cwd"] = tc.cwd(h)
+			if a, reason := decision(h.run(t, in)); a != tc.want {
+				t.Errorf("with ProjectDir %s: %q (%s); want %q", h.top, a, reason, tc.want)
 			}
 		})
 	}

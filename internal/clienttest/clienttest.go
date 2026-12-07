@@ -45,7 +45,7 @@ func Isolate() (restore func()) {
 	// Windows. XDG_DATA_HOME would name a person's data directory to a
 	// test that hands aries an environment without ARIES_DATA_DIR and
 	// the process's own home.
-	unset := setenv(map[string]string{"HOME": home, "USERPROFILE": home, "SSH_AUTH_SOCK": "", "ARIES_KEY_FILE": "", "ARIES_KEY": "",
+	unset := setenv(map[string]string{"HOME": home, "USERPROFILE": home, "SSH_AUTH_SOCK": "", "ARIES_KEY_FILE": "", "ARIES_PRIVATE_KEY": "", "ARIES_KEY": "",
 		"ARIES_DATA_DIR": data, "ARIES_NO_QUEUE": "", "XDG_DATA_HOME": ""})
 	return func() {
 		unset()

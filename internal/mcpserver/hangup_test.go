@@ -126,7 +126,7 @@ func TestExplainSource(t *testing.T) {
 	down := proto.Errf(proto.CodeUnavailable, "check server.host and server.port in .aries.yaml, and your network",
 		"cannot reach 127.0.0.1:2222: connection refused")
 	keyRefused := proto.Errf(proto.CodeAuth, "check which key the server knows", "127.0.0.1:2222 accepted no key")
-	const keys = "never change ARIES_KEY_FILE, key: or your keys yourself"
+	const keys = "never change ARIES_KEY_FILE, ARIES_PRIVATE_KEY, key: or your keys yourself"
 	for _, tc := range []struct {
 		name string
 		err  error

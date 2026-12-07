@@ -26,7 +26,11 @@ type Hook struct {
 	// policy file, it says whether the repository uses the guard
 	// (UsesGuard).
 	Project func(dir string) bool
-	Now     func() time.Time
+	// ProjectDir is the directory of the session's project when the hook
+	// was given one (`aries -C DIR guard --hook`, as `aries setup
+	// --global --dir` writes it); "" takes Claude Code's (EnvProjectDir).
+	ProjectDir string
+	Now        func() time.Time
 }
 
 // EnvProjectDir is the variable Claude Code sets for a hook to the
@@ -86,7 +90,7 @@ func (h Hook) Run() []byte {
 		switch {
 		case headless:
 			return h.out(failClosed(err), "")
-		case h.UsesGuard(Top(h.Getenv(EnvProjectDir))):
+		case h.UsesGuard(Top(h.projectDir())):
 			return h.out(shellClosed(err), msg)
 		}
 		return h.out(Verdict{}, msg)
@@ -108,7 +112,9 @@ func (h Hook) Run() []byte {
 		v = failClosed(perr)
 	case perr != nil:
 		msg = "aries guard: policy not applied: " + perr.Error()
-		if c.Tool == "Bash" && h.UsesGuard(top) {
+		// A hook given -C guards every session with that repository's
+		// policy, so it fails closed where that repository uses the guard.
+		if c.Tool == "Bash" && (h.UsesGuard(top) || h.ProjectDir != "" && h.UsesGuard(Top(h.ProjectDir))) {
 			v = shellClosed(perr)
 		} else {
 			v = BuiltinPolicy().Decide(c, Desktop)
@@ -136,7 +142,7 @@ func (h Hook) Run() []byte {
 // outside it. A policy that cannot be read gives the built-in denies,
 // and a headless run's a denial of every call (failClosed).
 func (h Hook) outside(in hookInput) []byte {
-	top := Top(h.Getenv(EnvProjectDir))
+	top := Top(h.projectDir())
 	if !h.UsesGuard(top) {
 		return nil
 	}
@@ -165,6 +171,15 @@ func (h Hook) outside(in hookInput) []byte {
 		count(h.DataDir, h.now(), in.SessionID, mode, in.ToolName, v.Rule)
 	}
 	return h.out(v, "")
+}
+
+// projectDir is the session's project's directory: ProjectDir, else
+// Claude Code's.
+func (h Hook) projectDir() string {
+	if h.ProjectDir != "" {
+		return h.ProjectDir
+	}
+	return h.Getenv(EnvProjectDir)
 }
 
 // UsesGuard reports whether the repository whose top is top uses the

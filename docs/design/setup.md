@@ -271,7 +271,13 @@ for these:
   repository, whatever `origin` names, so a permissions rule naming
   one repository is not matched.
 - Fixes say "start sessions in DIR" where §3 names `setup --global
-  --dir`, which slice 4 adds.
+  --dir`, which slice 4 adds. Since slice 4 (ar-a5ytllsd), in Claude
+  Code, `config`'s fix for a `.aries.yaml` one directory down, and
+  `mcp`'s for an entry at user scope without `-C` outside a checkout,
+  add a second person's fix, then restart: `aries setup claude-code
+  --global --dir DIR --write` (with `CHECKOUT` for the checkout's path
+  in `mcp`'s, which does not know it). Other harnesses get none, as
+  `--dir` is Claude Code's alone.
 - `credential`, finding nothing, names up to three private key files in
   `~/.ssh` that nothing names, by path alone (a key a wrapper names
   only once it runs), and offers `aries login` only where the server
@@ -577,6 +583,62 @@ variable in a session whose harness reports a shared environment is a
 the key variable and the cloud path) and the warning where the harness
 says so; slice 5 documents both paths; path 1 waits for a platform
 token and its workload provider, which are not built.
+
+### 6.2 As built
+
+**As built (7 December 2026, ar-a5ytllsd).** §5 and §6 are built as
+above (decision 103), but for these:
+
+- `ARIES_PRIVATE_KEY` is read in `client.loadIdentity`, before
+  `ARIES_KEY_FILE` and `key:`, which it does not check: a `key:` that
+  names a path outside the repository is not refused while the
+  variable is set, as with `ARIES_KEY_FILE`. Its refusals of form
+  (neither form, a PEM block that is no key, a passphrase-protected key,
+  both variables set) are `invalid`, with a fix that begins "the person";
+  the server's refusal of its key is `auth`, naming "the one key
+  ARIES_PRIVATE_KEY holds". The base64 form is read with whitespace
+  dropped, padded or not, so a value wrapped at 76 columns, as `base64`
+  prints it by default, is read too; a PEM with CRLF line ends is read.
+  Any key `ssh.ParsePrivateKey` reads is taken, RSA, ECDSA and PKCS#8
+  among them, not only OpenSSH's format.
+- `KeyInfo` gives such a key `source` `env` and `chosen_by`
+  `ARIES_PRIVATE_KEY`, with no path; `whoami` prints `key  from
+  ARIES_PRIVATE_KEY (SHA256:…)`, `doctor`'s `credential` the same
+  without `key`, and `prime` `signed in with key SHA256:… from
+  ARIES_PRIVATE_KEY`. A refusal by `ARIES_KEY`'s note now names both
+  variables, and the MCP server's `auth` and no-credential lines say
+  "never change ARIES_KEY_FILE, ARIES_PRIVATE_KEY, key: or your keys
+  yourself". `clienttest.Isolate` clears the variable too.
+- The outbox's rule from a key to a principal (`offline.Client.Whose`)
+  took a key as configured only when `ARIES_KEY_FILE` or `key:` named a
+  path; it now asks the offered key (`KeyInfo.Configured`), so a key
+  from the variable, by its fingerprint, queues to the principal the
+  server last took it for, with or without `key:` in the file.
+- `--global --dir` is built as §6 says, with `agentsetup.Entry.Dir`:
+  the MCP entry's arguments and each hook's command gain `-C DIR`, and
+  a hook of Aries's is recognized with or without it, so `--dir` and
+  plain `--global` replace each other's hooks rather than add a second.
+  `--dir` must name the checkout's top (`Config.Checkout`): a
+  subdirectory is refused, naming the top. The note after `--write`
+  says the entries run in every session, for DIR.
+- `prime --hook` with `-C` prints nothing when the hook input's `cwd` is
+  inside `-C`'s directory and that directory's `.claude/settings.json`
+  holds any `prime` hook of Aries's (`Agent.PrimesHere`), with or
+  without `-C`; the guard's snapshot is taken from `-C`'s repository
+  when given. `aries -C DIR guard --hook` takes DIR for the session's
+  project (`guard.Hook.ProjectDir`) in place of `CLAUDE_PROJECT_DIR`: a
+  call outside any repository is decided by DIR's policy, and with no
+  snapshot a shell call fails closed where DIR uses the guard, even in a
+  repository that does not. The guard's fallback, when `aries` cannot
+  run, still looks only at Claude Code's project directory and the
+  call's repository.
+- §6.1's warning is not built. No harness says that an environment is
+  shared with an organization: Claude Code's cloud sessions set
+  `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE`, whose values are not documented
+  (a personal environment reads `cloud_default`), so nothing tells a
+  shared one apart, and `doctor` does not guess. The warning waits for
+  a documented signal; until then the docs (slice 5) say to use a
+  personal environment for the key variable.
 
 ## 7. Toward sign-in
 

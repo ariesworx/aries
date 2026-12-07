@@ -176,6 +176,12 @@ type Entry struct {
 	// Claude Code project's settings get as permissions.deny; nil writes
 	// none.
 	Deny []string
+	// Dir, when set, is the checkout the entry serves whatever directory
+	// the harness starts aries in: the MCP entry runs `aries -C Dir mcp`,
+	// and each hook `aries -C Dir VERB --hook`. It is an absolute path on
+	// one person's machine, so only the person's own files get it (`aries
+	// setup claude-code --global --dir`, docs/design/setup.md §6).
+	Dir string
 }
 
 // KeyFileEnv is the environment variable that names the key file aries
@@ -356,6 +362,33 @@ func (a Agent) Targets(global bool) []Target {
 		}
 	}
 	return out
+}
+
+// DirTargets lists the files `aries setup --global --dir` maintains for
+// the agent: the home directory's, and, for the harness with the guard,
+// the guard in the user's settings, since the entries serve one checkout
+// and carry its policy.
+func (a Agent) DirTargets() []Target {
+	out := a.Targets(true)
+	if a.Guard != "" && a.GlobalHook != "" {
+		out = append(out, Target{KindGuard, a.GlobalHook, a})
+	}
+	return out
+}
+
+// PrimesHere reports whether content, a settings file of the agent's,
+// holds Aries's SessionStart hook, with -C or without.
+func (a Agent) PrimesHere(content []byte) bool {
+	return len(a.hooks) > 0 && a.hooks[0].present(content, DefaultEntry, a.Name)
+}
+
+// args are the arguments the entry runs its command with: Args, after
+// -C Dir when the entry serves one checkout.
+func (e Entry) args() []string {
+	if e.Dir == "" {
+		return e.Args
+	}
+	return append([]string{"-C", e.Dir}, e.Args...)
 }
 
 // Apply puts the target's part in content and returns the new content
