@@ -148,7 +148,7 @@ Its steps, and the sections of this guide each one follows:
 | 4 | Install ariesd | [3. Install ariesd](#3-install-ariesd), by `install.sh`, which checks the signature and the checksum; and `aries` in `/usr/local/bin` |
 | 5 | Write the config file | [4. Write the config file](#4-write-the-config-file), [Opt in](#opt-in) step 1: the control schema, and the profile's `transports:` and `https:` ([The HTTPS listener](#the-https-listener)). It then signs in to the database as ariesd will, and checks its version and `max_connections`. On a rerun it leaves the file as it is, and says what to set when the options serve other transports |
 | 6 | Set up TLS | [Certificates](#certificates): the files of `--cert` and `--key`, or ACME's cache; behind a proxy, nothing ([Behind a proxy](#behind-a-proxy)). Skipped with `ssh-only` |
-| 7 | Run ariesd under systemd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd); the drop-ins of [Certificates](#certificates) for a port below 1024 and for ACME; with SSH, [Keys from the store](#keys-from-the-store) step 1. It lets the HTTPS port through `ufw` when `ufw` is active, and says so |
+| 7 | Run ariesd under systemd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd), with the directory of the key for principals' stand-ins and its drop-in; the drop-ins of [Certificates](#certificates) for a port below 1024 and for ACME; with SSH, [Keys from the store](#keys-from-the-store) step 1. It lets the HTTPS port through `ufw` when `ufw` is active, and says so |
 | 8 | Let the first admin in | With SSH, [6. Let the first principal in](#6-let-the-first-principal-in); without, the line in `/etc/aries/admin.keys` ([SSH on and off](#ssh-on-and-off)) |
 | 9 | Have sshd read the keys file | With SSH, [Keys from the store](#keys-from-the-store) step 2, and step 6's drop-in; skipped without ([SSH on and off](#ssh-on-and-off)) |
 | 10 | Confine ariesd with AppArmor | [Confine ariesd with AppArmor](#confine-ariesd-with-apparmor), with `--apparmor` |
@@ -494,6 +494,28 @@ the clock showed is in [The server's clock](#the-servers-clock):
   out, when systemd stops it and starts it again
   ([Troubleshooting](#troubleshooting)). Profiles from before Postgres
   do not let it reach Postgres's socket.
+
+Make the directory of the key ariesd names principals by, and let
+ariesd write there:
+
+```sh
+sudo -u aries -H install -d -m 0700 /var/lib/aries/telemetry
+mkdir -p /etc/systemd/system/ariesd.service.d
+printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/system/ariesd.service.d/telemetry.conf
+```
+
+- **ariesd makes the key at its first start**, in
+  `telemetry: principals_key:` ([Settings](#settings)), and names
+  principals and sessions by it in its journal, the audit stream
+  included ([Fields](#fields)), and in [traces](#traces), with
+  telemetry on or off. It makes the file, never its directory, and
+  `ProtectSystem=strict` keeps the rest of its home read-only.
+- **Without them ariesd serves all the same,** and every principal and
+  session in its journal is `unavailable`; its log says why at error
+  level, and it looks for the key again every 30 seconds
+  ([Traces](#traces), People).
+- **The directory comes first:** systemd starts no unit whose
+  `ReadWritePaths` is not there.
 
 Then let `ariesd upgrade` restart the unit, and start it:
 
@@ -3065,7 +3087,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `telemetry.per_project` | Whether metrics name the project. `false` leaves it off every instrument | `true` | |
 | `telemetry.principals` | How a person appears on a span and on a log record exported over OTLP ([Traces](#traces), People): `pseudonym`, a stable stand-in; `name`; or `omit`, nothing. The log on stderr and the audit stream always use the stand-in, the same `p_` handle, whatever this is set to. Any other value is refused | `pseudonym` | |
 | `telemetry.audit_log` | Whether each access change in the control store's log is also written as a log line with `audit=true` ([The audit stream](#the-audit-stream)). `false` writes none; the event log is the record either way | `true` | |
-| `telemetry.principals_key` | The file that holds the key the stand-ins are made with. ariesd makes it, mode 0600, when it exports traces with stand-ins. A relative path is under the home directory of the user ariesd runs as. A file that cannot be read or made does not stop ariesd, whether the path is this default or one you set: its spans then say nothing about who, and its log and status say why ([Traces](#traces), People) | `telemetry/principals.key` | |
+| `telemetry.principals_key` | The file that holds the key the stand-ins are made with, which the journal and traces name principals and sessions by. ariesd makes it, mode 0600, at start, with telemetry on or off, in a directory it does not make: [step 5](#5-run-ariesd-under-systemd) and the installer make the default one, `/var/lib/aries/telemetry`, with its drop-in. A relative path is under the home directory of the user ariesd runs as. A file that cannot be read or made does not stop ariesd, whether the path is this default or one you set: its journal then writes `unavailable` for every principal and session, its spans say nothing about who, and its log and status say why ([Traces](#traces), People) | `telemetry/principals.key` | |
 
 - **A clock tolerance is more than zero, and has a ceiling.** Zero, a
   negative duration and a value past the range are refused at start
@@ -3822,12 +3844,13 @@ all it takes. The log says what is on:
 level=INFO msg="telemetry on" event=telemetry.on push=http://127.0.0.1:4318/v1/metrics push_interval=1m0s push_headers=0 pull=false per_project=true traces=http://127.0.0.1:4318/v1/traces logs=off trace_headers=0 sampler=parentbased_always_on principals=pseudonym service=ariesd
 ```
 
-**Until you make one directory, the traces say nothing about who.**
-Traces name people by a stand-in, made with a key that ariesd keeps
-in a file, and the guide's unit gives it nowhere to write one. ariesd
-starts and serves all the same, sends spans with no principal and no
-session on them, exactly as `telemetry: principals: omit` does, and
-says so at error level:
+**Traces name people by the stand-ins the journal uses,** made with a
+key that ariesd keeps in a file, in the directory that
+[step 5](#5-run-ariesd-under-systemd) and the installer make. On a
+server set up without that directory, ariesd starts and serves all the
+same, writes `unavailable` for every principal in its journal, sends
+spans with no principal and no session on them, exactly as
+`telemetry: principals: omit` does, and says so at error level:
 
 ```text
 level=ERROR msg="telemetry: spans say nothing about who: the key for principals' stand-ins is unavailable" event=telemetry.key_unavailable
@@ -3837,10 +3860,11 @@ level=ERROR msg=fix event=telemetry.key_unavailable fix="make its directory, own
 level=ERROR msg=fix event=telemetry.key_unavailable fix="under systemd, let ariesd write there with a drop-in: ReadWritePaths=/var/lib/aries/telemetry (docs/server.md, Traces)"
 ```
 
-To have the stand-ins, as root:
+To have the stand-ins, as root, do what step 5 does, and restart
+ariesd:
 
 ```sh
-install -d -m 0700 -o aries -g aries /var/lib/aries/telemetry
+sudo -u aries -H install -d -m 0700 /var/lib/aries/telemetry
 mkdir -p /etc/systemd/system/ariesd.service.d
 printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/system/ariesd.service.d/telemetry.conf
 systemctl daemon-reload
@@ -5383,7 +5407,7 @@ outside it.
 | `aries: … accepted no key`, for a key added with `aries admin` | sshd is not reading ariesd's keys file, or the file has no line for the key | On the server: `sshd -T -C user=aries \| grep -i authorizedkeysfile` must name `.ssh/aries_keys`; `grep -c NAME /var/lib/aries/.ssh/aries_keys` shows whether the line is there; `journalctl -u ssh` says when sshd would not read the file for its owner or mode |
 | `aries admin` warns that ariesd `could not write the keys file sshd reads`, or `aries admin status` says `THE LAST WRITE FAILED` | ariesd cannot replace its keys file. The change itself is recorded | `journalctl -u ariesd` has `the keys file is out of date` with the cause and a fix: usually the unit's `ReadWritePaths` ([Keys from the store](#keys-from-the-store), step 1), or the owner or mode of `.ssh`. ariesd tries again every 30 seconds |
 | ariesd does not start: `write the keys file …` | With `control_schema`: it cannot write its keys file | The error's `fix:` names the change; see [Keys from the store](#keys-from-the-store), step 1 |
-| The log has `telemetry: spans say nothing about who: the key for principals' stand-ins is unavailable`, or the status report says `TRACES SAY NOTHING ABOUT WHO` | ariesd exports traces, or logs, and cannot make or read the key it names people with. It serves as before; its spans and exported log records carry no principal and no session. The line with `cause=` says which: `it cannot be made: no such file or directory` (no directory), `read-only file system` (the unit's `ReadWritePaths`), `permission denied` (the directory's owner, or the AppArmor profile) | The lines with `fix=` beside it: make the directory and add the drop-in ([Send metrics to a collector on the machine](#send-metrics-to-a-collector-on-the-machine)). ariesd looks again every 30 seconds; a new drop-in needs a restart. Or set `telemetry: principals: omit` to leave people out on purpose |
+| The log has `the journal names nobody until the key for principals' stand-ins is there` or `telemetry: spans say nothing about who: the key for principals' stand-ins is unavailable`, every principal and session in the journal is `unavailable`, or the status report says `TRACES SAY NOTHING ABOUT WHO` | ariesd cannot make or read the key it names people with, most often on a server set up before [step 5](#5-run-ariesd-under-systemd) made its directory. It serves as before; its journal writes `unavailable` for every principal and session, and its spans and exported log records carry none. The line with `cause=` says which: `it cannot be made: no such file or directory` (no directory), `read-only file system` (the unit's `ReadWritePaths`), `permission denied` (the directory's owner, or the AppArmor profile) | Make the directory and add the drop-in, as step 5 does, or run the [installer](#with-the-installer) again, which does both. ariesd looks again every 30 seconds; a new drop-in needs a restart. Or, for traces alone, set `telemetry: principals: omit` to leave people out on purpose |
 | The same, with `cause="its file is mode 0644: others can read it"`, or `its file does not hold a key`; the status report says the key `CANNOT BE TRUSTED` | The key's file is there and is not safe to use: someone else may have read it, or it was cut short or changed | If someone may have read it, delete it: ariesd makes a new one within 30 seconds, and stand-ins made with the old key can no longer be resolved. If nobody can have, `chmod 600` it ([Traces](#traces), People) |
 | `aries admin principal whois` answers `this server has no key for stand-ins: …` | What follows the colon says why: the key is unavailable, as in the two rows above; or the server exports no traces, or names people by `name` or `omit`, and has no key file from before | For an unavailable key, the rows above. Nothing resolves a stand-in made under a key that is gone |
 | `the file there was not generated by ariesd` | `keys_file` names a file that holds something else, such as `authorized_keys` | Set `keys_file` to a file of its own, or move the other file away |

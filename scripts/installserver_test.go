@@ -184,13 +184,14 @@ func guideFiles(t *testing.T) map[string]string {
 	block := match(t, g, "Keys from the store's Match block", "(?s)\n   ```text\n(   Match User aries\n.*?\n)   ```\n")
 	block = regexp.MustCompile(`(?m)^   `).ReplaceAllString(block, "")
 	return map[string]string{
-		"/etc/systemd/system/ariesd.service":                 saved("/etc/systemd/system/ariesd.service", "ini"),
-		"/etc/systemd/system/ariesd.service.d/keys.conf":     printed("/etc/systemd/system/ariesd.service.d/keys.conf"),
-		"/etc/systemd/system/ariesd.service.d/apparmor.conf": printed("/etc/systemd/system/ariesd.service.d/apparmor.conf"),
-		"/etc/systemd/system/ariesd.service.d/https.conf":    printed("/etc/systemd/system/ariesd.service.d/https.conf"),
-		"/etc/systemd/system/ariesd.service.d/acme.conf":     printed("/etc/systemd/system/ariesd.service.d/acme.conf"),
-		"/etc/sudoers.d/aries":                               match(t, g, "the sudo rule", `echo '([^']*)' > /etc/sudoers\.d/aries`) + "\n",
-		"/etc/ssh/sshd_config.d/00-aries.conf":               global + block,
+		"/etc/systemd/system/ariesd.service":                  saved("/etc/systemd/system/ariesd.service", "ini"),
+		"/etc/systemd/system/ariesd.service.d/keys.conf":      printed("/etc/systemd/system/ariesd.service.d/keys.conf"),
+		"/etc/systemd/system/ariesd.service.d/apparmor.conf":  printed("/etc/systemd/system/ariesd.service.d/apparmor.conf"),
+		"/etc/systemd/system/ariesd.service.d/https.conf":     printed("/etc/systemd/system/ariesd.service.d/https.conf"),
+		"/etc/systemd/system/ariesd.service.d/acme.conf":      printed("/etc/systemd/system/ariesd.service.d/acme.conf"),
+		"/etc/systemd/system/ariesd.service.d/telemetry.conf": printed("/etc/systemd/system/ariesd.service.d/telemetry.conf"),
+		"/etc/sudoers.d/aries":                                match(t, g, "the sudo rule", `echo '([^']*)' > /etc/sudoers\.d/aries`) + "\n",
+		"/etc/ssh/sshd_config.d/00-aries.conf":                global + block,
 	}
 }
 
@@ -344,7 +345,7 @@ func TestInstallServerAndGuideCreateAriesHomeDirsAsAries(t *testing.T) {
 		t.Errorf("%s:%d runs install -d as root with -o or -g on a path in aries's home: %s\nrun it as aries (sudo -u aries -H install -d ...)", installServer, line, strings.Split(script[loc[0]:], "\n")[0])
 	}
 	guide := read(t, serverGuide)
-	for _, want := range []string{"/var/lib/aries/.ssh", "/var/lib/aries/acme"} {
+	for _, want := range []string{"/var/lib/aries/.ssh", "/var/lib/aries/acme", "/var/lib/aries/telemetry"} {
 		if !strings.Contains(guide, "sudo -u aries -H install -d -m 0700 "+want) {
 			t.Errorf("%s does not create %s as aries with `sudo -u aries -H install -d -m 0700 %s`", serverGuide, want, want)
 		}
@@ -793,6 +794,70 @@ func TestInstallServerDisableSSHMatchesGuide(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("install-server.sh --disable-ssh removes\n  %s\n%s's \"SSH on and off\" lists\n  %s\nchange both together",
 			strings.Join(got, "\n  "), serverGuide, strings.Join(want, "\n  "))
+	}
+}
+
+// standInKeyDir is the directory of the key ariesd makes principals'
+// stand-ins with, by default (telemetry: principals_key:): ariesd makes
+// the file, and never its directory.
+const standInKeyDir = "/var/lib/aries/telemetry"
+
+// TestInstallServerAndGuideMakeTheStandInKeysDirectory holds the
+// installer and the guide's setup to making the stand-in key's directory,
+// and the drop-in that lets ariesd write there, in every profile and
+// before ariesd starts. ariesd makes the key at start for its journal,
+// whatever telemetry is on; without the directory every principal in
+// the journal, the audit stream included, is `unavailable`.
+func TestInstallServerAndGuideMakeTheStandInKeysDirectory(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	// The AppArmor profile's rule names the file in that directory.
+	if !strings.Contains(read(t, "deploy/apparmor/tunables/ariesd"), "\n@{ariesd_principals_key}=@{ariesd_home}/telemetry/principals.key\n") {
+		t.Errorf("deploy/apparmor/tunables/ariesd does not put the stand-in key in %s; change the installer, the guide and this test with it", standInKeyDir)
+	}
+	const dropin = "/etc/systemd/system/ariesd.service.d/telemetry.conf"
+	for _, args := range [][]string{nil, {"--enable-ssh"}, {"--profile", "ssh-only"}, {"--profile", "private", "--tls", "proxy"}, {"--disable-ssh"}} {
+		out := plan(t, args...)
+		writes, _, _ := strings.Cut(out, "removes, where they are:")
+		lines := strings.Split(writes, "\n")
+		for _, w := range []string{"  " + standInKeyDir + "/", "  " + dropin} {
+			if !slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, w) }) {
+				t.Errorf("the plan of %q does not write %q:\n%s", args, strings.TrimSpace(w), out)
+			}
+		}
+	}
+
+	// The installer makes the directory before the drop-in names it:
+	// systemd refuses to start a unit whose ReadWritePaths is not there.
+	script := read(t, installServer)
+	mkdir := strings.Index(script, "\tensure_dir \"$home/telemetry\" aries aries 700\n")
+	put := strings.Index(script, "\tput "+dropin+" 644 root root telemetry_dropin\n")
+	switch {
+	case mkdir < 0:
+		t.Errorf("%s does not make %s: ensure_dir \"$home/telemetry\" aries aries 700", installServer, standInKeyDir)
+	case put < 0:
+		t.Errorf("%s does not write %s with telemetry_dropin", installServer, dropin)
+	case put < mkdir:
+		t.Errorf("%s writes %s before it makes %s", installServer, dropin, standInKeyDir)
+	}
+
+	// The guide's step 5 does the same, before ariesd starts.
+	step := guideSection(t, "### 5. Run ariesd under systemd")
+	order := []string{
+		"sudo -u aries -H install -d -m 0700 " + standInKeyDir + "\n",
+		"printf '[Service]\\nReadWritePaths=" + standInKeyDir + "\\n' > " + dropin + "\n",
+		"systemctl enable --now ariesd\n",
+	}
+	at := 0
+	for _, s := range order {
+		i := strings.Index(step[at:], s)
+		if i < 0 {
+			t.Errorf("%s, step 5, lacks %q where it runs these, in this order:\n  %s", serverGuide, strings.TrimSpace(s), strings.Join(order, "  "))
+			return
+		}
+		at += i + len(s)
 	}
 }
 
