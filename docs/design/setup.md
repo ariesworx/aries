@@ -1,7 +1,7 @@
 # Setting up an agent: the map, `aries doctor` and the cloud path
 
-Design, 7 December 2026, approved by the maintainer the same day
-(ar-fkmvq524, epic ar-nuv4zy53). Nothing in it is built yet; each
+Design, 7 December 2026, proposed, following the plan the maintainer
+approved the same day (ar-fkmvq524, epic ar-nuv4zy53). Nothing in it is built yet; each
 slice in [§8](#8-slices) is an issue of its own and gets an **As
 built** note here when it lands.
 
