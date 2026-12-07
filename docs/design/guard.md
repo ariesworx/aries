@@ -1042,10 +1042,14 @@ identity is the session's: …"):
   `gpg`, `commit`); and `--edit` (`-e`, the verb `edit`) whatever it
   names, since what the editor writes is not known. Its long options
   are read as git reads them, abbreviations included (`--rename-sec`,
-  `--unset-a`, `--edi`, `--glob`); an abbreviation of several is taken
-  as the one that writes the most, which git refuses anyway, and a long
+  `--unset-a`, `--edi`, `--glob`), and `--no-X` of an X that changes
+  nothing (`--no-show-names`); an abbreviation of several is taken as
+  the one that writes the most, which git refuses anyway, and a long
   option it does not know makes the command uncertain, since it could
-  write. Reads are not denied: a key alone, `--get` and its kin,
+  write. Its short options are read letter by letter in a cluster:
+  `e` edits (`git config -ze`), `l` reads, and `f` or `t` takes a value,
+  the rest of the cluster or, as its last letter, the next word (`-t
+  bool`). Reads are not denied: a key alone, `--get` and its kin,
   `--list`, the verbs `get` and `list`. An unknown word where a key or a
   value could be (`git config $KEY x`, `git config --global $KEY`,
   arguments `xargs` adds) is denied as uncertain. This rule is built in
@@ -1069,7 +1073,16 @@ identity is the session's: …"):
   `--fixup` and the like, abbreviated or not, or a cluster whose last
   letter is one, `-am`) are skipped, so that a message, written out or
   from `"$(cat <<'EOF' … )"`, is read neither as a flag nor as an
-  unknown word that could be one.
+  unknown word that could be one. A value the shell could split into
+  several words is not skipped, since its fields could hold `--author`
+  (`-m $(cat f)` where the file holds `x --author=…`, `-m
+  {y,"--author=…"}`, `-m msg*` beside a file of that name, `-m $M`,
+  `-m "$@"`): it is read as any other argument, unknown, and the
+  command is uncertain. The parser marks such a word (`Word.Split`): an
+  unquoted expansion or backquote, a glob, a brace list, and `"$@"` or
+  an array's `[@]` in double quotes. A brace list whose closing brace
+  comes after a quote (`{y,"--author=…"}`) was read as one known word,
+  and is now unknown.
 - **How `flags:` reads an argument** (`option`), for every rule with
   flags, a file's and the built-in push rules alike: a long flag
   matches as written, as `--flag=value`, and by any abbreviation of one
@@ -1081,7 +1094,12 @@ identity is the session's: …"):
   those letters (git commit's, above): `-nm MSG` holds `-n`, and in
   `-mn` the `n` is `-m`'s message. Before this, an abbreviation passed
   every `flags:` rule, and with this change's skipping of values a
-  cluster such as `-nm` passed a rule on `-n`.
+  cluster such as `-nm` passed a rule on `-n`. An option written out
+  that is itself a prefix of a rule's flag is denied as its
+  abbreviation: a rule on `git fetch --prune-tags` denies `--prune`
+  too, so a policy lists both, or the shorter alone. git commit's
+  letters whose value is optional (`-u`, `-S`) do not end a cluster, so
+  `-uno` is read as holding `-n`, a denial too many.
 - **The coarse copy** holds `git -c KEY` for each key (`Bash(git -c
   user.*)`, `Bash(git * -c user.*)`, …) and `git commit`'s flags
   (`Bash(git commit --author*)`, `Bash(git commit * --author*)`, …).
@@ -1108,16 +1126,22 @@ identity is the session's: …"):
   the author or committer a commit takes from another (`git commit -C`,
   `-c`, `--reuse-message`) and `-S` (ar-gthsd7hs); git's other
   commands that sign (`git tag -s`, `git merge -S`, `git commit-tree
-  -S`); and what was set before the session. Some forms are denied
-  that change nothing, also left to ar-gthsd7hs: `git config -t bool
-  commit.gpgsign` (a read, whose `-t` is not known to take a value),
-  `declare -p GIT_COMMITTER_NAME`, `export -n`, `printf -- -v`, and a
-  pathspec `--author` after `--`.
+  -S`); configuration keys that run a program, which could run any of
+  the above where the guard does not see it (`git -c
+  core.editor='git config user.name x #' commit --amend`; also
+  `sequence.editor`, `core.pager` and `pager.*`, `core.sshCommand`,
+  `core.hooksPath`, `core.fsmonitor`, `diff.external`, `*.textconv`,
+  `filter.*` and `credential.helper`); and what was set before the
+  session. Some forms are denied that change nothing, also left to
+  ar-gthsd7hs: `declare -p GIT_COMMITTER_NAME`, `export -n`, `printf
+  -- -v`, and a pathspec `--author` after `--`, which is not taken as
+  the end of the options.
 - **Tests.** `TestDecideDeniesIdentityOverride` holds each spelling,
   bare, through wrappers and in compound commands, with the built-in
   rules alone and with the starting file; `TestDecideIdentityUnsure`
   the unknown words; `TestDecideIdentityAllows` the reads, other keys
   and messages that only mention an override; `TestDecideFlagSpellings`
   the clusters and abbreviations of a file's rule and of the push
-  rules; and `TestCoarseIdentity` the copy, matched as Claude Code
-  matches a deny rule.
+  rules; `TestParseSplit` which words the parser marks as splitting;
+  and `TestCoarseIdentity` the copy, matched as Claude Code matches a
+  deny rule.

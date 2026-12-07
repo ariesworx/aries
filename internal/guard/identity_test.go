@@ -136,6 +136,9 @@ func TestDecideDeniesIdentityOverride(t *testing.T) {
 		{"git config --un user.email", "both"},
 		{"git config --repl user.name x", "both"},
 		{"GIT_EDITOR=true git config --edi", "both"},
+		{"git config -ze", "both"},
+		{"git config -e", "both"},
+		{"git config -ze --global", "both"},
 		{"git config --glob --unset user.name", "both"},
 
 		// An alias can carry any of it: a committer variable, --author.
@@ -246,6 +249,20 @@ func TestDecideIdentityUnsure(t *testing.T) {
 		"git -c $KV commit -m z",
 		"git commit -m z $ARGS",
 		"git config --frobnicate core.pager",
+
+		// A value the shell could split is not skipped as one word: its
+		// fields could hold --author (the second review of PR 419).
+		"git commit --allow-empty -m $(cat ../f)",
+		"git commit --allow-empty -m {y,\"--author=Eve <e@example.com>\"}",
+		"git commit -m msg*",
+		"git commit -m $M",
+		"git commit -m $*",
+		"git commit -m $@",
+		"git commit -m \"$@\"",
+		"git commit -m `cat f`",
+		"git commit -F $(cat f)",
+		"git commit --mes $(cat f)",
+		"git commit -am $(cat f)",
 	} {
 		for _, p := range []*Policy{BuiltinPolicy(), file} {
 			v := p.Decide(bash(top, cmd), Headless)
@@ -282,6 +299,15 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"git config --global --get-al user.name", true},
 		{"git config --show-o --list", true},
 		{"git config --null --name-only --list", true},
+		{"git config -zl", true},
+		{"git config -z --get user.name", true},
+		{"git config -t bool commit.gpgsign", true},
+		{"git config -f x.cfg -l", true},
+		{"git config -zf x.cfg --get user.name", true},
+		{"git config --bool-or-str core.x", true},
+		{"git config --show-names --get-regexp '^core'", true},
+		{"git config --no-show-names --get-regexp '^core'", true},
+		{"git config --no-show-origin --list", true},
 		{"git commit --all -m z", true},
 		{"git commit --no-verify -m z", true},
 		{"git commit --mess \"$(cat msg.txt)\"", true},

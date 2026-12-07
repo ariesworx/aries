@@ -774,7 +774,9 @@ func flagsMatch(r Rule, rest []Word, tail bool) match {
 		if hit {
 			return matched
 		}
-		if next {
+		// A value the shell could split is not one word: its fields
+		// could hold a flag, so it is read as any other argument.
+		if next && i+1 < len(rest) && !rest[i+1].Split {
 			i++
 		}
 	}
@@ -907,9 +909,9 @@ var (
 	configWrites = []string{"--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section"}
 	configEdits  = []string{"-e", "--edit"}
 	configValues = []string{"-f", "--file", "--blob", "--default", "--comment", "--type", "--value", "--url"}
-	configFlags  = []string{"--global", "--system", "--local", "--worktree", "--bool", "--int", "--bool-or-int", "--path",
-		"--expiry-date", "--no-type", "-z", "--null", "--name-only", "--show-origin", "--show-scope", "--includes",
-		"--no-includes", "--fixed-value", "--all", "--regexp", "--append"}
+	configFlags  = []string{"--global", "--system", "--local", "--worktree", "--bool", "--int", "--bool-or-int",
+		"--bool-or-str", "--path", "--expiry-date", "--no-type", "-z", "--null", "--name-only", "--show-names",
+		"--show-origin", "--show-scope", "--includes", "--no-includes", "--fixed-value", "--all", "--regexp", "--append"}
 	configVerbs = map[string]string{"get": "read", "list": "read", "set": "write", "unset": "write", "rename-section": "section", "remove-section": "section", "edit": "edit"}
 )
 
@@ -944,7 +946,33 @@ func configOption(t string) string {
 	if k := kind(func(o string) bool { return o == name }); k != "" {
 		return k
 	}
-	return kind(func(o string) bool { return abbreviates(name, o) })
+	if k := kind(func(o string) bool { return abbreviates(name, o) }); k != "" {
+		return k
+	}
+	// --no-X, of an X that changes nothing (--no-show-names).
+	if x, ok := strings.CutPrefix(name, "--no-"); ok && x != "" && configOption("--"+x) == "flag" {
+		return "flag"
+	}
+	return ""
+}
+
+// configShort reads a cluster of git config's short options (-ze, -zl,
+// -zf FILE): e edits, l reads, and f or t takes a value, the rest of
+// the cluster or, as its last letter, the next word. It returns what
+// configOption would, the most writing first, and next when the next
+// word is a value.
+func configShort(t string) (kind string, next bool) {
+	for j := 1; j < len(t); j++ {
+		switch t[j] {
+		case 'e':
+			return "edit", false
+		case 'l':
+			kind = "read"
+		case 'f', 't':
+			return kind, j == len(t)-1
+		}
+	}
+	return kind, false
 }
 
 // configWriteMatch reports whether git config's arguments, rest, write a
@@ -986,7 +1014,17 @@ func configWriteMatch(r Rule, rest []Word, tail bool) match {
 			keys = append(keys, a)
 			continue
 		}
-		switch configOption(t) {
+		kind := configOption(t)
+		if !strings.HasPrefix(t, "--") {
+			var next bool
+			kind, next = configShort(t)
+			if next {
+				kind = "value"
+			} else if kind == "" {
+				kind = "flag"
+			}
+		}
+		switch kind {
 		case "edit":
 			return matched
 		case "section":

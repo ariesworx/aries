@@ -18,6 +18,10 @@ const (
 type Word struct {
 	Text  string
 	Known bool
+	// Split says the shell could make several words of it, or none: an
+	// unquoted expansion, a backquote, a glob or a brace list, or "$@"
+	// or an array's [@] in double quotes. Only an unknown word splits.
+	Split bool
 }
 
 // Assign is a NAME=value in front of a command, or a command of its own.
@@ -558,7 +562,7 @@ func isDup(s string) bool {
 // which a reserved word must be.
 func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	var b strings.Builder
-	known, plain := true, true
+	known, plain, split := true, true, false
 	start := p.pos
 	if p.pos < len(p.src) && p.src[p.pos] == '~' {
 		known = false
@@ -595,9 +599,8 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		case '"':
 			plain = false
 			p.pos++
-			if !p.doubleQuoted(depth, &b) {
-				known = false
-			}
+			k, s := p.doubleQuoted(depth, &b)
+			known, split = known && k, split || s
 		case '$':
 			plain = false
 			switch {
@@ -607,31 +610,30 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 				}
 			case p.peek("$\""):
 				p.pos += 2
-				if !p.doubleQuoted(depth, &b) {
-					known = false
-				}
+				k, s := p.doubleQuoted(depth, &b)
+				known, split = known && k, split || s
 			default:
 				if p.dollar(depth, &b) {
-					known = false
+					known, split = false, true
 				}
 			}
 		case '`':
 			plain = false
-			known = false
+			known, split = false, true
 			p.backquote(depth)
 		case '*', '?':
-			known = false
+			known, split = false, true
 			b.WriteByte(c)
 			p.pos++
 		case '[':
 			if strings.ContainsRune(p.rest(), ']') {
-				known = false
+				known, split = false, true
 			}
 			b.WriteByte(c)
 			p.pos++
 		case '{':
-			if rest := p.rest(); strings.ContainsRune(rest, '}') && (p.pos != start || rest != "{}") {
-				known = false
+			if p.braceCloses() && (p.pos != start || p.rest() != "{}") {
+				known, split = false, true
 			}
 			b.WriteByte(c)
 			p.pos++
@@ -647,7 +649,34 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		p.fail("an empty word")
 		return Word{}, false, false
 	}
-	return Word{Text: b.String(), Known: known}, plain, true
+	return Word{Text: b.String(), Known: known, Split: split && !known}, plain, true
+}
+
+// braceCloses reports whether the `{` at the parser's position has an
+// unquoted `}` after it in the same word, past any quotes between
+// ({y,"--x"}), which makes it a brace expansion the shell could split.
+func (p *parser) braceCloses() bool {
+	for i := p.pos + 1; i < len(p.src) && !isMeta(p.src[i]); i++ {
+		switch p.src[i] {
+		case '}':
+			return true
+		case '\\':
+			i++
+		case '\'':
+			end := strings.IndexByte(p.src[i+1:], '\'')
+			if end < 0 {
+				return false
+			}
+			i += end + 1
+		case '"':
+			for i++; i < len(p.src) && p.src[i] != '"'; i++ {
+				if p.src[i] == '\\' {
+					i++
+				}
+			}
+		}
+	}
+	return false
 }
 
 // rest is the unquoted remainder of the word at the parser's position,
@@ -661,15 +690,16 @@ func (p *parser) rest() string {
 }
 
 // doubleQuoted reads the inside of "…" after its opening quote into b,
-// and reports whether its text is known.
-func (p *parser) doubleQuoted(depth int, b *strings.Builder) bool {
-	known := true
+// and reports whether its text is known, and whether it could be split
+// all the same: "$@", and an expansion ${…} naming @ ("${a[@]}").
+func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split bool) {
+	known = true
 	for p.pos < len(p.src) && !p.failed() {
 		c := p.src[p.pos]
 		switch c {
 		case '"':
 			p.pos++
-			return known
+			return known, split
 		case '\\':
 			if p.pos+1 < len(p.src) && strings.IndexByte("$`\"\\\n", p.src[p.pos+1]) >= 0 {
 				if p.src[p.pos+1] != '\n' {
@@ -681,8 +711,12 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) bool {
 			b.WriteByte('\\')
 			p.pos++
 		case '$':
+			start := p.pos
 			if p.dollar(depth, b) {
 				known = false
+				if span := p.src[start:p.pos]; span == "$@" || strings.HasPrefix(span, "${") && strings.Contains(span, "@") {
+					split = true
+				}
 			}
 		case '`':
 			known = false
@@ -695,7 +729,7 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) bool {
 		}
 	}
 	p.fail("a double quote is not closed")
-	return false
+	return false, false
 }
 
 // dollar reads what follows a `$`. It reports whether it was an

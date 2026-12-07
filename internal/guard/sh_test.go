@@ -45,6 +45,58 @@ func show(s Script) []string {
 	return out
 }
 
+// A word the shell could split into several, or expand into names of
+// files, is unknown and says so (Split): an unquoted expansion, a
+// backquote, a glob, a brace list (its closing brace after a quote
+// included), and "$@" or an array's [@] in double quotes. A quoted
+// expansion is unknown but one word.
+func TestParseSplit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		word         string
+		known, split bool
+	}{
+		{"msg", true, false},
+		{"'a b'", true, false},
+		{`"a b"`, true, false},
+		{"$M", false, true},
+		{"${M}", false, true},
+		{"$*", false, true},
+		{"$@", false, true},
+		{"$(cat f)", false, true},
+		{"`cat f`", false, true},
+		{"x$(cat f)", false, true},
+		{"msg*", false, true},
+		{"m?g", false, true},
+		{"[ab]", false, true},
+		{"{a,b}", false, true},
+		{`{y,"--author=Eve <e@example.com>"}`, false, true},
+		{`{y,'--author=x'}`, false, true},
+		{`x{a,b}`, false, true},
+		{`"$M"`, false, false},
+		{`"$(cat f)"`, false, false},
+		{`"x$(cat <<'EOF'` + "\nmsg\nEOF\n)\"", false, false},
+		{`"$@"`, false, true},
+		{`"${a[@]}"`, false, true},
+		{`"x$@y"`, false, true},
+		{"$'a b'", true, false},
+		{"{}", true, false},
+		{`"{a,b}"`, true, false},
+		{`a"}"`, true, false},
+	} {
+		// A substitution's own command comes before the one holding it.
+		s := Parse("x " + tc.word)
+		if s.Unreadable != "" || len(s.Commands) == 0 || len(s.Commands[len(s.Commands)-1].Words) != 2 {
+			t.Errorf("%s: %+v", tc.word, s)
+			continue
+		}
+		w := s.Commands[len(s.Commands)-1].Words[1]
+		if w.Known != tc.known || w.Split != tc.split {
+			t.Errorf("%s: known %v, split %v; want %v, %v", tc.word, w.Known, w.Split, tc.known, tc.split)
+		}
+	}
+}
+
 func TestParse(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
