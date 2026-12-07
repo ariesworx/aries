@@ -24,7 +24,7 @@ the code (a test in `scripts/` holds it there).
 
 <!-- aries:begin -->
 ## Issue tracking: aries
-Track work with the `aries` MCP tools; never shell out to `aries` for it.
+Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity.
 Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.
 <!-- aries:end -->
 

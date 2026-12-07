@@ -39,6 +39,10 @@ func TestAwayHoldsPastTheLease(t *testing.T) {
 	}
 }
 
+// readyHint is what `aries ready` adds on stderr in an agent's session
+// (ar-rzedonot).
+const readyHint = "hint: the aries MCP tool `ready` does this with no permission prompt and typed results; use it, not this command\n"
+
 // lateWorld is a world in which alice's agent holds an issue and
 // finishes it with the server away, until its lease has lapsed; the
 // server is back when it returns.
@@ -73,7 +77,9 @@ func lateWorld(t *testing.T, args map[string]any) (w *world, clk *clock, alice, 
 func TestLateFinishNobodyTookIt(t *testing.T) {
 	t.Parallel()
 	_, _, alice, bob, _, id := lateWorld(t, map[string]any{"reason": "done offline", "handoff": "all of it"})
-	if r := alice.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: delivered 1\n" {
+	// alice's commands run in an agent's session, so each says which MCP
+	// tool does the same.
+	if r := alice.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: delivered 1\n"+readyHint {
 		t.Fatalf("the first command with the server back = exit %d, stderr %q; want the finish delivered", r.code, r.stderr)
 	}
 	s := decode[proto.ShowResult](t, bob.ok("show", id, "--json"))
@@ -96,7 +102,7 @@ func TestLateFinishTakenByAnother(t *testing.T) {
 		"discovered": []any{map[string]any{"title": "Found offline"}}})
 	bob.ok("start", id)
 
-	const kept = "aries: outbox: delivered 1 (1 kept as a comment, as the issue moved on while it waited: `aries inbox` says why)\n"
+	const kept = "aries: outbox: delivered 1 (1 kept as a comment, as the issue moved on while it waited: `aries inbox` says why)\n" + readyHint
 	if r := alice.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != kept {
 		t.Fatalf("the first command with the server back = exit %d, stderr %q; want %q", r.code, r.stderr, kept)
 	}

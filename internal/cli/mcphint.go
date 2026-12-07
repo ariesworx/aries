@@ -1,0 +1,31 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/mcpserver"
+)
+
+// mcpHint tells an agent that runs an aries command in a shell which MCP
+// tool does the same, in one line on stderr: the tool needs no permission
+// prompt and answers in typed results, and the command prompts the person
+// each time. It is for a harness's session (the variables client.SessionFromEnv
+// and client.HarnessFromEnv read) with no terminal at hand, for a command
+// the MCP has a tool for (mcpserver.ToolForCommand), and never with
+// --json, whose stdout is one document and whose stderr is quiet, nor in
+// a hook, whose output the harness reads. Run calls it only for a command
+// that succeeded: a refusal's fix stays the last thing an agent reads.
+func (r *runner) mcpHint(c *command) {
+	if r.json || r.hook || r.helping || r.env.Terminal() {
+		return
+	}
+	if client.SessionFromEnv(r.env.Getenv) == "" && client.HarnessFromEnv(r.env.Getenv) == "" {
+		return
+	}
+	tool := mcpserver.ToolForCommand(c.name)
+	if tool == "" {
+		return
+	}
+	_, _ = fmt.Fprintf(r.env.Stderr, "hint: the aries MCP tool `%s` does this with no permission prompt and typed results; use it, not this command\n", tool)
+}

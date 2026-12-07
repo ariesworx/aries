@@ -63,6 +63,10 @@ type Prime struct {
 	// its rev, and what each type gets at create. Aries's own words: type
 	// and check names and counts, none of the document's text.
 	Workflow string `json:"workflow,omitempty"`
+	// Use says to work with the MCP tools, not the command, and why. It is
+	// a constant line (primeUse), never kept in the cache and never cut by
+	// fit.
+	Use string `json:"use,omitempty"`
 
 	// cached: this prime is this machine's copy, shown while the server
 	// cannot be reached ([CachedPrime]); its first notice says so.
@@ -107,7 +111,7 @@ func KeepPrime(cache *offline.Cache, p *Prime) error {
 		return nil
 	}
 	kept := *p
-	kept.Notices, kept.Untrusted = nil, ""
+	kept.Notices, kept.Untrusted, kept.Use = nil, "", ""
 	return cache.Put(offline.PrimeKey, kept)
 }
 
@@ -127,7 +131,7 @@ func CachedPrime(cache *offline.Cache, session string, now time.Time, notices ..
 		return nil, time.Time{}, false
 	}
 	p.Session = cmp.Or(session, p.Session)
-	p.Ready, p.cached = []proto.Summary{}, true
+	p.Ready, p.cached, p.Use = []proto.Summary{}, true, primeUse
 	if p.Working == nil {
 		p.Working = []proto.Summary{}
 	}
@@ -162,7 +166,7 @@ const (
 // one line that says what waits in this machine's outbox, or was
 // refused from it (offline.Client.Notice), when anything does.
 func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...string) (*Prime, error) {
-	p := &Prime{Project: c.Project(), You: c.Principal(), Session: c.Session(),
+	p := &Prime{Project: c.Project(), You: c.Principal(), Session: c.Session(), Use: primeUse,
 		Working: []proto.Summary{}, Ready: []proto.Summary{}, Notices: append(c.Notices(clientVersion), notices...)}
 	if k, ok := c.(interface{ Key() client.KeyInfo }); ok {
 		if key := k.Key(); key.Fingerprint != "" {
@@ -330,6 +334,9 @@ func (p *Prime) Text() string {
 	}
 	if p.More {
 		b.WriteString("(more not shown: use list, ready and recall)\n")
+	}
+	if p.Use != "" {
+		fmt.Fprintf(&b, "tools: %s\n", esc(p.Use))
 	}
 	if p.cached {
 		b.WriteString("next: carry on with the work in progress; nothing can be started until the server answers, and finish, handoff and comment are kept until then\n")
