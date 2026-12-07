@@ -152,8 +152,8 @@ answers in text. Aries says so where the agent acts, in three places:
   tool for. It is printed only when the process has a harness's session
   or name (`ARIES_SESSION`, `CLAUDE_CODE_SESSION_ID`, `ARIES_HARNESS`,
   `CLAUDECODE=1` or `GEMINI_CLI=1`) and stdout and stdin are not both a
-  terminal, never with `--json`, whose output stays one document, and
-  never in a hook. A command with no tool (`admin`, `setup`, `login`,
+  terminal, never with `--json`, whose output stays one document, never with
+  `--force`, which the tools cannot do, and never in a hook. A command with no tool (`admin`, `setup`, `login`,
   `lock`, `guard` and the rest) prints none.
 
 The guard does not deny these commands: a person's own scripts and a

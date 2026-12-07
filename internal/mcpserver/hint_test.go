@@ -2,10 +2,13 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -84,5 +87,36 @@ func TestToolForCommand(t *testing.T) {
 		if got := ToolForCommand(cmd); got != "" {
 			t.Errorf("ToolForCommand(%q) = %q, want none", cmd, got)
 		}
+	}
+}
+
+// The cache keeps prime without the line, and the cached prime says it
+// afresh, once: a copy kept before the line existed, or by another
+// version, never carries stale words.
+func TestCachedPrimeCarriesTheToolsLine(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 13, 14, 2, 0, 0, time.UTC)
+	cache := offline.Open(dir, "SHA256:hostkey", "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f", offline.Options{Now: func() time.Time { return now }}).Cache("alice")
+	live := &Prime{Project: "demo", You: "alice", Session: "old", Use: primeUse, Working: []proto.Summary{{ID: "ar-a1b2", Title: "Held work", Status: "in_progress"}}}
+	if err := KeepPrime(cache, live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Use != primeUse {
+		t.Errorf("KeepPrime changed the caller's prime: use = %q", live.Use)
+	}
+	var kept Prime
+	if _, ok := cache.Get(offline.PrimeKey, &kept); !ok || kept.Use != "" {
+		t.Errorf("the kept copy = %+v (found %v), want it without the use line", kept, ok)
+	}
+	p, _, ok := CachedPrime(cache, "s-1", now.Add(time.Hour))
+	if !ok {
+		t.Fatal("no cached prime")
+	}
+	if txt := p.Text(); strings.Count(txt, "tools: "+primeUse) != 1 || p.Use != primeUse {
+		t.Errorf("cached prime (use %q) text:\n%s\nwant the tools line once", p.Use, txt)
 	}
 }

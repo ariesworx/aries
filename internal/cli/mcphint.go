@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/mcpserver"
@@ -15,9 +16,11 @@ import (
 // the MCP has a tool for (mcpserver.ToolForCommand), and never with
 // --json, whose stdout is one document and whose stderr is quiet, nor in
 // a hook, whose output the harness reads. Run calls it only for a command
-// that succeeded: a refusal's fix stays the last thing an agent reads.
-func (r *runner) mcpHint(c *command) {
-	if r.json || r.hook || r.helping || r.env.Terminal() {
+// that succeeded, so a refusal's fix stays the last thing an agent reads,
+// and it is silent when the command was given --force, an admin's or a
+// person's act that the MCP tool cannot make (`close --force`).
+func (r *runner) mcpHint(c *command, args []string) {
+	if slices.Contains(args, "--force") || r.json || r.hook || r.helping || r.env.Terminal() {
 		return
 	}
 	if client.SessionFromEnv(r.env.Getenv) == "" && client.HarnessFromEnv(r.env.Getenv) == "" {

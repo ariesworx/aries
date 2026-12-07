@@ -367,7 +367,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		_ = r.conn.Close()
 	}
 	if err == nil {
-		r.mcpHint(c)
+		r.mcpHint(c, args[1:])
 	}
 	if err != nil {
 		if ee, ok := errors.AsType[exitError](err); ok {

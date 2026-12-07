@@ -90,3 +90,23 @@ func TestMCPHintNotAfterAFailure(t *testing.T) {
 		t.Errorf("aries show of an issue never read = exit %d, %q; want a failure and no hint", code, errb)
 	}
 }
+
+// --force is a person's or an admin's act the MCP tools cannot make
+// (close --force, start --force), so a command given it gets no hint,
+// where the same command without it does.
+func TestMCPHintSilentWithForce(t *testing.T) {
+	t.Parallel()
+	c := lookup("close")
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{{[]string{"ar-a1b2"}, true}, {[]string{"ar-a1b2", "--force"}, false}} {
+		var errb bytes.Buffer
+		r := &runner{env: Env{Stderr: &errb, Terminal: func() bool { return false },
+			Getenv: func(k string) string { return map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}[k] }}}
+		r.mcpHint(c, tc.args)
+		if got := strings.Contains(errb.String(), "hint: the aries MCP tool `close`"); got != tc.want {
+			t.Errorf("close %v: hint = %v (%q), want %v", tc.args, got, errb.String(), tc.want)
+		}
+	}
+}
