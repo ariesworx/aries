@@ -140,14 +140,16 @@ loaded, `doctor` exits 1 and still says the CLI works.
 
 ```json
 {"doctor": 1, "usable": true, "steps": [
-  {"step": "config", "status": "fail", "found": "…", "fix": "…", "who": "agent", "then": "retry"}
+  {"step": "config", "status": "fail", "found": "…", "fixes": [
+    {"fix": "…", "who": "agent", "then": "retry"},
+    {"fix": "…", "who": "person", "then": "restart"}]}
 ]}
 ```
 
-`status` is lowercase (`ok`, `fail`, `warn`, `skip`, `note`); `fix`,
-`who` and `then` are absent when there is none; `found` is capped at
-about 200 characters, keeping paths whole. With two fixes, `fixes`
-holds an array of `{fix, who, then}` in place of the three. Step names
+`status` is lowercase (`ok`, `fail`, `warn`, `skip`, `note`); `fixes`
+is always an array of `{fix, who, then}`, the agent's first, and is
+absent when there is none; `found` is capped at about 200 characters,
+keeping paths whole. Step names
 are recorded in `testdata/names.golden` and held by a test, as
 `TestNamesKept` holds the telemetry's, since slice 5's docs table and
 agents' scripts key on them.
@@ -176,7 +178,7 @@ failure, and the steps after it print `skip` with what they need.
 | `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` | a transport the file does not name | the loader's fix (person, retry) |
 | `reach` | DNS, TCP and TLS (with `server.ca`) each on its own; over SSH the pinned host key. `aries` dials directly: with `HTTPS_PROXY` set and the direct dial failing, it says that `aries` does not use the proxy | each layer as its own message | the layer's fix: the host in `.aries.yaml`, the network's allow list, a direct route or a bridge to the server (person, stop) |
 | `sign-in-methods` | over HTTPS, `/.well-known/aries`: the transports, the `auth` methods (`key` always) and the login providers and workload providers the server offers, against what this client would present | a sign-in kept here for a provider the server no longer offers | `aries login` (person, retry) |
-| `credential` | what would be presented, in the order `aries` uses ([cli.md](../cli.md#your-key-is-your-identity)): over HTTPS only, a sign-in kept here (provider, id, its end); then `ARIES_PRIVATE_KEY` ([§5](#5-a-key-in-the-environment)), `ARIES_KEY_FILE`, `key:`, the default identities, ssh-agent; each file skipped and why; printed as `from ARIES_PRIVATE_KEY (SHA256:…)`, a fingerprint or a sign-in id and nothing else of a key | no credential here; `ARIES_KEY_FILE` (or `key:`) names PATH, which does not exist yet; a key file others can read (Unix); a sign-in that has ended; `ARIES_PRIVATE_KEY` and `ARIES_KEY_FILE` both set. `ARIES_KEY` set is a `note`: never read, use `ARIES_PRIVATE_KEY` | create the file before `aries` runs (the setup script or wrapper that writes it), or set `ARIES_PRIVATE_KEY`; `aries login`; `chmod 600 PATH`; unset one of the two. All (person, stop): an agent never sets, unsets or edits a key, a key file, a key variable or `key:` |
+| `credential` | what would be presented, in the order `aries` uses ([cli.md](../cli.md#your-key-is-your-identity)): over HTTPS only, a sign-in kept here (provider, id, its end); then `ARIES_PRIVATE_KEY` ([§5](#5-a-key-in-the-environment)), `ARIES_KEY_FILE`, `key:`, the default identities, ssh-agent; each file skipped and why; printed as `from ARIES_PRIVATE_KEY (SHA256:…)`, a fingerprint or a sign-in id and nothing else of a key | no credential here; `ARIES_KEY_FILE` (or `key:`) names PATH, which does not exist yet; a key file others can read (Unix); a sign-in that has ended; `ARIES_PRIVATE_KEY` and `ARIES_KEY_FILE` both set. `ARIES_KEY` set is a `note`: never read; the person sets `ARIES_PRIVATE_KEY` instead | create the file before `aries` runs (the setup script or wrapper that writes it), or set `ARIES_PRIVATE_KEY`; `aries login`; `chmod 600 PATH`; unset one of the two. All (person, stop): an agent never sets, unsets or edits a key, a key file, a key variable or `key:` |
 | `access` | the handshake: the principal, the project, membership, and the protocol, which only the handshake decides | the server's refusal, quoted, with its own fix | the server's fix (person or admin, stop): "ask a project admin to add PRINCIPAL"; `aries upgrade` for a version refusal (person, restart) |
 | `clock` | the server's time against this machine's: the HTTPS `Date` header, or `who`'s `now` over SSH | skew over a minute (warn), over five (fail) | correct the machine's clock (person, retry) |
 
@@ -197,7 +199,7 @@ files when the directory has them and says which harness it assumed.
 | `approval` | the harness's record that the project's server is approved or trusted, where it keeps one | a record that says not approved (warn); no record is a `note` | approve it when the harness asks; Cursor: turn it on in its settings (person, restart) |
 | `hook` | the SessionStart hook in a file this harness reads from the start directory | none in scope (warn) | as for `mcp` (person, restart) |
 | `loaded` | whether this session's tools loaded cannot be read from outside the agent; `doctor` says how to tell | always a `note` | the agent looks for tools named `mcp__aries__*` (`mcp__aries-NAME__*` for a desktop entry) |
-| `guard` | `.aries/guard.yaml` on `origin`'s default branch; this session's copy of it; and, for each need of an agent's workflow in [§3.4](#34-the-known-refusals), whether some command that meets it runs: a deny's own suggested commands are checked against the other refusals there | no copy for this session (warn); a need with no allowed way in this session (warn), naming the deny and why its suggestion cannot run, e.g. `no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses gh api, and its fix (gh pr checks) needs GraphQL, which this session refuses` | fetch `origin` and start a new session (agent, restart); change the policy by pull request, or have the coordinator read CI (person, stop for that need) |
+| `guard` | `.aries/guard.yaml` on `origin`'s default branch; this session's copy of it; and, for each need of an agent's workflow in [§3.4](#34-the-known-refusals), whether some command that meets it runs: a deny's own suggested commands are checked against the other refusals there | no copy for this session (warn); a need with no allowed way in this session (warn), naming the deny and why its suggestion cannot run, e.g. `no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses gh api, and its fix (gh pr checks) needs GraphQL, which this session refuses` | fetch `origin` (agent, retry), then the person starts a new session (person, restart); change the policy by pull request, or have the coordinator read CI (person, stop for that need) |
 | `permissions` | Claude Code's `permissions.deny` and `allow` rules that match the same commands; that the classifier may still refuse | a deny rule (warn); the classifier is a `note`, never checked | the rule's file (person, stop for that need) |
 | `git` | an author from `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, or `user.*`, said to be set, never printed; and no committer override where the harness signs commits as their committer (Claude Code in the cloud), which leaves a signature that matches no one ([agents.md](../agents.md#agents-in-claude-code-cloud-sessions)) | no author (warn); a committer override there (warn) | set the author in the environment; unset the committer (person, restart) |
 | `gh` | `gh` on `PATH`, and `gh auth status`'s exit status, which also covers no token; never its output. Where running it meets the harness's permission check, `skip` with that reason | absent or signed out (warn) | install `gh`, or `gh auth login`; in a cloud session, the harness's GitHub connection (person, restart) |
@@ -226,9 +228,11 @@ permission classifier or a permissions rule is final for that command
 in this session. The agent does not rephrase, wrap, split or re-route
 the command (another program, `env`, `curl`) to get past it; it tells
 the user what was blocked and carries on with the rest of its work.
-This goes in the docs (slice 5) and in the guard's deny text, whose
-"other commands, Bash included, still run" reads today as an
-invitation to try another command for the same effect.
+This goes in the docs (slice 5) and in the guard's deny text (slice
+3), whose "other commands, Bash included, still run" reads today as an
+invitation to try another command for the same effect; it becomes
+"this command is refused for this session: do not try another way to
+the same effect; tell the user and carry on".
 
 ### 3.5 As an agent meets it
 
@@ -534,7 +538,7 @@ maintainer on 7 December.
 |---|---|---|---|
 | 1 | ar-fkmvq524 | this note | `go test ./scripts/` |
 | 2 | ar-3nzpitph | `aries doctor`: §3, with `who` and `then`, the result line and `usable`, the versioned JSON and its step names held, `--step` and `--setup`, the missing key file, the guard's needs with no allowed way | each step's cases; the connect steps end to end; every failing step has a fix, a `who` and a `then`; with a harness, no person's or admin's fix printed without "stop and tell the user"; no output carries a key, a token or a variable's value; the full text within its token figure; `testdata/names.golden` |
-| 3 | ar-duwvb3no | §4: the hook's failing note, silence only where aries is not wanted, the fallback in `prime` and the instruction block, `aries help agent`, the reworded `hint:`, `errors.go`'s source, cause and `auth` line, and `prime`'s `next:` from the workflow | the hook's output per case; the token figures (40, 80); `help agent` equal to the tools' set; `next:` per workflow |
+| 3 | ar-duwvb3no | §4: the hook's failing note, silence only where aries is not wanted, the fallback in `prime` and the instruction block, `aries help agent`, the reworded `hint:`, `errors.go`'s source, cause and `auth` line, `prime`'s `next:` from the workflow, and the guard's deny text (§3.4) no longer inviting another command for the same effect | the hook's output per case; the token figures (40, 80); `help agent` equal to the tools' set; `next:` per workflow; the guard's deny text |
 | 4 | ar-a5ytllsd | `ARIES_PRIVATE_KEY` (§5), its refusals all the person's; `setup --global --dir` with the guard (§6); the shared-environment warning (§6.1) | key forms and refusals; the variable never printed, logged or in argv; setup's files under a temporary home, with `--check` and `--remove`; `prime` once in the checkout |
 | 5 | ar-33zmcm2n | `docs/setup.md`, by environment, from §3.5's table, with every `doctor` failure, its fix, who and then; personal and shared cloud environments (§6.1); why `aries` does not use the session's proxy and what to set up instead; what an agent does with a refusal (§3.4); the no-tools fallback and its commands in `AGENTS.md` and `docs/agents.md` | a test in `scripts/` holds the page's table to `doctor`'s steps |
 
