@@ -407,7 +407,10 @@ guard's deny text of §3.4 are built as above, but for these:
   after `safetext.Line`, cut to 4,096 bytes (the longest path), for
   every verb `fmt` has. In a command a fix names it is one POSIX shell
   word, in single quotes with `'` written `'\''`, in which a shell
-  expands nothing (`Outside.Shell`); a value that holds a character
+  expands nothing (`Outside.Shell`): a word for sh, bash and zsh. fish
+  reads a backslash within single quotes as an escape, so there a value
+  holding one may name something else; a backslash is not refused,
+  since Windows paths hold them. A value that holds a character
   that does not print, or is longer than that, is never put in an
   agent's command, whose fix is then left out, and a person's command
   shows it quoted and says it does not run as printed
@@ -423,16 +426,24 @@ guard's deny text of §3.4 are built as above, but for these:
   the names the server gives (`/.well-known/aries`'s, the principal,
   the session, a sign-in's provider and id), a harness named by
   `ARIES_HARNESS` that `aries` does not know, `origin`'s default
-  branch, and a guard policy's and a permissions rule's words. The
-  client's refusals (`internal/client`: key files, the config file, a
-  sign-in's files, `/.well-known/aries`) are built the same way, so the
-  hook's note, `doctor`'s text and JSON and the MCP server's errors
-  carry them quoted. `server.url`'s host must be a host name or an
-  address, as `server.host` must. A test plants two payloads, one that
-  does not print and one that does (`internal/safetext/quotetest`), at
-  each of these and holds every step, the notes, `prime --hook` and the
-  MCP server's errors to naming them only within quotes, and every
-  agent's fix to no shell metacharacter outside them. A quoted string is
+  branch, and a guard policy's and a permissions rule's words, YAML's
+  text on one among them (a verbatim tag's %-escapes decode to any
+  text). The client's refusals (`internal/client`: key files, the config
+  file, `server.ca`'s file and its PEM block types, a sign-in's files,
+  `/.well-known/aries`, a workload platform's status line, the refusal a
+  sign-in's address carries) are built the same way, so the hook's
+  note, `doctor`'s text and JSON, the CLI's text and `--json` and the MCP
+  server's errors carry them quoted. `server.url`'s host must be a host
+  name or an address, as `server.host` must. A test plants three
+  payloads, one that does not print, one that does and one with no
+  quote in it (`internal/safetext/quotetest`), at each of these and
+  holds every step, the notes, `prime --hook` and the MCP server's
+  errors to naming them only within quotes, each quoted string that
+  holds part of one holding the whole value planted, or its start cut
+  and marked `…`, and every agent's fix to no shell metacharacter
+  outside them. A message quoted whole, as the hook's note quotes a
+  dial's, is cut only at its end, never losing an aside from within. A
+  quoted string is
   never cut: a line too long drops it whole, or `doctor`'s cap of about
   200 bytes keeps a quoted path that leads whole, however long, so every
   quote a line opens it closes. Where the key phrase and a long path
@@ -446,9 +457,13 @@ guard's deny text of §3.4 are built as above, but for these:
   them its ordinary answers (not found, a conflict), which quoting
   would make read as foreign text throughout; the line says what
   happened and carries no step to take, which is the `fix:` line's
-  alone, where the server's fix is relayed quoted. What `aries` itself
-  says there of a failure to connect quotes what it names from outside,
-  as above, and the hook's note quotes the server's refusal whole.
+  alone, where the server's fix is relayed quoted. The exemption is the
+  server's own refusals' alone (`client.FromServer`): every message
+  `aries` builds itself, a failure to connect's among them, quotes what
+  it names from outside by construction, as above, and the hook's note
+  quotes the server's refusal whole. `.aries.yaml`'s unknown keys are
+  quoted in prime's notice, each cut to 24 bytes and as many named as
+  fit, so that none poses as its fix.
 - `config`'s note names directories from where the session began: the
   file one directory down as `"app/.aries.yaml" is one directory down`,
   with `-C 'app'` in the agent's fix, and a search that found none as
@@ -462,9 +477,10 @@ guard's deny text of §3.4 are built as above, but for these:
   in Claude Code, is not counted in the note's 80 tokens: it is a
   second line, of its own, printed only when the policy was not
   applied, which the session must hear of whether or not `aries`
-  connected. What it quotes of the policy file, an `env` key among
-  them, is escaped onto that line, which is cut to 240 bytes after
-  `aries guard:`.
+  connected. What it quotes of the policy file, an `env` key and YAML's
+  own text among them, is quoted and escaped onto that line, which is
+  cut to 240 bytes after `aries guard:`, a quoted string the cut falls
+  within dropped whole.
 - The note carries the step's first fix alone: `The user must:` for a
   person's, `A project admin must:` for an admin's, `You may:` for the
   agent's, which ends `The aries tools will not work this session.`; a

@@ -54,7 +54,10 @@ func (o Outside) Quote() string {
 // aries prints may name. It refuses, returning false, a value that would
 // not print as itself on one line (one with a character that does not
 // print, or invalid UTF-8) or that is longer than MaxQuoted bytes: a
-// command naming it could not be read as what it runs.
+// command naming it could not be read as what it runs. The word is for
+// a POSIX shell, sh, bash or zsh; fish reads a backslash within single
+// quotes as an escape, so a value holding one may run there as another.
+// A backslash is not refused: Windows paths hold them.
 func (o Outside) Shell() (string, bool) {
 	if len(o.s) > MaxQuoted || !utf8.ValidString(o.s) {
 		return "", false
@@ -70,7 +73,7 @@ func (o Outside) Shell() (string, bool) {
 // Command is cmd, a command a person may run, with o as one shell word in
 // place of its first %s. Where Shell refuses o, o is quoted there as
 // Quote writes it, and a note after the command says it does not run as
-// printed.
+// printed. The command is for a POSIX shell, as Shell's word is.
 func (o Outside) Command(cmd string) string {
 	if w, ok := o.Shell(); ok {
 		return strings.Replace(cmd, "%s", w, 1)

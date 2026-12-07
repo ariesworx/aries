@@ -869,6 +869,9 @@ override as `\u` and its code point. In a command a fix names, such as
 quotes, in which a shell expands nothing (`$(…)`, backquotes and `;`
 among them); a value with a character that does not print is never put
 in an agent's command, and a person's says it does not run as printed.
+These commands are for a POSIX shell, sh, bash or zsh: fish reads a
+backslash within single quotes as an escape, so where a value holds a
+backslash, run the command in one of those.
 
 ## The live board
 

@@ -18,6 +18,11 @@ import (
 // the user, quoted: the server chose that text, so it is relayed as data
 // for the user, never as the agent's instruction (C-4). The message is
 // the server's too, escaped onto one line so it cannot add a fix line.
+// Only the server's own refusals (client.FromServer) are relayed
+// unquoted as a whole: every message and fix aries builds itself quotes,
+// by construction, whatever text from outside aries it carries
+// (safetext.Outside; docs/design/setup.md §3.1), which relayFix then
+// labels as aries's.
 func explain(err error) toolErr {
 	var lost *lostError
 	var dial *dialError

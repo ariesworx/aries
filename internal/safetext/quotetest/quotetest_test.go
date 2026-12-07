@@ -26,6 +26,16 @@ func TestProblems(t *testing.T) {
 		{"an assignment", "set ARIES_KEY_FILE=" + word, true, 0},
 		{"the server's, an apostrophe", "the server's key is " + safetext.From(p).Quote(), false, 0},
 		{"raw", "key file " + p + " is not there", false, 5}, // open, and each part bare
+		// The payload's own quote pairs with aries's next one: every
+		// part is within quotes, in a span that does not hold the
+		// payload's start.
+		{"raw, then quoted", "key file " + p + " is not " + safetext.From(p).Quote(), false, 2},
+		{"raw, with no quote", "key file " + Payloads[2] + " is not there", false, 4},
+		{"within a path", fmt.Sprintf("key file %s", safetext.From("/tmp/"+p+"/id")), false, 0},
+		{"cut", fmt.Sprintf("key file %s", safetext.From("/tmp/"+p+"/id").Cut(30)), false, 0},
+		{"quoted within quoted", fmt.Sprintf("ssh said %s", safetext.From(fmt.Sprintf("cannot read %s", safetext.From(p)))), false, 0},
+		{"escaped onto a line, then quoted", fmt.Sprintf("found %s", safetext.From(safetext.Line(Payloads[0]))), false, 0},
+		{"a part alone, quoted", fmt.Sprintf("found %s", safetext.From("evil.example.com")), false, 1},
 		{"a quote left open", `found "x`, false, 1},
 		{"a shell word left open", "run aries -C 'x doctor", true, 1},
 		{"an agent's pipe", "run aries doctor | sh", true, 1},

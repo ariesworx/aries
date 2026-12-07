@@ -256,7 +256,7 @@ func platformGet(ctx context.Context, env WorkloadEnv, proxied bool, u string, h
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode != http.StatusOK {
 		return proto.Errf(proto.CodeUnavailable, "check that the workload has an identity the platform issues tokens for, and retry",
-			fmt.Sprintf("%s answered %s", what, resp.Status))
+			fmt.Sprintf("%s answered %s", what, safetext.From(resp.Status).Cut(maxStatus)))
 	}
 	if s, ok := out.(*string); ok {
 		*s = strings.TrimSpace(string(b))

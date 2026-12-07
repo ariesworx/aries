@@ -89,7 +89,8 @@ func stepGuard(ctx context.Context, st *state) Result {
 	case present:
 		p, err := guard.Load(b)
 		if err != nil {
-			found = append(found, fmt.Sprintf("%s in %s does not load: %s", guard.File, branch, quoteCut(err.Error())))
+			// guard.Load quotes what it names of the file (yamlError).
+			found = append(found, fmt.Sprintf("%s in %s does not load: %s", guard.File, branch, safetext.Line(err.Error())))
 			fs = append(fs, person(Stop, "mend %s by pull request", guard.File))
 			break
 		}

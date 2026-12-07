@@ -84,7 +84,8 @@ func (c *Config) validateCA() error {
 }
 
 // parseCerts reads every certificate of a PEM text, and refuses one that
-// holds anything else or none.
+// holds anything else or none. The file's author chose its block types,
+// so a refusal quotes them.
 func parseCerts(b []byte) ([]*x509.Certificate, error) {
 	var out []*x509.Certificate
 	for {
@@ -94,11 +95,11 @@ func parseCerts(b []byte) ([]*x509.Certificate, error) {
 			break
 		}
 		if block.Type != "CERTIFICATE" {
-			return nil, fmt.Errorf("server.ca holds a %s block; it holds a CA's certificate, never a key", block.Type)
+			return nil, fmt.Errorf("server.ca holds a block of type %s; it holds a CA's certificate, never a key", safetext.From(block.Type).Cut(maxStatus))
 		}
 		cert, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("server.ca holds a certificate that does not parse: %w", err)
+			return nil, fmt.Errorf("server.ca holds a certificate that does not parse: %s", errText(err))
 		}
 		out = append(out, cert)
 	}
@@ -131,7 +132,7 @@ func (c *Config) Roots() (*x509.CertPool, error) {
 		}
 		if rel, err := filepath.Rel(root, resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, proto.Errf(proto.CodeInvalid, "put the CA's certificate inside the repository, or its PEM under server.ca itself",
-				fmt.Sprintf("server.ca names %q, which leads outside the repository", ca))
+				fmt.Sprintf("server.ca names %s, which leads outside the repository", safetext.From(ca)))
 		}
 		if b, err = os.ReadFile(resolved); err != nil { //nolint:gosec // inside the repository, checked above
 			return nil, fmt.Errorf("server.ca: %w", err)

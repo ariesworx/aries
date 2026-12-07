@@ -518,7 +518,12 @@ func (r *runner) fail(err error) int {
 		}
 		r.emit(doc)
 	} else {
-		// The message and fix may be the server's: one line each.
+		// The message and fix may be the server's: one line each, and
+		// otherwise printed as they are. Only the server's own refusals
+		// (client.FromServer) are printed unquoted as a whole; every
+		// message aries builds itself quotes, by construction, whatever
+		// text from outside aries it carries (safetext.Outside), so that
+		// none of it reads as aries's words (docs/design/setup.md §3.1).
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries: %s\n", safetext.Line(msg))
 		if fix != "" {
 			_, _ = fmt.Fprintf(r.env.Stderr, "fix: %s\n", safetext.Line(fix))

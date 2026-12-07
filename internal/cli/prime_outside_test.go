@@ -13,6 +13,53 @@ import (
 	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
+// A refusal aries builds itself quotes the text from outside it that it
+// names: a cloned repository's server.ca file, whose block type its
+// author chose, is named only within quotes in the CLI's text and in its
+// --json document (the MCP server's is in internal/mcpserver).
+func TestLocalRefusalQuotesCABlockType(t *testing.T) {
+	t.Parallel()
+	for i, p := range quotetest.Payloads {
+		typ := strings.ReplaceAll(p, "\n", "") // a type line holds no newline
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			repo := t.TempDir()
+			if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(repo, ".aries.yaml"),
+				"project: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\nserver:\n  url: https://aries.example.com\n  ca: ca.pem\nkey: id_ed25519\n")
+			keyFiles(t, repo)
+			writeFile(t, filepath.Join(repo, "ca.pem"), "-----BEGIN "+typ+"-----\nAAAA\n-----END "+typ+"-----\n")
+			for _, asJSON := range []bool{false, true} {
+				args := []string{"-C", repo, "--no-queue", "ready"}
+				if asJSON {
+					args = append([]string{"--json"}, args...)
+				}
+				code, out, errb := runIn(t, t.TempDir(), args...)
+				said := errb
+				if asJSON {
+					var doc struct {
+						Error struct{ Message, Fix string } `json:"error"`
+					}
+					if err := json.Unmarshal([]byte(out), &doc); err != nil {
+						t.Fatalf("aries %v printed %q: %v", args, out, err)
+					}
+					said = doc.Error.Message + "\n" + doc.Error.Fix
+				}
+				if code != ExitFailure || !strings.Contains(said, "evil.example.com") {
+					t.Fatalf("aries %v = exit %d, %q %q, want a refusal naming the block's type", args, code, out, errb)
+				}
+				for _, l := range strings.Split(strings.TrimSuffix(said, "\n"), "\n") {
+					for _, problem := range quotetest.Problems(l, false, typ) {
+						t.Errorf("aries %v: %q %s", args, l, problem)
+					}
+				}
+			}
+		})
+	}
+}
+
 // A cloned repository's key: names a file inside it, whose directory's
 // name its author chose. Whatever is wrong with the file (it does not
 // parse, only its .pub is there, git checked it out 0644), the

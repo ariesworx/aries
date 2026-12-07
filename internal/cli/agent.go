@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -208,7 +209,8 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 const maxGuardNote = 240
 
 // guardLine is s, escaped onto one line, cut at a space to at most
-// maxGuardNote bytes and marked … where cut.
+// maxGuardNote bytes and marked … where cut. A quoted string the cut
+// falls within goes whole, so that the line leaves no quote open.
 func guardLine(s string) string {
 	s = safetext.Line(s)
 	if len(s) <= maxGuardNote {
@@ -218,7 +220,18 @@ func guardLine(s string) string {
 	if cut <= 0 {
 		cut = maxGuardNote - len("…")
 	}
-	return strings.ToValidUTF8(s[:cut], "") + "…"
+	for i := 0; i < cut; i++ {
+		if s[i] != '"' {
+			continue
+		}
+		q, err := strconv.QuotedPrefix(s[i:])
+		if err != nil || i+len(q) > cut {
+			cut = i
+			break
+		}
+		i += len(q) - 1
+	}
+	return strings.ToValidUTF8(strings.TrimRight(s[:cut], " :"), "") + "…"
 }
 
 // hookFailure is the hook's one-line note on a prime that failed on a

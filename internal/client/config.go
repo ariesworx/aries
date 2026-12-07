@@ -78,32 +78,36 @@ type Config struct {
 	Unknown []string `yaml:"-"`
 }
 
-// warnKeys and warnKeyLen bound Warning's line, which a file of any
-// number of keys, of any length, must not stretch past what prime keeps
-// of a notice: it names warnKeys keys, each cut to warnKeyLen bytes.
+// warnKeys, warnKeyLen and warnListLen bound Warning's line, which a
+// file of any number of keys, of any length, must not stretch past what
+// prime keeps of a notice, 300 bytes: it names at most warnKeys keys,
+// each cut to warnKeyLen bytes and quoted, and no more of them than fit
+// in warnListLen bytes, the first always.
 const (
-	warnKeys   = 5
-	warnKeyLen = 24
+	warnKeys    = 5
+	warnKeyLen  = 24
+	warnListLen = 150
 )
 
 // Warning is one line naming the keys of the file this aries ignored,
 // with what to do, or "" when it knew them all. The keys are the
-// repository's text, escaped.
+// repository's text, quoted, so that none can pose as the fix.
 func (c *Config) Warning() string {
 	if len(c.Unknown) == 0 {
 		return ""
 	}
-	n := min(len(c.Unknown), warnKeys)
-	keys := make([]string, n)
-	for i, k := range c.Unknown[:n] {
-		k = safetext.Line(k)
-		if len(k) > warnKeyLen {
-			k = strings.ToValidUTF8(k[:warnKeyLen], "") + "…"
+	var keys []string
+	size := 0
+	for _, k := range c.Unknown[:min(len(c.Unknown), warnKeys)] {
+		q := safetext.From(k).Cut(warnKeyLen).Quote()
+		if len(keys) > 0 && size+len(", ")+len(q) > warnListLen {
+			break
 		}
-		keys[i] = k
+		keys = append(keys, q)
+		size += len(", ") + len(q)
 	}
 	list := strings.Join(keys, ", ")
-	if more := len(c.Unknown) - n; more > 0 {
+	if more := len(c.Unknown) - len(keys); more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
 	return fmt.Sprintf("%s has keys this aries does not know, ignored: %s; fix: run `aries upgrade` if a newer aries reads them, else remove them",
@@ -461,7 +465,7 @@ func ServerConfig(url, project, ca string) (*Config, error) {
 	}
 	u, err := keyproof.NormalizeURL(url)
 	if err != nil {
-		return nil, bad("give --server the URL clients use, such as https://aries.example.com", fmt.Sprintf("--server %s: %v", url, err))
+		return nil, bad("give --server the URL clients use, such as https://aries.example.com", fmt.Sprintf("--server %s: %v", safetext.From(url), err))
 	}
 	if !uuidRE.MatchString(project) {
 		return nil, bad("give --project the project's UUID: `aries admin project list` shows it, and the installer writes the first project's to /etc/aries/first-project.aries.yaml",

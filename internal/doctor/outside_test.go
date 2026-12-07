@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/offline"
@@ -27,12 +29,19 @@ import (
 // unsafe character, leaves a quote open or names a planted part of a
 // payload outside quotes; or, for an agent's fix, holds a shell
 // metacharacter outside quotes.
-func checkSaid(t *testing.T, where, s string, agentFix bool) {
+func checkSaid(t *testing.T, where, s string, agentFix bool, planted ...string) {
 	t.Helper()
-	for _, p := range quotetest.Problems(s, agentFix) {
+	for _, p := range quotetest.Problems(s, agentFix, planted...) {
 		t.Errorf("%s = %q, %s", where, s, p)
 	}
 }
+
+// hostileURL is a server.url that parses, with a host no host name has;
+// hostileBranch, a branch's name git takes.
+const (
+	hostileURL    = "https://a$(id);evil.example.com"
+	hostileBranch = "x;`id`;$(id)|sh;evil.example.com"
+)
 
 // hostileRepo makes the checkout a directory named name in the
 // fixture's, with the session started there.
@@ -103,7 +112,7 @@ func TestOutsideQuoted(t *testing.T) {
 		// A URL's host holds no space, quote or newline: what parses as one
 		// is planted.
 		{"server.url", func(_ *testing.T, f *fixture, _ string) {
-			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://a$(id);evil.example.com\n")
+			f.writeConfig("project: " + testProject + "\nserver:\n  url: " + hostileURL + "\n")
 		}, nil},
 		{"key: in the checkout, not there", func(_ *testing.T, f *fixture, p string) {
 			keyConfig(f, f.serveHTTPS(), p+"/id")
@@ -218,9 +227,53 @@ func TestOutsideQuoted(t *testing.T) {
 			f.repo = gitRepo(t, "version: 1\nenv:\n  "+strconv.Quote(p)+": {}\n")
 			f.in.Dir, f.in.Cwd = f.repo, f.repo
 		}, nil},
+		// A verbatim tag's %-escapes decode to any text, which YAML's error
+		// quotes.
+		{"a guard policy's YAML tag", func(t *testing.T, f *fixture, p string) {
+			f.repo = gitRepo(t, "version: !<"+url.PathEscape(p)+"> 1\n")
+			f.in.Dir, f.in.Cwd, f.in.Harness = f.repo, f.repo, "claude-code"
+		}, nil},
 		{"a permissions rule's file", func(t *testing.T, f *fixture, p string) {
 			hostileRepo(t, f, p)
 			writeFile(t, f.repo, ".claude/settings.json", `{"permissions":{"deny":["Bash(git push:*)"]}}`)
+		}, nil},
+		// A ref's name holds no space or colon: what git takes as one is
+		// planted.
+		{"origin's default branch", func(t *testing.T, f *fixture, _ string) {
+			f.repo = gitRepo(t, "")
+			gitIn(t, f.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+hostileBranch)
+			f.in.Dir, f.in.Cwd, f.in.Harness = f.repo, f.repo, "claude-code"
+		}, nil},
+		{"a project's .mcp.json, approved", func(t *testing.T, f *fixture, p string) {
+			hostileRepo(t, f, p)
+			f.setUpClaude()
+			f.in.Harness = "claude-code"
+			b, err := json.Marshal(map[string]any{"projects": map[string]any{f.repo: map[string]any{"enabledMcpjsonServers": []string{"aries"}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, f.home, ".claude.json", string(b))
+		}, nil},
+		{"the hook's file, above the session's directory", func(t *testing.T, f *fixture, p string) {
+			hostileRepo(t, f, p)
+			f.setUpClaude()
+			sub := filepath.Join(f.repo, "sub")
+			if err := os.Mkdir(sub, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			f.in.Dir, f.in.Cwd, f.in.Harness = sub, sub, "claude-code"
+		}, nil},
+		{"server.ca's block type", func(t *testing.T, f *fixture, p string) {
+			s := f.serveHTTPS()
+			f.writeConfig("project: " + testProject + "\nserver:\n  url: " + s.url + "\n  ca: ca.pem\nkey: id_ed25519\n")
+			writeFile(t, f.repo, "ca.pem", hostilePEM(p))
+		}, nil},
+		{"a desktop app's entry", func(t *testing.T, f *fixture, p string) {
+			f.in.GOOS, f.in.Harness = "windows", "claude-desktop"
+			f.env["APPDATA"] = filepath.Join(f.home, p)
+			// On Windows a directory; here one file's name, under home.
+			writeFile(t, f.home, p+`\Claude\claude_desktop_config.json`,
+				`{"mcpServers":{"`+agentsetup.ServerKey(f.repo)+`":{"command":"aries","args":["mcp"]}}}`)
 		}, nil},
 	}
 	for _, tc := range tests {
@@ -229,9 +282,16 @@ func TestOutsideQuoted(t *testing.T) {
 				t.Parallel()
 				f := newFixture(t)
 				tc.set(t, f, p)
+				planted := p
+				switch tc.name {
+				case "server.url":
+					planted = hostileURL
+				case "origin's default branch":
+					planted = hostileBranch
+				}
 				_, text, doc := f.run()
 				for _, l := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-					checkSaid(t, "text line", l, false)
+					checkSaid(t, "text line", l, false, planted)
 				}
 				var got Report
 				if err := json.Unmarshal([]byte(doc), &got); err != nil {
@@ -239,19 +299,19 @@ func TestOutsideQuoted(t *testing.T) {
 				}
 				all, cut := "", false
 				for _, s := range got.Steps {
-					checkSaid(t, s.Step+" found", s.Found, false)
+					checkSaid(t, s.Step+" found", s.Found, false, planted)
 					all += s.Found
 					cut = cut || strings.HasSuffix(s.Found, "…")
 					for _, fx := range s.Fixes {
-						checkSaid(t, s.Step+" fix ("+string(fx.Who)+")", fx.Fix, fx.Who == WhoAgent)
+						checkSaid(t, s.Step+" fix ("+string(fx.Who)+")", fx.Fix, fx.Who == WhoAgent, planted)
 						all += fx.Fix
 					}
 				}
-				// The payload that prints reaches what doctor says, unless
+				// A payload that prints reaches what doctor says, unless
 				// found's cap dropped the quoted path that holds it, as a long
 				// temporary directory makes it; one that does not print may be
 				// refused before it is named.
-				if i == 1 && tc.err == nil && !cut && !strings.Contains(all, "evil.example.com") {
+				if i > 0 && tc.err == nil && !cut && !strings.Contains(all, "evil.example.com") {
 					t.Errorf("doctor names nothing of the payload; the source was not planted:\n%s", text)
 				}
 				dialErr := error(proto.Errf(proto.CodeAuth, "check which key the server knows", "127.0.0.1:443 accepted no key"))
@@ -263,11 +323,18 @@ func TestOutsideQuoted(t *testing.T) {
 						t.Errorf("note = %q, %d bytes, want one line of at most %d", note, len(note), MaxNote)
 					}
 					b, _ := quotetest.Bare(note)
-					checkSaid(t, "note", note, strings.Contains(b, " You may: "))
+					checkSaid(t, "note", note, strings.Contains(b, " You may: "), planted)
 				}
 			})
 		}
 	}
+}
+
+// hostilePEM is a PEM block whose type is p, less its newlines, which a
+// type line cannot hold.
+func hostilePEM(p string) string {
+	p = strings.ReplaceAll(p, "\n", "")
+	return "-----BEGIN " + p + "-----\nAAAA\n-----END " + p + "-----\n"
 }
 
 // publicHalf is the authorized_keys line of the private key at path.

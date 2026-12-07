@@ -232,11 +232,10 @@ func (l *Login) callback(address string) (url.Values, error) {
 			fmt.Sprintf("the address says it came from %s, not %s", safetext.From(iss).Cut(maxStatus), safetext.From(l.base)))
 	}
 	if e := q.Get("error"); e != "" {
-		msg := q.Get("error_description")
-		if msg == "" {
-			msg = "the server refused the sign-in: " + e
-		}
-		return nil, proto.Errf(proto.CodeForbidden, again, msg)
+		// Whoever sent the browser here wrote the address: its words are
+		// quoted.
+		said := cmp.Or(q.Get("error_description"), e)
+		return nil, proto.Errf(proto.CodeForbidden, again, "the server refused the sign-in: "+safetext.From(said).Cut(maxStatus).Quote())
 	}
 	if q.Get("code") == "" {
 		return nil, proto.Errf(proto.CodeInvalid, again, "the address carries no code")
