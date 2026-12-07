@@ -197,7 +197,7 @@ func greet(ctx context.Context, ws *wsconn.Conn, cfg *Config, opts Options) (*Co
 		return fail(&refusal{pe: w.Err, principal: w.Principal})
 	}
 	if e := proto.CheckProto(proto.Proto, w.Min, w.Max, w.Version); e != nil {
-		return fail(e)
+		return fail(&refusal{pe: e}) // as over SSH (start)
 	}
 	c.Welcome = *w
 	c.run()
@@ -206,18 +206,23 @@ func greet(ctx context.Context, ws *wsconn.Conn, cfg *Config, opts Options) (*Co
 
 // signInHint adds to a refusal of every key offered over HTTPS that
 // signing in is the other way in, and when the sign-in kept here ended.
+// A server's refusal stays marked as one ([FromServer]); a certificate
+// that does not verify gets no hint, since no sign-in gets past it.
 func signInHint(err error, via string, ended *SignIn) error {
 	pe, ok := errors.AsType[*proto.Error](err)
-	if via != TransportHTTPS || !ok || pe.Code != proto.CodeAuth {
+	if via != TransportHTTPS || !ok || pe.Code != proto.CodeAuth || NotReached(err) {
 		return err
 	}
 	out := *pe
 	if ended != nil {
 		out.Message = fmt.Sprintf("your sign-in as %s ended at %s, and %s", ended.Principal, ended.ExpiresAt.Format(time.RFC3339), out.Message)
 		out.Fix = proto.FixSignIn + " to sign in again; or " + out.Fix
-		return &out
+	} else {
+		out.Fix += "; or, where the server signs people in at a provider, run `aries login`"
 	}
-	out.Fix += "; or, where the server signs people in at a provider, run `aries login`"
+	if r, ok := errors.AsType[*refusal](err); ok {
+		return &refusal{pe: &out, principal: r.principal}
+	}
 	return &out
 }
 
@@ -266,15 +271,15 @@ func upgradeFailed(ctx context.Context, serverURL, far string, resp *http.Respon
 	}
 	if tlsErr, ok := errors.AsType[*wsconn.TLSError](err); ok && untrusted(tlsErr) {
 		// A configuration error, or someone between: never queued.
-		return proto.Errf(proto.CodeAuth,
+		return notReached(proto.Errf(proto.CodeAuth,
 			"ask the server's operator for the site's CA and put it in server.ca in "+ConfigFile+"; if the server's certificate should verify as it is, do not connect: something may stand between you and the server",
-			fmt.Sprintf("the TLS certificate of %s does not verify: %v", far, tlsErr.Err))
+			fmt.Sprintf("the TLS certificate of %s does not verify: %v", far, tlsErr.Err)))
 	}
 	if ctx.Err() != nil {
-		return httpsGaveUp(ctx, far, "connect", opts)
+		return notReached(httpsGaveUp(ctx, far, "connect", opts))
 	}
-	return proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network",
-		fmt.Sprintf("cannot reach %s: %v", far, err))
+	return notReached(proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network",
+		fmt.Sprintf("cannot reach %s: %v", far, err)))
 }
 
 // untrusted reports whether a TLS failure is the server's certificate
@@ -288,16 +293,17 @@ func untrusted(err *wsconn.TLSError) bool {
 }
 
 // refusedUpgrade words an upgrade answered with resp: the server's own
-// refusal, a proto.Error in JSON, as it is; a proxy's 502, 503 or 504 as
-// the server not reached; and any other status as what it says of the
-// way to the server, which no later attempt from here gets past.
+// refusal, a proto.Error in JSON, as the server's ([FromServer]), as a
+// refused welcome is; a proxy's 502, 503 or 504 as the server not
+// serving; and any other status as what it says of the way to the
+// server, which no later attempt from here gets past.
 func refusedUpgrade(serverURL, far string, resp *http.Response) error {
 	var body struct {
 		Error *proto.Error `json:"error"`
 	}
 	b, _ := io.ReadAll(resp.Body) // wsconn kept 16 KiB of it at most
 	if json.Unmarshal(b, &body) == nil && body.Error != nil && body.Error.Code != "" {
-		return body.Error
+		return &refusal{pe: body.Error}
 	}
 	switch resp.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:

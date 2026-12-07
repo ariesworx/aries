@@ -58,7 +58,7 @@ func cmdDoctor(ctx context.Context, r *runner, args []string) error {
 // leaves doctor to find each.
 func (r *runner) doctorInput(harness, cwd string) doctor.Input {
 	return doctor.Input{
-		Dir: r.dir, DirGiven: r.dir != ".", Cwd: cwd, Harness: harness, Version: r.env.Version, GOOS: r.env.GOOS,
+		Dir: r.dir, DirGiven: r.dir != "." && !r.dirFromHook, Cwd: cwd, Harness: harness, Version: r.env.Version, GOOS: r.env.GOOS,
 		Getenv: r.env.Getenv, Home: r.env.UserHomeDir, Executable: r.env.Executable, LookPath: r.env.LookPath, Now: r.env.Now,
 	}
 }

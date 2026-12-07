@@ -41,7 +41,7 @@ func TestAwayHoldsPastTheLease(t *testing.T) {
 
 // readyHint is what `aries ready` adds on stderr in an agent's session
 // (ar-rzedonot).
-const readyHint = "hint: if the aries MCP tools are loaded, `ready` does this with no permission prompt and typed results\n"
+const readyHint = "hint: if the aries MCP tools are loaded, the MCP tool `ready` does this with no permission prompt and typed results\n"
 
 // lateWorld is a world in which alice's agent holds an issue and
 // finishes it with the server away, until its lease has lapsed; the

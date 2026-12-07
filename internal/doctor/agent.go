@@ -27,7 +27,7 @@ func setUp(harness string) Fix {
 // globalDir is the fix that has every Claude Code session serve the
 // checkout dir, wherever it starts (docs/design/setup.md §6).
 func globalDir(dir string) Fix {
-	return person(Restart, "run aries setup claude-code --global --dir %s --write", dir)
+	return person(Restart, "run aries setup claude-code --global --dir %q --write", dir)
 }
 
 // dirs are the directories whose project files the harness reads: the

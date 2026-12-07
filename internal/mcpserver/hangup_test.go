@@ -104,6 +104,14 @@ func (e serverWords) Error() string    { return e.pe.Error() }
 func (e serverWords) Unwrap() error    { return e.pe }
 func (e serverWords) FromServer() bool { return true }
 
+// notReached stands in for a dial that did not reach the server, which
+// the client marks (client.NotReached).
+type notReached struct{ pe *proto.Error }
+
+func (e notReached) Error() string    { return e.pe.Error() }
+func (e notReached) Unwrap() error    { return e.pe }
+func (e notReached) NotReached() bool { return true }
+
 // A failure to connect says whose words its fix quotes: aries's, for what
 // aries found here, and the server's only for the server's refusal. It
 // names the cause, and where the cause is the credential, tells the agent

@@ -115,12 +115,15 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 		r.session = in.SessionID
 	}
 	if in.Cwd != "" && r.dir == "." {
-		r.dir = in.Cwd
+		r.dir, r.dirFromHook = in.Cwd, true
 	} else if r.primedByCheckout(agent, in.Cwd) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
 	defer cancel()
+	// The guard's line, when it could not apply the policy, is a second
+	// line outside the note's 80 tokens (docs/design/setup.md §4, As
+	// built): the session must hear of it whether or not aries connected.
 	note := ""
 	if agent.Name == "claude-code" {
 		note = r.guardSnapshot(ctx, in)

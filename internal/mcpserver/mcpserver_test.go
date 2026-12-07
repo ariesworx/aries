@@ -433,8 +433,16 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"auth: refused your SSH key\nfix: aries could not sign in to the server: stop and tell the user; " +
 				"never change ARIES_KEY_FILE, ARIES_PRIVATE_KEY, key: or your keys yourself, and never run an admin command yourself, " +
 				"quoting aries: \"send your public key to the aries admin\""},
-		// An `aries mcp` older than the server's protocol: the refusal is
-		// the server's CheckProto, and only a person can act on it.
+		// A certificate that does not verify is no key refused: the server
+		// was not reached, and keys are not the cause.
+		{"dial, a certificate that does not verify", &dialError{err: notReached{proto.Errf(proto.CodeAuth, "put the site's CA in server.ca",
+			"the TLS certificate of aries.example.com:443 does not verify")}},
+			"auth: the TLS certificate of aries.example.com:443 does not verify\n" +
+				"fix: aries cannot reach the server: tell the user, quoting aries: \"put the site's CA in server.ca\""},
+		// An `aries mcp` older than the server's protocol: the client
+		// words the refusal from the server's range and version, and marks
+		// it the server's, as it marks a refused welcome; only a person
+		// can act on it.
 		{"dial, client too old", &dialError{err: serverWords{proto.CheckProto(4, 5, 5, "v0.5.0")}},
 			"version: aries speaks protocol 4; the server (v0.5.0) needs protocol 5\n" +
 				"fix: tell the user aries cannot connect, quoting the server: " +

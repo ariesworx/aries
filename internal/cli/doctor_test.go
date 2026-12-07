@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -38,7 +39,7 @@ func TestDoctorCommand(t *testing.T) {
 	env := map[string]string{"CLAUDECODE": "1"}
 
 	code, out, errOut := runDoctor(t, env, "-C", repo, "doctor")
-	app := filepath.Join(repo, "app")
+	app := strconv.Quote(filepath.Join(repo, "app")) // a cloned repository's name is chosen by others
 	if code != ExitFailure || errOut != "" ||
 		!strings.Contains(out, "FAIL  config ") ||
 		!strings.Contains(out, "      fix (agent): run aries -C "+app+" doctor, and pass -C "+app+" to every aries command\n") ||

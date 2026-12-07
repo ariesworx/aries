@@ -420,9 +420,16 @@ func TestHelpAgent(t *testing.T) {
 	}
 	_, tail, _ := strings.Cut(out, "\n  "+names[len(names)-1]+" ")
 	_, tail, _ = strings.Cut(tail, "\n")
-	const never = "Never: `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any command with `--force`."
+	// The list is all an agent runs: upgrade, logout, lock, land and the
+	// rest are as much not for it as admin is.
+	const never = "Run no other aries command but doctor, whoami and version; never `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any command with `--force`."
 	if got := strings.Join(strings.Fields(tail), " "); got != never {
 		t.Errorf("aries help agent ends %q, want %q", got, never)
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if len(line) > 80 {
+			t.Errorf("aries help agent: %q is %d columns, want at most 80", line, len(line))
+		}
 	}
 	if _, top, _ := runCLI(t, "help"); strings.Contains(top, "help agent") {
 		t.Errorf("aries help mentions aries help agent, which is hidden:\n%s", top)

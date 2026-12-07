@@ -81,7 +81,7 @@ func explain(err error) toolErr {
 		e.Fix = "no " + client.ConfigFile + " from this directory: stop and tell the user" + relayFix(err, pe)
 	case errors.As(err, &dial) && client.NoCredential(err):
 		e.Fix = "aries has no credential here: stop and tell the user; " + keysFix + relayFix(err, pe)
-	case errors.As(err, &dial) && client.Unreachable(err) && !client.FromServer(err):
+	case errors.As(err, &dial) && (client.NotReached(err) || client.Unreachable(err) && !client.FromServer(err)):
 		e.Fix = "aries cannot reach the server: tell the user" + relayFix(err, pe)
 	case errors.As(err, &dial) && pe != nil && pe.Code == proto.CodeAuth:
 		// A key or host key refused. An agent may hold a person's or an

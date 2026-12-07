@@ -46,6 +46,9 @@ type fakeHTTPS struct {
 	// speaks protocol 8.
 	bind string
 	old  bool
+	// protos, when set, is the range of protocols the welcome names, in
+	// place of this build's.
+	protos [2]int
 	// proofs counts the proofs the fake was sent.
 	proofs atomic.Int32
 }
@@ -148,7 +151,11 @@ func (f *fakeHTTPS) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil || hello.T != proto.FrameHello {
 		return
 	}
-	_ = enc.Encode(&proto.Frame{T: proto.FrameWelcome, Version: "v1.0.0", Min: proto.ProtoMin, Max: proto.ProtoMax, Session: hello.Session, Principal: who})
+	lo, hi := proto.ProtoMin, proto.ProtoMax
+	if f.protos != [2]int{} {
+		lo, hi = f.protos[0], f.protos[1]
+	}
+	_ = enc.Encode(&proto.Frame{T: proto.FrameWelcome, Version: "v1.0.0", Min: lo, Max: hi, Session: hello.Session, Principal: who})
 	for {
 		req, err := dec.Decode()
 		if err != nil {
