@@ -254,7 +254,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			timeout = opts.Timeout
 		}
 		if t, ok := nc.(*iapConn); ok {
-			return nil, t.failed(err, timeout)
+			return nil, notReached(t.failed(err, timeout))
 		}
 		if timeout > 0 {
 			return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
@@ -303,8 +303,8 @@ func dialTransport(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 		if isHangUp(err) {
 			return nil, hungUp(addr, err)
 		}
-		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
-			fmt.Sprintf("cannot reach %s: %v", addr, err))
+		return nil, notReached(proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
+			fmt.Sprintf("cannot reach %s: %v", addr, err)))
 	}
 	return nc, nil
 }
@@ -462,7 +462,9 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 		return nil, &refusal{pe: w.Err, principal: w.Principal}
 	}
 	if e := proto.CheckProto(proto.Proto, w.Min, w.Max, w.Version); e != nil {
-		return nil, e
+		// The server's range and version, which only the server's or this
+		// client's upgrade mends: its refusal, though aries words it.
+		return nil, &refusal{pe: e}
 	}
 	c.Welcome = *w
 	c.run()

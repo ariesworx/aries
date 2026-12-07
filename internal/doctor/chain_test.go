@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,10 @@ func TestConfigStep(t *testing.T) {
 			check{status: OK, found: []string{filepath.Join("", ".aries.yaml")}}},
 		{"-C naming no directory", func(_ *testing.T, f *fixture) { f.in.Dir, f.in.DirGiven = "/nonexistent/x", true },
 			check{status: Fail, found: []string{"-C /nonexistent/x: no such directory"}, fixes: []string{"agent retry"}}},
+		// A hook's session directory that is gone was named by the
+		// harness, not by -C, which the agent cannot pass instead.
+		{"the session's directory gone", func(_ *testing.T, f *fixture) { f.in.Dir = "/nonexistent/x" },
+			check{status: Fail, found: []string{`the session's directory "/nonexistent/x" does not exist`}, not: []string{"-C"}, fixes: []string{"person restart"}}},
 		{"not found, where the search stopped", func(*testing.T, *fixture) {},
 			check{status: Fail, found: []string{".aries.yaml not found in", "the search stopped at " + client.WhyRepoTop}, fixes: []string{"person restart"}}},
 		{"one directory down", func(t *testing.T, f *fixture) {
@@ -120,7 +125,7 @@ func TestConfigStep(t *testing.T) {
 			}
 			writeFile(t, f.repo, "app/.git/HEAD", "ref: refs/heads/main\n")
 			writeFile(t, f.repo, "app/.aries.yaml", body)
-		}, check{status: Fail, found: []string{filepath.Join("app", ".aries.yaml") + " is one directory down"}, fixes: []string{"agent retry", "person restart"}}},
+		}, check{status: Fail, found: []string{filepath.Join("app", ".aries.yaml") + `" is one directory down`}, fixes: []string{"agent retry", "person restart"}}},
 		{"not through a link one directory down", func(t *testing.T, f *fixture) {
 			elsewhere := t.TempDir()
 			writeFile(t, elsewhere, ".aries.yaml", body)
@@ -140,13 +145,18 @@ func TestConfigStep(t *testing.T) {
 			tc.want.test(t, r, "config")
 		})
 	}
-	// The agent's fix names the directory, as its next call's -C.
+	// The agent's fix names the directory, as its next call's -C, quoted:
+	// a cloned repository's name is chosen by others.
 	f := newFixture(t)
 	writeFile(t, f.repo, "app/.aries.yaml", body)
 	r, _, _ := f.run()
 	s := step(t, r, "config")
-	if len(s.Fixes) == 0 || s.Fixes[0].Fix != "run aries -C "+filepath.Join(f.repo, "app")+" doctor, and pass -C "+filepath.Join(f.repo, "app")+" to every aries command" {
-		t.Errorf("config's fixes = %+v, want the agent's to run aries -C with the directory", s.Fixes)
+	app := strconv.Quote(filepath.Join(f.repo, "app"))
+	if len(s.Fixes) == 0 || s.Fixes[0].Fix != "run aries -C "+app+" doctor, and pass -C "+app+" to every aries command" {
+		t.Errorf("config's fixes = %+v, want the agent's to run aries -C with the directory, quoted", s.Fixes)
+	}
+	if !strings.Contains(s.Found, ".aries.yaml not found in "+strconv.Quote(f.repo)+" or above") {
+		t.Errorf("config found %q, want the directory quoted", s.Found)
 	}
 }
 

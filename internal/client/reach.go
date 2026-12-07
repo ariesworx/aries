@@ -156,6 +156,36 @@ func FromServer(err error) bool {
 	return ok && s.FromServer()
 }
 
+// NotReached reports whether err, from [Dial], says the server was not
+// reached at all: DNS, the TCP connection, TLS or the IAP tunnel failed
+// or timed out, or the server closed the connection before the SSH
+// handshake ([ClosedBeforeHandshake]). It is false where the server, or
+// a proxy in front of it, answered: a refusal, a connection lost after
+// the handshake, a bridge that would not start, a proxy's status. An
+// error marks itself with a NotReached method, so a stand-in for one can
+// too.
+func NotReached(err error) bool {
+	s, ok := errors.AsType[interface {
+		error
+		NotReached() bool
+	}](err)
+	return ok && s.NotReached() || ClosedBeforeHandshake(err)
+}
+
+// notReachedError is the refusal NotReached reports: a *proto.Error
+// through Unwrap.
+type notReachedError struct{ pe *proto.Error }
+
+func (e *notReachedError) Error() string { return e.pe.Error() }
+
+func (e *notReachedError) Unwrap() error { return e.pe }
+
+// NotReached marks the refusal for [NotReached].
+func (e *notReachedError) NotReached() bool { return true }
+
+// notReached marks pe, a failure to reach the server, for NotReached.
+func notReached(pe *proto.Error) error { return &notReachedError{pe: pe} }
+
 // NoCredential reports whether err, from [Dial], says this machine has
 // nothing to present to the server: no key, a key file that is not there
 // or not the user's alone, or a sign-in kept here that cannot be used.

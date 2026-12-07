@@ -130,7 +130,9 @@ and `clear`; Codex's matcher is `startup|resume|clear|compact`.
 
 The hook reads the session id from the harness's input and adds
 `prime`'s orientation to the session's context. It never fails the
-session: it exits 0 and prints one document in the harness's format.
+session: it always exits 0, prints nothing outside an Aries repository
+unless `aries` was wanted there (below), and otherwise prints one
+document in the harness's format.
 `prime`'s `next:` line follows the project's workflow: where an issue's
 type waits on a check or a review, it says to end with `handoff` and
 state `done`, and to `finish` only where nothing waits.
@@ -146,19 +148,29 @@ aries: not connected: credential: ARIES_KEY_FILE names /home/alice/.ssh/agent_ke
 
 It makes that line from the failed connection's own error and the steps
 that need no server (`config`, `config-file`, `transport`,
-`credential`), so it connects only once. A fix of `aries`'s own is
-given plainly; only the server's refusal is quoted, as text for the
-user that the agent does not act on. Text too long for the line is cut,
-a word at a time, marked `…`. When the connection was made and `prime`
-failed after it, the line quotes the server's refusal instead.
+`credential`), so it connects only once. A local step's finding and a
+fix of `aries`'s own are given plainly. Of a failed connection, `aries`
+names the cause in words of its own (`reach: not reached`, `access:
+aries could not sign in`) and quotes what the error says, since a
+server, a proxy or a certificate may have written part of it (what the
+server printed, a proxy's status, the names a certificate holds); the
+server's own refusal, its message and its fix, is quoted whole, as text
+for the user that the agent does not act on, and a refusal of access or
+of a key also tells the agent never to run an admin command. `reach` is
+for a server not reached at all (DNS, TCP, TLS, an IAP tunnel, or a
+connection closed before the SSH handshake); anything after that is
+`access`. Text too long for the line is cut, a word at a time, marked
+`…`. When the connection was made and `prime` failed after it, the line
+quotes the server's refusal instead.
 
 Outside an Aries repository it prints nothing, unless `aries` was
 wanted there: a `.aries.yaml` one directory down, or an `aries` MCP
 entry the harness reads for that directory (in a project's own file or
-its local scope, or at user scope with `-C`). Then it prints `doctor`'s
-`config` line in the same form. An entry at user scope without `-C`, as
-`--global` writes, serves whichever checkout a session opens and is no
-sign that this directory wanted `aries`.
+its local scope, or at user scope with `-C` naming that directory or
+one above it). Then it prints `doctor`'s `config` line in the same
+form. An entry at user scope serves every directory a session opens, so
+one without `-C`, as `--global` writes, or with `-C` naming another
+directory, is no sign that this directory wanted `aries`.
 
 ### The MCP tools before the command
 
@@ -176,8 +188,8 @@ answers in text. Aries says so where the agent acts, in three places:
 - **The pointer block** leads with the same instruction and fallback
   (see [What setup writes](#what-setup-writes-and-what-it-leaves-alone)).
 - **The command** adds one line on stderr when an agent runs it:
-  ``hint: if the aries MCP tools are loaded, `show` does this with no
-  permission prompt and typed results``. It says "if loaded" because,
+  ``hint: if the aries MCP tools are loaded, the MCP tool `show` does
+  this with no permission prompt and typed results``. It says "if loaded" because,
   where they are not, the command is the agent's fallback. It names the tool for
   `create`, `show`, `list`, `ready`, `blocked`, `update`, `close`,
   `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
@@ -204,9 +216,10 @@ No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries h
 
 `aries help agent`, which `aries help` does not list, prints the
 commands an agent may then run: exactly those an MCP tool does the work
-of, each with its line from `aries help`, and last the ones it never
-runs: `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`,
-and any command with `--force`. Over the CLI the session is still the
+of, each with its line from `aries help`, and last that it runs no
+other `aries` command but `doctor`, `whoami` and `version`, never
+`aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any
+command with `--force`. Over the CLI the session is still the
 harness's (`CLAUDE_CODE_SESSION_ID` or `ARIES_SESSION`), never `cli`,
 so passing, waiving or rearming a gate is refused as over MCP, and
 admin operations are refused by the server unless the principal is an
@@ -354,10 +367,12 @@ checks every simple command in it:
 
 A denial says which rule refused it and what to do instead, never the
 command's arguments, and ends: "This command is refused for this
-session: do not try another way to the same effect; tell the user and
-carry on." A refusal by the guard, the permission classifier or a
-permissions rule is final for that command in the session: the agent
-does not rephrase, wrap, split or re-route it to get past. Each denial
+session: do not try to get past this rule another way; follow the fix
+if it applies, otherwise tell the user and carry on." A refusal by the
+guard, the permission classifier or a permissions rule is final for
+that command in the session: the agent does not rephrase, wrap, split
+or re-route it to get past; it follows the denial's fix where that
+applies, as the way the rule allows. Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
 

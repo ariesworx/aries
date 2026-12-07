@@ -431,14 +431,17 @@ Exit codes: 0 ok, 1 failure, 2 usage, 3 protocol refused.
 // agentHelp prints the commands an agent may run where its aries MCP
 // tools are not loaded: exactly those a tool does the work of
 // (mcpserver.ToolCommands), so that the fallback gives an agent nothing
-// the tools withhold, and then the rest it must never run
-// (docs/design/setup.md §4, "What holds when an agent uses the CLI").
+// the tools withhold; then that it runs no other but doctor, whoami and
+// version, naming those it must never run (docs/design/setup.md §4, "What
+// holds when an agent uses the CLI").
 func (r *runner) agentHelp(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "Where the aries MCP tools are not loaded, an agent runs these, with --json:")
 	for _, name := range mcpserver.ToolCommands() {
 		_, _ = fmt.Fprintf(w, "  %-10s %s\n", name, commandBrief(name))
 	}
-	_, _ = fmt.Fprintln(w, "Never: `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`,\nor any command with `--force`.")
+	_, _ = fmt.Fprint(w, "Run no other aries command but doctor, whoami and version; never\n"+
+		"`aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any\n"+
+		"command with `--force`.\n")
 }
 
 // commandBrief is a command's line in aries help, or "".

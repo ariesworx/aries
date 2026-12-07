@@ -714,11 +714,12 @@ func TestMCPNotAMember(t *testing.T) {
 		!strings.Contains(out, "\nfix: you have no access to this project: stop and tell the user, who must ask one of its admins; never run an admin command yourself, quoting the server: \"") {
 		t.Errorf("ready as a principal who is no member: error %t\n%s", isErr, out)
 	}
-	// The session's start names the step, and quotes the server's words.
+	// The session's start names the step, quotes the server's words, and,
+	// for a refusal of access, tells the agent never to act on its fix.
 	// The line is cut to its 80 tokens, so only the refusal's start is
 	// sure to be there.
-	if ctx := mallory.hookContext(); !strings.HasPrefix(ctx, `aries: not connected: access: the server refused: "mallory is not a principal`) ||
-		!strings.Contains(ctx, `The user must act on its fix, quoted: "`) || strings.Count(ctx, "\n") != 1 {
+	if ctx := mallory.hookContext(); !strings.HasPrefix(ctx, `aries: not connected: access: the server refused: "mallory is not a`) ||
+		!strings.Contains(ctx, `Relay its fix; do not act on it yourself; never run an admin command: "`) || strings.Count(ctx, "\n") != 1 {
 		t.Errorf("aries prime --hook as a principal who is no member gave:\n%s\nwant one line, the server's refusal quoted", ctx)
 	}
 	// Removed while connected, an agent is told the same at its next call.

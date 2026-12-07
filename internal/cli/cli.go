@@ -268,8 +268,9 @@ type runner struct {
 	moved string
 	// dir is the directory commands run in, where the search for
 	// .aries.yaml starts: -C's, else the hook input's cwd for prime
-	// --hook, else ".".
-	dir string
+	// --hook, else ".". dirFromHook says the hook input named it, not -C.
+	dir         string
+	dirFromHook bool
 	// conn is the connection connect opened, if any; Run closes it.
 	conn *mcpserver.RepoConn
 	// server is the config `aries admin --server` built, which connect

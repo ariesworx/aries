@@ -56,6 +56,7 @@ func TestPrimeHookNeverFails(t *testing.T) {
 	}{
 		{name: "not an aries repository", args: []string{"-C", t.TempDir()}},
 		{name: "cwd from the hook input, not a repository", stdin: hookJSON(t.TempDir())},
+		{name: "cwd from the hook input, gone, and aries not wanted there", stdin: hookJSON(filepath.Join(t.TempDir(), "gone"))},
 		{name: "a .aries.yaml one directory down", stdin: hookJSON(above), note: "aries: not connected: config: "},
 		{name: "no credential", args: []string{"-C", unreachable}, stdin: hookJSON(""), note: "aries: not connected: credential: "},
 		{name: "cwd from the hook input", stdin: hookJSON(unreachable), note: "aries: not connected: credential: "},
@@ -95,6 +96,40 @@ func TestPrimeHookNeverFails(t *testing.T) {
 				t.Errorf("context %q is %d tokens, want at most 80", ctx, n)
 			}
 		})
+	}
+}
+
+// A hook's directory that is gone, where aries was wanted, is named as the
+// session's: the harness named it, not -C, so the note does not tell the
+// agent to pass -C.
+func TestPrimeHookGoneDirectory(t *testing.T) {
+	t.Parallel()
+	home, gone := t.TempDir(), filepath.Join(t.TempDir(), "gone")
+	claude, err := json.Marshal(map[string]any{"projects": map[string]any{gone: map[string]any{
+		"mcpServers": map[string]any{"aries": map[string]any{"type": "stdio", "command": "aries", "args": []string{"mcp"}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), claude, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := json.Marshal(map[string]string{"session_id": "cc-1", "cwd": gone, "hook_event_name": "SessionStart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	code := Run(t.Context(), []string{"prime", "--hook"}, Env{Stdin: bytes.NewReader(stdin), Stdout: &out, Stderr: &errb,
+		Getenv: func(string) string { return "" }, UserHomeDir: func() (string, error) { return home, nil }, Version: "v0.3.0"})
+	var doc struct {
+		Out struct {
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if code != ExitOK || errb.Len() != 0 || json.Unmarshal(out.Bytes(), &doc) != nil {
+		t.Fatalf("aries prime --hook in a directory gone: exit %d, stdout %q, stderr %q", code, out.String(), errb.String())
+	}
+	if ctx := doc.Out.Context; !strings.HasPrefix(ctx, "aries: not connected: config: the session's directory") || strings.Contains(ctx, "-C") {
+		t.Errorf("context %q, want config's note naming the session's directory, with no -C", ctx)
 	}
 }
 

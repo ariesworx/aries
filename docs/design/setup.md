@@ -231,8 +231,11 @@ the user what was blocked and carries on with the rest of its work.
 This goes in the docs (slice 5) and in the guard's deny text (slice
 3), whose "other commands, Bash included, still run" reads today as an
 invitation to try another command for the same effect; it becomes
-"this command is refused for this session: do not try another way to
-the same effect; tell the user and carry on".
+"this command is refused for this session: do not try to get past this
+rule another way; follow the fix if it applies, otherwise tell the user
+and carry on". The guard's own fixes are ways the rule allows (plain
+commands, the `gh` command written out, a push without force), so the
+line points to them rather than forbidding every other way.
 
 ### 3.5 As an agent meets it
 
@@ -371,13 +374,39 @@ guard's deny text of §3.4 are built as above, but for these:
 
 - The hook's note comes from `internal/doctor` (`NotConnected`,
   `Wanted`), which runs `config`, `config-file`, `transport` and
-  `credential` and then reads the dial's error: the server's refusal
-  of the handshake is `access`, quoted (`the server refused: "…". The
-  user must act on its fix, quoted: "…".`); a server not reached is
-  `reach`; anything else `aries` found, a key or host key refused in
-  the SSH handshake among them, is `access` in `aries`'s words. A
-  prime that fails after the connection was made keeps the earlier
+  `credential` and then reads the dial's error. The server's refusal
+  of the handshake is `access`, its message and fix quoted (`the server
+  refused: "…". The user must act on its fix, quoted: "…".`, and, with
+  no fix, nothing after the message); a refusal coded `forbidden` or
+  `auth` reads `Relay its fix; do not act on it yourself; never run an
+  admin command: "…".` in place of the user's clause. A server not
+  reached, at DNS, TCP, TLS, an IAP tunnel or closed before the SSH
+  handshake (`client.NotReached`), is `reach`, and alone gets the note
+  that `aries` does not use `HTTPS_PROXY`. Anything else is `access`:
+  a key or host key refused, a connection lost after the handshake, a
+  bridge that would not start, a proxy's status, an error that is no
+  refusal. Of these `aries` gives the cause in fixed words of its own
+  (`not reached`, `certificate not verified`, `aries could not sign
+  in`, `protocols differ`, `the server did not serve aries`, `aries
+  could not connect`), quotes the error's message, which can carry what
+  the server printed on stderr, an SSH disconnect's text, a proxy's
+  status line or a certificate's names, and gives its own fix plainly.
+  A prime that fails after the connection was made keeps the earlier
   quoted note.
+- What a server or a proxy sent is cut to the cap before it is cut a
+  word at a time, so that a message of a megabyte costs the hook no
+  more than a short one (`FuzzFit`, `TestFitLong`).
+- `config`'s note quotes the directories it names (`strconv.Quote`),
+  since a cloned repository's name is chosen by others; so does
+  `doctor`'s text. A hook's session directory that no longer exists is
+  `config`'s, named as the session's, with the person's fix to start
+  the session in the checkout; only a directory `-C` named gets "pass
+  -C".
+- The guard's line on a policy it could not apply, which the hook adds
+  in Claude Code, is not counted in the note's 80 tokens: it is a
+  second line, of its own, printed only when the policy was not
+  applied, which the session must hear of whether or not `aries`
+  connected.
 - The note carries the step's first fix alone: `The user must:` for a
   person's, `A project admin must:` for an admin's, `You may:` for the
   agent's, which ends `The aries tools will not work this session.`; a
@@ -389,29 +418,43 @@ guard's deny text of §3.4 are built as above, but for these:
   marked `…`. Paths as long as a test's temporary directories are cut;
   a home directory's are not.
 - Item 2's evidence leaves out an entry at user scope without `-C`, as
-  `--global` writes: it serves every checkout a session opens, and
-  counting it would print the note in every directory that is not one.
-  An entry at user scope with `-C` counts, and so does any in a
-  project's file or the local scope; a desktop app's never, since it
-  runs no hook.
+  `--global` writes, and one whose `-C` names another directory: each
+  serves every directory a session opens, and counting it would print
+  the note in every directory that is not a checkout. An entry at user
+  scope counts only when its `-C` names the session's directory or one
+  above it; any in a project's file or the local scope counts; a
+  desktop app's never, since it runs no hook.
 - The fallback reads "No aries tools? Run `aries doctor`; if aries
   works, use `aries --json` (`aries help agent`); else stop, relay its
   fix." (`agentsetup.Fallback`, 40 tokens). It ends the pointer's first
   sentence rather than adding a line, which keeps the block at three.
-- `aries help agent` ends on two lines, to fit 80 columns: "Never:
-  `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or
-  any command with `--force`." Its list is `mcpserver.ToolCommands`.
-- The hint drops "use it, not this command" with the rest of its old
-  wording.
-- `errors.go` tells whose words a fix is by two marks the client puts on
-  `Dial`'s errors, with nothing on the wire changed: the server's
+- `aries help agent` ends on three lines, to fit 80 columns: "Run no
+  other aries command but doctor, whoami and version; never `aries
+  admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any
+  command with `--force`.", so that its list reads as all there is.
+  Its list is `mcpserver.ToolCommands`, and a test holds every MCP tool
+  but `gate` to a command in it.
+- The hint reads "if the aries MCP tools are loaded, the MCP tool `X`
+  does this with no permission prompt and typed results", naming the
+  tool as one, and drops "use it, not this command" with the rest of
+  its old wording.
+- `errors.go` tells whose words a fix is by three marks the client puts
+  on `Dial`'s errors, with nothing on the wire changed: the server's
   refusal of the handshake says so (`client.FromServer`, a
-  `FromServer` method on the error), and a failure to find a key, a key
-  file or a usable sign-in is `client.NoCredential`. Every other
-  failure to connect is `aries`'s; answers to requests on a connection
-  are the server's, as before. A key or host key refused in the
-  handshake reads "aries could not sign in to the server"; the version
-  and busy refusals keep "aries cannot connect".
+  `FromServer` method on the error), over SSH and over HTTPS, in a
+  welcome or in the JSON body of the upgrade's answer (a refused
+  sign-in's 401 or 503, the 429 of too many refused sign-ins, the
+  refusal of an `Origin`, the 404 of another path), and the refusal of
+  a client whose protocol is outside the server's range, which the
+  client words from the welcome's range and version (`CheckProto`);
+  a failure to find a key, a key file or a usable sign-in is
+  `client.NoCredential`; and a server not reached is
+  `client.NotReached`, which reads "aries cannot reach the server" even
+  for a certificate that does not verify. Every other failure to
+  connect is `aries`'s, a proxy's status among them; answers to
+  requests on a connection are the server's, as before. A key or host
+  key refused in the handshake reads "aries could not sign in to the
+  server"; the version and busy refusals keep "aries cannot connect".
 - The `next:` line counts a type's checks and its review; an approval
   holds an issue's start, not its close, and is not counted. Where only
   some types wait, it names them: "then handoff with state done for

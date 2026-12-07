@@ -72,9 +72,11 @@ type Call struct {
 
 // The last line of every denial (docs/design/guard.md §7). A refusal is
 // final for the command in this session: it says so, so that an agent
-// does not read it as leave to reach the same effect another way
-// (docs/design/setup.md §3.4).
-const refusedOnly = "This command is refused for this session: do not try another way to the same effect; tell the user and carry on."
+// does not read it as leave to get past the rule another way
+// (docs/design/setup.md §3.4). The fix above it is the way the rule
+// allows, such as plain commands, the gh command written out or a push
+// without force, and the line says to follow it.
+const refusedOnly = "This command is refused for this session: do not try to get past this rule another way; follow the fix if it applies, otherwise tell the user and carry on."
 
 // unreadableFix is the fix of a command the guard cannot read.
 const unreadableFix = "write it as plain commands, one program each"

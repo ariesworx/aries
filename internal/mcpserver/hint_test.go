@@ -107,6 +107,13 @@ func TestToolForCommand(t *testing.T) {
 	if got := ToolCommands(); !slices.Equal(got, commands) {
 		t.Errorf("ToolCommands() = %v, want %v", got, commands)
 	}
+	// Every tool but gate, whose CLI command is mostly a person's act, has
+	// a command, so that a new tool cannot drop out of `aries help agent`.
+	for _, tool := range tools {
+		if tool != "gate" && !slices.ContainsFunc(commandTools[:], func(ct struct{ command, tool string }) bool { return ct.tool == tool }) {
+			t.Errorf("MCP tool %q has no command in commandTools, so `aries help agent` does not list it", tool)
+		}
+	}
 	for cmd, want := range map[string]string{"show": "show", "list": "list", "ready": "ready", "start": "start", "handoff": "handoff",
 		"memories": "recall", "comment": "comment", "prime": "prime"} {
 		if got := ToolForCommand(cmd); got != want {

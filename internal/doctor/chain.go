@@ -149,13 +149,20 @@ func stepHarness(_ context.Context, st *state) Result {
 	return Result{Status: OK, Found: title(st.harness) + ", started in " + st.in.Cwd}
 }
 
+// stepConfig finds the config. Paths it names under the directory it
+// started in are quoted, since a cloned repository's name is chosen by
+// others, and the agent reads them (Wanted).
 func stepConfig(_ context.Context, st *state) Result {
 	dir := st.in.Dir
-	if st.in.DirGiven {
-		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		if st.in.DirGiven {
 			return Result{Status: Fail, Found: "-C " + dir + ": no such directory",
 				Fixes: fixes(agent("pass -C the directory of the checkout that holds %s, as it is on this machine", client.ConfigFile))}
 		}
+		// The harness named it, as a hook's input does: the session's
+		// directory went away after it started.
+		return Result{Status: Fail, Found: fmt.Sprintf("the session's directory %s does not exist", strconv.Quote(dir)),
+			Fixes: fixes(person(Restart, "start the session in the checkout that holds %s", client.ConfigFile))}
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -175,13 +182,13 @@ func stepConfig(_ context.Context, st *state) Result {
 	}
 	stopped := "the search stopped at " + search.Why
 	if search.Stop != abs {
-		stopped += ", " + search.Stop
+		stopped += ", " + strconv.Quote(search.Stop)
 	}
-	found := fmt.Sprintf("%s not found in %s or above (%s)", client.ConfigFile, abs, stopped)
+	found := fmt.Sprintf("%s not found in %q or above (%s)", client.ConfigFile, abs, stopped)
 	if down := oneDown(abs); down != "" {
-		return Result{Status: Fail, Found: fmt.Sprintf("%s not found in %s or above; %s is one directory down (%s)", client.ConfigFile, abs, filepath.Join(down, client.ConfigFile), stopped),
-			Fixes: fixes(agent("run aries -C %s doctor, and pass -C %s to every aries command", down, down),
-				person(Restart, "start sessions in %s", down))}
+		return Result{Status: Fail, Found: fmt.Sprintf("%s not found in %q or above; %q is one directory down (%s)", client.ConfigFile, abs, filepath.Join(down, client.ConfigFile), stopped),
+			Fixes: fixes(agent("run aries -C %q doctor, and pass -C %q to every aries command", down, down),
+				person(Restart, "start sessions in %q", down))}
 	}
 	return Result{Status: Fail, Found: found,
 		Fixes: fixes(person(Restart, "start sessions in the checkout that holds %s; a project admin prints the file for one that has none", client.ConfigFile))}
