@@ -44,30 +44,53 @@ const EnvTransport = "ARIES_E2E_TRANSPORT"
 // suiteTransport is the transport of this run's worlds.
 var suiteTransport = cmp.Or(os.Getenv(EnvTransport), "ssh")
 
-// runsOnce holds the top-level tests that called pinnedOnce.
-var runsOnce sync.Map
+// runsOnce holds the top-level tests that called pinnedOnce, and
+// unpinned those that made a world that does not pin its transport.
+var runsOnce, unpinned sync.Map
 
-// pinnedOnce skips t in a run over HTTPS. Call it first in a test whose
-// every world pins its transport (daemonOpts.ssh or https): such a test
-// runs the same whatever the run's transport, so the gate's run over
-// SSH has run it, and the run over HTTPS would only repeat it
-// (docs/design/transport.md, As built for T1). A world that does not pin its
-// transport fails such a test in either run (pinnedWorld).
+// pinnedOnce skips t in a run over HTTPS. Call it first in a top-level
+// test whose every world pins its transport (daemonOpts.ssh or https):
+// such a test runs the same whatever the run's transport, so the gate's
+// run over SSH has run it, and the run over HTTPS would only repeat it
+// (docs/design/transport.md, As built for T1). In the run over SSH, a
+// world that does not pin its transport fails such a test, whether it
+// is made before pinnedOnce (markOnce) or after (pinnedWorld).
 func pinnedOnce(t *testing.T) {
 	t.Helper()
-	runsOnce.Store(t.Name(), true)
+	if err := markOnce(t.Name()); err != nil {
+		t.Fatal(err)
+	}
 	if suiteTransport != "ssh" {
 		t.Skipf("its worlds pin their transport, so the run over SSH ran it the same (%s=%s)", EnvTransport, suiteTransport)
 	}
 }
 
+// markOnce records that test runs once, unless it is a subtest, whose
+// skip would leave its parent's other worlds running, or has already
+// made a world that does not pin its transport.
+func markOnce(test string) error {
+	if strings.Contains(test, "/") {
+		return fmt.Errorf("%s calls pinnedOnce from a subtest: call it first in the top-level test", test)
+	}
+	if _, ok := unpinned.Load(test); ok {
+		return fmt.Errorf("%s calls pinnedOnce after making a world that does not pin its transport, which would then run over SSH alone: pin it (daemonOpts.ssh or https), or drop pinnedOnce", test)
+	}
+	runsOnce.Store(test, true)
+	return nil
+}
+
 // pinnedWorld refuses a world that does not pin its transport in a test
-// that runs once (pinnedOnce): over HTTPS it would never run.
+// that runs once (pinnedOnce): over HTTPS it would never run. It records
+// a test that makes one, for markOnce.
 func pinnedWorld(test string, o daemonOpts) error {
 	top, _, _ := strings.Cut(test, "/")
-	if _, once := runsOnce.Load(top); once && !o.ssh && !o.https {
+	if o.ssh || o.https {
+		return nil
+	}
+	if _, once := runsOnce.Load(top); once {
 		return fmt.Errorf("%s calls pinnedOnce but makes a world that does not pin its transport, which then runs over SSH alone: pin it (daemonOpts.ssh or https), or drop pinnedOnce", top)
 	}
+	unpinned.Store(top, true)
 	return nil
 }
 

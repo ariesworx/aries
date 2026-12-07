@@ -36,3 +36,32 @@ func TestPinnedWorld(t *testing.T) {
 		}
 	}
 }
+
+// pinnedOnce is called first, from a top-level test: one that has
+// already made a world that does not pin its transport, or a subtest,
+// is refused, so that no test's run over HTTPS is dropped by the order
+// of its calls.
+func TestMarkOnce(t *testing.T) {
+	t.Parallel()
+	late := "TestMarkOnceLate" // no test of the package has these names
+	if err := pinnedWorld(late, daemonOpts{}); err != nil {
+		t.Fatalf("pinnedWorld(%q) before pinnedOnce = %v", late, err)
+	}
+	tests := []struct {
+		name string
+		ok   bool
+	}{
+		{name: "TestMarkOnceFirst", ok: true},
+		{name: late},
+		{name: "TestMarkOnceFirst/a_subtest"},
+	}
+	for _, tc := range tests {
+		err := markOnce(tc.name)
+		if (err == nil) != tc.ok {
+			t.Errorf("markOnce(%q) = %v, want ok %t", tc.name, err, tc.ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "pinnedOnce") {
+			t.Errorf("markOnce(%q): %v does not name pinnedOnce", tc.name, err)
+		}
+	}
+}
