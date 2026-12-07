@@ -147,7 +147,7 @@ func (f BriefFields) check() error {
 // secrets refuses fields or a text that look like a credential. The text
 // quotes the issue, whose links the store accepted with whatever opaque id
 // their path holds (an artifact, a shared document), so a long random
-// token in a link's path is no secret there; a token anywhere else in the
+// token in an http(s) link's path is no secret there; a token anywhere else in the
 // text, and every field, are checked as every other text is.
 func (f BriefFields) secrets(id IssueID, text string) error {
 	for _, c := range []struct {

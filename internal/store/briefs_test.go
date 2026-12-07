@@ -312,8 +312,9 @@ func TestRecordBriefLinks(t *testing.T) {
 	// A field still takes no link's exemption: it is no quoted text.
 	is := mustCreate(t, s, NewIssue{})
 	f := briefFields("https://claude.ai/artifact/" + id)
-	if _, err := s.RecordBrief(ctx, coordinator, is.ID, f, "t", ""); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a link in the session field: %v, want ErrInvalid", err)
+	_, err := s.RecordBrief(ctx, coordinator, is.ID, f, "t", "")
+	if be, ok := errors.AsType[*BriefError](err); !ok || be.Reason != BriefSecret || be.Field != "session" {
+		t.Errorf("a link in the session field: %v (%+v), want a secret in the session", err, be)
 	}
 }
 

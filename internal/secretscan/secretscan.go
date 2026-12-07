@@ -14,6 +14,7 @@ package secretscan
 import (
 	"math"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/ariesworx/aries/internal/lazyregexp"
@@ -30,6 +31,8 @@ const (
 	KindGitLabToken     Kind = "GitLab token"
 	KindSlackToken      Kind = "Slack token"
 	KindStripeKey       Kind = "Stripe key"
+	KindDiscordWebhook  Kind = "Discord webhook"
+	KindTelegramToken   Kind = "Telegram bot token" //nolint:gosec // G101: the name of a kind of finding, which holds no token
 	KindJWT             Kind = "JSON web token"
 	KindBearerToken     Kind = "bearer token"
 	KindURLPassword     Kind = "password in a URL"
@@ -48,20 +51,29 @@ type Finding struct {
 // String names the finding's kind; it never echoes the text found.
 func (f Finding) String() string { return string(f.Kind) }
 
-// tokenPatterns are the formats with a recognizable shape, most specific
-// first.
-var tokenPatterns = []struct {
+// tokenPattern is a format with a recognizable shape.
+type tokenPattern struct {
 	kind Kind
 	re   *lazyregexp.Regexp
-}{
-	{KindPrivateKey, lazyregexp.New(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)},
-	{KindAWSAccessKey, lazyregexp.New(`\b(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b`)},
-	{KindGitHubToken, lazyregexp.New(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`)},
-	{KindGitLabToken, lazyregexp.New(`\bgl(?:pat|dt|rt|ptt|soat|cbt|ft)-[A-Za-z0-9_-]{20,}`)},
-	{KindSlackToken, lazyregexp.New(`\bxox[abeoprs]-[A-Za-z0-9-]{10,}|hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_+-]{20,}`)},
-	{KindStripeKey, lazyregexp.New(`\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{24,})`)},
-	{KindJWT, lazyregexp.New(`\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{10,}`)},
 }
+
+// tokenPatterns are the formats with a recognizable shape, most specific
+// first. The table is built when first used, not as the program starts:
+// ariesd links this package and its start is bounded
+// (TestInitAllocations).
+var tokenPatterns = sync.OnceValue(func() []tokenPattern {
+	return []tokenPattern{
+		{KindPrivateKey, lazyregexp.New(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)},
+		{KindAWSAccessKey, lazyregexp.New(`\b(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b`)},
+		{KindGitHubToken, lazyregexp.New(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`)},
+		{KindGitLabToken, lazyregexp.New(`\bgl(?:pat|dt|rt|ptt|soat|cbt|ft)-[A-Za-z0-9_-]{20,}`)},
+		{KindSlackToken, lazyregexp.New(`\bxox[abeoprs]-[A-Za-z0-9-]{10,}|hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_+-]{20,}`)},
+		{KindStripeKey, lazyregexp.New(`\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{24,})`)},
+		{KindDiscordWebhook, lazyregexp.New(`\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[A-Za-z0-9_-]{20,}`)},
+		{KindTelegramToken, lazyregexp.New(`\bbot\d+:[A-Za-z0-9_-]{35}`)},
+		{KindJWT, lazyregexp.New(`\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{10,}`)},
+	}
+})
 
 // assignment is a name that holds a credential, then = or :, then a
 // value. The name may have a prefix (DB_PASSWORD, client_secret) and a
@@ -114,14 +126,23 @@ var randomToken = lazyregexp.New(`[A-Za-z0-9+/_=-]{32,}`)
 
 // urlPath is a link's path: group 1 is what follows its authority up to
 // the query, the fragment or the end of the link.
-var urlPath = lazyregexp.New(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#]*(/[^\s?#]*)`)
+//
+// Only an http or https link counts, and its path is the characters a
+// URL's path is written with, so that what follows a link's closing
+// delimiter (a quote, a bracket, a comma, a pipe, a space of any kind) is
+// no part of it. The host is anything up to the path that holds none of
+// the delimiters or a non-ASCII character, and is not empty. The (?i:) is
+// the scheme's alone: folded over the host's class, U+017F and U+212A
+// would take s and k out of it.
+var urlPath = lazyregexp.New(`\b(?i:https?)://[^\s/?#"<>\x60|{}\\^\x80-\x{10FFFF}]+(/[A-Za-z0-9._~!$&*+;=:@%/-]*)`)
 
 // outsidePaths cuts from the span loc what lies in a path that
 // urlPath.FindAllStringSubmatchIndex found, and returns what is left, or
 // nil when nothing is. A run of token characters may begin before a path,
 // at the last label of the link's host, so the part before the path is
-// still checked, as its own token. A span cannot reach past a path's end,
-// which is a space, ? or #, none of them a token character.
+// still checked, as its own token. A span that begins in a path cannot
+// reach past its end, which is a character outside the path class, and
+// every token character is in that class.
 func outsidePaths(paths [][]int, loc []int) []int {
 	for _, p := range paths {
 		if loc[1] <= p[2] || loc[0] >= p[3] {
@@ -147,18 +168,20 @@ var sshKeyType = lazyregexp.New(`(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|
 func Find(s string) (Finding, bool) { return find(s, false) }
 
 // FindExceptURLPaths is Find for text that quotes links: a long random
-// token inside a link's path (an artifact or shared-document id) is not
-// taken for a secret. It lifts that one rule and nothing else: a token in
-// a link's host, query or fragment, a password in its userinfo, a bare
-// token beside it, and every format with a known shape are found as Find
-// finds them. A brief uses it, since it quotes the issue's links; text
-// that no link was quoted in is checked with Find.
+// token inside an http or https link's path (an artifact or
+// shared-document id) is not taken for a secret, and the path is not
+// checked for one. It lifts that one rule and nothing else: a token in a
+// link's host, query or fragment, in a link of another scheme, or beside
+// a link (after whatever closes it), a password in its userinfo, and
+// every format with a known shape are found as Find finds them. A brief
+// uses it, since it quotes the issue's links; text that no link was
+// quoted in is checked with Find.
 func FindExceptURLPaths(s string) (Finding, bool) { return find(s, true) }
 
-// find is Find, with the long random token rule skipping link paths when
-// skipPaths is set.
+// find is Find, with the long random token rule skipping the paths of
+// http and https links when skipPaths is set.
 func find(s string, skipPaths bool) (Finding, bool) {
-	for _, p := range tokenPatterns {
+	for _, p := range tokenPatterns() {
 		if loc := p.re.FindStringIndex(s); loc != nil {
 			return Finding{Kind: p.kind, Offset: loc[0]}, true
 		}
@@ -281,7 +304,7 @@ func hasDigitOrSymbol(v string) bool {
 
 // findRandom returns the offset of the first long token that mixes
 // cases and digits with high entropy, other than an SSH public key's
-// body, and with skipPaths one that lies in a link's path.
+// body, and with skipPaths one that lies in an http or https link's path.
 func findRandom(s string, skipPaths bool) (int, bool) {
 	var paths [][]int
 	if skipPaths {
