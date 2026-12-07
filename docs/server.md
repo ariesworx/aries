@@ -17,7 +17,8 @@ metrics and health ([Observability](#observability)), Postgres
 ([sizing](#sizing-postgres), [managed services](#managed-services),
 [standby and failover](#standby-and-failover)), upgrades, backups and
 troubleshooting. For complete deployments with costs, see the
-[deployment examples](deploy/README.md).
+[deployment examples](deploy/README.md), and for the installer's
+default profile on one Google Cloud VM, [Google Cloud](deploy/gcp.md).
 
 ## What a server needs
 
