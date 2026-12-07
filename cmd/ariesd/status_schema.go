@@ -22,6 +22,23 @@ import (
 const schemaFix = "fix: run it as the user ariesd runs as, under the operator's AppArmor profile where the profiles are loaded: " +
 	"sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd status --schema'"
 
+// pgFix is the fix for a database `status --schema` could not read that
+// refused it nothing.
+const pgFix = "fix: check that Postgres is running and that the DSN ariesd's config file names reaches it, then retry"
+
+// schemaRefusal gives err a fix where it has none: the operator's
+// profile for a permission refused, which is what the bridge's AppArmor
+// profile does to a connection, and otherwise Postgres itself.
+func schemaRefusal(err error) error {
+	switch {
+	case err == nil || strings.Contains(err.Error(), "fix:"):
+		return err
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("read the schemas: %w; %s", err, schemaFix)
+	}
+	return fmt.Errorf("read the schemas: %w; %s", err, pgFix)
+}
+
 // schemaStatus runs `ariesd status --schema`: how far each schema the
 // daemon serves has migrated, as each schema's own table records it,
 // beside the migrations this binary carries. It reads the database
@@ -37,11 +54,7 @@ func schemaStatus(ctx context.Context, env adminEnv, fl server.Settings, cfgPath
 		return err
 	}
 	schemas, err := readSchemas(ctx, env, fl, cfgPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "fix:") {
-			err = fmt.Errorf("read the schemas: %w; %s", err, schemaFix)
-		}
-	}
+	err = schemaRefusal(err)
 	if asJSON {
 		return printJSONOr(env, schemasDoc(version.Version, carries, schemas), err)
 	}

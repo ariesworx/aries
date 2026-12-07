@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/server"
@@ -87,29 +89,65 @@ func TestStatusSchemaRefusalSaysWhatToDo(t *testing.T) {
 		t.Errorf("--json: %q, %v, %v", out.String(), err, jerr)
 	}
 
-	// A database it cannot reach, as under the bridge's AppArmor profile,
-	// which refuses the connection: the fix names the operator's.
-	dsn := "postgres://aries@/aries?host=" + filepath.Join(t.TempDir(), "no-postgres") + "&connect_timeout=2"
-	reach := adminEnv{stdout: &out, stderr: io.Discard, getenv: func(k string) string {
-		if k == server.EnvDSN {
-			return dsn
-		}
-		return ""
-	}}
-	const fix = "; fix: run it as the user ariesd runs as, under the operator's AppArmor profile where the profiles are loaded: " +
+	const aaFix = "; fix: run it as the user ariesd runs as, under the operator's AppArmor profile where the profiles are loaded: " +
 		"sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd status --schema'"
-	out.Reset()
-	err = statusCmd(t.Context(), reach, []string{"--schema", "--config", cfg})
-	if err == nil || !strings.HasPrefix(err.Error(), "read the schemas: ") || !strings.HasSuffix(err.Error(), fix) || strings.Count(err.Error(), "fix:") != 1 {
-		t.Errorf("unreachable: %v\nwant it to end %q", err, fix)
+	const pgFix = "; fix: check that Postgres is running and that the DSN ariesd's config file names reaches it, then retry"
+	refuses := func(t *testing.T, host, fix string) {
+		t.Helper()
+		dsn := "postgres://aries@/aries?host=" + host + "&connect_timeout=2"
+		reach := adminEnv{stdout: &out, stderr: io.Discard, getenv: func(k string) string {
+			if k == server.EnvDSN {
+				return dsn
+			}
+			return ""
+		}}
+		out.Reset()
+		err := statusCmd(t.Context(), reach, []string{"--schema", "--config", cfg})
+		if err == nil || !strings.HasPrefix(err.Error(), "read the schemas: ") || !strings.HasSuffix(err.Error(), fix) || strings.Count(err.Error(), "fix:") != 1 {
+			t.Errorf("%v\nwant it to end %q", err, fix)
+		}
+		if out.Len() != 0 {
+			t.Errorf("printed %q with nothing read", out.String())
+		}
+		out.Reset()
+		err = statusCmd(t.Context(), reach, []string{"--schema", "--json", "--config", cfg})
+		var doc map[string]map[string]string
+		if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || err == nil || !strings.HasSuffix(doc["error"]["m"], fix) {
+			t.Errorf("--json: %q, %v, %v", out.String(), err, jerr)
+		}
 	}
-	if out.Len() != 0 {
-		t.Errorf("printed %q with nothing read", out.String())
+	// No Postgres where the DSN says (ENOENT): the fix is Postgres.
+	refuses(t, filepath.Join(t.TempDir(), "no-postgres"), pgFix)
+	// A socket it may not reach (EACCES), as under the bridge's AppArmor
+	// profile: the fix names the operator's.
+	if os.Geteuid() == 0 {
+		t.Log("not checking a refused socket: root reaches any directory")
+		return
 	}
-	out.Reset()
-	err = statusCmd(t.Context(), reach, []string{"--schema", "--json", "--config", cfg})
-	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || err == nil || !strings.HasSuffix(doc["error"]["m"], fix) {
-		t.Errorf("unreachable --json: %q, %v, %v", out.String(), err, jerr)
+	shut := filepath.Join(t.TempDir(), "shut")
+	if err := os.Mkdir(shut, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) }) //nolint:gosec // to remove it
+	refuses(t, shut, aaFix)
+}
+
+func TestSchemaRefusal(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		err  error
+		want string
+	}{
+		{nil, ""},
+		{fmt.Errorf("dial unix: %w", syscall.EACCES), "read the schemas: dial unix: permission denied; fix: run it as the user ariesd runs as, under the operator's AppArmor profile"},
+		{fmt.Errorf("dial unix: %w", syscall.ENOENT), "read the schemas: dial unix: no such file or directory; fix: check that Postgres is running"},
+		{fmt.Errorf("open x: %w; fix: do y", syscall.EACCES), "open x: permission denied; fix: do y"},
+	}
+	for _, tt := range tests {
+		got := schemaRefusal(tt.err)
+		if (got == nil) != (tt.want == "") || got != nil && !strings.HasPrefix(got.Error(), tt.want) {
+			t.Errorf("schemaRefusal(%v) = %v, want it to begin %q", tt.err, got, tt.want)
+		}
 	}
 }
 

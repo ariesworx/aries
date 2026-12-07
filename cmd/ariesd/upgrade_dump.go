@@ -114,6 +114,9 @@ type schemaAt struct {
 	// applied is what the schema's table records, in order, where it
 	// was read.
 	applied []store.AppliedMigration
+	// skipped says why a schema read before an upgrade was not read
+	// after it: "no longer active" or "no longer exists".
+	skipped string
 }
 
 // readApplied reads the migrations schema has run, as its table records
@@ -150,16 +153,46 @@ func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath 
 
 // rereadSchemas reads again the schemas readSchemas read before an
 // upgrade, by name. It opens no store: the binary that runs the upgrade
-// refuses to open a control store the new release has migrated, and the
-// list of projects is the one read before.
+// refuses to open a control store the new release has migrated. A
+// project archived since, which the restarted daemon does not migrate,
+// and a schema that no longer exists are not read, and say so in
+// skipped.
 func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, before []schemaAt) ([]schemaAt, error) {
 	db, _, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
+	var active map[string]bool
+	for _, b := range before {
+		if !b.control {
+			continue
+		}
+		projects, err := db.ActiveProjects(ctx, b.schema)
+		if err != nil {
+			return nil, err
+		}
+		active = make(map[string]bool, len(projects))
+		for _, p := range projects {
+			active[p.Schema] = true
+		}
+	}
 	out := make([]schemaAt, 0, len(before))
 	for _, b := range before {
+		skip := schemaAt{label: b.label, schema: b.schema, control: b.control}
+		if active != nil && !b.control && !active[b.schema] {
+			skip.skipped = "no longer active"
+			out = append(out, skip)
+			continue
+		}
+		switch ok, err := db.SchemaExists(ctx, b.schema); {
+		case err != nil:
+			return nil, err
+		case !ok:
+			skip.skipped = "no longer exists"
+			out = append(out, skip)
+			continue
+		}
 		sc, err := readApplied(ctx, db, b.label, b.schema, b.control)
 		if err != nil {
 			return nil, err
@@ -205,18 +238,15 @@ func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath s
 	if err := fn(db, "control store", s.ControlSchema, true); err != nil {
 		return err
 	}
-	ctl, err := openControl(ctx, s, db, store.ControlOptions{ReadOnly: true})
+	// The projects table, read without opening the control store, which
+	// this binary refuses read-only when it is behind its migrations, as
+	// after an upgrade not yet restarted, or ahead of them, as after a
+	// rollback.
+	projects, err := db.ActiveProjects(ctx, s.ControlSchema)
 	if err != nil {
 		return err
 	}
-	projects, err := ctl.Projects(ctx)
-	if err = closeControl(err, ctl); err != nil {
-		return fmt.Errorf("control schema %s: %w", s.ControlSchema, err)
-	}
 	for _, p := range projects {
-		if p.State != store.ProjectActive {
-			continue
-		}
 		if err := fn(db, "project "+p.Name, p.Schema, false); err != nil {
 			return err
 		}
@@ -279,8 +309,9 @@ func planMigrations(ctx context.Context, env adminEnv, d upgradeDeps, fl server.
 // printApplied writes what the restarted daemon migrated, as each
 // schema's own table records it, which is the check that the release's
 // migrations ran: a line starting "migrations applied:", then a line
-// for each schema that ran any, and one for each schema where a
-// migration the plan listed has not run. before is how far each schema
+// for each schema that ran any, one for each schema where a migration
+// the plan listed has not run, and one for each schema not read again
+// (schemaAt.skipped), whose migrations are not the upgrade's. before is how far each schema
 // had run when the plan was made, and after the same schemas read
 // again; a schema after holds that before does not is not the
 // upgrade's. It returns how many the plan listed that have not run.
@@ -294,12 +325,19 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 		was[key{sc.schema, sc.control}] = sc.version
 	}
 	recorded := make(map[key]map[string]bool, len(after))
+	skipped := make(map[key]bool)
 	var lines []string
 	ran := 0
 	for _, sc := range after {
 		k := key{sc.schema, sc.control}
 		v, ok := was[k]
 		if !ok {
+			continue
+		}
+		if sc.skipped != "" {
+			// Not the upgrade's to migrate any more.
+			skipped[k] = true
+			lines = append(lines, fmt.Sprintf("  %s (schema %s): not read: %s\n", sc.label, sc.schema, sc.skipped))
 			continue
 		}
 		recorded[k] = make(map[string]bool, len(sc.applied))
@@ -317,6 +355,9 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 	}
 	notRun := 0
 	for _, ps := range plan.pending {
+		if skipped[key{ps.schema, ps.control}] {
+			continue
+		}
 		var names []string
 		for _, n := range ps.names {
 			if !recorded[key{ps.schema, ps.control}][n] {

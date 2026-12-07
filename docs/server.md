@@ -3275,7 +3275,7 @@ as a user that owns its own binary, its config file and its
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
 | `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its traces name people by, and write to systemd's notify socket ([Observability](#observability)). No program |
-| `ariesd-admin` | `control init`, `import-bd`, `export-bd` and `upgrade`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
+| `ariesd-admin` | `control init`, `import-bd`, `export-bd`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -3389,6 +3389,7 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd u
 sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd control init --name acme'
 sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd import-bd bd.jsonl'
 sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd export-bd -o back.jsonl'
+sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd status --schema'
 ```
 
 - With SSH off, `aa-exec` is not needed: the path carries
@@ -4610,16 +4611,22 @@ ariesd v0.11.0, and the schemas as their tables record them:
 - `--json` prints one document: `version`, this binary's, and
   `schemas`, each with `label`, `schema`, `control`, `version`, `last`,
   `applied_at` and, where they apply, `to_run` and `newer`; or
-  `{"error": …}` and exit code 1.
+  `{"error": …}` and exit code 1. When a schema cannot be read after
+  others were, the text prints the lines it read, then the refusal;
+  `--json` prints the error alone.
+- A refusal names its fix: Postgres not running or not where the DSN
+  says, or, for a permission refused, the operator's profile below.
 - It reads the config file's DSN as `upgrade --check` does, as the
   user ariesd runs as, and writes nothing. Under the
   [AppArmor profiles](#confine-ariesd-with-apparmor) it is the
   operator's, like `upgrade`: put `aa-exec -p ariesd-admin --` before
   `ariesd`, inside the quotes. With SSH on, plain `ariesd status` runs
   under the bridge's profile, which reaches no database.
-- With `control_schema`, it lists the projects from the control store,
-  which an `ariesd` older than that schema refuses to open: it then
-  prints the control store's line and the refusal.
+- With `control_schema`, it lists the active projects from the control
+  store's table of projects without opening the store, so it reads a
+  control store behind this binary, as after an upgrade not yet
+  restarted, or ahead of it, as after a rollback. `upgrade --check`
+  lists them the same way.
 
 ## Upgrades
 
@@ -4799,7 +4806,11 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    unit, the migrations run when you restart ariesd, and upgrade says
    so: read them then with `ariesd status --schema`
    ([ariesd status](#ariesd-status)). When the schemas cannot be read,
-   the line says `not read` and why, and the upgrade still stands.
+   the line says `not read` and why, and the upgrade still stands. A
+   project archived since step 3, which ariesd does not migrate at
+   start, and a schema dropped since are not read again: each has a
+   line ending `not read: no longer active` or `no longer exists`, and
+   neither fails the upgrade.
 
    sudo compares the whole command with its rule, so the rule must spell
    the unit as `systemd_unit` does: `ariesd.service` in both, as steps
