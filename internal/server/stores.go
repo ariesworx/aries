@@ -78,6 +78,7 @@ type Work interface {
 	ReplayFinish(ctx context.Context, actor store.Actor, id store.IssueID, epoch int64, f store.Finish) (store.Finished, error)
 	ReplayHandoff(ctx context.Context, actor store.Actor, id store.IssueID, epoch int64, h store.HandoffNote, release bool, idem string, paths []string) (store.HandedOff, error)
 	LastHandoff(ctx context.Context, id store.IssueID) (*store.Handoff, error)
+	LastLapse(ctx context.Context, id store.IssueID) (*store.Lapse, error)
 	RenewClaims(ctx context.Context, actor store.Actor, lease time.Duration, allSessions bool, paths map[store.IssueID][]string) ([]store.Claim, error)
 	ActiveClaims(ctx context.Context, limit int) ([]store.Claim, int, error)
 	AwayMax() time.Duration

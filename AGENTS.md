@@ -24,7 +24,7 @@ the code (a test in `scripts/` holds it there).
 
 <!-- aries:begin -->
 ## Issue tracking: aries
-Track work with the `aries` MCP tools; never shell out to `aries` for it.
+Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity.
 Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.
 <!-- aries:end -->
 
@@ -145,7 +145,8 @@ ARIES_REQUIRE_POSTGRES=1 ARIES_E2E_TRANSPORT=https scripts/leftovers.sh go test 
 
 With `--pgtest-lock` (or `ARIES_GATE_PGTEST_LOCK=1`), the script runs
 each whole-suite `go test` line above under the Aries lock `pgtest/HOST`
-(HOST the machine's name, capacity 2, waiting rather than failing), so
+(HOST the machine's name and a hash of its kernel's boot id, capacity 2,
+waiting rather than failing), so
 that agents in parallel on one machine do not run out of System V shared
 memory; it needs `aries` on `PATH`, and without the flag nothing changes
 ([CONTRIBUTING.md](CONTRIBUTING.md#agents-testing-in-parallel-on-one-machine)).

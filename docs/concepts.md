@@ -307,7 +307,14 @@ it or link it.
 
 When a lease runs out, the server returns the issue to `open`. So a
 session that crashes lets its work go within 15 minutes, and nothing stays
-stuck. A claim also ends at once, the same way, when its holder loses
+stuck. The session that next starts it is told, in one line of `start`
+and `show`: who held it, under which epoch, when the lease ran out, the
+branch it likely used and the files the issue's commits touched, from
+any session, so that it continues that work rather than starting beside
+it. The line stays until a handoff follows, by that holder or a later
+one, or a claim is released, and is not shown to the session that held
+the claim when it takes the issue again; it is read from the event log
+and stored nowhere. A claim also ends at once, the same way, when its holder loses
 access to the project: the session is told in its inbox (`claim.lost`),
 and the issue is ready for someone else.
 
@@ -865,6 +872,7 @@ changes this table too.
 | **Handoff** | A note with a state (`done`, `partial`, `blocked`) left on an issue for whoever continues | `internal/store/handoffs.go` `Handoff` `HandoffDone` |
 | **Inbox item** | A notice to a principal: a claim lost, a handoff, a mention, an assignment, a conflict, a gate or lock change, a sign-in | `internal/store/inbox.go` `InboxItem` |
 | **Landed** | An issue landed when a close of it gave the reason `landed` (the closing pass's), or its `landed` check had passed by then: closed by hand after its change merged still counts. `aries cost --group-by outcome` and `aries outcome` both use this rule | `internal/proto/landed.go` `Landed` `CheckLanded` `ReasonLanded` |
+| **Lapse** | An issue's last claim, ended when its lease ran out with no handoff since, which `start` and `show` tell the next starter; worked out when read | `internal/store/lapse.go` `Lapse` `LastLapse` |
 | **Lease** | How long a claim or a lock grant lasts unless renewed | `internal/store/claims.go` `DefaultLease` |
 | **Lesson** | A note about how the agent factory works, posted as a comment beginning `lesson:` at handoff | `internal/outcome/record.go` `Lessons` |
 | **Lock** | A named mutex or semaphore with a first-in-first-out queue, in a project | `internal/store/locks.go` `Lock` |
