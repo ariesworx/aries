@@ -37,6 +37,59 @@
 // §8 for how concurrent changes resolve, and §12.1 for tokens and cost;
 // decision 79 (§14) says why the database is Postgres.
 //
+// # Areas
+//
+// The package is one because the project's contexts share one schema, one
+// writer and one transaction per operation: a finish touches the issue,
+// its claim, its items, its handoff, the inbox and the event log at once.
+// Within it, each file belongs to one context (docs/design/domain-review.md
+// §2), and each context has invariants that its files keep. The event
+// kinds are declared in events.go and the inbox kinds in inbox.go, grouped
+// by these areas; a test holds them there.
+//
+// Work tracking is the core: issues.go, graph.go, notes.go, list.go,
+// show.go, similar.go, dates.go, paths.go, import.go, id.go, start_blocked.go,
+// claims.go, work.go, handoffs.go, lapse.go, acceptance.go, gates.go,
+// ci_gates.go, review.go, workflow.go, landed.go, briefs.go and authz.go. An
+// issue is one row with a rev, changed only by compare-and-swap; only the
+// claim's holder or an admin changes a held issue (wtx.guard); a claim is
+// fenced by an epoch that only rises; an issue closes only when
+// closeWaits finds nothing waiting (items, gates, checks, review); ready
+// and blocked are derived, never stored.
+//
+// Coordination is what the sessions of a project tell one another:
+// agents.go, clients.go, inbox.go, digest.go, locks.go and announce.go. A
+// lock grants at most its capacity, in order, and its epoch rises per
+// grant; every inbox item is written in the transaction of the change it
+// announces, by wtx.notify; registry touches and acks are bookkeeping,
+// not history.
+//
+// Memory is memory.go, with organization memory in orgmem.go, orgadmin.go,
+// orgauth.go and orgworkflow.go (the server workflow, the floor of every
+// project's). No text that looks like a credential is kept, and a scope
+// has caps whose oldest forgotten memories make room.
+//
+// Offline and conflicts are conflicts.go, late.go and idem.go: a replayed
+// update is compared field by field with the state at the rev it was based
+// on, what others changed is parked for a person, and a write that
+// carries a key applies once.
+//
+// Cost is usage.go, cost.go, cost_outcome.go, price.go, plan.go, hours.go,
+// amortize.go, attribution.go and issue_account.go. It reads claims,
+// issues, gates and events as they are, at read time: which issue a usage
+// record belongs to, and what it cost, are never stored.
+//
+// Identity and access is the control store, control*.go, in a schema of
+// its own: its own writer, events and migrations. Disabled wins, nobody
+// adds a key to their own account, and losing access ends claims.
+//
+// Operations is what every area stands on: store.go (the writer and
+// wtx), db.go, db_stats.go, dsn.go, fence.go, postgres.go, account.go,
+// migrate.go, upgrade.go, idle*.go, clock.go, errors.go, limits.go,
+// observe.go, stats.go, pages.go and text.go. Time comes from the store's
+// clock, never from the process's (rule 19), and every limit is in
+// [Limits] (rule 18).
+//
 // # Errors
 //
 // A refusal wraps one of the sentinel errors, such as [ErrNotFound],
