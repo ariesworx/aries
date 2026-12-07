@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"time"
@@ -62,6 +63,9 @@ type Env struct {
 	// os.Executable.
 	GOOS       string
 	Executable func() (string, error)
+	// LookPath finds a program on PATH, for `doctor`. Default
+	// exec.LookPath.
+	LookPath func(string) (string, error)
 	// Version is this binary's build version.
 	Version string
 	// Upgrader overrides what `upgrade` uses. Nil uses the releases
@@ -177,6 +181,7 @@ func init() {
 		{"digest", "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]", "summarize what closed, started, stalled, is blocked and was handed off", cmdDigest},
 		{"who", "who [--since DURATION] [-n N]", "list the agents at work and the issues each holds (seen in the last 5m)", cmdWho},
 		{"whoami", "whoami", "say which principal the server takes you for, and which sign-in or key let you in", cmdWhoami},
+		{"doctor", doctorUsage, "check, in order, what aries needs to work from here and what the agent's harness needs, and name the first broken one with its fix", cmdDoctor},
 		{"login", loginUsage, "sign in at the server's identity provider, for the day; --url when no browser opens here", cmdLogin},
 		{"logout", "logout", "end your sign-in at the server, and remove it from this machine", cmdLogout},
 		{"outcome", outcomeUsage, "experimental: record what issues' outcomes led to (CI, merges, rework) as an outcome: comment, once each", cmdOutcome},
@@ -206,14 +211,24 @@ func init() {
 	}
 }
 
-// aliases are other names of commands, which help does not list: log,
-// hours's name before 1.0, and tick, accept's name in the MCP tools'
-// `ticked`; both are kept through 1.x.
-var aliases = map[string]string{"log": "hours", "tick": "accept"}
+// alias returns the command an alias names, or "": log, hours's name
+// before 1.0, and tick, accept's name in the MCP tools' `ticked`; both
+// are kept through 1.x, and help lists neither. A switch, not a map:
+// aries allocates as little as it can at start (cmd/aries's
+// TestInitAllocations).
+func alias(name string) string {
+	switch name {
+	case "log":
+		return "hours"
+	case "tick":
+		return "accept"
+	}
+	return ""
+}
 
 // lookup returns the command named name, or by an alias name, or nil.
 func lookup(name string) *command {
-	if a, ok := aliases[name]; ok {
+	if a := alias(name); a != "" {
 		name = a
 	}
 	for i := range commands {
@@ -405,6 +420,9 @@ func (env Env) withDefaults() Env {
 	}
 	if env.Executable == nil {
 		env.Executable = ariesPath
+	}
+	if env.LookPath == nil {
+		env.LookPath = exec.LookPath
 	}
 	if env.Stdin == nil {
 		env.Stdin = strings.NewReader("")

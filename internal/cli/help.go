@@ -86,6 +86,7 @@ var helpGroups = []helpGroup{
 		{"login", "sign in at the server's identity provider, for the day"},
 		{"logout", "end your sign-in, and remove it from this machine"},
 		{"whoami", "say who the server takes you for, and how you signed in"},
+		{"doctor", "check what aries and the agent need here; name what is broken"},
 		{"upgrade", "replace aries with the latest verified release"},
 		{"version", "print the aries version"},
 	}},
@@ -378,6 +379,11 @@ var examples = map[string][]example{
 	"whoami": {
 		{"Who the server takes you for", "aries whoami"},
 		{"As one JSON document", "aries --json whoami"},
+	},
+	"doctor": {
+		{"Check everything from here", "aries doctor"},
+		{"Check again the one step a person just fixed", "aries doctor --step credential"},
+		{"As a setup script runs it, as one JSON document", "aries doctor --setup --json"},
 	},
 	"mcp": {
 		{"What an agent's MCP config runs", "aries mcp"},

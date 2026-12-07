@@ -143,10 +143,23 @@ func (e *refusal) Unwrap() error { return e.pe }
 // identities and then ssh-agent's (design §14, decision 35). It fails as
 // Dial does when there is no key to offer.
 func Offered(cfg *Config, getenv func(string) string, home func() (string, error)) ([]KeyInfo, error) {
+	o, err := OfferedKeys(cfg, getenv, home)
+	return o.Keys, err
+}
+
+// Offer is what [Dial] would offer: the keys, in order, and each default
+// identity file it found and could not use, with why ([Conn.SkippedKeys]).
+type Offer struct {
+	Keys    []KeyInfo
+	Skipped []string
+}
+
+// OfferedKeys is [Offered] with the files skipped.
+func OfferedKeys(cfg *Config, getenv func(string) string, home func() (string, error)) (Offer, error) {
 	id, err := loadIdentity(cfg, getenv, home)
 	if err != nil {
-		return nil, err
+		return Offer{}, err
 	}
 	id.close()
-	return id.keys, nil
+	return Offer{Keys: id.keys, Skipped: id.skipped}, nil
 }

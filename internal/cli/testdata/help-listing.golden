@@ -51,6 +51,7 @@ Setup:
   login
   logout
   whoami
+  doctor
   upgrade
   version
 Admin:

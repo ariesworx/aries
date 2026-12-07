@@ -49,6 +49,9 @@ type ServerInfo struct {
 	Auth       []string       `json:"auth"`
 	Providers  []ProviderInfo `json:"providers"`
 	Workloads  []WorkloadInfo `json:"workloads"`
+	// Date is the time the server's Date header gave, or zero; it is no
+	// part of the document.
+	Date time.Time `json:"-"`
 }
 
 // ProviderInfo names a provider a person may sign in at.
@@ -110,6 +113,9 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(b, &info) != nil {
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+"; if it is right, ask the server's operator to check ariesd",
 			fmt.Sprintf("%s did not answer as an Aries server (%s)", base, resp.Status))
+	}
+	if d, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		info.Date = d
 	}
 	return &info, nil
 }
