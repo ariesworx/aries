@@ -495,8 +495,8 @@ func harnessLine(harness string) string { return HarnessEnv + " = " + tomlString
 // tomlTable is the Aries entry as setup writes it, one line each: the
 // server's table and its env table, with a blank line between.
 func tomlTable(e Entry, harness string) []string {
-	quoted := make([]string, len(e.Args))
-	for i, a := range e.Args {
+	quoted := make([]string, len(e.args()))
+	for i, a := range e.args() {
 		quoted[i] = tomlString(a)
 	}
 	out := []string{"[mcp_servers." + ServerName + "]", "command = " + tomlString(e.Command),

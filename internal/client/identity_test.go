@@ -458,6 +458,8 @@ func TestKeyOfAConnection(t *testing.T) {
 		{"a key file", map[string]string{EnvKeyFile: file, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "file", Path: file, By: EnvKeyFile}},
 		{"ssh-agent, for a configured key", map[string]string{EnvKeyFile: pub, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", Path: pub, By: EnvKeyFile}},
 		{"ssh-agent, the second of its keys", map[string]string{"SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", By: "ssh-agent"}},
+		{"the key's text in ARIES_PRIVATE_KEY", map[string]string{EnvPrivateKey: mine.pemText(t, ""), "SSH_AUTH_SOCK": sock},
+			KeyInfo{Fingerprint: mine.fingerprint(), Source: "env", By: EnvPrivateKey}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

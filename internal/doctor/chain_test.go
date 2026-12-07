@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"os"
 	"path/filepath"
@@ -126,6 +127,10 @@ func TestConfigStep(t *testing.T) {
 			writeFile(t, f.repo, "app/.git/HEAD", "ref: refs/heads/main\n")
 			writeFile(t, f.repo, "app/.aries.yaml", body)
 		}, check{status: Fail, found: []string{" is one directory down"}, fixes: []string{"agent retry", "person restart"}}},
+		{"one directory down, in Claude Code", func(t *testing.T, f *fixture) {
+			f.env["CLAUDECODE"] = "1"
+			writeFile(t, f.repo, "app/.aries.yaml", body)
+		}, check{status: Fail, found: []string{" is one directory down"}, fixes: []string{"agent retry", "person restart", "person restart"}}},
 		{"not through a link one directory down", func(t *testing.T, f *fixture) {
 			elsewhere := t.TempDir()
 			writeFile(t, elsewhere, ".aries.yaml", body)
@@ -168,6 +173,13 @@ func TestConfigStep(t *testing.T) {
 	s = step(t, r, "config")
 	if want := strconv.Quote(filepath.Join(deep, "app", ".aries.yaml")) + " is one directory down"; !strings.HasPrefix(s.Found, want) || !balanced(s.Found) {
 		t.Errorf("config found %q, want it to begin %q, every quote closed", s.Found, want)
+	}
+	// In Claude Code, the person may also have every session serve it.
+	f.env["CLAUDECODE"] = "1"
+	r, _, _ = f.run()
+	s = step(t, r, "config")
+	if want := "run aries setup claude-code --global --dir " + strconv.Quote(filepath.Join(f.repo, "app")) + " --write"; len(s.Fixes) != 3 || s.Fixes[2].Fix != want {
+		t.Errorf("config's fixes in Claude Code = %+v, want the last %q", s.Fixes, want)
 	}
 }
 
@@ -347,6 +359,63 @@ func TestCredentialStep(t *testing.T) {
 			}
 			if c.Status == Fail && f.dialed.Load() != 0 {
 				t.Errorf("access dialed after credential failed:\n%s", text)
+			}
+		})
+	}
+}
+
+// TestCredentialPrivateKey pins credential with ARIES_PRIVATE_KEY set
+// (docs/design/setup.md §5): after a kept sign-in and before every other
+// key, printed as the variable and the fingerprint alone, with every
+// refusal the person's, and nothing of the key in the text or JSON.
+func TestCredentialPrivateKey(t *testing.T) {
+	t.Parallel()
+	text, fp := newKey(t, filepath.Join(t.TempDir(), "agent_key"))
+	b64 := base64.StdEncoding.EncodeToString([]byte(text))
+	from := "from " + client.EnvPrivateKey + " (" + fp + ")"
+	tests := []struct {
+		name string
+		set  func(f *fixture, s *server)
+		want check
+	}{
+		{"its text, over key:", func(f *fixture, _ *server) { f.env[client.EnvPrivateKey] = text },
+			check{status: OK, found: []string{from}, not: []string{"key: in", "id_ed25519"}}},
+		{"its base64", func(f *fixture, _ *server) { f.env[client.EnvPrivateKey] = b64 },
+			check{status: OK, found: []string{from}}},
+		{"a live sign-in comes first", func(f *fixture, s *server) {
+			f.env[client.EnvPrivateKey] = text
+			f.keepSignIn(s.url, "corp", "tok-secret", time.Now().Add(time.Hour))
+		}, check{status: OK, found: []string{"a sign-in kept here"}, not: []string{client.EnvPrivateKey, "tok-secret"}}},
+		{"an ended sign-in, then the variable", func(f *fixture, s *server) {
+			f.env[client.EnvPrivateKey] = text
+			f.keepSignIn(s.url, "corp", "tok-secret", time.Now().Add(-time.Hour))
+		}, check{status: OK, found: []string{from, "the sign-in kept here ended"}}},
+		{"with ARIES_KEY_FILE too", func(f *fixture, _ *server) {
+			f.env[client.EnvPrivateKey], f.env[client.EnvKeyFile] = text, filepath.Join(f.repo, "id_ed25519")
+		}, check{status: Fail, found: []string{client.EnvPrivateKey, client.EnvKeyFile, "both set"}, fixes: []string{"person stop"}}},
+		{"neither form", func(f *fixture, _ *server) { f.env[client.EnvPrivateKey] = "hunter2-hunter2-hunter2" },
+			check{status: Fail, found: []string{client.EnvPrivateKey, "neither"}, not: []string{"hunter2"}, fixes: []string{"person stop"}}},
+		{"with ARIES_KEY, never read", func(f *fixture, _ *server) {
+			f.env[client.EnvPrivateKey], f.env[client.EnvNotRead] = text, "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
+		}, check{status: Note, found: []string{"ARIES_KEY is set and never read", from}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			s := f.serveHTTPS("corp")
+			tc.set(f, s)
+			r, out, doc := f.run()
+			tc.want.test(t, r, "credential")
+			for _, fx := range step(t, r, "credential").Fixes {
+				if fx.Who != WhoPerson || fx.Then != Stop {
+					t.Errorf("credential's fix %+v is not the person's, then stop: an agent never touches keys", fx)
+				}
+			}
+			for _, part := range []string{strings.Split(text, "\n")[1], strings.Split(text, "\n")[2], b64[:16], "PRIVATE KEY", "hunter2"} {
+				if strings.Contains(out, part) || strings.Contains(doc, part) {
+					t.Errorf("doctor printed part of the key (%q):\n%s\n%s", part, out, doc)
+				}
 			}
 		})
 	}

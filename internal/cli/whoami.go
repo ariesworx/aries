@@ -136,6 +136,9 @@ func printWhoami(w io.Writer, me whoami) {
 	switch {
 	case me.Key.Fingerprint == "":
 		p("key", "unknown")
+	case me.Key.By == client.EnvPrivateKey:
+		// Nothing of the key but its fingerprint (docs/design/setup.md §5).
+		p("key", "from %s (%s)", client.EnvPrivateKey, esc(me.Key.Fingerprint))
 	case me.Key.Source == "file":
 		p("key", "%s, from the file %s%s", esc(me.Key.Fingerprint), esc(me.Key.Path), chosen)
 	case me.Key.Path != "":

@@ -99,6 +99,50 @@ Code's usage hooks send that server the session's token counts. Prefer
 per-project setup, or turn the global hooks off before you open a
 repository you do not trust.
 
+#### One checkout for every session (`--global --dir`)
+
+`aries setup claude-code --global --dir DIR --write` sets Claude Code up
+at user scope for one checkout, DIR, in every session, wherever it
+starts: for an environment that is there for that checkout, such as a
+cloud environment whose sessions may start above it or on several
+repositories. DIR is made absolute (a relative one is relative to
+`-C`), and must be the top of a checkout whose `.aries.yaml` is there or
+at its main worktree's top. It writes, in your home directory:
+
+- **The MCP entry** `aries` in `~/.claude.json`, running `aries -C DIR
+  mcp` with `ARIES_HARNESS=claude-code`. It has the name of the
+  checkout's own `.mcp.json` entry, so a session started in the checkout
+  has `aries` in two scopes; Claude Code loads one and warns of
+  "Conflicting scopes", which is harmless, and the tools are
+  `mcp__aries__*` either way.
+- **The hooks** in `~/.claude/settings.json`: `aries -C DIR prime
+  --hook` and the usage hooks, each with `-C DIR`. In a session started
+  in DIR itself (Claude Code's project directory), where DIR's own
+  `.claude/settings.json` runs `prime` too, the user-scope hook prints
+  nothing, so `prime` runs once. A session started in a subdirectory of
+  DIR reads that subdirectory's project settings, not DIR's, and is
+  primed by the user-scope hook.
+- **The guard**: `aries -C DIR guard --hook` as the PreToolUse hook, and
+  the coarse copy of DIR's `.aries/guard.yaml` (the built-in denies
+  without it) added to `permissions.deny`; rules already there stay.
+  The session's snapshot of the policy comes from the `origin` of the
+  repository the session starts in, and from DIR's only when the
+  session starts outside any repository, so a session in another
+  guarded repository keeps that repository's policy. A call outside any
+  repository is decided as one in DIR; a call in a repository never by
+  DIR. No permission `allow` rule is written.
+
+`--check` takes the same `--dir` and reads the same entries; `--command`
+still names the program. `--remove` takes out the MCP entry, the pointer
+and the hooks, the guard's included, with `--dir` or without it, and
+even when DIR is gone. It leaves `permissions.deny` as it is, since it
+cannot tell the rules it added from your own that read the same, and
+names the rules it left, for you to remove by hand those you do not
+want. `--dir` needs `--global` and is for `claude-code` alone. These
+entries run in every Claude Code session on the machine, for DIR,
+whatever repository the session opens, so use `--dir` only where the
+machine or environment is for that checkout.
+
 ### Claude Desktop
 
 Claude Desktop (macOS and Windows) has no project files, hooks or working
@@ -1155,7 +1199,11 @@ change to this section.
   repository it works in. The session then starts in that checkout and
   Claude Code loads its `.mcp.json`, and with it the `aries` tools. A
   session on several repositories starts in their parent directory,
-  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup).
+  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup), unless
+  the environment's setup script ran `aries setup claude-code --global
+  --dir CHECKOUT --write`, which loads them at user scope in every
+  session on the environment
+  ([One checkout for every session](#one-checkout-for-every-session---global---dir)).
 - **Commit as the person the work is under.** Set `GIT_AUTHOR_NAME` and
   `GIT_AUTHOR_EMAIL` on the cloud environment to the person who answers
   for the work, for example `alice` and `alice@example.com`, so that a
@@ -1194,11 +1242,13 @@ change to this section.
 
   Then make two cloud environments with the same setup script, one
   holding each key, and start workers on the workers' environment
-  alone. The setup script writes the key from an environment variable
-  to a 0600 file and points `ARIES_KEY_FILE` at it
-  ([Give an agent its own identity](#give-an-agent-its-own-identity)).
+  alone. Each environment holds its key in the variable
+  `ARIES_PRIVATE_KEY`, its text or the base64 of its text, which
+  `aries` reads directly, with no file and no step that writes one
+  ([A key in the environment](#a-key-in-the-environment-with-no-file)).
   An environment's variables are stored in plain text in its settings,
-  so give that principal no more than the workers need. Neither
+  so use environments of your own, never one shared with others, and
+  give that principal no more than the workers need. Neither
   principal reports `landed`: an agent passes no ci gate, so the
   workflow's `ci` names a CI service or the person, whose own machine
   lands each merge with `aries land` or a scheduled pull
@@ -1276,6 +1326,27 @@ up:
 `aries` then offers that key and no other, whatever your `~/.ssh` and
 ssh-agent hold, so every tool call and hook of that agent is the agent's
 principal's. The variable holds the file's path, never the key.
+
+### A key in the environment, with no file
+
+Where the agent's environment can hold a secret variable but has no
+step that writes a file from one, as a cloud environment's settings,
+put the key itself in `ARIES_PRIVATE_KEY` in place of step 3: the
+private key's text, or the base64 of the whole text on one line for a
+settings page that drops newlines (`base64 -w0 ~/.ssh/aries_agent` on
+Linux, `base64 -i ~/.ssh/aries_agent` on macOS). `aries` reads it
+directly, offers that key and no other, and says `from
+ARIES_PRIVATE_KEY (SHA256:…)` in `whoami`, `prime` and `doctor`,
+nothing more of the key. It comes before `ARIES_KEY_FILE`, and the two
+set together are refused; a value that is no unencrypted private key is
+refused without being repeated ([A key in the environment](cli.md#a-key-in-the-environment)).
+Setting, changing and unsetting it is yours: an agent never does.
+
+Every process in that environment holds the key, those `aries` starts
+included, so use it only on an environment of your own, for an agent
+principal with no admin role and a key with an end
+([Credentials in cloud environments](security-model.md#credentials-in-cloud-environments)).
+`ARIES_KEY` is a different name, which `aries` never reads.
 
 ### Where each harness gets the variable
 

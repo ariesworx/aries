@@ -31,7 +31,8 @@ import (
 //
 // A hook is Aries's when its whole command is one that setup writes:
 // a single program word, bare or single-quoted as shellQuote writes it,
-// naming aries or the program setup was given, then the hook's verb (prime,
+// naming aries or the program setup was given, then `-C DIR` or not, DIR
+// one word as shellQuote writes it (Entry.Dir), then the hook's verb (prime,
 // usage or guard) and --hook, with or without =AGENT, and for a style
 // with a fallback, with or without ` || echo '…'`, or ` || if …; then
 // echo '…'; else echo '…'; fi`, after it; and for a captured style
@@ -125,11 +126,13 @@ var (
 	// shellQuote leaves bare.
 	shellSafe = lazyregexp.New(`^[A-Za-z0-9_./:@%+=,-]+$`)
 	// hookCmd splits a hook's command into its program, one word as
-	// shellQuote writes it, its verb, and any fallback after it.
-	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
+	// shellQuote writes it, the directory after -C, one such word, if
+	// there, its verb, and any fallback after it.
+	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*')(?: -C ([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*'))? (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
 	// hookCaptureCmd splits a captured hook's command (captureCmd) into
-	// its program and verb; any fallback in braces may follow.
-	hookCaptureCmd = lazyregexp.New(`^out=\$\(([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?\) && case "\$out" in .* esac( \|\| \{ .*; \})?$`)
+	// its program, -C's directory and verb, as hookCmd does; any fallback
+	// in braces may follow.
+	hookCaptureCmd = lazyregexp.New(`^out=\$\(([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*')(?: -C ([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*'))? (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?\) && case "\$out" in .* esac( \|\| \{ .*; \})?$`)
 )
 
 // captureCmd is a captured hook's command for cmd: aries's output is
@@ -141,6 +144,10 @@ var (
 func captureCmd(cmd string) string {
 	return `out=$(` + cmd + `) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *) false;; esac`
 }
+
+// ShellQuote quotes s as one word for a POSIX shell, as setup writes a
+// hook's program and -C's directory.
+func ShellQuote(s string) string { return shellQuote(s) }
 
 // shellQuote quotes s for the POSIX shell the harness runs hooks with.
 func shellQuote(s string) string {
@@ -158,10 +165,15 @@ func HookCommand(e Entry, harness string) string {
 }
 
 // command is the command the hook runs: e's program, quoted for the
-// shell, then the style's verb and --hook=harness, or bare --hook for
-// Claude Code, then the style's fallback.
+// shell, then -C and e's Dir when it has one, then the style's verb and
+// --hook=harness, or bare --hook for Claude Code, then the style's
+// fallback.
 func (s hookStyle) command(e Entry, harness string) string {
-	cmd := shellQuote(e.Command) + " " + s.verb + " --hook"
+	cmd := shellQuote(e.Command)
+	if e.Dir != "" {
+		cmd += " -C " + shellQuote(e.Dir)
+	}
+	cmd += " " + s.verb + " --hook"
 	if harness != "claude-code" {
 		cmd += "=" + harness
 	}
@@ -240,20 +252,40 @@ func hookParts(h object) (cmd string, ok bool) {
 // s.command(e, harness), or one program word as shellQuote writes it,
 // naming aries or e's program, then s.verb --hook with or without =AGENT,
 // and, for a style with a fallback, with or without one of any wording.
+// It takes any -C, so that setup replaces or removes its hook whichever
+// checkout it named.
 func (s hookStyle) ours(h object, e Entry, harness string) bool {
+	_, ok := s.ourDir(h, e, harness)
+	return ok
+}
+
+// ourDir reports whether h is this style's Aries hook, as ours does, and
+// the directory it gives -C, unquoted; "" without -C.
+func (s hookStyle) ourDir(h object, e Entry, harness string) (string, bool) {
 	cmd, ok := hookParts(h)
 	if !ok {
-		return false
+		return "", false
 	}
 	if cmd == s.command(e, harness) {
-		return true
+		return e.Dir, true
 	}
 	m := hookCmd.FindStringSubmatch(cmd)
 	if m == nil && s.capture {
 		m = hookCaptureCmd.FindStringSubmatch(cmd)
 	}
-	return m != nil && m[2] == s.verb && (m[3] == "" || s.fallback != "") &&
-		(program(m[1]) == "aries" || program(m[1]) == program(e.Command))
+	if m == nil || m[3] != s.verb || m[4] != "" && s.fallback == "" ||
+		program(m[1]) != "aries" && program(m[1]) != program(e.Command) {
+		return "", false
+	}
+	return shellUnquote(m[2]), true
+}
+
+// shellUnquote is the word shellQuote wrote as w.
+func shellUnquote(w string) string {
+	if len(w) >= 2 && w[0] == '\'' {
+		return strings.ReplaceAll(w[1:len(w)-1], `'\''`, "'")
+	}
+	return w
 }
 
 // exact reports whether h runs exactly the command setup writes, async
@@ -534,6 +566,30 @@ func (s hookStyle) remove(content []byte, e Entry, harness string) ([]byte, Resu
 	}
 	out, err := d.marshal()
 	return out, Removed, err
+}
+
+// present reports whether content holds one of this style's Aries hooks
+// (ourDir), as setup writes them or not, whose -C directory, "" for none,
+// dir accepts.
+func (s hookStyle) present(content []byte, e Entry, harness string, dir func(string) bool) bool {
+	d, err := s.open(content)
+	if err != nil {
+		return false
+	}
+	found := false
+	_ = d.edit(func(_ string, hs []json.RawMessage) ([]json.RawMessage, error) {
+		for _, raw := range hs {
+			h, err := parseObject(raw)
+			if err != nil {
+				continue
+			}
+			if c, ok := s.ourDir(h, e, harness); ok && dir(c) {
+				found = true
+			}
+		}
+		return hs, nil
+	}) // f never fails; a malformed group just is not ours
+	return found
 }
 
 // registered reports whether every matcher's group has a hook running

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,8 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	}
 	if in.Cwd != "" && r.dir == "." {
 		r.dir, r.dirFromHook = in.Cwd, true
+	} else if r.primedByCheckout(agent, in) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
 	defer cancel()
@@ -147,6 +150,41 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	r.emit(agent.HookOutput(text + note))
 }
 
+// primedByCheckout reports whether a hook given -C, as `aries setup
+// --global --dir` writes it, would prime a session a second time: the
+// session's project directory is -C's, whose own settings run prime as
+// the session starts (docs/design/setup.md §6). Claude Code reads a
+// project's settings from the directory the session started in, which it
+// gives a hook as CLAUDE_PROJECT_DIR, not from the repository's top: a
+// session started in DIR/sub runs DIR/sub's settings, and so is primed
+// here. Without the variable the hook input's cwd stands for it.
+func (r *runner) primedByCheckout(agent agentsetup.Agent, in hookInput) bool {
+	if r.dir == "." || agent.Hook == "" {
+		return false
+	}
+	project := in.Cwd
+	if agent.Name == "claude-code" {
+		project = cmp.Or(r.env.Getenv(guard.EnvProjectDir), project)
+	}
+	dir, err := filepath.Abs(r.dir)
+	if project == "" || err != nil || !sameDir(project, dir) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(agent.Hook))) //nolint:gosec // the checkout's own settings, which the harness reads too
+	return err == nil && agent.PrimesHere(b, dir)
+}
+
+// sameDir reports whether a and b, absolute, are one directory once their
+// links are resolved.
+func sameDir(a, b string) bool {
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	return err == nil && ra == rb
+}
+
 // guardSnapshot takes the Desktop session's snapshot of the guard's
 // policy (docs/design/guard.md §8): the default branch's .aries/guard.yaml
 // as origin has it, never the worktree's, which the agent can edit, kept
@@ -155,17 +193,24 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 // takes none. It returns a line for the session's context when the guard
 // cannot apply what it took, or "": the guard says the same on each call
 // (§6). A repository whose origin has no default branch gets the
-// built-in denies, as one with no policy file does.
+// built-in denies, as one with no policy file does. The repository is
+// the hook input's directory's, and -C's only when that directory is in
+// none: the snapshot is the session's alone, and a session started in
+// another repository runs that repository's own prime hook beside the
+// user-scope `aries -C DIR prime --hook`, so both must take the same
+// policy, the session's repository's, whichever writes last.
 func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
-	dir := in.Cwd
-	if dir == "" {
-		dir = r.dir
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil || in.SessionID == "" {
+	if in.SessionID == "" {
 		return ""
 	}
-	top := guard.Top(abs)
+	top := guard.Top(in.Cwd)
+	if top == "" {
+		abs, err := filepath.Abs(r.dir)
+		if err != nil {
+			return ""
+		}
+		top = guard.Top(abs)
+	}
 	if top == "" {
 		return ""
 	}

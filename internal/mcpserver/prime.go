@@ -223,7 +223,7 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 		Working: []proto.Summary{}, Ready: []proto.Summary{}, Notices: append(c.Notices(clientVersion), notices...)}
 	if k, ok := c.(interface{ Key() client.KeyInfo }); ok {
 		if key := k.Key(); key.Fingerprint != "" {
-			p.Key = key.Fingerprint + " from " + cmp.Or(key.Path, "ssh-agent")
+			p.Key = key.Fingerprint + " from " + key.Origin()
 		}
 	}
 	if p.You != "" {

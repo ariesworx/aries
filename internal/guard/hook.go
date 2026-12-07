@@ -26,7 +26,14 @@ type Hook struct {
 	// policy file, it says whether the repository uses the guard
 	// (UsesGuard).
 	Project func(dir string) bool
-	Now     func() time.Time
+	// ProjectDir is the directory of the session's project when the hook
+	// was given one (`aries -C DIR guard --hook`, as `aries setup
+	// --global --dir` writes it); "" takes Claude Code's (EnvProjectDir).
+	// It decides only what is not in a repository: a call outside any, and
+	// input that cannot be read. A call in a repository is that
+	// repository's.
+	ProjectDir string
+	Now        func() time.Time
 }
 
 // EnvProjectDir is the variable Claude Code sets for a hook to the
@@ -86,7 +93,7 @@ func (h Hook) Run() []byte {
 		switch {
 		case headless:
 			return h.out(failClosed(err), "")
-		case h.UsesGuard(Top(h.Getenv(EnvProjectDir))):
+		case h.UsesGuard(Top(h.projectDir())):
 			return h.out(shellClosed(err), msg)
 		}
 		return h.out(Verdict{}, msg)
@@ -108,6 +115,9 @@ func (h Hook) Run() []byte {
 		v = failClosed(perr)
 	case perr != nil:
 		msg = "aries guard: policy not applied: " + perr.Error()
+		// A call in a repository is that repository's to fail closed,
+		// never ProjectDir's: -C names the project only for a call made
+		// outside any repository (outside).
 		if c.Tool == "Bash" && h.UsesGuard(top) {
 			v = shellClosed(perr)
 		} else {
@@ -136,7 +146,7 @@ func (h Hook) Run() []byte {
 // outside it. A policy that cannot be read gives the built-in denies,
 // and a headless run's a denial of every call (failClosed).
 func (h Hook) outside(in hookInput) []byte {
-	top := Top(h.Getenv(EnvProjectDir))
+	top := Top(h.projectDir())
 	if !h.UsesGuard(top) {
 		return nil
 	}
@@ -165,6 +175,15 @@ func (h Hook) outside(in hookInput) []byte {
 		count(h.DataDir, h.now(), in.SessionID, mode, in.ToolName, v.Rule)
 	}
 	return h.out(v, "")
+}
+
+// projectDir is the session's project's directory: ProjectDir, else
+// Claude Code's.
+func (h Hook) projectDir() string {
+	if h.ProjectDir != "" {
+		return h.ProjectDir
+	}
+	return h.Getenv(EnvProjectDir)
 }
 
 // UsesGuard reports whether the repository whose top is top uses the

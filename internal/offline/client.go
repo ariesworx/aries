@@ -85,19 +85,17 @@ func (c *Client) Whose(l *Local, cfg *client.Config) string {
 			}
 		}
 	}
-	path, _, err := cfg.KeyFile(c.Getenv, c.UserHomeDir)
-	if err != nil {
-		return ""
-	}
 	keys, err := client.Offered(cfg, c.Getenv, c.UserHomeDir)
-	if err != nil {
+	if err != nil || len(keys) == 0 {
 		return ""
 	}
 	offered := make([]string, len(keys))
 	for i, k := range keys {
 		offered[i] = k.Fingerprint
 	}
-	who, _ := l.Principal(offered, path != "")
+	// A configured key (ARIES_PRIVATE_KEY, ARIES_KEY_FILE or key:) is
+	// offered alone.
+	who, _ := l.Principal(offered, keys[0].Configured())
 	return who
 }
 

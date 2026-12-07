@@ -166,6 +166,7 @@ func TestIsolate(t *testing.T) {
 	t.Setenv("HOME", "/somebody/else")
 	t.Setenv("SSH_AUTH_SOCK", "/tmp/somebody.sock")
 	t.Setenv("ARIES_KEY_FILE", "/somebody/else/.ssh/id_ed25519")
+	t.Setenv("ARIES_PRIVATE_KEY", "not a key, but set")
 	t.Setenv("ARIES_DATA_DIR", "/somebody/else/data")
 	t.Setenv("ARIES_NO_QUEUE", "1")
 	restore := Isolate()
@@ -185,7 +186,7 @@ func TestIsolate(t *testing.T) {
 	if st, err := os.Stat(data); err != nil || !st.IsDir() || data == "/somebody/else/data" || data == home { //nolint:gosec // the directory Isolate just made
 		t.Errorf("ARIES_DATA_DIR under Isolate = %q (%v), want a directory of the test's own, apart from its home", data, err)
 	}
-	for _, k := range []string{"SSH_AUTH_SOCK", "ARIES_KEY_FILE", "ARIES_KEY", "ARIES_NO_QUEUE"} {
+	for _, k := range []string{"SSH_AUTH_SOCK", "ARIES_KEY_FILE", "ARIES_PRIVATE_KEY", "ARIES_KEY", "ARIES_NO_QUEUE"} {
 		if v, ok := os.LookupEnv(k); ok {
 			t.Errorf("%s = %q under Isolate, want it unset", k, v)
 		}
