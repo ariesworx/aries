@@ -492,13 +492,6 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 				ch.identity(name)
 			}
 		}
-	case "tee":
-		for _, a := range args {
-			if a.Known && strings.HasPrefix(a.Text, "-") {
-				continue
-			}
-			ch.writes(a)
-		}
 	}
 	ch.ghRepoCommand(name, args)
 	for _, a := range args {
@@ -514,10 +507,11 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	files := ch.fileArgsOK(name, args, tail)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w
 	}
-	ok := ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain)
+	ok := files && (ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain))
 	if name == "find" {
 		for _, inner := range findActions(args) {
 			if !ch.words(inner, false, depth+1) {

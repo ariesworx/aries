@@ -259,8 +259,8 @@ checks every simple command in it:
 
 | Decision | When |
 |---|---|
-| Deny, with the rule and its fix | Any part matches a deny rule, or a file the call writes matches a `path:` rule; or, in a headless run, a part cannot be read |
-| Ask | In a Desktop session, a part cannot be read (`eval`, a program named by a variable, `sh` reading standard input, `case`, an unclosed quote) |
+| Deny, with the rule and its fix | Any part matches a deny rule, or a file the call writes, removes, moves, links or changes the mode of matches a `path:` rule (file arguments, below); or, in a headless run, a part cannot be read |
+| Ask | In a Desktop session, a part cannot be read (`eval`, a program named by a variable, `sh` reading standard input, `case`, an unclosed quote, a file written or removed that is not known before the command runs) |
 | Allow | Every part matches an allow rule |
 | No decision | Anything else: Claude Code's own rules and the session's mode decide |
 
@@ -268,6 +268,31 @@ A denial says which rule refused it and what to do instead, never the
 command's arguments, and that only that call was refused. Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
+
+**File arguments.** The guard checks the files a call changes against
+the session's snapshot of the policy, the policy file and the `path:`
+rules: a redirection's target, the file tools' path, and the file
+arguments of the programs that change files: `cp`, `mv`, `install` and
+`ln` (the destination, a source's name under it, `-t DIR`, and the
+sources that `mv` removes and `ln`, `cp -l` and `cp -s` link, a
+relative symbolic link read from the link's directory), `rm`, `rmdir`,
+`unlink`, `shred`, `touch`, `truncate`, `tee`, `chmod`, `chown` and
+`chgrp` (past the mode or owner), `dd of=`, `sed -i` (past the script)
+and `find`'s starting points with `-delete` and its `-fprint` files.
+Writing, removing, moving, linking or changing the mode of a protected
+path is denied, and so is removing, moving, linking or changing the
+mode of a directory that holds one (`rm -rf .claude`, `mv internal x`,
+`find . -name x -delete` from the top), or copying a tree into it (`cp
+-r x/. .`), with a fix that says to name the other files in it; the path rules count where they
+are anchored at the repository's top, and one with no `/`
+(`.mcp.json`) only where it matches the path itself. This holds through
+wrappers and `sh -c`, and after a `cd` for an absolute path. Reading a
+protected path is not checked (`cat`, `diff`, `cp .aries/guard.yaml
+/tmp/x`). A file argument of one of those programs that is not known
+before the command runs (`rm $F`, `rm *.tmp`, `xargs rm`), or a
+relative one after a `cd`, makes the command one the guard cannot read.
+Other programs that write files (`git checkout`, `rsync`, `curl -o`,
+`perl -i`, an interpreter) are not read this way.
 
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr

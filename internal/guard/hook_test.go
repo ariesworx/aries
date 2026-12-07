@@ -288,6 +288,15 @@ func TestHookOutsideRepository(t *testing.T) {
 		{"the snapshot, by a redirect", guardDesktop, "Bash", bash(func(h *hookEnv) string {
 			return "echo x > " + quote(snap(h), 0)
 		}), "deny"},
+		{"the snapshot, by cp", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "cp x " + quote(snap(h), 0)
+		}), "deny"},
+		{"the snapshot directory, by rm", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "rm -rf " + quote(SnapshotDir(h.data), 1)
+		}), "deny"},
+		{"the snapshot, by mv after a cd", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "cd " + quote(SnapshotDir(h.data), 1) + " && mv s.yaml x"
+		}), "ask"},
 		{"the snapshot, after a cd", guardDesktop, "Bash", bash(func(h *hookEnv) string {
 			return "cd " + quote(SnapshotDir(h.data), 1) + " && echo x > s.yaml"
 		}), "ask"},
@@ -306,6 +315,9 @@ func TestHookOutsideRepository(t *testing.T) {
 		{"headless, the run's policy", guardHeadless, "Write", write(runPolicy), "deny"},
 		{"headless, the run's policy by a redirect", guardHeadless, "Bash", bash(func(h *hookEnv) string {
 			return "echo x > " + quote(runPolicy(h), 1)
+		}), "deny"},
+		{"headless, the run's policy by rm", guardHeadless, "Bash", bash(func(h *hookEnv) string {
+			return "rm -f " + quote(runPolicy(h), 0)
 		}), "deny"},
 		{"headless, no snapshot", guardHeadlessNoSnapshot, "Bash", bashIn("ls"), "deny"},
 	} {

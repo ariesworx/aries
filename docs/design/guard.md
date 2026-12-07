@@ -968,7 +968,7 @@ stays as a second layer, which no longer has to be complete:
   other. Two gaps older than this change are left to issues of their
   own: a call from another git repository is decided against that
   repository's top, and `cp` or `rm` into the snapshot directory is not
-  checked by path.
+  checked by path (checked since ar-uj6dllra, file arguments below).
 - **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
   guard --hook) && case "$out" in` as its own, whatever fallback
   follows, so `--write` replaces a person's fallback and `--remove`
@@ -1175,3 +1175,103 @@ identity is the session's: …"):
   parameter split;
   and `TestCoarseIdentity` the copy, matched as Claude Code matches a
   deny rule.
+
+**As built (file arguments, 7 December 2026; ar-uj6dllra).** The guard
+checked the paths a call writes only in redirections and the file
+tools, so `cp x SNAPSHOT/s.yaml`, `mv`, `rm`, `dd of=`, `install` and
+the like could change or remove the session's snapshot, the policy
+file or a path a `path:` rule denies without a decision (the second
+gap the hook-fails-closed note above left). Of the two answers the
+issue named, a list of the programs that change files, with which of
+their arguments they change, and a denial of any argument that names a
+protected path whatever the program, as the `.git` rule of `gh api`
+does, this takes the first (`internal/guard/files.go`). The second
+would deny every read of a protected path: `cat .aries/guard.yaml`,
+`diff .aries/guard.yaml SNAPSHOT/s.yaml`, `grep -n deny
+.claude/settings.json`, `sed -n 1,20p .aries/guard.yaml`, `git diff
+.mcp.json`, `cp .aries/guard.yaml /tmp/x`, all of which an agent runs
+to see what the policy says, and it would still miss a directory that
+holds a protected path (`rm -rf .claude`, `mv internal x`), whose
+argument names none. The `.git` rule can be broad because it only
+withholds `gh api`'s allow; this one denies. The cost of the first is
+the programs it does not list (below).
+
+- **The programs** and the arguments read as changed, with GNU
+  coreutils' and sed's options (values apart or attached, long options
+  abbreviated as `getopt_long` takes them, `--` ending them): `cp`,
+  `mv`, `install` and `ln`, the destination, each source's name under
+  it, and `-t DIR` (`--target-directory`), with the sources too where
+  `mv` removes them and `ln`, `cp -l` and `cp -s` link them, and a
+  relative symbolic link's source read from the destination and from
+  its directory, since the link resolves from there; `install -d`
+  every operand; `rm`, `rmdir`, `unlink` and `shred` every operand;
+  `touch`, `truncate` and `tee` every operand (`-r FILE` is a read);
+  `chmod`, `chown` and `chgrp` every operand past the mode or owner,
+  unless `--reference` (chmod's mode may look like an option, `-w`: a
+  word with a letter other than `c`, `f`, `v` or `R` is the mode);
+  `dd`'s `of=`; `sed` with `-i` (`-i.bak`, `--in-place=…`, in a
+  cluster, `-ni`) every operand past the script, or every one with
+  `-e` or `-f`; and `find`, its starting points with `-delete` (`.`
+  without one) and the file of `-fprint`, `-fprint0`, `-fprintf` and
+  `-fls`. `tee` was already read, as a write. The program is matched
+  by its last element (`/bin/rm`), and read wherever the guard reads a
+  command: through wrappers, `sh -c`, `xargs` and `find -exec`.
+- **What is denied**: writing (`cp`'s destination, `touch`, `tee`, `dd`,
+  `install`, `sed -i`), removing, moving, linking, or changing the mode
+  or owner of a path the snapshot rule, the policy file's built-in rule
+  or a `path:` rule denies, each named in the denial ("removing a file
+  that matches `.mcp.json`"). Removing, moving, linking and changing the
+  mode or owner (with or without `-R`) also deny a directory that holds
+  such a path ("removing a directory that holds `.aries/guard.yaml`"):
+  a parent of the snapshot directory or of a protected file, the
+  repository's top or one above it, or a leading part of a path rule
+  anchored at the top (`.claude` of `.claude/**`, `internal/release` of
+  `internal/release/keys.go`), up to its first wildcard. A rule with no
+  `/` (`.mcp.json`), which matches under any directory, is held to the
+  path itself alone; a directory that holds such a file is not denied
+  for it, or every `rm -rf build` would be. A recursive copy or move
+  whose tree lands on such a directory is denied too (`cp -r x/.aries
+  .`, `cp -r x/. .`, `cp -rT x .claude`); `cp -r foo .` is not. Such a
+  denial's fix starts "name the other files in it instead". `find`'s
+  starting points with `-delete` are read as removed whole, since the
+  guard does not read which files its tests select: `find . -name
+  '*.tmp' -delete` from the top is denied with the built-in rules alone
+  (the starting file's deny 6 denies `-delete` anyway), and `find build
+  -name '*.tmp' -delete` is not.
+- **What is not known**: an argument of one of these programs that is
+  not known (`rm $F`, a glob, `cp $OPTS x y`, whose word could be
+  `-t DIR`), arguments `xargs` adds, `find -exec`'s `{}`, and a
+  relative path after a `cd` make the command unreadable, as a
+  redirection's target already did: with a policy file, asked in a
+  Desktop session and denied in a headless run; with the built-in
+  rules alone, no decision. A denial in the same command wins (`xargs
+  cp -t SNAPSHOT`). This turns `rm *.tmp` and `cd x && touch y` from no
+  decision into an ask where a policy file is in force; those commands
+  were not allowed before either, and a headless run's own rules did
+  not allow them.
+- **Allowed** is as for a redirection: a command whose changed files
+  are all inside the repository, outside `.git`, and that an allow rule
+  matches. A change outside the repository (`cp x /tmp/y`) leaves the
+  command undecided. The starting file allows none of these programs,
+  so nothing it allowed changes.
+- **Beyond its reach**: other programs that change files (`git
+  checkout`, `git rm`, `git mv`, `rsync`, `tar -x`, `unzip`, `patch`,
+  `curl -o`, `wget -O`, `gofmt -w`, `perl -i`, `go run`, an
+  interpreter), BSD options that GNU's do not have, an option the
+  guard does not know to take a value (which can make it read the
+  value as a file, a denial too many, or a file as the value, the same
+  file then read as the next operand), and a link made in an earlier
+  command, which `resolve` follows only once it exists. `git` changes
+  only the repository, whose changes reach the default branch by
+  review; the snapshot is outside it.
+- **The coarse copy** and `aries setup`'s rules are unchanged: Claude
+  Code's `Edit(path)` rules match the file tools alone, and a prefix
+  rule cannot tell which argument of `cp` is its destination.
+- **Tests.** `TestDecideFileArguments` holds each program, its option
+  spellings, the directories that hold a protected path, wrappers,
+  `sh -c`, `xargs`, `find -exec`, and `cd` before an absolute and a
+  relative path, with the built-in rules and the starting file, and the
+  reads and writes elsewhere that stay as they were;
+  `TestDecideFileArgumentsReason` the verbs a denial names; and
+  `TestHookOutsideRepository` a Desktop session's snapshot and a
+  headless run's policy by `cp`, `rm` and `mv` after a `cd`.
