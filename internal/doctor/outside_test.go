@@ -37,10 +37,12 @@ func checkSaid(t *testing.T, where, s string, agentFix bool, planted ...string) 
 }
 
 // hostileURL is a server.url that parses, with a host no host name has;
-// hostileBranch, a branch's name git takes.
+// hostileBranch, a branch's name git takes. Each holds a quote, so that
+// one printed between quotes of aries's own, and not as Quote writes
+// it, ends its quote early.
 const (
-	hostileURL    = "https://a$(id);evil.example.com"
-	hostileBranch = "x;`id`;$(id)|sh;evil.example.com"
+	hostileURL    = "https://a\"$(id);evil.example.com"
+	hostileBranch = "x\";`id`;$(id)|sh;evil.example.com"
 )
 
 // hostileRepo makes the checkout a directory named name in the
@@ -109,8 +111,10 @@ func TestOutsideQuoted(t *testing.T) {
 		{"a .aries.yaml's unknown key", func(_ *testing.T, f *fixture, p string) {
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://aries.example.com\n" + strconv.Quote(p) + ": 1\n")
 		}, nil},
-		// A URL's host holds no space, quote or newline: what parses as one
-		// is planted.
+		// A URL's host holds no space or newline: what parses as one is
+		// planted. The config's refusal names it, and doctor quotes that
+		// whole; TestServerURLRefusalQuotesIt (internal/client) holds the
+		// refusal itself.
 		{"server.url", func(_ *testing.T, f *fixture, _ string) {
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: " + hostileURL + "\n")
 		}, nil},

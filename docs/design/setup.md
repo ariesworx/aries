@@ -166,7 +166,9 @@ server's, quoted as untrusted, as the hook quotes them today. Within
 `aries`'s own words, what comes from outside is quoted
 (`strconv.Quote`) as well as escaped: a server's or a proxy's text, a
 certificate's, the names `/.well-known/aries` gives, a repository's file
-and directory names, and a cloned `.aries.yaml`'s values and keys.
+and directory names, its branches' names and what git says of it, the
+data directory `ARIES_DATA_DIR` names, and a cloned `.aries.yaml`'s
+values and keys.
 
 ### 3.2 The chain
 

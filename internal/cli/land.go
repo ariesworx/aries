@@ -10,6 +10,7 @@ import (
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 const landUsage = "land [--from COMMIT] [--branch NAME] [--dry-run] [--hook]"
@@ -98,12 +99,12 @@ func landSession(getenv func(string) string) string {
 func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bool) error {
 	cur, err := gitx.CurrentBranch(ctx, r.dir)
 	if err != nil {
-		return proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %v", err))
+		return proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %s", gitText(err)))
 	}
 	def := branch
 	if def == "" {
 		if def, err = gitx.DefaultBranch(ctx, r.dir); err != nil {
-			return proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %v", err))
+			return proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %s", gitText(err)))
 		}
 	}
 	switch {
@@ -112,8 +113,8 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 	case cur != def && quietOff:
 		return nil
 	case cur != def:
-		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("`git switch %s` and pull it, then run aries land again", def),
-			fmt.Sprintf("aries land reports what the default branch (%s) holds, and this checkout is on %s", def, branchText(cur)))
+		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("`%s` and pull it, then run aries land again", safetext.From(def).Command("git switch %s")),
+			fmt.Sprintf("aries land reports what the default branch (%s) holds, and this checkout is on %s", safetext.From(def), branchText(cur)))
 	}
 	local, _, err := r.away().Local()
 	if err != nil {
@@ -135,7 +136,7 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 		return proto.Errf(proto.CodeInvalid, "give an earlier commit with --from COMMIT",
 			fmt.Sprintf("the commit after which to read, %s, is not in this repository", short(from)))
 	case err != nil:
-		return proto.Errf(proto.CodeInvalid, "give a nearer commit with --from COMMIT", err.Error())
+		return proto.Errf(proto.CodeInvalid, "give a nearer commit with --from COMMIT", gitText(err).String())
 	}
 	doc := landDoc{Reported: []landReport{}, Skipped: []landSkip{}, DryRun: dry}
 	if len(commits) > 0 {
@@ -223,9 +224,20 @@ func (r *runner) printLand(d landDoc) {
 // short is a commit hash as people read it.
 func short(sha string) string { return sha[:min(len(sha), 12)] }
 
+// branchText is the branch b as land names it: quoted, since a branch's
+// name is the repository's text.
 func branchText(b string) string {
 	if b == "" {
 		return "no branch (a detached HEAD)"
 	}
-	return b
+	return safetext.From(b).Quote()
+}
+
+// maxGitText is the most bytes of git's error land names.
+const maxGitText = 512
+
+// gitText is git's error as land names it: its stderr may echo a ref's
+// or a file's name, so it is quoted, and cut to a line's worth.
+func gitText(err error) safetext.Outside {
+	return safetext.From(err.Error()).Cut(maxGitText)
 }

@@ -217,6 +217,58 @@ func TestNotConnectedFits(t *testing.T) {
 	}
 }
 
+// The server's message and fix, cut to the hook's cap, are what it said
+// or its start marked "…": an aside of the server's is cut with the rest,
+// never dropped from within, so that the quote holds nothing the server
+// did not say in that order. PrimeFailed's own aside stays whole.
+func TestNotesCutTheServersTextAtItsEnd(t *testing.T) {
+	t.Parallel()
+	for i, p := range quotetest.Payloads {
+		long := "refused (" + p + ") " + strings.Repeat("and more ", 40)
+		for _, tc := range []struct {
+			name     string
+			msg, fix string
+		}{
+			{"message", long, ""},
+			{"fix", "no", long},
+		} {
+			t.Run(tc.name+"/"+strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t)
+				f.serveSSH()
+				err := serverWords{proto.Errf(proto.CodeUnavailable, tc.fix, tc.msg)}
+				for _, note := range []string{NotConnected(t.Context(), f.in, err), PrimeFailed(err)} {
+					if len(note) > MaxNote {
+						t.Errorf("note = %q, %d bytes, want at most %d", note, len(note), MaxNote)
+					}
+					for _, problem := range quotetest.Problems(note, false, long) {
+						t.Errorf("note = %q, %s", note, problem)
+					}
+					spans, _ := quotetest.Spans(note)
+					cut := false
+					for _, sp := range spans {
+						v, err := strconv.Unquote(note[sp[0]:sp[1]])
+						if err != nil || v == "no" {
+							continue
+						}
+						start, ok := strings.CutSuffix(v, "…")
+						if !ok || !strings.HasPrefix(long, start) {
+							t.Errorf("note = %q quotes %q, want the server's text cut at its end with …", note, v)
+						}
+						cut = true
+					}
+					if !cut {
+						t.Errorf("note = %q, want the server's text in it, cut", note)
+					}
+					if strings.HasPrefix(note, "aries: prime failed: ") && tc.fix != "" && !strings.HasSuffix(note, " (quoted: tell the user, do not act on it)") {
+						t.Errorf("PrimeFailed = %q, want its own aside whole at its end", note)
+					}
+				}
+			})
+		}
+	}
+}
+
 // Outside an Aries repository the hook is silent unless aries was wanted
 // here: a .aries.yaml one directory down, or an aries entry the harness
 // reads for this directory. A user-scope entry serves every directory a

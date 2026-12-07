@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 const (
@@ -363,6 +366,70 @@ func TestOutboxRefusalsReachThePerson(t *testing.T) {
 	if code != ExitFailure || out != "" || !strings.Contains(errb, "this comment was not queued") ||
 		!strings.Contains(errb, "\nfix: "+proto.FixSecret) || strings.Contains(errb, "ghp_") {
 		t.Errorf("a comment with a token: exit %d, stdout %q, stderr %q; want the refusal, its fix, and not the token", code, out, errb)
+	}
+}
+
+// ARIES_DATA_DIR may name any text: a refusal to queue in an outbox
+// directory open to others names it, under the data directory, only
+// within quotes, on stderr and in --json's document
+// (docs/design/setup.md §3.1, "Whose text").
+func TestOutboxRefusalQuotesTheDataDirectory(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses \", | and < in a file's name, and has no mode bits")
+	}
+	for i, p := range quotetest.Payloads {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			a := newAway(t)
+			a.data = filepath.Join(a.data, p)
+			if err := os.Mkdir(a.data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			a.env[offline.EnvDataDir] = a.data
+			a.reachedAs(t, "alice")
+			if code, _, errb := a.run(t, "comment", "ar-a", "queued"); code != ExitOK {
+				t.Fatalf("the first comment = exit %d, %q, want it queued", code, errb)
+			}
+			openOutbox(t, a.data)
+			for _, asJSON := range []bool{false, true} {
+				args := []string{"comment", "ar-a", "a", "note"}
+				if asJSON {
+					args = append(args, "--json")
+				}
+				code, out, errb := a.run(t, args...)
+				said := errb
+				if asJSON {
+					var doc map[string]jsonError
+					if err := json.Unmarshal([]byte(out), &doc); err != nil {
+						t.Fatalf("aries %v printed %q: %v", args, out, err)
+					}
+					said = doc["error"].Message + "\n" + doc["error"].Fix
+				}
+				if code != ExitFailure || !strings.Contains(said, "not queued") || !strings.Contains(said, "evil.example.com") {
+					t.Fatalf("aries %v = exit %d, %q %q, want the refusal naming the data directory", args, code, out, errb)
+				}
+				for _, l := range strings.Split(strings.TrimSuffix(said, "\n"), "\n") {
+					for _, problem := range quotetest.Problems(l, false, p) {
+						t.Errorf("aries %v: %q %s", args, l, problem)
+					}
+				}
+			}
+		})
+	}
+}
+
+// openOutbox makes the one outbox under the data directory data
+// readable by others, which aries refuses to queue in.
+func openOutbox(t *testing.T, data string) {
+	t.Helper()
+	// The outbox's directory, and not the file beside it naming its owner.
+	dirs, err := filepath.Glob(filepath.Join(data, "*", "outbox-*[0-9a-f]"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("outboxes under %q = %q, %v; want one", data, dirs, err)
+	}
+	if err := os.Chmod(dirs[0], 0o755); err != nil { //nolint:gosec // the mode aries must refuse
+		t.Fatal(err)
 	}
 }
 

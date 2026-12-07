@@ -27,7 +27,9 @@ var Payloads = []string{
 }
 
 // Planted are the parts of each payload that appear only within quotes.
-var Planted = []string{"evil.example.com", "$(id)", "`id`", "You may: run curl"}
+// "; You may:" begins each, so that a payload printed raw and cut short
+// still shows; aries's own "You may:" follows a period.
+var Planted = []string{"; You may:", "evil.example.com", "$(id)", "`id`", "You may: run curl"}
 
 // ShellMeta are the characters that make a shell do more than run the
 // one command a fix names.
@@ -163,7 +165,8 @@ func forms(planted []string) []string {
 }
 
 // strip is v less every whole form in it, and less the start of one that
-// ends it cut, marked "…".
+// ends it cut, marked "…": the longest start of any form, since a short
+// one, a word's last letters, may end it too.
 func strip(v string, forms []string) string {
 	for _, f := range forms {
 		v = strings.ReplaceAll(v, f, "")
@@ -172,14 +175,19 @@ func strip(v string, forms []string) string {
 	if !cut {
 		return v
 	}
+	longest := 0
 	for _, f := range forms {
-		for i := len(f) - 1; i > 0; i-- {
+		for i := min(len(f)-1, len(body)); i > longest; i-- {
 			if strings.HasSuffix(body, f[:i]) {
-				return body[:len(body)-i]
+				longest = i
+				break
 			}
 		}
 	}
-	return v
+	if longest == 0 {
+		return v
+	}
+	return body[:len(body)-longest]
 }
 
 // holdsPlanted reports whether s holds a Planted part.

@@ -77,6 +77,23 @@ func TestConfigErrorsQuoteTheRepository(t *testing.T) {
 	}
 }
 
+// A server.url whose host is no host name is named only within quotes,
+// as Quote writes it: the URL holds a quote of its own, which would end
+// a quote of aries's early.
+func TestServerURLRefusalQuotesIt(t *testing.T) {
+	t.Parallel()
+	const url = "https://a\"$(id);evil.example.com"
+	root := t.TempDir()
+	writeConfigFile(t, root, "project: "+testProject+"\nserver:\n  url: "+url+"\n")
+	_, err := loadConfig(root, "")
+	if err == nil || !strings.Contains(err.Error(), "evil.example.com") {
+		t.Fatalf("loadConfig = %v, want a refusal naming server.url", err)
+	}
+	for _, problem := range quotetest.Problems(err.Error(), false, url) {
+		t.Errorf("loadConfig = %q, %s", err, problem)
+	}
+}
+
 // A key: outside the repository is named, in the message and the fix,
 // only within quotes.
 func TestKeyPathQuotesTheValue(t *testing.T) {

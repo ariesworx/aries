@@ -22,6 +22,7 @@ import (
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // EnvDataDir names the directory aries keeps its outboxes in, in place of
@@ -271,20 +272,21 @@ func private(dirs ...string) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		why := ""
+		// ARIES_DATA_DIR may name any text: it is named only quoted.
+		name, why := safetext.From(dir), ""
 		switch {
 		case err != nil:
-			why = fmt.Sprintf("%s cannot be read: %v", dir, errors.Unwrap(err))
+			why = fmt.Sprintf("%s cannot be read: %v", name, errors.Unwrap(err))
 		case !st.IsDir():
-			why = dir + " is not a directory"
+			why = fmt.Sprintf("%s is not a directory", name)
 		case !client.OwnedByUser(st):
-			why = dir + " belongs to another user"
+			why = fmt.Sprintf("%s belongs to another user", name)
 		case runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0:
-			why = fmt.Sprintf("%s can be read or written by other users (mode %04o)", dir, st.Mode().Perm())
+			why = fmt.Sprintf("%s can be read or written by other users (mode %04o)", name, st.Mode().Perm())
 		}
 		if why != "" {
 			return proto.Errf(proto.CodeUnavailable,
-				fmt.Sprintf("if it is yours, `chmod 700 %s`; otherwise set %s to a directory of your own", dir, EnvDataDir),
+				fmt.Sprintf("if it is yours, `%s`; otherwise set %s to a directory of your own", name.Command("chmod 700 %s"), EnvDataDir),
 				"aries keeps its outbox only in a directory that is yours alone: "+why)
 		}
 	}
@@ -631,8 +633,8 @@ func (l *Local) Keep(principal string, e outbox.Entry, reach error) (Kept, error
 			return refuse(pe.Code, nil, pe.Fix, pe.Message)
 		}
 		return refuse(proto.CodeUnavailable, nil,
-			fmt.Sprintf("check that %s can be written and its disk has room (%s names another directory), or %s", l.dir, EnvDataDir, rerun),
-			"the outbox could not be written: "+err.Error())
+			fmt.Sprintf("check that %s can be written and its disk has room (%s names another directory), or %s", safetext.From(l.dir), EnvDataDir, rerun),
+			fmt.Sprintf("the outbox could not be written: %s", safetext.From(err.Error())))
 	}
 	k := Kept{Entry: stored, Principal: principal, Since: stored.At}
 	if st, err := ob.Stats(); err == nil && !st.Outages.Since.IsZero() {
