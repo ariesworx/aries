@@ -19,10 +19,14 @@ import "strings"
 // Code's rules: a run: rule of words alone as Bash(words *); one with
 // flags as the words followed by each flag, right after them or later in
 // the command; one with refs as a push whose last refspec, or its
-// destination after `:`, is the ref; one with config as `git -c KEY`; a
-// path: rule as Edit(path), which Claude Code also applies to the Write
-// tool. A rule of gh api alone is ghAPICoarse, since the guard lets
-// some gh api calls through it. Each rule appears once, in order.
+// destination after `:`, is the ref; one with config as `git -c KEY`,
+// and the built-in git config rule as nothing, since a prefix cannot
+// tell git config's writes from its reads; a path: rule as Edit(path),
+// which Claude Code also applies to the Write tool. A rule of gh api
+// alone is ghAPICoarse, since the guard lets some gh api calls through
+// it. The built-in identity rule's variables (identityVar) have no copy
+// either: Claude Code reads a deny rule past a leading VAR=value. Each
+// rule appears once, in order.
 func Coarse(p *Policy) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -67,7 +71,12 @@ func coarseRule(r Rule) []string {
 			"Bash("+words+" *:"+ref+")", "Bash("+words+" *:"+ref+" *)",
 			"Bash("+words+" *:refs/heads/"+ref+")", "Bash("+words+" *:refs/heads/"+ref+" *)")
 	}
+	// A git config rule (the built-in identity rule) has no copy: a
+	// prefix rule cannot tell git config's writes from its reads.
 	for _, key := range r.Config {
+		if words != "git" {
+			break
+		}
 		key = strings.TrimRight(key, "*")
 		out = append(out, "Bash("+words+" -c "+key+"*)", "Bash("+words+" * -c "+key+"*)")
 	}
