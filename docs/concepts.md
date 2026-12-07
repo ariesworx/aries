@@ -69,7 +69,13 @@ closed. The other types (`related`, `discovered-from`, `duplicates`,
   own that is not closed. They come out highest priority first, then
   oldest first, except that an issue whose files overlap work another
   session holds comes after the rest
-  ([Files](#files-what-an-issue-touches)).
+  ([Files](#files-what-an-issue-touches)), and an issue *handed off*,
+  whose last handoff has state `done` with no reopen since, comes after
+  those, marked *awaiting landing* with the handoff's time: its work is
+  done and waits for its change to merge and land
+  ([Required checks](#the-workflow)). `start` with no id never takes a
+  handed-off issue; `start ID` takes it, with a one-line warning to
+  check its pull request first.
 - **Blocked** issues are not closed and have at least one open blocker,
   their own or a parent's, or are waiting on open children of their own:
   `blocked` says `waiting on 3 open children`.
@@ -513,8 +519,12 @@ types:
   it, recording the checks it overrode. What an issue requires is read
   from its own log, the workflow it was made under, so a later set
   changes nothing it requires. Meanwhile the issue waits in progress,
-  holding nothing once its claim lapses: `prime` and `digest` list it
-  as *awaiting landing*, with its checks' last reports.
+  or open once its claim is released or lapses: `prime` and `digest`
+  list it as *awaiting landing*, with its checks' last reports, and
+  `ready` lists it last, marked so. When such issues have waited more
+  than a day for a check and no issue of the project has had a report
+  of it in that time, `prime` names the check in a notice: whatever
+  reports it, `aries land` or a CI job, has probably stopped.
 - **Review before close.** A profile's `review: {approvers: [...]}`
   makes, in the create's own write, a [human gate](#gates) on the new
   issue that holds nothing: the issue can be started and worked as any
@@ -668,7 +678,7 @@ unpin KEY`. Agents cannot pin.
 
 **No secrets.** The server refuses a memory that looks like it holds a
 credential, in every scope: a private key, an AWS access key id, a
-GitHub, GitLab, Slack or Stripe token, a JSON web token, a bearer
+GitHub, GitLab, Slack, Discord or Stripe token or webhook, a Telegram bot token, a JSON web token, a bearer
 token, a password in a URL or after `mysql -p`, a `password=` or
 `secret:` assignment, or a long random token. The refusal names what
 it looks like, never the text. Write where the secret is kept instead,

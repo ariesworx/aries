@@ -329,6 +329,32 @@ the CLI and `aries outcome` share one statement of each.
   `session=` is the Desktop's `local_…` id, which no claim carries, so
   its briefs still match by order until a Desktop brief can name the
   claim's session.
+  **A brief may name no session (7 December 2026, ar-nwkbcihu).** A
+  coordinator that starts a worker in a cloud or Desktop session cannot
+  know its session before it starts, since the harness sets it then. So
+  `aries dispatch brief ID --record` takes no `--session` for a Desktop
+  brief (a headless brief names its run's session, which its text
+  renders): the record says `session=none`, the brief waits, a later one
+  replaces it, and the first session to `start` the issue joins it to
+  the claim it takes, as any waiting brief is joined. **Whichever session
+  starts first takes it**, whatever session the brief names, as before:
+  an agent picking the issue from `ready` before the worker starts, which
+  matters more now that a cloud worker takes minutes to start. The
+  coordinator starts the worker right after recording and checks the
+  claim in `show`. Not joined: a start by the recorder's own session (a
+  session never briefs itself), and a session taking again its own claim
+  whose lease ran out before the reaper ended it, which resumes its work
+  rather than starting fresh, though the start raises the epoch. While
+  another session holds a live claim on the issue, a brief naming no
+  session is refused (`invalid`), naming that session, since neither
+  that claim nor the next is surely the one meant: with a fix to give it
+  as `--session` to brief that claim or to record once the claim ends,
+  or, when that claim has its brief already, refused as `claim_has_one`
+  with only the second. The `brief` op's arguments are unchanged:
+  `session` was already optional. One brief per claim holds as before.
+  The dispatcher still names its run's session, having claimed first.
+  Such a brief matches a run by order, as a `local_…` one does, until
+  outcome reads the stored claim.
 
 ## 8. The after-merge sweep
 
@@ -607,6 +633,34 @@ code builds no handoff and needed no change. The memory `workflow`
 
 The shared-memory ENOSPC aries-mf2ozf4h met under the pgtest lock is not
 this change's, and is left to its own issue.
+
+**As built: a brief is not refused for its issue's links (7 December
+2026, ar-hwjof24i).** The brief quotes the issue verbatim, and the store
+runs the secrets lint over the brief's text on `brief` (`--record`, and
+a dispatcher run's own record). A link to an artifact or a shared
+document has an opaque id in its path, which reads as a long random
+token, so `aries dispatch brief ID --record` was refused for text the
+store had accepted in the issue (a coordinator briefed ar-ycscvork only
+by replacing the link by hand and recording with `--text -`). The fix
+exempts a link's path from that one rule, in the brief's text alone,
+rather than having the rendering swap the link for a pointer to `show
+ID`: the worker keeps the link it was given, and a coordinator's
+hand-written note may carry one too. `secretscan.FindExceptURLPaths` is
+`Find` with the long-random-token rule skipping an http or https link's
+path, the characters between its host and its query or fragment, up to
+the first one a path is not written with; the store calls it for the
+text, and `Find` for the other fields and for every other text
+(memories, gate evidence, the outbox). Everything else is found as
+before: a token in a link's host, query or fragment, in a link of
+another scheme or with no host, or beside a link after whatever closes
+it (a quote, a bracket, a comma, a pipe, a space of any kind, as a
+reviewer showed), a password in its userinfo, and every format with a
+known shape. The cost is that a link's path in a brief is not checked:
+a secret carried only as a path segment of an http(s) link, of no known
+shape, passes (the issue's body, which a brief quotes, is not linted at
+all). The shapes of two common webhook secrets, Discord's webhook path
+and Telegram's bot token, were added to `Find` with this change, since
+they travel in a path; every text the lint checks now refuses them.
 
 **State** is a JSON file in aries's data directory, per project, 0600,
 the user's own, as `offline.Local` keeps its files: the runs, the

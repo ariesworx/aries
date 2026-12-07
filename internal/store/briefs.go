@@ -92,11 +92,15 @@ const (
 	BriefOwnClaim BriefReason = "own_claim"
 	// BriefClaimHasOne: the claim the brief names has its brief already.
 	BriefClaimHasOne BriefReason = "claim_has_one"
+	// BriefHeld: the brief names no session while another session holds
+	// the issue, so neither that claim nor the next is surely the one it
+	// is for.
+	BriefHeld BriefReason = "held"
 )
 
 // BriefError refuses a brief. Field and Kind are set for BriefSecret,
-// naming the field and what it looks like, never the text; Session for
-// the two claim reasons. It wraps ErrInvalid.
+// naming the field and what it looks like, never the text; Session, the
+// holder's, for the claim reasons. It wraps ErrInvalid.
 type BriefError struct {
 	Issue   IssueID
 	Reason  BriefReason
@@ -111,6 +115,8 @@ func (e *BriefError) Error() string {
 		return fmt.Sprintf("%v: the brief's %s looks like it holds a secret (%s)", ErrInvalid, e.Field, e.Kind)
 	case BriefOwnClaim:
 		return fmt.Sprintf("%v: session %s holds %s, and a session never briefs itself", ErrInvalid, e.Session, e.Issue)
+	case BriefHeld:
+		return fmt.Sprintf("%v: session %s holds %s, and the brief names no session", ErrInvalid, e.Session, e.Issue)
 	default:
 		return fmt.Sprintf("%v: the claim of session %s on %s has its brief already", ErrInvalid, e.Session, e.Issue)
 	}
@@ -144,12 +150,20 @@ func (f BriefFields) check() error {
 	return nil
 }
 
-// secrets refuses fields or a text that look like a credential.
+// secrets refuses fields or a text that look like a credential. The text
+// quotes the issue, whose links the store accepted with whatever opaque id
+// their path holds (an artifact, a shared document), so a long random
+// token in an http(s) link's path is no secret there; a token anywhere else in the
+// text, and every field, are checked as every other text is.
 func (f BriefFields) secrets(id IssueID, text string) error {
-	for _, c := range []struct{ name, v string }{
-		{"text", text}, {"harness", f.Harness}, {"model", f.Model}, {"session", f.Session}, {"template", f.Template},
+	for _, c := range []struct {
+		name, v string
+		find    func(string) (secretscan.Finding, bool)
+	}{
+		{"text", text, secretscan.FindExceptURLPaths}, {"harness", f.Harness, secretscan.Find}, {"model", f.Model, secretscan.Find},
+		{"session", f.Session, secretscan.Find}, {"template", f.Template, secretscan.Find},
 	} {
-		if found, ok := secretscan.Find(c.v); ok {
+		if found, ok := c.find(c.v); ok {
 			return &BriefError{Issue: id, Reason: BriefSecret, Field: c.name, Kind: found.Kind}
 		}
 	}
@@ -162,12 +176,17 @@ func (f BriefFields) secrets(id IssueID, text string) error {
 // the issue's live claim when that claim is another session's, has no
 // brief, and is the session f names; otherwise it waits for the next
 // start that takes a new claim, replacing a brief that waits already.
-// With an idempotency key, a repeat returns the first brief and writes
-// nothing. RecordBrief refuses, with ErrInvalid: missing or malformed
-// fields; a text that is empty, unsafe or over Limits.BriefBytes; and,
-// with a [*BriefError], what looks like a secret, a brief from the
-// session that holds the claim, and one naming a claim that has one. A
-// missing issue is ErrNotFound. Effort defaults to "default".
+// f may name no session, for a session whose id its starter cannot know
+// before it starts: such a brief waits for the next start, whichever
+// session takes it, and is never joined to a live claim. With an idempotency key, a repeat returns the first
+// brief and writes nothing. RecordBrief refuses, with ErrInvalid:
+// missing or malformed fields; a text that is empty, unsafe or over
+// Limits.BriefBytes; and, with a [*BriefError], what looks like a
+// secret, a brief from the session that holds the claim, one naming a
+// claim that has one, and one naming no session while another session
+// holds the issue (BriefClaimHasOne when that claim has its brief,
+// BriefHeld otherwise). A missing issue is ErrNotFound. Effort defaults to
+// "default".
 func (s *Store) RecordBrief(ctx context.Context, actor Actor, id IssueID, f BriefFields, text, idem string) (Brief, error) {
 	if err := id.Validate(); err != nil {
 		return Brief{}, err
@@ -209,6 +228,18 @@ func (s *Store) RecordBrief(ctx context.Context, actor Actor, id IssueID, f Brie
 		live := c.active(w.now)
 		if live && c.Holder.Session == w.actor.Session && c.Holder.Principal == w.actor.Principal {
 			return &BriefError{Issue: id, Reason: BriefOwnClaim, Session: c.Holder.Session}
+		}
+		if live && f.Session == "" {
+			// Never joined to a claim its session did not ask a brief for;
+			// and once that claim has one, naming its session is no way out.
+			has, err := claimHasBrief(ctx, w.tx, id, c.Epoch)
+			if err != nil {
+				return err
+			}
+			if has {
+				return &BriefError{Issue: id, Reason: BriefClaimHasOne, Session: c.Holder.Session}
+			}
+			return &BriefError{Issue: id, Reason: BriefHeld, Session: c.Holder.Session}
 		}
 		join := live && f.Session != "" && c.Holder.Session == f.Session
 		if join {
@@ -312,8 +343,10 @@ func bindBrief(ctx context.Context, w *wtx, id IssueID, comment string, holder A
 
 // joinPending joins the brief waiting on issue id, if there is one, to
 // the new claim holder took at epoch: start calls it in its write when it
-// takes a new claim. A brief its holder's own session recorded is left
-// waiting, since a session never briefs itself.
+// takes a new claim, but not when a session takes again its own claim
+// whose lease ran out. A brief its holder's own session recorded is left
+// waiting, since a session never briefs itself. Whichever other session
+// starts the issue first takes the brief, whatever session it names.
 func joinPending(ctx context.Context, w *wtx, id IssueID, holder Actor, epoch int64) error {
 	var comment string
 	err := w.tx.QueryRowContext(ctx, `SELECT b.comment_id FROM briefs b JOIN comments c ON c.id = b.comment_id

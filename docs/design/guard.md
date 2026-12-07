@@ -1175,3 +1175,48 @@ identity is the session's: …"):
   parameter split;
   and `TestCoarseIdentity` the copy, matched as Claude Code matches a
   deny rule.
+
+**As built (setup says when there is no policy file, 7 December 2026;
+ar-33xu4gns).** The maintainer kept decision 4: the built-in denies stay
+as they are, and the policy file is the control, so the gap of a
+repository with no `.aries/guard.yaml` (the guard decides nothing of a
+command it cannot read, and Claude Code's own rules decide it, so `eval
+'gh pr merge 1'` passes the built-in rules) is closed by making the file
+the normal state, not by denying more.
+
+- **The finding.** `aries setup claude-code` (also `--all`), with or
+  without `--write`, and with `--check`, prints on stderr, once, `aries:
+  warning:` and a line saying that the guard then runs on its built-in
+  denies alone and makes no decision on a command it cannot read, and a
+  `fix:` line: add `.aries/guard.yaml` to the default branch (§4 has a
+  starting file), check it with `aries guard --check`, and merge it,
+  since sessions read the default branch's copy, taken at their start.
+  It is `agentsetup.GuardPolicyState` and `PolicyState.Finding`, said by
+  `cmdSetup` (`internal/cli/setup.go`). It reads the person's checkout,
+  as setup does for the coarse copy of the policy, not the default
+  branch: a file that is in the checkout and not yet merged silences it,
+  and the fix says to merge it.
+- **Not a failure.** `--check` keeps its exit status: 0 when every part
+  is in place, whether or not the file is there, and the failure it had
+  before when a part is missing, with the warning ahead of it. A CI that
+  runs `--check` keeps passing; one that wants the file runs `test -f
+  .aries/guard.yaml`. The warning is on stderr, so `--json`'s one
+  document is unchanged.
+- **Where it is not said.** For a harness without the guard (Claude Code
+  alone has it), for `--global` (the policy is a project's) and for
+  `--remove`. A file that is there says nothing, whether or not it
+  loads: `guardDeny` refuses one that does not, as before, and one that
+  cannot be read, a directory for one, is refused with its error, which
+  names what to correct.
+- **`--write` does not write the starting file.** A policy decides what
+  every unattended run and Desktop session may run, so it is a pull
+  request for the maintainer's review (§13); setup edits settings files
+  and writes nothing that is a repository's rule.
+- **`prime --hook`** adds no line for it: prime's budget is held.
+
+Tests: `TestGuardPolicyState` and `TestPolicyFinding`
+(`internal/agentsetup`: present, empty, absent, `.aries` without the
+file, unreadable) and `TestSetupWarnsWithoutGuardPolicy` and
+`TestSetupCheckReportsMissingGuardPolicy` (`internal/cli`: each of
+print, write, `--all`, `--json`, `--check`, another harness, `--global`,
+`--remove`, a policy that is there, and one that cannot be read).

@@ -18,6 +18,23 @@ const (
 	ReasonLanded = "landed"
 )
 
+// StaleReportAfter is how long a required check may go unreported while
+// issues handed off wait for it before dates calls it stale
+// (DatesResult.Stale) and prime says so: whatever reports it (aries land
+// for landed, a CI job) has probably stopped. The one place it is set.
+const StaleReportAfter = 24 * time.Hour
+
+// HandedOffWarning is the one line a client gives on starting an issue
+// whose last handoff, h, has state done: its work may be finished and
+// only waiting to land. Empty for any other handoff, or none.
+func HandedOffWarning(h *Handoff) string {
+	if h == nil || h.State != "done" {
+		return ""
+	}
+	return "its last handoff, " + h.CreatedAt.UTC().Format("2006-01-02T15:04Z") +
+		", was done: its work may be finished and only waiting to land; check its pull request before redoing it"
+}
+
 // Landed reports whether a close at t that gave reason was a landing:
 // reason is ReasonLanded, or passed, when the issue's landed check
 // passed (zero if it has not), is not after t. A check that passed

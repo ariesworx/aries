@@ -20,8 +20,8 @@ const MaxDiscovered = 20
 // StartIssue takes an issue for the actor for lease (DefaultLease when
 // zero, MinLease to MaxClaimLease otherwise): it claims the issue and sets
 // it in_progress, assigned to the actor's principal, and returns both.
-// With an empty id it takes the first issue [Store.Ready] would list, or
-// returns [ErrNothingReady]. Taking an issue the actor's own session
+// With an empty id it takes the first issue [Store.Ready] would list that
+// is not handed off (ReadyIssue.HandedOff), or returns [ErrNothingReady]. Taking an issue the actor's own session
 // holds extends the lease and changes nothing else. StartIssue refuses:
 //   - an issue another session of the actor's principal holds under a
 //     live claim, with a [*HeldError] whose Own is set, unless take is
@@ -75,21 +75,21 @@ func (s *Store) StartIssue(ctx context.Context, actor Actor, id IssueID, lease t
 const startCandidates = 5
 
 // topReady returns the first startCandidates issues Ready lists for
-// actor at now, from one snapshot.
+// actor at now, from one snapshot, less those handed off.
 func (s *Store) topReady(ctx context.Context, actor Actor, now time.Time) ([]IssueID, error) {
 	tx, end, err := s.beginRead(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ready: %w", err)
 	}
 	defer end()
-	ids, _, err := rankReady(ctx, tx, actor, now, startCandidates)
-	return ids, err
+	r, err := rankReady(ctx, tx, actor, now, startCandidates)
+	return r.startable(), err
 }
 
 // start is StartIssue's write. With an id it takes that issue. Without
 // one it takes the first of ranked, the issues ranked on a read, that is
 // still ready, and if none is, the issue rankReady ranks first under the
-// writer. With force, which needs an id, an open blocker or a deferral
+// writer, unless that one is handed off. With force, which needs an id, an open blocker or a deferral
 // does not refuse it, and the start's event records what it overrode.
 func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []IssueID, lease time.Duration, take, force bool) (Issue, Claim, error) {
 	var out Issue
@@ -107,15 +107,27 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 				return err
 			}
 			if ok {
+				// Handed off done since the read ranked it: skipped,
+				// as the ranking skips one.
+				handed, err := handedOffNow(ctx, w.tx, c)
+				if err != nil {
+					return err
+				}
+				ok = !handed
+			}
+			if ok {
 				target = c
 				break
 			}
 		}
 		if target == "" {
-			ids, _, err := rankReady(ctx, w.tx, w.actor, w.now, 1)
+			// Handed-off issues rank last, so one first means nothing
+			// else is ready.
+			r, err := rankReady(ctx, w.tx, w.actor, w.now, 1)
 			if err != nil {
 				return err
 			}
+			ids := r.startable()
 			if len(ids) == 0 {
 				return ErrNothingReady
 			}
@@ -167,8 +179,11 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 		if claim, err = takeClaim(ctx, w, c, lease); err != nil {
 			return err
 		}
-		if claim.Epoch != c.Epoch {
+		if claim.Epoch != c.Epoch && !c.Holder.same(w.actor) {
 			// A new claim: the brief its session was started with joins it.
+			// A session taking again its own claim, whose lease ran out
+			// before the reaper ended it, resumes its work and takes no
+			// brief that waits for a fresh session.
 			if err := joinPending(ctx, w, target, w.actor, claim.Epoch); err != nil {
 				return err
 			}
