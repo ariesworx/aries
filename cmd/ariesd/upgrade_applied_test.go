@@ -58,8 +58,12 @@ func TestUpgradeReportsMigrationsNotRun(t *testing.T) {
 	r := newRig(t, "v0.2.0", "v0.3.0", "systemd_unit: ariesd\n")
 	r.migratesAtStart(false)
 	out, err := r.run(t)
-	if err != nil {
-		t.Fatal(err)
+	if err == nil || !strings.Contains(err.Error(), "ariesd v0.3.0 is running, but 1 of its migrations did not run") ||
+		!strings.Contains(err.Error(), "fix: nothing was rolled back; check `journalctl -u ariesd` and `ariesd status --schema`") {
+		t.Errorf("err = %v, want a failure saying a migration did not run", err)
+	}
+	if r.exeHolds(t) != "v0.3.0" || r.running != "v0.3.0" {
+		t.Errorf("exe %q, running %q: the upgrade stands", r.exeHolds(t), r.running)
 	}
 	want := "migrations applied: none, as the schemas record them; 1 the release carries has not run\n" +
 		"  project " + upgradeProject + " (schema public): not run: 0003_c\n"
@@ -148,33 +152,34 @@ func TestAppliedSince(t *testing.T) {
 		plan          migrationPlan
 		before, after []schemaAt
 		want          string
+		notRun        int
 	}{
 		{"none", migrationPlan{}, []schemaAt{web("0001_init")}, []schemaAt{web("0001_init")},
-			"migrations applied: none, as the schemas record them\n"},
+			"migrations applied: none, as the schemas record them\n", 0},
 		{"two schemas", migrationPlan{},
 			[]schemaAt{ctl("0001_init"), web("0001_init")},
 			[]schemaAt{ctl("0001_init", "0002_x"), web("0001_init", "0002_b", "0003_c")},
 			"migrations applied: 3, as the schemas record them\n" +
 				"  control store (schema aries_control): 0002_x\n" +
-				"  project web (schema project_web): 0002_b 0003_c\n"},
+				"  project web (schema project_web): 0002_b 0003_c\n", 0},
 		{"part run",
 			migrationPlan{pending: []pendingSchema{{schemaAt: web("0001_init"), names: []string{"0002_b", "0003_c"}}}},
 			[]schemaAt{web("0001_init")}, []schemaAt{web("0001_init", "0002_b")},
 			"migrations applied: 1, as the schemas record them; 1 the release carries has not run\n" +
 				"  project web (schema project_web): 0002_b\n" +
-				"  project web (schema project_web): not run: 0003_c\n"},
+				"  project web (schema project_web): not run: 0003_c\n", 1},
 		{"a project added since is not the upgrade's", migrationPlan{},
 			[]schemaAt{web("0001_init")},
 			[]schemaAt{web("0001_init"), schemaRan("project api", "project_api", "0001_init")},
-			"migrations applied: none, as the schemas record them\n"},
+			"migrations applied: none, as the schemas record them\n", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var b strings.Builder
-			printApplied(&b, tt.plan, tt.before, tt.after)
-			if b.String() != tt.want {
-				t.Errorf("got\n%s\nwant\n%s", b.String(), tt.want)
+			n := printApplied(&b, tt.plan, tt.before, tt.after)
+			if b.String() != tt.want || n != tt.notRun {
+				t.Errorf("got %d not run and\n%s\nwant %d and\n%s", n, b.String(), tt.notRun, tt.want)
 			}
 		})
 	}

@@ -281,18 +281,24 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 	// What the restarted daemon migrated, read from the schemas
 	// themselves, whether or not it then answered: a release that failed
 	// its health check may have migrated what the old binary refuses.
-	applied := func() {
+	// It returns how many migrations the release carries have not run.
+	applied := func() int {
 		after, err := d.reread(ctx, env, fl, cfgPath, plan.schemas)
 		if err != nil {
 			_, _ = fmt.Fprintf(env.stdout, "migrations applied: not read: %v; fix: read them with ariesd status --schema\n", err)
-			return
+			return 0
 		}
-		printApplied(env.stdout, plan, plan.schemas, after)
+		return printApplied(env.stdout, plan, plan.schemas, after)
 	}
 	herr := restartHealthy(ctx, d, s, unit, rel.Tag)
 	if herr == nil {
 		_, _ = fmt.Fprintf(env.stdout, "ariesd upgraded %s -> %s (%s restarted and healthy)\n", cur, rel.Tag, unit)
-		applied()
+		if n := applied(); n > 0 {
+			// The daemon answers, yet a schema does not record what the
+			// release migrates: the upgrade is not what it claims.
+			return fmt.Errorf("ariesd %s is running, but %d of its migrations did not run, as the lines above name; fix: nothing was rolled back; "+
+				"check `journalctl -u %s` and `ariesd status --schema`, then restart %s to run them", rel.Tag, n, unit, unit)
+		}
 		return nil
 	}
 	applied()

@@ -283,8 +283,8 @@ func planMigrations(ctx context.Context, env adminEnv, d upgradeDeps, fl server.
 // migration the plan listed has not run. before is how far each schema
 // had run when the plan was made, and after the same schemas read
 // again; a schema after holds that before does not is not the
-// upgrade's.
-func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) {
+// upgrade's. It returns how many the plan listed that have not run.
+func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int {
 	type key struct {
 		schema  string
 		control bool
@@ -343,6 +343,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) {
 	for _, l := range lines {
 		_, _ = io.WriteString(w, l)
 	}
+	return notRun
 }
 
 // print writes the plan as `upgrade --check` reports it: a line starting

@@ -4792,7 +4792,10 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    project_web): 0005_agent_clients`. That is the check that the
    release's migrations ran, not an inference from the restart. A
    migration step 3 listed that the schema does not record is counted
-   on the first line and named on a line with `not run:`. With no
+   on the first line and named on a line with `not run:`, and then an
+   upgrade whose daemon answered fails all the same, with exit code 1:
+   nothing is rolled back, and the fix is to read the journal and
+   `ariesd status --schema` and restart ariesd. With no
    unit, the migrations run when you restart ariesd, and upgrade says
    so: read them then with `ariesd status --schema`
    ([ariesd status](#ariesd-status)). When the schemas cannot be read,

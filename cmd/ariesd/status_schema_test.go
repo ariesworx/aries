@@ -86,6 +86,31 @@ func TestStatusSchemaRefusalSaysWhatToDo(t *testing.T) {
 	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || err == nil || !strings.Contains(doc["error"]["m"], "no database DSN") {
 		t.Errorf("--json: %q, %v, %v", out.String(), err, jerr)
 	}
+
+	// A database it cannot reach, as under the bridge's AppArmor profile,
+	// which refuses the connection: the fix names the operator's.
+	dsn := "postgres://aries@/aries?host=" + filepath.Join(t.TempDir(), "no-postgres") + "&connect_timeout=2"
+	reach := adminEnv{stdout: &out, stderr: io.Discard, getenv: func(k string) string {
+		if k == server.EnvDSN {
+			return dsn
+		}
+		return ""
+	}}
+	const fix = "; fix: run it as the user ariesd runs as, under the operator's AppArmor profile where the profiles are loaded: " +
+		"sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd status --schema'"
+	out.Reset()
+	err = statusCmd(t.Context(), reach, []string{"--schema", "--config", cfg})
+	if err == nil || !strings.HasPrefix(err.Error(), "read the schemas: ") || !strings.HasSuffix(err.Error(), fix) || strings.Count(err.Error(), "fix:") != 1 {
+		t.Errorf("unreachable: %v\nwant it to end %q", err, fix)
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q with nothing read", out.String())
+	}
+	out.Reset()
+	err = statusCmd(t.Context(), reach, []string{"--schema", "--json", "--config", cfg})
+	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || err == nil || !strings.HasSuffix(doc["error"]["m"], fix) {
+		t.Errorf("unreachable --json: %q, %v, %v", out.String(), err, jerr)
+	}
 }
 
 // TestStatusSchemaRealDatabase reads a real project's schema as the

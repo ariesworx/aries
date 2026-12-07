@@ -74,8 +74,9 @@ single quotes.
 
 Upgrade's own `migrations applied:` line, after the restart, lists by
 schema the migrations each schema's table records as run, and any the
-release carries that did not run (`not run:`), which is a failure to
-report (docs/server.md#upgrades, step 5). Then read the schemas
+release carries that did not run (`not run:`), for which upgrade exits
+1 though the daemon answers: a failure to report, with nothing rolled
+back (docs/server.md#upgrades, step 5). Then read the schemas
 yourself, which also works with the daemon stopped:
 
 ```sh
