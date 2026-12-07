@@ -33,7 +33,7 @@ be replaced by Bearings (§12) without anyone relearning the workflow.
 2026). The loop of §2 is internal and experimental, and is removed when
 Bearings' B0 takes it over. What it calls is built as permanent, tested
 parts of Aries that Bearings reuses: `aries watch --events` (§3), the
-locks `dispatch/runs`, `dispatch/pause` and `pgtest/HOST` (§5, §11),
+locks `dispatch/runs/PRINCIPAL`, `dispatch/pause` and `pgtest/HOST` (§5, §11),
 claim before launch (§4), the credential store (§11), agent principals
 by role with grants bound to a session (§11), and the notices on a
 standing issue (§12). Nothing that matters is written twice.
@@ -122,6 +122,51 @@ whole suite, so four runs at once would exhaust the segments. A second
 lock, `pgtest/HOST` with capacity 2, is taken around each run's
 whole-suite test, and is built in the first slice, not after a drill
 fails (Q6).
+
+**As built (6 December 2026): a run-slot lock per principal**
+(ar-6aiftbdw). One lock for the project let one developer's runs starve
+another's, and more developers added no capacity; the cap of 4 came from
+one Mac's shared memory, which `pgtest/HOST` (2 per machine) now guards
+by itself. So the maintainer decided on a lock per principal, 4 each:
+
+- **The name** is `dispatch/runs/` and the principal `aries whoami`
+  names (`RunsLock`, `internal/dispatch/config.go`). A lock's name is at
+  most 59 bytes and a principal's 64, so a principal longer than 45
+  bytes keeps its first 36, a slash and the first 8 hex digits of its
+  SHA-256: two long principals with one beginning still get locks of
+  their own, and the slash, which a principal's name never holds, keeps
+  a shortened name from being a real principal's. `dispatch run` asks `aries whoami` at start, through the
+  binary as it asks everything else, says on standard error which lock
+  its runs take slots of, and keeps it in the state file, where `dispatch
+  status` shows it as `run slots:` while it runs. `dispatch slot` prints
+  it with no dispatcher running, for a session started by hand (a
+  Desktop session, a cloud worker), which takes a slot with `aries lock
+  acquire dispatch/runs/PRINCIPAL --capacity 4 --for 4h` and releases it
+  at its handoff. The dispatcher holds the name in one place,
+  `Dispatcher.RunsLock`, and panics at its first wake without one, before
+  it claims anything (rule 15).
+- **The capacity** is still `--capacity N`, default 4, now per
+  principal: all of one principal's dispatchers, Desktop sessions and
+  cloud workers share its 4. No other principal's runs take one by
+  convention only: a lock's name carries no access check, so any
+  principal of the project can take a slot of `dispatch/runs/bob`.
+  The slots rule and the hold say "its principal's run lock".
+- **Upgrading with runs alive:** runs a dispatcher adopts from a state
+  file written before this hold the old shared `dispatch/runs`, which the
+  new count does not read, so a dispatcher restarted across the upgrade
+  may start up to 4 more beside them until they end. Drain it first
+  (`aries dispatch stop`, then let its runs end); the shared lock is not
+  counted.
+- **Not per principal:** `dispatch/pause` still stops every dispatcher
+  of the project (the kill switch, §12), and `pgtest/HOST` still bounds
+  one machine's test suites.
+- **A project-wide bound on spend** is none today beyond the budget stop
+  (§6), which each dispatcher reads for the whole project's Opus output,
+  and the provider's spend limit on the key (§11). Runs at once now grow
+  with the principals at work. An operator who wants a ceiling on the
+  project's runs together sets the key's spend limit, or a lower
+  `--cap`; a second, project-wide lock beside the principal's is not
+  built.
 
 ## 6. Budget
 
@@ -651,6 +696,14 @@ is the backstop. [guard.md](guard.md) (decided 21 October 2026, not built) moves
 these lists into a policy file in the repository and adds a PreToolUse
 hook that reads every command through its wrappers, for headless runs
 and Desktop sessions alike.
+
+**As built (6 December 2026).** Run slots follow the principal the runs
+act as: `dispatch/runs/PRINCIPAL`, 4 each (§5, As built). While runs act
+as the maintainer's principal they share the maintainer's 4; once runs
+act as a principal of the role `dispatch`, that principal's lock bounds
+them apart from the maintainer's own sessions. Spend is not per
+principal: the key's spend limit and the budget stop of §6 bound the
+project as a whole.
 
 **As built (19 October 2026).** The store is `internal/credential`
 (aries-rf37kpcm), for an API key, as Q1 recommends. macOS keeps it in

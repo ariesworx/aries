@@ -423,7 +423,7 @@ profile of every type not named, and a named type replaces it whole.
 
 ```yaml
 version: 1
-ci: [alice]                 # principals that may report a required check
+ci: ["@admins"]             # who may report a required check: a role, or principals
 types:
   default:
     acceptance:
@@ -435,10 +435,22 @@ types:
     closeout:
       - Delete files you left outside the repository
   epic:
-    approve: {approvers: [alice]}
+    approve: {approvers: ["@admins"]}
   chore:
     acceptance: [The result is posted where the issue says]
 ```
+
+- **Roles, not people.** Where a workflow names principals, in `ci`
+  and in `approvers`, it may name the role `@admins` instead (quoted
+  in YAML, where `@` cannot begin a plain word): the project's admins,
+  as the server answers when the gate is decided. A role starts with
+  `@`, which no principal's name can, so the file names no person and
+  can be committed and applied on any server. A gate keeps the role as
+  written, so a change of admins strands no open issue's check. Unlike
+  approvers left empty, which an admin other than the gate's creator
+  passes, `@admins` lets the admin who made the issue pass it too, from
+  their own terminal: a project of one person approves its own epics.
+  A role the server does not know is refused at set.
 
 - **Default items, at create.** The server appends the profile's
   `acceptance` items to the acceptance text of every issue it creates,
@@ -466,7 +478,7 @@ types:
 - **Checked at set.** Unknown keys and types are refused, naming the
   key; each line must be one line of safe text with no secret in it,
   and an item must read back as itself; the principals it names must be
-  members of the project; and a profile holds at most the server's
+  members of the project, and its roles ones the server knows; and a profile holds at most the server's
   [limits](server.md#limits) `workflow_items_per_type` items,
   `workflow_checks_per_type` checks and `workflow_closeout_per_type`
   close-out lines, in a document of at most `workflow_bytes`.

@@ -78,11 +78,16 @@ func TestExec(t *testing.T) {
 		exitPrefix+"START=1",
 		replyPrefix+"SHOW="+`{"cached":true,"cached_at":"2026-10-20T10:00:00Z","issue":{"id":"ar-1"}}`,
 		replyPrefix+"COST="+`{"by":"model","groups":[{"key":"claude-opus-5-5","output":1000,"cost_usd":"0"},{"key":"claude-opus-4-1","output":20,"cost_usd":"0"},{"key":"claude-sonnet-5-5","output":5000,"cost_usd":"0"}],"total":{"key":"","cost_usd":"0"}}`,
-		replyPrefix+"LOCK="+`{"locks":[{"name":"dispatch/runs","capacity":4,"holders":[{"by":"alice","session":"a"},{"by":"alice","session":"b"}]}]}`,
+		replyPrefix+"LOCK="+`{"locks":[{"name":"dispatch/runs/alice","capacity":4,"holders":[{"by":"alice","session":"a"},{"by":"alice","session":"b"}]},`+
+			`{"name":"dispatch/runs/alice.cloud","capacity":4,"holders":[{"by":"alice.cloud","session":"c"}]}]}`,
+		replyPrefix+"WHOAMI="+`{"principal":"alice","project":"0f6e5c1a-1111-4222-8333-444455556666","session":"dispatch-1"}`,
 	)
 	e := &Exec{Aries: testBinary(t), Dir: t.TempDir(), Environ: append(env, "ARIES_SESSION=outer"), Session: "dispatch-1"}
 	ctx := t.Context()
 
+	if p, err := e.Principal(ctx); err != nil || p != "alice" {
+		t.Fatalf("Principal = %q, %v; want alice", p, err)
+	}
 	ready, err := e.Ready(ctx, 20)
 	if err != nil || len(ready) != 1 || ready[0].ID != "ar-1" {
 		t.Fatalf("Ready = %v, %v", ready, err)
@@ -97,7 +102,7 @@ func TestExec(t *testing.T) {
 	if n, err := e.OpusOutput(ctx, time.Date(2026, 10, 20, 15, 4, 5, 0, time.UTC)); err != nil || n != 1020 {
 		t.Errorf("OpusOutput = %d, %v; want 1020", n, err)
 	}
-	if n, err := e.Slots(ctx); err != nil || n != 2 {
+	if n, err := e.Slots(ctx, "dispatch/runs/alice"); err != nil || n != 2 {
 		t.Errorf("Slots = %d, %v; want 2", n, err)
 	}
 	if err := e.Handoff(ctx, "ar-1", "run-1", "why it ended", true); err != nil {
@@ -109,11 +114,12 @@ func TestExec(t *testing.T) {
 	}
 	got := records(t, record)
 	want := []started{
+		{Args: []string{"whoami"}, Session: "dispatch-1"},
 		{Args: []string{"ready", "-n", "20"}, Session: "dispatch-1"},
 		{Args: []string{"start", "ar-1", "--for", "10m0s"}, Session: "run-1"},
 		{Args: []string{"show", "ar-1"}, Session: "dispatch-1"},
 		{Args: []string{"cost", "--since", "2026-10-20", "--until", "2026-10-21", "--group-by", "model"}, Session: "dispatch-1"},
-		{Args: []string{"lock", "list", RunsLock}, Session: "dispatch-1"},
+		{Args: []string{"lock", "list", "dispatch/runs/alice"}, Session: "dispatch-1"},
 		{Args: []string{"handoff", "ar-1", "-", "--release"}, Session: "run-1", Stdin: "why it ended"},
 		{Args: []string{"dispatch", "brief", "ar-1", "--record", "--harness", "claude-code", "--model", "claude-opus-5-5", "--effort", "default",
 			"--session", "run-1", "--template", "brief@3", "--text", "-"}, Session: "dispatch-1", Stdin: "text"},
@@ -136,12 +142,12 @@ func TestClaudeArgv(t *testing.T) {
 	t.Parallel()
 	c := &Claude{Aries: "/opt/my tools/aries", MaxBudgetUSD: "5"}
 	sp := Spec{Issue: "ar-1", Session: "0f6e5c1a-0000-4000-8000-000000000001", Model: "opus", Dir: "/repo/wt",
-		Brief: "BRIEF TEXT", Env: []string{"ANTHROPIC_API_KEY=sk-secret"}, Capacity: 4, Lease: 10 * time.Minute,
+		Brief: "BRIEF TEXT", Env: []string{"ANTHROPIC_API_KEY=sk-secret"}, Lock: "dispatch/runs/alice", Capacity: 4, Lease: 10 * time.Minute,
 		Allowed: []string{"Read", "Bash(git *)"}, Denied: []string{"Bash(gh pr merge *)", "Edit(.mcp.json)"}}
 	argv := c.Argv(sp)
 	line := strings.Join(argv, " ")
 	for _, want := range []string{
-		"/opt/my tools/aries -C /repo/wt lock run dispatch/runs --capacity 4 --for 10m0s --grace 40s -- claude -p",
+		"/opt/my tools/aries -C /repo/wt lock run dispatch/runs/alice --capacity 4 --for 10m0s --grace 40s -- claude -p",
 		"--session-id " + sp.Session, "--model opus", "--output-format json", "--permission-mode dontAsk",
 		"--max-budget-usd 5", "--allowedTools Read Bash(git *) --disallowedTools Bash(gh pr merge *) Edit(.mcp.json)",
 	} {
@@ -266,9 +272,9 @@ func TestClassify(t *testing.T) {
 		{"oauth expired", 1, `{"type":"result","is_error":true,"result":"OAuth token has expired"}`, OutcomeAuth},
 		{"credit", 1, `{"type":"result","is_error":true,"result":"Credit balance is too low"}`, OutcomeAuth},
 		{"auth with no result", 1, "Error: Invalid API key\n", OutcomeAuth},
-		{"lock refused", 1, "aries: dispatch/runs is full\nfix: retry later\n", OutcomeRefused},
+		{"lock refused", 1, "aries: dispatch/runs/alice is full\nfix: retry later\n", OutcomeRefused},
 		{"aries refused for another reason", 1, "aries: .aries.yaml not found\nfix: run aries setup\n", OutcomeRefused},
-		{"lock lost mid-run", 1, "aries: lost lock dispatch/runs: ended; stopping the command\n", OutcomeFailed},
+		{"lock lost mid-run", 1, "aries: lost lock dispatch/runs/alice: ended; stopping the command\n", OutcomeFailed},
 		{"killed with nothing printed", 137, "", OutcomeFailed},
 		{"a crash", 2, "panic: oops\n", OutcomeFailed},
 		{"no result, exit 0", 0, "", OutcomeOK},

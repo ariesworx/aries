@@ -33,7 +33,11 @@ import (
 // a single program word, bare or single-quoted as shellQuote writes it,
 // naming aries or the program setup was given, then the hook's verb (prime,
 // usage or guard) and --hook, with or without =AGENT, and for a style
-// with a fallback, with or without ` || echo '…'` after it. Any other
+// with a fallback, with or without ` || echo '…'`, or ` || if …; then
+// echo '…'; else echo '…'; fi`, after it; and for a captured style
+// (hookStyle.capture), `out=$(PROGRAM VERB --hook) && case "$out" in …
+// esac`, with or without ` || { …; }` after it, whatever the braces
+// hold, a person's own included. Any other
 // hook, a person's compound command that ends in `aries prime --hook`
 // included, is left alone.
 
@@ -61,13 +65,21 @@ type hookStyle struct {
 	version int
 	// own: the file is Aries's alone, deleted when Remove empties it.
 	own bool
-	// fallback, when set, is an echo the command runs after `||`, when
+	// fallback, when set, is what the command runs after `||`, when
 	// aries exits other than 0: what the harness reads instead of
 	// aries's exit code.
 	fallback string
+	// capture keeps aries's output and prints it only when aries exits 0
+	// and it is empty or one `{…}` (captureCmd); otherwise the fallback
+	// runs, and nothing aries printed reaches the harness.
+	capture bool
 	// onFailure is written as Claude Code's "onFailure" in a new hook,
 	// and in one of Aries's that has none; "" writes none.
 	onFailure string
+	// ownOnFailure: onFailure is setup's, not the person's: Apply
+	// replaces another value, and Registered is false for a hook of
+	// Aries's (ours) that has another, so --check reports it.
+	ownOnFailure bool
 }
 
 var (
@@ -114,8 +126,21 @@ var (
 	shellSafe = lazyregexp.New(`^[A-Za-z0-9_./:@%+=,-]+$`)
 	// hookCmd splits a hook's command into its program, one word as
 	// shellQuote writes it, its verb, and any fallback after it.
-	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| echo '[^']*')?$`)
+	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
+	// hookCaptureCmd splits a captured hook's command (captureCmd) into
+	// its program and verb; any fallback in braces may follow.
+	hookCaptureCmd = lazyregexp.New(`^out=\$\(([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?\) && case "\$out" in .* esac( \|\| \{ .*; \})?$`)
 )
+
+// captureCmd is a captured hook's command for cmd: aries's output is
+// printed only when it exits 0 and the output is empty or starts with
+// `{` and ends with `}`; else the command fails, and the fallback after
+// it runs. Claude Code lets a call go on when a hook exits 0 having
+// printed what is not JSON, and does not document onFailure as covering
+// that, so output cut short or followed by more never reaches it.
+func captureCmd(cmd string) string {
+	return `out=$(` + cmd + `) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *) false;; esac`
+}
 
 // shellQuote quotes s for the POSIX shell the harness runs hooks with.
 func shellQuote(s string) string {
@@ -139,6 +164,9 @@ func (s hookStyle) command(e Entry, harness string) string {
 	cmd := shellQuote(e.Command) + " " + s.verb + " --hook"
 	if harness != "claude-code" {
 		cmd += "=" + harness
+	}
+	if s.capture {
+		cmd = captureCmd(cmd)
 	}
 	if s.fallback != "" {
 		cmd += " || " + s.fallback
@@ -221,14 +249,24 @@ func (s hookStyle) ours(h object, e Entry, harness string) bool {
 		return true
 	}
 	m := hookCmd.FindStringSubmatch(cmd)
+	if m == nil && s.capture {
+		m = hookCaptureCmd.FindStringSubmatch(cmd)
+	}
 	return m != nil && m[2] == s.verb && (m[3] == "" || s.fallback != "") &&
 		(program(m[1]) == "aries" || program(m[1]) == program(e.Command))
 }
 
 // exact reports whether h runs exactly the command setup writes, async
-// or not as setup writes it. Its timeout is the person's to change.
+// or not as setup writes it, and with setup's onFailure where that is
+// setup's (ownOnFailure). Its timeout is the person's to change.
 func (s hookStyle) exact(h object, e Entry, harness string) bool {
 	cmd, ok := hookParts(h)
+	if s.ownOnFailure {
+		var v string
+		if raw, has := h.get("onFailure"); !has || json.Unmarshal(raw, &v) != nil || v != s.onFailure {
+			return false
+		}
+	}
 	return ok && cmd == s.command(e, harness) && async(h) == s.async
 }
 
@@ -240,12 +278,13 @@ func async(h object) bool {
 }
 
 // fix is h, one of this style's hooks, with the command setup writes,
-// and the style's onFailure where h has none. A hook async where the
+// and the style's onFailure where h has none, or has another and the
+// style's is setup's (ownOnFailure). A hook async where the
 // style is not, or the reverse, also gets the style's async setting and
 // timeout, which go together; its other keys are kept.
 func (s hookStyle) fix(h object, e Entry, harness string) object {
 	h = h.set("command", mustJSON(s.command(e, harness)))
-	if _, ok := h.get("onFailure"); s.onFailure != "" && !ok {
+	if _, ok := h.get("onFailure"); s.onFailure != "" && (!ok || s.ownOnFailure) {
 		h = h.set("onFailure", mustJSON(s.onFailure))
 	}
 	if async(h) == s.async {

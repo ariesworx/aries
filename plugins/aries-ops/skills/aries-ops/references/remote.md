@@ -13,8 +13,8 @@ Show the whole command, including `ssh HOST --`, when you ask to run it.
 |---|---|
 | As the operator, on the server | `ssh -o BatchMode=yes HOST -- COMMAND` |
 | As root | `ssh -o BatchMode=yes HOST -- sudo -n COMMAND` |
-| As the `aries` user | `ssh -o BatchMode=yes HOST -- sudo -n -u aries -H COMMAND`, from `/var/lib/aries` |
-| An operator's `ariesd` command where the AppArmor profiles are installed | `ssh -o BatchMode=yes HOST -- sudo -n -u aries -H aa-exec -p ariesd-admin -- ariesd upgrade --check` (docs/server.md#confine-ariesd-with-apparmor) |
+| As the `aries` user | `ssh -o BatchMode=yes HOST -- "sudo -n -u aries -H sh -c 'cd /var/lib/aries && COMMAND'"`: the `cd` runs as `aries`, because the operator cannot enter `/var/lib/aries`, mode 0750 (docs/server.md#upgrades) |
+| An operator's `ariesd` command where the AppArmor profiles are installed | `ssh -o BatchMode=yes HOST -- "sudo -n -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd upgrade --check'"` (docs/server.md#confine-ariesd-with-apparmor) |
 | A script of several lines | Write it to a file in a scratch directory on the workstation, show it whole, then `ssh -o BatchMode=yes HOST -- sudo -n sh -s < FILE` |
 | `aries`, against the server | On the workstation, in a repository connected to it: `aries -C REPO admin status` |
 

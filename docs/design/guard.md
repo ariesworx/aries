@@ -886,3 +886,127 @@ from §3, §4 and §8:
   12), and to leave opening the pull request to its coordinator (step
   6). It cannot quote the calls: `{branch}` is one of its slots, and
   `{owner}` and `{repo}` would be refused as unknown ones.
+
+**As built (the hook fails closed, 6 December 2026; ar-fpg7aoum).**
+The coarse copy cannot be complete (a wrapper hides any command from
+it, and each review of ar-hzav63zy found another spelling), so the
+maintainer decided that the guard's hook fails closed wherever the
+guard cannot decide a call, in a Desktop session too. This departs
+from §6's decision 1 for a repository that uses the guard; the copy
+stays as a second layer, which no longer has to be complete:
+
+- **Using the guard** is told apart by files, not by the settings,
+  since the hook is in a committed `.claude/settings.json` that a
+  contributor without `aries` also reads: a repository uses the guard
+  when its top holds `.aries/guard.yaml`, or it is an Aries project, one
+  with an `.aries.yaml` as `aries` finds it (a file that does not load
+  counts). One with neither has no policy for the guard to fail to
+  read, so nothing there changes: no session is shut out by an `aries`
+  its project does not use.
+- **What Claude Code does with a failed hook** ([Hooks
+  reference](https://code.claude.com/docs/en/hooks), read 6 December
+  2026): a PreToolUse hook that exits 0 printing invalid JSON, two
+  documents concatenated included, is a non-blocking error, and the
+  call goes on. `onFailure` (command, http and mcp_tool hooks, Claude
+  Code 2.1.295 or later, per that page) is documented for a hook that
+  cannot start, exits other than 0 or 2 (even with JSON that allows),
+  or times out, and with `"block"` such a failure acts as exit 2. It is
+  not documented to cover invalid JSON on exit 0, so the command never
+  relies on it for that. A hook's `deny` prevents the call (deny >
+  defer > ask > allow between hooks); how it ranks against auto mode's
+  classifier is not documented.
+- **The hook's command** that setup writes is `out=$(aries guard
+  --hook) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *)
+  false;; esac || { …fallback…; }`, with `"onFailure": "block"`. What
+  `aries` prints reaches Claude Code only when it exits 0 and the output
+  is empty or starts with `{` and ends with `}`: a decision printed
+  before a non-zero exit (a panic after the guard wrote, a process
+  killed mid-write) would otherwise be followed by the fallback's, and
+  output cut short or followed by more would pass, both invalid JSON on
+  exit 0, which lets the call go on. `aries guard --hook` prints one
+  JSON object on one line or nothing, so the one shape the pattern
+  passes and is not JSON, two objects with nothing between, is not one
+  it prints. Every other run, `aries` missing included, runs the
+  fallback: in a repository that uses the guard, a denial whose reason
+  names the fix (install or upgrade `aries`, or `aries setup
+  claude-code --write`) and a line for the person; in one that does
+  not, the line alone, as before. The shell cannot tell which tool
+  called the hook, so it denies the file tools too.
+- **Where the fallback looks** for `.aries/guard.yaml` or `.aries.yaml`:
+  `CLAUDE_PROJECT_DIR` (or the hook's directory without it), `git
+  rev-parse --show-toplevel`, and the parent of `git rev-parse
+  --path-format=absolute --git-common-dir`, the main worktree. What it
+  misses stays open: a hook run outside any repository with no project
+  directory set, and, where git is missing or older than 2.31, a linked
+  worktree whose one mark is an untracked `.aries.yaml` in the main
+  worktree. A committed policy file marks every worktree.
+- **What only `onFailure: "block"` refuses**, each a documented case: a
+  timeout, and on Windows without Git Bash a command Windows PowerShell
+  5.1 cannot parse (`||`), a non-zero exit, which blocks every call of
+  a project that has the hook until Git for Windows is installed. A
+  Claude Code older than 2.1.295 ignores the key and lets those calls
+  go on.
+- **Setup writes `&`, `<` and `>` as themselves** in the JSON it writes
+  (`mustJSON`), not as `&` and the like, so that the hook's command
+  reads in `.claude/settings.json` as it runs.
+- **A call outside any repository**, which the guard otherwise leaves
+  undecided, is decided by the session's policy when Claude Code's
+  project directory is a repository that uses the guard, as a call in
+  that repository would be, with the session's snapshot protected, and
+  its denials stand: the built-in denies (`gh pr merge 1 -R owner/repo`
+  from `/tmp`), the policy file's, its path denies of files in the
+  repository, a write to the snapshot, and in a headless run what cannot
+  be read. A Desktop session's ask for what it cannot read stands too,
+  rather than a denial of it: that ask is what keeps a write the guard
+  cannot follow (`cd DIR && echo x > s.yaml`, a path in a variable) from
+  reaching the snapshot or the file `ARIES_GUARD_POLICY` names unasked,
+  inside the repository as outside, and denying it outside alone would
+  refuse there what is asked inside. The policy's allows and its other
+  asks are the repository's and are not given to a call made outside it.
+  A snapshot that cannot be read gives the built-in denies, and a
+  headless run's denies every call. Each denial is counted like any
+  other. Two gaps older than this change are left to issues of their
+  own: a call from another git repository is decided against that
+  repository's top, and `cp` or `rm` into the snapshot directory is not
+  checked by path.
+- **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
+  guard --hook) && case "$out" in` as its own, whatever fallback
+  follows, so `--write` replaces a person's fallback and `--remove`
+  deletes it; it cannot tell one of a person's in that form from one it
+  wrote. docs/agents.md says so.
+- **The guard itself**, when it runs in a Desktop session and cannot
+  read its snapshot or its input, denies a Bash call, rule
+  `unavailable`, with a fix, in a repository that uses the guard, and
+  still says so in one line; the file tools keep the built-in denies,
+  since Claude Code's own `Edit(path)` rules match a path exactly. In a
+  repository that does not use the guard it behaves as before. Input
+  that is not JSON names no directory: the guard takes the project's
+  from `CLAUDE_PROJECT_DIR`, and fails open without it. Headless runs
+  are unchanged: every call is denied. A `.aries/guard.yaml` on the
+  default branch that does not load therefore refuses every shell
+  command of every Desktop session of the repository until it is fixed
+  there, which §6 sought to avoid; the maintainer's decision accepts it.
+- **Upgrading.** Setup takes as its own a hook of the form an earlier
+  `aries` wrote, with `|| echo '…'` and `"onFailure": "continue"`, the
+  first form that failed closed, `|| if …; fi`, and any hook that runs
+  `out=$(aries guard --hook) && case "$out" in … esac` with whatever
+  follows, a person's own included (`hookCaptureCmd`). `--write`
+  replaces its command and sets `onFailure` to `block`, whatever the
+  person had there (`hookStyle.ownOnFailure`); `--check` reports the
+  hook missing until then, and `TestGuardSettingsInStep` holds this
+  repository's settings to it. A person who wants the guard off removes
+  the hook (`--remove`).
+- **The dispatcher's** `--settings` hook already failed closed and is
+  unchanged.
+- **Tests.** `TestGuardHookFailsClosed` (`internal/agentsetup`) runs the
+  command setup writes under `/bin/sh` with a stand-in `aries` that is
+  missing, exits 1 or 2, prints a decision and then exits 1, prints
+  what is not JSON, decides or does not, in a repository with the
+  policy file, an `.aries.yaml` or neither, through the project
+  directory, a subdirectory and a linked worktree, and applies Claude
+  Code's documented reading of the result (§2), a timeout included.
+  Each failure the command itself catches must be refused with no
+  `onFailure` at all; the file tools go through the fallback too.
+  `TestHookFails` and `TestHookOutsideRepository` (`internal/guard`)
+  and `TestGuardHookFailsClosedInAriesProject` (`internal/cli`) cover
+  the guard's own failures.

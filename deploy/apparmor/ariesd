@@ -23,7 +23,7 @@
 #                     for it with AppArmorProfile=ariesd-serve.
 #   ariesd-admin    the operator's commands: control init, import-bd,
 #                     export-bd and upgrade. The operator asks for it:
-#                     sudo -u aries -H aa-exec -p ariesd-admin -- ariesd upgrade
+#                     sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd upgrade'
 #                     Its rules are abstractions/ariesd-admin's, which
 #                     ariesd-default shares.
 #

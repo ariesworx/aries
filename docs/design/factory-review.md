@@ -209,7 +209,7 @@ The dispatcher codes the memory `dispatch` rules 1 and 2 and more
 | A run that failed before | Skipped until `--clear` (dispatcher.go:275-288), from its local state file | Not known to it | The state file is the dispatcher's alone (dispatcher.md:228-236) |
 | Epics | Never run (select.go:108) | The memory `merges` condition (2) reads an epic's approval gate | — |
 | Order | `ready`'s order, up to 500 (config.go:37-41, after PR 287) | "Fill free slots from the top of `ready`" (memory `dispatch` rule 1) | aries-4zjc7i7m: the dispatcher read 20 and missed two matches |
-| Pace | `dispatch/runs`, capacity 4, its runs only (config.go:52; claude.go:21) | "at most 4 sessions" by count (memory `dispatch` rule 1) | The memory names neither lock; Desktop sessions take no slot |
+| Pace | `dispatch/runs`, capacity 4, its runs only (config.go:52; claude.go:21); since 6 December 2026 one lock per principal, `dispatch/runs/PRINCIPAL` (dispatcher.md §5, As built) | "at most 4 sessions" by count (memory `dispatch` rule 1) | The memory names neither lock; Desktop sessions take no slot |
 | Pause | `dispatch/pause` (stops.go:41-42) | Not in any memory | — |
 
 The last two matter most. Rule 1's limit of four exists because the

@@ -80,6 +80,22 @@ func (e *Exec) run(ctx context.Context, session, stdin string, out any, args ...
 	return nil
 }
 
+// Principal runs `aries whoami` in the dispatcher's own session and
+// returns the principal the server takes it for, whose run-slot lock its
+// runs take (RunsLock).
+func (e *Exec) Principal(ctx context.Context) (string, error) {
+	var out struct {
+		Principal string `json:"principal"`
+	}
+	if err := e.run(ctx, e.Session, "", &out, "whoami"); err != nil {
+		return "", err
+	}
+	if out.Principal == "" {
+		return "", errors.New("aries whoami named no principal")
+	}
+	return out.Principal, nil
+}
+
 // Ready runs `aries ready -n N`.
 func (e *Exec) Ready(ctx context.Context, n int) ([]proto.Summary, error) {
 	var out proto.ListResult
@@ -154,9 +170,9 @@ func (e *Exec) Paused(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-// Slots counts who holds RunsLock.
-func (e *Exec) Slots(ctx context.Context) (int, error) {
-	return e.holders(ctx, RunsLock)
+// Slots counts who holds lock, its principal's run-slot lock.
+func (e *Exec) Slots(ctx context.Context, lock string) (int, error) {
+	return e.holders(ctx, lock)
 }
 
 // holders counts who holds lock name.

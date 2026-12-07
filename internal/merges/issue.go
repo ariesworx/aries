@@ -24,7 +24,11 @@ const maxBrief = 160
 // it, or an epic above it, has a human gate that blocks it and passed
 // (the workflow's approval, decision 68), and no open gate holds it; and
 // the fields of its last `brief:` comment. Anything it cannot read is a
-// reason it is not approved.
+// reason it is not approved. A pass is a person's at their own terminal,
+// but not always another person's: where the approval names the role
+// @admins, the admin who made the epic may pass it (aries.md §21.15),
+// so in a project of one admin a passed gate means that admin approved
+// their own plan, not that a second person did.
 func ReadIssue(ctx context.Context, s Store, id string) Issue {
 	is := Issue{ID: id}
 	sh, err := s.Show(ctx, id)

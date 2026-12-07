@@ -21,7 +21,7 @@ import (
 )
 
 const dispatchUsage = "dispatch run [--dry-run] [--once] [--capacity N] [--cap TOKENS] [--max-budget-usd USD] [--models M[,M]] [--labels L[,L]] [--clear]" +
-	" | dispatch status | dispatch stop [--now] | dispatch key set|remove" +
+	" | dispatch status | dispatch stop [--now] | dispatch slot | dispatch key set|remove" +
 	" | dispatch brief ID [--harness claude-code-desktop|claude-code] [--note TEXT] [--session S] [--worktree DIR] [--record --model M [--effort E] [--text TEXT|- [--template brief@N]]]"
 
 // cmdDispatch is the client-side dispatcher (docs/design/dispatcher.md,
@@ -31,7 +31,7 @@ const dispatchUsage = "dispatch run [--dry-run] [--once] [--capacity N] [--cap T
 func cmdDispatch(ctx context.Context, r *runner, args []string) error {
 	args = r.leading(args)
 	if len(args) == 0 {
-		return usagef(dispatchUsage, "dispatch needs run, status, stop, key or brief")
+		return usagef(dispatchUsage, "dispatch needs run, status, stop, slot, key or brief")
 	}
 	switch args[0] {
 	case "run":
@@ -44,6 +44,8 @@ func cmdDispatch(ctx context.Context, r *runner, args []string) error {
 		return dispatchKey(ctx, r, args[1:])
 	case "brief":
 		return dispatchBrief(ctx, r, args[1:])
+	case "slot":
+		return dispatchSlot(ctx, r, args[1:])
 	}
 	return usagef(dispatchUsage, "unknown dispatch action %q", args[0])
 }
@@ -77,7 +79,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	cfg := dispatch.DefaultConfig()
 	fs.BoolVar(&cfg.DryRun, "dry-run", false, "say what it would start, skip and queue, and why; start nothing")
 	once := fs.Bool("once", false, "wake once, then exit; runs started keep running")
-	fs.IntVar(&cfg.Capacity, "capacity", cfg.Capacity, "the lock "+dispatch.RunsLock+"'s capacity: runs at once, of every dispatcher")
+	fs.IntVar(&cfg.Capacity, "capacity", cfg.Capacity, "the capacity of your principal's run-slot lock, "+dispatch.RunsLockPattern+": runs at once of all your dispatchers and sessions, not the project's")
 	fs.Int64Var(&cfg.OpusCap, "cap", cfg.OpusCap, "a UTC day's Opus output tokens past which it starts nothing")
 	budget := fs.String("max-budget-usd", "", "each run's --max-budget-usd")
 	models := fs.String("models", "", "start only issues whose model label is one of these (haiku,sonnet,opus)")
@@ -136,6 +138,13 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 			return err
 		}
 	}
+	env := r.env.Environ()
+	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4)}
+	principal, lock, err := runsLockOf(ctx, tracker)
+	if err != nil {
+		return err
+	}
+	r.notef("runs take slots of %s, %s's own, %d at once", lock, esc(principal), cfg.Capacity)
 	state, err := dispatch.LoadState(paths.State)
 	if err != nil {
 		return err
@@ -155,11 +164,12 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 			state.Clear()
 		}
 		state.PID, state.Since, state.DryRun = os.Getpid(), r.env.Now().UTC(), false
+		state.RunsLock, state.Capacity = lock, cfg.Capacity
 		if err := save(state); err != nil {
 			return err
 		}
 		defer func() {
-			state.PID = 0
+			state.PID, state.RunsLock, state.Capacity = 0, "", 0
 			_ = save(state)
 			_ = os.Remove(paths.Stop)
 		}()
@@ -174,11 +184,10 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		defer func() { _ = f.Close() }()
 		logf = f
 	}
-	env := r.env.Environ()
 	d := &dispatch.Dispatcher{
-		Cfg: cfg,
-		Tracker: &dispatch.Exec{Aries: aries, Dir: top, Environ: env,
-			Session: "dispatch-" + randomHex(4)},
+		Cfg:          cfg,
+		RunsLock:     lock,
+		Tracker:      tracker,
 		Launcher:     &dispatch.Claude{Aries: aries, MaxBudgetUSD: *budget},
 		Git:          &dispatch.ExecGit{Top: top, Remote: "origin", Base: base},
 		Forge:        &dispatch.GH{Dir: top},
@@ -208,6 +217,57 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		return d.Wake(ctx, dispatch.WakeStart)
 	}
 	return d.Loop(ctx)
+}
+
+// runsLockOf asks the server, through aries whoami, which principal t
+// acts as, and names that principal's run-slot lock.
+func runsLockOf(ctx context.Context, t *dispatch.Exec) (principal, lock string, err error) {
+	if principal, err = t.Principal(ctx); err != nil {
+		return "", "", err
+	}
+	if lock, err = dispatch.RunsLock(principal); err != nil {
+		return "", "", err
+	}
+	return principal, lock, nil
+}
+
+// dispatchSlot prints the caller's run-slot lock, which a session started
+// by hand (a Desktop session, a cloud worker) takes a slot of, with no
+// dispatcher running: read only, it takes nothing.
+func dispatchSlot(ctx context.Context, r *runner, args []string) error {
+	fs := r.newFlags("dispatch slot")
+	pos, err := parse(fs, args, dispatchUsage)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return usagef(dispatchUsage, "dispatch slot takes no arguments")
+	}
+	aries, err := r.env.Executable()
+	if err != nil {
+		return err
+	}
+	// whoami in the caller's own session: ARIES_SESSION kept as it is,
+	// and without it the harness's, as this process would take.
+	env := r.env.Environ()
+	principal, lock, err := runsLockOf(ctx, &dispatch.Exec{Aries: aries, Dir: r.dir, Environ: env,
+		Session: envValue(env, "ARIES_SESSION")})
+	if err != nil {
+		return err
+	}
+	capacity := dispatch.DefaultConfig().Capacity
+	if r.json {
+		r.emit(struct {
+			Principal string `json:"principal"`
+			Lock      string `json:"lock"`
+			Capacity  int    `json:"capacity"`
+		}{principal, lock, capacity})
+		return nil
+	}
+	_, _ = fmt.Fprintln(r.env.Stdout, lock)
+	r.notef("%s's run-slot lock; a session started by hand takes a slot with `aries lock acquire %s --capacity %d --for 4h` and releases it at its handoff",
+		esc(principal), lock, capacity)
+	return nil
 }
 
 // checkPolicy refuses a repository whose checkout has no policy for the
@@ -397,6 +457,9 @@ func printDispatchStatus(w io.Writer, s *dispatch.State, running bool, stop stri
 	}
 	if !s.WokeAt.IsZero() {
 		p("last wake: %s, %s", esc(s.Wake), when(s.WokeAt))
+	}
+	if running && s.RunsLock != "" {
+		p("run slots: %s, %d at once (this principal's)", esc(s.RunsLock), s.Capacity)
 	}
 	if f := (dispatch.Filter{Models: s.Models, Labels: s.Labels}); running && f.Active() {
 		p("scope: %s", esc(f.String()))

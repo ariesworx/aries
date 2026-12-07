@@ -304,10 +304,14 @@ func checkWorkflowLine(field, v string) error {
 
 // checkPrincipals refuses a name at field that is not a principal's, is
 // reserved, or is not a member of the project, when Options.IsMember can
-// say.
+// say, unless it is a role the server knows ([proto.Roles]).
 func (s *Store) checkPrincipals(field string, names []string) error {
 	for i, p := range names {
 		switch {
+		case proto.IsRole(p):
+			if err := checkRole(fmt.Sprintf("%s[%d]", field, i), p); err != nil {
+				return err
+			}
 		case !PrincipalPattern.MatchString(p) || Reserved(p):
 			return fmt.Errorf("%w: %s[%d]: %q is not a principal name, or is reserved", ErrInvalid, field, i, p)
 		case s.opts.IsMember != nil && !s.opts.IsMember(p):
@@ -315,6 +319,15 @@ func (s *Store) checkPrincipals(field string, names []string) error {
 		}
 	}
 	return nil
+}
+
+// checkRole refuses, with ErrInvalid, a name at field written as a role
+// that is not one the server knows.
+func checkRole(field, name string) error {
+	if slices.Contains(proto.Roles, name) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: %q is not a role; the roles are %s", ErrInvalid, field, name, strings.Join(proto.Roles, ", "))
 }
 
 func sortedNames[V any](m map[string]V) []string {

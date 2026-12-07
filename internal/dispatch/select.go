@@ -77,7 +77,7 @@ var why = map[string]string{
 	RuleUnreadable:     "show failed, so it could not be judged",
 	RuleForge:          "the forge could not be reached to read its PR",
 	RuleHeld:           "another session claimed it first",
-	RuleSlots:          "no slot of the lock " + RunsLock + " is free",
+	RuleSlots:          "no slot of its principal's run lock, " + RunsLockPattern + ", is free",
 	RuleLaunch:         "the run could not be started",
 }
 

@@ -1,12 +1,18 @@
 package dispatch
 
-import "time"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"time"
+)
 
 // Config is how the loop paces and bounds itself. DefaultConfig holds
 // the values the design and the memory `dispatch` give.
 type Config struct {
-	// Capacity is the lock dispatch/runs's capacity: how many runs, of
-	// every dispatcher together, at once (rule 1).
+	// Capacity is the capacity of the principal's run-slot lock
+	// (RunsLock): how many runs, of all its dispatchers and sessions
+	// together, at once (rule 1). Each principal has its own.
 	Capacity int
 	// Lease is the lock's hold and the claim's lease when the dispatcher
 	// takes them; the run renews both while it lives.
@@ -66,11 +72,69 @@ func DefaultConfig() Config {
 
 // The locks the dispatcher uses (dispatcher.md §5, §12).
 const (
-	// RunsLock bounds the runs of every dispatcher together.
-	RunsLock = "dispatch/runs"
+	// RunsLockPrefix begins the name of each principal's run-slot lock,
+	// which RunsLock gives: it bounds the runs of one principal's
+	// dispatchers and sessions together, not the project's.
+	RunsLockPrefix = "dispatch/runs/"
 	// PauseLock, while anyone holds it, starts nothing anywhere.
 	PauseLock = "dispatch/pause"
+	// RunsLockPattern is how the docs and messages name a run-slot lock.
+	RunsLockPattern = RunsLockPrefix + "PRINCIPAL"
 )
+
+// maxLockName is the store's MaxLockName, the longest name a lock may
+// have; a test holds the two equal, so that dispatch links nothing of
+// the store.
+const maxLockName = 59
+
+// maxPrincipal is the longest principal name the store takes.
+const maxPrincipal = 64
+
+// hashLen is how many hex digits of a long principal's SHA-256 its run
+// lock's name keeps.
+const hashLen = 8
+
+// RunsLock is the name of principal's run-slot lock: dispatch/runs/ and
+// the principal, as whoami reports it. A principal too long for that to
+// fit a lock's name keeps as much of itself as leaves room for a slash
+// and the first 8 hex digits of its SHA-256, so that two long principals
+// with one beginning still get locks of their own. The slash, which a
+// lock's name may hold and a principal's never does, keeps a shortened
+// name from being any principal's own. A principal the store would not
+// take is refused.
+func RunsLock(principal string) (string, error) {
+	if !validPrincipal(principal) {
+		return "", fmt.Errorf("dispatch: %q is not a principal's name: a lowercase letter, then up to %d of lowercase letters, digits and . _ -",
+			principal, maxPrincipal-1)
+	}
+	if len(RunsLockPrefix)+len(principal) <= maxLockName {
+		return RunsLockPrefix + principal, nil
+	}
+	keep := maxLockName - len(RunsLockPrefix) - 1 - hashLen
+	return RunsLockPrefix + principal[:keep] + "/" + shortHash(principal), nil
+}
+
+// shortHash is the first hashLen hex digits of s's SHA-256.
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:hashLen]
+}
+
+// validPrincipal reports whether s is a name the store gives a principal
+// (store.PrincipalPattern): a lowercase letter, then up to 63 of
+// lowercase letters, digits and . _ -.
+func validPrincipal(s string) bool {
+	if len(s) == 0 || len(s) > maxPrincipal || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
 
 // Wake sources: what woke the loop (dispatcher.md §3).
 const (

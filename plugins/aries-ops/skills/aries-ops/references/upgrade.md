@@ -23,7 +23,7 @@ operator names the version in their reply.
 - The check, which changes nothing:
 
   ```sh
-  ssh -o BatchMode=yes HOST -- 'cd /var/lib/aries && sudo -n -u aries -H ariesd upgrade --check'
+  ssh -o BatchMode=yes HOST -- "sudo -n -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --check'"
   ```
 
   Its `clock:` line must not say the restarted daemon would refuse to
@@ -57,13 +57,18 @@ Name the release; never an older one, which `ariesd upgrade` refuses
 since migrations only go forward:
 
 ```sh
-ssh -o BatchMode=yes HOST -- 'cd /var/lib/aries && sudo -n -u aries -H ariesd upgrade --to vX.Y.Z'
+ssh -o BatchMode=yes HOST -- "sudo -n -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --to vX.Y.Z'"
 ```
+
+The `cd` is inside `sh -c`, as `aries`: the operator's SSH user cannot
+enter `/var/lib/aries`, mode 0750 (docs/server.md#upgrades). Where
+confined, `aa-exec -p ariesd-admin --` goes before `ariesd`, inside the
+single quotes.
 
 From a mirror or a directory on a server with no way out, follow
 docs/server.md#upgrades ("Where the release is read from", "A server
-with no way out"), with `env ARIES_RELEASES=…` after `sudo -u aries
--H`.
+with no way out"), with `ARIES_RELEASES=…` before `ariesd`, inside the
+single quotes.
 
 ## 4. Verify
 

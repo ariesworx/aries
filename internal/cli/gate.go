@@ -316,7 +316,7 @@ func approverText(approvers []string) string {
 	if len(approvers) == 0 {
 		return "the project's admins"
 	}
-	return strings.Join(escAll(approvers), ", ")
+	return proto.ApproverNames(escAll(approvers), ", ")
 }
 
 // printGates prints one aligned line per gate: its id, whether it is

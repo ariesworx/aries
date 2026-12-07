@@ -22,10 +22,10 @@ import (
 // before that wait ends and the terminate is delivered.
 const KillGrace = 40 * time.Second
 
-// Claude launches headless Claude Code runs under the lock RunsLock
-// (dispatcher.md §5, §10, §11):
+// Claude launches headless Claude Code runs under the run-slot lock
+// Spec.Lock names (dispatcher.md §5, §10, §11):
 //
-//	aries -C WORKTREE lock run dispatch/runs --capacity N --for 10m --grace 40s -- \
+//	aries -C WORKTREE lock run dispatch/runs/PRINCIPAL --capacity N --for 10m --grace 40s -- \
 //	  claude -p --session-id SESSION --model MODEL --output-format json \
 //	  --permission-mode dontAsk --settings HOOK --allowedTools … --disallowedTools …
 //
@@ -91,7 +91,7 @@ func (c *Claude) Argv(sp Spec) []string {
 	if sp.Resume {
 		sessionFlag = "--resume"
 	}
-	argv := []string{c.Aries, "-C", sp.Dir, "lock", "run", RunsLock,
+	argv := []string{c.Aries, "-C", sp.Dir, "lock", "run", sp.Lock,
 		"--capacity", strconv.Itoa(sp.Capacity), "--for", sp.Lease.String(),
 		"--grace", KillGrace.String(), "--",
 		claude, "-p", sessionFlag, sp.Session, "--model", sp.Model,

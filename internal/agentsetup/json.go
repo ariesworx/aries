@@ -128,13 +128,17 @@ func indent(raw json.RawMessage) ([]byte, error) {
 }
 
 // mustJSON marshals a value that cannot fail to: a string, a string
-// slice or an int.
+// slice or an int. It writes &, < and > as themselves, not as &
+// and the like, so that a hook's shell command reads in the file as it
+// runs: these files are read by harnesses and people, never as HTML.
 func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		panic(fmt.Sprintf("agentsetup: %v", err)) // only on a programming error
 	}
-	return b
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
 // owned are the entry keys Aries writes, in order, env aside.

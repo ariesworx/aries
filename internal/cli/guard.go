@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
@@ -59,7 +60,11 @@ func (r *runner) guardHook() {
 	if stdin == nil {
 		stdin = strings.NewReader("")
 	}
-	if out := (guard.Hook{Stdin: stdin, Getenv: r.env.Getenv, DataDir: data}).Run(); out != nil {
+	project := func(dir string) bool {
+		_, err := client.LoadConfig(dir)
+		return !errors.Is(err, client.ErrNoConfig) // a file that does not load is still one
+	}
+	if out := (guard.Hook{Stdin: stdin, Getenv: r.env.Getenv, DataDir: data, Project: project}).Run(); out != nil {
 		r.emit(json.RawMessage(out))
 	}
 }

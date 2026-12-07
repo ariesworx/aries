@@ -22,7 +22,10 @@ import (
 // those marked optional; one Dispatcher serves one project from one
 // goroutine.
 type Dispatcher struct {
-	Cfg      Config
+	Cfg Config
+	// RunsLock is the run-slot lock of the principal it acts as
+	// (RunsLock), whose capacity is Cfg.Capacity.
+	RunsLock string
 	Tracker  Tracker
 	Launcher Launcher
 	Git      Git
@@ -84,6 +87,12 @@ type interrupt struct {
 }
 
 func (d *Dispatcher) init() {
+	if d.RunsLock == "" {
+		// A programming error the tests catch: the command always sets
+		// it, and a dispatcher without one would claim issues and make
+		// worktrees for runs it cannot launch (rule 15).
+		panic("dispatch: a Dispatcher needs RunsLock, its principal's run-slot lock")
+	}
 	if d.procs == nil {
 		d.procs = map[string]Process{}
 		d.interrupts = map[string]*interrupt{}
@@ -242,7 +251,7 @@ func (d *Dispatcher) inputs(ctx context.Context, in Inputs, now time.Time) (Inpu
 	if err != nil {
 		return in, err
 	}
-	held, err := d.Tracker.Slots(ctx)
+	held, err := d.Tracker.Slots(ctx, d.RunsLock)
 	if err != nil {
 		return in, err
 	}
@@ -404,7 +413,7 @@ func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch
 	}
 	sp := Spec{Issue: id, Session: session, Model: model, Dir: dir, Branch: branch, Brief: text,
 		Env: append(d.runEnv(session, id, pg), guard.EnvPolicy+"="+snap), Log: filepath.Join(d.RunLogs, session+".log"),
-		Capacity: d.Cfg.Capacity, Lease: d.Cfg.Lease, Policy: snap, Allowed: guard.Allowed(pol), Denied: guard.Coarse(pol),
+		Lock: d.RunsLock, Capacity: d.Cfg.Capacity, Lease: d.Cfg.Lease, Policy: snap, Allowed: guard.Allowed(pol), Denied: guard.Coarse(pol),
 		Resume: resume}
 	p, err := d.Launcher.Launch(ctx, sp)
 	if err != nil {
@@ -549,7 +558,7 @@ func (d *Dispatcher) ended(ctx context.Context, r *Run, e Exit) {
 			r.Cleaned = true
 		}
 		r.BranchDone = true
-		d.release(ctx, r.Issue, r.Session, "The lock "+RunsLock+" refused the run before it started; aries dispatch released the claim and tries again later.")
+		d.release(ctx, r.Issue, r.Session, "The lock "+d.RunsLock+" refused the run before it started; aries dispatch released the claim and tries again later.")
 		return
 	}
 	sr, err := d.Tracker.Show(ctx, r.Issue)
@@ -868,7 +877,7 @@ func (d *Dispatcher) lockFreed(ctx context.Context) bool {
 	if err != nil || paused {
 		return false
 	}
-	held, err := d.Tracker.Slots(ctx)
+	held, err := d.Tracker.Slots(ctx, d.RunsLock)
 	return err == nil && held < d.Cfg.Capacity
 }
 

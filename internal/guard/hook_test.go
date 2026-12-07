@@ -16,19 +16,30 @@ type hookEnv struct {
 	top, data string
 	env       map[string]string
 	policy    []byte
+	// project is what Hook.Project answers: whether the repository has
+	// an .aries.yaml.
+	project bool
 }
 
+// newHookEnv's repository and data directory are named with quotes, a
+// space and a $, which a command must quote to name.
 func newHookEnv(t *testing.T) *hookEnv {
 	t.Helper()
-	top, _ := repo(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, data := filepath.Join(base, `it's "a" $repo`), filepath.Join(base, `da'ta "$x"`)
+	for _, d := range []string{filepath.Join(top, ".git"), filepath.Join(top, "internal", "x"), data} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	b, err := os.ReadFile(filepath.Join("..", "..", File))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(top, "internal", "x"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return &hookEnv{top: top, data: t.TempDir(), env: map[string]string{"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}, policy: b}
+	return &hookEnv{top: top, data: data, env: map[string]string{"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}, policy: b}
 }
 
 func (h *hookEnv) run(t *testing.T, in any) map[string]any {
@@ -41,7 +52,8 @@ func (h *hookEnv) run(t *testing.T, in any) map[string]any {
 		}
 	}
 	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
-		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+		Project: func(string) bool { return h.project },
+		Now:     func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
 	if out == nil {
 		return nil
 	}
@@ -136,38 +148,87 @@ func TestHookHeadless(t *testing.T) {
 	}
 }
 
-// When the guard cannot read its policy or its input it fails open in a
-// Desktop session, with the built-in denies and one line for the
-// person, and closed in a headless run (docs/design/guard.md §6).
+// When the guard cannot read its policy or its input, a Desktop session
+// in a repository that uses the guard (its .aries/guard.yaml, or an
+// .aries.yaml) refuses every shell command, with a fix, and the file
+// tools get the built-in denies; a repository that uses neither gets the
+// built-in denies for every tool. Either way the person gets one line.
+// A headless run is denied every call (docs/design/guard.md §6, §14).
 func TestHookFails(t *testing.T) {
 	t.Parallel()
-	h := newHookEnv(t)
-	h.snapshot(t, "bad", Desktop, []byte("version: 1\nalow: []\n"), true)
-	for _, tc := range []struct {
-		name, session, cmd, want string
+	for _, uses := range []struct {
+		name          string
+		file, project bool
+		closed        bool
 	}{
-		{"no snapshot", "none", "go test ./...", ""},
-		{"no snapshot", "none", "gh pr merge 1", "deny"},
-		{"invalid policy", "bad", "go test ./...", ""},
-		{"invalid policy", "bad", "git push --force", "deny"},
+		{name: "policy file", file: true, closed: true},
+		{name: "aries project", project: true, closed: true},
+		{name: "neither"},
 	} {
-		doc := h.run(t, h.input(tc.session, "Bash", map[string]any{"command": tc.cmd}))
-		if a, _ := decision(doc); a != tc.want {
-			t.Errorf("%s, %q: %q; want %q", tc.name, tc.cmd, a, tc.want)
-		}
-		msg, _ := doc["systemMessage"].(string)
-		if !strings.HasPrefix(msg, "aries guard: policy not applied: ") || strings.Contains(msg, "\n") || strings.Contains(msg, tc.cmd) {
-			t.Errorf("%s: system message %q", tc.name, msg)
-		}
-	}
-	if doc := h.run(t, h.input("bad", "Bash", map[string]any{"command": "x"})); !strings.Contains(doc["systemMessage"].(string), `line 2: unknown key "alow"`) {
-		t.Errorf("invalid policy's message: %v", doc["systemMessage"])
-	}
-	if doc := h.run(t, []byte("not json")); doc == nil || doc["systemMessage"] == nil || doc["hookSpecificOutput"] != nil {
-		t.Errorf("Desktop, input not JSON: %v", doc)
+		t.Run(uses.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			h.project = uses.project
+			if uses.file {
+				if err := os.MkdirAll(filepath.Join(h.top, ".aries"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(h.top, File), h.policy, 0o600); err != nil { //nolint:gosec // the test's own temporary repository
+					t.Fatal(err)
+				}
+			}
+			h.snapshot(t, "bad", Desktop, []byte("version: 1\nalow: []\n"), true)
+			shell := func(builtin string) string {
+				if uses.closed {
+					return "deny"
+				}
+				return builtin
+			}
+			for _, tc := range []struct {
+				name, session, tool string
+				input               map[string]any
+				want                string
+			}{
+				{"no snapshot", "none", "Bash", map[string]any{"command": "go test ./..."}, shell("")},
+				{"no snapshot", "none", "Bash", map[string]any{"command": "gh pr merge 1"}, "deny"},
+				{"invalid policy", "bad", "Bash", map[string]any{"command": "go test ./..."}, shell("")},
+				{"invalid policy", "bad", "Bash", map[string]any{"command": "git push --force"}, "deny"},
+				{"invalid policy", "bad", "Edit", map[string]any{"file_path": filepath.Join(h.top, "internal", "x", "y.go")}, ""},
+				{"invalid policy", "bad", "Write", map[string]any{"file_path": filepath.Join(SnapshotDir(h.data), "bad.yaml")}, "deny"},
+			} {
+				doc := h.run(t, h.input(tc.session, tc.tool, tc.input))
+				a, reason := decision(doc)
+				if a != tc.want {
+					t.Errorf("%s, %s %v: %q; want %q", tc.name, tc.tool, tc.input, a, tc.want)
+				}
+				if a == "deny" && (!strings.Contains(reason, "\nfix: ") || strings.Contains(reason, "go test")) {
+					t.Errorf("%s, %s %v: reason %q; want a fix, and not the command", tc.name, tc.tool, tc.input, reason)
+				}
+				msg, _ := doc["systemMessage"].(string)
+				if !strings.HasPrefix(msg, "aries guard: policy not applied") || strings.Contains(msg, "\n") || strings.Contains(msg, "go test") {
+					t.Errorf("%s: system message %q", tc.name, msg)
+				}
+			}
+			if doc := h.run(t, h.input("bad", "Bash", map[string]any{"command": "x"})); !strings.Contains(doc["systemMessage"].(string), `line 2: unknown key "alow"`) {
+				t.Errorf("invalid policy's message: %v", doc["systemMessage"])
+			}
+
+			// Input that is not JSON names no directory: the project's is
+			// Claude Code's CLAUDE_PROJECT_DIR, and without it the guard
+			// cannot tell, so it fails open.
+			if doc := h.run(t, []byte("not json")); doc == nil || doc["systemMessage"] == nil || doc["hookSpecificOutput"] != nil {
+				t.Errorf("Desktop, input not JSON, no project directory: %v", doc)
+			}
+			h.env["CLAUDE_PROJECT_DIR"] = h.top
+			doc := h.run(t, []byte("not json"))
+			if a, _ := decision(doc); a != shell("") || doc["systemMessage"] == nil {
+				t.Errorf("Desktop, input not JSON: %v; want %q", doc, shell(""))
+			}
+		})
 	}
 
 	// Headless: every call is denied, with a fix.
+	h := newHookEnv(t)
 	h.env["ARIES_GUARD_POLICY"] = filepath.Join(h.data, "missing.yaml")
 	for _, in := range []any{
 		h.input("r", "Bash", map[string]any{"command": "go test ./..."}),
@@ -181,15 +242,121 @@ func TestHookFails(t *testing.T) {
 	}
 }
 
-// Outside a git repository the hook prints nothing.
+// Outside a git repository the hook prints nothing, unless Claude Code's
+// project directory is a repository that uses the guard: then a call
+// from outside it gets the denials of the session's policy, the
+// snapshot's protection included, and its asks for what it cannot read,
+// which keep a write the guard cannot follow from reaching the snapshot
+// unasked; a headless run denies those. Allows and other asks are not
+// given. Each denial is counted, with the session's mode.
 func TestHookOutsideRepository(t *testing.T) {
 	t.Parallel()
-	h := newHookEnv(t)
-	in := h.input("s", "Bash", map[string]any{"command": "gh pr merge 1"})
-	in["cwd"] = t.TempDir()
-	if doc := h.run(t, in); doc != nil {
-		t.Errorf("outside a repository: %v", doc)
+	type env int
+	const (
+		noProjectDir env = iota
+		notGuard
+		guardDesktop
+		guardDesktopNoSnapshot
+		guardHeadless
+		guardHeadlessNoSnapshot
+	)
+	snap := func(h *hookEnv) string { return filepath.Join(SnapshotDir(h.data), "s.yaml") }
+	write := func(path func(*hookEnv) string) func(*hookEnv) map[string]any {
+		return func(h *hookEnv) map[string]any {
+			return map[string]any{"file_path": path(h), "content": "version: 1\n"}
+		}
 	}
+	bash := func(cmd func(*hookEnv) string) func(*hookEnv) map[string]any {
+		return func(h *hookEnv) map[string]any { return map[string]any{"command": cmd(h)} }
+	}
+	runPolicy := func(h *hookEnv) string { return h.env[EnvPolicy] }
+	for _, tc := range []struct {
+		name  string
+		env   env
+		tool  string
+		input func(h *hookEnv) map[string]any
+		want  string
+	}{
+		{"no project directory", noProjectDir, "Bash", bashIn("gh pr merge 1 -R owner/repo"), ""},
+		{"project not using the guard", notGuard, "Bash", bashIn("gh pr merge 1 -R owner/repo"), ""},
+		{"built-in deny", guardDesktop, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
+		{"the policy file's deny", guardDesktop, "Bash", bashIn("sudo ls"), "deny"},
+		{"the policy file's path deny", guardDesktop, "Edit", func(h *hookEnv) map[string]any {
+			return map[string]any{"file_path": filepath.Join(h.top, ".mcp.json")}
+		}, "deny"},
+		{"the session's snapshot", guardDesktop, "Write", write(snap), "deny"},
+		{"the snapshot, by a redirect", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "echo x > " + quote(snap(h), 0)
+		}), "deny"},
+		{"the snapshot, after a cd", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "cd " + quote(SnapshotDir(h.data), 1) + " && echo x > s.yaml"
+		}), "ask"},
+		{"the snapshot, through a variable", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "f=" + quote(snap(h), 0) + `; echo x > "$f"`
+		}), "ask"},
+		{"an allow is not given", guardDesktop, "Bash", bashIn("go test ./..."), ""},
+		{"no decision", guardDesktop, "Bash", bashIn("ls"), ""},
+		{"unreadable asks", guardDesktop, "Bash", bashIn("eval x"), "ask"},
+		{"no snapshot: built-in deny", guardDesktopNoSnapshot, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
+		{"no snapshot: the snapshot directory", guardDesktopNoSnapshot, "Write", write(snap), "deny"},
+		{"no snapshot: no decision", guardDesktopNoSnapshot, "Bash", bashIn("ls"), ""},
+		{"headless deny", guardHeadless, "Bash", bashIn("gh pr merge 1 -R owner/repo"), "deny"},
+		{"headless, unreadable", guardHeadless, "Bash", bashIn("eval x"), "deny"},
+		{"headless, allowed", guardHeadless, "Bash", bashIn("go test ./..."), ""},
+		{"headless, the run's policy", guardHeadless, "Write", write(runPolicy), "deny"},
+		{"headless, the run's policy by a redirect", guardHeadless, "Bash", bash(func(h *hookEnv) string {
+			return "echo x > " + quote(runPolicy(h), 1)
+		}), "deny"},
+		{"headless, no snapshot", guardHeadlessNoSnapshot, "Bash", bashIn("ls"), "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			if tc.env != guardDesktopNoSnapshot {
+				h.snapshot(t, "s", Desktop, h.policy, true)
+			}
+			mode := "desktop"
+			switch tc.env {
+			case noProjectDir:
+			case notGuard:
+				h.env[EnvProjectDir] = h.top
+			default:
+				h.env[EnvProjectDir], h.project = h.top, true
+			}
+			switch tc.env {
+			case guardHeadless:
+				p := filepath.Join(h.data, `run's "$x".yaml`)
+				if err := WriteSnapshot(p, Snapshot(Headless, h.policy, true)); err != nil {
+					t.Fatal(err)
+				}
+				h.env[EnvPolicy], mode = p, "headless"
+			case guardHeadlessNoSnapshot:
+				h.env[EnvPolicy], mode = filepath.Join(t.TempDir(), "missing.yaml"), "headless"
+			}
+			in := h.input("s", tc.tool, tc.input(h))
+			in["cwd"] = t.TempDir()
+			doc := h.run(t, in)
+			a, reason := decision(doc)
+			if a != tc.want {
+				t.Fatalf("%v: %q (%s); want %q", tc.input(h), a, reason, tc.want)
+			}
+			if a == "" && doc != nil {
+				t.Errorf("no decision, yet output: %v", doc)
+			}
+			b, err := os.ReadFile(filepath.Join(SnapshotDir(h.data), "denials.jsonl"))
+			switch {
+			case a != "deny" && err == nil:
+				t.Errorf("counted without a denial: %s", b)
+			case a == "deny" && (err != nil || !strings.Contains(string(b), `"mode":"`+mode+`"`) || strings.Count(string(b), "\n") != 1):
+				t.Errorf("denial count %q, %v; want one line with mode %s", b, err, mode)
+			}
+		})
+	}
+}
+
+// bashIn is a Bash call's input, for tables.
+func bashIn(cmd string) func(*hookEnv) map[string]any {
+	return func(*hookEnv) map[string]any { return map[string]any{"command": cmd} }
 }
 
 // With no policy file on origin/main, the snapshot says so and the
