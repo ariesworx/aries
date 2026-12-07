@@ -45,8 +45,9 @@ the_transports() { printf '[https]\n'; }
 the_url() { printf 'https://aries.example.com\n'; }
 the_host() { printf 'aries.example.com\n'; }
 the_domain() { printf 'aries.example.com\n'; }
-# install -o O -g G -m M SRC DST, without the owner, which needs root.
-install() { while [ $# -gt 2 ]; do shift; done; cp "$1" "$2"; }
+# install -o O -g G -m M SRC DST, without the owner, which needs root; the
+# mode is set, so that a test reads the one the installer asked for.
+install() { _m=''; while [ $# -gt 2 ]; do if [ "$1" = -m ]; then _m=$2; fi; shift; done; cp "$1" "$2"; if [ -n "$_m" ]; then chmod "$_m" "$2"; fi; }
 dry=0 changes=0 pending=''
 admin=alice control_schema=aries_control db_password_file='' https_on=1 tls=acme
 `
@@ -192,6 +193,11 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The file holds no secret, and is read by whoever sets up a
+	// repository: mode 644, as the installer asks of install.
+	if before.Mode().Perm() != 0o644 || !strings.Contains(out, "mode 644") {
+		t.Errorf("the first write left mode %v, and said:\n%s\nwant 0644", before.Mode().Perm(), out)
+	}
 	code, out = run("0", "")
 	after, err := os.Stat(file)
 	if err != nil {
@@ -204,6 +210,12 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	code, out = run("1", "")
 	if got, _ := os.ReadFile(file); code == 0 || !strings.Contains(out, "cannot read the fingerprint of sshd's host key") || string(got) != https { //nolint:gosec // the test's own file
 		t.Errorf("with no host key fingerprint = exit %d:\n%s\nthe file holds\n%s\nwant a refusal, and the file as it was", code, out, got)
+	}
+	// A fingerprint that is not SHA256's is no more to pin than none: an
+	// MD5 one is refused the same way, and the file stays as it was.
+	code, out = run("1", "MD5:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99")
+	if got, _ := os.ReadFile(file); code == 0 || !strings.Contains(out, "cannot read the fingerprint of sshd's host key") || string(got) != https { //nolint:gosec // the test's own file
+		t.Errorf("with an MD5 host key fingerprint = exit %d:\n%s\nthe file holds\n%s\nwant a refusal, and the file as it was", code, out, got)
 	}
 	// SSH turned on: the file says so.
 	want := https + "  host: aries.example.com\n  host_key: " + fpr + "\n"

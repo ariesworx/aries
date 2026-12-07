@@ -319,7 +319,12 @@ guard.
 command line: `aries admin --server URL --project UUID [--ca FILE]`,
 for a new server's first admin before any repository has a
 `.aries.yaml`. These flags come before the command's group (`project`,
-`principal`, …); after it, a flag is the group's. The server takes a
+`principal`, …); after it, a flag is the group's. Put them first of all:
+`aries` knows no other flag's value before the group, so a flag of the
+group's that you place there, with a value that is itself a group's word
+(`--display-name key`), is taken for the group, and a `--project` after it
+is not seen. The command is then refused with "--server needs
+--project", never run against another project. The server takes a
 connection for a project by its id, so `--project` is the UUID (the
 server's installer prints it and writes it to
 `/etc/aries/first-project.aries.yaml`), and a command acts on that

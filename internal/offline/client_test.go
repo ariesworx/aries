@@ -329,27 +329,63 @@ func TestWhoseSignedIn(t *testing.T) {
 // `aries admin --server` run inside another project's checkout.
 func TestClientConfigOverridesDir(t *testing.T) {
 	t.Parallel()
-	r := newRepo(t)
-	c := r.newClient(t, nil)
-	inRepo, _, err := c.Local()
-	if err != nil {
-		t.Fatal(err)
+	const (
+		other  = "00000000-0000-4000-8000-0000000000b2"
+		server = "https://aries.example.com"
+	)
+	tests := []struct {
+		name string
+		// repoServer is the server the checkout's .aries.yaml names, by
+		// url; "" keeps newRepo's, an SSH one.
+		repoServer string
+		// project is the checkout's; the Config's is always other.
+		project string
+		// sameServer is whether the checkout's server and the Config's
+		// are one server.
+		sameServer bool
+	}{
+		{name: "another server and another project"},
+		{name: "the same server and another project", repoServer: server, sameServer: true},
+		{name: "another server and the same project", repoServer: "https://other.example.com", project: other},
 	}
-	const other = "00000000-0000-4000-8000-0000000000b2"
-	cfg, err := client.ServerConfig("https://aries.example.com", other, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Config = cfg
-	l, got, err := c.Local()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != cfg {
-		t.Errorf("Local returned the config %+v, want the one given", got)
-	}
-	if l.project != other || l.server == inRepo.server || l.dir == inRepo.dir || filepath.Dir(l.dir) != filepath.Dir(inRepo.dir) {
-		t.Errorf("Local with a Config is project %s, server %s, in %s; want project %s, another server than %s, beside %s",
-			l.project, l.server, l.dir, other, inRepo.server, inRepo.dir)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+			if tc.repoServer != "" {
+				proj := project
+				if tc.project != "" {
+					proj = tc.project
+				}
+				cfg := fmt.Sprintf("project: %s\nserver:\n  url: %s\n", proj, tc.repoServer)
+				if err := os.WriteFile(filepath.Join(r.dir, client.ConfigFile), []byte(cfg), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := r.newClient(t, nil)
+			inRepo, _, err := c.Local()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := client.ServerConfig(server, other, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Config = cfg
+			l, got, err := c.Local()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != cfg {
+				t.Errorf("Local returned the config %+v, want the one given", got)
+			}
+			// What is kept is the Config's server's and project's, in its
+			// own directory beside the checkout's, whichever of the two
+			// differs from the checkout's.
+			if l.project != other || (l.server == inRepo.server) != tc.sameServer || l.dir == inRepo.dir || filepath.Dir(l.dir) != filepath.Dir(inRepo.dir) {
+				t.Errorf("Local with a Config is project %s, server %s, in %s; want project %s, the server of the checkout's (%s) being the same: %v, in a directory beside %s",
+					l.project, l.server, l.dir, other, inRepo.server, tc.sameServer, inRepo.dir)
+			}
+		})
 	}
 }

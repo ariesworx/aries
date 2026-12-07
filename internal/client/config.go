@@ -414,7 +414,9 @@ func ServerConfig(url, project, ca string) (*Config, error) {
 		}
 		ca = ca[i:]
 		if _, err := parseCerts([]byte(ca)); err != nil {
-			return nil, bad(giveCA, "--ca holds no CA certificate in PEM that parses")
+			// parseCerts speaks of server.ca, a file's setting; here the
+			// file is --ca's, so its cause is said of "the file".
+			return nil, bad(giveCA, "--ca holds no CA certificate in PEM that parses: the file "+strings.TrimPrefix(err.Error(), "server.ca "))
 		}
 	}
 	c := &Config{Project: project}
