@@ -30,8 +30,11 @@ built into the per-user cache.
                 tidy -diff, govulncheck and the builds for other systems
   --pgtest-lock hold the Aries lock pgtest/HOST (HOST is this machine's
                 name, lowercased, with - for any character a lock's name
-                may not have, and cut to 52 characters; capacity 2)
-                around each whole-suite test command,
+                may not have, then - and 12 characters of a hash of the
+                kernel's boot id, or else of /etc/machine-id, so that
+                machines named alike have locks of their own; with
+                neither file, the name alone, cut to 52 characters;
+                capacity 2) around each whole-suite test command,
                 through aries lock run --wait, so that agents testing in
                 parallel on one machine do not run out of System V shared
                 memory. The same as ARIES_GATE_PGTEST_LOCK=1. Needs aries
@@ -89,13 +92,37 @@ if [ "$pgtest_lock" = 1 ]; then
 	have aries || die "aries is not installed, or not on PATH, and --pgtest-lock needs it" \
 		"install aries (docs/install.md), or run the gate without --pgtest-lock"
 	pgtest_host=$(hostname 2>/dev/null) || pgtest_host=
-	[ -n "$pgtest_host" ] ||
+	# The lock guards one kernel's System V shared memory, and a hostname
+	# is not one per kernel: every cloud container is named alike. The
+	# kernel's boot id is one per boot, and a container shares its host's;
+	# a machine id comes next, and then the hostname alone (a Mac has
+	# neither file). The id is hashed, so that it is never printed or sent
+	# to the server. The ARIES_GATE_*_FILE variables are for the tests.
+	pgtest_id=
+	for idfile in "${ARIES_GATE_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" "${ARIES_GATE_MACHINE_ID_FILE:-/etc/machine-id}"; do
+		pgtest_id=$(tr -d ' \t\r\n' <"$idfile" 2>/dev/null) || pgtest_id=
+		[ -z "$pgtest_id" ] || break
+	done
+	pgtest_hash=
+	if [ -n "$pgtest_id" ]; then
+		# sha256sum, or shasum on macOS, or POSIX's own cksum.
+		pgtest_hash=$(printf '%s' "$pgtest_id" | sha256sum 2>/dev/null | cut -c 1-12) || pgtest_hash=
+		[ -n "$pgtest_hash" ] || pgtest_hash=$(printf '%s' "$pgtest_id" | shasum -a 256 2>/dev/null | cut -c 1-12) || pgtest_hash=
+		[ -n "$pgtest_hash" ] || pgtest_hash=$(printf '%s' "$pgtest_id" | cksum 2>/dev/null | awk '{print $1}') || pgtest_hash=
+	fi
+	[ -n "$pgtest_host" ] || [ -n "$pgtest_hash" ] ||
 		die "cannot read this machine's name for the lock pgtest/HOST" "run the gate without --pgtest-lock"
 	# HOST as a lock's name may have it (lowercase letters, digits and
 	# . _ -, at most 59 with "pgtest/"): a Mac's name is often mixed case,
 	# and aries refuses a name in capitals. Byte by byte, so that a letter
-	# outside ASCII is a - for each of its bytes, whatever the locale.
-	pgtest_host=$(printf '%s' "$pgtest_host" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9._-' '-' | cut -c 1-52)
+	# outside ASCII is a - for each of its bytes, whatever the locale. With
+	# a hash, the name is cut to leave room for it and its -.
+	if [ -n "$pgtest_hash" ]; then
+		pgtest_host=$(printf '%s' "$pgtest_host" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9._-' '-' | cut -c 1-39)
+		if [ -n "$pgtest_host" ]; then pgtest_host=$pgtest_host-$pgtest_hash; else pgtest_host=$pgtest_hash; fi
+	else
+		pgtest_host=$(printf '%s' "$pgtest_host" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9._-' '-' | cut -c 1-52)
+	fi
 fi
 goversion=$(go env GOVERSION) ||
 	die "go does not run in $root" "install Go at the go line in go.mod; with mise, run: mise install"
