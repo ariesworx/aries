@@ -15,7 +15,7 @@ laptops, cloud agents, CI ──HTTPS :443──▶ aries.example.com ──▶ 
                                           (static address)
 operator ──ssh, ProxyCommand──▶ Google Cloud IAP ──▶ sshd :22 (the operator's account only)
 Let's Encrypt ──TLS-ALPN-01 on :443──▶ ariesd
-ariesd's login secrets ◀── a oneshot unit at boot ◀── Secret Manager
+ariesd's login secrets ◀── a oneshot unit before each start of ariesd ◀── Secret Manager
 ```
 
 This guide gathers what a first deployment learned. The Aries side of
@@ -32,7 +32,7 @@ and that deployment; no test of this repository runs them.
 | Server | An e2-small (2 shared vCPUs, 2 GB) with Ubuntu 24.04 LTS and a 20 GB balanced disk | Enough for a few projects ([What a server needs](../server.md#what-a-server-needs)) |
 | Address | A static external IPv4 address, and `aries.example.com` pointing at it | Clients and Let's Encrypt reach 443. The address also gives the VM its way out, so it needs no Cloud NAT |
 | Operator access | SSH through IAP, with a `ProxyCommand` and a pinned host key; port 22 admits IAP's range alone | sshd is not on the internet, and no `gcloud compute ssh` adds keys behind your back |
-| Sign-in | `login:` providers, their client secrets in Secret Manager, written to `/etc/aries/login/` at boot ([Sign-in](../server.md#sign-in)) | No secret in the image, the config file or your infrastructure code |
+| Sign-in | `login:` providers, their client secrets in Secret Manager, written to `/etc/aries/login/` before ariesd starts ([Sign-in](../server.md#sign-in)) | No secret in the image, the config file or your infrastructure code |
 | Confinement | The installer's `--apparmor` ([Confine ariesd with AppArmor](../server.md#confine-ariesd-with-apparmor)) | With SSH off the operator's commands need no `aa-exec` |
 
 ## Build it
@@ -41,8 +41,26 @@ With example names: the project `example-project`, the zone
 `us-central1-a`, the instance `aries`, and its service account
 `aries-vm@example-project.iam.gserviceaccount.com`.
 
-1. **The address and the firewall.** Reserve the address, admit 443
-   from anywhere and 22 from IAP's range alone:
+1. **The project and the VM's account.** On a fresh project, turn on
+   the APIs, and make the VM's own service account. It must not be the
+   default compute account, and it gets no role on the project: its one
+   role is Secret Manager's accessor on each secret it reads
+   ([Secrets from Secret Manager](#secrets-from-secret-manager)). The
+   VM runs with the `cloud-platform` scope, so IAM is the only limit on
+   what its token can do, and any process on the VM, ariesd included,
+   can get that token from the metadata server. You attach the account
+   to the VM, so you need the Service Account User role on it:
+
+   ```sh
+   gcloud services enable compute.googleapis.com iap.googleapis.com secretmanager.googleapis.com --project example-project
+   gcloud iam service-accounts create aries-vm --project example-project --display-name "aries VM"
+   gcloud iam service-accounts add-iam-policy-binding aries-vm@example-project.iam.gserviceaccount.com --project example-project --member user:alice@example.com --role roles/iam.serviceAccountUser
+   ```
+
+2. **The address and the firewall.** Reserve the address, admit 443
+   from anywhere and 22 from IAP's range alone, which is where
+   [IAP's TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding)
+   connects from:
 
    ```sh
    gcloud compute addresses create aries --region us-central1
@@ -54,9 +72,9 @@ With example names: the project `example-project`, the zone
    every instance of the network. Delete it, or narrow its source to
    IAP's range, once nothing else needs it. Port 80 needs no rule.
 
-2. **The VM.** Give it its own service account, the scope Secret
-   Manager needs (the default scopes leave it out), guest attributes on
-   so that the guest agent publishes its host keys, and the address:
+3. **The VM.** Give it the account of step 1, the scope Secret Manager
+   needs (the default scopes leave it out), guest attributes on so that
+   the guest agent publishes its host keys, and the address:
 
    ```sh
    gcloud compute instances create aries --zone us-central1-a --machine-type e2-small --image-family ubuntu-2404-lts-amd64 --image-project ubuntu-os-cloud --boot-disk-size 20GB --boot-disk-type pd-balanced --address aries --tags aries --shielded-secure-boot --service-account aries-vm@example-project.iam.gserviceaccount.com --scopes cloud-platform --metadata enable-guest-attributes=TRUE
@@ -64,7 +82,7 @@ With example names: the project `example-project`, the zone
 
    Add a snapshot schedule as the [Team](team.md#build-it) example does.
 
-3. **The operator's SSH.** Never run `gcloud compute ssh` on a project
+4. **The operator's SSH.** Never run `gcloud compute ssh` on a project
    with OS Login off: it makes `~/.ssh/google_compute_engine` on your
    machine and pushes its public half into the project's or the
    instance's `ssh-keys` metadata, a second key for you that nothing
@@ -73,14 +91,20 @@ With example names: the project `example-project`, the zone
    infrastructure code instead, or turn OS Login on and add the key to
    your account; either way connect with plain `ssh`.
 
-   Read the host key the guest agent published, and pin it:
+   Read the host key the guest agent published, right after the VM is
+   created, and pin it:
 
    ```sh
-   gcloud compute instances get-guest-attributes aries --zone us-central1-a --query-path hostkeys/ssh-ed25519 --format 'value(value)'
+   gcloud compute instances get-guest-attributes aries --zone us-central1-a --query-path hostkeys/ --format 'table(key,value)'
    ```
 
-   Add the line `aries-vm ssh-ed25519 KEY`, with that output as KEY, to
-   `~/.ssh/known_hosts`, and this to `~/.ssh/config`:
+   Any process on the VM can write its guest attributes, so the value is
+   only as good as the moment it is read: read it once, before anything
+   but the image's own programs has run there, and keep what you read.
+   Check the value's form: `known_hosts` wants the key's type, then its
+   base64, so if the value is the base64 alone, put `ssh-ed25519` before
+   it. Add the line `aries-vm ssh-ed25519 KEY` to `~/.ssh/known_hosts`,
+   and this to `~/.ssh/config`:
 
    ```text
    Host aries-vm
@@ -99,7 +123,7 @@ With example names: the project `example-project`, the zone
    [Enterprise](enterprise.md#build-it) example grants it, and the
    right to look the instance up.
 
-4. **DNS.** Point `aries.example.com` at the address. ariesd asks for
+5. **DNS.** Point `aries.example.com` at the address. ariesd asks for
    the certificate at the first TLS handshake for that name, not when it
    starts, and Let's Encrypt checks the name from the internet. If the
    name had another record before, look the name up from a machine
@@ -107,7 +131,7 @@ With example names: the project `example-project`, the zone
    the old record's TTL before the first request. A check sent to the
    old address fails, and Let's Encrypt limits how often a name may fail.
 
-5. **The server.** Copy the first admin's public key to the machine and
+6. **The server.** Copy the first admin's public key to the machine and
    run the installer as [With the installer](../server.md#with-the-installer)
    says, first with `--plan` and `--dry-run`:
 
@@ -117,15 +141,15 @@ With example names: the project `example-project`, the zone
 
    `--host` is needed: `hostname -f` on the VM is its internal name. The
    installer leaves the firewall beyond an active `ufw` to you, and
-   Google's firewall is step 1. It writes the `.aries.yaml` to commit to
+   Google's firewall is step 2. It writes the `.aries.yaml` to commit to
    `/etc/aries/first-project.aries.yaml`; read it with `sudo cat`, not
    from the serial console. Then add the daily dump of
    [Backups and restore](../server.md#backups-and-restore).
 
-6. **Sign-in and its secrets.** Below, in
+7. **Sign-in and its secrets.** Below, in
    [Secrets from Secret Manager](#secrets-from-secret-manager).
 
-7. **Connect the repositories.** Commit the `.aries.yaml` of step 5;
+8. **Connect the repositories.** Commit the `.aries.yaml` of step 6;
    people run `aries login` ([Sign in](../cli.md#sign-in)), and a CI job
    signs in as a service principal ([Service principals](../server.md#service-principals)).
 
@@ -136,14 +160,19 @@ from `/etc/aries/login/`, the one directory its AppArmor profile reads
 a provider's files from ([Sign-in](../server.md#sign-in)). A oneshot unit
 writes the file from Secret Manager before ariesd starts.
 
-1. **Store the secret, and let the VM read it.** Put the value in from a
-   file, never a command line, and grant the VM's service account
+1. **Store the secret, and let the VM read it.** Put the value in on
+   stdin, never on a command line nor in a file left on your machine,
+   and grant the VM's service account
    `roles/secretmanager.secretAccessor` on that secret alone:
 
    ```sh
-   gcloud secrets create aries-login-corp --project example-project --replication-policy automatic --data-file corp-secret
+   gcloud secrets create aries-login-corp --project example-project --replication-policy automatic --data-file -
    gcloud secrets add-iam-policy-binding aries-login-corp --project example-project --member serviceAccount:aries-vm@example-project.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
    ```
+
+   `--data-file -` reads the secret from stdin: pipe it from your
+   password manager's command, or paste it and end with Ctrl-D. ariesd
+   reads the file's first line, trimmed.
 
 2. **The directory**, root's and group `aries`, mode 0750:
 
@@ -163,6 +192,9 @@ writes the file from Secret Manager before ariesd starts.
    umask 077
    PATH=/snap/bin:/usr/sbin:/usr/bin:/sbin:/bin
    status=0
+   tmp=
+   trap 'rm -f "$tmp"' EXIT
+   trap 'exit 1' HUP INT TERM
    for name in corp; do
    	tmp=$(mktemp /etc/aries/login/.secret.XXXXXX) || exit 1
    	if gcloud secrets versions access latest --secret "aries-login-$name" --project example-project >"$tmp" && [ -s "$tmp" ] &&
@@ -178,7 +210,8 @@ writes the file from Secret Manager before ariesd starts.
    ```
 
    The secret goes from `gcloud`'s output to the file, never through a
-   command line or the journal. Ubuntu's Google Cloud images carry
+   command line or the journal. The traps remove the temporary file
+   when the run is stopped part way. Ubuntu's Google Cloud images carry
    `gcloud` as a snap, in `/snap/bin`; check with `command -v gcloud`.
 
 4. **The unit**, `/etc/systemd/system/aries-login-secrets.service`:
@@ -194,6 +227,8 @@ writes the file from Secret Manager before ariesd starts.
    Type=oneshot
    ExecStart=/usr/local/sbin/aries-login-secrets
    TimeoutStartSec=60
+   StateDirectory=aries-login-secrets
+   Environment=CLOUDSDK_CONFIG=/var/lib/aries-login-secrets
 
    [Install]
    WantedBy=ariesd.service
@@ -205,11 +240,22 @@ writes the file from Secret Manager before ariesd starts.
    ls -l /etc/aries/login
    ```
 
-   `WantedBy=ariesd.service` makes ariesd want the unit, not require it:
-   when Secret Manager does not answer, the unit fails, the journal says
-   so, and ariesd starts all the same with the file the last run wrote.
-   On a machine where no run has written it yet, ariesd refuses to start,
+   `WantedBy=ariesd.service` makes ariesd want the unit, not require it,
+   so the unit runs before every start of ariesd, at boot and at each
+   `systemctl restart ariesd`, an upgrade's included. When Secret
+   Manager does not answer, the unit fails, the journal says so, and
+   ariesd starts all the same with the file the last run wrote. On a
+   machine where no run has written it yet, ariesd refuses to start,
    naming `client_secret_file`, as it does for any missing file.
+   `CLOUDSDK_CONFIG` gives `gcloud`, run as root, a configuration
+   directory of its own, so that nothing in root's home changes what it
+   does.
+
+   To confine the unit further, add `ProtectSystem=strict`,
+   `ReadWritePaths=/etc/aries/login` and `PrivateTmp=yes` under
+   `[Service]` (`StateDirectory` is writable already). That was not run
+   with the snap's `gcloud`: start the unit once and read its journal
+   before you rely on it.
 
 5. **Name the file** in the provider, as [Sign-in](../server.md#sign-in)
    shows: `client_secret_file: /etc/aries/login/corp-secret`, then
@@ -219,11 +265,12 @@ writes the file from Secret Manager before ariesd starts.
 start. Rereading it on `SIGHUP` is not supported yet: ariesd handles no
 `SIGHUP`, so the signal ends it, and systemd, which counts `SIGHUP` as a
 clean stop, does not start it again under `Restart=on-failure`. Never
-send it one. Add the new version in Secret Manager, then:
+send it one. Add the new version in Secret Manager, then restart
+ariesd, which runs the unit first:
 
 ```sh
-systemctl start aries-login-secrets.service
 systemctl restart ariesd
+ls -l /etc/aries/login
 ```
 
 Once ariesd serves with the new secret, revoke the old one at the
@@ -300,7 +347,7 @@ The [Team](team.md#costs) example's figures hold for the VM, its disk,
 its address and its snapshots: about $19 a month, Google Cloud list
 prices in us-central1, read on 7 October 2026. Secret Manager charges
 for each active secret version and for access operations; a few secrets
-read at boot cost a few cents a month. No Cloud NAT, and IAP TCP
+read at each start of ariesd cost a few cents a month. No Cloud NAT, and IAP TCP
 forwarding is free.
 
 Sources: [Secret Manager](https://cloud.google.com/secret-manager/pricing),
