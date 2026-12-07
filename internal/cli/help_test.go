@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/ariesworx/aries/internal/mcpserver"
 )
 
 // Every command is under one heading of aries help, once, and every name
@@ -54,7 +56,7 @@ func TestHelpGroups(t *testing.T) {
 // Help fits a terminal 80 columns wide, and is written to stdout alone.
 func TestHelpFits(t *testing.T) {
 	t.Parallel()
-	runs := [][]string{{"help"}, {"--help"}, {"help", "hooks"}}
+	runs := [][]string{{"help"}, {"--help"}, {"help", "hooks"}, {"help", "agent"}}
 	for _, c := range commands {
 		runs = append(runs, []string{"help", c.name}, []string{c.name, "--help"})
 	}
@@ -384,6 +386,46 @@ func TestHelpHooks(t *testing.T) {
 	}
 	if !strings.Contains(top, "aries help hooks") {
 		t.Errorf("aries help does not point at aries help hooks:\n%s", top)
+	}
+}
+
+// aries help agent, which aries help does not mention, lists exactly the
+// commands the MCP tools have, each with its line of aries help, and
+// ends by forbidding the rest by name (docs/design/setup.md §4 item 4).
+func TestHelpAgent(t *testing.T) {
+	t.Parallel()
+	code, out, errb := runCLI(t, "help", "agent")
+	if code != ExitOK || errb != "" {
+		t.Fatalf("aries help agent = exit %d, stderr %q, want 0 and none", code, errb)
+	}
+	briefs := map[string]string{}
+	for _, g := range helpGroups {
+		for _, l := range g.commands {
+			briefs[l.name] = l.brief
+		}
+	}
+	var names []string
+	for line := range strings.SplitSeq(out, "\n") {
+		name, brief, ok := strings.Cut(strings.TrimPrefix(line, "  "), " ")
+		if !strings.HasPrefix(line, "  ") || !ok {
+			continue
+		}
+		names = append(names, name)
+		if want := briefs[name]; want == "" || strings.TrimSpace(brief) != want {
+			t.Errorf("aries help agent: %q, want %s's line of aries help, %q", line, name, want)
+		}
+	}
+	if want := mcpserver.ToolCommands(); !slices.Equal(names, want) {
+		t.Errorf("aries help agent lists %v, want the MCP tools' commands %v", names, want)
+	}
+	_, tail, _ := strings.Cut(out, "\n  "+names[len(names)-1]+" ")
+	_, tail, _ = strings.Cut(tail, "\n")
+	const never = "Never: `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any command with `--force`."
+	if got := strings.Join(strings.Fields(tail), " "); got != never {
+		t.Errorf("aries help agent ends %q, want %q", got, never)
+	}
+	if _, top, _ := runCLI(t, "help"); strings.Contains(top, "help agent") {
+		t.Errorf("aries help mentions aries help agent, which is hidden:\n%s", top)
 	}
 }
 

@@ -97,6 +97,21 @@ func TestPointerLeadsWithTheMCPTools(t *testing.T) {
 	}
 }
 
+// The block gives the fallback for a session whose tools did not load,
+// after the instruction to use them (docs/design/setup.md §4 item 3).
+// Its token figure is held in internal/mcpserver, by budget.go's estimate.
+func TestPointerGivesTheFallback(t *testing.T) {
+	t.Parallel()
+	if !strings.HasSuffix(pointerBody[1], " "+Fallback) {
+		t.Errorf("the block's first sentence does not end with the fallback %q: %q", Fallback, pointerBody[1])
+	}
+	for _, w := range []string{"`aries doctor`", "--json", "`aries help agent`"} {
+		if !strings.Contains(Fallback, w) {
+			t.Errorf("the fallback lacks %q: %q", w, Fallback)
+		}
+	}
+}
+
 // A block written before the wording changed is not current: `aries setup
 // --check` (pointerRegistered) reports it, and `setup --write` replaces it
 // in place (applyPointer says Updated), leaving the file's other text.

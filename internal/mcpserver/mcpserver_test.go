@@ -427,19 +427,23 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"auth: your sign-in ended at 2026-10-17T12:00:00Z\nfix: " + signInFix},
 		{"sign-in ended on the connection", proto.Errf(proto.CodeAuth, "run `aries login` to sign in again", "your sign-in ended (logout)"),
 			"auth: your sign-in ended (logout)\nfix: " + signInFix},
+		// sshd refuses a key without a word: the text is aries's, and keys
+		// are the user's to change.
 		{"dial", &dialError{err: proto.Errf(proto.CodeAuth, "send your public key to the aries admin", "refused your SSH key")},
-			"auth: refused your SSH key\nfix: tell the user aries cannot connect, quoting the server: \"send your public key to the aries admin\""},
+			"auth: refused your SSH key\nfix: aries could not sign in to the server: stop and tell the user; " +
+				"never change ARIES_KEY_FILE, key: or your keys yourself, and never run an admin command yourself, " +
+				"quoting aries: \"send your public key to the aries admin\""},
 		// An `aries mcp` older than the server's protocol: the refusal is
 		// the server's CheckProto, and only a person can act on it.
-		{"dial, client too old", &dialError{err: proto.CheckProto(4, 5, 5, "v0.5.0")},
+		{"dial, client too old", &dialError{err: serverWords{proto.CheckProto(4, 5, 5, "v0.5.0")}},
 			"version: aries speaks protocol 4; the server (v0.5.0) needs protocol 5\n" +
 				"fix: tell the user aries cannot connect, quoting the server: " +
 				"\"upgrade this client: run `aries upgrade`, or install the latest release (docs/install.md), then restart any agent that runs `aries mcp`\""},
 		// The handshake's refusal names an admin command: it is for a
 		// person, and an agent is told to ask one, never to run it.
-		{"dial, not a member", &dialError{err: proto.Errf(proto.CodeForbidden,
+		{"dial, not a member", &dialError{err: serverWords{proto.Errf(proto.CodeForbidden,
 			"ask a server admin, or one of the project's admins, to add you: `aries admin member add alice`, run in this repository; or, if you were disabled, `aries admin principal enable alice`",
-			`alice is not a member of project "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"`)},
+			`alice is not a member of project "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"`)}},
 			"forbidden: alice is not a member of project \"6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\"\n" +
 				"fix: you have no access to this project: stop and tell the user, who must ask one of its admins; never run an admin command yourself, " +
 				"quoting the server: \"ask a server admin, or one of the project's admins, to add you: `aries admin member add alice`, run in this repository; " +
@@ -451,8 +455,8 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 		{"dial, at a released server's connection limit", &dialError{err: proto.Errf(proto.CodeBusy,
 			"close other aries sessions, or wait for them to end, and retry", "alice is at its connection limit (64)")},
 			"busy: alice is at its connection limit (64)\nfix: " + atConnLimit},
-		{"dial, at the server's own connection limit", &dialError{err: proto.Errf(proto.CodeBusy,
-			"close other aries sessions, or wait for them to end, and retry", "the server is at its connection limit (1024)")},
+		{"dial, at the server's own connection limit", &dialError{err: serverWords{proto.Errf(proto.CodeBusy,
+			"close other aries sessions, or wait for them to end, and retry", "the server is at its connection limit (1024)")}},
 			"busy: the server is at its connection limit (1024)\nfix: tell the user aries cannot connect, quoting the server: \"close other aries sessions, or wait for them to end, and retry\""},
 		{"lost write", &lostError{err: errLost},
 			"unavailable: the server closed the connection\nfix: the connection dropped and the next call reconnects; this write may have applied, so check with show before repeating it"},
@@ -546,7 +550,8 @@ func TestReconnect(t *testing.T) {
 	healthy.lost = errLost
 	healthy.mu.Unlock()
 	res = callTool(t, cs, "show", map[string]any{"id": "ar-1"})
-	if !res.IsError || !strings.Contains(text(t, res), "fix: tell the user aries cannot connect, quoting the server: \"send your public key") {
+	if !res.IsError || !strings.Contains(text(t, res), "fix: aries could not sign in to the server: stop and tell the user") ||
+		!strings.Contains(text(t, res), "quoting aries: \"send your public key") {
 		t.Fatalf("show with no server: %s", text(t, res))
 	}
 }
@@ -563,7 +568,7 @@ func TestFailedCallsAreToolErrors(t *testing.T) {
 		conns []*fakeConn
 		want  string
 	}{
-		{"no server", nil, "auth: 127.0.0.1:22 refused your SSH key\nfix: tell the user aries cannot connect"},
+		{"no server", nil, "auth: 127.0.0.1:22 refused your SSH key\nfix: aries could not sign in to the server: stop and tell the user"},
 		{"server refuses", []*fakeConn{{reply: refuse}}, "busy: alice is over the write limit\nfix: the server is limiting your requests"},
 	}
 	calls := []struct {
@@ -718,6 +723,55 @@ func TestPrimeWorkflow(t *testing.T) {
 				t.Errorf("%s: the workflow line is %d tokens, want about 25", tc.name, n)
 			}
 		}
+	}
+}
+
+// Prime's next line says to end with handoff, state done, for the types
+// whose workflow waits on a check or a review, which refuse finish, and
+// finish only where nothing waits (docs/design/setup.md §4 item 7).
+func TestPrimeNextFollowsTheWorkflow(t *testing.T) {
+	t.Parallel()
+	parse := func(doc string) proto.WorkflowResult {
+		t.Helper()
+		w, err := proto.ParseWorkflow([]byte(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return proto.WorkflowResult{Rev: 1, Workflow: &w, Effective: w.Effective()}
+	}
+	const start = "next: start (the top ready issue, or an id), then "
+	for _, tc := range []struct {
+		name string
+		wf   proto.WorkflowResult
+		want string
+	}{
+		{"no workflow", proto.WorkflowResult{}, start + "finish when done\n"},
+		{"nothing waits", parse(`{"version": 1, "types": {"default": {"acceptance": ["a"]}}}`), start + "finish when done\n"},
+		{"a check for every type", parse(`{"version": 1, "types": {"default": {"checks": ["landed"]}}}`),
+			start + "handoff with state done when done: a check or review closes the issue, not finish\n"},
+		{"a check for some types, an approval for epics", parse(`{"version": 1, "types": {
+  "default": {"acceptance": ["a", {"text": "d", "check": "landed"}], "checks": ["landed"]},
+  "epic": {"approve": {"approvers": ["bob"]}}}}`),
+			start + "handoff with state done for bug, feature, task, chore (a check or review closes them), finish for the rest\n"},
+		{"a review for features", parse(`{"version": 1, "types": {"feature": {"review": {"approvers": ["bob"]}}}}`),
+			start + "handoff with state done for feature (a check or review closes them), finish for the rest\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeConn{who: "alice", reply: func(op string, _ any) (any, error) {
+				if op == proto.OpWorkflow {
+					return tc.wf, nil
+				}
+				return proto.ListResult{}, nil
+			}}
+			p, err := BuildPrime(t.Context(), f, "v0.2.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(p.Text(), "\n"+tc.want) {
+				t.Errorf("prime's text:\n%s\nwant the line %q", p.Text(), tc.want)
+			}
+		})
 	}
 }
 

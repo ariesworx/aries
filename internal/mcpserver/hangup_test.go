@@ -82,14 +82,80 @@ func TestExplainHangUp(t *testing.T) {
 		err  error
 		want string // the start of the fix
 	}{
-		{"a dial", &dialError{err: refusal}, hangUpFix() + ", quoting the server: \"wait a minute"},
+		// aries's own words, not the server's: nothing reached it.
+		{"a dial", &dialError{err: refusal}, hangUpFix() + ", quoting aries: \"wait a minute"},
 		{"a write never queued", &unqueuedError{err: &dialError{err: refusal}, why: "it takes a claim"},
-			"this was not queued (it takes a claim); " + hangUpFix() + ", quoting the server: \"wait a minute"},
-		{"nothing listens", &dialError{err: down}, "tell the user aries cannot connect, quoting the server: \"check server.host"},
+			"this was not queued (it takes a claim); " + hangUpFix() + ", quoting aries: \"wait a minute"},
+		{"nothing listens", &dialError{err: down}, "aries cannot reach the server: tell the user, quoting aries: \"check server.host"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := explain(tc.err).Fix; !strings.HasPrefix(got, tc.want) {
 				t.Errorf("explain(%v).Fix = %q, want it to begin %q", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+// serverWords stands in for the server's refusal of the handshake, which
+// the client marks as the server's own words (client.FromServer).
+type serverWords struct{ pe *proto.Error }
+
+func (e serverWords) Error() string    { return e.pe.Error() }
+func (e serverWords) Unwrap() error    { return e.pe }
+func (e serverWords) FromServer() bool { return true }
+
+// A failure to connect says whose words its fix quotes: aries's, for what
+// aries found here, and the server's only for the server's refusal. It
+// names the cause, and where the cause is the credential, tells the agent
+// to leave keys to the user (docs/design/setup.md §4 item 6).
+func TestExplainSource(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, noConfig := client.LoadConfig(repo)
+	cfg := &client.Config{Project: "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f", Root: t.TempDir()}
+	cfg.Server.Host, cfg.Server.Port, cfg.Server.User = "127.0.0.1", 2222, "aries"
+	cfg.Server.HostKeys = []string{"SHA256:et6CqkKsyU2BxzA7Ws+V18rXrtM9Gj6dk1/m0C5TqvU"}
+	_, noKey := client.Dial(t.Context(), cfg, client.Options{Getenv: func(string) string { return "" },
+		UserHomeDir: func() (string, error) { return cfg.Root, nil }})
+	if noConfig == nil || noKey == nil {
+		t.Fatalf("LoadConfig = %v, Dial = %v; want both refused", noConfig, noKey)
+	}
+	down := proto.Errf(proto.CodeUnavailable, "check server.host and server.port in .aries.yaml, and your network",
+		"cannot reach 127.0.0.1:2222: connection refused")
+	keyRefused := proto.Errf(proto.CodeAuth, "check which key the server knows", "127.0.0.1:2222 accepted no key")
+	const keys = "never change ARIES_KEY_FILE, key: or your keys yourself"
+	for _, tc := range []struct {
+		name string
+		err  error
+		want []string // in the fix, in order
+	}{
+		{"no config", &dialError{err: noConfig}, []string{"no .aries.yaml from this directory: stop and tell the user", `quoting aries: "`}},
+		{"no credential", &dialError{err: noKey}, []string{"aries has no credential here: stop and tell the user", keys, `quoting aries: "`}},
+		{"not reached", &dialError{err: down}, []string{"aries cannot reach the server", `quoting aries: "check server.host`}},
+		{"a key refused in the SSH handshake", &dialError{err: keyRefused},
+			[]string{"stop and tell the user", keys, "never run an admin command yourself", `quoting aries: "check which key`}},
+		{"the server refuses the key", &dialError{err: serverWords{keyRefused}},
+			[]string{"stop and tell the user", keys, "never run an admin command yourself", `quoting the server: "check which key`}},
+		{"a request refused", proto.Errf(proto.CodeUnavailable, "retry; if it persists, check the server", "the store timed out"),
+			[]string{`quoting the server: "retry`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := explain(tc.err).Fix
+			rest := got
+			for _, w := range tc.want {
+				_, after, ok := strings.Cut(rest, w)
+				if !ok {
+					t.Errorf("explain(%v).Fix = %q, want %q in it, after %q", tc.err, got, w, tc.want)
+					break
+				}
+				rest = after
+			}
+			if strings.Contains(got, "aries cannot connect") {
+				t.Errorf("explain(%v).Fix = %q names no cause", tc.err, got)
 			}
 		})
 	}

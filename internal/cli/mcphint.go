@@ -30,5 +30,7 @@ func (r *runner) mcpHint(c *command, args []string) {
 	if tool == "" {
 		return
 	}
-	_, _ = fmt.Fprintf(r.env.Stderr, "hint: the aries MCP tool `%s` does this with no permission prompt and typed results; use it, not this command\n", tool)
+	// "If loaded": where the tools are not, the command is the agent's
+	// fallback (docs/design/setup.md §4), which the hint must not deny.
+	_, _ = fmt.Fprintf(r.env.Stderr, "hint: if the aries MCP tools are loaded, `%s` does this with no permission prompt and typed results\n", tool)
 }

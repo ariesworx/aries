@@ -83,6 +83,8 @@ func (st *state) detectHarness() {
 	get := st.in.Getenv
 	st.cloud = get("CLAUDE_CODE_REMOTE") == "true"
 	switch {
+	case st.in.Harness != "":
+		st.harness = st.in.Harness
 	case client.HarnessFromEnv(get) != "":
 		st.harness = client.HarnessFromEnv(get)
 	case st.cloud || get("CLAUDE_CODE_SESSION_ID") != "":

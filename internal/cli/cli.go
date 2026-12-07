@@ -358,8 +358,13 @@ func Run(ctx context.Context, args []string, env Env) int {
 			if c := lookup(args[1]); c != nil {
 				return r.commandHelp(ctx, c, args[2:])
 			}
-			if args[1] == "hooks" {
+			switch args[1] {
+			case "hooks":
 				r.hooksHelp(env.Stdout)
+				return ExitOK
+			case "agent":
+				// Hidden: the fallback names it (docs/design/setup.md §4).
+				r.agentHelp(env.Stdout)
 				return ExitOK
 			}
 			return r.fail(usagef("help [COMMAND|hooks]", "unknown help topic %q", args[1]))

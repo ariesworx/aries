@@ -70,8 +70,11 @@ type Call struct {
 	Protected []string
 }
 
-// The last line of every denial (docs/design/guard.md §7).
-const refusedOnly = "Only this command was refused; other commands, Bash included, still run."
+// The last line of every denial (docs/design/guard.md §7). A refusal is
+// final for the command in this session: it says so, so that an agent
+// does not read it as leave to reach the same effect another way
+// (docs/design/setup.md §3.4).
+const refusedOnly = "This command is refused for this session: do not try another way to the same effect; tell the user and carry on."
 
 // unreadableFix is the fix of a command the guard cannot read.
 const unreadableFix = "write it as plain commands, one program each"

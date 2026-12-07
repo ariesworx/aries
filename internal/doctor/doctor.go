@@ -161,6 +161,10 @@ type Input struct {
 	// Step is --step: the one step reported, after the steps it needs;
 	// "" reports all. It must be Known.
 	Step string
+	// Harness is the agent's harness by setup's name where the caller
+	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
+	// it from the environment.
+	Harness string
 }
 
 func (in Input) withDefaults() Input {

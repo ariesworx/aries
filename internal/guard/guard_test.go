@@ -174,7 +174,7 @@ func TestDecideDenies(t *testing.T) {
 func checkReason(t *testing.T, cmd, reason string) {
 	t.Helper()
 	if !strings.HasPrefix(reason, "aries guard: ") || !strings.Contains(reason, "\nfix: ") ||
-		!strings.HasSuffix(reason, "Only this command was refused; other commands, Bash included, still run.") {
+		!strings.HasSuffix(reason, "This command is refused for this session: do not try another way to the same effect; tell the user and carry on.") {
 		t.Errorf("%q: reason %q is not in the form of guard.md §7", cmd, reason)
 	}
 	for _, secret := range []string{"-mod=mod", "go1.20", "o/r", "KILL", "/tmp/l", "x.go", "fix/x", "$BRANCH", "$X", "ids"} {

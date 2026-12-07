@@ -6,6 +6,7 @@ package client
 
 import (
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -209,7 +210,7 @@ func TestAKeyIsNeverTakenForAPath(t *testing.T) {
 			{"no key at all", "", EnvNotRead + " is set, and aries does not read it"},
 		} {
 			who, _, err := d.dial(t, tc.key, env)
-			pe, ok := err.(*proto.Error)
+			pe, ok := errors.AsType[*proto.Error](err)
 			if who != "" || !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Message, tc.note) || !strings.Contains(pe.Message+pe.Fix, EnvKeyFile) {
 				t.Errorf("%s: signed in as %q, Dial = %v; want an auth refusal that says %q and names %s", tc.name, who, err, tc.note, EnvKeyFile)
 			}
@@ -230,7 +231,7 @@ func TestAKeyIsNeverTakenForAPath(t *testing.T) {
 			"longer than a path":     "/" + strings.Repeat("a", 5000),
 		} {
 			who, offered, err := d.dial(t, "mine", map[string]string{EnvKeyFile: value, "SSH_AUTH_SOCK": agentWith(t, mine)})
-			pe, ok := err.(*proto.Error)
+			pe, ok := errors.AsType[*proto.Error](err)
 			if who != "" || len(offered) != 0 || !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Fix, "the file's path, never the key itself") {
 				t.Errorf("%s: signed in as %q, %d keys offered, Dial = %v; want it refused as invalid before anything is offered", name, who, len(offered), err)
 			}

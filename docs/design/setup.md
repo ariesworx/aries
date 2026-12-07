@@ -361,6 +361,57 @@ there:
   has no built-in deny for it, and a project that wants one adds it to
   its policy.
 
+**As built (7 December 2026, ar-duwvb3no).** Items 1 to 7 and the
+guard's deny text of §3.4 are built as above, but for these:
+
+- The hook's note comes from `internal/doctor` (`NotConnected`,
+  `Wanted`), which runs `config`, `config-file`, `transport` and
+  `credential` and then reads the dial's error: the server's refusal
+  of the handshake is `access`, quoted (`the server refused: "…". The
+  user must act on its fix, quoted: "…".`); a server not reached is
+  `reach`; anything else `aries` found, a key or host key refused in
+  the SSH handshake among them, is `access` in `aries`'s words. A
+  prime that fails after the connection was made keeps the earlier
+  quoted note.
+- The note carries the step's first fix alone: `The user must:` for a
+  person's, `A project admin must:` for an admin's, `You may:` for the
+  agent's, which ends `The aries tools will not work this session.`; a
+  person's fix whose `then` is `retry` ends `Do not call aries tools
+  again until the user has; carry on without them.` It is at most 239
+  bytes, so that with the newline the hook ends it with it is 80
+  tokens; what does not fit is cut, the longer of finding and fix
+  first, by its last aside in parentheses and then a word at a time,
+  marked `…`. Paths as long as a test's temporary directories are cut;
+  a home directory's are not.
+- Item 2's evidence leaves out an entry at user scope without `-C`, as
+  `--global` writes: it serves every checkout a session opens, and
+  counting it would print the note in every directory that is not one.
+  An entry at user scope with `-C` counts, and so does any in a
+  project's file or the local scope; a desktop app's never, since it
+  runs no hook.
+- The fallback reads "No aries tools? Run `aries doctor`; if aries
+  works, use `aries --json` (`aries help agent`); else stop, relay its
+  fix." (`agentsetup.Fallback`, 40 tokens). It ends the pointer's first
+  sentence rather than adding a line, which keeps the block at three.
+- `aries help agent` ends on two lines, to fit 80 columns: "Never:
+  `aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or
+  any command with `--force`." Its list is `mcpserver.ToolCommands`.
+- The hint drops "use it, not this command" with the rest of its old
+  wording.
+- `errors.go` tells whose words a fix is by two marks the client puts on
+  `Dial`'s errors, with nothing on the wire changed: the server's
+  refusal of the handshake says so (`client.FromServer`, a
+  `FromServer` method on the error), and a failure to find a key, a key
+  file or a usable sign-in is `client.NoCredential`. Every other
+  failure to connect is `aries`'s; answers to requests on a connection
+  are the server's, as before. A key or host key refused in the
+  handshake reads "aries could not sign in to the server"; the version
+  and busy refusals keep "aries cannot connect".
+- The `next:` line counts a type's checks and its review; an approval
+  holds an issue's start, not its close, and is not counted. Where only
+  some types wait, it names them: "then handoff with state done for
+  bug, feature (a check or review closes them), finish for the rest".
+
 ## 5. A key in the environment
 
 The private key itself in an environment variable, read by `aries`

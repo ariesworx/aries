@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ariesworx/aries/internal/clienttest"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -258,4 +259,69 @@ func TestAccessEnded(t *testing.T) {
 			t.Errorf("AccessEnded(%v) = %q, true; want false: it refuses one request", err, who)
 		}
 	})
+}
+
+// Of what Dial returns, only the server's refusal of the handshake is the
+// server's own words (FromServer); the rest aries made here, and a
+// failure to find a credential to present says so (NoCredential), so
+// that an agent is told whose text it relays and what is wrong
+// (docs/design/setup.md §4 item 6).
+func TestDialErrorSource(t *testing.T) {
+	t.Parallel()
+	config := func(t *testing.T, port int, key string) *Config {
+		t.Helper()
+		cfg := &Config{Project: testProject, Key: key, Root: t.TempDir()}
+		cfg.Server.Host, cfg.Server.Port, cfg.Server.User = "127.0.0.1", port, "aries"
+		cfg.Server.HostKeys = []string{newKeyPair(t).fingerprint()}
+		return cfg
+	}
+	dial := func(t *testing.T, cfg *Config) error {
+		t.Helper()
+		c, err := Dial(t.Context(), cfg, Options{Timeout: patience, Getenv: noEnv,
+			UserHomeDir: func() (string, error) { return cfg.Root, nil }})
+		if err == nil {
+			_ = c.Close()
+			t.Fatal("Dial succeeded, want it refused")
+		}
+		return err
+	}
+	dead, err := net.ResolveTCPAddr("tcp", clienttest.DeadPort(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name               string
+		err                func(t *testing.T) error
+		server, credential bool
+	}{
+		{"the server refuses the handshake", func(t *testing.T) error {
+			_, err := newWelcomer(t, func(*proto.Frame) *proto.Frame {
+				w := welcome(proto.ProtoMin, proto.ProtoMax)
+				w.Err = proto.Errf(proto.CodeForbidden, "ask a person", "alice is not a member")
+				return w
+			}).dial(t)
+			return err
+		}, true, false},
+		{"no key here", func(t *testing.T) error { return dial(t, config(t, dead.Port, "")) }, false, true},
+		{"a key file that is not there", func(t *testing.T) error { return dial(t, config(t, dead.Port, "missing")) }, false, true},
+		{"nothing answers", func(t *testing.T) error {
+			cfg := config(t, dead.Port, "id")
+			newKeyPair(t).write(t, cfg.Root, "id", "", false)
+			return dial(t, cfg)
+		}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := tc.err(t)
+			if got := FromServer(err); got != tc.server {
+				t.Errorf("FromServer(%v) = %v, want %v", err, got, tc.server)
+			}
+			if got := NoCredential(err); got != tc.credential {
+				t.Errorf("NoCredential(%v) = %v, want %v", err, got, tc.credential)
+			}
+			if _, ok := errors.AsType[*proto.Error](err); !ok {
+				t.Errorf("Dial's error %v is not a *proto.Error", err)
+			}
+		})
+	}
 }

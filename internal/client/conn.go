@@ -177,7 +177,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if via == TransportHTTPS && opts.DataDir != "" {
 		s, err := LoadSignIn(opts.DataDir, cfg.Server.URL)
 		if err != nil {
-			return nil, err
+			return nil, noCredential(err)
 		}
 		if s != nil && s.Live(opts.Now()) {
 			return dialSignedIn(ctx, cfg, opts, s)
@@ -186,7 +186,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	}
 	id, err := loadIdentity(cfg, opts.Getenv, opts.UserHomeDir)
 	if err != nil {
-		return nil, signInHint(err, via, ended)
+		return nil, noCredential(signInHint(err, via, ended))
 	}
 	defer id.close()
 	if via == TransportHTTPS {

@@ -164,12 +164,7 @@ func stepMCP(_ context.Context, st *state) Result {
 	case a.ManualMCP():
 		return Result{Status: Note, Found: a.Title + " keeps its MCP servers in its own settings, which aries does not read"}
 	}
-	var found []entry
-	if h == "claude-code" {
-		found = st.claudeEntries()
-	} else {
-		found = st.otherEntries(a)
-	}
+	found := st.entries(a)
 	if len(found) == 0 {
 		return Result{Status: Fail, Found: fmt.Sprintf("no aries entry %s reads from %s", a.Title, st.in.Cwd), Fixes: fixes(setUp(h))}
 	}
@@ -189,6 +184,15 @@ func stepMCP(_ context.Context, st *state) Result {
 		return Result{Status: Note, Found: "aries is defined " + strings.Join(where, " and ") + `; Claude Code warns "Conflicting scopes", which is harmless`}
 	}
 	return Result{Status: OK, Found: "aries is defined " + strings.Join(where, " and ")}
+}
+
+// entries finds the aries entries harness a reads from the session's
+// directory, in the files setup writes for it.
+func (st *state) entries(a agentsetup.Agent) []entry {
+	if a.Name == "claude-code" {
+		return st.claudeEntries()
+	}
+	return st.otherEntries(a)
 }
 
 // otherEntries finds the aries entries of a harness other than Claude

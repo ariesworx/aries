@@ -46,7 +46,7 @@ func explain(err error) toolErr {
 		if errors.As(err, &unq) {
 			e.Fix = "this was not queued (" + unq.why + "); " + e.Fix
 		}
-		e.Fix += personFix(pe)
+		e.Fix += relayFix(err, pe)
 	case errors.As(err, &unq):
 		// No claim is taken, and nothing undone, without the server
 		// (design §14, decision 39): the agent goes on with what it holds.
@@ -75,17 +75,29 @@ func explain(err error) toolErr {
 		// provider ask the person again, which an agent driving their
 		// browser must not do for them (identity.md §6.7).
 		e.Fix = signInFix
+	// A failure to connect names its cause, and quotes aries, not the
+	// server, for what aries found here (docs/design/setup.md §4 item 6).
+	case errors.As(err, &dial) && errors.Is(err, client.ErrNoConfig):
+		e.Fix = "no " + client.ConfigFile + " from this directory: stop and tell the user" + relayFix(err, pe)
+	case errors.As(err, &dial) && client.NoCredential(err):
+		e.Fix = "aries has no credential here: stop and tell the user; " + keysFix + relayFix(err, pe)
+	case errors.As(err, &dial) && client.Unreachable(err) && !client.FromServer(err):
+		e.Fix = "aries cannot reach the server: tell the user" + relayFix(err, pe)
+	case errors.As(err, &dial) && pe != nil && pe.Code == proto.CodeAuth:
+		// A key or host key refused. An agent may hold a person's or an
+		// admin's key, and keys are the person's to change.
+		e.Fix = "aries could not sign in to the server: stop and tell the user; " + keysFix + ", and never run an admin command yourself" + relayFix(err, pe)
 	case errors.As(err, &dial) && pe != nil && pe.Code == proto.CodeForbidden:
 		// The principal is no member of the project, or was removed or
 		// disabled while connected. The server's fix names the admin's
 		// command; an agent may hold an admin's key, so it is told
 		// outright to leave that to a person.
-		e.Fix = "you have no access to this project: stop and tell the user, who must ask one of its admins; never run an admin command yourself" + personFix(pe)
+		e.Fix = "you have no access to this project: stop and tell the user, who must ask one of its admins; never run an admin command yourself" + relayFix(err, pe)
 	case errors.As(err, &dial):
 		if pe == nil || pe.Fix == "" {
 			e.Fix = "tell the user aries cannot connect: check " + client.ConfigFile + " and the network"
 		} else {
-			e.Fix = "tell the user aries cannot connect" + personFix(pe)
+			e.Fix = "tell the user aries cannot connect" + relayFix(err, pe)
 		}
 	case pe == nil:
 		e.Fix = "retry once; if it fails again, tell the user"
@@ -219,10 +231,26 @@ func requestID(pe *proto.Error) string {
 	return "; give the user the request id " + pe.Req
 }
 
+// keysFix keeps an agent's hands off the credential, which is the
+// person's (docs/design/setup.md §3.1).
+const keysFix = "never change ARIES_KEY_FILE, key: or your keys yourself"
+
 // personFix relays the server's fix for the user, quoted.
 func personFix(pe *proto.Error) string {
 	if pe == nil || pe.Fix == "" {
 		return ": aries cannot reach its server"
 	}
 	return ", quoting the server: " + strconv.Quote(pe.Fix)
+}
+
+// relayFix relays err's fix for the user, quoted, saying whose words it
+// is: the server's for its refusal of the handshake and for its answers
+// on a connection, and aries's for every other failure to connect, which
+// aries found on this machine with no word from the server.
+func relayFix(err error, pe *proto.Error) string {
+	var dial *dialError
+	if pe == nil || pe.Fix == "" || !errors.As(err, &dial) || client.FromServer(err) {
+		return personFix(pe)
+	}
+	return ", quoting aries: " + strconv.Quote(pe.Fix)
 }

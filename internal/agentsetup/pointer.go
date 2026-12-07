@@ -13,11 +13,19 @@ const (
 	endMarker   = "<!-- aries:end -->"
 )
 
+// Fallback is what an agent does when its aries MCP tools did not load:
+// ask `aries doctor`, and use the CLI for the tools' commands only where
+// it says aries works (docs/design/setup.md §4 item 3). The pointer block
+// and prime's tools line both end with it. Every agent reads it in every
+// session, so it is at most 40 tokens (internal/mcpserver's
+// TestPrimeGivesTheFallback).
+const Fallback = "No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries help agent`); else stop, relay its fix."
+
 // pointerBody is the block's text between the markers. Every agent reads
 // it in every session, so it stays a few lines (TestPointerBlockIsShort).
 var pointerBody = []string{
 	"## Issue tracking: aries",
-	"Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity.",
+	"Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity. " + Fallback,
 	"Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.",
 }
 
