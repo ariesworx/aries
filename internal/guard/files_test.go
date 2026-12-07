@@ -188,7 +188,7 @@ func TestDecideFileArguments(t *testing.T) {
 		{"sed -n --file=script.sed x", p, Deny, unreadable},
 		{"sed -n 'k' x", p, Deny, unreadable},
 		{"sed -n 's/a/b' x", p, Deny, unreadable},
-		{"sed -n -I.bak s/a/b/ .aries/guard.yaml", p, Deny, "deny 11"},
+		{"sed -n -I.bak s/a/b/ .aries/guard.yaml", p, Deny, "deny 7"},
 		{"sed -I.bak s/a/b/ SNAP/s.yaml", builtin, Deny, "builtin"},
 		{"sed -I .bak s/a/b/ SNAP/s.yaml", builtin, Deny, "builtin"},
 		{"sed -n '/error/p' x", p, Allow, ""},
