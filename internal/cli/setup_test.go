@@ -186,7 +186,7 @@ func TestSetupUpgradesHooks(t *testing.T) {
 		// from before the guard gains it.
 		guard string
 	}{
-		{name: "prime only", hint: "(Stop, SubagentStop and SessionEnd hooks), .claude/settings.json (the guard's PreToolUse hook; 74 permissions.deny rules of .aries/guard.yaml)",
+		{name: "prime only", hint: "(Stop, SubagentStop and SessionEnd hooks), .claude/settings.json (the guard's PreToolUse hook; 76 permissions.deny rules of .aries/guard.yaml)",
 			guard: "added", old: func(string) string {
 				return `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "aries prime --hook"}]}]}}`
 			}},

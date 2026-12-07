@@ -1024,9 +1024,13 @@ identity is the session's: …"):
 - **`git -c`** and `--config-env`, in every spelling the `config:` rule
   reads (`-c KEY=…`, `-cKEY=…`, `--config-env=KEY=…`, keys compared
   without case), of `user.*`, `author.*`, `committer.*`, `gpg.*`,
-  `commit.gpgsign` and `include*`. `author.*` and `committer.*` (git
-  2.22) set the same names and emails as `user.*`, and an include
-  (`include.path`, `includeIf.*`) can set any of them from a file. A
+  `commit.gpgsign`, `include*` and `alias.*`. `author.*` and
+  `committer.*` (git 2.22) set the same names and emails as `user.*`; an
+  include (`include.path`, `includeIf.*`) can set any of them from a
+  file; and an alias can run a commit with a committer's variable or
+  `--author` (`alias.ci='!GIT_COMMITTER_NAME=… git commit'`). The
+  starting file's own deny 5 (`alias.*` with `-c`) still refuses `git
+  -c alias.…` first there; built in, the rule now holds without it. A
   pattern that ends in `*` and has no other wildcard now also matches
   by prefix, so `include*` holds `includeIf.gitdir:/x/.path`, which
   `path.Match`'s `*` does not cross; a policy file's `config:` reads
@@ -1036,51 +1040,84 @@ identity is the session's: …"):
   `--unset-all`, `--add`, `--replace-all` and the verb `unset`, and a
   section renamed or removed, to or from one that holds them (`user`,
   `gpg`, `commit`); and `--edit` (`-e`, the verb `edit`) whatever it
-  names, since what the editor writes is not known. Reads are not
-  denied: a key alone, `--get` and its kin, `--list`, the verbs `get`
-  and `list`. An unknown word where a key or a value could be (`git
-  config $KEY x`, `git config --global $KEY`, arguments `xargs` adds)
-  is denied as uncertain. This rule is built in alone; a file's
-  `config:` stays `git -c`'s.
+  names, since what the editor writes is not known. Its long options
+  are read as git reads them, abbreviations included (`--rename-sec`,
+  `--unset-a`, `--edi`, `--glob`); an abbreviation of several is taken
+  as the one that writes the most, which git refuses anyway, and a long
+  option it does not know makes the command uncertain, since it could
+  write. Reads are not denied: a key alone, `--get` and its kin,
+  `--list`, the verbs `get` and `list`. An unknown word where a key or a
+  value could be (`git config $KEY x`, `git config --global $KEY`,
+  arguments `xargs` adds) is denied as uncertain. This rule is built in
+  alone; a file's `config:` stays `git -c`'s.
 - **Variables:** `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` and
   `GIT_COMMITTER_DATE`, and those that carry git configuration past the
   `-c` rule, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`,
-  `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, set in front of a
-  command, as a command of their own, through `env`, by `export`,
+  `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, or name another file to
+  read it from, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and
+  `GIT_CONFIG`, set in front of a command, as a command of their own,
+  through `env`, by `export`,
   `declare`, `typeset`, `readonly`, `local`, `read`, `printf -v`,
   `mapfile` and the like, or named by a `for` loop. A file's `env:`
   cannot allow them. `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` are not
   denied here: the session sets them, and one set in front of a command
   is left to the policy's `env:` and Claude Code's rules, as before.
 - **`git commit`** with `--author`, `--gpg-sign` or `--no-gpg-sign`, also
-  as `--flag=value`. `-S`, `--gpg-sign`'s short form, is not denied: a
-  message written next to its option (`-mSubject`) holds the letter,
-  and `flags:` matches a short flag inside a cluster. The values of
+  as `--flag=value` and abbreviated (`--auth`, `--no-gpg`). `-S`,
+  `--gpg-sign`'s short form, is not denied (ar-gthsd7hs). The values of
   commit's options that take one apart from it (`-m`, `-F`, `-C`,
-  `--fixup` and the like, or a cluster that ends in one, `-am`) are
-  skipped, so that a message, written out or from `"$(cat <<'EOF' …
-  )"`, is read neither as a flag nor as an unknown word that could be
-  one.
+  `--fixup` and the like, abbreviated or not, or a cluster whose last
+  letter is one, `-am`) are skipped, so that a message, written out or
+  from `"$(cat <<'EOF' … )"`, is read neither as a flag nor as an
+  unknown word that could be one.
+- **How `flags:` reads an argument** (`option`), for every rule with
+  flags, a file's and the built-in push rules alike: a long flag
+  matches as written, as `--flag=value`, and by any abbreviation of one
+  letter or more after the dashes, as git's option parser and
+  `getopt_long` take one (`git push --mirr`, `--delet`, `--forc`;
+  `sed --in-pl`), an ambiguous one, which the program refuses, matching
+  each flag it could be. A short flag matches inside a cluster only
+  before the first letter that takes a value, where the program knows
+  those letters (git commit's, above): `-nm MSG` holds `-n`, and in
+  `-mn` the `n` is `-m`'s message. Before this, an abbreviation passed
+  every `flags:` rule, and with this change's skipping of values a
+  cluster such as `-nm` passed a rule on `-n`.
 - **The coarse copy** holds `git -c KEY` for each key (`Bash(git -c
   user.*)`, `Bash(git * -c user.*)`, …) and `git commit`'s flags
   (`Bash(git commit --author*)`, `Bash(git commit * --author*)`, …).
-  These also deny a commit whose message, written in the command, holds
-  ` --author`: write such a message to a file and commit with `-F`.
-  `git config` has no copy, since a prefix rule cannot tell its writes
-  from its reads, nor do the variables, since Claude Code reads a deny
-  rule past a leading `VAR=value`. A key in mixed case
-  (`commit.gpgSign`) and `--config-env` pass the copy; the guard is the
-  exact check. This repository's `.claude/settings.json` takes the new
-  rules by `aries setup claude-code --write`.
+  These also deny a commit whose command text holds ` --author`,
+  ` --gpg-sign` or ` --no-gpg-sign` anywhere, a message in a here-document
+  (`-F - <<'EOF'`) included: write such a message to a real file and
+  commit with `-F FILE`. The `git * -c KEY` rules likewise deny the rare
+  command whose own `-c` is followed by such a word (`git grep -c
+  include`, `git log -c user.go`), which is accepted. `git config` has
+  no copy, since a prefix rule cannot tell its writes from its reads,
+  nor do the variables, since Claude Code reads a deny rule past a
+  leading `VAR=value`. A key in mixed case (`commit.gpgSign`),
+  `--config-env` and an abbreviated flag (`--auth`) pass the copy; the
+  guard is the exact check. The `alias.*` rules were already in the
+  copy from the starting file's deny 5 and now come with the built-in
+  ones, so this repository's `.claude/settings.json` gains only the
+  others, by `aries setup claude-code --write`.
 - **Beyond its reach:** a configuration file written some other way (the
   Edit tool, a redirection into `.git/config` or `~/.gitconfig`) or read
-  from somewhere else (`HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`,
-  `GIT_CONFIG_SYSTEM`, `GIT_DIR`); git's other commands that sign (`git
-  tag -s`, `git merge -S`, `git commit-tree -S`); and what was set before
-  the session.
+  from somewhere else through a variable the guard leaves alone (`HOME`,
+  `XDG_CONFIG_HOME`, `GIT_DIR`); `EMAIL`, which git takes as the
+  committer's email when `user.email` is not set, left open because
+  the session sets `user.email` and the name is used well beyond git;
+  the author or committer a commit takes from another (`git commit -C`,
+  `-c`, `--reuse-message`) and `-S` (ar-gthsd7hs); git's other
+  commands that sign (`git tag -s`, `git merge -S`, `git commit-tree
+  -S`); and what was set before the session. Some forms are denied
+  that change nothing, also left to ar-gthsd7hs: `git config -t bool
+  commit.gpgsign` (a read, whose `-t` is not known to take a value),
+  `declare -p GIT_COMMITTER_NAME`, `export -n`, `printf -- -v`, and a
+  pathspec `--author` after `--`.
 - **Tests.** `TestDecideDeniesIdentityOverride` holds each spelling,
   bare, through wrappers and in compound commands, with the built-in
   rules alone and with the starting file; `TestDecideIdentityUnsure`
   the unknown words; `TestDecideIdentityAllows` the reads, other keys
-  and messages that only mention an override; and `TestCoarseIdentity`
-  the copy, matched as Claude Code matches a deny rule.
+  and messages that only mention an override; `TestDecideFlagSpellings`
+  the clusters and abbreviations of a file's rule and of the push
+  rules; and `TestCoarseIdentity` the copy, matched as Claude Code
+  matches a deny rule.

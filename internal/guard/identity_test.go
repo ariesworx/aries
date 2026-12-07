@@ -38,6 +38,7 @@ func TestCoarseIdentity(t *testing.T) {
 		"git -c include.path=/tmp/c commit -m z",
 		"git -c includeIf.gitdir:/x/.path=/tmp/c commit -m z",
 		"git -C . -c user.name=x commit -m z",
+		"git -c alias.c='commit --author=M' c -m z",
 		"git commit --author=x -m z",
 		"git commit -m z --author x",
 		"git commit --gpg-sign=KEY -m z",
@@ -127,6 +128,22 @@ func TestDecideDeniesIdentityOverride(t *testing.T) {
 		{"git config --global user.name $NAME", "both"},
 		{"git -C . config user.name x", "both"},
 
+		// Abbreviations of git config's long options, which git takes.
+		{"git config evil.name M && git config --rename-sec evil user", "both"},
+		{"git config --remove-sec user", "both"},
+		{"git config --unset-a user.name", "both"},
+		{"git config --unset-al user.name", "both"},
+		{"git config --un user.email", "both"},
+		{"git config --repl user.name x", "both"},
+		{"GIT_EDITOR=true git config --edi", "both"},
+		{"git config --glob --unset user.name", "both"},
+
+		// An alias can carry any of it: a committer variable, --author.
+		{"git config alias.ci '!GIT_COMMITTER_NAME=M git commit'", "both"},
+		{"git config --global alias.ci 'commit --author=M'", "both"},
+		{"git -c alias.c='commit --author=M' c -m z", "builtin"},
+		{"git -c ALIAS.c=commit c -m z", "builtin"},
+
 		// The committer's variables, and git configuration carried in
 		// the environment, however they are set.
 		{"GIT_COMMITTER_NAME=x git commit -m z", "both"},
@@ -151,6 +168,9 @@ func TestDecideDeniesIdentityOverride(t *testing.T) {
 		{"GIT_CONFIG_PARAMETERS=\"'user.name'='x'\" git commit -m z", "both"},
 		{"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m z", "both"},
 		{"export GIT_CONFIG_KEY_0=user.name", "both"},
+		{"GIT_CONFIG_GLOBAL=/tmp/g git commit -m z", "both"},
+		{"GIT_CONFIG_SYSTEM=/tmp/s git commit -m z", "both"},
+		{"export GIT_CONFIG=/tmp/c", "both"},
 
 		// git commit's own overrides of the author and the signature.
 		{"git commit --author='x <x@example.com>' -m z", "both"},
@@ -164,6 +184,12 @@ func TestDecideDeniesIdentityOverride(t *testing.T) {
 		{"git commit --gpg-sign -m z", "both"},
 		{"git commit --no-gpg-sign -m z", "both"},
 		{"git -C . commit --author x -m z", "both"},
+		{"git commit --auth='M <m@example.com>' -m z", "both"},
+		{"git commit --aut=M -m z", "both"},
+		{"git commit --au M -m z", "both"},
+		{"git commit --no-gpg -m z", "both"},
+		{"git commit --no-gpg-sig -m z", "both"},
+		{"git commit --gpg -m z", "both"},
 
 		// Through wrappers and compound commands.
 		{"env FOO=1 git -c user.name=x commit -m z", "both"},
@@ -219,6 +245,7 @@ func TestDecideIdentityUnsure(t *testing.T) {
 		"git config set $KEY x",
 		"git -c $KV commit -m z",
 		"git commit -m z $ARGS",
+		"git config --frobnicate core.pager",
 	} {
 		for _, p := range []*Policy{BuiltinPolicy(), file} {
 			v := p.Decide(bash(top, cmd), Headless)
@@ -251,6 +278,13 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"git config -l --show-origin", true},
 		{"git config list --global", true},
 		{"git config --show-origin --get commit.gpgsign", true},
+		{"git config --glob --get user.name", true},
+		{"git config --global --get-al user.name", true},
+		{"git config --show-o --list", true},
+		{"git config --null --name-only --list", true},
+		{"git commit --all -m z", true},
+		{"git commit --no-verify -m z", true},
+		{"git commit --mess \"$(cat msg.txt)\"", true},
 		{"git config core.hooksPath .githooks", true},
 		{"git config --global core.pager cat", true},
 		{"git config --rename-section x y", true},

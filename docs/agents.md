@@ -321,16 +321,20 @@ environment sets the author (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`), and
 the committer and the signature are the harness's, so GitHub can verify
 the signature. The guard denies, with or without a policy file, what
 would override them: `git -c` or `--config-env` of `user.*`, `author.*`,
-`committer.*`, `gpg.*`, `commit.gpgsign` or an include; `git config`
-that sets, unsets or edits one of those, in any scope (reading one,
-`git config user.email`, is allowed); `GIT_COMMITTER_NAME`,
+`committer.*`, `gpg.*`, `commit.gpgsign`, an include or an alias; `git
+config` that sets, unsets or edits one of those, in any scope (reading
+one, `git config user.email`, is allowed); `GIT_COMMITTER_NAME`,
 `GIT_COMMITTER_EMAIL`, `GIT_COMMITTER_DATE` and the `GIT_CONFIG_*`
-variables that carry configuration, set in front of a command, exported
-or declared; and `git commit --author`, `--gpg-sign` and
-`--no-gpg-sign`. Commit with plain `git commit`. Claude Code's copy of
-the rules (below) denies the `git -c` and `git commit` forms, the latter
-also when a message written in the command holds ` --author`, so write
-such a message to a file and commit with `-F`.
+variables that carry configuration or name a file of it, set in front
+of a command, exported or declared; and `git commit --author`,
+`--gpg-sign` and `--no-gpg-sign`. Long options are read as git reads
+them, abbreviations included (`--auth`, `--rename-sec`), here and in
+every rule with flags (`git push --mirr`). Commit with plain `git
+commit`. Claude Code's copy of the rules (below) denies the `git -c`
+and `git commit` forms, the latter whenever the command's text holds
+` --author`, ` --gpg-sign` or ` --no-gpg-sign`, a message in a
+here-document included, so write such a message to a real file and
+commit with `-F FILE`.
 
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch

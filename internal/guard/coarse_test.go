@@ -60,17 +60,17 @@ deny:
 		"Bash(git -c gpg.*)", "Bash(git * -c gpg.*)",
 		"Bash(git -c commit.gpgsign*)", "Bash(git * -c commit.gpgsign*)",
 		"Bash(git -c include*)", "Bash(git * -c include*)",
+		"Bash(git -c alias.*)", "Bash(git * -c alias.*)",
 		"Bash(git commit --author*)", "Bash(git commit * --author*)",
 		"Bash(git commit --gpg-sign*)", "Bash(git commit * --gpg-sign*)",
 		"Bash(git commit --no-gpg-sign*)", "Bash(git commit * --no-gpg-sign*)",
 		"Bash(find -exec*)", "Bash(find * -exec*)",
-		"Bash(git -c alias.*)", "Bash(git * -c alias.*)",
 		"Edit(.mcp.json)", "Edit(.claude/**)",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:74]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:76]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

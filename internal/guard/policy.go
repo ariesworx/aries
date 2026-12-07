@@ -111,14 +111,16 @@ var builtinDeny = []Rule{
 // forge show the commit as unverified. identityKeys are the git config
 // keys that would override them, as git -c, --config-env or git config
 // would set them: the user's and the author's and committer's names and
-// emails, the signing key, gpg's settings, commit.gpgsign, and an
-// include, which could set any of them from a file.
-var identityKeys = []string{"user.*", "author.*", "committer.*", "gpg.*", "commit.gpgsign", "include*"}
+// emails, the signing key, gpg's settings, commit.gpgsign; an include,
+// which could set any of them from a file; and an alias, which could
+// run a commit with a committer's variable or --author.
+var identityKeys = []string{"user.*", "author.*", "committer.*", "gpg.*", "commit.gpgsign", "include*", "alias.*"}
 
 // identityVars are the variables that would override the identity:
-// the committer's, and git configuration carried in the environment
-// (identityVar).
-var identityVars = []string{"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"}
+// the committer's, and git configuration carried in the environment or
+// read from another file (identityVar).
+var identityVars = []string{"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
+	"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG"}
 
 // identityFix is the fix of every identity denial, and names the rule.
 const identityFix = "the git identity is the session's: commit without -c user.*, git config of user.* or gpg.*, --author or GIT_COMMITTER_*; the environment sets the author, and the committer and the signature are the harness's"
@@ -128,9 +130,11 @@ const identityFix = "the git identity is the session's: commit without -c user.*
 var identityRule = Rule{Fix: identityFix}
 
 // identityVar reports whether setting a variable of this name would
-// override the git identity: a committer's variable, or one that
-// carries git configuration (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
-// GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n), which could hold any key.
+// override the git identity: a committer's variable, one that carries
+// git configuration (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
+// GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n), which could hold any key, or
+// one that names another file to read it from (GIT_CONFIG_GLOBAL,
+// GIT_CONFIG_SYSTEM, GIT_CONFIG).
 func identityVar(name string) bool {
 	return slices.Contains(identityVars, name) ||
 		strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
