@@ -380,7 +380,12 @@ uses must be closed by `t.Cleanup`, not by `defer`.
 
 **Postgres.** A package's tests take their databases from a
 `pgtest.Pool` (`newDSN`, `newDatabase`, `newStore`, `newWorld`, and
-`pgOf` for the server itself). A test and its subtests hold one Postgres
+`pgOf` for the server itself). Those that open a store on a database
+of their own copy it from a template the pool migrated once on the
+server (`pgtest.Template`, `Pool.DatabaseFrom`), which takes a few
+milliseconds where migrating took about a hundred; `newDSN` and
+`newDatabase` still give an empty one, for a test of what migrating or
+opening does. A test and its subtests hold one Postgres
 server, and no other test has it meanwhile: the pool starts a server
 when a test asks and none is free, up to one for every two processors
 and four at most (`pgtest.PoolLimit`), and hands it on when the test
