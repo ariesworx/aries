@@ -48,6 +48,9 @@ func TestFindSecrets(t *testing.T) {
 		{"gitlab deploy token", "gl" + "dt-" + fake(7, 24, base62), KindGitLabToken},
 		{"slack bot token", "xo" + "xb-" + "1234567890-" + fake(8, 24, base62), KindSlackToken},
 		{"slack webhook", "https://hooks." + "slack.com/services/T0FAKE/B0FAKE/" + fake(9, 24, base62), KindSlackToken},
+		{"discord webhook", "https://discord" + ".com/api/webhooks/123456789012345678/" + fake(50, 68, base62+"_-"), KindDiscordWebhook},
+		{"discord webhook, old host and version", "discord" + "app.com/api/v10/webhooks/123456789012345678/" + fake(51, 68, base62+"_-"), KindDiscordWebhook},
+		{"telegram bot token", "https://api.telegram" + ".org/bot123456789:" + fake(52, 35, base62+"_-") + "/getMe", KindTelegramToken},
 		{"stripe live key", "sk" + "_live_" + fake(10, 24, base62), KindStripeKey},
 		{"stripe test key", "sk" + "_test_" + fake(11, 24, base62), KindStripeKey},
 		{"stripe restricted key", "rk" + "_live_" + fake(12, 24, base62), KindStripeKey},
@@ -129,6 +132,8 @@ func TestFindNothing(t *testing.T) {
 		{"module path", "import github.com/ExampleOrg/Aries/internal/mcpserver/v2 here"},
 		{"ssh public key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + fake(22, 43, base64) + " alice@example.com"},
 		{"ssh rsa public key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ" + fake(23, 300, base64)},
+		{"discord webhook without a token", "https://discord.com/api/webhooks/123456789012345678 names a webhook"},
+		{"telegram api method", "https://api.telegram.org/bot123456789:short/getMe"},
 		{"aws key id prefix only", "AKIA is the prefix of an access key id"},
 		{"issue ids", "blocked by ar-a1b2c3d4 and ar-q4m7x2k9; see bd-a3f.2"},
 		{"stripe publishable key", "pk" + "_live_" + fake(21, 24, base62)},
@@ -212,6 +217,109 @@ func FuzzFind(f *testing.F) {
 		}
 		if fd.Offset < 0 || fd.Offset >= len(s) || fd.Kind == "" {
 			t.Fatalf("Find(%q) = %+v: offset outside the text or no kind", s, fd)
+		}
+	})
+}
+
+// FindExceptURLPaths is Find with one rule lifted: a long random token
+// that is a link's path segment (an artifact or shared-document id) is no
+// secret. Everything else is found as Find finds it.
+func TestFindExceptURLPaths(t *testing.T) {
+	t.Parallel()
+	id := fake(40, 40, base62)
+	tok := fake(53, 40, base62)
+	tests := []struct {
+		name string
+		text string
+		kind Kind // "" for nothing found
+	}{
+		{"artifact link", "see https://claude.ai/artifact/" + id + " for the plan", ""},
+		{"link in parentheses", "plan (https://docs.example.com/d/" + id + "/edit)", ""},
+		{"link on its own line", "body:\nhttps://example.com/shared/" + id + "\nnext line", ""},
+		{"two links", "https://example.com/a/" + id + " and https://example.com/b/" + fake(41, 40, base62), ""},
+		{"link with a fragment", "https://example.com/d/" + id + "#section-2", ""},
+		{"link with a harmless query", "https://example.com/d/" + id + "?tab=comments", ""},
+		{"token in the query", "https://example.com/d/" + id + "?key=" + fake(42, 40, base62), KindHighEntropy},
+		{"token named in the query", "https://example.com/d/" + id + "?token=" + "a1b2c3d4e5f6", KindAssignment},
+		{"token in the host", "https://" + fake(43, 40, base62) + ".example.com/d/1", KindHighEntropy},
+		{"token in the last host label", "https://example." + fake(49, 40, base62) + "/d/1", KindHighEntropy},
+		{"bare token", "set X to " + fake(44, 48, base62) + " and restart", KindHighEntropy},
+		{"bare token beside a link", "https://example.com/d/" + id + " then use " + fake(45, 48, base62), KindHighEntropy},
+		{"bare token after a link's query", "https://example.com/d?x=1 " + fake(46, 40, base62), KindHighEntropy},
+		{"token in the path of no link", "/artifact/" + id, KindHighEntropy},
+		// A token beside a link is no part of its path, whatever closes
+		// the link.
+		{"glued after a JSON string", `{"url":"https://a.example.com/b","value":"` + tok + `"}`, KindHighEntropy},
+		{"glued after a markdown link", "[x](https://a.example.com/b)" + tok, KindHighEntropy},
+		{"glued after an angle-bracketed link", "<https://a.example.com/b>" + tok, KindHighEntropy},
+		{"glued after a quoted link", `"https://a.example.com/b"` + tok, KindHighEntropy},
+		{"glued after a code-quoted link", "`https://a.example.com/b`" + tok, KindHighEntropy},
+		{"after a comma", "https://a.example.com/b," + tok, KindHighEntropy},
+		{"between pipes", "|https://a.example.com/b|" + tok + "|", KindHighEntropy},
+		{"after a no-break space", "https://a.example.com/b\u00a0" + tok, KindHighEntropy},
+		{"after an ideographic space", "https://a.example.com/b\u3000" + tok, KindHighEntropy},
+		// Only a web link's path is exempt.
+		{"under another scheme", "x://a/" + tok, KindHighEntropy},
+		{"under a scheme with no host", "a:///" + tok, KindHighEntropy},
+		{"under a file link", "file:///" + tok, KindHighEntropy},
+		{"under an ssh link", "ssh://git@a.example.com/" + tok, KindHighEntropy},
+		{"under a link with an empty host", "https:///" + tok, KindHighEntropy},
+		{"uppercase scheme", "HTTPS://a.example.com/artifact/" + id, ""},
+		{"host with an s and a k", "https://docs.skills.example.com/d/" + id, ""},
+		{"password in a link", "https://alice:" + "Tr0ub4dor-3" + "@example.com/d/" + id, KindURLPassword},
+		{"known token shape in a path", "https://example.com/d/gh" + "p_" + fake(47, 36, base62), KindGitHubToken},
+		{"slack webhook", "https://hooks." + "slack.com/services/T0FAKE/B0FAKE/" + fake(48, 24, base62), KindSlackToken},
+		{"assignment beside a link", "https://example.com/d/" + id + "\npassword=" + "hunter22", KindAssignment},
+		{"private key beside a link", "https://example.com/d/" + id + "\n-----BEGIN " + "PRIVATE KEY-----", KindPrivateKey},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, ok := FindExceptURLPaths(tc.text)
+			switch {
+			case tc.kind == "" && ok:
+				t.Errorf("FindExceptURLPaths(%s) = %+v, want nothing", tc.name, f)
+			case tc.kind != "" && (!ok || f.Kind != tc.kind):
+				t.Errorf("FindExceptURLPaths(%s) = %+v, %v; want kind %q", tc.name, f, ok, tc.kind)
+			}
+			if ok && (f.Offset < 0 || f.Offset >= len(tc.text)) {
+				t.Errorf("FindExceptURLPaths(%s).Offset = %d, outside the text's %d bytes", tc.name, f.Offset, len(tc.text))
+			}
+		})
+	}
+	// The plain Find is as strict as it was, so that every other text the
+	// server keeps is checked as before.
+	if f, ok := Find("https://claude.ai/artifact/" + id); !ok || f.Kind != KindHighEntropy {
+		t.Errorf("Find of a link with an opaque id = %+v, %v; want a long random token", f, ok)
+	}
+}
+
+// FindExceptURLPaths differs from Find in one rule alone. Whatever it
+// finds, Find finds too; and whatever it finds that is no long random
+// token is what Find finds, at the same place.
+func FuzzFindExceptURLPaths(f *testing.F) {
+	id := fake(60, 40, base62)
+	for _, s := range []string{
+		"", "https://example.com/d/" + id, "see https://example.com/d/" + id + "?k=" + id,
+		`{"url":"https://a/b","value":"` + id + `"}`, "<https://a/b>" + id, "https://a/b\u00a0" + id,
+		"x://a/" + id, "file:///" + id, "HTTP://a/" + id + "#" + id, "https://u:" + "pw1234567" + "@a/" + id,
+		"password=" + "hunter22" + " https://a/" + id, "https://hooks." + "slack.com/services/T0FAKE/B0FAKE/" + id,
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		x, found := FindExceptURLPaths(s)
+		if !found {
+			return
+		}
+		all, ok := Find(s)
+		if !ok {
+			t.Fatalf("FindExceptURLPaths(%q) = %+v, but Find finds nothing", s, x)
+		}
+		if x.Kind != KindHighEntropy && all != x {
+			t.Fatalf("FindExceptURLPaths(%q) = %+v, but Find = %+v", s, x, all)
+		}
+		if x.Offset < 0 || x.Offset >= len(s) {
+			t.Fatalf("FindExceptURLPaths(%q).Offset = %d, outside the text", s, x.Offset)
 		}
 	})
 }

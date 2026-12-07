@@ -82,8 +82,16 @@ var (
 	ErrProtocol = errors.New("websocket protocol error")
 )
 
-// protocolError is ErrProtocol with what broke it.
-func protocolError(why string) error { return fmt.Errorf("%w: %s", ErrProtocol, why) }
+// protocolError is ErrProtocol with what broke it. It is made without
+// fmt because errInvalidText is made as ariesd starts, and fmt allocates
+// by what its pool holds, which varies by run (cmd/ariesd's
+// TestInitAllocations).
+func protocolError(why string) error { return &protoError{why: why} }
+
+type protoError struct{ why string }
+
+func (e *protoError) Error() string { return ErrProtocol.Error() + ": " + e.why }
+func (e *protoError) Unwrap() error { return ErrProtocol }
 
 // Conn is one WebSocket connection. Read is for one goroutine; Write,
 // Ping and Close may be called from any, and at once.

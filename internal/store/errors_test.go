@@ -153,3 +153,24 @@ func TestServerVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestWrapError holds the store's package-level errors made with
+// wrapError to what fmt.Errorf says and wraps.
+func TestWrapError(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		got  error
+		want error
+		base error
+	}{
+		{ErrNothingReady, fmt.Errorf("nothing is ready to start: %w", ErrNotFound), ErrNotFound},
+		{ErrReadOnly, fmt.Errorf("%w: the store was opened to read only", ErrInvalid), ErrInvalid},
+		{ErrStatusInProgress, fmt.Errorf("%w: status in_progress is set only by start, which claims the issue", ErrInvalid), ErrInvalid},
+		{errKeyForm, fmt.Errorf("%w: the key must be one public key in authorized_keys form: TYPE BASE64 [COMMENT], with no options", ErrInvalid), ErrInvalid},
+		{wrapError("a ", ErrConflict, " b"), fmt.Errorf("a %w b", ErrConflict), ErrConflict},
+	} {
+		if tc.got.Error() != tc.want.Error() || !errors.Is(tc.got, tc.base) || errors.Unwrap(tc.got) != tc.base {
+			t.Errorf("%q wraps %v; want %q, wrapping %q", tc.got, errors.Unwrap(tc.got), tc.want, tc.base)
+		}
+	}
+}
