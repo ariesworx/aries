@@ -21,6 +21,10 @@ func TestDatabaseSecretFilesRefuseLooseModes(t *testing.T) {
 		t.Skip("file modes are not checked on Windows")
 	}
 	const base = "postgres://aries@db.example.com/aries"
+	// The refusal names the file's path, which is under a random
+	// temporary directory, so the password must be a string no path can
+	// hold: a short one such as "pw" turns up in a path now and then.
+	const password = "pw-not-in-any-path-7c1e" //nolint:gosec // an invented password the test greps for
 	for _, tc := range []struct {
 		name string
 		// file is the secret file's path under the test's directory;
@@ -46,7 +50,7 @@ func TestDatabaseSecretFilesRefuseLooseModes(t *testing.T) {
 					if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.WriteFile(p, []byte("*:*:*:*:pw\n"), 0o600); err != nil {
+					if err := os.WriteFile(p, []byte("*:*:*:*:"+password+"\n"), 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -62,7 +66,7 @@ func TestDatabaseSecretFilesRefuseLooseModes(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "chmod 600 "+secret) {
 					t.Errorf("ResolveSettings with %s of mode %04o = %v, want a refusal naming chmod 600 %s", tc.name, mode, err, secret)
 				}
-				if err != nil && strings.Contains(err.Error(), "pw") {
+				if err != nil && strings.Contains(err.Error(), password) {
 					t.Errorf("the refusal quotes the file: %v", err)
 				}
 				// At 0600 the same settings resolve.
