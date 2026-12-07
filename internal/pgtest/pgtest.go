@@ -54,6 +54,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -104,6 +105,9 @@ type Server struct {
 	// stopped is set once Stop has seen this launch's server exit.
 	stopped bool
 	n       atomic.Int64 // databases made, for unique names
+
+	tmu   sync.Mutex           // guards built, and is held while a template builds
+	built map[string]*Template // the templates built on the server, by name
 }
 
 // lookPostgres finds the directory holding postgres and initdb, from
@@ -400,9 +404,10 @@ func plainName(name string) bool {
 	return name != "" && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789_") == ""
 }
 
-// dropAll drops every database on the server but Postgres's own, and
-// every role but the superuser and User. Only a [Pool] calls it, on a
-// server no test holds.
+// dropAll drops every database on the server but Postgres's own and the
+// templates ([Template]), which are kept for the next test, and every
+// role but the superuser and User. Only a [Pool] calls it, on a server
+// no test holds.
 func (s *Server) dropAll() error {
 	db, err := sql.Open("pgx", s.RootDSN(superuser))
 	if err != nil {

@@ -20,7 +20,7 @@ func TestHelpGroups(t *testing.T) {
 	seen := map[string]string{}
 	for _, g := range helpGroups {
 		for _, l := range g.commands {
-			if lookup(l.name) == nil || aliases[l.name] != "" {
+			if lookup(l.name) == nil || alias(l.name) != "" {
 				t.Errorf("heading %s lists %q, which is no command", g.title, l.name)
 			}
 			if was, ok := seen[l.name]; ok {
@@ -30,7 +30,7 @@ func TestHelpGroups(t *testing.T) {
 		}
 	}
 	for _, l := range hookCommands {
-		if lookup(l.name) == nil || aliases[l.name] != "" {
+		if lookup(l.name) == nil || alias(l.name) != "" {
 			t.Errorf("aries help hooks lists %q, which is no command", l.name)
 		}
 		if was, ok := seen[l.name]; ok && l.name != "guard" {

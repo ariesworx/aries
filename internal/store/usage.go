@@ -30,12 +30,6 @@ const (
 	GranularitySession Granularity = "session"
 )
 
-// OpUsageAdd records one AddUsage call that stored rows. Its after state
-// counts what was added and what was already there, and gives the
-// earliest and latest record times; the rows themselves are in
-// token_usage, so the log does not grow by a row per API request.
-const OpUsageAdd Op = "usage.add"
-
 // UsageTarget is the target of usage.add events. It cannot be an issue
 // ID, which always has a hyphen; the actor names whose records they were.
 const UsageTarget = "usage"

@@ -60,24 +60,6 @@ const (
 	GateWaived GateOutcome = "waived"
 )
 
-// The gate events and inbox kinds.
-const (
-	OpGateAdd   Op = "gate.add"
-	OpGatePass  Op = "gate.pass"
-	OpGateWaive Op = "gate.waive"
-	OpGateRearm Op = "gate.rearm"
-	OpGateFail  Op = "gate.fail"
-
-	// InboxGatePending tells a gate's approvers it waits for them.
-	InboxGatePending InboxKind = "gate.pending"
-	// InboxGatePassed tells the assignees of what a gate held that it
-	// passed or was waived.
-	InboxGatePassed InboxKind = "gate.passed"
-	// InboxGateFailed tells the holder of a ci gate's subject, or its
-	// assignee, that a check failed, with the evidence.
-	InboxGateFailed InboxKind = "gate.failed"
-)
-
 // Gate is a gate as read back: its issue's id, title, creator and time,
 // and its own fields. Holds are the issues that depend on it directly,
 // at most maxGateHolds. A ci gate's Approvers are the principals that

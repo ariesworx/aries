@@ -14,11 +14,6 @@ import (
 // daemon calls AnnounceSignIn on each such project's store once the
 // grant has committed.
 
-// InboxSignIn tells a principal it signed in: whoever holds the token
-// works as the principal until the sign-in ends, so a sign-in the person
-// did not make is theirs to end. It is addressed to every session.
-const InboxSignIn InboxKind = "signin.granted"
-
 // announcer is who a sign-in's announcement is from.
 var announcer = Actor{Principal: ReaperActor.Principal, Session: "signin", Machine: "server"}
 

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"errors"
+	"io"
 	"os"
 	"sync"
 	"testing"
@@ -45,6 +47,44 @@ func newDSN(t testing.TB) string {
 	t.Helper()
 	pgOf(t)
 	dsn, err := pgs.Database(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dsn
+}
+
+// Templates of the databases newStore and newControl open: a project's
+// schema, or the control store's, migrated in the default schema, which
+// is all opening one writes (pgtest.Template). A test of migrating, or
+// of what opening an empty database does, takes newDSN's instead.
+var (
+	projectTemplate = &pgtest.Template{Name: "store_project", Build: func(ctx context.Context, dsn string) error {
+		return migrateTemplate(ctx, dsn, func(db *DB) (io.Closer, error) { return db.Open(ctx, DefaultSchema, Options{}) })
+	}}
+	controlTemplate = &pgtest.Template{Name: "store_control", Build: func(ctx context.Context, dsn string) error {
+		return migrateTemplate(ctx, dsn, func(db *DB) (io.Closer, error) { return db.OpenControl(ctx, DefaultSchema, ControlOptions{}) })
+	}}
+)
+
+// migrateTemplate opens a store on dsn with open, which migrates it, and
+// closes the store and its DB.
+func migrateTemplate(ctx context.Context, dsn string, open func(*DB) (io.Closer, error)) error {
+	db, err := OpenDB(ctx, dsn, DBOptions{})
+	if err != nil {
+		return err
+	}
+	s, err := open(db)
+	if err != nil {
+		return errors.Join(err, db.Close())
+	}
+	return errors.Join(s.Close(), db.Close())
+}
+
+// newDSNFrom is newDSN for a database copied from tpl.
+func newDSNFrom(t testing.TB, tpl *pgtest.Template) string {
+	t.Helper()
+	pgOf(t)
+	dsn, err := pgs.DatabaseFrom(t, tpl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +152,7 @@ func openStore(t testing.TB, dsn string, opts Options) *Store {
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	return openStore(t, newDSN(t), Options{})
+	return openStore(t, newDSNFrom(t, projectTemplate), Options{})
 }
 
 var (

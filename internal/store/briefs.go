@@ -19,11 +19,6 @@ import (
 // memory `briefs` fixed it, with its fields, its hash and the claim it is
 // joined to in briefs.
 
-// OpBriefBind records a brief joined to the claim a start took. Its
-// after state names the comment, the claim's principal, session and
-// epoch.
-const OpBriefBind Op = "brief.bind"
-
 // The states of a brief.
 const (
 	// BriefPending waits for the next start that takes a new claim.

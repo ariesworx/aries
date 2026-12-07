@@ -113,7 +113,7 @@ func newMultiTel(t *testing.T, lim Limits, ck *clock, tel *telemetry.Telemetry, 
 // the server's config before the server is made.
 func newMultiWith(t *testing.T, lim Limits, ck *clock, tel *telemetry.Telemetry, edit func(*Config), admins ...string) *multi {
 	t.Helper()
-	dsn := newDatabase(t)
+	dsn := newDatabaseFrom(t, controlTemplate)
 	var now func() time.Time
 	if ck != nil {
 		now = ck.now

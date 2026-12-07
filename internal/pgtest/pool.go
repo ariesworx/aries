@@ -95,11 +95,17 @@ func (p *Pool) Server(t testing.TB) (*Server, error) {
 // close what the test opened on it; a drop that fails fails t.
 func (p *Pool) Database(t testing.TB) (string, error) {
 	t.Helper()
+	return p.database(t, (*Server).NewDatabase)
+}
+
+// database is Database with the server's database made by create.
+func (p *Pool) database(t testing.TB, create func(*Server, context.Context) (string, error)) (string, error) {
+	t.Helper()
 	s, err := p.Server(t)
 	if err != nil {
 		return "", err
 	}
-	dsn, err := s.NewDatabase(t.Context())
+	dsn, err := create(s, t.Context())
 	if err != nil {
 		return "", err
 	}
@@ -178,7 +184,8 @@ func (p *Pool) take(holder string) (*Server, error) {
 // release gives up one of holder's takes, and the server with the last.
 // The server goes to the next holder with no database on it: what the
 // holder left, such as a database the daemon under test made for a new
-// project, is dropped first, and a failure to drop it is the error.
+// project, is dropped first, and a failure to drop it is the error. The
+// server's templates are kept ([Template]).
 func (p *Pool) release(holder string) error {
 	p.mu.Lock()
 	h := p.held[holder]
