@@ -253,6 +253,39 @@ its test in `scripts/`, start from this one.
 | 9 | the guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop for that need |
 | 10 | git identity: nothing seen when the harness sets it; Unverified commits when the committer is overridden | `git` | person | restart |
 
+### 3.6 As built
+
+**As built (7 December 2026, ar-3nzpitph).** `aries doctor` is in
+`internal/doctor`, wired in `internal/cli/doctor.go`, as §3 says, but
+for these:
+
+- `access` dials the server itself and asks `who` for the time over
+  SSH, rather than through the connection every command opens, which
+  first sends what waits in the outbox: `doctor` writes nothing.
+- `guard` counts the `gh api 'repos/{owner}/{repo}/…'` form the guard
+  lets past a `gh api` deny, which it checks as the `gh pr` or `gh run`
+  command it stands for. So a policy that denies only `gh api`, as this
+  repository's does, leaves each need an allowed way, even in a cloud
+  session; the warning of §3.3 appears only when the policy also denies
+  that form. The needs are checked with `example/example` as the
+  repository, whatever `origin` names, so a permissions rule naming
+  one repository is not matched.
+- Fixes say "start sessions in DIR" where §3 names `setup --global
+  --dir`, which slice 4 adds.
+- `credential`, finding nothing, names up to three private key files in
+  `~/.ssh` that nothing names, by path alone (a key a wrapper names
+  only once it runs), and offers `aries login` only where the server
+  has a login provider.
+- `gh`: in a Claude Code cloud session a failing `gh auth status` is a
+  `note`, since the session reaches GitHub through its proxy without
+  `gh`'s own sign-in.
+- `--step` with an agent step runs that step alone, with `usable`
+  false; `--setup`'s result line says that `aries` reaches its server,
+  and `usable` is false.
+- Not yet read: Claude Desktop's entry and the other harnesses' hooks
+  are checked without tests of their own, Codex's TOML entry for `-C`,
+  and permissions' `allow` rules.
+
 ## 4. `prime`, the SessionStart hook and the fallback
 
 The hook already never fails, prints one document in the harness's
