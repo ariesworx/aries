@@ -16,6 +16,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // memStore is a credential store in memory.
@@ -278,7 +279,7 @@ func TestDispatchSlot(t *testing.T) {
 	}
 	e := newDispatchEnv(t)
 	e.aries = filepath.Join(t.TempDir(), "aries")
-	if err := os.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil { //nolint:gosec // a script the test runs
+	if err := exectest.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	record := filepath.Join(t.TempDir(), "record")
@@ -358,7 +359,7 @@ func TestDispatchDryRun(t *testing.T) {
 	writeFile(t, filepath.Join(e.dir, ".aries", "guard.yaml"), string(pol))
 	bin := t.TempDir()
 	e.aries = filepath.Join(bin, "aries")
-	if err := os.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil { //nolint:gosec // a script the test runs
+	if err := exectest.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	record := filepath.Join(t.TempDir(), "record")

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // installPostgresScript is the script beside this test.
@@ -102,7 +104,7 @@ func newPostgresCheckout(t *testing.T, sums, unameS string) postgresCheckout {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(body), 0o700); err != nil { //nolint:gosec // executable fixtures in a test directory
+		if err := exectest.WriteFile(path, []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +211,7 @@ func TestInstallPostgresScript(t *testing.T) {
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(dir, "postgres"), []byte(body), 0o700); err != nil { //nolint:gosec // an executable fixture
+				if err := exectest.WriteFile(filepath.Join(dir, "postgres"), []byte(body), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
