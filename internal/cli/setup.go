@@ -139,6 +139,9 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 				return err
 			}
 		}
+		if !mode.remove {
+			r.guardPolicyFinding(root)
+		}
 	}
 	again := "aries setup " + names[0]
 	if *all {
@@ -381,6 +384,20 @@ func guardDeny(root string) ([]string, error) {
 		return nil, proto.Errf(proto.CodeInvalid, "correct it, and check it with aries guard --check", guard.File+": "+err.Error())
 	}
 	return guard.Coarse(p), nil
+}
+
+// guardPolicyFinding says, on stderr, that the repository at root has no
+// guard policy file: the guard then runs on its built-in denies alone and
+// decides nothing of a command it cannot read (docs/design/guard.md §14).
+// It is a finding and not a failure, in --check too, so a CI that checks
+// setup keeps passing; setup does not write the file, since a policy is
+// the maintainer's to write and review. A file that cannot be read was
+// refused already, by guardDeny.
+func (r *runner) guardPolicyFinding(root string) {
+	state, _ := agentsetup.GuardPolicyState(root)
+	if msg, fix, ok := state.Finding(); ok {
+		_, _ = fmt.Fprintf(r.env.Stderr, "aries: warning: %s\nfix: %s\n", esc(msg), esc(fix))
+	}
 }
 
 // guardRuns refuses to write a guard hook whose aries cannot run it,
