@@ -12,6 +12,7 @@ import (
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // fileStore keeps each secret as a file of its own, SERVICE.NAME, 0600,
@@ -43,7 +44,7 @@ func (f *fileStore) path(name string) string { return filepath.Join(f.dir, f.ser
 // refuse is a file or directory that is not the user's alone.
 func (f *fileStore) refuse(path, why, fix string) error {
 	return proto.Errf(proto.CodeUnavailable, fix,
-		"aries reads a credential only from a file that is yours alone: "+path+" "+why)
+		"aries reads a credential only from a file that is yours alone: "+safetext.From(path).Quote()+" "+why)
 }
 
 // private refuses the data directory and its credentials directory where
@@ -55,14 +56,14 @@ func (f *fileStore) private() error {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			return f.refuse(dir, "cannot be read: "+errors.Unwrap(err).Error(), "check that you can read it")
+			return f.refuse(dir, "cannot be read: "+safetext.From(errors.Unwrap(err).Error()).Quote(), "check that you can read it")
 		case !st.IsDir():
 			return f.refuse(dir, "is not a directory", "remove it, or set "+offline.EnvDataDir+" to a directory of your own")
 		case !f.owned(st):
 			return f.refuse(dir, "belongs to another user", "set "+offline.EnvDataDir+" to a directory of your own")
 		case st.Mode().Perm()&0o077 != 0:
 			return f.refuse(dir, fmt.Sprintf("can be read or written by other users (mode %04o)", st.Mode().Perm()),
-				fmt.Sprintf("if it is yours, `chmod 700 %s`", dir))
+				"if it is yours, `"+safetext.From(dir).Command("chmod 700 %s")+"`")
 		}
 	}
 	return nil
@@ -78,7 +79,7 @@ func (f *fileStore) check(path string, st fs.FileInfo) error {
 		return f.refuse(path, "belongs to another user", "remove it, and keep the secret again")
 	case st.Mode().Perm() != 0o600:
 		return f.refuse(path, fmt.Sprintf("has mode %04o, not 0600", st.Mode().Perm()),
-			fmt.Sprintf("if it is yours and no one else has read it, `chmod 600 %s`; otherwise revoke the secret at its provider", path))
+			"if it is yours and no one else has read it, `"+safetext.From(path).Command("chmod 600 %s")+"`; otherwise revoke the secret at its provider")
 	}
 	return nil
 }
@@ -130,7 +131,7 @@ func (f *fileStore) Get(_ context.Context, name string) (string, bool, error) {
 	}
 	if checkSecret(string(b)) != nil {
 		return "", false, proto.Errf(proto.CodeInvalid, "remove it, and keep the secret again",
-			path+" holds something other than a secret aries kept")
+			safetext.From(path).Quote()+" holds something other than a secret aries kept")
 	}
 	return string(b), true, nil
 }
