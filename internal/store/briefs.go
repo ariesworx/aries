@@ -170,13 +170,14 @@ func (f BriefFields) secrets(id IssueID, text string) error {
 // start that takes a new claim, replacing a brief that waits already.
 // f may name no session, for a session whose id its starter cannot know
 // before it starts: such a brief waits for the next start, whichever
-// session takes it. With an idempotency key, a repeat returns the first
+// session takes it, and is never joined to a live claim. With an idempotency key, a repeat returns the first
 // brief and writes nothing. RecordBrief refuses, with ErrInvalid:
 // missing or malformed fields; a text that is empty, unsafe or over
 // Limits.BriefBytes; and, with a [*BriefError], what looks like a
 // secret, a brief from the session that holds the claim, one naming a
 // claim that has one, and one naming no session while another session
-// holds the issue. A missing issue is ErrNotFound. Effort defaults to
+// holds the issue (BriefClaimHasOne when that claim has its brief,
+// BriefHeld otherwise). A missing issue is ErrNotFound. Effort defaults to
 // "default".
 func (s *Store) RecordBrief(ctx context.Context, actor Actor, id IssueID, f BriefFields, text, idem string) (Brief, error) {
 	if err := id.Validate(); err != nil {
@@ -221,6 +222,15 @@ func (s *Store) RecordBrief(ctx context.Context, actor Actor, id IssueID, f Brie
 			return &BriefError{Issue: id, Reason: BriefOwnClaim, Session: c.Holder.Session}
 		}
 		if live && f.Session == "" {
+			// Never joined to a claim its session did not ask a brief for;
+			// and once that claim has one, naming its session is no way out.
+			has, err := claimHasBrief(ctx, w.tx, id, c.Epoch)
+			if err != nil {
+				return err
+			}
+			if has {
+				return &BriefError{Issue: id, Reason: BriefClaimHasOne, Session: c.Holder.Session}
+			}
 			return &BriefError{Issue: id, Reason: BriefHeld, Session: c.Holder.Session}
 		}
 		join := live && f.Session != "" && c.Holder.Session == f.Session
@@ -325,8 +335,10 @@ func bindBrief(ctx context.Context, w *wtx, id IssueID, comment string, holder A
 
 // joinPending joins the brief waiting on issue id, if there is one, to
 // the new claim holder took at epoch: start calls it in its write when it
-// takes a new claim. A brief its holder's own session recorded is left
-// waiting, since a session never briefs itself.
+// takes a new claim, but not when a session takes again its own claim
+// whose lease ran out. A brief its holder's own session recorded is left
+// waiting, since a session never briefs itself. Whichever other session
+// starts the issue first takes the brief, whatever session it names.
 func joinPending(ctx context.Context, w *wtx, id IssueID, holder Actor, epoch int64) error {
 	var comment string
 	err := w.tx.QueryRowContext(ctx, `SELECT b.comment_id FROM briefs b JOIN comments c ON c.id = b.comment_id

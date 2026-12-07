@@ -167,8 +167,11 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 		if claim, err = takeClaim(ctx, w, c, lease); err != nil {
 			return err
 		}
-		if claim.Epoch != c.Epoch {
+		if claim.Epoch != c.Epoch && !c.Holder.same(w.actor) {
 			// A new claim: the brief its session was started with joins it.
+			// A session taking again its own claim, whose lease ran out
+			// before the reaper ended it, resumes its work and takes no
+			// brief that waits for a fresh session.
 			if err := joinPending(ctx, w, target, w.actor, claim.Epoch); err != nil {
 				return err
 			}

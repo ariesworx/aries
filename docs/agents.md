@@ -838,10 +838,17 @@ renders the brief, records it on the issue and prints the text to send.
 Record it before the session starts the issue: the session's `start`
 joins it to the claim it takes. A starter that cannot know the
 session's id before it exists, as with a cloud or Desktop session,
-leaves out `--session`: the record names none, and the first session to
-start the issue takes it. While another session holds the issue, such a
-brief is refused, naming that session: give it with `--session` to
-brief that claim. Recorded are the brief verbatim, the
+leaves out `--session` (a headless brief always names one): the record
+names none, and the first session to start the issue takes it. That is
+whichever session starts it first, an agent picking from `ready`
+included, whatever session a brief names, so start the worker right
+after recording, and check with `aries show` that the brief's claim is
+the worker's. A session that starts again its own claim whose lease
+ran out resumes and takes no brief, and the recorder's own session
+never takes its brief. While another session holds the issue, a brief
+naming no session is refused, naming that session: give it with
+`--session` to brief that claim, or record once the claim ends, which
+is the only way once that claim has its brief. Recorded are the brief verbatim, the
 harness, model and effort it runs on, the session as the starter names
 it, the template it was rendered from and its SHA-256; who recorded it,
 from the key, and from which session; and the claim's principal,

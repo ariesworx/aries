@@ -64,6 +64,9 @@ func TestRouteBriefRefusals(t *testing.T) {
 	ok := proto.BriefArgs{ID: is.ID, Harness: "claude-code", Model: "claude-opus-5-5", Template: "brief@3", Text: "brief"}
 	with := func(f func(*proto.BriefArgs)) proto.BriefArgs { a := ok; f(&a); return a }
 	coord := store.Actor{Principal: "alice", Session: "s-coord", Machine: "laptop-a"}
+	briefed := mustCall[proto.CreateResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "briefed"})
+	mustCall[proto.StartResult](t, s, alice, proto.OpStart, proto.StartArgs{ID: briefed.ID})
+	mustCall[proto.BriefResult](t, s, coord, proto.OpBrief, with(func(a *proto.BriefArgs) { a.ID, a.Session = briefed.ID, alice.Session }))
 	for _, tc := range []struct {
 		name     string
 		actor    store.Actor
@@ -75,6 +78,8 @@ func TestRouteBriefRefusals(t *testing.T) {
 		{"its own claim", alice, with(func(a *proto.BriefArgs) { a.ID = held.ID }), "never briefs itself", "from its own session"},
 		{"held, naming no session", coord, with(func(a *proto.BriefArgs) { a.ID = held.ID }), "names no session",
 			"--session " + alice.Session},
+		{"held and briefed, naming no session", coord, with(func(a *proto.BriefArgs) { a.ID = briefed.ID }), "has its brief already",
+			"once this claim ends"},
 		{"a bad effort", coord, with(func(a *proto.BriefArgs) { a.Effort = "huge" }), "effort must be one of", "aries dispatch brief -h"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

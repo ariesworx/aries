@@ -91,11 +91,11 @@ func TestDispatchBrief(t *testing.T) {
 	if e := alice.refused(proto.CodeInvalid, "dispatch", "brief", id, "--record", "--model", "m", "--session", "s-worker"); !strings.Contains(e.Message, "never briefs itself") {
 		t.Errorf("a brief from the claim's session: %+v", e)
 	}
-	// While the worker holds it, a brief naming no session is refused,
-	// naming the session to give.
+	// While the worker holds it, a brief naming no session is refused:
+	// its claim has its brief, so the fix is to wait for the claim's end.
 	alice.env["ARIES_SESSION"] = "s-coordinator"
-	if e := alice.refused(proto.CodeInvalid, "dispatch", "brief", id, "--record", "--model", "m"); !strings.Contains(e.Message, "names no session") ||
-		!strings.Contains(e.Fix, "--session s-worker") {
+	if e := alice.refused(proto.CodeInvalid, "dispatch", "brief", id, "--record", "--model", "m"); !strings.Contains(e.Message, "session s-worker") ||
+		!strings.Contains(e.Message, "has its brief already") || !strings.Contains(e.Fix, "once this claim ends") {
 		t.Errorf("a brief naming no session on a held issue: %+v", e)
 	}
 }

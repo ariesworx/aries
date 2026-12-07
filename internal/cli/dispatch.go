@@ -593,6 +593,8 @@ func dispatchBrief(ctx context.Context, r *runner, args []string) error {
 		return usagef(dispatchUsage, "--note is for a Desktop brief; a headless brief has no hand-written section")
 	case *record && *model == "":
 		return usagef(dispatchUsage, "--record needs --model, which its first line names")
+	case *record && *harness == brief.Headless && *session == "":
+		return usagef(dispatchUsage, "--record of a headless brief needs --session: the brief names the session its run claims under")
 	case *given != "" && !*record:
 		return usagef(dispatchUsage, "--text is the brief to record: give --record too")
 	case *template != "" && *given == "":

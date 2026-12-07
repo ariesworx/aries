@@ -110,6 +110,7 @@ func TestDispatchUsage(t *testing.T) {
 		{"dispatch", "brief"}, {"dispatch", "brief", "ar-1", "ar-2"}, {"dispatch", "brief", "ar-1", "--harness", "codex"},
 		{"dispatch", "brief", "ar-1", "--harness", "claude-code", "--note", "x"}, {"dispatch", "brief", "ar-1", "--record"},
 		{"dispatch", "brief", "ar-1", "--record", "--session", "s"},
+		{"dispatch", "brief", "ar-1", "--harness", "claude-code", "--record", "--model", "m"},
 	} {
 		// With --json the refusal is the one document on stdout.
 		if code, out, errb := e.run(t, args...); code != ExitUsage || !strings.Contains(out+errb, "usage: aries dispatch") {
