@@ -23,6 +23,8 @@ type IssueView struct {
 	// Brief is the issue's latest brief that was not replaced, or nil
 	// (design §22.3).
 	Brief *Brief
+	// Lapse is as [Store.LastLapse], and nil on a closed issue.
+	Lapse *Lapse
 }
 
 // ShowIssue reads an issue and what is shown beside it, all from one
@@ -68,6 +70,11 @@ func (s *Store) ShowIssue(ctx context.Context, actor Actor, id IssueID, n int) (
 	}
 	if v.Brief, err = latestBrief(ctx, q, id); err != nil {
 		return IssueView{}, err
+	}
+	if v.Issue.Status != StatusClosed {
+		if v.Lapse, err = lastLapse(ctx, q, id); err != nil {
+			return IssueView{}, err
+		}
 	}
 	return v, nil
 }

@@ -753,7 +753,10 @@ refused.
 
 **A late finish.** While the server is away `aries mcp` cannot renew the
 agent's leases, so a claim lapses 15 minutes after the last renewal and
-the issue may be taken by another session. A queued `finish` or
+the issue may be taken by another session, whose `start` result then
+has a `lapse` line: who held the claim, until when, the likely branch,
+`git log --all --grep "Aries: ID"` and the files the issue's commits touched,
+until a handoff follows ([Claims and leases](concepts.md#claims-and-leases)). A queued `finish` or
 `handoff` that arrives after that still applies if nobody took the
 issue meanwhile, and the issue's history says the lease had lapsed. If
 somebody did, or the issue was closed, it is kept as a comment on the
