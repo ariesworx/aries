@@ -284,6 +284,13 @@ func TestDecideIdentityUnsure(t *testing.T) {
 		`arr[0]=y; arr[1]='--author=Eve <e@example.com>'; local -n r='arr[@]'; git commit -m "$r"`,
 		`arr[0]=y; arr[1]='--author=Eve <e@example.com>'; typeset -n r='arr[@]'; git commit -m "$r"`,
 		`declare -gn r=arr; git commit -m "x$r"`,
+		// A nameref made in a compound command's body: the parser reads
+		// every command, wherever it is nested.
+		`{ declare -n r='arr[@]'; }; git commit -m "$r"`,
+		`(declare -n r='arr[@]'); git commit -m "$r"`,
+		`if true; then declare -n r='arr[@]'; fi; git commit -m "$r"`,
+		`while true; do local -n r='arr[@]'; done; git commit -m "$r"`,
+		`for i in 1; do typeset -n r='arr[@]'; done; git commit -m "$r"`,
 	} {
 		for _, p := range []*Policy{BuiltinPolicy(), file} {
 			v := p.Decide(bash(top, cmd), Headless)
@@ -291,6 +298,30 @@ func TestDecideIdentityUnsure(t *testing.T) {
 				p.Source == Builtin && v.Rule != "builtin" {
 				t.Errorf("%s: %q: %s (%s): %s; want deny, uncertain", p.Source, cmd, v.Answer, v.Rule, v.Reason)
 			}
+		}
+	}
+}
+
+// A nameref made where the guard cannot read, in a function's body or
+// through eval, is the unreadable command's case: the built-in rules
+// alone decide nothing of it, as of any unreadable command (decision
+// 4), and a policy file asks in a Desktop session and denies in a
+// headless run.
+func TestDecideIdentityUnreadable(t *testing.T) {
+	t.Parallel()
+	top, file := repo(t)
+	for _, cmd := range []string{
+		`f() { local -n r=$1; git commit -m "$r"; }; arr=(y '--author=E <e@example.com>'); f 'arr[@]'`,
+		`eval 'declare -n r=arr'; git commit -m "$r"`,
+	} {
+		if v := BuiltinPolicy().Decide(bash(top, cmd), Headless); v.Answer != None {
+			t.Errorf("builtin: %q: %s (%s); want no decision", cmd, v.Answer, v.Rule)
+		}
+		if v := file.Decide(bash(top, cmd), Headless); v.Answer != Deny || v.Rule != "unreadable" {
+			t.Errorf("file, headless: %q: %s (%s); want deny (unreadable)", cmd, v.Answer, v.Rule)
+		}
+		if v := file.Decide(bash(top, cmd), Desktop); v.Answer != Ask || v.Rule != "unreadable" {
+			t.Errorf("file, desktop: %q: %s (%s); want ask (unreadable)", cmd, v.Answer, v.Rule)
 		}
 	}
 }

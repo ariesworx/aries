@@ -1100,7 +1100,13 @@ identity is the session's: …"):
   every parameter expanded in double quotes splits, wherever it stands
   in the script; elsewhere `git commit -m "$MSG"` is one word, and
   allowed. A command substitution in double quotes is one word in
-  either.
+  either. A nameref made inside `{ }`, `( )`, or an `if`, `while` or
+  `for` body counts too: the parser reads every command, wherever it is
+  nested. One made where the parser does not read, in a function's
+  body (`f() { local -n r=$1; git commit -m "$r"; }`) or through
+  `eval`, is the case of any command the guard cannot read (§5 and G1's
+  As built): the built-in rules alone decide nothing of it, and a
+  policy file asks in a Desktop session and denies in a headless run.
 - **How `flags:` reads an argument** (`option`), for every rule with
   flags, a file's and the built-in push rules alike: a long flag
   matches as written, as `--flag=value`, and by any abbreviation of one
@@ -1135,7 +1141,11 @@ identity is the session's: …"):
   copy from the starting file's deny 5 and now come with the built-in
   ones, so this repository's `.claude/settings.json` gains only the
   others, by `aries setup claude-code --write`.
-- **Beyond its reach:** a configuration file written some other way (the
+- **Beyond its reach:** with the built-in rules alone, any command the
+  guard cannot read, a function's body or `eval` (`eval 'declare -n
+  r=arr'; git commit -m "$r"`, `eval 'git commit --author=…'`): they
+  decide nothing of it, and only a policy file's unreadable answer
+  holds; a configuration file written some other way (the
   Edit tool, a redirection into `.git/config` or `~/.gitconfig`) or read
   from somewhere else through a variable the guard leaves alone (`HOME`,
   `XDG_CONFIG_HOME`, `GIT_DIR`); `EMAIL`, which git takes as the
