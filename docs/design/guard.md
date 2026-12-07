@@ -1290,10 +1290,13 @@ the programs it does not list (below).
   matches. A change outside the repository (`cp x /tmp/y`) leaves the
   command undecided. Of these programs the starting file allows `sed
   -n` alone, and of what it allowed only a `sed -n` script that may
-  write or run a command (above) changes, to unreadable. `sed -n -I.bak
-  s/a/b/ x.go` stays allowed there, a write in the repository: its
-  deny 7 names `-i` and `--in-place` and not BSD's `-I`, which is the
-  maintainer's to add.
+  write or run a command (above) changes, to unreadable. Its deny 7
+  names BSD's `-I` beside `-i` and `--in-place` (the maintainer's
+  decision), so `sed -n -I.bak s/a/b/ x.go` is denied there as `sed -n
+  -i.bak` is, the attached suffix read as `option` reads a cluster; its
+  coarse copy gains `Bash(sed -I*)` and `Bash(sed * -I*)`, which
+  `TestGuardSettingsInStep` holds this repository's
+  `.claude/settings.json` to.
 - **Beyond its reach**: other programs that change files (`git
   checkout`, `git rm`, `git mv`, `rsync`, `tar -x`, `unzip`, `patch`,
   `curl -o`, `wget -O`, `gofmt -w`, `perl -i`, `go run`, an
