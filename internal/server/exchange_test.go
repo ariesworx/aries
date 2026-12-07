@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -330,6 +331,72 @@ func TestWorkloadExchangeRefusals(t *testing.T) {
 	}
 	if ans := w.post(t, j, exchangeForm(w.token(j, map[string]any{"jti": "a third"})), proof); ans.Status != http.StatusBadRequest || ans.Error != "invalid_dpop_proof" {
 		t.Errorf("the same proof again = %+v, want refused", ans)
+	}
+}
+
+// TestWorkloadLandedRule: the trust rule docs/ci.md gives the job that
+// reports landed on every push to the default branch pins the
+// repository, the branch, the push event and the workflow file, and
+// admits that job alone: the same workflow run for a pull request, by
+// hand or on another branch, and another workflow on the default
+// branch, are refused, with no sign-in.
+func TestWorkloadLandedRule(t *testing.T) {
+	t.Parallel()
+	w := newWorkloadWorld(t, Limits{}, nil)
+	if _, _, err := w.ctl.RemoveTrustRule(t.Context(), dana, "ci-example-main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.ctl.AddNewPrincipal(t.Context(), dana, store.NewPrincipal{Name: "ci-landed", Kind: store.KindService, Owner: "alice", Project: projA}); err != nil {
+		t.Fatal(err)
+	}
+	const workflow = "example/app/.github/workflows/aries-landed.yml"
+	if _, err := w.ctl.AddTrustRule(t.Context(), dana, store.TrustRule{Name: "ci-landed-push", Principal: "ci-landed", Provider: "github-actions",
+		Claims: map[string]string{"repository_owner_id": "111111111", "repository_id": "123456789", "ref": "refs/heads/main",
+			"event_name": "push", "workflow_ref": workflow + "@refs/heads/main"}, TokenLifetime: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	push := map[string]any{"event_name": "push", "ref": "refs/heads/main", "workflow_ref": workflow + "@refs/heads/main",
+		"job_workflow_ref": workflow + "@refs/heads/main", "run_id": "9001"}
+
+	j := newJob(t)
+	ans := w.post(t, j, exchangeForm(w.token(j, push)), "")
+	if ans.Status != http.StatusOK || ans.Principal != "ci-landed" || ans.Scope != proto.ScopeCI {
+		t.Fatalf("exchange of the landed job's token = %+v, want ci-landed's sign-in of scope ci", ans)
+	}
+	if g, ok := w.ctl.TokenGrant(hashOf(ans.AccessToken)); !ok || g.TrustRule != "ci-landed-push" {
+		t.Errorf("the grant = %+v, %t; want the rule ci-landed-push's", g, ok)
+	}
+	evs, err := w.ctl.Events(t.Context(), 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := evs[len(evs)-1]; last.Op != store.OpSignInGrant || !strings.Contains(string(last.After), `"workflow_ref":"`+workflow+`@refs/heads/main"`) ||
+		!strings.Contains(string(last.After), `"event_name":"push"`) {
+		t.Errorf("the last event = %s %s, want signin.grant naming the workflow and the event", last.Op, last.After)
+	}
+
+	for _, tc := range []struct {
+		name string
+		over map[string]any
+	}{
+		{"a pull request", map[string]any{"event_name": "pull_request", "ref": "refs/pull/3/merge", "workflow_ref": workflow + "@refs/pull/3/merge"}},
+		{"run by hand", map[string]any{"event_name": "workflow_dispatch"}},
+		{"another branch", map[string]any{"ref": "refs/heads/feature/ar-a1b2-x", "workflow_ref": workflow + "@refs/heads/feature/ar-a1b2-x"}},
+		{"another workflow", map[string]any{"workflow_ref": "example/app/.github/workflows/build.yml@refs/heads/main"}},
+		{"another repository", map[string]any{"repository_id": "987654321"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := maps.Clone(push)
+			maps.Copy(claims, tc.over)
+			j := newJob(t)
+			if ans := w.post(t, j, exchangeForm(w.token(j, claims)), ""); ans.Status != http.StatusForbidden || proto.Code(ans.Code) != proto.CodeForbidden ||
+				ans.AccessToken != "" || ans.Fix == "" {
+				t.Errorf("exchange(%s) = %+v, want forbidden with a fix", tc.name, ans)
+			}
+		})
+	}
+	if gs, err := w.ctl.Grants(t.Context(), "ci-landed"); err != nil || len(gs) != 1 {
+		t.Errorf("ci-landed's sign-ins = %+v, %v; want the push's alone", gs, err)
 	}
 }
 
