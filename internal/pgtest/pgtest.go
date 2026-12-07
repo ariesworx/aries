@@ -54,6 +54,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -104,6 +105,9 @@ type Server struct {
 	// stopped is set once Stop has seen this launch's server exit.
 	stopped bool
 	n       atomic.Int64 // databases made, for unique names
+
+	tmu   sync.Mutex      // guards built, and is held while a template builds
+	built map[string]bool // the templates built on the server, by name
 }
 
 // lookPostgres finds the directory holding postgres and initdb, from

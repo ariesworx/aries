@@ -248,7 +248,14 @@ func newWorld(t *testing.T, o daemonOpts) *world {
 		w.startFront()
 	}
 	if !o.noDaemon {
-		dsn, err := w.newDatabase(ctx)
+		// A server of one project opens its store in the database's
+		// default schema, which the template has migrated; a server of
+		// many adopts its database first (adopt), from empty.
+		var tpl *pgtest.Template
+		if !o.many {
+			tpl = projectTemplate
+		}
+		dsn, err := w.newDatabase(ctx, tpl)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -266,10 +273,27 @@ func newWorld(t *testing.T, o daemonOpts) *world {
 	return w
 }
 
-// newDatabase makes a database on the world's Postgres, which the world
-// drops when its test ends.
-func (w *world) newDatabase(ctx context.Context) (string, error) {
-	dsn, err := w.pg.NewDatabase(ctx)
+// projectTemplate is the template of a server of one project's
+// database: a project's schema migrated in the default schema, which is
+// all opening its store writes (pgtest.Template).
+var projectTemplate = &pgtest.Template{Name: "e2e_project", Build: func(ctx context.Context, dsn string) error {
+	st, err := store.Open(ctx, dsn, store.Options{})
+	if err != nil {
+		return err
+	}
+	return st.Close()
+}}
+
+// newDatabase makes a database on the world's Postgres, copied from tpl
+// unless it is nil, which the world drops when its test ends.
+func (w *world) newDatabase(ctx context.Context, tpl *pgtest.Template) (string, error) {
+	var dsn string
+	var err error
+	if tpl != nil {
+		dsn, err = w.pg.NewDatabaseFrom(ctx, tpl)
+	} else {
+		dsn, err = w.pg.NewDatabase(ctx)
+	}
 	if err != nil {
 		return "", err
 	}
