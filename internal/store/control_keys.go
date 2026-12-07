@@ -13,13 +13,6 @@ import (
 	"github.com/ariesworx/aries/internal/lazyregexp"
 )
 
-// Event operations on keys. Each one's target is the key's fingerprint;
-// key.add's after state and key.remove's before state are the key.
-const (
-	OpKeyAdd    Op = "key.add"
-	OpKeyRemove Op = "key.remove"
-)
-
 // PrincipalKey is one public SSH key of a principal. Only public keys
 // are stored.
 type PrincipalKey struct {

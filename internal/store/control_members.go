@@ -21,15 +21,6 @@ const (
 // Valid reports whether r is a known role.
 func (r Role) Valid() bool { return r == RoleMember || r == RoleAdmin }
 
-// Event operations on memberships. Each one's target is
-// PROJECT/PRINCIPAL. member.set's after state is the membership, with a
-// before state when it changed a role; member.remove's before state is
-// the membership removed.
-const (
-	OpMemberSet    Op = "member.set"
-	OpMemberRemove Op = "member.remove"
-)
-
 // Member is one principal's role in one project.
 type Member struct {
 	Principal string `json:"principal"`

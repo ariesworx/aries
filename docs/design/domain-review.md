@@ -602,6 +602,16 @@ mechanical, no behavior change; the event and inbox constants keep
 their values (rule 2's names kept). *AGENTS.md:* the `internal/store`
 and `internal/server` rows shrink to a sentence and a pointer to the
 package docs' areas.
+*As built (7 December 2026, ar-j2lmkafq):* `internal/store/doc.go` has
+an Areas section, and `internal/server/doc.go` one for its files. Every
+`Op` is declared in `internal/store/events.go`, grouped by context, and
+every `InboxKind` in one list in `inbox.go`, with their names, values
+and comments as they were; `TestKindsAreCollected` fails when one is
+declared anywhere else. `Locks` and `Announcements` are interfaces of
+their own in `stores.go`, embedded in `Store`. The handlers `route.go`
+held are in `issues.go`, `work.go` and `wire.go`, and `route.go` keeps
+the routing. The AGENTS.md rows are left as they are, with a pointer to
+the areas added: shrinking them wants R6's regrouping.
 
 **R6. Group AGENTS.md's layout by context.** Keep every row, under
 headings: work tracking, coordination, memory, identity, offline, cost,

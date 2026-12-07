@@ -56,11 +56,6 @@ const (
 	PriceUnchanged PriceChange = "unchanged"
 )
 
-// OpPriceSet records a price added or replaced. Its after state is the
-// model, the effective time and the rates; a replace's before state has
-// the rates replaced.
-const OpPriceSet Op = "price.set"
-
 // PriceTarget is the target of price.set events. A model name can look
 // like an issue ID, so the model is in the states, not the target.
 const PriceTarget = "prices"

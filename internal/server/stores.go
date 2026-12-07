@@ -26,9 +26,11 @@ type Store interface {
 	Issues
 	Graph
 	Work
+	Announcements
 	Memory
 	Cost
 	Gates
+	Locks
 	Conflicts
 	Workflows
 	Upkeep
@@ -87,9 +89,15 @@ type Work interface {
 	SessionsSeen(ctx context.Context, since time.Duration) (int, error)
 	Inbox(ctx context.Context, actor store.Actor, all bool, limit int) (store.InboxPage, error)
 	AckInbox(ctx context.Context, actor store.Actor, ids []int64, all bool) (int, error)
-	AnnounceSignIn(ctx context.Context, n store.SignInNotice) error
 	Watch(principal, session string) *store.Watch
 	WatchEvents(principal, session string) *store.Watch
+}
+
+// Announcements is what the control store's sign-ins tell a project's
+// inbox: a sign-in's announcement, which is the one thing identity writes
+// there (identity.md §13).
+type Announcements interface {
+	AnnounceSignIn(ctx context.Context, n store.SignInNotice) error
 }
 
 // Memory is what principals remember for each other.
@@ -122,7 +130,7 @@ type Workflows interface {
 	SetWorkflow(ctx context.Context, actor store.Actor, w proto.Workflow, expected int64) (int64, bool, error)
 }
 
-// Gates is gates and the checks that pass or fail them, and locks.
+// Gates is gates and the checks that pass or fail them.
 type Gates interface {
 	AddGate(ctx context.Context, actor store.Actor, in store.NewGate) (store.Gate, error)
 	GateOf(ctx context.Context, id store.IssueID) (*store.Gate, error)
@@ -135,6 +143,11 @@ type Gates interface {
 	PassCheck(ctx context.Context, actor store.Actor, r store.Report) (store.Gate, error)
 	FailCheck(ctx context.Context, actor store.Actor, r store.Report) (store.Gate, error)
 	ChecksOf(ctx context.Context, id store.IssueID) ([]store.Gate, error)
+}
+
+// Locks is the project's locks, which coordinate sessions and hold no
+// issue (decision 70).
+type Locks interface {
 	AcquireLock(ctx context.Context, actor store.Actor, in store.LockAcquire) (store.LockState, error)
 	RenewLock(ctx context.Context, actor store.Actor, name string, epoch int64, lease time.Duration) (store.LockState, error)
 	ReleaseLock(ctx context.Context, actor store.Actor, name string, epoch int64) error

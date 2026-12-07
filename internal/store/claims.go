@@ -51,22 +51,6 @@ type Claim struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// Event operations for claims. Renewals are not recorded: an agent renews
-// every minute, and the log would be mostly renewals. Every other change
-// of holder is: claim.take names the claim it replaced, if any;
-// claim.expire is the reaper ending a lapsed claim; claim.release is any
-// other end, by a releasing handoff, a close or finish, or an import, and
-// precedes the change that caused it; or by the holder losing access to
-// the project (EndClaims), when its after state gives the reason.
-// claim.expire and claim.release name the claim they end in their before
-// state.
-const (
-	OpClaimTake    Op = "claim.take"
-	OpClaimExpire  Op = "claim.expire"
-	OpClaimRelease Op = "claim.release"
-	OpClaimAway    Op = "claim.away"
-)
-
 // AwayMax returns the longest lease a renewal of every session's claims
 // may ask for (Options.AwayMax).
 func (s *Store) AwayMax() time.Duration { return s.opts.AwayMax }

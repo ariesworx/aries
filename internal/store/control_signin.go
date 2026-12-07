@@ -28,16 +28,6 @@ import (
 // The index holds the live grants by their tokens' hashes, so that a
 // connection presenting a token costs no database read.
 
-// Event operations of sign-ins. identity.bind's target is the
-// principal, and its state the identity's, with no address or subject;
-// signin.grant's and signin.end's target is the principal, and their
-// state the grant's, with no token or key.
-const (
-	OpIdentityBind Op = "identity.bind"
-	OpSignInGrant  Op = "signin.grant"
-	OpSignInEnd    Op = "signin.end"
-)
-
 // The flows a sign-in came by (transport.md §6.9).
 const (
 	FlowLoopback = "loopback"

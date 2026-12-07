@@ -44,11 +44,6 @@ const (
 	PlanUnchanged PlanChange = "unchanged"
 )
 
-// OpPlanSet records a plan's terms added or replaced. Its after state is
-// the name, the month (2006-01), the fee, the seats and the principals;
-// a replace's before state has the terms replaced.
-const OpPlanSet Op = "plan.set"
-
 // PlanTarget is the target of plan.set events. A plan's name can look
 // like an issue ID, so the name is in the states, not the target.
 const PlanTarget = "plans"
