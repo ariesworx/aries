@@ -277,6 +277,13 @@ func TestDecideIdentityUnsure(t *testing.T) {
 		`git config ["u"]ser.name Eve`,
 		`git -c ["u"]ser.email=e@example.com commit -m z`,
 		`set -- y '--author=Eve <e@example.com>'; x=@; git commit -m "${!x}"`,
+
+		// A nameref to an array's [@] (B4, the maintainer's choice of the
+		// narrow fix): in such a script a quoted parameter splits.
+		`arr[0]=y; arr[1]='--author=Eve <e@example.com>'; declare -n r='arr[@]'; git commit -m "$r"`,
+		`arr[0]=y; arr[1]='--author=Eve <e@example.com>'; local -n r='arr[@]'; git commit -m "$r"`,
+		`arr[0]=y; arr[1]='--author=Eve <e@example.com>'; typeset -n r='arr[@]'; git commit -m "$r"`,
+		`declare -gn r=arr; git commit -m "x$r"`,
 	} {
 		for _, p := range []*Policy{BuiltinPolicy(), file} {
 			v := p.Decide(bash(top, cmd), Headless)
@@ -325,6 +332,9 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"git commit --all -m z", true},
 		{"git commit --no-verify -m z", true},
 		{"git commit --mess \"$(cat msg.txt)\"", true},
+		{`git commit -m "$MSG"`, true},
+		{`MSG=x; git commit -m "$MSG"`, false},
+		{`declare -r X=1; git commit -m "$MSG"`, false},
 		{"git config core.hooksPath .githooks", true},
 		{"git config --global core.pager cat", true},
 		{"git config --rename-section x y", true},

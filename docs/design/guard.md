@@ -1090,7 +1090,17 @@ identity is the session's: …"):
   of that name; `git config ["u"]ser.name`) were read as one known
   word, or as unknown but one word, and git took each as `--author` or
   `user.name`. A quoted `]` or `}` closes nothing (`[a"]"` stays a
-  word), and find's `{}` alone is no brace list.
+  word), and find's `{}` alone is no brace list. A nameref to an
+  array's `[@]` (`declare -n r='arr[@]'; git commit -m "$r"`, with
+  `local -n` or `typeset -n` too) makes a quoted `"$r"` several words,
+  and git took the second as `--author`. The maintainer chose the
+  narrow answer: in a script that holds `declare`, `typeset` or `local`
+  with `n` among a flag word's letters (`-n`, `-rn`, `+n`), or with an
+  unknown word that could be a flag, or that expands `${!…}` anywhere,
+  every parameter expanded in double quotes splits, wherever it stands
+  in the script; elsewhere `git commit -m "$MSG"` is one word, and
+  allowed. A command substitution in double quotes is one word in
+  either.
 - **How `flags:` reads an argument** (`option`), for every rule with
   flags, a file's and the built-in push rules alike: a long flag
   matches as written, as `--flag=value`, and by any abbreviation of one
@@ -1150,6 +1160,8 @@ identity is the session's: …"):
   the unknown words; `TestDecideIdentityAllows` the reads, other keys
   and messages that only mention an override; `TestDecideFlagSpellings`
   the clusters and abbreviations of a file's rule and of the push
-  rules; `TestParseSplit` which words the parser marks as splitting;
+  rules; `TestParseSplit` which words the parser marks as splitting,
+  and `TestParseNamerefSplits` which scripts make every quoted
+  parameter split;
   and `TestCoarseIdentity` the copy, matched as Claude Code matches a
   deny rule.

@@ -113,6 +113,52 @@ func TestParseSplit(t *testing.T) {
 	}
 }
 
+// In a script that makes a nameref (declare, typeset or local with n
+// among its flags, or a flag word not known) or holds an indirect
+// ${!…}, a parameter expansion in double quotes could stand for "$@" or
+// an array's [@], so every such word splits; elsewhere "$MSG" is one
+// word. A command substitution in double quotes is one word in either.
+func TestParseNamerefSplits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		src   string
+		split bool
+	}{
+		{`x "$r"`, false},
+		{`x "a${r}b"`, false},
+		{`declare -n r='arr[@]'; x "$r"`, true},
+		{`local -n r=a; x "$r"`, true},
+		{`typeset -n r=a; x "$r"`, true},
+		{`declare -rn r=a; x "$r"`, true},
+		{`declare +n r; x "$r"`, true},
+		{`declare $F r=a; x "$r"`, true},
+		{`builtin declare -n r=a; x "$r"`, true},
+		{`x "$r"; declare -n r=a`, true},
+		{`echo ${!p}; x "$r"`, true},
+		{`y="${!p}"; x "a${r}"`, true},
+		{`declare -r X=1; x "$r"`, false},
+		{`declare -x X=1; x "$r"`, false},
+		{`local r=a; x "$r"`, false},
+		{`declare -n r=a; x "$(cat f)"`, false},
+		{`declare -n r=a; x 'lit'`, false},
+	} {
+		s := Parse(tc.src)
+		var last *Command
+		for i := range s.Commands {
+			if c := &s.Commands[i]; len(c.Words) > 0 && c.Words[0].Text == "x" {
+				last = c
+			}
+		}
+		if s.Unreadable != "" || last == nil || len(last.Words) != 2 {
+			t.Errorf("%s: %+v", tc.src, s)
+			continue
+		}
+		if w := last.Words[1]; w.Split != tc.split {
+			t.Errorf("%s: split %v; want %v", tc.src, w.Split, tc.split)
+		}
+	}
+}
+
 func TestParse(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
