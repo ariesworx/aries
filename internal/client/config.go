@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -387,16 +388,16 @@ func sameDir(dir string, home fs.FileInfo) bool {
 func checkConfigFile(path string, fi fs.FileInfo) error {
 	if !fi.Mode().IsRegular() {
 		return proto.Errf(proto.CodeInvalid, "replace it with the project's "+ConfigFile+" file",
-			fmt.Sprintf("%s is not a regular file: %q", ConfigFile, path))
+			fmt.Sprintf("%s is not a regular file: %s", ConfigFile, safetext.From(path)))
 	}
 	if !OwnedByUser(fi) {
 		return proto.Errf(proto.CodeInvalid,
 			"check where it came from; if it is your project's, copy it into your checkout as your own file, else delete it",
-			fmt.Sprintf("%s is owned by another user, and aries reads only your own: %q", ConfigFile, path))
+			fmt.Sprintf("%s is owned by another user, and aries reads only your own: %s", ConfigFile, safetext.From(path)))
 	}
 	if groupOrWorldWritable(fi) {
-		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("run chmod go-w %q", path),
-			fmt.Sprintf("%s is writable by other users (mode %04o): %q", ConfigFile, fi.Mode().Perm(), path))
+		return proto.Errf(proto.CodeInvalid, "run "+safetext.From(path).Command("chmod go-w %s"),
+			fmt.Sprintf("%s is writable by other users (mode %04o): %s", ConfigFile, fi.Mode().Perm(), safetext.From(path)))
 	}
 	return nil
 }
@@ -408,7 +409,7 @@ func configErr(path string, err error) error {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		err = pe.Err
 	}
-	return fmt.Errorf("%q: %w", path, err)
+	return fmt.Errorf("%s: %w", safetext.From(path), err)
 }
 
 // ParseConfig reads and validates a config, filling defaults. A key it
@@ -502,6 +503,11 @@ func (c *Config) validate() error {
 		u, err := keyproof.NormalizeURL(c.Server.URL)
 		if err != nil {
 			return fmt.Errorf("server.url: %w", err)
+		}
+		// A URL's host may hold what a shell reads ($, ;, parentheses),
+		// which the fixes that name the server would carry.
+		if pu, err := url.Parse(u); err != nil || !hostRE.MatchString(pu.Hostname()) {
+			return fmt.Errorf("server.url's host is not a host name: %s", safetext.From(u))
 		}
 		c.Server.URL = u
 	}
@@ -791,8 +797,8 @@ func (c *Config) KeyPath() (string, error) {
 	}
 	// k is quoted: in a cloned repository someone else wrote it.
 	outside := proto.Errf(proto.CodeInvalid,
-		fmt.Sprintf("set %s=%q in your environment, and delete the key: line from %s", EnvKeyFile, k, ConfigFile),
-		fmt.Sprintf("key: in %s names a file outside the repository, %q; the file is committed, so it may name only a key inside the repository", ConfigFile, k))
+		fmt.Sprintf("set %s in your environment, and delete the key: line from %s", safetext.From(k).Command(EnvKeyFile+"=%s"), ConfigFile),
+		fmt.Sprintf("key: in %s names a file outside the repository, %s; the file is committed, so it may name only a key inside the repository", ConfigFile, safetext.From(k)))
 	if filepath.IsAbs(k) || k == "~" || strings.HasPrefix(k, "~/") || filepath.VolumeName(k) != "" {
 		return "", outside
 	}

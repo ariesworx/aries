@@ -36,6 +36,11 @@ func TestParseConfig(t *testing.T) {
 		{name: "bad port", in: good + "  port: 70000\n", err: "server.port"},
 		{name: "bad user", in: good + "  user: Root!\n", err: "server.user"},
 		{name: "empty", in: "", err: "project"},
+		{name: "an https server", in: "project: " + testProject + "\nserver:\n  url: https://aries.example.com:8443\n"},
+		{name: "an https server by address", in: "project: " + testProject + "\nserver:\n  url: https://[2001:db8::1]\n"},
+		// A cloned file's host reaches commands a fix names: one that is no
+		// host name is refused.
+		{name: "a command in the URL's host", in: "project: " + testProject + "\nserver:\n  url: https://a$(id);b.example.com\n", err: "server.url's host"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

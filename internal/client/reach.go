@@ -90,9 +90,9 @@ func hungUp(addr string, err error) *hungUpError {
 		"wait a minute, then run it once more, not in a loop: each attempt can lengthen sshd's penalty; "+
 			"check that `aries whoami` signs in with the key the server knows ("+EnvKeyFile+" names it); "+
 			"if it persists, ask the server's operator to look for \"penalty\" in sshd's log",
-		fmt.Sprintf("%s closed the connection before the ssh handshake (%v): sshd does this for a while to an address with failed or dropped connections "+
+		fmt.Sprintf("%s closed the connection before the ssh handshake (%s): sshd does this for a while to an address with failed or dropped connections "+
 			"(PerSourcePenalties, OpenSSH 9.8 and later), or past MaxStartups; so can a firewall or proxy",
-			addr, err))}
+			addr, errText(err)))}
 }
 
 // isHangUp reports whether err is the far end closing or resetting the

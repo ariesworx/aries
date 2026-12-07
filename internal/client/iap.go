@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // iapConn is the SSH transport through Google Cloud IAP: the stdin and
@@ -64,7 +65,7 @@ func dialIAP(cfg *Config) (*iapConn, error) {
 	}
 	if err := c.cmd.Start(); err != nil {
 		return nil, &setupError{pe: proto.Errf(proto.CodeUnavailable, "check that `gcloud version` runs",
-			fmt.Sprintf("cannot start %s: %v", path, err))}
+			fmt.Sprintf("cannot start %s: %s", safetext.From(path), errText(err)))}
 	}
 	return c, nil
 }
@@ -135,7 +136,7 @@ func (c *iapConn) failed(err error, timeout time.Duration) *proto.Error {
 	}
 	return proto.Errf(proto.CodeUnavailable,
 		"ask the aries admin for the IAP-secured Tunnel User role on the instance, run `gcloud auth login`, then try "+try,
-		fmt.Sprintf("the IAP tunnel to %s closed before the SSH handshake: %v%s", c, err, said))
+		fmt.Sprintf("the IAP tunnel to %s closed before the SSH handshake: %s%s", c, errText(err), said))
 }
 
 // iapAddr is an IAP tunnel's address, for net.Conn.

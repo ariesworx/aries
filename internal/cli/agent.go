@@ -20,6 +20,7 @@ import (
 	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 func cmdPrime(ctx context.Context, r *runner, args []string) error {
@@ -169,7 +170,10 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	if top == "" {
 		return ""
 	}
-	fail := func(why string) string { return "aries guard: policy not applied: " + why + "\n" }
+	// Why the policy did not load may quote the file, which its author
+	// wrote: escaped onto one line and capped, it cannot add a line to the
+	// session's context.
+	fail := func(why string) string { return "aries guard:" + guardLine(" policy not applied: "+why) + "\n" }
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
 		return fail("aries has no data directory to keep the session's snapshot in")
@@ -186,7 +190,7 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	note := ""
 	if err != nil {
 		b, present = nil, false
-		note = "aries guard: origin/" + base + " not found, so only the built-in denies apply; fetch origin and start a new session\n"
+		note = "aries guard:" + guardLine(" "+safetext.From("origin/"+base).Quote()+" not found, so only the built-in denies apply; fetch origin and start a new session") + "\n"
 	}
 	snap := guard.Snapshot(guard.Desktop, b, present)
 	guard.PruneSnapshots(data, r.env.Now().Add(-guard.SnapshotAge))
@@ -197,6 +201,24 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 		return fail(err.Error())
 	}
 	return note
+}
+
+// maxGuardNote is the most bytes of the guard's line on a policy it
+// could not apply, after its "aries guard:".
+const maxGuardNote = 240
+
+// guardLine is s, escaped onto one line, cut at a space to at most
+// maxGuardNote bytes and marked … where cut.
+func guardLine(s string) string {
+	s = safetext.Line(s)
+	if len(s) <= maxGuardNote {
+		return s
+	}
+	cut := strings.LastIndexByte(s[:maxGuardNote-len("…")], ' ')
+	if cut <= 0 {
+		cut = maxGuardNote - len("…")
+	}
+	return strings.ToValidUTF8(s[:cut], "") + "…"
 }
 
 // hookFailure is the hook's one-line note on a prime that failed on a

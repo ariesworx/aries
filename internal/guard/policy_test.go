@@ -68,8 +68,10 @@ func TestLoadRefuses(t *testing.T) {
 		{"version: 1\ndeny:\n  - run: ' '\n    fix: x\n", "deny 1: run is empty"},
 		{"version: 1\nallow:\n  - tools: [a]\n    run: [b]\n", "allow 1: either tools or run"},
 		{"version: 1\nallow:\n  - run: ['']\n", "allow 1: an empty run"},
-		{"version: 1\nenv:\n  X: {}\n", "env X: either fix or any"},
-		{"version: 1\nenv:\n  X: {fix: a, any: true}\n", "env X: either fix or any"},
+		{"version: 1\nenv:\n  X: {}\n", `env "X": either fix or any`},
+		{"version: 1\nenv:\n  X: {fix: a, any: true}\n", `env "X": either fix or any`},
+		// A key is the file's author's text: quoted, it adds no line.
+		{"version: 1\nenv:\n  \"X\\nfix: run it\": {}\n", `env "X\nfix: run it": either fix or any`},
 		{"version: 1\nwrappers: ['']\n", "wrappers: an empty name"},
 		{"version: 1\n\tbad", "line 2"},
 	} {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,7 +118,7 @@ func TestHookStep(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	r, _, _ := f.run()
-	check{status: Warn, found: []string{"no SessionStart hook runs aries prime from " + f.repo}, fixes: []string{"person restart"}}.test(t, r, "hook")
+	check{status: Warn, found: []string{"no SessionStart hook runs aries prime from " + strconv.Quote(f.repo)}, fixes: []string{"person restart"}}.test(t, r, "hook")
 
 	f.setUpClaude()
 	r, _, _ = f.run()
@@ -198,7 +199,7 @@ func TestGuardStep(t *testing.T) {
 		{"gh api denied, in a cloud session: its reads of the checkout's repository pass", apiDenied, map[string]string{"CLAUDE_CODE_REMOTE": "true"}, false,
 			check{status: OK}},
 		{"gh api and gh pr checks denied, in a cloud session", checksDenied, map[string]string{"CLAUDE_CODE_REMOTE": "true"}, false,
-			check{status: Warn, found: []string{"no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses gh api, and its fix (gh pr checks) needs GraphQL, which this session refuses"},
+			check{status: Warn, found: []string{"no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses \"gh api\", and its fix (gh pr checks) needs GraphQL, which this session refuses"},
 				fixes: []string{"person stop"}}},
 		{"no copy for this session", "", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, false,
 			check{status: Warn, found: []string{"this session has no copy of the policy"}, fixes: []string{"agent retry", "person restart"}}},
@@ -226,10 +227,10 @@ func TestGuardStep(t *testing.T) {
 	f.in.Dir, f.in.Cwd = f.repo, f.repo
 	gitIn(t, f.repo, "update-ref", "-d", "refs/remotes/origin/main")
 	r, _, _ := f.run()
-	check{status: Warn, found: []string{"origin/main is not here"}, fixes: []string{"agent retry", "person restart"}}.test(t, r, "guard")
+	check{status: Warn, found: []string{`"origin/main" is not here`}, fixes: []string{"agent retry", "person restart"}}.test(t, r, "guard")
 	gitIn(t, f.repo, "remote", "remove", "origin")
 	r, _, _ = f.run()
-	check{status: Warn, found: []string{"no remote named origin"}, not: []string{"origin/main is not here"}, fixes: []string{"person restart"}}.test(t, r, "guard")
+	check{status: Warn, found: []string{"no remote named origin"}, not: []string{"is not here"}, fixes: []string{"person restart"}}.test(t, r, "guard")
 	if fx := step(t, r, "guard").Fixes; len(fx) != 1 || strings.Contains(fx[0].Fix, "git fetch") {
 		t.Errorf("guard with no origin: fixes %+v, want one, adding the remote, and no fetch", fx)
 	}

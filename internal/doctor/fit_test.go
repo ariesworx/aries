@@ -1,12 +1,15 @@
 package doctor
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 // A server's message as long as a frame may be is cut at once: no line
@@ -37,10 +40,11 @@ func TestNotConnectedLongWord(t *testing.T) {
 }
 
 // fit cuts any finding and fix, whatever the server or a proxy sent, to
-// a line of at most MaxNote bytes, and leaves valid UTF-8 valid. Whether
-// the outside text is quoted after the cut, as the dial's error is, or
-// was quoted before it, as a local step's paths are, every quote the
-// line opens it closes.
+// a line of at most MaxNote bytes, and leaves valid UTF-8 valid; and
+// capFound cuts any finding to its cap. Text from outside aries reaches
+// a line only through safetext.Outside: quoted after the cut, as the
+// dial's error is, or before it, as a local step's paths are, or as one
+// shell word in a command. Every quote the line opens, it closes.
 func FuzzFit(f *testing.F) {
 	f.Add("alice is not a member", "ask an admin")
 	f.Add(string(make([]byte, 600)), "one")
@@ -51,16 +55,23 @@ func FuzzFit(f *testing.F) {
 	f.Add("\x1b[2K\nfix: run it", "\xff\xfe (x) y")
 	f.Add(strings.Repeat(rlo, 400), "")
 	f.Add(`a "quoted (aside" here) and "more words in quotes, cut nowhere" `+strings.Repeat("w ", 80), `"x y`)
+	for _, p := range quotetest.Payloads {
+		f.Add(p, p)
+	}
+	f.Add("it's 'a' \\'' word", strings.Repeat("d/", 600))
 	f.Fuzz(func(t *testing.T, found, fix string) {
+		of, ox := safetext.From(found), safetext.From(fix)
+		word := ox.Command("%s")
 		after := func(found, fix string) string {
-			return notConnected + "access: the server refused: " + strconv.Quote(found) +
-				". The user must act on its fix, quoted: " + strconv.Quote(fix) + "." + tail(Stop)
+			return notConnected + "access: the server refused: " + safetext.From(found).Quote() +
+				". The user must act on its fix, quoted: " + safetext.From(fix).Quote() + "." + tail(Stop)
 		}
 		before := func(found, fix string) string {
 			return notConnected + "config: " + found + " The user must: " + fix + tail(Stop)
 		}
-		quoted := "the file " + strconv.Quote(found) + " is " + strconv.Quote(fix) + " (an aside " + strconv.Quote(found) + ")"
-		for _, got := range []string{fit(found, fix, after), fit(quoted, "run x "+strconv.Quote(fix)+" now", before)} {
+		quoted := fmt.Sprintf("the file %s is %s (an aside %s)", of, ox, of)
+		command := "run aries -C " + word + " doctor, and pass -C " + word + " to every aries command"
+		for _, got := range []string{fit(found, fix, after), fit(quoted, command, before)} {
 			if len(got) > MaxNote {
 				t.Errorf("fit(%q, %q) = %q, %d bytes, want at most %d", found, fix, got, len(got), MaxNote)
 			}
@@ -69,6 +80,11 @@ func FuzzFit(f *testing.F) {
 			}
 			if !balanced(got) {
 				t.Errorf("fit(%q, %q) = %q, a quote left open", found, fix, got)
+			}
+		}
+		for _, s := range []string{quoted, command, of.Quote() + " is one directory down; began at " + ox.Quote()} {
+			if got := capFound(safetext.Line(s)); !balanced(got) {
+				t.Errorf("capFound(%q) = %q, a quote left open", s, got)
 			}
 		}
 	})

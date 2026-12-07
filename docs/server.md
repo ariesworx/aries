@@ -1263,7 +1263,7 @@ then be true, and what ariesd cannot check:
   ariesd. nginx needs, in that `location`, `proxy_http_version 1.1;`,
   `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header
   Connection "upgrade";`. A proxy that refuses the upgrade shows in
-  `aries` as `answered the WebSocket upgrade with 400`, with a fix that
+  `aries` as `answered the WebSocket upgrade with "400 …"`, with a fix that
   names this section.
 - **It keeps an idle connection at least 60 seconds.** ariesd pings
   every WebSocket every 25 seconds, so a proxy that closes connections
@@ -5528,8 +5528,8 @@ outside it.
 |---|---|---|
 | `ariesd serve` refuses to start: `transports: names https, and https: is not set` | A fresh config serves HTTPS, and says nothing of the listener | Set `https:` ([The HTTPS listener](#the-https-listener)), or `transports: [ssh]` for a server of SSH alone |
 | `aries: the TLS certificate of HOST:443 does not verify` | The server's certificate is from a CA the machine's system store lacks (a company's or a site's), or something stands between | Ask the operator for the CA's certificate and put it in `server.ca`. If the certificate should verify as it is, do not connect. Nothing is queued |
-| `aries: HOST:443 answered the WebSocket upgrade with 400 Bad Request` | A proxy on the way does not pass WebSocket upgrades | Configure the proxy ([Behind a proxy](#behind-a-proxy)), or use SSH where the server has it (`ARIES_TRANSPORT=ssh`) |
-| `aries: HOST:443 answered 502 Bad Gateway` | ariesd does not run behind the proxy, or does not answer it | Start ariesd; check `journalctl -u ariesd` and the proxy's log. Writes are queued meanwhile |
+| `aries: HOST:443 answered the WebSocket upgrade with "400 Bad Request"` | A proxy on the way does not pass WebSocket upgrades | Configure the proxy ([Behind a proxy](#behind-a-proxy)), or use SSH where the server has it (`ARIES_TRANSPORT=ssh`) |
+| `aries: HOST:443 answered "502 Bad Gateway"` | ariesd does not run behind the proxy, or does not answer it | Start ariesd; check `journalctl -u ariesd` and the proxy's log. Writes are queued meanwhile |
 | `aries: … SSH is off on this server` | The server serves HTTPS alone, and this checkout reaches it by SSH | Set `server.url` in `.aries.yaml` (and unset `ARIES_TRANSPORT`), or have the operator turn SSH on ([SSH on and off](#ssh-on-and-off)) |
 | `tls.cert_reload_failed` in the log | The certificate's files changed and do not make a pair: a key that is not the certificate's, or one others may read | Put the matching pair in place, the key mode 0600; ariesd keeps serving the old certificate meanwhile, and reads the files again when they change |
 | `aries: host key mismatch` | The server's key is not the pinned one | Check the new key with the admin, out of band, before you change `host_key` |

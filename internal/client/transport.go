@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // The transports aries reaches a server by (transport.md §5.7).
@@ -48,7 +49,7 @@ func (c *Config) Transport(getenv func(string) string) (string, error) {
 		return TransportSSH, nil
 	default:
 		return "", proto.Errf(proto.CodeInvalid, fmt.Sprintf("set %s to ssh or https, or unset it", EnvTransport),
-			fmt.Sprintf("%s=%q is not ssh or https", EnvTransport, v))
+			fmt.Sprintf("%s=%s is not ssh or https", EnvTransport, safetext.From(v).Cut(maxStatus)))
 	}
 }
 
@@ -126,7 +127,7 @@ func (c *Config) Roots() (*x509.CertPool, error) {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			return nil, proto.Errf(proto.CodeInvalid, "put the CA's certificate there, or its PEM under server.ca itself",
-				fmt.Sprintf("server.ca names %q, which cannot be read: %v", ca, errors.Unwrap(err)))
+				fmt.Sprintf("server.ca names %s, which cannot be read: %v", safetext.From(ca), errors.Unwrap(err)))
 		}
 		if rel, err := filepath.Rel(root, resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, proto.Errf(proto.CodeInvalid, "put the CA's certificate inside the repository, or its PEM under server.ca itself",

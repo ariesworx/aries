@@ -135,6 +135,11 @@ func TestCapFound(t *testing.T) {
 		{"a quoted path that leads, longer than the cap", strconv.Quote(long+" x") + " is one directory down; " + long,
 			strconv.Quote(long+" x") + " is one directory down…"},
 		{"a quoted text far longer than the cap", "found " + strconv.Quote(strings.Repeat("y ", 4*maxFound)), "found…"},
+		// A checkout's path may be longer than maxQuoted: it is kept whole
+		// rather than cut open.
+		{"a quoted path that leads, longer than maxQuoted", strconv.Quote(strings.Repeat("d/", maxQuoted)) + " is one directory down",
+			strconv.Quote(strings.Repeat("d/", maxQuoted)) + "…"},
+		{"a shell word across the cap", "run aries -C '" + long[:150] + " it'\\''s " + long[:60] + "' doctor", "run aries -C…"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

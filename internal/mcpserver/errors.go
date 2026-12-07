@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/client"
@@ -240,7 +239,7 @@ func personFix(pe *proto.Error) string {
 	if pe == nil || pe.Fix == "" {
 		return ": aries cannot reach its server"
 	}
-	return ", quoting the server: " + strconv.Quote(pe.Fix)
+	return ", quoting the server: " + safetext.From(pe.Fix).Quote()
 }
 
 // relayFix relays err's fix for the user, quoted, saying whose words it
@@ -252,5 +251,5 @@ func relayFix(err error, pe *proto.Error) string {
 	if pe == nil || pe.Fix == "" || !errors.As(err, &dial) || client.FromServer(err) {
 		return personFix(pe)
 	}
-	return ", quoting aries: " + strconv.Quote(pe.Fix)
+	return ", quoting aries: " + safetext.From(pe.Fix).Quote()
 }

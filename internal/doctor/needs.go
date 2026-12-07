@@ -14,6 +14,7 @@ import (
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // need is one thing an agent's workflow does (docs/design/setup.md §3.4),
@@ -70,7 +71,9 @@ func stepGuard(ctx context.Context, st *state) Result {
 	base = cmp.Or(base, "main")
 	var found []string
 	var fs []Fix
-	policy, src := guard.BuiltinPolicy(), "the built-in rules ("+"origin/"+base+" has no "+guard.File+")"
+	// The default branch's name is origin's, and quoted.
+	branch := safetext.From("origin/" + base).Quote()
+	policy, src := guard.BuiltinPolicy(), "the built-in rules ("+branch+" has no "+guard.File+")"
 	origin := gitx.HasRemote(ctx, top, "origin")
 	b, present, err := gitx.ShowFile(ctx, top, "origin/"+base, guard.File)
 	switch {
@@ -80,17 +83,17 @@ func stepGuard(ctx context.Context, st *state) Result {
 		fs = append(fs, person(Restart, "add the origin remote (git remote add origin URL), or clone from it, and start a new session"))
 		src = "the built-in rules"
 	case err != nil:
-		found = append(found, "origin/"+base+" is not here, so only the built-in rules apply")
+		found = append(found, branch+" is not here, so only the built-in rules apply")
 		fs = append(fs, agent("git fetch origin"), person(Restart, "start a new session after the fetch"))
 		src = "the built-in rules"
 	case present:
 		p, err := guard.Load(b)
 		if err != nil {
-			found = append(found, fmt.Sprintf("origin/%s's %s does not load: %v", base, guard.File, err))
+			found = append(found, fmt.Sprintf("%s in %s does not load: %s", guard.File, branch, quoteCut(err.Error())))
 			fs = append(fs, person(Stop, "mend %s by pull request", guard.File))
 			break
 		}
-		policy, src = p, "origin/"+base+"'s "+guard.File
+		policy, src = p, guard.File+" in "+branch
 	}
 	if session := client.SessionFromEnv(st.in.Getenv); session != "" && !st.hasCopy(session) {
 		found = append(found, "this session has no copy of the policy, which the SessionStart hook takes")
@@ -145,9 +148,10 @@ func (st *state) guardNeed(p *guard.Policy, n need, top string) string {
 		return msg + ": its commands need GraphQL, which this session refuses"
 	}
 	rule, words := ruleOf(p, denied.Rule, denied.Reason)
+	// A policy file's words are its author's, and quoted.
 	who := "the guard's built-in rule"
 	if strings.HasPrefix(denied.Rule, "deny ") {
-		who = guard.File + " " + denied.Rule
+		who, words = guard.File+" "+denied.Rule, safetext.From(words).Quote()
 	}
 	msg += ": " + who + " refuses " + words
 	if !st.cloud {
@@ -264,8 +268,9 @@ func stepPermissions(_ context.Context, st *state) Result {
 	var fs []Fix
 	for _, r := range by {
 		// The need leads: the file may be a long path.
-		found = append(found, fmt.Sprintf("no allowed way to %s in this session: %s in %s", orList(refused[r]), r.rule, st.show(r.file)))
-		fs = append(fs, person(Stop, "narrow or remove %s in %s, or have the coordinator do it", r.rule, st.show(r.file)))
+		rule, file := safetext.From(r.rule), safetext.From(st.show(r.file))
+		found = append(found, fmt.Sprintf("no allowed way to %s in this session: %s in %s", orList(refused[r]), rule, file))
+		fs = append(fs, person(Stop, "narrow or remove %s in %s, or have the coordinator do it", rule, file))
 	}
 	return Result{Status: Warn, Found: strings.Join(found, "; "), Fixes: tidy(fs)}
 }

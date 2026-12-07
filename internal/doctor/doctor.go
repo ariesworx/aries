@@ -358,8 +358,9 @@ const maxQuoted = 4*maxFound + 2
 // bytes, at a space outside any quoted string, so that no path is cut
 // through and no quote is left open. A quoted path that leads, across the
 // cap, is kept whole, with the words after it to a quarter of the cap.
-// With no space to cut at, it cuts before an escape that would not fit
-// whole.
+// With no space to cut at, it cuts before a quoted string across the cap,
+// or after one that begins s, which safetext.Outside caps, and before an
+// escape that would not fit whole.
 func capFound(s string) string {
 	if len(s) <= maxFound {
 		return s
@@ -383,6 +384,15 @@ func capFound(s string) string {
 		cut = maxFound
 		if i := strings.LastIndexByte(s[:cut], '\\'); i >= 0 && i+escapeLen(s[i:]) > cut {
 			cut = i
+		}
+		for _, q := range qs {
+			if q[0] < cut && cut < q[1] {
+				cut = q[0]
+				if cut == 0 {
+					cut = q[1]
+				}
+				break
+			}
 		}
 	}
 	return strings.ToValidUTF8(strings.TrimRight(s[:cut], ",;:"), "") + "…"

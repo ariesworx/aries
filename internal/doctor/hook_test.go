@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 // serverWords stands in for the server's refusal of the handshake, which
@@ -153,20 +154,11 @@ func TestNotConnected(t *testing.T) {
 	}
 }
 
-// balanced reports whether every double quote s opens begins a quoted
-// string that strconv reads whole, closing quote and all.
+// balanced reports whether every quote s opens, double or single, begins
+// a quoted string or a shell word that closes.
 func balanced(s string) bool {
-	for {
-		i := strings.IndexByte(s, '"')
-		if i < 0 {
-			return true
-		}
-		q, err := strconv.QuotedPrefix(s[i:])
-		if err != nil {
-			return false
-		}
-		s = s[i+len(q):]
-	}
+	_, ok := quotetest.Spans(s)
+	return ok
 }
 
 // A cloned checkout's directory names are its author's text: a config
@@ -206,24 +198,10 @@ func TestNotConnectedHostileDirectory(t *testing.T) {
 	}
 }
 
-// unquoted is s less every double-quoted string in it, as strconv.Quote
-// writes them.
+// unquoted is s less every quoted string and shell word in it.
 func unquoted(s string) string {
-	var b strings.Builder
-	in, esc := false, false
-	for _, r := range s {
-		switch {
-		case esc:
-			esc = false
-		case in && r == '\\':
-			esc = true
-		case r == '"':
-			in = !in
-		case !in:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+	b, _ := quotetest.Bare(s)
+	return b
 }
 
 // A long finding and fix are cut, a word at a time, to the hook's cap,
@@ -267,7 +245,7 @@ func TestWanted(t *testing.T) {
 		// started, so that no temporary directory's length cuts it.
 		{"a .aries.yaml one directory down", func(f *fixture) {
 			writeFile(t, f.repo, "app/.aries.yaml", "project: x\n")
-		}, "config: " + strconv.Quote(filepath.Join("app", ".aries.yaml")) + ` is one directory down. You may: run aries -C "app" doctor, and pass -C "app" to every aries command.`},
+		}, "config: " + strconv.Quote(filepath.Join("app", ".aries.yaml")) + ` is one directory down. You may: run aries -C 'app' doctor, and pass -C 'app' to every aries command.`},
 		{"a project entry here", func(f *fixture) {
 			writeFile(t, f.repo, ".mcp.json", `{"mcpServers":{"aries":{"type":"stdio","command":"aries","args":["mcp"]}}}`)
 		}, "The user must: start sessions in the checkout"},

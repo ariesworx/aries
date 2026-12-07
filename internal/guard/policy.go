@@ -197,7 +197,8 @@ func Load(b []byte) (*Policy, error) {
 	p := &Policy{Source: File, Env: map[string]EnvRule{}, Options: map[string][]string{}}
 	for name, e := range f.Env {
 		if (e.Fix == "") == !e.Any {
-			return nil, fmt.Errorf("env %s: either fix or any: true", name)
+			// The name is the file's author's: quoted, it adds no line.
+			return nil, fmt.Errorf("env %q: either fix or any: true", name)
 		}
 		p.Env[name] = EnvRule(e)
 	}

@@ -133,7 +133,7 @@ func TestChooseWorkload(t *testing.T) {
 		{"the one of its kind", []WorkloadInfo{gha, az}, WorkloadAzure, "", "azure", true},
 		{"named", []WorkloadInfo{gha, ghes}, WorkloadGitHubActions, "ghes", "ghes", true},
 		{"two of a kind", []WorkloadInfo{gha, ghes}, WorkloadGitHubActions, "", "--provider", false},
-		{"none of the kind", []WorkloadInfo{gha}, WorkloadGoogle, "", "github-actions (github-actions)", false},
+		{"none of the kind", []WorkloadInfo{gha}, WorkloadGoogle, "", `"github-actions" ("github-actions")`, false},
 		{"none at all", nil, WorkloadGoogle, "", "workload: providers", false},
 	} {
 		w, err := chooseWorkload(&ServerInfo{Workloads: tc.have}, tc.kind, tc.provider)

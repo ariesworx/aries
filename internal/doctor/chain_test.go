@@ -112,7 +112,7 @@ func TestConfigStep(t *testing.T) {
 		{"found", func(_ *testing.T, f *fixture) { f.writeConfig(body) },
 			check{status: OK, found: []string{filepath.Join("", ".aries.yaml")}}},
 		{"-C naming no directory", func(_ *testing.T, f *fixture) { f.in.Dir, f.in.DirGiven = "/nonexistent/x", true },
-			check{status: Fail, found: []string{"-C /nonexistent/x: no such directory"}, fixes: []string{"agent retry"}}},
+			check{status: Fail, found: []string{`-C "` + filepath.FromSlash("/nonexistent/x") + `": no such directory`}, fixes: []string{"agent retry"}}},
 		// A hook's session directory that is gone was named by the
 		// harness, not by -C, which the agent cannot pass instead.
 		{"the session's directory gone", func(_ *testing.T, f *fixture) { f.in.Dir = "/nonexistent/x" },
@@ -151,9 +151,9 @@ func TestConfigStep(t *testing.T) {
 	writeFile(t, f.repo, "app/.aries.yaml", body)
 	r, _, _ := f.run()
 	s := step(t, r, "config")
-	app := strconv.Quote(filepath.Join(f.repo, "app"))
+	app := "'" + filepath.Join(f.repo, "app") + "'"
 	if len(s.Fixes) == 0 || s.Fixes[0].Fix != "run aries -C "+app+" doctor, and pass -C "+app+" to every aries command" {
-		t.Errorf("config's fixes = %+v, want the agent's to run aries -C with the directory, quoted", s.Fixes)
+		t.Errorf("config's fixes = %+v, want the agent's to run aries -C with the directory, one shell word", s.Fixes)
 	}
 	if want := strconv.Quote(filepath.Join(f.repo, "app", ".aries.yaml")) + " is one directory down; .aries.yaml not found here or above"; !strings.HasPrefix(s.Found, want) {
 		t.Errorf("config found %q, want it to begin %q", s.Found, want)
@@ -216,7 +216,7 @@ func TestTransportStep(t *testing.T) {
 	f := newFixture(t)
 	s := f.serveHTTPS()
 	r, _, _ := f.run()
-	check{status: OK, found: []string{"HTTPS", s.url}}.test(t, r, "transport")
+	check{status: OK, found: []string{"HTTPS", strconv.Quote(s.url)}}.test(t, r, "transport")
 
 	f.env["ARIES_TRANSPORT"] = "ssh"
 	r, _, _ = f.run()
@@ -226,7 +226,7 @@ func TestTransportStep(t *testing.T) {
 	addr := g.serveSSH()
 	r, _, _ = g.run()
 	check{status: OK, found: []string{"SSH", addr}}.test(t, r, "transport")
-	check{status: OK, found: []string{"TCP to " + addr}}.test(t, r, "reach")
+	check{status: OK, found: []string{"TCP to " + strconv.Quote(addr)}}.test(t, r, "reach")
 }
 
 func TestReachStep(t *testing.T) {
@@ -237,18 +237,18 @@ func TestReachStep(t *testing.T) {
 		set  func(t *testing.T, f *fixture)
 		want check
 	}{
-		{"DNS, TCP and TLS", func(*testing.T, *fixture) {}, check{status: OK, found: []string{"TCP and TLS to 127.0.0.1:"}}},
+		{"DNS, TCP and TLS", func(*testing.T, *fixture) {}, check{status: OK, found: []string{`TCP and TLS to "127.0.0.1:`}}},
 		{"DNS fails", func(_ *testing.T, f *fixture) {
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://aries.example.com\nkey: id_ed25519\n")
 			f.in.LookupHost = func(_ context.Context, host string) ([]string, error) {
 				return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 			}
-		}, check{status: Fail, found: []string{"cannot resolve aries.example.com"}, not: []string{"HTTPS_PROXY"}, fixes: []string{"person stop"}}},
+		}, check{status: Fail, found: []string{`cannot resolve "aries.example.com"`}, not: []string{"HTTPS_PROXY"}, fixes: []string{"person stop"}}},
 		{"TCP fails, with a proxy set", func(_ *testing.T, f *fixture) {
 			// Port 1 takes root to listen on, which no test runs as.
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://127.0.0.1:1\nkey: id_ed25519\n")
 			f.env["HTTPS_PROXY"] = proxy
-		}, check{status: Fail, found: []string{"cannot connect to 127.0.0.1:", "HTTPS_PROXY is set, and aries connects directly"}, not: []string{"pa55w0rd", "proxy.example.com"}, fixes: []string{"person stop"}}},
+		}, check{status: Fail, found: []string{`cannot connect to "127.0.0.1:`, "HTTPS_PROXY is set, and aries connects directly"}, not: []string{"pa55w0rd", "proxy.example.com"}, fixes: []string{"person stop"}}},
 		{"TLS fails", func(t *testing.T, f *fixture) {
 			b, err := os.ReadFile(filepath.Join(f.repo, ".aries.yaml"))
 			if err != nil {
@@ -256,7 +256,7 @@ func TestReachStep(t *testing.T) {
 			}
 			cfg, _, _ := strings.Cut(string(b), "  ca: |")
 			f.writeConfig(cfg + "key: id_ed25519\n")
-		}, check{status: Fail, found: []string{"TLS with 127.0.0.1:", ` failed: "tls: `}, fixes: []string{"person stop"}}},
+		}, check{status: Fail, found: []string{`TLS with "127.0.0.1:`, ` failed: "tls: `}, fixes: []string{"person stop"}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -325,7 +325,7 @@ func TestCredentialStep(t *testing.T) {
 			newKey(t, filepath.Join(f.home, ".ssh", "aries_cloud"))
 			writeFile(t, f.home, ".ssh/aries_cloud.pub", "ssh-ed25519 AAAA alice@example.com\n")
 			writeFile(t, f.home, ".ssh/notes", "not a key\n")
-		}, check{status: Fail, found: []string{"no credential here", filepath.Join("~", ".ssh", "aries_cloud") + " is a private key that nothing names"},
+		}, check{status: Fail, found: []string{"no credential here", strconv.Quote(filepath.Join("~", ".ssh", "aries_cloud")) + " is a private key that nothing names"},
 			not: []string{"aries_cloud.pub", "notes", "BEGIN"}, fixes: []string{"person stop", "person stop", "person stop"}}},
 		{"ARIES_KEY set is never read", func(_ *testing.T, f *fixture, _ *server) {
 			f.env["ARIES_KEY"] = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
@@ -368,7 +368,7 @@ func TestCredentialFixes(t *testing.T) {
 			fixes = append(fixes, fx.Fix)
 		}
 		all := strings.Join(fixes, "\n")
-		if !strings.Contains(all, "set ARIES_KEY_FILE="+filepath.Join("~", ".ssh", "aries_cloud")+" in the environment the harness starts in") {
+		if !strings.Contains(all, "set ARIES_KEY_FILE='"+filepath.Join("~", ".ssh", "aries_cloud")+"' in the environment the harness starts in") {
 			t.Errorf("providers %v: credential's fixes %q do not name the key file", providers, fixes)
 		}
 		if login := strings.Contains(all, "aries login"); login != (providers != nil) {

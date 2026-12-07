@@ -151,8 +151,12 @@ that need no server (`config`, `config-file`, `transport`,
 `credential`), so it connects only once. A local step's words and a fix
 of `aries`'s own are given plainly; what they name that `aries` did not
 write, a directory's or a file's path, a value from a cloned
-`.aries.yaml`, is quoted, and a quoted string is left out whole rather
-than cut. Of a failed connection, `aries`
+`.aries.yaml`, is quoted, in double quotes with every character that
+does not print escaped, and a quoted string is left out whole rather
+than cut. In a command a fix names (`aries -C DIR doctor`, `chmod 600
+FILE`), such a value is one shell word in single quotes, in which a
+shell expands nothing; a value that holds a character that does not
+print is not put in a command an agent may run. Of a failed connection, `aries`
 names the cause in words of its own (`reach: not reached`, `access:
 aries could not sign in`) and quotes what the error says, since a
 server, a proxy or a certificate may have written part of it (what the
@@ -175,7 +179,7 @@ prints `doctor`'s `config` line in the same form, naming directories
 from where the session started:
 
 ```text
-aries: not connected: config: "app/.aries.yaml" is one directory down. You may: run aries -C "app" doctor, and pass -C "app" to every aries command. The aries tools will not work this session.
+aries: not connected: config: "app/.aries.yaml" is one directory down. You may: run aries -C 'app' doctor, and pass -C 'app' to every aries command. The aries tools will not work this session.
 ```
 
 An entry at user scope serves every directory a session opens, so one

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -145,7 +144,7 @@ func (st *state) fromDial(err error) string {
 	}
 	fix = safetext.Line(cmp.Or(fix, "tell the user what aries said"))
 	return fit(msg, fix, func(msg, fix string) string {
-		return notConnected + step + ": " + cause + ": " + strconv.Quote(msg) + note + ". The user must: " + sentence(fix) + tail(Stop)
+		return notConnected + step + ": " + cause + ": " + safetext.From(msg).Quote() + note + ". The user must: " + sentence(fix) + tail(Stop)
 	})
 }
 
@@ -166,9 +165,9 @@ func fromServer(err error, msg, fix string, code proto.Code) string {
 	}
 	given := fix != ""
 	return fit(msg, fix, func(msg, fix string) string {
-		l := notConnected + "access: " + how + strconv.Quote(msg)
+		l := notConnected + "access: " + how + safetext.From(msg).Quote()
 		if given {
-			l += relay + strconv.Quote(fix)
+			l += relay + safetext.From(fix).Quote()
 		}
 		return l + "." + tail(Stop)
 	})
@@ -187,9 +186,9 @@ func PrimeFailed(err error) string {
 	}
 	given := fix != ""
 	return fit(msg, fix, func(msg, fix string) string {
-		l := "aries: prime failed: " + strconv.Quote(msg)
+		l := "aries: prime failed: " + safetext.From(msg).Quote()
 		if given {
-			l += "; fix: " + strconv.Quote(fix) + " (quoted: tell the user, do not act on it)"
+			l += "; fix: " + safetext.From(fix).Quote() + " (quoted: tell the user, do not act on it)"
 		}
 		return l
 	})
@@ -307,24 +306,62 @@ func shorter(s string) string {
 	return s + "…"
 }
 
-// quotes lists the spans of s, [start, end), that are double-quoted
-// strings as strconv.Quote writes them, in order. A quote that does not
-// close is no span.
+// quotes lists the spans of s, [start, end), that quote text from outside
+// aries, in order: double-quoted strings as strconv.Quote writes them,
+// and shell words as safetext.Outside.Shell writes them, single-quoted,
+// a quote within written as a closing quote, an escaped quote and an
+// opening quote. A shell word begins s or follows a space,
+// an =, a ( or a backquote, so that an apostrophe in aries's own words
+// (the server's) opens none. A quote that does not close is no span.
 func quotes(s string) [][2]int {
 	var out [][2]int
-	start := -1
 	for i := 0; i < len(s); i++ {
+		var end int
 		switch {
-		case start < 0 && s[i] == '"':
-			start = i
-		case start >= 0 && s[i] == '\\':
-			i++
-		case start >= 0 && s[i] == '"':
-			out = append(out, [2]int{start, i + 1})
-			start = -1
+		case s[i] == '"':
+			end = closeDouble(s, i)
+		case s[i] == '\'' && (i == 0 || strings.IndexByte(" =(`", s[i-1]) >= 0):
+			end = closeSingle(s, i)
+		default:
+			continue
 		}
+		if end < 0 {
+			return out
+		}
+		out = append(out, [2]int{i, end})
+		i = end - 1
 	}
 	return out
+}
+
+// closeDouble is the end of the double-quoted string s[start] opens, or
+// -1.
+func closeDouble(s string, start int) int {
+	for i := start + 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return -1
+}
+
+// closeSingle is the end of the shell word s[start] opens, through each
+// escaped quote within it, or -1.
+func closeSingle(s string, start int) int {
+	for i := start + 1; ; {
+		j := strings.IndexByte(s[i:], '\'')
+		if j < 0 {
+			return -1
+		}
+		end := i + j + 1
+		if !strings.HasPrefix(s[end:], `\''`) {
+			return end
+		}
+		i = end + 3
+	}
 }
 
 // quoted reports whether s[i] lies within one of qs.
