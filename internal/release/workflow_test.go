@@ -147,7 +147,7 @@ func TestCIRequiresPostgres(t *testing.T) {
 		runs := 0
 		for _, s := range job.Steps {
 			// A run of tests; go test -c, which only builds, runs none.
-			if !strings.Contains(s.Run, "go test") || strings.Contains(s.Run, "go test -race -c") {
+			if !strings.Contains(s.Run, "go test") || slices.Contains(strings.Fields(s.Run), "-c") {
 				continue
 			}
 			runs++

@@ -34,7 +34,8 @@ env:
 #
 # The caches. Each job keeps Go's build cache under a key of its own, so
 # that it holds what that job builds: objects compiled with the race
-# detector for test, and those for macOS and Windows for lint. The module
+# detector for go-test, which e2e-https reads too, and those for macOS
+# and Windows for lint. The module
 # cache is one more, which both read. setup-go's own cache is off, because
 # it is one key for every job and the first job to finish fills it.
 # - A key names the Go version and the hash of go.sum and the tools
@@ -273,6 +274,16 @@ jobs:
           exit "$failed"
       - name: coverage
         run: go tool cover -func=coverage.out | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: compile the end-to-end tests for e2e-https
+        # e2e-https starts from this job's build cache, but go test above
+        # built the packages with -coverprofile, whose objects are not the
+        # ones a run without it takes: about 20 packages that e2e-https
+        # would compile again, some 20 to 25 s of every run. Compiled
+        # here, without coverage and without running, they are in the
+        # cache the next step saves. Only when it saves, once for each
+        # pair of go.sum files.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        run: go test -race -c -o /dev/null ./internal/e2e
       - name: save the build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -291,6 +302,8 @@ jobs:
     # and go test's own ten minutes for the package fit inside.
     timeout-minutes: 20
     env:
+      # As go-test's: a test on Postgres fails rather than skips, and the
+      # tests' temporary files go on memory when it is fit for them.
       ARIES_REQUIRE_POSTGRES: "1"
       TESTS_TMPFS: /dev/shm
     steps:
@@ -341,6 +354,7 @@ jobs:
         run: |
           df -h "$DIR"
           free -m
+
   # The check the merge queue requires: every job of the tests, each of
   # which succeeded. It runs whatever happened to them (always()), so that
   # one that failed, was canceled or was skipped fails it, where a skipped

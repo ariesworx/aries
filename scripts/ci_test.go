@@ -2,6 +2,7 @@ package scripts_test
 
 import (
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,11 +12,16 @@ import (
 
 // ciJob is the part of a job of ci.yml that TestCITestJobAggregates reads.
 type ciJob struct {
+	Name            string            `yaml:"name"`
 	If              string            `yaml:"if"`
 	Needs           []string          `yaml:"needs"`
+	Strategy        any               `yaml:"strategy"`
 	ContinueOnError any               `yaml:"continue-on-error"`
 	Env             map[string]string `yaml:"env"`
 	Steps           []struct {
+		If              string            `yaml:"if"`
+		Uses            string            `yaml:"uses"`
+		Shell           string            `yaml:"shell"`
 		Run             string            `yaml:"run"`
 		Env             map[string]string `yaml:"env"`
 		ContinueOnError any               `yaml:"continue-on-error"`
@@ -40,7 +46,18 @@ func TestCITestJobAggregates(t *testing.T) {
 	if !ok {
 		t.Fatal("ci.yml has no job named test, the check the merge queue requires")
 	}
-	// Every job that runs go test is one that test needs.
+	// The check is named by the job: a name, or a matrix, would give it
+	// another, and the merge queue would wait for a check that never
+	// comes.
+	if test.Name != "" && test.Name != "test" {
+		t.Errorf("ci.yml's test job is named %q, which renames the required check test", test.Name)
+	}
+	if test.Strategy != nil {
+		t.Errorf("ci.yml's test job has a strategy %v, which renames the required check test", test.Strategy)
+	}
+	// A test job is one with a step that runs go test: the gate's test
+	// commands (scripts/gate.sh), and the builds of test binaries that
+	// go with them.
 	var testJobs []string
 	for name, j := range ci.Jobs {
 		for _, s := range j.Steps {
@@ -58,7 +75,7 @@ func TestCITestJobAggregates(t *testing.T) {
 	if !slices.Equal(needs, testJobs) {
 		t.Errorf("ci.yml's test job needs %v, want every job that runs go test: %v", needs, testJobs)
 	}
-	if !strings.Contains(test.If, "always()") {
+	if test.If != "always()" && test.If != "${{ always() }}" {
 		t.Errorf("ci.yml's test job runs if %q, want always(): it must run, and fail, when a job it needs failed or was canceled", test.If)
 	}
 	if test.ContinueOnError != nil {
@@ -71,9 +88,15 @@ func TestCITestJobAggregates(t *testing.T) {
 	if step.Env["NEEDS"] != "${{ toJSON(needs) }}" || step.ContinueOnError != nil {
 		t.Fatalf("ci.yml's test job's step has NEEDS = %q and continue-on-error %v, want ${{ toJSON(needs) }} and none", step.Env["NEEDS"], step.ContinueOnError)
 	}
-	// The step itself: run as the runner would, on the results GitHub
-	// gives it.
-	if _, err := exec.LookPath("jq"); err != nil {
+	// A condition would let the step not run, which passes the job; an
+	// action or another shell would not be the script run below.
+	if step.If != "" || step.Uses != "" || step.Shell != "" {
+		t.Fatalf("ci.yml's test job's step has if %q, uses %q and shell %q, want none of them", step.If, step.Uses, step.Shell)
+	}
+	// The step itself: run as the runner runs a step's script (bash with
+	// no profile, -e and pipefail), on the results GitHub gives it.
+	jq, err := exec.LookPath("jq")
+	if err != nil {
 		t.Skip("jq is not on PATH; the runner has it")
 	}
 	for _, tc := range []struct {
@@ -86,8 +109,8 @@ func TestCITestJobAggregates(t *testing.T) {
 		{needs: `{"go-test":{"result":"success","outputs":{}},"e2e-https":{"result":"skipped","outputs":{}}}`},
 		{needs: `{}`},
 	} {
-		cmd := exec.CommandContext(t.Context(), "bash", "-e", "-c", step.Run) //nolint:gosec // ci.yml's own step
-		cmd.Env = []string{"NEEDS=" + tc.needs, "PATH=/usr/bin:/bin"}
+		cmd := exec.CommandContext(t.Context(), "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step.Run) //nolint:gosec // ci.yml's own step
+		cmd.Env = []string{"NEEDS=" + tc.needs, "PATH=" + filepath.Dir(jq) + ":/usr/bin:/bin"}
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != tc.pass {
 			t.Errorf("the test job's step with needs %s: err = %v, want pass %t\n%s", tc.needs, err, tc.pass, out)

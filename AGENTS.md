@@ -214,7 +214,7 @@ end-to-end run over HTTPS. `test`, the check the merge queue requires,
 waits for both and fails unless both succeeded, whether one failed, was
 canceled or was skipped (`scripts/ci_test.go`). `lint` and `go-test`
 each restore a Go build cache of their own, which `e2e-https` reads
-too, and one module cache between them, keyed by the Go version and the
+too, and one module cache among them, keyed by the Go version and the
 hashes of `go.sum` and the tools module's with no fallback; only a push to `main` saves one, a
 pull request and the merge queue's run of one only read them, and any
 other run, the release's gate among them, uses none. The tests' temporary files, Postgres's data

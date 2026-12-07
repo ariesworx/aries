@@ -81,8 +81,9 @@ func TestGateMatchesAgents(t *testing.T) {
 // TestGateMatchesCI checks the commands CI words exactly as the gate
 // does. The others it runs through an action (golangci-lint, which also
 // covers gofmt and go vet) or in a loop (the builds for other systems);
-// the tests it runs as the gate does, with a coverage profile and with
-// ARIES_REQUIRE_POSTGRES set for the whole job.
+// the tests it runs as the gate does, the whole suite with a coverage
+// profile, each in a job of its own with ARIES_REQUIRE_POSTGRES set for
+// the job.
 func TestGateMatchesCI(t *testing.T) {
 	t.Parallel()
 	ci := read(t, ".github/workflows/ci.yml")
@@ -98,7 +99,7 @@ func TestGateMatchesCI(t *testing.T) {
 		}
 	}
 	// The end-to-end suite runs a second time with its users on HTTPS
-	// (transport.md §15, T1's gate), as its own step in CI.
+	// (transport.md §15, T1's gate), in CI as a job of its own, e2e-https.
 	const https = require + "ARIES_E2E_TRANSPORT=https "
 	if i := slices.IndexFunc(cmds, func(c string) bool { return strings.HasPrefix(c, https) }); i < 0 {
 		t.Errorf("scripts/gate.sh runs no command starting %q: the end-to-end suite over HTTPS", https)
