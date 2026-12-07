@@ -10,6 +10,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
+	"github.com/ariesworx/aries/internal/proto"
 )
 
 // writeCopy takes this session's copy of the policy, as the
@@ -141,10 +142,7 @@ func gitRepo(t *testing.T, policy string) string {
 	origin, work := t.TempDir(), t.TempDir()
 	git := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // git, with the test's own arguments
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+		gitIn(t, dir, args...)
 	}
 	git(origin, "init", "--quiet", "--bare", "-b", "main")
 	git(work, "init", "--quiet", "-b", "main")
@@ -157,6 +155,15 @@ func gitRepo(t *testing.T, policy string) string {
 	git(work, "remote", "add", "origin", origin)
 	git(work, "push", "--quiet", "origin", "main")
 	return work
+}
+
+// gitIn runs git in dir, failing the test if it fails.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // git, with the test's own arguments
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
 }
 
 // apiDenied is a policy that denies gh api, with a fix that suggests
@@ -214,9 +221,18 @@ func TestGuardStep(t *testing.T) {
 		})
 	}
 
-	f := newFixture(t) // .git, and no origin
+	f := newFixture(t)
+	f.repo = gitRepo(t, "")
+	f.in.Dir, f.in.Cwd = f.repo, f.repo
+	gitIn(t, f.repo, "update-ref", "-d", "refs/remotes/origin/main")
 	r, _, _ := f.run()
 	check{status: Warn, found: []string{"origin/main is not here"}, fixes: []string{"agent retry", "person restart"}}.test(t, r, "guard")
+	gitIn(t, f.repo, "remote", "remove", "origin")
+	r, _, _ = f.run()
+	check{status: Warn, found: []string{"no remote named origin"}, not: []string{"origin/main is not here"}, fixes: []string{"person restart"}}.test(t, r, "guard")
+	if fx := step(t, r, "guard").Fixes; len(fx) != 1 || strings.Contains(fx[0].Fix, "git fetch") {
+		t.Errorf("guard with no origin: fixes %+v, want one, adding the remote, and no fetch", fx)
+	}
 	f.in.Dir, f.in.Cwd = t.TempDir(), t.TempDir()
 	r, _, _ = f.run()
 	check{status: Note, found: []string{"not in a git repository"}}.test(t, r, "guard")
@@ -275,6 +291,12 @@ func TestGitStep(t *testing.T) {
 			f.env["CLAUDE_CODE_REMOTE"], f.env["GIT_COMMITTER_EMAIL"] = "true", "bot@example.com"
 		}, check{status: Warn, found: []string{"GIT_COMMITTER_EMAIL is set"}, not: []string{"bot@example.com"}, fixes: []string{"person restart"}}},
 		{"a committer override on a laptop", func(f *fixture) { f.env["GIT_COMMITTER_EMAIL"] = "bot@example.com" }, check{status: OK}},
+		{"-C names no directory: git's config is read from the start directory", func(f *fixture) {
+			f.in.Dir, f.in.DirGiven = "/nonexistent/dir", true
+			// git -C fails in a directory that does not exist.
+			f.fail["git -C /nonexistent/dir config user.name"] = true
+			f.fail["git -C /nonexistent/dir config user.email"] = true
+		}, check{status: OK, found: []string{"author set in git's config"}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -314,9 +336,44 @@ func TestGhStep(t *testing.T) {
 	}
 }
 
+// TestGhFixCloud pins that gh's fixes offer connecting GitHub to the
+// cloud environment in a cloud session alone.
+func TestGhFixCloud(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		cloud     bool
+		signedOut bool
+		want      string
+	}{
+		{"not on PATH, on a laptop", false, false, "install gh"},
+		{"not on PATH, in a cloud session", true, false, "install gh, or connect GitHub to the cloud environment"},
+		{"signed out, on a laptop", false, true, "run gh auth login"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			if tc.cloud {
+				f.env["CLAUDE_CODE_REMOTE"] = "true"
+			}
+			if tc.signedOut {
+				f.fail["gh auth status"] = true
+			} else {
+				delete(f.paths, "gh")
+			}
+			r, _, _ := f.run()
+			if s := step(t, r, "gh"); len(s.Fixes) != 1 || s.Fixes[0].Fix != tc.want {
+				t.Errorf("gh fixes = %+v, want one: %q", s.Fixes, tc.want)
+			}
+		})
+	}
+}
+
 // TestNoSecrets plants what doctor must never print, in text or JSON: a
 // private key file's contents, a sign-in's token, and the values of
-// GIT_AUTHOR_EMAIL, ARIES_KEY and a proxy URL with credentials.
+// GIT_AUTHOR_EMAIL, ARIES_KEY and a proxy URL with credentials; over
+// HTTPS and SSH, and where access relays the server's refusal.
 func TestNoSecrets(t *testing.T) {
 	t.Parallel()
 	const (
@@ -325,20 +382,36 @@ func TestNoSecrets(t *testing.T) {
 		ariesK = "PLANTED-ARIES-KEY-VALUE"
 		proxy  = "http://bob:PLANTEDpw@proxy.example.com:3128" //nolint:gosec // a planted stand-in, which the test checks is never printed
 	)
-	for _, reachable := range []bool{true, false} {
+	refusal := proto.Errf(proto.CodeForbidden, "ask a project admin to add alice", "alice is not a member of project p")
+	for _, mode := range []string{"https", "unreachable", "ssh", "refused over https", "refused over ssh"} {
 		f := newFixture(t)
-		s := f.serveHTTPS("corp")
+		var url string
+		if strings.HasSuffix(mode, "ssh") {
+			f.serveSSH()
+		} else {
+			url = f.serveHTTPS("corp").url
+		}
 		keyText, _ := newKey(t, filepath.Join(f.home, "agent_key"))
 		f.env["ARIES_KEY_FILE"] = filepath.Join(f.home, "agent_key")
 		f.env["GIT_AUTHOR_EMAIL"], f.env["GIT_AUTHOR_NAME"] = email, "Planted Name"
 		f.env["ARIES_KEY"] = ariesK
 		f.env["HTTPS_PROXY"] = proxy
 		f.env["CLAUDE_CODE_REMOTE"] = "true"
-		f.keepSignIn(s.url, "corp", token, time.Now().Add(time.Hour))
-		if !reachable {
+		if url != "" {
+			f.keepSignIn(url, "corp", token, time.Now().Add(time.Hour))
+		}
+		if mode == "unreachable" {
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://127.0.0.1:1\nkey: id_ed25519\n")
 		}
-		_, text, doc := f.run()
+		if strings.HasPrefix(mode, "refused") {
+			f.refuse = refusal
+		}
+		r, text, doc := f.run()
+		if strings.HasPrefix(mode, "refused") {
+			if s := step(t, r, "access"); s.Status != Fail || !strings.Contains(s.Found, refusal.Message) || len(s.Fixes) != 1 || !strings.Contains(s.Fixes[0].Fix, refusal.Fix) {
+				t.Errorf("%s: access = %s %q, fixes %v, want it to relay the server's refusal", mode, s.Status, s.Found, s.Fixes)
+			}
+		}
 		planted := []string{token, email, "Planted Name", ariesK, "PLANTEDpw", "proxy.example.com"}
 		for line := range strings.Lines(keyText) {
 			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "-----") {
@@ -347,7 +420,7 @@ func TestNoSecrets(t *testing.T) {
 		}
 		for _, p := range planted {
 			if strings.Contains(text, p) || strings.Contains(doc, p) {
-				t.Errorf("reachable %t: output holds %q:\n%s\n%s", reachable, p, text, doc)
+				t.Errorf("%s: output holds %q:\n%s\n%s", mode, p, text, doc)
 			}
 		}
 	}

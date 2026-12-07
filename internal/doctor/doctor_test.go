@@ -206,15 +206,23 @@ func TestOnlyStep(t *testing.T) {
 	if f.dialed.Load() != 0 {
 		t.Errorf("--step reach dialed access, which comes after it")
 	}
+	if r.Usable {
+		t.Errorf("--step reach: usable = true, want false: access and clock did not run")
+	}
 
 	f.in.Step = "access"
-	if r, _, _ := f.run(); len(r.Steps) != 1 || r.Steps[0].Step != "access" || r.Steps[0].Status != OK || f.dialed.Load() != 1 {
-		t.Errorf("--step access = %+v, dialed %d, want access alone, dialed once", r.Steps, f.dialed.Load())
+	if r, _, _ := f.run(); len(r.Steps) != 1 || r.Steps[0].Step != "access" || r.Steps[0].Status != OK || f.dialed.Load() != 1 || r.Usable {
+		t.Errorf("--step access = %+v, dialed %d, usable %t, want access alone, dialed once, not usable", r.Steps, f.dialed.Load(), r.Usable)
+	}
+
+	f.in.Step = "clock"
+	if r, _, _ := f.run(); len(r.Steps) != 1 || r.Steps[0].Step != "clock" || !r.Usable {
+		t.Errorf("--step clock = %+v, usable %t, want clock alone, usable", r.Steps, r.Usable)
 	}
 
 	f.in.Step = "loaded"
-	if r, _, _ := f.run(); len(r.Steps) != 1 || r.Steps[0].Step != "loaded" || f.dialed.Load() != 1 {
-		t.Errorf("--step loaded = %+v, want loaded alone, dialing nothing", r.Steps)
+	if r, _, _ := f.run(); len(r.Steps) != 1 || r.Steps[0].Step != "loaded" || f.dialed.Load() != 2 || r.Usable {
+		t.Errorf("--step loaded = %+v, usable %t, want loaded alone, dialing nothing, not usable", r.Steps, r.Usable)
 	}
 	if !Known("clock") || Known("nosuchstep") {
 		t.Errorf("Known(clock), Known(nosuchstep) = %t, %t, want true, false", Known("clock"), Known("nosuchstep"))
