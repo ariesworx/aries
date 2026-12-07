@@ -170,13 +170,51 @@ func (noConfigError) Is(target error) bool { return target == ErrNoConfig }
 // owner or mode check here (its ACLs are not Unix bits), so there the
 // boundary is the only guard.
 func LoadConfig(dir string) (*Config, error) {
+	c, _, err := FindConfig(dir)
+	return c, err
+}
+
+// Why a search for the config stopped without one (ConfigSearch.Why).
+const (
+	WhyRepoTop  = "the top of the repository"
+	WhyWorktree = "the top of a linked worktree, whose main worktree has none"
+	WhyHome     = "your home directory"
+	WhyRoot     = "the root of the file system"
+)
+
+// ConfigSearch says where [FindConfig] looked: the config file it found,
+// whether it was read or refused, or else the directory the search
+// stopped at and why.
+type ConfigSearch struct {
+	// Found is the path of the config file found, or "".
+	Found string
+	// Stop is the directory the search stopped at when it found none,
+	// and Why one of the Why constants.
+	Stop, Why string
+}
+
+// FindConfig is [LoadConfig], which it is, with what the search did.
+func FindConfig(dir string) (*Config, ConfigSearch, error) {
 	home, _ := os.UserHomeDir() // no home: the search stops at .git or the root
-	return loadConfig(dir, home)
+	return findConfig(dir, home)
 }
 
 // loadConfig is LoadConfig with the home directory as a parameter, so
 // tests can place it; "" sets no home boundary.
 func loadConfig(dir, home string) (*Config, error) {
+	c, _, err := findConfig(dir, home)
+	return c, err
+}
+
+// findConfig is FindConfig with the home directory as a parameter.
+func findConfig(dir, home string) (*Config, ConfigSearch, error) {
+	var s ConfigSearch
+	c, err := searchConfig(dir, home, &s)
+	return c, s, err
+}
+
+// searchConfig does the search, recording it in s.
+func searchConfig(dir, home string, s *ConfigSearch) (*Config, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
@@ -188,24 +226,33 @@ func loadConfig(dir, home string) (*Config, error) {
 	notFound := noConfigError{proto.Errf(proto.CodeInvalid,
 		"run aries inside a repository that has one, or pass -C DIR; the search stops at the repository's top level and at your home directory, and a linked worktree reads the main worktree's",
 		ConfigFile+" not found here or in any parent directory")}
+	stop := func(why string) (*Config, error) {
+		s.Stop, s.Why = dir, why
+		return nil, notFound
+	}
 	for {
 		c, err := readConfigIn(dir)
 		if c != nil || err != nil {
+			s.Found = filepath.Join(dir, ConfigFile)
 			return c, err
 		}
 		parent := filepath.Dir(dir)
-		if sameDir(dir, homeInfo) || parent == dir {
-			return nil, notFound
+		switch {
+		case sameDir(dir, homeInfo):
+			return stop(WhyHome)
+		case parent == dir:
+			return stop(WhyRoot)
 		}
 		if isRepoTop(dir) {
 			main := mainWorktree(dir)
 			if main == "" || sameDir(main, homeInfo) {
-				return nil, notFound
+				return stop(WhyRepoTop)
 			}
 			c, err := readConfigIn(main)
 			if c == nil && err == nil {
-				return nil, notFound
+				return stop(WhyWorktree)
 			}
+			s.Found = filepath.Join(main, ConfigFile)
 			if c != nil {
 				c.Checkout = dir
 			}

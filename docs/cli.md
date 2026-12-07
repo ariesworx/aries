@@ -776,6 +776,7 @@ Memories are notes kept across sessions, in `project` (the default),
 | Command | Does |
 |---|---|
 | `mcp` | Serve the MCP tools for an agent on stdin and stdout ([agent guide](agents.md)) |
+| `doctor` | Check, in order, what `aries` needs to work from here and what the agent's harness needs, and name what is broken with its fix ([Check a setup](#check-a-setup-aries-doctor)). CLI only, never an MCP tool: it is most needed when the tools are missing |
 | `outbox` | List the writes that wait for the server and the ones it refused, for your principal on this machine; `outbox retry N` sends a refused entry again, `outbox drop N` removes an entry for good, and `outbox stats` shows the counts; `--host-key KEY` reaches what was queued under a host key the server had before. It never connects ([When the server cannot be reached](#when-the-server-cannot-be-reached)) |
 | `cache` | Say what this machine keeps of what was read from the server for this project, shown while the server cannot be reached; `cache clear` deletes it. It never connects ([What is shown from the cache](#what-is-shown-from-the-cache)) |
 | `setup AGENT` | Set an agent up for this repository (`setup post-merge` is no agent: git's hook that runs `aries land`, [offered](ci.md#a-server-ci-cannot-reach) and never written unasked, and `setup pull-job [--every DURATION] [--key-file PATH]` no agent either: a per-user scheduled job, a launchd agent, a systemd user timer or a Task Scheduler task, that runs `aries pull-job --run`, also never written unasked and removed with `--remove`, taking out only its own); see [Set up an agent](agents.md#set-up-an-agent). For Claude Code, a project's `.claude/settings.json` also gets the guard: `aries guard --hook` as a PreToolUse hook for Bash, Edit, Write and NotebookEdit, which lets the call go on with a one-line message when that `aries` cannot run the guard, and a coarse copy of `.aries/guard.yaml`'s denies (the built-in ones without the file) in `permissions.deny`, beside your own rules; `--write` refuses, writing nothing, when the `aries` it would write fails to run `guard --hook` (one from before the guard), and `--check` reports either missing ([The guard](agents.md#the-guard-claude-code)). With `--global`, or for Claude Desktop, `--key-file PATH` also names the key file the agent signs in with, in your own files only ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)) |
@@ -797,6 +798,59 @@ Memories are notes kept across sessions, in `project` (the default),
 | `admin status` | What the server knows of itself and its projects now ([Watching a server](server.md#watching-a-server)). A server admin sees the server (version and protocol range, uptime, open stores and connections beside their limits, the keys file it writes for sshd and whether its last write failed, the times its clock was set and whether it is behind the server's own history ([The server's clock](server.md#the-servers-clock)), ariesd's own memory and goroutines, Postgres's own figures and ariesd's pool of connections to it, projects and principals by state, and identities as bound, pending or lapsed once there are any) and a row for every project; a project admin sees the rows of the active projects they administer; anyone else is refused. A row gives the project's state, whether its store is open, its schema's size on disk, its connections and how many of them came in by the hand-maintained `authorized_keys`, the sessions seen in five minutes, the writes of the last minute, and the median and 99th percentile latency of its latest 256 writes. `-n N` and `--after NAME` page the projects. It changes nothing |
 | `upgrade` | Replace `aries` with the latest release after checking its signature and checksum. `--check` reports and changes nothing; `--rollback` restores the binary the last upgrade replaced. It never runs on its own |
 | `version` | Print the version and the protocol it speaks; a dev build says so, and that a server on an older release may refuse it ([A dev build beside a release](install.md#a-dev-build-beside-a-release)) |
+
+### Check a setup: `aries doctor`
+
+`aries doctor [--step NAME] [--setup]`, with `-C DIR` and `--json` as
+every command takes them, walks what `aries` needs, in order, and stops
+at the first step that fails; the steps after it print `skip` with what
+they need. Those steps are `version` (this `aries`, and the one first on
+`PATH`), `harness` (the agent's harness from its variables, and the
+directory it started in), `config` (where `.aries.yaml` was found, or
+where the search stopped and a `.aries.yaml` one directory down),
+`config-file`, `transport`, `reach` (DNS, TCP and, over HTTPS, TLS with
+`server.ca`, each on its own; `aries` connects directly, and says so
+when `HTTPS_PROXY` is set), `sign-in-methods` (`/.well-known/aries`
+over HTTPS), `credential` (what `aries` would present: a sign-in kept
+here, then a key, by fingerprint and file), `access` (the handshake,
+whose refusal is the server's text, quoted) and `clock` (the server's
+time against this machine's: a warning past a minute, a failure past
+five). Then it checks the agent's environment, each step on its own:
+`mcp` (an `aries` entry the harness reads from the directory it started
+in), `approval`, `hook` (the SessionStart hook), `loaded` (always a
+note: how to tell whether the tools loaded), `guard` (`.aries/guard.yaml`
+on `origin`'s default branch, this session's copy of it, and an allowed
+way for each need of an agent's workflow: push a branch, read a pull
+request, its checks and a job's log, take a lock), `permissions` (Claude
+Code's `permissions.deny` rules against those needs), `git` (an author,
+said to be set, never printed) and `gh` (on `PATH`, and whether `gh auth
+status` succeeds). It sends no write and prints no key, token or
+variable's value.
+
+Each line is a status (`ok`, `FAIL`, `warn` for something to act on,
+`skip`, or `note` for a finding that needs nothing), the step's name and
+what it found. Under a `FAIL` or a `warn`, each fix says who carries it
+out, `fix (agent): …`, `fix (person): …` or `fix (admin): …`, the
+agent's first; an agent's fix is only a read-only command or `-C DIR`
+on its next call. Run under an agent's harness, a person's or an admin's
+fix reads `stop and tell the user: …`. The last line is the result:
+`aries works from here` when every step `aries` needs passed, or `aries
+does not work from here: STEP`, followed by `; not set up for this
+harness: STEP, …` for the agent's steps that failed. It exits 1 when any
+step failed and 0 otherwise, so with the tools not loaded it exits 1 and
+still says the CLI works.
+
+`--json` prints one document:
+`{"doctor": 1, "usable": BOOL, "steps": [{"step", "status", "found",
+"fixes": [{"fix", "who", "then"}]}]}`, with `status` in lowercase,
+`who` one of `agent`, `person` and `admin`, `then` one of `retry` (in
+this session), `restart` (in a new one) and `stop` (until a person
+acts), and `fixes` absent where there are none. The step names are kept
+from one release to the next. `--step NAME` runs one step, after the
+steps it needs, and prints it alone: a recheck after a fix. `--setup` is
+for an environment's setup script, which cannot see the environment's
+variables: it skips `credential` and `access`, saying so, and still
+checks the agent's environment.
 
 ## The live board
 

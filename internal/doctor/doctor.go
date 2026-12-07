@@ -1,0 +1,386 @@
+// Package doctor is `aries doctor` (docs/design/setup.md §3): one ordered
+// check of what aries needs to work from here, stopping at the first that
+// fails, and then of the agent's environment, each found with the fix that
+// mends it, who carries the fix out and what comes after.
+//
+// It opens no write and prints no key, token, DSN or environment
+// variable's value: a key appears by its fingerprint and its file's path,
+// a sign-in by its id, a variable by its name.
+package doctor
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ariesworx/aries/internal/client"
+)
+
+// Version is the version of the JSON document, its "doctor" field.
+const Version = 1
+
+// Status is a step's outcome.
+type Status string
+
+// The statuses. Warn is for something to act on; a finding that needs
+// nothing is a Note.
+const (
+	OK   Status = "ok"
+	Fail Status = "fail"
+	Warn Status = "warn"
+	Skip Status = "skip"
+	Note Status = "note"
+)
+
+// Who carries a fix out. An agent's fix is only a read-only command or a
+// flag on its next aries call.
+type Who string
+
+// The actors.
+const (
+	WhoAgent  Who = "agent"
+	WhoPerson Who = "person"
+	WhoAdmin  Who = "admin"
+)
+
+// Then is what comes after a fix: a retry in this session, a new
+// session, or nothing more for what the step serves until a person acts.
+type Then string
+
+// The next steps.
+const (
+	Retry   Then = "retry"
+	Restart Then = "restart"
+	Stop    Then = "stop"
+)
+
+// Fix is one way to mend what a step found.
+type Fix struct {
+	Fix  string `json:"fix"`
+	Who  Who    `json:"who"`
+	Then Then   `json:"then"`
+}
+
+// Result is one step's outcome: what it found and, for a failure or a
+// warning, its fixes, the agent's first.
+type Result struct {
+	Step   string `json:"step"`
+	Status Status `json:"status"`
+	Found  string `json:"found"`
+	Fixes  []Fix  `json:"fixes,omitempty"`
+}
+
+// Kind says whether a step is one aries needs, each needing the one
+// before, or one of the agent's environment, each on its own.
+type Kind int
+
+// The kinds of step.
+const (
+	Chain Kind = iota
+	Agent
+)
+
+// Step is one step of the check.
+type Step struct {
+	Name string
+	Kind Kind
+}
+
+// steps are the steps in order. Their names are kept
+// (testdata/names.golden): scripts and the docs key on them.
+var steps = []Step{
+	{"version", Chain}, {"harness", Chain}, {"config", Chain}, {"config-file", Chain}, {"transport", Chain},
+	{"reach", Chain}, {"sign-in-methods", Chain}, {"credential", Chain}, {"access", Chain}, {"clock", Chain},
+	{"mcp", Agent}, {"approval", Agent}, {"hook", Agent}, {"loaded", Agent}, {"guard", Agent},
+	{"permissions", Agent}, {"git", Agent}, {"gh", Agent},
+}
+
+// Steps lists the steps in the order they run.
+func Steps() []Step { return slices.Clone(steps) }
+
+// Known reports whether name is a step's.
+func Known(name string) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool { return s.Name == name })
+}
+
+// Access is what the server answered at the handshake.
+type Access struct {
+	Principal, Session string
+	// Now is the server's time, where the connection read it (who's now,
+	// over SSH); zero otherwise.
+	Now time.Time
+}
+
+// Input is what doctor reads: the process's directory and environment,
+// and the ways it reaches the server and runs programs. A func left nil
+// takes the default its comment names.
+type Input struct {
+	// Dir is where the search for .aries.yaml starts: -C's, else ".".
+	// DirGiven says -C named it.
+	Dir      string
+	DirGiven bool
+	// Cwd is the absolute directory the process, and the harness's
+	// session, started in. Default: the working directory.
+	Cwd string
+	// Version is this binary's version; GOOS its system, default
+	// runtime.GOOS.
+	Version, GOOS string
+	// Getenv reads a variable. Default os.Getenv.
+	Getenv func(string) string
+	// Home finds the home directory. Default os.UserHomeDir.
+	Home func() (string, error)
+	// Executable is this aries's path. Default os.Executable.
+	Executable func() (string, error)
+	// LookPath finds a program on PATH. Default exec.LookPath.
+	LookPath func(string) (string, error)
+	// Run runs a program and says only whether it exited 0; its output
+	// is never read. Nil runs none, and the steps that need one say so.
+	Run func(ctx context.Context, name string, args ...string) error
+	// Now is this machine's time. Default time.Now.
+	Now func() time.Time
+	// LookupHost resolves a host name. Default net.DefaultResolver's.
+	LookupHost func(ctx context.Context, host string) ([]string, error)
+	// DialTCP opens a TCP connection. Default a net.Dialer's.
+	DialTCP func(ctx context.Context, addr string) (net.Conn, error)
+	// ServerInfo reads /.well-known/aries. Default client.FetchServerInfo.
+	ServerInfo func(ctx context.Context, cfg *client.Config) (*client.ServerInfo, error)
+	// Connect makes the handshake with the server cfg names and closes
+	// the connection, sending no write. It must be set unless Setup.
+	Connect func(ctx context.Context, cfg *client.Config) (Access, error)
+	// Setup is --setup: the run of a setup script, which cannot see the
+	// environment's variables, so credential and access are not checked.
+	Setup bool
+	// Step is --step: the one step reported, after the steps it needs;
+	// "" reports all. It must be Known.
+	Step string
+}
+
+func (in Input) withDefaults() Input {
+	if in.Getenv == nil {
+		in.Getenv = os.Getenv
+	}
+	if in.Home == nil {
+		in.Home = os.UserHomeDir
+	}
+	if in.Executable == nil {
+		in.Executable = os.Executable
+	}
+	if in.LookPath == nil {
+		in.LookPath = exec.LookPath
+	}
+	if in.Now == nil {
+		in.Now = time.Now
+	}
+	if in.LookupHost == nil {
+		in.LookupHost = net.DefaultResolver.LookupHost
+	}
+	if in.DialTCP == nil {
+		in.DialTCP = func(ctx context.Context, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", addr)
+		}
+	}
+	if in.ServerInfo == nil {
+		in.ServerInfo = client.FetchServerInfo
+	}
+	if in.GOOS == "" {
+		in.GOOS = runtime.GOOS
+	}
+	if in.Dir == "" {
+		in.Dir = "."
+	}
+	if in.Cwd == "" {
+		in.Cwd, _ = filepath.Abs(".") // no working directory: the steps that read it find nothing
+	}
+	return in
+}
+
+// Report is the whole check, as --json prints it.
+type Report struct {
+	Doctor int      `json:"doctor"`
+	Usable bool     `json:"usable"`
+	Steps  []Result `json:"steps"`
+
+	// agent says an agent's harness runs doctor, so a person's or an
+	// admin's fix is printed for the user.
+	agent bool
+	// setup and only are Input's.
+	setup bool
+	only  string
+}
+
+// Run runs the steps, those aries needs in order until one fails, then
+// the agent's environment's, and reports them.
+func Run(ctx context.Context, in Input) *Report {
+	in = in.withDefaults()
+	st := &state{in: in}
+	st.detectHarness()
+	rep := &Report{Doctor: Version, setup: in.Setup, only: in.Step}
+	failed := ""
+	ran := false
+	for _, s := range steps {
+		// --step runs the steps aries needs up to its own, or an agent's
+		// step alone, which needs none of them.
+		if in.Step != "" && (kindOf(in.Step) == Agent || s.Kind == Agent) && s.Name != in.Step {
+			continue
+		}
+		var r Result
+		switch {
+		case s.Kind == Agent:
+			r = stepFunc(s.Name)(ctx, st)
+		case failed != "":
+			r = Result{Status: Skip, Found: "(needs " + failed + ")"}
+		case in.Setup && (s.Name == "credential" || s.Name == "access"):
+			r = Result{Status: Skip, Found: "(not checked with --setup: a setup script cannot see the environment's variables)"}
+		case in.Setup && s.Name == "clock":
+			r = Result{Status: Skip, Found: "(needs access)"}
+		default:
+			r = stepFunc(s.Name)(ctx, st)
+			ran = true
+			if r.Status == Fail {
+				failed = s.Name
+			}
+		}
+		r.Step = s.Name
+		r.Found = capFound(r.Found)
+		rep.Steps = append(rep.Steps, r)
+		if s.Name == in.Step {
+			break
+		}
+	}
+	rep.agent = st.harness != ""
+	rep.Usable = ran && failed == "" && !in.Setup
+	if in.Step != "" {
+		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step })
+	}
+	return rep
+}
+
+// Exit is the exit code: 1 when a step failed, else 0.
+func (r *Report) Exit() int {
+	if slices.ContainsFunc(r.Steps, func(s Result) bool { return s.Status == Fail }) {
+		return 1
+	}
+	return 0
+}
+
+// label is a status as text prints it: a failure in capitals.
+func label(s Status) string {
+	if s == Fail {
+		return "FAIL"
+	}
+	return string(s)
+}
+
+// WriteText prints the report: a line a step, its fixes under it, and the
+// result last, but for --step, which prints its step alone.
+func (r *Report) WriteText(w io.Writer) {
+	for _, s := range r.Steps {
+		_, _ = fmt.Fprintf(w, "%-5s %-16s %s\n", label(s.Status), s.Step, s.Found)
+		for _, f := range s.Fixes {
+			fix := f.Fix
+			if r.agent && f.Who != WhoAgent {
+				fix = "stop and tell the user: " + fix
+			}
+			_, _ = fmt.Fprintf(w, "      fix (%s): %s\n", f.Who, fix)
+		}
+	}
+	if r.only == "" {
+		_, _ = fmt.Fprintf(w, "%-22s %s\n", "result", r.result())
+	}
+}
+
+// result is the last line's text: whether aries works from here, and
+// what the harness is not set up with.
+func (r *Report) result() string {
+	var text string
+	firstFail := ""
+	for _, s := range r.Steps {
+		if s.Status == Fail && kindOf(s.Step) == Chain && firstFail == "" {
+			firstFail = s.Step
+		}
+	}
+	switch {
+	case r.Usable:
+		text = "aries works from here"
+	case r.setup && firstFail == "":
+		text = "aries reaches its server from here; credential and access are checked in the session"
+	default:
+		text = "aries does not work from here: " + firstFail
+	}
+	var notSet []string
+	for _, s := range r.Steps {
+		if s.Status == Fail && kindOf(s.Step) == Agent {
+			notSet = append(notSet, s.Step)
+		}
+	}
+	if len(notSet) > 0 {
+		text += "; not set up for this harness: " + strings.Join(notSet, ", ")
+	}
+	return text
+}
+
+func kindOf(name string) Kind {
+	for _, s := range steps {
+		if s.Name == name {
+			return s.Kind
+		}
+	}
+	return Agent
+}
+
+// maxFound caps what a step prints of what it found.
+const maxFound = 200
+
+// capFound cuts s to about maxFound bytes, at a space, so that no path
+// is cut through.
+func capFound(s string) string {
+	if len(s) <= maxFound {
+		return s
+	}
+	cut := strings.LastIndexByte(s[:maxFound], ' ')
+	if cut <= 0 {
+		cut = maxFound
+	}
+	return strings.ToValidUTF8(strings.TrimRight(s[:cut], ",;:"), "") + "…"
+}
+
+// state is one run's: the input, and what earlier steps found that
+// later ones read.
+type state struct {
+	in Input
+
+	// harness is the agent's harness, by setup's name, "" for none;
+	// cloud says a Claude Code cloud session.
+	harness string
+	cloud   bool
+
+	// cfg is the config config found, cfgErr why it was refused, and
+	// cfgPath its file.
+	cfg     *client.Config
+	cfgErr  error
+	cfgPath string
+	via     string
+	info    *client.ServerInfo
+	// access is what access's handshake answered.
+	access Access
+}
+
+// fixes is a shorthand for a list of fixes.
+func fixes(fs ...Fix) []Fix { return fs }
+
+func person(then Then, format string, a ...any) Fix {
+	return Fix{Fix: fmt.Sprintf(format, a...), Who: WhoPerson, Then: then}
+}
+
+func agent(format string, a ...any) Fix {
+	return Fix{Fix: fmt.Sprintf(format, a...), Who: WhoAgent, Then: Retry}
+}
