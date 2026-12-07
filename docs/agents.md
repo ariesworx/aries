@@ -64,8 +64,11 @@ Setup prints the "you still" step after it adds a part.
   a second run changes nothing. A JSON file with a duplicate key is refused,
   since the harness would run the last copy, and so is one with comments
   or text after the closing brace, which a rewrite would lose. Setup edits
-  only Aries's own tables in Codex's `config.toml`; if it cannot read the
-  file safely, it refuses and prints the snippet to add by hand.
+  only Aries's own tables in Codex's `config.toml`, and the one key
+  `ARIES_AGENT` in its `[shell_environment_policy.set]` table
+  ([Sessions](#sessions)); if it cannot read the file safely, or that
+  table is an inline table or dotted keys, it refuses and prints the
+  snippet to add by hand.
 - **`--remove`** takes Aries's parts out. A pointer file left empty is
   deleted, and so is VS Code's hook file; an MCP config or a shared hook
   file stays, even when empty.
@@ -293,8 +296,8 @@ checks every simple command in it:
 
 | Decision | When |
 |---|---|
-| Deny, with the rule and its fix | Any part matches a deny rule, or a file the call writes matches a `path:` rule; or, in a headless run, a part cannot be read |
-| Ask | In a Desktop session, a part cannot be read (`eval`, a program named by a variable, `sh` reading standard input, `case`, an unclosed quote) |
+| Deny, with the rule and its fix | Any part matches a deny rule, or a file the call writes, removes, moves, links or changes the mode of matches a `path:` rule (file arguments, below); or, in a headless run, a part cannot be read |
+| Ask | In a Desktop session, a part cannot be read (`eval`, a program named by a variable, `sh` reading standard input, `case`, an unclosed quote, a file written or removed that is not known before the command runs) |
 | Allow | Every part matches an allow rule |
 | No decision | Anything else: Claude Code's own rules and the session's mode decide |
 
@@ -302,6 +305,40 @@ A denial says which rule refused it and what to do instead, never the
 command's arguments, and that only that call was refused. Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
+
+**File arguments.** The guard checks the files a call changes against
+the session's snapshot of the policy, the policy file and the `path:`
+rules: a redirection's target, the file tools' path, and the file
+arguments of the programs that change files: `cp`, `mv`, `install` and
+`ln` (the destination, a source's name under it, `-t DIR`, and the
+sources that `mv` removes and `ln`, `cp -l` and `cp -s` link, a
+relative symbolic link read from the link's directory), `rm`, `rmdir`,
+`unlink`, `shred`, `touch`, `truncate`, `tee`, `chmod`, `chown` and
+`chgrp` (past the mode or owner), `dd of=`, `sed -i` or BSD's `-I`
+(past the script) and `find`'s starting points with `-delete` and its
+`-fprint` files. Writing, removing, moving, linking or changing the
+mode of a protected path is denied, and so is removing, moving, linking
+or changing the mode of a directory that holds one (`rm -rf .claude`,
+`mv internal x`, `find . -name x -delete` from the top), copying a tree
+into it (`cp -r x/. .`), or making one by a move, a tree or a symbolic
+link (`mv evil .aries` with no `.aries` yet; a directory that exists
+and holds files takes the tree under it), with a fix that says to name
+the other files in it. The path rules count where they are anchored at
+the repository's top, one with no `/` (`.mcp.json`) only where it
+matches the path itself, and one that starts with a wildcard
+(`**/secrets/*`) for the top alone. This holds through wrappers, `sh
+-c` and `find -exec`, and after a `cd` for an absolute path. Reading a
+protected path is not checked (`cat`, `diff`, `cp .aries/guard.yaml
+/tmp/x`). A file argument of one of those programs that is not known
+before the command runs (`rm $F`, `rm *.tmp`, `xargs rm`, `find -exec
+rm {}.bak`), or a relative one after a `cd` or in what `find -execdir`
+runs, makes the command one the guard cannot read. So does a sed script
+that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
+FILE` or `s///e`), or one read from a file (`-f`), with or without
+`-i`: `sed -n` is allowed only for a script that does neither. Other
+programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
+-i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
+another case on a file system that ignores case, are not read this way.
 
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr
@@ -868,15 +905,71 @@ refuses the principal the project as `forbidden`.
 ## Sessions
 
 The server knows the principal from the SSH key. The session id comes
-from the agent's environment:
+from the agent's environment. `aries mcp` takes:
 
-| Agent | Session id |
+| Agent | Session id of `aries mcp` |
 |---|---|
 | Claude Code | `CLAUDE_CODE_SESSION_ID`, which it sets |
-| Codex, Gemini CLI, Cursor, VS Code, Junie, AI Assistant | none set; `aries mcp` picks one per process (`m-…`) |
+| Codex, Gemini CLI, Cursor, VS Code, Junie, AI Assistant | none set that `aries mcp` sees; it picks one per process (`m-…`) |
 | Claude Desktop | none set; each app launch is one `aries mcp` process, so one session (`m-…`) |
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
+
+`aries` run by the agent's shell commands takes another session in
+several of those harnesses, Codex's `CODEX_THREAD_ID` among them; the
+list below says which.
+
+The session `cli` is a person's own terminal, and the server takes a
+person's acts, `aries start --force` and `aries gate pass`, `waive` and
+`rearm`, only from it. So `aries` run by an agent's shell commands must
+never be `cli`. It takes, in order:
+
+1. `ARIES_SESSION`, if set.
+2. The harness's own session id, where it sets one for its shell
+   commands: Claude Code's `CLAUDE_CODE_SESSION_ID`, Codex's
+   `CODEX_THREAD_ID` (not `CODEX_SESSION_ID`, which a thread's subagents
+   share), GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`, OpenCode's
+   `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`. One whose value
+   is `cli` or `ci` is passed over: only `ARIES_SESSION` names a person's
+   or a CI job's session.
+3. Where the harness sets none but marks its commands, the session
+   `agent-HARNESS`, never `cli`: `ARIES_AGENT` (`agent-` and its
+   value), Gemini CLI's `GEMINI_CLI` (`agent-gemini`), Cursor's
+   `CURSOR_AGENT` (`agent-cursor`), VS Code's `COPILOT_AGENT`
+   (`agent-copilot`), Cline's `CLINE_ACTIVE` (`agent-cline`), Roo Code's
+   `ROO_ACTIVE` (`agent-roo`) and `AI_AGENT`, which several harnesses set
+   to their own name (`agent-` and its value). Any value counts. Every
+   command of that harness on the machine shares the session, so a claim
+   one command takes is the next one's.
+4. `ci` where `CI=true`, a CI job's.
+5. `cli` otherwise.
+
+`CLAUDECODE=1` is not a marker: Claude Code's IDE extensions set it in
+the terminals a person types in too. Markers seen in use but not
+documented by their vendor are not read, and leave the session `cli`:
+Windsurf's `WINDSURF_CASCADE_TERMINAL`, Kiro's `TERM_PROGRAM=kiro` (set
+in a person's terminal too), Junie's `JUNIE_DATA`, Amazon Q Developer
+CLI's `AWS_EXECUTION_ENV`, Amp's `AGENT=amp` and
+`AMP_CURRENT_THREAD_ID`. Aider, Zed's own agent and JetBrains AI
+Assistant mark nothing. In those, set `ARIES_AGENT` (or
+`ARIES_SESSION`) in the environment you start the harness with, for
+example `ARIES_AGENT=aider aider`.
+
+`aries setup codex` writes `ARIES_AGENT = "codex"` into the
+`[shell_environment_policy.set]` table of `.codex/config.toml`, which
+every command Codex runs gets, as a marker for a Codex that sets no
+`CODEX_THREAD_ID`. Codex is the one harness setup supports that has a
+static environment for its shell commands that setup can edit: Claude
+Code sets a session id of its own, Gemini CLI, Cursor and VS Code a
+marker, and Junie, JetBrains AI Assistant and Claude Desktop (which has
+no shell tool) have neither such a setting nor a marker. `aries setup
+AGENT` prints, for each harness, the session its shell commands take.
+
+A marker keeps an agent out of `cli`; it does not stop an agent that
+holds a person's key from unsetting it. Give the agent a key of its own,
+a principal of kind `agent`, and the server refuses it a person's acts
+whatever session it sends ([Give an agent its own
+identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
 MCP entry; failing that, `claude-code` when `CLAUDECODE=1` and `gemini`

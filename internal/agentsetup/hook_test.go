@@ -336,8 +336,8 @@ func TestTargets(t *testing.T) {
 	}{
 		{"claude-code", false, "mcp .mcp.json, pointer CLAUDE.md, hook .claude/settings.json, guard .claude/settings.json"},
 		{"claude-code", true, "mcp .claude.json, pointer .claude/CLAUDE.md, hook .claude/settings.json"},
-		{"codex", false, "mcp .codex/config.toml, pointer AGENTS.md, hook .codex/hooks.json"},
-		{"codex", true, "mcp .codex/config.toml, pointer .codex/AGENTS.md, hook .codex/hooks.json"},
+		{"codex", false, "mcp .codex/config.toml, pointer AGENTS.md, hook .codex/hooks.json, env .codex/config.toml"},
+		{"codex", true, "mcp .codex/config.toml, pointer .codex/AGENTS.md, hook .codex/hooks.json, env .codex/config.toml"},
 		{"gemini", false, "mcp .gemini/settings.json, pointer GEMINI.md, hook .gemini/settings.json"},
 		{"gemini", true, "mcp .gemini/settings.json, pointer .gemini/GEMINI.md, hook .gemini/settings.json"},
 		{"cursor", false, "mcp .cursor/mcp.json, pointer .cursor/rules/aries.mdc, hook .cursor/hooks.json"},

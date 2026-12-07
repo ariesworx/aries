@@ -26,6 +26,8 @@ func TestMCPHint(t *testing.T) {
 		{"claude code's session", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, []string{"show", "ar-a1b2"}, false, true},
 		{"the harness named", map[string]string{"ARIES_HARNESS": "codex"}, []string{"show", "ar-a1b2"}, false, true},
 		{"claude code's marker", map[string]string{"CLAUDECODE": "1"}, []string{"show", "ar-a1b2"}, false, true},
+		{"codex's thread", map[string]string{"CODEX_THREAD_ID": "th-1"}, []string{"show", "ar-a1b2"}, false, true},
+		{"cursor's marker", map[string]string{"CURSOR_AGENT": "1"}, []string{"show", "ar-a1b2"}, false, true},
 		{"a person's shell", nil, []string{"show", "ar-a1b2"}, false, false},
 		{"a terminal", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, []string{"show", "ar-a1b2"}, true, false},
 		{"--json", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, []string{"--json", "show", "ar-a1b2"}, false, false},

@@ -195,6 +195,8 @@ func kindPhrase(k PrincipalKind) string {
 		return "an agent"
 	case KindService:
 		return "a service"
+	case KindUnset:
+		return "of no kind on this server"
 	default:
 		return "not a person"
 	}
@@ -419,9 +421,11 @@ func (w *wtx) roleApproves(g *gateRow) bool {
 func (w *wtx) inPerson() bool { return w.actor.Session == proto.CLISession }
 
 // humanPrincipal reports whether w's actor may act as a person. Empty
-// kind is a person: a server of one project has no kinds, and a store
-// caller that names none is naming a person, as every principal was
-// before agents had a kind. An agent, a service, or any other kind is not.
+// kind is a person: a server of one project without kinds has none, and
+// a store caller that names none is naming a person, as every principal
+// was before agents had a kind. An agent, a service, a principal of
+// [KindUnset] on a server of one project with kinds, or any other kind
+// is not.
 func (w *wtx) humanPrincipal() bool {
 	switch w.actor.Kind {
 	case "", KindPerson:

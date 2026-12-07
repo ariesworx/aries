@@ -192,9 +192,20 @@ func gateKindPhrase(k store.PrincipalKind) string {
 		return "an agent"
 	case store.KindService:
 		return "a service"
+	case store.KindUnset:
+		return "of no kind on this server"
 	default:
 		return "not a person"
 	}
+}
+
+// kindsFix is what a refusal of a principal of no kind adds to its fix:
+// how the server's operator names its kind.
+func kindsFix(k store.PrincipalKind, name string) string {
+	if k != store.KindUnset {
+		return ""
+	}
+	return fmt.Sprintf("; the server's operator names %s's kind under kinds: in ariesd's config", name)
 }
 
 // adminReportFix is the fix of a refused report of a ci gate that names
@@ -243,7 +254,7 @@ func gateErr(e *store.GateError) *proto.Error {
 			fmt.Sprintf("gate %s is decided by a person at their own terminal, and this request came from an agent's session", e.Gate))
 	case store.GateNotHuman:
 		return proto.Errf(proto.CodeForbidden,
-			fmt.Sprintf(proto.FixGate+" a person to run `aries gate %s %s` at their own terminal, with their own key; %s is %s and cannot decide a human gate", e.Op, e.Gate, e.Actor, gateKindPhrase(e.ActorKind)),
+			fmt.Sprintf(proto.FixGate+" a person to run `aries gate %s %s` at their own terminal, with their own key; %s is %s and cannot decide a human gate%s", e.Op, e.Gate, e.Actor, gateKindPhrase(e.ActorKind), kindsFix(e.ActorKind, e.Actor)),
 			fmt.Sprintf("gate %s is decided by a person; %s is %s and cannot decide it", e.Gate, e.Actor, gateKindPhrase(e.ActorKind)))
 	case store.GateNotAdmin:
 		return proto.Errf(proto.CodeForbidden,
@@ -258,6 +269,11 @@ func gateErr(e *store.GateError) *proto.Error {
 			return proto.Errf(proto.CodeForbidden,
 				fmt.Sprintf(proto.FixGate+" the service principal gate %s names to report check %s, or a person named by it at their own terminal; %s is an agent and cannot report it", e.Gate, e.Check, e.Actor),
 				fmt.Sprintf("gate %s is reported by a service principal or a person, and %s is an agent", e.Gate, e.Actor))
+		}
+		if e.ActorKind == store.KindUnset {
+			return proto.Errf(proto.CodeForbidden,
+				fmt.Sprintf(proto.FixGate+" the server's operator to name %s's kind (service for a CI job's principal) under kinds: in ariesd's config", e.Actor),
+				fmt.Sprintf("gate %s is reported by a service principal or a person, and %s is of no kind on this server", e.Gate, e.Actor))
 		}
 		return proto.Errf(proto.CodeForbidden,
 			fmt.Sprintf(proto.FixGate+" CI to report check %s as %s, from its job; a person named by the gate may run `aries gate %s %s` at their own terminal", e.Check, who, e.Op, e.Gate),

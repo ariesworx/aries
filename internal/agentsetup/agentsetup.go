@@ -43,6 +43,18 @@ type Agent struct {
 	// SessionEnv is the variable the harness sets to its session id for
 	// the processes it starts, or "" when it sets none.
 	SessionEnv string
+	// ShellSession is the variable the harness sets to its session id
+	// for the shell commands its agent runs, which aries reads
+	// (client.SessionEnv); ShellMarker, where it sets none, the marker it
+	// sets for them (client.AgentMarkers). Both "" when it sets neither
+	// that aries reads: aries run there is then the session cli, a
+	// person's, unless ARIES_SESSION or ARIES_AGENT is set.
+	ShellSession, ShellMarker string
+	// AgentEnv is the file, relative to the repository root, whose
+	// static environment for the agent's shell commands gets
+	// AgentEnvVar=Name (KindEnv); GlobalAgentEnv is the home one. "" when
+	// the harness has no such setting setup can edit.
+	AgentEnv, GlobalAgentEnv string
 	// Note is the step the person must still take that a file edit
 	// cannot, such as approving the server. Setup prints it after a
 	// project snippet, and after it adds a part to a project file.
@@ -92,28 +104,30 @@ var Agents = map[string]Agent{
 	"claude-code": {Name: "claude-code", Title: "Claude Code", Project: ".mcp.json", Global: ".claude.json",
 		Pointer: "CLAUDE.md", GlobalPointer: ".claude/CLAUDE.md",
 		Hook: ".claude/settings.json", GlobalHook: ".claude/settings.json", Guard: ".claude/settings.json",
-		SessionEnv: "CLAUDE_CODE_SESSION_ID", format: jsonClaude, hooks: claudeHooks,
+		SessionEnv: "CLAUDE_CODE_SESSION_ID", ShellSession: "CLAUDE_CODE_SESSION_ID", format: jsonClaude, hooks: claudeHooks,
 		Note: "Claude Code asks each person to approve a project's .mcp.json servers the first time it opens the project."},
 	"codex": {Name: "codex", Title: "Codex", Project: ".codex/config.toml", Global: ".codex/config.toml",
 		Pointer: "AGENTS.md", GlobalPointer: ".codex/AGENTS.md",
 		Hook: ".codex/hooks.json", GlobalHook: ".codex/hooks.json",
+		ShellSession: "CODEX_THREAD_ID", AgentEnv: ".codex/config.toml", GlobalAgentEnv: ".codex/config.toml",
 		format: tomlCodex, hooks: []hookStyle{codexHook},
 		Note: "Codex reads a project's .codex/config.toml only once the project is trusted, and runs its .codex/hooks.json only once you trust the hooks with /hooks."},
 	"gemini": {Name: "gemini", Title: "Gemini CLI", Project: ".gemini/settings.json", Global: ".gemini/settings.json",
 		Pointer: "GEMINI.md", GlobalPointer: ".gemini/GEMINI.md",
 		Hook: ".gemini/settings.json", GlobalHook: ".gemini/settings.json",
-		format: jsonGemini, hooks: []hookStyle{geminiHook},
+		ShellMarker: "GEMINI_CLI", format: jsonGemini, hooks: []hookStyle{geminiHook},
 		Note: "Gemini CLI loads a project's .gemini/settings.json, its MCP server and hooks included, only in a trusted folder: trust the folder when Gemini CLI asks."},
 	"cursor": {Name: "cursor", Title: "Cursor", Project: ".cursor/mcp.json", Global: ".cursor/mcp.json",
 		Pointer: ".cursor/rules/aries.mdc", // user rules live in Cursor's settings, not a file
 		Hook:    ".cursor/hooks.json", GlobalHook: ".cursor/hooks.json",
-		format: jsonGemini, pointer: cursorRule, hooks: []hookStyle{cursorHook},
+		ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule, hooks: []hookStyle{cursorHook},
 		Note: "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
 	"vscode": {Name: "vscode", Title: "VS Code", Project: ".vscode/mcp.json",
-		NoGlobal: "drop --global and commit .vscode/mcp.json, or run `MCP: Add Server` in VS Code and choose Global",
-		Pointer:  ".github/copilot-instructions.md",
-		Hook:     ".github/hooks/aries.json",
-		format:   jsonVSCode, hooks: []hookStyle{vscodeHook},
+		NoGlobal:    "drop --global and commit .vscode/mcp.json, or run `MCP: Add Server` in VS Code and choose Global",
+		Pointer:     ".github/copilot-instructions.md",
+		Hook:        ".github/hooks/aries.json",
+		ShellMarker: "COPILOT_AGENT",
+		format:      jsonVSCode, hooks: []hookStyle{vscodeHook},
 		Note: "VS Code asks you to trust the aries server in .vscode/mcp.json before it starts it. Agent hooks are a Preview feature: .github/hooks/aries.json runs only where VS Code has them enabled."},
 	"junie": {Name: "junie", Title: "Junie", Project: ".junie/mcp/mcp.json", Global: ".junie/mcp/mcp.json",
 		Pointer: "AGENTS.md", GlobalPointer: ".junie/AGENTS.md",
@@ -305,10 +319,11 @@ const (
 	KindPointer             // the block in the agent's instruction file
 	KindHook                // the hooks: SessionStart, and Claude Code's usage hooks
 	KindGuard               // Claude Code's guard: its PreToolUse hook and permissions.deny
+	KindEnv                 // AgentEnvVar in the static environment of the agent's shell commands
 )
 
 func (k Kind) String() string {
-	return [...]string{"mcp", "pointer", "hook", "guard"}[k]
+	return [...]string{"mcp", "pointer", "hook", "guard", "env"}[k]
 }
 
 // Target is one file setup maintains for an agent.
@@ -326,16 +341,16 @@ type Target struct {
 // lacks, has no target, and a desktop app has none at all (see
 // [Agent.DesktopTarget]).
 func (a Agent) Targets(global bool) []Target {
-	mcp, pointer, hook := a.Project, a.Pointer, a.Hook
+	mcp, pointer, hook, env := a.Project, a.Pointer, a.Hook, a.AgentEnv
 	if global {
-		mcp, pointer, hook = a.Global, a.GlobalPointer, a.GlobalHook
+		mcp, pointer, hook, env = a.Global, a.GlobalPointer, a.GlobalHook, a.GlobalAgentEnv
 	}
 	var out []Target
 	guard := a.Guard
 	if global {
 		guard = "" // a project's policy, in the project's settings alone
 	}
-	for _, t := range []Target{{KindMCP, mcp, a}, {KindPointer, pointer, a}, {KindHook, hook, a}, {KindGuard, guard, a}} {
+	for _, t := range []Target{{KindMCP, mcp, a}, {KindPointer, pointer, a}, {KindHook, hook, a}, {KindGuard, guard, a}, {KindEnv, env, a}} {
 		if t.Path != "" {
 			out = append(out, t)
 		}
@@ -353,6 +368,8 @@ func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 		return applyPointer(content, t.agent.pointer)
 	case KindHook:
 		return applyHooks(t.agent.hooks, content, e, t.agent.Name)
+	case KindEnv:
+		return applyAgentEnv(content, t.agent.Name)
 	}
 	return t.agent.Apply(content, e)
 }
@@ -368,6 +385,8 @@ func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 		return removePointer(content, t.agent.pointer)
 	case KindHook:
 		return removeHooks(t.agent.hooks, content, e, t.agent.Name)
+	case KindEnv:
+		return removeAgentEnv(content, t.agent.Name)
 	}
 	return t.agent.remove(content, e)
 }
@@ -382,6 +401,9 @@ func (t Target) Registered(content []byte, e Entry) bool {
 		return pointerRegistered(content, t.agent.pointer)
 	case KindHook:
 		return len(missingHooks(t.agent.hooks, content, e, t.agent.Name)) == 0
+	case KindEnv:
+		out, err := applyAgentEnvTOML(content, t.agent.Name)
+		return err == nil && string(out) == string(content)
 	}
 	return t.agent.Registered(content, e)
 }
@@ -399,6 +421,8 @@ func (t Target) Snippet(e Entry) string {
 		return pointerSnippet(t.agent.pointer)
 	case KindHook:
 		return hooksSnippet(t.agent.hooks, e, t.agent.Name)
+	case KindEnv:
+		return agentEnvSnippet(t.agent.Name)
 	}
 	return t.agent.Snippet(e)
 }
