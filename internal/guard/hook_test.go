@@ -370,9 +370,10 @@ func TestHookOutsideRepository(t *testing.T) {
 
 // A hook run as `aries -C DIR guard --hook` (Hook.ProjectDir) takes DIR's
 // repository for the session's project in place of Claude Code's project
-// directory: a call outside any repository is decided as one in it, and
-// with no snapshot, a shell call in a repository that does not use the
-// guard is refused when DIR's does.
+// directory for a call outside any repository, which is decided as one in
+// it. A call in a repository is that repository's: with no snapshot, a
+// shell call there is refused only when that repository uses the guard,
+// whatever DIR's does.
 func TestHookProjectDir(t *testing.T) {
 	t.Parallel()
 	other := t.TempDir() // a repository that does not use the guard
@@ -389,7 +390,11 @@ func TestHookProjectDir(t *testing.T) {
 	}{
 		{"outside a repository", true, "", func(*hookEnv) string { return t.TempDir() }, "gh pr merge 1 -R owner/repo", "deny"},
 		{"outside, over Claude Code's project directory", true, other, func(*hookEnv) string { return t.TempDir() }, "gh pr merge 1 -R owner/repo", "deny"},
-		{"in another repository, with no snapshot", false, other, func(*hookEnv) string { return other }, "ls", "deny"},
+		// A call in a repository is that repository's: one that does not
+		// use the guard is not shut out because DIR's does.
+		{"in another repository, with no snapshot", false, other, func(*hookEnv) string { return other }, "ls", ""},
+		{"in another repository, with no snapshot, not over Claude Code's", false, "", func(*hookEnv) string { return other }, "ls", ""},
+		{"in DIR's repository, with no snapshot", false, "", func(h *hookEnv) string { return h.top }, "ls", "deny"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

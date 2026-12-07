@@ -29,6 +29,9 @@ type Hook struct {
 	// ProjectDir is the directory of the session's project when the hook
 	// was given one (`aries -C DIR guard --hook`, as `aries setup
 	// --global --dir` writes it); "" takes Claude Code's (EnvProjectDir).
+	// It decides only what is not in a repository: a call outside any, and
+	// input that cannot be read. A call in a repository is that
+	// repository's.
 	ProjectDir string
 	Now        func() time.Time
 }
@@ -112,9 +115,10 @@ func (h Hook) Run() []byte {
 		v = failClosed(perr)
 	case perr != nil:
 		msg = "aries guard: policy not applied: " + perr.Error()
-		// A hook given -C guards every session with that repository's
-		// policy, so it fails closed where that repository uses the guard.
-		if c.Tool == "Bash" && (h.UsesGuard(top) || h.ProjectDir != "" && h.UsesGuard(Top(h.ProjectDir))) {
+		// A call in a repository is that repository's to fail closed,
+		// never ProjectDir's: -C names the project only for a call made
+		// outside any repository (outside).
+		if c.Tool == "Bash" && h.UsesGuard(top) {
 			v = shellClosed(perr)
 		} else {
 			v = BuiltinPolicy().Decide(c, Desktop)

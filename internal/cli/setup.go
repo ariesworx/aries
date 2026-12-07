@@ -141,12 +141,15 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 		return err
 	}
 	if set(fs, "dir") {
-		if entry.Dir, err = r.setupDir(*dir); err != nil {
+		if entry.Dir, err = r.setupDir(*dir, mode.remove); err != nil {
 			return err
 		}
 	}
 	// The project's guard, or with --dir that checkout's, at user scope.
-	if guarded := cmp.Or(entry.Dir, root); (!*global || entry.Dir != "") &&
+	// Removing at user scope reads no policy: it leaves permissions.deny
+	// to the person (agentsetup's removeGuard), and the checkout may be
+	// gone.
+	if guarded := cmp.Or(entry.Dir, root); (!*global || entry.Dir != "" && !mode.remove) &&
 		slices.ContainsFunc(plans, func(p setupPlan) bool { return p.Guard != "" && p.skipped == "" }) {
 		if entry.Deny, err = guardDeny(guarded); err != nil {
 			return err
@@ -173,7 +176,9 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 			continue
 		}
 		targets := p.Targets(*global)
-		if entry.Dir != "" {
+		// Plain --global --remove takes out what --dir wrote too: the
+		// guard's hook, with any -C.
+		if entry.Dir != "" || *global && mode.remove {
 			targets = p.DirTargets()
 		}
 		for _, t := range targets {
@@ -210,22 +215,24 @@ func setupAgain(agent string, all, global bool, dir string) string {
 		again += " --global"
 	}
 	if dir != "" {
-		again += " --dir " + esc(dir)
+		again += " --dir " + esc(agentsetup.ShellQuote(dir))
 	}
 	return again
 }
 
 // setupDir checks --dir and returns the checkout it names, made
 // absolute, relative to -C: the top of a checkout whose .aries.yaml is
-// there, or at its main worktree's top (Config.Checkout).
-func (r *runner) setupDir(value string) (string, error) {
+// there, or at its main worktree's top (Config.Checkout). To remove, it
+// checks nothing: the entries are taken out by name and their hooks
+// whatever -C they give, so a checkout that is gone does not keep them.
+func (r *runner) setupDir(value string, remove bool) (string, error) {
 	dir := value
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(r.dir, dir)
 	}
 	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
+	if err != nil || remove {
+		return dir, err
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return "", proto.Errf(proto.CodeInvalid, "give --dir the checkout's directory, the one holding .aries.yaml",
@@ -405,7 +412,31 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 		}
 	}
 	r.report(plans, all, "")
+	if mode.remove && global {
+		r.denyLeftNote(plans)
+	}
 	return nil
+}
+
+// denyLeftNote says, on stderr, which permissions.deny rules --remove
+// left in the person's own settings after taking out the guard's hook:
+// setup --dir may have added some of them, and cannot tell those from
+// the person's own that read the same (agentsetup's removeGuard).
+func (r *runner) denyLeftNote(plans []setupPlan) {
+	for _, p := range plans {
+		for _, f := range p.files {
+			if f.Kind != agentsetup.KindGuard || f.res != agentsetup.Removed {
+				continue
+			}
+			rules, err := agentsetup.DenyRules(f.disk.cur)
+			if err != nil || len(rules) == 0 {
+				continue
+			}
+			_, _ = fmt.Fprintf(r.env.Stderr, "aries: note: %s keeps its %d permissions.deny rules: %s\n"+
+				"setup --dir may have added some of them from the checkout's policy, and cannot tell them from your own; remove by hand those you do not want\n",
+				esc(f.rel), len(rules), esc(strings.Join(rules, ", ")))
+		}
+	}
 }
 
 // hookList names hook events: "SessionStart hook", "Stop and

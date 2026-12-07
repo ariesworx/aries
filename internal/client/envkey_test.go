@@ -81,6 +81,8 @@ func TestPrivateKeyVariable(t *testing.T) {
 		{name: "its PEM text, over key: and ssh-agent's keys", value: text, key: "unknown", who: "me", pub: mine.fingerprint()},
 		{name: "its PEM text with CRLF line ends", value: strings.ReplaceAll(text, "\n", "\r\n"), who: "me", pub: mine.fingerprint()},
 		{name: "its PEM text with space around it", value: "\n  " + text + "  \n", who: "me", pub: mine.fingerprint()},
+		{name: `its PEM text with each newline pasted as \n`, value: strings.ReplaceAll(text, "\n", `\n`), who: "me", pub: mine.fingerprint()},
+		{name: `its PEM text with each line end pasted as \r\n`, value: strings.ReplaceAll(text, "\n", `\r\n`), who: "me", pub: mine.fingerprint()},
 		{name: "the base64 of its PEM text", value: b64, who: "me", pub: mine.fingerprint()},
 		{name: "the base64, wrapped at 76 columns", value: wrapped(b64, 76), who: "me", pub: mine.fingerprint()},
 		{name: "the base64, unpadded", value: strings.TrimRight(b64, "="), who: "me", pub: mine.fingerprint()},
@@ -228,5 +230,25 @@ func TestKeyInfoOrigin(t *testing.T) {
 	}
 	if !(KeyInfo{Source: "env", By: EnvPrivateKey}).Configured() {
 		t.Errorf("a key from %s is not Configured, want it the one key offered", EnvPrivateKey)
+	}
+}
+
+// A key that cannot sign is replaced where it came from: the fix names
+// the variable that holds it, not ARIES_KEY_FILE, which a key from
+// ARIES_PRIVATE_KEY did not come through.
+func TestKeyInfoAnotherKey(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		k         KeyInfo
+		want, not string
+	}{
+		{KeyInfo{Source: "env", By: EnvPrivateKey}, EnvPrivateKey, EnvKeyFile},
+		{KeyInfo{Source: "file", Path: "/home/alice/.ssh/id", By: EnvKeyFile}, EnvKeyFile, EnvPrivateKey},
+		{KeyInfo{Source: "agent", By: "ssh-agent"}, EnvKeyFile, EnvPrivateKey},
+	}
+	for _, tc := range tests {
+		if got := tc.k.anotherKey(); !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) {
+			t.Errorf("%+v.anotherKey() = %q, want it to name %s and not %s", tc.k, got, tc.want, tc.not)
+		}
 	}
 }

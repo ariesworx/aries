@@ -74,7 +74,7 @@ func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*C
 	}
 	sig, err := keyproof.SignV2(id.signers[ch.Key], u, ch.Nonce, exporter)
 	if err != nil {
-		return fail(proto.Errf(proto.CodeAuth, fmt.Sprintf("name another key with %s", EnvKeyFile), fmt.Sprintf("the key %s could not sign the server's challenge: %v", id.keys[ch.Key].Fingerprint, err)))
+		return fail(proto.Errf(proto.CodeAuth, id.keys[ch.Key].anotherKey(), fmt.Sprintf("the key %s could not sign the server's challenge: %v", id.keys[ch.Key].Fingerprint, err)))
 	}
 	if err := ws.Write(keyproof.NewProofV2(sig)); err != nil {
 		return fail(gone(ctx, far, "take the key proof", err, opts))

@@ -21,13 +21,17 @@ func TestSetupGlobalDir(t *testing.T) {
 	writeFile(t, filepath.Join(root, guard.File), "version: 1\ndeny:\n  - run: gh pr merge\n    fix: merges are the coordinator's\n")
 	home := t.TempDir()
 	settingsPath := filepath.Join(home, ".claude", "settings.json")
+	// The person's own deny rules: one an earlier aries retired in a
+	// project's settings, and one the policy's coarse copy holds too.
+	const mine = `{"permissions": {"deny": ["Bash(gh api *)", "Bash(gh pr merge *)"]}}`
+	writeFile(t, settingsPath, mine)
 
 	// Printed, nothing is written, and the snippets carry -C.
 	code, out, errb := runIn(t, home, "-C", sub, "setup", "claude-code", "--global", "--dir", root)
 	if code != ExitOK || !strings.Contains(out, "aries -C "+root+" prime --hook") || !strings.Contains(out, "--dir "+root+" --write") {
 		t.Fatalf("print: exit %d\n%s%s", code, out, errb)
 	}
-	if len(snapshot(t, home)) != 0 {
+	if len(snapshot(t, home)) != 1 {
 		t.Fatal("printing wrote a file")
 	}
 	if code, _, errb := runIn(t, home, "setup", "claude-code", "--global", "--dir", root, "--check"); code != ExitFailure ||
@@ -56,7 +60,7 @@ func TestSetupGlobalDir(t *testing.T) {
 	}
 	settings := first[settingsPath]
 	for _, want := range []string{"aries -C " + root + " prime --hook", "aries -C " + root + " usage --hook",
-		"out=$(aries -C " + root + " guard --hook)", `"Bash(gh pr merge`} {
+		"out=$(aries -C " + root + " guard --hook)", `"Bash(gh pr merge *)"`, `"Bash(gh api *)"`} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("~/.claude/settings.json lacks %q:\n%s", want, settings)
 		}
@@ -86,9 +90,71 @@ func TestSetupGlobalDir(t *testing.T) {
 		t.Fatalf("remove: exit %d\n%s%s", code, out, errb)
 	}
 	for path, body := range snapshot(t, home) {
-		if strings.Contains(body, root) || strings.Contains(body, "gh pr merge") {
+		if strings.Contains(body, root) {
 			t.Errorf("%s still holds aries's parts after --remove:\n%s", path, body)
 		}
+	}
+	// permissions.deny is the person's: --remove leaves it, and names
+	// what it left.
+	left := snapshot(t, home)[settingsPath]
+	for _, want := range []string{`"Bash(gh api *)"`, `"Bash(gh pr merge *)"`} {
+		if !strings.Contains(left, want) {
+			t.Errorf("--remove took %s out of the person's settings:\n%s", want, left)
+		}
+	}
+	if !strings.Contains(errb, "permissions.deny") || !strings.Contains(errb, "Bash(gh pr merge *)") {
+		t.Errorf("--remove's stderr = %q, want the deny rules it left named", errb)
+	}
+}
+
+// The command a fix gives with --dir is one the shell reads back as it
+// was: a directory with a space or a quote is quoted.
+func TestSetupGlobalDirFixQuoted(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "it's my app")
+	writeFile(t, filepath.Join(root, ".aries.yaml"), testConfig)
+	code, _, errb := runIn(t, t.TempDir(), "setup", "claude-code", "--global", "--dir", root, "--check")
+	want := "fix: run `aries setup claude-code --global --dir '" + strings.ReplaceAll(root, "'", `'\''`) + "' --write`"
+	if code != ExitFailure || !strings.Contains(errb, want) {
+		t.Errorf("check: exit %d\n%s\nwant %s", code, errb, want)
+	}
+}
+
+// --remove takes out what --dir wrote even when the checkout is gone, and
+// plain --global --remove takes out the -C guard hook too.
+func TestSetupGlobalDirRemove(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"with --dir, the checkout gone", []string{"--dir", ""}},
+		{"plain --global", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, _ := repoWithConfig(t)
+			home := t.TempDir()
+			if code, out, errb := runIn(t, home, "setup", "claude-code", "--global", "--dir", root, "--write"); code != ExitOK {
+				t.Fatalf("write: exit %d\n%s%s", code, out, errb)
+			}
+			if err := os.RemoveAll(root); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"-C", t.TempDir(), "setup", "claude-code", "--global", "--remove"}
+			if tc.args != nil {
+				args = append(args, "--dir", root)
+			}
+			code, out, errb := runIn(t, home, args...)
+			if code != ExitOK {
+				t.Fatalf("aries %v: exit %d\n%s%s", args, code, out, errb)
+			}
+			for path, body := range snapshot(t, home) {
+				if strings.Contains(body, root) || strings.Contains(body, "--hook") || strings.Contains(body, `"mcp"`) {
+					t.Errorf("%s still holds aries's parts after aries %v:\n%s", path, args, body)
+				}
+			}
+		})
 	}
 }
 

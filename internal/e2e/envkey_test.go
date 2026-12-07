@@ -10,22 +10,27 @@ import (
 
 	"github.com/ariesworx/aries/internal/cli"
 	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/offline"
 )
 
 // TestPrivateKeyVariable signs in with ARIES_PRIVATE_KEY over SSH and
 // over HTTPS (docs/design/setup.md §5): the variable's key, in either
 // form, is the one offered, over the checkout's key:; whoami, prime and
 // doctor name it by fingerprint and the variable alone; and nothing any
-// command prints, whether it signs in or is refused, holds any of it.
+// command or MCP tool call prints, whether it signs in or is refused,
+// holds any of it, nor anything aries keeps in its data directory (the
+// outbox, the cache, seen.json, the guard's snapshots), nor the daemon's
+// log.
 func TestPrivateKeyVariable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
-		opts daemonOpts
-	}{{"over SSH", daemonOpts{ssh: true}}, {"over HTTPS", daemonOpts{https: true}}} {
+		ssh  bool
+	}{{"over SSH", true}, {"over HTTPS", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			w := newWorld(t, tc.opts)
+			logBuf := &lockedBuffer{}
+			w := newWorld(t, daemonOpts{ssh: tc.ssh, https: !tc.ssh, logger: daemonLog(t, logBuf)})
 			alice, agent, stranger := w.newUser("alice", ""), w.newUser("alice-agent", ""), w.newUser("", "")
 			text := keyText(t, agent)
 			data := alice.env
@@ -80,6 +85,43 @@ func TestPrivateKeyVariable(t *testing.T) {
 					for _, part := range secretParts(value) {
 						if strings.Contains(r.stdout+r.stderr, part) {
 							t.Errorf("aries %s printed part of %s (%q):\n%s%s", strings.Join(args, " "), client.EnvPrivateKey, part, r.stdout, r.stderr)
+						}
+					}
+				}
+				ag := alice.mcp("v0.2.0")
+				for _, tool := range []string{"prime", "ready"} {
+					out, _ := ag.call(tool, nil)
+					for _, part := range secretParts(value) {
+						if strings.Contains(out, part) {
+							t.Errorf("the MCP tool %s returned part of %s (%q):\n%s", tool, client.EnvPrivateKey, part, out)
+						}
+					}
+				}
+			}
+
+			// Nothing aries kept, nor the daemon's log, holds any value the
+			// variable had.
+			values := []string{text, base64.StdEncoding.EncodeToString([]byte(text)), notAKey, strangerText}
+			kept := map[string]string{"the daemon's log": logBuf.String()}
+			err := filepath.WalkDir(data[offline.EnvDataDir], func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				b, err := os.ReadFile(p) //nolint:gosec // the test user's own data directory
+				kept[p] = string(b)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(kept) < 2 {
+				t.Errorf("the data directory %s is empty: the walk checks nothing", data[offline.EnvDataDir])
+			}
+			for where, body := range kept {
+				for _, value := range values {
+					for _, part := range secretParts(value) {
+						if strings.Contains(body, part) {
+							t.Errorf("%s holds part of a value of %s (%q)", where, client.EnvPrivateKey, part)
 						}
 					}
 				}

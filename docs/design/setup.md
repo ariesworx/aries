@@ -641,7 +641,9 @@ above (decision 103), but for these:
   the server's refusal of its key is `auth`, naming "the one key
   ARIES_PRIVATE_KEY holds". The base64 form is read with whitespace
   dropped, padded or not, so a value wrapped at 76 columns, as `base64`
-  prints it by default, is read too; a PEM with CRLF line ends is read.
+  prints it by default, is read too; a PEM with CRLF line ends is read,
+  and so is one whose line ends arrived as the two characters `\n` (or
+  `\r\n`), as a settings page or a JSON value may leave them.
   Any key `ssh.ParsePrivateKey` reads is taken, RSA, ECDSA and PKCS#8
   among them, not only OpenSSH's format.
 - `KeyInfo` gives such a key `source` `env` and `chosen_by`
@@ -664,17 +666,40 @@ above (decision 103), but for these:
   `--dir` must name the checkout's top (`Config.Checkout`): a
   subdirectory is refused, naming the top. The note after `--write`
   says the entries run in every session, for DIR.
-- `prime --hook` with `-C` prints nothing when the hook input's `cwd` is
-  inside `-C`'s directory and that directory's `.claude/settings.json`
-  holds any `prime` hook of Aries's (`Agent.PrimesHere`), with or
-  without `-C`; the guard's snapshot is taken from `-C`'s repository
-  when given. `aries -C DIR guard --hook` takes DIR for the session's
-  project (`guard.Hook.ProjectDir`) in place of `CLAUDE_PROJECT_DIR`: a
-  call outside any repository is decided by DIR's policy, and with no
-  snapshot a shell call fails closed where DIR uses the guard, even in a
-  repository that does not. The guard's fallback, when `aries` cannot
-  run, still looks only at Claude Code's project directory and the
-  call's repository.
+- `prime --hook` with `-C` prints nothing only when the session's
+  project directory is `-C`'s, both with their links resolved, and that
+  directory's `.claude/settings.json` holds a `prime` hook of Aries's
+  with no `-C` or with `-C` naming it (`Agent.PrimesHere`). The project
+  directory is `CLAUDE_PROJECT_DIR` from the hook's environment, else
+  the hook input's `cwd`: Claude Code reads a project's settings from
+  the directory the session started in, not from the repository's top,
+  so a session started in DIR/sub runs DIR/sub's settings, not DIR's,
+  and the user-scope hook primes it. Being inside DIR is not enough.
+- The guard's snapshot is taken from the repository of the hook input's
+  `cwd`, and from `-C`'s only when that `cwd` is in no repository or
+  absent. The snapshot is the session's alone, and a session started in
+  another guarded repository X runs X's own prime hook beside the
+  user-scope one, in parallel: both take X's policy, so whichever writes
+  last, X's calls are decided by X's policy, never DIR's.
+- `aries -C DIR guard --hook` takes DIR for the session's project
+  (`guard.Hook.ProjectDir`) in place of `CLAUDE_PROJECT_DIR` only where
+  the call is in no repository: a call outside any is decided by the
+  session's snapshot as one in DIR, and input it cannot read fails
+  closed where DIR uses the guard. A call in a repository is that
+  repository's: with no snapshot, a shell call fails closed only where
+  that repository uses the guard. The guard's fallback, when `aries`
+  cannot run, still looks only at Claude Code's project directory and
+  the call's repository.
+- At user scope, setup never takes a rule out of `permissions.deny`:
+  `--write` adds the coarse copy but does not take out the rules
+  `retiredDeny` lists, which in a person's own settings may be theirs,
+  and `--remove` takes out the guard's hook alone, leaving the deny
+  rules and naming them on stderr, since it cannot tell the ones it
+  added from the person's that read the same. That was chosen over
+  recording what setup added, which a person's later edit could make
+  wrong. `--remove` with `--dir` checks nothing of DIR, so it works
+  when the checkout is gone, and reads no policy; plain `--global
+  --remove` takes out the `-C` guard hook too.
 - §6.1's warning is not built. No harness says that an environment is
   shared with an organization: Claude Code's cloud sessions set
   `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE`, whose values are not documented

@@ -339,6 +339,9 @@ type Target struct {
 	// a global target, the home directory.
 	Path  string
 	agent Agent
+	// user is set for a target in the home directory, the person's own
+	// files, where setup never takes out a guard deny rule (applyGuard).
+	user bool
 }
 
 // Targets lists the files setup maintains for the agent, in the project
@@ -356,7 +359,7 @@ func (a Agent) Targets(global bool) []Target {
 	if global {
 		guard = "" // a project's policy, in the project's settings alone
 	}
-	for _, t := range []Target{{KindMCP, mcp, a}, {KindPointer, pointer, a}, {KindHook, hook, a}, {KindGuard, guard, a}, {KindEnv, env, a}} {
+	for _, t := range []Target{{KindMCP, mcp, a, global}, {KindPointer, pointer, a, global}, {KindHook, hook, a, global}, {KindGuard, guard, a, global}, {KindEnv, env, a, global}} {
 		if t.Path != "" {
 			out = append(out, t)
 		}
@@ -371,15 +374,18 @@ func (a Agent) Targets(global bool) []Target {
 func (a Agent) DirTargets() []Target {
 	out := a.Targets(true)
 	if a.Guard != "" && a.GlobalHook != "" {
-		out = append(out, Target{KindGuard, a.GlobalHook, a})
+		out = append(out, Target{KindGuard, a.GlobalHook, a, true})
 	}
 	return out
 }
 
-// PrimesHere reports whether content, a settings file of the agent's,
-// holds Aries's SessionStart hook, with -C or without.
-func (a Agent) PrimesHere(content []byte) bool {
-	return len(a.hooks) > 0 && a.hooks[0].present(content, DefaultEntry, a.Name)
+// PrimesHere reports whether content, the settings file of the project
+// at dir, holds Aries's SessionStart hook for dir: one with no -C, or
+// with -C naming dir as written. A hook that primes another directory
+// does not prime this one.
+func (a Agent) PrimesHere(content []byte, dir string) bool {
+	return len(a.hooks) > 0 && a.hooks[0].present(content, DefaultEntry, a.Name,
+		func(c string) bool { return c == "" || c == dir })
 }
 
 // args are the arguments the entry runs its command with: Args, after
@@ -396,7 +402,7 @@ func (e Entry) args() []string {
 func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 	switch t.Kind {
 	case KindGuard:
-		return applyGuard(content, e)
+		return applyGuard(content, e, t.user)
 	case KindPointer:
 		return applyPointer(content, t.agent.pointer)
 	case KindHook:
@@ -413,7 +419,7 @@ func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 	switch t.Kind {
 	case KindGuard:
-		return removeGuard(content, e)
+		return removeGuard(content, e, t.user)
 	case KindPointer:
 		return removePointer(content, t.agent.pointer)
 	case KindHook:
@@ -445,7 +451,7 @@ func (t Target) Registered(content []byte, e Entry) bool {
 func (t Target) Snippet(e Entry) string {
 	switch t.Kind {
 	case KindGuard:
-		b, _, err := applyGuard(nil, e)
+		b, _, err := applyGuard(nil, e, t.user)
 		if err != nil {
 			panic(fmt.Sprintf("agentsetup: guard snippet: %v", err)) // only on a programming error
 		}

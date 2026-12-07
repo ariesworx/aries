@@ -116,22 +116,32 @@ at its main worktree's top. It writes, in your home directory:
   "Conflicting scopes", which is harmless, and the tools are
   `mcp__aries__*` either way.
 - **The hooks** in `~/.claude/settings.json`: `aries -C DIR prime
-  --hook` and the usage hooks, each with `-C DIR`. In a session whose
-  directory is inside DIR, where DIR's own `.claude/settings.json` runs
-  `prime` too, the user-scope hook prints nothing, so `prime` runs once.
+  --hook` and the usage hooks, each with `-C DIR`. In a session started
+  in DIR itself (Claude Code's project directory), where DIR's own
+  `.claude/settings.json` runs `prime` too, the user-scope hook prints
+  nothing, so `prime` runs once. A session started in a subdirectory of
+  DIR reads that subdirectory's project settings, not DIR's, and is
+  primed by the user-scope hook.
 - **The guard**: `aries -C DIR guard --hook` as the PreToolUse hook, and
   the coarse copy of DIR's `.aries/guard.yaml` (the built-in denies
-  without it) in `permissions.deny`. The session's snapshot of the
-  policy comes from DIR's `origin`, wherever the session starts, and a
-  call outside any repository is decided as one in DIR. No permission
-  `allow` rule is written.
+  without it) added to `permissions.deny`; rules already there stay.
+  The session's snapshot of the policy comes from the `origin` of the
+  repository the session starts in, and from DIR's only when the
+  session starts outside any repository, so a session in another
+  guarded repository keeps that repository's policy. A call outside any
+  repository is decided as one in DIR; a call in a repository never by
+  DIR. No permission `allow` rule is written.
 
-`--check` and `--remove` take the same `--dir`, and read or remove the
-same entries; `--command` still names the program. `--dir` needs
-`--global` and is for `claude-code` alone. These entries run in every
-Claude Code session on the machine, for DIR, whatever repository the
-session opens, so use `--dir` only where the machine or environment is
-for that checkout.
+`--check` takes the same `--dir` and reads the same entries; `--command`
+still names the program. `--remove` takes out the MCP entry, the pointer
+and the hooks, the guard's included, with `--dir` or without it, and
+even when DIR is gone. It leaves `permissions.deny` as it is, since it
+cannot tell the rules it added from your own that read the same, and
+names the rules it left, for you to remove by hand those you do not
+want. `--dir` needs `--global` and is for `claude-code` alone. These
+entries run in every Claude Code session on the machine, for DIR,
+whatever repository the session opens, so use `--dir` only where the
+machine or environment is for that checkout.
 
 ### Claude Desktop
 

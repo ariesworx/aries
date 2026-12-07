@@ -42,7 +42,8 @@ type Options struct {
 	// the connection whose call brings none of its own ([WithTrace]), or
 	// the zero value for none (TraceFromEnv).
 	Trace proto.TraceContext
-	// Getenv reads SSH_AUTH_SOCK and EnvKeyFile. Default os.Getenv.
+	// Getenv reads SSH_AUTH_SOCK, EnvPrivateKey and EnvKeyFile. Default
+	// os.Getenv.
 	Getenv func(string) string
 	// UserHomeDir finds the home directory, whose .ssh holds the default
 	// identities and which "~/" in EnvKeyFile means. Default
@@ -757,9 +758,10 @@ type KeyInfo struct {
 	By          string `json:"chosen_by,omitempty"`
 }
 
-// Configured reports whether the key is the one EnvKeyFile or key: in
-// the config file names, and so was the only key offered, rather than
-// one found among the default identities and ssh-agent's keys.
+// Configured reports whether the key is the one EnvPrivateKey holds, or
+// EnvKeyFile or key: in the config file names, and so was the only key
+// offered, rather than one found among the default identities and
+// ssh-agent's keys.
 func (k KeyInfo) Configured() bool { return k.By != "" && k.By != byDefault && k.By != byAgent }
 
 // Origin says where the key came from, as output names it: the file that
@@ -769,6 +771,15 @@ func (k KeyInfo) Origin() string {
 		return EnvPrivateKey
 	}
 	return cmp.Or(k.Path, byAgent)
+}
+
+// anotherKey is the fix for a key that cannot be used: another key, put
+// where this one came from. A key variable is the person's to change.
+func (k KeyInfo) anotherKey() string {
+	if k.By == EnvPrivateKey {
+		return fmt.Sprintf("the person sets %s to another key, or unsets it", EnvPrivateKey)
+	}
+	return fmt.Sprintf("name another key with %s", EnvKeyFile)
 }
 
 // Ways a key is chosen when none is configured (KeyInfo.By).
@@ -981,8 +992,9 @@ func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, 
 }
 
 // parsePrivateKeyVar reads EnvPrivateKey's value v: a private key's PEM
-// text, or the base64 of that whole text, which a settings page that
-// drops newlines keeps. A refusal names the variable and never what it
+// text, its newlines there or written as the two characters \n, or the
+// base64 of that whole text, which a settings page that drops newlines
+// keeps. A refusal names the variable and never what it
 // holds, nor the parser's error, which might quote it.
 func parsePrivateKeyVar(v string) (ssh.Signer, *proto.Error) {
 	const fix = "the person sets %s to an unencrypted OpenSSH private key, as its text or the base64 of the whole text on one line, or unsets it"
@@ -999,6 +1011,9 @@ func parsePrivateKeyVar(v string) (ssh.Signer, *proto.Error) {
 		}
 		text = b
 	}
+	// A settings page or a JSON value may turn each newline into the two
+	// characters \n; a PEM's text holds no backslash of its own.
+	text = bytes.ReplaceAll(bytes.ReplaceAll(text, []byte(`\r\n`), []byte("\n")), []byte(`\n`), []byte("\n"))
 	s, err := ssh.ParsePrivateKey(text)
 	if _, locked := errors.AsType[*ssh.PassphraseMissingError](err); locked {
 		return nil, proto.Errf(proto.CodeInvalid,

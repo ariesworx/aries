@@ -86,8 +86,10 @@ func TestEntryDir(t *testing.T) {
 				}
 				files[tg.Path] = out
 			}
-			if left := string(files[".claude/settings.json"]); strings.Contains(left, "aries") || strings.Contains(left, "git push") {
-				t.Errorf("settings after Remove still hold aries's parts:\n%s", left)
+			// The deny rules stay: in the person's own settings, setup
+			// cannot tell them from the person's (TestGuardUserScopeKeepsDeny).
+			if left := string(files[".claude/settings.json"]); strings.Contains(left, "aries") || !strings.Contains(left, "git push") {
+				t.Errorf("settings after Remove = \n%s\nwant aries's hooks out and the deny rules kept", left)
 			}
 		})
 	}
@@ -116,6 +118,58 @@ func TestEntryDirReplacesHook(t *testing.T) {
 	}
 }
 
+// At user scope (`--global --dir`), the deny rules in the person's own
+// settings are theirs: setup adds the policy's, but never takes one out,
+// neither a rule an earlier aries retired nor, on remove, one that reads
+// like the policy's, since setup cannot tell its own from the person's.
+func TestGuardUserScopeKeepsDeny(t *testing.T) {
+	t.Parallel()
+	a := Agents["claude-code"]
+	guardTarget := a.DirTargets()[3]
+	e := DefaultEntry
+	e.Dir, e.Deny = "/home/alice/app", []string{"Bash(gh pr merge *)", "Bash(git push --force *)"}
+	mine := `{"permissions": {"deny": ["Bash(gh api *)", "Bash(gh pr merge *)"]}}`
+	out, _, err := guardTarget.Apply([]byte(mine), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have, err := denyRules(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Bash(gh api *)", "Bash(gh pr merge *)", "Bash(git push --force *)"}; !slices.Equal(have, want) {
+		t.Errorf("Apply at user scope over %s: deny = %v, want %v", mine, have, want)
+	}
+	back, res, err := guardTarget.Remove(out, e)
+	if err != nil || res != Removed {
+		t.Fatalf("Remove at user scope = %v, %v; want removed", res, err)
+	}
+	if strings.Contains(string(back), "guard --hook") {
+		t.Errorf("Remove at user scope left the guard's hook:\n%s", back)
+	}
+	if left, err := denyRules(back); err != nil || !slices.Equal(left, have) {
+		t.Errorf("Remove at user scope: deny = %v, %v; want it as it was, %v", left, err, have)
+	}
+	// In a project's settings the policy is the project's, and setup's
+	// own: retired rules go, and remove takes the policy's out.
+	project := a.Targets(false)[3]
+	e.Dir = ""
+	out, _, err = project.Apply([]byte(mine), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if have, _ := denyRules(out); slices.Contains(have, "Bash(gh api *)") {
+		t.Errorf("Apply in a project kept the retired rule: %v", have)
+	}
+	back, _, err = project.Remove(out, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := denyRules(back); len(left) != 0 {
+		t.Errorf("Remove in a project left deny %v, want none", left)
+	}
+}
+
 // PrimesHere is how `aries -C DIR prime --hook` tells that DIR's own
 // settings run prime at a session's start.
 func TestPrimesHere(t *testing.T) {
@@ -131,21 +185,29 @@ func TestPrimesHere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.Dir = "/home/alice/my app"
+	quoted, _, err := applyHooks(a.hooks, nil, e, a.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	usageOnly := `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "aries usage --hook"}]}]}}`
 	for _, tc := range []struct {
 		name    string
 		content string
+		dir     string
 		want    bool
 	}{
-		{"the project's hooks", string(project), true},
-		{"a prime hook with -C", string(withDir), true},
-		{"usage hooks alone", usageOnly, false},
-		{"a person's own hook", `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "make prime"}]}]}}`, false},
-		{"no file", "", false},
-		{"not JSON", "{", false},
+		{"the project's hooks", string(project), "/home/alice/app", true},
+		{"a prime hook with -C of this directory", string(withDir), "/home/alice/app", true},
+		{"a prime hook with -C of this directory, quoted", string(quoted), "/home/alice/my app", true},
+		{"a prime hook with -C of another directory", string(withDir), "/home/alice/other", false},
+		{"usage hooks alone", usageOnly, "/home/alice/app", false},
+		{"a person's own hook", `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "make prime"}]}]}}`, "/home/alice/app", false},
+		{"no file", "", "/home/alice/app", false},
+		{"not JSON", "{", "/home/alice/app", false},
 	} {
-		if got := a.PrimesHere([]byte(tc.content)); got != tc.want {
-			t.Errorf("PrimesHere(%s) = %v, want %v", tc.name, got, tc.want)
+		if got := a.PrimesHere([]byte(tc.content), tc.dir); got != tc.want {
+			t.Errorf("PrimesHere(%s, %s) = %v, want %v", tc.name, tc.dir, got, tc.want)
 		}
 	}
 }
