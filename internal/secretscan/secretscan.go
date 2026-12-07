@@ -112,6 +112,29 @@ const (
 // randomToken is a run of base64 (standard and URL-safe) characters.
 var randomToken = lazyregexp.New(`[A-Za-z0-9+/_=-]{32,}`)
 
+// urlPath is a link's path: group 1 is what follows its authority up to
+// the query, the fragment or the end of the link.
+var urlPath = lazyregexp.New(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#]*(/[^\s?#]*)`)
+
+// outsidePaths cuts from the span loc what lies in a path that
+// urlPath.FindAllStringSubmatchIndex found, and returns what is left, or
+// nil when nothing is. A run of token characters may begin before a path,
+// at the last label of the link's host, so the part before the path is
+// still checked, as its own token. A span cannot reach past a path's end,
+// which is a space, ? or #, none of them a token character.
+func outsidePaths(paths [][]int, loc []int) []int {
+	for _, p := range paths {
+		if loc[1] <= p[2] || loc[0] >= p[3] {
+			continue
+		}
+		if loc[0] >= p[2] {
+			return nil
+		}
+		loc = []int{loc[0], p[2]}
+	}
+	return loc
+}
+
 // sshKeyType ends text that an SSH public key's body follows: a public
 // key is no secret, though its body looks random.
 var sshKeyType = lazyregexp.New(`(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) $`)
@@ -121,7 +144,20 @@ var sshKeyType = lazyregexp.New(`(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|
 // bearer tokens, passwords in URLs and on a MySQL command line, then
 // assignments, then long random tokens; within a check the earliest
 // match wins.
-func Find(s string) (Finding, bool) {
+func Find(s string) (Finding, bool) { return find(s, false) }
+
+// FindExceptURLPaths is Find for text that quotes links: a long random
+// token inside a link's path (an artifact or shared-document id) is not
+// taken for a secret. It lifts that one rule and nothing else: a token in
+// a link's host, query or fragment, a password in its userinfo, a bare
+// token beside it, and every format with a known shape are found as Find
+// finds them. A brief uses it, since it quotes the issue's links; text
+// that no link was quoted in is checked with Find.
+func FindExceptURLPaths(s string) (Finding, bool) { return find(s, true) }
+
+// find is Find, with the long random token rule skipping link paths when
+// skipPaths is set.
+func find(s string, skipPaths bool) (Finding, bool) {
 	for _, p := range tokenPatterns {
 		if loc := p.re.FindStringIndex(s); loc != nil {
 			return Finding{Kind: p.kind, Offset: loc[0]}, true
@@ -143,7 +179,7 @@ func Find(s string) (Finding, bool) {
 	if off, ok := findAssignment(s); ok {
 		return Finding{Kind: KindAssignment, Offset: off}, true
 	}
-	if off, ok := findRandom(s); ok {
+	if off, ok := findRandom(s, skipPaths); ok {
 		return Finding{Kind: KindHighEntropy, Offset: off}, true
 	}
 	return Finding{}, false
@@ -245,9 +281,16 @@ func hasDigitOrSymbol(v string) bool {
 
 // findRandom returns the offset of the first long token that mixes
 // cases and digits with high entropy, other than an SSH public key's
-// body.
-func findRandom(s string) (int, bool) {
+// body, and with skipPaths one that lies in a link's path.
+func findRandom(s string, skipPaths bool) (int, bool) {
+	var paths [][]int
+	if skipPaths {
+		paths = urlPath.FindAllStringSubmatchIndex(s, -1)
+	}
 	for _, loc := range randomToken.FindAllStringIndex(s, -1) {
+		if loc = outsidePaths(paths, loc); loc == nil {
+			continue
+		}
 		tok := strings.TrimRight(s[loc[0]:loc[1]], "=")
 		if len(tok) < minRandom || !mixed(tok) || entropy(tok) < minEntropy {
 			continue
