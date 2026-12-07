@@ -862,7 +862,12 @@ and `history` its text and events, and MCP `show` a line of its record
 alone. No MCP tool records one, and a session never briefs itself: a
 brief from the session that holds the issue is refused. A brief over
 `brief_bytes` or one that looks like it holds a secret is refused with
-a fix; never put a secret in a brief.
+a fix; never put a secret in a brief. A link the issue holds is quoted
+as it is, and the path of an http or https link is not checked for a
+secret: an opaque id in it (an artifact or a shared document) does not
+refuse the brief, and a secret carried only there, of no known shape, is
+not caught. A token in a link's query or host, in a link of another
+scheme, or beside a link is still refused.
 
 ### Trace context
 

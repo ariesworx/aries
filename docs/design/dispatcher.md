@@ -634,6 +634,34 @@ code builds no handoff and needed no change. The memory `workflow`
 The shared-memory ENOSPC aries-mf2ozf4h met under the pgtest lock is not
 this change's, and is left to its own issue.
 
+**As built: a brief is not refused for its issue's links (7 December
+2026, ar-hwjof24i).** The brief quotes the issue verbatim, and the store
+runs the secrets lint over the brief's text on `brief` (`--record`, and
+a dispatcher run's own record). A link to an artifact or a shared
+document has an opaque id in its path, which reads as a long random
+token, so `aries dispatch brief ID --record` was refused for text the
+store had accepted in the issue (a coordinator briefed ar-ycscvork only
+by replacing the link by hand and recording with `--text -`). The fix
+exempts a link's path from that one rule, in the brief's text alone,
+rather than having the rendering swap the link for a pointer to `show
+ID`: the worker keeps the link it was given, and a coordinator's
+hand-written note may carry one too. `secretscan.FindExceptURLPaths` is
+`Find` with the long-random-token rule skipping an http or https link's
+path, the characters between its host and its query or fragment, up to
+the first one a path is not written with; the store calls it for the
+text, and `Find` for the other fields and for every other text
+(memories, gate evidence, the outbox). Everything else is found as
+before: a token in a link's host, query or fragment, in a link of
+another scheme or with no host, or beside a link after whatever closes
+it (a quote, a bracket, a comma, a pipe, a space of any kind, as a
+reviewer showed), a password in its userinfo, and every format with a
+known shape. The cost is that a link's path in a brief is not checked:
+a secret carried only as a path segment of an http(s) link, of no known
+shape, passes (the issue's body, which a brief quotes, is not linted at
+all). The shapes of two common webhook secrets, Discord's webhook path
+and Telegram's bot token, were added to `Find` with this change, since
+they travel in a path; every text the lint checks now refuses them.
+
 **State** is a JSON file in aries's data directory, per project, 0600,
 the user's own, as `offline.Local` keeps its files: the runs, the
 failure count, whether it is stopped. It is a cache: everything in it

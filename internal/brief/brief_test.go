@@ -2,12 +2,14 @@ package brief
 
 import (
 	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/secretscan"
 )
 
 const sample = "# a comment\n" +
@@ -150,6 +152,60 @@ func TestRender(t *testing.T) {
 	if got := tp.Render(desktop); !strings.Contains(got, HandBegin+"\nLeave the permission list alone.\n"+HandEnd+"\n") {
 		t.Errorf("the note is not in the hand-written section:\n%s", got)
 	}
+}
+
+// An issue's own links are quoted as they are, an opaque id in the path
+// included, and the rendering still passes the brief's secrets lint, which
+// the store applies with secretscan.FindExceptURLPaths. A token in a
+// link's query, or bare in the hand-written part, is still found.
+func TestRenderQuotesLinks(t *testing.T) {
+	t.Parallel()
+	tp, err := Parse([]byte(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := randomToken(1)
+	token := randomToken(2)
+	link := "https://claude.ai/artifact/" + id
+	for _, tc := range []struct {
+		name  string
+		in    Input
+		found secretscan.Kind // "" for a rendering the lint passes
+	}{
+		{"a link in the body", Input{Issue: proto.Issue{ID: "ar-1", Body: "See " + link + " for the plan."}}, ""},
+		{"a link in the notes and title", Input{Issue: proto.Issue{ID: "ar-1", Title: "Do " + link, Notes: link}}, ""},
+		{"a link in an item and a handoff", Input{
+			Issue:   proto.Issue{ID: "ar-1"},
+			Items:   []proto.AcceptanceItem{{N: 1, Text: "Match " + link, State: "open"}},
+			Handoff: &proto.Handoff{State: "partial", Author: "alice", Body: "Left off at " + link},
+		}, ""},
+		{"a link in the hand-written part", Input{Harness: Desktop, Issue: proto.Issue{ID: "ar-1"}, Note: "Read " + link}, ""},
+		{"a token in a link's query", Input{Issue: proto.Issue{ID: "ar-1", Body: link + "?key=" + token}}, secretscan.KindHighEntropy},
+		{"a bare token in the hand-written part", Input{Harness: Desktop, Issue: proto.Issue{ID: "ar-1"}, Note: "Use " + token}, secretscan.KindHighEntropy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tp.Render(tc.in)
+			if tc.found == "" && !strings.Contains(got, link) {
+				t.Errorf("the link is not quoted as it is:\n%s", got)
+			}
+			f, ok := secretscan.FindExceptURLPaths(got)
+			if tc.found == "" && ok || tc.found != "" && (!ok || f.Kind != tc.found) {
+				t.Errorf("the brief's lint = %+v, %v; want kind %q:\n%s", f, ok, tc.found, got)
+			}
+		})
+	}
+}
+
+// randomToken is 40 characters of base62 from a generator seeded with
+// seed: high entropy, deterministic, and never in the source.
+func randomToken(seed uint64) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	r := rand.New(rand.NewPCG(seed, seed^0x5eed)) //nolint:gosec // test data, not security
+	b := make([]byte, 40)
+	for i := range b {
+		b[i] = alphabet[r.IntN(len(alphabet))]
+	}
+	return string(b)
 }
 
 func TestRecord(t *testing.T) {

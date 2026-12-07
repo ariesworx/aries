@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -411,6 +412,63 @@ func TestRecordBriefRefusals(t *testing.T) {
 	cs, err := s.Comments(ctx, is.ID)
 	if err != nil || len(cs) != 0 {
 		t.Errorf("refusals left comments %+v, %v", cs, err)
+	}
+}
+
+// randomID is n characters of base62 from a generator seeded with seed:
+// high entropy, deterministic, and never in the source.
+func randomID(seed uint64, n int) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	r := rand.New(rand.NewPCG(seed, seed^0x5eed)) //nolint:gosec // test data, not security
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = alphabet[r.IntN(len(alphabet))]
+	}
+	return string(b)
+}
+
+// A brief quotes its issue, links included, and the store accepted the
+// issue with them: an opaque id in a link's path (an artifact or a shared
+// document) does not refuse the brief. A token anywhere else, in a link's
+// query too, or bare in the hand-written part, still does.
+func TestRecordBriefLinks(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	id, token := randomID(1, 40), randomID(2, 40)
+	for _, tc := range []struct {
+		name string
+		text string
+		want secretscan.Kind // "" for a brief that is recorded
+	}{
+		{"an artifact link", "body:\nSee https://claude.ai/artifact/" + id + " for the plan.", ""},
+		{"a link in parentheses", "Plan (https://docs.example.com/d/" + id + "/edit).", ""},
+		{"a token in a link's query", "See https://claude.ai/artifact/" + id + "?key=" + token, secretscan.KindHighEntropy},
+		{"a named token in a link's query", "See https://example.com/d/" + id + "?token=a1b2c3d4e5f6", secretscan.KindAssignment},
+		{"a bare token in the hand-written part", "hand-written:\nuse " + token + " to sign in", secretscan.KindHighEntropy},
+		{"a bare token beside a link", "https://claude.ai/artifact/" + id + "\nuse " + token, secretscan.KindHighEntropy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			is := mustCreate(t, s, NewIssue{})
+			_, err := s.RecordBrief(ctx, coordinator, is.ID, briefFields("local_1"), tc.text, "")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("RecordBrief = %v, want it recorded", err)
+				}
+				return
+			}
+			be, ok := errors.AsType[*BriefError](err)
+			if !ok || be.Reason != BriefSecret || be.Field != "text" || be.Kind != tc.want {
+				t.Fatalf("RecordBrief = %v (%+v), want a secret of kind %q in the text", err, be, tc.want)
+			}
+		})
+	}
+	// A field still takes no link's exemption: it is no quoted text.
+	is := mustCreate(t, s, NewIssue{})
+	f := briefFields("https://claude.ai/artifact/" + id)
+	_, err := s.RecordBrief(ctx, coordinator, is.ID, f, "t", "")
+	if be, ok := errors.AsType[*BriefError](err); !ok || be.Reason != BriefSecret || be.Field != "session" {
+		t.Errorf("a link in the session field: %v (%+v), want a secret in the session", err, be)
 	}
 }
 

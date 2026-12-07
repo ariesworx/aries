@@ -150,12 +150,20 @@ func (f BriefFields) check() error {
 	return nil
 }
 
-// secrets refuses fields or a text that look like a credential.
+// secrets refuses fields or a text that look like a credential. The text
+// quotes the issue, whose links the store accepted with whatever opaque id
+// their path holds (an artifact, a shared document), so a long random
+// token in an http(s) link's path is no secret there; a token anywhere else in the
+// text, and every field, are checked as every other text is.
 func (f BriefFields) secrets(id IssueID, text string) error {
-	for _, c := range []struct{ name, v string }{
-		{"text", text}, {"harness", f.Harness}, {"model", f.Model}, {"session", f.Session}, {"template", f.Template},
+	for _, c := range []struct {
+		name, v string
+		find    func(string) (secretscan.Finding, bool)
+	}{
+		{"text", text, secretscan.FindExceptURLPaths}, {"harness", f.Harness, secretscan.Find}, {"model", f.Model, secretscan.Find},
+		{"session", f.Session, secretscan.Find}, {"template", f.Template, secretscan.Find},
 	} {
-		if found, ok := secretscan.Find(c.v); ok {
+		if found, ok := c.find(c.v); ok {
 			return &BriefError{Issue: id, Reason: BriefSecret, Field: c.name, Kind: found.Kind}
 		}
 	}
