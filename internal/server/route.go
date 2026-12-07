@@ -743,7 +743,8 @@ func wireComment(c store.Comment) proto.Comment {
 }
 
 // summary is sm on the wire. The type and parent are list's alone
-// (store.Summary), so prime's and ready's lists stay the size they were.
+// (store.Summary), so ready's and blocked's results stay the size they
+// were; prime reads its in-progress issues with list and drops them.
 func summary(sm store.Summary) proto.Summary {
 	return proto.Summary{ID: string(sm.ID), Title: sm.Title, Status: string(sm.Status), Priority: int(sm.Priority),
 		Type: string(sm.Type), Parent: string(sm.ParentID), Due: timeOrNil(sm.DueAt), DeferUntil: timeOrNil(sm.DeferUntil)}

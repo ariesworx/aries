@@ -480,7 +480,7 @@ func nest(issues []proto.Summary) []treeRow {
 			at[is.ID] = i
 		}
 	}
-	children := map[int][]int{}
+	children := make([][]int, len(issues))
 	var roots []int
 	for i, is := range issues {
 		if p, ok := at[is.Parent]; ok && is.Parent != "" && p != i {
