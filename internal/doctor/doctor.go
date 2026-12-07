@@ -159,8 +159,9 @@ type Input struct {
 	// Setup is --setup: the run of a setup script, which cannot see the
 	// environment's variables, so credential and access are not checked.
 	Setup bool
-	// Step is --step: the one step reported, after the steps it needs;
-	// "" reports all. It must be Known.
+	// Step is --step: the one step reported, after the steps it needs,
+	// and after the one of those that failed, if one did; "" reports all.
+	// It must be Known.
 	Step string
 	// Harness is the agent's harness by setup's name where the caller
 	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
@@ -269,7 +270,9 @@ func Run(ctx context.Context, in Input) *Report {
 	// step has not checked what follows it.
 	rep.Usable = ran && failed == "" && !in.Setup && (in.Step == "" || in.Step == "clock")
 	if in.Step != "" {
-		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step })
+		// The step that failed before --step's stays, with its fixes, so
+		// that a recheck fails rather than printing a skip and exiting 0.
+		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step && r.Step != failed })
 	}
 	return rep
 }
@@ -291,7 +294,8 @@ func label(s Status) string {
 }
 
 // WriteText prints the report: a line a step, its fixes under it, and the
-// result last, but for --step, which prints its step alone.
+// result last, but for --step, which prints its step alone, after the
+// step before it that failed, if one did.
 func (r *Report) WriteText(w io.Writer) {
 	for _, s := range r.Steps {
 		_, _ = fmt.Fprintf(w, "%-5s %-16s %s\n", label(s.Status), s.Step, s.Found)

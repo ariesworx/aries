@@ -3,6 +3,7 @@ package agentsetup
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -384,8 +385,17 @@ func (a Agent) DirTargets() []Target {
 // with -C naming dir as written. A hook that primes another directory
 // does not prime this one.
 func (a Agent) PrimesHere(content []byte, dir string) bool {
-	return len(a.hooks) > 0 && a.hooks[0].present(content, DefaultEntry, a.Name,
-		func(c string) bool { return c == "" || c == dir })
+	return slices.ContainsFunc(a.PrimeDirs(content, DefaultEntry), func(c string) bool { return c == "" || c == dir })
+}
+
+// PrimeDirs lists the directory each of Aries's SessionStart hooks in
+// content gives -C, unquoted, or "" for a hook with none: a hook that
+// runs aries, or e's program, as PrimesHere reads it.
+func (a Agent) PrimeDirs(content []byte, e Entry) []string {
+	if len(a.hooks) == 0 {
+		return nil
+	}
+	return a.hooks[0].dirs(content, e, a.Name)
 }
 
 // args are the arguments the entry runs its command with: Args, after

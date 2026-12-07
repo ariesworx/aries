@@ -253,11 +253,7 @@ func (st *state) desktopMCP(a agentsetup.Agent) Result {
 	if err != nil {
 		return Result{Status: Note, Found: a.Title + " does not run here"}
 	}
-	root := st.in.Cwd
-	if top := guard.Top(root); top != "" {
-		root = top
-	}
-	key := agentsetup.ServerKey(root)
+	key := agentsetup.ServerKey(st.checkout())
 	if b, ok := read(path); ok {
 		if _, ok := a.ProjectDir(b, key); ok {
 			return Result{Status: OK, Found: key + " is defined in " + st.show(path)}
@@ -340,12 +336,46 @@ func stepHook(_ context.Context, st *state) Result {
 	startHook := func(b []byte, e agentsetup.Entry) bool {
 		return !slices.ContainsFunc(target.MissingHooks(b, e), func(ev string) bool { return strings.EqualFold(ev, "SessionStart") })
 	}
+	// A hook with -C, as setup's --global --dir writes it, primes the
+	// directory it names, as written (agentsetup.PrimesHere's rule).
+	var other, otherFile string
 	for _, f := range files {
-		if b, ok := read(f); ok && slices.ContainsFunc(ents, func(e agentsetup.Entry) bool { return startHook(b, e) }) {
+		b, ok := read(f)
+		if !ok {
+			continue
+		}
+		if slices.ContainsFunc(ents, func(e agentsetup.Entry) bool { return startHook(b, e) }) {
 			return Result{Status: OK, Found: "the SessionStart hook runs aries prime from " + st.show(f)}
 		}
+		for _, e := range ents {
+			for _, d := range a.PrimeDirs(b, e) {
+				switch {
+				case d != "" && slices.Contains(st.dirs(), d):
+					return Result{Status: OK, Found: "the SessionStart hook runs aries -C " + d + " prime from " + st.show(f)}
+				case d != "" && other == "":
+					other, otherFile = d, f
+				}
+			}
+		}
+	}
+	if other != "" {
+		fix := setUp(h)
+		if h == "claude-code" {
+			fix = globalDir(st.checkout())
+		}
+		return Result{Status: Warn, Found: fmt.Sprintf("the SessionStart hook in %s runs aries prime for %s, not this checkout, %s", st.show(otherFile), other, st.checkout()),
+			Fixes: fixes(fix)}
 	}
 	return Result{Status: Warn, Found: "no SessionStart hook runs aries prime from " + st.in.Cwd, Fixes: fixes(setUp(h))}
+}
+
+// checkout is the top of the checkout the session started in, or the
+// directory itself outside one.
+func (st *state) checkout() string {
+	if top := guard.Top(st.in.Cwd); top != "" {
+		return top
+	}
+	return st.in.Cwd
 }
 
 func stepLoaded(_ context.Context, st *state) Result {

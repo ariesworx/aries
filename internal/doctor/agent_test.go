@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
@@ -130,6 +131,63 @@ func TestHookStep(t *testing.T) {
 
 	r, _, _ = newFixture(t).run()
 	check{status: Note, found: []string{"mcp__aries__"}}.test(t, r, "loaded")
+}
+
+// TestHookStepDir pins that doctor reads the hooks `aries setup
+// claude-code --global --dir DIR --write` writes, which run aries with
+// -C DIR: DIR this checkout's is its hook, and another is not.
+func TestHookStepDir(t *testing.T) {
+	t.Parallel()
+	// userHooks is what setup's --global --dir writes in the user's
+	// settings for dir.
+	userHooks := func(t *testing.T, dir string) string {
+		t.Helper()
+		e := agentsetup.DefaultEntry
+		e.Dir = dir
+		for _, tg := range agentsetup.Agents["claude-code"].DirTargets() {
+			if tg.Kind != agentsetup.KindHook {
+				continue
+			}
+			b, _, err := tg.Apply(nil, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+		t.Fatal("claude-code has no user-scope hook target")
+		return ""
+	}
+	const other = "/home/alice/other app"
+	tests := []struct {
+		name string
+		set  func(t *testing.T, f *fixture)
+		want check
+	}{
+		{"user scope, -C this checkout", func(t *testing.T, f *fixture) {
+			writeFile(t, f.home, ".claude/settings.json", userHooks(t, f.repo))
+		}, check{status: OK, found: []string{filepath.Join("~", ".claude", "settings.json")}}},
+		{"user scope, -C another directory", func(t *testing.T, f *fixture) {
+			writeFile(t, f.home, ".claude/settings.json", userHooks(t, other))
+		}, check{status: Warn, found: []string{other, "not this checkout", f0}, fixes: []string{"person restart"}}},
+		{"the project's hook", func(_ *testing.T, f *fixture) { f.setUpClaude() }, check{status: OK, found: []string{filepath.Join(".claude", "settings.json")}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			tc.set(t, f)
+			r, _, _ := f.run()
+			tc.want.found = replaceAll(tc.want.found, f0, f.repo)
+			tc.want.test(t, r, "hook")
+			if tc.want.status != Warn {
+				return
+			}
+			want := `run aries setup claude-code --global --dir "` + f.repo + `" --write`
+			if fx := step(t, r, "hook").Fixes; len(fx) != 1 || fx[0].Fix != want {
+				t.Errorf("hook fixes = %+v, want one: %q", fx, want)
+			}
+		})
+	}
 }
 
 // gitRepo makes a checkout whose origin's main has the policy file
