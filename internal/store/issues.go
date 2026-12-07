@@ -659,7 +659,7 @@ const errClaimedFields = "status and assignee change only through finish, close 
 
 // ErrStatusInProgress refuses update's status in_progress: only start
 // sets it, with a claim. It wraps ErrInvalid.
-var ErrStatusInProgress = fmt.Errorf("%w: status in_progress is set only by start, which claims the issue", ErrInvalid)
+var ErrStatusInProgress = wrapError("", ErrInvalid, ": status in_progress is set only by start, which claims the issue")
 
 // casUpdate sets cols, columns of issues from a fixed list and never
 // from input, to args, one each, on the issue at before.Rev, raises its

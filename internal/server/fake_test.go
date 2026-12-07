@@ -343,7 +343,7 @@ func TestStatusWithoutPostgres(t *testing.T) {
 		pool, wait int
 	}{
 		{"a failed read", fakePostgres{err: errors.New("connection refused")}, sessionsFailed, 2, 0},
-		{"no answer by the deadline", fakePostgres{slow: true}, sessionsUnanswered, 4, 9},
+		{"no answer by the deadline", fakePostgres{slow: true}, sessionsUnanswered(), 4, 9},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
