@@ -103,6 +103,7 @@ func signInWorld(t *testing.T) (*world, *user, *user) {
 // server does not know; and aries logout ends it.
 func TestSignInEndToEnd(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w, dana, alice := signInWorld(t)
 	r := alice.run("v0.2.0", "whoami")
 	if r.code == 0 || !strings.Contains(r.stderr, "aries login") {
@@ -173,6 +174,7 @@ func TestSignInEndToEnd(t *testing.T) {
 // takes back the address the browser, on any machine, landed on.
 func TestSignInByURL(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w, _, alice := signInWorld(t)
 	alice.browser = nil
 	in, typed := io.Pipe()
@@ -226,6 +228,7 @@ func TestSignInByURL(t *testing.T) {
 // told to ask for an invitation; nothing is kept.
 func TestSignInRefusedUninvited(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w, _, _ := signInWorld(t)
 	bob := w.newUser("", "")
 	bob.browser = w.openBrowser()

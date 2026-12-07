@@ -211,6 +211,9 @@ type daemonOpts struct {
 // SSH server in front of it, and stops both when t ends.
 func newWorld(t *testing.T, o daemonOpts) *world {
 	t.Helper()
+	if err := pinnedWorld(t.Name(), o); err != nil {
+		t.Fatal(err)
+	}
 	// Taken before any cleanup is registered, so that the test gives the
 	// server up last, once its databases are dropped.
 	srv, err := pgs.Server(t)
@@ -1169,6 +1172,7 @@ func TestConflict(t *testing.T) {
 
 func TestRefusals(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{ssh: true}) // host keys and sshd's refusal: SSH's own
 	other := w.newUser("", "")              // a key the server does not know
 	pinnedWrong := w.newUser("carol", "SHA256:et6CqkKsyU2BxzA7Ws+V18rXrtM9Gj6dk1/m0C5TqvU")

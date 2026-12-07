@@ -543,6 +543,7 @@ func (u *user) configure(from, to string) {
 // or drops it.
 func TestRekeyedServerKeepsTheOutbox(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{ssh: true}) // a server rebuilt with a new host key: SSH's
 	alice, bob := w.newUser("alice", ""), w.newUser("bob", "")
 	id := strings.TrimSpace(alice.ok("create", "Commented on before the rebuild"))
