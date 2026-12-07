@@ -18,6 +18,17 @@ deny:
 	if err != nil {
 		t.Fatal(err)
 	}
+	// sed's in-place flags as the starting file's deny 7 is to name them,
+	// BSD's -I beside GNU's -i (ar-uj6dllra).
+	sed, err := Load([]byte(`version: 1
+deny:
+  - run: sed
+    flags: [-i, -I, --in-place]
+    fix: "change files with the Edit tool, not sed -i"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		policy *Policy
 		cmd    string
@@ -44,6 +55,17 @@ deny:
 		{BuiltinPolicy(), "git push --dry-run origin HEAD", ""},
 		{BuiltinPolicy(), "git push --follow-tags origin HEAD", ""},
 		{BuiltinPolicy(), "git push -u origin HEAD", ""},
+		{sed, "sed -i s/a/b/ x", "deny 1"},
+		{sed, "sed -i.bak s/a/b/ x", "deny 1"},
+		{sed, "sed -I s/a/b/ x", "deny 1"},
+		{sed, "sed -I.bak s/a/b/ x", "deny 1"},
+		{sed, "sed -I .bak s/a/b/ x", "deny 1"},
+		{sed, "sed -nI.bak s/a/b/ x", "deny 1"},
+		{sed, "sed -n -I.bak s/a/b/ x", "deny 1"},
+		{sed, "sed --in-place=.bak s/a/b/ x", "deny 1"},
+		{sed, "sed --in-pl s/a/b/ x", "deny 1"},
+		{sed, "sed -n 1,20p x", ""},
+		{sed, "sed -E -n 's/I/i/p' x", ""},
 	} {
 		v := tc.policy.Decide(bash(top, tc.cmd), Headless)
 		switch {

@@ -492,13 +492,6 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 				ch.identity(name)
 			}
 		}
-	case "tee":
-		for _, a := range args {
-			if a.Known && strings.HasPrefix(a.Text, "-") {
-				continue
-			}
-			ch.writes(a)
-		}
 	}
 	ch.ghRepoCommand(name, args)
 	for _, a := range args {
@@ -514,15 +507,21 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	files := ch.fileArgsOK(name, args, tail)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w
 	}
-	ok := ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain)
+	ok := files && (ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain))
 	if name == "find" {
 		for _, inner := range findActions(args) {
-			if !ch.words(inner, false, depth+1) {
+			// -execdir and -okdir run in each file's directory: a
+			// relative path in them names no file the guard knows.
+			was := ch.dirChanged
+			ch.dirChanged = was || inner.dir
+			if !ch.words(inner.cmd, false, depth+1) {
 				ok = false
 			}
+			ch.dirChanged = was
 		}
 	}
 	return ok
@@ -1088,26 +1087,34 @@ func (ch *checker) allowRules(prog string, args []Word) bool {
 	return false
 }
 
-// findActions are the commands find's -exec, -execdir, -ok and -okdir
-// run, each up to its ; or +, with {} an unknown argument.
-func findActions(args []Word) [][]Word {
-	var out [][]Word
+// findAction is a command find's -exec, -execdir, -ok or -okdir runs;
+// dir says it runs in each file's directory (-execdir, -okdir).
+type findAction struct {
+	cmd []Word
+	dir bool
+}
+
+// findActions are the commands find runs, each up to its ; or +, with a
+// word holding {} unknown, since GNU find puts the file's name there
+// inside a word too ({}.bak).
+func findActions(args []Word) []findAction {
+	var out []findAction
 	for i := 0; i < len(args); i++ {
 		if !args[i].Known || !slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, args[i].Text) {
 			continue
 		}
-		var cmd []Word
+		a := findAction{dir: strings.HasSuffix(args[i].Text, "dir")}
 		for i++; i < len(args); i++ {
 			if args[i].Known && (args[i].Text == ";" || args[i].Text == "+") {
 				break
 			}
-			if args[i].Known && args[i].Text == "{}" {
-				cmd = append(cmd, Word{Text: "{}"})
+			if args[i].Known && strings.Contains(args[i].Text, "{}") {
+				a.cmd = append(a.cmd, Word{Text: args[i].Text})
 				continue
 			}
-			cmd = append(cmd, args[i])
+			a.cmd = append(a.cmd, args[i])
 		}
-		out = append(out, cmd)
+		out = append(out, a)
 	}
 	return out
 }
