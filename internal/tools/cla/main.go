@@ -18,11 +18,16 @@
 // and how. A commit whose author email belongs to no GitHub account
 // cannot be signed for, so it fails until the commit is rewritten.
 //
+// Only a signature of Version, the version CLA.md is, counts (design
+// decision 102): a contributor who signed only an earlier version is asked
+// to sign again.
+//
 // On a comment (issue_comment, created) on a pull request, the exact
 // sentence of CLA.md section 13 from someone who must sign records their
-// signature in FILE on BRANCH, as the signatures recorded before this
-// command were; then, as `recheck` does alone, it reruns the pull
-// request's latest check, which then reads the signature.
+// signature of Version in FILE on BRANCH, as the signatures recorded
+// before this command were, with the version added; then, as `recheck`
+// does alone, it reruns the pull request's latest check, which then reads
+// the signature.
 package main
 
 import (
@@ -45,6 +50,16 @@ import (
 
 // Sentence is what a contributor comments to sign (CLA.md, section 13).
 const Sentence = "I have read the CLA Document and I hereby sign the CLA"
+
+// Version is the version of CLA.md in effect, which every contributor of a
+// pull request must have signed (design decision 102). A signature of an
+// earlier version stays in the file and stands for what was contributed
+// under it, but does not pass the check.
+const Version = "1.1"
+
+// firstVersion is the version of an entry that names none: every entry
+// written before signatures recorded their version was a signature of 1.0.
+const firstVersion = "1.0"
 
 // marker starts the one comment this command keeps on a pull request.
 const marker = "<!-- aries-cla -->"
@@ -109,7 +124,9 @@ type event struct {
 }
 
 // signature is one entry of the signatures file, in the shape the action
-// before this command wrote, so that no one signs twice.
+// before this command wrote, so that its entries are still read, with the
+// version of the agreement signed. An account has an entry for each
+// version it signed.
 type signature struct {
 	Name          string `json:"name"`
 	ID            int64  `json:"id"`
@@ -117,6 +134,15 @@ type signature struct {
 	CreatedAt     string `json:"created_at"`
 	RepoID        int64  `json:"repoId"`
 	PullRequestNo int    `json:"pullRequestNo"`
+	Version       string `json:"version,omitempty"`
+}
+
+// version is the version of the agreement s signs.
+func (s signature) version() string {
+	if s.Version == "" {
+		return firstVersion
+	}
+	return s.Version
 }
 
 // signatures is the signatures file.
@@ -199,15 +225,15 @@ func check(ctx context.Context, gh *github, cfg config, ev event, out io.Writer)
 	}
 	var unsigned []person
 	for _, p := range must {
-		if !hasSigned(signed, p) {
+		if !hasSigned(signed, p, Version) {
 			unsigned = append(unsigned, p)
 		}
 	}
 	if len(unsigned) == 0 && len(unlinked) == 0 {
-		_, _ = fmt.Fprintln(out, "every contributor has signed the CLA")
-		return gh.note(ctx, n, marker+"\nEvery contributor to this pull request has signed the [Contributor License Agreement]("+cfg.document+"). Thank you.", false)
+		_, _ = fmt.Fprintf(out, "every contributor has signed CLA %s\n", Version)
+		return gh.note(ctx, n, marker+"\nEvery contributor to this pull request has signed version "+Version+" of the [Contributor License Agreement]("+cfg.document+"). Thank you.", false)
 	}
-	if err := gh.note(ctx, n, request(cfg, unsigned, unlinked), true); err != nil {
+	if err := gh.note(ctx, n, request(cfg, unsigned, unlinked, signed), true); err != nil {
 		return err
 	}
 	var who []string
@@ -215,7 +241,7 @@ func check(ctx context.Context, gh *github, cfg config, ev event, out io.Writer)
 		who = append(who, "@"+p.Login)
 	}
 	who = append(who, unlinked...)
-	_, _ = fmt.Fprintf(out, "::error::the CLA is not yet signed by %s; the pull request's comment says how\n", strings.Join(who, ", "))
+	_, _ = fmt.Fprintf(out, "::error::CLA %s is not yet signed by %s; the pull request's comment says how\n", Version, strings.Join(who, ", "))
 	return errUnsigned
 }
 
@@ -246,7 +272,7 @@ func comment(ctx context.Context, gh *github, cfg config, ev event, out io.Write
 			return nil
 		}
 		s := signature{Name: who.Login, ID: who.ID, CommentID: ev.Comment.ID, CreatedAt: ev.Comment.CreatedAt,
-			RepoID: ev.Repository.ID, PullRequestNo: n}
+			RepoID: ev.Repository.ID, PullRequestNo: n, Version: Version}
 		if err := gh.record(ctx, cfg, s, out); err != nil {
 			return err
 		}
@@ -255,16 +281,21 @@ func comment(ctx context.Context, gh *github, cfg config, ev event, out io.Write
 }
 
 // request is the comment that asks for signatures.
-func request(cfg config, unsigned []person, unlinked []string) string {
+func request(cfg config, unsigned []person, unlinked []string, signed signatures) string {
 	var b strings.Builder
 	b.WriteString(marker + "\n")
-	b.WriteString("Thank you for your pull request. Before it can be merged, each person whose commits are in it signs the [Contributor License Agreement](" + cfg.document + ") once.\n")
+	b.WriteString("Thank you for your pull request. Before it can be merged, each person whose commits are in it signs version " + Version + " of the [Contributor License Agreement](" + cfg.document + ") once.\n")
 	if len(unsigned) > 0 {
 		b.WriteString("\nTo sign, read the agreement, then comment on this pull request, exactly:\n\n> " + Sentence + "\n\nStill to sign:")
 		for _, p := range unsigned {
 			b.WriteString(" @" + p.Login)
 		}
 		b.WriteString("\n")
+		for _, p := range unsigned {
+			if v := earlier(signed, p); v != "" {
+				b.WriteString("\n@" + p.Login + " signed version " + v + ", which still stands for what was contributed under it. Version " + Version + " is now in effect, so sign again with the same sentence.\n")
+			}
+		}
 	}
 	if len(unlinked) > 0 {
 		b.WriteString("\nSome commits name an author whose email belongs to no GitHub account, who therefore cannot sign: " +
@@ -274,8 +305,21 @@ func request(cfg config, unsigned []person, unlinked []string) string {
 	return b.String()
 }
 
-func hasSigned(s signatures, p person) bool {
-	return slices.ContainsFunc(s.SignedContributors, func(c signature) bool { return c.ID == p.ID })
+// hasSigned says whether p has signed version v.
+func hasSigned(s signatures, p person, v string) bool {
+	return slices.ContainsFunc(s.SignedContributors, func(c signature) bool { return c.ID == p.ID && c.version() == v })
+}
+
+// earlier is the version other than the current one that p signed last,
+// the file being in the order signatures were recorded, or "" for none.
+func earlier(s signatures, p person) string {
+	var v string
+	for _, c := range s.SignedContributors {
+		if c.ID == p.ID && c.version() != Version {
+			v = c.version()
+		}
+	}
+	return v
 }
 
 // allowed says whether login need not sign.
@@ -447,8 +491,8 @@ func (g *github) record(ctx context.Context, cfg config, s signature, out io.Wri
 		if err != nil {
 			return err
 		}
-		if hasSigned(cur, person{ID: s.ID}) {
-			_, _ = fmt.Fprintf(out, "@%s has signed already\n", s.Name)
+		if hasSigned(cur, person{ID: s.ID}, s.Version) {
+			_, _ = fmt.Fprintf(out, "@%s has signed CLA %s already\n", s.Name, s.Version)
 			return nil
 		}
 		cur.SignedContributors = append(cur.SignedContributors, s)
@@ -457,7 +501,7 @@ func (g *github) record(ctx context.Context, cfg config, s signature, out io.Wri
 			return err
 		}
 		put := map[string]string{
-			"message": fmt.Sprintf("@%s has signed the CLA in #%d", s.Name, s.PullRequestNo),
+			"message": fmt.Sprintf("@%s has signed CLA %s in #%d", s.Name, s.Version, s.PullRequestNo),
 			"content": base64.StdEncoding.EncodeToString(append(b, '\n')),
 			"branch":  cfg.branch,
 		}
@@ -472,7 +516,7 @@ func (g *github) record(ctx context.Context, cfg config, s signature, out io.Wri
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(out, "recorded @%s's signature\n", s.Name)
+		_, _ = fmt.Fprintf(out, "recorded @%s's signature of CLA %s\n", s.Name, s.Version)
 		return nil
 	}
 }

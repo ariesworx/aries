@@ -1,12 +1,13 @@
-# The contributor license agreement check (CLA.md, design decisions 84
-# and 94).
+# The contributor license agreement check (CLA.md, design decisions 84,
+# 94 and 102).
 #
-# On a pull request, internal/tools/cla lists who must have signed (its
-# author and every commit's author, less the allowed) and fails this check
-# until each has, keeping one comment on the pull request that says who
-# and how. Their comment of CLA.md's sentence records the signature as
-# JSON on the cla-signatures branch, not main (main's ruleset refuses
-# direct pushes), and reruns the pull request's check.
+# On a pull request, internal/tools/cla lists who must have signed the
+# version CLA.md is (its author and every commit's author, less the
+# allowed) and fails this check until each has, keeping one comment on
+# the pull request that says who and how. Their comment of CLA.md's
+# sentence records the signature, with its version, as JSON on the
+# cla-signatures branch, not main (main's ruleset refuses direct pushes),
+# and reruns the pull request's check.
 #
 # pull_request_target and issue_comment run this workflow from the base
 # branch with write access: actions/checkout then checks out the base
