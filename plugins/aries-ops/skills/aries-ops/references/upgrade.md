@@ -72,6 +72,24 @@ single quotes.
 
 ## 4. Verify
 
+Upgrade's own `migrations applied:` line, after the restart, lists by
+schema the migrations each schema's table records as run, and any the
+release carries that did not run (`not run:`), for which upgrade exits
+1 though the daemon answers: a failure to report, with nothing rolled
+back (docs/server.md#upgrades, step 5). Then read the schemas
+yourself, which also works with the daemon stopped:
+
+```sh
+ssh -o BatchMode=yes HOST -- "sudo -n -u aries -H sh -c 'cd /var/lib/aries && ariesd status --schema'"
+```
+
+Each schema's last migration should be the release's, and once the
+unit has restarted no line should end `at its start`, which names
+migrations still to run (docs/server.md#ariesd-status). Where confined, `aa-exec -p
+ariesd-admin --` goes before `ariesd`, inside the single quotes: the
+bridge's profile, which plain `ariesd status` runs under, reaches no
+database.
+
 `sudo -n -u aries -H ariesd status` (the new version, every project
 `active`), `systemctl is-active ariesd`, `journalctl -u ariesd -n 20
 --no-pager`, and `aries -C REPO admin status` from the workstation, which
@@ -86,7 +104,9 @@ operator's workstation with their yes.
 
 ## If it fails
 
-- **The health check failed:** upgrade put the old binary back. Read
+- **The health check failed:** upgrade put the old binary back. Its
+  `migrations applied:` line says which schemas the new release
+  migrated, which the old binary refuses. Read
   `journalctl -u ariesd -n 50 --no-pager` and the guide's
   troubleshooting table (references/troubleshoot.md). Do not retry
   blindly.

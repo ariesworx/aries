@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 )
 
 // What `ariesd upgrade` needs of the store before it installs a release:
@@ -36,6 +37,65 @@ func Migrations(control bool) ([]string, error) {
 // run in is at 0. It reads and changes nothing else, takes no writer's
 // lock, and so runs beside the daemon that serves the schema.
 func (db *DB) Migrated(ctx context.Context, schema string, control bool) (int, error) {
+	applied, err := db.Applied(ctx, schema, control)
+	if err != nil || len(applied) == 0 {
+		return 0, err
+	}
+	return applied[len(applied)-1].Version, nil
+}
+
+// SchemaExists reports whether the database has the schema.
+func (db *DB) SchemaExists(ctx context.Context, schema string) (bool, error) {
+	var ok bool
+	if err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)`, schema).Scan(&ok); err != nil {
+		return false, fmt.Errorf("schema %s: %w", schema, err)
+	}
+	return ok, nil
+}
+
+// ActiveProjects returns the active projects the control store in
+// controlSchema lists, by name, with their IDs, names and schemas. It
+// reads the projects table with one query and opens no store, so it
+// reads a control store whatever migrations it has run past the one
+// that named the column schema_name (0002), ahead of this binary or
+// behind it, which [DB.OpenControl] refuses read-only; and, like
+// [DB.Migrated], it changes nothing and runs beside the daemon.
+func (db *DB) ActiveProjects(ctx context.Context, controlSchema string) ([]Project, error) {
+	sdb := db.sqlDB(controlSchema, 1)
+	defer func() { _ = sdb.Close() }()
+	rows, err := sdb.QueryContext(ctx, `SELECT id, name, schema_name FROM projects WHERE state = $1 ORDER BY name`, ProjectActive)
+	if err != nil {
+		return nil, fmt.Errorf("control schema %s: list projects: %w", controlSchema, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Project
+	for rows.Next() {
+		p := Project{State: ProjectActive}
+		if err := rows.Scan(&p.ID, &p.Name, &p.Schema); err != nil {
+			return nil, fmt.Errorf("control schema %s: list projects: %w", controlSchema, err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("control schema %s: list projects: %w", controlSchema, err)
+	}
+	return out, nil
+}
+
+// AppliedMigration is a migration a schema has run, as the schema's own
+// table records it: the row each migration writes in the transaction
+// that runs it.
+type AppliedMigration struct {
+	Version   int
+	Name      string
+	AppliedAt time.Time
+}
+
+// Applied returns the migrations the schema has run, in order, as its
+// table records them: of a project's migrations, or with control of the
+// control store's. A schema none has run in has none. Like [DB.Migrated]
+// it changes nothing and runs beside the daemon that serves the schema.
+func (db *DB) Applied(ctx context.Context, schema string, control bool) ([]AppliedMigration, error) {
 	sc := projectSchema
 	if control {
 		sc = controlSchema
@@ -44,16 +104,29 @@ func (db *DB) Migrated(ctx context.Context, schema string, control bool) (int, e
 	defer func() { _ = sdb.Close() }()
 	n, err := countTables(ctx, sdb, sc.table)
 	if err != nil {
-		return 0, fmt.Errorf("schema %s: read tables: %w", schema, err)
+		return nil, fmt.Errorf("schema %s: read tables: %w", schema, err)
 	}
 	if n == 0 {
-		return 0, nil
+		return nil, nil
 	}
-	v, err := lastKey(ctx, sdb, `SELECT version FROM `+sc.table+` ORDER BY version DESC LIMIT 1`) //nolint:gosec // sc.table is a constant
+	rows, err := sdb.QueryContext(ctx, `SELECT version, name, applied_at FROM `+sc.table+` ORDER BY version`) //nolint:gosec // sc.table is a constant
 	if err != nil {
-		return 0, fmt.Errorf("schema %s: read schema version: %w", schema, err)
+		return nil, fmt.Errorf("schema %s: read migrations: %w", schema, err)
 	}
-	return int(v), nil
+	defer func() { _ = rows.Close() }()
+	var out []AppliedMigration
+	for rows.Next() {
+		var a AppliedMigration
+		if err := rows.Scan(&a.Version, &a.Name, &a.AppliedAt); err != nil {
+			return nil, fmt.Errorf("schema %s: read migrations: %w", schema, err)
+		}
+		a.AppliedAt = a.AppliedAt.UTC()
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("schema %s: read migrations: %w", schema, err)
+	}
+	return out, nil
 }
 
 // ServerMajor returns the major version of the Postgres db is connected

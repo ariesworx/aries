@@ -24,20 +24,37 @@ import (
 //
 // With --json it prints exactly one JSON document: the report, or
 // {"error": {...}} when there is none.
+//
+// With --schema it asks the database instead, for how far each schema
+// has migrated (schemaStatus).
 func statusCmd(ctx context.Context, env adminEnv, args []string) error {
 	var fl server.Settings
 	var cfgPath string
-	var asJSON bool
+	var asJSON, schema, dev bool
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&cfgPath, "config", "", "config file")
 	fs.StringVar(&fl.Socket, "socket", "", "unix socket path")
 	fs.BoolVar(&asJSON, "json", false, "print one JSON document")
+	fs.BoolVar(&schema, "schema", false, "print how far each schema has migrated, read from the database")
+	fs.StringVar(&fl.DSN, "dsn", "", "with --schema, the Postgres DSN, a postgres:// URL (no password)")
+	devFlags(fs, &dev, &fl.AllowUnsafeAccount)
 	if err := fs.Parse(args); err != nil {
 		return usageError(err.Error())
 	}
-	if fs.NArg() > 0 {
+	switch {
+	case fs.NArg() > 0:
 		return usageError("status takes no arguments")
+	case !schema && (fl.DSN != "" || dev || fl.AllowUnsafeAccount):
+		return usageError("--dsn, --dev and --allow-unsafe-account are for --schema")
+	case schema && fl.Socket != "":
+		return usageError("--schema reads the database, not the daemon's socket")
+	}
+	if err := checkDev(dev, fl.AllowUnsafeAccount); err != nil {
+		return err
+	}
+	if schema {
+		return schemaStatus(ctx, env, fl, cfgPath, asJSON)
 	}
 	res, err := localStatus(ctx, env, fl, cfgPath)
 	if !asJSON {
@@ -47,7 +64,12 @@ func statusCmd(ctx context.Context, env adminEnv, args []string) error {
 		statustext.Print(env.stdout, res)
 		return nil
 	}
-	var doc any = res
+	return printJSONOr(env, res, err)
+}
+
+// printJSONOr prints doc as one JSON document, or {"error": {...}} when
+// err is set, and returns exit status 1 for the latter.
+func printJSONOr(env adminEnv, doc any, err error) error {
 	if err != nil {
 		perr, ok := errors.AsType[*proto.Error](err)
 		if !ok {
