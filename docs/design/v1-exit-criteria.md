@@ -570,8 +570,9 @@ of the notes U2's tag writes.
   gap in it.
 - **CLA 1.1.** Decision 84 adopted CLA 1.0 without counsel's review
   and says a reviewed agreement would be version 1.1. The v0.9.1
-  notes leave 1.1 out of that release. It stays out of v1.0. The
-  v1.0.0 notes say CLA 1.0 stays in force and a reviewed 1.1 follows.
+  notes leave 1.1 out of that release. Done before v1.0 after all:
+  counsel reviewed 1.1 and decision 102 adopted it on 7 December
+  2026, in v0.11.0, so the v1.0.0 notes say CLA 1.1 is in force.
 - **The experimental list in U6**, other than the blocker refusal:
   merge-rule slices past M1, the dispatcher's live trials, the guard
   for Codex and Gemini, token capture for those CLIs, and lessons.
@@ -613,5 +614,5 @@ the commit that will be tagged.
 
 **v1.0.0.** Every Must is done. The notes carry U2's status, U1's
 window, P2's three protocol numbers, D5's Windows sentence, O3's
-freeze, U6's table, the signed-checksum sentence, and the CLA 1.0
-sentence.
+freeze, U6's table, the signed-checksum sentence, and the CLA 1.1
+sentence (decision 102).

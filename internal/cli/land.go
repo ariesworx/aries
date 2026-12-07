@@ -37,18 +37,22 @@ type landSkip struct {
 }
 
 // cmdLand reports `landed` for each commit of the default branch since
-// the last it reported (design §21.8), for a server that CI cannot reach.
-// The commit names its issue as `gate pass --check landed --from-commit`
-// reads it. It is a person's act: the report is made from the session
-// cli, whatever the environment says. The last commit reported is kept
-// in the data directory, per server and project; nothing is kept for one
+// the last it reported (design §21.8): on a person's machine, for a
+// server that CI cannot reach, or in a CI job on every push to the
+// default branch (docs/ci.md, "Landed from CI on every push"). The
+// commit names its issue as `gate pass --check landed --from-commit`
+// reads it. On a person's machine it is a person's act: the report is
+// made from the session cli, whatever an agent harness's environment
+// says. In a CI job (landSession) it is the job's, from the session ci,
+// which a sign-in of scope ci needs. The last commit reported is kept in
+// the data directory, per server and project; nothing is kept for one
 // that did not reach the server, and a report of a gate already passed
 // changes nothing, so a rerun, or a second machine, is harmless.
 func cmdLand(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("land")
 	var from, branch string
 	var dry, hook bool
-	fs.StringVar(&from, "from", "", "report the commits after COMMIT, in place of the ones after the last reported")
+	fs.StringVar(&from, "from", "", "report the commits after COMMIT, in place of the ones after the last reported; the null commit (all zeros) reads HEAD alone")
 	fs.StringVar(&branch, "branch", "", "the default branch's name, when git cannot tell")
 	fs.BoolVar(&dry, "dry-run", false, "say what would be reported; report and keep nothing")
 	fs.BoolVar(&hook, "hook", false, "run as git's post-merge hook: say nothing off the default branch, and exit 0 whatever happens")
@@ -59,7 +63,7 @@ func cmdLand(ctx context.Context, r *runner, args []string) error {
 	if len(pos) > 0 {
 		return usagef(landUsage, "land takes no arguments")
 	}
-	r.session = client.CLISession
+	r.session = landSession(r.env.Getenv)
 	if !hook {
 		return r.land(ctx, from, branch, dry, false)
 	}
@@ -73,6 +77,20 @@ func cmdLand(ctx context.Context, r *runner, args []string) error {
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries land: %s\n", msg)
 	}
 	return nil
+}
+
+// landSession is the session `aries land` reports from: a CI job's
+// (proto.CISession) where the environment names one, as
+// [client.DefaultSession] reads it (CI=true, and no agent harness's
+// session); else the session cli, a person's terminal, even under an
+// agent harness, whose session would be refused. The server decides
+// who may report from each (internal/store, gates.go): the principals a gate
+// names from either, and the role @admins from the session cli alone.
+func landSession(getenv func(string) string) string {
+	if client.DefaultSession(getenv) == proto.CISession {
+		return proto.CISession
+	}
+	return client.CLISession
 }
 
 // land is cmdLand after its flags. quietOff says to return quietly when
@@ -101,7 +119,12 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 	if err != nil {
 		return err
 	}
-	if from == "" {
+	// The null commit is a CI system's word for no commit before the
+	// push: read HEAD alone, as a first run does.
+	null := gitx.IsNullCommit(from)
+	if null {
+		from = ""
+	} else if from == "" {
 		if from, err = local.Landed(); err != nil {
 			return err
 		}
@@ -118,7 +141,7 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 	if len(commits) > 0 {
 		doc.Head = commits[len(commits)-1].SHA
 	}
-	if !r.json && from == "" && len(commits) > 0 {
+	if !r.json && from == "" && !null && len(commits) > 0 {
 		r.notef("nothing was reported before: reading HEAD alone; --from COMMIT reports the commits after COMMIT")
 	}
 	for _, c := range commits {

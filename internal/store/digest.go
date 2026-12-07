@@ -177,6 +177,9 @@ type digestQuery struct {
 	f      DigestFilter
 	now    time.Time
 	capped bool
+	// waiting is what landing found waiting for each check, by its name,
+	// which stale reads.
+	waiting map[string]checkWaiting
 }
 
 // JSON fields of an event's after_state that digest sections test.

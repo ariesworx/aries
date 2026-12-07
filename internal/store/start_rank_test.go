@@ -100,7 +100,7 @@ func TestReadyNowAgreesWithReady(t *testing.T) {
 	if _, err := s.CloseIssue(ctx, alice, closedBlocked, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	ready, err := readyIDList(ctx, s.r, now, 500)
+	ready, _, err := readyIDList(ctx, s.r, now, 500)
 	if err != nil {
 		t.Fatal(err)
 	}

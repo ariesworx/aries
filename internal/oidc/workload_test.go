@@ -128,6 +128,48 @@ func TestWorkloadVerify(t *testing.T) {
 	}
 }
 
+// TestWorkloadLandedJob: the token GitHub Actions gives the job that
+// reports landed on every push to the default branch (docs/ci.md) comes
+// out of Verify with every claim its trust rule pins as the string a
+// rule matches exactly, and with the claims that say which run it was.
+func TestWorkloadLandedJob(t *testing.T) {
+	t.Parallel()
+	iss := oidctest.New(t)
+	clk := newClock()
+	o := options(clk)
+	o.MaxAge = 2 * time.Minute
+	gha, err := OpenWorkload(WorkloadSettings{Name: "github-actions", Kind: KindGitHubActions, Issuer: iss.URL, CAFile: iss.CAFile}, serverAudience, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workflow = "example/app/.github/workflows/aries-landed.yml@refs/heads/main"
+	pinned := map[string]string{"repository_owner_id": "111111111", "repository_id": "123456789", "ref": "refs/heads/main",
+		"event_name": "push", "workflow_ref": workflow}
+	claims := map[string]any{"run_id": "9001", "run_attempt": "2", "actor_id": "222222222", "job_workflow_ref": workflow,
+		"ref_protected": "true", "run_number": 17.0}
+	for k, v := range pinned {
+		claims[k] = v
+	}
+	c, err := gha.Verify(t.Context(), workloadToken(iss, BoundAudience(serverAudience, jobKey), clk.Now(), claims), jobKey)
+	if err != nil {
+		t.Fatalf("Verify(the landed job's token) = %v", err)
+	}
+	flat := FlatClaims(c.All)
+	for k, v := range pinned {
+		if flat[k] != v {
+			t.Errorf("claim %s = %q, want %q", k, flat[k], v)
+		}
+	}
+	if _, ok := flat["run_number"]; ok {
+		t.Error("a number is a claim a rule could pin; FlatClaims keeps strings alone")
+	}
+	for _, k := range LaunchClaims(KindGitHubActions) {
+		if flat[k] == "" {
+			t.Errorf("launch claim %s is missing from %v", k, flat)
+		}
+	}
+}
+
 // TestWorkloadUnreachable: an issuer that cannot be read refuses as
 // unavailable, and is not asked again within Refetch.
 func TestWorkloadUnreachable(t *testing.T) {
