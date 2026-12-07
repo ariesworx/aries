@@ -184,7 +184,8 @@ func (p *Pool) take(holder string) (*Server, error) {
 // release gives up one of holder's takes, and the server with the last.
 // The server goes to the next holder with no database on it: what the
 // holder left, such as a database the daemon under test made for a new
-// project, is dropped first, and a failure to drop it is the error.
+// project, is dropped first, and a failure to drop it is the error. The
+// server's templates are kept ([Template]).
 func (p *Pool) release(holder string) error {
 	p.mu.Lock()
 	h := p.held[holder]

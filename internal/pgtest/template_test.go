@@ -116,9 +116,61 @@ func TestNewDatabaseFromRefusals(t *testing.T) {
 	if _, err := s.NewDatabaseFrom(t.Context(), tpl); err != nil {
 		t.Errorf("NewDatabaseFrom once Build succeeds = %v", err)
 	}
-	for _, name := range []string{"", "Tpl", "tpl-x", `tpl"x`} {
+	for _, name := range []string{"", "Tpl", "tpl-x", `tpl"x`, "t5", "postgres", "template0", "template1"} {
 		if _, err := s.NewDatabaseFrom(t.Context(), &Template{Name: name, Build: tpl.Build}); err == nil {
 			t.Errorf("NewDatabaseFrom of a template named %q = nil, want a refusal", name)
 		}
+	}
+	if _, err := s.NewDatabaseFrom(t.Context(), &Template{Name: "tpl_nobuild"}); err == nil {
+		t.Error("NewDatabaseFrom of a template with no Build = nil, want a refusal")
+	}
+	// Another template of a name already built would be given the
+	// first one's copies.
+	if _, err := s.NewDatabaseFrom(t.Context(), &Template{Name: "tpl_flaky", Build: tpl.Build}); err == nil || !strings.Contains(err.Error(), "two templates") {
+		t.Errorf("NewDatabaseFrom of a second template named tpl_flaky = %v, want a refusal", err)
+	}
+}
+
+// A database of the template's name that a lost build left, one whose
+// CREATE committed but whose answer never came, is dropped and the
+// template built: it does not block the server for the rest of the run.
+func TestNewDatabaseFromAfterALostBuild(t *testing.T) {
+	t.Parallel()
+	s := startOrSkip(t)
+	root := open(t, s.RootDSN(superuser))
+	if _, err := root.ExecContext(t.Context(), "CREATE DATABASE tpl_lost OWNER "+User); err != nil {
+		t.Fatal(err)
+	}
+	var builds atomic.Int32
+	dsn, err := s.NewDatabaseFrom(t.Context(), madeTable("tpl_lost", &builds))
+	if err != nil {
+		t.Fatalf("NewDatabaseFrom after a lost build = %v", err)
+	}
+	if _, err := open(t, dsn).ExecContext(t.Context(), "INSERT INTO made VALUES (1)"); err != nil {
+		t.Errorf("the copy has no table made: %v", err)
+	}
+}
+
+// A Build that leaves a connection to the template open is refused, by
+// name, rather than making every copy wait for it and fail.
+func TestNewDatabaseFromRefusesAnOpenConnection(t *testing.T) {
+	t.Parallel()
+	s := startOrSkip(t)
+	var leaked *sql.DB
+	tpl := &Template{Name: "tpl_leaky", Build: func(ctx context.Context, dsn string) error {
+		db, err := sql.Open("pgx", dsn)
+		if err != nil {
+			return err
+		}
+		leaked = db
+		return db.PingContext(ctx)
+	}}
+	t.Cleanup(func() {
+		if leaked != nil {
+			_ = leaked.Close()
+		}
+	})
+	if _, err := s.NewDatabaseFrom(t.Context(), tpl); err == nil || !strings.Contains(err.Error(), "left 1 connections") {
+		t.Errorf("NewDatabaseFrom with a Build that left a connection open = %v, want a refusal naming it", err)
 	}
 }

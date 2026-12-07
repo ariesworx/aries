@@ -274,7 +274,8 @@ over `pgtest.Pool`): get a test's database from those, not from
 `NewDatabase` directly. Where a test only opens a store, its database
 is a copy of a template migrated once on each server
 (`pgtest.Template`: the store's `newStore` and `newControl`, the
-server's `newServerConfig` and `newMultiWith`, bdimport's `newStore`,
+server's `newServerConfig` and `newMultiWith`'s control store,
+bdimport's `newStore`,
 a world of one project); a test of migrating or of opening an empty
 database takes an empty one.
 
