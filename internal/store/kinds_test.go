@@ -71,7 +71,7 @@ func TestKindsAreCollected(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		src, err := os.ReadFile(name)
+		src, err := os.ReadFile(name) //nolint:gosec // a source file of this package, listed by os.ReadDir
 		if err != nil {
 			t.Fatal(err)
 		}
