@@ -277,22 +277,31 @@ arguments of the programs that change files: `cp`, `mv`, `install` and
 sources that `mv` removes and `ln`, `cp -l` and `cp -s` link, a
 relative symbolic link read from the link's directory), `rm`, `rmdir`,
 `unlink`, `shred`, `touch`, `truncate`, `tee`, `chmod`, `chown` and
-`chgrp` (past the mode or owner), `dd of=`, `sed -i` (past the script)
-and `find`'s starting points with `-delete` and its `-fprint` files.
-Writing, removing, moving, linking or changing the mode of a protected
-path is denied, and so is removing, moving, linking or changing the
-mode of a directory that holds one (`rm -rf .claude`, `mv internal x`,
-`find . -name x -delete` from the top), or copying a tree into it (`cp
--r x/. .`), with a fix that says to name the other files in it; the path rules count where they
-are anchored at the repository's top, and one with no `/`
-(`.mcp.json`) only where it matches the path itself. This holds through
-wrappers and `sh -c`, and after a `cd` for an absolute path. Reading a
+`chgrp` (past the mode or owner), `dd of=`, `sed -i` or BSD's `-I`
+(past the script) and `find`'s starting points with `-delete` and its
+`-fprint` files. Writing, removing, moving, linking or changing the
+mode of a protected path is denied, and so is removing, moving, linking
+or changing the mode of a directory that holds one (`rm -rf .claude`,
+`mv internal x`, `find . -name x -delete` from the top), copying a tree
+into it (`cp -r x/. .`), or making one by a move, a tree or a symbolic
+link (`mv evil .aries` with no `.aries` yet; a directory that exists
+and holds files takes the tree under it), with a fix that says to name
+the other files in it. The path rules count where they are anchored at
+the repository's top, one with no `/` (`.mcp.json`) only where it
+matches the path itself, and one that starts with a wildcard
+(`**/secrets/*`) for the top alone. This holds through wrappers, `sh
+-c` and `find -exec`, and after a `cd` for an absolute path. Reading a
 protected path is not checked (`cat`, `diff`, `cp .aries/guard.yaml
 /tmp/x`). A file argument of one of those programs that is not known
-before the command runs (`rm $F`, `rm *.tmp`, `xargs rm`), or a
-relative one after a `cd`, makes the command one the guard cannot read.
-Other programs that write files (`git checkout`, `rsync`, `curl -o`,
-`perl -i`, an interpreter) are not read this way.
+before the command runs (`rm $F`, `rm *.tmp`, `xargs rm`, `find -exec
+rm {}.bak`), or a relative one after a `cd` or in what `find -execdir`
+runs, makes the command one the guard cannot read. So does a sed script
+that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
+FILE` or `s///e`), or one read from a file (`-f`), with or without
+`-i`: `sed -n` is allowed only for a script that does neither. Other
+programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
+-i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
+another case on a file system that ignores case, are not read this way.
 
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr

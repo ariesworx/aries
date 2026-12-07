@@ -376,7 +376,8 @@ func FuzzDecide(f *testing.F) {
 	top, p := repo(f)
 	for _, s := range []string{"gh pr merge 1", "sh -c 'gh api x'", "git -C . push origin main", "eval x",
 		"find . -exec rm {} +", "echo x > .mcp.json", "GOFLAGS=x go test", "xargs git push o",
-		"cp -t .claude x", "rm -rf .aries", "mv x .mcp.json", "chmod -w .mcp.json", "sed -i.b s/a/b/ .mcp.json", "dd of=.mcp.json"} {
+		"cp -t .claude x", "rm -rf .aries", "mv x .mcp.json", "chmod -w .mcp.json", "sed -i.b s/a/b/ .mcp.json", "dd of=.mcp.json",
+		"sed -n 's/a/b/w .mcp.json' x", "find -L . -execdir rm x \\;", "mv evil .aries"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, cmd string) {

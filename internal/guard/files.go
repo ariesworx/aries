@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -28,9 +29,10 @@ type fileSpec struct {
 }
 
 // filePrograms are the programs whose file arguments the guard reads,
-// GNU coreutils' and sed's options; BSD's are a subset for what is read
-// here. Every other program's arguments are not read as files, which
-// leaves a read of a protected path (cat, diff, grep) alone.
+// with GNU coreutils' and sed's options, and BSD sed's -I. An option
+// that BSD's tools have and GNU's do not is not read. Every other
+// program's arguments are not read as files, which leaves a read of a
+// protected path (cat, diff, grep) alone.
 var filePrograms = map[string]fileSpec{
 	"cp":       {short: "St", long: []string{"--suffix", "--target-directory", "--sparse", "--no-preserve"}},
 	"mv":       {short: "St", long: []string{"--suffix", "--target-directory"}},
@@ -46,7 +48,7 @@ var filePrograms = map[string]fileSpec{
 	"chmod":    {long: []string{"--reference"}},
 	"chown":    {long: []string{"--reference", "--from"}},
 	"chgrp":    {long: []string{"--reference"}},
-	"sed":      {short: "efl", long: []string{"--expression", "--file", "--line-length"}, attached: "i"},
+	"sed":      {short: "efl", long: []string{"--expression", "--file", "--line-length"}, attached: "iI"},
 }
 
 // fileArgs is a program's arguments as fileSpec reads them.
@@ -155,6 +157,10 @@ type fileTarget struct {
 	w     Word
 	verb  string
 	holds bool
+	// intoDir says a directory that exists and holds files is changed
+	// only under it: the destination of cp, mv or ln, which a tree
+	// replaces only when it is new (or empty).
+	intoDir bool
 }
 
 // fileTargets are the files a program's arguments say it changes. why
@@ -210,8 +216,9 @@ func fileTargets(name string, args []Word, tail bool) (ts []fileTarget, why stri
 		}
 		each(verbMode, true, ops)
 	case "sed":
-		if !a.has("-i", "--in-place") {
-			return nil, ""
+		why = sedWhy(a, tail)
+		if !a.has("-i", "-I", "--in-place") {
+			return nil, why
 		}
 		if !a.has("-e", "-f", "--expression", "--file") && len(ops) > 0 {
 			ops = ops[1:] // the script
@@ -249,9 +256,9 @@ func copyTargets(a fileArgs, verb, srcVerb string, tree, symbolic bool) []fileTa
 	ops := a.operands
 	var dest Word
 	srcs := ops
-	dir, intoDir := a.value("-t", "--target-directory")
+	dir, targetDir := a.value("-t", "--target-directory")
 	switch {
-	case intoDir:
+	case targetDir:
 		dest = dir
 	case len(ops) >= 2:
 		dest, srcs = ops[len(ops)-1], ops[:len(ops)-1]
@@ -261,7 +268,13 @@ func copyTargets(a fileArgs, verb, srcVerb string, tree, symbolic bool) []fileTa
 	default:
 		return nil
 	}
-	ts = append(ts, fileTarget{w: dest, verb: verb, holds: tree && a.has("-T", "--no-target-directory")})
+	// A tree, a move or a symbolic link becomes the destination when it
+	// is not a directory already holding files (or with -T, whatever it
+	// is), so a destination that holds a protected path's place is
+	// denied: mv x .aries, with no .aries yet.
+	tree = tree || symbolic
+	ts = append(ts, fileTarget{w: dest, verb: verb, holds: tree && !targetDir,
+		intoDir: !a.has("-T", "--no-target-directory")})
 	for _, s := range srcs {
 		if srcVerb != "" {
 			ts = append(ts, fileTarget{w: s, verb: srcVerb, holds: true})
@@ -287,7 +300,19 @@ func findTargets(args []Word) []fileTarget {
 	var starts, ts []fileTarget
 	exprs := false
 	del := false
-	for i := 0; i < len(args); i++ {
+	i := 0
+	// The options before the starting points: -H, -L, -P, -D LIST, -OLEVEL.
+	for ; i < len(args) && args[i].Known; i++ {
+		t := args[i].Text
+		if t == "-D" {
+			i++
+			continue
+		}
+		if t != "-H" && t != "-L" && t != "-P" && (!strings.HasPrefix(t, "-O") || len(t) <= 2) {
+			break
+		}
+	}
+	for ; i < len(args); i++ {
 		a := args[i]
 		t := a.Text
 		if !exprs && a.Known && (strings.HasPrefix(t, "-") && t != "-" || t == "(" || t == "!") {
@@ -363,7 +388,7 @@ func (ch *checker) changes(t fileTarget) bool {
 		ch.deny(denial(ch.p, r, t.verb+" a file that matches `"+pat+"`", false))
 		return false
 	}
-	if t.holds {
+	if t.holds && (!t.intoDir || !filledDir(abs)) {
 		if r, pat, ok := ch.holdsRule(abs); ok {
 			r.Fix = "name the other files in it instead; " + r.Fix
 			ch.deny(denial(ch.p, r, t.verb+" a directory that holds `"+pat+"`", false))
@@ -435,4 +460,206 @@ func anchoredPrefix(pat string) (string, bool) {
 		pre = append(pre, seg)
 	}
 	return path.Join(pre...), true
+}
+
+// filledDir reports whether p is a directory with something in it,
+// following links.
+func filledDir(p string) bool {
+	f, err := os.Open(p) //nolint:gosec // lists one name of a directory the command names; reads no file
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	names, _ := f.Readdirnames(1)
+	return len(names) > 0
+}
+
+// sedWhy is why a sed command cannot be read, or "": a word it is given
+// is not known (it could be -i, or a script), its script is read from a
+// file, or a script may write a file or run a command (sedWrites).
+// --sandbox, under which GNU sed refuses w, e and r, reads as safe.
+func sedWhy(a fileArgs, tail bool) string {
+	switch {
+	case a.unknown || tail:
+		return "a word sed is given is not known before it runs"
+	case a.has("--sandbox"):
+		return ""
+	case a.has("-f", "--file"):
+		return "sed reads its script from a file, which could write a file or run a command"
+	}
+	var scripts []Word
+	for _, o := range a.opts {
+		if o.name == "-e" || strings.HasPrefix(o.name, "--") && abbreviates(o.name, "--expression") {
+			scripts = append(scripts, o.value)
+		}
+	}
+	if len(scripts) == 0 && len(a.operands) > 0 {
+		scripts = a.operands[:1]
+	}
+	for _, s := range scripts {
+		if !s.Known || sedWrites(s.Text) {
+			return "a sed script may write a file or run a command (w, W, e, or s with w or e)"
+		}
+	}
+	return ""
+}
+
+// sedWrites reports whether a sed script may write a file or run a
+// command: a w, W or e command, or an s command with the w or e flag.
+// It reads the script's commands as GNU sed does, each after its
+// addresses, skipping regular expressions, replacements, labels, text
+// and the file r reads; anything it does not read as one of sed's
+// commands counts as writing.
+func sedWrites(s string) bool {
+	i, n := 0, len(s)
+	digits := func() {
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	}
+	blanks := func() {
+		for i < n && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+	}
+	toEOL := func(stop string) {
+		for i < n && s[i] != '\n' && !strings.ContainsRune(stop, rune(s[i])) {
+			i++
+		}
+	}
+	// delimited moves past text up to an unescaped d, and reports
+	// whether it found one.
+	delimited := func(d byte) bool {
+		for i < n {
+			switch s[i] {
+			case '\\':
+				i += 2
+				continue
+			case d:
+				i++
+				return true
+			}
+			i++
+		}
+		return false
+	}
+	addr := func() bool {
+		switch {
+		case i >= n:
+		case s[i] >= '0' && s[i] <= '9':
+			digits()
+			if i < n && s[i] == '~' {
+				i++
+				digits()
+			}
+		case s[i] == '$':
+			i++
+		case s[i] == '/':
+			i++
+			if !delimited('/') {
+				return false
+			}
+			for i < n && (s[i] == 'I' || s[i] == 'M') {
+				i++
+			}
+		case s[i] == '\\':
+			if i+1 >= n {
+				return false
+			}
+			d := s[i+1]
+			i += 2
+			if !delimited(d) {
+				return false
+			}
+			for i < n && (s[i] == 'I' || s[i] == 'M') {
+				i++
+			}
+		}
+		return true
+	}
+	for {
+		for i < n && strings.ContainsRune(" \t\n;", rune(s[i])) {
+			i++
+		}
+		if i >= n {
+			return false
+		}
+		switch s[i] {
+		case '#':
+			toEOL("")
+			continue
+		case '}':
+			i++
+			continue
+		}
+		if !addr() {
+			return true
+		}
+		blanks()
+		if i < n && s[i] == ',' {
+			i++
+			blanks()
+			if i < n && (s[i] == '+' || s[i] == '~') {
+				i++
+				digits()
+			} else if !addr() {
+				return true
+			}
+		}
+		blanks()
+		for i < n && s[i] == '!' {
+			i++
+			blanks()
+		}
+		if i >= n {
+			return true
+		}
+		c := s[i]
+		i++
+		switch c {
+		case '{':
+			continue
+		case 's', 'y':
+			if i >= n || s[i] == '\\' || s[i] == '\n' {
+				return true
+			}
+			d := s[i]
+			i++
+			for range 2 { // the regular expression, then the replacement
+				if !delimited(d) {
+					return true
+				}
+			}
+			for c == 's' && i < n && !strings.ContainsRune(";\n}#", rune(s[i])) {
+				switch {
+				case strings.ContainsRune("gpiImM \t", rune(s[i])), s[i] >= '0' && s[i] <= '9':
+					i++
+				default:
+					return true // w, e, or one it does not know
+				}
+			}
+		case 'a', 'i', 'c':
+			// Text to the end of the line; a backslash escapes a newline.
+			for i < n && s[i] != '\n' {
+				if s[i] == '\\' {
+					i++
+				}
+				i++
+			}
+		case ':', 'b', 't', 'T', 'v':
+			toEOL(";")
+		case 'r', 'R':
+			toEOL("")
+		case 'q', 'Q', 'l', 'L':
+			blanks()
+			digits()
+		case '=', 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x', 'z', 'F':
+		default:
+			return true // w, W, e, or a command it does not know
+		}
+		blanks()
+		if i < n && !strings.ContainsRune(";\n}#", rune(s[i])) {
+			return true
+		}
+	}
 }

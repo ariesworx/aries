@@ -23,10 +23,26 @@ func TestDecideFileArguments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(snaps, "s.yaml"), []byte("version: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(top, ".aries"), 0o700); err != nil {
+	// internal/ is a directory that holds files, as in a checkout; .aries/
+	// and .claude/ are not there yet.
+	if err := os.MkdirAll(filepath.Join(top, "internal"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, "internal", "x.go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(top, "empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	builtin := BuiltinPolicy()
+	empty, err := Load([]byte("version: 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := Load([]byte("version: 1\ndeny:\n  - path: [\"**/secrets/*\"]\n    fix: \"secrets are not to be changed\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	const unreadable = "unreadable"
 	for _, tc := range []struct {
 		cmd    string
@@ -157,6 +173,64 @@ func TestDecideFileArguments(t *testing.T) {
 		{"rm -rf DATA/other", p, None, ""},
 		{"mv .mcp.json x", builtin, None, ""},
 		{"cd internal && rm -rf /tmp/x", p, None, ""},
+
+		// sed's scripts that write or run a command, and BSD's -I.
+		{"sed -n 'w .aries/guard.yaml' x", p, Deny, unreadable},
+		{"sed -n 's/a/b/w .mcp.json' x", p, Deny, unreadable},
+		{"sed -n 's/a/b/gw .mcp.json' x", p, Deny, unreadable},
+		{"sed -n '1e rm -rf .claude' x", p, Deny, unreadable},
+		{"sed -n 's/a/rm x/e' x", p, Deny, unreadable},
+		{"sed -n '/x/W out' x", p, Deny, unreadable},
+		{"sed -n '/x/{p;w out\n}' x", p, Deny, unreadable},
+		{"sed -n -e p -e 'w out' x", p, Deny, unreadable},
+		{"sed -n --expression='w out' x", p, Deny, unreadable},
+		{"sed -n -f script.sed x", p, Deny, unreadable},
+		{"sed -n --file=script.sed x", p, Deny, unreadable},
+		{"sed -n 'k' x", p, Deny, unreadable},
+		{"sed -n 's/a/b' x", p, Deny, unreadable},
+		{"sed -n -I.bak s/a/b/ .aries/guard.yaml", p, Deny, "deny 11"},
+		{"sed -I.bak s/a/b/ SNAP/s.yaml", builtin, Deny, "builtin"},
+		{"sed -I .bak s/a/b/ SNAP/s.yaml", builtin, Deny, "builtin"},
+		{"sed -n '/error/p' x", p, Allow, ""},
+		{"sed -n '1,/^$/p;$!N' x", p, Allow, ""},
+		{"sed -n -e '/x/{p;q}' -e '$=' x", p, Allow, ""},
+		{"sed -n 's/a/b/gp;s|c|d|2' x", p, Allow, ""},
+		{"sed -n '\\,x,Ip' x", p, Allow, ""},
+		{"sed -n '1r other' x", p, Allow, ""},
+		{"sed -n '/^#/!{/x/b end\np}\n:end' x", p, Allow, ""},
+		{"sed -n '$a\\\nwrite' x", p, Allow, ""},
+		{"sed -n --sandbox 'w out' x", p, Allow, ""},
+
+		// A destination a tree, a move or a symbolic link becomes.
+		{"mv evil .aries", p, Deny, "deny 11"},
+		{"cp -r evil .aries", p, Deny, "deny 11"},
+		{"ln -s evil .aries", p, Deny, "deny 11"},
+		{"ln -s evil/.aries .", p, Deny, "deny 11"},
+		{"mv evil .claude", builtin, None, ""},
+		{"mv evil DATA", builtin, None, ""},
+		{"mv -T evil DATA", builtin, Deny, "builtin"},
+		{"mv evil DATA/guard", builtin, Deny, "builtin"},
+		{"mv evil empty", secrets, None, ""},
+		{"mv x internal", p, None, ""},
+		{"mv x .", p, None, ""},
+		{"ln -s ../x internal", p, None, ""},
+		{"cp -rT evil internal", p, Deny, "deny 11"},
+
+		// find's options before its starting points, and -execdir.
+		{"find -L SNAP -delete", builtin, Deny, "builtin"},
+		{"find -H -O3 SNAP -delete", builtin, Deny, "builtin"},
+		{"find -D tree SNAP -delete", builtin, Deny, "builtin"},
+		{"cd / && find -L SNAP -delete", builtin, Deny, "builtin"},
+		{"find SNAP -execdir rm s.yaml \\;", empty, Deny, unreadable},
+		{"find SNAP -okdir rm s.yaml \\;", empty, Deny, unreadable},
+		{"find . -exec rm {}.bak \\;", empty, Deny, unreadable},
+		{"find SNAP -execdir rm SNAP/s.yaml \\;", builtin, Deny, "builtin"},
+		{"find . -name x -execdir cat {} \\; && rm x", empty, None, ""},
+
+		// A path rule that starts with a wildcard is held by the top alone.
+		{"rm internal/a/secrets/b", secrets, Deny, "deny 1"},
+		{"rm -rf internal", secrets, None, ""},
+		{"rm -rf TOP", secrets, Deny, "deny 1"},
 
 		// A file argument the guard cannot know before the command runs.
 		{"rm $F", p, Deny, unreadable},

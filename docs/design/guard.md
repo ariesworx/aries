@@ -1210,12 +1210,35 @@ the programs it does not list (below).
   unless `--reference` (chmod's mode may look like an option, `-w`: a
   word with a letter other than `c`, `f`, `v` or `R` is the mode);
   `dd`'s `of=`; `sed` with `-i` (`-i.bak`, `--in-place=…`, in a
-  cluster, `-ni`) every operand past the script, or every one with
-  `-e` or `-f`; and `find`, its starting points with `-delete` (`.`
-  without one) and the file of `-fprint`, `-fprint0`, `-fprintf` and
-  `-fls`. `tee` was already read, as a write. The program is matched
+  cluster, `-ni`) or BSD's `-I` (`-I.bak`) every operand past the
+  script, or every one with `-e` or `-f`; and `find`, past its options
+  `-H`, `-L`, `-P`, `-D LIST` and `-OLEVEL`, its starting points with
+  `-delete` (`.` without one) and the file of `-fprint`, `-fprint0`,
+  `-fprintf` and `-fls`. `tee` was already read, as a write. The program is matched
   by its last element (`/bin/rm`), and read wherever the guard reads a
-  command: through wrappers, `sh -c`, `xargs` and `find -exec`.
+  command: through wrappers, `sh -c`, `xargs` and `find -exec`. A
+  command `-execdir` or `-okdir` runs is read as after a `cd`, since it
+  runs in each file's directory, and a word holding `{}` (`{}.bak`),
+  where GNU find puts the file's name, is not known.
+- **sed's scripts.** The starting file allows `sed -n`, and a sed
+  script can write a file or run a command whatever its options: `w
+  FILE`, `W FILE`, `e COMMAND`, and `s///` with the `w FILE` or `e`
+  flag. So every sed command's script is read (`sedWrites`), with or
+  without `-i`: each command after its addresses (a line, `$`, `first~step`, a
+  regular expression in `/…/` or `\c…c` with its `I` and `M`, a
+  range, `!`), skipping a regular expression and a replacement up to
+  their unescaped delimiter, a label (`:`, `b`, `t`, `T`) and `v` up to
+  `;` or a newline, and the text of `a`, `i` and `c` and the file `r`
+  and `R` read up to the end of the line. A `w`, `W` or `e` command, an
+  `s` flag other than `g`, `p`, `i`, `I`, `m`, `M` and a number, and
+  anything it does not read as one of sed's commands make the command
+  unreadable (asked in a Desktop session, denied in a headless run,
+  with a policy file); so does a script read from a file (`-f`,
+  `--file`), and a word sed is given that is not known, which could be
+  `-i` or a script. The cost, accepted, is a false unreadable on a
+  script it misreads, or one that writes only to `/dev/stdout`. A
+  script under `--sandbox`, where GNU sed refuses `w`, `e` and `r`, is
+  not read.
 - **What is denied**: writing (`cp`'s destination, `touch`, `tee`, `dd`,
   `install`, `sed -i`), removing, moving, linking, or changing the mode
   or owner of a path the snapshot rule, the policy file's built-in rule
@@ -1229,9 +1252,22 @@ the programs it does not list (below).
   `internal/release/keys.go`), up to its first wildcard. A rule with no
   `/` (`.mcp.json`), which matches under any directory, is held to the
   path itself alone; a directory that holds such a file is not denied
-  for it, or every `rm -rf build` would be. A recursive copy or move
-  whose tree lands on such a directory is denied too (`cp -r x/.aries
-  .`, `cp -r x/. .`, `cp -rT x .claude`); `cp -r foo .` is not. Such a
+  for it, or every `rm -rf build` would be. A rule that starts with a
+  wildcard (`**/secrets/*`), which could match under any directory, is
+  held by the top and the directories above it alone, for the same
+  reason: `rm -rf internal` is not denied for it. A recursive copy, a
+  move or a symbolic link whose tree lands on such a directory is
+  denied too (`cp -r x/.aries .`, `cp -r x/. .`, `cp -rT x .claude`,
+  `ln -s x/.aries .`), and so is one whose destination becomes that
+  tree: `mv evil .aries`, `cp -r evil .aries` or `ln -s evil .aries`
+  with no `.aries` yet, which would make `evil/guard.yaml` the policy.
+  A destination is read by its name, as a directory that holds a
+  protected path, except that one which exists and holds files is not:
+  the tree lands under it (`mv x internal`, `cp -r foo .`), which its
+  name and the source's are read for. With `-T` it is read by its name
+  alone. This is one stat of the destination: emptying a directory
+  that holds a protected path in the same command takes a removal the
+  guard denies. Such a
   denial's fix starts "name the other files in it instead". `find`'s
   starting points with `-delete` are read as removed whole, since the
   guard does not read which files its tests select: `find . -name
@@ -1252,12 +1288,21 @@ the programs it does not list (below).
 - **Allowed** is as for a redirection: a command whose changed files
   are all inside the repository, outside `.git`, and that an allow rule
   matches. A change outside the repository (`cp x /tmp/y`) leaves the
-  command undecided. The starting file allows none of these programs,
-  so nothing it allowed changes.
+  command undecided. Of these programs the starting file allows `sed
+  -n` alone, and of what it allowed only a `sed -n` script that may
+  write or run a command (above) changes, to unreadable. `sed -n -I.bak
+  s/a/b/ x.go` stays allowed there, a write in the repository: its
+  deny 7 names `-i` and `--in-place` and not BSD's `-I`, which is the
+  maintainer's to add.
 - **Beyond its reach**: other programs that change files (`git
   checkout`, `git rm`, `git mv`, `rsync`, `tar -x`, `unzip`, `patch`,
   `curl -o`, `wget -O`, `gofmt -w`, `perl -i`, `go run`, an
-  interpreter), BSD options that GNU's do not have, an option the
+  interpreter), the same programs under other names (Homebrew's
+  `gcp`, `gmv` and `grm`, `busybox rm`), `git rm`, `git checkout --
+  PATH` and `git -C DIR rm` where a policy allows `run: git` (git's
+  commands that change files are left to an issue of their own), a
+  path spelled in another case on a file system that ignores case (`rm
+  .MCP.json` on macOS), BSD options that GNU's do not have, an option the
   guard does not know to take a value (which can make it read the
   value as a file, a denial too many, or a file as the value, the same
   file then read as the next operand), and a link made in an earlier
@@ -1268,7 +1313,9 @@ the programs it does not list (below).
   Code's `Edit(path)` rules match the file tools alone, and a prefix
   rule cannot tell which argument of `cp` is its destination.
 - **Tests.** `TestDecideFileArguments` holds each program, its option
-  spellings, the directories that hold a protected path, wrappers,
+  spellings, the directories that hold a protected path, a destination
+  a tree becomes, sed's scripts, find's leading options and
+  `-execdir`, a rule that starts with a wildcard, wrappers,
   `sh -c`, `xargs`, `find -exec`, and `cd` before an absolute and a
   relative path, with the built-in rules and the starting file, and the
   reads and writes elsewhere that stay as they were;
