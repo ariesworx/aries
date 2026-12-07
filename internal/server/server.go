@@ -43,6 +43,12 @@ type Config struct {
 	// Project are then left unset. The caller closes Control after Serve
 	// returns.
 	Control Control
+	// Kinds are the principals' kinds on a server of one project
+	// (Settings.Kinds). Set, a principal it does not name is of
+	// [store.KindUnset]; nil, every principal is of no kind, which the
+	// store takes for a person. Ignored with Control, whose kinds are its
+	// own.
+	Kinds map[string]store.PrincipalKind
 	// Open opens the store of one of Control's projects; the server
 	// closes it. Required with Control. See [ProjectOpener].
 	Open func(context.Context, store.Project) (Store, error)
@@ -1073,10 +1079,9 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 		default:
 			// The kind is the control store's, read again on each
 			// request so a principal made an agent is refused at the
-			// next one. A client cannot set it: the hello carries no kind.
-			if s.cfg.Control != nil {
-				sess.actor.Kind = s.principalKind(sess.actor.Principal)
-			}
+			// next one, or the kinds: setting's. A client cannot set
+			// it: the hello carries no kind.
+			sess.actor.Kind = s.actorKind(sess.actor.Principal)
 			res, perr = sess.proj.route(withClientProto(rctx, sess.proto), sess.actor, f.Op, f.Args)
 		}
 		cancel()
@@ -1169,8 +1174,9 @@ func (s *Server) busyControlWrites(principal string, wait time.Duration) *proto.
 // caller has a control store. A server admin the config file names who
 // has no row is a person: standing has already refused a principal with
 // no row who is not one. A human gate fails closed on every kind but
-// person, and on the empty kind only for a server of one project,
-// which has no control store and so never calls this.
+// person, and on the empty kind only for a server of one project with
+// no kinds: setting, which has no control store and so never calls this
+// ([Server.actorKind]).
 func (s *Server) principalKind(name string) store.PrincipalKind {
 	if k, ok := s.cfg.Control.Kind(name); ok {
 		return k
@@ -1378,9 +1384,7 @@ func (s *Server) handshake(ctx context.Context, c net.Conn, given *proto.Frame, 
 	}
 	// Set before the welcome, and again on each request (serveConn): a
 	// gate decision reads it, and the client never sends it.
-	if s.cfg.Control != nil {
-		sess.actor.Kind = s.principalKind(sess.actor.Principal)
-	}
+	sess.actor.Kind = s.actorKind(sess.actor.Principal)
 	w.Session = sess.actor.Session
 	w.Principal = sess.actor.Principal
 	if err := sess.enc.Encode(w); err != nil {

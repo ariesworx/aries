@@ -91,11 +91,15 @@ while someone works on it does not stop that session renewing its claim,
 or another of its principal's sessions taking it over. A person who must
 start a held issue anyway runs `aries start ID --force` at their own
 terminal, and the start's history records every blocker and deferral it
-overrode, the issue's own and every parent's. No MCP tool has it. The server knows a person only by the
+overrode, the issue's own and every parent's. No MCP tool has it. The server knows a person by the
 session `cli` and the principal's kind: it refuses `--force` from any
-other session and for agent and service principals, and takes a
-principal of no kind as a person, as it does for `gate pass`
-(ar-thkvjidh tracks closing that gap for both). A
+other session and for agent and service principals, as it does
+`gate pass`. `aries` run by an agent's shell commands is never in the
+session `cli` where the harness gives it a session id or marks it
+([Sessions](agents.md#sessions)). A server of one project takes every
+principal for a person until its operator names their kinds under
+`kinds:` ([Principal kinds](server.md#principal-kinds)); then a principal
+it does not name is refused too. A
 [gate](#gates) holds the issue whatever `--force` says.
 
 ### Parents and their children
@@ -151,10 +155,14 @@ for a person to approve before any of it starts.
   principal whose kind is person. An agent principal, and a service, are
   refused whatever session string they send: the server reads the kind
   from the key that authenticated, not from the client. A pass from an
-  agent's session is still refused when the key is a person's, which is
-  a speed bump, not a wall: an agent that holds your private key is you,
-  until it uses a key of its own
-  ([Agent principals](server.md#agent-principals)).
+  agent's session is still refused when the key is a person's: `aries`
+  run by an agent's shell commands takes the harness's session id or,
+  where the harness only marks its commands, a session `agent-…`, never
+  `cli` ([Sessions](agents.md#sessions)). That is a speed bump, not a
+  wall: an agent that holds your private key is you, until it uses a key
+  of its own ([Agent principals](server.md#agent-principals)). On a
+  server of one project, kinds come from its `kinds:` setting
+  ([Principal kinds](server.md#principal-kinds)).
 - **Waive and rearm.** `aries gate waive ID --reason TEXT` passes a gate
   as an admin may, whoever it names, on the record. `aries gate rearm ID`
   reopens a passed gate, by its approvers or an admin, so that it holds

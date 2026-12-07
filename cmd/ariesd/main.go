@@ -499,7 +499,7 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		ConflictAge: time.Duration(s.ConflictAge), DueSoon: time.Duration(s.DueSoon),
 		Telemetry: h.tel, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
-		NoSSH: !s.SSH(), HTTPS: h.https}
+		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds()}
 	opts := store.Options{Logger: log, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits, Readers: s.Limits.DBConnsPerProject,
 		Clock: clk, ClientAhead: time.Duration(s.ClockClientTolerance), IdemWindow: time.Duration(s.Limits.IdemWindow), AwayMax: time.Duration(s.Limits.AwayMax)}
 	if s.DSN == "" {

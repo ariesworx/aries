@@ -70,7 +70,7 @@ func blockedErr(e *store.BlockedError, p int) *proto.Error {
 func forceErr(e *store.ForceError) *proto.Error {
 	fix := fmt.Sprintf("%s anyway with `aries start %s --force` at their own terminal, outside an agent session; `aries ready` lists the work nothing holds", proto.FixForce, e.ID)
 	if e.NotPerson() {
-		return proto.Errf(proto.CodeForbidden, fix,
+		return proto.Errf(proto.CodeForbidden, fix+kindsFix(e.Kind, e.Actor),
 			fmt.Sprintf("start --force is a person's; %s is %s", e.Actor, gateKindPhrase(e.Kind)))
 	}
 	return proto.Errf(proto.CodeForbidden, fix,

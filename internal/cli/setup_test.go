@@ -591,16 +591,16 @@ func TestSetupCodexAgentEnv(t *testing.T) {
 	t.Parallel()
 	root, sub := repoWithConfig(t)
 	cfg := filepath.Join(root, ".codex", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfg, []byte("model = \"o4\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfg, []byte("model = \"o4\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errb := runIn(t, t.TempDir(), "-C", sub, "setup", "codex", "--write"); code != ExitOK {
 		t.Fatalf("write: exit %d\n%s%s", code, out, errb)
 	}
-	b, err := os.ReadFile(cfg)
+	b, err := os.ReadFile(cfg) //nolint:gosec // the test's temp repository
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +613,7 @@ func TestSetupCodexAgentEnv(t *testing.T) {
 	if code, out, errb := runIn(t, t.TempDir(), "-C", sub, "setup", "codex", "--remove"); code != ExitOK {
 		t.Fatalf("remove: exit %d\n%s%s", code, out, errb)
 	}
-	if b, err := os.ReadFile(cfg); err != nil || string(b) != "model = \"o4\"\n" {
+	if b, err := os.ReadFile(cfg); err != nil || string(b) != "model = \"o4\"\n" { //nolint:gosec // the test's temp repository
 		t.Fatalf("config.toml after remove: %q, %v", b, err)
 	}
 }

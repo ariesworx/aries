@@ -61,8 +61,11 @@ Setup prints the "you still" step after it adds a part.
   a second run changes nothing. A JSON file with a duplicate key is refused,
   since the harness would run the last copy, and so is one with comments
   or text after the closing brace, which a rewrite would lose. Setup edits
-  only Aries's own tables in Codex's `config.toml`; if it cannot read the
-  file safely, it refuses and prints the snippet to add by hand.
+  only Aries's own tables in Codex's `config.toml`, and the one key
+  `ARIES_AGENT` in its `[shell_environment_policy.set]` table
+  ([Sessions](#sessions)); if it cannot read the file safely, or that
+  table is an inline table or dotted keys, it refuses and prints the
+  snippet to add by hand.
 - **`--remove`** takes Aries's parts out. A pointer file left empty is
   deleted, and so is VS Code's hook file; an MCP config or a shared hook
   file stays, even when empty.
@@ -840,6 +843,56 @@ from the agent's environment:
 | Claude Desktop | none set; each app launch is one `aries mcp` process, so one session (`m-…`) |
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
+
+The session `cli` is a person's own terminal, and the server takes a
+person's acts, `aries start --force` and `aries gate pass`, `waive` and
+`rearm`, only from it. So `aries` run by an agent's shell commands must
+never be `cli`. It takes, in order:
+
+1. `ARIES_SESSION`, if set.
+2. The harness's own session id, where it sets one for its shell
+   commands: Claude Code's `CLAUDE_CODE_SESSION_ID`, Codex's
+   `CODEX_THREAD_ID` (not `CODEX_SESSION_ID`, which a thread's subagents
+   share), GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`, OpenCode's
+   `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`.
+3. Where the harness sets none but marks its commands, the session
+   `agent-HARNESS`, never `cli`: `ARIES_AGENT` (`agent-` and its
+   value), Gemini CLI's `GEMINI_CLI` (`agent-gemini`), Cursor's
+   `CURSOR_AGENT` (`agent-cursor`), VS Code's `COPILOT_AGENT`
+   (`agent-copilot`), Cline's `CLINE_ACTIVE` (`agent-cline`), Roo Code's
+   `ROO_ACTIVE` (`agent-roo`) and `AI_AGENT`, which several harnesses set
+   to their own name (`agent-` and its value). Any value counts. Every
+   command of that harness on the machine shares the session, so a claim
+   one command takes is the next one's.
+4. `ci` where `CI=true`, a CI job's.
+5. `cli` otherwise.
+
+`CLAUDECODE=1` is not a marker: Claude Code's IDE extensions set it in
+the terminals a person types in too. Markers seen in use but not
+documented by their vendor are not read, and leave the session `cli`:
+Windsurf's `WINDSURF_CASCADE_TERMINAL`, Kiro's `TERM_PROGRAM=kiro` (set
+in a person's terminal too), Junie's `JUNIE_DATA`, Amazon Q Developer
+CLI's `AWS_EXECUTION_ENV`, Amp's `AGENT=amp` and
+`AMP_CURRENT_THREAD_ID`. Aider, Zed's own agent and JetBrains AI
+Assistant mark nothing. In those, set `ARIES_AGENT` (or
+`ARIES_SESSION`) in the environment you start the harness with, for
+example `ARIES_AGENT=aider aider`.
+
+`aries setup codex` writes `ARIES_AGENT = "codex"` into the
+`[shell_environment_policy.set]` table of `.codex/config.toml`, which
+every command Codex runs gets, as a marker for a Codex that sets no
+`CODEX_THREAD_ID`. Codex is the one harness setup supports that has a
+static environment for its shell commands that setup can edit: Claude
+Code sets a session id of its own, Gemini CLI, Cursor and VS Code a
+marker, and Junie, JetBrains AI Assistant and Claude Desktop (which has
+no shell tool) have neither such a setting nor a marker. `aries setup
+AGENT` prints, for each harness, the session its shell commands take.
+
+A marker keeps an agent out of `cli`; it does not stop an agent that
+holds a person's key from unsetting it. Give the agent a key of its own,
+a principal of kind `agent`, and the server refuses it a person's acts
+whatever session it sends ([Give an agent its own
+identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
 MCP entry; failing that, `claude-code` when `CLAUDECODE=1` and `gemini`
