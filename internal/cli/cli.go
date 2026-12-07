@@ -149,7 +149,7 @@ func init() {
 	commands = []command{
 		{"create", "create TITLE... [-p N] [-t TYPE] [--body TEXT|-] [--parent ID] [--label L]... [--defer-until DATE] [--due DATE]", "create an issue and print its id", cmdCreate},
 		{"show", "show ID [--compact]", "show an issue with its checklist, dependencies and gates", cmdShow},
-		{"list", "list [--status S,S] [--all] [-t TYPE] [-p N,N] [--assignee A] [--parent ID] [--label L]... [-n N] [--cursor C]", "list issues (open ones unless --status or --all)", cmdList},
+		{"list", "list [--status S,S] [--all] [-t TYPE] [-p N,N] [--assignee A] [--parent ID] [--label L]... [-n N] [--cursor C] [--flat]", "list issues (open ones unless --status or --all)", cmdList},
 		{"ready", "ready [-n N]", "list issues nothing holds back", cmdReady},
 		{"blocked", "blocked [-n N]", "list issues held back by open blockers", cmdBlocked},
 		{"update", "update ID [--rev N] [--title T] [--body TEXT|-] [--status S] [-p N] [-t TYPE] [--assignee A] [--parent ID] ...", "change an issue's fields", cmdUpdate},

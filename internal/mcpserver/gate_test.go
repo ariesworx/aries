@@ -118,6 +118,31 @@ func TestPrimeDates(t *testing.T) {
 	}
 }
 
+// prime's in-progress list is read with list, which gives each issue's
+// type and parent; prime drops both, so that they cost none of its
+// budget, in its JSON or its cache.
+func TestPrimeWorkingLeavesOutTypeAndParent(t *testing.T) {
+	t.Parallel()
+	f := &fakeConn{who: "alice", reply: func(op string, _ any) (any, error) {
+		if op == proto.OpList {
+			return proto.ListResult{Issues: []proto.Summary{{ID: "ar-c1", Title: "held", Status: "in_progress", Priority: 2,
+				Type: "feature", Parent: "ar-e1"}}}, nil
+		}
+		return proto.ListResult{Issues: []proto.Summary{}}, nil
+	}}
+	p, err := BuildPrime(t.Context(), f, "v0.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Working) != 1 || p.Working[0].Type != "" || p.Working[0].Parent != "" {
+		t.Fatalf("prime's in_progress = %+v, want ar-c1 with no type or parent", p.Working)
+	}
+	b, _ := json.Marshal(p)
+	if s := string(b); strings.Contains(s, `"type"`) || strings.Contains(s, `"parent"`) || strings.Contains(s, "ar-e1") {
+		t.Errorf("prime JSON = %s, want no type or parent", s)
+	}
+}
+
 // An agent sees a ci gate's check and last report in the gate tool's
 // list, and an issue's checks, with their evidence, in show; a closed
 // issue whose landed check waits has not landed.
