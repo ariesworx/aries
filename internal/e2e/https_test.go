@@ -44,6 +44,33 @@ const EnvTransport = "ARIES_E2E_TRANSPORT"
 // suiteTransport is the transport of this run's worlds.
 var suiteTransport = cmp.Or(os.Getenv(EnvTransport), "ssh")
 
+// runsOnce holds the top-level tests that called pinnedOnce.
+var runsOnce sync.Map
+
+// pinnedOnce skips t in a run over HTTPS. Call it first in a test whose
+// every world pins its transport (daemonOpts.ssh or https): such a test
+// runs the same whatever the run's transport, so the gate's run over
+// SSH has run it, and the run over HTTPS would only repeat it
+// (docs/design/transport.md, As built for T1). A world that does not pin its
+// transport fails such a test in either run (pinnedWorld).
+func pinnedOnce(t *testing.T) {
+	t.Helper()
+	runsOnce.Store(t.Name(), true)
+	if suiteTransport != "ssh" {
+		t.Skipf("its worlds pin their transport, so the run over SSH ran it the same (%s=%s)", EnvTransport, suiteTransport)
+	}
+}
+
+// pinnedWorld refuses a world that does not pin its transport in a test
+// that runs once (pinnedOnce): over HTTPS it would never run.
+func pinnedWorld(test string, o daemonOpts) error {
+	top, _, _ := strings.Cut(test, "/")
+	if _, once := runsOnce.Load(top); once && !o.ssh && !o.https {
+		return fmt.Errorf("%s calls pinnedOnce but makes a world that does not pin its transport, which then runs over SSH alone: pin it (daemonOpts.ssh or https), or drop pinnedOnce", top)
+	}
+	return nil
+}
+
 // overHTTPS reports whether the world's users connect over HTTPS.
 func (w *world) overHTTPS() bool { return w.opts.https || suiteTransport == "https" && !w.opts.ssh }
 
@@ -344,6 +371,7 @@ func TestSuiteTransport(t *testing.T) {
 // An SSH-pinned world serves SSH whatever the run's transport.
 func TestPinnedToSSH(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{ssh: true})
 	if out := w.newUser("alice", "").ok("whoami"); !strings.Contains(out, "aries@127.0.0.1:") || w.web != nil {
 		t.Errorf("aries whoami in a world pinned to SSH:\n%s\nwant the sshd's address, and no front", out)
@@ -356,6 +384,7 @@ func TestPinnedToSSH(t *testing.T) {
 // the front answers 502 is queued, and sent once the daemon is back.
 func TestRefusalsHTTPS(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{https: true})
 	alice := w.newUser("alice", "")
 	id := strings.TrimSpace(alice.ok("create", "Over HTTPS"))

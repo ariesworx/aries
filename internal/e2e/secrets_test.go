@@ -35,6 +35,7 @@ var jwtLike = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.`)
 // span or exported record holds a person's address.
 func TestNoSecretInLogsSpansOrOutput(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	logBuf := &lockedBuffer{}
 	logger := daemonLog(t, logBuf)
 	tel, manual, err := telemetry.NewManual(telemetry.Config{Version: "v0.2.0", Ops: server.Ops(), PerProject: true, Logger: logger})

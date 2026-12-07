@@ -95,6 +95,7 @@ func (a *actions) job(u *user, branch string) {
 // `aries logout` ends the job's sign-in.
 func TestWorkloadEndToEnd(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{many: true, keys: true, https: true, workload: true, admins: []string{"dana"}})
 	dana := w.newUser("dana", "")
 	dana.ok("admin", "principal", "add", "alice")
@@ -181,6 +182,7 @@ types:
 // request, or another workflow on the default branch, is refused.
 func TestLandFromCI(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not on PATH")
 	}
