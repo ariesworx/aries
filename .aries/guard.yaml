@@ -62,7 +62,7 @@ deny:
     flags: [-exec, -execdir, -ok, -okdir, -delete, -fprint, -fprint0, -fprintf, -fls]
     fix: "list with find, then act on each path in a command of its own"
   - run: sed
-    flags: [-i, --in-place]
+    flags: [-i, -I, --in-place]
     fix: "change files with the Edit tool, not sed -i"
   - run: sudo
     fix: "nothing here needs root: run the command as yourself"
