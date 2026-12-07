@@ -839,7 +839,7 @@ func keyAdd(ctx context.Context, s *Server, sess *session, in proto.KeyAddArgs) 
 // on the store's clock as the write runs, or none.
 func keyEnd(in proto.KeyAddArgs) (store.KeyEnd, *proto.Error) {
 	refuse := func(msg string) *proto.Error {
-		return proto.Errf(proto.CodeInvalid, keyEndFix, msg)
+		return proto.Errf(proto.CodeInvalid, keyEndFix(), msg)
 	}
 	switch {
 	case in.ExpiresAt != nil && in.ExpiresIn != "":
@@ -856,9 +856,13 @@ func keyEnd(in proto.KeyAddArgs) (store.KeyEnd, *proto.Error) {
 	return store.KeyEnd{}, nil
 }
 
-// keyEndFix is the fix of a refused end.
-var keyEndFix = fmt.Sprintf("give --expires a duration such as 12h or 30d, or a time such as 2026-12-31T17:00:00Z, at most %d days away; or no --expires for a key with no end",
-	store.MaxKeyLifetime/(24*time.Hour))
+// keyEndFix is the fix of a refused end. It is made when needed, not in
+// a package variable as ariesd starts: fmt allocates by what its pool
+// holds, which varies by run (TestInitAllocations).
+func keyEndFix() string {
+	return fmt.Sprintf("give --expires a duration such as 12h or 30d, or a time such as 2026-12-31T17:00:00Z, at most %d days away; or no --expires for a key with no end",
+		store.MaxKeyLifetime/(24*time.Hour))
+}
 
 // sshOffNotice is what an admin who adds a key while SSH is off is told
 // (transport.md §11.1, decision 87): the key is recorded and signs in
@@ -878,7 +882,7 @@ func (s *Server) keyErr(ctx context.Context, sess *session, op string, err error
 				fmt.Sprintf("remove it first with `aries admin key remove %s`, which closes the connections it signed in, then add it again with the end wanted", ke.Fingerprint),
 				ke.Reason)
 		}
-		return proto.Errf(proto.CodeInvalid, keyEndFix, ke.Reason)
+		return proto.Errf(proto.CodeInvalid, keyEndFix(), ke.Reason)
 	}
 	if te, ok := errors.AsType[*store.TakenError](err); ok && te.Elsewhere && s.cfg.Control.IsServerAdmin(sess.actor.Principal) {
 		return proto.Errf(proto.CodeExists,

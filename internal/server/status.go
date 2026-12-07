@@ -43,10 +43,14 @@ const statusReadTimeout = 2 * time.Second
 // Why a project's sessions are unknown (proto.ProjectStatus): the read
 // ran out of statusReadTimeout, or failed, which the log explains. The
 // error itself is not sent: a project admin reads this too.
-var (
-	sessionsUnanswered = fmt.Sprintf("database did not answer in %s", statusReadTimeout)
-	sessionsFailed     = "the read failed; see ariesd's log"
-)
+// sessionsUnanswered is made when needed, not in a package variable as
+// ariesd starts: fmt allocates by what its pool holds, which varies by
+// run (TestInitAllocations).
+func sessionsUnanswered() string {
+	return fmt.Sprintf("database did not answer in %s", statusReadTimeout)
+}
+
+const sessionsFailed = "the read failed; see ariesd's log"
 
 // status reports the server and every project to a server admin, and to
 // a project admin the active projects they administer. Anyone else is
@@ -142,7 +146,7 @@ func (s *Server) report(ctx context.Context, rows []store.Project, server bool, 
 		case ctx.Err() != nil:
 			// The caller left, or the daemon is stopping: nobody reads this.
 		case rctx.Err() != nil:
-			st.SessionsUnknown = sessionsUnanswered
+			st.SessionsUnknown = sessionsUnanswered()
 		default:
 			pr.log.ErrorContext(ctx, "count the sessions seen, for status", "event", logs.RequestPart, "err", err)
 			st.SessionsUnknown = sessionsFailed
@@ -249,7 +253,7 @@ func (s *Server) postgresStatus(ctx, rctx context.Context, pg Postgres) *proto.P
 	switch {
 	case err == nil:
 	case rctx.Err() != nil && ctx.Err() == nil:
-		out.Unknown = sessionsUnanswered
+		out.Unknown = sessionsUnanswered()
 	default:
 		if ctx.Err() == nil {
 			s.cfg.Logger.ErrorContext(ctx, "read Postgres's figures, for status", "event", logs.RequestPart, "err", err)
