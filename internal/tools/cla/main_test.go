@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,10 +124,19 @@ func commitBy(p *person, name, email string) map[string]any {
 	return c
 }
 
+// signed is a signatures file in which each of ps has signed the current
+// version.
 func signed(ps ...person) *signatures {
+	return signedVersion(Version, ps...)
+}
+
+// signedVersion is a signatures file in which each of ps has signed version
+// v; v "" is an entry written before signatures recorded their version,
+// which is 1.0's.
+func signedVersion(v string, ps ...person) *signatures {
 	s := &signatures{SignedContributors: []signature{}}
 	for _, p := range ps {
-		s.SignedContributors = append(s.SignedContributors, signature{Name: p.Login, ID: p.ID, CommentID: 1, CreatedAt: "2026-10-16T00:00:00Z", RepoID: 5, PullRequestNo: 1})
+		s.SignedContributors = append(s.SignedContributors, signature{Name: p.Login, ID: p.ID, CommentID: 1, CreatedAt: "2026-10-16T00:00:00Z", RepoID: 5, PullRequestNo: 1, Version: v})
 	}
 	return s
 }
@@ -185,6 +195,14 @@ func TestCheck(t *testing.T) {
 	}{
 		{name: "the author and every committer signed", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com"), commitBy(&bob, "Bob", "b@example.com")},
 			file: signed(alice, bob), want: 0},
+		{name: "a 1.0 signer is asked to sign 1.1", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com")},
+			file: signedVersion("", alice), want: 1, wantNote: "@alice signed version 1.0, which still stands"},
+		{name: "a 1.0 entry that names its version counts as 1.0", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com")},
+			file: signedVersion("1.0", alice), want: 1, wantNote: "Still to sign: @alice"},
+		{name: "a 1.1 signer passes beside an earlier 1.0 entry", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com")},
+			file: &signatures{SignedContributors: append(signedVersion("", alice).SignedContributors, signed(alice).SignedContributors...)}, want: 0},
+		{name: "the request names the version", author: alice, commits: []map[string]any{commitBy(&bob, "Bob", "b@example.com")},
+			file: signed(alice), want: 1, wantNote: "signs version " + Version + " of the [Contributor License Agreement]", wantNotNot: "signed version 1.0"},
 		{name: "a committer has not signed", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com"), commitBy(&bob, "Bob", "b@example.com")},
 			file: signed(alice), want: 1, wantNote: "Still to sign: @bob", wantNotNot: "@alice"},
 		{name: "no signatures file yet", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com")},
@@ -201,7 +219,7 @@ func TestCheck(t *testing.T) {
 			want: 1, wantNote: "Still to sign: @bob"},
 		{name: "once all have signed, the comment says so", author: alice, commits: []map[string]any{commitBy(&alice, "Alice", "a@example.com")},
 			file: signed(alice), comments: []map[string]any{{"id": 1, "body": marker + "\nStill to sign: @alice", "user": map[string]any{"type": "Bot"}}},
-			want: 0, wantNote: "has signed"},
+			want: 0, wantNote: "has signed version " + Version + " of the"},
 		{name: "a closed pull request is not checked", author: alice, action: "closed", want: 0},
 	}
 	for _, tt := range tests {
@@ -271,6 +289,8 @@ func TestComment(t *testing.T) {
 			wantSigned: []int64{101, 102}, wantPuts: 1, wantReruns: []int64{30}},
 		{name: "signing twice records once", by: bob, body: Sentence, file: signed(bob), runs: runs(),
 			wantSigned: []int64{102}, wantPuts: 0, wantReruns: []int64{30}},
+		{name: "a 1.0 signer signs 1.1, and the 1.0 entry stays", by: bob, body: Sentence, file: signedVersion("", alice, bob), runs: runs(),
+			wantSigned: []int64{101, 102, 102}, wantPuts: 1, wantReruns: []int64{30}},
 		{name: "someone with no commits here records nothing", by: person{Login: "mallory", ID: 666}, body: Sentence, file: signed(), runs: runs(),
 			wantSigned: []int64{}, wantPuts: 0, wantOut: "need not sign"},
 		{name: "recheck reruns alone", by: alice, body: "recheck", file: signed(), runs: runs(),
@@ -309,7 +329,7 @@ func TestComment(t *testing.T) {
 			}
 			if tt.wantPuts == 1 {
 				last := f.file.SignedContributors[len(f.file.SignedContributors)-1]
-				want := signature{Name: "bob", ID: 102, CommentID: 4242, CreatedAt: "2026-10-16T23:00:00Z", RepoID: 5, PullRequestNo: 7}
+				want := signature{Name: "bob", ID: 102, CommentID: 4242, CreatedAt: "2026-10-16T23:00:00Z", RepoID: 5, PullRequestNo: 7, Version: Version}
 				if last != want {
 					t.Errorf("recorded %+v, want %+v", last, want)
 				}
@@ -326,10 +346,32 @@ func TestSignaturesKeepTheirShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{`"signedContributors"`, `"name"`, `"id"`, `"comment_id"`, `"created_at"`, `"repoId"`, `"pullRequestNo"`} {
+	for _, k := range []string{`"signedContributors"`, `"name"`, `"id"`, `"comment_id"`, `"created_at"`, `"repoId"`, `"pullRequestNo"`, `"version"`} {
 		if !bytes.Contains(b, []byte(k)) {
 			t.Errorf("%s lacks %s", b, k)
 		}
+	}
+	// An entry written before signatures recorded their version is 1.0's.
+	var old signatures
+	if err := json.Unmarshal([]byte(`{"signedContributors":[{"name":"alice","id":101,"comment_id":1,"created_at":"2026-10-16T00:00:00Z","repoId":5,"pullRequestNo":1}]}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if got := old.SignedContributors[0].version(); got != "1.0" {
+		t.Errorf("an entry with no version is version %q, want 1.0", got)
+	}
+}
+
+// TestVersionIsCLAs: the version the check asks for is the one CLA.md, the
+// document it links, says is in effect.
+func TestVersionIsCLAs(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("../../../CLA.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\nVersion " + Version + ", in effect from "
+	if !strings.Contains(string(b), want) {
+		t.Errorf("CLA.md has no line starting %q: the check asks for version %s", strings.TrimPrefix(want, "\n"), Version)
 	}
 }
 

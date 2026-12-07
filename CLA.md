@@ -1,6 +1,24 @@
 # Aries Contributor License Agreement
 
-Version 1.0, in effect from 15 October 2026
+Version 1.1, in effect from 7 December 2026
+
+Version 1.0, in effect from 15 October 2026, is kept for the record in
+[CLA-1.0.md](CLA-1.0.md).
+
+### Changes from version 1.0
+
+- The definition of "Aries" (section 1.1) is narrowed to this
+  project and to commercial licenses of the same software. It no
+  longer includes "any work derived from it that Ariesworx makes
+  available."
+- The representation about generated content and AI tools
+  (version 1.0, section 6.6) is removed from the agreement. The
+  same rule is kept as project policy in [CONTRIBUTING.md](CONTRIBUTING.md).
+- The copyright and patent grants, the right to offer other
+  terms including commercial or proprietary licenses (section 3),
+  and Ariesworx's commitment to keep accepted contributions
+  available under an OSI-approved license (section 5) are
+  unchanged.
 
 This Contributor License Agreement (the "Agreement") is between
 Ariesworx LLC ("Ariesworx") and the person or legal entity named when it
@@ -17,8 +35,10 @@ You contribute, read section 6 first.
 ## 1. Definitions
 
 1. **"Aries"** means the software project of that name, which Ariesworx
-   publishes at https://github.com/ariesworx/aries, and any work derived
-   from it that Ariesworx makes available.
+   publishes at https://github.com/ariesworx/aries, and a commercial
+   license of that same software. It does not include other work
+   merely because the work is derived from Aries or is offered
+   beside it.
 2. **"Contribution"** means any work of authorship, including source
    code, documentation, tests, designs and configuration, together with
    any changes to an existing work, that You Submit to Ariesworx for
@@ -97,10 +117,6 @@ source terms.
    any license or other restriction You know of that applies to any
    part of it. That includes third-party licenses, and any patent claim
    You personally know of that would be infringed by it.
-6. **Generated content.** If any part of a Contribution was produced
-   with an automated tool, an AI model included, You have the right to
-   Submit that part under this Agreement, and You will say so when
-   Ariesworx asks.
 
 ## 7. Work that is not Yours
 

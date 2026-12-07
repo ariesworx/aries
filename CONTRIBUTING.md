@@ -12,10 +12,15 @@ Aries is licensed under the GNU Affero General Public License, version 3
 only ([LICENSE](LICENSE)). A contribution is accepted under a contributor
 license agreement, which grants the maintainer the right to offer it
 under other terms too, so that Aries can also be licensed commercially
-(design decision 82). The agreement is [CLA.md](CLA.md), in effect from
-15 October 2026 (decision 84). On your first pull request the `cla`
-check posts it and fails until you sign, by commenting the sentence it
-gives you; it then passes on that and every later pull request. Bots,
+(design decision 82). The agreement is [CLA.md](CLA.md), version 1.1,
+in effect from 7 December 2026 (decision 102). On your first pull
+request the `cla` check posts it and fails until you sign version 1.1,
+by commenting the sentence it gives you; it then passes on that and
+every later pull request. Version 1.0, in effect from 15 October 2026
+(decision 84), is kept for the record in [CLA-1.0.md](CLA-1.0.md). A
+signature under 1.0 stands for the contributions made under it, but is
+not a signature of 1.1: if you signed 1.0, the check asks you to sign
+again, with the same sentence, on your next pull request. Bots,
 and the accounts in the repository variable `CLA_ALLOW` (the
 maintainers' GitHub logins, comma-separated, which a fork sets for
 itself), need not sign. To
@@ -26,18 +31,14 @@ Nothing from another organization's repository, and no
 organization's name, is filed on the server this project dogfoods or
 committed here (AGENTS.md rule 1).
 
-A draft of version 1.1, not in effect, is in
-[cla-1.1-draft.md](cla-1.1-draft.md). Version 1.0 remains the agreement
-the `cla` check enforces; it still posts [CLA.md](CLA.md).
-
 ### Generated content
 
 If any part of a contribution was produced with an automated tool,
 including an AI model, you must have the right to submit that part
 under the contributor license agreement, and you should say so when
-a maintainer asks. Version 1.0 of the agreement also states this in
-section 6.6. The 1.1 draft keeps the same rule here as project policy
-and removes it from the agreement; that draft is not in effect.
+a maintainer asks. This is project policy. Version 1.0 of the
+agreement stated it as section 6.6; version 1.1 removes it from the
+agreement and keeps it here.
 
 ## The `Aries:` trailer
 
