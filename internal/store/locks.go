@@ -69,28 +69,6 @@ func checkLockName(name string) error {
 	return nil
 }
 
-// The lock events and inbox kinds. lock.acquire is a grant made at once,
-// to the acquirer; lock.wait a place in the queue; lock.grant a grant to
-// the first waiter, in whoever's write freed the slot; lock.release a
-// hold ended by its holder, or with a reason in its after state by lost
-// access; lock.expire a hold whose lease ran out; lock.leave a place
-// given up, or with a reason in its after state ended by its lease or
-// lost access. Renewals are not events.
-const (
-	OpLockAcquire Op = "lock.acquire"
-	OpLockWait    Op = "lock.wait"
-	OpLockGrant   Op = "lock.grant"
-	OpLockRelease Op = "lock.release"
-	OpLockExpire  Op = "lock.expire"
-	OpLockLeave   Op = "lock.leave"
-
-	// InboxLockGranted tells a waiting session the lock is its now.
-	InboxLockGranted InboxKind = "lock.granted"
-	// InboxLockLost tells a holding session its hold ended without its
-	// asking: the lease ran out, or its principal lost access.
-	InboxLockLost InboxKind = "lock.lost"
-)
-
 // LockLapsed is the reason in the after state of a lock.leave that the
 // place's lease ended.
 const LockLapsed = "lease expired"

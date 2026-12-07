@@ -31,12 +31,6 @@ import (
 // which orders show's list, and is bookkeeping, so it runs through
 // wtx.touch and records no event.
 
-// OpIssuePaths records paths added to an issue, or its declared paths
-// changed. The after state names the source, up to maxEventPaths of the
-// paths added and removed, their counts when there were more, and how
-// many old commit paths the cap dropped.
-const OpIssuePaths Op = "issue.paths"
-
 // PathSource says where one of an issue's paths came from. A later source,
 // such as predictions from similar issues, is a new value in the same
 // table.

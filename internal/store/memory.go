@@ -139,17 +139,6 @@ const DefaultRecall = 20
 // maxQueryText bounds a recall's text.
 const maxQueryText = 500
 
-// Memory event ops. Each targets [MemoryTarget] of the memory's id.
-const (
-	OpMemoryCreate Op = "memory.create"
-	OpMemoryUpdate Op = "memory.update"
-	OpMemoryForget Op = "memory.forget"
-	OpMemoryPin    Op = "memory.pin"
-	OpMemoryUnpin  Op = "memory.unpin"
-	// OpMemoryImport records a memory written by an importer.
-	OpMemoryImport Op = "memory.import"
-)
-
 // MemoryTargetPrefix starts the target of every memory event. The colon
 // keeps it from ever being an issue id, so the live board, which pushes
 // the events of issue-shaped targets, never takes it for one.

@@ -19,11 +19,6 @@ import (
 // admins of its own, a role in the control store, which the daemon
 // answers for through Options.IsAdmin (design §15.3).
 
-// OpAdminOverride records an admin changing an issue another principal
-// holds. Its after state names the holder, the claim's epoch and the
-// operation.
-const OpAdminOverride Op = "admin.override"
-
 // ReservedPrincipals are the names the server uses itself: the claim
 // reaper and the bd importer record their changes under theirs, and the
 // health probe of `ariesd upgrade` and `ariesd status` connect as

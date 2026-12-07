@@ -30,8 +30,14 @@ import (
 // InboxKind is what an inbox item is about.
 type InboxKind string
 
-// Inbox kinds.
+// Inbox kinds, every one the store writes, grouped by the context that
+// writes it (docs/design/domain-review.md §2). The event kinds are in
+// events.go. A kind is added here and nowhere else
+// (TestKindsAreCollected), and a recorded kind's value is never changed:
+// it is in clients' inboxes and the audit stream.
 const (
+	// Work tracking.
+
 	// InboxClaimLost tells a session it lost its claim: the lease lapsed
 	// and was reaped, or another session took the issue over, or closed,
 	// finished or released it. It is addressed to that session.
@@ -44,12 +50,38 @@ const (
 	InboxMention InboxKind = "issue.mentioned"
 	// InboxHandoff tells a principal someone else handed it an issue.
 	InboxHandoff InboxKind = "issue.handoff"
+	// InboxGatePending tells a gate's approvers it waits for them.
+	InboxGatePending InboxKind = "gate.pending"
+	// InboxGatePassed tells the assignees of what a gate held that it
+	// passed or was waived.
+	InboxGatePassed InboxKind = "gate.passed"
+	// InboxGateFailed tells the holder of a ci gate's subject, or its
+	// assignee, that a check failed, with the evidence.
+	InboxGateFailed InboxKind = "gate.failed"
+
+	// Coordination.
+
+	// InboxLockGranted tells a waiting session the lock is its now.
+	InboxLockGranted InboxKind = "lock.granted"
+	// InboxLockLost tells a holding session its hold ended without its
+	// asking: the lease ran out, or its principal lost access.
+	InboxLockLost InboxKind = "lock.lost"
+
+	// Offline and conflicts.
+
 	// InboxConflict tells a principal its replayed update parked a
 	// conflict, or was kept as a comment, and tells the holder of the
 	// issue another principal's parked. The author's own item is for
 	// every session of it: the session that replays an update is not
 	// always the one that made it.
 	InboxConflict InboxKind = "conflict.parked"
+
+	// Identity and access.
+
+	// InboxSignIn tells a principal it signed in: whoever holds the token
+	// works as the principal until the sign-in ends, so a sign-in the person
+	// did not make is theirs to end. It is addressed to every session.
+	InboxSignIn InboxKind = "signin.granted"
 )
 
 // Inbox bounds.

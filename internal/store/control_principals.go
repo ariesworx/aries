@@ -20,16 +20,6 @@ const (
 	PrincipalDisabled PrincipalState = "disabled"
 )
 
-// Event operations on principals. Each one's target is the principal's
-// name and its after state the principal. principal.set's after state
-// also names the fields it set, in "fields".
-const (
-	OpPrincipalAdd     Op = "principal.add"
-	OpPrincipalDisable Op = "principal.disable"
-	OpPrincipalEnable  Op = "principal.enable"
-	OpPrincipalSet     Op = "principal.set"
-)
-
 // PrincipalKind says what a principal is (docs/design/identity.md
 // §3.1).
 type PrincipalKind string
