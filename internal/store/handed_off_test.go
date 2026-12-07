@@ -188,3 +188,129 @@ func TestStaleLandingReport(t *testing.T) {
 		t.Errorf("Dates().Stale a day after the report = %+v; want %+v", d.Stale, want)
 	}
 }
+
+// Whether a reopen came after the done handoff is decided by the order
+// of the writes, not their times: a handoff's note may be dated past the
+// store's clock (a note goes a microsecond past the issue's latest), and
+// a reopen and a handoff may share one clock reading.
+func TestHandedOffOrderNotTime(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	s, _ := clockStoreAt(t, start) // the clock never moves: every write reads start
+	ctx := t.Context()
+
+	// A comment, a done handoff dated past it, then a close and a reopen
+	// at the clock's reading, before the handoff's date: reopened after.
+	reopened := mustCreate(t, s, NewIssue{Title: "reopened after the handoff"})
+	if _, err := s.AddComment(ctx, alice, reopened.ID, "first", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.StartIssue(ctx, alice, reopened.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	handOffDone(t, s, reopened.ID, true)
+	if _, err := s.CloseIssue(ctx, alice, reopened.ID, 0, "merged"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReopenIssue(ctx, alice, reopened.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// A close and a reopen, then a done handoff in the same reading:
+	// handed off after.
+	handed := mustCreate(t, s, NewIssue{Title: "handed off after the reopen"})
+	if _, err := s.CloseIssue(ctx, alice, handed.ID, 0, "dup"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReopenIssue(ctx, alice, handed.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.StartIssue(ctx, alice, handed.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	handOffDone(t, s, handed.ID, true)
+
+	_, marked := readyHanded(t, s, bob)
+	if !slices.Equal(marked, []IssueID{handed.ID}) {
+		t.Errorf("Ready marks %v handed off; want %s alone (%s was reopened after its handoff)", marked, handed.ID, reopened.ID)
+	}
+}
+
+// The last handoff is the last handoff note, whether or not it has
+// fields, as LastHandoff reads it: a plain note after a done handoff
+// means it is no longer handed off.
+func TestHandedOffLastNote(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	is := mustCreate(t, s, NewIssue{Title: "done, then a plain note"})
+	if _, _, err := s.StartIssue(ctx, alice, is.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	handOffDone(t, s, is.ID, false)
+	if _, err := s.HandoffIssue(ctx, alice, is.ID, 0, HandoffNote{Note: "more to do after all"}, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := s.LastHandoff(ctx, is.ID); err != nil || h == nil || h.State != "" {
+		t.Fatalf("LastHandoff = %+v, %v; want the plain note, with no state", h, err)
+	}
+	if _, marked := readyHanded(t, s, bob); len(marked) != 0 {
+		t.Errorf("Ready marks %v handed off; want none after a plain note", marked)
+	}
+}
+
+// An issue handed off done between start's ranking read and its write is
+// not taken: the write checks each candidate again.
+func TestStartSkipsHandedOffSinceItsRead(t *testing.T) {
+	t.Parallel()
+	dsn := newDSN(t)
+	w := &waits{}
+	s := openStore(t, dsn, Options{Tracer: w})
+	other := openStore(t, dsn, Options{})
+	ctx := t.Context()
+	top := mustCreate(t, s, NewIssue{Title: "handed off meanwhile", Priority: prio(P0)})
+	next := mustCreate(t, s, NewIssue{Title: "next", Priority: prio(P2)})
+	w.on(func(int) {
+		if _, _, err := other.StartIssue(ctx, carol, top.ID, 0, false); err != nil {
+			t.Errorf("carol's start: %v", err)
+		}
+		if _, err := other.HandoffIssue(ctx, carol, top.ID, 0, HandoffNote{Note: "PR 9",
+			HandoffFields: HandoffFields{State: HandoffDone}}, true, "", nil); err != nil {
+			t.Errorf("carol's handoff: %v", err)
+		}
+	})
+	is, _, err := s.StartIssue(ctx, bob, "", 0, false)
+	if err != nil || is.ID != next.ID {
+		t.Fatalf("bob's start = %s, %v; want %s, not %s, handed off since his read", is.ID, err, next.ID, top.ID)
+	}
+}
+
+// Digest's awaiting landing, filtered by a principal, finds an issue
+// released after its done handoff by the handoff's author: it has no
+// assignee then.
+func TestLandingByAuthorWhenReleased(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	mustSetWorkflow(t, s, landedWorkflow(t))
+	is := mustCreate(t, s, NewIssue{Title: "released"})
+	if _, _, err := s.StartIssue(ctx, alice, is.ID, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	handOffDone(t, s, is.ID, true)
+	for _, tc := range []struct {
+		by   string
+		want int
+	}{{"alice", 1}, {"bob", 0}} {
+		d, err := s.Digest(ctx, DigestFilter{Window: 24 * time.Hour, By: tc.by})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Landing.Total != tc.want {
+			t.Errorf("Digest(by %s).Landing = %+v; want %d", tc.by, d.Landing, tc.want)
+		}
+		if tc.want == 1 && len(d.Landing.Items) == 1 && d.Landing.Items[0].By != "alice" {
+			t.Errorf("Digest(by %s).Landing's By = %q; want alice, the handoff's author", tc.by, d.Landing.Items[0].By)
+		}
+	}
+}

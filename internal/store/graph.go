@@ -331,18 +331,41 @@ const readyWhere = `WHERE i.status = 'open' AND i.template = FALSE AND i.type <>
   AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM blocked UNION SELECT id FROM deferred UNION SELECT id FROM waiting) held
     WHERE held.id = i.id)`
 
-// handedOffJoin joins issues i, as h, to i's last handoff when its state is
-// done and no reopen of i came at or after it: h.at is the handoff's
-// time. Such an issue is handed off: its work is done, and it waits to
-// land (design §21.5) whether its claim is held, released or lapsed. A
-// LEFT JOIN of it leaves h.at null for every other issue. A reopen
-// (a person's, or a check's failure after it passed) means more work is
-// wanted, so it is no longer handed off; a later handoff of another
-// state says the same. The dispatcher skips the same issues (dispatch
-// rule 2).
-const handedOffJoin = `LATERAL (SELECT c.created_at AS at, ho.state FROM handoffs ho JOIN comments c ON c.id = ho.comment_id
-  WHERE ho.issue_id = i.id ORDER BY c.created_at DESC, c.id DESC LIMIT 1) h ON h.state = '` + string(HandoffDone) + `'
-  AND NOT EXISTS (SELECT 1 FROM events e WHERE e.target = i.id AND e.op = '` + string(OpIssueReopen) + `' AND e.at >= h.at)`
+// handedOffJoin joins issues i, as h, to i's last handoff note, as
+// lastHandoff reads it (a note with no fields has no state), when its
+// state is done and no reopen of i came after it: h.at is the note's
+// time and h.author its author. Such an issue is handed off: its work is
+// done, and it waits to land (design §21.5) whether its claim is held,
+// released or lapsed. A LEFT JOIN of it leaves h.at null for every other
+// issue. A reopen (a person's, or a check's failure after it passed)
+// means more work is wanted, so it is no longer handed off; a later
+// handoff of another state, or none, says the same. The dispatcher skips
+// the same issues (dispatch rule 2).
+//
+// After is by the event log's order, never by time: a note is dated a
+// microsecond past the issue's latest comment when the clock has not
+// moved past it (insertCommentRow), so it may be dated after a reopen
+// written later, and two writes may read the clock alike. The note's own
+// event is its comment.add, found by the comment's id; a note with none
+// (one bd import wrote) counts as before every reopen.
+const handedOffJoin = `LATERAL (SELECT c.id, c.created_at AS at, c.author, ho.state FROM comments c
+  LEFT JOIN handoffs ho ON ho.comment_id = c.id
+  WHERE c.issue_id = i.id AND c.kind = '` + string(CommentHandoff) + `' ORDER BY c.created_at DESC, c.id DESC LIMIT 1) h
+  ON h.state = '` + string(HandoffDone) + `'
+  AND NOT EXISTS (SELECT 1 FROM events r WHERE r.target = i.id AND r.op = '` + string(OpIssueReopen) + `'
+    AND r.seq > COALESCE((SELECT e.seq FROM events e WHERE e.target = i.id AND e.op = '` + string(OpCommentAdd) + `'
+      AND e.after_state->>'id' = h.id), 0))`
+
+// handedOffNow reports whether issue id is handed off (handedOffJoin)
+// now, on q.
+func handedOffNow(ctx context.Context, q querier, id IssueID) (bool, error) {
+	var handed bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM issues i JOIN `+handedOffJoin+` WHERE i.id = $1)`,
+		string(id)).Scan(&handed); err != nil {
+		return false, fmt.Errorf("handed off %s: %w", id, err)
+	}
+	return handed, nil
+}
 
 // clampLimit returns def when n is not positive, and otherwise n capped
 // at maxN.

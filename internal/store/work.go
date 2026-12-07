@@ -107,6 +107,15 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 				return err
 			}
 			if ok {
+				// Handed off done since the read ranked it: skipped,
+				// as the ranking skips one.
+				handed, err := handedOffNow(ctx, w.tx, c)
+				if err != nil {
+					return err
+				}
+				ok = !handed
+			}
+			if ok {
 				target = c
 				break
 			}

@@ -53,8 +53,9 @@ type Dates struct {
 	// Landing lists the issues awaiting landing (design §21.5): open or
 	// in progress, handed off (their last handoff of state done, with no
 	// reopen since), and a check their workflow requires not passed. At
-	// is the handoff's time, By the assignee, and Note the checks as a
-	// refusal names them. Longest waiting first.
+	// is the handoff's time, By the assignee (the handoff's author when
+	// none, as for a released issue; a By filter matches the same), and
+	// Note the checks as a refusal names them. Longest waiting first.
 	Landing DigestSection
 	// Stale lists the checks issues awaiting landing have waited for
 	// more than proto.StaleReportAfter with no report of them since, in
@@ -170,10 +171,13 @@ const landingRows = 500
 // Label.
 func (q *digestQuery) landing(ctx context.Context, out *DigestSection) error {
 	var p params
-	const head = `SELECT i.id, i.title, i.priority, COALESCE(i.assignee, ''), h.at FROM issues i
+	// A released or lapsed issue has no assignee: the handoff's author
+	// stands for it, in By and in the filter.
+	const who = `COALESCE(i.assignee, h.author)`
+	const head = `SELECT i.id, i.title, i.priority, ` + who + `, h.at FROM issues i
 JOIN ` + handedOffJoin + `
 WHERE i.status IN ('open', 'in_progress')`
-	query := head + q.filters(&p, "i.assignee", "i.id") + ` ORDER BY h.at, i.id LIMIT ` + p.add(landingRows+1) //nolint:gosec // constant clauses; values are placeholders
+	query := head + q.filters(&p, who, "i.id") + ` ORDER BY h.at, i.id LIMIT ` + p.add(landingRows+1) //nolint:gosec // constant clauses; values are placeholders
 	rows, err := q.tx.QueryContext(ctx, query, p.args...)
 	if err != nil {
 		return fmt.Errorf("awaiting landing: %w", err)
@@ -247,24 +251,46 @@ type checkWaiting struct {
 // and that have had no report since then, in the checks' order.
 func (q *digestQuery) stale(ctx context.Context, out *[]StaleCheck) error {
 	cutoff := q.now.Add(-proto.StaleReportAfter)
+	var long []string // the checks an issue has waited for past the cutoff
 	for _, check := range slices.Sorted(maps.Keys(q.waiting)) {
-		cw := q.waiting[check]
-		if !cw.since.Before(cutoff) {
+		if q.waiting[check].since.Before(cutoff) {
+			long = append(long, check)
+		}
+	}
+	if len(long) == 0 {
+		return nil
+	}
+	// One scan of the ci gates for all of them; it runs only once an
+	// issue has waited past the cutoff, so it needs no index of its own.
+	args := make([]any, len(long))
+	for i, c := range long {
+		args[i] = c
+	}
+	const head = `SELECT g.check_name, MAX((g.report->>'at')::timestamptz) FROM gates g
+WHERE g.kind = 'ci' AND g.report IS NOT NULL AND g.check_name IN (`
+	query := head + placeholders(1, len(long)) + `) GROUP BY g.check_name` //nolint:gosec // placeholders only; values are arguments
+	rows, err := q.tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("stale checks: %w", err)
+	}
+	last := map[string]time.Time{}
+	for rows.Next() {
+		var check string
+		var at time.Time
+		if err := rows.Scan(&check, &at); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("stale checks: %w", err)
+		}
+		last[check] = at.UTC()
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("stale checks: %w", err)
+	}
+	for _, check := range long {
+		if at, ok := last[check]; ok && !at.Before(cutoff) {
 			continue
 		}
-		var last sql.NullTime
-		if err := q.tx.QueryRowContext(ctx, `SELECT MAX((g.report->>'at')::timestamptz) FROM gates g
-WHERE g.kind = 'ci' AND g.check_name = $1 AND g.report IS NOT NULL`, check).Scan(&last); err != nil {
-			return fmt.Errorf("stale check %s: %w", check, err)
-		}
-		if last.Valid && !last.Time.Before(cutoff) {
-			continue
-		}
-		sc := StaleCheck{Check: check, Waiting: cw.n}
-		if last.Valid {
-			sc.Last = last.Time.UTC()
-		}
-		*out = append(*out, sc)
+		*out = append(*out, StaleCheck{Check: check, Last: last[check], Waiting: q.waiting[check].n})
 	}
 	return nil
 }
