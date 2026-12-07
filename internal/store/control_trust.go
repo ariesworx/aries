@@ -32,16 +32,6 @@ import (
 // rule that pins nothing, or only sub, or a value that reads as a
 // pattern.
 
-// Event operations of trust rules. Their target is the rule's name, and
-// their states the rule's, claims and all: the claims are ids and names
-// of the company's own repositories and accounts, not personal data
-// (identity.md §3.6).
-const (
-	OpTrustAdd    Op = "trust.add"
-	OpTrustSet    Op = "trust.set"
-	OpTrustRemove Op = "trust.remove"
-)
-
 // Why a workload's sign-in ended before its end.
 const (
 	// EndTrustRuleChanged: the rule it matched was disabled, or its

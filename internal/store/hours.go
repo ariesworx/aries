@@ -43,14 +43,6 @@ type NewHours struct {
 	Idem     string
 }
 
-// Hours event ops, each targeting the entry's issue. A log's after state
-// and a delete's before state are the entry: its id, day, seconds and
-// note, and for a delete whose entry it was.
-const (
-	OpHoursLog    Op = "hours.log"
-	OpHoursDelete Op = "hours.delete"
-)
-
 // Hours bounds.
 const (
 	// MinHoursEntry and MaxHoursEntry bound one entry; a principal's

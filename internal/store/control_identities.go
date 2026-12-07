@@ -30,15 +30,6 @@ import (
 // could otherwise point their principal at an identity it controls
 // (decision 19's reasoning).
 
-// Event operations on identities. Each one's target is the principal's
-// name; its state is an identity's id, provider, whether it is bound and
-// when an invitation ends, never the address or the subject, which are
-// personal and the log is kept for good.
-const (
-	OpIdentityInvite Op = "identity.invite"
-	OpIdentityRemove Op = "identity.remove"
-)
-
 // DefaultInviteTTL is how long an invitation stays open unused when
 // [ControlOptions.InviteTTL] is zero (`login: invite_ttl:`).
 const DefaultInviteTTL = 7 * 24 * time.Hour

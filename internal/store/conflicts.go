@@ -31,13 +31,6 @@ import (
 // conflicts (supersede). Every one of these is a write through
 // Store.write with its event, guarded like any change to the issue.
 
-// Conflict events.
-const (
-	OpConflictPark    Op = "conflict.park"
-	OpConflictPropose Op = "conflict.propose"
-	OpConflictResolve Op = "conflict.resolve"
-)
-
 // Choice is how a conflict is resolved, or proposed to be.
 type Choice string
 

@@ -111,22 +111,6 @@ const cycleBlocking = `'blocks','conditional-blocks','waits-for'`
 // Op names a mutation in the event log.
 type Op string
 
-// Event operations.
-const (
-	OpIssueCreate Op = "issue.create"
-	OpIssueUpdate Op = "issue.update"
-	OpIssueClose  Op = "issue.close"
-	OpIssueReopen Op = "issue.reopen"
-	OpDepAdd      Op = "dep.add"
-	OpDepRemove   Op = "dep.remove"
-	OpLabelAdd    Op = "label.add"
-	OpLabelRemove Op = "label.remove"
-	OpCommentAdd  Op = "comment.add"
-	// OpIssueImport records an issue written by an importer, created or
-	// overwritten with the source's own timestamps and author.
-	OpIssueImport Op = "issue.import"
-)
-
 // Actor identifies who made a change: the authenticated principal, the
 // client session and the machine.
 //

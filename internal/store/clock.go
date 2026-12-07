@@ -53,12 +53,6 @@ import (
 // it.
 const DefaultStepTolerance = 5 * time.Second
 
-// OpClockStep is the event a store records when it settles a forward
-// step of the clock: its before state is the store's time before, its
-// after state the time after, how far each live lease was extended and
-// how many were. Its target is [ClockTarget].
-const OpClockStep Op = "clock.step"
-
 // ClockTarget is the target of clock.step events, which no issue id can
 // be.
 const ClockTarget = "clock"

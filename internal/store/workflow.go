@@ -27,11 +27,6 @@ import (
 // leaves it only ticked or waived (checkDropped). The import, templates
 // and gates take no defaults.
 
-// OpWorkflowSet records a change of the workflow: its after state is the
-// rev and the document, its before state the same before the change, or
-// NULL for the first.
-const OpWorkflowSet Op = "workflow.set"
-
 // WorkflowTarget is workflow.set's target. No issue id matches it, so an
 // event watch is not pushed it.
 const WorkflowTarget = "setting:workflow"

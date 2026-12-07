@@ -24,14 +24,6 @@ const (
 	ProjectArchived ProjectState = "archived"
 )
 
-// Event operations on projects. Each one's target is the project's id
-// and its after state the project.
-const (
-	OpProjectAdd      Op = "project.add"
-	OpProjectActivate Op = "project.activate"
-	OpProjectArchive  Op = "project.archive"
-)
-
 // Project is one project on the server and the schema that holds it, as the control store reads it back: times in UTC to the
 // microsecond.
 type Project struct {

@@ -40,13 +40,6 @@ const (
 	ItemWaived ItemState = "waived"
 )
 
-// Acceptance event operations.
-const (
-	OpAcceptTick   Op = "acceptance.tick"
-	OpAcceptUntick Op = "acceptance.untick"
-	OpAcceptWaive  Op = "acceptance.waive"
-)
-
 // AcceptanceItem is one acceptance criterion and its state. N counts from
 // 1. By and At say who set the state and when; an item ticked in the text
 // at create has the creator and the create time.

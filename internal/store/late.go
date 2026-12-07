@@ -30,15 +30,6 @@ import (
 // holds. A live one that applies after its lease lapsed records
 // claim.lapsed too, since that is what happened.
 
-// Events of late writes. claim.lapsed's before state is the claim the
-// write was made under, as it was, and its after state names the op.
-// issue.kept's after state names the op, the epoch it carried, why it
-// did not apply, the comment it was kept as, and its reason and note.
-const (
-	OpClaimLapsed Op = "claim.lapsed"
-	OpIssueKept   Op = "issue.kept"
-)
-
 // Finished is what a replayed finish came to: the issue, closed or as it
 // was, and the discovered issues' IDs, in the order given. Lapsed says
 // it applied after the claim's lease ran out; Comment, when set, is the
