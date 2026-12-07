@@ -11,8 +11,8 @@ import (
 // mcpHint tells an agent that runs an aries command in a shell which MCP
 // tool does the same, in one line on stderr: the tool needs no permission
 // prompt and answers in typed results, and the command prompts the person
-// each time. It is for a harness's session (the variables client.SessionFromEnv
-// and client.HarnessFromEnv read) with no terminal at hand, for a command
+// each time. It is for a harness's session (the variables client.SessionFromEnv,
+// client.AgentSession and client.HarnessFromEnv read) with no terminal at hand, for a command
 // the MCP has a tool for (mcpserver.ToolForCommand), and never with
 // --json, whose stdout is one document and whose stderr is quiet, nor in
 // a hook, whose output the harness reads. Run calls it only for a command
@@ -23,7 +23,7 @@ func (r *runner) mcpHint(c *command, args []string) {
 	if slices.Contains(args, "--force") || r.json || r.hook || r.helping || r.env.Terminal() {
 		return
 	}
-	if client.SessionFromEnv(r.env.Getenv) == "" && client.HarnessFromEnv(r.env.Getenv) == "" {
+	if client.SessionFromEnv(r.env.Getenv) == "" && client.AgentSession(r.env.Getenv) == "" && client.HarnessFromEnv(r.env.Getenv) == "" {
 		return
 	}
 	tool := mcpserver.ToolForCommand(c.name)
