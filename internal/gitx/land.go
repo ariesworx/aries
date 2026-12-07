@@ -29,6 +29,14 @@ func IssueOfMessage(msg string) (id, branch string, ok bool) {
 	return "", "", false
 }
 
+// IsNullCommit reports whether rev is the null commit, all zeros as long
+// as a SHA-1 or SHA-256 hash: what GitHub Actions (a push's before) and
+// GitLab CI (CI_COMMIT_BEFORE_SHA) name as the commit before the first
+// push of a branch, which no repository has.
+func IsNullCommit(rev string) bool {
+	return (len(rev) == 40 || len(rev) == 64) && strings.Trim(rev, "0") == ""
+}
+
 // DefaultBranch returns the name of the default branch of the repository
 // holding dir: origin's HEAD, else main or master, whether origin's or
 // local. It returns "" when none of them is there.
