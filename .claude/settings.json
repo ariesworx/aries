@@ -149,7 +149,25 @@
       "Edit(.claude/**)",
       "Edit(.mcp.json)",
       "Edit(.aries/guard.yaml)",
-      "Edit(internal/release/keys.go)"
+      "Edit(internal/release/keys.go)",
+      "Bash(git -c user.*)",
+      "Bash(git * -c user.*)",
+      "Bash(git -c author.*)",
+      "Bash(git * -c author.*)",
+      "Bash(git -c committer.*)",
+      "Bash(git * -c committer.*)",
+      "Bash(git -c gpg.*)",
+      "Bash(git * -c gpg.*)",
+      "Bash(git -c commit.gpgsign*)",
+      "Bash(git * -c commit.gpgsign*)",
+      "Bash(git -c include*)",
+      "Bash(git * -c include*)",
+      "Bash(git commit --author*)",
+      "Bash(git commit * --author*)",
+      "Bash(git commit --gpg-sign*)",
+      "Bash(git commit * --gpg-sign*)",
+      "Bash(git commit --no-gpg-sign*)",
+      "Bash(git commit * --no-gpg-sign*)"
     ]
   }
 }

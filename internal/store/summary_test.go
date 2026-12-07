@@ -93,6 +93,14 @@ func summaryOf(is Issue) Summary {
 	return sm
 }
 
+// listedOf is summaryOf with the type and parent, which ListSummaries
+// alone gives.
+func listedOf(is Issue) Summary {
+	sm := summaryOf(is)
+	sm.Type, sm.ParentID = is.Type, is.ParentID
+	return sm
+}
+
 func TestListSummariesMatchList(t *testing.T) {
 	t.Parallel()
 	p := newSummaryProject(t)
@@ -127,7 +135,7 @@ func TestListSummariesMatchList(t *testing.T) {
 					}
 					want := make([]Summary, len(full.Issues))
 					for i, is := range full.Issues {
-						want[i] = summaryOf(is)
+						want[i] = listedOf(is)
 					}
 					if !slices.Equal(got.Issues, want) || got.Next != full.Next {
 						t.Fatalf("page %d: ListSummaries(%+v) = %v, next %q; want %v, next %q", page, f, got.Issues, got.Next,

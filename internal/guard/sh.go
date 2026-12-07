@@ -18,6 +18,15 @@ const (
 type Word struct {
 	Text  string
 	Known bool
+	// Split says the shell could make several words of it, or none: an
+	// unquoted expansion, a backquote, a glob or a brace list, or "$@"
+	// or an array's [@] in double quotes; and, in a script that makes a
+	// nameref or expands ${!…}, any parameter in double quotes (Parse).
+	// Only an unknown word splits.
+	Split bool
+	// param says a parameter is expanded in double quotes ("$r"), which
+	// a nameref or an indirection could make several words.
+	param bool
 }
 
 // Assign is a NAME=value in front of a command, or a command of its own.
@@ -76,7 +85,43 @@ func Parse(src string) Script {
 	if p.out.Unreadable == "" && len(p.pending) > 0 {
 		p.fail("a here-document has no end")
 	}
+	// A nameref to an array's [@] (declare -n r='a[@]'), or an indirect
+	// ${!x} with x=@, makes a quoted "$r" several words. Where the script
+	// could do either, every quoted parameter splits.
+	if p.indirect || namerefs(p.out.Commands) {
+		for i := range p.out.Commands {
+			for j, w := range p.out.Commands[i].Words {
+				if w.param {
+					p.out.Commands[i].Words[j].Split = true
+				}
+			}
+		}
+	}
 	return p.out
+}
+
+// namerefs reports whether a script may make a nameref: declare,
+// typeset or local, wherever it stands among a command's words
+// (builtin declare), followed by a flag word holding n (-n, -rn, +n),
+// or by an unknown word that could be one.
+func namerefs(cmds []Command) bool {
+	for _, c := range cmds {
+		for i, w := range c.Words {
+			if !w.Known || w.Text != "declare" && w.Text != "typeset" && w.Text != "local" {
+				continue
+			}
+			for _, a := range c.Words[i+1:] {
+				t := a.Text
+				switch {
+				case !a.Known && (t == "" || t[0] == '-' || t[0] == '+'):
+					return true
+				case a.Known && len(t) > 1 && (t[0] == '-' || t[0] == '+') && strings.ContainsRune(t[1:], 'n'):
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // heredoc is a here-document whose body is still to be read, at the
@@ -92,6 +137,8 @@ type parser struct {
 	pos     int
 	out     Script
 	pending []heredoc
+	// indirect says the script expands ${!…} somewhere.
+	indirect bool
 }
 
 func (p *parser) fail(why string) {
@@ -558,7 +605,12 @@ func isDup(s string) bool {
 // which a reserved word must be.
 func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	var b strings.Builder
-	known, plain := true, true
+	known, plain, split, param := true, true, false, false
+	// An unquoted [ or { seen before, which an unquoted ] or } after it
+	// makes a glob or a brace list. A quoted ] or } does not close one,
+	// and the main loop alone knows what is quoted: $'…', "…" with the
+	// substitutions in it.
+	bracket, brace := false, false
 	start := p.pos
 	if p.pos < len(p.src) && p.src[p.pos] == '~' {
 		known = false
@@ -595,9 +647,8 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		case '"':
 			plain = false
 			p.pos++
-			if !p.doubleQuoted(depth, &b) {
-				known = false
-			}
+			k, s, pr := p.doubleQuoted(depth, &b)
+			known, split, param = known && k, split || s, param || pr
 		case '$':
 			plain = false
 			switch {
@@ -607,31 +658,29 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 				}
 			case p.peek("$\""):
 				p.pos += 2
-				if !p.doubleQuoted(depth, &b) {
-					known = false
-				}
+				k, s, pr := p.doubleQuoted(depth, &b)
+				known, split, param = known && k, split || s, param || pr
 			default:
 				if p.dollar(depth, &b) {
-					known = false
+					known, split = false, true
 				}
 			}
 		case '`':
 			plain = false
-			known = false
+			known, split = false, true
 			p.backquote(depth)
 		case '*', '?':
-			known = false
+			known, split = false, true
 			b.WriteByte(c)
 			p.pos++
-		case '[':
-			if strings.ContainsRune(p.rest(), ']') {
-				known = false
-			}
+		case '[', '{':
+			bracket, brace = bracket || c == '[', brace || c == '{'
 			b.WriteByte(c)
 			p.pos++
-		case '{':
-			if rest := p.rest(); strings.ContainsRune(rest, '}') && (p.pos != start || rest != "{}") {
-				known = false
+		case ']', '}':
+			// find's {} alone is a word, not a brace list.
+			if c == ']' && bracket || c == '}' && brace && p.src[start:p.pos+1] != "{}" {
+				known, split = false, true
 			}
 			b.WriteByte(c)
 			p.pos++
@@ -647,29 +696,21 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		p.fail("an empty word")
 		return Word{}, false, false
 	}
-	return Word{Text: b.String(), Known: known}, plain, true
-}
-
-// rest is the unquoted remainder of the word at the parser's position,
-// up to its first quote, expansion or end.
-func (p *parser) rest() string {
-	i := p.pos
-	for i < len(p.src) && !isMeta(p.src[i]) && !strings.ContainsRune(`'"\$`+"`", rune(p.src[i])) {
-		i++
-	}
-	return p.src[p.pos:i]
+	return Word{Text: b.String(), Known: known, Split: split && !known, param: param}, plain, true
 }
 
 // doubleQuoted reads the inside of "…" after its opening quote into b,
-// and reports whether its text is known.
-func (p *parser) doubleQuoted(depth int, b *strings.Builder) bool {
-	known := true
+// and reports whether its text is known, and whether it could be split
+// all the same: "$@", an expansion ${…} naming @ ("${a[@]}"), and an
+// indirect one, ${!…}, whose name could be @ or an array's [@].
+func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param bool) {
+	known = true
 	for p.pos < len(p.src) && !p.failed() {
 		c := p.src[p.pos]
 		switch c {
 		case '"':
 			p.pos++
-			return known
+			return known, split, param
 		case '\\':
 			if p.pos+1 < len(p.src) && strings.IndexByte("$`\"\\\n", p.src[p.pos+1]) >= 0 {
 				if p.src[p.pos+1] != '\n' {
@@ -681,8 +722,16 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) bool {
 			b.WriteByte('\\')
 			p.pos++
 		case '$':
+			start := p.pos
 			if p.dollar(depth, b) {
 				known = false
+				span := p.src[start:p.pos]
+				if span == "$@" || strings.HasPrefix(span, "${!") ||
+					strings.HasPrefix(span, "${") && strings.Contains(span, "@") {
+					split = true
+				}
+				// A parameter, not a command substitution.
+				param = param || !strings.HasPrefix(span, "$(")
 			}
 		case '`':
 			known = false
@@ -695,7 +744,7 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) bool {
 		}
 	}
 	p.fail("a double quote is not closed")
-	return false
+	return false, false, false
 }
 
 // dollar reads what follows a `$`. It reports whether it was an
@@ -727,6 +776,9 @@ func (p *parser) dollar(depth int, b *strings.Builder) bool {
 		if strings.ContainsAny(inner, "$`'\"\\{") {
 			p.fail("a parameter expansion holds an expansion or quotes")
 			return true
+		}
+		if strings.HasPrefix(inner, "!") {
+			p.indirect = true
 		}
 		p.pos += end + 1
 		return true

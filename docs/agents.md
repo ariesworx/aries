@@ -316,6 +316,26 @@ names a path under `.git` in any argument or redirection. `gh alias` is denied o
 alias can stand for any `gh api` call. A default repository, a remote
 or a gh alias set in an earlier command is beyond what the guard reads.
 
+**The git identity.** An agent's git identity is its session's: the
+environment sets the author (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`), and
+the committer and the signature are the harness's, so GitHub can verify
+the signature. The guard denies, with or without a policy file, what
+would override them: `git -c` or `--config-env` of `user.*`, `author.*`,
+`committer.*`, `gpg.*`, `commit.gpgsign`, an include or an alias; `git
+config` that sets, unsets or edits one of those, in any scope (reading
+one, `git config user.email`, is allowed); `GIT_COMMITTER_NAME`,
+`GIT_COMMITTER_EMAIL`, `GIT_COMMITTER_DATE` and the `GIT_CONFIG_*`
+variables that carry configuration or name a file of it, set in front
+of a command, exported or declared; and `git commit --author`,
+`--gpg-sign` and `--no-gpg-sign`. Long options are read as git reads
+them, abbreviations included (`--auth`, `--rename-sec`), here and in
+every rule with flags (`git push --mirr`). Commit with plain `git
+commit`. Claude Code's copy of the rules (below) denies the `git -c`
+and `git commit` forms, the latter whenever the command's text holds
+` --author`, ` --gpg-sign` or ` --no-gpg-sign`, a message in a
+here-document included, so write such a message to a real file and
+commit with `-F FILE`.
+
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch
 as origin has it, taken once at the session's start: by `aries prime
@@ -325,7 +345,8 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`) and decides nothing else. When it cannot read its snapshot, or its input,
+alias`, force pushes, pushes to `main`, and overrides of the git
+identity, below) and decides nothing else. When it cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
 in one line, and in a repository that uses the guard, one with
 `.aries/guard.yaml` or an `.aries.yaml`, it denies every shell command,

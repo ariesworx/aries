@@ -469,7 +469,7 @@ which works for a project whose prefix has no hyphen of its own.
 |---|---|
 | `create TITLE` | Create an issue and print its id: `-p N` priority, `-t TYPE`, `--body TEXT` (or `-` for stdin), `--parent ID`, `--account NAME`, `--label L`, `--paths P,P` for the files the work will touch, relative to the current directory (a directory ends in `/`), and `--defer-until DATE` and `--due DATE` ([Dates](concepts.md#dates): a date, `2026-11-02`, or an RFC 3339 time). Similar closed issues, if any, are listed on stderr, and so is how many acceptance items the project's [workflow](concepts.md#the-workflow) added |
 | `show ID` | Show an issue with its dates, the gates that hold it (with who may pass each), its CI checks with their last reports and, once closed, whether it landed ([CI gates](concepts.md#ci-gates)), dependencies, claim, open [conflicts](#conflicts), account, time held, cost at list price, hours people logged (by whom) and tokens by model ([Accounts, time and tokens](concepts.md#accounts-time-and-tokens)), acceptance checklist, latest handoff, likely files (declared first, then the most recent 20) with the issues others hold that overlap them, and similar closed issues. `--compact` is shorter |
-| `list` | List issues that are not closed, oldest first, 50 at a time, with each one's dates after its title. `-n N` sets the page size (up to 500); `--cursor C` continues, as the `more:` line on stderr shows. Filters: `--status S,S`, `--all` (closed too), `-t TYPE`, `-p N,N`, `--assignee A`, `--parent ID`, `--label L` |
+| `list` | List issues that are not closed, oldest first, 50 at a time, with each child under its parent and each one's dates after its title ([below](#how-list-nests-issues)). `-n N` sets the page size (up to 500); `--cursor C` continues, as the `more:` line on stderr shows. Filters: `--status S,S`, `--all` (closed too), `-t TYPE`, `-p N,N`, `--assignee A`, `--parent ID`, `--label L`. `--flat` prints one row per issue in that order, not nested, with no type or parent, as `list` printed before; `--json` gives each issue's `type` and `parent` |
 | `ready` | List issues nothing holds back, best first. An issue with a child that is not closed is left out ([Parents and their children](concepts.md#parents-and-their-children)). An issue whose files overlap work another session holds comes last, with `overlaps ID` ([Files](concepts.md#files-what-an-issue-touches)) |
 | `blocked` | List issues held back by open blockers (`blocked by ID`, with `via ID` when a parent's blockers hold it), or waiting on their own open children (`waiting on N open children`), then each [gate](concepts.md#gates) among them with who may pass it. `--json` gives `children`, the count of open children, when there are any |
 | `update ID` | Change fields (`--title`, `--body`, `--status`, `-p`, `-t`, `--assignee`, `--parent`, `--account`, …). `--account NAME` sets the account the issue's time and tokens report against; `--account ""` clears it, to inherit the parent's. `--paths P,P` replaces the declared paths and `--paths ""` clears them. `--defer-until DATE` and `--due DATE` set the dates, and `""` clears one. `--rev N` applies the change only if the issue is still at revision N. It cannot set `in_progress` (claim with `start`), change the status or assignee of a claimed issue (once the claim's lease has run out, such a change ends the claim and tells its holder), or drop an acceptance item that is still open |
@@ -490,6 +490,32 @@ which works for a project whose prefix has no hyphen of its own.
 | `comment ID TEXT` | Add a comment (`-` reads stdin) |
 | `comments ID`, `history ID` | List all of an issue's comments, or all its changes; `-n N` shows only the newest N |
 | `hours DURATION ID` | Log your hours on an issue ([Human hours](concepts.md#human-hours)): `1.5h`, `90m` or `1h30m`, from a minute to 24 hours, for today in your time zone or `--on DATE`, at most a year back and a day past today in UTC; `--note TEXT` adds one line. It prints the entry's id. `hours --undo ENTRY` undoes one of your entries (an admin may undo anyone's). Bare `hours` lists entries, newest day first: `--issue ID`, `--by PRINCIPAL`, 50 or `-n N` (at most 500). `aries log`, its name before 1.0, does the same, and is kept through 1.x |
+
+### How list nests issues
+
+`aries list` puts each child under its parent, indented two spaces a
+level, and keeps the oldest-first order within each level. A type other
+than `task` is marked before the title, so epics and gates stand out.
+A child whose parent is not in the list, because a filter left it out,
+it is closed, or it falls on another page, is not nested and names its
+parent after its title:
+
+```text
+$ aries list
+ar-a1b2c3d4      P2  open         [epic] Show the live board
+  ar-e5f6g7h8    P2  open         [gate] Approve ar-a1b2c3d4
+  ar-j9k0m1n2    P2  in_progress  [feature] Draw the frame
+    ar-p3q4r5s6  P2  open         One row per issue
+ar-t7u8v9w0      P1  open         [bug] The lease ends early
+$ aries list -t task
+ar-p3q4r5s6  P2  open  One row per issue (parent ar-j9k0m1n2)
+```
+
+A script that reads the text takes `--flat`, which prints the rows as
+`list` printed them before: one per issue, oldest first, with no
+indent, type or parent. `--json` is better still, and gives each
+issue's `type`, and its `parent` when it has one. The MCP `list` tool
+gives the same two fields on each issue, not a tree.
 
 ### Locks
 

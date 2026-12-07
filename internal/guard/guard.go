@@ -195,6 +195,9 @@ func (ch *checker) assign(a Assign) bool {
 	if ghRepoVar(a.Name) {
 		ch.ghEnv = true
 	}
+	if ch.identity(a.Name) {
+		return false
+	}
 	e, listed := ch.p.Env[a.Name]
 	switch {
 	case !listed:
@@ -289,13 +292,26 @@ func ghRepoVar(name string) bool {
 	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")
 }
 
+// identity denies setting a variable that would override the git
+// identity (identityVar), built in whatever the policy says, and
+// reports whether it did.
+func (ch *checker) identity(name string) bool {
+	if !identityVar(strings.TrimSuffix(name, "+")) {
+		return false
+	}
+	ch.deny(denial(ch.p, identityRule, "setting `"+strings.TrimSuffix(name, "+")+"`", false))
+	return true
+}
+
 // loops notes a for loop over a name that could change gh api's
-// repository.
+// repository, and denies one over a name that would override the git
+// identity.
 func (ch *checker) loops(names []string) {
 	for _, n := range names {
 		if ghRepoVar(n) {
 			ch.ghEnv = true
 		}
+		ch.identity(n)
 	}
 }
 
@@ -463,11 +479,17 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	case "cd", "pushd", "popd":
 		defer func() { ch.dirChanged = true }()
 	case "export", "declare", "typeset", "readonly", "local", "read", "printf", "mapfile", "readarray", "getopts", "let":
-		for _, a := range args {
+		builtin := name
+		for i, a := range args {
 			// printf -vNAME and read's -a NAME name the variable too.
 			name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a"), "=")
 			if !a.Known || ghRepoVar(name) {
 				ch.ghEnv = true
+			}
+			// printf sets only the variable -v names; its other
+			// arguments are text.
+			if builtin != "printf" || strings.HasPrefix(a.Text, "-v") || i > 0 && args[i-1].Text == "-v" {
+				ch.identity(name)
 			}
 		}
 	case "tee":
@@ -649,8 +671,10 @@ func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall)
 					m = flagsMatch(r, rest, tail)
 				case len(r.Refs) > 0:
 					m = refsMatch(r, rest, tail)
-				case len(r.Config) > 0:
+				case len(r.Config) > 0 && len(r.Words) == 1:
 					m = ch.configMatch(r, args)
+				case len(r.Config) > 0:
+					m = configWriteMatch(r, rest, tail)
 				}
 			}
 			if m != noMatch {
@@ -670,19 +694,74 @@ func ruleSubject(r Rule) string {
 		s += " with " + strings.Join(r.Flags, ", ")
 	case len(r.Refs) > 0:
 		s += " to " + strings.Join(r.Refs, ", ")
+	case len(r.Config) > 0 && len(r.Words) > 1:
+		s += " of " + strings.Join(r.Config, ", ")
 	case len(r.Config) > 0:
 		s += " with -c " + strings.Join(r.Config, ", ")
 	}
 	return s
 }
 
-// flagsMatch reports whether rest holds one of the rule's flags: exactly,
-// as --flag=value, or a short flag among others (-fu holds -f). For git
-// push, a +refspec is --force.
+// flagValues are, per rule's words, the options whose value flagsMatch
+// skips, so that a message is not read as a flag, nor an unknown one
+// (git commit -m "$(cat <<'EOF' …)") as one that could be.
+var flagValues = map[string][]string{
+	"git commit": {"-m", "--message", "-F", "--file", "-c", "-C", "--reuse-message", "--reedit-message",
+		"--fixup", "--squash", "--date", "--cleanup", "-t", "--template", "--trailer", "--pathspec-from-file"},
+}
+
+// abbreviates reports whether name, a long option as written (before any
+// =), is opt or an abbreviation of it as git's option parser and
+// getopt_long take one: a prefix of at least one letter after the
+// dashes. An ambiguous one, which the program refuses, matches each.
+func abbreviates(name, opt string) bool {
+	return name == opt || len(name) > 2 && strings.HasPrefix(name, "--") && strings.HasPrefix(opt, name)
+}
+
+// option reads one argument, t, against a rule's flags and the options
+// that take a value apart from it. hit says t holds one of flags:
+// exactly, as --flag=value, by an abbreviation (--auth, --no-ver,
+// --mirr), or as a short flag in a cluster before the first letter
+// that takes a value (-nm MSG holds -n; in -mn, n is -m's value). next
+// says the word after t is a value: t is one of values, abbreviated or
+// not, or a cluster whose last letter is the first that takes one.
+func option(flags, values []string, t string) (hit, next bool) {
+	if slices.Contains(flags, t) {
+		return true, false
+	}
+	if strings.HasPrefix(t, "--") {
+		name, _, eq := strings.Cut(t, "=")
+		for _, f := range flags {
+			if strings.HasPrefix(f, "--") && abbreviates(name, f) {
+				return true, false
+			}
+		}
+		return false, !eq && slices.ContainsFunc(values, func(v string) bool { return strings.HasPrefix(v, "--") && abbreviates(name, v) })
+	}
+	if len(t) < 2 || t[0] != '-' {
+		return false, false
+	}
+	for j := 1; j < len(t); j++ {
+		c := "-" + t[j:j+1]
+		if slices.Contains(flags, c) {
+			return true, false
+		}
+		if slices.Contains(values, c) {
+			return false, j == len(t)-1
+		}
+	}
+	return false, false
+}
+
+// flagsMatch reports whether rest holds one of the rule's flags, as
+// option reads them, skipping the values of the options that take one
+// (flagValues). For git push, a +refspec is --force.
 func flagsMatch(r Rule, rest []Word, tail bool) match {
-	push := strings.Join(r.Words, " ") == "git push" && slices.Contains(r.Flags, "--force")
+	words := strings.Join(r.Words, " ")
+	push := words == "git push" && slices.Contains(r.Flags, "--force")
 	m := noMatch
-	for _, a := range rest {
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
 		if !a.Known {
 			m = unsure
 			continue
@@ -691,13 +770,14 @@ func flagsMatch(r Rule, rest []Word, tail bool) match {
 		if push && strings.HasPrefix(t, "+") {
 			return matched
 		}
-		for _, f := range r.Flags {
-			switch {
-			case t == f,
-				strings.HasPrefix(f, "--") && strings.HasPrefix(t, f+"="),
-				len(f) == 2 && f[0] == '-' && f[1] != '-' && len(t) > 2 && t[0] == '-' && t[1] != '-' && strings.IndexByte(t[1:], f[1]) >= 0:
-				return matched
-			}
+		hit, next := option(r.Flags, flagValues[words], t)
+		if hit {
+			return matched
+		}
+		// A value the shell could split is not one word: its fields
+		// could hold a flag, so it is read as any other argument.
+		if next && i+1 < len(rest) && !rest[i+1].Split {
+			i++
 		}
 	}
 	if tail {
@@ -795,13 +875,203 @@ func (ch *checker) configMatch(r Rule, args []Word) match {
 		default:
 			continue
 		}
-		for _, pat := range r.Config {
-			if ok, _ := path.Match(strings.ToLower(pat), key); ok {
-				return matched
-			}
+		if configKey(r.Config, key) {
+			return matched
 		}
 	}
 	return noMatch
+}
+
+// configKey reports whether a git config key, in lower case, matches
+// one of the patterns, compared without case: as path.Match does, or,
+// for a pattern ending in * with no other wildcard, by its prefix, so
+// that `include*` holds includeIf.gitdir:/x/.path, whose / path.Match's
+// * does not cross.
+func configKey(patterns []string, key string) bool {
+	for _, pat := range patterns {
+		pat = strings.ToLower(pat)
+		if ok, _ := path.Match(pat, key); ok {
+			return true
+		}
+		if pre, star := strings.CutSuffix(pat, "*"); star && !strings.ContainsAny(pre, `*?[\`) && strings.HasPrefix(key, pre) {
+			return true
+		}
+	}
+	return false
+}
+
+// git config's options, by what they make of the command: those that
+// read, those that write, those that edit a file whole, those that take
+// a value apart from it, and the rest, which change none of that (a
+// scope, a type, the output's form). Its verbs (git 2.46) come first.
+var (
+	configReads  = []string{"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "-l", "--list"}
+	configWrites = []string{"--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section"}
+	configEdits  = []string{"-e", "--edit"}
+	configValues = []string{"-f", "--file", "--blob", "--default", "--comment", "--type", "--value", "--url"}
+	configFlags  = []string{"--global", "--system", "--local", "--worktree", "--bool", "--int", "--bool-or-int",
+		"--bool-or-str", "--path", "--expiry-date", "--no-type", "-z", "--null", "--name-only", "--show-names",
+		"--show-origin", "--show-scope", "--includes", "--no-includes", "--fixed-value", "--all", "--regexp", "--append"}
+	configVerbs = map[string]string{"get": "read", "list": "read", "set": "write", "unset": "write", "rename-section": "section", "remove-section": "section", "edit": "edit"}
+)
+
+// configOption is what a long option of git config, written out or
+// abbreviated as git takes it, does: "edit", "write", "section" (a
+// write of a section), "read", "value" (one that takes a value apart
+// from it), "flag", or "" for one it does not know. An option written
+// out is what it is; an abbreviation of several is taken as the one that
+// writes the most, though git refuses it as ambiguous.
+func configOption(t string) string {
+	name, _, eq := strings.Cut(t, "=")
+	kind := func(abbrev func(string) bool) string {
+		switch {
+		case slices.ContainsFunc(configEdits, abbrev):
+			return "edit"
+		case slices.ContainsFunc([]string{"--rename-section", "--remove-section"}, abbrev):
+			return "section"
+		case slices.ContainsFunc(configWrites, abbrev):
+			return "write"
+		case slices.ContainsFunc(configReads, abbrev):
+			return "read"
+		case slices.ContainsFunc(configValues, abbrev):
+			if eq {
+				return "flag" // its value is attached
+			}
+			return "value"
+		case slices.ContainsFunc(configFlags, abbrev):
+			return "flag"
+		}
+		return ""
+	}
+	if k := kind(func(o string) bool { return o == name }); k != "" {
+		return k
+	}
+	if k := kind(func(o string) bool { return abbreviates(name, o) }); k != "" {
+		return k
+	}
+	// --no-X, of an X that changes nothing (--no-show-names).
+	if x, ok := strings.CutPrefix(name, "--no-"); ok && x != "" && configOption("--"+x) == "flag" {
+		return "flag"
+	}
+	return ""
+}
+
+// configShort reads a cluster of git config's short options (-ze, -zl,
+// -zf FILE): e edits, l reads, and f or t takes a value, the rest of
+// the cluster or, as its last letter, the next word. It returns what
+// configOption would, the most writing first, and next when the next
+// word is a value.
+func configShort(t string) (kind string, next bool) {
+	for j := 1; j < len(t); j++ {
+		switch t[j] {
+		case 'e':
+			return "edit", false
+		case 'l':
+			kind = "read"
+		case 'f', 't':
+			return kind, j == len(t)-1
+		}
+	}
+	return kind, false
+}
+
+// configWriteMatch reports whether git config's arguments, rest, write a
+// key the rule names: a set, an unset, an add, or a section renamed or
+// removed (to or from the section of a key the rule names), in any scope
+// or file. Reads (one key alone, --get, --list, the verbs get and list)
+// do not match. Editing a file whole (--edit) matches, since what the
+// editor writes is not known. An unknown word, or arguments xargs adds
+// (tail), where a key or a write could be, is unsure.
+func configWriteMatch(r Rule, rest []Word, tail bool) match {
+	var keys []Word
+	read, write, section, unknown := false, false, false, tail
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		if !a.Known {
+			unknown = true
+			keys = append(keys, a)
+			continue
+		}
+		t := a.Text
+		if verb, ok := configVerbs[t]; ok && len(keys) == 0 && !read && !write {
+			switch verb {
+			case "read":
+				read = true
+			case "edit":
+				return matched
+			case "section":
+				write, section = true, true
+			default:
+				write = true
+			}
+			continue
+		}
+		if t == "--" {
+			keys = append(keys, rest[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(t, "-") || t == "-" {
+			keys = append(keys, a)
+			continue
+		}
+		kind := configOption(t)
+		if !strings.HasPrefix(t, "--") {
+			var next bool
+			kind, next = configShort(t)
+			if next {
+				kind = "value"
+			} else if kind == "" {
+				kind = "flag"
+			}
+		}
+		switch kind {
+		case "edit":
+			return matched
+		case "section":
+			write, section = true, true
+		case "write":
+			write = true
+		case "read":
+			read = true
+		case "value":
+			i++
+		case "flag":
+		default:
+			// An option it does not know could write; a short one is
+			// taken to change nothing, as before.
+			if strings.HasPrefix(t, "--") {
+				unknown = true
+			}
+		}
+	}
+	if !write && (read || len(keys) < 2 && !unknown) {
+		return noMatch
+	}
+	for _, k := range keys {
+		if !k.Known {
+			unknown = true
+			continue
+		}
+		key := strings.ToLower(k.Text)
+		if configKey(r.Config, key) || section && configSection(r.Config, key) {
+			return matched
+		}
+	}
+	if unknown {
+		return unsure
+	}
+	return noMatch
+}
+
+// configSection reports whether a section's name holds keys a pattern
+// names: user for user.*, commit for commit.gpgsign.
+func configSection(patterns []string, section string) bool {
+	for _, pat := range patterns {
+		if s, _, _ := strings.Cut(strings.ToLower(pat), "."); s == section {
+			return true
+		}
+	}
+	return configKey(patterns, section+".x")
 }
 
 // allowRules reports whether an allow rule's words match the command.
