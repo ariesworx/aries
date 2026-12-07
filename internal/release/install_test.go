@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/exectest"
 	"github.com/ariesworx/aries/internal/release"
 	"github.com/ariesworx/aries/internal/release/releasetest"
 )
@@ -145,7 +146,7 @@ func installCopy(t *testing.T, pubPEM, githubBase string) string {
 // script writes an executable shell script into dir.
 func script(t *testing.T, dir, name, body string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil { //nolint:gosec // an executable fixture
+	if err := exectest.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
