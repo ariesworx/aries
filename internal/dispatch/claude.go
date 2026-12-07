@@ -27,15 +27,15 @@ const KillGrace = 40 * time.Second
 //
 //	aries -C WORKTREE lock run dispatch/runs/PRINCIPAL --capacity N --for 10m --grace 40s -- \
 //	  claude -p --session-id SESSION --model MODEL --output-format json \
-//	  --permission-mode dontAsk --settings HOOK --allowedTools … --disallowedTools …
+//	  --permission-mode dontAsk --settings SETTINGS --allowedTools … --disallowedTools …
 //
 // without --wait, so a full lock is refused and the run never starts.
 // The brief is the run's stdin; its output goes to the run's log file.
 // Each run is a process group of its own, which outlives the dispatcher.
 // The tool lists are the run's own, rendered from its snapshot of the
-// policy (Spec.Allowed, Spec.Denied), and HOOK adds `aries guard --hook`
-// as a PreToolUse hook that blocks the call when the guard fails
-// (docs/design/guard.md §6, §8).
+// policy (Spec.Allowed, Spec.Denied), and SETTINGS pins pinnedEnv empty
+// and adds `aries guard --hook` as a PreToolUse hook that blocks the call
+// when the guard fails (docs/design/guard.md §6, §8).
 type Claude struct {
 	// Aries is the aries binary, which takes the lock and is the guard;
 	// Claude is the harness's binary ("claude" on PATH when empty).
@@ -51,9 +51,46 @@ const (
 	GuardTimeout = 5
 )
 
-// guardSettings is the --settings of a run: the guard as a PreToolUse
-// hook, run by the aries binary at aries, which fails closed.
-func guardSettings(aries string) string {
+// pinnedEnv is each variable that chooses a run's provider, endpoint,
+// credentials other than the dispatcher's key, request headers or model:
+// a run's --settings pins each of them empty (ar-6ybdukuk). runEnv keeps
+// them out of the run's environment, but Claude Code also takes env from
+// its settings files, user (in CLAUDE_CONFIG_DIR), project and local,
+// and those replace the environment's values; --settings outranks all
+// three, and under an empty value Claude Code takes its default. Claude
+// Code 2.1.337 was checked against loopback stand-ins: each file's
+// ANTHROPIC_BASE_URL and ANTHROPIC_DEFAULT_OPUS_MODEL moved a run with
+// --model opus, and with these pins the run went to the default endpoint
+// with the built-in model ID. The list is the variables of that kind the
+// 2.1.337 binary reads. ANTHROPIC_API_KEY is not among them: the key
+// reaches a run in its environment alone, never its argv (rule 2).
+var pinnedEnv = []string{
+	// The provider.
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_GATEWAY",
+	// The endpoint.
+	"ANTHROPIC_BASE_URL", "ANTHROPIC_API_HOST", "ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_BEDROCK_BASE_URL",
+	"ANTHROPIC_BEDROCK_MANTLE_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL",
+	"ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_AWS_BASE_URL", "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+	// Credentials other than the dispatcher's key, and what selects them.
+	"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR",
+	"ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_FEDERATION_RULE_ID",
+	"ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_SERVICE_ACCOUNT_ID", "ANTHROPIC_SCOPE",
+	"ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN", "ANTHROPIC_AWS_API_KEY",
+	"ANTHROPIC_AWS_WORKSPACE_ID", "ANTHROPIC_GOOGLE_CLOUD_PROJECT", "ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID",
+	"ANTHROPIC_VERTEX_PROJECT_ID",
+	// Headers sent with every request.
+	"ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BETAS",
+	// The model, and what an alias such as --model opus resolves to.
+	"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+	"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+	"ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION", "CLAUDE_CODE_SUBAGENT_MODEL",
+}
+
+// runSettings is the --settings of a run: pinnedEnv, each empty, and the
+// guard as a PreToolUse hook, run by the aries binary at aries, which
+// fails closed.
+func runSettings(aries string) string {
 	type hook struct {
 		Type      string `json:"type"`
 		Command   string `json:"command"`
@@ -64,7 +101,11 @@ func guardSettings(aries string) string {
 		Matcher string `json:"matcher"`
 		Hooks   []hook `json:"hooks"`
 	}
-	b, _ := json.Marshal(map[string]any{"hooks": map[string][]group{"PreToolUse": {{Matcher: GuardMatcher,
+	env := make(map[string]string, len(pinnedEnv))
+	for _, k := range pinnedEnv {
+		env[k] = ""
+	}
+	b, _ := json.Marshal(map[string]any{"env": env, "hooks": map[string][]group{"PreToolUse": {{Matcher: GuardMatcher,
 		Hooks: []hook{{Type: "command", Command: shellQuote(aries) + " guard --hook", Timeout: GuardTimeout, OnFailure: "block"}}}}}})
 	return string(b) // plain strings: cannot fail
 }
@@ -99,7 +140,7 @@ func (c *Claude) Argv(sp Spec) []string {
 	if c.MaxBudgetUSD != "" {
 		argv = append(argv, "--max-budget-usd", c.MaxBudgetUSD)
 	}
-	argv = append(argv, "--settings", guardSettings(c.Aries))
+	argv = append(argv, "--settings", runSettings(c.Aries))
 	argv = append(append(argv, "--allowedTools"), sp.Allowed...)
 	return append(append(argv, "--disallowedTools"), sp.Denied...)
 }

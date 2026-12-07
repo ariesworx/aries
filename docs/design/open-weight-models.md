@@ -209,7 +209,9 @@ model variables, and set them only from a route.
 environment: `runEnv` now drops every inherited `ANTHROPIC_*` variable
 (see [dispatcher.md](dispatcher.md)'s As built note, "the run's
 environment drops the provider's variables"). A settings file's `env`
-block can still set `ANTHROPIC_BASE_URL` (ar-6ybdukuk).
+block no longer can either: the run's `--settings` pins those variables
+empty (ar-6ybdukuk; dispatcher.md, "a run's settings pin the provider's
+variables").
 
 ## 4. Credentials and accounts
 
@@ -374,7 +376,7 @@ Filed as issues, each citing this note:
 
 | Slice | Issue | Delivers | Needs |
 |---|---|---|---|
-| Inherited endpoint | ar-ffdzw3as | `runEnv` drops `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` and the `ANTHROPIC_DEFAULT_*` variables; a test | — (done 7 December 2026 for the shell's environment, §3.2) |
+| Inherited endpoint | ar-ffdzw3as | `runEnv` drops `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` and the `ANTHROPIC_DEFAULT_*` variables; a test | — (done 7 December 2026 for the shell's environment, and for settings files by ar-6ybdukuk, §3.2) |
 | Routes | ar-yxlvp53v | `.aries/models.yaml` and the machine's `models.yaml`; labels to routes with fallback at start; named credentials (`aries dispatch key NAME`); `endpoint=` in the `brief:` record; `data:local`; docs/agents.md's dispatcher section and the price guidance | This note merged |
 | Trial | ar-2kx7c65e | One local model under Claude Code on three to five low-risk issues against the local dev server, read by outcome and cost beside Claude's; a comment with the result. The maintainer installs the serving software | Routes |
 
