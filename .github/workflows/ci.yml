@@ -141,9 +141,15 @@ jobs:
       - name: AppArmor profile syntax
         run: /usr/sbin/apparmor_parser -Q -K -I deploy/apparmor deploy/apparmor/ariesd deploy/apparmor/ariesd-default deploy/apparmor/ariesd-stdio
 
+  # The tests run in two jobs side by side, go-test and e2e-https, and
+  # test, the check the merge queue requires, waits for both and fails
+  # unless both succeeded (docs/design/ci-analysis.md, §12.5, proposal 7).
+  # The commands are the gate's, as AGENTS.md lists them; only the job each
+  # runs in is this file's. A test in scripts/ holds test to that.
+  #
   # The store tests run against a real Postgres, from the PostgreSQL
   # project's apt repository, whose key is checked.
-  test:
+  go-test:
     runs-on: ubuntu-24.04
     # A hang ends here, not at GitHub's six hours. The slowest of 78 test
     # jobs read took 515 s, and 302 s since the tests drop their databases
@@ -217,14 +223,6 @@ jobs:
           TMPDIR: ${{ steps.tmp.outputs.dir }}
           GOTMPDIR: /tmp
         run: scripts/leftovers.sh go test -race -shuffle=on -coverprofile=coverage.out ./...
-      - name: end-to-end over HTTPS
-        # The end-to-end suite again, its users on HTTPS where the run
-        # above has them on SSH: the same tests on both transports
-        # (docs/design/transport.md, §15, T1's gate).
-        env:
-          TMPDIR: ${{ steps.tmp.outputs.dir }}
-          GOTMPDIR: /tmp
-        run: ARIES_E2E_TRANSPORT=https scripts/leftovers.sh go test -race -shuffle=on ./internal/e2e/
       - name: temporary directory after the tests
         # What the tests left there, and the machine's memory, whether
         # they passed or not.
@@ -281,3 +279,84 @@ jobs:
         with:
           path: ~/.cache/go-build
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+  # The end-to-end suite again, its users on HTTPS where go-test has them
+  # on SSH: the same tests on both transports (docs/design/transport.md,
+  # §15, T1's gate), in a job of its own so that it runs beside go-test
+  # rather than after it. It reads go-test's caches, and saves none.
+  e2e-https:
+    runs-on: ubuntu-24.04
+    # A hang ends here. The step took 69 s at the median and 84 s at the
+    # 90th percentile in the 30 days to 7 Dec 2026 (ci-analysis.md, §12.2),
+    # and go test's own ten minutes for the package fit inside.
+    timeout-minutes: 20
+    env:
+      ARIES_REQUIRE_POSTGRES: "1"
+      TESTS_TMPFS: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Go at go.mod's toolchain line
+        uses: ./.github/actions/go-toolchain
+      - name: restore the module cache
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/tools/pin/go.sum') }}
+      - name: restore the build cache
+        # go-test's, which holds the race detector's objects.
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-build-test-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/tools/pin/go.sum') }}
+      - name: Install Postgres
+        uses: ./.github/actions/postgres
+        with:
+          major: ${{ env.POSTGRES_MAJOR }}
+          key-fingerprint: ${{ env.PGDG_KEY_FINGERPRINT }}
+      - name: temporary directory for the tests
+        id: tmp
+        uses: ./.github/actions/tests-tmpdir
+        with:
+          tmpfs: ${{ env.TESTS_TMPFS }}
+      - name: end-to-end over HTTPS
+        # As go-test's go test step: the files on memory, the binaries on
+        # disk, and scripts/leftovers.sh around it.
+        env:
+          TMPDIR: ${{ steps.tmp.outputs.dir }}
+          GOTMPDIR: /tmp
+        run: ARIES_E2E_TRANSPORT=https scripts/leftovers.sh go test -race -shuffle=on ./internal/e2e/
+      - name: temporary directory after the tests
+        if: ${{ !cancelled() && steps.tmp.outputs.dir != '' }}
+        env:
+          DIR: ${{ steps.tmp.outputs.dir }}
+        run: |
+          df -h "$DIR"
+          free -m
+  # The check the merge queue requires: every job of the tests, each of
+  # which succeeded. It runs whatever happened to them (always()), so that
+  # one that failed, was canceled or was skipped fails it, where a skipped
+  # required job would pass. scripts/ci_test.go holds it to that, and runs
+  # its step on such results.
+  test:
+    needs: [go-test, e2e-https]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: every job of the tests succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          if ! printf '%s' "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' >/dev/null; then
+            echo "::error::a job of the tests did not succeed: $(printf '%s' "$NEEDS" | jq -c 'map_values(.result)')"
+            exit 1
+          fi

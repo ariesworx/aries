@@ -132,21 +132,32 @@ func TestReleaseSigningIsApproved(t *testing.T) {
 }
 
 // TestCIRequiresPostgres pins that CI runs the Postgres-backed tests rather than
-// skipping them, in random order.
+// skipping them, in random order, in each job of the tests.
 func TestCIRequiresPostgres(t *testing.T) {
 	t.Parallel()
-	test := readWorkflow(t, "ci.yml").Jobs["test"]
-	if got := test.Env["ARIES_REQUIRE_POSTGRES"]; got != "1" {
-		t.Errorf("ci.yml test job ARIES_REQUIRE_POSTGRES = %q, want 1", got)
-	}
-	var shuffled bool
-	for _, s := range test.Steps {
-		if strings.Contains(s.Run, "go test") && strings.Contains(s.Run, "./...") {
-			shuffled = strings.Contains(s.Run, "-shuffle=on")
+	ci := readWorkflow(t, "ci.yml")
+	for _, name := range []string{"go-test", "e2e-https"} {
+		job, ok := ci.Jobs[name]
+		if !ok {
+			t.Fatalf("ci.yml has no %s job", name)
 		}
-	}
-	if !shuffled {
-		t.Error("ci.yml runs go test ./... without -shuffle=on")
+		if got := job.Env["ARIES_REQUIRE_POSTGRES"]; got != "1" {
+			t.Errorf("ci.yml %s job ARIES_REQUIRE_POSTGRES = %q, want 1", name, got)
+		}
+		runs := 0
+		for _, s := range job.Steps {
+			// A run of tests; go test -c, which only builds, runs none.
+			if !strings.Contains(s.Run, "go test") || strings.Contains(s.Run, "go test -race -c") {
+				continue
+			}
+			runs++
+			if !strings.Contains(s.Run, "-shuffle=on") {
+				t.Errorf("ci.yml's %s job runs go test without -shuffle=on: %s", name, s.Run)
+			}
+		}
+		if runs == 0 {
+			t.Errorf("ci.yml's %s job runs no go test", name)
+		}
 	}
 }
 
