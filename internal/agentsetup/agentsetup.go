@@ -386,7 +386,7 @@ func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 	case KindHook:
 		return removeHooks(t.agent.hooks, content, e, t.agent.Name)
 	case KindEnv:
-		return removeAgentEnv(content)
+		return removeAgentEnv(content, t.agent.Name)
 	}
 	return t.agent.remove(content, e)
 }

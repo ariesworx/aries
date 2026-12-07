@@ -23,12 +23,17 @@ var SessionEnv = []string{"ARIES_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SES
 	"CODEX_THREAD_ID", "COPILOT_AGENT_SESSION_ID", "OPENCODE_SESSION_ID", "AGENT_SESSION_ID"}
 
 // SessionFromEnv returns the first non-empty variable of SessionEnv, or ""
-// to let the server assign a session id.
+// to let the server assign a session id. A harness's variable whose value
+// is CLISession or proto.CISession is passed over: only ARIES_SESSION, set
+// by hand, names a person's or a CI job's session, and a variable as
+// generic as AGENT_SESSION_ID may be some other tool's.
 func SessionFromEnv(getenv func(string) string) string {
-	for _, k := range SessionEnv {
-		if v := getenv(k); v != "" {
-			return v
+	for i, k := range SessionEnv {
+		v := getenv(k)
+		if v == "" || i > 0 && (v == CLISession || v == proto.CISession) {
+			continue
 		}
+		return v
 	}
 	return ""
 }

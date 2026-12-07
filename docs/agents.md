@@ -871,15 +871,19 @@ refuses the principal the project as `forbidden`.
 ## Sessions
 
 The server knows the principal from the SSH key. The session id comes
-from the agent's environment:
+from the agent's environment. `aries mcp` takes:
 
-| Agent | Session id |
+| Agent | Session id of `aries mcp` |
 |---|---|
 | Claude Code | `CLAUDE_CODE_SESSION_ID`, which it sets |
-| Codex, Gemini CLI, Cursor, VS Code, Junie, AI Assistant | none set; `aries mcp` picks one per process (`m-…`) |
+| Codex, Gemini CLI, Cursor, VS Code, Junie, AI Assistant | none set that `aries mcp` sees; it picks one per process (`m-…`) |
 | Claude Desktop | none set; each app launch is one `aries mcp` process, so one session (`m-…`) |
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
+
+`aries` run by the agent's shell commands takes another session in
+several of those harnesses, Codex's `CODEX_THREAD_ID` among them; the
+list below says which.
 
 The session `cli` is a person's own terminal, and the server takes a
 person's acts, `aries start --force` and `aries gate pass`, `waive` and
@@ -891,7 +895,9 @@ never be `cli`. It takes, in order:
    commands: Claude Code's `CLAUDE_CODE_SESSION_ID`, Codex's
    `CODEX_THREAD_ID` (not `CODEX_SESSION_ID`, which a thread's subagents
    share), GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`, OpenCode's
-   `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`.
+   `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`. One whose value
+   is `cli` or `ci` is passed over: only `ARIES_SESSION` names a person's
+   or a CI job's session.
 3. Where the harness sets none but marks its commands, the session
    `agent-HARNESS`, never `cli`: `ARIES_AGENT` (`agent-` and its
    value), Gemini CLI's `GEMINI_CLI` (`agent-gemini`), Cursor's

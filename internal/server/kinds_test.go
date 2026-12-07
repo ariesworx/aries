@@ -21,15 +21,7 @@ func TestKindsOnOneProject(t *testing.T) {
 	at := func(name, session string) store.Actor {
 		return store.Actor{Principal: name, Session: session, Machine: "m"}
 	}
-	connect := func(a store.Actor) *conn {
-		t.Helper()
-		w, c := handshakeAs(t, s, a)
-		if w.Err != nil {
-			t.Fatalf("%s's handshake: %v", a.Principal, w.Err)
-		}
-		return c
-	}
-	aliceCLI := connect(at("alice", proto.CLISession))
+	aliceCLI := connectT(t, s, at("alice", proto.CLISession))
 	blocker := mustAsk[proto.WriteResult](aliceCLI, proto.OpCreate, proto.CreateArgs{Title: "blocker"})
 	gated := mustAsk[proto.WriteResult](aliceCLI, proto.OpCreate, proto.CreateArgs{Title: "gated"})
 	g := mustAsk[proto.Gate](aliceCLI, proto.OpGateAdd, proto.GateAddArgs{Blocks: gated.ID, Approvers: []string{"alice", "bot", "carol"}})
@@ -42,55 +34,71 @@ func TestKindsOnOneProject(t *testing.T) {
 		mustAsk[proto.Empty](aliceCLI, proto.OpDepAdd, proto.DepArgs{From: w.ID, To: blocker.ID})
 		return w.ID
 	}
+	// Each case runs in turn, on connections of its own: the issues and
+	// gates are the server's, made above and here, on the test's goroutine.
 	for _, tc := range []struct {
 		name, principal, msg, fix string
+		id                        string
 	}{
-		{"an agent", "bot", "bot is an agent", ""},
-		{"a principal kinds: does not name", "carol", "carol is of no kind on this server", "under kinds: in ariesd's config"},
+		{"an agent", "bot", "bot is an agent", "", held()},
+		{"a principal kinds: does not name", "carol", "carol is of no kind on this server", "under kinds: in ariesd's config", held()},
 	} {
-		c := connect(at(tc.principal, proto.CLISession))
-		id := held()
-		_, perr := ask[proto.StartResult](c, proto.OpStart, proto.StartArgs{ID: id, Force: true})
-		if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
-			t.Errorf("%s: start --force from the session cli = %+v, want forbidden: %q, fix %q", tc.name, perr, tc.msg, tc.fix)
-		}
-		_, perr = ask[proto.Gate](c, proto.OpGatePass, proto.GateArgs{ID: g.ID})
-		if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg[len(tc.principal)+1:]) || !strings.Contains(perr.Fix, tc.fix) {
-			t.Errorf("%s: gate pass from the session cli = %+v, want forbidden: %q, fix %q", tc.name, perr, tc.msg, tc.fix)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			c := connectT(t, s, at(tc.principal, proto.CLISession))
+			_, perr := ask[proto.StartResult](c, proto.OpStart, proto.StartArgs{ID: tc.id, Force: true})
+			if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
+				t.Errorf("start --force from the session cli = %+v, want forbidden: %q, fix %q", perr, tc.msg, tc.fix)
+			}
+			_, perr = ask[proto.Gate](c, proto.OpGatePass, proto.GateArgs{ID: g.ID})
+			if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg[len(tc.principal)+1:]) || !strings.Contains(perr.Fix, tc.fix) {
+				t.Errorf("gate pass from the session cli = %+v, want forbidden: %q, fix %q", perr, tc.msg, tc.fix)
+			}
+		})
 	}
 
-	// A principal of no kind does not report a ci gate from a CI job's
-	// session; a service does.
-	_, perr := ask[proto.Gate](connect(at("carol", proto.CISession)), proto.OpGatePass, proto.GateArgs{Check: "build", Subject: impl.ID})
-	if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, "carol is of no kind on this server") ||
-		!strings.Contains(perr.Fix, "service for a CI job's principal") {
-		t.Errorf("a ci report by a principal of no kind = %+v, want forbidden naming kinds:", perr)
-	}
-	if got := mustAsk[proto.Gate](connect(at("ci-example", proto.CISession)), proto.OpGatePass, proto.GateArgs{Check: "build", Subject: impl.ID}); got.ID != ci.ID {
-		t.Errorf("the service's report passed %s, want %s", got.ID, ci.ID)
-	}
+	t.Run("a ci report by a principal of no kind, and by a service", func(t *testing.T) {
+		_, perr := ask[proto.Gate](connectT(t, s, at("carol", proto.CISession)), proto.OpGatePass, proto.GateArgs{Check: "build", Subject: impl.ID})
+		if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, "carol is of no kind on this server") ||
+			!strings.Contains(perr.Fix, "service for a CI job's principal") {
+			t.Errorf("a ci report by a principal of no kind = %+v, want forbidden naming kinds:", perr)
+		}
+		got, perr := ask[proto.Gate](connectT(t, s, at("ci-example", proto.CISession)), proto.OpGatePass, proto.GateArgs{Check: "build", Subject: impl.ID})
+		if perr != nil || got.ID != ci.ID {
+			t.Errorf("the service's report = %+v, %v; want %s passed", got, perr, ci.ID)
+		}
+	})
 
-	// The person, from another session, is refused; from the session
-	// cli, may do both.
 	id := held()
-	if _, perr := ask[proto.StartResult](connect(at("alice", "agent-gemini")), proto.OpStart, proto.StartArgs{ID: id, Force: true}); perr == nil ||
-		!strings.Contains(perr.Message, `the session "agent-gemini"`) {
-		t.Errorf("alice's start --force from an agent's session = %+v, want refused", perr)
-	}
-	if got := mustAsk[proto.StartResult](aliceCLI, proto.OpStart, proto.StartArgs{ID: id, Force: true}); got.Issue.Assignee != "alice" {
-		t.Errorf("alice's start --force = %+v", got.Issue)
-	}
-	mustAsk[proto.Gate](aliceCLI, proto.OpGatePass, proto.GateArgs{ID: g.ID})
+	t.Run("a person, from an agent's session and from cli", func(t *testing.T) {
+		if _, perr := ask[proto.StartResult](connectT(t, s, at("alice", "agent-gemini")), proto.OpStart, proto.StartArgs{ID: id, Force: true}); perr == nil ||
+			!strings.Contains(perr.Message, `the session "agent-gemini"`) {
+			t.Errorf("alice's start --force from an agent's session = %+v, want refused", perr)
+		}
+		c := connectT(t, s, at("alice", proto.CLISession))
+		if got, perr := ask[proto.StartResult](c, proto.OpStart, proto.StartArgs{ID: id, Force: true}); perr != nil || got.Issue.Assignee != "alice" {
+			t.Errorf("alice's start --force = %+v, %v", got.Issue, perr)
+		}
+		if _, perr := ask[proto.Gate](c, proto.OpGatePass, proto.GateArgs{ID: g.ID}); perr != nil {
+			t.Errorf("alice's gate pass = %v", perr)
+		}
+	})
 
-	// Without kinds: a principal is a person, as before.
-	plain := newServer(t)
-	w, c := handshakeAs(t, plain, at("carol", proto.CLISession))
+	t.Run("without kinds a principal is a person, as before", func(t *testing.T) {
+		plain := newServer(t)
+		c := connectT(t, plain, at("carol", proto.CLISession))
+		b := mustAsk[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{Title: "blocker"})
+		h := mustAsk[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{Title: "held"})
+		mustAsk[proto.Empty](c, proto.OpDepAdd, proto.DepArgs{From: h.ID, To: b.ID})
+		mustAsk[proto.StartResult](c, proto.OpStart, proto.StartArgs{ID: h.ID, Force: true})
+	})
+}
+
+// connectT connects a to s for test t, failing it on a refusal.
+func connectT(t *testing.T, s *Server, a store.Actor) *conn {
+	t.Helper()
+	w, c := handshakeAs(t, s, a)
 	if w.Err != nil {
-		t.Fatal(w.Err)
+		t.Fatalf("%s's handshake: %v", a.Principal, w.Err)
 	}
-	b := mustAsk[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{Title: "blocker"})
-	h := mustAsk[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{Title: "held"})
-	mustAsk[proto.Empty](c, proto.OpDepAdd, proto.DepArgs{From: h.ID, To: b.ID})
-	mustAsk[proto.StartResult](c, proto.OpStart, proto.StartArgs{ID: h.ID, Force: true})
+	return c
 }

@@ -24,7 +24,13 @@ func TestAgentEnv(t *testing.T) {
 			set + "FOO = \"bar\" # theirs\n" + mine + "\n[other]\nx = 1\n", Added},
 		{"into an empty table at the end", "x = 1\n" + set, "x = 1\n" + set + mine, Added},
 		{"another value replaced", set + "ARIES_AGENT = \"other\"\nFOO = \"bar\"\n", set + mine + "FOO = \"bar\"\n", Updated},
+		{"a trailing comment kept", set + "ARIES_AGENT = \"mine\" # keep\n", set + "ARIES_AGENT = \"codex\" # keep\n", Updated},
+		{"a literal string read", set + "ARIES_AGENT = 'codex'\n", set + "ARIES_AGENT = 'codex'\n", Unchanged},
 		{"already there", "x = 1\n\n" + set + mine, "x = 1\n\n" + set + mine, Unchanged},
+		{"already there, with a comment", set + "ARIES_AGENT = \"codex\" # ours\n", set + "ARIES_AGENT = \"codex\" # ours\n", Unchanged},
+		{"a CRLF file", "x = 1\r\n", "x = 1\r\n\r\n[shell_environment_policy.set]\r\nARIES_AGENT = \"codex\"\r\n", Added},
+		{"into a CRLF table", "[shell_environment_policy.set]\r\nFOO = \"bar\"\r\n",
+			"[shell_environment_policy.set]\r\nFOO = \"bar\"\r\nARIES_AGENT = \"codex\"\r\n", Added},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,11 +64,14 @@ func TestAgentEnvRemove(t *testing.T) {
 		{"the person's keys kept", set + "FOO = \"bar\"\n" + mine, set + "FOO = \"bar\"\n", Removed},
 		{"the person's comment kept", set + "# mine\n" + mine, set + "# mine\n", Removed},
 		{"all of it", set + mine, "", Removed},
+		{"with its trailing comment", "x = 1\n\n" + set + "ARIES_AGENT = \"codex\" # ours\n", "x = 1\n", Removed},
+		{"remove keeps a person's own ARIES_AGENT", set + "ARIES_AGENT = \"mine\"\n", set + "ARIES_AGENT = \"mine\"\n", Unchanged},
+		{"a CRLF file keeps its line ends", "x = 1\r\n\r\n" + "[shell_environment_policy.set]\r\nARIES_AGENT = \"codex\"\r\n", "x = 1\r\n", Removed},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out, res, err := removeAgentEnv([]byte(tc.in))
+			out, res, err := removeAgentEnv([]byte(tc.in), "codex")
 			if err != nil || string(out) != tc.want || res != tc.res {
 				t.Fatalf("remove = %q, %v, %v; want %q, %v", out, res, err, tc.want, tc.res)
 			}
@@ -74,19 +83,20 @@ func TestAgentEnvRemove(t *testing.T) {
 // to add by hand.
 func TestAgentEnvRefused(t *testing.T) {
 	t.Parallel()
-	for _, in := range []string{
-		"[shell_environment_policy]\nset = { FOO = \"bar\" }\n",
-		"shell_environment_policy.set.FOO = \"bar\"\n",
-		"shell_environment_policy = { inherit = \"core\" }\n",
-		"[shell_environment_policy.set]\nA = 1\n[shell_environment_policy.set]\nB = 2\n",
-		"[[shell_environment_policy]]\ninherit = \"core\"\n",
-		"[shell_environment_policy.set]\nA.B = 1\n",
+	for _, tc := range []struct{ in, want string }{
+		{"[shell_environment_policy]\nset = { FOO = \"bar\" }\n", "inline table or dotted keys"},
+		{"shell_environment_policy.set.FOO = \"bar\"\n", "inline table or dotted keys"},
+		{"shell_environment_policy = { inherit = \"core\" }\n", "inline table or dotted keys"},
+		{"[shell_environment_policy.set]\nA = 1\n[shell_environment_policy.set]\nB = 2\n", "defined twice"},
+		{"[[shell_environment_policy]]\ninherit = \"core\"\n", "array of tables"},
+		{"[shell_environment_policy.set]\nA.B = 1\n", "inline table or dotted keys"},
+		{"[shell_environment_policy.set.sub]\nA = 1\n", "[shell_environment_policy.set.sub] is a subtable"},
 	} {
-		if out, _, err := applyAgentEnv([]byte(in), "codex"); err == nil {
-			t.Errorf("apply(%q) = %q, want a refusal", in, out)
+		if out, _, err := applyAgentEnv([]byte(tc.in), "codex"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("apply(%q) = %q, %v; want a refusal saying %q", tc.in, out, err, tc.want)
 		}
-		if _, _, err := removeAgentEnv([]byte(in)); err == nil {
-			t.Errorf("remove(%q): want a refusal", in)
+		if _, _, err := removeAgentEnv([]byte(tc.in), "codex"); err == nil {
+			t.Errorf("remove(%q): want a refusal", tc.in)
 		}
 	}
 }

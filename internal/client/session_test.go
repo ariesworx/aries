@@ -27,6 +27,12 @@ func TestSessionFromEnv(t *testing.T) {
 		{"aries wins over codex", map[string]string{"ARIES_SESSION": "ar-1", "CODEX_THREAD_ID": "th-1"}, "ar-1"},
 		{"aries wins over goose", map[string]string{"ARIES_SESSION": "ar-1", "AGENT_SESSION_ID": "g-1"}, "ar-1"},
 		{"a marker is no session id", map[string]string{"GEMINI_CLI": "1", "ARIES_AGENT": "aider"}, ""},
+		// Only ARIES_SESSION, set by hand, may name a person's or a CI
+		// job's session: a harness's variable that does is passed over.
+		{"a harness's cli is passed over", map[string]string{"AGENT_SESSION_ID": "cli"}, ""},
+		{"a harness's ci is passed over", map[string]string{"CODEX_THREAD_ID": "ci"}, ""},
+		{"to the next harness's id", map[string]string{"CLAUDE_CODE_SESSION_ID": "cli", "CODEX_THREAD_ID": "th-1"}, "th-1"},
+		{"aries may name cli", map[string]string{"ARIES_SESSION": "cli", "CODEX_THREAD_ID": "th-1"}, "cli"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,6 +74,8 @@ func TestDefaultSession(t *testing.T) {
 		// person types in, so it alone says nothing.
 		{"CLAUDECODE alone is a person", map[string]string{"CLAUDECODE": "1"}, proto.CLISession},
 		{"an unknown marker is a person", map[string]string{"WINDSURF_CASCADE_TERMINAL": "1"}, proto.CLISession},
+		{"a harness's cli falls through to its marker", map[string]string{"AGENT_SESSION_ID": "cli", "AI_AGENT": "goose"}, "agent-goose"},
+		{"a harness's ci falls through to cli", map[string]string{"OPENCODE_SESSION_ID": "ci"}, proto.CLISession},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
