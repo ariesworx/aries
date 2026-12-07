@@ -10,10 +10,6 @@ import (
 	"github.com/ariesworx/aries/internal/wsconn"
 )
 
-// unknownOp is an operation no server has, which route refuses as
-// invalid before any store is asked.
-const unknownOp = "no.such.op"
-
 // A signed-in client that pings and then stops reading cannot hold its
 // connection, or its slot, past ws_write_timeout: the server's pong
 // stalls once the client's end is full, and the write gives up.
@@ -53,14 +49,16 @@ func TestHTTPSStalledReaderIsClosed(t *testing.T) {
 	// never reads, so the answers and pongs fill both ends. The ping
 	// is the finding's trigger, the requests supply the volume a
 	// loopback buffer takes. The op is one the server does not know,
-	// which the router refuses without asking the store: a query for
-	// each of the thousands of answers a buffer takes cost this test
-	// most of a minute, and once more than its patience (ar-5jzke3bz).
+	// which is refused without asking the store (invalid, or busy once
+	// past the write rate), and the refusal is written like any answer:
+	// a query for each of the thousands of answers a buffer takes cost
+	// this test most of a minute, and once more than its patience
+	// (ar-5jzke3bz).
 	go func() {
 		st := wsconn.Stream(c)
 		enc := proto.NewEncoder(st)
 		for id := uint64(1); c.Ping() == nil; id++ {
-			req, _ := proto.Request(id, unknownOp, proto.LimitArgs{})
+			req, _ := proto.Request(id, "no.such.op", struct{}{})
 			if enc.Encode(req) != nil {
 				return
 			}
