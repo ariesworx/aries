@@ -220,6 +220,7 @@ func show(ctx context.Context, pr *served, a store.Actor, in proto.ShowArgs) (an
 		b := wireBrief(*v.Brief, in.Full)
 		out.Brief = &b
 	}
+	out.Lapse = wireLapse(v.Lapse)
 	if !in.Full {
 		for _, f := range []*string{&out.Issue.Body, &out.Issue.Design, &out.Issue.Acceptance, &out.Issue.Notes} {
 			if cut, ok := truncate(*f, compactText); ok {
@@ -601,6 +602,11 @@ func start(ctx context.Context, pr *served, a store.Actor, in proto.StartArgs) (
 		w := wireHandoff(*h, a)
 		out.Handoff = &w
 	}
+	if l, err := pr.store.LastLapse(ctx, is.ID); err != nil {
+		pr.log.ErrorContext(ctx, "read lapse", "event", logs.RequestPart, "issue", is.ID, "err", err)
+	} else {
+		out.Lapse = wireLapse(l)
+	}
 	out.Memories = pr.issueMemories(ctx, a, is.ID)
 	return out, nil
 }
@@ -735,6 +741,15 @@ func claims(ctx context.Context, pr *served, _ store.Actor, in proto.LimitArgs) 
 func wireClaim(c store.Claim) proto.Claim {
 	return proto.Claim{Issue: string(c.Issue), By: c.Holder.Principal, Session: c.Holder.Session,
 		Machine: c.Holder.Machine, Epoch: c.Epoch, ClaimedAt: c.ClaimedAt.UTC(), ExpiresAt: c.ExpiresAt.UTC()}
+}
+
+// wireLapse is l on the wire, nil for none.
+func wireLapse(l *store.Lapse) *proto.Lapse {
+	if l == nil {
+		return nil
+	}
+	return &proto.Lapse{By: l.Holder.Principal, Session: l.Holder.Session, Epoch: l.Epoch, At: l.At.UTC(),
+		Paths: l.Paths, PathsMore: l.PathsMore}
 }
 
 func wireComment(c store.Comment) proto.Comment {

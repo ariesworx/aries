@@ -233,6 +233,27 @@ type ShowResult struct {
 	// Brief is the issue's latest brief that was not replaced (design
 	// §22.3), its text only with Full.
 	Brief *Brief `json:"brief,omitempty"`
+	// Lapse says that the issue's last claim lapsed and no handoff
+	// followed, on an issue not closed.
+	Lapse *Lapse `json:"lapse,omitempty"`
+}
+
+// MaxLapsePaths is the most paths a Lapse names.
+const MaxLapsePaths = 3
+
+// Lapse is an issue's last claim that ended when its lease ran out,
+// with no handoff made since it was taken: its work may be pushed and
+// unfinished. By and Session held it, under Epoch, until At, when the
+// lease ran out. Paths are the files the issue's commits touched, most
+// recently recorded first, at most MaxLapsePaths; PathsMore counts the
+// rest. A result field, which older clients ignore.
+type Lapse struct {
+	By        string    `json:"by"`
+	Session   string    `json:"session"`
+	Epoch     int64     `json:"epoch"`
+	At        time.Time `json:"at"`
+	Paths     []string  `json:"paths,omitempty"`
+	PathsMore int       `json:"paths_more,omitempty"`
 }
 
 // Tokens are token counts. A count left out is unknown, which is not 0.
@@ -558,13 +579,15 @@ type StartArgs struct {
 
 // StartResult is the issue taken, in full, its latest handoff note with
 // its fields, the claim and the acceptance items, and the
-// memories relevant to it, pinned first and then newest.
+// memories relevant to it, pinned first and then newest. Lapse is the
+// claim before this one, when it lapsed and no handoff followed.
 type StartResult struct {
 	Issue    Issue            `json:"issue"`
 	Handoff  *Handoff         `json:"handoff,omitempty"`
 	Claim    *Claim           `json:"claim,omitempty"`
 	Items    []AcceptanceItem `json:"items,omitempty"`
 	Memories []Memory         `json:"memories,omitempty"`
+	Lapse    *Lapse           `json:"lapse,omitempty"`
 }
 
 // Claim is a lease on an issue. Epoch rises each time a new holder takes

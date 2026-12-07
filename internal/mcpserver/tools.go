@@ -322,6 +322,9 @@ type Started struct {
 	Memories []Memory `json:"memories,omitempty"`
 	// Branch is the suggested git branch; start does not create it.
 	Branch string `json:"branch"`
+	// Lapse says the claim before this one lapsed with no handoff, in
+	// one line (lapseLine).
+	Lapse string `json:"lapse,omitempty"`
 	// Truncated: long text was cut; show with full: true has it all.
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -415,6 +418,9 @@ type Issue struct {
 	// waits for its CI principals, or the last report with its evidence.
 	// A closed issue whose landed check waits has not landed.
 	Checks []string `json:"checks,omitempty"`
+	// Lapse says the issue's last claim lapsed with no handoff since, in
+	// one line (lapseLine).
+	Lapse string `json:"lapse,omitempty"`
 	// Truncated: long text was cut; full: true returns more.
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -880,6 +886,9 @@ func start(ctx context.Context, c Conn, in StartIn) (Started, int64, error) {
 	is := r.Issue
 	out := Started{ID: is.ID, Rev: is.Rev, Title: is.Title, Type: is.Type, Priority: is.Priority, Body: is.Body,
 		Acceptance: is.Acceptance, Items: itemLines(r.Items), Branch: gitx.Branch(is.Type, is.ID, is.Title)}
+	if r.Lapse != nil {
+		out.Lapse = lapseLine(*r.Lapse, is)
+	}
 	if len(out.Items) > 0 {
 		out.Acceptance = ""
 	}
@@ -918,6 +927,9 @@ func show(ctx context.Context, c Conn, in ShowIn) (Issue, error) {
 	}
 	if b := r.Brief; b != nil {
 		out.Brief = briefLine(*b)
+	}
+	if r.Lapse != nil {
+		out.Lapse = lapseLine(*r.Lapse, is)
 	}
 	if f := r.Files; f != nil {
 		for _, p := range f.Paths {
@@ -1199,6 +1211,27 @@ func (d *Digest) fit() {
 
 // stamp formats t for a result: UTC, to the minute.
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04Z") }
+
+// maxLapseText is the most bytes of a lapse's line, before "…".
+const maxLapseText = 400
+
+// lapseLine says in one line that is's last claim lapsed with no handoff
+// since, and where its work may be: the branch gitx derives from the
+// issue, which the lapsed session likely used, the git search for the
+// commits that name the issue, and the paths they touched.
+func lapseLine(l proto.Lapse, is proto.Issue) string {
+	s := fmt.Sprintf("%s/%s held it at epoch %d until its lease ran out at %s, with no handoff since: "+
+		"continue its pushed work, not beside it (likely branch %s; git log --all --grep \"Aries: %s\")",
+		l.By, l.Session, l.Epoch, stamp(l.At), gitx.Branch(is.Type, is.ID, is.Title), is.ID)
+	if len(l.Paths) > 0 {
+		s += "; paths " + strings.Join(l.Paths, ", ")
+		if l.PathsMore > 0 {
+			s += fmt.Sprintf(" +%d", l.PathsMore)
+		}
+	}
+	s, _ = cut(s, maxLapseText)
+	return s
+}
 
 // orDefault returns v, or def when v is the zero value.
 func orDefault[T comparable](v, def T) T {
