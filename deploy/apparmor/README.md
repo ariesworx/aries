@@ -54,6 +54,10 @@ arguments.
   as the `aries` user (`sudo -u aries -H ariesd status`). root
   cannot run it directly: the config file is the `aries` user's, mode
   0600, and the bridge's profile gives root no capability to read it.
+  `ariesd status --schema` is the operator's: it reads the database,
+  which the bridge's profile does not reach, so with SSH on it runs
+  through `aa-exec -p ariesd-admin --`, as `upgrade` does. That has not
+  been run on a confined server.
 - **The operator's commands get the widest**, because `upgrade` reaches
   the network, replaces the binary and runs `sudo`, which nothing that
   listens should be able to do. With SSH on, a command run without
