@@ -1,0 +1,422 @@
+# Set up an environment
+
+An agent uses Aries where several pieces line up: `aries` on `PATH`, the
+repository's `.aries.yaml`, a way to reach the server, a credential the
+server knows for a principal that is a member of the project, and the
+harness's MCP entry and session-start hook. Each environment sets these
+up in its own way. This page gives a short recipe for each, every one
+ending in `aries doctor`, then what to do when something fails.
+
+What `aries setup` writes for each harness is in
+[Set up an agent](agents.md#set-up-an-agent), and every command in
+[Using `aries`](cli.md). The examples name the server
+`aries.example.com`, the person `alice` and the checkout
+`/home/alice/app`; put your own in their place.
+
+`aries doctor` checks, in order, what `aries` needs to work from where
+it runs, stopping at the first step that fails, and then the agent's
+environment, each step on its own
+([Check a setup](cli.md#check-a-setup-aries-doctor)). Its last line is
+the result: `aries works from here` when everything `aries` needs
+passed, followed by `; not set up for this harness: …` for the harness's
+parts that failed. Run it from the directory the agent's sessions start
+in, or with `-C` naming the checkout.
+
+## A laptop
+
+Everything is yours: your keys, your `.aries.yaml`, the project's
+committed setup files.
+
+1. Install `aries` ([Installing Aries](install.md#install-aries)).
+2. Get the repository's `.aries.yaml`. Most projects commit it; for one
+   that does not, a project admin gives it to you, and you keep it at
+   the top of your checkout, untracked
+   ([Connect a repository](cli.md#connect-a-repository)).
+3. Sign in. Send a project admin the `.pub` of your key, or, where the
+   server signs people in through an identity provider, run
+   `aries login` ([Sign in](cli.md#sign-in)). `aries whoami` names your
+   principal and the key or sign-in it used.
+4. Set the agent up in the checkout: `aries setup claude-code --write`
+   (or the agent you use), commit the files it writes, and approve the
+   project's MCP server when the harness asks.
+5. To give the agent a principal of its own rather than yours, start it
+   with `ARIES_KEY_FILE` naming its key
+   ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)).
+6. Check, in the checkout:
+
+   ```sh
+   cd /home/alice/app
+   aries doctor
+   ```
+
+From a terminal, `doctor` checks Claude Code's files. For another
+harness, name it: `ARIES_HARNESS=codex aries doctor`.
+
+## A worktree
+
+A linked worktree (`git worktree add`) reads `.aries.yaml` from the top
+of the main worktree, so a worktree of a checkout that has one needs
+nothing of its own. The files `aries setup` writes are committed, so
+they are there too, and the guard reads its policy from `origin`'s
+default branch, whatever the worktree has checked out.
+
+```sh
+cd /home/alice/app-wt
+aries doctor
+```
+
+`config` names the main worktree's file, `(the main worktree's, for
+this linked worktree)`. A worktree whose main checkout has no
+`.aries.yaml` fails `config` as not found: put the file at the main
+checkout's top.
+
+## A Claude Code cloud session
+
+A Claude Code cloud session runs in a container started fresh for each
+session, as root, from the cloud environment's settings and its setup
+script. The setup script runs before the session and cannot read the
+environment's variables, so it cannot write a key; `aries` reads the key
+from a variable instead. This recipe is for an environment of your own
+that is there for one checkout: the user-scope entries it writes run in
+every session on the environment.
+
+### 1. A principal and a key
+
+Every session on one environment signs in with the key that environment
+holds, so it is one principal to the server. Have an admin make a
+principal of kind `agent`, owned by you, with no admin role, a member of
+only the projects the work needs, and a key that has an end:
+
+```sh
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/alice_cloud
+aries admin principal add alice-cloud --kind agent --owner alice
+aries admin key add alice-cloud ~/.ssh/alice_cloud.pub --expires 90d
+```
+
+The admin adds a new key before the old one ends and then removes the
+old one ([Agent principals](server.md#agent-principals)).
+
+A coordinator and its workers on one environment would be one
+principal: the same rights, told apart only by the session id each
+sends, which the server does not check, so a worker could take over its
+coordinator's claims. Give workers a principal of their own, for
+example `alice-cloud-worker`, with its own key, on a second environment
+with the same setup script, and start workers on that environment
+alone. Neither principal reports `landed`: an agent passes no ci gate,
+so the workflow's `ci` names a CI service or a person
+([A server CI cannot reach](ci.md#a-server-ci-cannot-reach)).
+
+### 2. Variables
+
+Set these on the environment:
+
+| Variable | Holds |
+|---|---|
+| `ARIES_PRIVATE_KEY` | The private key: its text, or for a settings page that drops newlines the base64 of the whole text on one line (`base64 -w0 ~/.ssh/alice_cloud` on Linux, `base64 -i ~/.ssh/alice_cloud` on macOS) ([A key in the environment](cli.md#a-key-in-the-environment)) |
+| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | The person who answers for the work, for example `alice` and `alice@example.com`, so that a contributor agreement check sees someone who signed |
+
+Set the author alone. Never set `GIT_COMMITTER_NAME`,
+`GIT_COMMITTER_EMAIL`, `user.name` or `user.email` (in the environment,
+a git config or `git -c`), nor a signing key: the harness commits and
+signs as the committer with its own key, so your key never reaches an
+agent, and overriding the committer leaves a signature that matches no
+one, which GitHub shows as Unverified. With the author yours and the
+signature the harness's, a branch's commits show Partially verified
+when you have vigilant mode on, which is expected; a squash merge's
+commit, which GitHub signs, shows Verified. Keep the agent in a
+`Co-Authored-By:` trailer, and do not add the agent's account to a
+contributor agreement check's allow list, which would exempt every
+contributor's agent commits, not only yours.
+
+A variable reaches only the sessions started after it is set. Every
+process in the container holds `ARIES_PRIVATE_KEY`, and the
+environment's settings keep it in plain text, so it belongs on an
+environment of your own alone
+([Credentials in cloud environments](security-model.md#credentials-in-cloud-environments));
+for one shared with others, see
+[below](#an-environment-shared-with-an-organization).
+
+### 3. Network
+
+Allow the server's host, `aries.example.com`, in the environment's
+network settings. `aries` connects to the server directly, over TCP and
+then TLS, and does not use `HTTPS_PROXY` or any other proxy: over HTTPS
+it proves its key in a way bound to its own TLS session with the
+server, which a proxy that inspects TLS would break, and `.aries.yaml`,
+being committed, names no proxy or command to run
+([The HTTPS listener](security-model.md#the-https-listener)). So the
+host must be reachable from the container without the session's proxy.
+`doctor`'s `reach` step says when it is not, adding that `HTTPS_PROXY`
+is set and `aries` connects directly. Then give the environment a direct
+route to the server, or run the work where there is one, such as
+[a local coordinator](#a-local-coordinator-that-starts-cloud-workers).
+
+### 4. The setup script
+
+The setup script holds no secret. It installs `aries` on `PATH`, writes
+the checkout's `.aries.yaml` (which holds no secret either; leave that
+step out where the repository commits the file), sets Claude Code up at
+user scope for the checkout, and last runs `doctor --setup`, whose
+output the setup log keeps:
+
+```sh
+#!/bin/sh
+curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --dir /usr/local/bin
+cat > /home/alice/app/.aries.yaml <<'EOF'
+project: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+server:
+  url: https://aries.example.com
+EOF
+aries setup claude-code --global --dir /home/alice/app --write
+aries -C /home/alice/app doctor --setup || true
+```
+
+`/home/alice/app` stands for the path the environment clones the
+repository to. `aries` goes to `/usr/local/bin` because `setup --write`
+runs the `aries` it writes into the hooks to check it, and refuses when
+none is on `PATH`.
+`--global --dir` writes the MCP entry, the hooks and the guard at user
+scope, each running `aries -C /home/alice/app`
+([One checkout for every session](agents.md#one-checkout-for-every-session---global---dir)).
+`doctor --setup` skips `credential` and `access`, which need the
+variables, and its result line reads `aries reaches its server from
+here; credential and access are checked in the session`. `|| true`
+keeps a failure there from failing the setup; the session's own
+`doctor` finds it.
+
+### 5. Where the session starts
+
+Start each session on the one repository it works in, where you can: it
+then starts in the checkout and loads the checkout's own `.mcp.json` and
+hooks as well as the user-scope ones. Claude Code loads one `aries`
+entry and warns of "Conflicting scopes", which is harmless, since both
+reach the same project. A session on several repositories starts in
+their parent directory and reads no project's files, and the user-scope
+entries still load the tools and the hooks.
+
+### 6. Check from the session
+
+In the session, run `doctor` for the checkout:
+
+```sh
+aries -C /home/alice/app doctor
+```
+
+It should show `harness` as `Claude Code, cloud session`, `credential`
+as `from ARIES_PRIVATE_KEY (SHA256:…)`, `access` naming `alice-cloud`
+and the project, `mcp` as defined at user scope (with a note of
+"Conflicting scopes" in the checkout), `git` with the author set in the
+environment, and the result `aries works from here`. In a cloud session
+`gh auth status` may fail, which `gh` notes: the session reaches GitHub
+through its own connection. The first two lines of `prime` say the same
+principal and key.
+
+`doctor`'s `hook` step does not yet recognize the hook `--global --dir`
+writes, which passes `-C`: in a session started outside the checkout it
+warns that no SessionStart hook runs `aries prime`. `prime`'s
+orientation in the session's context is the check that the hook ran.
+
+## An environment shared with an organization
+
+On a cloud environment shared with an organization, every member can
+read its variables in plain text, and every member's sessions on it sign
+in as the one principal its key belongs to. So a shared environment
+never carries your key, nor the key of a principal that is any one
+person's agent. In the order to prefer them:
+
+1. **A sign-in per session**, the direction: each session signs in as
+   its own person's or agent's principal, by a workload sign-in once
+   the platform gives a session a token and the server has a workload
+   provider for it, with no secret in the environment at all; or by
+   `aries login`, which needs a person at each session's start and so
+   suits a coordinator's session, not a worker's. The workload sign-in
+   for a cloud agent environment is not built.
+2. **A principal of its own**, until then: a principal of kind `agent`
+   named for the environment, not for a person, for example
+   `team-cloud-agents`, owned by the admin who answers for the
+   environment, a member of the projects the environment works on and
+   of no others, with no admin role, and a key with a short end, which
+   that admin rotates. Its key is the environment's `ARIES_PRIVATE_KEY`.
+   Every member's work there is that principal's, told apart only by
+   session ids, so it suits agent work whose claims, handoffs and
+   comments need not name a person.
+
+`aries doctor` cannot tell a shared environment from a personal one: no
+harness says which it is. So it gives no warning; use a personal
+environment for a key that is yours or your agent's. The rest of the
+recipe is [the cloud session's](#a-claude-code-cloud-session), ending in
+`aries -C /home/alice/app doctor`.
+
+## A CI job
+
+A CI job has no person, no `~/.ssh`, no MCP and no hooks. It signs in as
+a principal of kind `service` with the token its platform gives it,
+`aries login --workload github-actions` (or `google`, `azure`), and
+holds no secret; where the server has no workload provider, it holds a
+key in its secret store ([CI gates](ci.md),
+[GitHub Actions](ci.md#github-actions),
+[Service principals](server.md#service-principals)).
+
+```sh
+aries login --workload github-actions
+aries whoami
+```
+
+When it does not work, run `aries doctor` in the job and read its
+result line: the chain's steps are the job's, and `mcp`, `hook` and the
+other steps of an agent's harness fail or warn there, since a job has
+none, which makes `doctor` exit 1 even when `aries` works.
+
+## Codex, Gemini CLI and Cursor
+
+Each has its own MCP file, approval and hook format, which
+`aries setup AGENT --write` writes and whose last step, approving or
+trusting the project, is yours
+([the table in Set up an agent](agents.md#set-up-an-agent)). An IDE
+started from the desktop may not see your shell's variables, so a key
+named by `ARIES_KEY_FILE` may not reach it
+([Where each harness gets the variable](agents.md#where-each-harness-gets-the-variable)).
+
+```sh
+cd /home/alice/app
+aries setup codex --write
+ARIES_HARNESS=codex aries doctor
+```
+
+Run in the harness's session, `doctor` finds the harness itself. The
+`guard` and `permissions` steps are Claude Code's and note that the
+others have none.
+
+## Claude Desktop
+
+Claude Desktop has no project files and no hooks: one entry for each
+checkout in the app's own config, named `aries-<directory name>` and
+running `aries -C DIR mcp` ([Claude Desktop](agents.md#claude-desktop)).
+The app passes no environment on, so a key of the agent's own is named
+in the entry:
+
+```sh
+cd /home/alice/app
+aries setup claude-desktop --write --key-file ~/.ssh/alice_agent
+ARIES_HARNESS=claude-desktop aries doctor
+```
+
+Then quit and reopen Claude Desktop. The tools are named
+`mcp__aries-app__*`.
+
+## A local coordinator that starts cloud workers
+
+A coordinator agent on your own machine that starts cloud sessions as
+workers is set up as [a laptop](#a-laptop), with these differences:
+
+- **A principal of its own**, distinct from yours and from the workers'
+  (`alice-cloud-worker` above), started with `ARIES_KEY_FILE` naming its
+  key ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)).
+- **The transport from there**: whatever reaches the server from your
+  machine, HTTPS by `server.url`, or SSH where the server serves it, as
+  through Google Cloud IAP with `gcloud` signed in
+  ([Servers without a public IP](cli.md#servers-without-a-public-ip-google-cloud-iap)).
+  The workers reach the server from their own environment, over HTTPS
+  ([Network](#3-network)).
+- **The cloud tools that start the sessions**, signed in as you. The
+  coordinator records each worker's brief before it starts the worker
+  ([Agents in Claude Code cloud sessions](agents.md#agents-in-claude-code-cloud-sessions)).
+
+```sh
+cd /home/alice/app
+ARIES_KEY_FILE=~/.ssh/alice_coordinator aries doctor
+```
+
+## When something fails
+
+What an agent or a person meets first, the step of `aries doctor` that
+names it, who carries the fix out, and what comes after: `retry` in
+this session, `restart` in a new one, or `stop` for what the step
+serves until a person acts. Run in an agent's harness, `doctor` prints a
+person's or an admin's fix as `stop and tell the user: …`.
+
+| What you see first | `doctor` step | Who | Then | Fix |
+|---|---|---|---|---|
+| No `mcp__aries__*` tools in the session | `mcp` | person | restart | `aries setup AGENT --write` in the checkout, and start sessions there; for Claude Code, `aries setup claude-code --global --dir CHECKOUT --write` |
+| No `prime` in the session's context: the hook printed nothing | `hook` | person | restart | as for `mcp`; the hook says nothing outside an Aries repository unless `aries` was wanted there ([Session-start hooks](agents.md#session-start-hooks)) |
+| The tools refuse: `no .aries.yaml from this directory`; `.aries.yaml not found here or above` | `config` | agent, person | retry, restart | the agent passes `-C` the checkout that `doctor` names one directory down; the person starts sessions in the checkout, or runs `--global --dir`; a project admin prints the file for a checkout that has none |
+| `-C DIR: no such directory` | `config` | agent | retry | pass `-C` the checkout's directory as it is on this machine |
+| `.aries.yaml` refused: a bad value, or writable by other users | `config-file` | person | retry | the refusal's own fix, such as `chmod go-w .aries.yaml` |
+| A transport the file does not name, as `ARIES_TRANSPORT=ssh` with only `server.url` | `transport` | person | retry | the refusal's fix: name the server for that transport, or unset the variable |
+| `cannot resolve HOST`; `cannot connect to HOST:PORT`, with `HTTPS_PROXY is set, and aries connects directly` | `reach` | person | stop | check the host in `.aries.yaml`; let this machine reach it (a firewall, the network's allow list), or give it a direct route or a bridge to the server |
+| `TLS with HOST:PORT failed` | `reach` | person | stop | set `server.ca` to the CA of the server's certificate, or have the operator mend the certificate |
+| `server.iap needs gcloud` | `reach` | person | stop | install the Google Cloud CLI and sign it in |
+| A sign-in kept here from a provider the server no longer offers | `sign-in-methods` | person | retry | `aries login` |
+| `no credential here`, with the keys tried | `credential` | person | stop | set `ARIES_KEY_FILE` to a key `doctor` names in `~/.ssh`, set `ARIES_PRIVATE_KEY`, or `aries login` where the server signs people in |
+| `ARIES_KEY_FILE names a file that does not exist yet`, as when a wrapper writes it only on its first run | `credential` | person | stop | create it before `aries` runs, or set `ARIES_PRIVATE_KEY` |
+| `ARIES_PRIVATE_KEY` refused: not a key, a passphrase-protected key, or set with `ARIES_KEY_FILE` | `credential` | person | stop | the refusal's fix: an unencrypted key, or unset one of the two |
+| The server refuses the key: `aries could not sign in` | `access` | person | stop | relay the server's fix, quoted; an admin adds the key. On a laptop, unsetting `ARIES_KEY_FILE` would offer your own keys instead: do it only if you mean that |
+| Not a member of the project | `access` | admin | stop | a project admin runs `aries admin member add NAME` |
+| `version` refused, exit code 3 | `access` | person | restart | `aries upgrade`, or have the server upgraded |
+| The clock off by more than a minute (warn) or five (fail) | `clock` | person | retry | correct the machine's clock, and have it keep time by NTP |
+| Another `aries` first on `PATH`, or none on it | `version` | person | restart | keep one `aries`, or `aries upgrade` |
+| The project's MCP server turned off | `approval` | person | restart | approve it when Claude Code asks, or enable it with `/mcp` |
+| The guard has no copy of the policy, or `origin` is not fetched | `guard` | agent, person | retry, restart | the agent runs `git fetch origin`; the person starts a new session |
+| The guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop for that need | allow a way in `.aries/guard.yaml` by pull request, or narrow the `permissions.deny` rule, or have the coordinator do it |
+| No git author; Unverified commits where the committer is overridden | `git` | person | restart | set `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`; unset `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` |
+| `gh` missing or signed out | `gh` | person | restart | install `gh`, or `gh auth login`; in a cloud session, connect GitHub to the environment |
+
+After a fix, `aries doctor --step NAME` reruns that step, after the
+steps it needs, and prints it alone; a step it could not reach prints
+`skip` with what it needs. Run plain `aries doctor` again to see the
+result line.
+
+### Every step of `aries doctor`
+
+The first ten steps are what `aries` needs, each needing the one
+before: the first that fails stops them, and the rest print `skip`.
+The last eight are the agent's environment, each checked on its own.
+The names are kept from one release to the next.
+
+| Step | Checks |
+|---|---|
+| `version` | This `aries`'s version, and that it is the one first on `PATH` |
+| `harness` | The agent's harness, from its variables, and the directory it started in; never fails |
+| `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down |
+| `config-file` | The file is valid and, on Linux and macOS, writable by no one else |
+| `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` |
+| `reach` | DNS, TCP and, over HTTPS, TLS with `server.ca`, each on its own; over IAP, `gcloud` on `PATH` |
+| `sign-in-methods` | Over HTTPS, the transports, sign-in methods and providers `/.well-known/aries` offers, against a sign-in kept here |
+| `credential` | What `aries` would present, in its order: a sign-in kept here, then `ARIES_PRIVATE_KEY`, `ARIES_KEY_FILE`, `key:`, the default identities and ssh-agent, by fingerprint or sign-in id alone |
+| `access` | The handshake: the principal, the project and membership, and the protocol; a refusal is the server's, quoted |
+| `clock` | The server's time against this machine's |
+| `mcp` | An `aries` entry the harness reads from the start directory, with `-C` where that is not in a checkout |
+| `approval` | The harness's record that the project's MCP server is approved, where it keeps one |
+| `hook` | The SessionStart hook, in a file the harness reads from the start directory |
+| `loaded` | Always a note: whether this session's tools loaded, which the agent tells by tools named `mcp__aries__*` |
+| `guard` | `.aries/guard.yaml` on `origin`'s default branch, this session's copy of it, and an allowed way for each need of an agent's workflow: push a branch, read a pull request, its checks and a job's log, take a lock |
+| `permissions` | Claude Code's `permissions.deny` rules against those needs; the auto-mode classifier is noted, never checked |
+| `git` | A git author is set, never printed; in a cloud session, no committer override |
+| `gh` | `gh` on `PATH`, and whether `gh auth status` succeeds |
+
+## Refusals from outside `aries`
+
+Some refusals come from outside `aries`, and nothing `aries` writes
+lifts them:
+
+- Claude Code's auto-mode classifier has refused `aries lock acquire`,
+  reads of CI logs through `gh api`, a read-only `gh pr checks`, and a
+  cloud worker's message to its coordinator's session. It gives no fix.
+- A project whose guard policy denies `gh api` outright refuses the
+  read-only reads of a pull request's checks and logs, and its fix
+  suggests `gh pr` and `gh run` commands, which a cloud session
+  refuses; [the guard](agents.md#the-guard-claude-code) lets the
+  `gh api 'repos/{owner}/{repo}/…'` form through.
+- A cloud session reaches GitHub through REST alone: `gh pr` and GraphQL
+  are refused.
+
+`doctor`'s `guard` and `permissions` steps warn when a need of an
+agent's workflow has no allowed way in the session.
+
+**What an agent does with a refusal.** A refusal by the guard, the
+permission classifier or a permissions rule is final for that command
+in that session. The agent does not rephrase, wrap, split or re-route
+the command (another program, `env`, `curl`) to get past it. It follows
+the refusal's fix if the fix applies, since the guard's fixes are ways
+its rules allow; otherwise it tells the user what was blocked and
+carries on with the rest of its work.

@@ -898,6 +898,11 @@ server's names and refusals, a network error or a directory's name, is
 printed with control and bidirectional characters escaped: ESC as
 `\x1b`, a bidirectional override as `\u` and its code point.
 
+[Set up an environment](setup.md) has a recipe for each place `aries`
+runs, each ending in `aries doctor`, and a table of the failures
+`doctor` names with who fixes each and how
+([When something fails](setup.md#when-something-fails)).
+
 ## The live board
 
 `aries tui` fills the terminal with a board that keeps itself current:

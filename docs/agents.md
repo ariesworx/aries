@@ -5,7 +5,9 @@ shell. `aries mcp` is the MCP server: the app that runs the agent (its
 harness, such as Claude Code) starts it, and it talks to the Aries
 server for the agent. This page covers setting agents up, the tools they
 get and how sessions are identified. Claims, handoffs and the inbox are
-explained in [How Aries works](concepts.md).
+explained in [How Aries works](concepts.md). Recipes for each place an
+agent runs, a laptop, a worktree, a cloud session, a CI job, and what to
+do when something fails are in [Set up an environment](setup.md).
 
 ## Set up an agent
 
@@ -270,6 +272,22 @@ fallback, of at most 40 tokens:
 No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries help agent`); else stop, relay its fix.
 ```
 
+So an agent whose session lists no `mcp__aries__*` tools runs
+`aries doctor`, with `-C` naming the checkout where the session started
+outside it. If its last line says `aries works from here`, the agent
+uses the `aries` CLI with `--json` for the tools' commands, those
+`aries help agent` lists, and nothing else. `doctor` still exits 1 then,
+for the harness's own parts it failed (`not set up for this harness:
+mcp`), which the person mends later. Otherwise the agent stops using
+`aries` and gives the user the fix `doctor` printed: a fix marked
+`(agent)` is a read-only command or `-C` on its next call, which it may
+carry out, and every other is the user's, printed `stop and tell the
+user: …`. [When something fails](setup.md#when-something-fails) lists
+each failure with its fix. Over the CLI the agent never runs
+`aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any
+command with `--force`, and never sets, unsets or edits a key, a key
+file, `ARIES_PRIVATE_KEY` or `key:`.
+
 `aries help agent`, which `aries help` does not list, prints the
 commands an agent may then run: exactly those an MCP tool does the work
 of, each with its line from `aries help`, and last that it runs no
@@ -428,7 +446,9 @@ if it applies, otherwise tell the user and carry on." A refusal by the
 guard, the permission classifier or a permissions rule is final for
 that command in the session: the agent does not rephrase, wrap, split
 or re-route it to get past; it follows the denial's fix where that
-applies, as the way the rule allows. Each denial
+applies, as the way the rule allows
+([Refusals from outside aries](setup.md#refusals-from-outside-aries)).
+Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
 
@@ -1190,69 +1210,14 @@ line for the request. `aries` itself starts no span and exports nothing.
 
 A Claude Code cloud session (claude.ai/code) runs in a container of its
 own, started fresh from the cloud environment's settings and setup
-script, as root, with GitHub reached through a proxy. Agents work there
-as on a workstation, with these differences. Where an issue would
-change a point, the point names it; when that issue ships, so does a
-change to this section.
+script, as root, with GitHub reached through a proxy. Setting the
+environment up, its principals and key, its variables, its network,
+its setup script and where a session starts, is in
+[Set up an environment](setup.md#a-claude-code-cloud-session). Agents
+then work there as on a workstation, with these differences. Where an
+issue would change a point, the point names it; when that issue ships,
+so does a change to this section.
 
-- **One repository per session.** Start a worker's session on the one
-  repository it works in. The session then starts in that checkout and
-  Claude Code loads its `.mcp.json`, and with it the `aries` tools. A
-  session on several repositories starts in their parent directory,
-  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup), unless
-  the environment's setup script ran `aries setup claude-code --global
-  --dir CHECKOUT --write`, which loads them at user scope in every
-  session on the environment
-  ([One checkout for every session](#one-checkout-for-every-session---global---dir)).
-- **Commit as the person the work is under.** Set `GIT_AUTHOR_NAME` and
-  `GIT_AUTHOR_EMAIL` on the cloud environment to the person who answers
-  for the work, for example `alice` and `alice@example.com`, so that a
-  contributor agreement check sees someone who signed. Keep the agent
-  in a `Co-Authored-By:` trailer. Do not add the agent's account to
-  the check's allow list: that exempts every contributor's agent
-  commits, not only yours. An environment variable reaches only the
-  sessions started after it is set.
-
-  Set the author alone. Never set `GIT_COMMITTER_NAME`,
-  `GIT_COMMITTER_EMAIL`, `user.name` or `user.email` (in the
-  environment, a git config or `git -c`), nor a signing key: the
-  harness commits and signs as the committer with its own key, so the
-  person's key never reaches an agent. Overriding the committer leaves
-  a signature that matches nobody, which GitHub shows as Unverified.
-  With the author the person's and the signature the harness's, a
-  branch's commits show Partially verified when the person has
-  vigilant mode on, which is expected. The merge queue squashes them
-  into a commit GitHub signs, so `main` shows Verified, and a branch
-  rule that requires signed commits on `main` holds. A guard deny
-  that refuses a change to the git identity is coming (ar-f6n4cnqf).
-- **Give workers a principal of their own.** Every session started
-  from one cloud environment signs in with the key that environment
-  holds, so a coordinator and its workers on one environment are one
-  principal to the server: the same rights, told apart only by the
-  session id each sends, which the server does not check, so a worker
-  may take over its coordinator's claims. Make two principals of kind
-  `agent` owned by the person, for example `alice-cloud` for
-  coordinators and `alice-cloud-worker` for workers, each with a key
-  of its own that has an end:
-
-  ```sh
-  aries admin principal add alice-cloud-worker --kind agent --owner alice
-  aries admin key add alice-cloud-worker worker.pub --expires 90d
-  ```
-
-  Then make two cloud environments with the same setup script, one
-  holding each key, and start workers on the workers' environment
-  alone. Each environment holds its key in the variable
-  `ARIES_PRIVATE_KEY`, its text or the base64 of its text, which
-  `aries` reads directly, with no file and no step that writes one
-  ([A key in the environment](#a-key-in-the-environment-with-no-file)).
-  An environment's variables are stored in plain text in its settings,
-  so use environments of your own, never one shared with others, and
-  give that principal no more than the workers need. Neither
-  principal reports `landed`: an agent passes no ci gate, so the
-  workflow's `ci` names a CI service or the person, whose own machine
-  lands each merge with `aries land` or a scheduled pull
-  ([A server CI cannot reach](ci.md#a-server-ci-cannot-reach)).
 - **Run Postgres's tests as another user.** In Aries's own repository,
   the tests that need Postgres start it through `internal/pgtest`, and
   Postgres refuses to run as root, as does `pgtest`. Have the setup
@@ -1346,6 +1311,8 @@ Every process in that environment holds the key, those `aries` starts
 included, so use it only on an environment of your own, for an agent
 principal with no admin role and a key with an end
 ([Credentials in cloud environments](security-model.md#credentials-in-cloud-environments)).
+[A Claude Code cloud session](setup.md#a-claude-code-cloud-session)
+sets one up from start to end.
 `ARIES_KEY` is a different name, which `aries` never reads.
 
 ### Where each harness gets the variable

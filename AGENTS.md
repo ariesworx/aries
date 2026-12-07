@@ -41,8 +41,11 @@ naming the role `@admins` and no principal; the copy a project admin
 applies, `.aries/workflow.yaml`, is untracked too and may name the
 server's own principals, so nothing a new user copies names a real one
 (rule 1).
-Without one, the hooks print nothing and the `aries` tools refuse,
-saying that no `.aries.yaml` was found: work without them. A
+Without one, the SessionStart hook says only that no `.aries.yaml` was
+found and to carry on without the tools, the `aries` tools refuse,
+saying the same, and `aries doctor` stops at `config`: work without
+them
+([docs/setup.md](docs/setup.md#when-something-fails)). A
 contributor who keeps the backlog on the Docker test server rebuilds it
 as [docs/deploy/docker.md](docs/deploy/docker.md#rebuild-a-server-you-work-on)
 says: a dump first, the same variables, and the CA checked after.
@@ -114,7 +117,7 @@ says: a dump first, the same variables, and the CA checked after.
 | `spike/postgres` | Measurements of the store on Postgres beside Dolt, a module of its own with a copy of the store at the time, kept as the evidence for decision 79 (design §14). Not maintained, excluded from lint, and no longer builds: it imports `internal/dolttest`, which is gone |
 | `spike/identity` | Sign-in and service principals against a local Keycloak and a real sshd (decision 83, `docs/design/identity.md`): the loopback, URL and device flows, a verifier of ID tokens on the standard library, trust rules for workload tokens, and how sshd reads `expiry-time`. A module of its own, kept as evidence; not maintained and excluded from lint |
 | `spike/https` | HTTPS as the transport (decision 86, `docs/design/transport.md`), run on a Docker network with no route out: a WebSocket on the standard library carrying `internal/proto`'s frames, DPoP-bound tokens from an authorization server that signs people in through Keycloak, workload token exchange, a remote MCP endpoint, an Entra provider with a configured authority, and the pipes measured through nginx and against SSH. A module of its own that imports `internal/proto` and `spike/identity`, kept as evidence; not maintained and excluded from lint |
-| `docs` | User guides: concepts, `aries`, agents, CI gates and their workflows, running a server, deployment examples, install, moving from bd, the security model |
+| `docs` | User guides: concepts, `aries`, agents, setting up an environment for them (`setup.md`, whose table of `aries doctor`'s steps a test in `scripts/` holds), CI gates and their workflows, running a server, deployment examples, install, moving from bd, the security model |
 | `docs/design` | Design documents |
 | `.claude/agents`, `.codex/agents`, `.gemini/agents` | Agent specifications (below); `internal/agentspec` keeps them in step |
 
