@@ -570,6 +570,13 @@ provider selectors `CLAUDE_CODE_USE_*` and `CLAUDE_CODE_SUBAGENT_MODEL`
 were already dropped by the `CLAUDE_CODE_` prefix. A later slice's routes
 set these from the project's model labels only.
 
+This closes the person's shell environment and no more. **Still open:** a
+settings file's `env` block (the person's user settings, or the project's
+and local settings in `-p` mode) can set `ANTHROPIC_BASE_URL` for a run
+whatever `runEnv` drops (ar-6ybdukuk), and `runEnv` still passes the
+variables that make Claude Code export content in its telemetry
+(ar-iy5q6555).
+
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and
 aries-x5zjzld7 in a Desktop session) waived the workflow's "CI green"

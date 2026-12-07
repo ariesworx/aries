@@ -468,10 +468,10 @@ func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *gua
 // without any ANTHROPIC_ variable, which would move the run's endpoint,
 // credentials or model (ANTHROPIC_BASE_URL and ANTHROPIC_MODEL from a
 // shell set up for another provider, ANTHROPIC_DEFAULT_*, the cloud
-// providers' settings), so that the run goes where its label says, never
-// where the person's shell points (ar-ffdzw3as); the CLAUDE_CODE_ ones,
-// CLAUDE_CODE_USE_* and CLAUDE_CODE_SUBAGENT_MODEL among them, go the
-// same way. It has the run's session and the key, and the Go variables
+// providers' settings), so that the person's shell environment does not
+// move the run (ar-ffdzw3as); a settings file's env block still can
+// (ar-6ybdukuk). The CLAUDE_CODE_ ones, CLAUDE_CODE_USE_* and
+// CLAUDE_CODE_SUBAGENT_MODEL among them, go the same way. It has the run's session and the key, and the Go variables
 // the gate sets (AGENTS.md, Commands), so that no command needs them
 // written in front:
 // an allow rule does not match a command that starts with an assignment.
