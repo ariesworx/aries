@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -69,7 +70,29 @@ func lockTree(t *testing.T) gateTree {
 	g.write(t, "fakebin/aries", standInAries)
 	g.write(t, "fakebin/hostname", "#!/bin/sh\n"+`cat "$(dirname "$0")/../hostname"`+"\n")
 	g.write(t, "hostname", "build-1\n")
+	// The machine's ids are the files the stand-in tree names, absent until
+	// a test writes one, so that the lock's name does not depend on the
+	// machine the test runs on either.
+	g.env = []string{"ARIES_GATE_BOOT_ID_FILE=" + filepath.Join(g.root, "boot_id"), "ARIES_GATE_MACHINE_ID_FILE=" + filepath.Join(g.root, "machine_id")}
 	return g
+}
+
+// lockName runs the gate with --pgtest-lock and returns the name the lock
+// was taken under, without the "pgtest/", with the output of the run.
+func (g gateTree) lockName(t *testing.T) (name, out string) {
+	t.Helper()
+	out, status, calls := g.run(t, "--quick", "--pgtest-lock")
+	if status != 0 {
+		t.Fatalf("exited %d:\n%s", status, out)
+	}
+	for _, c := range calls {
+		if rest, ok := strings.CutPrefix(c, "aries lock run pgtest/"); ok {
+			name, _, _ = strings.Cut(rest, " ")
+			return name, out
+		}
+	}
+	t.Fatalf("no lock was taken: %v", calls)
+	return "", out
 }
 
 // slotsHeld returns how many slots of the stand-in's lock are held.
@@ -139,7 +162,7 @@ func TestGatePgtestLock(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := lockTree(t)
-			g.env = tc.env
+			g.env = append(g.env, tc.env...)
 			out, status, calls := g.run(t, tc.args...)
 			if status != 0 {
 				t.Errorf("exited %d:\n%s", status, out)
@@ -258,6 +281,125 @@ func TestGatePgtestLock(t *testing.T) {
 			}
 		})
 	}
+
+	// Cloud containers all report the hostname vm, and each has a kernel and
+	// System V shared memory of its own: the lock is named for the kernel,
+	// by its boot id, or else the machine id, hashed, and the name has the
+	// hostname only to be read by.
+	const bootA = "0f3c1c6e-5b0a-4d1e-9a52-1d2b7a6c9e01"
+	const bootB = "7d9e2b44-8c1f-4a63-b0d7-93e5a1f4c2aa"
+	const machA = "5c8a1f0e3b2d4c6a9e7f1b0d2a3c4e5f"
+	const machB = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	withIDs := func(t *testing.T, host, boot, machine string) gateTree {
+		t.Helper()
+		g := lockTree(t)
+		g.write(t, "hostname", host+"\n")
+		if boot != "" {
+			g.write(t, "boot_id", boot+"\n")
+		}
+		if machine != "" {
+			g.write(t, "machine_id", machine+"\n")
+		}
+		return g
+	}
+	hashed := regexp.MustCompile(`^[a-z0-9._-]+-[0-9a-f]{12}$`)
+
+	t.Run("containers named alike get locks of their own by boot id", func(t *testing.T) {
+		t.Parallel()
+		a, _ := withIDs(t, "vm", bootA, machA).lockName(t)
+		b, _ := withIDs(t, "vm", bootB, machA).lockName(t) // the same image, so the same machine id
+		again, _ := withIDs(t, "vm", bootA, machA).lockName(t)
+		if !hashed.MatchString(a) || !strings.HasPrefix(a, "vm-") {
+			t.Errorf("lock name %q, want vm- and 12 hex digits", a)
+		}
+		if a == b {
+			t.Errorf("two boots share the lock %q", a)
+		}
+		if a != again {
+			t.Errorf("one machine's lock changed between runs: %q then %q", a, again)
+		}
+	})
+
+	t.Run("the boot id decides, not the machine id", func(t *testing.T) {
+		t.Parallel()
+		a, _ := withIDs(t, "vm", bootA, machA).lockName(t)
+		b, _ := withIDs(t, "vm", bootA, machB).lockName(t)
+		if a != b {
+			t.Errorf("the machine id changed the lock of one boot: %q, %q", a, b)
+		}
+	})
+
+	t.Run("the machine id is next", func(t *testing.T) {
+		t.Parallel()
+		a, _ := withIDs(t, "vm", "", machA).lockName(t)
+		b, _ := withIDs(t, "vm", "", machB).lockName(t)
+		again, _ := withIDs(t, "vm", "", machA).lockName(t)
+		withBoot, _ := withIDs(t, "vm", bootA, machA).lockName(t)
+		if !hashed.MatchString(a) || a == b || a != again || a == withBoot {
+			t.Errorf("machine-id locks %q, %q, %q, and with a boot id %q, want 12 hex digits, two that differ, one that repeats, and one other than the boot id's", a, b, again, withBoot)
+		}
+	})
+
+	t.Run("a blank boot id is no id", func(t *testing.T) {
+		t.Parallel()
+		blank, _ := withIDs(t, "vm", " \t", machA).lockName(t)
+		none, _ := withIDs(t, "vm", "", machA).lockName(t)
+		if blank != none {
+			t.Errorf("a blank boot id gave %q, want the machine id's %q", blank, none)
+		}
+	})
+
+	t.Run("with neither it is the hostname, as it was", func(t *testing.T) {
+		t.Parallel()
+		if name, _ := withIDs(t, "Build-1", "", "").lockName(t); name != "build-1" {
+			t.Errorf("lock %q, want build-1", name)
+		}
+	})
+
+	t.Run("an id is never printed or passed on", func(t *testing.T) {
+		t.Parallel()
+		g := withIDs(t, "vm", bootA, machA)
+		g.write(t, "fail", "go test") // the output of a failure is the most that is kept
+		out, _, _ := g.run(t, "--quick", "--pgtest-lock")
+		calls, err := os.ReadFile(filepath.Join(g.root, "calls")) //nolint:gosec // test temp dir
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{bootA, machA, strings.ReplaceAll(bootA, "-", "")} {
+			if strings.Contains(out, id) || strings.Contains(string(calls), id) {
+				t.Errorf("the id %q is in the output or the calls:\n%s\n%s", id, out, calls)
+			}
+		}
+	})
+
+	t.Run("a hash tool that fails gives another, and a name that is still valid", func(t *testing.T) {
+		t.Parallel()
+		g := withIDs(t, "vm", bootA, "")
+		g.write(t, "fakebin/sha256sum", "#!/bin/sh\nexit 1\n")
+		name, _ := g.lockName(t)
+		if !regexp.MustCompile(`^vm-[0-9a-f]+$`).MatchString(name) && !regexp.MustCompile(`^vm-[0-9]+$`).MatchString(name) {
+			t.Errorf("lock %q, want vm- and digits", name)
+		}
+		if len("pgtest/"+name) > 59 {
+			t.Errorf("lock pgtest/%s is longer than a lock's name may be", name)
+		}
+	})
+
+	t.Run("a long hostname leaves room for the hash", func(t *testing.T) {
+		t.Parallel()
+		name, _ := withIDs(t, strings.Repeat("a", 80), bootA, "").lockName(t)
+		if len("pgtest/"+name) > 59 || !hashed.MatchString(name) {
+			t.Errorf("lock pgtest/%s, want at most 59 characters ending in the hash", name)
+		}
+	})
+
+	t.Run("an id without a hostname is enough", func(t *testing.T) {
+		t.Parallel()
+		name, _ := withIDs(t, "", bootA, "").lockName(t)
+		if !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(name) {
+			t.Errorf("lock %q, want 12 hex digits", name)
+		}
+	})
 
 	t.Run("a machine with no name", func(t *testing.T) {
 		t.Parallel()

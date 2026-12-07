@@ -185,6 +185,71 @@ func TestClaudeArgv(t *testing.T) {
 	}
 }
 
+// A settings file's env cannot move a run's provider, endpoint,
+// credentials or model (ar-6ybdukuk): the run's --settings, which
+// outranks user, project and local settings, pins each variable that
+// chooses one to the empty value, under which Claude Code takes its
+// default. Claude Code 2.1.337 was checked against loopback stand-ins:
+// ANTHROPIC_BASE_URL and ANTHROPIC_DEFAULT_OPUS_MODEL in each of the
+// three files sent a run with --model opus to the file's endpoint and
+// model, and the same files under this --settings sent it to the default
+// endpoint with the built-in model ID. The list is the variables of that
+// kind the 2.1.337 binary reads, and must stay a superset of them.
+func TestClaudeSettingsPinProviderVariables(t *testing.T) {
+	t.Parallel()
+	c := &Claude{Aries: "aries"}
+	argv := c.Argv(Spec{Session: "s-1", Model: "opus", Dir: "/repo/wt", Lock: "dispatch/runs/alice", Capacity: 1, Lease: time.Minute})
+	i := slices.Index(argv, "--settings")
+	if i < 0 || i+1 >= len(argv) {
+		t.Fatalf("argv has no --settings: %q", argv)
+	}
+	var settings struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal([]byte(argv[i+1]), &settings); err != nil {
+		t.Fatalf("--settings %s: %v", argv[i+1], err)
+	}
+	// Kept by hand; do not derive it from pinnedEnv, or the test checks
+	// nothing.
+	pinned := []string{
+		// The provider.
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_GATEWAY",
+		// The endpoint.
+		"ANTHROPIC_BASE_URL", "ANTHROPIC_API_HOST", "ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_BEDROCK_BASE_URL",
+		"ANTHROPIC_BEDROCK_MANTLE_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL",
+		"ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_AWS_BASE_URL", "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+		// Credentials other than the dispatcher's key, and what selects them.
+		"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR",
+		"ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_FEDERATION_RULE_ID",
+		"ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_SERVICE_ACCOUNT_ID", "ANTHROPIC_SCOPE",
+		"ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN", "ANTHROPIC_AWS_API_KEY",
+		"ANTHROPIC_AWS_WORKSPACE_ID", "ANTHROPIC_GOOGLE_CLOUD_PROJECT", "ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID",
+		"ANTHROPIC_VERTEX_PROJECT_ID",
+		// Headers sent with every request.
+		"ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BETAS",
+		// The model, and what an alias such as --model opus resolves to.
+		"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+		"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+		"ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION", "CLAUDE_CODE_SUBAGENT_MODEL",
+	}
+	for _, k := range pinned {
+		if v, ok := settings.Env[k]; !ok || v != "" {
+			t.Errorf("--settings does not pin %s empty (%q, %v)", k, v, ok)
+		}
+	}
+	for k, v := range settings.Env {
+		if v != "" {
+			t.Errorf("--settings sets %s=%q; it only pins variables empty", k, v)
+		}
+	}
+	// The key reaches the run in its environment alone, never its argv
+	// (rule 2), so a settings file's ANTHROPIC_API_KEY is not pinned here.
+	if _, ok := settings.Env["ANTHROPIC_API_KEY"]; ok {
+		t.Error("--settings names ANTHROPIC_API_KEY")
+	}
+}
+
 // Launch starts the run in its worktree with the brief on stdin and the
 // key in its environment, appends its output to a 0600 log, leaves no
 // brief on disk, and says how it ended; Interrupt reaches its process
