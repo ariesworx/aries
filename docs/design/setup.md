@@ -3,8 +3,9 @@
 Design, 7 December 2026, proposed, following the plan the maintainer
 approved the same day (ar-fkmvq524, epic ar-nuv4zy53). Nothing in it is
 built yet; each slice in [§9](#9-slices) is an issue of its own and
-gets an **As built** note here when it lands. The questions still open
-for the maintainer are in [§8](#8-open-questions).
+gets an **As built** note here when it lands. The maintainer's answers
+to the questions its review raised are in
+[§8](#8-the-maintainers-answers).
 
 ## 1. The problem
 
@@ -216,10 +217,12 @@ Environment variables; docs/security-model.md). Reading it would
 reverse that decision, and a deployment that sets it for `ssh-add`
 would find it read, preferred over `key:`, refused beside
 `ARIES_KEY_FILE`, and refused when it holds a passphrase-protected key.
-Which name to use is open ([§8](#8-open-questions), question 1). Either
-way the change touches those docs and tests and records a numbered
-decision in `docs/design/aries.md` §14. Below, it is "the key
-variable".
+So the key variable is a fresh one, **`ARIES_PRIVATE_KEY`**, and
+`ARIES_KEY` stays reserved and never read, as today, with no migration
+(maintainer, 7 December; [§8](#8-the-maintainers-answers), question 1). Slice 4
+records it as a numbered decision in `docs/design/aries.md` §14 and
+adds the new variable beside `ARIES_KEY` in docs/cli.md's Environment
+variables and docs/security-model.md. Below, it is "the key variable".
 
 ### 5.2 How it is read
 
@@ -236,29 +239,30 @@ variable".
 - **Never seen again.** Never printed, never in argv, never in a log or
   span; `doctor` and `whoami` say "from" the variable's name and give
   the fingerprint.
-- **Not passed on.** `aries` removes the variable from the environment
-  of the processes it starts that are not `aries`: git, gh, gcloud, the
-  credential helpers. One function builds a child's environment, and a
-  test holds every place `aries` starts a process to it, as
-  `internal/credential`'s test holds its argv. Where the child is, or
-  runs, `aries`, the identity must reach it: see [§8](#8-open-questions),
-  question 2.
+- **Passed on.** The variable reaches every process `aries` starts, as
+  any other variable does: a dispatched run and `lock run`'s command
+  need the identity for the `aries` they run, and the environment has
+  already given it to every process in the container, so removing it
+  from `aries`'s own children would hide nothing (maintainer, 7
+  December; [§8](#8-the-maintainers-answers), question 2).
 
 ### 5.3 What it exposes
 
 A key in the environment is wider than a 0600 file, and the design
 says so rather than hides it:
 
-- The harness starts every process with it: the agent's shell, tests,
-  install scripts, any third-party command. `aries` can keep it from
-  its own children and no further.
+- The environment gives it to every process in the container: the
+  harness, the agent's shell, tests, install scripts, any third-party
+  command, and every process `aries` starts. Only a personal
+  environment carries it.
 - A prompt-injected agent can print it, or send it anywhere the network
   allows; a key lasts until its end, where a sign-in's token lasts a
   day and is bound to a key the agent never sees.
 - A cloud environment's variables are stored in plain text in its
   settings, and every session on an environment shared with an
   organization signs in as that principal. Use a personal environment
-  for it, never an organization's.
+  for it; [§6.1](#61-an-environment-shared-with-an-organization) gives
+  the shared path.
 
 So the key's principal is one of kind `agent`, owned by the person,
 with no admin role and no more membership than the work needs, and the
@@ -316,6 +320,41 @@ What `--global --dir CHECKOUT` writes, at user scope:
 `--check` and `--remove` read the same entries. Nothing in the path is
 specific to one organization (rule 1).
 
+### 6.1 An environment shared with an organization
+
+The path above is for a personal environment, which is what to use for
+now (maintainer, 7 December). On an environment shared with an
+organization, every member can read its variables in plain text, and
+every member's sessions on it sign in as the one principal its key
+belongs to. So a shared environment never carries a person's key, nor
+the key of a principal that is any one person's agent. Its paths, in
+the order to prefer them:
+
+1. **A sign-in per session.** Each session signs in as its own person's
+   or agent's principal: by workload sign-in, once the platform issues
+   a token for the session and the server has a workload provider for
+   it, with no secret in the environment at all; or by `aries login`,
+   which needs a person at each session's start and so suits a
+   coordinator's session, not a worker's. This is the direction
+   ([§7](#7-toward-sign-in)).
+2. **A service principal of its own**, until then: a principal of kind
+   `agent` named for the environment, not for a person, and owned by the
+   admin who answers for the environment (for example
+   `team-cloud-agents`), a
+   member of the projects the environment works on and of no others,
+   with no admin role, and a key with a short end, rotated by that
+   admin. Its key is the environment's `ARIES_PRIVATE_KEY`. Every
+   member's work on it is that principal's, told apart only by session
+   ids, which the server does not check; so it suits agent work whose
+   claims, handoffs and comments need not name a person.
+
+`doctor`'s `credential` step says which applies when it can tell: a key
+variable in a session whose harness reports a shared environment is a
+`warn` naming this section. Slice 4 builds what 2 needs (nothing beyond
+the key variable and the cloud path) and the warning where the harness
+says so; slice 5 documents both paths; path 1 waits for a platform
+token and its workload provider, which are not built.
+
 ## 7. Toward sign-in
 
 The project's direction is to sign people and workloads in through
@@ -337,26 +376,27 @@ changes the credential and nothing else:
 - The setup script, the MCP entry, the hooks and `doctor` do not change
   with the credential.
 
-## 8. Open questions
+## 8. The maintainer's answers
 
-For the maintainer; slice 4 waits for both.
+Two questions the review of this note raised, both answered by the
+maintainer on 7 December.
 
-1. **The key variable's name.** Reverse `ARIES_KEY`'s reservation
-   (§5.1) and read it, or take a new name and keep `ARIES_KEY` never
-   read. A new name keeps the deployments that pipe `ARIES_KEY` to
-   `ssh-add` working.
-2. **Children that are `aries`.** Removing the variable from every
-   child breaks the cases where `aries` starts `aries`, or a command
+1. **The key variable's name.** Decided 7 December: a fresh variable,
+   `ARIES_PRIVATE_KEY`; `ARIES_KEY` stays reserved and never read, with
+   no migration (§5.1).
+2. **Children.** Decided 7 December: the variable passes through to
+   every process `aries` starts (§5.2). Removing it from every child
+   would break the cases where `aries` starts `aries`, or a command
    that does: the dispatcher's runs and its calls of `aries` in the
    run's session (`internal/dispatch/exec.go`), `aries lock run …
    -- claude -p`, whose `aries mcp` needs the identity
    (`internal/cli/lock.go`), and any `lock run` whose command calls
-   `aries`. Choices: remove it only from programs that are not
-   `aries` (git, gh, gcloud, the credential helpers), and pass it on
-   to `aries` and to `lock run`'s command; or pass `aries` children the
-   key another way, such as a 0600 file in the data directory named by
-   `ARIES_KEY_FILE`; or remove it everywhere and accept that those
-   need `ARIES_KEY_FILE`.
+   `aries`; and it would hide nothing the environment had not already
+   given every process. The end state is better: `aries` signs in once
+   and gives the processes it starts a short-lived sign-in token, bound
+   to a key they never see, in place of the key. That needs the
+   server's sign-in to issue one for the principal, and is
+   ar-nj7chefw, under this epic.
 
 ## 9. Slices
 
@@ -365,10 +405,12 @@ For the maintainer; slice 4 waits for both.
 | 1 | ar-fkmvq524 | this note | `go test ./scripts/` |
 | 2 | ar-3nzpitph | `aries doctor`: §3 | each step's cases; the connect steps end to end; every failing step has a fix; no output carries a key, a token or a variable's value |
 | 3 | ar-duwvb3no | `prime` and the hook: §4; the pointer block | the hook's output per case; the prime budget |
-| 4 | ar-a5ytllsd | the key variable (§5), once §8 is answered, and `setup --global --dir` with the guard (§6) | key forms and refusals; the environment of every child process; setup's files under a temporary home, with `--check` and `--remove`; `prime` once in the checkout |
-| 5 | ar-33zmcm2n | `docs/setup.md`, by environment, with every `doctor` failure and its fix; the no-tools fallback in `AGENTS.md` and `docs/agents.md` | a test in `scripts/` holds the page's table to `doctor`'s steps |
+| 4 | ar-a5ytllsd | `ARIES_PRIVATE_KEY` (§5); `setup --global --dir` with the guard (§6); the shared-environment warning (§6.1) | key forms and refusals; the variable never printed, logged or in argv; setup's files under a temporary home, with `--check` and `--remove`; `prime` once in the checkout |
+| 5 | ar-33zmcm2n | `docs/setup.md`, by environment, with every `doctor` failure and its fix, and personal and shared cloud environments (§6.1); the no-tools fallback in `AGENTS.md` and `docs/agents.md` | a test in `scripts/` holds the page's table to `doctor`'s steps |
 
-Slices 3 and 4 need 2; slice 5 needs 3 and 4.
+Slices 3 and 4 need 2; slice 5 needs 3 and 4. ar-nj7chefw, the
+short-lived sign-in for children (§8, question 2), comes after them
+and needs the server's sign-in.
 
 Slice 5 divides the guides this way: `docs/agents.md` keeps "Set up an
 agent" (what `aries setup` writes for each harness) and the reference
