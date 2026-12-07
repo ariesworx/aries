@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -197,6 +198,28 @@ func mustCall[R any](t *testing.T, s *Server, a store.Actor, op string, args any
 		t.Fatalf("%s: %v", op, perr)
 	}
 	return out
+}
+
+// list gives each issue's type and parent, which `aries list` nests
+// its rows by; ready leaves them out, so prime and the MCP ready tool
+// stay the size they were.
+func TestListCarriesTypeAndParent(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	epic := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "epic", Type: "epic"})
+	child := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "child", Parent: epic.ID})
+	list := mustCall[proto.ListResult](t, s, alice, proto.OpList, proto.ListArgs{})
+	want := []proto.Summary{{ID: epic.ID, Title: "epic", Status: "open", Priority: 2, Type: "epic"},
+		{ID: child.ID, Title: "child", Status: "open", Priority: 2, Type: "task", Parent: epic.ID}}
+	if !reflect.DeepEqual(list.Issues, want) {
+		t.Fatalf("list = %+v, want %+v", list.Issues, want)
+	}
+	ready := mustCall[proto.ListResult](t, s, alice, proto.OpReady, proto.LimitArgs{})
+	for _, sm := range ready.Issues {
+		if sm.Type != "" || sm.Parent != "" {
+			t.Errorf("ready gives %s type %q and parent %q, want neither", sm.ID, sm.Type, sm.Parent)
+		}
+	}
 }
 
 func TestRouteRoundTrip(t *testing.T) {
