@@ -469,7 +469,7 @@ func TestNoOutboxNoQueue(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	res := callTool(t, cs, "comment", map[string]any{"id": "ar-1", "body": "hi"})
-	if got := text(t, res); !res.IsError || !strings.Contains(got, "fix: tell the user aries cannot connect") {
+	if got := text(t, res); !res.IsError || !strings.Contains(got, "fix: aries cannot reach the server: tell the user") {
 		t.Errorf("comment with no outbox = %q (error %v), want the dial error", got, res.IsError)
 	}
 }

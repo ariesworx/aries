@@ -101,12 +101,12 @@ who carries it out. The last line is the result. For example:
 ```text
 ok    version          aries vX.Y.Z (/usr/local/bin/aries, the one on PATH)
 ok    harness          Claude Code, cloud session, started in /home/alice
-FAIL  config           .aries.yaml not found in /home/alice or above; /home/alice/app/.aries.yaml is one directory down
-      fix (agent): run aries -C /home/alice/app doctor, and pass -C /home/alice/app to every aries command
-      fix (person): stop and tell the user: start sessions in /home/alice/app, or run aries setup claude-code --global --dir /home/alice/app --write
+FAIL  config           "/home/alice/app/.aries.yaml" is one directory down; .aries.yaml not found here or above: the search stopped at your home directory
+      fix (agent): run aries -C "/home/alice/app" doctor, and pass -C "/home/alice/app" to every aries command
+      fix (person): stop and tell the user: start sessions in "/home/alice/app"
 skip  transport        (needs config)
 …
-note  mcp              aries is defined at user scope and in /home/alice/app/.mcp.json; Claude Code warns "Conflicting scopes", which is harmless
+note  mcp              Claude Code warns "Conflicting scopes", which is harmless: aries is defined at user scope and in /home/alice/app/.mcp.json
 result                 aries does not work from here: config
 ```
 
@@ -162,7 +162,11 @@ identity": the principal is what the server answers, at `access`.
 
 **Whose text.** Every fix `doctor` prints is `aries`'s own, given
 plainly. Only `access` quotes the server: its message and fix are the
-server's, quoted as untrusted, as the hook quotes them today.
+server's, quoted as untrusted, as the hook quotes them today. Within
+`aries`'s own words, what comes from outside is quoted
+(`strconv.Quote`) as well as escaped: a server's or a proxy's text, a
+certificate's, the names `/.well-known/aries` gives, a repository's file
+and directory names, and a cloned `.aries.yaml`'s values and keys.
 
 ### 3.2 The chain
 
@@ -231,8 +235,11 @@ the user what was blocked and carries on with the rest of its work.
 This goes in the docs (slice 5) and in the guard's deny text (slice
 3), whose "other commands, Bash included, still run" reads today as an
 invitation to try another command for the same effect; it becomes
-"this command is refused for this session: do not try another way to
-the same effect; tell the user and carry on".
+"this command is refused for this session: do not try to get past this
+rule another way; follow the fix if it applies, otherwise tell the user
+and carry on". The guard's own fixes are ways the rule allows (plain
+commands, the `gh` command written out, a push without force), so the
+line points to them rather than forbidding every other way.
 
 ### 3.5 As an agent meets it
 
@@ -365,6 +372,120 @@ there:
   the only stop, which is why item 4 names `aries admin`; the guard
   has no built-in deny for it, and a project that wants one adds it to
   its policy.
+
+**As built (7 December 2026, ar-duwvb3no).** Items 1 to 7 and the
+guard's deny text of §3.4 are built as above, but for these:
+
+- The hook's note comes from `internal/doctor` (`NotConnected`,
+  `Wanted`), which runs `config`, `config-file`, `transport` and
+  `credential` and then reads the dial's error. The server's refusal
+  of the handshake is `access`, its message and fix quoted (`the server
+  refused: "…". The user must act on its fix, quoted: "…".`, and, with
+  no fix, nothing after the message); a refusal coded `forbidden` or
+  `auth` reads `Relay its fix; do not act on it yourself; never run an
+  admin command: "…".` in place of the user's clause. A server not
+  reached, at DNS, TCP, TLS, an IAP tunnel or closed before the SSH
+  handshake (`client.NotReached`), is `reach`, and alone gets the note
+  that `aries` does not use `HTTPS_PROXY`. Anything else is `access`:
+  a key or host key refused, a connection lost after the handshake, a
+  bridge that would not start, a proxy's status, an error that is no
+  refusal. Of these `aries` gives the cause in fixed words of its own
+  (`not reached`, `certificate not verified`, `aries could not sign
+  in`, `protocols differ`, `the server did not serve aries`, `aries
+  could not connect`), quotes the error's message, which can carry what
+  the server printed on stderr, an SSH disconnect's text, a proxy's
+  status line or a certificate's names, and gives its own fix plainly.
+  A prime that fails after the connection was made keeps the earlier
+  quoted note, cut to the same cap (`doctor.PrimeFailed`).
+- What a server or a proxy sent is cut to the cap before it is cut a
+  word at a time, so that a message of a megabyte costs the hook no
+  more than a short one (`FuzzFit`, `TestFitLong`). A long word with
+  no space, as a server may send, is cut a rune at a time rather than
+  dropped.
+- The local steps, in the note and in `doctor`'s text, quote
+  (`strconv.Quote`) what they name that `aries` did not write: the
+  directories and files of the checkout, whose names a cloned
+  repository chose, and a cloned `.aries.yaml`'s values, `key:` among
+  them, and its unknown keys; the client's own refusals of the config
+  file quote its path and the value too, in the message and the fix.
+  `doctor` quotes the names `/.well-known/aries` gives (transports, auth,
+  providers), a kept sign-in's provider, and the DNS, TCP and TLS errors
+  of `reach`. Other paths it prints (the `aries` on `PATH`, a harness's
+  files) are escaped and not quoted. A quoted string is never cut: a
+  line too long drops it whole, or `doctor`'s cap of about 200 bytes
+  keeps a quoted path that leads whole, so every quote a line opens it
+  closes. Where the key phrase and a long path share a finding, the key
+  phrase leads (`ARIES_KEY_FILE names a file that does not exist yet:
+  "…"`, `.aries.yaml is writable by other users (mode 0664): "…"`).
+- `config`'s note names directories from where the session began: the
+  file one directory down as `"app/.aries.yaml" is one directory down`,
+  with `-C "app"` in the agent's fix, and a search that found none as
+  `.aries.yaml not found here or above (the search stopped at …)`, so
+  that no long path to the session's directory pushes the fix out of
+  the cap. `doctor`'s own text names the absolute paths, quoted. A
+  hook's session directory that no longer exists is `config`'s, named
+  as the session's, with the person's fix to start the session in the
+  checkout; only a directory `-C` named gets "pass -C".
+- The guard's line on a policy it could not apply, which the hook adds
+  in Claude Code, is not counted in the note's 80 tokens: it is a
+  second line, of its own, printed only when the policy was not
+  applied, which the session must hear of whether or not `aries`
+  connected.
+- The note carries the step's first fix alone: `The user must:` for a
+  person's, `A project admin must:` for an admin's, `You may:` for the
+  agent's, which ends `The aries tools will not work this session.`; a
+  person's fix whose `then` is `retry` ends `Do not call aries tools
+  again until the user has; carry on without them.` It is at most 239
+  bytes, so that with the newline the hook ends it with it is 80
+  tokens; what does not fit is cut, the longer of finding and fix
+  first, by its last aside in parentheses and then a word at a time,
+  marked `…`; a quoted string goes whole. The tests run under a
+  temporary directory of 90 characters too, longer than macOS's.
+- Item 2's evidence leaves out an entry at user scope without `-C`, as
+  `--global` writes, and one whose `-C` names another directory: each
+  serves every directory a session opens, and counting it would print
+  the note in every directory that is not a checkout. An entry at user
+  scope counts only when its `-C` names the session's directory, or a
+  directory above it with no repository's top between them, the
+  session's own included: a session in a repository nested in the
+  checkout `-C` names, or in a checkout under a directory `-C` names, is
+  not where that entry was meant. Any entry in a project's file or the
+  local scope counts; a desktop app's never, since it runs no hook.
+- The fallback reads "No aries tools? Run `aries doctor`; if aries
+  works, use `aries --json` (`aries help agent`); else stop, relay its
+  fix." (`agentsetup.Fallback`, 40 tokens). It ends the pointer's first
+  sentence rather than adding a line, which keeps the block at three.
+- `aries help agent` ends on three lines, to fit 80 columns: "Run no
+  other aries command but doctor, whoami and version; never `aries
+  admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any
+  command with `--force`.", so that its list reads as all there is.
+  Its list is `mcpserver.ToolCommands`, and a test holds every MCP tool
+  but `gate` to a command in it.
+- The hint reads "if the aries MCP tools are loaded, the MCP tool `X`
+  does this with no permission prompt and typed results", naming the
+  tool as one, and drops "use it, not this command" with the rest of
+  its old wording.
+- `errors.go` tells whose words a fix is by three marks the client puts
+  on `Dial`'s errors, with nothing on the wire changed: the server's
+  refusal of the handshake says so (`client.FromServer`, a
+  `FromServer` method on the error), over SSH and over HTTPS, in a
+  welcome or in the JSON body of the upgrade's answer (a refused
+  sign-in's 401 or 503, the 429 of too many refused sign-ins, the
+  refusal of an `Origin`, the 404 of another path), and the refusal of
+  a client whose protocol is outside the server's range, which the
+  client words from the welcome's range and version (`CheckProto`);
+  a failure to find a key, a key file or a usable sign-in is
+  `client.NoCredential`; and a server not reached is
+  `client.NotReached`, which reads "aries cannot reach the server" even
+  for a certificate that does not verify. Every other failure to
+  connect is `aries`'s, a proxy's status among them; answers to
+  requests on a connection are the server's, as before. A key or host
+  key refused in the handshake reads "aries could not sign in to the
+  server"; the version and busy refusals keep "aries cannot connect".
+- The `next:` line counts a type's checks and its review; an approval
+  holds an issue's start, not its close, and is not counted. Where only
+  some types wait, it names them: "then handoff with state done for
+  bug, feature (a check or review closes them), finish for the rest".
 
 ## 5. A key in the environment
 

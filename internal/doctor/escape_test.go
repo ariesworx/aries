@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +129,12 @@ func TestCapFound(t *testing.T) {
 		{"no space, a long escape across the cap", safetext.Line(long[:maxFound-4] + rlo + long), long[:maxFound-4] + "…"},
 		{"no space, an escape that fits", safetext.Line(long[:maxFound-4] + "\x1b" + long), long[:maxFound-4] + `\x1b` + "…"},
 		{"no space, plain", long + "y", long + "…"},
+		// A quoted path is kept whole, or left out whole: a space within
+		// it is no place to cut.
+		{"a quoted path across the cap, with spaces in it", "names " + strconv.Quote(long[:195]+" a b c") + " and then some more words", "names…"},
+		{"a quoted path that leads, longer than the cap", strconv.Quote(long+" x") + " is one directory down; " + long,
+			strconv.Quote(long+" x") + " is one directory down…"},
+		{"a quoted text far longer than the cap", "found " + strconv.Quote(strings.Repeat("y ", 4*maxFound)), "found…"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

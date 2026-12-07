@@ -177,7 +177,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if via == TransportHTTPS && opts.DataDir != "" {
 		s, err := LoadSignIn(opts.DataDir, cfg.Server.URL)
 		if err != nil {
-			return nil, err
+			return nil, noCredential(err)
 		}
 		if s != nil && s.Live(opts.Now()) {
 			return dialSignedIn(ctx, cfg, opts, s)
@@ -186,7 +186,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	}
 	id, err := loadIdentity(cfg, opts.Getenv, opts.UserHomeDir)
 	if err != nil {
-		return nil, signInHint(err, via, ended)
+		return nil, noCredential(signInHint(err, via, ended))
 	}
 	defer id.close()
 	if via == TransportHTTPS {
@@ -254,7 +254,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			timeout = opts.Timeout
 		}
 		if t, ok := nc.(*iapConn); ok {
-			return nil, t.failed(err, timeout)
+			return nil, notReached(t.failed(err, timeout))
 		}
 		if timeout > 0 {
 			return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
@@ -303,8 +303,8 @@ func dialTransport(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 		if isHangUp(err) {
 			return nil, hungUp(addr, err)
 		}
-		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
-			fmt.Sprintf("cannot reach %s: %v", addr, err))
+		return nil, notReached(proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
+			fmt.Sprintf("cannot reach %s: %v", addr, err)))
 	}
 	return nc, nil
 }
@@ -462,7 +462,9 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 		return nil, &refusal{pe: w.Err, principal: w.Principal}
 	}
 	if e := proto.CheckProto(proto.Proto, w.Min, w.Max, w.Version); e != nil {
-		return nil, e
+		// The server's range and version, which only the server's or this
+		// client's upgrade mends: its refusal, though aries words it.
+		return nil, &refusal{pe: e}
 	}
 	c.Welcome = *w
 	c.run()

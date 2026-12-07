@@ -573,7 +573,7 @@ func TestHooksQueueNothing(t *testing.T) {
 	before := snapshot(t, a.data)
 	a.stdin = `{"session_id":"cc-1","hook_event_name":"SessionStart"}`
 	code, out, errb := a.run(t, "prime", "--hook")
-	if code != ExitOK || errb != "" || !strings.Contains(out, "aries: prime failed: ") || strings.Contains(out, "queue") {
+	if code != ExitOK || errb != "" || !strings.Contains(out, "aries: not connected: ") || strings.Contains(out, "queue") {
 		t.Errorf("prime --hook = exit %d, %q, %q; want its one note, and no word of queues", code, out, errb)
 	}
 	a.stdin = `{"session_id":"cc-1","hook_event_name":"Stop","transcript_path":"` + filepath.Join(a.repo, "none.jsonl") + `"}`

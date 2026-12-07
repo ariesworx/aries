@@ -263,7 +263,8 @@ func stepPermissions(_ context.Context, st *state) Result {
 	var found []string
 	var fs []Fix
 	for _, r := range by {
-		found = append(found, fmt.Sprintf("%s in %s leaves no allowed way to %s in this session", r.rule, st.show(r.file), orList(refused[r])))
+		// The need leads: the file may be a long path.
+		found = append(found, fmt.Sprintf("no allowed way to %s in this session: %s in %s", orList(refused[r]), r.rule, st.show(r.file)))
 		fs = append(fs, person(Stop, "narrow or remove %s in %s, or have the coordinator do it", r.rule, st.show(r.file)))
 	}
 	return Result{Status: Warn, Found: strings.Join(found, "; "), Fixes: tidy(fs)}

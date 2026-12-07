@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -353,9 +354,9 @@ func TestKeyRefusals(t *testing.T) {
 			code: proto.CodeAuth, msg: []string{"cannot read key file"}, fix: []string{EnvKeyFile}},
 		// What a committed file may name: a file inside the repository.
 		{name: "key: with an absolute path", key: elsewhere, env: map[string]string{"SSH_AUTH_SOCK": none},
-			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + "=" + elsewhere}},
+			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + "=" + strconv.Quote(elsewhere)}},
 		{name: "key: under the home directory", key: "~/.ssh/id_ed25519", env: map[string]string{"SSH_AUTH_SOCK": none},
-			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + "=~/.ssh/id_ed25519"}},
+			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + `="~/.ssh/id_ed25519"`}},
 		{name: "key: climbing out of the repository", key: "../" + filepath.Base(outside) + "/id_mine",
 			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile}},
 		{name: "key: naming a link that leads out of the repository", key: "link",

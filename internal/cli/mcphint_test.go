@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-const showHint = "hint: the aries MCP tool `show` does this with no permission prompt and typed results; use it, not this command\n"
+// showHint does not tell the agent to use the tool: where the tools are
+// not loaded, the CLI is the agent's fallback (docs/design/setup.md §4).
+const showHint = "hint: if the aries MCP tools are loaded, the MCP tool `show` does this with no permission prompt and typed results\n"
 
 // An agent that runs a command the MCP has a tool for, in a shell, is told
 // on stderr, in one line, which tool does the same (ar-rzedonot). The
@@ -107,7 +109,7 @@ func TestMCPHintSilentWithForce(t *testing.T) {
 		r := &runner{env: Env{Stderr: &errb, Terminal: func() bool { return false },
 			Getenv: func(k string) string { return map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}[k] }}}
 		r.mcpHint(c, tc.args)
-		if got := strings.Contains(errb.String(), "hint: the aries MCP tool `close`"); got != tc.want {
+		if got := strings.Contains(errb.String(), "hint: if the aries MCP tools are loaded, the MCP tool `close` does this"); got != tc.want {
 			t.Errorf("close %v: hint = %v (%q), want %v", tc.args, got, errb.String(), tc.want)
 		}
 	}

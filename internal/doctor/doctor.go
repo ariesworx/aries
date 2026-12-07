@@ -162,6 +162,10 @@ type Input struct {
 	// Step is --step: the one step reported, after the steps it needs;
 	// "" reports all. It must be Known.
 	Step string
+	// Harness is the agent's harness by setup's name where the caller
+	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
+	// it from the environment.
+	Harness string
 }
 
 func (in Input) withDefaults() Input {
@@ -346,14 +350,35 @@ func kindOf(name string) Kind {
 // maxFound caps what a step prints of what it found.
 const maxFound = 200
 
+// maxQuoted is the longest quoted string capFound keeps whole across the
+// cap: a path, which is at most this long on any system aries runs on.
+const maxQuoted = 4*maxFound + 2
+
 // capFound cuts s, which safetext.Line has escaped, to about maxFound
-// bytes, at a space, so that no path is cut through. With no space to cut
-// at, it cuts before an escape that would not fit whole.
+// bytes, at a space outside any quoted string, so that no path is cut
+// through and no quote is left open. A quoted path that leads, across the
+// cap, is kept whole, with the words after it to a quarter of the cap.
+// With no space to cut at, it cuts before an escape that would not fit
+// whole.
 func capFound(s string) string {
 	if len(s) <= maxFound {
 		return s
 	}
-	cut := strings.LastIndexByte(s[:maxFound], ' ')
+	qs := quotes(s)
+	cut := lastBare(s[:maxFound], " ", qs)
+	for _, q := range qs {
+		if cut > 0 || q[1] <= maxFound {
+			continue
+		}
+		if q[0] < maxFound && q[1]-q[0] <= maxQuoted {
+			limit := q[1] + maxFound/4
+			if len(s) <= limit {
+				return s
+			}
+			cut = max(lastBare(s[:limit], " ", qs), q[1])
+		}
+		break
+	}
 	if cut <= 0 {
 		cut = maxFound
 		if i := strings.LastIndexByte(s[:cut], '\\'); i >= 0 && i+escapeLen(s[i:]) > cut {
@@ -390,8 +415,11 @@ type state struct {
 	cfg     *client.Config
 	cfgErr  error
 	cfgPath string
-	via     string
-	info    *client.ServerInfo
+	// configNote, when config found none, is its failure as the hook's
+	// note says it (NotConnected, Wanted).
+	configNote *Result
+	via        string
+	info       *client.ServerInfo
 	// access is what access's handshake answered.
 	access Access
 }

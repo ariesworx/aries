@@ -271,18 +271,18 @@ func readConfigIn(dir string) (*Config, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, configErr(path, err)
 	}
 	if err := checkConfigFile(path, fi); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(path) //nolint:gosec // the repository's own config, checked above
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, configErr(path, err)
 	}
 	c, err := ParseConfig(b)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, configErr(path, err)
 	}
 	c.Root, c.Checkout = dir, dir
 	return c, nil
@@ -380,21 +380,35 @@ func sameDir(dir string, home fs.FileInfo) bool {
 
 // checkConfigFile refuses a config that is not a regular file or that
 // someone else could have written.
+//
+// Each refusal names path last and quoted: a cloned repository's
+// directories are named by others, and the cause leads, so a line cut to
+// fit keeps it.
 func checkConfigFile(path string, fi fs.FileInfo) error {
 	if !fi.Mode().IsRegular() {
 		return proto.Errf(proto.CodeInvalid, "replace it with the project's "+ConfigFile+" file",
-			path+" is not a regular file")
+			fmt.Sprintf("%s is not a regular file: %q", ConfigFile, path))
 	}
 	if !OwnedByUser(fi) {
 		return proto.Errf(proto.CodeInvalid,
 			"check where it came from; if it is your project's, copy it into your checkout as your own file, else delete it",
-			path+" is owned by another user; aries reads only your own "+ConfigFile)
+			fmt.Sprintf("%s is owned by another user, and aries reads only your own: %q", ConfigFile, path))
 	}
 	if groupOrWorldWritable(fi) {
-		return proto.Errf(proto.CodeInvalid, "run `chmod go-w "+path+"`",
-			fmt.Sprintf("%s is writable by other users (mode %04o)", path, fi.Mode().Perm()))
+		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("run chmod go-w %q", path),
+			fmt.Sprintf("%s is writable by other users (mode %04o): %q", ConfigFile, fi.Mode().Perm(), path))
 	}
 	return nil
+}
+
+// configErr is err, met reading the config at path, naming path quoted:
+// a cloned repository's directories are named by others. An error of
+// the file system's, which names the path raw, gives its cause alone.
+func configErr(path string, err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		err = pe.Err
+	}
+	return fmt.Errorf("%q: %w", path, err)
 }
 
 // ParseConfig reads and validates a config, filling defaults. A key it
@@ -775,9 +789,10 @@ func (c *Config) KeyPath() (string, error) {
 	if k == "" {
 		return "", nil
 	}
+	// k is quoted: in a cloned repository someone else wrote it.
 	outside := proto.Errf(proto.CodeInvalid,
-		fmt.Sprintf("set %s=%s in your environment, and delete the line `key: %s` from %s", EnvKeyFile, k, k, ConfigFile),
-		fmt.Sprintf("key: in %s names %s, outside the repository; the file is committed, so it may name only a key inside the repository", ConfigFile, k))
+		fmt.Sprintf("set %s=%q in your environment, and delete the key: line from %s", EnvKeyFile, k, ConfigFile),
+		fmt.Sprintf("key: in %s names a file outside the repository, %q; the file is committed, so it may name only a key inside the repository", ConfigFile, k))
 	if filepath.IsAbs(k) || k == "~" || strings.HasPrefix(k, "~/") || filepath.VolumeName(k) != "" {
 		return "", outside
 	}

@@ -392,7 +392,11 @@ passing, waiving and rearming. The experimental ones (`dispatch`,
 `outcome`, `guard`) are not yet kept by the v1.0.0 freeze. The commands
 that an agent's hooks and the scheduled pull job run (`mcp`, `usage`,
 `guard`, `pull-job`) are listed by `aries help hooks`, not by `aries
-help`; each one's own `--help` works as any command's does. The main
+help`; each one's own `--help` works as any command's does. `aries help
+agent`, which `aries help` does not mention either, lists the commands
+an agent runs where its MCP tools did not load, those the tools do the
+work of, and the ones it never runs
+([agents.md](agents.md#when-the-tools-did-not-load)). The main
 listing is a recorded list, `internal/cli/testdata/help-listing.golden`
 (`TestHelpListing`): a command joins it with a line in that file, which
 the maintainer approves in the pull request. `aries help

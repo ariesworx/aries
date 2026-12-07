@@ -126,11 +126,11 @@ func (c *Config) Roots() (*x509.CertPool, error) {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			return nil, proto.Errf(proto.CodeInvalid, "put the CA's certificate there, or its PEM under server.ca itself",
-				fmt.Sprintf("server.ca names %s, which cannot be read: %v", ca, errors.Unwrap(err)))
+				fmt.Sprintf("server.ca names %q, which cannot be read: %v", ca, errors.Unwrap(err)))
 		}
 		if rel, err := filepath.Rel(root, resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, proto.Errf(proto.CodeInvalid, "put the CA's certificate inside the repository, or its PEM under server.ca itself",
-				fmt.Sprintf("server.ca names %s, which leads outside the repository", ca))
+				fmt.Sprintf("server.ca names %q, which leads outside the repository", ca))
 		}
 		if b, err = os.ReadFile(resolved); err != nil { //nolint:gosec // inside the repository, checked above
 			return nil, fmt.Errorf("server.ca: %w", err)
