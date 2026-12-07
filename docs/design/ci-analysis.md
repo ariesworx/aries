@@ -11,6 +11,8 @@
 
 **Since this was written (14 Oct 2026).** The gate's tests, and CI's peer check as root, run under `scripts/leftovers.sh` ([§6](#6-what-a-run-leaves-behind)), which fails a run that passed but left a file in its temporary directory or a process running. One thing §2.3 and §6 did not know: in the Go this module uses, `t.TempDir` is made under `GOTMPDIR` when it is set (read in Go 1.27's `testing`, and seen in the container), so in CI, where `GOTMPDIR` is `/tmp`, those directories have been on disk and only what the tests make with `os.MkdirTemp("", …)`, every Dolt's among them, on `/dev/shm`. The script therefore gives the command a `GOTMPDIR` of its own under the one it is given as well, and checks both. Measured in the container at CI's shape (four processors, `GOMAXPROCS=4`, `-p 4`, `TMPDIR` on a tmpfs, `GOTMPDIR=/tmp`, as a user who is not root with umask 022, then the peer check as root): three whole-suite runs of 83 to 87 s passed with nothing left, the script's own time 0.03 to 0.04 s of each; on the host (macOS), 0.23 s of a 451 s run. A test that left a file and a `sleep` failed the step, as did one that exited and left its `t.TempDir`. Under umask 002, which `su` gives a user on Debian, `TestKeysFileRefusals` fails with or without the script: its `t.TempDir` is then writable by the group, which the keys file refuses. Not verified: a run on a GitHub runner.
 
+**Since this was written (7 Dec 2026).** The store is on Postgres now, and the suite is bound by its processors rather than by its disk. [§12](#12-december-2026-the-suite-on-postgres) measures it again, in real CI and locally, and ranks what would shorten it. What it says of today supersedes §1 to §9.
+
 Every statement is one of three kinds, and says which where it matters:
 
 - **Measured**: from GitHub's records of this repository's runs, read on 13 Oct 2026, or run that day on one machine ([§10](#10-method-and-where-the-raw-files-are)).
@@ -595,3 +597,180 @@ Everything is in a scratch directory on the machine that ran it, outside the rep
 - **A memory disk on macOS**, where the waiting is longest: not tried, since it means creating a device on the host.
 - **Memory of the runner itself** during a job: only what the logs show, which is nothing.
 - **Wall times after 14:25**, when other agents shared the machine, except as marked.
+
+## 12. December 2026: the suite on Postgres
+
+7 Dec 2026, at `0a82f25` (ar-5jzke3bz). **Status: approved by the maintainer. Proposal 1 is this section; 2 to 7 are being built, each as its own pull request, and 7 in the shape the maintainer chose.** Sections 1 to 11 measured the suite on Dolt. Since then, the store has moved to Postgres (decision 79), the tests drop their databases, `pgtest.Pool` gives each test a server of its own, and the gate runs the end-to-end suite twice, once over SSH and once over HTTPS. This section measures the suite as it is now and ranks what would shorten it. It keeps the three kinds of statement of the introduction: measured, read and inferred.
+
+### 12.1 Summary
+
+- **The suite is bound by CPU, not by the disk.** §4.5 found that Dolt mostly waited for the disk. Postgres in `pgtest` runs with `fsync` off, and the processors are now busy about 95% of the time until the last 40 s or so of a run. On one runner of four processors, the wall time drops only if the CPU drops, if the idle tail is filled, or if work moves to another runner.
+- **The `test` job is what a merge waits for.** In real CI its median is 351 s, against 131.5 s for `lint`. Of the 351 s, `go test` is 224 s and the second end-to-end run, over HTTPS, is 69 s, run after it in the same job.
+- **Postgres is about 40% of the CPU.** Each test pays about 140 ms to create its database and migrate it, and about 1,000 tests do.
+- **`internal/server` ends every run.** For its last 40 s or so it runs alone with half the processors idle. Its pool holds two servers on four processors, and its tests marked `// Serial:` add up to about 40 s before its parallel tests start.
+- **One test cost a minute and failed on `main`.** `TestHTTPSStalledReaderIsClosed` sends `ready` requests, each a Postgres query, until the loopback buffers fill. It took 35 to 56 s locally and failed on `main` at 61.6 s.
+- **Nothing here drops a check.** The race detector, `-shuffle`, both transports and the soak all stay; §12.6 lists what is not proposed.
+
+### 12.2 Real CI, 7 Nov to 7 Dec 2026
+
+**Measured**, from GitHub's records of `ci.yml`, read through GitHub's REST API on 7 Dec 2026.
+
+- **Runs.** 321 runs: 168 for pull requests, 88 in the merge queue and 65 pushes to `main`. 261 succeeded, 25 failed, 34 were canceled and 1 was in progress. Of the 319 `test` jobs, 269 succeeded, 19 failed, 30 were canceled and 1 was in progress.
+- **The `test` job, successful runs.** Median 351 s, 90th percentile 447 s, longest 516 s, and about the same for each kind of run: 351 and 439 s for pull requests, 352 and 447 s in the merge queue, 350.5 and 449 s on `main`.
+- **The `lint` job.** Median 131.5 s and 90th percentile 185 s. Its slowest step is the builds for macOS and Windows, at a 68.5 s median.
+
+The steps of the `test` job, median and 90th percentile:
+
+| Step | Median | 90th percentile |
+|---|---|---|
+| `go test` | 224 s | 317 s |
+| End to end over HTTPS | 69 s | 84 s |
+| Install Postgres | 20 s | 36 s |
+| Build the peer check's test binary, and run it | 9 s and 5 s | 12 s and 5 s |
+| Set up the job (checkout, Go and its toolchain), and restore the caches | 6 s and 3 to 4 s | 12 s and 5 to 6 s |
+
+Each package's seconds in five successful `test` jobs (three pull requests, two runs in the merge queue). "e2e over HTTPS" is the separate step.
+
+| Package | Seconds |
+|---|---|
+| `internal/server` | 107 to 134 |
+| `internal/store` | 76 to 100 |
+| `internal/e2e` (SSH, in `go test ./...`) | 77 to 92 |
+| `internal/mcpserver` | 49 to 66 |
+| `internal/e2e` over HTTPS | 53 to 58 |
+| `scripts` | 45 to 57 |
+| `cmd/ariesd` | 35 to 43 |
+| `internal/proto`, `internal/client`, `internal/pgtest`, `internal/bdimport`, `internal/telemetry` | 8 to 20 each |
+| Every other package | 11 or less |
+
+### 12.3 Locally, at CI's shape
+
+**Measured** in a Linux container (amd64) with four processors and 15 GB of memory. The command was CI's, `go test -race -shuffle=on ./...`, run as a user who is not root, with Postgres 18. There were four runs: the first from a cold build cache, the second with `-coverprofile` as CI runs it. CPU time is the shell's accounting of every process the command started.
+
+| Figure | Runs 2 to 4 | Notes |
+|---|---|---|
+| Wall | 227 to 261 s | Run 1, from a cold cache, took 262 s |
+| CPU, user plus system | 757 to 844 s | 3.2 to 3.4 processors on average; system time is 33% to 36% of it |
+| Processors busy | About 95% | Until about the last 40 s, where `internal/server` runs alone at about 50% |
+| Postgres | About 300 s of CPU | The postmasters and their backends, counted when reaped (`pidstat -T CHILD`) |
+| E2e over HTTPS alone | 70 s wall, 131 s CPU | 1.9 processors on average; its serial tests take 31 s of it |
+
+This container is 10% to 30% slower than the runner, by which figure is compared: the whole `go test` run took 227 to 261 s here against a 224 s median in CI, and `internal/server` 145 to 171 s here against 107 to 134 s. The order of the packages is the same.
+
+**Where a run's time goes.** `go test` builds the test binaries and starts at most four at a time (`-p 4`), in the order of the packages' import paths. So `internal/server` and `internal/store`, which come late in that order, start 89 and 95 s into run 2, which lasted 252 s. `internal/store` ends at about 211 s and `internal/server` at about 252 s.
+
+- **The tail.** For those last 40 s, `internal/server` is the only package left. The pool gives its test binary two Postgres servers, one for every two processors (`pgtest.poolLimit`). A test holds a whole server while it runs, so at most two of the package's tests run at once, and the machine is half idle.
+- **The serial chain.** Go runs a package's tests that do not call `t.Parallel` one after another, before any parallel test resumes. `internal/server` has 12 such tests, taking 40 to 44 s. Among them are `TestDeadCollector` (9 to 12 s), `TestNewConnectionWithPostgresFrozen` (9 s), `TestStatusWithPostgresFrozen` (5 s), `TestDeadCollectorLogs` (5 s) and `TestStatusOneStoreSlow` (4 s). The end-to-end suite has `TestSoak` (23 to 26 s, of 12 s configured) and `TestCheckLeaksBaseline` (6 to 8 s), in each of its two runs.
+
+**The fixed cost of a test.** A temporary test, never committed, ran 20 times on a quiet machine: `pgs.Database` took 46 ms and opening a store on it, which migrates, 90 ms. Of the tests that reach Postgres, `internal/store` has about 486, `internal/server` about 305, `internal/e2e` about 131, `cmd/ariesd` about 44 and `internal/bdimport` 11, so about 977 in all (read, from the call graph of the test files). Those counts are tests, not databases: a test that opens a project and the control store, or a table whose rows each make a database, pays more than once.
+
+**The slowest tests**, the most seconds of any run, with whether each is serial:
+
+| Test | Package | Seconds | |
+|---|---|---|---|
+| `TestHTTPSStalledReaderIsClosed` | `internal/server` | 35 to 56 | Parallel. Fills the loopback buffers with `ready` requests, each a query |
+| `TestInitAllocations` | `cmd/ariesd`, `cmd/aries` | 23 to 28 on a cold cache, under 1 warm | Parallel. Builds the binary without the race detector |
+| `TestSoak` | `internal/e2e` | 23 to 26 | Serial |
+| `TestStartClockBehind` | `internal/server` | 12 to 22 | Parallel. Ten subtests one after another, each with a database |
+| `TestServerDiesWithItsProcess` | `internal/pgtest` | 12 to 14 | Parallel |
+| `TestInboxKinds`, `TestFencingAcrossClockSteps`, `TestIdempotencyWindow`, `TestReadyRanksDownOverlaps` | `internal/store` | 8 to 15 | Parallel |
+| `TestDeadCollector` | `internal/server` | 9 to 12 | Serial |
+| `TestGatePgtestLock` | `scripts` | 8 to 13 for each of its subtests | Parallel. Runs `gate.sh` against stand-ins. `scripts` ends long before `internal/server`, so this is not on the path a run waits for |
+
+**Who needs a server to itself.** Read, from the code. Of the 977 or so tests that reach Postgres, about 9 need a server that no other test is using:
+
+- `internal/store`'s `TestOpenRefusesUnsafeAccount` makes roles, which are the server's.
+- `internal/server`'s `TestPostgresRestartBetweenRequests` restarts the server.
+- `TestStatusWithPostgresFrozen` and `TestNewConnectionWithPostgresFrozen` stop the server.
+- `TestStatusOneStoreSlow` and `TestReadyFollowsTheDatabase` already start a server of their own.
+- Three of the store's writer-lock tests need one only by accident. Their `killLockHolder` ends the holder it finds in `pg_locks` without asking which database the lock is in.
+
+Every other test needs only a database of its own: the superuser work the tests do (`REVOKE CREATE ON DATABASE`, a role's grants) is the database's, and `backends` and `endBackends` already filter by `current_database()`.
+
+**The two end-to-end runs.** Read, from the code. Fifteen tests choose their transport whatever the run's is (`daemonOpts.ssh` and `daemonOpts.https`, `overHTTPS` in `internal/e2e/https_test.go`):
+
+- Pinned to SSH: `TestRefusals`, `TestHostKeyRotation`, `TestPinnedToSSH`, `TestIAP` and `TestRekeyedServerKeepsTheOutbox`.
+- Pinned to HTTPS: `TestAdminServer`, `TestRefusalsHTTPS`, `TestNoSecretInLogsSpansOrOutput`, `TestSextantSignsInAsAService`, `TestSignInEndToEnd`, `TestSignInByURL`, `TestSignInRefusedUninvited`, `TestWorkloadEndToEnd` and `TestLandFromCI`.
+- `TestConnGoroutinesBothEnds` has a subtest for each transport.
+
+Each of these runs the same in both steps. The other 115 or so change transport with the run, and every one but `TestDaemonDown` connects. So these are what [transport.md §15](transport.md#15-plan) asks the second run for.
+
+**Tests of the same behavior at two layers.** Read. About eleven end-to-end tests repeat a server or store test of the same behavior. Each adds the CLI's or the MCP server's rendering of it, or a real outbox:
+
+| End-to-end test | Lower-layer test |
+|---|---|
+| `TestWriteRateLimit` | `internal/server`'s `TestWriteRateLimit` |
+| `TestConnectionCap`, `TestConnectionCapForAnAgent` | `TestConnectionCaps` |
+| `TestAdminControlWriteRate` | `TestControlWriteRateLimit` |
+| `TestStartBlocked` | `internal/server`'s `TestStartBlocked`, and the store's `TestStartBlockedNamesSome` |
+| `TestLateFinishNobodyTookIt`, `TestLateFinishTakenByAnother` | `TestLateFinishAndHandoff`, `TestReplayFinish`, `TestReplayHandoff` |
+| `TestHandoffTicksLand` | `TestHandoffTicksLetLandedClose` |
+| `TestAdminProjectAdd` | `internal/server`'s `TestAdminProjectAdd` |
+| `TestKeyExpires` | `TestKeyAddExpires` |
+| `TestConflictParkedAndResolved` | `TestConflictOps`, `TestResolveConflict` |
+| `TestHandedOffInReady` | `TestReadyMarksHandedOff` |
+
+None is proposed for removal. The end-to-end suite is a parallel package that is not on the path a run waits for, and each test holds something the lower one does not.
+
+### 12.4 Flakes, 7 Nov to 7 Dec 2026
+
+**Measured**, from the 19 failed `test` jobs in GitHub's records. Three were real failures of their branches: a tool count, a build, and a broken link. Three were dependency updates that the tests rightly refused. The rest, 13 failures in 9 tests, look like flakes, though 3 of them, in two tests, may have been their branches' own (the table says which). By test (`TestInitAllocations` counts twice, once for each binary):
+
+| Test | Failures | Cause | State |
+|---|---|---|---|
+| `TestStartRefusesBlocked/own_blockers` (`internal/store`) | 3, one on `main` | The order of a refusal's blockers | Fixed (#403) |
+| `TestInitAllocations` (`cmd/ariesd`) | 2 | Package variables made with `fmt` allocate or not by run, at the cap | Fixed (#425, ar-tlezykip) |
+| `TestInitAllocations` (`cmd/aries`) | 2, on pull requests | Over the cap by 704 and 2,704 bytes. Possibly not a flake: those branches' own growth | Open: ar-3qb6scmk |
+| `TestCheckLeaksBaseline` (`internal/e2e`) | 1 | Counting the process's goroutines | Open |
+| `TestConnGoroutinesBothEnds/ssh` (`internal/e2e`) | 1 | Counting the process's goroutines. Possibly not a flake: the branch it failed on changed that check | Open |
+| `TestHTTPSStalledReaderIsClosed` (`internal/server`) | 1, on `main` | The flood of queries outran the test's patience | Proposal 2 |
+| `TestRunDaemonNotifiesSystemd` (`cmd/ariesd`) | 1 | No notification within 60 s on its datagram socket | Open |
+| `TestDatabaseSecretFilesRefuseLooseModes` (`internal/server`) | 1 | The refusal quoted a path the test's password could match | Fixed (#424) |
+| `TestGuardHookFailsClosed` (`internal/agentsetup`) | 1 | A program written while another test forked: "text file busy" | Fixed (#439, ar-bhdwb63x) |
+
+The patterns behind them:
+
+- A test counts the process's goroutines, or its allocations, against a bound with little room.
+- A test runs a program that another test's fork may still hold open for writing.
+- A test depends on an order that nothing fixes.
+- A test's time limit is close to what a loaded runner takes.
+
+The ports are not among them: the tests take them from `clienttest.DeadPort` and `clienttest.SilentPort`.
+
+### 12.5 Proposals, ranked
+
+Ranked by time saved against risk. The maintainer approved 1 to 6 on 7 Dec 2026. For 7, he chose that `test` stays the one required check.
+
+| # | Change | Touches | Saving | Risk |
+|---|---|---|---|---|
+| 1 | This report | docs | None | None |
+| 2 | `TestHTTPSStalledReaderIsClosed` stalls the server's writes without a query for each request | test only | 30 to 50 s of CPU, and 10 to 25 s off `internal/server`; ends a flake on `main` | Low |
+| 3 | The run over HTTPS skips the 15 tests pinned to a transport, which the first run has already run | test only | 5 to 10 s, and their CPU, off the HTTPS step | Low |
+| 4 | `pgtest` copies each test's database from a template migrated once for each server | `internal/pgtest`, the packages' test helpers | About 90 ms for each of about 1,000 tests: 15 to 30 s of wall time and 40 to 60 s of CPU, net of what copying the template costs | Medium |
+| 5 | Tests that need only a database share a server, and only the 9 above hold one alone; `killLockHolder` asks for its own database | `internal/pgtest`, the packages' test helpers | Fills `internal/server`'s tail: 15 to 25 s locally | Medium |
+| 6 | Fewer and shorter serial tests in `internal/server`, and table tests whose rows are independent run their rows in parallel | test only | 10 to 20 s | Low to medium |
+| 7 | The run over HTTPS as a job of its own, beside `go test` | **ci.yml** | Up to about 60 s of the `test` job's 351 s median: the step's 69 s median (84 s at the 90th percentile), less the setup the new job repeats, at the cost of a second runner | Medium |
+
+**Each saving is an estimate** until its pull request measures it. 2 to 6 save CPU or fill idle processors, so their savings overlap in part, and the sum of their rows overstates the total. 7 is independent of the rest.
+
+**The design choice in 7.** The maintainer chose to keep `test` as the one required check, as a final job that `needs:` every job of the tests. It runs whatever happened to them (`if: always()`), and fails unless each of them succeeded: a job that failed, was canceled or was skipped fails it. A test in `scripts/` holds `ci.yml` to that. The commands are those of the gate as they are, so AGENTS.md's Commands block, `scripts/gate.sh` and `ci.yml` still list the same ones. Only the job in which each runs changes. Splitting `internal/server` into a job of its own is to be measured once the HTTPS run is out, and proposed only then.
+
+**Coverage.** Every pull request of 2 to 6 compares `go test -coverprofile` before and after for the packages it touches, function by function (`go tool cover -func`). It names in its description any line that loses coverage, and where that line is still covered. The baseline, at `0a82f25` with CI's command, is 81.0% of statements. 7 runs the same tests and so needs no comparison. It reports each job's coverage line, as the `test` job does now.
+
+### 12.6 What is not proposed
+
+- **No gate is dropped or relaxed.** That covers the race detector, `-shuffle=on`, the HTTPS run of the tests that are not pinned, the short soak and the leak checks.
+- **`-p` and `pgtest.PoolLimit` stay as they are.** The run is bound by CPU, so more test binaries or more servers at once would only take turns on the same four processors. Proposal 5 adds parallel tests, not servers.
+- **No end-to-end test of §12.3's table is removed.** Each holds a rendering, or an outbox, that the lower test does not.
+- **`TestGatePgtestLock` stays.** Its package ends long before `internal/server`.
+- **Installing Postgres is not cached.** It is 20 to 36 s of every `test` job. A cache of the packages would have to keep the check of the repository's key, and this work leaves that design alone.
+
+### 12.7 Method, and not verified
+
+**Method.** `go test -json`, with each package's and test's elapsed time read from it. Wall and CPU time come from the shell's `time`, the use of each processor from `vmstat` every 2 s, and each process's CPU with its reaped children from `pidstat -T CHILD` every 2 s. The tests ran as a user who is not root, because Postgres refuses root, from a checkout owned by root. Under that user, `scripts`' `TestNoOldName` and `TestMarkdownLinks` fail, since git refuses a repository another user owns; they pass in CI. CI's figures are from GitHub's records of `ci.yml`, read through its REST API on 7 Dec 2026: every run's jobs and their steps, and five job logs.
+
+**Not verified.**
+
+- **The split of the CPU between Postgres and everything else.** `pidstat` counts a backend once it is reaped, and some backends are seen both alive and when reaped, so "about 40%" is an estimate from the postmasters' totals.
+- **Any proposal's saving on a runner.** Each pull request says what it measured.
+- **That the HTTPS run alone, in a job of its own, takes what it takes as a step.** A job of its own also pays setup, the Postgres install and a build.
