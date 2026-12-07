@@ -35,12 +35,16 @@ func printFiles(w io.Writer, f *proto.Files) {
 }
 
 // printReady prints ready issues, saying which held issues each one's
-// files overlap.
+// files overlap, and which wait to land, handed off done.
 func printReady(w io.Writer, issues []proto.Summary) {
 	printSummaries(w, issues, func(i int) string {
+		var extra string
 		if o := issues[i].Overlaps; len(o) > 0 {
-			return "\toverlaps " + strings.Join(escAll(o), ", ")
+			extra = "\toverlaps " + strings.Join(escAll(o), ", ")
 		}
-		return ""
+		if at := issues[i].HandedOff; at != nil {
+			extra += "\tawaiting landing, handed off " + when(*at)
+		}
+		return extra
 	})
 }

@@ -311,6 +311,10 @@ func ready(ctx context.Context, pr *served, a store.Actor, in proto.LimitArgs) (
 		for _, id := range r.Overlaps {
 			sm.Overlaps = append(sm.Overlaps, string(id))
 		}
+		if !r.HandedOff.IsZero() {
+			at := r.HandedOff.UTC()
+			sm.HandedOff = &at
+		}
 		out.Issues = append(out.Issues, sm)
 	}
 	return out, nil

@@ -6,8 +6,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/ariesworx/aries/internal/proto"
 )
 
 // Dates on an issue (design §20.3): defer_until, not before, and due_at,
@@ -46,12 +50,16 @@ type Dates struct {
 	// Overdue lists unclosed issues due at or before now, longest
 	// overdue first.
 	Overdue DigestSection
-	// Landing lists the issues awaiting landing (design §21.5): in
-	// progress, their last handoff of state done, and a check their
-	// workflow requires not passed. At is the handoff's time, By the
-	// assignee, and Note the checks as a refusal names them. Longest
-	// waiting first.
+	// Landing lists the issues awaiting landing (design §21.5): open or
+	// in progress, handed off (their last handoff of state done, with no
+	// reopen since), and a check their workflow requires not passed. At
+	// is the handoff's time, By the assignee, and Note the checks as a
+	// refusal names them. Longest waiting first.
 	Landing DigestSection
+	// Stale lists the checks issues awaiting landing have waited for
+	// more than proto.StaleReportAfter with no report of them since, in
+	// name order.
+	Stale []StaleCheck
 	// Capped reports that a section matched more rows than are read, so
 	// its total is a lower bound.
 	Capped bool
@@ -85,6 +93,9 @@ func (s *Store) Dates(ctx context.Context, f DatesFilter) (Dates, error) {
 		return Dates{}, fmt.Errorf("dates: %w", err)
 	}
 	if err := q.landing(ctx, &d.Landing); err != nil {
+		return Dates{}, fmt.Errorf("dates: %w", err)
+	}
+	if err := q.stale(ctx, &d.Stale); err != nil {
 		return Dates{}, fmt.Errorf("dates: %w", err)
 	}
 	d.Capped = q.capped
@@ -160,9 +171,8 @@ const landingRows = 500
 func (q *digestQuery) landing(ctx context.Context, out *DigestSection) error {
 	var p params
 	const head = `SELECT i.id, i.title, i.priority, COALESCE(i.assignee, ''), h.at FROM issues i
-JOIN LATERAL (SELECT c.created_at AS at, ho.state FROM handoffs ho JOIN comments c ON c.id = ho.comment_id
-  WHERE ho.issue_id = i.id ORDER BY c.created_at DESC, c.id DESC LIMIT 1) h ON TRUE
-WHERE i.status = 'in_progress' AND h.state = 'done'`
+JOIN ` + handedOffJoin + `
+WHERE i.status IN ('open', 'in_progress')`
 	query := head + q.filters(&p, "i.assignee", "i.id") + ` ORDER BY h.at, i.id LIMIT ` + p.add(landingRows+1) //nolint:gosec // constant clauses; values are placeholders
 	rows, err := q.tx.QueryContext(ctx, query, p.args...)
 	if err != nil {
@@ -196,8 +206,66 @@ WHERE i.status = 'in_progress' AND h.state = 'done'`
 		}
 		it.Note = checksText(waits)
 		items = append(items, it)
+		for _, w := range waits {
+			cw, ok := q.waiting[w.Check]
+			if !ok || it.At.Before(cw.since) {
+				cw.since = it.At
+			}
+			cw.n++
+			if q.waiting == nil {
+				q.waiting = map[string]checkWaiting{}
+			}
+			q.waiting[w.Check] = cw
+		}
 	}
 	*out = DigestSection{Total: len(items), Items: items[:min(len(items), DigestItems)]}
+	return nil
+}
+
+// StaleCheck is a required check that issues awaiting landing wait for,
+// one of them for more than proto.StaleReportAfter, and that no issue of
+// the project has had a report of in that time.
+type StaleCheck struct {
+	// Check is the check's name.
+	Check string
+	// Last is the time of its latest report on any issue; zero when it
+	// was never reported.
+	Last time.Time
+	// Waiting counts the issues awaiting landing that wait for it.
+	Waiting int
+}
+
+// checkWaiting is what waits for a check: how many issues awaiting
+// landing, and the earliest of their handoffs.
+type checkWaiting struct {
+	n     int
+	since time.Time
+}
+
+// stale fills in out with the checks that issues awaiting landing, as
+// landing found them, have waited for more than proto.StaleReportAfter,
+// and that have had no report since then, in the checks' order.
+func (q *digestQuery) stale(ctx context.Context, out *[]StaleCheck) error {
+	cutoff := q.now.Add(-proto.StaleReportAfter)
+	for _, check := range slices.Sorted(maps.Keys(q.waiting)) {
+		cw := q.waiting[check]
+		if !cw.since.Before(cutoff) {
+			continue
+		}
+		var last sql.NullTime
+		if err := q.tx.QueryRowContext(ctx, `SELECT MAX((g.report->>'at')::timestamptz) FROM gates g
+WHERE g.kind = 'ci' AND g.check_name = $1 AND g.report IS NOT NULL`, check).Scan(&last); err != nil {
+			return fmt.Errorf("stale check %s: %w", check, err)
+		}
+		if last.Valid && !last.Time.Before(cutoff) {
+			continue
+		}
+		sc := StaleCheck{Check: check, Waiting: cw.n}
+		if last.Valid {
+			sc.Last = last.Time.UTC()
+		}
+		*out = append(*out, sc)
+	}
 	return nil
 }
 
