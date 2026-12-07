@@ -79,7 +79,7 @@ func cmdStart(ctx context.Context, r *runner, args []string) error {
 		r.emit(out)
 		return nil
 	}
-	printIssue(r.env.Stdout, proto.ShowResult{Issue: is, Claim: out.Claim, Items: out.Items})
+	printIssue(r.env.Stdout, proto.ShowResult{Issue: is, Claim: out.Claim, Items: out.Items, Lapse: out.Lapse})
 	printItems(r.env.Stdout, out.Items)
 	printHandoff(r.env.Stdout, out.Handoff)
 	if len(out.Memories) > 0 {

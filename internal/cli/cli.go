@@ -366,6 +366,9 @@ func Run(ctx context.Context, args []string, env Env) int {
 	if r.conn != nil {
 		_ = r.conn.Close()
 	}
+	if err == nil {
+		r.mcpHint(c, args[1:])
+	}
 	if err != nil {
 		if ee, ok := errors.AsType[exitError](err); ok {
 			return ee.code // the command lock run ran said all it had to

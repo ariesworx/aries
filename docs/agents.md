@@ -41,8 +41,11 @@ Setup prints the "you still" step after it adds a part.
 ### What setup writes, and what it leaves alone
 
 - **The pointer** is a short block between `<!-- aries:begin -->` and
-  `<!-- aries:end -->`. It tells the agent to use the Aries tools, to
-  `prime`, to `start` an issue, and to end with `handoff` (state `done`),
+  `<!-- aries:end -->`. It leads with the MCP tools as the way to track
+  work, never the `aries` command in a shell, and says why: a tool call
+  needs no permission prompt, returns typed results and carries the
+  session's identity. Then it tells the agent to `prime`, to `start` an
+  issue, and to end with `handoff` (state `done`),
   or with `finish` where nothing waits on a check, a review or a person.
   The rest of the file is left alone. `aries setup AGENT --write` updates
   an existing project's block in place, so a project set up with an older
@@ -127,6 +130,37 @@ The hook reads the session id from the harness's input, adds `prime`'s
 orientation to the session's context, and prints nothing outside an
 Aries repository. On any error it adds a one-line note instead of
 failing the session.
+
+### The MCP tools before the command
+
+An agent with the MCP tools loaded can still run `aries show` or
+`aries list` in a shell, which asks the person to allow each command and
+answers in text. Aries says so where the agent acts, in three places:
+
+- **`prime`**, whether the hook adds it to the session's context or the
+  tool returns it, has one line saying to use the aries MCP tools and not
+  the `aries` command in a shell, and why: no permission prompt, typed
+  results and the session's identity. The text's line starts `tools:`;
+  the JSON has it as `use`. It is a constant of about 40 tokens, which
+  the prime budget counts and `prime` never cuts.
+- **The pointer block** leads with the same instruction
+  (see [What setup writes](#what-setup-writes-and-what-it-leaves-alone)).
+- **The command** adds one line on stderr when an agent runs it:
+  ``hint: the aries MCP tool `show` does this with no permission prompt
+  and typed results; use it, not this command``. It names the tool for
+  `create`, `show`, `list`, `ready`, `blocked`, `update`, `close`,
+  `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
+  `finish`, `handoff`, `inbox`, `digest`, `who`, `remember`, `recall`,
+  `memories`, `forget`, `org` and `prime`, the commands the MCP has a
+  tool for. It is printed only when the process has a harness's session
+  or name (`ARIES_SESSION`, `CLAUDE_CODE_SESSION_ID`, `ARIES_HARNESS`,
+  `CLAUDECODE=1` or `GEMINI_CLI=1`) and stdout and stdin are not both a
+  terminal, never with `--json`, whose output stays one document, never with
+  `--force`, which the tools cannot do, and never in a hook. A command with no tool (`admin`, `setup`, `login`,
+  `lock`, `guard` and the rest) prints none.
+
+The guard does not deny these commands: a person's own scripts and a
+harness whose MCP tools are not loaded still run them.
 
 A hook belongs to Aries only when its whole command is the one setup
 writes, `aries prime --hook[=AGENT]` or `aries usage --hook[=AGENT]` through
@@ -756,7 +790,10 @@ refused.
 
 **A late finish.** While the server is away `aries mcp` cannot renew the
 agent's leases, so a claim lapses 15 minutes after the last renewal and
-the issue may be taken by another session. A queued `finish` or
+the issue may be taken by another session, whose `start` result then
+has a `lapse` line: who held the claim, until when, the likely branch,
+`git log --all --grep "Aries: ID"` and the files the issue's commits touched,
+until a handoff follows ([Claims and leases](concepts.md#claims-and-leases)). A queued `finish` or
 `handoff` that arrives after that still applies if nobody took the
 issue meanwhile, and the issue's history says the lease had lapsed. If
 somebody did, or the issue was closed, it is kept as a comment on the

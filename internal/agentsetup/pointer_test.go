@@ -82,6 +82,40 @@ func TestPointerBlockIsShort(t *testing.T) {
 	}
 }
 
+// The block leads with the MCP tools as the way, says never the command,
+// and gives the reason: no permission prompt, typed results and the
+// session's identity (ar-rzedonot).
+func TestPointerLeadsWithTheMCPTools(t *testing.T) {
+	t.Parallel()
+	if len(pointerBody) < 2 || !strings.HasPrefix(pointerBody[1], "Track work with the `aries` MCP tools") {
+		t.Fatalf("the block's first sentence does not lead with the MCP tools: %q", pointerBody)
+	}
+	for _, w := range []string{"never the `aries` command", "no permission prompt", "typed results", "session's identity"} {
+		if !strings.Contains(pointerBody[1], w) {
+			t.Errorf("the block's first sentence lacks %q: %q", w, pointerBody[1])
+		}
+	}
+}
+
+// A block written before the wording changed is not current: `aries setup
+// --check` (pointerRegistered) reports it, and `setup --write` replaces it
+// in place (applyPointer says Updated), leaving the file's other text.
+func TestPointerOlderWordingNeedsAnUpdate(t *testing.T) {
+	t.Parallel()
+	old := "# P\n\n<!-- aries:begin -->\n## Issue tracking: aries\n" +
+		"Track work with the `aries` MCP tools; never shell out to `aries` for it.\n" +
+		"Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. " +
+		"End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.\n" +
+		"<!-- aries:end -->\n\n## Later\n"
+	if pointerRegistered([]byte(old), markdownBlock) {
+		t.Fatal("the earlier block counts as current")
+	}
+	out, res, err := applyPointer([]byte(old), markdownBlock)
+	if err != nil || res != Updated || !pointerRegistered(out, markdownBlock) || !strings.HasSuffix(string(out), "\n## Later\n") {
+		t.Fatalf("apply: %s %v\n%s", res, err, out)
+	}
+}
+
 // Where a project's workflow requires a check or a review, finish is
 // refused (mcpserver.Instructions), so the pointer must not send an agent
 // to finish as the way its work ends.
