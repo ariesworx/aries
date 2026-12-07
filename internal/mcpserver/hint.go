@@ -12,36 +12,44 @@ const primeUse = "use the aries MCP tools for this work, not the `aries` command
 // does, for the hint the command prints when an agent runs it in a shell.
 // Only commands an agent may use through MCP are here (AGENTS.md rule 12):
 // none of admin, setup, a person's gate act or login. A test holds every
-// value to the tools the server lists.
-var commandTools = map[string]string{
-	"create":   "create",
-	"show":     "show",
-	"list":     "list",
-	"ready":    "ready",
-	"blocked":  "blocked",
-	"update":   "update",
-	"close":    "close",
-	"reopen":   "reopen",
-	"dep":      "dep",
-	"label":    "label",
-	"comment":  "comment",
-	"comments": "comments",
-	"history":  "history",
-	"start":    "start",
-	"finish":   "finish",
-	"handoff":  "handoff",
-	"inbox":    "inbox",
-	"digest":   "digest",
-	"who":      "who",
-	"remember": "remember",
-	"recall":   "recall",
-	"memories": "recall",
-	"forget":   "forget",
-	"org":      "org",
-	"prime":    "prime",
+// tool to those the server lists. It is an array of constants, not a map,
+// so that it costs nothing as aries initializes (TestInitAllocations).
+var commandTools = [...]struct{ command, tool string }{
+	{"create", "create"},
+	{"show", "show"},
+	{"list", "list"},
+	{"ready", "ready"},
+	{"blocked", "blocked"},
+	{"update", "update"},
+	{"close", "close"},
+	{"reopen", "reopen"},
+	{"dep", "dep"},
+	{"label", "label"},
+	{"comment", "comment"},
+	{"comments", "comments"},
+	{"history", "history"},
+	{"start", "start"},
+	{"finish", "finish"},
+	{"handoff", "handoff"},
+	{"inbox", "inbox"},
+	{"digest", "digest"},
+	{"who", "who"},
+	{"remember", "remember"},
+	{"recall", "recall"},
+	{"memories", "recall"},
+	{"forget", "forget"},
+	{"org", "org"},
+	{"prime", "prime"},
 }
 
 // ToolForCommand returns the MCP tool that does what the aries command
 // does, or "" when the MCP has none: an admin command, a person's act or
 // one that only a person's machine runs.
-func ToolForCommand(command string) string { return commandTools[command] }
+func ToolForCommand(command string) string {
+	for _, ct := range commandTools {
+		if ct.command == command {
+			return ct.tool
+		}
+	}
+	return ""
+}

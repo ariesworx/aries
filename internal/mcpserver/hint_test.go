@@ -71,9 +71,17 @@ func TestToolForCommand(t *testing.T) {
 	for _, tool := range res.Tools {
 		tools = append(tools, tool.Name)
 	}
-	for cmd, tool := range commandTools {
-		if !slices.Contains(tools, tool) {
-			t.Errorf("command %q is mapped to %q, which is not an MCP tool (tools: %v)", cmd, tool, tools)
+	seen := map[string]bool{}
+	for _, ct := range commandTools {
+		if !slices.Contains(tools, ct.tool) {
+			t.Errorf("command %q is mapped to %q, which is not an MCP tool (tools: %v)", ct.command, ct.tool, tools)
+		}
+		if seen[ct.command] {
+			t.Errorf("command %q is listed twice", ct.command)
+		}
+		seen[ct.command] = true
+		if got := ToolForCommand(ct.command); got != ct.tool {
+			t.Errorf("ToolForCommand(%q) = %q, want %q", ct.command, got, ct.tool)
 		}
 	}
 	for cmd, want := range map[string]string{"show": "show", "list": "list", "ready": "ready", "start": "start", "handoff": "handoff",
