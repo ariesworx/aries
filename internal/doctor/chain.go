@@ -186,7 +186,9 @@ func stepConfig(_ context.Context, st *state) Result {
 	}
 	found := fmt.Sprintf("%s not found in %q or above (%s)", client.ConfigFile, abs, stopped)
 	if down := oneDown(abs); down != "" {
-		r := Result{Status: Fail, Found: fmt.Sprintf("%s not found in %q or above; %q is one directory down (%s)", client.ConfigFile, abs, filepath.Join(down, client.ConfigFile), stopped),
+		// The key phrase leads, named relative to the start directory, so
+		// the cap on found never cuts it, however long the path.
+		r := Result{Status: Fail, Found: fmt.Sprintf("%q is one directory down; %s not found in %q or above (%s)", filepath.Join(filepath.Base(down), client.ConfigFile), client.ConfigFile, abs, stopped),
 			Fixes: fixes(agent("run aries -C %q doctor, and pass -C %q to every aries command", down, down),
 				person(Restart, "start sessions in %q", down))}
 		if st.harness == "claude-code" {

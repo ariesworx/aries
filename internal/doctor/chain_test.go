@@ -126,7 +126,12 @@ func TestConfigStep(t *testing.T) {
 			}
 			writeFile(t, f.repo, "app/.git/HEAD", "ref: refs/heads/main\n")
 			writeFile(t, f.repo, "app/.aries.yaml", body)
-		}, check{status: Fail, found: []string{filepath.Join("app", ".aries.yaml") + `" is one directory down`}, fixes: []string{"agent retry", "person restart"}}},
+		}, check{status: Fail, found: []string{`"` + filepath.Join("app", ".aries.yaml") + `" is one directory down`}, fixes: []string{"agent retry", "person restart"}}},
+		{"one directory down, from a long path", func(t *testing.T, f *fixture) {
+			deep := filepath.Join(f.repo, strings.Repeat("a-long-directory-name-", 4), strings.Repeat("another-long-one-", 4))
+			writeFile(t, deep, "app/.aries.yaml", body)
+			f.in.Dir, f.in.Cwd = deep, deep
+		}, check{status: Fail, found: []string{`"` + filepath.Join("app", ".aries.yaml") + `" is one directory down`}, fixes: []string{"agent retry", "person restart"}}},
 		{"one directory down, in Claude Code", func(t *testing.T, f *fixture) {
 			f.env["CLAUDECODE"] = "1"
 			writeFile(t, f.repo, "app/.aries.yaml", body)
