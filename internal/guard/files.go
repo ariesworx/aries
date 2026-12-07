@@ -33,22 +33,38 @@ type fileSpec struct {
 // that BSD's tools have and GNU's do not is not read. Every other
 // program's arguments are not read as files, which leaves a read of a
 // protected path (cat, diff, grep) alone.
-var filePrograms = map[string]fileSpec{
-	"cp":       {short: "St", long: []string{"--suffix", "--target-directory", "--sparse", "--no-preserve"}},
-	"mv":       {short: "St", long: []string{"--suffix", "--target-directory"}},
-	"install":  {short: "gmoSt", long: []string{"--group", "--mode", "--owner", "--suffix", "--target-directory", "--strip-program"}},
-	"ln":       {short: "St", long: []string{"--suffix", "--target-directory"}},
-	"rm":       {},
-	"rmdir":    {},
-	"unlink":   {},
-	"shred":    {short: "ns", long: []string{"--iterations", "--size", "--random-source"}},
-	"touch":    {short: "drt", long: []string{"--date", "--reference", "--time"}},
-	"truncate": {short: "rs", long: []string{"--reference", "--size"}},
-	"tee":      {},
-	"chmod":    {long: []string{"--reference"}},
-	"chown":    {long: []string{"--reference", "--from"}},
-	"chgrp":    {long: []string{"--reference"}},
-	"sed":      {short: "efl", long: []string{"--expression", "--file", "--line-length"}, attached: "iI"},
+//
+// It is an array, not a map, so that it costs nothing as aries starts
+// (cmd/aries's TestInitAllocations); fileProgram looks a name up in it.
+var filePrograms = [...]struct {
+	name string
+	spec fileSpec
+}{
+	{"cp", fileSpec{short: "St", long: []string{"--suffix", "--target-directory", "--sparse", "--no-preserve"}}},
+	{"mv", fileSpec{short: "St", long: []string{"--suffix", "--target-directory"}}},
+	{"install", fileSpec{short: "gmoSt", long: []string{"--group", "--mode", "--owner", "--suffix", "--target-directory", "--strip-program"}}},
+	{"ln", fileSpec{short: "St", long: []string{"--suffix", "--target-directory"}}},
+	{"rm", fileSpec{}},
+	{"rmdir", fileSpec{}},
+	{"unlink", fileSpec{}},
+	{"shred", fileSpec{short: "ns", long: []string{"--iterations", "--size", "--random-source"}}},
+	{"touch", fileSpec{short: "drt", long: []string{"--date", "--reference", "--time"}}},
+	{"truncate", fileSpec{short: "rs", long: []string{"--reference", "--size"}}},
+	{"tee", fileSpec{}},
+	{"chmod", fileSpec{long: []string{"--reference"}}},
+	{"chown", fileSpec{long: []string{"--reference", "--from"}}},
+	{"chgrp", fileSpec{long: []string{"--reference"}}},
+	{"sed", fileSpec{short: "efl", long: []string{"--expression", "--file", "--line-length"}, attached: "iI"}},
+}
+
+// fileProgram is name's entry in filePrograms.
+func fileProgram(name string) (fileSpec, bool) {
+	for _, p := range filePrograms {
+		if p.name == name {
+			return p.spec, true
+		}
+	}
+	return fileSpec{}, false
 }
 
 // fileArgs is a program's arguments as fileSpec reads them.
@@ -184,7 +200,7 @@ func fileTargets(name string, args []Word, tail bool) (ts []fileTarget, why stri
 	if name == "find" {
 		return findTargets(args), ""
 	}
-	spec, ok := filePrograms[name]
+	spec, ok := fileProgram(name)
 	if !ok {
 		return nil, ""
 	}
