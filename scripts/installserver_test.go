@@ -189,7 +189,7 @@ func guideFiles(t *testing.T) map[string]string {
 		"/etc/systemd/system/ariesd.service.d/apparmor.conf":  printed("/etc/systemd/system/ariesd.service.d/apparmor.conf"),
 		"/etc/systemd/system/ariesd.service.d/https.conf":     printed("/etc/systemd/system/ariesd.service.d/https.conf"),
 		"/etc/systemd/system/ariesd.service.d/acme.conf":      printed("/etc/systemd/system/ariesd.service.d/acme.conf"),
-		"/etc/systemd/system/ariesd.service.d/telemetry.conf": printed("/etc/systemd/system/ariesd.service.d/telemetry.conf"),
+		"/etc/systemd/system/ariesd.service.d/stand-ins.conf": printed("/etc/systemd/system/ariesd.service.d/stand-ins.conf"),
 		"/etc/sudoers.d/aries":                                match(t, g, "the sudo rule", `echo '([^']*)' > /etc/sudoers\.d/aries`) + "\n",
 		"/etc/ssh/sshd_config.d/00-aries.conf":                global + block,
 	}
@@ -817,7 +817,7 @@ func TestInstallServerAndGuideMakeTheStandInKeysDirectory(t *testing.T) {
 	if !strings.Contains(read(t, "deploy/apparmor/tunables/ariesd"), "\n@{ariesd_principals_key}=@{ariesd_home}/telemetry/principals.key\n") {
 		t.Errorf("deploy/apparmor/tunables/ariesd does not put the stand-in key in %s; change the installer, the guide and this test with it", standInKeyDir)
 	}
-	const dropin = "/etc/systemd/system/ariesd.service.d/telemetry.conf"
+	const dropin = "/etc/systemd/system/ariesd.service.d/stand-ins.conf"
 	for _, args := range [][]string{nil, {"--enable-ssh"}, {"--profile", "ssh-only"}, {"--profile", "private", "--tls", "proxy"}, {"--disable-ssh"}} {
 		out := plan(t, args...)
 		writes, _, _ := strings.Cut(out, "removes, where they are:")
@@ -833,12 +833,12 @@ func TestInstallServerAndGuideMakeTheStandInKeysDirectory(t *testing.T) {
 	// systemd refuses to start a unit whose ReadWritePaths is not there.
 	script := read(t, installServer)
 	mkdir := strings.Index(script, "\tensure_dir \"$home/telemetry\" aries aries 700\n")
-	put := strings.Index(script, "\tput "+dropin+" 644 root root telemetry_dropin\n")
+	put := strings.Index(script, "\tput "+dropin+" 644 root root stand_ins_dropin\n")
 	switch {
 	case mkdir < 0:
 		t.Errorf("%s does not make %s: ensure_dir \"$home/telemetry\" aries aries 700", installServer, standInKeyDir)
 	case put < 0:
-		t.Errorf("%s does not write %s with telemetry_dropin", installServer, dropin)
+		t.Errorf("%s does not write %s with stand_ins_dropin", installServer, dropin)
 	case put < mkdir:
 		t.Errorf("%s writes %s before it makes %s", installServer, dropin, standInKeyDir)
 	}
@@ -858,6 +858,53 @@ func TestInstallServerAndGuideMakeTheStandInKeysDirectory(t *testing.T) {
 			return
 		}
 		at += i + len(s)
+	}
+}
+
+// TestInstallServerWritesNoDropinOfTheOperators holds the installer's
+// drop-ins apart from the ones an operator writes for telemetry, whose
+// variables may hold a token. The installer compares each file it
+// writes with the guide's text and, where it differs, prints the
+// difference and stops: a rerun on a server whose operator put
+// Environment= lines in a file of the installer's name would stop, and
+// show them. The guide and the operations skill name the operator's
+// drop-in, otel.conf; telemetry.conf is the name an operator most
+// likely gave it before they did.
+func TestInstallServerWritesNoDropinOfTheOperators(t *testing.T) {
+	t.Parallel()
+	const dir = "/etc/systemd/system/ariesd.service.d/"
+	writes := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\s*put `+regexp.QuoteMeta(dir)+`([A-Za-z0-9._-]+) `).FindAllStringSubmatch(read(t, installServer), -1) {
+		writes[m[1]] = true
+	}
+	if len(writes) == 0 {
+		t.Fatalf("%s writes no drop-in in %s: the test reads `put %sNAME`", installServer, dir, dir)
+	}
+	for _, name := range []string{"otel.conf", "telemetry.conf"} {
+		if writes[name] {
+			t.Errorf("%s writes %s%s, a name an operator's own drop-in for telemetry's variables has: a rerun would show it and stop", installServer, dir, name)
+		}
+	}
+	guide := read(t, serverGuide)
+	for _, section := range []string{"### Send metrics to a collector on the machine", "### Send metrics straight to a hosted backend"} {
+		// Not guideSection: this one's code blocks hold shell comments.
+		_, text, ok := strings.Cut(guide, "\n"+section+"\n")
+		if !ok {
+			t.Fatalf("%s has no heading %q", serverGuide, section)
+		}
+		if end := regexp.MustCompile(`\n##+ `).FindStringIndex(text); end != nil {
+			text = text[:end[0]]
+		}
+		if !strings.Contains(text, "`"+dir+"otel.conf`") {
+			t.Errorf("%s, %q, does not name the drop-in for telemetry's variables, `%sotel.conf`", serverGuide, strings.TrimPrefix(section, "### "), dir)
+		}
+	}
+	if strings.Contains(guide, dir+"telemetry.conf") {
+		t.Errorf("%s names %stelemetry.conf; the operator's drop-in is otel.conf, and the stand-ins' is stand-ins.conf", serverGuide, dir)
+	}
+	const skill = "plugins/aries-ops/skills/aries-ops/references/telemetry.md"
+	if s := read(t, skill); !strings.Contains(s, "`"+dir+"otel.conf`") || !strings.Contains(s, "`otel.conf`") {
+		t.Errorf("%s does not name the drop-in for telemetry's variables, otel.conf, for both setups", skill)
 	}
 }
 

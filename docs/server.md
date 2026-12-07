@@ -501,7 +501,7 @@ ariesd write there:
 ```sh
 sudo -u aries -H install -d -m 0700 /var/lib/aries/telemetry
 mkdir -p /etc/systemd/system/ariesd.service.d
-printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/system/ariesd.service.d/telemetry.conf
+printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/system/ariesd.service.d/stand-ins.conf
 ```
 
 - **ariesd makes the key at its first start**, in
@@ -509,7 +509,7 @@ printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/sys
   principals and sessions by it in its journal, the audit stream
   included ([Fields](#fields)), and in [traces](#traces), with
   telemetry on or off. It makes the file, never its directory, and
-  `ProtectSystem=strict` keeps the rest of its home read-only.
+  `ProtectSystem=strict` keeps its home read-only.
 - **Without them ariesd serves all the same,** and every principal and
   session in its journal is `unavailable`; its log says why at error
   level, and it looks for the key again every 30 seconds
@@ -3296,7 +3296,7 @@ as a user that owns its own binary, its config file and its
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
 | `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
-| `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its traces name people by, and write to systemd's notify socket ([Observability](#observability)). No program |
+| `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, and write to systemd's notify socket ([Observability](#observability)). No program |
 | `ariesd-admin` | `control init`, `import-bd`, `export-bd` and `upgrade`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
@@ -3781,7 +3781,7 @@ configured, ariesd exports nothing and opens no port.
 | What | How it is turned on |
 |---|---|
 | Metrics pushed over OTLP/HTTP | `OTEL_EXPORTER_OTLP_ENDPOINT` in ariesd's environment |
-| Traces pushed over OTLP/HTTP ([Traces](#traces)) | The same variable. They say who did what, by a stand-in, once a directory is made for a key |
+| Traces pushed over OTLP/HTTP ([Traces](#traces)) | The same variable. They say who did what, by a stand-in, with the key whose directory [step 5](#5-run-ariesd-under-systemd) makes |
 | Log lines with a stable schema, and the audit stream of access changes ([Logs](#logs)) | Always there, on stderr. `telemetry: audit_log: false` leaves the audit stream out |
 | The same log lines pushed over OTLP/HTTP ([Logs over OTLP](#logs-over-otlp)) | `OTEL_LOGS_EXPORTER=otlp` beside an endpoint. Off unless asked for |
 | Metrics for a scraper, in Prometheus's text format | `telemetry: listen:` in the config file |
@@ -3830,12 +3830,18 @@ your vendor's or cloud's own agent, runs on the server, receives OTLP on
 loopback and forwards to your backend. ariesd then holds no credential
 and knows no vendor, and the collector does the retrying.
 
-Add to the unit, then `systemctl daemon-reload` and restart ariesd:
+Add to the unit, in a drop-in of its own,
+`/etc/systemd/system/ariesd.service.d/otel.conf`, then `systemctl
+daemon-reload` and restart ariesd:
 
 ```ini
 [Service]
 Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
+
+Keep telemetry's variables out of the drop-ins the installer writes,
+`stand-ins.conf` among them: it compares each with this guide's text
+on a rerun, shows any difference, and stops.
 
 The one variable sends both metrics and [traces](#traces), and that is
 all it takes. The log says what is on:
@@ -3866,7 +3872,7 @@ ariesd:
 ```sh
 sudo -u aries -H install -d -m 0700 /var/lib/aries/telemetry
 mkdir -p /etc/systemd/system/ariesd.service.d
-printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/system/ariesd.service.d/telemetry.conf
+printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/system/ariesd.service.d/stand-ins.conf
 systemctl daemon-reload
 systemctl restart ariesd
 ```
@@ -3875,6 +3881,8 @@ systemctl restart ariesd
 level=INFO msg="telemetry: made the key that principals' stand-ins are derived from" event=telemetry.key_made path=/var/lib/aries/telemetry/principals.key
 ```
 
+- **A drop-in from before with the same line**, under another name,
+  can stay: systemd takes the path twice, and it does no harm.
 - **The restart is for the drop-in**, which systemd applies when the
   unit starts. Where ariesd may already write to the directory's
   parent, making the directory is enough: it looks for the key again
@@ -3891,8 +3899,9 @@ level=INFO msg="telemetry: made the key that principals' stand-ins are derived f
 
 Where running a collector is not wanted, ariesd can post to a backend
 that takes OTLP over HTTP: metrics and traces alike, and the traces
-say who by a stand-in once the key's directory above is made. That
-usually needs a token, which is a secret:
+say who by a stand-in, with the key whose directory
+[step 5](#5-run-ariesd-under-systemd) makes. That usually needs a
+token, which is a secret:
 
 ```sh
 install -m 0600 -o root -g root /dev/null /etc/aries/telemetry.env
@@ -3903,6 +3912,8 @@ install -m 0600 -o root -g root /dev/null /etc/aries/telemetry.env
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20REPLACE_WITH_THE_TOKEN
 ```
+
+and the drop-in that names it, `/etc/systemd/system/ariesd.service.d/otel.conf`:
 
 ```ini
 [Service]
