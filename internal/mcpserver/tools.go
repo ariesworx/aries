@@ -1217,12 +1217,15 @@ const maxLapseText = 400
 
 // lapseLine says in one line that is's last claim lapsed with no handoff
 // since, and where its work may be: the branch gitx derives from the
-// issue, which the lapsed session likely used, the git search for the
-// commits that name the issue, and the paths they touched.
+// issue, which the lapsed session likely used, and the git search for the
+// commits that name the issue; then who held it, and the paths the
+// issue's commits touched. The hint comes before the names and paths,
+// which may be long, so that the cut takes them and not it.
 func lapseLine(l proto.Lapse, is proto.Issue) string {
-	s := fmt.Sprintf("%s/%s held it at epoch %d until its lease ran out at %s, with no handoff since: "+
-		"continue its pushed work, not beside it (likely branch %s; git log --all --grep \"Aries: %s\")",
-		l.By, l.Session, l.Epoch, stamp(l.At), gitx.Branch(is.Type, is.ID, is.Title), is.ID)
+	s := fmt.Sprintf("the last claim's lease ran out at %s with no handoff since: "+
+		"continue its pushed work, not beside it (likely branch %s; git log --all --grep \"Aries: %s\"); "+
+		"held by %s/%s at epoch %d",
+		stamp(l.At), gitx.Branch(is.Type, is.ID, is.Title), is.ID, l.By, l.Session, l.Epoch)
 	if len(l.Paths) > 0 {
 		s += "; paths " + strings.Join(l.Paths, ", ")
 		if l.PathsMore > 0 {

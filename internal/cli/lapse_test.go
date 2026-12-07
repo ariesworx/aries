@@ -23,15 +23,16 @@ func TestPrintIssueLapse(t *testing.T) {
 		{
 			name:  "with paths",
 			lapse: &proto.Lapse{By: "alice", Session: "sess-a", Epoch: 1, At: at, Paths: []string{"a.go", "b.go", "c.go"}, PathsMore: 2},
-			want: "lapsed: alice (sess-a) held it at epoch 1 until 2026-10-07 12:15 UTC, with no handoff since; " +
+			want: "lapsed: the last claim's lease ran out at 2026-10-07 12:15 UTC with no handoff since; " +
 				"continue its pushed work, not beside it: likely branch fix/ar-1-login, `git log --all --grep \"Aries: ar-1\"`; " +
-				"paths a.go, b.go, c.go (+2 more)\n",
+				"held by alice (sess-a) at epoch 1; paths a.go, b.go, c.go (+2 more)\n",
 		},
 		{
 			name:  "no paths",
 			lapse: &proto.Lapse{By: "alice", Session: "sess-a", Epoch: 3, At: at},
-			want: "lapsed: alice (sess-a) held it at epoch 3 until 2026-10-07 12:15 UTC, with no handoff since; " +
-				"continue its pushed work, not beside it: likely branch fix/ar-1-login, `git log --all --grep \"Aries: ar-1\"`\n",
+			want: "lapsed: the last claim's lease ran out at 2026-10-07 12:15 UTC with no handoff since; " +
+				"continue its pushed work, not beside it: likely branch fix/ar-1-login, `git log --all --grep \"Aries: ar-1\"`; " +
+				"held by alice (sess-a) at epoch 3\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

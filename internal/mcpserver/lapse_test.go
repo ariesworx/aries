@@ -25,9 +25,9 @@ func TestStartAndShowTellALapse(t *testing.T) {
 		return proto.ShowResult{Issue: is, Lapse: lapse}, nil
 	}}
 	cs, _ := connect(t, f)
-	want := `alice/sess-a held it at epoch 1 until its lease ran out at 2026-10-07T12:15Z, with no handoff since: ` +
+	want := `the last claim's lease ran out at 2026-10-07T12:15Z with no handoff since: ` +
 		`continue its pushed work, not beside it (likely branch fix/ar-1-login; git log --all --grep "Aries: ar-1"); ` +
-		`paths a.go, b.go, c.go +2`
+		`held by alice/sess-a at epoch 1; paths a.go, b.go, c.go +2`
 
 	var st Started
 	if err := json.Unmarshal([]byte(text(t, callTool(t, cs, "start", map[string]any{"id": "ar-1"}))), &st); err != nil {
@@ -68,6 +68,10 @@ func TestLapseFitsTheCap(t *testing.T) {
 		}
 		if n := Tokens([]byte(got)); n > MaxResultTokens || r.Lapse == "" || len(r.Lapse) > maxLapseText+len("…") {
 			t.Errorf("%s: %d tokens (cap %d), lapse of %d bytes (cap %d)", tool, n, MaxResultTokens, len(r.Lapse), maxLapseText)
+		}
+		// The cut takes the names and paths, never the hint.
+		if !strings.Contains(r.Lapse, `git log --all --grep "Aries: ar-1")`) {
+			t.Errorf("%s: the cut lapse lost the git hint: %q", tool, r.Lapse)
 		}
 	}
 }

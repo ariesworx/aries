@@ -24,9 +24,11 @@ import (
 // replaced a claim whose lease had run out. A claim.release (a releasing
 // handoff, a close or finish, an import, a lost access) or a takeover of
 // a live claim is no lapse, and neither is anything older than two
-// claims ago. It is told only while no handoff was made since the lapsed
-// claim was taken: a handoff by its holder before or after the lease ran
-// out, or by a later claim, says where the work stands.
+// claims ago; nor is a lapse once the session that held the claim took
+// the issue again. It is told only while no handoff was recorded, in the
+// log's order, after the lapsed claim's take: a handoff by its holder
+// before or after the lease ran out, or by a later claim, says where the
+// work stands.
 
 // Lapse is an issue's last claim that lapsed with no handoff since, as
 // proto.Lapse.
@@ -62,17 +64,20 @@ func lastLapse(ctx context.Context, q querier, id IssueID) (*Lapse, error) {
 		return nil, err
 	}
 	// The lapsed claim's take is the issue's last claim.take before the
-	// event that ended it; a log with none counts every handoff.
-	var since sql.NullTime
-	err = q.QueryRowContext(ctx, `SELECT at FROM events WHERE target = $1 AND op = $2 AND seq < $3
+	// event that ended it; a log with none counts every handoff. A
+	// handoff is found by its comment.add event, in the log's order: a
+	// note's created_at may be moved a microsecond past a tie, so it does
+	// not order a note against events.
+	var since sql.NullInt64
+	err = q.QueryRowContext(ctx, `SELECT seq FROM events WHERE target = $1 AND op = $2 AND seq < $3
   ORDER BY seq DESC LIMIT 1`, string(id), string(OpClaimTake), endSeq).Scan(&since)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("lapse of %s: %w", id, err)
 	}
 	var handed bool
-	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM comments
-  WHERE issue_id = $1 AND kind = $2 AND created_at >= $3)`,
-		string(id), string(CommentHandoff), since.Time).Scan(&handed); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events
+  WHERE target = $1 AND op = $2 AND seq > $3 AND after_state->>'kind' = $4)`,
+		string(id), string(OpCommentAdd), since.Int64, string(CommentHandoff)).Scan(&handed); err != nil {
 		return nil, fmt.Errorf("lapse of %s: %w", id, err)
 	}
 	if handed {
@@ -107,9 +112,10 @@ func lastLapse(ctx context.Context, q querier, id IssueID) (*Lapse, error) {
 
 // lapsedClaim finds the issue's last claim to end when it ended by
 // lapsing, and the seq of the event that ended it; nil when it ended
-// otherwise, or no claim ended.
+// otherwise, or no claim ended, or the session that held it took the
+// issue again: it knows its own work.
 func lapsedClaim(ctx context.Context, q querier, id IssueID) (*Lapse, int64, error) {
-	rows, err := q.QueryContext(ctx, `SELECT seq, at, op, before_state FROM events
+	rows, err := q.QueryContext(ctx, `SELECT seq, at, op, principal, session, machine, before_state FROM events
   WHERE target = $1 AND op IN ($2, $3, $4) ORDER BY seq DESC LIMIT 2`,
 		string(id), string(OpClaimTake), string(OpClaimExpire), string(OpClaimRelease))
 	if err != nil {
@@ -119,13 +125,14 @@ func lapsedClaim(ctx context.Context, q querier, id IssueID) (*Lapse, int64, err
 		seq    int64
 		at     time.Time
 		op     Op
+		actor  Actor
 		before []byte
 	}
 	var evs []event
 	for rows.Next() {
 		var e event
 		var op string
-		if err := rows.Scan(&e.seq, &e.at, &op, &e.before); err != nil {
+		if err := rows.Scan(&e.seq, &e.at, &op, &e.actor.Principal, &e.actor.Session, &e.actor.Machine, &e.before); err != nil {
 			_ = rows.Close()
 			return nil, 0, fmt.Errorf("claims of %s: %w", id, err)
 		}
@@ -149,6 +156,10 @@ func lapsedClaim(ctx context.Context, q querier, id IssueID) (*Lapse, int64, err
 		lapse := &Lapse{Holder: b.Holder, Epoch: b.Epoch, At: b.ExpiresAt.UTC()}
 		switch {
 		case e.op == OpClaimExpire:
+			// Taken again since, from the free issue, by its own session?
+			if i > 0 && evs[i-1].actor.same(b.Holder) {
+				return nil, 0, nil
+			}
 			return lapse, e.seq, nil
 		case e.op != OpClaimTake:
 			return nil, 0, nil // a release
@@ -161,6 +172,8 @@ func lapsedClaim(ctx context.Context, q querier, id IssueID) (*Lapse, int64, err
 			return nil, 0, nil
 		case b.ExpiresAt.After(e.at):
 			return nil, 0, nil // a takeover of a live claim
+		case e.actor.same(b.Holder):
+			return nil, 0, nil // its own session took its lapsed claim again
 		default:
 			return lapse, e.seq, nil
 		}

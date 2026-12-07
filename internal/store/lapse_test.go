@@ -128,6 +128,29 @@ func TestLastLapse(t *testing.T) {
 			name:  "taken over",
 			steps: []step{startBy(alice, false), startBy(alice2, true)},
 		},
+		{
+			// The clock does not move between these steps: bob's handoff
+			// and alice's take are dated alike, and the handoff came
+			// first, so it says nothing of alice's work.
+			name:  "an earlier claim's handoff at the same time",
+			steps: []step{startBy(bob, false), handoff(bob, true), startBy(alice, false), wait(past), reap},
+			want:  &Lapse{Holder: alice, Epoch: 2, At: lapsedAt},
+		},
+		{
+			// A session taking its own lapsed claim again knows its work.
+			name:  "taken again by its own session",
+			steps: []step{startBy(alice, false), wait(past), startBy(alice, false)},
+		},
+		{
+			name:  "started again by its own session after the reaper",
+			steps: []step{startBy(alice, false), wait(past), reap, startBy(alice, false)},
+		},
+		{
+			// Another session of the same principal is told.
+			name:  "taken by another session of its principal",
+			steps: []step{startBy(alice, false), wait(past), reap, startBy(alice2, false)},
+			want:  &Lapse{Holder: alice, Epoch: 1, At: lapsedAt},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

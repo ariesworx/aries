@@ -265,9 +265,9 @@ func printIssue(w io.Writer, s proto.ShowResult) {
 		p("claimed by %s (%s on %s), epoch %d, until %s\n", esc(c.By), esc(c.Session), esc(c.Machine), c.Epoch, when(c.ExpiresAt))
 	}
 	if l := s.Lapse; l != nil {
-		p("lapsed: %s (%s) held it at epoch %d until %s, with no handoff since; continue its pushed work, not beside it: "+
-			"likely branch %s, `git log --all --grep \"Aries: %s\"`", esc(l.By), esc(l.Session), l.Epoch, when(l.At),
-			esc(gitx.Branch(is.Type, is.ID, is.Title)), esc(is.ID))
+		p("lapsed: the last claim's lease ran out at %s with no handoff since; continue its pushed work, not beside it: "+
+			"likely branch %s, `git log --all --grep \"Aries: %s\"`; held by %s (%s) at epoch %d", when(l.At),
+			esc(gitx.Branch(is.Type, is.ID, is.Title)), esc(is.ID), esc(l.By), esc(l.Session), l.Epoch)
 		if len(l.Paths) > 0 {
 			p("; paths %s", strings.Join(escAll(l.Paths), ", "))
 			if l.PathsMore > 0 {

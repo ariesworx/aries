@@ -303,10 +303,12 @@ When a lease runs out, the server returns the issue to `open`. So a
 session that crashes lets its work go within 15 minutes, and nothing stays
 stuck. The session that next starts it is told, in one line of `start`
 and `show`: who held it, under which epoch, when the lease ran out, the
-branch it likely used and the files its commits touched, so that it
-continues that work rather than starting beside it. The line stays until
-a handoff follows, by that holder or a later one, or a claim is
-released; it is read from the event log and stored nowhere. A claim also ends at once, the same way, when its holder loses
+branch it likely used and the files the issue's commits touched, from
+any session, so that it continues that work rather than starting beside
+it. The line stays until a handoff follows, by that holder or a later
+one, or a claim is released, and is not shown to the session that held
+the claim when it takes the issue again; it is read from the event log
+and stored nowhere. A claim also ends at once, the same way, when its holder loses
 access to the project: the session is told in its inbox (`claim.lost`),
 and the issue is ready for someone else.
 
