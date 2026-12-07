@@ -157,8 +157,10 @@ func TestDecideGHAPI(t *testing.T) {
 		{"git config remote.origin.gh-resolved base && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"git config --local Remote.Origin.URL x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"git config url.https://example.com/.insteadOf https://github.com/ && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
-		{"git config include.path x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
-		{"git config $K x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
+		// An include or an unknown key could set the identity too, which
+		// the built-in identity rule refuses first.
+		{"git config include.path x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "the git identity is the session's"},
+		{"git config $K x && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "the git identity is the session's"},
 		{"git -c url.x.insteadOf=y status && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"gh repo set-default example/other && gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
 		{"git config --file .git/config remote.origin.url X; gh api 'repos/{owner}/{repo}/pulls/1'", Deny, "repository"},
@@ -182,7 +184,7 @@ func TestDecideGHAPI(t *testing.T) {
 		{"ls .github && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 		{"gh alias set ap 'api -X PUT repos/{owner}/{repo}/pulls/1/merge' && gh ap", Deny, "`gh alias`"},
 		{"gh alias list", Deny, "`gh alias`"},
-		{"git config user.name x && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
+		{"git config core.pager cat && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 		{"git status && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 
 		// Variables that move gh's configuration, and ways of setting one

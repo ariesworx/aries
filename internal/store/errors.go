@@ -34,7 +34,7 @@ var (
 	ErrInvalid = errors.New("invalid input")
 	// ErrNothingReady means StartIssue was asked for the top ready issue
 	// and none is ready. It wraps ErrNotFound.
-	ErrNothingReady = fmt.Errorf("nothing is ready to start: %w", ErrNotFound)
+	ErrNothingReady = wrapError("nothing is ready to start: ", ErrNotFound, "")
 	// ErrSchemaTooNew means a newer ariesd migrated the database.
 	ErrSchemaTooNew = errors.New("database schema is newer than this binary")
 	// ErrSchemaOld means this binary has migrations the database lacks,
@@ -55,6 +55,26 @@ var (
 	// errRetry marks a failure that rerunning the write resolves.
 	errRetry = errors.New("retry")
 )
+
+// wrapError returns an error that says before, err's text and after,
+// and wraps err: what fmt.Errorf(before+"%w"+after, err) returns, made
+// without fmt, for an error in a package variable. A package-level
+// fmt.Errorf runs as ariesd initializes, and fmt takes its printer from
+// a sync.Pool, which allocates or not depending on which processor the
+// goroutine runs on and when the collector last ran, so what the
+// package allocated varied from run to run (cmd/ariesd's
+// TestInitAllocations).
+func wrapError(before string, err error, after string) error {
+	return &wrappedError{before: before, err: err, after: after}
+}
+
+type wrappedError struct {
+	before, after string
+	err           error
+}
+
+func (e *wrappedError) Error() string { return e.before + e.err.Error() + e.after }
+func (e *wrappedError) Unwrap() error { return e.err }
 
 // The SQLSTATEs the store acts on.
 const (

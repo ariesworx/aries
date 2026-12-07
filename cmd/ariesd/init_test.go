@@ -22,11 +22,23 @@ const (
 	maxInitBytes    = 1 << 20
 )
 
+// initRuns is how many times TestInitAllocations runs ariesd, holding the
+// least it allocated to the bounds.
+const initRuns = 5
+
 // TestInitAllocations runs the ariesd binary, built as a release is,
 // with the runtime's trace of package initialization, and holds what the
 // packages allocate to the bounds above. Allocations are counted, not
-// memory measured: they are the same on every run and every machine, and
-// they are what the change controls.
+// memory measured: they are what the change controls, and nearly the
+// same on every run and every machine. Nearly: a package variable made
+// with fmt (fmt.Sprintf, fmt.Errorf) takes fmt's printer from a
+// sync.Pool, which allocates or not by which processor the goroutine
+// runs on and when the collector last ran, and so varied ariesd's own
+// packages by up to 400 bytes from run to run, enough to fail a pull
+// request that changed nothing they run (ar-tlezykip). Aries's packages
+// make no such variable, and the test runs ariesd initRuns times and
+// holds the least each total was to the bounds, so that what a pool
+// happened to hold in one run fails nothing.
 func TestInitAllocations(t *testing.T) {
 	t.Parallel()
 	gobin, err := exec.LookPath("go")
@@ -41,23 +53,40 @@ func TestInitAllocations(t *testing.T) {
 	}
 	// The socket is never reached: initialization is over before stdio
 	// runs, and its refusal is beside the point.
-	run := exec.CommandContext(t.Context(), exe, "stdio", "--socket", filepath.Join(t.TempDir(), "none"), "--principal", "alice") //nolint:gosec // the binary just built
-	run.Env = append(os.Environ(), "GODEBUG=inittrace=1")
-	var trace bytes.Buffer
-	run.Stderr = &trace
-	_ = run.Run()
+	socket := filepath.Join(t.TempDir(), "none")
+	var (
+		own       map[string]int // of the run whose own packages allocated least
+		ownTotal  = -1
+		all, pkgs = -1, 0
+		ownTotals []int
+	)
+	for range initRuns {
+		run := exec.CommandContext(t.Context(), exe, "stdio", "--socket", socket, "--principal", "alice") //nolint:gosec // the binary just built
+		run.Env = append(os.Environ(), "GODEBUG=inittrace=1")
+		var trace bytes.Buffer
+		run.Stderr = &trace
+		_ = run.Run()
 
-	own, all, pkgs := initBytes(t, trace.String())
-	if pkgs == 0 {
-		t.Fatalf("ariesd printed no init trace lines:\n%s", trace.String())
+		o, a, n := initBytes(t, trace.String())
+		if n == 0 {
+			t.Fatalf("ariesd printed no init trace lines:\n%s", trace.String())
+		}
+		total := sum(o)
+		ownTotals = append(ownTotals, total)
+		if ownTotal < 0 || total < ownTotal {
+			own, ownTotal = o, total
+		}
+		if all < 0 || a < all {
+			all, pkgs = a, n
+		}
 	}
-	if total := sum(own); total > maxOwnInitBytes {
-		t.Errorf("aries's packages allocate %d bytes as ariesd initializes, want at most %d; by package: %v\n"+
-			"Compile a package-level regular expression on first use (internal/lazyregexp), and build tables when first needed",
-			total, maxOwnInitBytes, own)
+	if ownTotal > maxOwnInitBytes {
+		t.Errorf("aries's packages allocate at least %d bytes as ariesd initializes (%v over %d runs), want at most %d; by package: %v\n"+
+			"Compile a package-level regular expression on first use (internal/lazyregexp), build tables when first needed, and make no package variable with fmt",
+			ownTotal, ownTotals, initRuns, maxOwnInitBytes, own)
 	}
 	if all > maxInitBytes {
-		t.Errorf("ariesd's %d packages allocate %d bytes as it initializes, want at most %d: every `ariesd stdio`, one for each connection, holds them",
+		t.Errorf("ariesd's %d packages allocate at least %d bytes as it initializes, want at most %d: every `ariesd stdio`, one for each connection, holds them",
 			pkgs, all, maxInitBytes)
 	}
 }

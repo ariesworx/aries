@@ -142,7 +142,7 @@ func ValidFingerprint(s string) bool { return fingerprintPattern.MatchString(s) 
 
 // errKeyForm is what parseKey says of a line that is no key. It never
 // repeats the line: what was pasted may be a private key.
-var errKeyForm = fmt.Errorf("%w: the key must be one public key in authorized_keys form: TYPE BASE64 [COMMENT], with no options", ErrInvalid)
+var errKeyForm = wrapError("", ErrInvalid, ": the key must be one public key in authorized_keys form: TYPE BASE64 [COMMENT], with no options")
 
 // parseKey reads one public key in authorized_keys form and returns its
 // fingerprint, the key as the parser writes it back (type and base64),

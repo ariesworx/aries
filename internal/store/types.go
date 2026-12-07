@@ -345,6 +345,10 @@ type Summary struct {
 	Title    string
 	Status   Status
 	Priority Priority
+	// Type and ParentID, the parent's id or empty, are set by
+	// ListSummaries alone; Ready and Blocked leave them out.
+	Type     IssueType
+	ParentID IssueID
 	// DueAt and DeferUntil are the issue's dates in UTC, zero when not
 	// set; Blocked leaves them out. They are values, so that two
 	// summaries compare with ==.

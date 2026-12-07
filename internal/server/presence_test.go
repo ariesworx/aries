@@ -152,8 +152,8 @@ func TestSessionNotedBeforeFirstStoreOp(t *testing.T) {
 	if took, most := time.Since(start), m.cfg.RequestTimeout/2; took < statusReadTimeout || took > most {
 		t.Errorf("status while the session is being noted took %s; want %s, what it waits on the database, and at most %s", took.Round(time.Millisecond), statusReadTimeout, most)
 	}
-	if p := byName(res)["proj-a"]; !p.Open || p.Sessions != nil || p.SessionsUnknown != sessionsUnanswered {
-		t.Errorf("status while the session is being noted has proj-a as %s; want it open, with its sessions unknown: %q", js(p), sessionsUnanswered)
+	if p := byName(res)["proj-a"]; !p.Open || p.Sessions != nil || p.SessionsUnknown != sessionsUnanswered() {
+		t.Errorf("status while the session is being noted has proj-a as %s; want it open, with its sessions unknown: %q", js(p), sessionsUnanswered())
 	}
 	if got, want := g.events(), []string{"begin"}; !slices.Equal(got, want) {
 		t.Fatalf("writes when status was answered = %v, want %v: the note begun, and held", got, want)

@@ -92,6 +92,10 @@ func newRig(t *testing.T, current, latest, configExtra string) *upgradeRig {
 			return r.running, nil
 		},
 	}
+	// After the restart the schemas read as r.d.schemas then has them.
+	r.d.reread = func(ctx context.Context, env adminEnv, fl server.Settings, cfg string, _ []schemaAt) ([]schemaAt, error) {
+		return r.d.schemas(ctx, env, fl, cfg)
+	}
 	return r
 }
 
@@ -124,7 +128,8 @@ func TestUpgradeServerRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "ariesd upgraded v0.2.0 -> v0.3.0 (ariesd.service restarted and healthy)\n"
+	want := "ariesd upgraded v0.2.0 -> v0.3.0 (ariesd.service restarted and healthy)\n" +
+		"migrations applied: none, as the schemas record them\n"
 	if out != want {
 		t.Errorf("stdout %q, want %q", out, want)
 	}

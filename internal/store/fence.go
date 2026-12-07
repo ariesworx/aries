@@ -27,7 +27,7 @@ func (e *ServedError) Error() string {
 }
 
 // ErrReadOnly refuses a write to a store opened with Options.ReadOnly.
-var ErrReadOnly = fmt.Errorf("%w: the store was opened to read only", ErrInvalid)
+var ErrReadOnly = wrapError("", ErrInvalid, ": the store was opened to read only")
 
 // writerKey is the advisory lock that makes a process schema's writer.
 func writerKey(schema string) int64 { return lockKey("aries writer\x00" + schema) }
