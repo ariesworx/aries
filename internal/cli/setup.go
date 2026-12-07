@@ -270,6 +270,10 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 					m = append(m, f.rel+" ("+guardList(f.MissingHooks(f.disk.orig, entry), f.MissingDeny(f.disk.orig, entry))+")")
 					continue
 				}
+				if f.Kind == agentsetup.KindEnv {
+					m = append(m, f.rel+" ("+agentsetup.AgentEnvVar+")")
+					continue
+				}
 				m = append(m, f.rel)
 			}
 			if len(m) > 0 {
@@ -307,8 +311,9 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 			}
 			f.disk.cur = out
 			// An emptied pointer or hook file was Aries's alone; an
-			// emptied MCP config is kept, as the person's file.
-			f.disk.drop = len(out) == 0 && f.res == agentsetup.Removed && f.Kind != agentsetup.KindMCP
+			// emptied MCP config is kept, as the person's file, and so is
+			// the harness's config that held the agent marker.
+			f.disk.drop = len(out) == 0 && f.res == agentsetup.Removed && f.Kind != agentsetup.KindMCP && f.Kind != agentsetup.KindEnv
 		}
 	}
 	for _, d := range order {
@@ -648,6 +653,8 @@ func (r *runner) printSnippets(plan setupPlan, entry agentsetup.Entry, all, glob
 			}
 		case agentsetup.KindGuard:
 			p("\n# the guard and the coarse copy of %s's denies (docs/design/guard.md): merge into %s\n%s", guard.File, f.rel, f.Snippet(entry))
+		case agentsetup.KindEnv:
+			p("\n# marker for the agent's shell commands, so aries there is never the session cli: merge into %s\n%s", f.rel, f.Snippet(entry))
 		}
 	}
 	if agent.SessionEnv != "" {
@@ -655,6 +662,26 @@ func (r *runner) printSnippets(plan setupPlan, entry agentsetup.Entry, all, glob
 	} else {
 		p("\n# session id: %s gives aries mcp none; aries mcp picks its own per process (m-…) unless ARIES_SESSION is set\n", agent.Title)
 	}
+	p("# shell commands: %s\n", shellSession(agent))
+}
+
+// shellSession says which session aries takes when the agent's shell
+// commands run it (client.DefaultSession).
+func shellSession(a agentsetup.Agent) string {
+	switch {
+	case a.ShellSession != "":
+		return "session id read from " + a.ShellSession
+	case a.ShellMarker != "":
+		s := client.AgentSession(func(k string) string {
+			if k == a.ShellMarker {
+				return "1"
+			}
+			return ""
+		})
+		return fmt.Sprintf("marked by %s, so aries run there is the session %s, never %s", a.ShellMarker, s, client.CLISession)
+	}
+	return fmt.Sprintf("%s marks none that aries reads: aries run there is the session %s, a person's, unless ARIES_SESSION or %s is set (docs/agents.md, Sessions)",
+		a.Title, client.CLISession, client.AgentEnv)
 }
 
 // setupRoot is the directory the targets are relative to: the directory

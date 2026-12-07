@@ -17,7 +17,8 @@ metrics and health ([Observability](#observability)), Postgres
 ([sizing](#sizing-postgres), [managed services](#managed-services),
 [standby and failover](#standby-and-failover)), upgrades, backups and
 troubleshooting. For complete deployments with costs, see the
-[deployment examples](deploy/README.md).
+[deployment examples](deploy/README.md), and for the installer's
+default profile on one Google Cloud VM, [Google Cloud](deploy/gcp.md).
 
 ## What a server needs
 
@@ -1571,23 +1572,56 @@ one is the rotation: nobody changes their own keys, so the sponsor or
 another admin does it.
 
 The server refuses an agent every human gate — pass, waive and rearm —
-and every ci-gate report, whatever session the client sends, `cli`
-included. It refuses a service a human gate the same way. A service
-still reports a ci gate it is named on. A person passes a human gate
-from the session `cli`, as before.
+`start --force`, and every ci-gate report, whatever session the client
+sends, `cli` included. It refuses a service a human gate and
+`start --force` the same way. A service still reports a ci gate it is
+named on. A person passes a human gate from the session `cli`, as
+before.
 
 An agent that authenticates with a person's key is that person. The
 kind follows the key. Moving an agent off a person's key is what closes
 the gap: until then, a pass from the session `cli` with that key is the
-person's, and a pass from any other session is still refused.
+person's, and a pass from any other session is still refused. `aries`
+run by an agent's shell commands is not in the session `cli` where the
+harness gives it a session id or marks it
+([Sessions](agents.md#sessions)).
 
-A server of one project has no principal kinds. Everyone it admits is a
-person, and the session check is all it has. Agent principals are a
-server of many projects, which is where the control store keeps kinds.
+On a server of many projects the control store keeps each principal's
+kind. A server of one project takes them from its config file
+([Principal kinds](#principal-kinds)).
 
 Existing keys are unchanged. A principal from before this is a person,
 and a v0.8 or v0.9 client never sends a kind. Creating an agent needs
 this server: an older one refuses `kind` `agent` as not a kind.
+
+### Principal kinds
+
+A server of one project has no control store, so its principals have
+no kind until the config file names them, under `kinds:`:
+
+```yaml
+kinds:
+  alice: person
+  worker: agent
+  ci-bot: service
+```
+
+With `kinds:` set, the server gives each request the kind its principal
+has there, as the control store does on a server of many projects: an
+agent is refused every human gate, `start --force` and every ci-gate
+report; a service is refused a human gate and `start --force`, and
+reports a ci gate from the session `ci`. A principal that `kinds:` does
+not name is of no kind and is refused all of those, a person's acts and
+a service's report alike, with a fix that names `kinds:`. So name every
+principal: each person, the admins under `admins:` among them, and each
+CI job's principal as a service. `serve` reads the setting when it
+starts. A server of many projects refuses it, since its control store
+keeps the kinds (`aries admin principal set NAME --kind KIND`).
+
+Without `kinds:`, every principal is a person, as before, and the
+session `cli` is all that tells a person's act from an agent's. An
+existing server is unchanged by an upgrade: it has no `kinds:` until
+its operator adds one, and no migration runs.
 
 ## Admins
 
@@ -3067,6 +3101,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `socket` | The daemon's unix socket | `/run/aries/ariesd.sock` | `--socket`, `ARIESD_SOCKET` |
 | `prefix` | The prefix of new issue ids | `ar` | `--prefix` |
 | `admins` | [Admins](#admins) | none | `ARIESD_ADMINS` |
+| `kinds` | Each principal's kind, `person`, `agent` or `service`, on a server of one project; a principal it does not name is of no kind ([Principal kinds](#principal-kinds)). Refused with `control_schema` | none: every principal a person | |
 | `systemd_unit` | The unit `ariesd upgrade` restarts and health-checks | none | |
 | `releases` | Where `ariesd upgrade` reads releases from: the `https://` URL of a mirror, or the absolute path of a directory ([Upgrades](#upgrades)) | GitHub | `ARIES_RELEASES`, the variable `aries` and `install.sh` read |
 | `upgrade_dumps` | The directory, an absolute path, `ariesd upgrade` writes the dump it takes before a release's migrations to ([Upgrades](#upgrades)) | `upgrade-dumps` in the home directory of the user who runs upgrade | |

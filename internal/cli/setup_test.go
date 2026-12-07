@@ -6,8 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/agentsetup"
+	"github.com/ariesworx/aries/internal/client"
 )
 
 const testConfig = "project: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\nserver:\n  host: aries.example.com\n  host_key: SHA256:et6CqkKsyU2BxzA7Ws+V18rXrtM9Gj6dk1/m0C5TqvU\n"
@@ -73,7 +77,7 @@ func TestSetupWriteIsIdempotent(t *testing.T) {
 		{name: "claude-code", files: map[string]string{".mcp.json": `"type": "stdio"`, "CLAUDE.md": "<!-- aries:begin -->",
 			".claude/settings.json": `"command": "out=$(aries guard --hook) `}, parts: 4, note: "approve"},
 		{name: "codex", files: map[string]string{".codex/config.toml": "[mcp_servers.aries]", "AGENTS.md": "<!-- aries:end -->",
-			".codex/hooks.json": `"command": "aries prime --hook=codex"`}, note: "/hooks"},
+			".codex/hooks.json": `"command": "aries prime --hook=codex"`}, parts: 4, note: "/hooks"},
 		{name: "gemini", files: map[string]string{".gemini/settings.json": `"command": "aries prime --hook=gemini"`, "GEMINI.md": "`prime`"},
 			parts: 3, note: "trusted folder"},
 		{name: "cursor", files: map[string]string{".cursor/mcp.json": `"mcpServers"`, ".cursor/rules/aries.mdc": "alwaysApply: true",
@@ -540,20 +544,76 @@ func TestSetupSessionID(t *testing.T) {
 	t.Parallel()
 	_, sub := repoWithConfig(t)
 	const picks = " gives aries mcp none; aries mcp picks its own per process (m-…) unless ARIES_SESSION is set\n"
-	for _, tc := range []struct{ agent, want string }{
-		{"claude-code", "# session id: read from CLAUDE_CODE_SESSION_ID\n"},
-		{"codex", "# session id: Codex" + picks},
-		{"gemini", "# session id: Gemini CLI" + picks},
-		{"cursor", "# session id: Cursor" + picks},
-		{"vscode", "# session id: VS Code" + picks},
-		{"junie", "# session id: Junie" + picks},
-		{"jetbrains", "# session id: JetBrains AI Assistant" + picks},
+	const person = " marks none that aries reads: aries run there is the session cli, a person's, unless ARIES_SESSION or ARIES_AGENT is set (docs/agents.md, Sessions)\n"
+	for _, tc := range []struct{ agent, want, shell string }{
+		{"claude-code", "# session id: read from CLAUDE_CODE_SESSION_ID\n", "# shell commands: session id read from CLAUDE_CODE_SESSION_ID\n"},
+		{"codex", "# session id: Codex" + picks, "# shell commands: session id read from CODEX_THREAD_ID\n"},
+		{"gemini", "# session id: Gemini CLI" + picks, "# shell commands: marked by GEMINI_CLI, so aries run there is the session agent-gemini, never cli\n"},
+		{"cursor", "# session id: Cursor" + picks, "# shell commands: marked by CURSOR_AGENT, so aries run there is the session agent-cursor, never cli\n"},
+		{"vscode", "# session id: VS Code" + picks, "# shell commands: marked by COPILOT_AGENT, so aries run there is the session agent-copilot, never cli\n"},
+		{"junie", "# session id: Junie" + picks, "# shell commands: Junie" + person},
+		{"jetbrains", "# session id: JetBrains AI Assistant" + picks, "# shell commands: JetBrains AI Assistant" + person},
 	} {
 		t.Run(tc.agent, func(t *testing.T) {
 			code, out, errb := runIn(t, t.TempDir(), "-C", sub, "setup", tc.agent)
-			if code != ExitOK || !strings.Contains(out, tc.want) {
-				t.Errorf("aries setup %s: exit %d, output lacks %q:\n%s%s", tc.agent, code, tc.want, out, errb)
+			if code != ExitOK || !strings.Contains(out, tc.want) || !strings.Contains(out, tc.shell) {
+				t.Errorf("aries setup %s: exit %d, output lacks %q or %q:\n%s%s", tc.agent, code, tc.want, tc.shell, out, errb)
+			}
+			marker := strings.Contains(out, "[shell_environment_policy.set]\nARIES_AGENT = \"codex\"\n")
+			if marker != (tc.agent == "codex") {
+				t.Errorf("aries setup %s: prints the ARIES_AGENT marker: %v\n%s", tc.agent, marker, out)
 			}
 		})
+	}
+}
+
+// Every harness's shell session variable and marker that setup names is
+// one aries reads.
+func TestSetupShellVariablesAreRead(t *testing.T) {
+	t.Parallel()
+	for _, name := range agentsetup.Names() {
+		a := agentsetup.Agents[name]
+		if a.ShellSession != "" && !slices.Contains(client.SessionEnv, a.ShellSession) {
+			t.Errorf("%s: %s is not in client.SessionEnv", name, a.ShellSession)
+		}
+		if a.ShellMarker != "" && !slices.ContainsFunc(client.AgentMarkers, func(m client.AgentMarker) bool { return m.Env == a.ShellMarker }) {
+			t.Errorf("%s: %s is not in client.AgentMarkers", name, a.ShellMarker)
+		}
+	}
+	if agentsetup.AgentEnvVar != client.AgentEnv {
+		t.Errorf("agentsetup.AgentEnvVar = %s, client.AgentEnv = %s", agentsetup.AgentEnvVar, client.AgentEnv)
+	}
+}
+
+// Setup writes the Codex marker beside the MCP entry in one file, and
+// --remove takes both out, keeping the person's file.
+func TestSetupCodexAgentEnv(t *testing.T) {
+	t.Parallel()
+	root, sub := repoWithConfig(t)
+	cfg := filepath.Join(root, ".codex", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("model = \"o4\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errb := runIn(t, t.TempDir(), "-C", sub, "setup", "codex", "--write"); code != ExitOK {
+		t.Fatalf("write: exit %d\n%s%s", code, out, errb)
+	}
+	b, err := os.ReadFile(cfg) //nolint:gosec // the test's temp repository
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "[mcp_servers.aries]") || !strings.HasSuffix(string(b), "\n[shell_environment_policy.set]\nARIES_AGENT = \"codex\"\n") {
+		t.Fatalf("config.toml after write:\n%s", b)
+	}
+	if code, out, errb := runIn(t, t.TempDir(), "-C", sub, "setup", "codex", "--check"); code != ExitOK {
+		t.Fatalf("check: exit %d\n%s%s", code, out, errb)
+	}
+	if code, out, errb := runIn(t, t.TempDir(), "-C", sub, "setup", "codex", "--remove"); code != ExitOK {
+		t.Fatalf("remove: exit %d\n%s%s", code, out, errb)
+	}
+	if b, err := os.ReadFile(cfg); err != nil || string(b) != "model = \"o4\"\n" { //nolint:gosec // the test's temp repository
+		t.Fatalf("config.toml after remove: %q, %v", b, err)
 	}
 }

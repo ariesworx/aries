@@ -93,6 +93,16 @@ type Settings struct {
 	// nothing over the protocol reads or changes them. None may be
 	// reserved (store.ReservedPrincipals).
 	Admins []string `yaml:"admins"`
+	// Kinds names each principal's kind, person, agent or service, on a
+	// server of one project, which has no control store to keep them
+	// (docs/server.md, Principal kinds). Set, it turns kinds on: a
+	// principal it does not name is of no kind, and is refused what is a
+	// person's (gate pass, start --force) and what is a service's (a ci
+	// gate's report from the session ci). Empty, every principal is
+	// taken for a person, as before kinds. Only the config file sets it,
+	// and a server of many projects refuses it: its control store keeps
+	// the kinds.
+	Kinds map[string]string `yaml:"kinds"`
 	// AllowUnsafeAccount opens the store even when its database role is
 	// unsafe (store.Options.AllowUnsafeAccount, S-2). Only a command-line
 	// flag sets it, and only with --dev (decision D3); no config file or
@@ -716,6 +726,9 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 		if !PrincipalPattern.MatchString(a) || store.Reserved(a) {
 			return Settings{}, fmt.Errorf("admin %q is not a principal name, or is reserved for the server; fix: list the admins' principal names under admins: or in %s", a, EnvAdmins)
 		}
+	}
+	if err := out.resolveKinds(file.Kinds); err != nil {
+		return Settings{}, err
 	}
 	if err := out.Limits.Validate(); err != nil {
 		return Settings{}, err

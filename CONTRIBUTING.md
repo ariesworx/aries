@@ -141,8 +141,25 @@ whole-suite test command (`go test` over `./...`, and the end-to-end suite
 over HTTPS) under `aries lock run pgtest/HOST --capacity 2 --wait`, HOST
 being the machine's name from `hostname` as a lock's name may have it
 (lowercased, each character other than a letter, a digit, `.`, `_` or
-`-` made a `-`, and cut to 52 characters, so a Mac's mixed-case name
-works): at most two such runs hold the
+`-` made a `-`, so a Mac's mixed-case name works), then `-` and the first
+12 characters of a hash of the kernel's boot id
+(`/proc/sys/kernel/random/boot_id`), or when that cannot be read of
+`/etc/machine-id`, taken with `sha256sum`, else `shasum -a 256`, else
+`cksum`; the name is cut to leave room for it (39 characters, 52 in all).
+The hostname alone does not tell machines apart: every Claude Code cloud
+container is named `vm`, and each has a kernel, and System V shared
+memory, of its own, so a lock named for the hostname would have
+unrelated containers wait on each other. The boot id is one per boot of
+a kernel, so two containers on one host share it, as they share the
+host's System V limits (a container with an IPC namespace of its own
+has shared memory of its own, and still waits on its host's other
+containers, which costs time and nothing else), while two
+machines, or two virtual machines on one host, differ, and a reboot
+starts a new name, freeing what the last boot held. A machine id is the
+same in every container made from one image, which is why it comes
+second. A Mac has neither file, and its lock is named for its hostname.
+The id is hashed, and never printed or sent to the server. At most two
+such runs hold the
 lock, a third waits in its queue rather than failing, and the hold is
 released when the tests end, fail, or the script is interrupted or
 terminated. The lock lives on the Aries server, so the machine needs
@@ -339,14 +356,17 @@ change what the process shares, if it puts it back (`t.Cleanup`).
 | Counts what the process holds: goroutines (`noLeak`, the soak's `checkLeaks`) | A test beside it adds its own |
 | Bounds or compares elapsed time (`pace`, the dead collector's turns, the division of usage by holds) | A test beside it takes the processor: the table under [Tests on a slow machine](#tests-on-a-slow-machine) says how such a test is written, and it stays serial |
 | Calls `testing.AllocsPerRun` | It panics beside a parallel test |
-| Runs a program it has just written (`release.VersionCheck` on a script) | A process that another test starts at that moment holds the new file open for an instant, and running it then fails with `text file busy` |
 | Runs in a `synctest` bubble | Its time is virtual: it takes no real time, so nothing would be gained |
 
 What does not make a test serial, because each test has its own: a
 database and the Postgres server under it (below), a directory
 (`t.TempDir()`), a port (listen on `127.0.0.1:0` and read the port the
 kernel gave), a clock (`Options.Now`), a logger, a home directory and
-the keys in it (`cli.Env`, `client.Options`).
+the keys in it (`cli.Env`, `client.Options`). Nor does running a
+program the test has just written, if it wrote it with
+`exectest.WriteFile`: written with `os.WriteFile`, a process another
+test starts at that moment can inherit the new file open for writing,
+and running it then fails with `text file busy`.
 
 What a whole package needs is set once, in `TestMain`, and never by a
 test: the empty home directory and the absence of ssh-agent

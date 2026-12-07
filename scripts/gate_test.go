@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // read returns a file of the repository, named from its root.
@@ -303,7 +305,7 @@ func (g gateTree) write(t *testing.T, path, body string) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte(body), 0o700); err != nil { //nolint:gosec // executable fixtures in a test directory
+	if err := exectest.WriteFile(full, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
 }

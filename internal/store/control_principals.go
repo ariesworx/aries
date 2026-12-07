@@ -34,6 +34,15 @@ const (
 	KindAgent   PrincipalKind = "agent"
 )
 
+// KindUnset is the kind of a principal a server of one project with
+// kinds does not name (the kinds: setting): not a person, a service or
+// an agent, so it does nothing that is any kind's alone, a person's
+// acts (gate pass, start --force) and a service's report from the
+// session ci among them. The daemon gives it to an actor; the control
+// store never records it (validKind). The empty kind, on a server of
+// one project without kinds, is still a person.
+const KindUnset PrincipalKind = "unset"
+
 // Principal is one identity on the server: a person, or an agent or
 // service with keys of its own. Names are one namespace for the server.
 //

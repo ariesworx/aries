@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // guardOf is the agent's guard target in the project.
@@ -421,7 +423,7 @@ func (e hookEnv) run(t *testing.T, command, script, tool string) (exit int, stdo
 	t.Helper()
 	bin := t.TempDir()
 	if script != "" {
-		if err := os.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a stand-in the test runs
+		if err := exectest.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

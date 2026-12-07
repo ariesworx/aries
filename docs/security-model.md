@@ -400,9 +400,18 @@ which keys `aries` offers decides who you are.
   the principal the key authenticated, and the client cannot set it. A
   ci gate's principals report its check from the session `ci`, a CI
   job's, or `cli` ([CI gates](ci.md#who-may-report)); an agent reports
-  none. A session is the client's word, not a credential. Refusing an
-  agent's session is still a speed bump when the key is a person's: an
-  agent that holds that private key is that person. A CI pass is worth
+  none. `aries start --force` is refused the same way: a person's, from
+  `cli`. On a server of one project the kinds are its config's `kinds:`
+  setting, and a principal it does not name is of no kind and refused
+  both; without `kinds:` every principal is taken for a person
+  ([Principal kinds](server.md#principal-kinds)). A session is the
+  client's word, not a credential. `aries` keeps an agent's shell
+  commands out of `cli` where the harness gives them a session id or a
+  marker ([Sessions](agents.md#sessions)), so an agent does not pass for
+  a person by accident; one that unsets the marker, or runs in a harness
+  that sets none, still does. Refusing an agent's session is still a
+  speed bump when the key is a person's: an agent that holds that
+  private key is that person. A CI pass is worth
   what the CI principal's trust rule, or its key, and the workflow it
   admits are worth: whoever can edit a workflow the rule admits can pass
   the gate ([What this costs](ci.md#what-this-costs),

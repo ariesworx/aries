@@ -9,11 +9,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 func writeExe(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil { //nolint:gosec // an executable fixture
+	if err := exectest.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -135,7 +137,7 @@ func TestSwapMissingExe(t *testing.T) {
 }
 
 func TestVersionCheck(t *testing.T) {
-	// Serial: runs a program it has just written, which fails (text file busy) if a test beside it starts a process meanwhile.
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell script as the binary")
 	}

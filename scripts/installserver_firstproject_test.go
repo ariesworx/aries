@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // shFunc returns the installer's function name, from its `name() {`
@@ -168,7 +170,7 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	// fails when it holds nothing.
 	fprFile := filepath.Join(dir, "fpr")
 	keygen := "#!/bin/sh\nf=$(cat '" + fprFile + "')\n[ -n \"$f\" ] || { echo 'no key' >&2; exit 1; }\nprintf '256 %s root@example.com (ED25519)\\n' \"$f\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh-keygen"), []byte(keygen), 0o700); err != nil { //nolint:gosec // an executable fixture in a test directory
+	if err := exectest.WriteFile(filepath.Join(bin, "ssh-keygen"), []byte(keygen), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "first-project.aries.yaml")

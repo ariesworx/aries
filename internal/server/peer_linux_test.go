@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // socketPair returns both ends of a connected unix socket pair, as
@@ -91,7 +93,7 @@ func TestPeerHelperProcess(t *testing.T) {
 // through a real socket, and checks that CheckPeer refuses it. Changing
 // uid needs root; CI runs this test under sudo.
 func TestCheckPeerOtherUID(t *testing.T) {
-	// Serial: runs a program it has just written, which fails (text file busy) if a test beside it starts a process meanwhile.
+	t.Parallel()
 	if os.Getuid() != 0 {
 		t.Skip("needs root to run a peer as another uid")
 	}
@@ -116,7 +118,7 @@ func TestCheckPeerOtherUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, b, 0o755); err != nil { //nolint:gosec // the child runs as another user
+	if err := exectest.WriteFile(bin, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	addr := "@aries-peer-test-" + filepath.Base(dir)

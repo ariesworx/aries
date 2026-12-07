@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 // TestStatusHelperProcess is TestCheckPeerKeepsStatusFromOtherUsers's
@@ -33,7 +35,7 @@ func TestStatusHelperProcess(t *testing.T) {
 // Changing uid needs root; CI runs the tests named TestCheckPeer under
 // sudo, which is why this one is named so.
 func TestCheckPeerKeepsStatusFromOtherUsers(t *testing.T) {
-	// Serial: runs a program it has just written, which fails (text file busy) if a test beside it starts a process meanwhile.
+	t.Parallel()
 	if os.Getuid() != 0 {
 		t.Skip("needs root to run a peer as another uid")
 	}
@@ -66,7 +68,7 @@ func TestCheckPeerKeepsStatusFromOtherUsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, b, 0o755); err != nil { //nolint:gosec // the child runs as another user
+	if err := exectest.WriteFile(bin, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	addr := "@aries-status-test-" + filepath.Base(dir)

@@ -469,9 +469,14 @@ func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *gua
 // credentials or model (ANTHROPIC_BASE_URL and ANTHROPIC_MODEL from a
 // shell set up for another provider, ANTHROPIC_DEFAULT_*, the cloud
 // providers' settings), so that the person's shell environment does not
-// move the run (ar-ffdzw3as); a settings file's env block still can
-// (ar-6ybdukuk). The CLAUDE_CODE_ ones, CLAUDE_CODE_USE_* and
-// CLAUDE_CODE_SUBAGENT_MODEL among them, go the same way. It has the run's session and the key, and the Go variables
+// move the run (ar-ffdzw3as). The CLAUDE_CODE_ ones, CLAUDE_CODE_USE_*
+// and CLAUDE_CODE_SUBAGENT_MODEL among them, go the same way. Claude Code
+// also takes env from its settings files, user, project and local, over
+// the environment's; the run's --settings, which outranks them, pins
+// those that choose the endpoint, credentials or model empty
+// (pinnedEnv, ar-6ybdukuk). CLAUDE_CONFIG_DIR passes: it names which user
+// settings the run reads, and those pins outrank them wherever they are.
+// It has the run's session and the key, and the Go variables
 // the gate sets (AGENTS.md, Commands), so that no command needs them
 // written in front:
 // an allow rule does not match a command that starts with an assignment.
