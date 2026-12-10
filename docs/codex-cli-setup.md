@@ -86,10 +86,11 @@ thread id arrives on the tool call. `aries mcp` reconnects when that
 id changes.
 
 A hook's stdin `session_id` is the root session, and a subagent's hook
-uses the parent's. `aries prime --hook=codex` takes that id for the
-hook's own connection. Shell commands and MCP tool calls use the
-thread id, so `aries who` can show the hook's prime under the root
-session and the tools under the thread.
+uses the parent's. `aries prime --hook=codex` takes `CODEX_THREAD_ID`
+for the hook's own connection when its process has it, and the stdin
+`session_id` only when it does not. Shell commands and MCP tool calls
+use the thread id, so the hook's prime and the tools share one session
+in `aries who`.
 
 `ARIES_SESSION`, when set, wins.
 
@@ -122,5 +123,5 @@ orchestration is not supported. Local Codex is the place this hook runs.
 | No aries tools | The project is not trusted, or `.codex/config.toml` was not read | Trust the project. `aries setup codex --check` |
 | SessionStart never runs | The hook is not trusted, or the session source is `fork` | Trust it in `/hooks`. `fork` is outside the matcher setup writes |
 | `prime` names a person | `ARIES_KEY_FILE` is unset where Codex started | Export it in that environment and start Codex again |
-| `who` shows two sessions for one thread | The hook's prime used the root `session_id`, and the tools used `CODEX_THREAD_ID` | Expected with the current hook. Tool calls share the thread id |
+| `who` shows two sessions for one thread | The hook's process had no `CODEX_THREAD_ID`, so its prime used the root `session_id`, and the tools used the thread id | Expected where Codex gives the hook no thread id. Tool calls share the thread id |
 | `ARIES_KEY_FILE` missing inside a command | `ignore_default_excludes` is false | Set it back to true, or put the variable in `[shell_environment_policy.set]` by hand. Setup writes only `ARIES_AGENT` there |
