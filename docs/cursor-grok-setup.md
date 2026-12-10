@@ -1,11 +1,20 @@
-# Cursor and Grok cloud setup
+# Cursor and Grok
 
-The steps to give a Grok Build environment (Cursor's cloud agents) an
-agent principal, the cloud key and the `aries` MCP server. What the
-wrapper does, and this repository's principal and fingerprint, are in
+Setup, the worker key, the session variables and the guard plan for
+Cursor and for a Grok Build cloud agent. The cloud steps below give a
+Grok Build environment the principal, the key and the MCP server. What
+the wrapper does, and this repository's fingerprint, are in
 [Agents in Cursor and Grok cloud sessions](agents.md#agents-in-cursor-and-grok-cloud-sessions).
 Names in the commands (`alice`, `alice-cloud-worker`) are examples.
-On this repository, use the principal that section already names.
+On this repository the principal is `edward-cloud-worker`. This
+environment has its own key on that principal. Claude Code, Gemini CLI
+and Codex each get a key of their own.
+
+The IDE's files are what `aries setup cursor --write` writes:
+[`.cursor/mcp.json`](../.cursor/mcp.json),
+[`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) and
+[`.cursor/hooks.json`](../.cursor/hooks.json). A Grok Build cloud agent
+does not read the MCP file. Section 4 is how it gets the server.
 
 ## 1. Make a principal and a key
 
@@ -184,6 +193,54 @@ environment, and any link from that secret onto a default identity
 such as `~/.ssh/id_ed25519`. `ARIES_MAIN_DEVELOPMENT_KEY` is one such
 secret. Nothing in this repository reads it
 ([What the repository installs](agents.md#what-the-repository-installs)).
+
+## Session and harness
+
+Checked against [Cursor hooks](https://cursor.com/docs/hooks) on
+10 Dec 2026.
+
+| Name | Where | What aries reads |
+|---|---|---|
+| `CURSOR_CONVERSATION_ID` | a shell command, when the environment has it. The cloud run id is `bc-` and a UUID | the session id |
+| `conversation_id` | every hook's input. `sessionStart`'s `session_id` is the same value | the hook stores it for the run. The shell tool is not documented to receive it |
+| `CURSOR_AGENT` | the shell, value `1` | a marker, so the command is never the session `cli` |
+| `ARIES_HARNESS` | `.cursor/mcp.json` for the IDE, and the wrapper for a cloud shell when `CURSOR_AGENT` is set | `cursor` |
+
+`sessionStart` may return `env`. The hooks page says that env reaches
+later hook executions. It does not document the shell tool. Setup's
+hook still returns `ARIES_SESSION` there. The cloud wrapper also sets
+`ARIES_SESSION` from `CURSOR_CONVERSATION_ID` when it is unset. The
+MCP server on a cloud VM does not see the variable. A shell records it
+in `~/.cache/aries/cloud-session`, and `aries mcp` reads that file.
+Cloud agents do not run `sessionStart` while a cloud agent can still
+start read-only.
+
+`ARIES_SESSION`, when set, wins, including a subagent's value on one
+command.
+
+## Guard
+
+Not installed. [`.cursor/hooks.json`](../.cursor/hooks.json) registers
+`sessionStart` only (`aries prime --hook=cursor`).
+
+The hooks that can enforce a policy, from the hooks page:
+
+| Hook | Sees | Decision | Failure |
+|---|---|---|---|
+| `beforeShellExecution` | the full command, `cwd`, `sandbox` | `permission` `allow`, `deny` or `ask` | invalid JSON blocks. A crash, timeout or exit other than 0 or 2 allows the call unless `failClosed` is true |
+| `preToolUse` | `tool_name` (`Shell`, `Write`, `Read`, …), `tool_input` | `permission` `allow` or `deny`. `ask` is accepted and not enforced. `updated_input` rewrites the call | same failure rule |
+| `beforeMCPExecution` | `tool_name`, `tool_input`, `mcp_server_name` | `allow`, `deny` or `ask` | same. The page recommends `failClosed` here. Treat a missing `mcp_server_name` as a deny |
+
+`beforeMCPExecution` does not run during a cloud agent's read-only
+start. On a self-hosted worker it runs for MCP servers that worker
+starts. `sessionStart` cannot block the session.
+
+The adapter returns deny only, on `beforeShellExecution` with
+`failClosed: true`, plus `preToolUse` for writes, using the same policy
+file and the same fixes as Claude Code's guard. Cursor's own approval
+stays Cursor's. That adapter is separate work (ar-eqpqnj4w). An
+`aries` MCP tool is recognized by `mcp_server_name` `aries` and left
+alone.
 
 ## Troubleshooting
 

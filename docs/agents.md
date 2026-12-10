@@ -36,7 +36,11 @@ session-start hook. For Claude Code the hook file also gets the
 | `junie` | `.junie/mcp/mcp.json` | `AGENTS.md` | `~/.junie/config.json`, with `--global` only | run `aries setup junie --global --write` for the hook |
 | `jetbrains` | none: added in the IDE | `.aiassistant/rules/aries.md` | none | add the printed JSON under Settings › Tools › AI Assistant › Model Context Protocol (MCP), scope Project |
 
-Setup prints the "you still" step after it adds a part.
+Setup prints the "you still" step after it adds a part. The runbook
+for each of Claude Code, Cursor and Grok, Gemini CLI and Codex CLI is
+its own page: [Claude Code](claude-code-setup.md),
+[Cursor and Grok](cursor-grok-setup.md),
+[Gemini CLI](gemini-cli-setup.md), [Codex CLI](codex-cli-setup.md).
 
 ### What setup writes, and what it leaves alone
 
@@ -1668,8 +1672,15 @@ need it. The provider's setup is in
 
 ## Sessions and hooks in harnesses other than Claude Code
 
-One limitation affects every harness except Claude Code. The session-start
-hook learns the harness's session id from its input, but `aries mcp` cannot,
-so it picks its own. The hook's `prime` and the agent's tool calls then
-show as two sessions in `aries who`, and the hook's session holds no lease.
-Claude Code avoids this because it sets `CLAUDE_CODE_SESSION_ID` for both.
+Which id a shell command and `aries mcp` share is on the harness's
+page: [Claude Code](claude-code-setup.md),
+[Cursor and Grok](cursor-grok-setup.md),
+[Gemini CLI](gemini-cli-setup.md), [Codex CLI](codex-cli-setup.md).
+Claude Code sets `CLAUDE_CODE_SESSION_ID` for both. Codex's shell has
+`CODEX_THREAD_ID`, and each MCP tool call carries `_meta.threadId`.
+Gemini's shell has `GEMINI_CLI` and no session id. The SessionStart
+hook stores the id it was given, and a later command of that run reads
+it. Cursor's shell uses `CURSOR_CONVERSATION_ID` when the process has
+it. On a cloud VM the MCP server reads the file a shell recorded.
+Junie, JetBrains AI Assistant and Claude Desktop still have no id
+`aries mcp` can see, so each process picks its own (`m-…`).
