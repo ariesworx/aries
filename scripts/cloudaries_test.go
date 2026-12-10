@@ -152,8 +152,10 @@ func TestCloudAriesWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "ARIES_PRIVATE_KEY") || !strings.Contains(string(src), "453") {
-		t.Fatal("cloud-aries.sh must say it switches to ARIES_PRIVATE_KEY once #453 lands")
+	for _, want := range []string{"ARIES_PRIVATE_KEY", "still writes the key file", "released client"} {
+		if !strings.Contains(string(src), want) {
+			t.Fatalf("cloud-aries.sh must say it still writes the key file until the released client reads ARIES_PRIVATE_KEY; missing %q", want)
+		}
 	}
 
 	fake := writeFakeAries(t)

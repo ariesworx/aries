@@ -1268,10 +1268,14 @@ change to this section.
 
   Then make two cloud environments with the same setup script, one
   holding each key, and start workers on the workers' environment
-  alone. Each environment holds its key in the variable
+  alone. A client that reads it holds each environment's key in
   `ARIES_PRIVATE_KEY`, its text or the base64 of its text, which
   `aries` reads directly, with no file and no step that writes one
   ([A key in the environment](#a-key-in-the-environment-with-no-file)).
+  The image this repository's cloud agents install still runs the
+  released client, which does not read that variable, so the shared
+  wrapper keeps writing a key file until that release does
+  ([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
   An environment's variables are stored in plain text in its settings,
   so use environments of your own, never one shared with others, and
   give that principal no more than the workers need. Neither
@@ -1342,11 +1346,13 @@ path, so `aries` offers that key and no other. Claude's cloud setup
 script still carries its own copy of the key step: point it at this
 file, and leave the socat bridge that script starts where it is.
 
-When [pull request 453](https://github.com/ariesworx/aries/pull/453)
-lands, the wrapper stops writing the file and exports the decoded PEM
-as `ARIES_PRIVATE_KEY`, which `aries` will read itself. Until then
-`aries` does not read that variable. `ARIES_KEY` stays unread, as
-elsewhere.
+`aries` reads `ARIES_PRIVATE_KEY` (decision 104). The wrapper still
+writes the file and does not export that variable: the image installs
+the released client, which does not read it, and a client that does
+refuses the two set together. Export the decoded PEM as
+`ARIES_PRIVATE_KEY`, and stop writing the file, in the same change
+that points the image at a release that reads the variable.
+`ARIES_KEY` stays unread, as elsewhere.
 
 This repository's worker key is the principal `edward-cloud-worker`,
 comment `aries-grok-worker`, fingerprint
