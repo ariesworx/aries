@@ -107,8 +107,9 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
-	ch := &checker{p: p, c: c}
+	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}}
 	ch.secretParams(s.Params)
+	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
 	for _, cmd := range s.Commands {
@@ -118,6 +119,9 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	}
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
+	}
+	if ch.sshWord && ch.xargsReads {
+		ch.deny(denial(p, secretRule, "reading `~/.ssh`", true))
 	}
 	switch {
 	case ch.denied != nil:
@@ -132,7 +136,7 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 			return Verdict{Answer: Deny, Rule: "unreadable", Reason: reason + refusedOnly}
 		}
 		return Verdict{Answer: Ask, Rule: "unreadable", Reason: reason + "Allow it only once you have read all of it."}
-	case allowed:
+	case allowed && !ch.undecided && (!ch.loopSubst || !ch.readerRan):
 		return Verdict{Answer: Allow}
 	}
 	return Verdict{}
@@ -174,6 +178,19 @@ type checker struct {
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
+	// dirs are the directories the command may be in, for a recursive
+	// read (aboveSSH) and a relative glob: the call's, and each a cd may
+	// go to; "" is one not known.
+	dirs []string
+	// undecided says a reader was given a command substitution, and
+	// loopSubst and readerRan that a for loop ran over one in a line
+	// with a reader: what is read comes from a program's output, which
+	// the guard does not see, so the policy gives no decision.
+	undecided, loopSubst, readerRan bool
+	// sshWord says a word names ~/.ssh or a process's environ, and
+	// xargsReads that xargs runs a program that reads what it is given:
+	// together, xargs may read that path from its input.
+	sshWord, xargsReads bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -556,6 +573,7 @@ func (ch *checker) script(src Word, depth int) bool {
 	}
 	s := Parse(src.Text)
 	ch.secretParams(s.Params)
+	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)

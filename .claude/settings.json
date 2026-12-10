@@ -61,6 +61,8 @@
   },
   "permissions": {
     "deny": [
+      "Read(//**/.ssh/**)",
+      "Read(//proc/**/environ)",
       "Bash(gh pr merge *)",
       "Bash(gh api -*)",
       "Bash(gh api graphql*)",
