@@ -306,9 +306,10 @@ which keys `aries` offers decides who you are.
   environment (`printenv`, `env` with no command, `set` with no
   arguments, `declare -p` and the same forms of `typeset`, `export`
   and `readonly`), or that gives `~/.ssh` or `/proc/*/environ`, or a
-  glob that could match them, to a program on its list of readers, or
-  starts a recursive read (`grep -r`, `rg`) at the home directory, above
-  it, or in `/proc`. The denial is built in: it holds with or
+  glob or brace list that could match them, to a program on its list
+  of readers, or starts a recursive read (`grep -r`, `rg`, `tar`) at a
+  home directory, above one, or in `/proc`. xargs running a reader gets
+  no decision, since what it reads comes from its input. The denial is built in: it holds with or
   without a policy file, and a policy file cannot allow it. A command
   that only mentions the name, a commit message among them, is left to
   the ordinary rules. It is a list, not a sandbox: a program off the

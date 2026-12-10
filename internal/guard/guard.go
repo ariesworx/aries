@@ -109,6 +109,7 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
 	ch := &checker{p: p, c: c, cwd: c.Cwd}
 	ch.secretParams(s.Params)
+	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
 	for _, cmd := range s.Commands {
@@ -178,9 +179,10 @@ type checker struct {
 	// read is a read of that directory.
 	inSSH bool
 	// cwd is the directory a relative path is read from, for a
-	// recursive read (aboveSSH): the call's, then a cd's; "" once it is
-	// not known.
-	cwd string
+	// recursive read (aboveSSH) and a relative glob: the call's, then a
+	// cd's; "" once it is not known. oldcwd is the one before, for cd -
+	// and $OLDPWD.
+	cwd, oldcwd string
 	// sshWord says a word names ~/.ssh or a process's environ, and
 	// xargsReads that xargs runs a program that reads what it is given:
 	// together, xargs may read that path from its input.
@@ -567,6 +569,7 @@ func (ch *checker) script(src Word, depth int) bool {
 	}
 	s := Parse(src.Text)
 	ch.secretParams(s.Params)
+	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)

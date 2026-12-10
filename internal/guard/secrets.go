@@ -72,54 +72,217 @@ func sshPath(text string) bool {
 }
 
 // secretPathWord is secretPath for a word, which, when it is not known
-// before it runs, may be a glob or a brace list that names ~/.ssh.
+// before it runs, may be a glob or a brace list that names ~/.ssh or a
+// process's environ.
 func (ch *checker) secretPathWord(w Word) bool {
-	return secretPath(w.Text) || !w.Known && sshGlob(w.Text, ch.dotglob())
+	_, _, hit := ch.pathHit(w)
+	return hit
+}
+
+// pathHit reports whether w could name a file under ~/.ssh or a
+// process's environ, with the denial's subject and whether it is one
+// that cannot be ruled out.
+func (ch *checker) pathHit(w Word) (subject string, uncertain, hit bool) {
+	if secretPath(w.Text) {
+		return secretPathSubject(w.Text), false, true
+	}
+	if w.Known {
+		return "", false, false
+	}
+	return ch.globHit(w.Text)
 }
 
 // dotglob reports whether the command may make a glob match a name that
-// starts with a dot (bash's dotglob or GLOBIGNORE, zsh's GLOB_DOTS).
+// starts with a dot (bash's dotglob or GLOBIGNORE, zsh's GLOB_DOTS). It
+// looks for the names anywhere in the line, a comment or a commit
+// message included: a false match only denies more.
 func (ch *checker) dotglob() bool {
 	c := strings.ReplaceAll(strings.ToLower(ch.c.Command), "_", "")
 	return strings.Contains(c, "dotglob") || strings.Contains(c, "globdots") || strings.Contains(c, "globignore")
 }
 
 // maxBraceWords bounds the words a brace list expands to here; past it,
-// a word is taken to name ~/.ssh.
+// a word is denied as one that cannot be read.
 const maxBraceWords = 64
 
-// sshGlob reports whether text, read as a glob with brace lists, could
-// match a path with a component .ssh, compared without case. A glob's
-// *, ? or [ matches a leading dot only when the pattern starts with a
-// dot or a bracket, or dotglob is set.
-func sshGlob(text string, dotglob bool) bool {
+// globHit reports whether text, a word not known before it runs, read
+// as a glob with brace lists and sequences, could name a path with a
+// segment .ssh, or /proc/…/environ, compared without case. A relative
+// glob is read from the directory the command is in, and a segment of
+// it that is a glob counts only in the home directory or above it
+// (atOrAboveHome), or where the directory is not known. A glob's *, ? or [
+// matches a leading dot only when the segment starts with a dot or a
+// bracket, or dotglob is set.
+func (ch *checker) globHit(text string) (subject string, uncertain, hit bool) {
 	words, ok := braces(strings.ReplaceAll(text, "\\", "/"))
 	if !ok {
-		return true
+		return "a brace list of more than 64 words", true, true
 	}
+	dot := ch.dotglob()
 	for _, w := range words {
-		for _, comp := range strings.Split(w, "/") {
-			comp = strings.ToLower(comp)
-			if comp == ".ssh" {
-				return true
-			}
-			if comp == "" || !strings.ContainsAny(comp, "*?[") {
-				continue
-			}
-			if !dotglob && comp[0] != '.' && comp[0] != '[' {
-				continue
-			}
-			if m, err := path.Match(comp, ".ssh"); m || err != nil {
-				return true
+		full, known, rel := w, true, !strings.HasPrefix(w, "/") && !strings.HasPrefix(w, "~")
+		if rel {
+			if ch.cwd == "" {
+				known = false
+			} else {
+				full = ch.cwd + "/" + w
 			}
 		}
+		if known {
+			full = cleanPath(full)
+		}
+		comps := strings.Split(full, "/")
+		for i, comp := range comps {
+			if !couldMatch(comp, ".ssh", dot) {
+				continue
+			}
+			if !rel || !known || !strings.ContainsAny(comp, "*?[") || atOrAboveHome(strings.Join(comps[:i], "/")) {
+				return "reading `~/.ssh`", true, true
+			}
+		}
+		if len(comps) >= 4 && comps[0] == "" && couldMatch(comps[1], "proc", true) &&
+			couldMatch(comps[len(comps)-1], "environ", dot) {
+			return "reading `/proc/*/environ`", true, true
+		}
+	}
+	return "", false, false
+}
+
+// cleanPath is path.Clean for a path that may start with ~ or ~user; one
+// that climbs above that directory is /.
+func cleanPath(p string) string {
+	if !strings.HasPrefix(p, "~") {
+		return path.Clean(p)
+	}
+	head, rest, _ := strings.Cut(p, "/")
+	rest = path.Clean(strings.TrimLeft(rest, "/"))
+	switch {
+	case rest == ".":
+		return head
+	case rest == ".." || strings.HasPrefix(rest, "../"):
+		return "/"
+	}
+	return head + "/" + rest
+}
+
+// atOrAboveHome reports whether p, cleaned, could be a home directory or
+// one that holds it: ~, ~user, /, /root, /home, /Users, or a directory
+// directly in /home or /Users. A glob segment counts when it could match.
+func atOrAboveHome(p string) bool {
+	if p == "" || p == "/" || strings.HasPrefix(p, "~") && !strings.Contains(p, "/") {
+		return true
+	}
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	comps := strings.Split(strings.Trim(p, "/"), "/")
+	homes := func(c string) bool { return couldMatch(c, "home", true) || couldMatch(c, "users", true) }
+	switch len(comps) {
+	case 1:
+		return homes(comps[0]) || couldMatch(comps[0], "root", true)
+	case 2:
+		return homes(comps[0])
 	}
 	return false
 }
 
-// braces expands text's brace lists ({a,b}), and reports false when
-// they make more than maxBraceWords words. A brace with no comma at its
-// level is literal.
+// couldMatch reports whether pattern, a path segment read as a glob,
+// could match name, without case.
+func couldMatch(pattern, name string, dotglob bool) bool {
+	pattern = strings.ToLower(pattern)
+	if !strings.ContainsAny(pattern, "*?[") {
+		return pattern == name
+	}
+	if strings.HasPrefix(name, ".") && !dotglob && pattern[0] != '.' && pattern[0] != '[' {
+		return false
+	}
+	return globMatch(pattern, name)
+}
+
+// globMatch is the shell's pattern match of s by p: *, ?, and bracket
+// expressions with ! or ^ for negation and ranges; a character class
+// ([:alpha:]) is taken to match any character.
+func globMatch(p, s string) bool {
+	for p != "" {
+		switch p[0] {
+		case '*':
+			p = strings.TrimLeft(p, "*")
+			if p == "" {
+				return true
+			}
+			for i := 0; i <= len(s); i++ {
+				if globMatch(p, s[i:]) {
+					return true
+				}
+			}
+			return false
+		case '?':
+			if s == "" {
+				return false
+			}
+			p, s = p[1:], s[1:]
+		case '[':
+			if s == "" {
+				return false
+			}
+			n, ok, m := bracket(p, s[0])
+			if !ok {
+				if s[0] != '[' {
+					return false
+				}
+				p, s = p[1:], s[1:]
+				continue
+			}
+			if !m {
+				return false
+			}
+			p, s = p[n:], s[1:]
+		default:
+			if s == "" || p[0] != s[0] {
+				return false
+			}
+			p, s = p[1:], s[1:]
+		}
+	}
+	return s == ""
+}
+
+// bracket reads the bracket expression p starts with, and returns its
+// length, whether it is one (an unclosed [ is a character), and whether
+// it matches c. A character class makes it match whatever c is.
+func bracket(p string, c byte) (n int, ok, match bool) {
+	i, neg, class := 1, false, false
+	if i < len(p) && (p[i] == '!' || p[i] == '^') {
+		neg = true
+		i++
+	}
+	for first := true; i < len(p); first = false {
+		if p[i] == ']' && !first {
+			return i + 1, true, class || match != neg
+		}
+		if p[i] == '[' && i+1 < len(p) && strings.IndexByte(":=.", p[i+1]) >= 0 {
+			if end := strings.Index(p[i+2:], string(p[i+1])+"]"); end >= 0 {
+				class = true
+				i += end + 4
+				continue
+			}
+		}
+		lo, hi := p[i], p[i]
+		i++
+		if i+1 < len(p) && p[i] == '-' && p[i+1] != ']' {
+			hi = p[i+1]
+			i += 2
+		}
+		if lo <= c && c <= hi {
+			match = true
+		}
+	}
+	return 0, false, false
+}
+
+// braces expands text's brace lists ({a,b}) and sequences ({a..z}), and
+// reports false when they make more than maxBraceWords words. A brace
+// with neither at its level is literal.
 func braces(text string) ([]string, bool) {
 	out := []string{text}
 	for i := 0; i < len(out); {
@@ -142,8 +305,8 @@ func braces(text string) ([]string, bool) {
 }
 
 // braceList finds the first { in w whose matching } closes a list with a
-// comma at its level, and returns both positions and the list's items;
-// open is -1 when there is none.
+// comma at its level, or a sequence, and returns both positions and the
+// items; open is -1 when there is none.
 func braceList(w string) (open, end int, alts []string) {
 	for open = 0; open < len(w); open++ {
 		if w[open] != '{' {
@@ -151,6 +314,7 @@ func braceList(w string) (open, end int, alts []string) {
 		}
 		depth, last := 0, open+1
 		alts = alts[:0]
+	scan:
 		for j := open + 1; j < len(w); j++ {
 			switch w[j] {
 			case '{':
@@ -161,8 +325,10 @@ func braceList(w string) (open, end int, alts []string) {
 					continue
 				}
 				if len(alts) == 0 {
-					j = len(w) // no comma: literal
-					continue
+					if seq, ok := sequence(w[open+1 : j]); ok {
+						return open, j, seq
+					}
+					break scan // literal
 				}
 				return open, j, append(alts, w[last:j])
 			case ',':
@@ -174,6 +340,50 @@ func braceList(w string) (open, end int, alts []string) {
 		}
 	}
 	return -1, -1, nil
+}
+
+// sequence is the words of a brace sequence, X..Y or X..Y..STEP: every
+// character from X to Y, whatever the step, or for numbers the first,
+// since digits and a sign never spell .ssh or environ.
+func sequence(s string) ([]string, bool) {
+	parts := strings.Split(s, "..")
+	if len(parts) != 2 && len(parts) != 3 {
+		return nil, false
+	}
+	x, y := parts[0], parts[1]
+	if len(x) == 1 && len(y) == 1 && !digit(x[0]) && !digit(y[0]) {
+		lo, hi := x[0], y[0]
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		out := make([]string, 0, int(hi-lo)+1)
+		for c := lo; ; c++ {
+			out = append(out, string([]byte{c}))
+			if c == hi {
+				break
+			}
+		}
+		return out, true
+	}
+	if number(x) && number(y) {
+		return []string{x}, true
+	}
+	return nil, false
+}
+
+func digit(c byte) bool { return c >= '0' && c <= '9' }
+
+func number(s string) bool {
+	s = strings.TrimPrefix(s, "-")
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if !digit(s[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func secretPathSubject(text string) string {
@@ -194,7 +404,20 @@ func relativePath(text string) bool {
 	return true
 }
 
-// secretParams denies a here-document that expands a key variable.
+// secretLoop denies a for loop over paths under ~/.ssh or a process's
+// environ: its body reads them through a variable the guard does not
+// follow.
+func (ch *checker) secretLoop(words []Word) {
+	for _, w := range words {
+		if subject, _, hit := ch.pathHit(w); hit {
+			ch.deny(denial(ch.p, secretRule, subject, true))
+			return
+		}
+	}
+}
+
+// secretParams denies a here-document or a loop's list that expands a
+// key variable.
 func (ch *checker) secretParams(names []string) {
 	for _, n := range names {
 		if ch.secretParam(n) {
@@ -234,7 +457,8 @@ func (ch *checker) secretWord(w Word) {
 
 // secretProgram denies printenv, a bare set, declare -p and its kin,
 // and a program that reads ~/.ssh or /proc/*/environ. cd and pushd into
-// ~/.ssh make a later relative read the same denial.
+// ~/.ssh make a later relative read the same denial. git -C reads from
+// the directory it names.
 func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	switch name {
 	case "cd", "pushd":
@@ -249,6 +473,16 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	case "declare", "typeset", "export", "readonly", "local":
 		ch.declareCmd(name, args, tail)
 		return
+	case "git":
+		dirs, sub := gitArgs(args)
+		if len(dirs) > 0 {
+			cwd, inSSH := ch.cwd, ch.inSSH
+			defer func() { ch.cwd, ch.inSSH = cwd, inSSH }()
+			for _, d := range dirs {
+				ch.enter(d)
+			}
+		}
+		args = sub
 	}
 	files, cwd := ch.readerFiles(name, args)
 	if files == nil && !cwd {
@@ -269,21 +503,64 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	}
 }
 
+// gitArgs splits git's own options from the subcommand: the
+// directories -C names, and the subcommand with its arguments.
+func gitArgs(args []Word) (dirs, sub []Word) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !a.Known || !strings.HasPrefix(a.Text, "-") {
+			return dirs, args[i:]
+		}
+		switch a.Text {
+		case "-C":
+			if i+1 < len(args) {
+				i++
+				dirs = append(dirs, args[i])
+			}
+		case "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--exec-path":
+			i++
+		}
+	}
+	return dirs, nil
+}
+
+// longOpt reports whether t is the long option opt, or a prefix of it
+// of at least three letters, as GNU's getopt reads an abbreviation.
+func longOpt(t, opt string) bool {
+	return len(t) >= 5 && strings.HasPrefix(opt, t)
+}
+
 // recursiveRead reports whether a reader descends into the directories
-// it is given: rg always, and grep, diff and cp with their options for
-// it.
+// it is given: rg, tar and rsync always, git grep --no-index, and grep,
+// diff, cp, zip and scp with their options for it. A long option may be
+// abbreviated.
 func recursiveRead(name string, args []Word) bool {
 	var long []string
 	var short, stop string
+	grep := false
 	switch name {
-	case "rg":
+	case "rg", "tar", "rsync":
 		return true
+	case "git":
+		if len(args) == 0 || !args[0].Known || args[0].Text != "grep" {
+			return false
+		}
+		for _, a := range args {
+			if a.Known && a.Text == "--no-index" {
+				return true
+			}
+		}
+		return false
 	case "grep", "egrep", "fgrep":
-		long, short, stop = []string{"--recursive", "--dereference-recursive", "--directories=recurse"}, "rR", "eABCmf"
+		long, short, stop, grep = []string{"--recursive", "--dereference-recursive"}, "rR", "eABCmf", true
 	case "diff":
 		long, short, stop = []string{"--recursive"}, "r", "UCIxXSFLD"
 	case "cp":
 		long, short, stop = []string{"--recursive", "--archive"}, "rRa", "tS"
+	case "zip":
+		long, short, stop = []string{"--recurse-paths"}, "rR", "bntix"
+	case "scp":
+		short, stop = "r", "cFiJloPS"
 	default:
 		return false
 	}
@@ -296,18 +573,24 @@ func recursiveRead(name string, args []Word) bool {
 		if t == "--" {
 			return false
 		}
-		if t == "--regexp" || t == "--file" {
-			i++
-			continue
-		}
 		if strings.HasPrefix(t, "--") {
+			opt, val, eq := strings.Cut(t, "=")
+			if grep && (longOpt(opt, "--regexp") || opt == "--file") && !eq {
+				i++
+				continue
+			}
 			for _, l := range long {
-				if t == l {
+				if longOpt(opt, l) {
 					return true
 				}
 			}
-			if t == "--directories" && i+1 < len(args) && args[i+1].Text == "recurse" && name != "diff" && name != "cp" {
-				return true
+			if grep && longOpt(opt, "--directories") {
+				if !eq && i+1 < len(args) {
+					val = args[i+1].Text
+				}
+				if len(val) >= 3 && strings.HasPrefix("recurse", val) {
+					return true
+				}
 			}
 			continue
 		}
@@ -319,12 +602,12 @@ func recursiveRead(name string, args []Word) bool {
 			if strings.IndexByte(short, c) >= 0 {
 				return true
 			}
-			if c == 'd' && (name == "grep" || name == "egrep" || name == "fgrep") {
+			if c == 'd' && grep {
 				v := t[j+1:]
 				if v == "" && i+1 < len(args) {
 					v = args[i+1].Text
 				}
-				return v == "recurse"
+				return len(v) >= 3 && strings.HasPrefix("recurse", v)
 			}
 			if strings.IndexByte(stop, c) >= 0 {
 				if j == len(t)-1 {
@@ -338,25 +621,16 @@ func recursiveRead(name string, args []Word) bool {
 }
 
 // aboveSSH reports whether a recursive read that starts at w could reach
-// ~/.ssh or a process's environ: the home directory or one above it, a
-// directory in /home or /Users, the root, or /proc. A word whose text is
-// only an expansion ($HOME) could be any of them.
+// ~/.ssh or a process's environ: a home directory or one above it
+// (atOrAboveHome), or /proc. $HOME, $PWD and $OLDPWD are read as what
+// they hold; a start held in another variable is left to the ordinary
+// rules rather than refuse every "$dir", and a command substitution
+// cannot be ruled out.
 func (ch *checker) aboveSSH(w Word) bool {
-	t := strings.ReplaceAll(w.Text, "\\", "/")
-	if !w.Known && len(w.params) > 0 {
-		// The parameters' values are not known: $HOME is the home
-		// directory, and another could be anything, which is left to
-		// the ordinary rules rather than refuse every "$dir".
-		home := false
-		for _, n := range w.params {
-			home = home || n == "HOME" || n == indirectParam
-		}
-		if !home {
-			return false
-		}
-		t = "~" + t
-	} else if !w.Known && t == "" {
-		return true // a command substitution
+	t, ok := ch.resolve(w)
+	if !ok {
+		return !w.Known && len(w.params) == 0 || slicesHas(w.params, "HOME", indirectParam) ||
+			ch.cwd == "" && slicesHas(w.params, "PWD") || ch.oldcwd == "" && slicesHas(w.params, "OLDPWD")
 	}
 	if !strings.HasPrefix(t, "/") && !strings.HasPrefix(t, "~") {
 		if ch.cwd == "" {
@@ -364,30 +638,46 @@ func (ch *checker) aboveSSH(w Word) bool {
 		}
 		t = ch.cwd + "/" + t
 	}
-	if strings.HasPrefix(t, "~") {
-		i := strings.IndexByte(t, '/')
-		if i < 0 {
-			return true
+	t = strings.ToLower(cleanPath(t))
+	return atOrAboveHome(t) || t == "/proc" || strings.HasPrefix(t, "/proc/")
+}
+
+// resolve is the path w names with $HOME as ~ and $PWD and $OLDPWD as
+// the directories the guard follows; ok is false when another
+// expansion, or one of those it does not know, is in it.
+func (ch *checker) resolve(w Word) (string, bool) {
+	t := strings.ReplaceAll(w.Text, "\\", "/")
+	if w.Known || len(w.params) == 0 {
+		return t, w.Known || t != ""
+	}
+	if len(w.params) > 1 || t != "" && !strings.HasPrefix(t, "/") {
+		return "", false
+	}
+	switch w.params[0] {
+	case "HOME":
+		return "~" + t, true
+	case "PWD":
+		return ch.cwd + t, ch.cwd != ""
+	case "OLDPWD":
+		return ch.oldcwd + t, ch.oldcwd != ""
+	}
+	return "", false
+}
+
+func slicesHas(xs []string, ys ...string) bool {
+	for _, x := range xs {
+		for _, y := range ys {
+			if x == y {
+				return true
+			}
 		}
-		rest := path.Clean(t[i+1:])
-		return rest == "." || rest == ".." || strings.HasPrefix(rest, "../")
-	}
-	t = strings.ToLower(path.Clean(t))
-	if t == "/proc" || strings.HasPrefix(t, "/proc/") {
-		return true
-	}
-	comps := strings.Split(strings.Trim(t, "/"), "/")
-	switch {
-	case t == "/" || len(comps) == 1:
-		return true
-	case len(comps) == 2:
-		return comps[0] == "home" || comps[0] == "users"
 	}
 	return false
 }
 
 // secretCd notes a cd or pushd into ~/.ssh, and leaves it when the next
-// directory is known to be somewhere else.
+// directory is known to be somewhere else. A cd with no directory goes
+// home, and cd - goes back.
 func (ch *checker) secretCd(args []Word) {
 	var dir *Word
 	for i := range args {
@@ -404,31 +694,34 @@ func (ch *checker) secretCd(args []Word) {
 		dir = &args[i]
 		break
 	}
-	if dir == nil || dir.Text == "-" {
-		ch.cwd = ""
-		return
-	}
-	ch.chdir(*dir)
-	if ch.secretPathWord(*dir) {
-		ch.inSSH = true
-		return
-	}
-	if dir.Known {
-		ch.inSSH = false
+	switch {
+	case dir == nil:
+		ch.oldcwd, ch.cwd, ch.inSSH = ch.cwd, "~", false
+	case dir.Known && dir.Text == "-":
+		ch.oldcwd, ch.cwd = ch.cwd, ch.oldcwd
+	default:
+		ch.enter(*dir)
 	}
 }
 
-// chdir follows a cd for aboveSSH: the directory is known when it is
-// written out, or starts with ~ or /; otherwise it is not.
-func (ch *checker) chdir(dir Word) {
-	t := dir.Text
+// enter follows a change into dir: into ~/.ssh, or out of it when dir
+// is known; and the directory for aboveSSH, which is known when it is
+// written out, or starts with ~ or /, or names $HOME or $PWD.
+func (ch *checker) enter(dir Word) {
+	if ch.secretPathWord(dir) {
+		ch.inSSH = true
+	} else if dir.Known {
+		ch.inSSH = false
+	}
+	ch.oldcwd = ch.cwd
+	t, ok := ch.resolve(dir)
 	switch {
+	case !ok || t == "":
+		ch.cwd = ""
 	case strings.HasPrefix(t, "/") || strings.HasPrefix(t, "~"):
 		ch.cwd = t
-	case dir.Known && ch.cwd != "" && t != "":
+	case ch.cwd != "":
 		ch.cwd = ch.cwd + "/" + t
-	default:
-		ch.cwd = ""
 	}
 }
 
@@ -574,9 +867,13 @@ func (ch *checker) readerFiles(name string, args []Word) (files []Word, cwd bool
 	case "rg":
 		return ch.patternFiles(args, "egtTmABCjMrE", "f"), true
 	case "git":
-		// git diff --no-index compares two files outside a repository.
+		// git diff --no-index compares two files outside a repository,
+		// and git grep --no-index searches the directory.
 		for _, a := range args {
 			if a.Known && a.Text == "--no-index" {
+				if args[0].Known && args[0].Text == "grep" {
+					return ch.patternFiles(args[1:], "eABCmO", "f"), true
+				}
 				return ch.fileWords(args), false
 			}
 		}
@@ -758,8 +1055,8 @@ func ddInputs(args []Word) []Word {
 // secretFile denies a file under ~/.ssh or a process environ file, and,
 // after a cd into ~/.ssh, a relative path.
 func (ch *checker) secretFile(w Word, cwd bool) {
-	if ch.secretPathWord(w) {
-		ch.deny(denial(ch.p, secretRule, secretPathSubject(w.Text), false))
+	if subject, uncertain, hit := ch.pathHit(w); hit {
+		ch.deny(denial(ch.p, secretRule, subject, uncertain))
 		return
 	}
 	if !ch.inSSH {

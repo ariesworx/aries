@@ -65,10 +65,12 @@ type Command struct {
 type Script struct {
 	Commands   []Command
 	Unreadable string
-	// LoopNames are the names for loops assign to.
+	// LoopNames are the names for loops assign to, and LoopWords the
+	// words they assign; a loop word's parameters are among Params.
 	LoopNames []string
-	// Params are parameters an unquoted here-document expands. A word's
-	// own expansions are on the word.
+	LoopWords []Word
+	// Params are parameters an unquoted here-document or a for loop's
+	// list expands. A command word's own expansions are on the word.
 	Params []string
 }
 
@@ -381,9 +383,12 @@ func (p *parser) forLoop(depth int) {
 			p.fail("unexpected " + quoteChar(p.src[p.pos]) + " in a for loop")
 			return
 		}
-		if _, _, ok := p.word(depth); !ok {
+		w, _, ok := p.word(depth)
+		if !ok {
 			return
 		}
+		p.out.Params = append(p.out.Params, w.params...)
+		p.out.LoopWords = append(p.out.LoopWords, w)
 	}
 }
 
@@ -827,6 +832,12 @@ func paramName(inner string) string {
 		return ""
 	}
 	if inner[0] == '!' {
+		// ${!prefix*}, ${!prefix@} and ${!arr[@]} expand names or keys,
+		// not values; any other ${!name…} expands what name names.
+		rest := inner[1+len(identAt(inner[1:])):]
+		if identAt(inner[1:]) != "" && (rest == "*" || rest == "@" || rest == "[@]" || rest == "[*]") {
+			return ""
+		}
 		return indirectParam
 	}
 	if inner[0] == '#' && inner != "#" {

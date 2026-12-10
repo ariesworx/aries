@@ -191,15 +191,52 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 		if len(rest) == 0 {
 			return false, true // echo
 		}
-		if rest[0].Known && reader(path.Base(filepath.ToSlash(rest[0].Text))) {
+		ok := ch.words(rest, true, depth+1)
+		if xargsReader(rest) {
+			// What it reads comes from its input, which the guard does
+			// not see: no decision.
 			ch.xargsReads = true
+			return false, true
 		}
-		return ch.words(rest, true, depth+1), true
+		return ok, true
 	}
 	if len(rest) == 0 {
 		return false, true
 	}
 	return ch.words(rest, tail, depth+1), true
+}
+
+// xargsReader reports whether the command xargs runs, through the
+// wrappers it may be given, is a reader or a shell, or not known.
+func xargsReader(rest []Word) bool {
+	for range maxDepth {
+		if len(rest) == 0 {
+			return false
+		}
+		if !rest[0].Known {
+			return true
+		}
+		name := path.Base(filepath.ToSlash(rest[0].Text))
+		if reader(name) {
+			return true
+		}
+		spec, ok := wrappers[name]
+		if !ok {
+			return false
+		}
+		_, _, next, why := spec.split(rest[1:])
+		if why != "" {
+			return true
+		}
+		for name == "env" && len(next) > 0 && next[0].Known {
+			if _, ok := assignName(next[0].Text); !ok {
+				break
+			}
+			next = next[1:]
+		}
+		rest = next
+	}
+	return true
 }
 
 // env checks env's assignments and the command it runs; -S's string is
