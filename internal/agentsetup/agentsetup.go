@@ -353,34 +353,35 @@ type Target struct {
 }
 
 // CursorGuardHooksEnabled is whether `aries setup cursor` installs the
-// guard hooks. It stays false until the cloud image pins a release whose
-// client accepts `aries guard --hook=cursor`. The pin is `version=` in
-// scripts/cloud-agent-install.sh. v0.10.0 reads `--hook` as a boolean and
-// rejects the value `cursor` (exit 2); the hook command's fallback then
-// denies every call in a repository that has `.aries.yaml`. Set this
-// true in the same change that bumps that pin, and put the hooks back in
-// `.cursor/hooks.json`. TestCursorFilesMatchSetup holds the committed
+// guard hooks. It was held false while the cloud image pinned v0.10.0
+// (`version=` in scripts/cloud-agent-install.sh), which reads `--hook`
+// as a boolean and rejects the value `cursor` (exit 2); the hook
+// command's fallback then denies every call in a repository that has
+// `.aries.yaml`. The pin is now v0.11.0, which accepts the value: set
+// this true, and put the hooks back in `.cursor/hooks.json`, in a change
+// of its own (ar-n3c6rrf4). TestCursorFilesMatchSetup holds the committed
 // file to what setup writes. docs/cursor-grok-setup.md and
 // docs/design/guard.md record the same turn-on.
 const CursorGuardHooksEnabled = false
 
 // CodexGuardHooksEnabled is whether `aries setup codex` installs the
-// guard's PreToolUse hook (codexGuard). It stays false until the cloud
-// image pins a release whose client accepts `aries guard --hook=codex`
-// (`version=` in scripts/cloud-agent-install.sh). v0.10.0 reads `--hook`
-// as a boolean and exits 2 on the value `codex`, and with onFailure
-// "block" Codex reads that exit as a denial of every Bash and
-// apply_patch call. Set this true in the same change that bumps that
-// pin. docs/codex-cli-setup.md and docs/design/guard.md record the same
+// guard's PreToolUse hook (codexGuard). It was held false while the
+// cloud image pinned v0.10.0 (`version=` in
+// scripts/cloud-agent-install.sh), which reads `--hook` as a boolean and
+// exits 2 on the value `codex`, and with onFailure "block" Codex reads
+// that exit as a denial of every Bash and apply_patch call. The pin is
+// now v0.11.0: set this true in a change of its own (ar-n3c6rrf4).
+// docs/codex-cli-setup.md and docs/design/guard.md record the same
 // turn-on.
 const CodexGuardHooksEnabled = false
 
 // GeminiGuardHooksEnabled is whether `aries setup gemini` installs the
-// guard's BeforeTool hook. It waits on the same pin as
+// guard's BeforeTool hook. It waited on the same pin as
 // CursorGuardHooksEnabled: v0.10.0 rejects `aries guard --hook=gemini`
 // (exit 2), and the hook command's fallback then denies every shell
-// command and file write in a repository that has `.aries.yaml`. Set it
-// true in the change that bumps that pin, with the golden SessionStart
+// command and file write in a repository that has `.aries.yaml`. The
+// pin is now v0.11.0: set it true in a change of its own (ar-n3c6rrf4),
+// with the golden SessionStart
 // output of TestHookFormats and TestGeminiHookAddsMissingSource, which
 // then gains the BeforeTool group. docs/gemini-cli-setup.md and
 // docs/design/guard.md record the same turn-on.

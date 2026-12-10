@@ -4,12 +4,13 @@
 # from AWX_ARIES_KEY_B64 (base64 of an unencrypted OpenSSH private key,
 # or the PEM text itself) and from no other key.
 #
-# aries reads ARIES_PRIVATE_KEY (the PEM, or the base64 of that PEM) and
-# refuses it set beside ARIES_KEY_FILE. This wrapper still writes the key file
-# and sets ARIES_KEY_FILE. The image installs the released client, which
-# does not read ARIES_PRIVATE_KEY. Export the decoded PEM as
-# ARIES_PRIVATE_KEY, and stop writing the file, in the same change that
-# points the image at a release that reads the variable.
+# The wrapper checks the key and exports its PEM as ARIES_PRIVATE_KEY,
+# which aries reads from v0.11.0 on (the release cloud-agent-install.sh
+# pins) and refuses set beside ARIES_KEY_FILE. It writes no key file: the
+# key is on disk only while ssh-keygen checks it, in a 0700 directory
+# removed before the client runs. A missing or refused key leaves
+# ARIES_PRIVATE_KEY set and empty, which the client refuses under a
+# harness rather than offering ~/.ssh's default identities.
 #
 # Claude Code cloud sessions still bridge the server with socat: aries
 # dials TCP itself and does not use the session proxy. Grok Build
@@ -47,7 +48,9 @@ record_cloud_session() {
 }
 
 real=${ARIES_BIN:-/usr/local/libexec/aries}
-keyfile=${HOME:?HOME is not set}/.ssh/aries_cloud
+# Where the wrapper wrote the key before it exported ARIES_PRIVATE_KEY.
+# Removed on every run that owns the key, so no copy outlives the switch.
+oldkeyfile=${HOME:?HOME is not set}/.ssh/aries_cloud
 keylog=$HOME/.cache/aries/cloud-key.log
 # The dashboard's client config. The wrapper copies it into the checkout
 # it selects, never into the working directory. ARIES_CLIENT_YAML
@@ -92,7 +95,8 @@ if [ -z "${ARIES_HARNESS:-}" ]; then
 	fi
 fi
 
-# --cloud-key installs the key and exits. The boot script prints the log.
+# --cloud-key checks the key, logs the result and exits. The boot script
+# prints the log. Nothing is kept: every run checks the key again.
 cloud_only=0
 if [ "${1:-}" = "--cloud-key" ]; then
 	cloud_only=1
@@ -236,28 +240,38 @@ show_fp() {
 	printf '%s' "$1" | grep -Eq '^SHA256:[A-Za-z0-9+/_.=-]{1,70}$'
 }
 
+# The key file an earlier wrapper wrote goes, unless the environment
+# names a key file of its own.
+if [ -z "${ARIES_KEY_FILE:-}" ]; then
+	rm -f "$oldkeyfile"
+fi
+
+# work is the 0700 directory the key is checked in; removed on every path.
+work=
 if [ -z "${AWX_ARIES_KEY_B64:-}" ]; then
-	if [ -z "${ARIES_KEY_FILE:-}" ]; then
-		rm -f "$keyfile"
-		export ARIES_KEY_FILE="$keyfile"
+	if [ -z "${ARIES_KEY_FILE:-}" ] && [ -z "${ARIES_PRIVATE_KEY:-}" ]; then
+		export ARIES_PRIVATE_KEY=
 		record "AWX_ARIES_KEY_B64 is unset, so this cloud agent has no key and will not sign in. fix: set it to the base64 of the OpenSSH private key." stderr
 	fi
 	key_ok=1
 elif [ -n "${ARIES_KEY_FILE:-}" ]; then
 	key_reason="ARIES_KEY_FILE and AWX_ARIES_KEY_B64 are both set. fix: unset one of them"
+elif [ -n "${ARIES_PRIVATE_KEY+x}" ]; then
+	key_reason="ARIES_PRIVATE_KEY and AWX_ARIES_KEY_B64 are both set. fix: unset one of them"
 else
 	if ! command -v python3 >/dev/null 2>&1; then
 		key_reason="python3 is not installed, so AWX_ARIES_KEY_B64 cannot be read. fix: install python3"
+	elif ! work=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/aries-cloud-key.XXXXXX"); then
+		work=
+		key_reason="no private directory to check AWX_ARIES_KEY_B64 in. fix: make ${TMPDIR:-/tmp} writable"
 	else
-		old=$(umask)
-		umask 077
-		mkdir -p "$HOME/.ssh"
-		tmp=$(mktemp "$HOME/.ssh/aries_cloud.XXXXXX")
-		umask "$old"
+		trap 'rm -rf "$work"' EXIT
+		tmp=$work/key
+		pub=$work/key.pub
+		form=$work/form
 		# KEY_OUT is the only path. The variable's value is never an
 		# argument and never printed. python's own errors are dropped
 		# so a traceback cannot carry the value.
-		form=$tmp.form
 		if ! KEY_OUT=$tmp KEY_FORM=$form python3 - <<'PY' 2>/dev/null
 import base64, os, re, sys
 raw = os.environ.get("AWX_ARIES_KEY_B64", "").strip()
@@ -299,20 +313,15 @@ with open(os.environ["KEY_FORM"], "w", encoding="utf-8") as f:
     f.write("pem\n" if was_pem else "b64\n")
 PY
 		then
-			rm -f "$tmp" "$form"
 			key_reason="AWX_ARIES_KEY_B64 is not an OpenSSH private key. Expected the base64 of the PEM (base64 -w0 < key on Linux, base64 -i key | tr -d '\\n' on macOS), or the PEM itself beginning with -----BEGIN."
 		else
 			chmod 600 "$tmp"
-			pub=$(mktemp)
 			if ! ssh-keygen -y -P '' -f "$tmp" >"$pub" 2>/dev/null; then
-				rm -f "$tmp" "$pub" "$form"
 				key_reason="the key in AWX_ARIES_KEY_B64 is not an unencrypted OpenSSH private key. fix: use an unencrypted OpenSSH key"
 			else
 				fp=$(ssh-keygen -lf "$pub" | awk '{print $2}')
-				rm -f "$pub"
 				want=$(printf '%s' "${AWX_ARIES_KEY_FINGERPRINT:-}" | tr -d '[:space:]')
 				if [ -n "$want" ] && [ "$fp" != "$want" ]; then
-					rm -f "$tmp" "$form"
 					if show_fp "$want"; then
 						key_reason="fingerprint $fp does not match $want"
 					else
@@ -320,26 +329,33 @@ PY
 						key_reason="fingerprint $fp does not match AWX_ARIES_KEY_FINGERPRINT ($n characters, not a SHA256: fingerprint)"
 					fi
 				else
-					mv -f "$tmp" "$keyfile"
-					chmod 600 "$keyfile"
-					export ARIES_KEY_FILE="$keyfile"
+					# An assignment, not an argument: the PEM is never in
+					# argv. $(...) drops the final newline; it goes back.
+					nl='
+'
+					ARIES_PRIVATE_KEY=$(cat "$tmp")$nl
+					export ARIES_PRIVATE_KEY
 					key_ok=1
-					record "cloud key installed $fp"
-					if [ -f "$form" ] && [ "$(tr -d '[:space:]' <"$form")" = pem ]; then
+					record "cloud key accepted $fp"
+					if [ "$(tr -d '[:space:]' <"$form")" = pem ]; then
 						record "AWX_ARIES_KEY_B64 is a PEM, not base64. It was accepted. fix: set the base64 of that PEM (base64 -w0 < key on Linux, base64 -i key | tr -d '\\n' on macOS)." stderr
 					fi
-					rm -f "$form"
 				fi
 			fi
 		fi
 	fi
 fi
+if [ -n "$work" ]; then
+	rm -rf "$work"
+	trap - EXIT
+fi
 
 # The cloud key, accepted or refused, is the only key offered. A refused
-# value leaves the file absent, so the client refuses instead of falling
-# back to ~/.ssh's default identities (id_ed25519 and the rest).
-if [ -n "${AWX_ARIES_KEY_B64:-}" ] && [ -z "${ARIES_KEY_FILE:-}" ]; then
-	export ARIES_KEY_FILE="$keyfile"
+# value leaves ARIES_PRIVATE_KEY set and empty, which the client refuses
+# under a harness instead of falling back to ~/.ssh's default identities
+# (id_ed25519 and the rest) or ssh-agent's keys.
+if [ -n "${AWX_ARIES_KEY_B64:-}" ] && [ -z "${ARIES_KEY_FILE:-}" ] && [ -z "${ARIES_PRIVATE_KEY+x}" ]; then
+	export ARIES_PRIVATE_KEY=
 fi
 
 if [ -n "$key_reason" ]; then

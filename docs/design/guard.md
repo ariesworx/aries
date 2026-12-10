@@ -1421,17 +1421,17 @@ Cursor's hooks:
   rules still decide. Once the hooks are installed, `--write` refuses
   when the `aries` it would write cannot run `guard --hook=cursor`. It
   does not probe while they are not installed.
-- **Not installed on the cloud image.** The image pins v0.10.0
+- **Not installed on the cloud image.** The image pinned v0.10.0
   (`version=` in `scripts/cloud-agent-install.sh`). That client accepts
   `prime --hook=cursor` and rejects `guard --hook=cursor`: `--hook` is a
   boolean there, the value `cursor` is a parse error, and the command
   exits 2. The hook command's fallback then denies every call in a
   repository with `.aries.yaml`. `sessionStart` stays in
-  `.cursor/hooks.json`. The guard hooks are turned on together with the
-  pin bump, to a release that accepts the flag: set
-  `CursorGuardHooksEnabled` and update `.cursor/hooks.json` to what
-  setup writes. `TestCursorFilesMatchSetup` holds the file to that
-  output.
+  `.cursor/hooks.json`. The image now pins v0.11.0, which accepts the
+  flag; the guard hooks are turned on in a change of their own
+  (ar-n3c6rrf4): set `CursorGuardHooksEnabled` and update
+  `.cursor/hooks.json` to what setup writes.
+  `TestCursorFilesMatchSetup` holds the file to that output.
 - **The snapshot.** `prime --hook=cursor` takes the Desktop snapshot, as
   Claude Code's hook does. A cloud agent does not run `sessionStart`, so
   `guard --hook=cursor` takes the snapshot itself when the session has

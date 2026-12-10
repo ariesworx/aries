@@ -21,10 +21,10 @@ const cloudAries = "cloud-aries.sh"
 
 // TestCursorFilesMatchSetup holds the committed Cursor files to what
 // `aries setup cursor --write` produces. The file carries the guard
-// hooks exactly when CursorGuardHooksEnabled is set. That stays false
-// until the cloud image pins a client that reads guard --hook=cursor:
-// v0.10.0 rejects the flag, and the fallback denies every call in a
-// repository that has .aries.yaml.
+// hooks exactly when CursorGuardHooksEnabled is set. That was held false
+// while the cloud image pinned v0.10.0, which rejects guard
+// --hook=cursor, so the fallback would deny every call in a repository
+// that has .aries.yaml; the v0.11.0 pin accepts it (ar-n3c6rrf4).
 func TestCursorFilesMatchSetup(t *testing.T) {
 	t.Parallel()
 	a := agentsetup.Agents["cursor"]
@@ -57,12 +57,12 @@ func TestCursorFilesMatchSetup(t *testing.T) {
 	}
 }
 
-// TestCloudEnvironmentPinsTheRelease holds the Grok install to v0.10.0,
+// TestCloudEnvironmentPinsTheRelease holds the Grok install to v0.11.0,
 // fetched from that tag rather than from main, and the environment file
-// to the two scripts. The README may name a newer release as current:
-// a v0.11.0 client speaks protocol 13 and a v0.10.0 server refuses it,
-// so the cloud image stays on v0.10.0 until it pins a release that
-// server accepts.
+// to the two scripts. v0.11.0 is the first release that reads
+// ARIES_PRIVATE_KEY, which cloud-aries.sh exports, so the pin and the
+// wrapper move together. A v0.11.0 client speaks protocol 13, which a
+// v0.10.0 server refuses: the server is upgraded first.
 func TestCloudEnvironmentPinsTheRelease(t *testing.T) {
 	t.Parallel()
 	readme, err := os.ReadFile("../README.md")
@@ -77,7 +77,7 @@ func TestCloudEnvironmentPinsTheRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(install)
-	const pinned = "v0.10.0"
+	const pinned = "v0.11.0"
 	if !strings.Contains(text, "version="+pinned) {
 		t.Errorf("cloud-agent-install.sh does not pin %s", pinned)
 	}
@@ -159,9 +159,12 @@ func TestCloudAriesWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ARIES_PRIVATE_KEY", "still writes the key file", "released client"} {
-		if !strings.Contains(string(src), want) {
-			t.Fatalf("cloud-aries.sh must say it still writes the key file until the released client reads ARIES_PRIVATE_KEY; missing %q", want)
+	if !strings.Contains(string(src), "export ARIES_PRIVATE_KEY") {
+		t.Fatal("cloud-aries.sh does not export ARIES_PRIVATE_KEY")
+	}
+	for _, bad := range []string{"export ARIES_KEY_FILE", "still writes the key file"} {
+		if strings.Contains(string(src), bad) {
+			t.Fatalf("cloud-aries.sh still contains %q: it hands the client the key in ARIES_PRIVATE_KEY and writes no key file", bad)
 		}
 	}
 
@@ -172,7 +175,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		keyPath := filepath.Join(home, ".ssh", "aries_cloud")
-		// A stale key from an earlier boot must not be offered.
+		// A key file an earlier wrapper wrote must not be left behind.
 		if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -192,7 +195,9 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
 			t.Errorf("stale key file still there: %v", err)
 		}
-		if !strings.Contains(out, "keyfile="+keyPath+"\n") || !strings.Contains(out, "mode=absent\n") {
+		// Set and empty: a client under a harness refuses it rather than
+		// offering ~/.ssh's default identities or ssh-agent's keys.
+		if !strings.Contains(out, "keyfile=\n") || !strings.Contains(out, "privkey=empty\n") {
 			t.Errorf("stdout:\n%s", out)
 		}
 		if !strings.Contains(out, "session=bc-01234567-89ab-cdef-0123-456789abcdef\n") {
@@ -248,10 +253,10 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if strings.Contains(errb, "BEGIN") || strings.Contains(errb, base64.StdEncoding.EncodeToString(key)[:20]) {
 			t.Fatalf("stderr repeats the key:\n%s", errb)
 		}
-		got := filepath.Join(h, ".ssh", "aries_cloud")
-		if !strings.Contains(out, "keyfile="+got+"\n") || !strings.Contains(out, "mode=600\n") || !strings.Contains(out, "fp="+fp+"\n") {
+		if !strings.Contains(out, "keyfile=\n") || !strings.Contains(out, "privkey=set\n") || !strings.Contains(out, "fp="+fp+"\n") {
 			t.Fatalf("stdout:\n%s", out)
 		}
+		assertNoKeyFiles(t, h)
 		if !strings.Contains(out, "args=version\n") {
 			t.Fatalf("args:\n%s", out)
 		}
@@ -295,9 +300,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 				t.Fatalf("reason repeats the value:\n%s", text)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(h, ".ssh", "aries_cloud")); !os.IsNotExist(err) {
-			t.Errorf("key file left behind: %v", err)
-		}
+		assertNoKeyFiles(t, h)
 	})
 
 	t.Run("fingerprint mismatch removes the file", func(t *testing.T) {
@@ -316,8 +319,38 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if !strings.Contains(errb, fp) || !strings.Contains(errb, "SHA256:not-the-key") {
 			t.Errorf("stderr:\n%s", errb)
 		}
-		if _, err := os.Stat(filepath.Join(h, ".ssh", "aries_cloud")); !os.IsNotExist(err) {
-			t.Errorf("rejected key file left behind: %v", err)
+		assertNoKeyFiles(t, h)
+	})
+
+	t.Run("ARIES_PRIVATE_KEY set by the environment is passed on", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"ARIES_PRIVATE_KEY": string(key),
+		}, "whoami")
+		if status != 0 || !strings.Contains(out, "privkey=set\n") || !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		if strings.Contains(errb, "AWX_ARIES_KEY_B64 is unset") {
+			t.Errorf("warned of a missing cloud key while ARIES_PRIVATE_KEY was set:\n%s", errb)
+		}
+	})
+
+	t.Run("ARIES_PRIVATE_KEY and the cloud key", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"ARIES_PRIVATE_KEY": string(key),
+			"AWX_ARIES_KEY_B64": base64.StdEncoding.EncodeToString(key),
+		}, "whoami")
+		if status == 0 || out != "" {
+			t.Fatalf("ran aries: status %d\n%s", status, out)
+		}
+		if !strings.Contains(errb, "ARIES_PRIVATE_KEY") || !strings.Contains(errb, "AWX_ARIES_KEY_B64") {
+			t.Errorf("stderr:\n%s", errb)
+		}
+		if strings.Contains(errb, "BEGIN") || strings.Contains(cloudLog(t, h), "BEGIN") {
+			t.Fatal("the reason repeats the key")
 		}
 	})
 
@@ -389,9 +422,9 @@ func TestCloudAriesWrapper(t *testing.T) {
 
 	// A default identity in ~/.ssh must not be offered when the cloud
 	// key variable is set, including when the value is refused.
-	// version still runs, and it sees ARIES_KEY_FILE pointing at the
-	// cloud key path. A write does not run.
-	t.Run("refused key sets ARIES_KEY_FILE and does not fall back", func(t *testing.T) {
+	// version still runs, and it sees ARIES_PRIVATE_KEY set and empty,
+	// which a client under a harness refuses. A write does not run.
+	t.Run("refused key sets ARIES_PRIVATE_KEY empty and does not fall back", func(t *testing.T) {
 		t.Parallel()
 		h := t.TempDir()
 		plantDefaultIdentity(t, h)
@@ -402,8 +435,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if status != 0 {
 			t.Fatalf("status %d\n%s\n%s", status, out, errb)
 		}
-		cloud := filepath.Join(h, ".ssh", "aries_cloud")
-		if !strings.Contains(out, "keyfile="+cloud+"\n") || !strings.Contains(out, "mode=absent\n") {
+		if !strings.Contains(out, "keyfile=\n") || !strings.Contains(out, "privkey=empty\n") {
 			t.Fatalf("stdout:\n%s", out)
 		}
 		if strings.Contains(out, "id_ed25519") || strings.Contains(errb, "id_ed25519") {
@@ -412,7 +444,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if strings.Contains(errb, token) || strings.Contains(cloudLog(t, h), token) {
 			t.Fatal("the reason repeats the value")
 		}
-		if _, err := os.Stat(cloud); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(h, ".ssh", "aries_cloud")); !os.IsNotExist(err) {
 			t.Errorf("refused key file left behind: %v", err)
 		}
 
@@ -976,8 +1008,20 @@ func cloudLog(t *testing.T, home string) string {
 	return string(b)
 }
 
-// writeFakeAries is a stand-in binary that prints the identity the
-// wrapper handed it and nothing of a key.
+// assertNoKeyFiles fails if the wrapper left anything in ~/.ssh: the
+// key reaches the client in ARIES_PRIVATE_KEY alone, and the file it
+// checks the key in is removed.
+func assertNoKeyFiles(t *testing.T, home string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(home, ".ssh"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		t.Errorf("~/.ssh/%s left behind", e.Name())
+	}
+}
+
 // assertCloudSession checks the conversation file the wrapper records
 // for the MCP server: one line, mode 0600, in a directory of mode 0700.
 func assertCloudSession(t *testing.T, home, id string) {
@@ -1001,6 +1045,9 @@ func assertCloudSession(t *testing.T, home, id string) {
 	}
 }
 
+// writeFakeAries is a stand-in binary that prints the identity the
+// wrapper handed it and nothing of a key: whether ARIES_PRIVATE_KEY is
+// unset, empty or set, and the fingerprint of the key it holds.
 func writeFakeAries(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "aries")
@@ -1008,11 +1055,16 @@ func writeFakeAries(t *testing.T) string {
 		"printf 'session=%s\\n' \"${ARIES_SESSION-}\"\n" +
 		"printf 'harness=%s\\n' \"${ARIES_HARNESS-}\"\n" +
 		"printf 'keyfile=%s\\n' \"${ARIES_KEY_FILE-}\"\n" +
-		"if [ -f \"${ARIES_KEY_FILE-}\" ]; then\n" +
-		"  printf 'mode=%s\\n' \"$(stat -c %a \"$ARIES_KEY_FILE\")\"\n" +
-		"  ssh-keygen -lf \"$ARIES_KEY_FILE\" | awk '{print \"fp=\" $2}'\n" +
+		"if [ -z \"${ARIES_PRIVATE_KEY+x}\" ]; then\n" +
+		"  printf 'privkey=unset\\n'\n" +
+		"elif [ -z \"$ARIES_PRIVATE_KEY\" ]; then\n" +
+		"  printf 'privkey=empty\\n'\n" +
 		"else\n" +
-		"  printf 'mode=absent\\n'\n" +
+		"  printf 'privkey=set\\n'\n" +
+		"  k=$(mktemp \"$HOME/fake-key.XXXXXX\")\n" +
+		"  printf '%s\\n' \"$ARIES_PRIVATE_KEY\" > \"$k\"\n" +
+		"  ssh-keygen -lf \"$k\" | awk '{print \"fp=\" $2}'\n" +
+		"  rm -f \"$k\"\n" +
 		"fi\n" +
 		"printf 'args=%s\\n' \"$*\"\n"
 	if err := os.WriteFile(path, []byte(body), 0o750); err != nil { //nolint:gosec // an executable stand-in

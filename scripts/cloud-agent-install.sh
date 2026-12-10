@@ -11,8 +11,10 @@
 set -eu
 
 # The release the README calls current. A client built from main speaks
-# a newer protocol than the released server accepts.
-version=v0.10.0
+# a newer protocol than the released server accepts. v0.11.0 is the
+# first that reads the key from the variable cloud-aries.sh exports: the
+# two move together.
+version=v0.11.0
 prefix=${ARIES_CLOUD_PREFIX:-/usr/local}
 
 root=$(unset CDPATH; cd -- "$(dirname "$0")/.." && pwd)
