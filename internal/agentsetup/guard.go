@@ -15,7 +15,9 @@ import (
 // preToolUse for Write and Delete, in .cursor/hooks.json beside the
 // SessionStart hook, failing closed the same way. setup installs that
 // pair only while CursorGuardHooksEnabled is set, which waits on a
-// pinned client that accepts the flag. Setup writes no permissions.allow:
+// pinned client that accepts the flag. Codex gets `aries guard
+// --hook=codex` on PreToolUse in a project's .codex/hooks.json, deny
+// only (codexGuard). Setup writes no permissions.allow:
 // the guard's allow is the one allow list. It adds the deny rules it is
 // given and keeps the person's; a rule the policy no longer holds stays
 // until removed by hand, since a rule of the person's reads the same.
@@ -67,6 +69,33 @@ const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE
 	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup cursor --write","user_message":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup cursor --write"}'; ` +
 	`else echo '{"user_message":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Cursor still apply. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
 
+// codexGuard is Codex's PreToolUse hook (docs/codex-cli-setup.md,
+// Guard): the shell, which unified exec shares as Bash, and apply_patch,
+// whose aliases Edit and Write name the same calls. It only denies
+// (internal/guard's codex.go). Codex runs a call whose hook fails, times
+// out or prints what it cannot parse, and has no onFailure, so the
+// command catches what it can: aries's output is kept only when aries
+// exits 0 and it is empty or one `{…}` (captureCmd), and otherwise
+// codexGuardFallback runs. A timeout still lets the call run. The
+// timeout is the design's five seconds (§11). It is a project's, as
+// Claude Code's is, and is not on Agent.hooks (setupHooks).
+var codexGuard = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|apply_patch"}, timeout: 5,
+	capture: true, fallback: codexGuardFallback}
+
+// codexGuardFallback is guardFallback in Codex's shape: in a repository
+// that uses the guard, found at the hook's directory (Codex sets no
+// project directory for a hook), the repository's top or its main
+// worktree's, a denial with the fix; in one that does not, nothing,
+// which Codex reads as no decision. Codex is not documented to take
+// systemMessage here, and output it cannot parse runs the call, so the
+// denial is hookSpecificOutput alone. It holds no single quote.
+const codexGuardFallback = `{ u=; for d in . "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
+	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
+	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
+	`if [ -n "$u" ]; then echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",` +
+	`"permissionDecisionReason":"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=codex, and this repository uses the guard, so nothing runs. ` +
+	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup codex --write"}}'; fi; }`
+
 // guardFallback is what the hook runs when aries does not: in a
 // repository that uses the guard, a denial with the fix and a line for
 // the person; in one that does not, the line alone, which decides
@@ -106,8 +135,9 @@ const guardHarness = "claude-code"
 
 // GuardProbe is the argv setup runs to see that command can be this
 // agent's guard hook. ok is false when the agent has none. Claude Code's
-// is `guard --hook`. Cursor's is `guard --hook=cursor`, and only while
-// the guard hooks are installed (CursorGuardHooksEnabled).
+// is `guard --hook`. Codex's is `guard --hook=codex`. Cursor's is
+// `guard --hook=cursor`, and only while the guard hooks are installed
+// (CursorGuardHooksEnabled).
 func (a Agent) GuardProbe() (args []string, ok bool) {
 	if a.Guard != "" {
 		return []string{"guard", "--hook"}, true

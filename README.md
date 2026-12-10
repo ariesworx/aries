@@ -228,7 +228,7 @@ development.
 | [Claude Code](docs/claude-code-setup.md) | Setup, the per-vendor worker key, the session variables, the guard and troubleshooting |
 | [Cursor and Grok](docs/cursor-grok-setup.md) | The IDE files and the Grok Build environment: key, MCP server, session, guard plan, troubleshooting |
 | [Gemini CLI](docs/gemini-cli-setup.md) | Setup, the per-vendor worker key, the session variables, the guard plan and troubleshooting |
-| [Codex CLI](docs/codex-cli-setup.md) | Setup, the per-vendor worker key, the session variables, the guard plan and troubleshooting |
+| [Codex CLI](docs/codex-cli-setup.md) | Setup, the per-vendor worker key, the session variables, the guard and troubleshooting |
 | [CI gates](docs/ci.md) | Holding work until CI reports a check, landing, `aries land`, the `Aries:` trailer check, and workflows for GitHub Actions and GitLab CI, with what they cost |
 | [Running Sextant](docs/sextant.md) | The exporter of agents' cost beside one `ariesd`: building it, its principal, its config and limits, the metrics it exports over OTLP and to Prometheus, and its alert rules and dashboard |
 | [Moving from bd](docs/migrate-from-bd.md) | Importing a beads backlog, and exporting it back |

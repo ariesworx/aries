@@ -29,7 +29,7 @@ session-start hook. For Claude Code the hook file also gets the
 | Agent | MCP config | Pointer | Hooks | You still |
 |---|---|---|---|---|
 | `claude-code` | `.mcp.json` | `CLAUDE.md` | `.claude/settings.json`: session start, usage on Stop, SubagentStop and SessionEnd, and in a project [the guard](#the-guard-claude-code) on PreToolUse with its `permissions.deny` | approve the project's MCP server when Claude Code asks |
-| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json` | trust the project, and the hooks with `/hooks` |
+| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json`: session start, and in a project [the guard](codex-cli-setup.md#guard) on PreToolUse | trust the project, and the hooks with `/hooks` |
 | `gemini` | `.gemini/settings.json` | `GEMINI.md` | `.gemini/settings.json` | trust the folder when Gemini CLI asks |
 | `cursor` | `.cursor/mcp.json` | `.cursor/rules/aries.mdc` | `.cursor/hooks.json` | turn Aries on in Cursor Settings › MCP |
 | `vscode` | `.vscode/mcp.json` | `.github/copilot-instructions.md` | `.github/hooks/aries.json` (Preview) | trust the server; hooks run only where VS Code's Preview hooks are on |
@@ -412,6 +412,10 @@ Code's `session.id`. For a dispatched run that is the session id Aries
 recorded for it (`aries dispatch` logs it; the brief comment names it).
 
 ## The guard (Claude Code)
+
+Codex gets the same policy, deny only, as `aries guard --hook=codex`
+([Codex CLI](codex-cli-setup.md#guard)), and Cursor an adapter that
+setup does not install yet ([Prime, and the guard](#prime-and-the-guard)).
 
 `aries guard --hook` is a PreToolUse hook that checks each Bash, Edit and
 Write call an agent makes against one policy file, the repository's

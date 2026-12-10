@@ -510,7 +510,8 @@ adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
 Cursor's hooks were read on 10 December 2026 and the adapter is built
-(§14). VS Code's agent hooks and Junie were not; `aries setup` keeps
+(§14). Codex's guard is built and installed, deny only (§14, As built
+(Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
 writing only their SessionStart hooks, and says the guard is not
 installed for them.
 
@@ -1444,3 +1445,45 @@ Cursor's hooks:
   `TestSetupCursorOmitsGuardHooks` holds setup to
   `CursorGuardHooksEnabled` and the writer to the guard hooks.
   `TestCursorGuardSnapshot` holds the snapshot to origin's file.
+
+**As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
+--hook=codex` reads Codex's PreToolUse input, Claude Code's shape, and
+`aries setup codex` writes it in a project's `.codex/hooks.json` beside
+SessionStart ([Codex CLI](../codex-cli-setup.md#guard)). From the plan
+read on 10 December 2026 and Codex CLI 0.175.0; the hooks page could
+not be read again from the session that built it, and no Codex session
+has run the hook. Where this departs from §9:
+
+- **Calls.** The matcher is `Bash|apply_patch`. `Bash` is a shell
+  command or unified exec, decided as Claude Code's. `apply_patch`, and
+  `Edit` or `Write` should Codex name it so, carries the patch in
+  `tool_input.command`: each path after `*** Add File:`, `*** Update
+  File:`, `*** Delete File:` and `*** Move to:` is made absolute against
+  `cwd` and decided as a `Write`; the first denial is the answer. A
+  patch with no such line decides nothing. Any other tool is no
+  decision.
+- **Answers.** Deny only, as §9 planned. A denial is
+  `hookSpecificOutput` alone, with no `systemMessage`, since output
+  Codex cannot parse runs the call. An allow, an ask (an unreadable
+  command in a Desktop session) and no decision print nothing.
+- **Failing closed, as far as Codex lets it.** There is no `onFailure`.
+  The command keeps aries's output only when it exits 0 and the output
+  is empty or one JSON object (`captureCmd`); otherwise the fallback
+  denies in a repository with `.aries/guard.yaml` or `.aries.yaml`, at
+  the hook's directory (Codex sets no project directory for a hook),
+  the repository's top or its main worktree's, and prints nothing in one
+  with neither. A timeout runs the call. `aries guard --hook=codex`
+  takes the process's directory as the project directory for input it
+  cannot read. `--write` probes `guard --hook=codex`.
+- **Project only.** `--global` writes SessionStart alone, as Claude
+  Code's guard is a project's; `--global --remove` takes a guard there
+  out too.
+- **The snapshot.** `prime --hook=codex` takes it under the hook's
+  `session_id`, the root session, which PreToolUse gives as well. A
+  guard call with no snapshot takes it from `origin`, as Cursor's does,
+  for a session whose SessionStart is not trusted or not matched.
+- **Tests.** `TestHookCodex`, `TestHookCodexFails` and
+  `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
+  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexGuard`
+  and `TestCodexGuardHookFailsClosed`, which runs the rendered command
+  under `sh` (`internal/agentsetup`).

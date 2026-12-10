@@ -19,7 +19,8 @@ const maxInput = 1 << 20
 // decision as JSON from Run. Harness selects that JSON. Empty and
 // "claude-code" are Claude Code's PreToolUse decision. "cursor" is
 // Cursor's permission decision for beforeShellExecution, preToolUse and
-// beforeReadFile (docs/design/guard.md §9).
+// beforeReadFile (docs/design/guard.md §9). "codex" is Codex's
+// PreToolUse, which only denies (codex.go).
 type Hook struct {
 	Stdin  io.Reader
 	Getenv func(string) string
@@ -40,7 +41,7 @@ type Hook struct {
 	ProjectDir string
 	Now        func() time.Time
 	// Harness is the hook's output shape: "" and "claude-code" for Claude
-	// Code, "cursor" for Cursor.
+	// Code, "cursor" for Cursor, "codex" for Codex.
 	Harness string
 }
 
@@ -91,6 +92,9 @@ type specific struct {
 // no-decision is {"continue":true} rather than silence: a permission
 // hook that prints nothing is a failure when the hook entry fails closed.
 func (h Hook) Run() []byte {
+	if h.Harness == "codex" {
+		return h.codexRun()
+	}
 	v, msg := h.decide(h.read())
 	if h.cursor() {
 		return cursorOut(v, msg)
@@ -113,6 +117,9 @@ func (h Hook) read() (hookInput, error) {
 	}
 	var in hookInput
 	if err = json.Unmarshal(b, &in); err != nil {
+		if h.Harness == "codex" {
+			return hookInput{}, errors.New("the hook's input is not Codex's PreToolUse JSON")
+		}
 		return hookInput{}, errors.New("the hook's input is not Claude Code's PreToolUse JSON")
 	}
 	return in, nil
@@ -304,8 +311,8 @@ func failClosed(err error) Verdict {
 // command alone (coarse.go).
 func (h Hook) shellClosed(err error) Verdict {
 	setup := "claude-code"
-	if h.cursor() {
-		setup = "cursor"
+	if h.Harness != "" {
+		setup = h.Harness
 	}
 	return Verdict{Answer: Deny, Rule: "unavailable",
 		Reason: "aries guard: the guard could not read its policy, so no shell command runs: " + err.Error() + ".\n" +

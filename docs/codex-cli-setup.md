@@ -1,6 +1,6 @@
 # Codex CLI
 
-Setup, the worker key, the session variables and the guard plan for an
+Setup, the worker key, the session variables and the guard for an
 OpenAI Codex CLI agent. The shared rules are in [Agents](agents.md).
 Names in the commands (`alice`, `alice-cloud-worker`) are examples.
 
@@ -29,12 +29,15 @@ aries setup codex --write
 |---|---|
 | `.codex/config.toml` | `[mcp_servers.aries]` (`aries mcp`, `ARIES_HARNESS=codex`) and `[shell_environment_policy.set]` with `ARIES_AGENT = "codex"` |
 | `AGENTS.md` | the pointer block. Codex and Junie share this file |
-| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact`, command `aries prime --hook=codex` |
+| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact`, command `aries prime --hook=codex`; and the [guard](#guard), PreToolUse, matcher `Bash\|apply_patch`, command `aries guard --hook=codex` with a fallback, timeout 5 seconds |
 
 Codex reads a project's `.codex/config.toml` only after the project is
 trusted, and runs `.codex/hooks.json` only after each hook is trusted
 in `/hooks`. A changed hook command is skipped until it is trusted
-again. Commit the files.
+again. Commit the files. `--global` writes SessionStart into
+`~/.codex/hooks.json` and no guard: the guard is a project's, as Claude
+Code's is. `--write` refuses, writing nothing, when the `aries` it would
+write cannot run `guard --hook=codex`.
 
 The SessionStart sources Codex documents are `startup`, `resume`,
 `clear`, `compact` and `fork`. Setup matches the first four. A forked
@@ -95,25 +98,57 @@ session and the tools under the thread.
 
 ## Guard
 
-Not installed. `aries setup codex` writes SessionStart only.
+`aries setup codex` writes `aries guard --hook=codex` as a PreToolUse
+hook in the project's `.codex/hooks.json`, matched to `Bash` and
+`apply_patch`. `Bash` covers shell commands and unified exec
+(`exec_command`). A patch's `tool_name` is `apply_patch`, which `Edit`
+and `Write` also match, and `tool_input.command` is the patch text.
+`write_stdin` does not run `PreToolUse` again for a command that
+already passed. Hosted tools such as web search, and MCP tools, are not
+checked.
 
-The hook that can enforce a policy is `PreToolUse`. Match `Bash` for
-shell commands and unified exec (`exec_command`). Match `apply_patch`,
-`Edit` or `Write` for patches. The input's `tool_name` for a patch
-stays `apply_patch`, and `tool_input.command` is the patch text. A
-denial is `hookSpecificOutput.permissionDecision` `deny` with
-`permissionDecisionReason`, or the older `{"decision":"block","reason":"…"}`,
-or exit 2 with the reason on stderr. `permissionDecision: "ask"` is
-parsed and then ignored, and the call continues. A `PreToolUse` error,
-timeout or malformed response lets the tool run. Codex calls this a
-guardrail. There is no documented fail-closed switch. `write_stdin`
-does not run `PreToolUse` again for a command that already passed.
-Hosted tools such as web search are not on this path.
+It uses the same policy file, the same snapshot and the same fixes as
+[Claude Code's guard](agents.md#the-guard-claude-code). A shell command
+is read as Claude Code's `Bash`. Each file a patch adds, updates,
+deletes, or moves to (`*** Add File:`, `*** Update File:`,
+`*** Delete File:`, `*** Move to:`) is checked as a file write, so a
+`path:` rule, the policy file and the session's snapshot are denied to
+a patch as they are to `Write`.
 
-Use the same policy file and the same fixes as Claude Code's guard,
-deny only. Codex's sandbox and approval policy stay Codex's. Trust the
-new hook in `/hooks` after setup writes it. A command hook in a cloud
+It only denies. A denial is `hookSpecificOutput.permissionDecision`
+`deny` with `permissionDecisionReason`, the reason and the fix, and no
+other field. An allow would be Codex's own approval and an ask is
+ignored, so neither is printed: a command the policy allows, asks
+about or does not decide prints nothing, and Codex's sandbox and
+approval policy decide it. A command the guard cannot read is therefore
+not asked about in Codex.
+
+The snapshot is taken by `aries prime --hook=codex` under the hook's
+`session_id`, the root session, which every PreToolUse call of that
+session gives. A session that did not run SessionStart (the hook not
+yet trusted, or a `fork`) takes it at its first guard call, from
+`origin` of the default branch, never from the worktree.
+
+Codex runs a call whose hook fails, times out or prints what it cannot
+parse. The hook catches what it can: aries's output is kept only when
+aries exits 0 and it is empty or one JSON object. Otherwise, an
+`aries` that is missing, fails or predates `guard --hook=codex` (v0.10.0
+reads `--hook` as a boolean and exits 2), the fallback runs. In a
+repository with `.aries/guard.yaml` or `.aries.yaml`, at the hook's
+directory, the repository's top or its main worktree's, it denies with
+the fix. In one with neither, it prints nothing. A timeout still lets
+the call run: there is no documented fail-closed switch, and Codex
+calls the hook a guardrail. Without a snapshot, a repository that uses
+the guard denies every shell command, and a patch gets the built-in
+denies.
+
+Codex's sandbox and approval policy stay Codex's. Trust the new hook
+in `/hooks` after setup writes it. A command hook in a cloud
 orchestration is not supported. Local Codex is the place this hook runs.
+
+The hook's output shape, and that Codex runs a hook's command through
+a POSIX shell, follow the plan above as read on 10 Dec 2026; a session
+in Codex has not run them yet.
 
 ## Troubleshooting
 
@@ -123,4 +158,7 @@ orchestration is not supported. Local Codex is the place this hook runs.
 | SessionStart never runs | The hook is not trusted, or the session source is `fork` | Trust it in `/hooks`. `fork` is outside the matcher setup writes |
 | `prime` names a person | `ARIES_KEY_FILE` is unset where Codex started | Export it in that environment and start Codex again |
 | `who` shows two sessions for one thread | The hook's prime used the root `session_id`, and the tools used `CODEX_THREAD_ID` | Expected with the current hook. Tool calls share the thread id |
+| Every shell command is denied, "aries guard did not run" | The `aries` on `PATH` is missing or older than `guard --hook=codex` | `aries upgrade`, then `aries setup codex --write` and trust the hook in `/hooks` |
+| Every shell command is denied, "could not read its policy" | The session has no snapshot of the policy, and `origin`'s could not be read | Start a new session. `aries guard --check` shows what is wrong with `.aries/guard.yaml` |
+| The guard does not run | The PreToolUse hook is not trusted, or setup ran with `--global` | Trust it in `/hooks`. Run `aries setup codex --write` in the project |
 | `ARIES_KEY_FILE` missing inside a command | `ignore_default_excludes` is false | Set it back to true, or put the variable in `[shell_environment_policy.set]` by hand. Setup writes only `ARIES_AGENT` there |

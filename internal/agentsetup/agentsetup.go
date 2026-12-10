@@ -366,11 +366,30 @@ const CursorGuardHooksEnabled = false
 // pass the bound cmd/aries TestInitAllocations holds. They are appended
 // when setup runs, and only while CursorGuardHooksEnabled is set. The
 // SessionStart hook stays first, which is what HookOutput reads.
+//
+// Codex's guard (codexGuard) is appended the same way, in a project's
+// .codex/hooks.json alone: Target.hooks leaves it out of the home
+// directory's, as Claude Code's guard is a project's.
 func (a Agent) setupHooks() []hookStyle {
-	if a.Name == "cursor" && CursorGuardHooksEnabled {
+	switch {
+	case a.Name == "cursor" && CursorGuardHooksEnabled:
 		return a.cursorHooks()
+	case a.Name == "codex":
+		return append(slices.Clip(a.hooks), codexGuard)
 	}
 	return a.hooks
+}
+
+// hooks are the hooks setup writes in the target's file: the agent's
+// (setupHooks), less Codex's guard in the home directory's. Remove takes
+// out all of setupHooks, so a guard written there by hand as setup
+// writes it goes too.
+func (t Target) hooks() []hookStyle {
+	hs := t.agent.setupHooks()
+	if t.user && t.agent.Name == "codex" {
+		return slices.DeleteFunc(slices.Clone(hs), func(s hookStyle) bool { return s.verb == "guard" })
+	}
+	return hs
 }
 
 // cursorHooks is the Cursor writer's list: sessionStart, then the guard
@@ -457,7 +476,7 @@ func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 	case KindPointer:
 		return applyPointer(content, t.agent.pointer)
 	case KindHook:
-		return applyHooks(t.agent.setupHooks(), content, e, t.agent.Name)
+		return applyHooks(t.hooks(), content, e, t.agent.Name)
 	case KindEnv:
 		return applyAgentEnv(content, t.agent.Name)
 	}
@@ -490,7 +509,7 @@ func (t Target) Registered(content []byte, e Entry) bool {
 	case KindPointer:
 		return pointerRegistered(content, t.agent.pointer)
 	case KindHook:
-		return len(missingHooks(t.agent.setupHooks(), content, e, t.agent.Name)) == 0
+		return len(missingHooks(t.hooks(), content, e, t.agent.Name)) == 0
 	case KindEnv:
 		out, err := applyAgentEnvTOML(content, t.agent.Name)
 		return err == nil && string(out) == string(content)
@@ -510,7 +529,7 @@ func (t Target) Snippet(e Entry) string {
 	case KindPointer:
 		return pointerSnippet(t.agent.pointer)
 	case KindHook:
-		return hooksSnippet(t.agent.setupHooks(), e, t.agent.Name)
+		return hooksSnippet(t.hooks(), e, t.agent.Name)
 	case KindEnv:
 		return agentEnvSnippet(t.agent.Name)
 	}
@@ -522,7 +541,7 @@ func (t Target) Snippet(e Entry) string {
 func (t Target) MissingHooks(content []byte, e Entry) []string {
 	switch t.Kind {
 	case KindHook:
-		return missingHooks(t.agent.setupHooks(), content, e, t.agent.Name)
+		return missingHooks(t.hooks(), content, e, t.agent.Name)
 	case KindGuard:
 		return missingHooks([]hookStyle{guardHook}, content, e, guardHarness)
 	}
