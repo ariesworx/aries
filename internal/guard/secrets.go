@@ -72,8 +72,8 @@ func sshPath(text string) bool {
 }
 
 // secretPathWord is secretPath for a word, which, when it is not known
-// before it runs, may be a glob or a brace list that names ~/.ssh or a
-// process's environ.
+// before it runs, may be a glob, a brace list or an expansion that
+// names ~/.ssh or a process's environ.
 func (ch *checker) secretPathWord(w Word) bool {
 	_, _, hit := ch.pathHit(w)
 	return hit
@@ -89,7 +89,11 @@ func (ch *checker) pathHit(w Word) (subject string, uncertain, hit bool) {
 	if w.Known {
 		return "", false, false
 	}
-	return ch.globHit(w.Text)
+	pattern := w.pattern
+	if pattern == "" {
+		pattern = w.Text
+	}
+	return ch.globHit(pattern)
 }
 
 // dotglob reports whether the command may make a glob match a name that
@@ -101,51 +105,102 @@ func (ch *checker) dotglob() bool {
 	return strings.Contains(c, "dotglob") || strings.Contains(c, "globdots") || strings.Contains(c, "globignore")
 }
 
-// maxBraceWords bounds the words a brace list expands to here; past it,
-// a word is denied as one that cannot be read.
-const maxBraceWords = 64
+// maxBraceWords bounds the words a brace list expands to here, and
+// maxBraces the braces a word may hold for it to be read at all; past
+// either, a word is denied as one that cannot be read.
+const (
+	maxBraceWords = 64
+	maxBraces     = 64
+)
 
-// globHit reports whether text, a word not known before it runs, read
-// as a glob with brace lists and sequences, could name a path with a
-// segment .ssh, or /proc/…/environ, compared without case. A relative
-// glob is read from the directory the command is in, and a segment of
-// it that is a glob counts only in the home directory or above it
-// (atOrAboveHome), or where the directory is not known. A glob's *, ? or [
+// expansion is the byte a Word's pattern holds where an expansion was:
+// it matches any text, a leading dot included.
+const expansion = 0
+
+// globHit reports whether pattern, a word not known before it runs,
+// read as a glob with brace lists and sequences, and with each
+// expansion matching any text, could name a path with a segment .ssh,
+// or /proc/…/environ, compared without case.
+//
+// A relative pattern is read from each directory the command may be in
+// (ch.dirs). A segment that is a glob counts in an absolute path, and
+// in a relative one only in a home directory or above one, or where
+// the directory is not known. A segment that is only expansions ($f)
+// counts only in a home directory or above one, so `cat /tmp/$f` is not
+// refused for what $f might hold. A pattern that starts with an
+// expansion is read from a directory not known. A glob's *, ? or [
 // matches a leading dot only when the segment starts with a dot or a
 // bracket, or dotglob is set.
-func (ch *checker) globHit(text string) (subject string, uncertain, hit bool) {
-	words, ok := braces(strings.ReplaceAll(text, "\\", "/"))
+func (ch *checker) globHit(pattern string) (subject string, uncertain, hit bool) {
+	words, ok := braces(strings.ReplaceAll(pattern, "\\", "/"))
 	if !ok {
 		return "a brace list of more than 64 words", true, true
 	}
 	dot := ch.dotglob()
 	for _, w := range words {
-		full, known, rel := w, true, !strings.HasPrefix(w, "/") && !strings.HasPrefix(w, "~")
-		if rel {
-			if ch.cwd == "" {
-				known = false
-			} else {
-				full = ch.cwd + "/" + w
+		for _, cand := range ch.candidates(w) {
+			if s, hit := segmentsHit(cand, dot); hit {
+				return s, true, true
 			}
-		}
-		if known {
-			full = cleanPath(full)
-		}
-		comps := strings.Split(full, "/")
-		for i, comp := range comps {
-			if !couldMatch(comp, ".ssh", dot) {
-				continue
-			}
-			if !rel || !known || !strings.ContainsAny(comp, "*?[") || atOrAboveHome(strings.Join(comps[:i], "/")) {
-				return "reading `~/.ssh`", true, true
-			}
-		}
-		if len(comps) >= 4 && comps[0] == "" && couldMatch(comps[1], "proc", true) &&
-			couldMatch(comps[len(comps)-1], "environ", dot) {
-			return "reading `/proc/*/environ`", true, true
 		}
 	}
 	return "", false, false
+}
+
+// candidate is a path a pattern may name: its segments, whether the
+// directory they start from is known, and whether the pattern was
+// relative to it.
+type candidate struct {
+	comps      []string
+	known, rel bool
+}
+
+// candidates are the paths w may name from each directory the command
+// may be in.
+func (ch *checker) candidates(w string) []candidate {
+	if strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~") {
+		return []candidate{{comps: strings.Split(cleanPath(w), "/"), known: true}}
+	}
+	if w != "" && w[0] == expansion {
+		return []candidate{{comps: strings.Split(w, "/"), rel: true}}
+	}
+	var out []candidate
+	for _, d := range ch.dirs {
+		if d == "" {
+			out = append(out, candidate{comps: strings.Split(w, "/"), rel: true})
+			continue
+		}
+		out = append(out, candidate{comps: strings.Split(cleanPath(d+"/"+w), "/"), known: true, rel: true})
+	}
+	return out
+}
+
+// segmentsHit reports whether a candidate path could name ~/.ssh or a
+// process's environ, by globHit's rules, and which.
+func segmentsHit(c candidate, dot bool) (string, bool) {
+	comps := c.comps
+	for i, comp := range comps {
+		if !couldMatch(comp, ".ssh", dot) {
+			continue
+		}
+		parent := strings.Join(comps[:i], "/")
+		home := c.known && atOrAboveHome(parent)
+		switch {
+		case strings.Trim(comp, "\x00") == "":
+			if home {
+				return "reading `~/.ssh`", true
+			}
+		case !strings.ContainsAny(comp, "*?[\x00"):
+			return "reading `~/.ssh`", true // .ssh itself
+		case !c.rel || !c.known || home:
+			return "reading `~/.ssh`", true
+		}
+	}
+	if len(comps) >= 4 && comps[0] == "" && couldMatch(comps[1], "proc", true) &&
+		couldMatch(comps[len(comps)-1], "environ", dot) {
+		return "reading `/proc/*/environ`", true
+	}
+	return "", false
 }
 
 // cleanPath is path.Clean for a path that may start with ~ or ~user; one
@@ -190,10 +245,10 @@ func atOrAboveHome(p string) bool {
 // could match name, without case.
 func couldMatch(pattern, name string, dotglob bool) bool {
 	pattern = strings.ToLower(pattern)
-	if !strings.ContainsAny(pattern, "*?[") {
+	if !strings.ContainsAny(pattern, "*?[\x00") {
 		return pattern == name
 	}
-	if strings.HasPrefix(name, ".") && !dotglob && pattern[0] != '.' && pattern[0] != '[' {
+	if strings.HasPrefix(name, ".") && !dotglob && pattern[0] != '.' && pattern[0] != '[' && pattern[0] != expansion {
 		return false
 	}
 	return globMatch(pattern, name)
@@ -201,12 +256,13 @@ func couldMatch(pattern, name string, dotglob bool) bool {
 
 // globMatch is the shell's pattern match of s by p: *, ?, and bracket
 // expressions with ! or ^ for negation and ranges; a character class
-// ([:alpha:]) is taken to match any character.
+// ([:alpha:]) is taken to match any character, and an expansion any
+// text, as * does.
 func globMatch(p, s string) bool {
 	for p != "" {
 		switch p[0] {
-		case '*':
-			p = strings.TrimLeft(p, "*")
+		case '*', expansion:
+			p = strings.TrimLeft(p, "*\x00")
 			if p == "" {
 				return true
 			}
@@ -284,6 +340,9 @@ func bracket(p string, c byte) (n int, ok, match bool) {
 // reports false when they make more than maxBraceWords words. A brace
 // with neither at its level is literal.
 func braces(text string) ([]string, bool) {
+	if strings.Count(text, "{") > maxBraces {
+		return nil, false
+	}
 	out := []string{text}
 	for i := 0; i < len(out); {
 		open, end, alts := braceList(out[i])
@@ -406,8 +465,14 @@ func relativePath(text string) bool {
 
 // secretLoop denies a for loop over paths under ~/.ssh or a process's
 // environ: its body reads them through a variable the guard does not
-// follow.
+// follow. A loop over a command substitution's words is noted: with a
+// reader in the line, the policy gives it no decision, as for xargs.
 func (ch *checker) secretLoop(words []Word) {
+	for _, w := range words {
+		if w.subst {
+			ch.loopSubst = true
+		}
+	}
 	for _, w := range words {
 		if subject, _, hit := ch.pathHit(w); hit {
 			ch.deny(denial(ch.p, secretRule, subject, true))
@@ -457,8 +522,10 @@ func (ch *checker) secretWord(w Word) {
 
 // secretProgram denies printenv, a bare set, declare -p and its kin,
 // and a program that reads ~/.ssh or /proc/*/environ. cd and pushd into
-// ~/.ssh make a later relative read the same denial. git -C reads from
-// the directory it names.
+// ~/.ssh make a later relative read the same denial. git -C and
+// --work-tree read from the directory they name. A reader given a
+// command substitution reads what it prints, which the guard does not
+// see: the policy gives it no decision.
 func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	switch name {
 	case "cd", "pushd":
@@ -476,10 +543,13 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	case "git":
 		dirs, sub := gitArgs(args)
 		if len(dirs) > 0 {
-			cwd, inSSH := ch.cwd, ch.inSSH
-			defer func() { ch.cwd, ch.inSSH = cwd, inSSH }()
+			saved, inSSH := ch.dirs, ch.inSSH
+			defer func() { ch.dirs, ch.inSSH = saved, inSSH }()
 			for _, d := range dirs {
-				ch.enter(d)
+				if ch.secretPathWord(d) {
+					ch.inSSH = true
+				}
+				ch.dirs = ch.moved(ch.dirs, d)
 			}
 		}
 		args = sub
@@ -488,36 +558,52 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	if files == nil && !cwd {
 		return
 	}
+	ch.readerRan = true
+	for _, a := range args {
+		if a.subst {
+			ch.undecided = true
+		}
+	}
 	recursive := recursiveRead(name, args)
 	if (cwd || recursive) && len(files) == 0 {
 		ch.secretFile(Word{Known: true}, true)
-		if recursive && ch.aboveSSH(Word{Text: ".", Known: true}) {
-			ch.deny(denial(ch.p, secretRule, "reading `~/.ssh`", false))
+		if recursive {
+			if subject, hit := ch.aboveSSH(Word{Text: ".", Known: true}); hit {
+				ch.deny(denial(ch.p, secretRule, subject, false))
+			}
 		}
 	}
 	for _, f := range files {
 		ch.secretFile(f, false)
-		if recursive && ch.aboveSSH(f) {
-			ch.deny(denial(ch.p, secretRule, "reading `~/.ssh`", !f.Known))
+		if !recursive {
+			continue
+		}
+		if subject, hit := ch.aboveSSH(f); hit {
+			ch.deny(denial(ch.p, secretRule, subject, !f.Known))
 		}
 	}
 }
 
 // gitArgs splits git's own options from the subcommand: the
-// directories -C names, and the subcommand with its arguments.
+// directories -C and --work-tree name, and the subcommand with its
+// arguments.
 func gitArgs(args []Word) (dirs, sub []Word) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.Known || !strings.HasPrefix(a.Text, "-") {
 			return dirs, args[i:]
 		}
+		if v, ok := strings.CutPrefix(a.Text, "--work-tree="); ok {
+			dirs = append(dirs, Word{Text: v, Known: a.Known})
+			continue
+		}
 		switch a.Text {
-		case "-C":
+		case "-C", "--work-tree":
 			if i+1 < len(args) {
 				i++
 				dirs = append(dirs, args[i])
 			}
-		case "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--exec-path":
+		case "-c", "--git-dir", "--namespace", "--config-env", "--super-prefix", "--exec-path":
 			i++
 		}
 	}
@@ -531,9 +617,9 @@ func longOpt(t, opt string) bool {
 }
 
 // recursiveRead reports whether a reader descends into the directories
-// it is given: rg, tar and rsync always, git grep --no-index, and grep,
-// diff, cp, zip and scp with their options for it. A long option may be
-// abbreviated.
+// it is given: rg, tar and rsync always, git grep --no-index and git
+// add, and grep, diff, cp, zip and scp with their options for it. A
+// long option may be abbreviated.
 func recursiveRead(name string, args []Word) bool {
 	var long []string
 	var short, stop string
@@ -542,12 +628,17 @@ func recursiveRead(name string, args []Word) bool {
 	case "rg", "tar", "rsync":
 		return true
 	case "git":
-		if len(args) == 0 || !args[0].Known || args[0].Text != "grep" {
+		if len(args) == 0 || !args[0].Known {
 			return false
 		}
-		for _, a := range args {
-			if a.Known && a.Text == "--no-index" {
-				return true
+		switch args[0].Text {
+		case "add":
+			return true
+		case "grep":
+			for _, a := range args {
+				if a.Known && a.Text == "--no-index" {
+					return true
+				}
 			}
 		}
 		return false
@@ -621,63 +712,67 @@ func recursiveRead(name string, args []Word) bool {
 }
 
 // aboveSSH reports whether a recursive read that starts at w could reach
-// ~/.ssh or a process's environ: a home directory or one above it
-// (atOrAboveHome), or /proc. $HOME, $PWD and $OLDPWD are read as what
-// they hold; a start held in another variable is left to the ordinary
-// rules rather than refuse every "$dir", and a command substitution
-// cannot be ruled out.
-func (ch *checker) aboveSSH(w Word) bool {
-	t, ok := ch.resolve(w)
-	if !ok {
-		return !w.Known && len(w.params) == 0 || slicesHas(w.params, "HOME", indirectParam) ||
-			ch.cwd == "" && slicesHas(w.params, "PWD") || ch.oldcwd == "" && slicesHas(w.params, "OLDPWD")
-	}
-	if !strings.HasPrefix(t, "/") && !strings.HasPrefix(t, "~") {
-		if ch.cwd == "" {
-			return false
-		}
-		t = ch.cwd + "/" + t
-	}
-	t = strings.ToLower(cleanPath(t))
-	return atOrAboveHome(t) || t == "/proc" || strings.HasPrefix(t, "/proc/")
-}
-
-// resolve is the path w names with $HOME as ~ and $PWD and $OLDPWD as
-// the directories the guard follows; ok is false when another
-// expansion, or one of those it does not know, is in it.
-func (ch *checker) resolve(w Word) (string, bool) {
+// ~/.ssh or a process's environ, from any directory the command may be
+// in: a home directory or one above it (atOrAboveHome), or /proc, with
+// the denial's subject. $HOME is read as ~ and $PWD as each of those
+// directories. A start held in another variable is left to the
+// ordinary rules rather than refuse every "$dir"; a command
+// substitution, $OLDPWD and an indirect expansion cannot be ruled out.
+func (ch *checker) aboveSSH(w Word) (string, bool) {
+	const ssh, environ = "reading `~/.ssh`", "reading `/proc/*/environ`"
 	t := strings.ReplaceAll(w.Text, "\\", "/")
-	if w.Known || len(w.params) == 0 {
-		return t, w.Known || t != ""
+	pwd := false
+	if !w.Known {
+		switch {
+		case len(w.params) == 0:
+			if t == "" {
+				return ssh, true // a command substitution
+			}
+		case len(w.params) > 1 || t != "" && !strings.HasPrefix(t, "/"):
+			return "", false
+		case w.params[0] == "HOME":
+			t = "~" + t
+		case w.params[0] == "PWD":
+			t, pwd = "."+t, true
+		case w.params[0] == "OLDPWD" || w.params[0] == indirectParam:
+			return ssh, true
+		default:
+			return "", false
+		}
 	}
-	if len(w.params) > 1 || t != "" && !strings.HasPrefix(t, "/") {
+	check := func(p string) (string, bool) {
+		p = strings.ToLower(cleanPath(p))
+		switch {
+		case p == "/proc" || strings.HasPrefix(p, "/proc/"):
+			return environ, true
+		case atOrAboveHome(p):
+			return ssh, true
+		}
 		return "", false
 	}
-	switch w.params[0] {
-	case "HOME":
-		return "~" + t, true
-	case "PWD":
-		return ch.cwd + t, ch.cwd != ""
-	case "OLDPWD":
-		return ch.oldcwd + t, ch.oldcwd != ""
+	if strings.HasPrefix(t, "/") || strings.HasPrefix(t, "~") {
+		return check(t)
+	}
+	for _, d := range ch.dirs {
+		if d == "" {
+			if pwd {
+				return ssh, true
+			}
+			continue
+		}
+		if s, hit := check(d + "/" + t); hit {
+			return s, true
+		}
 	}
 	return "", false
 }
 
-func slicesHas(xs []string, ys ...string) bool {
-	for _, x := range xs {
-		for _, y := range ys {
-			if x == y {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// secretCd notes a cd or pushd into ~/.ssh, and leaves it when the next
-// directory is known to be somewhere else. A cd with no directory goes
-// home, and cd - goes back.
+// secretCd notes a cd or pushd into ~/.ssh, and adds the directory it
+// goes to to those the command may be in. The guard does not know
+// whether a cd takes effect: it may fail, or run in a subshell, so each
+// one adds a directory and none takes one away, and once in ~/.ssh a
+// command stays there. A cd with no directory goes home; cd - goes back
+// to one already counted.
 func (ch *checker) secretCd(args []Word) {
 	var dir *Word
 	for i := range args {
@@ -696,33 +791,69 @@ func (ch *checker) secretCd(args []Word) {
 	}
 	switch {
 	case dir == nil:
-		ch.oldcwd, ch.cwd, ch.inSSH = ch.cwd, "~", false
+		ch.dirs = union(ch.dirs, []string{"~"})
 	case dir.Known && dir.Text == "-":
-		ch.oldcwd, ch.cwd = ch.cwd, ch.oldcwd
 	default:
-		ch.enter(*dir)
+		if ch.secretPathWord(*dir) {
+			ch.inSSH = true
+		}
+		ch.dirs = union(ch.dirs, ch.moved(ch.dirs, *dir))
 	}
 }
 
-// enter follows a change into dir: into ~/.ssh, or out of it when dir
-// is known; and the directory for aboveSSH, which is known when it is
-// written out, or starts with ~ or /, or names $HOME or $PWD.
-func (ch *checker) enter(dir Word) {
-	if ch.secretPathWord(dir) {
-		ch.inSSH = true
-	} else if dir.Known {
-		ch.inSSH = false
+// moved is where a change into dir leads from each of dirs: a directory
+// written out or starting with ~ or /, $HOME's, or $PWD's; "" where it
+// is not known.
+func (ch *checker) moved(dirs []string, dir Word) []string {
+	t := strings.ReplaceAll(dir.Text, "\\", "/")
+	if !dir.Known && len(dir.params) > 0 {
+		switch {
+		case len(dir.params) > 1 || t != "" && !strings.HasPrefix(t, "/"):
+			return []string{""}
+		case dir.params[0] == "HOME":
+			t = "~" + t
+		case dir.params[0] == "PWD":
+			t = "." + t
+		default:
+			return []string{""}
+		}
+	} else if !dir.Known && (t == "" || dir.pattern != "") {
+		return []string{""}
 	}
-	ch.oldcwd = ch.cwd
-	t, ok := ch.resolve(dir)
-	switch {
-	case !ok || t == "":
-		ch.cwd = ""
-	case strings.HasPrefix(t, "/") || strings.HasPrefix(t, "~"):
-		ch.cwd = t
-	case ch.cwd != "":
-		ch.cwd = ch.cwd + "/" + t
+	if strings.HasPrefix(t, "/") || strings.HasPrefix(t, "~") {
+		return []string{t}
 	}
+	var out []string
+	for _, d := range dirs {
+		if d == "" {
+			out = union(out, []string{""})
+			continue
+		}
+		out = union(out, []string{d + "/" + t})
+	}
+	return out
+}
+
+// union is a with those of b it lacks.
+func union(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, x := range b {
+		if !slicesHas(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func slicesHas(xs []string, ys ...string) bool {
+	for _, x := range xs {
+		for _, y := range ys {
+			if x == y {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // printenv with no name dumps the environment. A name that is a key
@@ -867,6 +998,16 @@ func (ch *checker) readerFiles(name string, args []Word) (files []Word, cwd bool
 	case "rg":
 		return ch.patternFiles(args, "egtTmABCjMrE", "f"), true
 	case "git":
+		// git hash-object and add read their files, and commit, tag and
+		// notes read a message from -F.
+		if len(args) > 0 && args[0].Known {
+			switch args[0].Text {
+			case "hash-object", "add":
+				return ch.fileWords(args[1:]), true
+			case "commit", "tag", "notes", "merge":
+				ch.gitMessageFile(args[1:])
+			}
+		}
 		// git diff --no-index compares two files outside a repository,
 		// and git grep --no-index searches the directory.
 		for _, a := range args {
@@ -883,6 +1024,37 @@ func (ch *checker) readerFiles(name string, args []Word) (files []Word, cwd bool
 		return nil, false
 	}
 	return ch.fileWords(args), name == "ls" || name == "dir" || name == "vdir"
+}
+
+// gitMessageFile checks the file -F or --file names, which git reads as
+// a message.
+func (ch *checker) gitMessageFile(args []Word) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !a.Known {
+			continue
+		}
+		t := a.Text
+		if t == "--" {
+			return
+		}
+		if v, ok := strings.CutPrefix(t, "--file="); ok {
+			ch.secretFile(Word{Text: v, Known: true}, false)
+			continue
+		}
+		if t == "--file" || t == "-F" || len(t) > 1 && t[0] == '-' && t[1] != '-' && strings.HasSuffix(t, "F") {
+			if i+1 < len(args) {
+				i++
+				ch.secretFile(args[i], false)
+			}
+			continue
+		}
+		if len(t) > 2 && t[0] == '-' && t[1] != '-' {
+			if j := strings.IndexByte(t, 'F'); j > 0 {
+				ch.secretFile(Word{Text: t[j+1:], Known: true}, false)
+			}
+		}
+	}
 }
 
 // reader reports whether name is a program readerFiles knows, or a

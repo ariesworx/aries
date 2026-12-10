@@ -31,6 +31,12 @@ type Word struct {
 	// the name only. A command substitution and the special parameters
 	// are not among them. The shell's value is not.
 	params []string
+	// pattern is Text with a NUL where each expansion, or an escape of
+	// $'…' not decoded, was: what the word could become, for a match
+	// against a path (secrets.go's globHit). It is empty when there is
+	// none. subst says the word holds a command substitution.
+	pattern string
+	subst   bool
 }
 
 // Assign is a NAME=value in front of a command, or a command of its own.
@@ -621,7 +627,7 @@ func isDup(s string) bool {
 func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	var b strings.Builder
 	var params []string
-	known, plain, split, param := true, true, false, false
+	known, plain, split, param, subst := true, true, false, false, false
 	// An unquoted [ or { seen before, which an unquoted ] or } after it
 	// makes a glob or a brace list. A quoted ] or } does not close one,
 	// and the main loop alone knows what is quoted: $'…', "…" with the
@@ -663,8 +669,8 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		case '"':
 			plain = false
 			p.pos++
-			k, s, pr, ps := p.doubleQuoted(depth, &b)
-			known, split, param = known && k, split || s, param || pr
+			k, s, pr, sub, ps := p.doubleQuoted(depth, &b)
+			known, split, param, subst = known && k, split || s, param || pr, subst || sub
 			params = append(params, ps...)
 		case '$':
 			plain = false
@@ -675,11 +681,14 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 				}
 			case p.peek("$\""):
 				p.pos += 2
-				k, s, pr, ps := p.doubleQuoted(depth, &b)
-				known, split, param = known && k, split || s, param || pr
+				k, s, pr, sub, ps := p.doubleQuoted(depth, &b)
+				known, split, param, subst = known && k, split || s, param || pr, subst || sub
 				params = append(params, ps...)
 			default:
+				at := p.pos
 				if name, exp := p.dollar(depth, &b); exp {
+					b.WriteByte(0)
+					subst = subst || strings.HasPrefix(p.src[at:], "$(")
 					known, split = false, true
 					if name != "" {
 						params = append(params, name)
@@ -688,8 +697,9 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 			}
 		case '`':
 			plain = false
-			known, split = false, true
+			known, split, subst = false, true, true
 			p.backquote(depth)
+			b.WriteByte(0)
 		case '*', '?':
 			known, split = false, true
 			b.WriteByte(c)
@@ -717,21 +727,26 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		p.fail("an empty word")
 		return Word{}, false, false
 	}
-	return Word{Text: b.String(), Known: known, Split: split && !known, param: param, params: params}, plain, true
+	text, pattern := b.String(), ""
+	if strings.IndexByte(text, 0) >= 0 {
+		pattern, text = text, strings.ReplaceAll(text, "\x00", "")
+	}
+	return Word{Text: text, Known: known, Split: split && !known, param: param, params: params,
+		pattern: pattern, subst: subst}, plain, true
 }
 
 // doubleQuoted reads the inside of "…" after its opening quote into b,
 // and reports whether its text is known, and whether it could be split
 // all the same: "$@", an expansion ${…} naming @ ("${a[@]}"), and an
 // indirect one, ${!…}, whose name could be @ or an array's [@].
-func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param bool, params []string) {
+func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param, subst bool, params []string) {
 	known = true
 	for p.pos < len(p.src) && !p.failed() {
 		c := p.src[p.pos]
 		switch c {
 		case '"':
 			p.pos++
-			return known, split, param, params
+			return known, split, param, subst, params
 		case '\\':
 			if p.pos+1 < len(p.src) && strings.IndexByte("$`\"\\\n", p.src[p.pos+1]) >= 0 {
 				if p.src[p.pos+1] != '\n' {
@@ -746,6 +761,8 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 			start := p.pos
 			name, exp := p.dollar(depth, b)
 			if exp {
+				b.WriteByte(0)
+				subst = subst || strings.HasPrefix(p.src[start:], "$(")
 				known = false
 				if name != "" {
 					params = append(params, name)
@@ -759,8 +776,9 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 				param = param || !strings.HasPrefix(span, "$(")
 			}
 		case '`':
-			known = false
+			known, subst = false, true
 			p.backquote(depth)
+			b.WriteByte(0)
 		case 0:
 			p.fail("a NUL byte")
 		default:
@@ -769,7 +787,7 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 		}
 	}
 	p.fail("a double quote is not closed")
-	return false, false, false, nil
+	return false, false, false, false, nil
 }
 
 // dollar reads what follows a `$`. name is the parameter it expands
@@ -912,7 +930,12 @@ func (p *parser) ansiC(b *strings.Builder) bool {
 			if r, ok := ansiEscapes[e]; ok {
 				b.WriteByte(r)
 			} else {
-				known = false // \x, \u, \c and octal: not decoded
+				// \x, \u, \U, \c and octal are not decoded: the
+				// pattern holds a NUL for them, and their digits are
+				// skipped.
+				known = false
+				b.WriteByte(0)
+				p.pos += ansiDigits(e, p.src[p.pos:])
 			}
 		default:
 			b.WriteByte(c)
@@ -921,6 +944,34 @@ func (p *parser) ansiC(b *strings.Builder) bool {
 	}
 	p.fail("a $' is not closed")
 	return false
+}
+
+// ansiDigits is how many bytes of s, after the escape \e, the escape
+// takes: hex digits after \x (2), \u (4) and \U (8), octal digits
+// after \0-\7 (3 with the first), and one character after \c.
+func ansiDigits(e byte, s string) int {
+	limit, ok := 0, func(byte) bool { return false }
+	hex := func(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+	switch {
+	case e == 'x':
+		limit, ok = 2, hex
+	case e == 'u':
+		limit, ok = 4, hex
+	case e == 'U':
+		limit, ok = 8, hex
+	case e >= '0' && e <= '7':
+		limit, ok = 2, func(c byte) bool { return c >= '0' && c <= '7' }
+	case e == 'c':
+		if s != "" && s[0] != '\'' {
+			return 1
+		}
+		return 0
+	}
+	n := 0
+	for n < limit && n < len(s) && ok(s[n]) {
+		n++
+	}
+	return n
 }
 
 var ansiEscapes = map[byte]byte{'a': '\a', 'b': '\b', 'e': 0x1b, 'E': 0x1b, 'f': '\f', 'n': '\n',

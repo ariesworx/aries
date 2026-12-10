@@ -1524,55 +1524,78 @@ loosen a deny rule.
   payloads.
 
 **As built (the session key's bypasses, 10 December 2026;
-ar-62yqpxvd).** Two reviews of the rules above found forms they
-allowed, each now denied as rule `builtin` with the same fix:
+ar-62yqpxvd).** Three reviews of the rules above found forms they
+allowed, each now denied as rule `builtin` with the same fix, or given
+no decision where noted:
 
-- **Globs, brace lists and case.** A word not known before it runs is
-  read as a glob, with its brace lists (`{a,b}`) and sequences
-  (`{r..t}`) expanded, 64 words at most; past that it is denied as a
-  brace list too long to read. It is a read of `~/.ssh` when a segment
-  could match `.ssh` (`~/.s*`, `~/.[s]sh`, `~/.[!x]sh`,
-  `~/.[[:alpha:]]sh`, `~/{.ssh,x}`, `~/.s{s..t}h`, `/root/.s?h`), and
-  of a process's environ when it could match `/proc/…/environ`
-  (`/proc/self/env*`, `/proc/*/e?viron`). Brackets are read as the
-  shells read them: `!` and `^` negate, and a character class is taken
-  to match any character. A `*`, `?` or `[` matches a leading dot only
-  when the segment starts with a dot or a bracket, as the shells do,
-  unless the command line names `dotglob`, `GLOB_DOTS` or
+- **Globs, brace lists, expansions and case.** A word not known before
+  it runs is read as a pattern: its brace lists (`{a,b}`) and
+  sequences (`{r..t}`) expanded, 64 words at most from 64 braces at
+  most (past either it is denied as a brace list too long to read),
+  and each expansion the shell would make (`$x`, `${x:-h}`, `$(…)`, an
+  escape of `$'…'` such as `\x2e`) matching any text, a leading dot
+  included. It is a read of `~/.ssh` when a segment could match `.ssh`
+  (`~/.s*`, `~/.[s]sh`, `~/.[!x]sh`, `~/.[[:alpha:]]sh`, `~/{.ssh,x}`,
+  `~/.s{s..t}h`, `~/.ss${x:-h}`, `~/$'\x2essh'`, `/root/.s?h`), and of
+  a process's environ when it could match `/proc/…/environ`
+  (`/proc/self/env*`, `/proc/self/${x:-environ}`). Brackets are read as
+  the shells read them: `!` and `^` negate, and a character class is
+  taken to match any character. A `*`, `?` or `[` matches a leading dot
+  only when the segment starts with a dot or a bracket, as the shells
+  do, unless the command line names `dotglob`, `GLOB_DOTS` or
   `GLOBIGNORE` anywhere: `cat ~/*/x` stays allowed, `shopt -s dotglob;
-  cat ~/*/id_rsa` does not. A relative glob is read from the directory
-  the command is in, and its glob segment counts only in a home
-  directory or above one, or where the directory is not known: `ls .*`
-  in the repository stays allowed, `cd ~ && cat .s*/id_rsa` does not.
-  `.ssh` is compared without case, since a file system that ignores it
-  opens `~/.SSH` as `~/.ssh`.
+  cat ~/*/id_rsa` does not. A segment that is only an expansion counts
+  only in a home directory or above one: `cat ~/$x/id_rsa` is denied,
+  `cat /tmp/$f` and `cat "$f"` are not. A relative glob is read from
+  each directory the command may be in, and its glob segment counts
+  only in a home directory or above one, or where the directory is not
+  known: `ls .*` in the repository stays allowed, `cd ~ && cat
+  .s*/id_rsa` does not. `.ssh` is compared without case, since a file
+  system that ignores it opens `~/.SSH` as `~/.ssh`.
+- **The directories a command may be in.** The guard does not know
+  whether a `cd` takes effect: it may fail, or run in a subshell or a
+  command substitution. So each `cd` adds the directory it goes to to
+  those the command may be in, and none takes one away, and once a
+  `cd` has entered `~/.ssh`, a relative path is read there for the rest
+  of the line. `cd ~; (cd /tmp); grep -r x .` and `cd ~ && cd
+  /nonexistent; grep -r x .` are denied, and so is `cd ~ && cd /tmp &&
+  grep -r x .`, which a fuller reading would allow. A bare `cd` and
+  `cd ~/` go home, `cd "$HOME"` too, and `cd -` goes to one already
+  counted.
 - **More readers.** `diff`, `cmp`, `git diff --no-index`, `rg`, `tar`,
   `rsync`, `scp`, `zip`, `7z`, the compressors (`gzip`, `zcat`,
   `bzip2`, `xz`, `zstd` and their `cat` forms), `openssl` (its `-in`
   file is an operand), and the editors `vi`, `vim`, `view`, `nano`,
-  `emacs` and `ed` join the list. A `grep` pattern written as a
+  `emacs` and `ed` join the list, and so do `git hash-object` and `git
+  add` with their files, and the file `-F` or `--file` names to `git
+  commit`, `tag`, `notes` and `merge`. A `grep` pattern written as a
   parameter (`grep "$p" FILE`) is still the pattern, so `FILE` is
-  checked. `git -C DIR` reads its paths from DIR.
+  checked. `git -C DIR` and `git --work-tree DIR` read their paths
+  from DIR.
 - **Recursive reads.** `rg`, `tar`, `rsync`, `git grep --no-index`,
-  and `grep`, `diff`, `cp`, `zip` and `scp` with their recursive
-  options (`-r`, `-R`, `-d recurse`, `cp -a`, and a long option
-  abbreviated to three letters or more, `--rec`, as GNU's getopt reads
-  it), are denied when a starting point is a home directory or above
-  one: `~`, `~user`, `$HOME`, `/`, `/root`, `/home`, `/Users`, a
-  directory directly in `/home` or `/Users`, or `/proc` and below.
-  `grep -r x /tmp` and `/etc` stay allowed. With no starting point, the
-  directory is the session's, or the last `cd`'s while the guard knows
-  it: `cd ~`, `cd ~/`, a bare `cd`, `cd "$HOME"`, `cd -`. `$PWD` and
-  `$OLDPWD` are read as the directories the guard follows. A starting
-  point held in another variable (`grep -r x "$dir"`) is left to the
-  ordinary rules; a command substitution is denied, since it cannot be
-  ruled out.
-- **xargs.** `xargs -a FILE` reads FILE. xargs running a reader or a
-  shell, directly or through a wrapper (`env`, `nice`, `command`,
-  `timeout`), reads what its input names, which the guard does not
-  see, so the policy gives it no decision: `git ls-files | xargs grep
-  foo` is asked of the person or refused, as the harness's own rules
-  say. And when the line also names a path under `~/.ssh` or a process
+  `git add`, and `grep`, `diff`, `cp`, `zip` and `scp` with their
+  recursive options (`-r`, `-R`, `-d recurse`, `cp -a`, and a long
+  option abbreviated to three letters or more, `--rec`, as GNU's
+  getopt reads it), are denied when a starting point is a home
+  directory or above one: `~`, `~user`, `$HOME`, `/`, `/root`, `/home`,
+  `/Users`, a directory directly in `/home` or `/Users`, or `/proc` and
+  below, whose denial names `/proc/*/environ`. `grep -r x /tmp` and
+  `/etc` stay allowed. With no starting point, the directory is each
+  one the command may be in. `$PWD` is read as each of them; `$OLDPWD`
+  cannot be ruled out. A starting point held in another variable
+  (`grep -r x "$dir"`) is left to the ordinary rules; a starting point
+  that is a command substitution is denied, since it cannot be ruled
+  out.
+- **What a program prints.** xargs reads what its input names, and a
+  reader given a command substitution (`cat $(git ls-files)`), or run
+  in a line whose `for` loop is over one (`for f in $(find …); do cat
+  $f; done`), reads what that program prints. The guard sees neither,
+  so the policy gives these no decision: they are asked of the person
+  or refused, as the harness's own rules say. That holds for xargs
+  running a reader or a shell directly or through a wrapper (`env`,
+  `nice`, `command`, `timeout`), for `git ls-files | xargs grep foo`
+  as for `grep foo $(git ls-files)`. `xargs -a FILE` reads FILE. And
+  when the line also names a path under `~/.ssh` or a process
   environment (`echo ~/.ssh/id_rsa | xargs cat`, `xargs cat <<<
   ~/.ssh/id_rsa`), it is denied.
 - **Indirect expansion and loops.** `${!name}` expands the variable
@@ -1592,12 +1615,18 @@ to the maintainer: it changes the project's `.claude/settings.json`,
 which the guard keeps for the maintainer. `[ -n "$ARIES_PRIVATE_KEY" ]`
 and `test -z` stay denied, as expanding the name; whether to allow a
 test of emptiness is the maintainer's to decide. Still beyond reach:
-programs outside the list (`python`, `perl`), a path held in another
-variable, what a pipe carries to any program but xargs, and `du -a`,
-which lists names and prints no file's contents.
+programs outside the list (`python`, `perl`, and git's other ways to
+read a file, `git config --file`, `git apply` among them), a path held
+in a variable whose value the guard does not follow (`f=~/.ssh/id_rsa;
+cat $f`), a pipe into any program but xargs, `du -a`, which lists names
+and prints no file's contents, and a Windows home outside `/home` and
+`/Users` (`/c/Users/alice` under Git Bash).
 `TestDecideDeniesSessionKeyBypasses` holds each form above in both
-modes; `TestDecideAllowsBesideSessionKeyBypasses` the globs, recursive
-reads and diffs that stay allowed; `TestDecideSessionKeyDotglob` the
-dotglob switch and the brace cap's reason; and
-`TestDecideXargsReaderUndecided` that xargs with a reader is not
-allowed.
+modes; `TestDecideAllowsBesideSessionKeyBypasses` the globs,
+expansions, recursive reads and diffs that stay allowed;
+`TestDecideSessionKeyDotglob` the dotglob switch and the brace cap's
+reason; `TestDecideXargsReaderUndecided` and
+`TestDecideSubstitutionReaderUndecided` that xargs and a substitution
+with a reader are not allowed; `TestDecideProcRecursiveReason` the
+reason of a recursive read of `/proc`; and `TestDecideManyBracesFast`
+that a word of many braces is refused without being expanded.

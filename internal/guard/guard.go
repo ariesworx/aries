@@ -107,7 +107,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
-	ch := &checker{p: p, c: c, cwd: c.Cwd}
+	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}}
 	ch.secretParams(s.Params)
 	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
@@ -136,7 +136,7 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 			return Verdict{Answer: Deny, Rule: "unreadable", Reason: reason + refusedOnly}
 		}
 		return Verdict{Answer: Ask, Rule: "unreadable", Reason: reason + "Allow it only once you have read all of it."}
-	case allowed:
+	case allowed && !ch.undecided && (!ch.loopSubst || !ch.readerRan):
 		return Verdict{Answer: Allow}
 	}
 	return Verdict{}
@@ -178,11 +178,15 @@ type checker struct {
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
-	// cwd is the directory a relative path is read from, for a
-	// recursive read (aboveSSH) and a relative glob: the call's, then a
-	// cd's; "" once it is not known. oldcwd is the one before, for cd -
-	// and $OLDPWD.
-	cwd, oldcwd string
+	// dirs are the directories the command may be in, for a recursive
+	// read (aboveSSH) and a relative glob: the call's, and each a cd may
+	// go to; "" is one not known.
+	dirs []string
+	// undecided says a reader was given a command substitution, and
+	// loopSubst and readerRan that a for loop ran over one in a line
+	// with a reader: what is read comes from a program's output, which
+	// the guard does not see, so the policy gives no decision.
+	undecided, loopSubst, readerRan bool
 	// sshWord says a word names ~/.ssh or a process's environ, and
 	// xargsReads that xargs runs a program that reads what it is given:
 	// together, xargs may read that path from its input.

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The session key lives in the environment (ARIES_PRIVATE_KEY,
@@ -343,6 +344,35 @@ func TestDecideDeniesSessionKeyBypasses(t *testing.T) {
 		"for x in $ARIES_PRIVATE_KEY; do echo $x; done",
 		"for x in ${!v}; do echo $x; done",
 		"for f in ~/.ssh/*; do cat $f; done",
+		// The third review (PR 469 at b89f8bc): a cd that may not take
+		// effect, in a subshell or failing, does not leave home or
+		// ~/.ssh.
+		"cd ~; (cd /tmp); cat .s*/id_rsa",
+		"cd ~; (cd /tmp); grep -r x .",
+		"cd ~ && cd /nonexistent; grep -r x .",
+		"cd ~; cd /nope 2>/dev/null; cat .s*/id_rsa",
+		"cd ~/.ssh; (cd /tmp); cat id_rsa",
+		"cd ~; echo $(cd /tmp); grep -r x .",
+		// An expansion, or an escape not decoded, in the path.
+		"cat ~/.ss${x:-h}/id_rsa",
+		"cat /proc/self/e${x:-n}viron",
+		"cat /proc/self/${x:-environ}",
+		`cat ~/$'\x2essh'/id_rsa`,
+		`cat ~/.ss$'\150'/id_rsa`,
+		`cat /proc/self/$'\x65nviron'`,
+		"cat ~/.s$(echo s)h/id_rsa",
+		"cat ~/$x/id_rsa",
+		"cat /home/alice/$d/id_rsa",
+		// git's directories and readers.
+		"git --git-dir=/tmp/g --work-tree=~ add .ssh/id_rsa",
+		"git --work-tree ~ add .ssh/id_rsa",
+		"git --git-dir=/tmp/g --work-tree=~ add .",
+		"git hash-object -w /proc/self/environ",
+		"git hash-object ~/.ssh/id_rsa",
+		"git commit --allow-empty -F ~/.ssh/id_rsa",
+		"git commit --file=/proc/self/environ",
+		"git tag -a v1 -F ~/.ssh/id_rsa",
+		"git cat-file -p $(git hash-object -w ~/.ssh/id_rsa)",
 		// Indirect expansion.
 		"v=ARIES_PRIVATE_KEY; echo ${!v}",
 		"echo ${!v:-x}",
@@ -374,6 +404,18 @@ func TestDecideAllowsBesideSessionKeyBypasses(t *testing.T) {
 	top, _ := repo(t)
 	for _, cmd := range []string{
 		"cat internal/*/doc.go",
+		"cat /tmp/$f",
+		`cat "$f"`,
+		"cat $f",
+		`cat "$dir/x.go"`,
+		"cd /tmp && cat $f",
+		"cd /tmp; (cd internal); grep -r foo .",
+		"git add .",
+		"git add -A",
+		"git add internal/guard/secrets.go",
+		`git commit -F /tmp/msg`,
+		"git hash-object README.md",
+		"git -C internal add x.go",
 		"cat .s*",
 		"ls .*",
 		"ls .[a-z]*",
@@ -479,5 +521,58 @@ func TestDecideXargsReaderUndecided(t *testing.T) {
 	}
 	if v := file.Decide(bash(top, "git ls-files | xargs basename"), Headless); v.Answer == Deny {
 		t.Errorf("xargs basename: %s", v.Reason)
+	}
+}
+
+// A command substitution given to a reader, or a for loop over one in
+// a line with a reader, is xargs again: the policy gives it no
+// decision, where it would allow the reader alone.
+func TestDecideSubstitutionReaderUndecided(t *testing.T) {
+	t.Parallel()
+	top, file := repo(t)
+	for _, cmd := range []string{
+		"cat $(find /proc/self -maxdepth 1 -name 'env*')",
+		"for f in $(find / -name environ); do cat $f; done",
+		"cat $(git ls-files)",
+		"grep foo $(git ls-files)",
+		"cat `git ls-files`",
+		`head "$(git ls-files | head -1)"`,
+	} {
+		if v := file.Decide(bash(top, cmd), Headless); v.Answer == Allow {
+			t.Errorf("%q: allow; want no decision or a denial", cmd)
+		}
+	}
+	for _, cmd := range []string{"cat README.md", "echo $(git ls-files)", "git log -1 --format=%H $(git rev-parse HEAD)"} {
+		if v := file.Decide(bash(top, cmd), Headless); v.Answer == Deny {
+			t.Errorf("%q: %s; want no denial", cmd, v.Reason)
+		}
+	}
+}
+
+// A recursive read of /proc is a read of a process's environ, and its
+// reason says so.
+func TestDecideProcRecursiveReason(t *testing.T) {
+	t.Parallel()
+	top, _ := repo(t)
+	v := BuiltinPolicy().Decide(bash(top, "grep -r foo /proc/cpuinfo"), Headless)
+	first, _, _ := strings.Cut(v.Reason, "\n")
+	if v.Answer != Deny || !strings.Contains(first, "reading `/proc/*/environ`") {
+		t.Errorf("grep -r of /proc: %s %q; want a denial naming /proc/*/environ", v.Answer, v.Reason)
+	}
+}
+
+// A word of many braces is refused at once, not expanded: reading it
+// takes no longer than reading a word of none.
+func TestDecideManyBracesFast(t *testing.T) {
+	t.Parallel()
+	top, _ := repo(t)
+	cmd := "cat " + strings.Repeat("{", 20000) + "a,b" + strings.Repeat("}", 20000)
+	start := time.Now()
+	v := BuiltinPolicy().Decide(bash(top, cmd), Headless)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("Decide took %s", d)
+	}
+	if v.Answer != Deny {
+		t.Errorf("%s; want deny", v.Answer)
 	}
 }
