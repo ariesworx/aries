@@ -147,8 +147,9 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 	// The project's guard, or with --dir that checkout's, at user scope.
 	// Removing at user scope reads no policy: it leaves permissions.deny
 	// to the person (agentsetup's removeGuard), and the checkout may be
-	// gone. Cursor is probed only while its guard hooks are installed
-	// (GuardProbe). Claude Code's probe is its guard target.
+	// gone. Cursor, Gemini CLI and Codex are probed only while their guard
+	// hooks are installed (GuardProbe). Claude Code's probe is its guard
+	// target.
 	if !*global || entry.Dir != "" && !mode.remove {
 		guarded := cmp.Or(entry.Dir, root)
 		probed := false

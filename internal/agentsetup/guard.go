@@ -15,7 +15,16 @@ import (
 // preToolUse for Write and Delete, in .cursor/hooks.json beside the
 // SessionStart hook, failing closed the same way. setup installs that
 // pair only while CursorGuardHooksEnabled is set, which waits on a
-// pinned client that accepts the flag. Setup writes no permissions.allow:
+// pinned client that accepts the flag. Codex's writer renders `aries
+// guard --hook=codex` on PreToolUse in a project's .codex/hooks.json,
+// deny only (codexGuard). setup installs it only while
+// CodexGuardHooksEnabled is set, which waits on the same pin: v0.10.0
+// exits 2 on the unknown flag, and Codex treats that as a denial. Gemini
+// CLI's writer renders `aries guard --hook=gemini` as a BeforeTool hook
+// for run_shell_command, write_file and replace, deny only, which Gemini
+// cannot be made to fail closed on: a guardrail (§9). setup installs
+// Gemini's only while GeminiGuardHooksEnabled is set. Setup writes no
+// permissions.allow:
 // the guard's allow is the one allow list. It adds the deny rules it is
 // given and keeps the person's; a rule the policy no longer holds stays
 // until removed by hand, since a rule of the person's reads the same.
@@ -67,6 +76,50 @@ const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE
 	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup cursor --write","user_message":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup cursor --write"}'; ` +
 	`else echo '{"user_message":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Cursor still apply. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
 
+// codexGuard is Codex's PreToolUse hook (docs/codex-cli-setup.md,
+// Guard): the shell, which unified exec shares as Bash, and apply_patch,
+// whose aliases Edit and Write name the same calls. It only denies
+// (internal/guard's codex.go). The command is the plain one: Codex runs
+// a hook with the user's $SHELL -lc, or cmd /C on Windows, not sh, so a
+// POSIX fallback such as guardFallback would not parse under fish or
+// cmd. onFailure "block" makes the hook fail closed instead
+// (codex-rs/hooks, read at rust-v0.175.0): an aries that is missing,
+// crashes, exits other than 0 or 2, prints broken JSON or outlasts the
+// timeout refuses the call; one that predates guard --hook=codex exits 2
+// with its usage on stderr, which Codex reads as a denial with that
+// reason. A Codex older than onFailure ignores the key, and runs the
+// call when the hook fails. The timeout is the design's five seconds
+// (§11). It is a project's, as Claude Code's is, and is not on
+// Agent.hooks: setup installs it only while CodexGuardHooksEnabled is
+// set (setupHooks).
+var codexGuard = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|apply_patch"}, timeout: 5,
+	onFailure: "block", ownOnFailure: true}
+
+// geminiGuard is Gemini CLI's BeforeTool hook: the shell tool and the
+// two file tools, matched by a regular expression on the tool name, so
+// MCP tools (mcp_aries_*) never reach it. Its timeout is the design's
+// five seconds, in Gemini's milliseconds (§11). Gemini reads exit 2 as a
+// denial and any other failure as a warning that runs the call, so the
+// command keeps aries's output only when it exits 0 with nothing or one
+// JSON object, and otherwise runs geminiGuardFallback, which exits 0.
+// It is not on Agent.hooks (setupHooks).
+var geminiGuard = hookStyle{event: "BeforeTool", verb: "guard", matchers: []string{"run_shell_command|write_file|replace"},
+	timeout: 5000, capture: true, fallback: geminiGuardFallback}
+
+// geminiGuardFallback is guardFallback in Gemini CLI's shape.
+// GEMINI_PROJECT_DIR is the project's directory; CLAUDE_PROJECT_DIR is
+// the alias Gemini also sets. A repository that uses the guard is
+// denied; one that does not gets a line and no decision, so Gemini's own
+// approval decides. The text holds no single quote, so each echo stays
+// one word.
+const geminiGuardFallback = `{ u=; for d in "${GEMINI_PROJECT_DIR:-.}" "${CLAUDE_PROJECT_DIR:-.}" "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
+	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
+	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
+	`if [ -n "$u" ]; then echo '{"decision":"deny","reason":"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=gemini, and this repository uses the guard, so nothing runs. ` +
+	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup gemini --write",` +
+	`"systemMessage":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup gemini --write"}'; ` +
+	`else echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=gemini; the approval of Gemini CLI still applies. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
+
 // guardFallback is what the hook runs when aries does not: in a
 // repository that uses the guard, a denial with the fix and a line for
 // the person; in one that does not, the line alone, which decides
@@ -106,8 +159,10 @@ const guardHarness = "claude-code"
 
 // GuardProbe is the argv setup runs to see that command can be this
 // agent's guard hook. ok is false when the agent has none. Claude Code's
-// is `guard --hook`. Cursor's is `guard --hook=cursor`, and only while
-// the guard hooks are installed (CursorGuardHooksEnabled).
+// is `guard --hook`. Cursor's is `guard --hook=cursor`, Gemini CLI's
+// `guard --hook=gemini` and Codex's `guard --hook=codex`, each only
+// while its guard hooks are installed (CursorGuardHooksEnabled,
+// GeminiGuardHooksEnabled, CodexGuardHooksEnabled).
 func (a Agent) GuardProbe() (args []string, ok bool) {
 	if a.Guard != "" {
 		return []string{"guard", "--hook"}, true

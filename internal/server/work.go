@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ariesworx/aries/internal/logs"
@@ -48,13 +49,19 @@ func start(ctx context.Context, pr *served, a store.Actor, in proto.StartArgs) (
 	if perr != nil {
 		return nil, perr
 	}
+	actor := a
+	if clientProto(ctx) >= courtesyProto {
+		// A copy: the connection's actor is reused for the next request.
+		actor.EnforceTake = true
+		actor.TakeReason = strings.TrimSpace(in.Reason)
+	}
 	var is store.Issue
 	var claim store.Claim
 	var err error
 	if in.Force {
-		is, claim, err = pr.store.ForceStartIssue(ctx, a, store.IssueID(in.ID), d, in.Take)
+		is, claim, err = pr.store.ForceStartIssue(ctx, actor, store.IssueID(in.ID), d, in.Take)
 	} else {
-		is, claim, err = pr.store.StartIssue(ctx, a, store.IssueID(in.ID), d, in.Take)
+		is, claim, err = pr.store.StartIssue(ctx, actor, store.IssueID(in.ID), d, in.Take)
 	}
 	if blocked, ok := errors.AsType[*store.BlockedError](err); ok {
 		return nil, blockedErr(blocked, clientProto(ctx))

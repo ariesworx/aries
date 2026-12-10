@@ -25,7 +25,11 @@ const MaxDiscovered = 20
 // holds extends the lease and changes nothing else. StartIssue refuses:
 //   - an issue another session of the actor's principal holds under a
 //     live claim, with a [*HeldError] whose Own is set, unless take is
-//     set, which takes the claim over under a new epoch;
+//     set, which takes the claim over under a new epoch. When the
+//     holder was seen within the lease and its harness differs, and
+//     actor.EnforceTake is set, an empty actor.TakeReason refuses with
+//     a [*CourtesyError]; a reason allows the take and the session that
+//     lost the claim is refused its next change ([*LostClaimError]);
 //   - an issue another principal holds, with a [*HeldError];
 //   - by id, an issue not in progress that an open blocker or a
 //     deferral holds back, its own or an ancestor's, with a
@@ -174,6 +178,11 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 			own := c.Holder.Principal == w.actor.Principal
 			if !own || !take {
 				return &HeldError{ID: target, By: c.Holder.Principal, Own: own, Session: c.Holder.Session}
+			}
+		}
+		if !c.Holder.same(w.actor) {
+			if err := w.prepareTake(ctx, c, take); err != nil {
+				return err
 			}
 		}
 		if claim, err = takeClaim(ctx, w, c, lease); err != nil {

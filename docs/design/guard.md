@@ -511,7 +511,8 @@ adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
 Cursor's hooks were read on 10 December 2026 and the adapter is built
-(§14). VS Code's agent hooks and Junie were not; `aries setup` keeps
+(§14). Codex's guard is built, deny only, and not installed until the
+image's pin moves (§14, As built (Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
 writing only their SessionStart hooks, and says the guard is not
 installed for them.
 
@@ -1450,6 +1451,66 @@ Cursor's hooks:
   `CursorGuardHooksEnabled` and the writer to the guard hooks.
   `TestCursorGuardSnapshot` holds the snapshot to origin's file.
 
+**As built (Gemini CLI, 10 December 2026; ar-ye5ybwis).** `aries guard
+--hook=gemini` reads Gemini CLI's `BeforeTool` payloads (hooks
+reference, updated 9 December 2026; Gemini CLI 0.73.0) and answers in
+Gemini's shape. The same policy decides. Where this departs from §9:
+
+- **Tools.** `run_shell_command` is Bash (`command`), judged from its
+  `dir_path`, the directory Gemini runs it in. `write_file` is Write
+  and `replace` is Edit (`file_path`). A relative `dir_path` or
+  `file_path` is joined to the project's directory
+  (`GEMINI_PROJECT_DIR`, as Gemini's `path.resolve(targetDir, …)`), or
+  to `cwd` when the hook has none; without `dir_path` the command is
+  judged from `cwd`, so `rm ../.mcp.json` with `dir_path: internal`
+  is the top's `.mcp.json`. Any other tool, the MCP tools `mcp_aries_*` included, and
+  any event but `BeforeTool`, is no decision. The writer's matcher,
+  `run_shell_command|write_file|replace`, keeps the others from
+  running the hook at all.
+- **Deny only.** A denial is `{"decision":"deny","reason":…}` with the
+  rule and the fix. An allow prints nothing, so Gemini's approval mode
+  decides the call. Gemini has no ask a hook can return, so a Desktop
+  session's ask for a command the guard cannot read (rule
+  `unreadable`) is a denial, with the same fix and the refusal's last
+  line: under `--approval-mode=yolo` it would run unasked. Any other ask
+  prints nothing. A line for the
+  person, when the policy was not applied, is `systemMessage`. Without
+  a snapshot, or with input that cannot be read, the answers are
+  Claude Code's: a repository that uses the guard denies a shell
+  command with `aries setup gemini --write` in the fix, and a headless
+  run (`ARIES_GUARD_POLICY`) denies every call.
+- **A guardrail.** Gemini runs the call on any exit but 0 and 2, and on
+  a timeout. The hook command keeps aries's output only when it exits 0
+  with nothing or one JSON object; otherwise the fallback denies in a
+  repository with `.aries/guard.yaml` or `.aries.yaml`
+  (`GEMINI_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, the repository's top or
+  its main worktree's) and prints a `systemMessage` elsewhere. It always
+  exits 0, so exit 2 is never a denial without a fix. A timeout (5000
+  ms) runs the call. Gemini CLI 0.73.0 spawns the command as `bash -c`
+  on Linux and macOS, never `$SHELL` (`hookRunner.ts`,
+  `getShellConfiguration`), so the POSIX wrapper parses there, and
+  `TestGeminiGuardHookFailsClosed` runs it under bash. On Windows it
+  spawns PowerShell: the wrapper fails to parse and exits 1, a warning,
+  and the call runs. The guard does not decide on Windows. The literal
+  `$GEMINI_PROJECT_DIR` and `$CLAUDE_PROJECT_DIR` that Gemini
+  substitutes in the command text do not match the wrapper's
+  `${…:-.}` forms, which read the environment.
+- **The snapshot.** `prime --hook=gemini` takes it at SessionStart.
+  Whether SessionStart fires under `gemini -p` is not documented, so
+  `guard --hook=gemini` takes it, once, from `origin`, when the session
+  has none, as Cursor's does.
+- **Not installed.** `aries setup gemini` writes SessionStart only while
+  `GeminiGuardHooksEnabled` is false, for Cursor's reason: v0.10.0
+  rejects `--hook=gemini` with exit 2, which the fallback turns into a
+  denial of every call in a repository with `.aries.yaml`. It is set
+  with the pin bump; `--write` then probes `guard --hook=gemini`.
+- **Tests.** `TestHookGemini`, `TestHookGeminiFails`,
+  `TestHookGeminiDirPath` and `TestHookGeminiDeniesUnreadable` hold the
+  payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
+  command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
+  setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and
+  `TestGeminiGuardSnapshot` hold the command and the snapshot.
+
 **As built (the session key, 10 December 2026; ar-tvzb6ek4).**
 `ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold the key a cloud
 session signs in with. A command that printed either, or that read
@@ -1630,3 +1691,63 @@ reason; `TestDecideXargsReaderUndecided` and
 with a reader are not allowed; `TestDecideProcRecursiveReason` the
 reason of a recursive read of `/proc`; and `TestDecideManyBracesFast`
 that a word of many braces is refused without being expanded.
+
+**As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
+--hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
+writer renders it in a project's `.codex/hooks.json` beside SessionStart
+([Codex CLI](../codex-cli-setup.md#guard)). `aries setup codex` writes
+SessionStart only while `CodexGuardHooksEnabled` is false. The hooks page
+could not be reached from the session that built it; what is below was
+read in Codex's source at `rust-v0.175.0` (`codex-rs/hooks`,
+`codex-rs/protocol/src/hooks.rs`, `codex-rs/apply-patch`). No Codex
+session has run the hook. Where this departs from §9:
+
+- **Calls.** The matcher is `Bash|apply_patch`. `Bash` is a shell
+  command or unified exec, decided as Claude Code's. `apply_patch`, and
+  `Edit` or `Write` should Codex name it so, carries the patch in
+  `tool_input.command`: each path after `*** Add File:`, `*** Update
+  File:`, `*** Delete File:` and `*** Move to:`, on a line trimmed of
+  Unicode white space as Codex's parser trims it, is made absolute
+  against `cwd` and decided as a `Write`; the first denial is the
+  answer. A `Bash` command naming `apply_patch` or `applypatch` has its
+  patch checked the same way. A patch with no such line decides
+  nothing. Any other tool is no decision. The input's `cwd` is the
+  tool's working directory for a local command; a missing or relative
+  `cwd` is the process's absolute directory, joined with a relative one
+  (Claude Code, Gemini CLI and Cursor take the same fallback). A remote
+  target keeps the host's `cwd`, a known gap.
+- **Answers.** Deny only, as §9 planned. A denial is
+  `hookSpecificOutput` alone. An allow and no decision print nothing.
+  An ask for a command the guard cannot read is a denial, as in a
+  headless run, since Codex ignores ask and its full-auto would run the
+  command unchecked.
+- **Failing closed.** §9 read that Codex has no way to fail closed.
+  0.175.0 has one: a hook's `onFailure: "block"` refuses the call when
+  the hook fails (it cannot start, exits other than 0 or 2, prints JSON
+  it cannot parse, or times out). Setup writes it, with the plain
+  command: Codex runs a hook with the user's `$SHELL -lc` (`cmd /C` on
+  Windows), so Claude Code's POSIX fallback would not parse under fish
+  or cmd. An aries older than `--hook=codex` exits 2 with its usage on
+  stderr, which Codex reads as a denial. A Codex older than `onFailure`
+  ignores it and runs the call. `aries guard --hook=codex` takes the
+  process's directory, the session's, as the project directory for
+  input it cannot read. `--write` probes `guard --hook=codex`.
+- **Not installed on the cloud image.** As Cursor's guard hooks are
+  (above), `aries setup codex` writes SessionStart alone while
+  `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
+  `--hook=codex`, which `onFailure: "block"` turns into a denial of
+  every call. The hook is turned on with the pin bump. Remove takes a
+  guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
+  to the constant, and the writer's tests render the hook with it on.- **Project only.** `--global` writes SessionStart alone, as Claude
+  Code's guard is a project's; `--global --remove` takes a guard there
+  out too.
+- **The snapshot.** `prime --hook=codex` takes it under the hook's
+  `session_id`, the root session, which PreToolUse gives as well. A
+  guard call with no snapshot takes it from `origin`, as Cursor's does,
+  for a session whose SessionStart is not trusted or not matched.
+- **Tests.** `TestHookCodex`, `TestHookCodexFails` and
+  `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
+  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexOmitsGuardHook`
+  and `TestCodexGuardHookFailsClosed`, which runs the rendered command
+  under `sh` against Codex's reading of a hook's result
+  (`internal/agentsetup`).

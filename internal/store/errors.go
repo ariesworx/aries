@@ -141,6 +141,38 @@ func (e *HeldError) Error() string {
 // Unwrap makes errors.Is(err, ErrConflict) hold.
 func (e *HeldError) Unwrap() error { return ErrConflict }
 
+// CourtesyError refuses a take of an issue a live session of the actor's
+// own principal holds under another harness. Harness is the holder's.
+// It wraps ErrConflict. A reason on the request allows the take.
+type CourtesyError struct {
+	ID      IssueID
+	Holder  Actor
+	Harness string
+}
+
+func (e *CourtesyError) Error() string {
+	return fmt.Sprintf("issue %s is held by your live session %s (harness %s)", e.ID, e.Holder.Session, e.Harness)
+}
+
+// Unwrap makes errors.Is(err, ErrConflict) hold.
+func (e *CourtesyError) Unwrap() error { return ErrConflict }
+
+// LostClaimError refuses a change from the session that lost its claim
+// to a live session of another harness. Taker holds it now; Harness is
+// the taker's. It wraps ErrConflict. A comment is not refused.
+type LostClaimError struct {
+	ID      IssueID
+	Taker   Actor
+	Harness string
+}
+
+func (e *LostClaimError) Error() string {
+	return fmt.Sprintf("your claim on %s was taken by %s, harness %s, session %s", e.ID, e.Taker.Principal, e.Harness, e.Taker.Session)
+}
+
+// Unwrap makes errors.Is(err, ErrConflict) hold.
+func (e *LostClaimError) Unwrap() error { return ErrConflict }
+
 // ParentWaitError refuses a blocking edge from an issue to one under it
 // (Child, a child of Parent's or a descendant). A parent already waits on
 // its unclosed children, and is not ready while one is open; the edge

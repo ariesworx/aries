@@ -71,11 +71,24 @@ func TestHookFormats(t *testing.T) {
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear|compact",
+        "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
           {
             "type": "command",
             "command": "aries prime --hook=codex"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aries guard --hook=codex",
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -126,6 +139,11 @@ func TestHookFormats(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.agent, func(t *testing.T) {
 			h := hookOf(t, tc.agent, tc.global)
+			if tc.agent == "codex" {
+				// The writer with its guard on, whatever
+				// CodexGuardHooksEnabled says setup installs.
+				h.hookList = Agents["codex"].codexHooks()
+			}
 			out, res, err := h.Apply(nil, DefaultEntry)
 			if err != nil || res != Added || string(out) != tc.want {
 				t.Fatalf("Apply(new) = %s, %v\n%s\nwant added\n%s", res, err, out, tc.want)

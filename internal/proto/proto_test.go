@@ -207,7 +207,7 @@ func TestReleasedClients(t *testing.T) {
 		})
 	}
 	if Proto != 13 || ProtoMin != 12 || ProtoMax != 13 {
-		t.Errorf("Proto, ProtoMin, ProtoMax = %d, %d, %d; want 13, 12, 13: protocol 13 adds start's force, and ProtoMin moved to v0.10.0's 12. One bump per release raises Proto and ProtoMax and keeps ProtoMin at the last released version: update this test with it", Proto, ProtoMin, ProtoMax)
+		t.Errorf("Proto, ProtoMin, ProtoMax = %d, %d, %d; want 13, 12, 13: protocol 13 adds start's force and reason, and ProtoMin moved to v0.10.0's 12. One bump per release raises Proto and ProtoMax and keeps ProtoMin at the last released version: update this test with it", Proto, ProtoMin, ProtoMax)
 	}
 }
 
@@ -413,6 +413,7 @@ func TestEventChanged(t *testing.T) {
 		{Event{Op: "issue.paths", After: json.RawMessage(`{"source":"commit","added":["a","b"]}`)}, "commit +2"},
 		{Event{Op: "issue.paths", After: json.RawMessage(`{"source":"declared","added":["a"],"removed":["b","c"],"removed_count":30}`)}, "declared +1 -30"},
 		{Event{Op: "claim.take", After: json.RawMessage(`{"epoch":2,"expires_at":"2026-10-07T12:15:00Z"}`)}, "epoch 2"},
+		{Event{Op: "claim.take", After: json.RawMessage(`{"epoch":2,"session":"s-2","harness":"cursor"}`)}, "epoch 2, s-2 (cursor)"},
 		{Event{Op: "claim.expire", Before: json.RawMessage(`{"holder":{"principal":"alice","session":"s1"},"epoch":1}`)}, "epoch 1, alice/s1"},
 		{Event{Op: "claim.release", Before: json.RawMessage(`{"holder":{"principal":"alice","session":"s1"},"epoch":3}`)}, "epoch 3, alice/s1"},
 		{Event{Op: "claim.away", Before: json.RawMessage(`{"holder":{"principal":"alice","session":"s1"},"epoch":2,"expires_at":"2026-10-07T12:15:00Z"}`),

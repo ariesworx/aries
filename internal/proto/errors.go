@@ -85,6 +85,12 @@ const (
 	// FixTakeOver: conflict, another session of the caller's principal
 	// holds the issue.
 	FixTakeOver = "take it over"
+	// FixCourtesy: conflict, a live session of the caller holds the
+	// issue under another harness. The fix names that session.
+	FixCourtesy = "leave that live session"
+	// FixClaimLost: conflict, this session's claim was taken by a live
+	// session of another harness. The fix names the taker.
+	FixClaimLost = "your claim was taken by"
 	// FixLeaveIt: conflict, another principal holds the issue, and nothing
 	// else is ready.
 	FixLeaveIt = "leave it to"
