@@ -579,28 +579,27 @@ func (s hookStyle) remove(content []byte, e Entry, harness string) ([]byte, Resu
 	return out, Removed, err
 }
 
-// present reports whether content holds one of this style's Aries hooks
-// (ourDir), as setup writes them or not, whose -C directory, "" for none,
-// dir accepts.
-func (s hookStyle) present(content []byte, e Entry, harness string, dir func(string) bool) bool {
+// dirs lists the -C directory, "" for none, of each of this style's
+// Aries hooks in content (ourDir), as setup writes them or not.
+func (s hookStyle) dirs(content []byte, e Entry, harness string) []string {
 	d, err := s.open(content)
 	if err != nil {
-		return false
+		return nil
 	}
-	found := false
+	var out []string
 	_ = d.edit(func(_ string, hs []json.RawMessage) ([]json.RawMessage, error) {
 		for _, raw := range hs {
 			h, err := parseObject(raw)
 			if err != nil {
 				continue
 			}
-			if c, ok := s.ourDir(h, e, harness); ok && dir(c) {
-				found = true
+			if c, ok := s.ourDir(h, e, harness); ok {
+				out = append(out, c)
 			}
 		}
 		return hs, nil
 	}) // f never fails; a malformed group just is not ours
-	return found
+	return out
 }
 
 // registered reports whether every matcher's group has a hook running

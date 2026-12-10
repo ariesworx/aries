@@ -888,9 +888,10 @@ acts), and `fixes` absent where there are none. `usable` is true only
 when every step `aries` needs ran, through `clock`, and passed. The
 step names are kept from one release to the next. `--step NAME` runs
 one step, after the steps it needs, and prints it alone: a recheck
-after a fix; `usable` is then false unless NAME is `clock`, since an
-agent's step runs alone and a step before `clock` checks less than
-`aries` needs. `--setup` is for an environment's setup script, which
+after a fix. When a step it needs fails, it prints that step too, with
+its fixes, then NAME as skipped, and exits 1. `usable` is then false
+unless NAME is `clock`, since an agent's step runs alone and a step
+before `clock` checks less than `aries` needs. `--setup` is for an environment's setup script, which
 cannot see the environment's variables: it skips `credential` and
 `access`, saying so, and still checks the agent's environment, and
 `usable` is false. Text that `aries` did not write, such as a path or a

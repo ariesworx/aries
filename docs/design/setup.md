@@ -297,7 +297,17 @@ for these:
 - `--step` with an agent step runs that step alone, with `usable`
   false, and with a step `aries` needs before `clock` `usable` is false
   too; `--setup`'s result line says that `aries` reaches its server,
-  and `usable` is false.
+  and `usable` is false. Since slice 4 (ar-a5ytllsd), when a chain step
+  before NAME fails, `--step` prints that step too, with its fixes,
+  before NAME's `skip (needs STEP)`, and exits 1: printing the skip
+  alone exited 0, and a recheck looked clean.
+- `hook` reads the hooks `setup claude-code --global --dir DIR` writes
+  (slice 4, ar-a5ytllsd): a SessionStart hook running `aries -C DIR
+  prime --hook` is this checkout's when DIR, as written, is the
+  session's directory or its checkout's top (`agentsetup.PrimeDirs`,
+  `PrimesHere`'s rule). One naming another directory is a `warn` that
+  names it, with a person's fix, then restart: `aries setup
+  claude-code --global --dir "CHECKOUT" --write`.
 - `guard` in a checkout with no `origin` remote says so, with a
   person's fix (add the remote, or clone from it), rather than offering
   `git fetch origin`; `gh`'s fixes offer connecting GitHub to the cloud

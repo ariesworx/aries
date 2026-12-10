@@ -210,4 +210,17 @@ func TestPrimesHere(t *testing.T) {
 			t.Errorf("PrimesHere(%s, %s) = %v, want %v", tc.name, tc.dir, got, tc.want)
 		}
 	}
+	for _, tc := range []struct {
+		name    string
+		content []byte
+		want    []string
+	}{
+		{"the project's hooks", project, []string{""}},
+		{"-C, quoted", quoted, []string{"/home/alice/my app"}},
+		{"usage hooks alone", []byte(usageOnly), nil},
+	} {
+		if got := a.PrimeDirs(tc.content, DefaultEntry); !slices.Equal(got, tc.want) {
+			t.Errorf("PrimeDirs(%s) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
