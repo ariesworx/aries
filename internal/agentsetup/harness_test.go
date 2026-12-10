@@ -157,7 +157,7 @@ func TestHookFormats(t *testing.T) {
 				t.Fatalf("Apply(moved) left %d hooks, want %d:\n%s", got, want, up)
 			}
 
-			other := strings.ReplaceAll(tc.want, "aries prime", "bd prime")
+			other := strings.ReplaceAll(tc.want, "aries ", "bd ")
 			if _, res, err := h.Remove([]byte(other), DefaultEntry); err != nil || res != Unchanged {
 				t.Fatalf("Remove(another tool's hook) = %s, %v", res, err)
 			}
@@ -165,7 +165,7 @@ func TestHookFormats(t *testing.T) {
 			if err != nil || res != Added || !strings.Contains(string(both), "bd prime") {
 				t.Fatalf("Apply beside another tool's hook = %s, %v\n%s", res, err, both)
 			}
-			if rm, _, _ := h.Remove(both, DefaultEntry); !strings.Contains(string(rm), "bd prime") || strings.Contains(string(rm), "aries prime") {
+			if rm, _, _ := h.Remove(both, DefaultEntry); !strings.Contains(string(rm), "bd prime") || strings.Contains(string(rm), "aries ") {
 				t.Fatalf("Remove took the other hook, or left its own:\n%s", rm)
 			}
 		})

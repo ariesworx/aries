@@ -20,9 +20,11 @@ import (
 const cloudAries = "cloud-aries.sh"
 
 // TestCursorFilesMatchSetup holds the committed Cursor files to what
-// `aries setup cursor --write` produces, and holds the hook file to
-// sessionStart alone so a later guard can add beforeShellExecution
-// beside it.
+// `aries setup cursor --write` produces. The file carries the guard
+// hooks exactly when CursorGuardHooksEnabled is set. That stays false
+// until the cloud image pins a client that reads guard --hook=cursor:
+// v0.10.0 rejects the flag, and the fallback denies every call in a
+// repository that has .aries.yaml.
 func TestCursorFilesMatchSetup(t *testing.T) {
 	t.Parallel()
 	a := agentsetup.Agents["cursor"]
@@ -42,8 +44,11 @@ func TestCursorFilesMatchSetup(t *testing.T) {
 			t.Errorf("%s: setup --write would change it (%s)\n%s", tg.Path, res, again)
 		}
 		if tg.Kind == agentsetup.KindHook {
-			if bytes.Contains(b, []byte("beforeShellExecution")) || bytes.Contains(b, []byte("guard")) {
-				t.Errorf("%s registers a guard hook; that adapter is separate:\n%s", tg.Path, b)
+			for _, want := range []string{"beforeShellExecution", "preToolUse", "guard --hook=cursor", `"failClosed": true`, `"matcher": "Write|Delete"`} {
+				has := bytes.Contains(b, []byte(want))
+				if has != agentsetup.CursorGuardHooksEnabled {
+					t.Errorf("%s guard hook %q present=%v; CursorGuardHooksEnabled=%v\n%s", tg.Path, want, has, agentsetup.CursorGuardHooksEnabled, b)
+				}
 			}
 		}
 	}

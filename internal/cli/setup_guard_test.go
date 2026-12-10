@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/exectest"
 )
 
@@ -45,6 +46,10 @@ func TestSetupRefusesGuardItCannotRun(t *testing.T) {
 	old := standIn(t, "aries", `echo 'aries: unknown command "guard"' >&2; echo 'fix: run `+"`aries help`"+` for the commands' >&2; exit 2`)
 	current := standIn(t, "aries", `[ "$1 $2" = "guard --hook" ] || exit 1; exit 0`)
 	missing := filepath.Join(t.TempDir(), "aries")
+	// Cursor's probe is guard --hook=cursor, and only while the guard
+	// hooks are installed. current accepts the bare flag alone, so it is
+	// refused exactly when those hooks are installed.
+	cursorRefused := agentsetup.CursorGuardHooksEnabled
 	tests := []struct {
 		name, command string
 		args          []string
@@ -54,9 +59,11 @@ func TestSetupRefusesGuardItCannotRun(t *testing.T) {
 		{name: "every agent", command: old, args: []string{"--all", "--write"}, refused: true},
 		{name: "not there", command: missing, args: []string{"claude-code", "--write"}, refused: true},
 		{name: "runs the guard", command: current, args: []string{"claude-code", "--write"}},
+		{name: "cursor needs its own flag", command: current, args: []string{"cursor", "--write"}, refused: cursorRefused},
 		{name: "print", command: old, args: []string{"claude-code"}},
 		{name: "remove", command: old, args: []string{"claude-code", "--remove"}},
 		{name: "no guard", command: old, args: []string{"codex", "--write"}},
+		{name: "cursor predates guard", command: old, args: []string{"cursor", "--write"}, refused: cursorRefused},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,7 +77,7 @@ func TestSetupRefusesGuardItCannotRun(t *testing.T) {
 				}
 				return
 			}
-			if code != ExitFailure || !strings.Contains(errb, "cannot run `guard --hook`") ||
+			if code != ExitFailure || !strings.Contains(errb, "cannot run `guard --hook") ||
 				!strings.Contains(errb, "fix: upgrade it (aries upgrade), or name an aries that has guard with --command") {
 				t.Errorf("aries %s = exit %d\n%s%s; want exit 1 saying it cannot run the guard, with the fix", strings.Join(args, " "), code, out, errb)
 			}
