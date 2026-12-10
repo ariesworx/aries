@@ -29,6 +29,8 @@ type fakeConn struct {
 	lost    error
 	closes  int
 	who     string
+	// session is what Session reports. Empty is "s-test".
+	session string
 	// key is the fingerprint of the key that signed in, when a test
 	// gives one.
 	key string
@@ -92,8 +94,13 @@ func (f *fakeConn) Close() error {
 	return nil
 }
 func (f *fakeConn) Principal() string { return f.who }
-func (f *fakeConn) Session() string   { return "s-test" }
-func (f *fakeConn) Project() string   { return "example" }
+func (f *fakeConn) Session() string {
+	if f.session != "" {
+		return f.session
+	}
+	return "s-test"
+}
+func (f *fakeConn) Project() string { return "example" }
 func (f *fakeConn) Notices(string) []string {
 	return []string{"the server runs ariesd v0.1.0; v0.2.0 is out: ask the admin to run `ariesd upgrade`"}
 }

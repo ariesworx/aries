@@ -52,8 +52,9 @@ func TestHostileTitleCannotForgePrime(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := cli.Run(context.Background(), []string{"-C", alice.repo, "prime", "--hook"}, cli.Env{
 		Stdin: strings.NewReader(`{"session_id":"cc-evil"}`), Stdout: &out, Stderr: &errb,
-		Getenv: func(k string) string { return alice.env[k] }, Hostname: func() (string, error) { return "laptop-test", nil },
-		Version: "v0.2.0",
+		Getenv: func(k string) string { return alice.env[k] }, UserHomeDir: func() (string, error) { return alice.home, nil },
+		Hostname: func() (string, error) { return "laptop-test", nil },
+		Version:  "v0.2.0",
 	}); code != 0 || errb.Len() != 0 {
 		t.Fatalf("prime --hook: exit %d %s", code, errb.String())
 	}

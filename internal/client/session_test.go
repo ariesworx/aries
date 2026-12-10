@@ -58,23 +58,13 @@ func TestDefaultSession(t *testing.T) {
 		{"a harness in a CI job", map[string]string{"CI": "true", "CLAUDE_CODE_SESSION_ID": "cc-1"}, "cc-1"},
 		{"named by hand in a CI job", map[string]string{"CI": "true", "ARIES_SESSION": "deploy"}, "deploy"},
 		{"codex's thread", map[string]string{"CODEX_THREAD_ID": "th-1"}, "th-1"},
-		{"aries setup's marker", map[string]string{"ARIES_AGENT": "codex"}, "agent-codex"},
-		{"gemini cli", map[string]string{"GEMINI_CLI": "1"}, "agent-gemini"},
-		{"cursor", map[string]string{"CURSOR_AGENT": "1"}, "agent-cursor"},
-		{"vs code's agent", map[string]string{"AI_AGENT": "github_copilot_vscode_agent", "COPILOT_AGENT": "1"}, "agent-copilot"},
-		{"cline", map[string]string{"CLINE_ACTIVE": "true"}, "agent-cline"},
-		{"roo code", map[string]string{"ROO_ACTIVE": "true"}, "agent-roo"},
-		{"the cross-vendor marker", map[string]string{"AI_AGENT": "Some Agent/2.0"}, "agent-some-agent-2-0"},
-		{"a marker with nothing to name", map[string]string{"AI_AGENT": "!!"}, "agent-unknown"},
-		{"aries setup's marker first", map[string]string{"ARIES_AGENT": "aider", "GEMINI_CLI": "1"}, "agent-aider"},
+		{"cursor's conversation", map[string]string{"CURSOR_CONVERSATION_ID": "bc-1", "CURSOR_AGENT": "1"}, "bc-1"},
 		{"a session id over a marker", map[string]string{"CLAUDE_CODE_SESSION_ID": "cc-1", "AI_AGENT": "claude"}, "cc-1"},
 		{"aries wins over a marker", map[string]string{"ARIES_SESSION": "ar-1", "GEMINI_CLI": "1"}, "ar-1"},
-		{"a marker in a CI job", map[string]string{"CI": "true", "CURSOR_AGENT": "1"}, "agent-cursor"},
 		// Claude Code's IDE extensions set CLAUDECODE in the terminals a
 		// person types in, so it alone says nothing.
 		{"CLAUDECODE alone is a person", map[string]string{"CLAUDECODE": "1"}, proto.CLISession},
 		{"an unknown marker is a person", map[string]string{"WINDSURF_CASCADE_TERMINAL": "1"}, proto.CLISession},
-		{"a harness's cli falls through to its marker", map[string]string{"AGENT_SESSION_ID": "cli", "AI_AGENT": "goose"}, "agent-goose"},
 		{"a harness's ci falls through to cli", map[string]string{"OPENCODE_SESSION_ID": "ci"}, proto.CLISession},
 	}
 	for _, tc := range tests {
@@ -118,7 +108,10 @@ func TestHarnessFromEnv(t *testing.T) {
 		{"none", nil, ""},
 		{"claude code", map[string]string{"CLAUDECODE": "1"}, "claude-code"},
 		{"gemini cli", map[string]string{"GEMINI_CLI": "1"}, "gemini"},
-		{"only the value 1 counts", map[string]string{"CLAUDECODE": "0", "GEMINI_CLI": "yes"}, ""},
+		{"CLAUDECODE must be 1", map[string]string{"CLAUDECODE": "0"}, ""},
+		{"GEMINI_CLI any value names gemini", map[string]string{"GEMINI_CLI": "yes"}, "gemini"},
+		{"cursor", map[string]string{"CURSOR_AGENT": "1"}, "cursor"},
+		{"codex's thread", map[string]string{"CODEX_THREAD_ID": "th-1"}, "codex"},
 		{"claude code over gemini", map[string]string{"GEMINI_CLI": "1", "CLAUDECODE": "1"}, "claude-code"},
 		{"aries wins", map[string]string{"ARIES_HARNESS": "codex", "CLAUDECODE": "1"}, "codex"},
 	}

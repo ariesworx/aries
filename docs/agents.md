@@ -910,39 +910,58 @@ from the agent's environment. `aries mcp` takes:
 | Agent | Session id of `aries mcp` |
 |---|---|
 | Claude Code | `CLAUDE_CODE_SESSION_ID`, which it sets |
-| Codex, Gemini CLI, Cursor, VS Code, Junie, AI Assistant | none set that `aries mcp` sees; it picks one per process (`m-…`) |
+| Codex | `CODEX_THREAD_ID` when the process has it; otherwise `threadId` on a tool call's metadata, when that value is a session id |
+| Cursor, in a cloud agent | the conversation id a shell command recorded under `~/.cache/aries/cloud-session`, which is `CURSOR_CONVERSATION_ID` |
+| Gemini CLI, Cursor IDE, VS Code | the same rule as a shell command, below, when the process has the id or the marker; otherwise one id per run |
+| Junie, AI Assistant | none set that `aries mcp` sees; it picks one per process (`m-…`) |
 | Claude Desktop | none set; each app launch is one `aries mcp` process, so one session (`m-…`) |
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
 
-`aries` run by the agent's shell commands takes another session in
-several of those harnesses, Codex's `CODEX_THREAD_ID` among them; the
-list below says which.
+`aries` run by the agent's shell commands takes the same id when the
+shell has it. The list below says which variable that is.
 
 The session `cli` is a person's own terminal, and the server takes a
 person's acts, `aries start --force` and `aries gate pass`, `waive` and
 `rearm`, only from it. So `aries` run by an agent's shell commands must
 never be `cli`. It takes, in order:
 
-1. `ARIES_SESSION`, if set.
-2. The harness's own session id, where it sets one for its shell
-   commands: Claude Code's `CLAUDE_CODE_SESSION_ID`, Codex's
-   `CODEX_THREAD_ID` (not `CODEX_SESSION_ID`, which a thread's subagents
-   share), GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`, OpenCode's
-   `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`. One whose value
-   is `cli` or `ci` is passed over: only `ARIES_SESSION` names a person's
-   or a CI job's session.
-3. Where the harness sets none but marks its commands, the session
-   `agent-HARNESS`, never `cli`: `ARIES_AGENT` (`agent-` and its
-   value), Gemini CLI's `GEMINI_CLI` (`agent-gemini`), Cursor's
+1. `ARIES_SESSION`, if set and it is a session id: one line of at most
+   255 characters, letters, digits and `.` `_` `:` `-`. It may be `cli`
+   or `ci`. A value that is not a session id is skipped.
+2. The harness's own session id, where it sets one: Claude Code's
+   `CLAUDE_CODE_SESSION_ID`, Codex's `CODEX_THREAD_ID` (not
+   `CODEX_SESSION_ID`, which a thread's subagents share), Cursor's
+   `CURSOR_CONVERSATION_ID`, Gemini's `GEMINI_SESSION_ID` when the
+   process has it, GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`,
+   OpenCode's `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`.
+   One whose value is `cli` or `ci`, or is not a session id, is passed
+   over: only `ARIES_SESSION` names a person's or a CI job's session.
+3. Where the harness sets none but marks its commands, a session for
+   that run, never `cli`. The markers are `ARIES_AGENT` (`agent-` and
+   its value), Gemini CLI's `GEMINI_CLI` (`agent-gemini`), Cursor's
    `CURSOR_AGENT` (`agent-cursor`), VS Code's `COPILOT_AGENT`
    (`agent-copilot`), Cline's `CLINE_ACTIVE` (`agent-cline`), Roo Code's
    `ROO_ACTIVE` (`agent-roo`) and `AI_AGENT`, which several harnesses set
-   to their own name (`agent-` and its value). Any value counts. Every
-   command of that harness on the machine shares the session, so a claim
-   one command takes is the next one's.
+   to their own name (`agent-` and its value). Any value counts. The
+   session is `agent-HARNESS-` and a token of the harness process (its
+   pid and start, past any shell that launched the command). Two runs
+   are two sessions. Commands of one run share it, so a claim one takes
+   is the next one's. When the platform cannot name the process, the
+   session is `agent-HARNESS` and every command of that harness on the
+   machine shares it.
 4. `ci` where `CI=true`, a CI job's.
 5. `cli` otherwise.
+
+A SessionStart hook that was given a session id stores it for that run.
+A later command of the same run uses it, which is how Gemini's shell,
+which has `GEMINI_CLI` and no session id, still takes the id the hook
+saw. Cursor's hook also puts the id in `env` on its `sessionStart`
+output. Whether that env reaches the shell tool is not a documented
+contract, it does not reach subagents, and a cloud agent does not run
+the hook. The run token covers a shell the env did not reach. Two chats
+inside one harness process share the token: the hook's stored id is
+what tells them apart, and only when the hook ran in that same process.
 
 `CLAUDECODE=1` is not a marker: Claude Code's IDE extensions set it in
 the terminals a person types in too. Markers seen in use but not
@@ -972,10 +991,10 @@ whatever session it sends ([Give an agent its own
 identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
-MCP entry; failing that, `claude-code` when `CLAUDECODE=1` and `gemini`
-when `GEMINI_CLI=1`. Cursor's cloud agents set `CURSOR_CONVERSATION_ID`
-on each shell command. `aries` does not read it (ar-hesklhs3); the cloud
-wrapper sets `ARIES_SESSION` from it
+MCP entry. Failing that, it is the harness of the session id above, or
+of the marker, or `claude-code` when `CLAUDECODE=1`. Cursor's cloud
+agents set `CURSOR_CONVERSATION_ID` on each shell command, and `aries`
+reads it
 ([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
 
 The hooks take the session id from their input, unless `ARIES_SESSION`
@@ -1278,21 +1297,31 @@ its traffic goes through a proxy.
 
 ### Session
 
-`CURSOR_AGENT` marks the shell, which would otherwise share one session,
-`agent-cursor`, across every cloud agent on the machine. The wrapper,
-when `ARIES_SESSION` is unset, sets it to `CURSOR_CONVERSATION_ID` (the
-run id, `bc-` and a UUID, one line of at most 255 letters, digits,
-`.`, `_`, `:` and `-`). A value already set is kept. `aries mcp` uses
-the same id when the harness starts it with that variable, because the
-command on `PATH` is the wrapper. The client's own reading of the
-variable is ar-hesklhs3. Grok Build starts the MCP process without
-`CURSOR_CONVERSATION_ID`, so a tool call's session is a generated
-`m-` id. A shell command still gets the `bc-` id
+`CURSOR_AGENT` marks the shell. `aries` takes `CURSOR_CONVERSATION_ID`
+(the run id, `bc-` and a UUID) as the session when it is a session id.
+The wrapper still sets `ARIES_SESSION` from it when that is unset, so a
+client that does not read the variable yet keeps the same session. A
+value already set, including a subagent's, wins for that command.
+
+The MCP server does not receive `CURSOR_CONVERSATION_ID`. The wrapper,
+and a client that sees the variable, records it in
+`~/.cache/aries/cloud-session`, mode 0600, under a directory of mode
+0700. `aries mcp` reads that file on each tool call, and when it names
+a different session from the connection it has, it connects again as
+that session. Each cloud agent has a machine of its own, so the file is
+that agent's conversation and not another user's. It holds a session
+id and nothing else. A person's terminal does not read it. On a machine
+shared with a Cursor IDE, the file would also name the IDE's MCP
+session: do not share a home between the cloud wrapper and the IDE.
+A released client that does not yet read the file still gives MCP a
+generated `m-` id
 ([Cursor and Grok cloud setup](cursor-grok-setup.md#known-limitation)).
 
 `ARIES_HARNESS` is `cursor` from [`.cursor/mcp.json`](../.cursor/mcp.json)
-for the MCP server, and from the wrapper for a shell command when
-`CURSOR_AGENT` is set and the variable is unset.
+for the IDE's MCP server, and from the wrapper for a shell command when
+`CURSOR_AGENT` is set and the variable is unset. The client infers
+`cursor` from the marker or the conversation id when the variable is
+unset.
 
 ### MCP in a cloud agent
 

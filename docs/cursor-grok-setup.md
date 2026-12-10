@@ -173,8 +173,8 @@ Then call `prime` through MCP. Together this takes under a minute.
 
 A log line `AWX_ARIES_KEY_B64 is a PEM, not base64` means the secret is
 the PEM text. Sign-in still works. Switch the secret to the base64
-from step 2. The MCP `prime` session is a generated `m-` id
-([Known limitation](#known-limitation)).
+from step 2. With the current release, the MCP `prime` session is a
+generated `m-` id ([Known limitation](#known-limitation)).
 
 ## 7. Remove a personal key
 
@@ -197,6 +197,10 @@ secret. Nothing in this repository reads it
 
 ## Known limitation
 
-MCP tool calls run under a generated `m-` session rather than the
-conversation's `bc-` id, because the MCP process does not receive
-`CURSOR_CONVERSATION_ID` (ar-hesklhs3).
+The installed release's MCP tool calls run under a generated `m-`
+session rather than the conversation's `bc-` id. The MCP process does
+not receive `CURSOR_CONVERSATION_ID`. The wrapper records that id in
+`~/.cache/aries/cloud-session`, and the client in this repository reads
+it, so a shell command and a tool call share the `bc-` id once that
+client is the installed release. Until then the shell still has the
+`bc-` id, because the wrapper sets `ARIES_SESSION`.

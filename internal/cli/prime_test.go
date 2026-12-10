@@ -150,14 +150,51 @@ func TestPrimeHookFormats(t *testing.T) {
 	}
 }
 
+// Cursor's sessionStart document carries the session as env, which its
+// shell tool may apply. Other harnesses do not have that field.
+func TestCursorHookPublishesSession(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte(testConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	var out, errb bytes.Buffer
+	code := Run(t.Context(), []string{"-C", repo, "prime", "--hook=cursor"}, Env{
+		Stdin: strings.NewReader(`{"conversation_id":"bc-1"}`), Stdout: &out, Stderr: &errb,
+		Getenv: func(string) string { return "" }, UserHomeDir: func() (string, error) { return home, nil },
+		Version: "v0.3.0"})
+	if code != ExitOK || errb.Len() != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	var doc struct {
+		Context *string           `json:"additional_context"`
+		Env     map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Context == nil || doc.Env["ARIES_SESSION"] != "bc-1" {
+		t.Fatalf("hook output %s, %v; want additional_context and env ARIES_SESSION=bc-1", out.String(), err)
+	}
+	runs := filepath.Join(home, ".cache", "aries", "runs")
+	entries, err := os.ReadDir(runs)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("run files %v, %v; want one", entries, err)
+	}
+	body, err := os.ReadFile(filepath.Join(runs, entries[0].Name())) //nolint:gosec // the test's home
+	if err != nil || string(body) != "bc-1\n" {
+		t.Fatalf("run session = %q, %v, want bc-1", body, err)
+	}
+}
+
 // Harnesses name the session field session_id, VS Code sometimes
-// sessionId: either is the session.
+// sessionId: either is the session. Cursor also sends conversation_id.
 func TestReadHookInput(t *testing.T) {
 	t.Parallel()
 	tests := []struct{ in, want string }{
 		{`{"session_id": "a"}`, "a"},
 		{`{"sessionId": "b"}`, "b"},
 		{`{"session_id": "a", "sessionId": "b"}`, "a"},
+		{`{"conversation_id": "bc-1"}`, "bc-1"},
+		{`{"session_id": "a", "conversation_id": "bc-1"}`, "a"},
 		{`{"cwd": "/x"}`, ""},
 		{`not json`, ""},
 	}

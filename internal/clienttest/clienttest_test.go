@@ -185,7 +185,7 @@ func TestIsolate(t *testing.T) {
 	if st, err := os.Stat(data); err != nil || !st.IsDir() || data == "/somebody/else/data" || data == home { //nolint:gosec // the directory Isolate just made
 		t.Errorf("ARIES_DATA_DIR under Isolate = %q (%v), want a directory of the test's own, apart from its home", data, err)
 	}
-	for _, k := range []string{"SSH_AUTH_SOCK", "ARIES_KEY_FILE", "ARIES_KEY", "ARIES_NO_QUEUE"} {
+	for _, k := range []string{"SSH_AUTH_SOCK", "ARIES_KEY_FILE", "ARIES_KEY", "ARIES_NO_QUEUE", "CURSOR_CONVERSATION_ID", "CURSOR_AGENT", "CLAUDE_CODE_SESSION_ID"} {
 		if v, ok := os.LookupEnv(k); ok {
 			t.Errorf("%s = %q under Isolate, want it unset", k, v)
 		}

@@ -896,7 +896,7 @@ changes this table too.
 | **Review** | The workflow's review an issue waits for before it closes | `internal/proto/workflow.go` `Review` |
 | **Route** | The server's sending of an op to its handler. Not dispatch: that word is the dispatcher's | `internal/server/route.go` `Route` |
 | **Scope** | Who a memory reaches: `project`, `team` or `user` | `internal/store/memory.go` `Scope` |
-| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` |
+| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` `internal/client/session_identity.go` `Identity` |
 | **Sign-in** | A grant from an identity provider, bound to a key, with an end | `internal/store/control_signin.go` `Grant` |
 | **Trust rule** | The rule by which a service principal signs in with its platform's token | `internal/store/control_trust.go` `TrustRule` |
 | **Usage record** | The tokens a session spent, with the model and the time | `internal/store/usage.go` `UsageRecord` |

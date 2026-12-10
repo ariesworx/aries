@@ -189,6 +189,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if !strings.Contains(out, "session=bc-01234567-89ab-cdef-0123-456789abcdef\n") {
 			t.Errorf("session not taken from CURSOR_CONVERSATION_ID:\n%s", out)
 		}
+		assertCloudSession(t, home, "bc-01234567-89ab-cdef-0123-456789abcdef")
 		if !strings.Contains(out, "harness=cursor\n") {
 			t.Errorf("harness:\n%s", out)
 		}
@@ -196,7 +197,8 @@ func TestCloudAriesWrapper(t *testing.T) {
 
 	t.Run("keeps a session and a harness already set", func(t *testing.T) {
 		t.Parallel()
-		out, _, status := runWrapper(t, t.TempDir(), fake, map[string]string{
+		home := t.TempDir()
+		out, _, status := runWrapper(t, home, fake, map[string]string{
 			"ARIES_SESSION":          "keep-me",
 			"ARIES_HARNESS":          "gemini",
 			"CURSOR_AGENT":           "1",
@@ -205,15 +207,21 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if status != 0 || !strings.Contains(out, "session=keep-me\n") || !strings.Contains(out, "harness=gemini\n") {
 			t.Fatalf("status %d\n%s", status, out)
 		}
+		// The file is the VM's conversation, not the subagent's session.
+		assertCloudSession(t, home, "bc-01234567-89ab-cdef-0123-456789abcdef")
 	})
 
 	t.Run("refuses a conversation id that is not one token", func(t *testing.T) {
 		t.Parallel()
-		out, _, status := runWrapper(t, t.TempDir(), fake, map[string]string{
+		home := t.TempDir()
+		out, _, status := runWrapper(t, home, fake, map[string]string{
 			"CURSOR_CONVERSATION_ID": "bc-bad id",
 		})
 		if status != 0 || !strings.Contains(out, "session=\n") {
 			t.Fatalf("status %d\n%s", status, out)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".cache", "aries", "cloud-session")); !os.IsNotExist(err) {
+			t.Errorf("invalid conversation id was recorded: %v", err)
 		}
 	})
 
@@ -961,6 +969,29 @@ func cloudLog(t *testing.T, home string) string {
 
 // writeFakeAries is a stand-in binary that prints the identity the
 // wrapper handed it and nothing of a key.
+// assertCloudSession checks the conversation file the wrapper records
+// for the MCP server: one line, mode 0600, in a directory of mode 0700.
+func assertCloudSession(t *testing.T, home, id string) {
+	t.Helper()
+	dir := filepath.Join(home, ".cache", "aries")
+	path := filepath.Join(dir, "cloud-session")
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("cloud session file: %v", err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("cloud session mode = %o, want 0600", fi.Mode().Perm())
+	}
+	df, err := os.Stat(dir)
+	if err != nil || df.Mode().Perm() != 0o700 {
+		t.Errorf("cache directory mode = %v, %v, want 0700", df.Mode(), err)
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // the test's home
+	if err != nil || string(b) != id+"\n" {
+		t.Errorf("cloud session = %q, %v, want %s", b, err, id)
+	}
+}
+
 func writeFakeAries(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "aries")
