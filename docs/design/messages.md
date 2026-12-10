@@ -81,6 +81,30 @@ the sender's own session is refused, and one that names nobody is
 `not_found`. Until slice C, roles and topics are refused with
 `invalid`.
 
+### 3.1 The role `@coordinators`
+
+Approved by the maintainer on 10 December 2026, for slice D:
+
+- **Storage.** A control-store table of its own, `coordinators`
+  (principal, project, who granted it and when, rev), in control
+  migration 0009, beside `members` rather than a third value of
+  `members.role`: a principal stays an admin or a member and may also
+  coordinate. It joins the control store's index as the roles do, and a
+  project's store asks it as it asks `IsAdmin`. A server of one project,
+  which has no control store, takes a `coordinators:` list in ariesd's
+  config, as it takes `admins:`.
+- **Grant and revoke.** `aries admin coordinator grant|revoke NAME`
+  and `aries admin coordinator list`, over the admin ops
+  `coordinator.grant`, `coordinator.revoke` and `coordinator.list`: a
+  project admin's or a server admin's, from the CLI alone, never MCP
+  (rule 12). The grantee must be a member of the project; ending the
+  membership ends the grant in the same write.
+- **Trail.** Control events `coordinator.grant` and `coordinator.revoke`,
+  and the audit stream's `audit.coordinator.grant` and
+  `audit.coordinator.revoke`.
+- **Cap.** `coordinators_per_project`, default 20; a grant past it is
+  refused with `invalid` and a fix.
+
 ## 4. Caps (rule 18)
 
 | Limit | Default | Bounds |
