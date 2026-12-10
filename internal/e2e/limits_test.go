@@ -73,13 +73,28 @@ func TestConnectionCapForAnAgent(t *testing.T) {
 	}
 
 	_ = held.nc.Close()
+	// The list that gets in is the one that is counted. A following
+	// command can still be refused while that connection is closing,
+	// which under a busy machine looks like the cap was never released.
 	deadline := time.Now().Add(30 * time.Second)
-	for r := alice.run("v0.2.0", "list"); r.code != 0; r = alice.run("v0.2.0", "list") {
+	var listed proto.ListResult
+	for {
+		r := alice.run("v0.2.0", "list", "--all", "--json")
+		if r.code == 0 {
+			listed = decode[proto.ListResult](t, r.stdout)
+			break
+		}
 		if time.Now().After(deadline) {
 			t.Fatalf("alice is still refused once her held connection closed: %s", r.stderr)
 		}
 	}
-	if n := alice.titled(title); n != 0 {
+	n := 0
+	for _, is := range listed.Issues {
+		if is.Title == title {
+			n++
+		}
+	}
+	if n != 0 {
 		t.Errorf("%d issues titled %q, want none: a write refused at the limit is not queued", n, title)
 	}
 }

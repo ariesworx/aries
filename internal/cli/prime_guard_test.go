@@ -108,6 +108,84 @@ func TestPrimeHookTakesGuardSnapshot(t *testing.T) {
 	}
 }
 
+// Cursor's sessionStart takes the same snapshot, and a guard call with
+// no snapshot yet takes it from origin, never from the worktree the
+// agent can edit. Cloud agents do not run sessionStart, so that call is
+// what they have.
+func TestCursorGuardSnapshot(t *testing.T) {
+	t.Parallel()
+	pol, err := os.ReadFile(filepath.Join("..", "..", guard.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, data := gitRepo(t), t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte(testConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, repo, "add", ".aries.yaml")
+	writeFile(t, filepath.Join(repo, guard.File), string(pol))
+	gitTest(t, repo, "add", guard.File)
+	gitTest(t, repo, "commit", "-q", "-m", "first")
+	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	writeFile(t, filepath.Join(repo, guard.File), "version: 1\n")
+	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
+
+	t.Run("prime", func(t *testing.T) {
+		in, _ := json.Marshal(map[string]string{"session_id": "conv-prime", "cwd": repo, "hook_event_name": "sessionStart"})
+		var out, errb bytes.Buffer
+		if code := Run(t.Context(), []string{"prime", "--hook=cursor"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb,
+			Getenv: getenv, Version: "v0.3.0"}); code != ExitOK || errb.Len() > 0 {
+			t.Fatalf("exit %d, stderr %q, stdout %q", code, errb.String(), out.String())
+		}
+		path, _ := guard.SnapshotPath(data, "conv-prime")
+		b, err := os.ReadFile(path) //nolint:gosec // the test's own data directory
+		if err != nil {
+			t.Fatalf("no snapshot: %v", err)
+		}
+		if want := guard.Snapshot(guard.Desktop, pol, true); !bytes.Equal(b, want) {
+			t.Fatalf("snapshot =\n%s\nwant origin's policy", b)
+		}
+	})
+
+	t.Run("guard without sessionStart", func(t *testing.T) {
+		in, _ := json.Marshal(map[string]any{"conversation_id": "conv-lazy", "cwd": repo, "hook_event_name": "beforeShellExecution", "command": "go test ./..."})
+		var out, errb bytes.Buffer
+		code := Run(t.Context(), []string{"guard", "--hook=cursor"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb, Getenv: getenv})
+		if code != ExitOK || errb.Len() > 0 || !strings.Contains(out.String(), `"permission":"allow"`) {
+			t.Fatalf("go test: exit %d %q stderr %q; want allow from origin's policy", code, out.String(), errb.String())
+		}
+		path, _ := guard.SnapshotPath(data, "conv-lazy")
+		b, err := os.ReadFile(path) //nolint:gosec // the test's own data directory
+		if err != nil {
+			t.Fatalf("no snapshot: %v", err)
+		}
+		if want := guard.Snapshot(guard.Desktop, pol, true); !bytes.Equal(b, want) {
+			t.Fatalf("snapshot read the worktree:\n%s", b)
+		}
+		in, _ = json.Marshal(map[string]any{"conversation_id": "conv-lazy", "cwd": repo, "hook_event_name": "beforeShellExecution", "command": "gh pr merge 1"})
+		out.Reset()
+		code = Run(t.Context(), []string{"guard", "--hook=cursor"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb, Getenv: getenv})
+		if code != ExitOK || !strings.Contains(out.String(), `"permission":"deny"`) {
+			t.Errorf("merge after the snapshot: %d %q", code, out.String())
+		}
+	})
+
+	// cwd may be absent; the workspace root is the same directory.
+	t.Run("workspace root", func(t *testing.T) {
+		in, _ := json.Marshal(map[string]any{"conversation_id": "conv-root", "workspace_roots": []string{repo},
+			"hook_event_name": "beforeShellExecution", "command": "gh pr merge 1"})
+		var out, errb bytes.Buffer
+		code := Run(t.Context(), []string{"guard", "--hook=cursor"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb, Getenv: getenv})
+		if code != ExitOK || errb.Len() > 0 || !strings.Contains(out.String(), `"permission":"deny"`) {
+			t.Fatalf("merge from workspace_roots: exit %d %q stderr %q", code, out.String(), errb.String())
+		}
+		path, _ := guard.SnapshotPath(data, "conv-root")
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("no snapshot from workspace_roots: %v", err)
+		}
+	})
+}
+
 // hookContext is the additionalContext of a SessionStart hook's output.
 func hookContext(t *testing.T, out string) string {
 	t.Helper()
