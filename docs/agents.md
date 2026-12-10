@@ -1165,6 +1165,9 @@ change to this section.
 
 ## Agents in Cursor and Grok cloud sessions
 
+Follow [Cursor and Grok cloud setup](cursor-grok-setup.md) to set an
+environment up. This section is what that setup does.
+
 A Grok Build cloud agent (Cursor's cloud agents) runs in a VM of its
 own. It signs in as an agent principal with a key of its own, the way a
 Claude Code cloud session does. Both harnesses read that key from
@@ -1282,7 +1285,10 @@ run id, `bc-` and a UUID, one line of at most 255 letters, digits,
 `.`, `_`, `:` and `-`). A value already set is kept. `aries mcp` uses
 the same id when the harness starts it with that variable, because the
 command on `PATH` is the wrapper. The client's own reading of the
-variable is ar-hesklhs3.
+variable is ar-hesklhs3. Grok Build starts the MCP process without
+`CURSOR_CONVERSATION_ID`, so a tool call's session is a generated
+`m-` id. A shell command still gets the `bc-` id
+([Cursor and Grok cloud setup](cursor-grok-setup.md#known-limitation)).
 
 `ARIES_HARNESS` is `cursor` from [`.cursor/mcp.json`](../.cursor/mcp.json)
 for the MCP server, and from the wrapper for a shell command when
