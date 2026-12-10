@@ -235,35 +235,26 @@ hook still returns `ARIES_SESSION` there. The cloud wrapper also sets
 `ARIES_SESSION` from `CURSOR_CONVERSATION_ID` when it is unset. The
 MCP server on a cloud VM does not see the variable. A shell records it
 in `~/.cache/aries/cloud-session`, and `aries mcp` reads that file.
-Cloud agents do not run `sessionStart` while a cloud agent can still
-start read-only.
+A cloud agent skips `sessionStart`
+([step 4](#4-add-the-mcp-server)).
 
 `ARIES_SESSION`, when set, wins, including a subagent's value on one
 command.
 
 ## Guard
 
-Not installed. [`.cursor/hooks.json`](../.cursor/hooks.json) registers
-`sessionStart` only (`aries prime --hook=cursor`).
-
-The hooks that can enforce a policy, from the hooks page:
-
-| Hook | Sees | Decision | Failure |
-|---|---|---|---|
-| `beforeShellExecution` | the full command, `cwd`, `sandbox` | `permission` `allow`, `deny` or `ask` | invalid JSON blocks. A crash, timeout or exit other than 0 or 2 allows the call unless `failClosed` is true |
-| `preToolUse` | `tool_name` (`Shell`, `Write`, `Read`, …), `tool_input` | `permission` `allow` or `deny`. `ask` is accepted and not enforced. `updated_input` rewrites the call | same failure rule |
-| `beforeMCPExecution` | `tool_name`, `tool_input`, `mcp_server_name` | `allow`, `deny` or `ask` | same. The page recommends `failClosed` here. Treat a missing `mcp_server_name` as a deny |
-
-`beforeMCPExecution` does not run during a cloud agent's read-only
-start. On a self-hosted worker it runs for MCP servers that worker
-starts. `sessionStart` cannot block the session.
-
-The adapter returns deny only, on `beforeShellExecution` with
-`failClosed: true`, plus `preToolUse` for writes, using the same policy
-file and the same fixes as Claude Code's guard. Cursor's own approval
-stays Cursor's. That adapter is separate work (ar-eqpqnj4w). An
-`aries` MCP tool is recognized by `mcp_server_name` `aries` and left
-alone.
+The adapter is built and left off. [`.cursor/hooks.json`](../.cursor/hooks.json)
+registers `sessionStart` only (`aries prime --hook=cursor`). `aries
+guard --hook=cursor` checks a shell command from `beforeShellExecution`,
+and Write and Delete from `preToolUse`, with the same policy as Claude
+Code. A denial is `permission: "deny"` with the reason and the fix. A
+call the policy does not decide is `{"continue":true}` with no
+`permission`. Setup writes those two hooks only while
+`CursorGuardHooksEnabled` is true. The constant is false until the
+change in [step 4](#4-add-the-mcp-server) pins a client release that
+accepts `--hook=cursor` and sets the constant. What the adapter does,
+and why it stays out of the file until then, is in
+[Prime, and the guard](agents.md#prime-and-the-guard).
 
 ## Troubleshooting
 
