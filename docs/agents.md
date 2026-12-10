@@ -1184,6 +1184,9 @@ change to this section.
 
 ## Agents in Cursor and Grok cloud sessions
 
+Follow [Cursor and Grok cloud setup](cursor-grok-setup.md) to set an
+environment up. This section is what that setup does.
+
 A Grok Build cloud agent (Cursor's cloud agents) runs in a VM of its
 own. It signs in as an agent principal with a key of its own, the way a
 Claude Code cloud session does. Both harnesses read that key from
@@ -1310,6 +1313,9 @@ that agent's conversation and not another user's. It holds a session
 id and nothing else. A person's terminal does not read it. On a machine
 shared with a Cursor IDE, the file would also name the IDE's MCP
 session: do not share a home between the cloud wrapper and the IDE.
+A released client that does not yet read the file still gives MCP a
+generated `m-` id
+([Cursor and Grok cloud setup](cursor-grok-setup.md#known-limitation)).
 
 `ARIES_HARNESS` is `cursor` from [`.cursor/mcp.json`](../.cursor/mcp.json)
 for the IDE's MCP server, and from the wrapper for a shell command when
