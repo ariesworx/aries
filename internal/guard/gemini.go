@@ -31,14 +31,19 @@ type geminiInput struct {
 // dir_path when it has one; write_file is Write and replace is Edit.
 // Gemini resolves a relative dir_path or file_path against the project's
 // directory (shell.ts, path.resolve(targetDir, …)), so they are joined to
-// project, or to the payload's cwd when the hook was given none. Any
+// project, or to the payload's cwd when the hook was given none. workDir
+// turns a missing or relative cwd into the process's absolute directory
+// first, the same fallback decide uses. Any
 // other tool, an MCP tool (mcp_aries_*) included, and any event but
 // BeforeTool, is a call with no tool, which is no decision. A payload
 // that is not JSON is an error, which fails as Claude Code's does.
-func geminiCall(b []byte, project string) (hookInput, error) {
+func geminiCall(b []byte, project string, workDir func(string) string) (hookInput, error) {
 	var in geminiInput
 	if err := json.Unmarshal(b, &in); err != nil {
 		return hookInput{}, errors.New("the hook's input is not Gemini CLI's BeforeTool JSON")
+	}
+	if workDir != nil {
+		in.Cwd = workDir(in.Cwd)
 	}
 	h := hookInput{SessionID: in.SessionID, Cwd: in.Cwd}
 	if in.HookEventName != "" && in.HookEventName != "BeforeTool" {

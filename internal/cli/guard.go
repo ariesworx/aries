@@ -21,7 +21,7 @@ const guardUsage = "guard --hook[=AGENT] | --check [--policy FILE] [--headless] 
 
 // guardHooks are the harnesses `aries guard --hook=` runs as. Bare
 // --hook is Claude Code's, as setup writes it.
-var guardHooks = []string{"claude-code", "cursor", "gemini"}
+var guardHooks = []string{"claude-code", "codex", "cursor", "gemini"}
 
 // cmdGuard is aries guard (docs/design/guard.md): a harness's hook over
 // the repository's policy, and the check of the policy and of commands
@@ -55,10 +55,12 @@ func cmdGuard(ctx context.Context, r *runner, args []string) error {
 
 // guardHook decides the call on standard input. It always exits 0: what
 // it cannot do, it says in its output (guard.Hook.Run). harness is
-// claude-code, cursor or gemini. Cursor's cloud agents do not run
-// sessionStart, which is where a Desktop snapshot is taken, and whether
-// Gemini CLI runs SessionStart under -p is not documented, so a call of
-// either with no snapshot yet takes one before it decides.
+// claude-code, codex, cursor or gemini. Cursor's cloud agents do not
+// run sessionStart, which is where a Desktop snapshot is taken, whether
+// Gemini CLI runs SessionStart under -p is not documented, and a Codex
+// session may not have run SessionStart either (a hook not yet trusted
+// in /hooks), so a call of any of them with no snapshot yet takes one
+// before it decides.
 func (r *runner) guardHook(ctx context.Context, harness string) {
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
@@ -78,7 +80,7 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 	if readErr != nil {
 		src = errReader{readErr}
 	}
-	if (harness == "cursor" || harness == "gemini") && readErr == nil {
+	if (harness == "cursor" || harness == "gemini" || harness == "codex") && readErr == nil {
 		r.ensureSnapshot(ctx, data, b)
 	}
 	project := func(dir string) bool {
@@ -88,7 +90,9 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 	// -C, as setup --global --dir writes it, names the session's project.
 	// src replays the payload already read for the snapshot.
 	projectDir := ""
-	if r.dir != "." {
+	// Codex names no project directory for a hook; it runs the hook in
+	// the session's, so that is the one input it cannot read is judged by.
+	if r.dir != "." || harness == "codex" {
 		projectDir, _ = filepath.Abs(r.dir) // without a working directory, the harness's project directory
 	}
 	h := guard.Hook{Stdin: src, Getenv: r.env.Getenv, DataDir: data, Project: project, ProjectDir: projectDir}
@@ -106,13 +110,15 @@ type errReader struct{ err error }
 
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
-// ensureSnapshot takes the Desktop snapshot when a Cursor or Gemini CLI
-// session has none yet. prime --hook=AGENT takes it at the session's
-// start; a Cursor cloud agent does not run that hook, Gemini CLI under -p
-// may not, and the guard would otherwise deny every shell command in a
-// repository that uses it. Both payloads name the session and the
-// directory; Cursor's may name them conversation_id and workspace_roots. A snapshot already there is left
-// as prime wrote it. A headless run names its own with ARIES_GUARD_POLICY.
+// ensureSnapshot takes the Desktop snapshot when a Cursor, Gemini CLI or
+// Codex session has none yet. prime --hook=AGENT takes it at the
+// session's start; a Cursor cloud agent does not run that hook, Gemini
+// CLI under -p may not, nor a Codex session whose SessionStart is not
+// trusted, and the guard would otherwise deny every shell command in a
+// repository that uses it. The payloads name the session and the
+// directory; Cursor's may name them conversation_id and workspace_roots.
+// A snapshot already there is left as prime wrote it. A headless run
+// names its own with ARIES_GUARD_POLICY.
 func (r *runner) ensureSnapshot(ctx context.Context, data string, raw []byte) {
 	if data == "" || r.env.Getenv(guard.EnvPolicy) != "" {
 		return

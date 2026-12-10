@@ -129,11 +129,12 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	// line outside the note's 80 tokens (docs/design/setup.md §4, As
 	// built): the session must hear of it whether or not aries connected.
 	note := ""
-	// Cursor's sessionStart and Gemini CLI's SessionStart take the same
-	// snapshot. A Cursor cloud agent does not run this hook, and Gemini
-	// CLI under -p may not; guard --hook=AGENT takes the snapshot then,
-	// once, when the session has none.
-	if agent.Name == "claude-code" || agent.Name == "cursor" || agent.Name == "gemini" {
+	// Cursor's sessionStart, and Gemini CLI's and Codex's SessionStart,
+	// take the same snapshot. A Cursor cloud agent does not run this hook,
+	// Gemini CLI under -p may not, nor a Codex session whose hook is not
+	// trusted; guard --hook=AGENT takes the snapshot then, once, when the
+	// session has none.
+	if agent.Name == "claude-code" || agent.Name == "cursor" || agent.Name == "gemini" || agent.Name == "codex" {
 		note = r.guardSnapshot(ctx, in)
 	}
 	text, err := r.primeText(ctx)

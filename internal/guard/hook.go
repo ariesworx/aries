@@ -19,8 +19,9 @@ const maxInput = 1 << 20
 // decision as JSON from Run. Harness selects that JSON. Empty and
 // "claude-code" are Claude Code's PreToolUse decision. "cursor" is
 // Cursor's permission decision for beforeShellExecution, preToolUse and
-// beforeReadFile. "gemini" is Gemini CLI's BeforeTool decision, deny
-// only (docs/design/guard.md §9).
+// beforeReadFile (docs/design/guard.md §9). "codex" is Codex's
+// PreToolUse, which only denies (codex.go). "gemini" is Gemini CLI's
+// BeforeTool decision, deny only.
 type Hook struct {
 	Stdin  io.Reader
 	Getenv func(string) string
@@ -40,8 +41,12 @@ type Hook struct {
 	// repository is that repository's.
 	ProjectDir string
 	Now        func() time.Time
+	// Getwd is the process's working directory, os.Getwd when nil. A hook
+	// payload whose cwd is missing or relative is decided there
+	// (workDir): the hook process runs in the session's directory.
+	Getwd func() (string, error)
 	// Harness is the hook's output shape: "" and "claude-code" for Claude
-	// Code, "cursor" for Cursor, "gemini" for Gemini CLI.
+	// Code, "cursor" for Cursor, "codex" for Codex, "gemini" for Gemini CLI.
 	Harness string
 }
 
@@ -92,6 +97,9 @@ type specific struct {
 // no-decision is {"continue":true} rather than silence: a permission
 // hook that prints nothing is a failure when the hook entry fails closed.
 func (h Hook) Run() []byte {
+	if h.Harness == "codex" {
+		return h.codexRun()
+	}
 	v, msg := h.decide(h.read())
 	switch {
 	case h.cursor():
@@ -116,10 +124,13 @@ func (h Hook) read() (hookInput, error) {
 	case h.cursor():
 		return cursorCall(b)
 	case h.gemini():
-		return geminiCall(b, h.projectDir())
+		return geminiCall(b, h.projectDir(), h.workDir)
 	}
 	var in hookInput
 	if err = json.Unmarshal(b, &in); err != nil {
+		if h.Harness == "codex" {
+			return hookInput{}, errors.New("the hook's input is not Codex's PreToolUse JSON")
+		}
 		return hookInput{}, errors.New("the hook's input is not Claude Code's PreToolUse JSON")
 	}
 	return in, nil
@@ -141,6 +152,7 @@ func (h Hook) decide(in hookInput, err error) (Verdict, string) {
 		}
 		return Verdict{}, msg
 	}
+	in.Cwd = h.workDir(in.Cwd)
 	top := Top(in.Cwd)
 	if top == "" {
 		return h.outside(in)
@@ -241,6 +253,33 @@ func (h Hook) projectDir() string {
 
 func (h Hook) cursor() bool { return h.Harness == "cursor" }
 
+// workDir is the directory the call runs in. An absolute cwd is that
+// directory. A missing or relative cwd is the process's absolute
+// directory, with a relative cwd joined to it, so a payload that omits
+// cwd is still decided in the checkout the hook process is in. A process
+// directory that cannot be read, or is not absolute, leaves cwd as the
+// payload sent it, and Top then finds no repository.
+func (h Hook) workDir(cwd string) string {
+	if filepath.IsAbs(cwd) {
+		return cwd
+	}
+	wd, err := h.getwd()
+	if err != nil || !filepath.IsAbs(wd) {
+		return cwd
+	}
+	if cwd == "" {
+		return wd
+	}
+	return filepath.Join(wd, cwd)
+}
+
+func (h Hook) getwd() (string, error) {
+	if h.Getwd != nil {
+		return h.Getwd()
+	}
+	return os.Getwd()
+}
+
 func (h Hook) gemini() bool { return h.Harness == "gemini" }
 
 // UsesGuard reports whether the repository whose top is top uses the
@@ -316,7 +355,7 @@ func failClosed(err error) Verdict {
 // command alone (coarse.go).
 func (h Hook) shellClosed(err error) Verdict {
 	setup := "claude-code"
-	if h.cursor() || h.gemini() {
+	if h.Harness != "" {
 		setup = h.Harness
 	}
 	return Verdict{Answer: Deny, Rule: "unavailable",

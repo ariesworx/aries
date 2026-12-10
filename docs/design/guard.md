@@ -511,7 +511,8 @@ adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
 Cursor's hooks were read on 10 December 2026 and the adapter is built
-(§14). VS Code's agent hooks and Junie were not; `aries setup` keeps
+(§14). Codex's guard is built, deny only, and not installed until the
+image's pin moves (§14, As built (Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
 writing only their SessionStart hooks, and says the guard is not
 installed for them.
 
@@ -1582,3 +1583,63 @@ loosen a deny rule.
   cmd`, `export FOO=bar`, and the commands the cloud wrapper runs.
   `TestHookCursorSessionKey` holds the same denies on Cursor's
   payloads.
+
+**As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
+--hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
+writer renders it in a project's `.codex/hooks.json` beside SessionStart
+([Codex CLI](../codex-cli-setup.md#guard)). `aries setup codex` writes
+SessionStart only while `CodexGuardHooksEnabled` is false. The hooks page
+could not be reached from the session that built it; what is below was
+read in Codex's source at `rust-v0.175.0` (`codex-rs/hooks`,
+`codex-rs/protocol/src/hooks.rs`, `codex-rs/apply-patch`). No Codex
+session has run the hook. Where this departs from §9:
+
+- **Calls.** The matcher is `Bash|apply_patch`. `Bash` is a shell
+  command or unified exec, decided as Claude Code's. `apply_patch`, and
+  `Edit` or `Write` should Codex name it so, carries the patch in
+  `tool_input.command`: each path after `*** Add File:`, `*** Update
+  File:`, `*** Delete File:` and `*** Move to:`, on a line trimmed of
+  Unicode white space as Codex's parser trims it, is made absolute
+  against `cwd` and decided as a `Write`; the first denial is the
+  answer. A `Bash` command naming `apply_patch` or `applypatch` has its
+  patch checked the same way. A patch with no such line decides
+  nothing. Any other tool is no decision. The input's `cwd` is the
+  tool's working directory for a local command; a missing or relative
+  `cwd` is the process's absolute directory, joined with a relative one
+  (Claude Code, Gemini CLI and Cursor take the same fallback). A remote
+  target keeps the host's `cwd`, a known gap.
+- **Answers.** Deny only, as §9 planned. A denial is
+  `hookSpecificOutput` alone. An allow and no decision print nothing.
+  An ask for a command the guard cannot read is a denial, as in a
+  headless run, since Codex ignores ask and its full-auto would run the
+  command unchecked.
+- **Failing closed.** §9 read that Codex has no way to fail closed.
+  0.175.0 has one: a hook's `onFailure: "block"` refuses the call when
+  the hook fails (it cannot start, exits other than 0 or 2, prints JSON
+  it cannot parse, or times out). Setup writes it, with the plain
+  command: Codex runs a hook with the user's `$SHELL -lc` (`cmd /C` on
+  Windows), so Claude Code's POSIX fallback would not parse under fish
+  or cmd. An aries older than `--hook=codex` exits 2 with its usage on
+  stderr, which Codex reads as a denial. A Codex older than `onFailure`
+  ignores it and runs the call. `aries guard --hook=codex` takes the
+  process's directory, the session's, as the project directory for
+  input it cannot read. `--write` probes `guard --hook=codex`.
+- **Not installed on the cloud image.** As Cursor's guard hooks are
+  (above), `aries setup codex` writes SessionStart alone while
+  `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
+  `--hook=codex`, which `onFailure: "block"` turns into a denial of
+  every call. The hook is turned on with the pin bump. Remove takes a
+  guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
+  to the constant, and the writer's tests render the hook with it on.- **Project only.** `--global` writes SessionStart alone, as Claude
+  Code's guard is a project's; `--global --remove` takes a guard there
+  out too.
+- **The snapshot.** `prime --hook=codex` takes it under the hook's
+  `session_id`, the root session, which PreToolUse gives as well. A
+  guard call with no snapshot takes it from `origin`, as Cursor's does,
+  for a session whose SessionStart is not trusted or not matched.
+- **Tests.** `TestHookCodex`, `TestHookCodexFails` and
+  `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
+  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexOmitsGuardHook`
+  and `TestCodexGuardHookFailsClosed`, which runs the rendered command
+  under `sh` against Codex's reading of a hook's result
+  (`internal/agentsetup`).

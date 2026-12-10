@@ -526,6 +526,139 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
+// A payload that is valid JSON and names no absolute cwd is decided in
+// the process's directory: a missing cwd is that directory, a relative
+// one is joined to it. An absolute cwd is the call's own, and a process
+// directory that is missing or not absolute leaves the call undecided
+// when it is not in a repository. Claude Code, Codex, Gemini CLI and
+// Cursor share that fallback.
+func TestHookCwdFallsBackToProcessDir(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "s-cwd", Desktop, h.policy, true)
+	outside := t.TempDir()
+	for _, tc := range []struct {
+		name, harness, cwd, wd string
+		wdErr                  bool
+		want                   string
+	}{
+		{name: "claude missing", wd: h.top, want: "deny"},
+		{name: "claude relative", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "codex missing", harness: "codex", wd: h.top, want: "deny"},
+		{name: "codex relative", harness: "codex", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "gemini missing", harness: "gemini", wd: h.top, want: "deny"},
+		{name: "gemini relative", harness: "gemini", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "cursor missing", harness: "cursor", wd: h.top, want: "deny"},
+		{name: "cursor relative", harness: "cursor", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "absolute cwd is the call's", cwd: outside, wd: h.top},
+		{name: "process dir outside a repository", wd: outside},
+		{name: "process dir unavailable", wdErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc := h.runCwd(t, tc.harness, tc.cwd, tc.wd, tc.wdErr)
+			var got string
+			switch tc.harness {
+			case "codex":
+				if doc != nil {
+					got, _ = codexAnswer(t, doc)
+				}
+			case "gemini":
+				got, _, _ = geminiAnswer(t, doc)
+			case "cursor":
+				got, _, _ = cursorAnswer(t, doc)
+			default:
+				if doc != nil {
+					got, _ = decision(doc)
+				}
+			}
+			if got != tc.want {
+				t.Errorf("Hook(%s cwd %q) = %q; want %q (%v)", tc.harness, tc.cwd, got, tc.want, doc)
+			}
+		})
+	}
+}
+
+func (h *hookEnv) runCwd(t *testing.T, harness, cwd, wd string, wdErr bool) map[string]any {
+	t.Helper()
+	cmd := "gh pr merge 1"
+	var in map[string]any
+	switch harness {
+	case "gemini":
+		in = map[string]any{"hook_event_name": "BeforeTool", "session_id": "s-cwd",
+			"tool_name": "run_shell_command", "tool_input": map[string]any{"command": cmd}}
+	case "cursor":
+		in = map[string]any{"hook_event_name": "beforeShellExecution", "conversation_id": "s-cwd", "command": cmd}
+	default:
+		in = map[string]any{"session_id": "s-cwd", "hook_event_name": "PreToolUse",
+			"tool_name": "Bash", "tool_input": map[string]any{"command": cmd}}
+	}
+	if cwd != "" {
+		in["cwd"] = cwd
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
+		Project: func(string) bool { return h.project }, Harness: harness,
+		Getwd: func() (string, error) {
+			if wdErr {
+				return "", os.ErrNotExist
+			}
+			return wd, nil
+		},
+		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+	if out == nil {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("hook output %q is not JSON: %v", out, err)
+	}
+	return doc
+}
+
+// A missing cwd is also what a Codex patch's paths and a Gemini file
+// path are joined to, so a protected file is still denied.
+func TestHookRelativeCwdJoinsFiles(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "s-cwd", Desktop, h.policy, true)
+	patch := strings.Join([]string{"*** Begin Patch", "*** Update File: .mcp.json", "@@", "-a", "+b", "*** End Patch", ""}, "\n")
+	codex := map[string]any{"session_id": "s-cwd", "hook_event_name": "PreToolUse",
+		"tool_name": "apply_patch", "tool_input": map[string]any{"command": patch}}
+	got, _ := codexAnswer(t, h.runCwdPayload(t, "codex", codex))
+	if got != "deny" {
+		t.Errorf("codex patch with no cwd: %q; want deny", got)
+	}
+	gemini := map[string]any{"hook_event_name": "BeforeTool", "session_id": "s-cwd",
+		"tool_name": "write_file", "tool_input": map[string]any{"file_path": ".mcp.json", "content": "x"}}
+	if decision, _, _ := geminiAnswer(t, h.runCwdPayload(t, "gemini", gemini)); decision != "deny" {
+		t.Errorf("gemini write with no cwd: %q; want deny", decision)
+	}
+}
+
+func (h *hookEnv) runCwdPayload(t *testing.T, harness string, in map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
+		Project: func(string) bool { return h.project }, Harness: harness,
+		Getwd: func() (string, error) { return h.top, nil },
+		Now:   func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+	if out == nil {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("hook output %q is not JSON: %v", out, err)
+	}
+	return doc
+}
+
 // runHarness is run with the hook's harness set, so Cursor's payloads
 // come back in Cursor's shape.
 func (h *hookEnv) runHarness(t *testing.T, harness string, in any) map[string]any {
