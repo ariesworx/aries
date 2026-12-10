@@ -1444,3 +1444,45 @@ Cursor's hooks:
   `TestSetupCursorOmitsGuardHooks` holds setup to
   `CursorGuardHooksEnabled` and the writer to the guard hooks.
   `TestCursorGuardSnapshot` holds the snapshot to origin's file.
+
+**As built (Gemini CLI, 10 December 2026; ar-ye5ybwis).** `aries guard
+--hook=gemini` reads Gemini CLI's `BeforeTool` payloads (hooks
+reference, updated 9 December 2026; Gemini CLI 0.73.0) and answers in
+Gemini's shape. The same policy decides. Where this departs from §9:
+
+- **Tools.** `run_shell_command` is Bash (`command`). `write_file` is
+  Write and `replace` is Edit (`file_path`, joined to `cwd` when it is
+  relative). Any other tool, the MCP tools `mcp_aries_*` included, and
+  any event but `BeforeTool`, is no decision. The writer's matcher,
+  `run_shell_command|write_file|replace`, keeps the others from
+  running the hook at all.
+- **Deny only.** A denial is `{"decision":"deny","reason":…}` with the
+  rule and the fix. An allow, and a Desktop session's ask, print
+  nothing, so Gemini's approval mode decides the call. A line for the
+  person, when the policy was not applied, is `systemMessage`. Without
+  a snapshot, or with input that cannot be read, the answers are
+  Claude Code's: a repository that uses the guard denies a shell
+  command with `aries setup gemini --write` in the fix, and a headless
+  run (`ARIES_GUARD_POLICY`) denies every call.
+- **A guardrail.** Gemini runs the call on any exit but 0 and 2, and on
+  a timeout. The hook command keeps aries's output only when it exits 0
+  with nothing or one JSON object; otherwise the fallback denies in a
+  repository with `.aries/guard.yaml` or `.aries.yaml`
+  (`GEMINI_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, the repository's top or
+  its main worktree's) and prints a `systemMessage` elsewhere. It always
+  exits 0, so exit 2 is never a denial without a fix. A timeout (5000
+  ms) runs the call.
+- **The snapshot.** `prime --hook=gemini` takes it at SessionStart.
+  Whether SessionStart fires under `gemini -p` is not documented, so
+  `guard --hook=gemini` takes it, once, from `origin`, when the session
+  has none, as Cursor's does.
+- **Not installed.** `aries setup gemini` writes SessionStart only while
+  `GeminiGuardHooksEnabled` is false, for Cursor's reason: v0.10.0
+  rejects `--hook=gemini` with exit 2, which the fallback turns into a
+  denial of every call in a repository with `.aries.yaml`. It is set
+  with the pin bump; `--write` then probes `guard --hook=gemini`.
+- **Tests.** `TestHookGemini` and `TestHookGeminiFails` hold the
+  payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
+  command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
+  setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and
+  `TestGeminiGuardSnapshot` hold the command and the snapshot.

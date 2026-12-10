@@ -85,20 +85,45 @@ run, a tool call uses it. Until then the session is the run's own id.
 
 ## Guard
 
-Not installed. `aries setup gemini` writes SessionStart only.
+Built, not installed yet. `aries setup gemini` writes SessionStart
+only, until the cloud image pins a release that accepts
+`aries guard --hook=gemini`.
 
-The hook that can enforce a policy is `BeforeTool`. Its matcher is a
-regular expression on the tool name. The tools to match are
-`run_shell_command` (argument `command`), `write_file` and `replace`
-(argument `file_path`). A denial is `{"decision":"deny","reason":"…"}`
-on stdout with exit 0, or exit 2 with the reason on stderr. The reason
-is sent to the agent as a tool error and the turn continues. Any other
-exit is a warning and the call runs. The reference documents no
-fail-closed switch, so this guard would be a guardrail. MCP tools are
-named `mcp_<server>_<tool>`, so a matcher can see an `aries` tool and
-should leave those calls alone. The same policy file and the same
-fixes as Claude Code's guard, deny only. Gemini's own approval stays
-Gemini's.
+`aries guard --hook=gemini` is the same policy file and the same fixes
+as [Claude Code's guard](agents.md#the-guard-claude-code), deny only.
+It reads a `BeforeTool` payload: `run_shell_command` (argument
+`command`) is checked as a shell command, and `write_file` and
+`replace` (argument `file_path`, relative to `cwd` when it is not
+absolute) as file writes. A denial is `{"decision":"deny","reason":"…"}`
+on stdout with exit 0, which Gemini sends the agent as a tool error;
+the reason carries the rule and the fix. What the policy allows or
+would ask about prints nothing, so Gemini's own approval decides it.
+Every other tool, the `aries` MCP tools (`mcp_aries_*`) among them, is
+left alone. The snapshot of the policy is taken by SessionStart
+(`prime --hook=gemini`), or by the first guard call of a session that
+did not run it, from `origin` of the default branch, never from the
+worktree.
+
+The setup writer renders it as one `BeforeTool` group, matcher
+`run_shell_command|write_file|replace`, timeout 5000 ms, beside the
+SessionStart groups. The command keeps aries's output only when it
+exits 0 with nothing or one JSON object. Otherwise, in a repository
+that has `.aries/guard.yaml` or `.aries.yaml` (`GEMINI_PROJECT_DIR`,
+its alias `CLAUDE_PROJECT_DIR`, the repository's top or its main
+worktree's), the fallback denies with a fix; in one with neither it
+prints a `systemMessage` and no decision. The command always exits 0.
+
+Gemini documents no fail-closed switch: any exit but 0 and 2, and a
+timeout, run the call. So this guard is a guardrail, not a boundary.
+
+v0.10.0 reads `--hook` as a boolean and exits 2 on `--hook=gemini`,
+which the fallback would turn into a denial of every shell command and
+file write in a repository that has `.aries.yaml`. The hook is turned
+on in the same change that bumps `version=` in
+`scripts/cloud-agent-install.sh` to a release that accepts the flag,
+by setting `GeminiGuardHooksEnabled` (`internal/agentsetup`). Once it
+is on, `aries setup gemini --write` refuses when the `aries` it would
+write cannot run `guard --hook=gemini`.
 
 ## Troubleshooting
 
