@@ -284,3 +284,47 @@ func TestHookFailureFits(t *testing.T) {
 		t.Errorf("hookFailure(%d bytes) = %q, %d bytes, want at most %d, cut with … and its ending whole", len(long), got, len(got), doctor.MaxNote+1)
 	}
 }
+
+// A Codex hook's session_id is the root session, which a thread's
+// subagents share; CODEX_THREAD_ID, when the hook's process has it, is
+// the thread's own id, the one its shell commands and tool calls use.
+// The hook takes the thread for its connection and its run file.
+func TestCodexHookTakesTheThread(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"thread", map[string]string{"CODEX_THREAD_ID": "th-1"}, "th-1"},
+		{"no thread", nil, "root-1"},
+		{"thread not a session id", map[string]string{"CODEX_THREAD_ID": "a b"}, "root-1"},
+		{"thread is ci", map[string]string{"CODEX_THREAD_ID": "ci"}, "root-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := t.TempDir()
+			if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte(testConfig), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			home := t.TempDir()
+			var out, errb bytes.Buffer
+			code := Run(t.Context(), []string{"-C", repo, "prime", "--hook=codex"}, Env{
+				Stdin: strings.NewReader(`{"session_id":"root-1","hook_event_name":"SessionStart"}`), Stdout: &out, Stderr: &errb,
+				Getenv: func(k string) string { return tc.env[k] }, UserHomeDir: func() (string, error) { return home, nil },
+				Version: "v0.3.0"})
+			if code != ExitOK || errb.Len() != 0 {
+				t.Fatalf("exit %d, stderr %q", code, errb.String())
+			}
+			runs := filepath.Join(home, ".cache", "aries", "runs")
+			entries, err := os.ReadDir(runs)
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("run files %v, %v; want one", entries, err)
+			}
+			body, err := os.ReadFile(filepath.Join(runs, entries[0].Name())) //nolint:gosec // the test's home
+			if err != nil || string(body) != tc.want+"\n" {
+				t.Fatalf("run session = %q, %v, want %s", body, err, tc.want)
+			}
+		})
+	}
+}

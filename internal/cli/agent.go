@@ -110,8 +110,9 @@ type hookInput struct {
 // and when prime fails on a connection made, a one-line note quoting
 // the server.
 //
-// The session id comes from ARIES_SESSION, else the hook input's
-// session id, else the environment, so the connection prime opens
+// The session id comes from ARIES_SESSION, else Codex's
+// CODEX_THREAD_ID, else the hook input's session id, else the
+// environment, so the connection prime opens
 // registers the harness's session in the agents registry (`aries who`).
 func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	r.hook = true
@@ -167,12 +168,30 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 // clientSessionEnv is the variable a hook may publish for the shell.
 const clientSessionEnv = "ARIES_SESSION"
 
+// codexThreadEnv is the Codex thread's own id (docs/codex-cli-setup.md).
+const codexThreadEnv = "CODEX_THREAD_ID"
+
+// usableHookSession reports whether a hook may take id as its session:
+// a session id that is neither cli nor ci.
+func usableHookSession(id string) bool {
+	return client.ValidSessionID(id) && id != client.CLISession && id != proto.CISession
+}
+
 // takeHookSession uses id as this command's session when it is a session
 // id and ARIES_SESSION is unset, and stores it for the run so a later
 // shell command of the same run reads it. cli and ci are not taken:
-// only ARIES_SESSION names those.
+// only ARIES_SESSION names those. A Codex hook's id is the root
+// session, which a thread's subagents share, so CODEX_THREAD_ID, the
+// thread's own id that its shell commands and tool calls use, is taken
+// first when the process has it.
 func (r *runner) takeHookSession(id string) {
-	if r.env.Getenv(clientSessionEnv) != "" || !client.ValidSessionID(id) || id == client.CLISession || id == proto.CISession {
+	if r.env.Getenv(clientSessionEnv) != "" {
+		return
+	}
+	if thread := r.env.Getenv(codexThreadEnv); usableHookSession(thread) {
+		id = thread
+	}
+	if !usableHookSession(id) {
 		return
 	}
 	r.session = id
