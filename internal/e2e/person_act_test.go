@@ -31,7 +31,7 @@ func TestAgentMarkerIsNotAPerson(t *testing.T) {
 	} {
 		alice.env[marker.env] = marker.value
 		r := alice.run("v0.2.0", "start", held, "--force")
-		if r.code != cli.ExitFailure || !strings.Contains(r.stderr, `the session "`+marker.session+`"`) || !strings.Contains(r.stderr, "fix: ") {
+		if r.code != cli.ExitFailure || !strings.Contains(r.stderr, `the session "`+marker.session) || !strings.Contains(r.stderr, "fix: ") {
 			t.Errorf("%s: start --force: exit %d\n%s%s", marker.env, r.code, r.stdout, r.stderr)
 		}
 		r = alice.run("v0.2.0", "gate", "pass", gate, "--json")

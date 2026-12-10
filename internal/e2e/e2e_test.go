@@ -904,6 +904,9 @@ func (w *world) serveSSH(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 type user struct {
 	w    *world
 	repo string
+	// home is this user's home directory, so a hook's run file is not
+	// another user's, or another test's, in this process.
+	home string
 	env  map[string]string
 	// now, if set, is the CLI's clock, in the user's time zone; unset,
 	// the CLI's default.
@@ -990,7 +993,11 @@ func (w *world) newUserIn(principal, hostFpr, proj string) *user {
 	if err := os.Chmod(data, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
 		t.Fatal(err)
 	}
-	return &user{w: w, repo: repo, env: map[string]string{offline.EnvDataDir: data}, pubFile: pubFile, key: signer.PublicKey()}
+	home := t.TempDir()
+	if err := os.Chmod(home, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
+		t.Fatal(err)
+	}
+	return &user{w: w, repo: repo, home: home, env: map[string]string{offline.EnvDataDir: data}, pubFile: pubFile, key: signer.PublicKey()}
 }
 
 // result is one CLI run's exit code and output.
@@ -1032,11 +1039,12 @@ func (u *user) runTo(ctx context.Context, stdout, stderr io.Writer, version stri
 	}
 	return cli.Run(ctx, append([]string{"-C", sub}, args...), cli.Env{
 		Stdin: u.stdinReader(), Stdout: stdout, Stderr: stderr, OpenBrowser: u.browser,
-		Getenv:   getenv,
-		Hostname: func() (string, error) { return "laptop-test", nil },
-		Version:  version,
-		Now:      u.now,
-		Terminal: func() bool { return u.terminal },
+		Getenv:      getenv,
+		UserHomeDir: func() (string, error) { return u.home, nil },
+		Hostname:    func() (string, error) { return "laptop-test", nil },
+		Version:     version,
+		Now:         u.now,
+		Terminal:    func() bool { return u.terminal },
 		// What `aries lock run` gives the command it runs: a PATH to find it
 		// by, and nothing else of the test's environment.
 		Environ: func() []string { return []string{"PATH=" + os.Getenv("PATH")} },

@@ -122,9 +122,6 @@ func TestAgentEnvTargets(t *testing.T) {
 				t.Errorf("%s (global %v): env targets %v, want %d", name, global, env, want)
 			}
 		}
-		if a.ShellSession != "" && a.ShellMarker != "" {
-			t.Errorf("%s: both a shell session id and a marker", name)
-		}
 	}
 	tg := Agents["codex"].Targets(false)
 	snip := tg[len(tg)-1].Snippet(DefaultEntry)

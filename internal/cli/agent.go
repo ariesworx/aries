@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ariesworx/aries/internal/agentsetup"
@@ -88,6 +90,7 @@ func (h *hookFlag) Set(s string) error {
 type hookInput struct {
 	SessionID           string `json:"session_id"`
 	SessionIDCamel      string `json:"sessionId"`
+	ConversationID      string `json:"conversation_id"`
 	Cwd                 string `json:"cwd"`
 	TranscriptPath      string `json:"transcript_path"`
 	AgentTranscriptPath string `json:"agent_transcript_path"`
@@ -106,9 +109,7 @@ type hookInput struct {
 func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	r.hook = true
 	in := readHookInput(r.env.Stdin)
-	if in.SessionID != "" && r.env.Getenv("ARIES_SESSION") == "" {
-		r.session = in.SessionID
-	}
+	r.takeHookSession(in.SessionID)
 	if in.Cwd != "" && r.dir == "." {
 		r.dir = in.Cwd
 	}
@@ -125,7 +126,34 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	if err != nil {
 		text = hookFailure(err)
 	}
-	r.emit(agent.HookOutput(text + note))
+	var hookEnv map[string]string
+	// Cursor's sessionStart output may carry env, which its shell tool
+	// has been seen to receive. It is not a documented contract, it does
+	// not reach subagents, and a cloud agent does not run this hook.
+	// The run file is what a shell reads when the env does not arrive.
+	if agent.Name == "cursor" && r.session != "" && r.env.Getenv("ARIES_SESSION") == "" {
+		hookEnv = map[string]string{clientSessionEnv: r.session}
+	}
+	r.emit(agent.HookOutputEnv(text+note, hookEnv))
+}
+
+// clientSessionEnv is the variable a hook may publish for the shell.
+const clientSessionEnv = "ARIES_SESSION"
+
+// takeHookSession uses id as this command's session when it is a session
+// id and ARIES_SESSION is unset, and stores it for the run so a later
+// shell command of the same run reads it. cli and ci are not taken:
+// only ARIES_SESSION names those.
+func (r *runner) takeHookSession(id string) {
+	if r.env.Getenv(clientSessionEnv) != "" || !client.ValidSessionID(id) || id == client.CLISession || id == proto.CISession {
+		return
+	}
+	r.session = id
+	home, err := r.env.UserHomeDir()
+	if err != nil {
+		return
+	}
+	_ = client.WriteRunSession(home, client.RunToken(), id)
 }
 
 // guardSnapshot takes the Desktop session's snapshot of the guard's
@@ -223,6 +251,9 @@ func readHookInput(stdin io.Reader) hookInput {
 	if in.SessionID == "" {
 		in.SessionID = in.SessionIDCamel
 	}
+	if in.SessionID == "" {
+		in.SessionID = in.ConversationID
+	}
 	return in
 }
 
@@ -240,11 +271,29 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	if len(pos) > 0 {
 		return usagef(usage, "mcp takes no arguments")
 	}
+	home, _ := r.env.UserHomeDir()
+	var fallback string
+	var once sync.Once
+	var cur atomic.Pointer[mcpPick]
+	// choose is the session of one tool call. It is read again on each
+	// call: a cloud shell records the conversation id when it runs, and
+	// this process, which does not see that variable, picks it up then.
+	// A person's terminal has no marker and no recorded id, and stays a
+	// fresh m- id for the process, as a desktop app's server does.
+	choose := func(meta string) string {
+		id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{AllowRecorded: true, Meta: meta})
+		session := id.Session
+		if session == "" || session == client.CLISession {
+			once.Do(func() { fallback = client.NewSessionID() })
+			session = fallback
+		}
+		cur.Store(&mcpPick{session: session, harness: id.Harness})
+		return session
+	}
 	opts := r.clientOptions()
-	if client.SessionFromEnv(r.env.Getenv) == "" {
-		// No harness session id: pick one for this process, so a reconnect
-		// keeps the session's history under one id.
-		opts.Session = client.NewSessionID()
+	opts.Session = choose("")
+	if p := cur.Load(); p != nil && p.harness != "" {
+		opts.Harness = p.harness
 	}
 	// The server pushes inbox items on the connection's reader goroutine;
 	// srv counts them for the next tool result. srv is assigned before
@@ -259,10 +308,34 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	cache := r.away()
 	cache.Session = opts.Session
 	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache,
+		Align: func(meta map[string]any) string { return choose(metaThread(meta)) },
 		Dial: func(ctx context.Context) (mcpserver.Conn, error) {
-			return mcpserver.DialRepo(ctx, r.dir, opts)
+			o := opts
+			if p := cur.Load(); p != nil {
+				o.Session = p.session
+				if p.harness != "" {
+					o.Harness = p.harness
+				}
+			}
+			return mcpserver.DialRepo(ctx, r.dir, o)
 		}})
 	return srv.Serve(ctx, io.NopCloser(r.env.Stdin), nopWriteCloser{r.mcpOut()})
+}
+
+// mcpPick is the session and harness the next dial should use.
+type mcpPick struct {
+	session, harness string
+}
+
+// metaThread is Codex's thread id on a tool call's _meta, when the
+// server sent one. Anything else is ignored: the field is the harness's
+// and is not a session id until it parses as one.
+func metaThread(meta map[string]any) string {
+	if meta == nil {
+		return ""
+	}
+	s, _ := meta["threadId"].(string)
+	return s
 }
 
 // nopWriteCloser gives aries mcp's output the Close the SDK calls when the

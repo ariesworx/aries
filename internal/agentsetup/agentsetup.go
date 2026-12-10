@@ -45,10 +45,12 @@ type Agent struct {
 	SessionEnv string
 	// ShellSession is the variable the harness sets to its session id
 	// for the shell commands its agent runs, which aries reads
-	// (client.SessionEnv); ShellMarker, where it sets none, the marker it
-	// sets for them (client.AgentMarkers). Both "" when it sets neither
-	// that aries reads: aries run there is then the session cli, a
-	// person's, unless ARIES_SESSION or ARIES_AGENT is set.
+	// (client.SessionEnv). ShellMarker, where that variable is absent,
+	// is the marker it sets for them (client.AgentMarkers). A harness
+	// may set both: the id when the shell has one, and a marker for the
+	// commands that do not. Both "" when it sets neither that aries
+	// reads: aries run there is then the session cli, a person's, unless
+	// ARIES_SESSION or ARIES_AGENT is set.
 	ShellSession, ShellMarker string
 	// AgentEnv is the file, relative to the repository root, whose
 	// static environment for the agent's shell commands gets
@@ -115,12 +117,12 @@ var Agents = map[string]Agent{
 	"gemini": {Name: "gemini", Title: "Gemini CLI", Project: ".gemini/settings.json", Global: ".gemini/settings.json",
 		Pointer: "GEMINI.md", GlobalPointer: ".gemini/GEMINI.md",
 		Hook: ".gemini/settings.json", GlobalHook: ".gemini/settings.json",
-		ShellMarker: "GEMINI_CLI", format: jsonGemini, hooks: []hookStyle{geminiHook},
+		ShellSession: "GEMINI_SESSION_ID", ShellMarker: "GEMINI_CLI", format: jsonGemini, hooks: []hookStyle{geminiHook},
 		Note: "Gemini CLI loads a project's .gemini/settings.json, its MCP server and hooks included, only in a trusted folder: trust the folder when Gemini CLI asks."},
 	"cursor": {Name: "cursor", Title: "Cursor", Project: ".cursor/mcp.json", Global: ".cursor/mcp.json",
 		Pointer: ".cursor/rules/aries.mdc", // user rules live in Cursor's settings, not a file
 		Hook:    ".cursor/hooks.json", GlobalHook: ".cursor/hooks.json",
-		ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule, hooks: []hookStyle{cursorHook},
+		ShellSession: "CURSOR_CONVERSATION_ID", ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule, hooks: []hookStyle{cursorHook},
 		Note: "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
 	"vscode": {Name: "vscode", Title: "VS Code", Project: ".vscode/mcp.json",
 		NoGlobal:    "drop --global and commit .vscode/mcp.json, or run `MCP: Add Server` in VS Code and choose Global",

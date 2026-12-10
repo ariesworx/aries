@@ -657,18 +657,32 @@ func (r *runner) printSnippets(plan setupPlan, entry agentsetup.Entry, all, glob
 			p("\n# marker for the agent's shell commands, so aries there is never the session cli: merge into %s\n%s", f.rel, f.Snippet(entry))
 		}
 	}
-	if agent.SessionEnv != "" {
+	switch {
+	case agent.SessionEnv != "":
 		p("\n# session id: read from %s\n", agent.SessionEnv)
-	} else {
+	case agent.ShellSession != "" && agent.ShellMarker != "":
+		p("\n# session id: %s gives aries mcp none of its own; aries mcp uses %s when the process has it, or the id a shell command recorded, or one id per run\n", agent.Title, agent.ShellSession)
+	case agent.ShellSession != "":
+		p("\n# session id: %s gives aries mcp %s when the process has it, and otherwise one id per process (m-…) unless ARIES_SESSION is set\n", agent.Title, agent.ShellSession)
+	default:
 		p("\n# session id: %s gives aries mcp none; aries mcp picks its own per process (m-…) unless ARIES_SESSION is set\n", agent.Title)
 	}
 	p("# shell commands: %s\n", shellSession(agent))
 }
 
 // shellSession says which session aries takes when the agent's shell
-// commands run it (client.DefaultSession).
+// commands run it (client.Identity).
 func shellSession(a agentsetup.Agent) string {
 	switch {
+	case a.ShellSession != "" && a.ShellMarker != "":
+		base := client.AgentSession(func(k string) string {
+			if k == a.ShellMarker {
+				return "1"
+			}
+			return ""
+		})
+		return fmt.Sprintf("session id read from %s when set; otherwise marked by %s, so each run has its own session (%s-…), never %s",
+			a.ShellSession, a.ShellMarker, base, client.CLISession)
 	case a.ShellSession != "":
 		return "session id read from " + a.ShellSession
 	case a.ShellMarker != "":
@@ -678,7 +692,7 @@ func shellSession(a agentsetup.Agent) string {
 			}
 			return ""
 		})
-		return fmt.Sprintf("marked by %s, so aries run there is the session %s, never %s", a.ShellMarker, s, client.CLISession)
+		return fmt.Sprintf("marked by %s, so each run has its own session (%s-…), never %s", a.ShellMarker, s, client.CLISession)
 	}
 	return fmt.Sprintf("%s marks none that aries reads: aries run there is the session %s, a person's, unless ARIES_SESSION or %s is set (docs/agents.md, Sessions)",
 		a.Title, client.CLISession, client.AgentEnv)

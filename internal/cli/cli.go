@@ -596,16 +596,23 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 }
 
 // clientOptions describe this machine and session to the server. The
-// session id is r.session (prime --hook's), else the harness's from the
-// environment, else a CI job's or a person's (client.DefaultSession).
+// session id is r.session (prime --hook's), else [client.LoadIdentity]:
+// the harness's id, or this run's, or a person's (cli). A Cursor
+// conversation id is also recorded for `aries mcp`, which does not
+// see that variable on a cloud VM.
 func (r *runner) clientOptions() client.Options {
 	host, err := r.env.Hostname()
 	if err != nil || host == "" {
 		host = "unknown"
 	}
+	home, _ := r.env.UserHomeDir()
+	id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{})
+	if v := r.env.Getenv("CURSOR_CONVERSATION_ID"); client.ValidSessionID(v) && v != client.CLISession && v != proto.CISession {
+		_ = client.WriteCloudSession(home, v)
+	}
 	session := r.session
 	if session == "" {
-		session = client.DefaultSession(r.env.Getenv)
+		session = id.Session
 	}
 	// The trace context is the environment's, read once for the process:
 	// right for a command, which is one piece of work. `aries mcp` lives
@@ -617,7 +624,7 @@ func (r *runner) clientOptions() client.Options {
 	// key over HTTPS; with no data directory, there is none to find.
 	data, _ := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	return client.Options{Version: r.env.Version, Session: session,
-		Machine: host, Harness: client.HarnessFromEnv(r.env.Getenv), Getenv: r.env.Getenv, UserHomeDir: r.env.UserHomeDir,
+		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, UserHomeDir: r.env.UserHomeDir,
 		Trace: client.TraceFromEnv(r.env.Getenv), OnPush: r.onPush, DataDir: data, Now: r.env.Now}
 }
 

@@ -20,6 +20,29 @@ set -eu
 # The real client. The install puts the release at the default and this
 # script at /usr/local/bin/aries, which is what PATH finds. libexec is
 # not on PATH: a shell that finds the client there skips this wrapper.
+# record_cloud_session writes id to ~/.cache/aries/cloud-session, mode
+# 0600, in a directory of mode 0700. A failure leaves the command to run:
+# the shell still has the id in its environment.
+record_cloud_session() {
+	id=$1
+	dir=$HOME/.cache/aries
+	mkdir -p "$dir" || return 0
+	chmod 700 "$dir" || return 0
+	tmp=$(mktemp "$dir/cloud-session.XXXXXX") || return 0
+	chmod 600 "$tmp" || {
+		rm -f "$tmp"
+		return 0
+	}
+	printf '%s\n' "$id" > "$tmp" || {
+		rm -f "$tmp"
+		return 0
+	}
+	mv -f "$tmp" "$dir/cloud-session" || {
+		rm -f "$tmp"
+		return 0
+	}
+}
+
 real=${ARIES_BIN:-/usr/local/libexec/aries}
 keyfile=${HOME:?HOME is not set}/.ssh/aries_cloud
 keylog=$HOME/.cache/aries/cloud-key.log
@@ -28,20 +51,35 @@ keylog=$HOME/.cache/aries/cloud-key.log
 # overrides the path; the image build leaves it unset.
 client_yaml=${ARIES_CLIENT_YAML:-/usr/local/share/aries-client.yaml}
 
-# One session per cloud-agent run. aries does not read
-# CURSOR_CONVERSATION_ID (ar-hesklhs3); the environment sets ARIES_SESSION
-# from it here. A value already set, including a subagent's, wins.
-if [ -z "${ARIES_SESSION:-}" ] && [ -n "${CURSOR_CONVERSATION_ID:-}" ]; then
+# One session per cloud-agent run. The client reads
+# CURSOR_CONVERSATION_ID itself. This still exports ARIES_SESSION, so a
+# released client that does not read the variable yet keeps the same
+# session. A value already set, including a subagent's, wins.
+# The MCP server on this VM does not see the variable. Record the
+# conversation where it can read it: one file, this user only. Each
+# cloud agent has a machine of its own, so the file is that agent's.
+# A subagent's ARIES_SESSION is not recorded: the file is the VM's
+# conversation, which is what the shell uses when it has not set its own.
+cloud_session=
+if [ -n "${CURSOR_CONVERSATION_ID:-}" ]; then
 	case "$CURSOR_CONVERSATION_ID" in
 	*[!A-Za-z0-9._:-]*)
-		echo "aries: CURSOR_CONVERSATION_ID is not a session id; leaving ARIES_SESSION unset" >&2
+		if [ -z "${ARIES_SESSION:-}" ]; then
+			echo "aries: CURSOR_CONVERSATION_ID is not a session id; leaving ARIES_SESSION unset" >&2
+		fi
 		;;
 	*)
-		if [ "${#CURSOR_CONVERSATION_ID}" -le 255 ]; then
-			export ARIES_SESSION="$CURSOR_CONVERSATION_ID"
+		if [ -n "$CURSOR_CONVERSATION_ID" ] && [ "${#CURSOR_CONVERSATION_ID}" -le 255 ] && [ "$CURSOR_CONVERSATION_ID" != cli ] && [ "$CURSOR_CONVERSATION_ID" != ci ]; then
+			cloud_session=$CURSOR_CONVERSATION_ID
 		fi
 		;;
 	esac
+fi
+if [ -z "${ARIES_SESSION:-}" ] && [ -n "$cloud_session" ]; then
+	export ARIES_SESSION="$cloud_session"
+fi
+if [ -n "$cloud_session" ]; then
+	record_cloud_session "$cloud_session"
 fi
 if [ -z "${ARIES_HARNESS:-}" ]; then
 	if [ -n "${CURSOR_AGENT:-}" ]; then

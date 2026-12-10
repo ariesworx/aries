@@ -56,9 +56,7 @@ func cmdUsage(ctx context.Context, r *runner, args []string) error {
 // claims under, so the records go to the session that held the issues.
 func (r *runner) usageHook(ctx context.Context) {
 	in := readHookInput(r.env.Stdin)
-	if in.SessionID != "" && r.env.Getenv("ARIES_SESSION") == "" {
-		r.session = in.SessionID
-	}
+	r.takeHookSession(in.SessionID)
 	if in.Cwd != "" && r.dir == "." {
 		r.dir = in.Cwd
 	}

@@ -178,8 +178,19 @@ func (s hookStyle) command(e Entry, harness string) string {
 // context for the session: Cursor's own shape, else Claude Code's, which
 // the others share.
 func (a Agent) HookOutput(context string) any {
+	return a.HookOutputEnv(context, nil)
+}
+
+// HookOutputEnv is HookOutput with env for the shell commands the
+// session then runs. Cursor's sessionStart document has an env object;
+// the others have nowhere to put one, so env is ignored for them. An
+// empty env leaves the document as HookOutput prints it.
+func (a Agent) HookOutputEnv(context string, env map[string]string) any {
 	if len(a.hooks) > 0 && a.hooks[0].event == "sessionStart" {
-		return map[string]string{"additional_context": context}
+		if len(env) == 0 {
+			return map[string]string{"additional_context": context}
+		}
+		return map[string]any{"additional_context": context, "env": env}
 	}
 	return map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName": "SessionStart", "additionalContext": context}}

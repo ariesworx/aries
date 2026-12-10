@@ -85,6 +85,7 @@ func TestHarnessStep(t *testing.T) {
 		{"Claude Code", map[string]string{"CLAUDECODE": "1"}, "Claude Code, started in "},
 		{"a Claude Code cloud session", map[string]string{"CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_CODE_REMOTE": "true"}, "Claude Code, cloud session, started in "},
 		{"Codex", map[string]string{"CODEX_THREAD_ID": "t-1"}, "Codex, started in "},
+		{"Cursor", map[string]string{"CURSOR_AGENT": "1"}, "Cursor, started in "},
 		{"named by ARIES_HARNESS", map[string]string{"ARIES_HARNESS": "gemini"}, "Gemini CLI, started in "},
 	}
 	for _, tc := range tests {
