@@ -3,8 +3,9 @@
 3 December 2026. The maintainer answered the open questions the same
 day. Those answers are recorded in the criteria, the sequence, and
 the out-of-scope list. This file is not a numbered decision in
-[§14](aries.md#14-decisions). The decision that records project
-deletion and whole-project export is still to be written (D1).
+[§14](aries.md#14-decisions). [Decision 103](aries.md#14-decisions)
+(9 December 2026) records D1: archive and whole-project export in
+v0.11.0, and deletion later, before v1.0.0.
 
 [Decision 93](aries.md#14-decisions) holds v1.0.0, the production
 release, as long as possible. Until then every release is a minor
@@ -148,24 +149,42 @@ protocol bump rule 10 requires for a new op.
 
 ## Data lifecycle and operations
 
-**D1. Delete a project, and export a whole project.** Must. Not built.
+**D1. Archive a project, export a whole project, and delete one
+behind safeguards.** Must. Not built.
 
-Archive stops a project and keeps the schema.
-[docs/server.md](../server.md#managing-access) (1 December 2026):
-delete, which drops the schema and the project's row, is not built.
-The [v0.9.0 notes](../releases/v0.9.0.md#not-in-this-release) say
-deleting a project and a whole-project export are decided and not
-built, and name no decision. The maintainer will record both in a new
-numbered decision. The work is v0.11.0, and it lands before I4's
-rewrite. [§17.7](aries.md#177-hiding-who-a-person-is) recommends
-building project delete before any rewrite of history.
+Amended 9 December 2026 by [decision 103](aries.md#14-decisions)
+(ar-z7ik3wum). v0.11.0 ships archive and a whole-project export, not
+delete. Delete comes in a later minor, before v1.0.0.
 
-`export-bd` is the bd JSONL export. It is not this.
+Archive already stops a project and keeps the schema, but serves it to
+no one ([docs/server.md](../server.md#managing-access)). In v0.11.0 an
+archived project is read-only: its members and server admins can read
+and export it, and every write, every `start` and every outbox replay
+is refused, with a fix that names `aries admin project activate
+PROJECT`. `aries admin project list` leaves it out unless `--all`.
+Activate restores it fully. Archive and activate stay with server
+admins, and each is in the control store's event log. `ariesd
+upgrade` migrates archived schemas with active ones, so I4's rewrite
+reaches them too. The export is one project's whole schema, active or
+archived, taken by `ariesd` on the server as `ariesd upgrade` takes
+its dump. `export-bd` is the bd JSONL export. It is not this.
 
-How we know: the decision in §14; a command that drops the schema and
-the row; an export of one project's schema; a test of each. The
-guide's "not built yet" sentence is replaced by the commands. The
-v0.11.0 notes list them, and I4's notes say this landed first.
+Delete, which drops the schema and the project's row, needs all five
+of decision 103's safeguards: a fresh export; the project archived
+through a cooling-off period; the operator typing the project's name;
+a second server admin's approval; and the purge as a separate step,
+which the server logs. §17.7's ordering of delete before any rewrite
+of history no longer holds: I4 follows the v0.11.0 work, not delete.
+
+How we know: for v0.11.0, decision 103 in §14; an archived project
+that serves reads and export and refuses writes, `start` and outbox
+replays with the fix; a list that hides it without `--all`; an
+activate that restores it; an export of one project's schema, active
+or archived; a test of each. The guide's "not built yet" sentence is
+replaced by the commands. The v0.11.0 notes list them, and I4's notes
+say this landed first. Before v1.0.0, a delete command with each of
+the five safeguards and a test of each, named in that release's
+notes.
 
 **D2. `ariesd upgrade` takes a real dump, and the dump is read back.**
 Must. Partly built.
@@ -278,9 +297,11 @@ at one version spoken alone, is history: decision 93 replaced it.
 
 What is not written is one place that says which numbers v1.0.0
 speaks, that a 1.x release keeps the previous protocol, and that the
-names in P1 stay kept. A new op in v0.11.0, which D1 is if delete is
-a new operation, raises the protocol once. I7 would raise it again in
-whichever later minor takes it.
+names in P1 stay kept. A new op in v0.11.0 joins protocol 13, which
+`start`'s `force` already raised. D1's archive and export add no op or
+field (decision 103). Delete's ops raise the protocol of the later
+minor that carries them, and I7 would raise it in whichever later
+minor takes it.
 
 How we know: that section in the v1.0.0 notes, with the three numbers.
 
@@ -584,20 +605,22 @@ already on v0.10.0. Its dump has been taken. Its grant has been run.
 
 **v0.11.0, before the tag.** The unreleased notes on `main` cover the
 journal handles (I3) and say there is no migration. Before that
-release is tagged it also carries D1, after the numbered decision is
-written, then I4, and S4, the connection rate. On 3 December 2026 the
-maintainer decided that I4, the rewrite of stored names to handles,
+release is tagged it also carries D1's archive and whole-project
+export (decision 103), then I4, and S4, the connection rate. On
+3 December 2026 the maintainer decided that I4, the rewrite of stored names to handles,
 including machine names
 ([#392](https://github.com/ariesworx/aries/issues/392) and
 [#394](https://github.com/ariesworx/aries/issues/394)), lands in
 v0.11.0 after D1. The notes record I6: `navigator` signs in with its
-own key over HTTPS. A new op in this release, which delete is if it
-is a new operation, raises the protocol once (rule 10). This release
-does not include the hash chain
+own key over HTTPS. Archive and export add no op, so the release
+stays at protocol 13 (rule 10). This release does not include delete,
+which comes in a later minor before v1.0.0 behind decision 103's
+safeguards, or the hash chain
 ([#396](https://github.com/ariesworx/aries/issues/396)). S2, the
 Monday `vuln` run, needs no release.
 
-**Before the final release candidate.** P3, the second surface
+**Before the final release candidate.** D1's delete, behind decision
+103's five safeguards. P3, the second surface
 review, including the interfaces O3 freezes. U7, the blocker refusal.
 U8, the milestone and the README link to this document. U4, if the
 glossary lands before anyone adds `area:` labels. D4's table, filled
