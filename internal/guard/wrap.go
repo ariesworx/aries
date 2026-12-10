@@ -219,7 +219,8 @@ func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 		rest = rest[1:]
 	}
 	if len(rest) == 0 {
-		return false // prints the environment
+		ch.secretEnv(opts) // prints the environment
+		return false
 	}
 	return ch.words(rest, tail, depth+1) && ok
 }

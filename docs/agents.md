@@ -546,8 +546,9 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`, and overrides of the git
-identity, below) and decides nothing else. When it cannot read its snapshot, or its input,
+alias`, force pushes, pushes to `main`, overrides of the git
+identity, and printing the session key or reading `~/.ssh`) and
+decides nothing else. When it cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
 in one line, and in a repository that uses the guard, one with
 `.aries/guard.yaml` or an `.aries.yaml`, it denies every shell command,

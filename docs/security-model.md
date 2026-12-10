@@ -298,6 +298,19 @@ which keys `aries` offers decides who you are.
   signed in by it unawares. No refusal, `whoami` line or log line holds
   what a key file or any of these variables contains, only paths and
   fingerprints.
+- **An agent's shell cannot print the session key or read `~/.ssh`.**
+  `ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold key material in the
+  environment of a cloud session. `aries guard` denies a command that
+  expands either name, that dumps the environment (`printenv`, `env`
+  with no command, `set` with no arguments, `declare -p` and the same
+  forms of `typeset`, `export` and `readonly`), or that reads `~/.ssh`
+  or `/proc/*/environ`. The denial is built in: it holds with or
+  without a policy file, and a policy file cannot allow it. A command
+  that only mentions the name, a commit message among them, is left to
+  the ordinary rules. Read, Edit and Write of those paths get the same
+  denial when the hook sends the call. The rules live in the guard's
+  policy, so Claude Code's hook and the Cursor adapter decide them the
+  same way ([The guard](design/guard.md)).
 - **`aries whoami` says who you are**: the principal the server took the
   connection for, the project and server, and the fingerprint of the key
   that signed and where it came from, with any default file that was

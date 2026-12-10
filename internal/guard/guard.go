@@ -90,7 +90,13 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 	switch c.Tool {
 	case "Bash":
 		return p.decideBash(c, m)
-	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+	case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
+		if secretPath(c.FilePath) {
+			return denial(p, secretRule, secretPathSubject(c.FilePath), false)
+		}
+		if c.Tool == "Read" {
+			return Verdict{}
+		}
 		ch := &checker{p: p, c: c}
 		if r, pat, ok := ch.pathRule(c.FilePath); ok {
 			return denial(p, r, "writing a file that matches `"+pat+"`", false)
@@ -102,6 +108,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
 	ch := &checker{p: p, c: c}
+	ch.secretParams(s.Params)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
 	for _, cmd := range s.Commands {
@@ -164,6 +171,9 @@ type checker struct {
 	// reads into a GH_ or GIT_ variable, which could name another
 	// repository or host for {owner}/{repo}.
 	ghAPI, ghEnv bool
+	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
+	// read is a read of that directory.
+	inSSH bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -181,6 +191,7 @@ func (ch *checker) unread(why string) {
 // command checks one simple command and reports whether every part of
 // it is allowed.
 func (ch *checker) command(cmd Command) bool {
+	ch.secretArgs(cmd)
 	ok := true
 	for _, r := range cmd.Redirs {
 		if r.Write && !ch.writes(r.Target) {
@@ -499,6 +510,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.ghRepoCommand(name, args)
+	ch.secretProgram(name, args, tail)
 	for _, a := range args {
 		if a.Known && gitPath.MatchString(a.Text) {
 			ch.ghEnv = true // a program may write there: the remotes gh api reads
@@ -543,12 +555,14 @@ func (ch *checker) script(src Word, depth int) bool {
 		return false
 	}
 	s := Parse(src.Text)
+	ch.secretParams(s.Params)
 	ch.loops(s.LoopNames)
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
 	for _, cmd := range s.Commands {
+		ch.secretArgs(cmd)
 		for _, r := range cmd.Redirs {
 			if r.Write && !ch.writes(r.Target) {
 				ok = false
