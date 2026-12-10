@@ -618,9 +618,14 @@ it in each of your projects:
 `aries inbox` lists unread items and `--ack` marks them read for this
 session. Another session of the same principal still sees an item until
 it acks it, including another machine of yours and another harness on a
-shared worker. An item addressed to one session is unchanged: only that
-session sees it. Mail read before this rule, and mail the server marks
-read because the inbox is past its cap, stays read for every session.
+shared worker. A session that starts after another session acked an
+item counts it read, as of that ack, so a new session does not show
+what was acted on before it started; items nobody had acked when it
+started, and acks made after it started, stay unread for it. An item
+addressed to one session is unchanged: only that session sees it. Mail
+read before this rule, mail the server marks read because the inbox is
+past its cap, and an item that `acks_per_item` sessions have acked (64
+by default) stay read for every session.
 `aries watch` prints items as they arrive. An agent's `aries mcp` asks
 the server to push new items, and adds `inbox: N new (call inbox)` to
 the agent's next tool result.

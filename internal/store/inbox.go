@@ -28,9 +28,11 @@ import (
 // pushed every issue event, for a live board.
 //
 // An acknowledgement is the session's (inbox_acks). Another session of
-// the same principal still sees the item. inbox.read_at is a read for
-// every session: items acked before session acks, and items the unread
-// cap marks read. Acking is not history.
+// the same principal still sees the item, unless that session started
+// after the ack: what was acted on before a session started is not new
+// to it (earlierAck). inbox.read_at is a read for every session: items
+// acked before session acks, items the unread cap marks read, and items
+// acks_per_item sessions acked (capAcks). Acking is not history.
 
 // InboxKind is what an inbox item is about.
 type InboxKind string
@@ -287,6 +289,28 @@ func inboxVisible(p *params, actor Actor) (where, sess string) {
 	return where, sess
 }
 
+// sessionStart is when actor's session made its row in the agents
+// registry, or null when it has none: the server registers a session
+// when it connects, and Prune drops the row of one long gone, which
+// starts again when it returns.
+func sessionStart(ctx context.Context, q querier, actor Actor) (sql.NullTime, error) {
+	var started sql.NullTime
+	err := q.QueryRowContext(ctx, `SELECT started FROM agents WHERE principal = $1 AND session = $2`,
+		actor.Principal, actor.Session).Scan(&started)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return sql.NullTime{}, fmt.Errorf("session start %s/%s: %w", actor.Principal, actor.Session, err)
+	}
+	return started, nil
+}
+
+// earlierAck is the oldest ack of the item i made before start, the
+// placeholder of the reading session's start: null when there is none,
+// and always null for a session with no start. An item another session
+// acked before this one started counts read for it, as of that ack.
+func earlierAck(start string) string {
+	return `(SELECT MIN(e.read_at) FROM inbox_acks e WHERE e.inbox_id = i.id AND e.read_at < ` + start + `)`
+}
+
 // Inbox returns actor's unread items (with all, read ones too), newest
 // first, at most limit (0 means DefaultInboxLimit), and the unread count,
 // from one snapshot. A limit outside 0 to MaxInboxLimit is refused with
@@ -307,19 +331,25 @@ func (s *Store) Inbox(ctx context.Context, actor Actor, all bool, limit int) (In
 	}
 	defer func() { _ = tx.Rollback() }() // read-only: nothing to keep
 
+	started, err := sessionStart(ctx, tx, actor)
+	if err != nil {
+		return InboxPage{}, fmt.Errorf("inbox: %w", err)
+	}
 	page := InboxPage{Items: []InboxItem{}}
 	var p params
 	visible, sess := inboxVisible(&p, actor)
-	// A session ack hides the item from that session only. read_at hides
-	// it from every session.
+	earlier := earlierAck(p.add(started))
+	// A session ack hides the item from that session, and from sessions
+	// that start after it. read_at hides it from every session.
 	from := ` FROM inbox i LEFT JOIN inbox_acks a ON a.inbox_id = i.id AND a.session = ` + sess + ` WHERE ` + visible
-	unread := from + ` AND i.read_at IS NULL AND a.inbox_id IS NULL`
+	unread := from + ` AND i.read_at IS NULL AND a.inbox_id IS NULL AND ` + earlier + ` IS NULL`
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+unread, p.args...).Scan(&page.Unread); err != nil {
 		return InboxPage{}, fmt.Errorf("inbox: %w", err)
 	}
-	q := `SELECT i.id, i.to_principal, i.to_session, i.kind, i.issue_id, i.body, i.from_principal, i.at, COALESCE(a.read_at, i.read_at)` + from
+	cols := `SELECT i.id, i.to_principal, i.to_session, i.kind, i.issue_id, i.body, i.from_principal, i.at, COALESCE(a.read_at, i.read_at, ` + earlier + `)`
+	q := cols + from
 	if !all {
-		q = `SELECT i.id, i.to_principal, i.to_session, i.kind, i.issue_id, i.body, i.from_principal, i.at, COALESCE(a.read_at, i.read_at)` + unread
+		q = cols + unread
 	}
 	rows, err := tx.QueryContext(ctx, q+` ORDER BY i.id DESC LIMIT `+p.add(limit), p.args...)
 	if err != nil {
@@ -345,8 +375,10 @@ func (s *Store) Inbox(ctx context.Context, actor Actor, all bool, limit int) (In
 // AckInbox marks the items actor's session has not read: those with the
 // given ids, or with all every unread one it may read. Another session
 // of the principal still sees them. Items actor may not read, items this
-// session has already read, and items read for every session (read_at)
-// are left alone. It returns how many it marked. Both ids and all,
+// session has already read, items another session acked before this one
+// started, and items read for every session (read_at) are left alone.
+// An item acked by acks_per_item sessions becomes read for every session
+// (capAcks). It returns how many it marked. Both ids and all,
 // neither, more than MaxInboxLimit ids, or an id below 1 is refused with
 // ErrInvalid. Acking is not history, so it records no event.
 func (s *Store) AckInbox(ctx context.Context, actor Actor, ids []int64, all bool) (int, error) {
@@ -365,9 +397,14 @@ func (s *Store) AckInbox(ctx context.Context, actor Actor, ids []int64, all bool
 	}
 	var n int64
 	err := s.write(ctx, actor, func(w *wtx) error {
+		started, err := sessionStart(ctx, w.tx, actor)
+		if err != nil {
+			return fmt.Errorf("ack inbox: %w", err)
+		}
 		var p params
 		now := p.add(w.now)
 		visible, sess := inboxVisible(&p, actor)
+		earlier := earlierAck(p.add(started))
 		// A second placeholder for the inserted session. Reusing sess
 		// makes Postgres refuse the statement: one parameter cannot be
 		// both the varchar it inserts and the varchar it compares.
@@ -376,21 +413,48 @@ func (s *Store) AckInbox(ctx context.Context, actor Actor, ids []int64, all bool
 		// alone. ON CONFLICT covers a write the store retries (rule 8).
 		q := `INSERT INTO inbox_acks (inbox_id, session, read_at)
   SELECT i.id, ` + inserted + `, ` + now + ` FROM inbox i
-  WHERE ` + visible + ` AND i.read_at IS NULL
+  WHERE ` + visible + ` AND i.read_at IS NULL AND ` + earlier + ` IS NULL
   AND NOT EXISTS (SELECT 1 FROM inbox_acks a WHERE a.inbox_id = i.id AND a.session = ` + sess + `)`
 		if !all {
 			q += ` AND i.id IN (` + list(&p, ids) + `)`
 		}
 		q += ` ON CONFLICT (inbox_id, session) DO NOTHING`
-		var err error
 		n, err = w.exec(ctx, q, p.args...)
 		if err != nil {
 			return fmt.Errorf("ack inbox: %w", err)
 		}
 		w.quiet = true
-		return nil
+		if n == 0 {
+			return nil
+		}
+		return capAcks(ctx, w, actor)
 	})
 	return int(n), err
+}
+
+// capAcks bounds inbox_acks (rule 18): an item of actor's that
+// acks_per_item sessions have acked is marked read for every session, as
+// of its oldest ack, so inbox_keep's window does not move, and its ack
+// rows are deleted. Sessions are the client's to name, so a loop of new
+// ones would otherwise add a row per item each. Only actor's visible
+// items are looked at, by the inbox_to index and the ack key, never the
+// whole table.
+func capAcks(ctx context.Context, w *wtx, actor Actor) error {
+	var p params
+	visible, _ := inboxVisible(&p, actor)
+	// One statement: the update and the delete both read the rows as
+	// they were when it began, which is after the insert.
+	if _, err := w.exec(ctx, `WITH full_items AS (
+  SELECT a.inbox_id, MIN(a.read_at) AS first_read FROM inbox_acks a
+  WHERE a.inbox_id IN (SELECT i.id FROM inbox i WHERE `+visible+` AND i.read_at IS NULL)
+  GROUP BY a.inbox_id HAVING COUNT(*) >= `+p.add(w.lim.AcksPerItem)+`
+), marked AS (
+  UPDATE inbox SET read_at = f.first_read FROM full_items f WHERE inbox.id = f.inbox_id
+)
+DELETE FROM inbox_acks WHERE inbox_id IN (SELECT inbox_id FROM full_items)`, p.args...); err != nil {
+		return fmt.Errorf("cap acks: %w", err)
+	}
+	return nil
 }
 
 // Watch is a subscription to the items committed for one principal and

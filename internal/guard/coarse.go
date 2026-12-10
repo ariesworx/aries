@@ -15,8 +15,9 @@ import "strings"
 // guard cannot run (internal/agentsetup's guardHook, ar-fpg7aoum). The
 // copy errs toward denying, never toward allowing.
 
-// Coarse is the deny rules of p, the built-in ones first, as Claude
-// Code's rules: a run: rule of words alone as Bash(words *); one with
+// Coarse is the deny rules of p as Claude Code's rules, secretCoarse
+// first and then the built-in word rules. A run: rule of words alone is
+// Bash(words *); one with
 // flags as the words followed by each flag, right after them or later in
 // the command; one with refs as a push whose last refspec, or its
 // destination after `:`, is the ref; one with config as `git -c KEY`,
@@ -36,12 +37,27 @@ func Coarse(p *Policy) []string {
 			out = append(out, rule)
 		}
 	}
+	for _, rule := range secretCoarse {
+		add(rule)
+	}
 	for _, r := range append(append([]Rule(nil), builtinDeny...), p.Deny...) {
 		for _, rule := range coarseRule(r) {
 			add(rule)
 		}
 	}
 	return out
+}
+
+// secretCoarse is the coarse copy of the session-key path denies
+// (secrets.go). Claude Code matches a Read rule against Read, Grep and
+// Glob, and // is an absolute path, so these keep ~/.ssh and a
+// process's environ out of those tools wherever the directory sits. A
+// Bash rule cannot name the same denies: a prefix cannot tell printenv
+// PATH from printenv of the key, or set -e from set. They lead Coarse,
+// ahead of the policy's rules.
+var secretCoarse = []string{
+	"Read(//**/.ssh/**)",
+	"Read(//proc/**/environ)",
 }
 
 // coarseRule is one deny rule's Claude Code rules.
