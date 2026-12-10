@@ -1723,8 +1723,8 @@ so those tools are kept out of `~/.ssh` and a process's environ. The
 hook is still not sent Read, Grep or Glob. The expansions have no
 Bash rule: a prefix still cannot tell `printenv PATH` from `printenv`
 of the key. `aries setup claude-code --write` writes the two rules at
-the front of `permissions.deny`. The repository's
-`.claude/settings.json` is the maintainer's to update.
+the front of `permissions.deny`, and the repository's
+`.claude/settings.json` holds them there.
 
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
