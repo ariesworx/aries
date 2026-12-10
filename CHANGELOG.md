@@ -28,9 +28,18 @@ had another name then, and its notes say Aries and `aries` today.
   protocol 12 client is not refused. The journal names principals by
   handle. `ARIES_PRIVATE_KEY` is read natively (decision 104).
 - The guard denies printing the session key and reading `~/.ssh`.
-  Cursor, Gemini CLI and Codex adapters ship with their hooks off
-  until the cloud image pins a release that accepts the new `--hook`
-  values. Setup pages for each harness, and `aries doctor`.
+  A presence test (`-n`, `-z` or `-v` in `[`, `[[` or `test`, and
+  `${NAME:+word}` as that test) is allowed; printing, comparing, a
+  substring, a length, an assignment and passing the value on stay
+  denied (PR 469). Claude Code's coarse rules deny
+  `Read(//**/.ssh/**)` and `Read(//proc/**/environ)`. Cursor, Gemini
+  CLI and Codex adapters ship with their hooks off until the cloud
+  image pins a release that accepts the new `--hook` values. Setup
+  pages for each harness, and `aries doctor`.
+- Inbox acknowledgements are capped by `limits: acks_per_item`
+  (default 64). The ack that reaches it marks the item read for every
+  session and deletes the rows; nothing is refused. A new session
+  counts read an item another session acked before it started (PR 471).
 - The end-to-end suite over HTTPS runs beside the rest (`e2e-https`).
   `test` waits for `go-test` and `e2e-https` and fails unless both
   succeeded, so `lint` and `test` stay the required checks (PR 451).
