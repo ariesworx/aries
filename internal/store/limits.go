@@ -32,6 +32,8 @@ type Limits struct {
 	// past it the oldest of those are marked read for every session, so
 	// they stay under `inbox --all` until purged. A session's own ack
 	// does not count toward it and does not hide the item from the others.
+	// Items another session still has unread are kept until inbox_keep
+	// after the first read, not under this count.
 	InboxUnread int `yaml:"unread_per_principal"`
 	// Notices caps the mentions, assignments and handoffs one principal
 	// can send another in a minute; the rest are not delivered. Lost
@@ -262,11 +264,11 @@ const pruneBatch = 1000
 // Prune deletes registry rows not seen within agentKeep, except each
 // principal's most recent row (which keeps the principal known to
 // mentions), and inbox items read more than inboxKeep ago, at most 1,000
-// of each per call. Read is the later of the principal-wide read_at and
-// the newest session ack, so a session that never acks does not keep a
-// row forever. Neither is history, so it records no event. A window
-// that is not positive is refused with ErrInvalid. The server's reaper
-// runs it.
+// of each per call. Read is the earlier of the principal-wide read_at and
+// the oldest session ack: the first read starts the window, and a later
+// ack does not extend it. Ack rows are deleted with the item. Neither is
+// history, so it records no event. A window that is not positive is
+// refused with ErrInvalid. The server's reaper runs it.
 func (s *Store) Prune(ctx context.Context, agentKeep, inboxKeep time.Duration) (Pruned, error) {
 	if agentKeep <= 0 || inboxKeep <= 0 {
 		return Pruned{}, fmt.Errorf("%w: prune windows must be positive", ErrInvalid)
@@ -301,13 +303,15 @@ func (s *Store) Prune(ctx context.Context, agentKeep, inboxKeep time.Duration) (
 			}
 			out.Agents += n
 		}
-		// GREATEST ignores a null, so a principal-wide read with no session
+		// LEAST ignores a null, so a principal-wide read with no session
 		// ack, and a session ack with no principal-wide read, both count.
-		// An item nobody has read has no time and is kept.
+		// The oldest ack is the start of the window: a later session's
+		// ack does not keep the item. An item nobody has read has no
+		// time and is kept. Deleting the item cascades to inbox_acks.
 		n, err := w.exec(ctx, `DELETE FROM inbox WHERE id IN (SELECT i.id FROM inbox i
-  LEFT JOIN (SELECT inbox_id, MAX(read_at) AS last_read FROM inbox_acks GROUP BY inbox_id) ack
+  LEFT JOIN (SELECT inbox_id, MIN(read_at) AS first_read FROM inbox_acks GROUP BY inbox_id) ack
     ON ack.inbox_id = i.id
-  WHERE GREATEST(i.read_at, ack.last_read) < $1 ORDER BY i.id LIMIT $2)`,
+  WHERE LEAST(i.read_at, ack.first_read) < $1 ORDER BY i.id LIMIT $2)`,
 			w.now.Add(-inboxKeep), pruneBatch)
 		if err != nil {
 			return fmt.Errorf("prune inbox: %w", err)

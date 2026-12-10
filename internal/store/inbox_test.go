@@ -581,6 +581,44 @@ func TestInboxAckIsPerSession(t *testing.T) {
 	}
 }
 
+// The keep window starts at the first ack. A later ack, such as a new
+// session's ack --all, does not extend the item, and the item's ack rows
+// go with it.
+func TestInboxKeepStartsAtTheFirstAck(t *testing.T) {
+	t.Parallel()
+	s, clk := clockStore(t)
+	ctx := t.Context()
+	register(t, s, alice)
+	is := mustCreate(t, s, NewIssue{Title: "keep"})
+	if _, err := s.AddComment(ctx, bob, is.ID, "@alice held", ""); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.AckInbox(ctx, alice, nil, true); err != nil || n != 1 {
+		t.Fatalf("first ack = %d, %v; want 1", n, err)
+	}
+	clk.add(20 * 24 * time.Hour)
+	if n, err := s.AckInbox(ctx, alice2, nil, true); err != nil || n != 1 {
+		t.Fatalf("later ack = %d, %v; want 1", n, err)
+	}
+	// 31 days after the first ack, 11 after the second. The keep is 30
+	// days, so only the first ack is past it.
+	clk.add(11 * 24 * time.Hour)
+	n, err := s.Prune(ctx, 7*24*time.Hour, 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Inbox != 1 {
+		t.Fatalf("Prune removed %d, want the item; a later ack must not extend it", n.Inbox)
+	}
+	if p, err := s.Inbox(ctx, alice2, true, 0); err != nil || len(p.Items) != 0 {
+		t.Fatalf("Inbox after Prune = %+v, %v; want the item gone", p, err)
+	}
+	var acks int
+	if err := s.r.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox_acks`).Scan(&acks); err != nil || acks != 0 {
+		t.Fatalf("inbox_acks = %d, %v; want the rows deleted with the item", acks, err)
+	}
+}
+
 // A watch receives each new item for its principal and session as it is
 // committed; its bounded queue overflows instead of blocking the writer.
 func TestWatch(t *testing.T) {
