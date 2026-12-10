@@ -530,7 +530,7 @@ func TestCloudAgentStartNeedsNoCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 		bin := filepath.Join(t.TempDir(), "aries")
-		if err := os.WriteFile(bin, wrap, 0o755); err != nil { //nolint:gosec // an executable script
+		if err := os.WriteFile(bin, wrap, 0o750); err != nil { //nolint:gosec // an executable script
 			t.Fatal(err)
 		}
 		const token = "NOTAKEYTOKEN"
@@ -613,7 +613,7 @@ func TestCloudAriesProjectDir(t *testing.T) {
 	t.Run("zero matches", func(t *testing.T) {
 		t.Parallel()
 		root, home := t.TempDir(), t.TempDir()
-		if err := os.MkdirAll(filepath.Join(root, "repos", "empty"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, "repos", "empty"), 0o750); err != nil {
 			t.Fatal(err)
 		}
 		// A missing share file must not become a match. The path is
@@ -639,7 +639,7 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		root, home := t.TempDir(), t.TempDir()
 		writeConfig(t, filepath.Join(root, "repos", "aries"), "project: one\n")
 		elsewhere := filepath.Join(t.TempDir(), "elsewhere")
-		if err := os.MkdirAll(elsewhere, 0o755); err != nil {
+		if err := os.MkdirAll(elsewhere, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		assertProject(t, root, home, map[string]string{"ARIES_PROJECT_DIR": elsewhere}, []string{"mcp"}, elsewhere)
@@ -674,7 +674,7 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		proj := filepath.Join(root, "repos", "aries")
 		sub := filepath.Join(proj, "sub")
 		writeConfig(t, proj, "project: one\n")
-		if err := os.MkdirAll(sub, 0o755); err != nil {
+		if err := os.MkdirAll(sub, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		assertProject(t, sub, home, nil, []string{"mcp"}, "")
@@ -684,12 +684,12 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		t.Parallel()
 		root, home := t.TempDir(), t.TempDir()
 		proj := filepath.Join(root, "repos", "aries")
-		if err := os.MkdirAll(proj, 0o755); err != nil {
+		if err := os.MkdirAll(proj, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		share := filepath.Join(t.TempDir(), "client.yaml")
 		const body = "project: from-share\n"
-		if err := os.WriteFile(share, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(share, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, proj)
@@ -709,12 +709,12 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		t.Parallel()
 		root, home := t.TempDir(), t.TempDir()
 		for _, name := range []string{"a", "b"} {
-			if err := os.MkdirAll(filepath.Join(root, "repos", name), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Join(root, "repos", name), 0o750); err != nil {
 				t.Fatal(err)
 			}
 		}
 		share := filepath.Join(t.TempDir(), "client.yaml")
-		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o644); err != nil {
+		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, "")
@@ -730,11 +730,11 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		root, home := t.TempDir(), t.TempDir()
 		proj := filepath.Join(root, "repos", "a")
 		writeConfig(t, proj, "project: a\n")
-		if err := os.MkdirAll(filepath.Join(root, "repos", "b"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, "repos", "b"), 0o750); err != nil {
 			t.Fatal(err)
 		}
 		share := filepath.Join(t.TempDir(), "client.yaml")
-		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o644); err != nil {
+		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, proj)
@@ -749,7 +749,7 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		proj := filepath.Join(root, "repos", "aries")
 		writeConfig(t, proj, "keep\n")
 		share := filepath.Join(t.TempDir(), "client.yaml")
-		if err := os.WriteFile(share, []byte("replace\n"), 0o644); err != nil {
+		if err := os.WriteFile(share, []byte("replace\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, proj)
@@ -760,10 +760,10 @@ func TestCloudAriesProjectDir(t *testing.T) {
 
 		linkRoot, linkHome := t.TempDir(), t.TempDir()
 		linkProj := filepath.Join(linkRoot, "repos", "aries")
-		if err := os.MkdirAll(linkProj, 0o755); err != nil {
+		if err := os.MkdirAll(linkProj, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(linkProj, "real.yaml"), []byte("keep\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(linkProj, "real.yaml"), []byte("keep\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink("real.yaml", filepath.Join(linkProj, ".aries.yaml")); err != nil {
@@ -780,11 +780,11 @@ func TestCloudAriesProjectDir(t *testing.T) {
 		t.Parallel()
 		root, home := t.TempDir(), t.TempDir()
 		proj := filepath.Join(root, "repos", "aries")
-		if err := os.MkdirAll(proj, 0o755); err != nil {
+		if err := os.MkdirAll(proj, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		share := filepath.Join(t.TempDir(), "client.yaml")
-		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o644); err != nil {
+		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		explicit := t.TempDir()
@@ -805,28 +805,28 @@ func TestCloudAgentInstallIsIdempotent(t *testing.T) {
 	}
 	checkout := t.TempDir()
 	scripts := filepath.Join(checkout, "scripts")
-	if err := os.MkdirAll(scripts, 0o755); err != nil {
+	if err := os.MkdirAll(scripts, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"cloud-agent-install.sh", "cloud-agent-start.sh", cloudAries} {
-		b, err := os.ReadFile(name)
+		b, err := os.ReadFile(name) //nolint:gosec // a script name from this test, inside the repository
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(scripts, name), b, 0o755); err != nil { //nolint:gosec // an executable script
+		if err := os.WriteFile(filepath.Join(scripts, name), b, 0o750); err != nil { //nolint:gosec // an executable script
 			t.Fatal(err)
 		}
 	}
 	client := filepath.Join(t.TempDir(), "client")
 	clientBody := []byte("#!/bin/sh\necho client\n")
-	if err := os.WriteFile(client, clientBody, 0o755); err != nil { //nolint:gosec // an executable stand-in
+	if err := os.WriteFile(client, clientBody, 0o750); err != nil { //nolint:gosec // an executable stand-in
 		t.Fatal(err)
 	}
 	prefix := filepath.Join(t.TempDir(), "prefix")
 	bin := t.TempDir()
 	for _, name := range []string{"curl", "sudo"} {
 		body := "#!/bin/sh\necho " + name + "-called >&2\nexit 1\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil { //nolint:gosec // an executable stand-in
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o750); err != nil { //nolint:gosec // an executable stand-in
 			t.Fatal(err)
 		}
 	}
@@ -856,11 +856,11 @@ func TestCloudAgentInstallIsIdempotent(t *testing.T) {
 	if strings.Contains(errb+errb2, "curl-called") || strings.Contains(errb+errb2, "sudo-called") {
 		t.Fatalf("install used the network or sudo\n%s\n%s", errb, errb2)
 	}
-	wantWrap, err := os.ReadFile(filepath.Join(scripts, cloudAries))
+	wantWrap, err := os.ReadFile(filepath.Join(scripts, cloudAries)) //nolint:gosec // the test's copy of the repository's script
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantStart, err := os.ReadFile(filepath.Join(scripts, "cloud-agent-start.sh"))
+	wantStart, err := os.ReadFile(filepath.Join(scripts, "cloud-agent-start.sh")) //nolint:gosec // the test's copy of the repository's script
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -975,7 +975,7 @@ func writeFakeAries(t *testing.T) string {
 		"  printf 'mode=absent\\n'\n" +
 		"fi\n" +
 		"printf 'args=%s\\n' \"$*\"\n"
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil { //nolint:gosec // an executable stand-in
+	if err := os.WriteFile(path, []byte(body), 0o750); err != nil { //nolint:gosec // an executable stand-in
 		t.Fatal(err)
 	}
 	return path
@@ -1010,10 +1010,10 @@ func newKey(t *testing.T, dir string) ([]byte, string) {
 // writeConfig writes .aries.yaml in dir.
 func writeConfig(t *testing.T, dir, body string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".aries.yaml"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".aries.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1036,7 +1036,7 @@ func plantDefaultIdentity(t *testing.T, home string) {
 func runStart(t *testing.T, dir string, script []byte, extra map[string]string) (stdout, stderr string, err error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "start")
-	if err := os.WriteFile(path, script, 0o755); err != nil { //nolint:gosec // an executable script
+	if err := os.WriteFile(path, script, 0o750); err != nil { //nolint:gosec // an executable script
 		t.Fatal(err)
 	}
 	cmd := exec.Command(path) //nolint:gosec // the test's copy of the repository's script
