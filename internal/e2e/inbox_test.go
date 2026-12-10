@@ -147,6 +147,39 @@ func TestInboxLostClaimAndHandoff(t *testing.T) {
 	}
 }
 
+// Two sessions of one person do not share an acknowledgement. The
+// session that acks clears its own inbox; the other still has the item.
+func TestInboxAckIsPerSession(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, daemonOpts{})
+	alice, bob := w.newUser("alice", ""), w.newUser("bob", "")
+	alice.env["ARIES_SESSION"] = "s-claude"
+	alice.ok("ready") // alice is a known principal from here on
+	id := decode[proto.WriteResult](t, bob.ok("create", "Shared", "worker", "--json")).ID
+	bob.ok("comment", id, "@alice two harnesses")
+
+	box := decode[proto.InboxResult](t, alice.ok("inbox", "--json"))
+	if box.Unread != 1 || len(box.Items) != 1 || box.Items[0].Kind != "issue.mentioned" {
+		t.Fatalf("inbox = %+v, want one mention", box)
+	}
+	if got := alice.ok("inbox", "--ack", strconv.FormatInt(box.Items[0].ID, 10)); got != "acked 1\n" {
+		t.Fatalf("ack = %q", got)
+	}
+	if got := alice.ok("inbox"); got != "no unread items\n" {
+		t.Fatalf("after ack = %q", got)
+	}
+
+	alice.env["ARIES_SESSION"] = "s-grok"
+	other := decode[proto.InboxResult](t, alice.ok("inbox", "--json"))
+	if other.Unread != 1 || len(other.Items) != 1 || other.Items[0].ID != box.Items[0].ID || other.Items[0].ReadAt != nil {
+		t.Fatalf("other session = %+v, want the same mention unread", other)
+	}
+	alice.env["ARIES_SESSION"] = "s-claude"
+	if got := alice.ok("inbox", "--ack-all"); got != "acked 0\n" {
+		t.Fatalf("ack again = %q, want nothing new", got)
+	}
+}
+
 // A mention reaches a known principal's inbox, and `aries watch --json`
 // prints it as it happens, one object per line, until interrupted.
 func TestInboxMentionAndWatch(t *testing.T) {

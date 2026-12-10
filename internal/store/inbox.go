@@ -26,6 +26,11 @@ import (
 // them (Watch), so an agent hears of a lost claim on its next tool call
 // rather than when it next polls. A watch made with WatchEvents is also
 // pushed every issue event, for a live board.
+//
+// An acknowledgement is the session's (inbox_acks). Another session of
+// the same principal still sees the item. inbox.read_at is a read for
+// every session: items acked before session acks, and items the unread
+// cap marks read. Acking is not history.
 
 // InboxKind is what an inbox item is about.
 type InboxKind string
@@ -173,19 +178,26 @@ func (w *wtx) notify(ctx context.Context, it InboxItem) error {
 }
 
 // capUnread marks principal's oldest unread items read past the
-// InboxUnread limit (S-7). They stay under `inbox --all` until Prune
-// purges read items.
+// InboxUnread limit (S-7). Unread here is an item no session has acked
+// and that read_at has not already hidden: one session's ack does not
+// push another session's mail into the cap. Items it marks stay under
+// `inbox --all` until Prune purges them, and are read for every session.
 func capUnread(ctx context.Context, w *wtx, principal string) error {
+	// nobodyRead is an item no session has acked and that read_at has not
+	// hidden. The count's principal is $1; the update's is $2, after the
+	// time, so the two statements do not share the text.
+	const nobodyRead = `i.read_at IS NULL AND NOT EXISTS (SELECT 1 FROM inbox_acks a WHERE a.inbox_id = i.id)`
 	var n int
-	if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox WHERE to_principal = $1 AND read_at IS NULL`,
+	if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox i WHERE i.to_principal = $1 AND `+nobodyRead,
 		principal).Scan(&n); err != nil {
 		return fmt.Errorf("count unread: %w", err)
 	}
 	if n <= w.lim.InboxUnread {
 		return nil
 	}
-	if _, err := w.exec(ctx, `UPDATE inbox SET read_at = $1 WHERE id IN (SELECT id FROM inbox
-  WHERE to_principal = $2 AND read_at IS NULL ORDER BY id LIMIT $3)`, w.now, principal, n-w.lim.InboxUnread); err != nil {
+	if _, err := w.exec(ctx, `UPDATE inbox SET read_at = $1 WHERE id IN (SELECT i.id FROM inbox i
+  WHERE i.to_principal = $2 AND `+nobodyRead+` ORDER BY i.id LIMIT $3)`,
+		w.now, principal, n-w.lim.InboxUnread); err != nil {
 		return fmt.Errorf("cap unread: %w", err)
 	}
 	return nil
@@ -265,11 +277,14 @@ type InboxPage struct {
 	Unread int
 }
 
-// inboxFor selects the items actor may read: its principal's, and those
-// addressed to its own session. It adds actor's principal and session to
-// p.
-func inboxFor(p *params, actor Actor) string {
-	return `to_principal = ` + p.add(actor.Principal) + ` AND (to_session IS NULL OR to_session = ` + p.add(actor.Session) + `)`
+// inboxVisible selects the items actor may read: its principal's, and
+// those addressed to its own session. The inbox table is aliased i. sess
+// is the placeholder of actor's session, added to p once so the caller
+// can name it again.
+func inboxVisible(p *params, actor Actor) (where, sess string) {
+	sess = p.add(actor.Session)
+	where = `i.to_principal = ` + p.add(actor.Principal) + ` AND (i.to_session IS NULL OR i.to_session = ` + sess + `)`
+	return where, sess
 }
 
 // Inbox returns actor's unread items (with all, read ones too), newest
@@ -294,28 +309,31 @@ func (s *Store) Inbox(ctx context.Context, actor Actor, all bool, limit int) (In
 
 	page := InboxPage{Items: []InboxItem{}}
 	var p params
-	own := inboxFor(&p, actor)
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox WHERE `+own+` AND read_at IS NULL`, p.args...).
-		Scan(&page.Unread); err != nil {
+	visible, sess := inboxVisible(&p, actor)
+	// A session ack hides the item from that session only. read_at hides
+	// it from every session.
+	from := ` FROM inbox i LEFT JOIN inbox_acks a ON a.inbox_id = i.id AND a.session = ` + sess + ` WHERE ` + visible
+	unread := from + ` AND i.read_at IS NULL AND a.inbox_id IS NULL`
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+unread, p.args...).Scan(&page.Unread); err != nil {
 		return InboxPage{}, fmt.Errorf("inbox: %w", err)
 	}
-	q := `SELECT id, to_principal, to_session, kind, issue_id, body, from_principal, at, read_at FROM inbox WHERE ` + own
+	q := `SELECT i.id, i.to_principal, i.to_session, i.kind, i.issue_id, i.body, i.from_principal, i.at, COALESCE(a.read_at, i.read_at)` + from
 	if !all {
-		q += ` AND read_at IS NULL`
+		q = `SELECT i.id, i.to_principal, i.to_session, i.kind, i.issue_id, i.body, i.from_principal, i.at, COALESCE(a.read_at, i.read_at)` + unread
 	}
-	rows, err := tx.QueryContext(ctx, q+` ORDER BY id DESC LIMIT `+p.add(limit), p.args...)
+	rows, err := tx.QueryContext(ctx, q+` ORDER BY i.id DESC LIMIT `+p.add(limit), p.args...)
 	if err != nil {
 		return InboxPage{}, fmt.Errorf("inbox: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var it InboxItem
-		var sess, issue sql.NullString
+		var toSession, issue sql.NullString
 		var read sql.NullTime
-		if err := rows.Scan(&it.ID, &it.To, &sess, &it.Kind, &issue, &it.Body, &it.From, &it.At, &read); err != nil {
+		if err := rows.Scan(&it.ID, &it.To, &toSession, &it.Kind, &issue, &it.Body, &it.From, &it.At, &read); err != nil {
 			return InboxPage{}, fmt.Errorf("inbox: %w", err)
 		}
-		it.Session, it.Issue, it.At, it.ReadAt = sess.String, IssueID(issue.String), it.At.UTC(), timePtr(read)
+		it.Session, it.Issue, it.At, it.ReadAt = toSession.String, IssueID(issue.String), it.At.UTC(), timePtr(read)
 		page.Items = append(page.Items, it)
 	}
 	if err := rows.Err(); err != nil {
@@ -324,11 +342,13 @@ func (s *Store) Inbox(ctx context.Context, actor Actor, all bool, limit int) (In
 	return page, nil
 }
 
-// AckInbox marks actor's unread items read: those with the given ids, or
-// with all every one it may read. Items actor may not read, and items
-// already read, are left alone. It returns how many it marked. Both ids
-// and all, neither, more than MaxInboxLimit ids, or an id below 1 is
-// refused with ErrInvalid. Acking is not history, so it records no event.
+// AckInbox marks the items actor's session has not read: those with the
+// given ids, or with all every unread one it may read. Another session
+// of the principal still sees them. Items actor may not read, items this
+// session has already read, and items read for every session (read_at)
+// are left alone. It returns how many it marked. Both ids and all,
+// neither, more than MaxInboxLimit ids, or an id below 1 is refused with
+// ErrInvalid. Acking is not history, so it records no event.
 func (s *Store) AckInbox(ctx context.Context, actor Actor, ids []int64, all bool) (int, error) {
 	switch {
 	case all && len(ids) > 0:
@@ -346,10 +366,22 @@ func (s *Store) AckInbox(ctx context.Context, actor Actor, ids []int64, all bool
 	var n int64
 	err := s.write(ctx, actor, func(w *wtx) error {
 		var p params
-		q := `UPDATE inbox SET read_at = ` + p.add(w.now) + ` WHERE ` + inboxFor(&p, actor) + ` AND read_at IS NULL`
+		now := p.add(w.now)
+		visible, sess := inboxVisible(&p, actor)
+		// A second placeholder for the inserted session. Reusing sess
+		// makes Postgres refuse the statement: one parameter cannot be
+		// both the varchar it inserts and the varchar it compares.
+		inserted := p.add(actor.Session)
+		// Already read for this session, or for every session, is left
+		// alone. ON CONFLICT covers a write the store retries (rule 8).
+		q := `INSERT INTO inbox_acks (inbox_id, session, read_at)
+  SELECT i.id, ` + inserted + `, ` + now + ` FROM inbox i
+  WHERE ` + visible + ` AND i.read_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM inbox_acks a WHERE a.inbox_id = i.id AND a.session = ` + sess + `)`
 		if !all {
-			q += ` AND id IN (` + list(&p, ids) + `)`
+			q += ` AND i.id IN (` + list(&p, ids) + `)`
 		}
+		q += ` ON CONFLICT (inbox_id, session) DO NOTHING`
 		var err error
 		n, err = w.exec(ctx, q, p.args...)
 		if err != nil {
