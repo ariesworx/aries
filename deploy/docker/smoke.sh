@@ -170,8 +170,9 @@ fail() {
 # data directory of the user's own (ARIES_DATA_DIR), for a sign-in, which
 # is kept there; unset, it is the shared home's. smoke_session
 # is another session, or none when it is empty, as in a CI job, where
-# aries takes the session ci from CI=true. The session variables of an
-# agent harness the test may run under are cleared, so they name none.
+# aries takes the session ci from CI=true. The session variables and the
+# agent markers of a harness the test may run under (client.SessionEnv
+# and client.AgentMarkers) are cleared, so they name none.
 aries_as() {
   local who=$1
   shift
@@ -179,7 +180,10 @@ aries_as() {
   (cd "$work/$who" && HOME="${smoke_home-$work/home}" XDG_CACHE_HOME="$work/home/.cache" SSH_AUTH_SOCK="${smoke_agent-}" \
     ARIES_KEY_FILE="$key" ARIES_KEY="${smoke_old-}" ARIES_SESSION="${smoke_session-smoke-$who}" ARIES_TRANSPORT="${ssh:+ssh}" \
     ARIES_DATA_DIR="${smoke_data-}" \
-    CLAUDE_CODE_SESSION_ID='' CLAUDE_SESSION_ID='' "$aries" "$@")
+    CLAUDE_CODE_SESSION_ID='' CLAUDE_SESSION_ID='' CODEX_THREAD_ID='' CURSOR_CONVERSATION_ID='' \
+    GEMINI_SESSION_ID='' COPILOT_AGENT_SESSION_ID='' OPENCODE_SESSION_ID='' AGENT_SESSION_ID='' \
+    ARIES_AGENT='' GEMINI_CLI='' CURSOR_AGENT='' COPILOT_AGENT='' CLINE_ACTIVE='' ROO_ACTIVE='' AI_AGENT='' \
+    "$aries" "$@")
 }
 
 # yaml_for PROJECT prints the .aries.yaml of a checkout of PROJECT, as
