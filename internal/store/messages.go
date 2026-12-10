@@ -16,7 +16,7 @@ import (
 // each session its target names, acked by that session as any item is,
 // pushed to its watch, capped by unread_per_principal and kept for
 // inbox_keep; nothing else holds it. A target is a session id today;
-// roles and topics are refused until their recipients are decided.
+// roles and topics are refused until slice C.
 
 // Sent is what Send reports: the first inbox item it made, and how many
 // sessions the message reached.
@@ -25,19 +25,60 @@ type Sent struct {
 	Recipients int
 }
 
-// MessageSecretError refuses a message that looks like it holds a
-// credential, naming what it looks like and never repeating the text.
-// It wraps ErrInvalid.
-type MessageSecretError struct {
+// MessageReason is why Send refused a message.
+type MessageReason string
+
+// Why a message is refused. Each but MessageNoSession and MessageBusy
+// wraps ErrInvalid; those wrap ErrNotFound and ErrBusy.
+const (
+	// MessageText: the text is empty, only whitespace, or holds control
+	// or bidirectional characters.
+	MessageText MessageReason = "text"
+	// MessageTooLong: the text is over Limits.MessageBytes.
+	MessageTooLong MessageReason = "too_long"
+	// MessageSecret: the text looks like it holds a credential (Kind).
+	MessageSecret MessageReason = "secret"
+	// MessageTarget: the target is empty, unsafe, too long, or a role or
+	// topic, which slice C resolves.
+	MessageTarget MessageReason = "target"
+	// MessageOwnSession: the target names the sender's own session alone.
+	MessageOwnSession MessageReason = "own_session"
+	// MessageNoSession: no session of that id has connected.
+	MessageNoSession MessageReason = "no_session"
+	// MessageRecipients: the target names more than
+	// Limits.MessageRecipients sessions.
+	MessageRecipients MessageReason = "recipients"
+	// MessageBusy: the sender's principal sent Limits.MessagesPerHour in
+	// the last hour.
+	MessageBusy MessageReason = "busy"
+)
+
+// MessageError refuses a message, with the reason the server picks its
+// fix by. Its text names the cause and never repeats the message's.
+type MessageError struct {
+	Reason MessageReason
+	// Kind is what a secret looks like, for MessageSecret.
 	Kind secretscan.Kind
+	msg  string
 }
 
-func (e *MessageSecretError) Error() string {
-	return fmt.Sprintf("%v: the message looks like it holds a secret (%s)", ErrInvalid, e.Kind)
+func (e *MessageError) Error() string { return fmt.Sprintf("%v: %s", e.Unwrap(), e.msg) }
+
+// Unwrap makes errors.Is hold for ErrInvalid, ErrNotFound or ErrBusy, as
+// the reason says.
+func (e *MessageError) Unwrap() error {
+	switch e.Reason {
+	case MessageNoSession:
+		return ErrNotFound
+	case MessageBusy:
+		return ErrBusy
+	}
+	return ErrInvalid
 }
 
-// Unwrap makes errors.Is(err, ErrInvalid) hold.
-func (e *MessageSecretError) Unwrap() error { return ErrInvalid }
+func refuse(r MessageReason, format string, args ...any) *MessageError {
+	return &MessageError{Reason: r, msg: fmt.Sprintf(format, args...)}
+}
 
 // maxTarget bounds a target as the sender writes it: a session id is at
 // most a name's length.
@@ -46,26 +87,17 @@ const maxTarget = maxName
 // Send delivers text from actor to the sessions to names. to is a
 // session id: every session of that id in the agents registry but the
 // actor's own, of whichever principal. The text's runs of whitespace are
-// collapsed to single spaces, as every item's are, and nothing else of
-// it changes. Send refuses, with ErrInvalid, a text that is empty,
-// unsafe or over Limits.MessageBytes, one that looks like a secret
-// ([*MessageSecretError]), a target that is empty, a role (@…) or a
-// topic (issue:…, epic:…), a session that is the actor's own alone, and
-// one that reaches more than Limits.MessageRecipients sessions; with
-// ErrNotFound, a session nobody has; and with ErrBusy, a send past
-// Limits.MessagesPerHour of the actor's principal. A refusal delivers
-// nothing. The write records one message.send event, which holds no
-// text.
+// collapsed to single spaces and its ends trimmed, as every item's are,
+// and nothing else of it changes. A refusal is a [*MessageError], and
+// delivers nothing; its reasons are listed with [MessageReason]. The
+// write records one message.send event, which holds no text.
 func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, error) {
 	if err := actor.validate(); err != nil {
 		return Sent{}, err
 	}
 	lim := s.opts.Limits
-	if err := checkText("message", text, lim.MessageBytes, true); err != nil {
+	if err := checkMessage(text, lim.MessageBytes); err != nil {
 		return Sent{}, err
-	}
-	if found, ok := secretscan.Find(text); ok {
-		return Sent{}, &MessageSecretError{Kind: found.Kind}
 	}
 	if err := checkTarget(to); err != nil {
 		return Sent{}, err
@@ -80,14 +112,14 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 			return fmt.Errorf("count messages: %w", err)
 		}
 		if sent >= w.lim.MessagesPerHour {
-			return fmt.Errorf("%w: %s may send %d messages an hour", ErrBusy, actor.Principal, w.lim.MessagesPerHour)
+			return refuse(MessageBusy, "%s may send %d messages an hour", actor.Principal, w.lim.MessagesPerHour)
 		}
 		recipients, err := sessionsNamed(ctx, w, actor, to)
 		if err != nil {
 			return err
 		}
 		if len(recipients) > w.lim.MessageRecipients {
-			return fmt.Errorf("%w: %s names %d sessions, and a message may reach at most %d", ErrInvalid, to, len(recipients), w.lim.MessageRecipients)
+			return refuse(MessageRecipients, "%s names %d sessions, and a message may reach at most %d", to, len(recipients), w.lim.MessageRecipients)
 		}
 		for _, r := range recipients {
 			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Body: body}); err != nil {
@@ -108,21 +140,41 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 	return out, nil
 }
 
-// checkTarget refuses, with ErrInvalid, a target that is not a session
-// id: empty, too long or unsafe, a role, or a topic.
+// checkMessage refuses a text that is empty, over most bytes, unsafe,
+// only whitespace, or that looks like a secret.
+func checkMessage(text string, most int) error {
+	if err := checkText("message", text, most, true); err != nil {
+		if text == "" || len(text) <= most {
+			return &MessageError{Reason: MessageText, msg: strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")}
+		}
+		return refuse(MessageTooLong, "message must be 1-%d bytes", most)
+	}
+	if strings.TrimFunc(text, unicode.IsSpace) == "" {
+		return refuse(MessageText, "message holds only whitespace")
+	}
+	if found, ok := secretscan.Find(text); ok {
+		e := refuse(MessageSecret, "the message looks like it holds a secret (%s)", found.Kind)
+		e.Kind = found.Kind
+		return e
+	}
+	return nil
+}
+
+// checkTarget refuses a target that is not a session id: empty, too
+// long or unsafe, a role, or a topic.
 func checkTarget(to string) error {
 	if err := checkLine("to", to, maxTarget, true); err != nil {
-		return err
+		return &MessageError{Reason: MessageTarget, msg: strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")}
 	}
 	if strings.HasPrefix(to, "@") || strings.HasPrefix(to, "issue:") || strings.HasPrefix(to, "epic:") {
-		return fmt.Errorf("%w: %s is a role or a topic, and a message goes to a session id for now", ErrInvalid, to)
+		return refuse(MessageTarget, "%s is a role or a topic, and a message goes to a session id for now", to)
 	}
 	return nil
 }
 
 // sessionsNamed is every registered session whose id is session, but
-// actor's own, in principal order. None is ErrNotFound; only actor's own
-// is ErrInvalid.
+// actor's own, in principal order. None is MessageNoSession; only
+// actor's own is MessageOwnSession.
 func sessionsNamed(ctx context.Context, w *wtx, actor Actor, session string) ([]Actor, error) {
 	rows, err := w.tx.QueryContext(ctx, `SELECT principal FROM agents WHERE session = $1 ORDER BY principal`, session)
 	if err != nil {
@@ -149,7 +201,7 @@ func sessionsNamed(ctx context.Context, w *wtx, actor Actor, session string) ([]
 	case len(out) > 0:
 		return out, nil
 	case own:
-		return nil, fmt.Errorf("%w: %s is your own session; send to another", ErrInvalid, session)
+		return nil, refuse(MessageOwnSession, "%s is your own session; send to another", session)
 	}
-	return nil, fmt.Errorf("%w: no session %s has connected to this project", ErrNotFound, session)
+	return nil, refuse(MessageNoSession, "no session %s has connected to this project", session)
 }

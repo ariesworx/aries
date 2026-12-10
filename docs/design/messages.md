@@ -114,9 +114,11 @@ Approved by the maintainer on 10 December 2026, for slice D:
 | `recipients_per_message` | 50 | Sessions one message may reach. A target that names more is refused whole, never cut, so a sender never believes it reached sessions it did not; at most 1,000 |
 
 The defaults are the maintainer's (10 December 2026). A message is
-longer than any other item's 200 bytes, so MCP's result cap (2,000
-tokens for `inbox`) holds fewer of them; slice B lists a long message
-cut short, saying how to read it whole.
+longer than any other item's 200 bytes, and its quotes, backslashes and
+`<>&` cost up to six bytes each once marshaled, so one message alone
+could pass MCP's 2,000-token result cap (rule 12). The MCP `inbox` and
+`prime` therefore cut an item's body to 1,500 bytes as marshaled and
+mark it `cut`; slice B adds a way to read it whole.
 
 A message is exempt from `notices_per_minute`, which drops notices
 silently: a sender that was told a message was delivered must not have
@@ -156,8 +158,15 @@ sent, and a message replayed hours later would reach others, or none.
 ## As built
 
 **10 December 2026, slice A.** As above. A message's whitespace is
-collapsed to single spaces when it is stored, as every item's body is,
-so the inbox prints one line per item; nothing else of the text changes.
-The recipients are looked up by session in the agents registry, a scan
-of a table that `sessions_per_principal` bounds per principal; no index
-was added.
+collapsed to single spaces and its ends trimmed when it is stored, as
+every item's body is, so the inbox prints one line per item; nothing
+else of the text changes, and a text of only whitespace is refused.
+Every refusal is a `store.MessageError` whose reason the server picks
+its code and fix by. Migration 0007 also adds an index on events (op,
+principal, at), so that `messages_per_hour` reads only the last hour's
+sends. The recipients are looked up by session in the agents registry,
+a scan of a table that `sessions_per_principal` bounds per principal.
+Anyone can connect with another's session id under its own principal
+and receive what is sent to that id; the sender sees the recipient
+count (docs/security-model.md). Whether delivery should change is the
+maintainer's to decide.

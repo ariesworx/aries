@@ -70,6 +70,8 @@ func TestSendRefuses(t *testing.T) {
 		says           string
 	}{
 		{"an empty text", alice.Session, "", ErrInvalid, "message must be 1-40 bytes"},
+		{"only spaces", alice.Session, "   ", ErrInvalid, "message holds only whitespace"},
+		{"only newlines", alice.Session, "\n\n", ErrInvalid, "message holds only whitespace"},
 		{"a text over message_bytes", alice.Session, strings.Repeat("x", 41), ErrInvalid, "message must be 1-40 bytes"},
 		{"a control character", alice.Session, "hi\x1b[2J", ErrInvalid, "UTF-8 without control"},
 		{"a secret", alice.Session, "key AKIA" + "FAKEFAKEFAKEFAKE", ErrInvalid, "looks like it holds a secret"},
@@ -122,10 +124,86 @@ func TestSendPerHour(t *testing.T) {
 	if _, err := s.Send(ctx, carol, alice.Session, "hi"); err != nil {
 		t.Errorf("carol's send = %v, want her own allowance", err)
 	}
-	clk.add(49 * time.Minute) // the first send is an hour old
+	clk.add(48*time.Minute - time.Microsecond) // the first send is 1µs short of an hour old
+	if _, err := s.Send(ctx, bob, alice.Session, "still"); !errors.Is(err, ErrBusy) {
+		t.Errorf("send 1µs inside the hour = %v, want ErrBusy", err)
+	}
+	clk.add(time.Microsecond) // the first send is an hour old, and out of the window
 	if _, err := s.Send(ctx, bob, alice.Session, "again"); err != nil {
 		t.Errorf("send an hour later = %v, want it delivered", err)
 	}
+}
+
+// The per-hour count reads only the principal's sends of the last hour,
+// by an index on (op, principal, at), not all its sends ever.
+func TestSendCountHasItsIndex(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	var def string
+	if err := s.r.QueryRowContext(t.Context(), `SELECT indexdef FROM pg_indexes
+  WHERE schemaname = current_schema() AND indexname = 'events_op_principal_at'`).Scan(&def); err != nil {
+		t.Fatalf("index events_op_principal_at: %v", err)
+	}
+	if !strings.Contains(def, "(op, principal, at)") {
+		t.Errorf("events_op_principal_at = %s, want it on (op, principal, at)", def)
+	}
+}
+
+// A message's runs of whitespace, newlines and tabs among them, are
+// stored as single spaces, and its ends trimmed; nothing else changes.
+func TestSendCollapsesWhitespace(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	register(t, s, alice, bob)
+	if _, err := s.Send(ctx, bob, alice.Session, "  first line\n\n\tsecond   line \n"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Inbox(ctx, alice, false, 0)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Body != "first line second line" {
+		t.Errorf("Inbox = %+v, %v; want the body %q", page.Items, err, "first line second line")
+	}
+}
+
+// Each refusal is a *MessageError whose Reason names the cause, so the
+// server picks the fix without reading the message.
+func TestSendRefusalReasons(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, newDSN(t), Options{Limits: Limits{MessageBytes: 40, MessagesPerHour: 1, MessageRecipients: 1}})
+	ctx := t.Context()
+	shared := Actor{Principal: "carol", Session: "sess-shared", Machine: "m"}
+	register(t, s, alice, bob, shared, Actor{Principal: "dana", Session: shared.Session, Machine: "m"})
+	for _, tc := range []struct {
+		name, to, text string
+		want           MessageReason
+	}{
+		{"empty", alice.Session, "", MessageText},
+		{"whitespace", alice.Session, " ", MessageText},
+		{"too long", alice.Session, strings.Repeat("x", 41), MessageTooLong},
+		{"a secret", alice.Session, "AKIA" + "FAKEFAKEFAKEFAKE", MessageSecret},
+		{"a role", "@admins", "hi", MessageTarget},
+		{"bad target", "", "hi", MessageTarget},
+		{"own session", bob.Session, "hi", MessageOwnSession},
+		{"nobody", "sess-gone", "hi", MessageNoSession},
+		{"too many", shared.Session, "hi", MessageRecipients},
+	} {
+		_, err := s.Send(ctx, bob, tc.to, tc.text)
+		me, ok := errors.AsType[*MessageError](err)
+		if !ok || me.Reason != tc.want {
+			t.Errorf("%s: Send = %v, want a *MessageError with reason %s", tc.name, err, tc.want)
+		}
+	}
+	if _, err := s.Send(ctx, bob, alice.Session, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, bob, alice.Session, "two"); !isReason(err, MessageBusy) || !errors.Is(err, ErrBusy) {
+		t.Errorf("past the hour's cap = %v, want reason busy, wrapping ErrBusy", err)
+	}
+}
+
+func isReason(err error, r MessageReason) bool {
+	me, ok := errors.AsType[*MessageError](err)
+	return ok && me.Reason == r
 }
 
 // A target that expands to more sessions than message_recipients is
