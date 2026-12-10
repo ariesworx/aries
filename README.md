@@ -225,6 +225,7 @@ development.
 | [How Aries works](docs/concepts.md) | Identity, issues, dependencies, gates, locks, claims and leases, the workflow, handoffs, the inbox, memory, time and cost |
 | [Using `aries`](docs/cli.md) | Connecting a repository, signing in, every command, the dispatcher, working offline, exit codes |
 | [Agents](docs/agents.md) | Setting agents up, session-start and usage hooks, agent metrics, the guard, MCP tools, sessions |
+| [Cursor and Grok cloud setup](docs/cursor-grok-setup.md) | The steps to give a Grok Build environment an agent principal, the cloud key and the `aries` MCP server |
 | [CI gates](docs/ci.md) | Holding work until CI reports a check, landing, `aries land`, the `Aries:` trailer check, and workflows for GitHub Actions and GitLab CI, with what they cost |
 | [Running Sextant](docs/sextant.md) | The exporter of agents' cost beside one `ariesd`: building it, its principal, its config and limits, the metrics it exports over OTLP and to Prometheus, and its alert rules and dashboard |
 | [Moving from bd](docs/migrate-from-bd.md) | Importing a beads backlog, and exporting it back |
