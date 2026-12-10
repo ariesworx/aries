@@ -1,8 +1,9 @@
 #!/bin/sh
-# Boot step for a Cursor or Grok cloud agent. A missing key is reported
-# and does not fail the boot: the agent can still edit the repository,
-# and aries refuses to sign in rather than use another key.
-# The wrapper (scripts/cloud-aries.sh) does the same on each later run.
+# Boot step for a Cursor or Grok cloud agent. Append this to the
+# dashboard environment's start script; do not replace that script.
+# A missing or refused key is printed once and does not fail the boot:
+# the agent can still edit the repository. The reason is also in
+# ~/.cache/aries/cloud-key.log.
 set -eu
 
 if [ -f /usr/local/share/aries-client.yaml ]; then
@@ -14,22 +15,12 @@ if [ -f /usr/local/share/aries-client.yaml ]; then
 	fi
 fi
 
-if [ -z "${AWX_ARIES_KEY_B64:-}" ]; then
-	echo "aries: AWX_ARIES_KEY_B64 is unset, so this cloud agent has no key and will not sign in. The repository can still be edited." >&2
-	echo "fix: set AWX_ARIES_KEY_B64 in the environment to the base64 of the OpenSSH private key." >&2
-	exit 0
+if [ -f scripts/cloud-aries.sh ]; then
+	sh scripts/cloud-aries.sh --cloud-key >/dev/null 2>&1 || true
+	if [ -n "${HOME:-}" ] && [ -f "$HOME/.cache/aries/cloud-key.log" ]; then
+		echo "aries: $(tail -n 1 "$HOME/.cache/aries/cloud-key.log")" >&2
+	fi
+else
+	echo "aries: scripts/cloud-aries.sh is not in this checkout; the cloud key was not installed" >&2
 fi
-
-if ! command -v aries >/dev/null 2>&1; then
-	echo "aries: the wrapper is not on PATH, so the key was not installed" >&2
-	echo "fix: rerun the environment install" >&2
-	exit 0
-fi
-
-err=$(mktemp)
-if ! aries version >/dev/null 2>"$err"; then
-	echo "aries: AWX_ARIES_KEY_B64 was not accepted. The repository can still be edited." >&2
-	cat "$err" >&2 || true
-fi
-rm -f "$err"
 exit 0

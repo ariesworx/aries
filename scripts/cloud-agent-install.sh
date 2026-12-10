@@ -25,4 +25,5 @@ curl -fsSL "$url" -o "$tmp"
 sudo mkdir -p /usr/local/libexec /usr/local/bin
 sudo sh "$tmp" --version "$version" --dir /usr/local/libexec --require-signature
 sudo install -m 0755 "$wrapper" /usr/local/bin/aries
-echo "cloud-agent-install: aries ${version} is /usr/local/libexec/aries; the wrapper is /usr/local/bin/aries"
+# libexec stays off PATH. Commands must run the wrapper, which execs the client.
+echo "cloud-agent-install: aries ${version} is /usr/local/libexec/aries and is not on PATH; the wrapper is /usr/local/bin/aries"

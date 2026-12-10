@@ -287,7 +287,200 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if strings.Contains(errb, "BEGIN") {
 			t.Fatalf("stderr repeats the key:\n%s", errb)
 		}
+		if strings.Contains(cloudLog(t, h), "BEGIN") {
+			t.Fatal("the log repeats the key")
+		}
 	})
+
+	// A refused key must not fail the commands Claude Code's guard hook
+	// and a version check run. Sign-in commands still refuse.
+	for _, args := range [][]string{
+		{"version"},
+		{"--version"},
+		{"guard"},
+		{"guard", "--hook"},
+		{"-C", t.TempDir(), "guard", "--hook"},
+		{"--json", "guard", "--hook"},
+		{"-C=" + t.TempDir(), "guard", "--check"},
+	} {
+		t.Run("refused key still runs "+strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			h := t.TempDir()
+			const token = "NOTAKEYTOKEN"
+			out, errb, status := runWrapper(t, h, fake, map[string]string{
+				"AWX_ARIES_KEY_B64": token,
+			}, args...)
+			if status != 0 {
+				t.Fatalf("status %d\n%s\n%s", status, out, errb)
+			}
+			if !strings.Contains(out, "args="+strings.Join(args, " ")+"\n") {
+				t.Fatalf("stdout:\n%s", out)
+			}
+			log := cloudLog(t, h)
+			if !strings.Contains(errb, "AWX_ARIES_KEY_B64") || !strings.Contains(log, "AWX_ARIES_KEY_B64") {
+				t.Fatalf("stderr:\n%s\nlog:\n%s", errb, log)
+			}
+			if strings.Contains(errb, token) || strings.Contains(log, token) || strings.Contains(log, "BEGIN") {
+				t.Fatalf("reason repeats the value\nstderr:\n%s\nlog:\n%s", errb, log)
+			}
+		})
+	}
+
+	t.Run("refused key still refuses whoami", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, _, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": "NOTAKEYTOKEN",
+		}, "whoami")
+		if status == 0 || out != "" {
+			t.Fatalf("whoami ran: status %d\n%s", status, out)
+		}
+	})
+
+	t.Run("fingerprint ignores surrounding whitespace", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64":         base64.StdEncoding.EncodeToString(key),
+			"AWX_ARIES_KEY_FINGERPRINT": "\n  " + fp + "\n",
+		}, "version")
+		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+	})
+
+	t.Run("url-safe base64 and embedded newlines", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		enc := base64.URLEncoding.EncodeToString(key)
+		var wrapped strings.Builder
+		for i := 0; i < len(enc); i += 40 {
+			end := i + 40
+			if end > len(enc) {
+				end = len(enc)
+			}
+			wrapped.WriteString(enc[i:end])
+			wrapped.WriteByte('\n')
+		}
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": wrapped.String(),
+		}, "version")
+		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+	})
+
+	t.Run("one-line PEM", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		one := strings.ReplaceAll(string(key), "\n", "")
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": one,
+		}, "version")
+		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		if strings.Contains(errb, "BEGIN") || strings.Contains(cloudLog(t, h), "BEGIN") {
+			t.Fatal("the reason repeats the key")
+		}
+	})
+
+	t.Run("PEM with escaped newlines", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		escaped := strings.ReplaceAll(string(key), "\n", `\n`)
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": escaped,
+		}, "version")
+		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+	})
+
+	t.Run("a key pasted into the fingerprint is not logged", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		pasted := base64.StdEncoding.EncodeToString(key)
+		_, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64":         pasted,
+			"AWX_ARIES_KEY_FINGERPRINT": pasted,
+		})
+		if status == 0 {
+			t.Fatal("accepted the key text as a fingerprint")
+		}
+		log := cloudLog(t, h)
+		if strings.Contains(errb, pasted[:24]) || strings.Contains(log, pasted[:24]) || strings.Contains(log, "BEGIN") {
+			t.Fatalf("reason repeats the key\nstderr:\n%s\nlog:\n%s", errb, log)
+		}
+		if !strings.Contains(log, fp) || !strings.Contains(log, "not a SHA256: fingerprint") {
+			t.Fatalf("log:\n%s", log)
+		}
+	})
+}
+
+// TestCloudAgentStartPrintsTheKeyLog is the boot script: it reports the
+// wrapper's reason once and still exits 0 when the key is refused.
+func TestCloudAgentStartPrintsTheKeyLog(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the cloud wrapper is a POSIX shell script")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	wrap, err := os.ReadFile(cloudAries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "cloud-aries.sh"), wrap, 0o755); err != nil { //nolint:gosec // an executable script
+		t.Fatal(err)
+	}
+	start, err := os.ReadFile("cloud-agent-start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "start.sh"), start, 0o755); err != nil { //nolint:gosec // an executable script
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	const token = "NOTAKEYTOKEN"
+	cmd := exec.Command("sh", "start.sh") //nolint:gosec // the repository's script, copied into the test's directory
+	cmd.Dir = root
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home,
+		"AWX_ARIES_KEY_B64=" + token,
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err = cmd.Run()
+	if err != nil {
+		t.Fatalf("start: %v\n%s\n%s", err, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "AWX_ARIES_KEY_B64") {
+		t.Fatalf("stderr:\n%s", errb.String())
+	}
+	if strings.Contains(errb.String(), token) || strings.Contains(out.String(), token) {
+		t.Fatal("boot output repeats the key")
+	}
+}
+
+// cloudLog is the wrapper's reason file.
+func cloudLog(t *testing.T, home string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(home, ".cache", "aries", "cloud-key.log")) //nolint:gosec // the test's home
+	if err != nil {
+		t.Fatalf("cloud-key.log: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(home, ".cache", "aries", "cloud-key.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("cloud-key.log mode %o, want 600", info.Mode().Perm())
+	}
+	return string(b)
 }
 
 // writeFakeAries is a stand-in binary that prints the identity the

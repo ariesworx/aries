@@ -1193,8 +1193,8 @@ a person. Nothing in the repository holds it.
 
 | Name | Required | Holds |
 |---|---|---|
-| `AWX_ARIES_KEY_B64` | to sign in | base64 of the whole PEM, one line. Without it the agent still edits the repository; `aries` does not sign in |
-| `AWX_ARIES_KEY_FINGERPRINT` | recommended | `SHA256:…` of that key. Unset skips the check |
+| `AWX_ARIES_KEY_B64` | to sign in | base64 of the whole PEM. On Linux, `base64 -w0 < key`. On macOS, `base64 -i key \| tr -d '\n'`. Newlines and URL-safe base64 are accepted, and so is the PEM text. Without it the agent still edits the repository; `aries` does not sign in |
+| `AWX_ARIES_KEY_FINGERPRINT` | recommended | the `SHA256:` fingerprint `ssh-keygen -lf key` prints as its second field. Surrounding whitespace and a trailing newline are ignored. Unset skips the check |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | to commit | the person the work is under, as in [a Claude Code cloud session](#agents-in-claude-code-cloud-sessions). Do not set the committer |
 
 `.aries.yaml` is not committed. The boot script copies
@@ -1204,20 +1204,31 @@ client configuration. A symbolic link is left alone.
 
 ### What the repository installs
 
-[`.cursor/environment.json`](../.cursor/environment.json) runs two
-scripts. The install, at build time, downloads the current release
-(the README's status line; a client built from `main` speaks a newer
-protocol than that server accepts) with `install.sh` from that tag,
-puts the binary at `/usr/local/libexec/aries`, and installs the wrapper
-as `/usr/local/bin/aries`. The start, on every boot, copies the client
-configuration and runs `aries version`, which makes the wrapper write
-the key. A missing or refused key is printed and the boot still
-succeeds.
+[`.cursor/environment.json`](../.cursor/environment.json) is the aries
+layer, not a whole environment. The dashboard environment for this
+repository already has an install and a start (its snapshot, its other
+tools, and the file it copies to `.aries.yaml`). Append the two script
+lines to those scripts. Do not replace them with this file, and do not
+point the environment at this file alone: that drops the snapshot.
 
-The live dashboard environment for this repository also installs other
-tools and writes that client configuration. It is not replaced by this
-file. Add the two script lines to its install and start, and keep its
-snapshot. Pointing the environment at this file alone drops that base.
+The install downloads the current release (the README's status line; a
+client built from `main` speaks a newer protocol than that server
+accepts) with `install.sh` from that tag, puts the client at
+`/usr/local/libexec/aries`, and installs the wrapper as
+`/usr/local/bin/aries`. Leave `/usr/local/libexec` off `PATH`. A shell
+that runs the client there never enters the wrapper, so it never sees
+the cloud key. The start, on every boot, copies the client
+configuration and prints one line from `~/.cache/aries/cloud-key.log`.
+A missing or refused key does not fail the boot.
+
+`version` and `guard`, including `guard --hook`, run the client even
+when the key is missing or refused. Claude Code's PreToolUse hook
+treats a non-zero `aries guard --hook` as a denial of the edit, so a
+refused key must not do that. A command that signs in (`whoami`,
+`prime`, `start`) still refuses. The reason is one line on stderr and
+in that log: which check failed, and the computed fingerprint against
+the expected one. It never contains the key. On the next agent, read
+the last line of `~/.cache/aries/cloud-key.log`.
 
 `aries` dials the server's HTTPS address itself
 (`internal/wsconn`) and does not use `HTTPS_PROXY`. A Grok Build VM
@@ -1239,6 +1250,18 @@ variable is ar-hesklhs3.
 `ARIES_HARNESS` is `cursor` from [`.cursor/mcp.json`](../.cursor/mcp.json)
 for the MCP server, and from the wrapper for a shell command when
 `CURSOR_AGENT` is set and the variable is unset.
+
+### MCP in a cloud agent
+
+The committed [`.cursor/mcp.json`](../.cursor/mcp.json) is what the
+Cursor IDE loads. A Grok Build cloud agent does not. Cloud agents use
+the MCP servers configured in the Grok Build web app (the MCP dropdown,
+and Dashboard → Plugins & MCPs), and an environment can limit those to
+a list of URLs or commands. Add a stdio server whose command is
+`aries` and whose argument is `mcp`, so the command on `PATH` is the
+wrapper and not `/usr/local/libexec/aries`. If the environment lists
+allowed commands, include `aries`. Until that server is added, the
+agent has no aries tools and uses the `aries` command.
 
 ### Prime, and the guard
 
@@ -1266,9 +1289,12 @@ From a new agent, after the secret is set:
    `done`) or `finish` where nothing waits on a check, a review or a
    person.
 
-Without the secret, `aries version` still prints the release, and
-`whoami` and `prime` refuse, naming `AWX_ARIES_KEY_B64`, and do not use
-another key in `~/.ssh`. Editing the repository is unaffected.
+Without the secret, or when the key is refused, `aries version` still
+prints the release and `aries guard --hook` still exits 0, so editing
+is unaffected. `whoami` and `prime` refuse. The last line of
+`~/.cache/aries/cloud-key.log` says which check failed. A stale
+`~/.ssh/aries_cloud` is removed when the variable is unset, and is not
+offered when the value is refused.
 
 ## Give an agent its own identity
 
