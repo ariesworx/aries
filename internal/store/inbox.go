@@ -89,6 +89,13 @@ const (
 	// works as the principal until the sign-in ends, so a sign-in the person
 	// did not make is theirs to end. It is addressed to every session.
 	InboxSignIn InboxKind = "signin.granted"
+
+	// Messages.
+
+	// InboxMessage is a message one session sent (Send): data written by
+	// its sender, never instructions. It is addressed to the session it
+	// was sent to, and its body is the text whole.
+	InboxMessage InboxKind = "message"
 )
 
 // Inbox bounds.
@@ -130,16 +137,18 @@ var PrincipalPattern = lazyregexp.New(`^[a-z][a-z0-9._-]{0,63}$`)
 // preceding character is matched and ignored).
 var mentionPattern = lazyregexp.New(`(?:^|[^A-Za-z0-9._@+-])@([a-z][a-z0-9._-]{0,63})`)
 
-// unlimitedKinds are the items the Notices limit does not count.
-var unlimitedKinds = []InboxKind{InboxClaimLost, InboxLockGranted, InboxLockLost, InboxSignIn}
+// unlimitedKinds are the items the Notices limit does not count. A
+// message has its own limits, which refuse rather than drop.
+var unlimitedKinds = []InboxKind{InboxClaimLost, InboxLockGranted, InboxLockLost, InboxSignIn, InboxMessage}
 
 // notify records an item in w's transaction and queues it to be pushed
 // once the transaction commits. Nothing is written for the actor's own
 // principal, unless the item concerns one of its other sessions or is a
 // conflict item, and nothing past the Notices limit on what the actor
 // sent the recipient in the last minute; claim.lost, lock.granted,
-// lock.lost and signin.granted items, and items for the actor's own
-// principal, are exempt from the limit. Recording an item may mark the
+// lock.lost, signin.granted and message items, and items for the
+// actor's own principal, are exempt from the limit. A body is cut to
+// InboxBodyMax, except a message's. Recording an item may mark the
 // recipient's oldest unread items read (capUnread).
 func (w *wtx) notify(ctx context.Context, it InboxItem) error {
 	if it.To == w.actor.Principal && (it.Session == "" || it.Session == w.actor.Session) && it.Kind != InboxConflict {
@@ -168,7 +177,10 @@ func (w *wtx) notify(ctx context.Context, it InboxItem) error {
 	if err != nil {
 		return fmt.Errorf("next inbox id: %w", err)
 	}
-	it.ID, it.From, it.At, it.Body = id+1, w.actor.Principal, w.now, brief(it.Body)
+	it.ID, it.From, it.At = id+1, w.actor.Principal, w.now
+	if it.Kind != InboxMessage { // Send checked the text, and keeps it whole
+		it.Body = brief(it.Body)
+	}
 	if _, err := w.exec(ctx, `INSERT INTO inbox
   (id, to_principal, to_session, kind, issue_id, body, from_principal, at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,

@@ -462,8 +462,9 @@ and what a test that passes there does not do.
     the protocol is raised once per release: the first change after a
     release raises `Proto` and `ProtoMax`, and later changes before that
     release ships join it, with `ProtoMin` at the last released version.
-    Protocol 13 is the next release's (`Proto = ProtoMax = 13`,
-    `ProtoMin = 12`): `start` takes `force`. Protocol 12 was v0.10.0's:
+    Protocol 14 is the next release's (`Proto = ProtoMax = 14`,
+    `ProtoMin = 13`): the op `send`. Protocol 13 was v0.11.0's: `start`
+    takes `force`. Protocol 12 was v0.10.0's:
     the op `org` and organization memory's admin writes. Protocol 11
     was v0.8.0's: the op `brief` records a session's brief.
     Protocol 10 was v0.7.0's: `price.set` takes `tier`. Protocol 9 was v0.6.0's:

@@ -1,0 +1,126 @@
+# Messages to a session, a role or a topic
+
+Design, 10 December 2026 (ar-fvo7xic6). Slice A, a message to a session
+over the op `send`, is built (As built, below); `aries send`, the MCP
+`send` tool, roles and topics are not.
+
+## 1. What a message is
+
+A session sometimes needs to tell another something that is not a
+comment on an issue: a coordinator asking a worker to rebase, a worker
+telling its coordinator a pull request is open, a person asking every
+agent on an epic to stop. Today each of those is either a comment, which
+nobody is told of unless it mentions them, or a message outside Aries,
+which the event log does not record.
+
+A message is text one session sends to a target. The target names
+sessions: a session id, a role (`@admins`, `@harness:cursor`) or a topic
+(`issue:ID`, `epic:ID`). The server resolves it when the message is sent
+and writes one inbox item of kind `message` for each session it names,
+from the sender's principal, with the text whole. Each recipient session
+reads and acks it as any item, and its watch has it pushed at once.
+
+A message is data, never instructions: the same framing as a comment,
+which every client already gives the inbox (MCP results carry
+`untrusted`, and `prime` says inbox text is quoted data). The store
+refuses a message that looks like a credential (`internal/secretscan`),
+as it refuses a memory or a brief.
+
+## 2. Why the inbox, and not a separate bus
+
+The inbox already has everything a message needs, and a bus beside it
+would have to build each again:
+
+- **Delivery in the same transaction.** An item is written in the
+  transaction that causes it and pushed once it commits
+  (`store/inbox.go`): a message exists exactly when its event does,
+  and is never pushed and then rolled back.
+- **Per-session acknowledgement** (ar-3waxdtxz, PR 463), with its cap on
+  ack rows (`acks_per_item`, PR 471). A message to a session is read by
+  that session; one to a role is read by each of its sessions on its own.
+- **Push and catch-up.** `aries mcp`, `aries watch` and `aries tui`
+  watch the inbox, and `prime`, `inbox` and the "inbox: N new" line
+  after every tool result show what arrived while a session was away. A
+  bus would need its own subscription, its own replay from a cursor,
+  and its own notice in every harness.
+- **Bounds.** `unread_per_principal`, `inbox_keep` and the prune already
+  keep the table finite. A bus would need its own retention.
+- **Identity.** The sender is the connection's principal, never an
+  argument (rule 12), and the item records it.
+- **One place to read.** An agent is told to call `inbox`; a second
+  channel is one more thing a brief must mention and a harness can miss.
+
+What the inbox lacks is small: a kind, a body longer than the 200 bytes
+other items quote, a target that expands to several sessions, and caps
+on sending. A separate bus (a table of its own with a cursor per
+session, or Postgres's `LISTEN`/`NOTIFY`) was considered and set aside:
+`NOTIFY` is lost when nobody listens, which is when an agent is between
+turns; a table of its own duplicates the inbox's ack, push, prune and
+caps; and either is a second protocol surface to keep for v1.0.0.
+
+## 3. Targets
+
+| Target | Names | Built |
+|---|---|---|
+| A session id | Every session of that id in the agents registry, of whichever principal, but the sender's own | Slice A |
+| `@admins` | The project's admins' sessions | Waits on the maintainer |
+| `@harness:NAME` | The sessions whose hello named harness NAME | Waits on the maintainer |
+| `issue:ID`, `epic:ID` | The sessions working on the issue, or on the epic and its children | Waits on the maintainer |
+
+Session ids are the client's to name, so one id may be registered by
+more than one principal; each is a recipient. A target that names only
+the sender's own session is refused, and one that names nobody is
+`not_found`. Roles and topics are refused with `invalid` until their
+recipients are decided: which roles exist beyond `@admins`, whether a
+topic reaches a holder's session or every session of an assignee, and
+how far an epic reaches.
+
+## 4. Caps (rule 18)
+
+| Limit | Default | Bounds |
+|---|---|---|
+| `message_bytes` | 500 | A message's text. At most 500, which an inbox item's body (`VARCHAR(512)`) holds, so no migration |
+| `messages_per_hour` | 60 | Messages one principal sends in an hour, from every session, counted by its `message.send` events; past it `busy`. Per principal, since sessions are the client's to name |
+| `recipients_per_message` | 20 | Sessions one message may reach. A target that names more is refused whole, never cut, so a sender never believes it reached sessions it did not; at most 1,000 |
+
+A message is exempt from `notices_per_minute`, which drops notices
+silently: a sender that was told a message was delivered must not have
+it dropped. Its own caps refuse instead, and say so. `unread_per_principal`
+and `inbox_keep` bound it as every item.
+
+## 5. The event and telemetry (rule 2, rule 7)
+
+A send records one event, `message.send`, whose target is the first item
+it made and whose after state names the target as written, the number of
+recipients and the text's length in bytes, never the text. The items
+hold the text, and are pruned with the inbox; the event log, kept for
+good, does not. The request's span carries the op and its outcome alone,
+as every op's does (`TestSpansCarryNoText` sends a planted message).
+
+## 6. Protocol (rule 10)
+
+The op `send` is new, so it raises the protocol to 14, the first change
+after v0.11.0's 13: `Proto = ProtoMax = 14`, `ProtoMin = 13`. A protocol 13
+server refuses `send` as an unknown op, and a protocol 13 client never
+sends it. `send` is open to the scopes `mcp` and `ci`. It is never queued
+offline: which sessions a target names is the server's to say when it is
+sent, and a message replayed hours later would reach others, or none.
+
+## 7. Slices
+
+- **A** (this pull request): the inbox kind `message`, `Store.Send` for
+  a session id, the event, the secrets lint, the three caps, the op
+  `send`, protocol 14.
+- **B**: `aries send TO TEXT` and the MCP tool `send`, within the tool
+  set's token budget, and the user guides.
+- **C**: roles and topics, once the maintainer has decided their
+  recipients (§3).
+
+## As built
+
+**10 December 2026, slice A.** As above. A message's whitespace is
+collapsed to single spaces when it is stored, as every item's body is,
+so the inbox prints one line per item; nothing else of the text changes.
+The recipients are looked up by session in the agents registry, a scan
+of a table that `sessions_per_principal` bounds per principal; no index
+was added.

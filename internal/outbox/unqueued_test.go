@@ -38,6 +38,7 @@ func TestUnqueued(t *testing.T) {
 		{proto.OpPin, "pins or unpins"},
 		{proto.OpAck, "marks inbox items read"},
 		{proto.OpBrief, "no session starts without the server"},
+		{proto.OpSend, "sessions at work now"},
 		{proto.OpWorkflow, ""},
 		{proto.OpLocks, ""},
 		{proto.OpGates, ""},

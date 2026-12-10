@@ -44,7 +44,7 @@ var opArgs = map[string]any{
 	proto.OpLockAcquire: proto.LockAcquireArgs{}, proto.OpLockRenew: proto.LockRenewArgs{}, proto.OpLockRelease: proto.LockReleaseArgs{},
 	proto.OpLockLeave: proto.LockLeaveArgs{}, proto.OpLocks: proto.LocksArgs{},
 	proto.OpWorkflowSet: proto.WorkflowSetArgs{}, proto.OpWorkflow: proto.WorkflowArgs{},
-	proto.OpBrief: proto.BriefArgs{}, proto.OpOrg: proto.OrgArgs{},
+	proto.OpBrief: proto.BriefArgs{}, proto.OpOrg: proto.OrgArgs{}, proto.OpSend: proto.SendArgs{},
 
 	proto.OpProjectAdd: proto.ProjectAddArgs{}, proto.OpProjects: proto.AdminListArgs{}, proto.OpProjectArchive: proto.ProjectArgs{},
 	proto.OpProjectActivate: proto.ProjectArgs{}, proto.OpPrincipalAdd: proto.PrincipalAddArgs{}, proto.OpPrincipals: proto.PrincipalsArgs{},
@@ -129,6 +129,7 @@ func soakServer(t *testing.T, m *multi) {
 		HandoffFields: proto.HandoffFields{State: "partial", Next: text("next step"), Branch: "feature/planted-zq9x-text"}})
 	mustAsk[proto.WriteResult](a, proto.OpRemember, proto.RememberArgs{Key: "deploy", Body: text("memory")})
 	mustAsk[proto.RecallResult](a, proto.OpRecall, proto.RecallArgs{Text: text("recall")})
+	mustAsk[proto.SendResult](d, proto.OpSend, proto.SendArgs{To: plantedText + "-session", Text: text("message")})
 	mustAsk[proto.ShowResult](a, proto.OpShow, proto.ShowArgs{ID: is.ID, Full: true})
 	mustAsk[proto.ListResult](a, proto.OpList, proto.ListArgs{})
 	mustAsk[proto.FinishResult](a, proto.OpFinish, proto.FinishArgs{ID: is.ID, Reason: text("reason"), Waived: map[int]string{1: text("waiver")},

@@ -179,6 +179,9 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 		return proto.Errf(proto.CodeNotFound, "find the entry id with `aries hours --issue ID` or `aries hours --by PRINCIPAL`",
 			strings.Replace(text, ": "+store.ErrNotFound.Error(), " not found", 1))
 
+	case op == proto.OpSend && (errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) || errors.Is(err, store.ErrBusy)):
+		return sendErr(err, text)
+
 	case errors.Is(err, store.ErrNotFound):
 		return proto.Errf(proto.CodeNotFound, "find the id with `aries list`",
 			strings.Replace(text, ": "+store.ErrNotFound.Error(), " not found", 1))
