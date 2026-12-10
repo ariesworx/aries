@@ -16,7 +16,7 @@ import (
 var limitNames = []string{
 	// store.Limits
 	"labels_per_issue", "acceptance_items_per_issue", "deps_per_issue", "sessions_per_principal",
-	"unread_per_principal", "notices_per_minute", "records_per_usage_call", "usage_per_day", "paths_per_issue",
+	"unread_per_principal", "acks_per_item", "notices_per_minute", "records_per_usage_call", "usage_per_day", "paths_per_issue",
 	"memory_body_bytes", "tags_per_memory", "memory_tag_bytes", "memories_per_scope", "memory_key_bytes",
 	"prices_per_project", "hours_per_day", "hours_note_bytes", "plans_per_project", "principals_per_plan",
 	"conflicts_per_issue", "conflicts_per_principal", "approvers_per_gate", "open_gates_per_project",
