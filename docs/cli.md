@@ -452,7 +452,7 @@ list and exits 2, as a mistake on the command line does
 
 ```text
 $ aries help start
-usage: aries start [ID] [--for DURATION] [--take] [--force]
+usage: aries start [ID] [--for DURATION] [--take] [--force] [--reason TEXT]
                [--new-branch | --worktree DIR]
 
 claim an issue (the top ready one without ID) and show it
@@ -460,10 +460,14 @@ claim an issue (the top ready one without ID) and show it
 flags:
   --for DURATION  how long the claim lasts (1m to 24h); `aries away` extends it
                   (default 8h)
-  --force         start ID even though an open blocker or a deferral holds it
-                  back (a person's, at their own terminal)
+  --force         with --take and --reason, take a live claim another harness
+                  holds; alone, start ID despite an open blocker or a deferral
+                  (a person's, at their own terminal)
   --new-branch    create or switch to the issue's branch here
-  --take          take it over from another session of yours that holds it
+  --reason TEXT   why a live session of another harness may lose the claim;
+                  required with --take --force
+  --take          take it over from another session of yours; a live one of
+                  another harness needs --force and --reason
   --worktree DIR  create a worktree at DIR on the issue's branch
 
 examples:
@@ -487,7 +491,7 @@ waiting in the outbox
 
 | Command | Does |
 |---|---|
-| `start [ID]` | Claim an issue, the top ready one that is not handed off if you give no ID (with an ID, one handed off is taken with a warning on standard error, and `warning` with `--json`), and show it with its checklist, last handoff, relevant memories and branch name. `--for 4h` sets the lease (default 8h, at most 24h). `--new-branch` checks the branch out, making it if it is new; `--worktree DIR` creates a worktree on it. `--take` takes the claim over from another session of yours. With an ID, it refuses an issue that is not in progress and that an open `blocks` or `conditional-blocks` target, or a deferral, holds back, its own or an ancestor's, as `ready` would leave it out; the refusal names the blockers ([Dependencies](concepts.md#dependencies-ready-and-blocked)). `--force` starts it anyway from your own terminal: the server refuses it from any session other than `cli`, which an agent's shell commands are not in ([Sessions](agents.md#sessions)), and for agent and service principals and, on a server of one project with [`kinds:`](server.md#principal-kinds), a principal it does not name; no MCP tool sends it, and a gate still holds |
+| `start [ID]` | Claim an issue, the top ready one that is not handed off if you give no ID (with an ID, one handed off is taken with a warning on standard error, and `warning` with `--json`), and show it with its checklist, last handoff, relevant memories and branch name. `--for 4h` sets the lease (default 8h, at most 24h). `--new-branch` checks the branch out, making it if it is new; `--worktree DIR` creates a worktree on it. `--take` takes the claim over from another session of yours. A session seen within its lease, under another harness, keeps the claim unless `--force` is given with `--reason`; history and `who` then name the taker's harness and session. A protocol 12 client is not refused, because it cannot send the reason. With an ID, it refuses an issue that is not in progress and that an open `blocks` or `conditional-blocks` target, or a deferral, holds back, its own or an ancestor's, as `ready` would leave it out; the refusal names the blockers ([Dependencies](concepts.md#dependencies-ready-and-blocked)). `--force` starts it anyway from your own terminal: the server refuses it from any session other than `cli`, which an agent's shell commands are not in ([Sessions](agents.md#sessions)), and for agent and service principals and, on a server of one project with [`kinds:`](server.md#principal-kinds), a principal it does not name; no MCP tool sends it, and a gate still holds |
 | `finish ID` | Close your issue and end the claim in one step: `--reason`, a `--handoff` note (with the handoff fields below), and `--discovered TITLE` for each new issue found on the way. `--tick 1,3` and `--waive N=REASON` settle acceptance items first; finish is refused while any item is open. `--epoch N` refuses unless N is still the claim's epoch ([Claims and leases](concepts.md#claims-and-leases)). It sends the paths the issue's work touched, read from git ([Files](concepts.md#files-what-an-issue-touches)) |
 | `accept ID N...` | Tick acceptance items. `--undo` unticks them; `--waive REASON` waives them. `tick` is another name for it, as the MCP tools' `ticked` is for the same act |
 | `handoff ID NOTE` | Leave a note for whoever continues. Fields: `--state done\|partial\|blocked`, `--next TEXT`, `--branch B`, `--worktree DIR`, and `--to P` to put it in P's inbox. `--release` ends your claim and unassigns the issue, and takes `--epoch N` like `finish`. It sends the issue's paths like `finish` |

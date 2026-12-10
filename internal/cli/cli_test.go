@@ -128,7 +128,7 @@ func TestRunWithoutServer(t *testing.T) {
 		{name: "lock run takes no --json", args: []string{"-C", empty, "--json", "lock", "run", "deploy", "--", "true"}, code: ExitUsage,
 			stdout: "--json is for the other lock commands"},
 		{name: "dep needs an action", args: []string{"dep", "link", "a", "b"}, code: ExitUsage, stderr: `unknown dep action "link"`},
-		{name: "help for start", args: []string{"help", "start"}, code: ExitOK, stdout: "usage: aries start [ID] [--for DURATION] [--take] [--force] [--new-branch | --worktree DIR]"},
+		{name: "help for start", args: []string{"help", "start"}, code: ExitOK, stdout: "usage: aries start [ID] [--for DURATION] [--take] [--force] [--reason TEXT] [--new-branch | --worktree DIR]"},
 		{name: "start takes one id", args: []string{"start", "ar-a", "ar-b"}, code: ExitUsage, stderr: "start takes at most one issue id"},
 		{name: "start branch or worktree", args: []string{"start", "--new-branch", "--worktree", "wt"}, code: ExitUsage,
 			stderr: "give --new-branch or --worktree, not both"},

@@ -179,10 +179,11 @@ func TestConcurrentClaudeAndGrokSessions(t *testing.T) {
 		}
 	}
 
-	// --take is the only way one session of this principal takes
-	// another's claim, and the session that lost it is the one told.
+	// A live session of another harness keeps the claim. --take --force
+	// --reason is how this session takes it, and the session that lost
+	// it is the one told.
 	loser, taker := seats[0], seats[2]
-	if r := taker.u.run("v0.2.0", "start", loser.issue, "--take"); r.code != 0 {
+	if r := taker.u.run("v0.2.0", "start", loser.issue, "--take", "--force", "--reason", "claude-a has stopped on this issue"); r.code != 0 {
 		t.Fatalf("%s --take: exit %d\n%s%s", taker.name, r.code, r.stdout, r.stderr)
 	}
 	moved := heldClaim(t, observer, loser.issue)

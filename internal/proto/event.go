@@ -79,11 +79,19 @@ func (e Event) Changed() string {
 	return ""
 }
 
-// claimText names the claim a claim event's state holds: its epoch, and
-// its holder when it has one.
+// claimText names the claim a claim event's state holds: its epoch, its
+// holder when it has one, and the taker's session and harness when the
+// take recorded them.
 func claimText(state map[string]any) string {
 	if h, ok := state["holder"].(map[string]any); ok {
 		return fmt.Sprintf("epoch %v, %v/%v", state["epoch"], h["principal"], h["session"])
 	}
-	return fmt.Sprintf("epoch %v", state["epoch"])
+	s := fmt.Sprintf("epoch %v", state["epoch"])
+	if sess, ok := state["session"].(string); ok && sess != "" {
+		s += ", " + sess
+		if harness, ok := state["harness"].(string); ok && harness != "" {
+			s += " (" + harness + ")"
+		}
+	}
+	return s
 }

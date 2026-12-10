@@ -449,6 +449,10 @@ type wtx struct {
 	// claims are the changes of a claim the attempt made, told to the
 	// store's observer once it commits (observe.go).
 	claims []claimChange
+	// takeBy is set when this attempt's claim.take replaces a holder, or
+	// takes an issue never claimed, so the event and the loser's inbox
+	// can name the harness. Nil on a renewal of the actor's own claim.
+	takeBy *takeBy
 	// locks are the changes of a lock the attempt made, told to the
 	// store's observer once it commits.
 	locks []lockChange
