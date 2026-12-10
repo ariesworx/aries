@@ -1068,8 +1068,10 @@ from the agent's environment. `aries mcp` takes:
 
 An inbox acknowledgement is this session's. Another session of the same
 principal, including another harness on a shared worker, still sees an
-item until that session acks it. [The inbox](concepts.md#the-inbox) has
-the rest.
+item until that session acks it. A session that starts later counts
+read what another session had already acked, so a new cloud session's
+`prime` does not show handoffs someone has acted on.
+[The inbox](concepts.md#the-inbox) has the rest.
 
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.

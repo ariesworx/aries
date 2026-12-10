@@ -15,8 +15,9 @@ import (
 // would hold the one writer for 17 s, and a principal could grow the
 // registry and another's inbox without end. Zero fields take
 // [DefaultLimits]. A request past a limit is refused with ErrInvalid,
-// except UsagePerDay, refused with ErrBusy, and Sessions, InboxUnread
-// and Notices, which drop rows or notices as their fields say.
+// except UsagePerDay, refused with ErrBusy, and Sessions, InboxUnread,
+// AcksPerItem and Notices, which drop rows or notices as their fields
+// say.
 type Limits struct {
 	// Labels caps the labels on one issue, and so in one create.
 	Labels int `yaml:"labels_per_issue"`
@@ -35,6 +36,12 @@ type Limits struct {
 	// Items another session still has unread are kept until inbox_keep
 	// after the first read, not under this count.
 	InboxUnread int `yaml:"unread_per_principal"`
+	// AcksPerItem caps the sessions that ack one inbox item each for
+	// itself. Sessions are the client's to name, so this, not Sessions,
+	// bounds the ack rows. The ack that reaches it marks the item read
+	// for every session, as of its first ack, and deletes its ack rows;
+	// nothing is refused.
+	AcksPerItem int `yaml:"acks_per_item"`
 	// Notices caps the mentions, assignments and handoffs one principal
 	// can send another in a minute; the rest are not delivered. Lost
 	// claims, locks granted or lost, and sign-ins are not counted.
@@ -126,7 +133,7 @@ type Limits struct {
 }
 
 // DefaultLimits are the limits a zero field takes.
-var DefaultLimits = Limits{Labels: 50, AcceptanceItems: 200, Deps: 200, Sessions: 256, InboxUnread: 1000, Notices: 10,
+var DefaultLimits = Limits{Labels: 50, AcceptanceItems: 200, Deps: 200, Sessions: 256, InboxUnread: 1000, AcksPerItem: 64, Notices: 10,
 	UsageRecords: 500, UsagePerDay: 50000, Paths: proto.MaxPaths,
 	MemoryBody: 4096, MemoryTags: 20, MemoryTagLength: 64, Memories: 1000, MemoryKeyLength: 128,
 	Prices: 1000, HoursPerDay: 50, HoursNote: 500, Plans: 1000, PlanPrincipals: 100,
@@ -171,7 +178,8 @@ func (l Limits) withDefaults() Limits {
 	for _, f := range []struct{ v, d *int }{
 		{&l.Labels, &DefaultLimits.Labels}, {&l.AcceptanceItems, &DefaultLimits.AcceptanceItems},
 		{&l.Deps, &DefaultLimits.Deps}, {&l.Sessions, &DefaultLimits.Sessions},
-		{&l.InboxUnread, &DefaultLimits.InboxUnread}, {&l.Notices, &DefaultLimits.Notices},
+		{&l.InboxUnread, &DefaultLimits.InboxUnread}, {&l.AcksPerItem, &DefaultLimits.AcksPerItem},
+		{&l.Notices, &DefaultLimits.Notices},
 		{&l.UsageRecords, &DefaultLimits.UsageRecords}, {&l.UsagePerDay, &DefaultLimits.UsagePerDay},
 		{&l.Paths, &DefaultLimits.Paths}, {&l.MemoryBody, &DefaultLimits.MemoryBody},
 		{&l.MemoryTags, &DefaultLimits.MemoryTags}, {&l.MemoryTagLength, &DefaultLimits.MemoryTagLength},
@@ -203,7 +211,7 @@ func (l Limits) Validate() error {
 		v    int
 	}{
 		{"labels_per_issue", l.Labels}, {"acceptance_items_per_issue", l.AcceptanceItems}, {"deps_per_issue", l.Deps},
-		{"sessions_per_principal", l.Sessions}, {"unread_per_principal", l.InboxUnread}, {"notices_per_minute", l.Notices},
+		{"sessions_per_principal", l.Sessions}, {"unread_per_principal", l.InboxUnread}, {"acks_per_item", l.AcksPerItem}, {"notices_per_minute", l.Notices},
 		{"records_per_usage_call", l.UsageRecords}, {"usage_per_day", l.UsagePerDay}, {"paths_per_issue", l.Paths},
 		{"memory_body_bytes", l.MemoryBody}, {"tags_per_memory", l.MemoryTags}, {"memory_tag_bytes", l.MemoryTagLength},
 		{"memories_per_scope", l.Memories}, {"memory_key_bytes", l.MemoryKeyLength}, {"prices_per_project", l.Prices},
@@ -303,15 +311,15 @@ func (s *Store) Prune(ctx context.Context, agentKeep, inboxKeep time.Duration) (
 			}
 			out.Agents += n
 		}
-		// LEAST ignores a null, so a principal-wide read with no session
-		// ack, and a session ack with no principal-wide read, both count.
-		// The oldest ack is the start of the window: a later session's
-		// ack does not keep the item. An item nobody has read has no
-		// time and is kept. Deleting the item cascades to inbox_acks.
+		// A principal-wide read, or any session's ack, before the
+		// cutoff: the oldest ack is the start of the window, so a later
+		// session's ack does not keep the item. An item nobody has read
+		// has no time and is kept. The ack test looks up the item's rows
+		// by the key rather than grouping the whole table. Deleting the
+		// item cascades to inbox_acks.
 		n, err := w.exec(ctx, `DELETE FROM inbox WHERE id IN (SELECT i.id FROM inbox i
-  LEFT JOIN (SELECT inbox_id, MIN(read_at) AS first_read FROM inbox_acks GROUP BY inbox_id) ack
-    ON ack.inbox_id = i.id
-  WHERE LEAST(i.read_at, ack.first_read) < $1 ORDER BY i.id LIMIT $2)`,
+  WHERE i.read_at < $1 OR EXISTS (SELECT 1 FROM inbox_acks a WHERE a.inbox_id = i.id AND a.read_at < $1)
+  ORDER BY i.id LIMIT $2)`,
 			w.now.Add(-inboxKeep), pruneBatch)
 		if err != nil {
 			return fmt.Errorf("prune inbox: %w", err)
