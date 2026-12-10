@@ -47,6 +47,18 @@ contributor who keeps the backlog on the Docker test server rebuilds it
 as [docs/deploy/docker.md](docs/deploy/docker.md#rebuild-a-server-you-work-on)
 says: a dump first, the same variables, and the CA checked after.
 
+## Harness setup
+
+One page per harness covers setup, the key on `edward-cloud-worker`,
+the session variables, the guard and troubleshooting:
+
+| Harness | Page |
+|---|---|
+| Claude Code | [docs/claude-code-setup.md](docs/claude-code-setup.md) |
+| Cursor and Grok | [docs/cursor-grok-setup.md](docs/cursor-grok-setup.md) |
+| Gemini CLI | [docs/gemini-cli-setup.md](docs/gemini-cli-setup.md) |
+| Codex CLI | [docs/codex-cli-setup.md](docs/codex-cli-setup.md) |
+
 ## Layout
 
 | Path | Holds |
