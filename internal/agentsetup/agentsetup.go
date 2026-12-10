@@ -123,7 +123,7 @@ var Agents = map[string]Agent{
 		Pointer: ".cursor/rules/aries.mdc", // user rules live in Cursor's settings, not a file
 		Hook:    ".cursor/hooks.json", GlobalHook: ".cursor/hooks.json",
 		ShellSession: "CURSOR_CONVERSATION_ID", ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule,
-		hooks: []hookStyle{cursorHook}, // the guard hooks are setupHooks, not here: initialization is at its bound
+		hooks: []hookStyle{cursorHook}, // the guard hooks are cursorHooks, not here: initialization is at its bound
 		Note:  "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
 	"vscode": {Name: "vscode", Title: "VS Code", Project: ".vscode/mcp.json",
 		NoGlobal:    "drop --global and commit .vscode/mcp.json, or run `MCP: Add Server` in VS Code and choose Global",
@@ -338,13 +338,36 @@ type Target struct {
 	agent Agent
 }
 
+// CursorGuardHooksEnabled is whether `aries setup cursor` installs the
+// guard hooks. It stays false until the cloud image pins a release whose
+// client accepts `aries guard --hook=cursor`. The pin is `version=` in
+// scripts/cloud-agent-install.sh. v0.10.0 reads `--hook` as a boolean and
+// rejects the value `cursor` (exit 2); the hook command's fallback then
+// denies every call in a repository that has `.aries.yaml`. Set this
+// true in the same change that bumps that pin, and put the hooks back in
+// `.cursor/hooks.json`. TestCursorFilesMatchSetup holds the committed
+// file to what setup writes. docs/cursor-grok-setup.md and
+// docs/design/guard.md record the same turn-on.
+const CursorGuardHooksEnabled = false
+
 // setupHooks are the hooks setup writes for the agent. Cursor's guard
 // hooks are not stored on Agent.hooks: that slice is built while aries
 // initializes, and two more values there, or a wider hook value, would
 // pass the bound cmd/aries TestInitAllocations holds. They are appended
-// when setup runs. The SessionStart hook stays first, which is what
-// HookOutput reads.
+// when setup runs, and only while CursorGuardHooksEnabled is set. The
+// SessionStart hook stays first, which is what HookOutput reads.
 func (a Agent) setupHooks() []hookStyle {
+	if a.Name == "cursor" && CursorGuardHooksEnabled {
+		return a.cursorHooks()
+	}
+	return a.hooks
+}
+
+// cursorHooks is the Cursor writer's list: sessionStart, then the guard
+// on beforeShellExecution and on preToolUse for Write and Delete. setup
+// installs it only while CursorGuardHooksEnabled is set. Tests of the
+// writer render this list either way.
+func (a Agent) cursorHooks() []hookStyle {
 	if a.Name != "cursor" {
 		return a.hooks
 	}

@@ -10,10 +10,12 @@ import (
 // gets `aries guard --hook` as a PreToolUse hook for the shell and file
 // tools, which fails closed where the guard cannot run, and the coarse
 // copy of the policy's denies (Entry.Deny) in the settings'
-// permissions.deny, a second layer. Cursor gets the same check as
-// `aries guard --hook=cursor` on beforeShellExecution and on preToolUse
-// for Write and Delete, in .cursor/hooks.json beside the SessionStart
-// hook, failing closed the same way. Setup writes no permissions.allow:
+// permissions.deny, a second layer. Cursor's writer renders the same
+// check as `aries guard --hook=cursor` on beforeShellExecution and on
+// preToolUse for Write and Delete, in .cursor/hooks.json beside the
+// SessionStart hook, failing closed the same way. setup installs that
+// pair only while CursorGuardHooksEnabled is set, which waits on a
+// pinned client that accepts the flag. Setup writes no permissions.allow:
 // the guard's allow is the one allow list. It adds the deny rules it is
 // given and keeps the person's; a rule the policy no longer holds stays
 // until removed by hand, since a rule of the person's reads the same.
@@ -104,7 +106,8 @@ const guardHarness = "claude-code"
 
 // GuardProbe is the argv setup runs to see that command can be this
 // agent's guard hook. ok is false when the agent has none. Claude Code's
-// is `guard --hook`; Cursor's is `guard --hook=cursor`.
+// is `guard --hook`. Cursor's is `guard --hook=cursor`, and only while
+// the guard hooks are installed (CursorGuardHooksEnabled).
 func (a Agent) GuardProbe() (args []string, ok bool) {
 	if a.Guard != "" {
 		return []string{"guard", "--hook"}, true

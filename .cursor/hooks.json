@@ -6,21 +6,6 @@
         "command": "aries prime --hook=cursor",
         "timeout": 30
       }
-    ],
-    "beforeShellExecution": [
-      {
-        "command": "out=$(aries guard --hook=cursor) && case \"$out\" in \"{\"*\"}\") printf '%s\\n' \"$out\";; *) false;; esac || { u=; for d in \"${CURSOR_PROJECT_DIR:-.}\" \"${CLAUDE_PROJECT_DIR:-.}\" \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/..\"; do if [ -f \"$d/.aries/guard.yaml\" ] || [ -f \"$d/.aries.yaml\" ]; then u=1; fi; done; if [ -n \"$u\" ]; then echo '{\"permission\":\"deny\",\"agent_message\":\"aries guard did not run: the aries on PATH is missing, failed, or predates guard, and this repository uses the guard, so nothing runs. fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup cursor --write\",\"user_message\":\"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup cursor --write\"}'; else echo '{\"user_message\":\"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Cursor still apply. fix: install or upgrade aries (aries upgrade)\"}'; fi; }",
-        "timeout": 5,
-        "failClosed": true
-      }
-    ],
-    "preToolUse": [
-      {
-        "command": "out=$(aries guard --hook=cursor) && case \"$out\" in \"{\"*\"}\") printf '%s\\n' \"$out\";; *) false;; esac || { u=; for d in \"${CURSOR_PROJECT_DIR:-.}\" \"${CLAUDE_PROJECT_DIR:-.}\" \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/..\"; do if [ -f \"$d/.aries/guard.yaml\" ] || [ -f \"$d/.aries.yaml\" ]; then u=1; fi; done; if [ -n \"$u\" ]; then echo '{\"permission\":\"deny\",\"agent_message\":\"aries guard did not run: the aries on PATH is missing, failed, or predates guard, and this repository uses the guard, so nothing runs. fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup cursor --write\",\"user_message\":\"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup cursor --write\"}'; else echo '{\"user_message\":\"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Cursor still apply. fix: install or upgrade aries (aries upgrade)\"}'; fi; }",
-        "timeout": 5,
-        "failClosed": true,
-        "matcher": "Write|Delete"
-      }
     ]
   }
 }

@@ -1382,18 +1382,22 @@ Cursor's hooks:
   `StrReplace` and `MultiEdit` to the file tools (`tool_input` as an
   object or a JSON string; `path`, `file_path` or `target_file`).
   `beforeReadFile` is a read, which the policy does not deny. Any other
-  event, an MCP tool included, is no decision. `aries setup cursor`
-  writes the shell hook and a `preToolUse` hook matched to
-  `Write|Delete`, beside `sessionStart`, in `.cursor/hooks.json`.
+  event, an MCP tool included, is no decision. The setup writer renders
+  the shell hook and a `preToolUse` hook matched to `Write|Delete`,
+  beside `sessionStart`. `aries setup cursor` does not install that
+  pair, and `.cursor/hooks.json` does not carry it, while
+  `CursorGuardHooksEnabled` is false.
 - **Answers.** Deny, ask and allow are `permission` with that value.
   The reason goes to the agent whole (`agent_message`); the person gets
   the one-line note, or the reason's first line (`user_message`). A
-  no-decision is `{"continue":true}` with no `permission`. Printing
-  nothing would be a failure under `failClosed`, and `permission:
-  "allow"` would approve a command the policy did not allow. `ask` is
-  enforced on `beforeShellExecution`. Cursor's reference says
-  `preToolUse` accepts `ask` and does not enforce it; the file hook
-  does not ask, because a path is denied or left undecided.
+  no-decision is `{"continue":true}` with no `permission`. Whether a
+  current Cursor build treats that object as no decision, or as a
+  schema error that blocks the call, is open. Printing nothing would be
+  a failure under `failClosed`, and `permission: "allow"` would approve
+  a command the policy did not allow. `ask` is enforced on
+  `beforeShellExecution`. Cursor's reference says `preToolUse` accepts
+  `ask` and does not enforce it; the file hook does not ask, because a
+  path is denied or left undecided.
 - **Failing closed.** The hook sets `failClosed`, so a crash, a timeout,
   a non-zero exit or no output blocks. The command keeps aries's output
   only when it exits 0 and the output is one JSON object; otherwise the
@@ -1401,8 +1405,20 @@ Cursor's hooks:
   `.aries.yaml` (Cursor's project directory, Claude's alias of it, the
   repository's top, or its main worktree's) that fallback denies. In
   one with neither, it prints a line and no permission, so Cursor's own
-  rules still decide. `--write` refuses when the `aries` it would write
-  cannot run `guard --hook=cursor`.
+  rules still decide. Once the hooks are installed, `--write` refuses
+  when the `aries` it would write cannot run `guard --hook=cursor`. It
+  does not probe while they are not installed.
+- **Not installed on the cloud image.** The image pins v0.10.0
+  (`version=` in `scripts/cloud-agent-install.sh`). That client accepts
+  `prime --hook=cursor` and rejects `guard --hook=cursor`: `--hook` is a
+  boolean there, the value `cursor` is a parse error, and the command
+  exits 2. The hook command's fallback then denies every call in a
+  repository with `.aries.yaml`. `sessionStart` stays in
+  `.cursor/hooks.json`. The guard hooks are turned on together with the
+  pin bump, to a release that accepts the flag: set
+  `CursorGuardHooksEnabled` and update `.cursor/hooks.json` to what
+  setup writes. `TestCursorFilesMatchSetup` holds the file to that
+  output.
 - **The snapshot.** `prime --hook=cursor` takes the Desktop snapshot, as
   Claude Code's hook does. A cloud agent does not run `sessionStart`, so
   `guard --hook=cursor` takes the snapshot itself when the session has
@@ -1415,5 +1431,7 @@ Cursor's hooks:
   schema rejects is a denial of that call, which is the safe side.
 - **Tests.** `TestHookCursor` and `TestHookCursorFails` hold the
   payloads and the fail-closed answers. `TestCursorGuardHookFailsClosed`
-  runs the hook command setup writes. `TestCursorGuardSnapshot` holds
-  the snapshot to origin's file.
+  runs the hook command the writer renders.
+  `TestSetupCursorOmitsGuardHooks` holds setup to
+  `CursorGuardHooksEnabled` and the writer to the guard hooks.
+  `TestCursorGuardSnapshot` holds the snapshot to origin's file.

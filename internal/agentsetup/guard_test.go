@@ -495,11 +495,40 @@ func TestGuardHookUpgrade(t *testing.T) {
 	}
 }
 
-// cursorGuardHooks is the guard hooks setup writes for Cursor: the shell
+// TestSetupCursorOmitsGuardHooks holds what setup installs to
+// CursorGuardHooksEnabled, and holds the writer to the guard hooks
+// either way. The constant stays false until the cloud image pins a
+// client that accepts guard --hook=cursor.
+func TestSetupCursorOmitsGuardHooks(t *testing.T) {
+	t.Parallel()
+	installed := false
+	for _, s := range Agents["cursor"].setupHooks() {
+		if s.verb == "guard" {
+			installed = true
+		}
+	}
+	if installed != CursorGuardHooksEnabled {
+		t.Fatalf("setup installs the guard: %v; CursorGuardHooksEnabled: %v", installed, CursorGuardHooksEnabled)
+	}
+	var shell, write bool
+	for _, s := range Agents["cursor"].cursorHooks() {
+		switch s.event {
+		case "beforeShellExecution":
+			shell = s.verb == "guard"
+		case "preToolUse":
+			write = s.verb == "guard" && len(s.matchers) == 1 && s.matchers[0] == "Write|Delete"
+		}
+	}
+	if !shell || !write {
+		t.Fatalf("writer renders shell %v write %v; want both guard hooks", shell, write)
+	}
+}
+
+// cursorGuardHooks is the guard hooks the Cursor writer renders: the shell
 // hook's command and whether it fails closed, and the file hook's matcher.
 func cursorGuardHooks(t *testing.T) (command string, failClosed bool, matcher string) {
 	t.Helper()
-	out, _, err := applyHooks(Agents["cursor"].setupHooks(), nil, DefaultEntry, "cursor")
+	out, _, err := applyHooks(Agents["cursor"].cursorHooks(), nil, DefaultEntry, "cursor")
 	if err != nil {
 		t.Fatal(err)
 	}
