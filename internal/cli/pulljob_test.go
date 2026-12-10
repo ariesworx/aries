@@ -67,7 +67,7 @@ func TestPullJobRunGit(t *testing.T) {
 	gitTest(t, repo, "reset", "-q", "--hard", second)
 
 	gitTest(t, repo, "switch", "-q", "-c", "feature/x")
-	if out := run(); head() != second || !strings.Contains(out, "skipped: the checkout is on feature/x, not main") {
+	if out := run(); head() != second || !strings.Contains(out, `skipped: the checkout is on "feature/x", not "main"`) {
 		t.Errorf("off the default branch: HEAD %s, output %q; want nothing done", head(), out)
 	}
 	gitTest(t, repo, "switch", "-q", "main")

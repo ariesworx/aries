@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
@@ -50,7 +52,7 @@ func TestMCPStep(t *testing.T) {
 		{"user scope without -C outside a checkout", func(t *testing.T, f *fixture) {
 			writeFile(t, f.home, ".claude.json", entry)
 			f.in.Cwd = t.TempDir()
-		}, check{status: Fail, found: []string{"without -C"}, fixes: []string{"person restart"}}},
+		}, check{status: Fail, found: []string{"without -C"}, fixes: []string{"person restart", "person restart"}}},
 		{"user scope with -C outside a checkout", func(t *testing.T, f *fixture) {
 			writeFile(t, f.home, ".claude.json", `{"mcpServers":{"aries":{"command":"aries","args":["-C",`+jsonString(f.repo)+`,"mcp"]}}}`)
 			f.in.Cwd = t.TempDir()
@@ -117,7 +119,7 @@ func TestHookStep(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	r, _, _ := f.run()
-	check{status: Warn, found: []string{"no SessionStart hook runs aries prime from " + f.repo}, fixes: []string{"person restart"}}.test(t, r, "hook")
+	check{status: Warn, found: []string{"no SessionStart hook runs aries prime from " + strconv.Quote(f.repo)}, fixes: []string{"person restart"}}.test(t, r, "hook")
 
 	f.setUpClaude()
 	r, _, _ = f.run()
@@ -130,6 +132,63 @@ func TestHookStep(t *testing.T) {
 
 	r, _, _ = newFixture(t).run()
 	check{status: Note, found: []string{"mcp__aries__"}}.test(t, r, "loaded")
+}
+
+// TestHookStepDir pins that doctor reads the hooks `aries setup
+// claude-code --global --dir DIR --write` writes, which run aries with
+// -C DIR: DIR this checkout's is its hook, and another is not.
+func TestHookStepDir(t *testing.T) {
+	t.Parallel()
+	// userHooks is what setup's --global --dir writes in the user's
+	// settings for dir.
+	userHooks := func(t *testing.T, dir string) string {
+		t.Helper()
+		e := agentsetup.DefaultEntry
+		e.Dir = dir
+		for _, tg := range agentsetup.Agents["claude-code"].DirTargets() {
+			if tg.Kind != agentsetup.KindHook {
+				continue
+			}
+			b, _, err := tg.Apply(nil, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+		t.Fatal("claude-code has no user-scope hook target")
+		return ""
+	}
+	const other = "/home/alice/other app"
+	tests := []struct {
+		name string
+		set  func(t *testing.T, f *fixture)
+		want check
+	}{
+		{"user scope, -C this checkout", func(t *testing.T, f *fixture) {
+			writeFile(t, f.home, ".claude/settings.json", userHooks(t, f.repo))
+		}, check{status: OK, found: []string{filepath.Join("~", ".claude", "settings.json")}}},
+		{"user scope, -C another directory", func(t *testing.T, f *fixture) {
+			writeFile(t, f.home, ".claude/settings.json", userHooks(t, other))
+		}, check{status: Warn, found: []string{other, "not this checkout", f0}, fixes: []string{"person restart"}}},
+		{"the project's hook", func(_ *testing.T, f *fixture) { f.setUpClaude() }, check{status: OK, found: []string{filepath.Join(".claude", "settings.json")}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			tc.set(t, f)
+			r, _, _ := f.run()
+			tc.want.found = replaceAll(tc.want.found, f0, f.repo)
+			tc.want.test(t, r, "hook")
+			if tc.want.status != Warn {
+				return
+			}
+			want := `run aries setup claude-code --global --dir "` + f.repo + `" --write`
+			if fx := step(t, r, "hook").Fixes; len(fx) != 1 || fx[0].Fix != want {
+				t.Errorf("hook fixes = %+v, want one: %q", fx, want)
+			}
+		})
+	}
 }
 
 // gitRepo makes a checkout whose origin's main has the policy file
@@ -198,7 +257,7 @@ func TestGuardStep(t *testing.T) {
 		{"gh api denied, in a cloud session: its reads of the checkout's repository pass", apiDenied, map[string]string{"CLAUDE_CODE_REMOTE": "true"}, false,
 			check{status: OK}},
 		{"gh api and gh pr checks denied, in a cloud session", checksDenied, map[string]string{"CLAUDE_CODE_REMOTE": "true"}, false,
-			check{status: Warn, found: []string{"no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses gh api, and its fix (gh pr checks) needs GraphQL, which this session refuses"},
+			check{status: Warn, found: []string{"no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses \"gh api\", and its fix (gh pr checks) needs GraphQL, which this session refuses"},
 				fixes: []string{"person stop"}}},
 		{"no copy for this session", "", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, false,
 			check{status: Warn, found: []string{"this session has no copy of the policy"}, fixes: []string{"agent retry", "person restart"}}},
@@ -226,10 +285,10 @@ func TestGuardStep(t *testing.T) {
 	f.in.Dir, f.in.Cwd = f.repo, f.repo
 	gitIn(t, f.repo, "update-ref", "-d", "refs/remotes/origin/main")
 	r, _, _ := f.run()
-	check{status: Warn, found: []string{"origin/main is not here"}, fixes: []string{"agent retry", "person restart"}}.test(t, r, "guard")
+	check{status: Warn, found: []string{`"origin/main" is not here`}, fixes: []string{"agent retry", "person restart"}}.test(t, r, "guard")
 	gitIn(t, f.repo, "remote", "remove", "origin")
 	r, _, _ = f.run()
-	check{status: Warn, found: []string{"no remote named origin"}, not: []string{"origin/main is not here"}, fixes: []string{"person restart"}}.test(t, r, "guard")
+	check{status: Warn, found: []string{"no remote named origin"}, not: []string{"is not here"}, fixes: []string{"person restart"}}.test(t, r, "guard")
 	if fx := step(t, r, "guard").Fixes; len(fx) != 1 || strings.Contains(fx[0].Fix, "git fetch") {
 		t.Errorf("guard with no origin: fixes %+v, want one, adding the remote, and no fetch", fx)
 	}

@@ -113,7 +113,8 @@
 // no token.
 //
 // With the server away ([Local.Principal]): when a key is configured
-// (ARIES_KEY_FILE, or key:), which is then the only key offered, a
+// (ARIES_PRIVATE_KEY, ARIES_KEY_FILE or key:), which is then the only
+// key offered, a
 // write goes to the outbox of the principal recorded for it. When none
 // is, the server would take the first offered key it knows, which this
 // machine cannot work out; the write goes to the outbox of the key

@@ -42,6 +42,11 @@ const loginTimeout = 15 * time.Second
 // maxAnswer bounds what aries reads of the server's answers here.
 const maxAnswer = 64 << 10
 
+// maxStatus bounds what a refusal quotes of a status line or an error
+// from the way to the server, which a proxy or a certificate may have
+// written.
+const maxStatus = 200
+
 // ServerInfo is what /.well-known/aries says before anyone signs in.
 type ServerInfo struct {
 	Version    string         `json:"version"`
@@ -112,7 +117,7 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	var info ServerInfo
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(b, &info) != nil {
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+"; if it is right, ask the server's operator to check ariesd",
-			fmt.Sprintf("%s did not answer as an Aries server (%s)", base, resp.Status))
+			fmt.Sprintf("%s did not answer as an Aries server: %s", safetext.From(base), safetext.From(resp.Status).Cut(maxStatus)))
 	}
 	if d, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
 		info.Date = d
@@ -122,7 +127,7 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 
 // unreached words a request that did not reach the server.
 func unreached(base string, err error) error {
-	return proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network", fmt.Sprintf("cannot reach %s: %v", base, err))
+	return proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network", fmt.Sprintf("cannot reach %s: %s", safetext.From(base), errText(err)))
 }
 
 // Login is one sign-in in progress: what aries keeps between sending
@@ -224,14 +229,13 @@ func (l *Login) callback(address string) (url.Values, error) {
 		return nil, proto.Errf(proto.CodeAuth, again, "the address names no server it came from (iss)")
 	case iss != l.base:
 		return nil, proto.Errf(proto.CodeAuth, "do not use this address; run `aries login` again, and tell the server's admin if it recurs",
-			fmt.Sprintf("the address says it came from %s, not %s", safetext.Line(iss), l.base))
+			fmt.Sprintf("the address says it came from %s, not %s", safetext.From(iss).Cut(maxStatus), safetext.From(l.base)))
 	}
 	if e := q.Get("error"); e != "" {
-		msg := q.Get("error_description")
-		if msg == "" {
-			msg = "the server refused the sign-in: " + e
-		}
-		return nil, proto.Errf(proto.CodeForbidden, again, msg)
+		// Whoever sent the browser here wrote the address: its words are
+		// quoted.
+		said := cmp.Or(q.Get("error_description"), e)
+		return nil, proto.Errf(proto.CodeForbidden, again, "the server refused the sign-in: "+safetext.From(said).Cut(maxStatus).Quote())
 	}
 	if q.Get("code") == "" {
 		return nil, proto.Errf(proto.CodeInvalid, again, "the address carries no code")
@@ -288,7 +292,7 @@ func oauthRefusal(base, status string, b []byte) error {
 	}
 	if json.Unmarshal(b, &e) != nil || e.Error == "" {
 		return proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server's operator to check ariesd and any proxy in front of it",
-			fmt.Sprintf("%s answered %s", base, status))
+			fmt.Sprintf("%s answered %s", safetext.From(base), safetext.From(status).Cut(maxStatus)))
 	}
 	code := proto.Code(e.Code)
 	if code == "" {

@@ -380,13 +380,22 @@ that fails open leaves a session where it is today, never below it.
 ## 7. What a denial says
 
 The reason is the agent's next step, in rule 11's form, and says that
-only this call was refused:
+the command is refused for the session, that the agent is not to get
+past the rule another way, and that the fix is the way it allows:
 
 ```
 aries guard: `gh pr merge` is not allowed here (.aries/guard.yaml, deny 1).
 fix: merges are the coordinator's: hand off with the PR's link.
-Only this command was refused; other commands, Bash included, still run.
+This command is refused for this session: do not try to get past this rule another way; follow the fix if it applies, otherwise tell the user and carry on.
 ```
+
+(As built, 7 December 2026: the last line said "Only this command was
+refused; other commands, Bash included, still run." until setup.md §3.4
+found that it read as leave to try another command for the same effect.
+It then said "do not try another way to the same effect", which forbade
+what many fixes ask: the same work written as plain commands, the `gh`
+command written out, a push without force, a commit without `-c
+user.*`. It now forbids getting past the rule, and points to the fix.)
 
 - It names the rule's own words and where the rule is, never the
   command's arguments or a variable's value: `drop GOFLAGS=…`, not the

@@ -22,6 +22,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/ariesworx/aries/internal/lazyregexp"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // File is the policy's path from the repository's top.
@@ -197,7 +198,8 @@ func Load(b []byte) (*Policy, error) {
 	p := &Policy{Source: File, Env: map[string]EnvRule{}, Options: map[string][]string{}}
 	for name, e := range f.Env {
 		if (e.Fix == "") == !e.Any {
-			return nil, fmt.Errorf("env %s: either fix or any: true", name)
+			// The name is the file's author's: quoted, it adds no line.
+			return nil, fmt.Errorf("env %q: either fix or any: true", name)
 		}
 		p.Env[name] = EnvRule(e)
 	}
@@ -236,16 +238,22 @@ func Load(b []byte) (*Policy, error) {
 	return p, nil
 }
 
+// maxYAMLText is the most bytes of what YAML said that a refusal quotes:
+// with the words around it, the guard's line in a session's context
+// holds it whole.
+const maxYAMLText = 160
+
 // yamlError is the YAML module's error in one line, an unknown key
-// named as such.
+// named as such. What YAML says quotes the file, whose author wrote it,
+// and a verbatim tag's %-escapes decode to any text: it is quoted.
 func yamlError(err error) error {
 	msg := err.Error()
 	if m := unknownField.FindStringSubmatch(msg); m != nil {
-		return fmt.Errorf("line %s: unknown key %q", m[1], m[2])
+		return fmt.Errorf("line %s: unknown key %s", m[1], safetext.From(m[2]))
 	}
 	msg = strings.TrimPrefix(msg, "yaml: ")
 	msg = strings.Join(strings.Fields(msg), " ")
-	return errors.New(msg)
+	return fmt.Errorf("the YAML does not decode: %s", safetext.From(msg).Cut(maxYAMLText))
 }
 
 func denyFrom(n int, d denyRule) (Rule, error) {

@@ -5,6 +5,6 @@ alwaysApply: true
 
 <!-- aries:begin -->
 ## Issue tracking: aries
-Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity.
+Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity. No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries help agent`); else stop, relay its fix.
 Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.
 <!-- aries:end -->

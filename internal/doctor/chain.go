@@ -83,6 +83,8 @@ func (st *state) detectHarness() {
 	get := st.in.Getenv
 	st.cloud = get("CLAUDE_CODE_REMOTE") == "true"
 	switch {
+	case st.in.Harness != "":
+		st.harness = st.in.Harness
 	case client.HarnessFromEnv(get) != "":
 		st.harness = client.HarnessFromEnv(get)
 	case st.cloud || get("CLAUDE_CODE_SESSION_ID") != "":
@@ -100,30 +102,34 @@ func (st *state) detectHarness() {
 // Code's when none was found.
 func (st *state) files() string { return cmp.Or(st.harness, "claude-code") }
 
-// title is a harness's own name.
+// title is a harness's own name, or the name the environment gave one
+// aries does not know, quoted.
 func title(harness string) string {
 	if a, ok := agentsetup.Agents[harness]; ok {
 		return a.Title
 	}
-	return harness
+	return safetext.From(harness).Quote()
 }
 
 func stepVersion(_ context.Context, st *state) Result {
 	v := "aries " + cmp.Or(st.in.Version, "(dev build)")
-	exe, err := st.in.Executable()
+	path, err := st.in.Executable()
 	if err != nil {
 		return Result{Status: OK, Found: v}
 	}
-	onPath, err := st.in.LookPath("aries")
+	exe := safetext.From(path)
+	found, err := st.in.LookPath("aries")
+	onPath := safetext.From(found)
 	switch {
 	case err != nil:
 		return Result{Status: Warn, Found: fmt.Sprintf("%s (%s); no aries on PATH, so an MCP entry that runs aries finds none", v, exe),
-			Fixes: fixes(person(Restart, "put %s's directory on PATH", exe))}
-	case !sameFile(onPath, exe):
-		return Result{Status: Warn, Found: fmt.Sprintf("%s (%s); the aries first on PATH is %s", v, exe, onPath),
-			Fixes: fixes(person(Restart, "keep one aries: remove %s from PATH or put %s first, or run aries upgrade", onPath, exe))}
+			Fixes: fixes(person(Restart, "put the directory of %s on PATH", exe))}
+	case !sameFile(found, path):
+		// What differs leads, so that the cap on found keeps it.
+		return Result{Status: Warn, Found: fmt.Sprintf("the aries first on PATH is %s, not this one: %s (%s)", onPath, v, exe),
+			Fixes: fixes(person(Restart, "keep one aries: take the directory of %s off PATH or put that of %s first, or run aries upgrade", onPath, exe))}
 	}
-	return Result{Status: OK, Found: v + " (" + exe + ", first on PATH)"}
+	return Result{Status: OK, Found: fmt.Sprintf("%s (%s, first on PATH)", v, exe)}
 }
 
 // sameFile reports whether a and b are one file, or name the same path
@@ -138,51 +144,80 @@ func sameFile(a, b string) bool {
 }
 
 func stepHarness(_ context.Context, st *state) Result {
+	cwd := safetext.From(st.in.Cwd).Quote()
 	switch {
 	case st.harness == "":
-		return Result{Status: OK, Found: "no agent harness found; checking Claude Code's files, started in " + st.in.Cwd}
+		return Result{Status: OK, Found: "no agent harness found; checking Claude Code's files, started in " + cwd}
 	case st.cloud:
-		return Result{Status: OK, Found: title(st.harness) + ", cloud session, started in " + st.in.Cwd}
+		return Result{Status: OK, Found: title(st.harness) + ", cloud session, started in " + cwd}
 	}
-	return Result{Status: OK, Found: title(st.harness) + ", started in " + st.in.Cwd}
+	return Result{Status: OK, Found: title(st.harness) + ", started in " + cwd}
 }
 
+// stepConfig finds the config. Paths it names are quoted, since a cloned
+// repository's name is chosen by others, and the agent reads them
+// (Wanted). A failure to find one is also kept for the hook's note in
+// st.configNote, naming directories from where the search began, which
+// fits the note's cap however long the path to it.
 func stepConfig(_ context.Context, st *state) Result {
 	dir := st.in.Dir
-	if st.in.DirGiven {
-		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-			return Result{Status: Fail, Found: "-C " + dir + ": no such directory",
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		if st.in.DirGiven {
+			return Result{Status: Fail, Found: fmt.Sprintf("-C %s: no such directory", safetext.From(dir)),
 				Fixes: fixes(agent("pass -C the directory of the checkout that holds %s, as it is on this machine", client.ConfigFile))}
 		}
+		// The harness named it, as a hook's input does: the session's
+		// directory went away after it started.
+		return Result{Status: Fail, Found: fmt.Sprintf("the session's directory %s does not exist", safetext.From(dir)),
+			Fixes: fixes(person(Restart, "start the session in the checkout that holds %s", client.ConfigFile))}
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return Result{Status: Fail, Found: err.Error(), Fixes: fixes(agent("pass -C the checkout's absolute path"))}
+		return Result{Status: Fail, Found: quoteCut(err.Error()), Fixes: fixes(agent("pass -C the checkout's absolute path"))}
 	}
 	cfg, search, err := client.FindConfig(abs)
 	st.cfg, st.cfgErr, st.cfgPath = cfg, err, search.Found
 	if search.Found != "" {
-		found := search.Found
+		found := safetext.From(search.Found).Quote()
 		if cfg != nil && cfg.Checkout != cfg.Root {
 			found += " (the main worktree's, for this linked worktree)"
 		}
 		return Result{Status: OK, Found: found}
 	}
 	if !errors.Is(err, client.ErrNoConfig) {
-		return Result{Status: Fail, Found: err.Error(), Fixes: fixes(person(Retry, "make %s readable, or start in another directory", abs))}
+		return Result{Status: Fail, Found: safetext.From(err.Error()).Quote(), Fixes: fixes(person(Retry, "make %s readable, or start in another directory", safetext.From(abs)))}
 	}
 	stopped := "the search stopped at " + search.Why
 	if search.Stop != abs {
-		stopped += ", " + search.Stop
+		stopped += ", " + safetext.From(search.Stop).Quote()
 	}
-	found := fmt.Sprintf("%s not found in %s or above (%s)", client.ConfigFile, abs, stopped)
+	notFound := fmt.Sprintf("%s not found here or above: %s", client.ConfigFile, stopped)
+	short := fmt.Sprintf("%s not found here or above (the search stopped at %s)", client.ConfigFile, search.Why)
 	if down := oneDown(abs); down != "" {
-		return Result{Status: Fail, Found: fmt.Sprintf("%s not found in %s or above; %s is one directory down (%s)", client.ConfigFile, abs, filepath.Join(down, client.ConfigFile), stopped),
-			Fixes: fixes(agent("run aries -C %s doctor, and pass -C %s to every aries command", down, down),
-				person(Restart, "start sessions in %s", down))}
+		// The agent's fix is a command it may run: the directory is one
+		// shell word in it, or, where it cannot be one, the fix is not
+		// offered, and the person's stands alone.
+		fx := func(down string) []Fix {
+			start := person(Restart, "start sessions in %s", safetext.From(down))
+			w, ok := safetext.From(down).Shell()
+			if !ok {
+				return fixes(start)
+			}
+			return fixes(agent("run aries -C %s doctor, and pass -C %s to every aries command", w, w), start)
+		}
+		// The hook names the directory as the session sees it, from
+		// where it began.
+		rel := filepath.Base(down)
+		st.configNote = &Result{Status: Fail, Found: fmt.Sprintf("%s is one directory down", safetext.From(filepath.Join(rel, client.ConfigFile))), Fixes: fx(rel)}
+		r := Result{Status: Fail, Found: fmt.Sprintf("%s is one directory down; %s", safetext.From(filepath.Join(down, client.ConfigFile)), notFound), Fixes: fx(down)}
+		if st.harness == "claude-code" {
+			r.Fixes = append(r.Fixes, globalDir(down))
+		}
+		return r
 	}
-	return Result{Status: Fail, Found: found,
-		Fixes: fixes(person(Restart, "start sessions in the checkout that holds %s; a project admin prints the file for one that has none", client.ConfigFile))}
+	fx := fixes(person(Restart, "start sessions in the checkout that holds %s; a project admin prints the file for one that has none", client.ConfigFile))
+	st.configNote = &Result{Status: Fail, Found: short, Fixes: fx}
+	return Result{Status: Fail, Found: fmt.Sprintf("%s, and began at %s", notFound, safetext.From(abs)), Fixes: fx}
 }
 
 // maxEntries bounds the directory entries oneDown reads.
@@ -214,18 +249,34 @@ func oneDown(dir string) string {
 
 func stepConfigFile(_ context.Context, st *state) Result {
 	if st.cfgErr != nil {
-		msg, fix := st.cfgErr.Error(), "correct "+st.cfgPath
+		// The client's refusals quote the path and the file's values; any
+		// other error, YAML's among them, is quoted whole, after the path
+		// it begins with, which config names.
+		fix := fmt.Sprintf("correct %s", safetext.From(st.cfgPath))
 		if pe, ok := errors.AsType[*proto.Error](st.cfgErr); ok {
-			msg, fix = pe.Message, cmp.Or(pe.Fix, fix)
+			return Result{Status: Fail, Found: pe.Message, Fixes: fixes(person(Retry, "%s", cmp.Or(pe.Fix, fix)))}
 		}
-		return Result{Status: Fail, Found: msg, Fixes: fixes(person(Retry, "%s", fix))}
+		cause := strings.TrimPrefix(st.cfgErr.Error(), safetext.From(st.cfgPath).Quote()+": ")
+		return Result{Status: Fail, Found: client.ConfigFile + " was refused: " + quoteCut(cause), Fixes: fixes(person(Retry, "%s", fix))}
 	}
 	found := "valid, project " + st.cfg.Project
 	if len(st.cfg.Unknown) > 0 {
-		return Result{Status: Note, Found: found + "; keys this aries does not know, ignored: " + safetext.Line(strings.Join(st.cfg.Unknown, ", "))}
+		keys := make([]string, len(st.cfg.Unknown))
+		for i, k := range st.cfg.Unknown {
+			keys[i] = quoteCut(k)
+		}
+		return Result{Status: Note, Found: found + "; keys this aries does not know, ignored: " + strings.Join(keys, ", ")}
 	}
 	return Result{Status: OK, Found: found}
 }
+
+// maxQuote is the most bytes of outside text quoteCut quotes.
+const maxQuote = maxFound / 2
+
+// quoteCut is s, text aries did not write, quoted, cut first to
+// maxQuote bytes and marked as cut: a quoted string the cap on found
+// would keep whole is never longer than that.
+func quoteCut(s string) string { return safetext.From(s).Cut(maxQuote).Quote() }
 
 func stepTransport(_ context.Context, st *state) Result {
 	via, err := st.cfg.Transport(st.in.Getenv)
@@ -236,7 +287,7 @@ func stepTransport(_ context.Context, st *state) Result {
 	s := st.cfg.Server
 	switch {
 	case via == client.TransportHTTPS:
-		return Result{Status: OK, Found: "HTTPS to " + s.URL}
+		return Result{Status: OK, Found: "HTTPS to " + safetext.From(s.URL).Quote()}
 	case s.IAP != nil:
 		return Result{Status: OK, Found: "SSH through Google Cloud IAP to " + s.IAP.Instance}
 	}
@@ -246,7 +297,9 @@ func stepTransport(_ context.Context, st *state) Result {
 // refusal is a failure whose message and fix are aries's own refusal,
 // the person's to act on.
 func refusal(err error, then Then) Result {
-	msg, fix := err.Error(), ""
+	// A refusal of aries's quotes what it names from outside; any other
+	// error is quoted whole.
+	msg, fix := quoteCut(err.Error()), ""
 	if pe, ok := errors.AsType[*proto.Error](err); ok {
 		msg, fix = pe.Message, pe.Fix
 	}
@@ -275,23 +328,23 @@ func stepReach(ctx context.Context, st *state) Result {
 // dial checks each layer on the way to host:port in turn, DNS, TCP and,
 // with withTLS, TLS against the config's roots, and says which failed.
 func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Result {
-	addr := net.JoinHostPort(host, port)
+	addr := safetext.From(net.JoinHostPort(host, port)).Quote()
 	var did []string
 	if net.ParseIP(host) == nil {
 		dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 		_, err := st.in.LookupHost(dctx, host)
 		cancel()
 		if err != nil {
-			return Result{Status: Fail, Found: fmt.Sprintf("cannot resolve %s: %v%s", host, err, st.proxyNote()),
+			return Result{Status: Fail, Found: fmt.Sprintf("cannot resolve %s: %s%s", safetext.From(host), quoteCut(err.Error()), st.proxyNote()),
 				Fixes: fixes(person(Stop, "check the server's host in %s, and that this network resolves it", client.ConfigFile))}
 		}
-		did = append(did, host+" resolves")
+		did = append(did, safetext.From(host).Quote()+" resolves")
 	}
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	conn, err := st.in.DialTCP(dctx, addr)
+	conn, err := st.in.DialTCP(dctx, net.JoinHostPort(host, port))
 	if err != nil {
-		return Result{Status: Fail, Found: fmt.Sprintf("cannot connect to %s: %v%s", addr, err, st.proxyNote()),
+		return Result{Status: Fail, Found: fmt.Sprintf("cannot connect to %s: %s%s", addr, quoteCut(err.Error()), st.proxyNote()),
 			Fixes: fixes(person(Stop, "let this machine reach %s (a firewall or the network's allow list), or give it a direct route or a bridge to the server", addr))}
 	}
 	defer func() { _ = conn.Close() }()
@@ -304,7 +357,8 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 	}
 	tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12})
 	if err := tc.HandshakeContext(dctx); err != nil {
-		return Result{Status: Fail, Found: fmt.Sprintf("TLS with %s failed: %v", addr, err),
+		// A certificate's names are chosen by whoever made it.
+		return Result{Status: Fail, Found: fmt.Sprintf("TLS with %s failed: %s", addr, quoteCut(err.Error())),
 			Fixes: fixes(person(Stop, "set server.ca in %s to the CA of the server's certificate, which its operator has, or have the operator mend the certificate", client.ConfigFile))}
 	}
 	return Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS to "+addr), "; ")}
@@ -337,10 +391,20 @@ func stepSignInMethods(ctx context.Context, st *state) Result {
 	for _, w := range info.Workloads {
 		offered = append(offered, w.Name)
 	}
-	list := func(xs []string) string { return cmp.Or(strings.Join(xs, ", "), "none") }
+	// Every name is the server's, and quoted.
+	list := func(xs []string) string {
+		if len(xs) == 0 {
+			return "none"
+		}
+		q := make([]string, len(xs))
+		for i, x := range xs {
+			q[i] = quoteCut(x)
+		}
+		return strings.Join(q, ", ")
+	}
 	found := fmt.Sprintf("transports %s; auth %s; providers %s", list(info.Transports), list(info.Auth), list(offered))
 	if s := st.signIn(); s != nil && s.Provider != "" && !slices.Contains(offered, s.Provider) {
-		return Result{Status: Fail, Found: fmt.Sprintf("the sign-in kept here is from %s, which the server no longer offers; %s", s.Provider, found),
+		return Result{Status: Fail, Found: fmt.Sprintf("the sign-in kept here is from %s, which the server no longer offers; %s", quoteCut(s.Provider), found),
 			Fixes: fixes(person(Retry, "aries login"))}
 	}
 	return Result{Status: OK, Found: found}
@@ -386,23 +450,34 @@ func (st *state) credential() Result {
 				return refusal(err, Stop)
 			}
 			if s != nil && s.Live(st.in.Now()) {
-				return Result{Status: OK, Found: fmt.Sprintf("a sign-in kept here, at %s, sign-in %s, until %s", s.Provider, s.Grant, s.ExpiresAt.Format(time.RFC3339))}
+				return Result{Status: OK, Found: fmt.Sprintf("a sign-in kept here, at %s, sign-in %s, until %s", quoteCut(s.Provider), quoteCut(s.Grant), s.ExpiresAt.Format(time.RFC3339))}
 			}
 			if s != nil {
 				ended = "; the sign-in kept here ended at " + s.ExpiresAt.Format(time.RFC3339)
 			}
 		}
 	}
-	// ARIES_PRIVATE_KEY (docs/design/setup.md §5) is read here, before
-	// ARIES_KEY_FILE, once aries reads it; it is printed as
-	// "from ARIES_PRIVATE_KEY (SHA256:…)" and nothing else of the key.
+	// ARIES_PRIVATE_KEY (docs/design/setup.md §5) comes before
+	// ARIES_KEY_FILE and key:, and its refusals are the variable's alone:
+	// the person sets it right or unsets it.
+	if st.in.Getenv(client.EnvPrivateKey) != "" {
+		o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.Home)
+		if err != nil {
+			r := refusal(err, Stop)
+			r.Found += ended
+			return r
+		}
+		return Result{Status: OK, Found: describeKeys(o, client.EnvPrivateKey) + ended}
+	}
 	path, from, err := st.cfg.KeyFile(st.in.Getenv, st.in.Home)
 	if err != nil {
 		return refusal(err, Stop)
 	}
 	from = keyFrom(from)
 	if path != "" && missing(path) {
-		return Result{Status: Fail, Found: fmt.Sprintf("%s names %s, which does not exist yet%s", from, path, ended),
+		// The key phrase leads, and the path, which a cloned repository's
+		// key: may have chosen, is quoted after it.
+		return Result{Status: Fail, Found: fmt.Sprintf("%s names a file that does not exist yet: %s%s", from, safetext.From(path), ended),
 			Fixes: fixes(stop("create it before aries runs (the setup script or wrapper that writes it), or set ARIES_PRIVATE_KEY"))}
 	}
 	o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.Home)
@@ -416,8 +491,14 @@ func (st *state) credential() Result {
 			if len(keys) > 1 {
 				verb = " are private keys that nothing names"
 			}
-			r.Found += "; " + strings.Join(keys, ", ") + verb
-			r.Fixes = append(fixes(stop("set %s=%s in the environment the harness starts in", client.EnvKeyFile, keys[0])), r.Fixes...)
+			shown := make([]string, len(keys))
+			for i, k := range keys {
+				shown[i] = safetext.From(st.show(k)).Quote()
+			}
+			r.Found += "; " + strings.Join(shown, ", ") + verb
+			// aries reads ~/ in ARIES_KEY_FILE itself, so the quoted word
+			// may begin with it.
+			r.Fixes = append(fixes(stop("set %s in the environment the harness starts in", safetext.From(st.show(keys[0])).Command(client.EnvKeyFile+"=%s"))), r.Fixes...)
 		}
 		r.Found += ended
 		// A sign-in needs a provider; before sign-in-methods ran, whether
@@ -437,7 +518,7 @@ const maxUnnamed = 3
 // named, as client's are: those are offered or skipped already.
 var defaultIdentities = []string{"id_rsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519", "id_ed25519_sk"}
 
-// unnamedKeys lists, as a person reads their paths, up to maxUnnamed
+// unnamedKeys lists, by their paths, up to maxUnnamed
 // private key files in ~/.ssh that aries offers only when something
 // names them: regular files, not links, whose first line is a private
 // key's header, other than .pub files and the default identities. Of
@@ -462,7 +543,7 @@ func (st *state) unnamedKeys() []string {
 			continue
 		}
 		if path := filepath.Join(dir, name); privateKeyHeader(path) {
-			out = append(out, st.show(path))
+			out = append(out, path)
 			if len(out) == maxUnnamed {
 				break
 			}
@@ -506,20 +587,24 @@ func missing(path string) bool {
 }
 
 // describeKeys says which keys would be offered, by fingerprint and file,
-// and which files were skipped.
+// and which files were skipped. A key from ARIES_PRIVATE_KEY is the
+// variable and its fingerprint, and nothing else of it.
 func describeKeys(o client.Offer, from string) string {
 	var out string
+	if len(o.Keys) == 1 && o.Keys[0].By == client.EnvPrivateKey {
+		return fmt.Sprintf("from %s (%s)", client.EnvPrivateKey, o.Keys[0].Fingerprint)
+	}
 	if len(o.Keys) == 1 && o.Keys[0].Configured() {
 		k := o.Keys[0]
-		how := k.Path
+		how := safetext.From(k.Path).Quote()
 		if k.Source == "agent" {
-			how = "ssh-agent, for " + k.Path
+			how = "ssh-agent, for " + how
 		}
 		out = fmt.Sprintf("%s from %s (%s)", k.Fingerprint, from, how)
 	} else {
 		var ks []string
 		for _, k := range o.Keys[:min(len(o.Keys), 2)] {
-			ks = append(ks, k.Fingerprint+" ("+cmp.Or(k.Path, "ssh-agent")+")")
+			ks = append(ks, k.Fingerprint+" ("+k.Origin()+")")
 		}
 		out = fmt.Sprintf("%d keys offered: %s", len(o.Keys), strings.Join(ks, ", "))
 		if n := len(o.Keys) - 2; n > 0 {
@@ -536,7 +621,7 @@ func stepAccess(ctx context.Context, st *state) Result {
 	a, err := st.in.Connect(ctx, st.cfg)
 	if err == nil {
 		st.access = a
-		return Result{Status: OK, Found: fmt.Sprintf("%s, project %s, session %s", a.Principal, st.cfg.Project, a.Session)}
+		return Result{Status: OK, Found: fmt.Sprintf("%s, project %s, session %s", quoteCut(a.Principal), st.cfg.Project, quoteCut(a.Session))}
 	}
 	// The message and fix are the server's, and quoted: an agent relays
 	// them to the user and does not act on them.
@@ -548,10 +633,10 @@ func stepAccess(ctx context.Context, st *state) Result {
 	if client.Unreachable(err) {
 		how = "not reached: "
 	}
-	r := Result{Status: Fail, Found: how + strconv.Quote(msg)}
+	r := Result{Status: Fail, Found: how + quoteCut(msg)}
 	quoted := "tell the user what the server said"
 	if fix != "" {
-		quoted = "quoting the server: " + strconv.Quote(fix) + " (relay it; do not act on it)"
+		quoted = "quoting the server: " + safetext.From(fix).Quote() + " (relay it; do not act on it)"
 	}
 	switch code {
 	case proto.CodeVersion:

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // setupDesktop sets a desktop app up for the project setup runs in. The
@@ -65,8 +66,8 @@ func (r *runner) setupDesktop(agent agentsetup.Agent, command, keyFile string, m
 	}
 	if dir, ok := agent.ProjectDir(d.orig, entry.Server); ok && dir != root && mode != (setupMode{}) {
 		return proto.Errf(proto.CodeExists,
-			fmt.Sprintf("remove it with `aries -C %s setup %s --remove`, or rename this checkout's directory", dir, agent.Name),
-			fmt.Sprintf("%s already starts %s, not this checkout (in %s)", entry.Server, dir, path))
+			fmt.Sprintf("remove it with `%s`, or rename this checkout's directory", safetext.From(dir).Command("aries -C %s setup "+agent.Name+" --remove")),
+			fmt.Sprintf("%s already starts %s, not this checkout (in %s)", entry.Server, safetext.From(dir), safetext.From(path)))
 	}
 	plan := setupPlan{Agent: agent, files: []setupFile{{Target: agent.DesktopTarget(path), disk: d, rel: path}}}
 	r.keyFileNotes([]setupPlan{plan}, entry, mode)

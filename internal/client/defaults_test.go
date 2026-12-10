@@ -6,9 +6,11 @@ package client
 
 import (
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,7 +66,7 @@ func TestDefaultIdentities(t *testing.T) {
 		{name: "a passphrase-protected file the agent does not hold is skipped",
 			files:   func(t *testing.T, dir string) { locked.write(t, dir, "id_ed25519", "secret", true) },
 			agent:   []keyPair{inAgent},
-			offered: fps(inAgent), by: []string{"ssh-agent"}, skipped: []string{"id_ed25519: it is passphrase-protected, and ssh-agent does not hold its key"}},
+			offered: fps(inAgent), by: []string{"ssh-agent"}, skipped: []string{"id_ed25519\": it is passphrase-protected, and ssh-agent does not hold its key"}},
 		{name: "a hardware-backed key is used through the agent",
 			files: func(t *testing.T, dir string) {
 				if err := os.WriteFile(filepath.Join(dir, "id_ed25519_sk"), []byte("a handle to a key on a token\n"), 0o600); err != nil {
@@ -81,7 +83,7 @@ func TestDefaultIdentities(t *testing.T) {
 				hardware.writePub(t, dir, "id_ecdsa_sk.pub")
 				edNamed.write(t, dir, "id_ed25519", "", false)
 			},
-			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_ecdsa_sk: it is a hardware-backed key, which aries uses only through ssh-agent, and ssh-agent does not hold it"}},
+			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_ecdsa_sk\": it is a hardware-backed key, which aries uses only through ssh-agent, and ssh-agent does not hold it"}},
 		{name: "a file that is no key is skipped, and the rest used",
 			files: func(t *testing.T, dir string) {
 				if err := os.WriteFile(filepath.Join(dir, "id_rsa"), []byte("not a key\n"), 0o600); err != nil {
@@ -89,7 +91,7 @@ func TestDefaultIdentities(t *testing.T) {
 				}
 				edNamed.write(t, dir, "id_ed25519", "", false)
 			},
-			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_rsa: it is not a private key aries can read"}},
+			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_rsa\": it is not a private key aries can read"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,7 +153,7 @@ func TestOffersAreCapped(t *testing.T) {
 	if !slices.Equal(offered, want) {
 		t.Errorf("the server was offered %v\nwant the default identity and then the agent's first keys, %d in all: %v", offered, maxOffered, want)
 	}
-	for _, s := range []string{"accepted none of the 5 keys aries offered", crowd[0].fingerprint() + " (" + filepath.Join(d.home, ".ssh", "id_ed25519") + ")",
+	for _, s := range []string{"accepted none of the 5 keys aries offered", crowd[0].fingerprint() + " (" + strconv.Quote(filepath.Join(d.home, ".ssh", "id_ed25519")) + ")",
 		crowd[1].fingerprint() + " (ssh-agent)", "3 more keys that ssh-agent holds were not offered"} {
 		if !strings.Contains(pe.Message, s) {
 			t.Errorf("message %q lacks %q", pe.Message, s)
@@ -209,9 +211,10 @@ func TestAKeyIsNeverTakenForAPath(t *testing.T) {
 			{"no key at all", "", EnvNotRead + " is set, and aries does not read it"},
 		} {
 			who, _, err := d.dial(t, tc.key, env)
-			pe, ok := err.(*proto.Error)
-			if who != "" || !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Message, tc.note) || !strings.Contains(pe.Message+pe.Fix, EnvKeyFile) {
-				t.Errorf("%s: signed in as %q, Dial = %v; want an auth refusal that says %q and names %s", tc.name, who, err, tc.note, EnvKeyFile)
+			pe, ok := errors.AsType[*proto.Error](err)
+			if who != "" || !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Message, tc.note) || !strings.Contains(pe.Message+pe.Fix, EnvKeyFile) ||
+				!strings.Contains(pe.Message, EnvPrivateKey+" holds a key's text") {
+				t.Errorf("%s: signed in as %q, Dial = %v; want an auth refusal that says %q and names %s and %s", tc.name, who, err, tc.note, EnvKeyFile, EnvPrivateKey)
 			}
 			leaks(t, err)
 		}
@@ -230,7 +233,7 @@ func TestAKeyIsNeverTakenForAPath(t *testing.T) {
 			"longer than a path":     "/" + strings.Repeat("a", 5000),
 		} {
 			who, offered, err := d.dial(t, "mine", map[string]string{EnvKeyFile: value, "SSH_AUTH_SOCK": agentWith(t, mine)})
-			pe, ok := err.(*proto.Error)
+			pe, ok := errors.AsType[*proto.Error](err)
 			if who != "" || len(offered) != 0 || !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Fix, "the file's path, never the key itself") {
 				t.Errorf("%s: signed in as %q, %d keys offered, Dial = %v; want it refused as invalid before anything is offered", name, who, len(offered), err)
 			}

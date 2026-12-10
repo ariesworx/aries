@@ -87,7 +87,12 @@ func TestCacheGateCLI(t *testing.T) {
 			t.Errorf("bob's aries %s on alice's machine with the server down = exit %d, %q, %q; want her copy kept from him", strings.Join(args, " "), r.code, r.stdout, r.stderr)
 		}
 	}
-	if ctx := bob.hookContext(); !strings.HasPrefix(ctx, "aries: prime failed: ") || strings.Contains(ctx, id) {
+	// Over SSH the bridge answers that ariesd is not running; over HTTPS
+	// the front answers 502, which is access, since TCP and TLS worked, or
+	// nothing answers, which is reach.
+	if ctx := bob.hookContext(); !strings.HasPrefix(ctx, "aries: not connected: reach: ") &&
+		!strings.HasPrefix(ctx, `aries: not connected: access: the server could not serve: "`) &&
+		!strings.HasPrefix(ctx, `aries: not connected: access: the server did not serve aries: "`) || strings.Contains(ctx, id) {
 		t.Errorf("bob's aries prime --hook on alice's machine gave:\n%s\nwant the failure's note, and nothing of alice's", ctx)
 	}
 

@@ -3,6 +3,7 @@ package offline
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -174,6 +175,66 @@ func TestClientKeepsForWhoeverTheKeyWas(t *testing.T) {
 	}
 	if n, err := l.Waiting("alice"); err != nil || n.Pending != 2 {
 		t.Errorf("Waiting(alice) after the agent's replay = %+v, %v; want her 2 entries untouched", n, err)
+	}
+}
+
+// envKeyedConn is a connection signed in by the key ARIES_PRIVATE_KEY
+// holds.
+type envKeyedConn struct {
+	fakeConn
+	key string
+}
+
+func (c *envKeyedConn) Key() client.KeyInfo {
+	return client.KeyInfo{Fingerprint: c.key, Source: "env", By: client.EnvPrivateKey}
+}
+
+// A key from ARIES_PRIVATE_KEY is the one key offered, as a key file is:
+// what is queued with it goes to the outbox of whoever the server took
+// it for, by its fingerprint, in either of its forms.
+func TestClientKeepsForTheVariablesKey(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	text, err := os.ReadFile(filepath.Join(r.dir, "id_also"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same checkout with no key: in its .aries.yaml.
+	bare := repo{dir: t.TempDir(), mine: r.mine, also: r.also}
+	cfg := fmt.Sprintf("project: %s\nserver:\n  host: 127.0.0.1\n  port: 2222\n  host_key: %s\n", project, hostKey)
+	if err := os.WriteFile(filepath.Join(bare.dir, client.ConfigFile), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := proto.CommentArgs{ID: "ar-a", Body: "a note", Idem: proto.NewIdem("cli")}
+	for _, tc := range []struct {
+		name  string
+		r     repo
+		value string
+	}{
+		{"its text, beside key:", r, string(text)},
+		{"its base64, beside key:", r, base64.StdEncoding.EncodeToString(text)},
+		{"its text, with no key:", bare, string(text)},
+		{"its base64, with no key:", bare, base64.StdEncoding.EncodeToString(text)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := tc.r.newClient(t, map[string]string{client.EnvPrivateKey: tc.value})
+			if _, err := c.Keep("", proto.OpComment, args, errReach); !errors.Is(err, ErrNotQueued) {
+				t.Fatalf("Keep before any handshake = %v, want a refusal", err)
+			}
+			c.Connected(&envKeyedConn{fakeConn: fakeConn{who: "alice-agent"}, key: r.also})
+			if kept, err := c.Keep("", proto.OpComment, args, errReach); err != nil || kept.Principal != "alice-agent" {
+				t.Errorf("Keep with the variable's key = %+v, %v; want it in alice-agent's outbox", kept, err)
+			}
+			// Without the variable, key:'s key (alice's, which the server
+			// never took) or none: nothing is queued.
+			plain := &Client{}
+			*plain = *c
+			plain.Getenv = withEnv(c.Getenv, client.EnvPrivateKey, "")
+			if _, err := plain.Keep("", proto.OpComment, args, errReach); !errors.Is(err, ErrNotQueued) {
+				t.Errorf("Keep with key:'s key, never taken = %v, want a refusal", err)
+			}
+		})
 	}
 }
 

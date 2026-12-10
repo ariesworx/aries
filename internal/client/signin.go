@@ -15,6 +15,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // A sign-in kept on this machine (transport.md §6.6): the token the
@@ -86,11 +87,11 @@ func privatePath(path string) error {
 	st, err := os.Stat(path)
 	switch {
 	case err != nil:
-		return signInRefused(fmt.Sprintf("%s cannot be read: %v", path, errors.Unwrap(err)))
+		return signInRefused(fmt.Sprintf("%s cannot be read: %v", safetext.From(path), errors.Unwrap(err)))
 	case !OwnedByUser(st):
-		return signInRefused(path + " belongs to another user")
+		return signInRefused(safetext.From(path).Quote() + " belongs to another user")
 	case runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0:
-		return signInRefused(fmt.Sprintf("%s can be read or written by other users (mode %04o)", path, st.Mode().Perm()))
+		return signInRefused(fmt.Sprintf("%s can be read or written by other users (mode %04o)", safetext.From(path), st.Mode().Perm()))
 	}
 	return nil
 }
@@ -114,18 +115,18 @@ func LoadSignIn(dataDir, serverURL string) (*SignIn, error) {
 	}
 	b, err := os.ReadFile(tokenPath) //nolint:gosec // the user's own data directory, checked above
 	if err != nil {
-		return nil, signInRefused(fmt.Sprintf("%s: %v", tokenPath, err))
+		return nil, signInRefused(fmt.Sprintf("%s: %s", safetext.From(tokenPath), safetext.From(err.Error())))
 	}
 	var f signInFile
 	if err := json.Unmarshal(b, &f); err != nil || f.Version != signInVersion || f.Token == "" || f.Server != serverURL {
-		return nil, signInRefused(tokenPath + " is not a sign-in this aries reads")
+		return nil, signInRefused(safetext.From(tokenPath).Quote() + " is not a sign-in this aries reads")
 	}
 	kb, err := os.ReadFile(keyPath) //nolint:gosec // the user's own data directory, checked above
 	if err != nil {
-		return nil, signInRefused(fmt.Sprintf("%s: %v", keyPath, err))
+		return nil, signInRefused(fmt.Sprintf("%s: %s", safetext.From(keyPath), safetext.From(err.Error())))
 	}
 	if f.Key, err = dpop.ParseKey(kb); err != nil {
-		return nil, signInRefused(fmt.Sprintf("%s: %v", keyPath, err))
+		return nil, signInRefused(fmt.Sprintf("%s: %s", safetext.From(keyPath), safetext.From(err.Error())))
 	}
 	return &f.SignIn, nil
 }
