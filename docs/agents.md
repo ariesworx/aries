@@ -1060,6 +1060,11 @@ from the agent's environment. `aries mcp` takes:
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
 
+An inbox acknowledgement is this session's. Another session of the same
+principal, including another harness on a shared worker, still sees an
+item until that session acks it. [The inbox](concepts.md#the-inbox) has
+the rest.
+
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.
 

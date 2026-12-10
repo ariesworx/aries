@@ -102,6 +102,10 @@ func TestMigrateInboxKinds(t *testing.T) {
 	if _, err := s.w.ExecContext(ctx, `ALTER TABLE agents DROP COLUMN client_version, DROP COLUMN proto`); err != nil {
 		t.Fatal(err)
 	}
+	// Migration 6 added session acks; take the table back too.
+	if _, err := s.w.ExecContext(ctx, `DROP TABLE inbox_acks`); err != nil {
+		t.Fatal(err)
+	}
 	before := []string{"assigned", "mention", "handoff", "conflict", "claim.lost", "lock.granted"}
 	for i, k := range before {
 		if _, err := s.w.ExecContext(ctx, `INSERT INTO inbox (id, to_principal, kind, body, from_principal, at)
