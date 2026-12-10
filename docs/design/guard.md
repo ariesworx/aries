@@ -1561,6 +1561,13 @@ session has run the hook. Where this departs from §9:
   ignores it and runs the call. `aries guard --hook=codex` takes the
   process's directory, the session's, as the project directory for
   input it cannot read. `--write` probes `guard --hook=codex`.
+- **Not installed on the cloud image.** As Cursor's guard hooks are
+  (above), `aries setup codex` writes SessionStart alone while
+  `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
+  `--hook=codex`, which `onFailure: "block"` turns into a denial of
+  every call. The hook is turned on with the pin bump. Remove takes a
+  guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
+  to the constant, and the writer's tests render the hook with it on.
 - **Project only.** `--global` writes SessionStart alone, as Claude
   Code's guard is a project's; `--global --remove` takes a guard there
   out too.

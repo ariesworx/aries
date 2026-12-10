@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/agentsetup"
 )
 
 // A repository with no .aries/guard.yaml has the guard on its built-in
@@ -36,7 +38,7 @@ func TestSetupWarnsWithoutGuardPolicy(t *testing.T) {
 		{name: "json", args: []string{"--json", "claude-code", "--write"}, want: 1},
 		{name: "print with a policy", args: []string{"claude-code"}, policy: "version: 1\n"},
 		{name: "write with a policy", args: []string{"claude-code", "--write"}, policy: "version: 1\n"},
-		{name: "codex", args: []string{"codex", "--write"}, want: 1},
+		{name: "codex", args: []string{"codex", "--write"}, want: codexWarns},
 		{name: "harness with no guard", args: []string{"gemini", "--write"}},
 		{name: "global", args: []string{"claude-code", "--global", "--write"}},
 		{name: "remove", args: []string{"claude-code", "--remove"}},
@@ -121,3 +123,7 @@ func TestSetupCheckReportsMissingGuardPolicy(t *testing.T) {
 		t.Errorf("check with a policy warned:\n%s", errb)
 	}
 }
+
+// codexWarns is how often setup codex warns of a missing policy: once
+// while it installs the guard (agentsetup.CodexGuardHooksEnabled).
+var codexWarns = map[bool]int{true: 1}[agentsetup.CodexGuardHooksEnabled]

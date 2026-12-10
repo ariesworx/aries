@@ -26,6 +26,7 @@ func codexHooksOf(t *testing.T, global bool) codexHooksDoc {
 	var hook *Target
 	for _, tg := range Agents["codex"].Targets(global) {
 		if tg.Kind == KindHook {
+			tg.hookList = Agents["codex"].codexHooks() // the writer with its guard on
 			hook = &tg
 		}
 	}
@@ -71,8 +72,38 @@ func TestSetupCodexGuard(t *testing.T) {
 	if global := codexHooksOf(t, true); len(global.Hooks["PreToolUse"]) != 0 || len(global.Hooks["SessionStart"]) != 1 {
 		t.Errorf("--global writes %+v; want SessionStart alone", global.Hooks)
 	}
-	if args, ok := Agents["codex"].GuardProbe(); !ok || !slices.Equal(args, []string{"guard", "--hook=codex"}) {
-		t.Errorf("GuardProbe: %v %v", args, ok)
+	if args, ok := Agents["codex"].GuardProbe(); ok != CodexGuardHooksEnabled || ok && !slices.Equal(args, []string{"guard", "--hook=codex"}) {
+		t.Errorf("GuardProbe: %v %v; CodexGuardHooksEnabled %v", args, ok, CodexGuardHooksEnabled)
+	}
+}
+
+// aries setup codex installs the guard only while CodexGuardHooksEnabled
+// is set: the client the cloud image pins, v0.10.0, exits 2 on
+// guard --hook=codex, which with onFailure "block" Codex reads as a
+// denial of every call. Remove takes a guard out either way.
+func TestSetupCodexOmitsGuardHook(t *testing.T) {
+	t.Parallel()
+	installed := slices.ContainsFunc(Agents["codex"].setupHooks(), func(s hookStyle) bool { return s.verb == "guard" })
+	if installed != CodexGuardHooksEnabled {
+		t.Fatalf("setup installs the guard: %v; CodexGuardHooksEnabled: %v", installed, CodexGuardHooksEnabled)
+	}
+	var plain *Target
+	for _, tg := range Agents["codex"].Targets(false) {
+		if tg.Kind == KindHook {
+			plain = &tg
+		}
+	}
+	guarded := *plain
+	guarded.hookList = Agents["codex"].codexHooks()
+	withGuard, _, err := guarded.Apply(nil, DefaultEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _, _ := plain.Apply(nil, DefaultEntry); strings.Contains(string(out), "PreToolUse") != CodexGuardHooksEnabled {
+		t.Errorf("setup writes:\n%s", out)
+	}
+	if rm, res, err := plain.Remove(withGuard, DefaultEntry); err != nil || res != Removed || strings.Contains(string(rm), "guard") {
+		t.Errorf("Remove = %s, %v\n%s; want the guard gone too", res, err, rm)
 	}
 }
 

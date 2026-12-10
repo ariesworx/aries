@@ -63,8 +63,8 @@ func TestSetupRefusesGuardItCannotRun(t *testing.T) {
 		{name: "print", command: old, args: []string{"claude-code"}},
 		{name: "remove", command: old, args: []string{"claude-code", "--remove"}},
 		{name: "no guard", command: old, args: []string{"gemini", "--write"}},
-		{name: "codex predates guard", command: old, args: []string{"codex", "--write"}, refused: true},
-		{name: "codex needs its own flag", command: current, args: []string{"codex", "--write"}, refused: true},
+		{name: "codex predates guard", command: old, args: []string{"codex", "--write"}, refused: agentsetup.CodexGuardHooksEnabled},
+		{name: "codex needs its own flag", command: current, args: []string{"codex", "--write"}, refused: agentsetup.CodexGuardHooksEnabled},
 		{name: "cursor predates guard", command: old, args: []string{"cursor", "--write"}, refused: cursorRefused},
 	}
 	for _, tc := range tests {

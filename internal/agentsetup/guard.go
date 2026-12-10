@@ -83,7 +83,8 @@ const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE
 // reason. A Codex older than onFailure ignores the key, and runs the
 // call when the hook fails. The timeout is the design's five seconds
 // (§11). It is a project's, as Claude Code's is, and is not on
-// Agent.hooks (setupHooks).
+// Agent.hooks: setup installs it only while CodexGuardHooksEnabled is
+// set (setupHooks).
 var codexGuard = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|apply_patch"}, timeout: 5,
 	onFailure: "block", ownOnFailure: true}
 
