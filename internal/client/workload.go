@@ -73,7 +73,8 @@ func chooseWorkload(info *ServerInfo, kind, provider string) (WorkloadInfo, erro
 	var names []string
 	var found []WorkloadInfo
 	for _, w := range info.Workloads {
-		names = append(names, w.Name+" ("+w.Kind+")")
+		// The names are the server's, and quoted.
+		names = append(names, safetext.From(w.Name).Cut(maxStatus).Quote()+" ("+safetext.From(w.Kind).Cut(maxStatus).Quote()+")")
 		if w.Kind == kind && (provider == "" || w.Name == provider) {
 			found = append(found, w)
 		}
@@ -85,11 +86,11 @@ func chooseWorkload(info *ServerInfo, kind, provider string) (WorkloadInfo, erro
 			"this server signs in no service principal by a workload's token")
 	case len(found) == 0:
 		return WorkloadInfo{}, proto.Errf(proto.CodeInvalid, "give --workload the kind of one of them, and --provider its name if several share a kind",
-			fmt.Sprintf("the server has no workload provider of kind %s%s; it has %s", kind, map[bool]string{true: " named " + provider, false: ""}[provider != ""],
+			fmt.Sprintf("the server has no workload provider of kind %s%s; it has %s", safetext.From(kind), map[bool]string{true: " named " + safetext.From(provider).Quote(), false: ""}[provider != ""],
 				strings.Join(names, ", ")))
 	case len(found) > 1:
 		return WorkloadInfo{}, proto.Errf(proto.CodeInvalid, "choose one with --provider NAME",
-			fmt.Sprintf("the server has several workload providers of kind %s: %s", kind, strings.Join(names, ", ")))
+			fmt.Sprintf("the server has several workload providers of kind %s: %s", safetext.From(kind), strings.Join(names, ", ")))
 	}
 	return found[0], nil
 }
@@ -249,13 +250,13 @@ func platformGet(ctx context.Context, env WorkloadEnv, proxied bool, u string, h
 	resp, err := c.Do(req)
 	if err != nil {
 		return proto.Errf(proto.CodeUnavailable, "run aries where the platform gives the workload a token, and retry",
-			fmt.Sprintf("cannot reach %s: %v", what, redactQuery(err)))
+			fmt.Sprintf("cannot reach %s: %s", what, safetext.From(redactQuery(err)).Cut(maxStatus)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode != http.StatusOK {
 		return proto.Errf(proto.CodeUnavailable, "check that the workload has an identity the platform issues tokens for, and retry",
-			fmt.Sprintf("%s answered %s", what, resp.Status))
+			fmt.Sprintf("%s answered %s", what, safetext.From(resp.Status).Cut(maxStatus)))
 	}
 	if s, ok := out.(*string); ok {
 		*s = strings.TrimSpace(string(b))

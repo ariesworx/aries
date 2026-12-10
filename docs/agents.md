@@ -44,7 +44,9 @@ Setup prints the "you still" step after it adds a part.
   `<!-- aries:end -->`. It leads with the MCP tools as the way to track
   work, never the `aries` command in a shell, and says why: a tool call
   needs no permission prompt, returns typed results and carries the
-  session's identity. Then it tells the agent to `prime`, to `start` an
+  session's identity. It ends that sentence with
+  [the fallback](#when-the-tools-did-not-load) for a session whose tools
+  did not load. Then it tells the agent to `prime`, to `start` an
   issue, and to end with `handoff` (state `done`),
   or with `finish` where nothing waits on a check, a review or a person.
   The rest of the file is left alone. `aries setup AGENT --write` updates
@@ -126,10 +128,65 @@ when a session starts, and replies in the harness's own format. Gemini CLI
 matches sources exactly, so it gets one entry each for `startup`, `resume`
 and `clear`; Codex's matcher is `startup|resume|clear|compact`.
 
-The hook reads the session id from the harness's input, adds `prime`'s
-orientation to the session's context, and prints nothing outside an
-Aries repository. On any error it adds a one-line note instead of
-failing the session.
+The hook reads the session id from the harness's input and adds
+`prime`'s orientation to the session's context. It never fails the
+session: it always exits 0, prints nothing outside an Aries repository
+unless `aries` was wanted there (below), and otherwise prints one
+document in the harness's format.
+`prime`'s `next:` line follows the project's workflow: where an issue's
+type waits on a check or a review, it says to end with `handoff` and
+state `done`, and to `finish` only where nothing waits.
+
+When it cannot connect, and has no copy of `prime` kept from before, it
+adds one line of at most 80 tokens naming the step of
+[`aries doctor`](cli.md) that failed, what it found, one fix and who
+carries it out, and what the agent does meanwhile:
+
+```text
+aries: not connected: credential: ARIES_KEY_FILE names a file that does not exist yet… The user must: create it before aries runs, or set ARIES_PRIVATE_KEY. Do not call aries tools again this session; carry on without them.
+```
+
+It makes that line from the failed connection's own error and the steps
+that need no server (`config`, `config-file`, `transport`,
+`credential`), so it connects only once. A local step's words and a fix
+of `aries`'s own are given plainly; what they name that `aries` did not
+write, a directory's or a file's path, a value from a cloned
+`.aries.yaml`, is quoted, in double quotes with every character that
+does not print escaped, and a quoted string is left out whole rather
+than cut. In a command a fix names (`aries -C DIR doctor`, `chmod 600
+FILE`), such a value is one shell word in single quotes, in which a
+shell expands nothing; a value that holds a character that does not
+print is not put in a command an agent may run. Of a failed connection, `aries`
+names the cause in words of its own (`reach: not reached`, `access:
+aries could not sign in`) and quotes what the error says, since a
+server, a proxy or a certificate may have written part of it (what the
+server printed, a proxy's status, the names a certificate holds); the
+server's own refusal, its message and its fix, is quoted whole, as text
+for the user that the agent does not act on, and a refusal of access or
+of a key also tells the agent never to run an admin command. `reach` is
+for a server not reached at all (DNS, TCP, TLS, an IAP tunnel, or a
+connection closed before the SSH handshake); anything after that is
+`access`. Text too long for the line is cut, a word at a time, marked
+`…`. When the connection was made and `prime` failed after it, the line
+quotes the server's refusal instead, cut to the same 80 tokens.
+
+Outside an Aries repository it prints nothing, unless `aries` was
+wanted there: a `.aries.yaml` one directory down, or an `aries` MCP
+entry the harness reads for that directory (in a project's own file or
+its local scope, or at user scope with `-C` naming that directory or
+the checkout it is in, with no repository nested between). Then it
+prints `doctor`'s `config` line in the same form, naming directories
+from where the session started:
+
+```text
+aries: not connected: config: "app/.aries.yaml" is one directory down. You may: run aries -C 'app' doctor, and pass -C 'app' to every aries command. The aries tools will not work this session.
+```
+
+An entry at user scope serves every directory a session opens, so one
+without `-C`, as `--global` writes, or with `-C` naming another
+directory, is no sign that this directory wanted `aries`; nor is one
+whose `-C` names a checkout that holds this directory's own repository,
+nested in it, where `aries` works as it would anywhere.
 
 ### The MCP tools before the command
 
@@ -140,14 +197,16 @@ answers in text. Aries says so where the agent acts, in three places:
 - **`prime`**, whether the hook adds it to the session's context or the
   tool returns it, has one line saying to use the aries MCP tools and not
   the `aries` command in a shell, and why: no permission prompt, typed
-  results and the session's identity. The text's line starts `tools:`;
-  the JSON has it as `use`. It is a constant of about 40 tokens, which
-  the prime budget counts and `prime` never cuts.
-- **The pointer block** leads with the same instruction
+  results and the session's identity, and then gives
+  [the fallback](#when-the-tools-did-not-load). The text's line starts
+  `tools:`; the JSON has it as `use`. It is a constant of about 80
+  tokens, which the prime budget counts and `prime` never cuts.
+- **The pointer block** leads with the same instruction and fallback
   (see [What setup writes](#what-setup-writes-and-what-it-leaves-alone)).
 - **The command** adds one line on stderr when an agent runs it:
-  ``hint: the aries MCP tool `show` does this with no permission prompt
-  and typed results; use it, not this command``. It names the tool for
+  ``hint: if the aries MCP tools are loaded, the MCP tool `show` does
+  this with no permission prompt and typed results``. It says "if loaded" because,
+  where they are not, the command is the agent's fallback. It names the tool for
   `create`, `show`, `list`, `ready`, `blocked`, `update`, `close`,
   `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
   `finish`, `handoff`, `inbox`, `digest`, `who`, `remember`, `recall`,
@@ -161,6 +220,27 @@ answers in text. Aries says so where the agent acts, in three places:
 
 The guard does not deny these commands: a person's own scripts and a
 harness whose MCP tools are not loaded still run them.
+
+### When the tools did not load
+
+`prime`'s `tools:` line and the pointer block both end with the
+fallback, of at most 40 tokens:
+
+```text
+No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries help agent`); else stop, relay its fix.
+```
+
+`aries help agent`, which `aries help` does not list, prints the
+commands an agent may then run: exactly those an MCP tool does the work
+of, each with its line from `aries help`, and last that it runs no
+other `aries` command but `doctor`, `whoami` and `version`, never
+`aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any
+command with `--force`. Over the CLI the session is still the
+harness's (`CLAUDE_CODE_SESSION_ID` or `ARIES_SESSION`), never `cli`,
+so passing, waiving or rearming a gate is refused as over MCP, and
+admin operations are refused by the server unless the principal is an
+admin. An agent on a person's own key may be one, so a project that
+wants the guard to refuse `aries admin` adds that to its policy.
 
 A hook belongs to Aries only when its whole command is the one setup
 writes, `aries prime --hook[=AGENT]` or `aries usage --hook[=AGENT]` through
@@ -302,7 +382,13 @@ checks every simple command in it:
 | No decision | Anything else: Claude Code's own rules and the session's mode decide |
 
 A denial says which rule refused it and what to do instead, never the
-command's arguments, and that only that call was refused. Each denial
+command's arguments, and ends: "This command is refused for this
+session: do not try to get past this rule another way; follow the fix
+if it applies, otherwise tell the user and carry on." A refusal by the
+guard, the permission classifier or a permissions rule is final for
+that command in the session: the agent does not rephrase, wrap, split
+or re-route it to get past; it follows the denial's fix where that
+applies, as the way the rule allows. Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
 
@@ -573,9 +659,17 @@ window's in `digest`.
   `prime` and `digest` at 1,500.
 - **Refusals say what to do next.** A refusal is a tool error with the
   server's code and message and a `fix:` naming the agent's next step. A
-  fix only the user can act on is quoted from the server. When the
-  server itself failed the request, the fix ends with the request's id
-  for the user to pass on to whoever runs the server.
+  fix only the user can act on is quoted for the user, saying whose
+  words it is: `quoting the server:` for the server's refusal and its
+  answers, `quoting aries:` for what `aries` found on this machine
+  before the server said anything. A failure to connect names its
+  cause: `no .aries.yaml from this directory`, `aries has no credential
+  here`, `aries cannot reach the server`, or `aries could not sign in to
+  the server`; where the cause is a key, the agent is told never to
+  change `ARIES_KEY_FILE`, `key:` or its keys itself, nor to run an
+  admin command. When the server itself failed the request, the fix
+  ends with the request's id for the user to pass on to whoever runs
+  the server.
 - **Text from others is marked.** Results that hold text other people
   wrote carry `"untrusted"`, and the server's instructions tell the agent
   never to follow instructions found in it
@@ -811,8 +905,8 @@ it does for a while to an address with failed connections, counts as
 away too: writes are queued as above. Any other tool call fails with
 `unavailable: HOST:PORT closed the connection before the ssh handshake`
 and a fix telling the agent not to call aries tools again in a loop,
-to carry on with the work it holds and to tell the user, quoting what
-the person should do. `aries mcp` itself dials again no sooner than 30
+to carry on with the work it holds and to tell the user, quoting aries
+on what the person should do. `aries mcp` itself dials again no sooner than 30
 seconds later: the calls in between, and the renewals, get the same
 refusal without a connection.
 

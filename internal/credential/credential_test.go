@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -251,6 +252,58 @@ func TestFileStoreRefuses(t *testing.T) {
 				texts = append(texts, err.Error())
 			}
 			r.noSecretIn(t, texts...)
+		})
+	}
+}
+
+// TestFileStoreRefusalQuotesPaths holds the file store's refusals to
+// quoting the paths they name: a path is outside text, so the message
+// quotes it and the fix gives it as one shell word.
+func TestFileStoreRefusalQuotesPaths(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("modes are not checked on Windows, where the file store is refused")
+	}
+	tests := []struct {
+		name string
+		dir  bool
+		fix  string
+	}{
+		{"file mode 0644", false, "chmod 600 '%s'"},
+		{"directory mode 0755", true, "chmod 700 '%s'"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := &recorder{}
+			o, data := fileOptions(t, r)
+			st, err := Open(t.Context(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := st.(*fileStore)
+			if err := s.Set(t.Context(), "api-key", testSecret); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(data, "credentials", "aries.api-key")
+			named := path
+			if tt.dir {
+				named = filepath.Dir(path)
+				chmod(t, named, 0o755)
+			} else {
+				chmod(t, path, 0o644)
+			}
+			_, _, err = s.Get(t.Context(), "api-key")
+			var pe *proto.Error
+			if !errors.As(err, &pe) {
+				t.Fatalf("Get = %v, want a refusal", err)
+			}
+			if want := strconv.Quote(named); !strings.Contains(pe.Message, want) {
+				t.Errorf("message %q does not quote the path as %s", pe.Message, want)
+			}
+			if want := fmt.Sprintf(tt.fix, named); !strings.Contains(pe.Fix, want) {
+				t.Errorf("fix %q does not give the path as one shell word: %s", pe.Fix, want)
+			}
 		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/guard"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // programTimeout bounds a program doctor runs.
@@ -44,8 +45,15 @@ func (st *state) home() string {
 	return h
 }
 
-// show is path as a person reads it: ~ for the home directory.
+// show is path as a person in the session reads it: relative to the
+// directory the session started in, for a file under it, else with ~ for
+// the home directory.
 func (st *state) show(path string) string {
+	if c := st.in.Cwd; c != "" {
+		if rel, ok := strings.CutPrefix(path, filepath.Clean(c)+string(filepath.Separator)); ok {
+			return rel
+		}
+	}
 	if h := st.home(); h != "" {
 		if rel, ok := strings.CutPrefix(path, h+string(filepath.Separator)); ok {
 			return "~" + string(filepath.Separator) + rel
@@ -75,7 +83,7 @@ type entry struct{ path, scope, dir string }
 // describe says where an entry is, as a person names it.
 func (st *state) describe(e entry) string {
 	if e.scope == "project" {
-		return "in " + e.path
+		return "in " + safetext.From(e.path).Quote()
 	}
 	return "at " + e.scope + " scope"
 }
@@ -158,25 +166,20 @@ func stepMCP(_ context.Context, st *state) Result {
 	a, ok := agentsetup.Agents[h]
 	switch {
 	case !ok:
-		return Result{Status: Note, Found: "aries does not know where " + h + " keeps its MCP servers"}
+		return Result{Status: Note, Found: "aries does not know where " + title(h) + " keeps its MCP servers"}
 	case a.Desktop:
 		return st.desktopMCP(a)
 	case a.ManualMCP():
 		return Result{Status: Note, Found: a.Title + " keeps its MCP servers in its own settings, which aries does not read"}
 	}
-	var found []entry
-	if h == "claude-code" {
-		found = st.claudeEntries()
-	} else {
-		found = st.otherEntries(a)
-	}
+	found := st.entries(a)
 	if len(found) == 0 {
-		return Result{Status: Fail, Found: fmt.Sprintf("no aries entry %s reads from %s", a.Title, st.in.Cwd), Fixes: fixes(setUp(h))}
+		return Result{Status: Fail, Found: fmt.Sprintf("no aries entry %s reads from %s", a.Title, safetext.From(st.in.Cwd)), Fixes: fixes(setUp(h))}
 	}
 	if !st.inCheckout() {
 		works := slices.DeleteFunc(slices.Clone(found), func(e entry) bool { return e.dir == "" })
 		if len(works) == 0 {
-			return Result{Status: Fail, Found: fmt.Sprintf("aries is defined %s without -C, and %s has no %s above it", st.describe(found[0]), st.in.Cwd, client.ConfigFile),
+			return Result{Status: Fail, Found: fmt.Sprintf("aries is defined %s without -C, and %s has no %s above it", st.describe(found[0]), safetext.From(st.in.Cwd), client.ConfigFile),
 				Fixes: fixes(person(Restart, "start sessions in the checkout, or have the entry pass -C and the checkout's path"))}
 		}
 		found = works
@@ -186,9 +189,19 @@ func stepMCP(_ context.Context, st *state) Result {
 		where = append(where, st.describe(e))
 	}
 	if len(found) > 1 && h == "claude-code" {
-		return Result{Status: Note, Found: "aries is defined " + strings.Join(where, " and ") + `; Claude Code warns "Conflicting scopes", which is harmless`}
+		// The warning leads: the places may be long paths.
+		return Result{Status: Note, Found: `Claude Code warns "Conflicting scopes", which is harmless: aries is defined ` + strings.Join(where, " and ")}
 	}
 	return Result{Status: OK, Found: "aries is defined " + strings.Join(where, " and ")}
+}
+
+// entries finds the aries entries harness a reads from the session's
+// directory, in the files setup writes for it.
+func (st *state) entries(a agentsetup.Agent) []entry {
+	if a.Name == "claude-code" {
+		return st.claudeEntries()
+	}
+	return st.otherEntries(a)
 }
 
 // otherEntries finds the aries entries of a harness other than Claude
@@ -238,10 +251,10 @@ func (st *state) desktopMCP(a agentsetup.Agent) Result {
 	key := agentsetup.ServerKey(root)
 	if b, ok := read(path); ok {
 		if _, ok := a.ProjectDir(b, key); ok {
-			return Result{Status: OK, Found: key + " is defined in " + st.show(path)}
+			return Result{Status: OK, Found: fmt.Sprintf("%s is defined in %s", safetext.From(key), safetext.From(st.show(path)))}
 		}
 	}
-	return Result{Status: Fail, Found: "no " + key + " entry in " + st.show(path), Fixes: fixes(setUp(a.Name))}
+	return Result{Status: Fail, Found: fmt.Sprintf("no %s entry in %s", safetext.From(key), safetext.From(st.show(path))), Fixes: fixes(setUp(a.Name))}
 }
 
 func stepApproval(_ context.Context, st *state) Result {
@@ -265,23 +278,23 @@ func stepApproval(_ context.Context, st *state) Result {
 	path, _, projects := st.claudeJSON()
 	for _, p := range projects {
 		if slices.Contains(p.Disabled, agentsetup.ServerName) {
-			return Result{Status: Warn, Found: fmt.Sprintf("aries in %s is turned off for this project in %s", project, st.show(path)),
+			return Result{Status: Warn, Found: fmt.Sprintf("aries in %s is turned off for this project in %s", safetext.From(project), safetext.From(st.show(path))),
 				Fixes: fixes(person(Restart, "turn it on: approve it when Claude Code asks, or enable it with /mcp"))}
 		}
 	}
 	for _, p := range projects {
 		if p.EnableAll || slices.Contains(p.Enabled, agentsetup.ServerName) {
-			return Result{Status: OK, Found: fmt.Sprintf("aries in %s is approved in %s", project, st.show(path))}
+			return Result{Status: OK, Found: fmt.Sprintf("aries in %s is approved in %s", safetext.From(project), safetext.From(st.show(path)))}
 		}
 	}
-	return Result{Status: Note, Found: fmt.Sprintf("Claude Code asks once to approve aries in %s; no answer is recorded in %s", project, st.show(path))}
+	return Result{Status: Note, Found: fmt.Sprintf("Claude Code asks once to approve aries in %s; no answer is recorded in %s", safetext.From(project), safetext.From(st.show(path)))}
 }
 
 func stepHook(_ context.Context, st *state) Result {
 	h := st.files()
 	a, ok := agentsetup.Agents[h]
 	if !ok {
-		return Result{Status: Note, Found: "aries does not know where " + h + " keeps its hooks"}
+		return Result{Status: Note, Found: "aries does not know where " + title(h) + " keeps its hooks"}
 	}
 	var files []string
 	var target *agentsetup.Target
@@ -320,10 +333,10 @@ func stepHook(_ context.Context, st *state) Result {
 	}
 	for _, f := range files {
 		if b, ok := read(f); ok && slices.ContainsFunc(ents, func(e agentsetup.Entry) bool { return startHook(b, e) }) {
-			return Result{Status: OK, Found: "the SessionStart hook runs aries prime from " + st.show(f)}
+			return Result{Status: OK, Found: "the SessionStart hook runs aries prime from " + safetext.From(st.show(f)).Quote()}
 		}
 	}
-	return Result{Status: Warn, Found: "no SessionStart hook runs aries prime from " + st.in.Cwd, Fixes: fixes(setUp(h))}
+	return Result{Status: Warn, Found: "no SessionStart hook runs aries prime from " + safetext.From(st.in.Cwd).Quote(), Fixes: fixes(setUp(h))}
 }
 
 func stepLoaded(_ context.Context, st *state) Result {

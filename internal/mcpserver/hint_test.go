@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -43,6 +44,23 @@ func TestPrimeNamesTheTools(t *testing.T) {
 	}
 }
 
+// The tools line ends with the fallback the pointer block gives, for a
+// session whose tools did not load, at most 40 tokens by this package's
+// estimate (docs/design/setup.md §4 item 3).
+func TestPrimeGivesTheFallback(t *testing.T) {
+	t.Parallel()
+	if n := Tokens([]byte(agentsetup.Fallback)); n > 40 {
+		t.Errorf("the fallback is %d tokens, want at most 40: %q", n, agentsetup.Fallback)
+	}
+	p, err := BuildPrime(t.Context(), &fakeConn{who: "alice", reply: func(string, any) (any, error) { return proto.ListResult{}, nil }}, "v0.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(p.Text(), "tools: ") || !strings.HasSuffix(p.Use, " "+agentsetup.Fallback) {
+		t.Errorf("prime's use = %q, want it to end with the fallback %q", p.Use, agentsetup.Fallback)
+	}
+}
+
 // The line stays through fit, which cuts lists and notices, so a prime
 // cut to the budget still tells an agent which tools to use.
 func TestPrimeFitKeepsTheToolsLine(t *testing.T) {
@@ -72,7 +90,9 @@ func TestToolForCommand(t *testing.T) {
 		tools = append(tools, tool.Name)
 	}
 	seen := map[string]bool{}
+	var commands []string
 	for _, ct := range commandTools {
+		commands = append(commands, ct.command)
 		if !slices.Contains(tools, ct.tool) {
 			t.Errorf("command %q is mapped to %q, which is not an MCP tool (tools: %v)", ct.command, ct.tool, tools)
 		}
@@ -82,6 +102,16 @@ func TestToolForCommand(t *testing.T) {
 		seen[ct.command] = true
 		if got := ToolForCommand(ct.command); got != ct.tool {
 			t.Errorf("ToolForCommand(%q) = %q, want %q", ct.command, got, ct.tool)
+		}
+	}
+	if got := ToolCommands(); !slices.Equal(got, commands) {
+		t.Errorf("ToolCommands() = %v, want %v", got, commands)
+	}
+	// Every tool but gate, whose CLI command is mostly a person's act, has
+	// a command, so that a new tool cannot drop out of `aries help agent`.
+	for _, tool := range tools {
+		if tool != "gate" && !slices.ContainsFunc(commandTools[:], func(ct struct{ command, tool string }) bool { return ct.tool == tool }) {
+			t.Errorf("MCP tool %q has no command in commandTools, so `aries help agent` does not list it", tool)
 		}
 	}
 	for cmd, want := range map[string]string{"show": "show", "list": "list", "ready": "ready", "start": "start", "handoff": "handoff",

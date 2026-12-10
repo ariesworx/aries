@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -253,7 +254,10 @@ func TestSetupClaudeDesktopNameClash(t *testing.T) {
 	before := snapshot(t, home)
 	for _, mode := range []string{"--write", "--remove", "--check"} {
 		code, _, errb := d.run(t, "-C", two, "setup", "claude-desktop", mode)
-		if code != ExitFailure || !strings.Contains(errb, "aries-widget already starts "+one) || !strings.Contains(errb, "fix: ") {
+		// The other checkout's directory is quoted, and one shell word in
+		// the command that removes it.
+		if code != ExitFailure || !strings.Contains(errb, "aries-widget already starts "+strconv.Quote(one)) ||
+			!strings.Contains(errb, "fix: remove it with `aries -C '"+one+"' setup claude-desktop --remove`") {
 			t.Errorf("%s: exit %d %s", mode, code, errb)
 		}
 	}

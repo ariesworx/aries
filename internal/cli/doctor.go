@@ -38,11 +38,9 @@ func cmdDoctor(ctx context.Context, r *runner, args []string) error {
 		}
 		return usagef(doctorUsage, "unknown step %q; the steps are %s", *only, strings.Join(names, ", "))
 	}
-	rep := doctor.Run(ctx, doctor.Input{
-		Dir: r.dir, DirGiven: r.dir != ".", Version: r.env.Version, GOOS: r.env.GOOS,
-		Getenv: r.env.Getenv, Home: r.env.UserHomeDir, Executable: r.env.Executable, LookPath: r.env.LookPath,
-		Run: r.env.RunProgram, Now: r.env.Now, Connect: r.doctorConnect, Setup: *setup, Step: *only,
-	})
+	in := r.doctorInput("", "")
+	in.Run, in.Connect, in.Setup, in.Step = r.env.RunProgram, r.doctorConnect, *setup, *only
+	rep := doctor.Run(ctx, in)
 	if r.json {
 		r.emit(rep)
 	} else {
@@ -52,6 +50,17 @@ func cmdDoctor(ctx context.Context, r *runner, args []string) error {
 		return exitError{code}
 	}
 	return nil
+}
+
+// doctorInput is what doctor reads of this process: its directory and
+// environment. harness is the agent's, where the caller knows it, and
+// cwd the directory the session started in, where the caller has it; ""
+// leaves doctor to find each.
+func (r *runner) doctorInput(harness, cwd string) doctor.Input {
+	return doctor.Input{
+		Dir: r.dir, DirGiven: r.dir != "." && !r.dirFromHook, Cwd: cwd, Harness: harness, Version: r.env.Version, GOOS: r.env.GOOS,
+		Getenv: r.env.Getenv, Home: r.env.UserHomeDir, Executable: r.env.Executable, LookPath: r.env.LookPath, Now: r.env.Now,
+	}
 }
 
 // doctorConnect makes the handshake with the server cfg names, as every

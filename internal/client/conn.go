@@ -2,7 +2,6 @@ package client
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -177,7 +176,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if via == TransportHTTPS && opts.DataDir != "" {
 		s, err := LoadSignIn(opts.DataDir, cfg.Server.URL)
 		if err != nil {
-			return nil, err
+			return nil, noCredential(err)
 		}
 		if s != nil && s.Live(opts.Now()) {
 			return dialSignedIn(ctx, cfg, opts, s)
@@ -186,7 +185,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	}
 	id, err := loadIdentity(cfg, opts.Getenv, opts.UserHomeDir)
 	if err != nil {
-		return nil, signInHint(err, via, ended)
+		return nil, noCredential(signInHint(err, via, ended))
 	}
 	defer id.close()
 	if via == TransportHTTPS {
@@ -245,7 +244,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		if e := id.refusedKeys(addr, err); e != nil {
 			if cfg.Server.URL != "" {
 				// sshd lets no key in when the server has SSH off.
-				e = proto.Errf(e.Code, fmt.Sprintf("the server may have SSH off: unset %s to connect to %s; otherwise, %s", EnvTransport, cfg.Server.URL, e.Fix), e.Message)
+				e = proto.Errf(e.Code, fmt.Sprintf("the server may have SSH off: unset %s to connect to %s; otherwise, %s", EnvTransport, safetext.From(cfg.Server.URL), e.Fix), e.Message)
 			}
 			return nil, e
 		}
@@ -254,7 +253,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			timeout = opts.Timeout
 		}
 		if t, ok := nc.(*iapConn); ok {
-			return nil, t.failed(err, timeout)
+			return nil, notReached(t.failed(err, timeout))
 		}
 		if timeout > 0 {
 			return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
@@ -264,7 +263,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			return nil, hungUp(addr, err)
 		}
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile,
-			fmt.Sprintf("ssh handshake with %s failed: %v", addr, err))
+			fmt.Sprintf("ssh handshake with %s failed: %s", addr, errText(err)))
 	}
 	client := ssh.NewClient(cc, chans, reqs)
 	c, err := start(ctx, client, tr, far, cfg, opts)
@@ -303,8 +302,8 @@ func dialTransport(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 		if isHangUp(err) {
 			return nil, hungUp(addr, err)
 		}
-		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
-			fmt.Sprintf("cannot reach %s: %v", addr, err))
+		return nil, notReached(proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
+			fmt.Sprintf("cannot reach %s: %s", addr, errText(err))))
 	}
 	return nc, nil
 }
@@ -413,7 +412,13 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 		if ctx.Err() != nil {
 			return nil, gaveUp(ctx, far, "open an ssh session", opts.Timeout, "")
 		}
-		return nil, proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server admin", fmt.Sprintf("open ssh session: %v", err))
+		// errClosedEarly is aries's own words; any other error's are
+		// quoted.
+		what := errText(err).Quote()
+		if errors.Is(err, errClosedEarly) {
+			what = err.Error()
+		}
+		return nil, proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server admin", "open ssh session: "+what)
 	}
 	stdin, err := sess.StdinPipe()
 	if err != nil {
@@ -431,7 +436,7 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 			return nil, gaveUp(ctx, far, "start ariesd", opts.Timeout, c.stderr.String())
 		}
 		return nil, proto.Errf(proto.CodeUnavailable, "check that this key's authorized_keys line forces `ariesd stdio --principal NAME`",
-			fmt.Sprintf("the server would not start ariesd: %v", err))
+			fmt.Sprintf("the server would not start ariesd: %s", errText(err)))
 	}
 	if err := c.enc.Encode(&proto.Frame{T: proto.FrameHello, Version: opts.Version, Proto: proto.Proto,
 		Project: cfg.Project, Session: opts.Session, Machine: opts.Machine, Harness: opts.Harness}); err != nil {
@@ -455,14 +460,16 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 	}
 	if w.T != proto.FrameWelcome {
 		return nil, proto.Errf(proto.CodeVersion, "upgrade aries to match the server",
-			fmt.Sprintf("expected a welcome from the server, got a %q frame", w.T))
+			fmt.Sprintf("expected a welcome from the server, got a %s frame", safetext.From(string(w.T)).Cut(maxStatus)))
 	}
 	if w.Err != nil {
 		_ = sess.Close()
 		return nil, &refusal{pe: w.Err, principal: w.Principal}
 	}
 	if e := proto.CheckProto(proto.Proto, w.Min, w.Max, w.Version); e != nil {
-		return nil, e
+		// The server's range and version, which only the server's or this
+		// client's upgrade mends: its refusal, though aries words it.
+		return nil, &refusal{pe: e}
 	}
 	c.Welcome = *w
 	c.run()
@@ -540,7 +547,7 @@ func (c *Conn) next() (*proto.Frame, error) {
 func (c *Conn) lost(err error) *proto.Error {
 	msg := "the server closed the connection"
 	if !errors.Is(err, io.EOF) {
-		msg = fmt.Sprintf("connection to the server failed: %v", err)
+		msg = fmt.Sprintf("connection to the server failed: %s", errText(err))
 	}
 	msg += quoteStderr(c.stderr.String(), "server")
 	fix := "retry; if it persists, check that this key's authorized_keys line forces `ariesd stdio --principal NAME` and that ariesd is running"
@@ -832,7 +839,11 @@ func (id *identity) has(pub ssh.PublicKey) bool {
 func (id *identity) offered() string {
 	var out []string
 	for _, k := range id.keys {
-		out = append(out, k.Fingerprint+" ("+cmp.Or(k.Path, byAgent)+")")
+		where := byAgent
+		if k.Path != "" {
+			where = safetext.From(k.Path).Quote()
+		}
+		out = append(out, k.Fingerprint+" ("+where+")")
 	}
 	return strings.Join(out, ", ")
 }
@@ -936,8 +947,8 @@ func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, 
 	}
 	// Only the key's public half is to hand: the agent signs, with that
 	// key alone.
-	missing := id.noted(proto.Errf(proto.CodeAuth, "add it to ssh-agent: `ssh-add "+strings.TrimSuffix(path, ".pub")+"`",
-		fmt.Sprintf("key file %s %s, and ssh-agent does not hold it (%s)", path, why, ssh.FingerprintSHA256(pub))))
+	missing := id.noted(proto.Errf(proto.CodeAuth, "add it to ssh-agent: "+safetext.From(strings.TrimSuffix(path, ".pub")).Command("ssh-add %s"),
+		fmt.Sprintf("key file %s %s, and ssh-agent does not hold it (%s)", safetext.From(path), why, ssh.FingerprintSHA256(pub))))
 	for _, s := range id.agentSigners(getenv) {
 		if bytes.Equal(s.PublicKey().Marshal(), pub.Marshal()) {
 			id.add(s, "agent", path, from)
@@ -997,9 +1008,9 @@ func (id *identity) unconfigured(getenv func(string) string, home func() (string
 					id.add(inAgent(pub), "agent", path, byDefault)
 				}
 			case pub != nil:
-				id.skipped = append(id.skipped, fmt.Sprintf("%s: %s, and ssh-agent does not hold %s", path, why, map[bool]string{true: "it", false: "its key"}[strings.HasSuffix(name, "_sk")]))
+				id.skipped = append(id.skipped, fmt.Sprintf("%s: %s, and ssh-agent does not hold %s", safetext.From(path), why, map[bool]string{true: "it", false: "its key"}[strings.HasSuffix(name, "_sk")]))
 			case why != "":
-				id.skipped = append(id.skipped, path+": "+why)
+				id.skipped = append(id.skipped, safetext.From(path).Quote()+": "+why)
 			}
 		}
 	}
@@ -1072,7 +1083,7 @@ func readDefaultIdentity(path string) (signer ssh.Signer, pub ssh.PublicKey, why
 		return nil, nil, "it is not a private key aries can read"
 	}
 	if mode, open := openToOthers(path); open {
-		return nil, nil, fmt.Sprintf("it can be read by other users (mode %04o), so it is not used; fix: chmod 600 %s", mode, path)
+		return nil, nil, fmt.Sprintf("it can be read by other users (mode %04o), so it is not used; fix: %s", mode, safetext.From(path).Command("chmod 600 %s"))
 	}
 	return s, nil, ""
 }
@@ -1104,7 +1115,7 @@ func readKeyFile(path, from string) (signer ssh.Signer, pub ssh.PublicKey, why s
 		}
 		return proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("fix key: in %s, or set %s to your key file, or remove both to use ssh-agent", ConfigFile, EnvKeyFile),
-			fmt.Sprintf("cannot read key file %s, which %s names: %v", path, from, cause))
+			fmt.Sprintf("cannot read key file %s, which %s names: %s", safetext.From(path), from, safetext.From(cause.Error())))
 	}
 	b, err := os.ReadFile(path) //nolint:gosec // the configured key file
 	if errors.Is(err, fs.ErrNotExist) {
@@ -1114,7 +1125,7 @@ func readKeyFile(path, from string) (signer ssh.Signer, pub ssh.PublicKey, why s
 			return nil, nil, "", unreadable(err)
 		}
 		if k, _, _, _, kerr := ssh.ParseAuthorizedKey(pb); kerr == nil {
-			return nil, k, "is not there, only " + filepath.Base(path) + ".pub, the public half", nil
+			return nil, k, "is not there, only " + safetext.From(filepath.Base(path)+".pub").Quote() + ", the public half", nil
 		}
 		return nil, nil, "", unreadable(err)
 	}
@@ -1136,19 +1147,19 @@ func readKeyFile(path, from string) (signer ssh.Signer, pub ssh.PublicKey, why s
 		}
 		if pub == nil {
 			return nil, nil, "", proto.Errf(proto.CodeAuth,
-				fmt.Sprintf("put its public key beside it as %s.pub and add the key to ssh-agent: `ssh-add %s`", path, path),
-				fmt.Sprintf("key file %s is passphrase-protected, and its public half is not known, so ssh-agent cannot be asked for it", path))
+				fmt.Sprintf("put its public key beside it as %s and add the key to ssh-agent: %s", safetext.From(path+".pub"), safetext.From(path).Command("ssh-add %s")),
+				fmt.Sprintf("key file %s is passphrase-protected, and its public half is not known, so ssh-agent cannot be asked for it", safetext.From(path)))
 		}
 		return nil, pub, "is passphrase-protected", nil
 	}
 	if err != nil {
 		return nil, nil, "", proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("point %s at an OpenSSH private key or its .pub file, or remove it to use ssh-agent", from),
-			fmt.Sprintf("cannot parse key file %s: %v", path, err))
+			fmt.Sprintf("cannot parse key file %s: %s", safetext.From(path), safetext.From(err.Error())))
 	}
 	if mode, open := openToOthers(path); open {
-		return nil, nil, "", proto.Errf(proto.CodeAuth, "chmod 600 "+path,
-			fmt.Sprintf("key file %s, which %s names, can be read by other users (mode %04o), so aries does not sign with it, as ssh does not", path, from, mode))
+		return nil, nil, "", proto.Errf(proto.CodeAuth, safetext.From(path).Command("chmod 600 %s"),
+			fmt.Sprintf("key file %s, which %s names, can be read by other users (mode %04o), so aries does not sign with it, as ssh does not", safetext.From(path), from, mode))
 	}
 	return s, nil, "", nil
 }
@@ -1174,7 +1185,7 @@ func (id *identity) noneAccepted(addr string, hungUp bool) *proto.Error {
 	if id.from != "" {
 		return id.noted(proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("send your public key, the .pub of that file, to the aries admin, who adds it with `aries admin key add NAME FILE.pub`; while %s names a key, aries offers no other, so unset it to offer your default identities and ssh-agent's keys instead", id.from),
-			fmt.Sprintf("%s accepted no key: aries offered %s, the one key %s names (%s)", addr, id.keys[0].Fingerprint, id.from, id.keys[0].Path)))
+			fmt.Sprintf("%s accepted no key: aries offered %s, the one key %s names (%s)", addr, id.keys[0].Fingerprint, id.from, safetext.From(id.keys[0].Path))))
 	}
 	msg := fmt.Sprintf("%s accepted none of the %d keys aries offered: %s", addr, len(id.keys), id.offered())
 	if len(id.keys) == 1 {
@@ -1197,8 +1208,9 @@ func (id *identity) noneAccepted(addr string, hungUp bool) *proto.Error {
 	return id.noted(proto.Errf(proto.CodeAuth, fix, msg))
 }
 
-// quoteStderr is " (who said: …)" quoting what a program printed on
-// stderr, escaped, on one line; or "" when it printed nothing.
+// quoteStderr is " (who said: "…")" quoting what a program printed on
+// stderr, its lines joined by " | " and quoted on one line; or "" when it
+// printed nothing.
 func quoteStderr(stderr, who string) string {
 	s := strings.TrimSpace(stderr)
 	if s == "" {
@@ -1206,9 +1218,18 @@ func quoteStderr(stderr, who string) string {
 	}
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
-		lines[i] = safetext.Line(strings.TrimSuffix(l, "\r"))
+		lines[i] = strings.TrimSuffix(l, "\r")
 	}
-	return " (" + who + " said: " + strings.Join(lines, " | ") + ")"
+	return " (" + who + " said: " + safetext.From(strings.Join(lines, " | ")).Quote() + ")"
+}
+
+// errText is err's text, which may carry what a server, a proxy, a
+// certificate or the network said, quoted and cut to maxStatus bytes.
+func errText(err error) safetext.Outside {
+	if err == nil {
+		return safetext.From("")
+	}
+	return safetext.From(err.Error()).Cut(maxStatus)
 }
 
 // capBuffer keeps the first max bytes written to it, or with tail the

@@ -122,11 +122,11 @@ func TestPrimeHookFromCache(t *testing.T) {
 		!strings.Contains(ctx, "notice: outbox: 1 write made while the server was away waits to be sent") {
 		t.Errorf("the hook's context with the server away:\n%s\nwant the cached prime, saying it is cached, with the outbox's notice", ctx)
 	}
-	// Nothing cached: the one-line note, as before.
+	// Nothing cached: the one-line note, naming the step that failed.
 	b := newAway(t)
 	b.reachedAs(t, "alice")
 	code, out, _ = b.run(t, "prime", "--hook")
-	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != ExitOK || !strings.HasPrefix(doc.HookSpecificOutput.AdditionalContext, "aries: prime failed: ") {
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != ExitOK || !strings.HasPrefix(doc.HookSpecificOutput.AdditionalContext, "aries: not connected: reach: ") {
 		t.Errorf("aries prime --hook with nothing cached = exit %d, %q (%v); want the failure's note", code, out, err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 // fakeAS is a stand-in for the server's authorization endpoints: it
@@ -189,6 +191,40 @@ func TestLoginFinishRefuses(t *testing.T) {
 				t.Errorf("Finish(%s) = %v, want a refusal naming %q", tc.name, err, tc.want)
 			}
 		})
+	}
+}
+
+// The refusal a sign-in's address carries, its error and its
+// error_description, is text anyone who sends the browser there writes:
+// aries names it only within quotes.
+func TestLoginCallbackQuotesRefusal(t *testing.T) {
+	t.Parallel()
+	f, cfg := newFakeAS(t)
+	const redirect = "http://127.0.0.1:53682/callback"
+	l, err := StartLogin(cfg, "corp", redirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(follow(t, f, l.URL, redirect))
+	for i, p := range quotetest.Payloads {
+		for _, field := range []string{"error", "error_description"} {
+			t.Run(field+"/"+strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				q := u.Query()
+				q.Set("error", "access_denied")
+				q.Set(field, p)
+				c := *u
+				c.RawQuery = q.Encode()
+				_, err := l.Finish(t.Context(), c.String(), "laptop", "url")
+				pe, ok := errors.AsType[*proto.Error](err)
+				if !ok || !strings.Contains(pe.Message, "evil.example.com") {
+					t.Fatalf("Finish with %s %q = %v, want a refusal naming it", field, p, err)
+				}
+				for _, problem := range quotetest.Problems(pe.Message, false, p) {
+					t.Errorf("Finish's refusal = %q %s", pe.Message, problem)
+				}
+			})
+		}
 	}
 }
 

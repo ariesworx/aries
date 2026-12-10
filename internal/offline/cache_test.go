@@ -11,6 +11,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 func newCache(t *testing.T, o CacheOptions) (*Local, *clock) {
@@ -285,7 +286,7 @@ func TestCacheDirectoryMustBeTheUsersOwn(t *testing.T) {
 				t.Errorf("Answer read %+v from %s, which others can read and write", s, dir)
 			}
 			err := c.Keep(proto.OpShow, proto.ShowArgs{ID: "ar-b"}, shown("ar-b", "Mine too"))
-			if pe, ok := errors.AsType[*proto.Error](err); !ok || !strings.Contains(pe.Message, dir) || !strings.Contains(pe.Fix, "chmod 700 "+dir) {
+			if pe, ok := errors.AsType[*proto.Error](err); !ok || !strings.Contains(pe.Message, dir) || !strings.Contains(pe.Fix, safetext.From(dir).Command("chmod 700 %s")) {
 				t.Errorf("Keep = %v, want a refusal that names %s with a fix", err, dir)
 			}
 			if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0o755 {

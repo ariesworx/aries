@@ -259,7 +259,10 @@ func TestMCPServerAssignedSessionAndRefusal(t *testing.T) {
 
 	stranger := w.newUser("", "").mcp("v0.2.0")
 	out, isErr := stranger.call("ready", nil)
-	if !isErr || !strings.HasPrefix(out, "auth: ") || !strings.Contains(out, "fix: tell the user aries cannot connect, quoting the server: \"send your public key") {
+	// aries words the refusal of every key it offered, over either
+	// transport, so the fix it relays is aries's own.
+	if !isErr || !strings.HasPrefix(out, "auth: ") || !strings.Contains(out, "fix: aries could not sign in to the server: stop and tell the user; never change ARIES_KEY_FILE") ||
+		!strings.Contains(out, "quoting aries: \"send your public key") {
 		t.Fatalf("unknown key: %q", out)
 	}
 	var doc struct {

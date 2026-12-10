@@ -32,7 +32,7 @@ server:
 | Field | Holds | Default |
 |---|---|---|
 | `project` | The project's UUID. It must match the server's `project:` setting | required |
-| `server.url` | The server's `https://` URL, the one its operator gives ([The HTTPS listener](server.md#the-https-listener)). `aries` uses HTTPS when it is set, unless `ARIES_TRANSPORT=ssh` | required, or `host` |
+| `server.url` | The server's `https://` URL, the one its operator gives ([The HTTPS listener](server.md#the-https-listener)), whose host is a host name or an address: one holding anything else, such as `$`, `;` or parentheses, is refused. `aries` uses HTTPS when it is set, unless `ARIES_TRANSPORT=ssh` | required, or `host` |
 | `server.ca` | A certificate authority for a server whose certificate the system's store does not trust, a company's or a site's own: its certificate in PEM (a `\|` block), or a PEM file inside the repository, by a path relative to its root. It is added to the system's roots for this server, never in their place; a CA's certificate is public, so it may be committed | the system's roots |
 | `server.host` | The server's host name or address, for SSH | required without `url` |
 | `server.port` | The SSH port | `22` |
@@ -71,11 +71,11 @@ What fails over HTTPS, and what is kept to send later
 
 | What fails | `aries` says | A write is queued |
 |---|---|---|
-| The name does not resolve, nothing answers, the connection is reset, TLS does not finish in time, or a proxy answers 502, 503 or 504 | `cannot reach HOST:PORT`, or `HOST:PORT answered 503 …` | Yes |
+| The name does not resolve, nothing answers, the connection is reset, TLS does not finish in time, or a proxy answers 502, 503 or 504 | `cannot reach HOST:PORT`, or `HOST:PORT answered "503 …"` | Yes |
 | The server's certificate does not verify | `the TLS certificate of HOST:PORT does not verify`, with a fix naming `server.ca` | No: it is a setting to correct, or something between you and the server |
 | The server knows none of your keys | `HOST:PORT accepted no key: aries offered …`, as over SSH, with `aries login` named as the other way in | No |
 | Your sign-in ended, was ended, or its key on this machine is not its own | `your sign-in ended at …`, or why the server refused it, with a fix naming `aries login` | No |
-| A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with 400 …`, with a fix naming the proxy | No |
+| A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with "400 …"`, with a fix naming the proxy | No |
 | The server refuses you (disabled, not a member) | Its refusal, as over SSH | No |
 
 A server with SSH off refuses every key over SSH, since sshd has none
@@ -392,7 +392,11 @@ passing, waiving and rearming. The experimental ones (`dispatch`,
 `outcome`, `guard`) are not yet kept by the v1.0.0 freeze. The commands
 that an agent's hooks and the scheduled pull job run (`mcp`, `usage`,
 `guard`, `pull-job`) are listed by `aries help hooks`, not by `aries
-help`; each one's own `--help` works as any command's does. The main
+help`; each one's own `--help` works as any command's does. `aries help
+agent`, which `aries help` does not mention either, lists the commands
+an agent runs where its MCP tools did not load, those the tools do the
+work of, and the ones it never runs
+([agents.md](agents.md#when-the-tools-did-not-load)). The main
 listing is a recorded list, `internal/cli/testdata/help-listing.golden`
 (`TestHelpListing`): a command joins it with a line in that file, which
 the maintainer approves in the pull request. `aries help
@@ -854,10 +858,20 @@ agent's step runs alone and a step before `clock` checks less than
 `aries` needs. `--setup` is for an environment's setup script, which
 cannot see the environment's variables: it skips `credential` and
 `access`, saying so, and still checks the agent's environment, and
-`usable` is false. Text that `aries` did not write, such as the
-server's names and refusals, a network error or a directory's name, is
-printed with control and bidirectional characters escaped: ESC as
-`\x1b`, a bidirectional override as `\u` and its code point.
+`usable` is false. Text that `aries` did not write, such as a path or a
+directory's name, a value of `.aries.yaml`, the server's names and
+refusals, a proxy's status, a network error or a variable's value, is
+printed quoted, in double quotes as Go writes a string, with control
+and bidirectional characters escaped: ESC as `\x1b`, a bidirectional
+override as `\u` and its code point. In a command a fix names, such as
+`aries -C '/home/alice/app' doctor` or `chmod 600
+'/home/alice/app/keys/agent'`, the value is one shell word in single
+quotes, in which a shell expands nothing (`$(…)`, backquotes and `;`
+among them); a value with a character that does not print is never put
+in an agent's command, and a person's says it does not run as printed.
+These commands are for a POSIX shell, sh, bash or zsh: fish reads a
+backslash within single quotes as an escape, so where a value holds a
+backslash, run the command in one of those.
 
 ## The live board
 
