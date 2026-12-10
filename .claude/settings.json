@@ -141,6 +141,8 @@
       "Bash(find * -fls*)",
       "Bash(sed -i*)",
       "Bash(sed * -i*)",
+      "Bash(sed -I*)",
+      "Bash(sed * -I*)",
       "Bash(sed --in-place*)",
       "Bash(sed * --in-place*)",
       "Bash(sudo *)",

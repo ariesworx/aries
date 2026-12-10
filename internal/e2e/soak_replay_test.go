@@ -583,6 +583,7 @@ func TestTopIDsEmpty(t *testing.T) {
 // once not seen at all.
 func TestConnGoroutinesBothEnds(t *testing.T) {
 	// Serial: counts the process's goroutines (connGoroutines).
+	pinnedOnce(t) // a row for each transport, each pinned
 	for _, tc := range []struct {
 		name string
 		opts daemonOpts

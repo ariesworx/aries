@@ -39,8 +39,12 @@ type Client struct {
 	Config *client.Config
 	// GOOS, Getenv and UserHomeDir find the data directory ([DataDir])
 	// and the keys the process would offer ([client.Offered]).
-	GOOS        string
-	Getenv      func(string) string
+	GOOS   string
+	Getenv func(string) string
+	// LookupEnv says whether a variable is set, which Getenv cannot:
+	// an empty ARIES_PRIVATE_KEY is not the same as one unset. Nil
+	// cannot tell them apart. The CLI sets os.LookupEnv.
+	LookupEnv   func(string) (string, bool)
 	UserHomeDir func() (string, error)
 	// Now is the client's clock; time.Now when nil.
 	Now func() time.Time
@@ -85,19 +89,17 @@ func (c *Client) Whose(l *Local, cfg *client.Config) string {
 			}
 		}
 	}
-	path, _, err := cfg.KeyFile(c.Getenv, c.UserHomeDir)
-	if err != nil {
+	o, err := client.OfferedKeys(cfg, c.Getenv, c.LookupEnv, c.UserHomeDir)
+	if err != nil || len(o.Keys) == 0 {
 		return ""
 	}
-	keys, err := client.Offered(cfg, c.Getenv, c.UserHomeDir)
-	if err != nil {
-		return ""
-	}
-	offered := make([]string, len(keys))
-	for i, k := range keys {
+	offered := make([]string, len(o.Keys))
+	for i, k := range o.Keys {
 		offered[i] = k.Fingerprint
 	}
-	who, _ := l.Principal(offered, path != "")
+	// A configured key (ARIES_PRIVATE_KEY, ARIES_KEY_FILE or key:) is
+	// offered alone.
+	who, _ := l.Principal(offered, o.Keys[0].Configured())
 	return who
 }
 

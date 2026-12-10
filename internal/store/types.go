@@ -111,22 +111,6 @@ const cycleBlocking = `'blocks','conditional-blocks','waits-for'`
 // Op names a mutation in the event log.
 type Op string
 
-// Event operations.
-const (
-	OpIssueCreate Op = "issue.create"
-	OpIssueUpdate Op = "issue.update"
-	OpIssueClose  Op = "issue.close"
-	OpIssueReopen Op = "issue.reopen"
-	OpDepAdd      Op = "dep.add"
-	OpDepRemove   Op = "dep.remove"
-	OpLabelAdd    Op = "label.add"
-	OpLabelRemove Op = "label.remove"
-	OpCommentAdd  Op = "comment.add"
-	// OpIssueImport records an issue written by an importer, created or
-	// overwritten with the source's own timestamps and author.
-	OpIssueImport Op = "issue.import"
-)
-
 // Actor identifies who made a change: the authenticated principal, the
 // client session and the machine.
 //
@@ -142,6 +126,14 @@ type Actor struct {
 	Session   string        `json:"session"`
 	Machine   string        `json:"machine"`
 	Kind      PrincipalKind `json:"-"`
+	// EnforceTake and TakeReason are this request's, set by the server
+	// from the client's protocol and StartArgs.Reason. They are not who
+	// the actor is: same ignores them, a stored actor does not carry
+	// them, and a row read back has them zero. EnforceTake is set when
+	// the client can send a reason. A take of a live claim another
+	// harness holds is then refused unless TakeReason says why.
+	EnforceTake bool   `json:"-"`
+	TakeReason  string `json:"-"`
 }
 
 // same reports whether a and b are the same principal, session and

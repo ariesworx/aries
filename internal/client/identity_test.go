@@ -199,7 +199,11 @@ func (d *fakeSSHD) dial(t *testing.T, key string, env map[string]string) (who st
 	d.mu.Lock()
 	d.offered = nil
 	d.mu.Unlock()
-	c, err := Dial(t.Context(), cfg, Options{Timeout: 10 * time.Second, Getenv: func(k string) string { return env[k] },
+	// A key present in env with an empty value is set, not absent:
+	// Getenv cannot say which.
+	c, err := Dial(t.Context(), cfg, Options{Timeout: 10 * time.Second,
+		Getenv:      func(k string) string { return env[k] },
+		LookupEnv:   func(k string) (string, bool) { v, ok := env[k]; return v, ok },
 		UserHomeDir: func() (string, error) { return d.home, nil }})
 	if err == nil {
 		_ = c.Close()
@@ -341,7 +345,7 @@ func TestKeyRefusals(t *testing.T) {
 			fix: []string{EnvKeyFile, "ssh-add -L"}, offered: 5},
 		{name: "no key and no agent", code: proto.CodeAuth, msg: []string{"no SSH key available"}, fix: []string{"ssh-add", EnvKeyFile}},
 		{name: "a passphrase-protected key that ssh-agent does not hold", key: "locked", env: map[string]string{"SSH_AUTH_SOCK": none},
-			code: proto.CodeAuth, msg: []string{"passphrase-protected", "ssh-agent does not hold it", mine.fingerprint()}, fix: []string{"ssh-add " + filepath.Join(d.root, "locked")}},
+			code: proto.CodeAuth, msg: []string{"passphrase-protected", "ssh-agent does not hold it", mine.fingerprint()}, fix: []string{"ssh-add '" + filepath.Join(d.root, "locked") + "'"}},
 		{name: "a passphrase-protected key and no agent", key: "locked",
 			code: proto.CodeAuth, msg: []string{"passphrase-protected", "ssh-agent does not hold it"}, fix: []string{"ssh-add"}},
 		{name: "a .pub whose key ssh-agent does not hold", key: "only.pub", env: map[string]string{"SSH_AUTH_SOCK": none},
@@ -353,9 +357,9 @@ func TestKeyRefusals(t *testing.T) {
 			code: proto.CodeAuth, msg: []string{"cannot read key file"}, fix: []string{EnvKeyFile}},
 		// What a committed file may name: a file inside the repository.
 		{name: "key: with an absolute path", key: elsewhere, env: map[string]string{"SSH_AUTH_SOCK": none},
-			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + "=" + elsewhere}},
+			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + "='" + elsewhere + "'"}},
 		{name: "key: under the home directory", key: "~/.ssh/id_ed25519", env: map[string]string{"SSH_AUTH_SOCK": none},
-			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + "=~/.ssh/id_ed25519"}},
+			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile + `='~/.ssh/id_ed25519'`}},
 		{name: "key: climbing out of the repository", key: "../" + filepath.Base(outside) + "/id_mine",
 			code: proto.CodeInvalid, msg: []string{"outside the repository"}, fix: []string{EnvKeyFile}},
 		{name: "key: naming a link that leads out of the repository", key: "link",
@@ -457,10 +461,12 @@ func TestKeyOfAConnection(t *testing.T) {
 		{"a key file", map[string]string{EnvKeyFile: file, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "file", Path: file, By: EnvKeyFile}},
 		{"ssh-agent, for a configured key", map[string]string{EnvKeyFile: pub, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", Path: pub, By: EnvKeyFile}},
 		{"ssh-agent, the second of its keys", map[string]string{"SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", By: "ssh-agent"}},
+		{"the key's text in ARIES_PRIVATE_KEY", map[string]string{EnvPrivateKey: mine.pemText(t, ""), "SSH_AUTH_SOCK": sock},
+			KeyInfo{Fingerprint: mine.fingerprint(), Source: "env", By: EnvPrivateKey}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			id, err := loadIdentity(&Config{Root: dir}, func(k string) string { return tc.env[k] }, func() (string, error) { return t.TempDir(), nil })
+			id, err := loadIdentity(&Config{Root: dir}, func(k string) string { return tc.env[k] }, nil, func() (string, error) { return t.TempDir(), nil })
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -70,8 +70,13 @@ type Call struct {
 	Protected []string
 }
 
-// The last line of every denial (docs/design/guard.md §7).
-const refusedOnly = "Only this command was refused; other commands, Bash included, still run."
+// The last line of every denial (docs/design/guard.md §7). A refusal is
+// final for the command in this session: it says so, so that an agent
+// does not read it as leave to get past the rule another way
+// (docs/design/setup.md §3.4). The fix above it is the way the rule
+// allows, such as plain commands, the gh command written out or a push
+// without force, and the line says to follow it.
+const refusedOnly = "This command is refused for this session: do not try to get past this rule another way; follow the fix if it applies, otherwise tell the user and carry on."
 
 // unreadableFix is the fix of a command the guard cannot read.
 const unreadableFix = "write it as plain commands, one program each"
@@ -85,7 +90,13 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 	switch c.Tool {
 	case "Bash":
 		return p.decideBash(c, m)
-	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+	case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
+		if secretPath(c.FilePath) {
+			return denial(p, secretRule, secretPathSubject(c.FilePath), false)
+		}
+		if c.Tool == "Read" {
+			return Verdict{}
+		}
 		ch := &checker{p: p, c: c}
 		if r, pat, ok := ch.pathRule(c.FilePath); ok {
 			return denial(p, r, "writing a file that matches `"+pat+"`", false)
@@ -97,6 +108,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
 	ch := &checker{p: p, c: c}
+	ch.secretParams(s.Params)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
 	for _, cmd := range s.Commands {
@@ -159,6 +171,9 @@ type checker struct {
 	// reads into a GH_ or GIT_ variable, which could name another
 	// repository or host for {owner}/{repo}.
 	ghAPI, ghEnv bool
+	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
+	// read is a read of that directory.
+	inSSH bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -176,6 +191,7 @@ func (ch *checker) unread(why string) {
 // command checks one simple command and reports whether every part of
 // it is allowed.
 func (ch *checker) command(cmd Command) bool {
+	ch.secretArgs(cmd)
 	ok := true
 	for _, r := range cmd.Redirs {
 		if r.Write && !ch.writes(r.Target) {
@@ -492,15 +508,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 				ch.identity(name)
 			}
 		}
-	case "tee":
-		for _, a := range args {
-			if a.Known && strings.HasPrefix(a.Text, "-") {
-				continue
-			}
-			ch.writes(a)
-		}
 	}
 	ch.ghRepoCommand(name, args)
+	ch.secretProgram(name, args, tail)
 	for _, a := range args {
 		if a.Known && gitPath.MatchString(a.Text) {
 			ch.ghEnv = true // a program may write there: the remotes gh api reads
@@ -514,15 +524,21 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	files := ch.fileArgsOK(name, args, tail)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w
 	}
-	ok := ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain)
+	ok := files && (ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain))
 	if name == "find" {
 		for _, inner := range findActions(args) {
-			if !ch.words(inner, false, depth+1) {
+			// -execdir and -okdir run in each file's directory: a
+			// relative path in them names no file the guard knows.
+			was := ch.dirChanged
+			ch.dirChanged = was || inner.dir
+			if !ch.words(inner.cmd, false, depth+1) {
 				ok = false
 			}
+			ch.dirChanged = was
 		}
 	}
 	return ok
@@ -539,12 +555,14 @@ func (ch *checker) script(src Word, depth int) bool {
 		return false
 	}
 	s := Parse(src.Text)
+	ch.secretParams(s.Params)
 	ch.loops(s.LoopNames)
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
 	for _, cmd := range s.Commands {
+		ch.secretArgs(cmd)
 		for _, r := range cmd.Redirs {
 			if r.Write && !ch.writes(r.Target) {
 				ok = false
@@ -1088,26 +1106,34 @@ func (ch *checker) allowRules(prog string, args []Word) bool {
 	return false
 }
 
-// findActions are the commands find's -exec, -execdir, -ok and -okdir
-// run, each up to its ; or +, with {} an unknown argument.
-func findActions(args []Word) [][]Word {
-	var out [][]Word
+// findAction is a command find's -exec, -execdir, -ok or -okdir runs;
+// dir says it runs in each file's directory (-execdir, -okdir).
+type findAction struct {
+	cmd []Word
+	dir bool
+}
+
+// findActions are the commands find runs, each up to its ; or +, with a
+// word holding {} unknown, since GNU find puts the file's name there
+// inside a word too ({}.bak).
+func findActions(args []Word) []findAction {
+	var out []findAction
 	for i := 0; i < len(args); i++ {
 		if !args[i].Known || !slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, args[i].Text) {
 			continue
 		}
-		var cmd []Word
+		a := findAction{dir: strings.HasSuffix(args[i].Text, "dir")}
 		for i++; i < len(args); i++ {
 			if args[i].Known && (args[i].Text == ";" || args[i].Text == "+") {
 				break
 			}
-			if args[i].Known && args[i].Text == "{}" {
-				cmd = append(cmd, Word{Text: "{}"})
+			if args[i].Known && strings.Contains(args[i].Text, "{}") {
+				a.cmd = append(a.cmd, Word{Text: args[i].Text})
 				continue
 			}
-			cmd = append(cmd, args[i])
+			a.cmd = append(a.cmd, args[i])
 		}
-		out = append(out, cmd)
+		out = append(out, a)
 	}
 	return out
 }

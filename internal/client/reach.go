@@ -90,9 +90,9 @@ func hungUp(addr string, err error) *hungUpError {
 		"wait a minute, then run it once more, not in a loop: each attempt can lengthen sshd's penalty; "+
 			"check that `aries whoami` signs in with the key the server knows ("+EnvKeyFile+" names it); "+
 			"if it persists, ask the server's operator to look for \"penalty\" in sshd's log",
-		fmt.Sprintf("%s closed the connection before the ssh handshake (%v): sshd does this for a while to an address with failed or dropped connections "+
+		fmt.Sprintf("%s closed the connection before the ssh handshake (%s): sshd does this for a while to an address with failed or dropped connections "+
 			"(PerSourcePenalties, OpenSSH 9.8 and later), or past MaxStartups; so can a firewall or proxy",
-			addr, err))}
+			addr, errText(err)))}
 }
 
 // isHangUp reports whether err is the far end closing or resetting the
@@ -138,15 +138,104 @@ func (e *refusal) Error() string { return e.pe.Error() }
 
 func (e *refusal) Unwrap() error { return e.pe }
 
+// FromServer marks the refusal as the server's own words ([FromServer]).
+func (e *refusal) FromServer() bool { return true }
+
+// FromServer reports whether err, from [Dial], is the server's refusal of
+// the handshake, whose message and fix the server wrote. Every other
+// error Dial returns aries made on this machine: no config, no
+// credential, a server not reached, a key or host key refused in the SSH
+// handshake, which sshd refuses without a word. An error marks itself
+// with a FromServer method, so a stand-in for one can too. The marking
+// is the client's own; nothing on the wire changes.
+func FromServer(err error) bool {
+	s, ok := errors.AsType[interface {
+		error
+		FromServer() bool
+	}](err)
+	return ok && s.FromServer()
+}
+
+// NotReached reports whether err, from [Dial], says the server was not
+// reached at all: DNS, the TCP connection, TLS or the IAP tunnel failed
+// or timed out, or the server closed the connection before the SSH
+// handshake ([ClosedBeforeHandshake]). It is false where the server, or
+// a proxy in front of it, answered: a refusal, a connection lost after
+// the handshake, a bridge that would not start, a proxy's status. An
+// error marks itself with a NotReached method, so a stand-in for one can
+// too.
+func NotReached(err error) bool {
+	s, ok := errors.AsType[interface {
+		error
+		NotReached() bool
+	}](err)
+	return ok && s.NotReached() || ClosedBeforeHandshake(err)
+}
+
+// notReachedError is the refusal NotReached reports: a *proto.Error
+// through Unwrap.
+type notReachedError struct{ pe *proto.Error }
+
+func (e *notReachedError) Error() string { return e.pe.Error() }
+
+func (e *notReachedError) Unwrap() error { return e.pe }
+
+// NotReached marks the refusal for [NotReached].
+func (e *notReachedError) NotReached() bool { return true }
+
+// notReached marks pe, a failure to reach the server, for NotReached.
+func notReached(pe *proto.Error) error { return &notReachedError{pe: pe} }
+
+// NoCredential reports whether err, from [Dial], says this machine has
+// nothing to present to the server: no key, a key file that is not there
+// or not the user's alone, or a sign-in kept here that cannot be used.
+// Dial finds that before it dials, so nothing was sent.
+func NoCredential(err error) bool {
+	_, ok := errors.AsType[*credentialError](err)
+	return ok
+}
+
+// credentialError is the refusal NoCredential reports: a *proto.Error
+// through Unwrap.
+type credentialError struct{ pe *proto.Error }
+
+func (e *credentialError) Error() string { return e.pe.Error() }
+
+func (e *credentialError) Unwrap() error { return e.pe }
+
+// noCredential marks err, a failure to find what to present, for
+// NoCredential; an error that is no *proto.Error is left as it is.
+func noCredential(err error) error {
+	if pe, ok := errors.AsType[*proto.Error](err); ok {
+		return &credentialError{pe: pe}
+	}
+	return err
+}
+
 // Offered returns the keys [Dial] would offer the server named in cfg,
 // in order, without connecting: the one configured key, or the default
 // identities and then ssh-agent's (design §14, decision 35). It fails as
 // Dial does when there is no key to offer.
 func Offered(cfg *Config, getenv func(string) string, home func() (string, error)) ([]KeyInfo, error) {
-	id, err := loadIdentity(cfg, getenv, home)
+	o, err := OfferedKeys(cfg, getenv, nil, home)
+	return o.Keys, err
+}
+
+// Offer is what [Dial] would offer: the keys, in order, and each default
+// identity file it found and could not use, with why ([Conn.SkippedKeys]).
+type Offer struct {
+	Keys    []KeyInfo
+	Skipped []string
+}
+
+// OfferedKeys is [Offered] with the files skipped. lookup says whether
+// EnvPrivateKey is set, as [Options.LookupEnv] does; nil cannot tell an
+// empty value from one unset.
+func OfferedKeys(cfg *Config, getenv func(string) string, lookup func(string) (string, bool), home func() (string, error)) (Offer, error) {
+	id, err := loadIdentity(cfg, getenv, lookup, home)
 	if err != nil {
-		return nil, err
+		return Offer{}, err
 	}
 	id.close()
-	return id.keys, nil
+	return Offer{Keys: id.keys, Skipped: id.skipped}, nil
 }

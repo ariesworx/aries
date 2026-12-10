@@ -271,8 +271,9 @@ The server takes the first key it knows among those a client offers, so
 which keys `aries` offers decides who you are.
 
 - **A configured key is the only key offered.** When
-  `ARIES_KEY_FILE` in the environment, or `key:` in `.aries.yaml`,
-  names a key, `aries` offers that key and no other, whatever `~/.ssh` and
+  `ARIES_PRIVATE_KEY` holds a key, or `ARIES_KEY_FILE` in the
+  environment or `key:` in `.aries.yaml` names one, in that order,
+  `aries` offers that key and no other, whatever `~/.ssh` and
   ssh-agent hold, as OpenSSH does with `IdentitiesOnly`. ssh-agent may
   still sign for that one key, which `aries` finds by its public half,
   when the file is passphrase-protected or is the `.pub` file. So a
@@ -292,9 +293,24 @@ which keys `aries` offers decides who you are.
   `ARIES_KEY_FILE` is not trusted to be a path: a value that is
   plainly key material is refused without being repeated. `aries` reads no
   variable named `ARIES_KEY`, which earlier instructions for CI filled
-  with a private key's contents; it notes only that one is set, when
-  sign-in fails. No refusal, `whoami` line or log line holds what a key
-  file or either variable contains, only paths and fingerprints.
+  with a private key's contents for `ssh-add`; it notes only that one is
+  set, when sign-in fails, so that a deployment that sets it is never
+  signed in by it unawares. No refusal, `whoami` line or log line holds
+  what a key file or any of these variables contains, only paths and
+  fingerprints.
+- **An agent's shell cannot print the session key or read `~/.ssh`.**
+  `ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold key material in the
+  environment of a cloud session. `aries guard` denies a command that
+  expands either name, that dumps the environment (`printenv`, `env`
+  with no command, `set` with no arguments, `declare -p` and the same
+  forms of `typeset`, `export` and `readonly`), or that reads `~/.ssh`
+  or `/proc/*/environ`. The denial is built in: it holds with or
+  without a policy file, and a policy file cannot allow it. A command
+  that only mentions the name, a commit message among them, is left to
+  the ordinary rules. Read, Edit and Write of those paths get the same
+  denial when the hook sends the call. The rules live in the guard's
+  policy, so Claude Code's hook and the Cursor adapter decide them the
+  same way ([The guard](design/guard.md)).
 - **`aries whoami` says who you are**: the principal the server took the
   connection for, the project and server, and the fingerprint of the key
   that signed and where it came from, with any default file that was
@@ -311,6 +327,44 @@ which keys `aries` offers decides who you are.
   offered the public keys of your default identities and your agent, as
   any host you `ssh` to is;
   signatures are bound to the session and cannot be replayed.
+
+### Credentials in cloud environments
+
+`ARIES_PRIVATE_KEY` holds a private key's text, for an environment
+that can give a process a secret variable and cannot write a file,
+such as a cloud agent's ([cli.md](cli.md#a-key-in-the-environment);
+design decision 104). It is wider than a key file of mode 0600, and
+this is what it exposes:
+
+- **Every process in the environment holds it**: the harness, the
+  agent's shell, tests, install scripts, any third-party command, and
+  every process `aries` starts, which it passes on as any variable (a
+  dispatched run and `aries lock run`'s command need the identity for
+  the `aries` they run). A prompt-injected agent can print it or send it
+  wherever the network allows, and the key lasts until its end, where a
+  sign-in's token lasts a day and is bound to a key the agent never sees.
+- **What `aries` does with it** is what it does with a key file: it is
+  never printed, logged, put on a span or in a command's arguments;
+  `whoami`, `prime` and `doctor` show its fingerprint alone, and a
+  refusal of its form never repeats it. A passphrase-protected key is
+  refused rather than asked about. Set to nothing, or to only
+  whitespace, it is refused when a harness is running or in a cloud
+  session, so that session does not fall through to `~/.ssh` and
+  ssh-agent, and otherwise ignored; the refusal names the variable and
+  not the value.
+- **A cloud environment's variables are kept in plain text in its
+  settings**, and every session on an environment shared with others
+  signs in as that one principal. So the key belongs only to an
+  environment of your own, and to an agent principal of its own, owned
+  by you, with no admin role, no more membership than the work needs,
+  and an end, rotated before it. An environment shared with an
+  organization carries no person's key, nor that of any one person's
+  agent.
+
+The direction is a sign-in in place of the key: the processes `aries`
+starts would get a short-lived token bound to a key they never see, and
+a cloud environment that issues a workload token would sign in with it,
+with no key at all ([Sign-in and tokens](#sign-in-and-tokens)).
 
 ## Who may change what
 
@@ -400,9 +454,18 @@ which keys `aries` offers decides who you are.
   the principal the key authenticated, and the client cannot set it. A
   ci gate's principals report its check from the session `ci`, a CI
   job's, or `cli` ([CI gates](ci.md#who-may-report)); an agent reports
-  none. A session is the client's word, not a credential. Refusing an
-  agent's session is still a speed bump when the key is a person's: an
-  agent that holds that private key is that person. A CI pass is worth
+  none. `aries start --force` is refused the same way: a person's, from
+  `cli`. On a server of one project the kinds are its config's `kinds:`
+  setting, and a principal it does not name is of no kind and refused
+  both; without `kinds:` every principal is taken for a person
+  ([Principal kinds](server.md#principal-kinds)). A session is the
+  client's word, not a credential. `aries` keeps an agent's shell
+  commands out of `cli` where the harness gives them a session id or a
+  marker ([Sessions](agents.md#sessions)), so an agent does not pass for
+  a person by accident; one that unsets the marker, or runs in a harness
+  that sets none, still does. Refusing an agent's session is still a
+  speed bump when the key is a person's: an agent that holds that
+  private key is that person. A CI pass is worth
   what the CI principal's trust rule, or its key, and the workflow it
   admits are worth: whoever can edit a workflow the rule admits can pass
   the gate ([What this costs](ci.md#what-this-costs),

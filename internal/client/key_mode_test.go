@@ -31,13 +31,13 @@ func TestLooseKeyFileRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			env := map[string]string{EnvKeyFile: path}
-			id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, func() (string, error) { return t.TempDir(), nil })
+			id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, nil, func() (string, error) { return t.TempDir(), nil })
 			if err == nil {
 				id.close()
 				t.Fatalf("a key file of mode %04o was used", mode)
 			}
 			pe, ok := errors.AsType[*proto.Error](err)
-			if !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Fix, "chmod 600 "+path) || !strings.Contains(pe.Message, "other users") {
+			if !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Fix, "chmod 600 '"+path+"'") || !strings.Contains(pe.Message, "other users") {
 				t.Errorf("loadIdentity with a key of mode %04o = %v, want an auth refusal saying others can read it, with the fix chmod 600 %s", mode, err, path)
 			}
 			if strings.Contains(pe.Message+pe.Fix, "PRIVATE KEY") {
@@ -50,7 +50,7 @@ func TestLooseKeyFileRefused(t *testing.T) {
 		t.Parallel()
 		k := newKeyPair(t)
 		env := map[string]string{EnvKeyFile: k.write(t, t.TempDir(), "id_ed25519", "", false)}
-		id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, func() (string, error) { return t.TempDir(), nil })
+		id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, nil, func() (string, error) { return t.TempDir(), nil })
 		if err != nil {
 			t.Fatalf("a key of mode 0600: %v", err)
 		}
@@ -65,7 +65,7 @@ func TestLooseKeyFileRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := map[string]string{EnvKeyFile: pub, "SSH_AUTH_SOCK": agentWith(t, k)}
-		id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, func() (string, error) { return t.TempDir(), nil })
+		id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, nil, func() (string, error) { return t.TempDir(), nil })
 		if err != nil {
 			t.Fatalf("a .pub of mode 0644 whose key ssh-agent holds: %v", err)
 		}
@@ -82,7 +82,7 @@ func TestLooseKeyFileRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		kept.write(t, dir, "id_ecdsa", "", false)
-		id, err := loadIdentity(&Config{Root: t.TempDir()}, func(string) string { return "" }, func() (string, error) { return home, nil })
+		id, err := loadIdentity(&Config{Root: t.TempDir()}, func(string) string { return "" }, nil, func() (string, error) { return home, nil })
 		if err != nil {
 			t.Fatal(err)
 		}

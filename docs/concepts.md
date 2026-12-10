@@ -91,11 +91,15 @@ while someone works on it does not stop that session renewing its claim,
 or another of its principal's sessions taking it over. A person who must
 start a held issue anyway runs `aries start ID --force` at their own
 terminal, and the start's history records every blocker and deferral it
-overrode, the issue's own and every parent's. No MCP tool has it. The server knows a person only by the
+overrode, the issue's own and every parent's. No MCP tool has it. The server knows a person by the
 session `cli` and the principal's kind: it refuses `--force` from any
-other session and for agent and service principals, and takes a
-principal of no kind as a person, as it does for `gate pass`
-(ar-thkvjidh tracks closing that gap for both). A
+other session and for agent and service principals, as it does
+`gate pass`. `aries` run by an agent's shell commands is never in the
+session `cli` where the harness gives it a session id or marks it
+([Sessions](agents.md#sessions)). A server of one project takes every
+principal for a person until its operator names their kinds under
+`kinds:` ([Principal kinds](server.md#principal-kinds)); then a principal
+it does not name is refused too. A
 [gate](#gates) holds the issue whatever `--force` says.
 
 ### Parents and their children
@@ -151,10 +155,14 @@ for a person to approve before any of it starts.
   principal whose kind is person. An agent principal, and a service, are
   refused whatever session string they send: the server reads the kind
   from the key that authenticated, not from the client. A pass from an
-  agent's session is still refused when the key is a person's, which is
-  a speed bump, not a wall: an agent that holds your private key is you,
-  until it uses a key of its own
-  ([Agent principals](server.md#agent-principals)).
+  agent's session is still refused when the key is a person's: `aries`
+  run by an agent's shell commands takes the harness's session id or,
+  where the harness only marks its commands, a session `agent-…`, never
+  `cli` ([Sessions](agents.md#sessions)). That is a speed bump, not a
+  wall: an agent that holds your private key is you, until it uses a key
+  of its own ([Agent principals](server.md#agent-principals)). On a
+  server of one project, kinds come from its `kinds:` setting
+  ([Principal kinds](server.md#principal-kinds)).
 - **Waive and rearm.** `aries gate waive ID --reason TEXT` passes a gate
   as an admin may, whoever it names, on the record. `aries gate rearm ID`
   reopens a passed gate, by its approvers or an admin, so that it holds
@@ -324,8 +332,13 @@ A claim's **epoch** is a number that rises with each new holder, and
 lost its claim cannot close work that someone else has since taken.
 `aries mcp` sends the epoch of each claim it took; from a terminal, pass
 `--epoch N` for the same check. Another session of your own takes over a
-live claim only when you ask (`aries start ID --take`). The same session
-reconnecting keeps its claim.
+live claim only when you ask (`aries start ID --take`). A session seen
+within its lease, under another harness, keeps it unless `--force` is
+given with a `--reason`: the session that lost the claim is told in its
+inbox (`claim.lost`), and its next change of the issue is refused, naming
+who took it (the principal, the harness and the session). A comment may
+still be left. The same session reconnecting keeps its claim. The same
+harness, and a claim whose lease has lapsed, are taken with `--take` alone.
 
 **Admins** are principals named in the server's config. Only an admin may
 change an issue another principal holds, which is recorded as an
@@ -602,10 +615,15 @@ it in each of your projects:
 | `signin.granted` | You signed in (`aries login`): in every active project you are a member of, from `ariesd`, with the provider, the flow, the client, the machine it said it was and when the sign-in ends. If it was not you, end it with the `aries admin signin end ID` the item names; `aries logout` on that machine ends it too. It names no address and no token, and the per-minute limit on notices never drops it |
 | `conflict.parked` | An update of yours, queued while the server was away, parked fields someone else had changed, or was kept as a comment because the issue was closed meanwhile; a `finish` or `handoff` of yours, queued the same way, was kept as a comment because the issue had moved on; or another principal's parked fields, or another session's late `finish` or `handoff` kept as a comment, on an issue you hold ([Conflicts](cli.md#conflicts)). An item about your own write reaches every session of yours; one about the issue you hold, the session that holds it |
 
-`aries inbox` lists unread items and `--ack` marks them read. `aries watch`
-prints them as they arrive. An agent's `aries mcp` asks the server to push
-new items, and adds `inbox: N new (call inbox)` to the agent's next tool
-result.
+`aries inbox` lists unread items and `--ack` marks them read for this
+session. Another session of the same principal still sees an item until
+it acks it, including another machine of yours and another harness on a
+shared worker. An item addressed to one session is unchanged: only that
+session sees it. Mail read before this rule, and mail the server marks
+read because the inbox is past its cap, stays read for every session.
+`aries watch` prints items as they arrive. An agent's `aries mcp` asks
+the server to push new items, and adds `inbox: N new (call inbox)` to
+the agent's next tool result.
 
 ## Who is at work
 
@@ -888,7 +906,7 @@ changes this table too.
 | **Review** | The workflow's review an issue waits for before it closes | `internal/proto/workflow.go` `Review` |
 | **Route** | The server's sending of an op to its handler. Not dispatch: that word is the dispatcher's | `internal/server/route.go` `Route` |
 | **Scope** | Who a memory reaches: `project`, `team` or `user` | `internal/store/memory.go` `Scope` |
-| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` |
+| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` `internal/client/session_identity.go` `Identity` |
 | **Sign-in** | A grant from an identity provider, bound to a key, with an end | `internal/store/control_signin.go` `Grant` |
 | **Trust rule** | The rule by which a service principal signs in with its platform's token | `internal/store/control_trust.go` `TrustRule` |
 | **Usage record** | The tokens a session spent, with the model and the time | `internal/store/usage.go` `UsageRecord` |

@@ -71,6 +71,38 @@
 // with attributes whose values a client cannot choose. [Server.Ready] is
 // what /readyz answers from. With no Telemetry nothing is recorded.
 //
+// # Areas
+//
+// The handlers of ops are in files by the context that owns the op
+// (docs/design/domain-review.md §2), and route.go holds only the routing:
+// [Server.Route], the table of handlers and typed. The stores' interfaces
+// (stores.go) are split the same way.
+//
+// Work tracking: issues.go (create, show, list, ready, blocked, update,
+// close, dependencies, labels, comments, history, accept), work.go (start,
+// finish, handoff, renew, claims), wire.go (the wire forms they share),
+// gates.go, workflow.go, briefs.go, blocked.go (the refusals of a blocked
+// start), digest.go and the Store, Issues, Graph, Work, Gates, Workflows
+// interfaces.
+//
+// Coordination: agents.go, inbox.go, locks.go and announce.go, and the
+// Locks and Announcements interfaces. Memory: memory.go and org.go.
+// Offline and conflicts: conflicts.go. Cost: cost.go, usage.go and
+// hours.go. Identity and access: the control store's interfaces
+// (Control, Index, ProjectAdmin, PrincipalAdmin, SignIns, TrustRules),
+// admin.go, keys.go, expiry.go, conns.go, identities.go, signin.go,
+// signinpending.go, exchange.go, trust.go, trail.go (what an account left
+// behind), scopes.go, project.go, settings_workload.go (the workload:
+// setting) and kinds.go (the kinds: setting).
+// Transport: server.go, https.go, bridge.go, tls.go, listen.go, errors.go
+// (an op's refusals as the protocol words them), and the peer check of
+// the socket: peer_linux.go, peer_other.go and platform.go.
+// Operations: status.go, localstatus.go (`ariesd status`), audit.go,
+// observe.go, trace.go, journal.go (the log), settings.go, limits.go,
+// clock.go (the one store.Clock), registry.go (the open project stores),
+// probe.go (the health check), dbfiles.go (the database's secret files)
+// and apparmor.go (where the profile lets ariesd read).
+//
 // The design is docs/design/aries.md: §2 for the transport and the
 // trust model, the "As built" notes in §7 for claims, the inbox,
 // authorization and the limits, §15 for many projects, and §16 for

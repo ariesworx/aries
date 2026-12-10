@@ -82,7 +82,7 @@ func TestPullJobRun(t *testing.T) {
 
 	// A branch with commits of its own is never merged or reset.
 	own := commitIn(t, repo, "mine")
-	expect(pull(), "skipped the pull: main has commits that origin lacks")
+	expect(pull(), `skipped the pull: "main" has commits that origin lacks`)
 	if head() != own || landed(c) {
 		t.Fatalf("a diverged checkout was changed: HEAD %s, want %s", head(), own)
 	}
@@ -90,7 +90,7 @@ func TestPullJobRun(t *testing.T) {
 
 	// Off the default branch it does nothing at all.
 	gitIn(t, repo, "switch", "-q", "-c", "feature/x")
-	expect(pull(), "skipped: the checkout is on feature/x, not main")
+	expect(pull(), `skipped: the checkout is on "feature/x", not "main"`)
 	if landed(c) {
 		t.Errorf("%s landed from a feature branch", c)
 	}

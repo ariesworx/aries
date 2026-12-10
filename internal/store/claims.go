@@ -51,22 +51,6 @@ type Claim struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// Event operations for claims. Renewals are not recorded: an agent renews
-// every minute, and the log would be mostly renewals. Every other change
-// of holder is: claim.take names the claim it replaced, if any;
-// claim.expire is the reaper ending a lapsed claim; claim.release is any
-// other end, by a releasing handoff, a close or finish, or an import, and
-// precedes the change that caused it; or by the holder losing access to
-// the project (EndClaims), when its after state gives the reason.
-// claim.expire and claim.release name the claim they end in their before
-// state.
-const (
-	OpClaimTake    Op = "claim.take"
-	OpClaimExpire  Op = "claim.expire"
-	OpClaimRelease Op = "claim.release"
-	OpClaimAway    Op = "claim.away"
-)
-
 // AwayMax returns the longest lease a renewal of every session's claims
 // may ask for (Options.AwayMax).
 func (s *Store) AwayMax() time.Duration { return s.opts.AwayMax }
@@ -214,7 +198,7 @@ func takeClaim(ctx context.Context, w *wtx, c claimRow, lease time.Duration) (Cl
 			why = ""
 		}
 		if err := w.notify(ctx, InboxItem{To: c.Holder.Principal, Session: c.Holder.Session, Kind: InboxClaimLost, Issue: c.Issue,
-			Body: fmt.Sprintf("%staken by %s/%s (epoch %d): stop work on it", why, w.actor.Principal, w.actor.Session, c.Epoch+1)}); err != nil {
+			Body: fmt.Sprintf("%staken by %s (epoch %d): stop work on it", why, takerPhrase(w.actor, w.takeBy), c.Epoch+1)}); err != nil {
 			return Claim{}, err
 		}
 	}
@@ -240,8 +224,7 @@ func takeClaim(ctx context.Context, w *wtx, c claimRow, lease time.Duration) (Cl
 		if err := w.queued(ctx, c.Issue); err != nil {
 			return Claim{}, err
 		}
-		if err := w.event(ctx, OpClaimTake, string(c.Issue), replaced,
-			map[string]any{"epoch": c.Epoch, "expires_at": c.ExpiresAt}); err != nil {
+		if err := w.event(ctx, OpClaimTake, string(c.Issue), replaced, takeAfter(w, c)); err != nil {
 			return Claim{}, err
 		}
 	} else {

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ariesworx/aries/internal/mcpserver"
 )
 
 // helpWidth is the width help is wrapped to, a terminal's least.
@@ -86,6 +88,7 @@ var helpGroups = []helpGroup{
 		{"login", "sign in at the server's identity provider, for the day"},
 		{"logout", "end your sign-in, and remove it from this machine"},
 		{"whoami", "say who the server takes you for, and how you signed in"},
+		{"doctor", "check what aries and the agent need here; name what is broken"},
 		{"upgrade", "replace aries with the latest verified release"},
 		{"version", "print the aries version"},
 	}},
@@ -316,7 +319,7 @@ var examples = map[string][]example{
 	},
 	"guard": {
 		{"As Claude Code's PreToolUse hook runs it, with the call's JSON on stdin", "aries guard --hook"},
-		{"Check the repository's policy file", "aries guard --check"},
+		{"As another harness's hook runs it, named: cursor or gemini", "aries guard --hook=gemini"},
 		{"Say whether a command is allowed in a headless run", `aries guard --check --headless "go test ./..."`},
 	},
 	"usage": {
@@ -379,6 +382,11 @@ var examples = map[string][]example{
 		{"Who the server takes you for", "aries whoami"},
 		{"As one JSON document", "aries --json whoami"},
 	},
+	"doctor": {
+		{"Check everything from here", "aries doctor"},
+		{"Check again the one step a person just fixed", "aries doctor --step credential"},
+		{"As a setup script runs it, as one JSON document", "aries doctor --setup --json"},
+	},
 	"mcp": {
 		{"What an agent's MCP config runs", "aries mcp"},
 		{"For another repository's project", "aries -C ../billing mcp"},
@@ -418,6 +426,34 @@ Global flags (--json and --no-queue may also follow the command):
 `+"`aries help COMMAND`, or `aries COMMAND --help`, shows its flags and examples."+`
 Exit codes: 0 ok, 1 failure, 2 usage, 3 protocol refused.
 `)
+}
+
+// agentHelp prints the commands an agent may run where its aries MCP
+// tools are not loaded: exactly those a tool does the work of
+// (mcpserver.ToolCommands), so that the fallback gives an agent nothing
+// the tools withhold; then that it runs no other but doctor, whoami and
+// version, naming those it must never run (docs/design/setup.md §4, "What
+// holds when an agent uses the CLI").
+func (r *runner) agentHelp(w io.Writer) {
+	_, _ = fmt.Fprintln(w, "Where the aries MCP tools are not loaded, an agent runs these, with --json:")
+	for _, name := range mcpserver.ToolCommands() {
+		_, _ = fmt.Fprintf(w, "  %-10s %s\n", name, commandBrief(name))
+	}
+	_, _ = fmt.Fprint(w, "Run no other aries command but doctor, whoami and version; never\n"+
+		"`aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any\n"+
+		"command with `--force`.\n")
+}
+
+// commandBrief is a command's line in aries help, or "".
+func commandBrief(name string) string {
+	for _, g := range helpGroups {
+		for _, l := range g.commands {
+			if l.name == name {
+				return l.brief
+			}
+		}
+	}
+	return ""
 }
 
 // hooksHelp prints the commands that hooks and jobs run, to w.

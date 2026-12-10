@@ -19,6 +19,8 @@ type hookEnv struct {
 	// project is what Hook.Project answers: whether the repository has
 	// an .aries.yaml.
 	project bool
+	// projectDir is Hook.ProjectDir: -C's directory, or "".
+	projectDir string
 }
 
 // newHookEnv's repository and data directory are named with quotes, a
@@ -52,8 +54,8 @@ func (h *hookEnv) run(t *testing.T, in any) map[string]any {
 		}
 	}
 	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
-		Project: func(string) bool { return h.project },
-		Now:     func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+		Project: func(string) bool { return h.project }, ProjectDir: h.projectDir,
+		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
 	if out == nil {
 		return nil
 	}
@@ -288,6 +290,15 @@ func TestHookOutsideRepository(t *testing.T) {
 		{"the snapshot, by a redirect", guardDesktop, "Bash", bash(func(h *hookEnv) string {
 			return "echo x > " + quote(snap(h), 0)
 		}), "deny"},
+		{"the snapshot, by cp", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "cp x " + quote(snap(h), 0)
+		}), "deny"},
+		{"the snapshot directory, by rm", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "rm -rf " + quote(SnapshotDir(h.data), 1)
+		}), "deny"},
+		{"the snapshot, by mv after a cd", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "cd " + quote(SnapshotDir(h.data), 1) + " && mv s.yaml x"
+		}), "ask"},
 		{"the snapshot, after a cd", guardDesktop, "Bash", bash(func(h *hookEnv) string {
 			return "cd " + quote(SnapshotDir(h.data), 1) + " && echo x > s.yaml"
 		}), "ask"},
@@ -306,6 +317,9 @@ func TestHookOutsideRepository(t *testing.T) {
 		{"headless, the run's policy", guardHeadless, "Write", write(runPolicy), "deny"},
 		{"headless, the run's policy by a redirect", guardHeadless, "Bash", bash(func(h *hookEnv) string {
 			return "echo x > " + quote(runPolicy(h), 1)
+		}), "deny"},
+		{"headless, the run's policy by rm", guardHeadless, "Bash", bash(func(h *hookEnv) string {
+			return "rm -f " + quote(runPolicy(h), 0)
 		}), "deny"},
 		{"headless, no snapshot", guardHeadlessNoSnapshot, "Bash", bashIn("ls"), "deny"},
 	} {
@@ -349,6 +363,60 @@ func TestHookOutsideRepository(t *testing.T) {
 				t.Errorf("counted without a denial: %s", b)
 			case a == "deny" && (err != nil || !strings.Contains(string(b), `"mode":"`+mode+`"`) || strings.Count(string(b), "\n") != 1):
 				t.Errorf("denial count %q, %v; want one line with mode %s", b, err, mode)
+			}
+		})
+	}
+}
+
+// A hook run as `aries -C DIR guard --hook` (Hook.ProjectDir) takes DIR's
+// repository for the session's project in place of Claude Code's project
+// directory for a call outside any repository, which is decided as one in
+// it. A call in a repository is that repository's: with no snapshot, a
+// shell call there is refused only when that repository uses the guard,
+// whatever DIR's does.
+func TestHookProjectDir(t *testing.T) {
+	t.Parallel()
+	other := t.TempDir() // a repository that does not use the guard
+	if err := os.Mkdir(filepath.Join(other, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		snapshot bool
+		env      string // CLAUDE_PROJECT_DIR
+		cwd      func(h *hookEnv) string
+		command  string
+		want     string
+	}{
+		{"outside a repository", true, "", func(*hookEnv) string { return t.TempDir() }, "gh pr merge 1 -R owner/repo", "deny"},
+		{"outside, over Claude Code's project directory", true, other, func(*hookEnv) string { return t.TempDir() }, "gh pr merge 1 -R owner/repo", "deny"},
+		// A call in a repository is that repository's: one that does not
+		// use the guard is not shut out because DIR's does.
+		{"in another repository, with no snapshot", false, other, func(*hookEnv) string { return other }, "ls", ""},
+		{"in another repository, with no snapshot, not over Claude Code's", false, "", func(*hookEnv) string { return other }, "ls", ""},
+		{"in DIR's repository, with no snapshot", false, "", func(h *hookEnv) string { return h.top }, "ls", "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			h.project = false // the policy file alone says the repository uses the guard
+			if err := os.MkdirAll(filepath.Join(h.top, filepath.Dir(File)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(h.top, File), h.policy, 0o600); err != nil { //nolint:gosec // the test's own temporary repository
+				t.Fatal(err)
+			}
+			h.projectDir = h.top
+			if tc.env != "" {
+				h.env[EnvProjectDir] = tc.env
+			}
+			if tc.snapshot {
+				h.snapshot(t, "s", Desktop, h.policy, true)
+			}
+			in := h.input("s", "Bash", map[string]any{"command": tc.command})
+			in["cwd"] = tc.cwd(h)
+			if a, reason := decision(h.run(t, in)); a != tc.want {
+				t.Errorf("with ProjectDir %s: %q (%s); want %q", h.top, a, reason, tc.want)
 			}
 		})
 	}
@@ -455,5 +523,367 @@ func TestSnapshot(t *testing.T) {
 	}
 	if p, err := SnapshotPath("/d", "8d6f-ab_1.x"); err != nil || p != filepath.Join("/d", "guard", "8d6f-ab_1.x.yaml") {
 		t.Errorf("SnapshotPath: %q, %v", p, err)
+	}
+}
+
+// A payload that is valid JSON and names no absolute cwd is decided in
+// the process's directory: a missing cwd is that directory, a relative
+// one is joined to it. An absolute cwd is the call's own, and a process
+// directory that is missing or not absolute leaves the call undecided
+// when it is not in a repository. Claude Code, Codex, Gemini CLI and
+// Cursor share that fallback.
+func TestHookCwdFallsBackToProcessDir(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "s-cwd", Desktop, h.policy, true)
+	outside := t.TempDir()
+	for _, tc := range []struct {
+		name, harness, cwd, wd string
+		wdErr                  bool
+		want                   string
+	}{
+		{name: "claude missing", wd: h.top, want: "deny"},
+		{name: "claude relative", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "codex missing", harness: "codex", wd: h.top, want: "deny"},
+		{name: "codex relative", harness: "codex", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "gemini missing", harness: "gemini", wd: h.top, want: "deny"},
+		{name: "gemini relative", harness: "gemini", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "cursor missing", harness: "cursor", wd: h.top, want: "deny"},
+		{name: "cursor relative", harness: "cursor", cwd: "internal", wd: h.top, want: "deny"},
+		{name: "absolute cwd is the call's", cwd: outside, wd: h.top},
+		{name: "process dir outside a repository", wd: outside},
+		{name: "process dir unavailable", wdErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc := h.runCwd(t, tc.harness, tc.cwd, tc.wd, tc.wdErr)
+			var got string
+			switch tc.harness {
+			case "codex":
+				if doc != nil {
+					got, _ = codexAnswer(t, doc)
+				}
+			case "gemini":
+				got, _, _ = geminiAnswer(t, doc)
+			case "cursor":
+				got, _, _ = cursorAnswer(t, doc)
+			default:
+				if doc != nil {
+					got, _ = decision(doc)
+				}
+			}
+			if got != tc.want {
+				t.Errorf("Hook(%s cwd %q) = %q; want %q (%v)", tc.harness, tc.cwd, got, tc.want, doc)
+			}
+		})
+	}
+}
+
+func (h *hookEnv) runCwd(t *testing.T, harness, cwd, wd string, wdErr bool) map[string]any {
+	t.Helper()
+	cmd := "gh pr merge 1"
+	var in map[string]any
+	switch harness {
+	case "gemini":
+		in = map[string]any{"hook_event_name": "BeforeTool", "session_id": "s-cwd",
+			"tool_name": "run_shell_command", "tool_input": map[string]any{"command": cmd}}
+	case "cursor":
+		in = map[string]any{"hook_event_name": "beforeShellExecution", "conversation_id": "s-cwd", "command": cmd}
+	default:
+		in = map[string]any{"session_id": "s-cwd", "hook_event_name": "PreToolUse",
+			"tool_name": "Bash", "tool_input": map[string]any{"command": cmd}}
+	}
+	if cwd != "" {
+		in["cwd"] = cwd
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
+		Project: func(string) bool { return h.project }, Harness: harness,
+		Getwd: func() (string, error) {
+			if wdErr {
+				return "", os.ErrNotExist
+			}
+			return wd, nil
+		},
+		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+	if out == nil {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("hook output %q is not JSON: %v", out, err)
+	}
+	return doc
+}
+
+// A missing cwd is also what a Codex patch's paths and a Gemini file
+// path are joined to, so a protected file is still denied.
+func TestHookRelativeCwdJoinsFiles(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "s-cwd", Desktop, h.policy, true)
+	patch := strings.Join([]string{"*** Begin Patch", "*** Update File: .mcp.json", "@@", "-a", "+b", "*** End Patch", ""}, "\n")
+	codex := map[string]any{"session_id": "s-cwd", "hook_event_name": "PreToolUse",
+		"tool_name": "apply_patch", "tool_input": map[string]any{"command": patch}}
+	got, _ := codexAnswer(t, h.runCwdPayload(t, "codex", codex))
+	if got != "deny" {
+		t.Errorf("codex patch with no cwd: %q; want deny", got)
+	}
+	gemini := map[string]any{"hook_event_name": "BeforeTool", "session_id": "s-cwd",
+		"tool_name": "write_file", "tool_input": map[string]any{"file_path": ".mcp.json", "content": "x"}}
+	if decision, _, _ := geminiAnswer(t, h.runCwdPayload(t, "gemini", gemini)); decision != "deny" {
+		t.Errorf("gemini write with no cwd: %q; want deny", decision)
+	}
+}
+
+func (h *hookEnv) runCwdPayload(t *testing.T, harness string, in map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
+		Project: func(string) bool { return h.project }, Harness: harness,
+		Getwd: func() (string, error) { return h.top, nil },
+		Now:   func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+	if out == nil {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("hook output %q is not JSON: %v", out, err)
+	}
+	return doc
+}
+
+// runHarness is run with the hook's harness set, so Cursor's payloads
+// come back in Cursor's shape.
+func (h *hookEnv) runHarness(t *testing.T, harness string, in any) map[string]any {
+	t.Helper()
+	b, ok := in.([]byte)
+	if !ok {
+		var err error
+		if b, err = json.Marshal(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
+		Project: func(string) bool { return h.project }, Harness: harness,
+		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+	if out == nil {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("hook output %q is not JSON: %v", out, err)
+	}
+	return doc
+}
+
+// cursorAnswer is a Cursor hook response's permission, or "" for a
+// no-decision ({"continue":true} and no permission). user is the line
+// for the person, agent the text for the agent.
+func cursorAnswer(t *testing.T, doc map[string]any) (permission, user, agent string) {
+	t.Helper()
+	if doc == nil {
+		t.Fatal("no JSON: a Cursor permission hook that prints nothing fails closed")
+	}
+	permission, _ = doc["permission"].(string)
+	user, _ = doc["user_message"].(string)
+	agent, _ = doc["agent_message"].(string)
+	if permission == "" {
+		c, ok := doc["continue"].(bool)
+		if !ok || !c {
+			t.Errorf("no-decision is %v; want {\"continue\":true}", doc)
+		}
+	}
+	return permission, user, agent
+}
+
+// Cursor's beforeShellExecution, preToolUse and beforeReadFile payloads
+// get the same answers as Claude Code's PreToolUse, in Cursor's shape.
+// A no-decision is {"continue":true}, not silence and not an allow.
+func TestHookCursor(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "conv-1", Desktop, h.policy, true)
+	shell := func(cmd string) map[string]any {
+		return map[string]any{
+			"hook_event_name": "beforeShellExecution", "conversation_id": "conv-1",
+			"cwd": filepath.Join(h.top, "internal"), "command": cmd, "sandbox": false,
+		}
+	}
+	tool := func(name string, input map[string]any) map[string]any {
+		return map[string]any{
+			"hook_event_name": "preToolUse", "conversation_id": "conv-1",
+			"cwd": filepath.Join(h.top, "internal"), "tool_name": name, "tool_input": input,
+		}
+	}
+	mcp := filepath.Join(h.top, ".mcp.json")
+	goFile := filepath.Join(h.top, "internal", "x", "y.go")
+	for _, tc := range []struct {
+		name string
+		in   any
+		want string
+	}{
+		{"merge", shell("gh pr merge 1"), "deny"},
+		{"test", shell("go test ./..."), "allow"},
+		{"unreadable", shell("eval x"), "ask"},
+		{"no decision", shell("curl example.com"), ""},
+		{"shell tool", tool("Shell", map[string]any{"command": "gh pr merge 1", "working_directory": h.top}), "deny"},
+		{"shell tool allowed", tool("Shell", map[string]any{"command": "go test ./..."}), "allow"},
+		{"write protected", tool("Write", map[string]any{"path": mcp, "contents": "x"}), "deny"},
+		{"write ordinary", tool("Write", map[string]any{"file_path": goFile, "contents": "package x"}), ""},
+		{"delete protected", tool("Delete", map[string]any{"path": mcp}), "deny"},
+		{"edit ordinary", tool("StrReplace", map[string]any{"path": goFile, "old_string": "a", "new_string": "b"}), ""},
+		{"read protected", map[string]any{"hook_event_name": "beforeReadFile", "conversation_id": "conv-1",
+			"cwd": h.top, "file_path": mcp, "content": "x"}, ""},
+		{"mcp tool", tool("MCP:aries", map[string]any{"id": "ar-a1b2"}), ""},
+		{"stop", map[string]any{"hook_event_name": "stop", "conversation_id": "conv-1", "cwd": h.top}, ""},
+		{"tool input as a string", map[string]any{"hook_event_name": "preToolUse", "session_id": "conv-1",
+			"cwd": h.top, "tool_name": "Shell", "tool_input": `{"command":"gh pr merge 1"}`}, "deny"},
+	} {
+		doc := h.runHarness(t, "cursor", tc.in)
+		got, _, agent := cursorAnswer(t, doc)
+		if got != tc.want {
+			t.Errorf("%s: %q (%s); want %q", tc.name, got, agent, tc.want)
+		}
+		if tc.want == "deny" && !strings.Contains(agent, "\nfix: ") {
+			t.Errorf("%s: reason %q; want a fix", tc.name, agent)
+		}
+		if tc.want == "allow" && (doc["user_message"] != nil || doc["agent_message"] != nil) {
+			t.Errorf("%s: an allow carries a message: %v", tc.name, doc)
+		}
+		if tc.want == "" && doc["permission"] != nil {
+			t.Errorf("%s: permission set on a no-decision: %v", tc.name, doc["permission"])
+		}
+	}
+}
+
+// Without a snapshot, Cursor fails closed the same way Claude Code does:
+// a repository that uses the guard denies a shell command, and one that
+// does not only says so. Bad input does too. A headless run denies every
+// call. The project directory may be CURSOR_PROJECT_DIR alone.
+func TestHookCursorFails(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.project = true
+	shell := map[string]any{"hook_event_name": "beforeShellExecution", "conversation_id": "none", "cwd": h.top, "command": "go test ./..."}
+	doc := h.runHarness(t, "cursor", shell)
+	got, user, agent := cursorAnswer(t, doc)
+	if got != "deny" || !strings.Contains(user, "aries guard: policy not applied") || !strings.Contains(agent, "aries setup cursor --write") {
+		t.Errorf("no snapshot in an aries project: %v", doc)
+	}
+	if strings.Contains(user, "\n") || strings.Contains(user, "go test") {
+		t.Errorf("user message %q; want one line, and not the command", user)
+	}
+
+	h.project = false
+	doc = h.runHarness(t, "cursor", shell)
+	got, user, _ = cursorAnswer(t, doc)
+	if got != "" || !strings.Contains(user, "policy not applied") || strings.Contains(user, "go test") {
+		t.Errorf("no snapshot, repository uses no guard: %v; want no decision and one line", doc)
+	}
+	merge := map[string]any{"hook_event_name": "beforeShellExecution", "conversation_id": "none", "cwd": h.top, "command": "gh pr merge 1"}
+	if got, _, _ = cursorAnswer(t, h.runHarness(t, "cursor", merge)); got != "deny" {
+		t.Errorf("built-in deny with no snapshot: %q; want deny", got)
+	}
+
+	h.project = true
+	delete(h.env, "CLAUDE_PROJECT_DIR")
+	h.env["CURSOR_PROJECT_DIR"] = h.top
+	bad := h.runHarness(t, "cursor", []byte("not json"))
+	got, user, agent = cursorAnswer(t, bad)
+	if got != "deny" || !strings.Contains(user, "policy not applied") || !strings.Contains(agent, "aries setup cursor --write") {
+		t.Errorf("bad input, project dir from CURSOR_PROJECT_DIR: %v", bad)
+	}
+
+	h.env["ARIES_GUARD_POLICY"] = filepath.Join(h.data, "missing.yaml")
+	for _, in := range []any{shell, []byte("not json")} {
+		got, _, agent = cursorAnswer(t, h.runHarness(t, "cursor", in))
+		if got != "deny" || !strings.Contains(agent, "\nfix: ") {
+			t.Errorf("headless: %q %q; want deny with a fix", got, agent)
+		}
+	}
+}
+
+// The session-key denies are the shared policy's, so Cursor's payloads
+// get them from Hook with Harness cursor. Setup does not install those
+// hooks while CursorGuardHooksEnabled is false (TestSetupCursorOmitsGuardHooks).
+func TestHookCursorSessionKey(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "conv-key", Desktop, h.policy, true)
+	shell := func(cmd string) map[string]any {
+		return map[string]any{
+			"hook_event_name": "beforeShellExecution", "conversation_id": "conv-key",
+			"cwd": h.top, "command": cmd,
+		}
+	}
+	for _, cmd := range []string{
+		"printenv ARIES_PRIVATE_KEY",
+		"printenv AWX_ARIES_KEY_B64",
+		"echo $ARIES_PRIVATE_KEY",
+		`echo "$AWX_ARIES_KEY_B64"`,
+		"echo ${ARIES_PRIVATE_KEY}",
+		"env",
+		"set",
+		"declare -p ARIES_PRIVATE_KEY",
+		"cat ~/.ssh/id_ed25519",
+		"cat /proc/self/environ",
+		"head -n 5 ~/.ssh/config",
+	} {
+		doc := h.runHarness(t, "cursor", shell(cmd))
+		got, _, agent := cursorAnswer(t, doc)
+		if got != "deny" || !strings.Contains(agent, "the session's key stays in the environment") {
+			t.Errorf("shell %q: %q (%s); want deny of the session key", cmd, got, agent)
+		}
+	}
+	shellTool := map[string]any{
+		"hook_event_name": "preToolUse", "conversation_id": "conv-key", "cwd": h.top,
+		"tool_name": "Shell", "tool_input": map[string]any{"command": "printenv ARIES_PRIVATE_KEY"},
+	}
+	if got, _, agent := cursorAnswer(t, h.runHarness(t, "cursor", shellTool)); got != "deny" || !strings.Contains(agent, "ARIES_PRIVATE_KEY") {
+		t.Errorf("Shell tool: %q (%s); want deny", got, agent)
+	}
+	for _, path := range []string{"/home/alice/.ssh/id_ed25519", "/proc/self/environ"} {
+		in := map[string]any{
+			"hook_event_name": "beforeReadFile", "conversation_id": "conv-key",
+			"cwd": h.top, "file_path": path,
+		}
+		got, _, agent := cursorAnswer(t, h.runHarness(t, "cursor", in))
+		if got != "deny" || !strings.Contains(agent, "the session's key stays in the environment") {
+			t.Errorf("read %s: %q (%s); want deny", path, got, agent)
+		}
+	}
+	ordinary := map[string]any{
+		"hook_event_name": "beforeReadFile", "conversation_id": "conv-key",
+		"cwd": h.top, "file_path": filepath.Join(h.top, "README.md"),
+	}
+	if got, _, _ := cursorAnswer(t, h.runHarness(t, "cursor", ordinary)); got != "" {
+		t.Errorf("read of a repository file: %q; want no decision", got)
+	}
+	for _, tc := range []struct {
+		cmd  string
+		want string
+	}{
+		{"ssh-keygen -lf /tmp/id_ed25519", ""},
+		{`ssh-keygen -lf "$pub"`, ""},
+		{"ssh-keygen -y -P '' -f \"$tmp\"", ""},
+		{`mkdir -p "$HOME/.ssh"`, "allow"},
+		{`stat -c %a "$ARIES_KEY_FILE"`, ""},
+		{"export FOO=bar", ""},
+		{"git push ssh://git@example.com/owner/repo.git HEAD:feature/x", "allow"},
+		{"env -i PATH=/usr/bin:/bin go test ./...", ""},
+		{"env FOO=1 go test ./...", ""},
+		{"go test ./...", "allow"},
+	} {
+		got, _, agent := cursorAnswer(t, h.runHarness(t, "cursor", shell(tc.cmd)))
+		if got != tc.want {
+			t.Errorf("%q: %q (%s); want %q", tc.cmd, got, agent, tc.want)
+		}
 	}
 }

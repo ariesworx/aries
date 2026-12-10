@@ -31,16 +31,6 @@ type OrgAudience struct {
 	Rev     Rev       `json:"rev"`
 }
 
-// Event operations. The target of a role event is principal:<name>, and
-// of an audience event audience:<project id>, so neither parses as an
-// issue id.
-const (
-	OpOrgAdminGrant  Op = "org_admin.grant"
-	OpOrgAdminRevoke Op = "org_admin.revoke"
-	OpMemoryGrant    Op = "memory.grant"
-	OpMemoryRevoke   Op = "memory.revoke"
-)
-
 func orgAdminTarget(principal string) string { return "principal:" + principal }
 
 func audienceTarget(project string) string { return "audience:" + project }

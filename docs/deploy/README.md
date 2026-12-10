@@ -23,6 +23,12 @@ Costs are Google Cloud list prices for us-central1, on demand and before
 tax, read on 7 October 2026. Each example links the pricing pages; check
 them before you rely on a figure.
 
+[Google Cloud](gcp.md) is a fourth, narrower guide: one VM with the
+installer's default profile, HTTPS with a certificate from Let's
+Encrypt and no SSH for Aries, the operator reaching it through IAP,
+sign-in secrets from Secret Manager, and a config file your
+infrastructure code can own.
+
 To try Aries, or test a branch, on any machine with Docker, use the
 [Docker test server](docker.md). It is for testing, not a deployment.
 

@@ -18,6 +18,7 @@ import (
 // project, --server's project is the one acted on.
 func TestAdminServer(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{many: true, https: true, admins: []string{"dana"}})
 	w.member("alice", project, store.RoleMember)
 	d := w.newUser("dana", "")

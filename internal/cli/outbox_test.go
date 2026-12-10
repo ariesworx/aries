@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 const (
@@ -366,6 +369,70 @@ func TestOutboxRefusalsReachThePerson(t *testing.T) {
 	}
 }
 
+// ARIES_DATA_DIR may name any text: a refusal to queue in an outbox
+// directory open to others names it, under the data directory, only
+// within quotes, on stderr and in --json's document
+// (docs/design/setup.md §3.1, "Whose text").
+func TestOutboxRefusalQuotesTheDataDirectory(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses \", | and < in a file's name, and has no mode bits")
+	}
+	for i, p := range quotetest.Payloads {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			a := newAway(t)
+			a.data = filepath.Join(a.data, p)
+			if err := os.Mkdir(a.data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			a.env[offline.EnvDataDir] = a.data
+			a.reachedAs(t, "alice")
+			if code, _, errb := a.run(t, "comment", "ar-a", "queued"); code != ExitOK {
+				t.Fatalf("the first comment = exit %d, %q, want it queued", code, errb)
+			}
+			openOutbox(t, a.data)
+			for _, asJSON := range []bool{false, true} {
+				args := []string{"comment", "ar-a", "a", "note"}
+				if asJSON {
+					args = append(args, "--json")
+				}
+				code, out, errb := a.run(t, args...)
+				said := errb
+				if asJSON {
+					var doc map[string]jsonError
+					if err := json.Unmarshal([]byte(out), &doc); err != nil {
+						t.Fatalf("aries %v printed %q: %v", args, out, err)
+					}
+					said = doc["error"].Message + "\n" + doc["error"].Fix
+				}
+				if code != ExitFailure || !strings.Contains(said, "not queued") || !strings.Contains(said, "evil.example.com") {
+					t.Fatalf("aries %v = exit %d, %q %q, want the refusal naming the data directory", args, code, out, errb)
+				}
+				for _, l := range strings.Split(strings.TrimSuffix(said, "\n"), "\n") {
+					for _, problem := range quotetest.Problems(l, false, p) {
+						t.Errorf("aries %v: %q %s", args, l, problem)
+					}
+				}
+			}
+		})
+	}
+}
+
+// openOutbox makes the one outbox under the data directory data
+// readable by others, which aries refuses to queue in.
+func openOutbox(t *testing.T, data string) {
+	t.Helper()
+	// The outbox's directory, and not the file beside it naming its owner.
+	dirs, err := filepath.Glob(filepath.Join(data, "*", "outbox-*[0-9a-f]"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("outboxes under %q = %q, %v; want one", data, dirs, err)
+	}
+	if err := os.Chmod(dirs[0], 0o755); err != nil { //nolint:gosec // the mode aries must refuse
+		t.Fatal(err)
+	}
+}
+
 // refusing answers a replayed write as the server would one about an
 // issue that is gone.
 type refusing struct{ who string }
@@ -573,7 +640,7 @@ func TestHooksQueueNothing(t *testing.T) {
 	before := snapshot(t, a.data)
 	a.stdin = `{"session_id":"cc-1","hook_event_name":"SessionStart"}`
 	code, out, errb := a.run(t, "prime", "--hook")
-	if code != ExitOK || errb != "" || !strings.Contains(out, "aries: prime failed: ") || strings.Contains(out, "queue") {
+	if code != ExitOK || errb != "" || !strings.Contains(out, "aries: not connected: ") || strings.Contains(out, "queue") {
 		t.Errorf("prime --hook = exit %d, %q, %q; want its one note, and no word of queues", code, out, errb)
 	}
 	a.stdin = `{"session_id":"cc-1","hook_event_name":"Stop","transcript_path":"` + filepath.Join(a.repo, "none.jsonl") + `"}`

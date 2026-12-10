@@ -31,7 +31,8 @@ import (
 //
 // A hook is Aries's when its whole command is one that setup writes:
 // a single program word, bare or single-quoted as shellQuote writes it,
-// naming aries or the program setup was given, then the hook's verb (prime,
+// naming aries or the program setup was given, then `-C DIR` or not, DIR
+// one word as shellQuote writes it (Entry.Dir), then the hook's verb (prime,
 // usage or guard) and --hook, with or without =AGENT, and for a style
 // with a fallback, with or without ` || echo '…'`, or ` || if …; then
 // echo '…'; else echo '…'; fi`, after it; and for a captured style
@@ -86,7 +87,7 @@ var (
 	// claudeHook is Claude Code's, Junie's, and with a matcher Codex's.
 	claudeHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{""}}
 	// codexHook: Codex's matcher is a regex on the session's source.
-	codexHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup|resume|clear|compact"}}
+	codexHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup|resume|clear|compact|fork"}}
 	// geminiHook: Gemini's matcher is an exact source, and its timeout is
 	// in milliseconds.
 	geminiHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup", "resume", "clear"}, timeout: 15000}
@@ -125,11 +126,13 @@ var (
 	// shellQuote leaves bare.
 	shellSafe = lazyregexp.New(`^[A-Za-z0-9_./:@%+=,-]+$`)
 	// hookCmd splits a hook's command into its program, one word as
-	// shellQuote writes it, its verb, and any fallback after it.
-	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
+	// shellQuote writes it, the directory after -C, one such word, if
+	// there, its verb, and any fallback after it.
+	hookCmd = lazyregexp.New(`^([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*')(?: -C ([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*'))? (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?( \|\| (?:echo '[^']*'|if [^']*; then echo '[^']*'; else echo '[^']*'; fi))?$`)
 	// hookCaptureCmd splits a captured hook's command (captureCmd) into
-	// its program and verb; any fallback in braces may follow.
-	hookCaptureCmd = lazyregexp.New(`^out=\$\(([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*') (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?\) && case "\$out" in .* esac( \|\| \{ .*; \})?$`)
+	// its program, -C's directory and verb, as hookCmd does; any fallback
+	// in braces may follow.
+	hookCaptureCmd = lazyregexp.New(`^out=\$\(([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*')(?: -C ([A-Za-z0-9_./:@%+=,-]+|'(?:[^']|'\\'')*'))? (prime|usage|guard) --hook(?:=[a-z][a-z-]*)?\) && case "\$out" in .* esac( \|\| \{ .*; \})?$`)
 )
 
 // captureCmd is a captured hook's command for cmd: aries's output is
@@ -141,6 +144,16 @@ var (
 func captureCmd(cmd string) string {
 	return `out=$(` + cmd + `) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *) false;; esac`
 }
+
+// captureObjectCmd is captureCmd for a harness that blocks output that
+// is not one JSON object. Empty output fails, and the fallback runs.
+func captureObjectCmd(cmd string) string {
+	return `out=$(` + cmd + `) && case "$out" in "{"*"}") printf '%s\n' "$out";; *) false;; esac`
+}
+
+// ShellQuote quotes s as one word for a POSIX shell, as setup writes a
+// hook's program and -C's directory.
+func ShellQuote(s string) string { return shellQuote(s) }
 
 // shellQuote quotes s for the POSIX shell the harness runs hooks with.
 func shellQuote(s string) string {
@@ -158,15 +171,27 @@ func HookCommand(e Entry, harness string) string {
 }
 
 // command is the command the hook runs: e's program, quoted for the
-// shell, then the style's verb and --hook=harness, or bare --hook for
-// Claude Code, then the style's fallback.
+// shell, then -C and e's Dir when it has one, then the style's verb and
+// --hook=harness, or bare --hook for Claude Code, then the style's
+// fallback.
 func (s hookStyle) command(e Entry, harness string) string {
-	cmd := shellQuote(e.Command) + " " + s.verb + " --hook"
+	cmd := shellQuote(e.Command)
+	if e.Dir != "" {
+		cmd += " -C " + shellQuote(e.Dir)
+	}
+	cmd += " " + s.verb + " --hook"
 	if harness != "claude-code" {
 		cmd += "=" + harness
 	}
 	if s.capture {
-		cmd = captureCmd(cmd)
+		// Cursor's guard is flat. Its permission hooks block output that
+		// is not one JSON object, so empty output is a failure and the
+		// fallback runs. Claude Code's capture keeps an empty decision.
+		if s.cursorGuard() {
+			cmd = captureObjectCmd(cmd)
+		} else {
+			cmd = captureCmd(cmd)
+		}
 	}
 	if s.fallback != "" {
 		cmd += " || " + s.fallback
@@ -178,8 +203,19 @@ func (s hookStyle) command(e Entry, harness string) string {
 // context for the session: Cursor's own shape, else Claude Code's, which
 // the others share.
 func (a Agent) HookOutput(context string) any {
+	return a.HookOutputEnv(context, nil)
+}
+
+// HookOutputEnv is HookOutput with env for the shell commands the
+// session then runs. Cursor's sessionStart document has an env object;
+// the others have nowhere to put one, so env is ignored for them. An
+// empty env leaves the document as HookOutput prints it.
+func (a Agent) HookOutputEnv(context string, env map[string]string) any {
 	if len(a.hooks) > 0 && a.hooks[0].event == "sessionStart" {
-		return map[string]string{"additional_context": context}
+		if len(env) == 0 {
+			return map[string]string{"additional_context": context}
+		}
+		return map[string]any{"additional_context": context, "env": env}
 	}
 	return map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName": "SessionStart", "additionalContext": context}}
@@ -240,20 +276,40 @@ func hookParts(h object) (cmd string, ok bool) {
 // s.command(e, harness), or one program word as shellQuote writes it,
 // naming aries or e's program, then s.verb --hook with or without =AGENT,
 // and, for a style with a fallback, with or without one of any wording.
+// It takes any -C, so that setup replaces or removes its hook whichever
+// checkout it named.
 func (s hookStyle) ours(h object, e Entry, harness string) bool {
+	_, ok := s.ourDir(h, e, harness)
+	return ok
+}
+
+// ourDir reports whether h is this style's Aries hook, as ours does, and
+// the directory it gives -C, unquoted; "" without -C.
+func (s hookStyle) ourDir(h object, e Entry, harness string) (string, bool) {
 	cmd, ok := hookParts(h)
 	if !ok {
-		return false
+		return "", false
 	}
 	if cmd == s.command(e, harness) {
-		return true
+		return e.Dir, true
 	}
 	m := hookCmd.FindStringSubmatch(cmd)
 	if m == nil && s.capture {
 		m = hookCaptureCmd.FindStringSubmatch(cmd)
 	}
-	return m != nil && m[2] == s.verb && (m[3] == "" || s.fallback != "") &&
-		(program(m[1]) == "aries" || program(m[1]) == program(e.Command))
+	if m == nil || m[3] != s.verb || m[4] != "" && s.fallback == "" ||
+		program(m[1]) != "aries" && program(m[1]) != program(e.Command) {
+		return "", false
+	}
+	return shellUnquote(m[2]), true
+}
+
+// shellUnquote is the word shellQuote wrote as w.
+func shellUnquote(w string) string {
+	if len(w) >= 2 && w[0] == '\'' {
+		return strings.ReplaceAll(w[1:len(w)-1], `'\''`, "'")
+	}
+	return w
 }
 
 // exact reports whether h runs exactly the command setup writes, async
@@ -267,7 +323,41 @@ func (s hookStyle) exact(h object, e Entry, harness string) bool {
 			return false
 		}
 	}
+	if s.cursorGuard() && !cursorGuardExact(h, s.flatMatcher()) {
+		return false
+	}
 	return ok && cmd == s.command(e, harness) && async(h) == s.async
+}
+
+// cursorGuard reports a Cursor guard hook: flat, verb guard. It is the
+// only flat guard, so the Cursor-only keys (failClosed, a per-hook
+// matcher) hang off that without a field of their own. A field would
+// grow every hook value, and initialization is at its bound
+// (cmd/aries TestInitAllocations).
+func (s hookStyle) cursorGuard() bool { return s.verb == "guard" && s.flat }
+
+// flatMatcher is the matcher written on a flat hook. "" matches every
+// call and is not written. A non-empty one is the style's only matcher.
+func (s hookStyle) flatMatcher() string {
+	if len(s.matchers) == 1 {
+		return s.matchers[0]
+	}
+	return ""
+}
+
+// cursorGuardExact reports whether h has Cursor's failClosed and the
+// style's matcher, and no other matcher. A matcher on the shell hook
+// would skip commands.
+func cursorGuardExact(h object, matcher string) bool {
+	var b bool
+	if raw, has := h.get("failClosed"); !has || json.Unmarshal(raw, &b) != nil || !b {
+		return false
+	}
+	var got string
+	if raw, has := h.get("matcher"); has && json.Unmarshal(raw, &got) != nil {
+		return false
+	}
+	return got == matcher
 }
 
 // async reports whether h is set to run in the background.
@@ -286,6 +376,14 @@ func (s hookStyle) fix(h object, e Entry, harness string) object {
 	h = h.set("command", mustJSON(s.command(e, harness)))
 	if _, ok := h.get("onFailure"); s.onFailure != "" && (!ok || s.ownOnFailure) {
 		h = h.set("onFailure", mustJSON(s.onFailure))
+	}
+	if s.cursorGuard() {
+		h = h.set("failClosed", mustJSON(true))
+		if m := s.flatMatcher(); m != "" {
+			h = h.set("matcher", mustJSON(m))
+		} else {
+			h = h.del("matcher")
+		}
 	}
 	if async(h) == s.async {
 		return h
@@ -446,6 +544,12 @@ func (s hookStyle) entry(e Entry, harness string) json.RawMessage {
 	if s.onFailure != "" {
 		o = o.set("onFailure", mustJSON(s.onFailure))
 	}
+	if s.cursorGuard() {
+		o = o.set("failClosed", mustJSON(true))
+		if m := s.flatMatcher(); m != "" {
+			o = o.set("matcher", mustJSON(m))
+		}
+	}
 	return o.marshal()
 }
 
@@ -534,6 +638,29 @@ func (s hookStyle) remove(content []byte, e Entry, harness string) ([]byte, Resu
 	}
 	out, err := d.marshal()
 	return out, Removed, err
+}
+
+// dirs lists the -C directory, "" for none, of each of this style's
+// Aries hooks in content (ourDir), as setup writes them or not.
+func (s hookStyle) dirs(content []byte, e Entry, harness string) []string {
+	d, err := s.open(content)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	_ = d.edit(func(_ string, hs []json.RawMessage) ([]json.RawMessage, error) {
+		for _, raw := range hs {
+			h, err := parseObject(raw)
+			if err != nil {
+				continue
+			}
+			if c, ok := s.ourDir(h, e, harness); ok {
+				out = append(out, c)
+			}
+		}
+		return hs, nil
+	}) // f never fails; a malformed group just is not ours
+	return out
 }
 
 // registered reports whether every matcher's group has a hook running

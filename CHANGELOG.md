@@ -14,15 +14,23 @@ had another name then, and its notes say Aries and `aries` today.
 
 ## v0.11.0 (unreleased)
 
-- ariesd's stderr log and its audit stream name a principal by the same
-  `p_` handle a span uses, and a session by `s_`. A server admin resolves
-  a handle with `aries admin principal whois`, which also prints the
-  display name. No protocol change.
-- `ariesd upgrade --check` names the clients the release would refuse,
-  by principal and version, from the sessions of the 7 days up to each
-  project's latest session.
-  Project migration 0005 records each session's client version and
-  protocol: `ariesd upgrade` takes a dump first. New `ariesd protocols`.
+- Protocol 13, accepting 12: v0.10.0's `aries` keeps working against a
+  v0.11.0 server, v0.8.0's and v0.9.x's (protocol 11) are refused, and
+  `aries` v0.11.0 needs a v0.11.0 server; upgrade `ariesd` first, then
+  the clients. `start` takes `force` and `reason` (`StartArgs.Reason`).
+  Project migrations 0005 and 0006 (each session's client, then
+  per-session inbox acknowledgements): `ariesd upgrade` takes a dump
+  first, and v0.10.0's `ariesd` refuses the schema after them. No
+  control migration.
+- `start --take` refuses a live claim held by another harness unless
+  `--force` is given with a reason (PR 470). The holder gets
+  `claim.lost`, and its later writes are refused naming the taker. A
+  protocol 12 client is not refused. The journal names principals by
+  handle. `ARIES_PRIVATE_KEY` is read natively (decision 104).
+- The guard denies printing the session key and reading `~/.ssh`.
+  Cursor, Gemini CLI and Codex adapters ship with their hooks off
+  until the cloud image pins a release that accepts the new `--hook`
+  values. Setup pages for each harness, and `aries doctor`.
 - Notes: [docs/releases/v0.11.0.md](docs/releases/v0.11.0.md).
 
 ## v0.10.0 (2026-12-03)

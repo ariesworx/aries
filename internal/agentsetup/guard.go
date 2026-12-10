@@ -6,14 +6,28 @@ import (
 	"slices"
 )
 
-// The guard (docs/design/guard.md §3, §8) is Claude Code's alone, and a
-// project's: `aries guard --hook` as a PreToolUse hook for the shell and
-// file tools, which fails closed where the guard cannot run, and the
-// coarse copy of the policy's denies (Entry.Deny) in the settings'
-// permissions.deny, a second layer. Setup writes no permissions.allow: the guard's allow is the one
-// allow list. It adds the deny rules it is given and keeps the person's;
-// a rule the policy no longer holds stays until removed by hand, since a
-// rule of the person's reads the same.
+// The guard (docs/design/guard.md §3, §8, §9) is a project's. Claude Code
+// gets `aries guard --hook` as a PreToolUse hook for the shell and file
+// tools, which fails closed where the guard cannot run, and the coarse
+// copy of the policy's denies (Entry.Deny) in the settings'
+// permissions.deny, a second layer. Cursor's writer renders the same
+// check as `aries guard --hook=cursor` on beforeShellExecution and on
+// preToolUse for Write and Delete, in .cursor/hooks.json beside the
+// SessionStart hook, failing closed the same way. setup installs that
+// pair only while CursorGuardHooksEnabled is set, which waits on a
+// pinned client that accepts the flag. Codex's writer renders `aries
+// guard --hook=codex` on PreToolUse in a project's .codex/hooks.json,
+// deny only (codexGuard). setup installs it only while
+// CodexGuardHooksEnabled is set, which waits on the same pin: v0.10.0
+// exits 2 on the unknown flag, and Codex treats that as a denial. Gemini
+// CLI's writer renders `aries guard --hook=gemini` as a BeforeTool hook
+// for run_shell_command, write_file and replace, deny only, which Gemini
+// cannot be made to fail closed on: a guardrail (§9). setup installs
+// Gemini's only while GeminiGuardHooksEnabled is set. Setup writes no
+// permissions.allow:
+// the guard's allow is the one allow list. It adds the deny rules it is
+// given and keeps the person's; a rule the policy no longer holds stays
+// until removed by hand, since a rule of the person's reads the same.
 
 // guardHook is the guard's PreToolUse hook: its matcher and timeout, in
 // seconds, are the design's (§3, §11). It fails closed (§14,
@@ -34,6 +48,77 @@ import (
 // closed through the dispatcher's own hook as well.
 var guardHook = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|Edit|Write|NotebookEdit"}, timeout: 5,
 	capture: true, fallback: guardFallback, onFailure: "block", ownOnFailure: true}
+
+// cursorGuardShell is Cursor's beforeShellExecution hook: every shell
+// command, the same check as Claude Code's Bash. cursorGuardWrite is
+// preToolUse for Write and Delete, which is how Cursor changes a file
+// without a shell. Both fail closed: the entry's failClosed, which a
+// flat guard hook writes, and the fallback when aries does not print
+// one JSON object. The shell hook's matcher is empty, so it sees every
+// command; a matcher there would skip some. The timeout is the design's
+// five seconds (§11). They are not on Agent.hooks (setupHooks).
+var (
+	cursorGuardShell = hookStyle{event: "beforeShellExecution", verb: "guard", flat: true, matchers: []string{""},
+		untyped: true, timeout: 5, version: 1, capture: true, fallback: cursorGuardFallback}
+	cursorGuardWrite = hookStyle{event: "preToolUse", verb: "guard", flat: true, matchers: []string{"Write|Delete"},
+		untyped: true, timeout: 5, version: 1, capture: true, fallback: cursorGuardFallback}
+)
+
+// cursorGuardFallback is guardFallback in Cursor's shape. CURSOR_PROJECT_DIR
+// is the workspace root; CLAUDE_PROJECT_DIR is the alias Cursor also sets.
+// A repository that uses the guard is denied; one that does not gets a
+// line and no permission, so Cursor's own rules still decide. The text
+// holds no single quote, so each echo stays one word.
+const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE_PROJECT_DIR:-.}" "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
+	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
+	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
+	`if [ -n "$u" ]; then echo '{"permission":"deny","agent_message":"aries guard did not run: the aries on PATH is missing, failed, or predates guard, and this repository uses the guard, so nothing runs. ` +
+	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup cursor --write","user_message":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup cursor --write"}'; ` +
+	`else echo '{"user_message":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Cursor still apply. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
+
+// codexGuard is Codex's PreToolUse hook (docs/codex-cli-setup.md,
+// Guard): the shell, which unified exec shares as Bash, and apply_patch,
+// whose aliases Edit and Write name the same calls. It only denies
+// (internal/guard's codex.go). The command is the plain one: Codex runs
+// a hook with the user's $SHELL -lc, or cmd /C on Windows, not sh, so a
+// POSIX fallback such as guardFallback would not parse under fish or
+// cmd. onFailure "block" makes the hook fail closed instead
+// (codex-rs/hooks, read at rust-v0.175.0): an aries that is missing,
+// crashes, exits other than 0 or 2, prints broken JSON or outlasts the
+// timeout refuses the call; one that predates guard --hook=codex exits 2
+// with its usage on stderr, which Codex reads as a denial with that
+// reason. A Codex older than onFailure ignores the key, and runs the
+// call when the hook fails. The timeout is the design's five seconds
+// (§11). It is a project's, as Claude Code's is, and is not on
+// Agent.hooks: setup installs it only while CodexGuardHooksEnabled is
+// set (setupHooks).
+var codexGuard = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|apply_patch"}, timeout: 5,
+	onFailure: "block", ownOnFailure: true}
+
+// geminiGuard is Gemini CLI's BeforeTool hook: the shell tool and the
+// two file tools, matched by a regular expression on the tool name, so
+// MCP tools (mcp_aries_*) never reach it. Its timeout is the design's
+// five seconds, in Gemini's milliseconds (§11). Gemini reads exit 2 as a
+// denial and any other failure as a warning that runs the call, so the
+// command keeps aries's output only when it exits 0 with nothing or one
+// JSON object, and otherwise runs geminiGuardFallback, which exits 0.
+// It is not on Agent.hooks (setupHooks).
+var geminiGuard = hookStyle{event: "BeforeTool", verb: "guard", matchers: []string{"run_shell_command|write_file|replace"},
+	timeout: 5000, capture: true, fallback: geminiGuardFallback}
+
+// geminiGuardFallback is guardFallback in Gemini CLI's shape.
+// GEMINI_PROJECT_DIR is the project's directory; CLAUDE_PROJECT_DIR is
+// the alias Gemini also sets. A repository that uses the guard is
+// denied; one that does not gets a line and no decision, so Gemini's own
+// approval decides. The text holds no single quote, so each echo stays
+// one word.
+const geminiGuardFallback = `{ u=; for d in "${GEMINI_PROJECT_DIR:-.}" "${CLAUDE_PROJECT_DIR:-.}" "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
+	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
+	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
+	`if [ -n "$u" ]; then echo '{"decision":"deny","reason":"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=gemini, and this repository uses the guard, so nothing runs. ` +
+	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup gemini --write",` +
+	`"systemMessage":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup gemini --write"}'; ` +
+	`else echo '{"systemMessage":"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=gemini; the approval of Gemini CLI still applies. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
 
 // guardFallback is what the hook runs when aries does not: in a
 // repository that uses the guard, a denial with the fix and a line for
@@ -68,19 +153,41 @@ var retiredDeny = []string{"Bash(gh api *)"}
 // takes out unless the policy renders them (retiredDeny).
 func RetiredDeny() []string { return slices.Clone(retiredDeny) }
 
-// guardHarness is the one harness the guard is set up for.
+// guardHarness is the harness whose settings get the coarse deny copy.
+// Cursor's guard lives in its hook file, not a separate target.
 const guardHarness = "claude-code"
+
+// GuardProbe is the argv setup runs to see that command can be this
+// agent's guard hook. ok is false when the agent has none. Claude Code's
+// is `guard --hook`. Cursor's is `guard --hook=cursor`, Gemini CLI's
+// `guard --hook=gemini` and Codex's `guard --hook=codex`, each only
+// while its guard hooks are installed (CursorGuardHooksEnabled,
+// GeminiGuardHooksEnabled, CodexGuardHooksEnabled).
+func (a Agent) GuardProbe() (args []string, ok bool) {
+	if a.Guard != "" {
+		return []string{"guard", "--hook"}, true
+	}
+	for _, s := range a.setupHooks() {
+		if s.verb == "guard" {
+			return []string{"guard", "--hook=" + a.Name}, true
+		}
+	}
+	return nil, false
+}
 
 // applyGuard puts the guard's hook and e.Deny in content. The result is
 // the hook's when it changed, else Updated when a deny rule was added.
-func applyGuard(content []byte, e Entry) ([]byte, Result, error) {
+// In a project's settings it also takes out the rules retiredDeny lists;
+// in the person's own (user), a rule that reads the same is the person's
+// as likely as an earlier aries's, so it stays.
+func applyGuard(content []byte, e Entry, user bool) ([]byte, Result, error) {
 	out, res, err := guardHook.apply(content, e, guardHarness)
 	if err != nil {
 		return nil, Unchanged, err
 	}
 	out, added, err := editDeny(out, func(have []string) []string {
 		have = slices.DeleteFunc(have, func(d string) bool {
-			return slices.Contains(retiredDeny, d) && !slices.Contains(e.Deny, d)
+			return !user && slices.Contains(retiredDeny, d) && !slices.Contains(e.Deny, d)
 		})
 		for _, d := range e.Deny {
 			if !slices.Contains(have, d) {
@@ -101,10 +208,17 @@ func applyGuard(content []byte, e Entry) ([]byte, Result, error) {
 }
 
 // removeGuard takes the guard's hook and e.Deny's rules out of content.
-func removeGuard(content []byte, e Entry) ([]byte, Result, error) {
+// In the person's own settings (user) it takes the hook alone: setup
+// cannot tell a deny rule it added from the person's that reads the
+// same, so permissions.deny stays as it is, and the caller names what is
+// left there (DenyRules).
+func removeGuard(content []byte, e Entry, user bool) ([]byte, Result, error) {
 	out, res, err := guardHook.remove(content, e, guardHarness)
 	if err != nil {
 		return nil, Unchanged, err
+	}
+	if user {
+		return out, res, nil
 	}
 	out, removed, err := editDeny(out, func(have []string) []string {
 		return slices.DeleteFunc(have, func(d string) bool { return slices.Contains(e.Deny, d) })
@@ -132,6 +246,10 @@ func missingDeny(content []byte, e Entry) []string {
 	}
 	return out
 }
+
+// DenyRules reads the strings of a Claude Code settings file's
+// permissions.deny.
+func DenyRules(content []byte) ([]string, error) { return denyRules(content) }
 
 // denyRules reads permissions.deny's strings.
 func denyRules(content []byte) ([]string, error) {

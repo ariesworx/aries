@@ -68,6 +68,13 @@ type Options struct {
 	// there was a cache. It is set apart from Offline, since a session
 	// that queues no writes may still be shown what it read.
 	Cache *offline.Client
+	// Align, when set, is called with a tool call's metadata before the
+	// call. It returns the session that call should use. When an open
+	// connection was opened as another session, it is closed so the next
+	// dial opens one as this session: a conversation id that a shell
+	// records after this process started, or a thread id on the call,
+	// is the session the call runs as.
+	Align func(meta map[string]any) string
 }
 
 // Lease is how long a claim taken by an agent's start lasts. Serve renews
@@ -489,6 +496,22 @@ func (l *link) connected() bool {
 	return l.conn != nil && l.conn.Err() == nil
 }
 
+// preferSession closes the open connection when it was opened as a
+// different session, so the next call dials again. An empty session, or
+// the one the connection already has, leaves it.
+func (l *link) preferSession(session string) {
+	if session == "" {
+		return
+	}
+	l.lock()
+	defer l.unlock()
+	if l.conn == nil || l.conn.Err() != nil || l.conn.Session() == session {
+		return
+	}
+	_ = l.conn.Close()
+	l.conn = nil
+}
+
 func (l *link) close() error {
 	l.lock()
 	defer l.unlock()
@@ -568,6 +591,13 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 			// sent one, goes on every request the call makes of the
 			// server; otherwise the connection's does.
 			ctx = client.WithTrace(ctx, callTrace(req))
+			if s.opts.Align != nil {
+				var meta map[string]any
+				if req != nil && req.Params != nil {
+					meta = req.Params.GetMeta()
+				}
+				s.link.preferSession(s.opts.Align(meta))
+			}
 			if p, ok := any(&in).(preparer); ok {
 				if err := p.prepare(); err != nil {
 					return toolError(err), nil, nil

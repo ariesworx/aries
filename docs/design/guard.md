@@ -149,7 +149,8 @@ It never calls the server, reads no `.aries.yaml`, opens no network
 connection and starts no git process. The one file it writes is the
 denial count (§7). With no policy file, it applies its built-in denies
 (decision 4): `gh pr merge`, `gh api`, force pushes and pushes to
-`main`, each with its fix, and decides nothing else. Outside a git
+`main`, the git identity, and printing the session key or reading
+`~/.ssh` (§14), each with its fix, and decides nothing else. Outside a git
 repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
@@ -332,7 +333,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key and reading `~/.ssh` denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -380,13 +381,22 @@ that fails open leaves a session where it is today, never below it.
 ## 7. What a denial says
 
 The reason is the agent's next step, in rule 11's form, and says that
-only this call was refused:
+the command is refused for the session, that the agent is not to get
+past the rule another way, and that the fix is the way it allows:
 
 ```
 aries guard: `gh pr merge` is not allowed here (.aries/guard.yaml, deny 1).
 fix: merges are the coordinator's: hand off with the PR's link.
-Only this command was refused; other commands, Bash included, still run.
+This command is refused for this session: do not try to get past this rule another way; follow the fix if it applies, otherwise tell the user and carry on.
 ```
+
+(As built, 7 December 2026: the last line said "Only this command was
+refused; other commands, Bash included, still run." until setup.md §3.4
+found that it read as leave to try another command for the same effect.
+It then said "do not try another way to the same effect", which forbade
+what many fixes ask: the same work written as plain commands, the `gh`
+command written out, a push without force, a commit without `-c
+user.*`. It now forbids getting past the rule, and points to the fix.)
 
 - It names the rule's own words and where the rule is, never the
   command's arguments or a variable's value: `drop GOFLAGS=…`, not the
@@ -500,9 +510,11 @@ runs under `gemini -p`, and Codex's under `codex exec` without
 adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
-Cursor's `beforeShellExecution`, VS Code's agent hooks and Junie were
-not read for this design; `aries setup` keeps writing only their
-SessionStart hooks, and says the guard is not installed for them.
+Cursor's hooks were read on 10 December 2026 and the adapter is built
+(§14). Codex's guard is built, deny only, and not installed until the
+image's pin moves (§14, As built (Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
+writing only their SessionStart hooks, and says the guard is not
+installed for them.
 
 ## 10. What it does not do
 
@@ -968,7 +980,7 @@ stays as a second layer, which no longer has to be complete:
   other. Two gaps older than this change are left to issues of their
   own: a call from another git repository is decided against that
   repository's top, and `cp` or `rm` into the snapshot directory is not
-  checked by path.
+  checked by path (checked since ar-uj6dllra, file arguments below).
 - **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
   guard --hook) && case "$out" in` as its own, whatever fallback
   follows, so `--write` replaces a person's fallback and `--remove`
@@ -1220,3 +1232,414 @@ file, unreadable) and `TestSetupWarnsWithoutGuardPolicy` and
 `TestSetupCheckReportsMissingGuardPolicy` (`internal/cli`: each of
 print, write, `--all`, `--json`, `--check`, another harness, `--global`,
 `--remove`, a policy that is there, and one that cannot be read).
+
+**As built (file arguments, 7 December 2026; ar-uj6dllra).** The guard
+checked the paths a call writes only in redirections and the file
+tools, so `cp x SNAPSHOT/s.yaml`, `mv`, `rm`, `dd of=`, `install` and
+the like could change or remove the session's snapshot, the policy
+file or a path a `path:` rule denies without a decision (the second
+gap the hook-fails-closed note above left). Of the two answers the
+issue named, a list of the programs that change files, with which of
+their arguments they change, and a denial of any argument that names a
+protected path whatever the program, as the `.git` rule of `gh api`
+does, this takes the first (`internal/guard/files.go`). The second
+would deny every read of a protected path: `cat .aries/guard.yaml`,
+`diff .aries/guard.yaml SNAPSHOT/s.yaml`, `grep -n deny
+.claude/settings.json`, `sed -n 1,20p .aries/guard.yaml`, `git diff
+.mcp.json`, `cp .aries/guard.yaml /tmp/x`, all of which an agent runs
+to see what the policy says, and it would still miss a directory that
+holds a protected path (`rm -rf .claude`, `mv internal x`), whose
+argument names none. The `.git` rule can be broad because it only
+withholds `gh api`'s allow; this one denies. The cost of the first is
+the programs it does not list (below).
+
+- **The programs** and the arguments read as changed, with GNU
+  coreutils' and sed's options (values apart or attached, long options
+  abbreviated as `getopt_long` takes them, `--` ending them): `cp`,
+  `mv`, `install` and `ln`, the destination, each source's name under
+  it, and `-t DIR` (`--target-directory`), with the sources too where
+  `mv` removes them and `ln`, `cp -l` and `cp -s` link them, and a
+  relative symbolic link's source read from the destination and from
+  its directory, since the link resolves from there; `install -d`
+  every operand; `rm`, `rmdir`, `unlink` and `shred` every operand;
+  `touch`, `truncate` and `tee` every operand (`-r FILE` is a read);
+  `chmod`, `chown` and `chgrp` every operand past the mode or owner,
+  unless `--reference` (chmod's mode may look like an option, `-w`: a
+  word with a letter other than `c`, `f`, `v` or `R` is the mode);
+  `dd`'s `of=`; `sed` with `-i` (`-i.bak`, `--in-place=…`, in a
+  cluster, `-ni`) or BSD's `-I` (`-I.bak`) every operand past the
+  script, or every one with `-e` or `-f`; and `find`, past its options
+  `-H`, `-L`, `-P`, `-D LIST` and `-OLEVEL`, its starting points with
+  `-delete` (`.` without one) and the file of `-fprint`, `-fprint0`,
+  `-fprintf` and `-fls`. `tee` was already read, as a write. The program is matched
+  by its last element (`/bin/rm`), and read wherever the guard reads a
+  command: through wrappers, `sh -c`, `xargs` and `find -exec`. A
+  command `-execdir` or `-okdir` runs is read as after a `cd`, since it
+  runs in each file's directory, and a word holding `{}` (`{}.bak`),
+  where GNU find puts the file's name, is not known.
+- **sed's scripts.** The starting file allows `sed -n`, and a sed
+  script can write a file or run a command whatever its options: `w
+  FILE`, `W FILE`, `e COMMAND`, and `s///` with the `w FILE` or `e`
+  flag. So every sed command's script is read (`sedWrites`), with or
+  without `-i`: each command after its addresses (a line, `$`, `first~step`, a
+  regular expression in `/…/` or `\c…c` with its `I` and `M`, a
+  range, `!`), skipping a regular expression and a replacement up to
+  their unescaped delimiter, a label (`:`, `b`, `t`, `T`) and `v` up to
+  `;` or a newline, and the text of `a`, `i` and `c` and the file `r`
+  and `R` read up to the end of the line. A `w`, `W` or `e` command, an
+  `s` flag other than `g`, `p`, `i`, `I`, `m`, `M` and a number, and
+  anything it does not read as one of sed's commands make the command
+  unreadable (asked in a Desktop session, denied in a headless run,
+  with a policy file); so does a script read from a file (`-f`,
+  `--file`), and a word sed is given that is not known, which could be
+  `-i` or a script. The cost, accepted, is a false unreadable on a
+  script it misreads, or one that writes only to `/dev/stdout`. A
+  script under `--sandbox`, where GNU sed refuses `w`, `e` and `r`, is
+  not read.
+- **What is denied**: writing (`cp`'s destination, `touch`, `tee`, `dd`,
+  `install`, `sed -i`), removing, moving, linking, or changing the mode
+  or owner of a path the snapshot rule, the policy file's built-in rule
+  or a `path:` rule denies, each named in the denial ("removing a file
+  that matches `.mcp.json`"). Removing, moving, linking and changing the
+  mode or owner (with or without `-R`) also deny a directory that holds
+  such a path ("removing a directory that holds `.aries/guard.yaml`"):
+  a parent of the snapshot directory or of a protected file, the
+  repository's top or one above it, or a leading part of a path rule
+  anchored at the top (`.claude` of `.claude/**`, `internal/release` of
+  `internal/release/keys.go`), up to its first wildcard. A rule with no
+  `/` (`.mcp.json`), which matches under any directory, is held to the
+  path itself alone; a directory that holds such a file is not denied
+  for it, or every `rm -rf build` would be. A rule that starts with a
+  wildcard (`**/secrets/*`), which could match under any directory, is
+  held by the top and the directories above it alone, for the same
+  reason: `rm -rf internal` is not denied for it. A recursive copy, a
+  move or a symbolic link whose tree lands on such a directory is
+  denied too (`cp -r x/.aries .`, `cp -r x/. .`, `cp -rT x .claude`,
+  `ln -s x/.aries .`), and so is one whose destination becomes that
+  tree: `mv evil .aries`, `cp -r evil .aries` or `ln -s evil .aries`
+  with no `.aries` yet, which would make `evil/guard.yaml` the policy.
+  A destination is read by its name, as a directory that holds a
+  protected path, except that one which exists and holds files is not:
+  the tree lands under it (`mv x internal`, `cp -r foo .`), which its
+  name and the source's are read for. With `-T` it is read by its name
+  alone. This is one stat of the destination: emptying a directory
+  that holds a protected path in the same command takes a removal the
+  guard denies. Such a
+  denial's fix starts "name the other files in it instead". `find`'s
+  starting points with `-delete` are read as removed whole, since the
+  guard does not read which files its tests select: `find . -name
+  '*.tmp' -delete` from the top is denied with the built-in rules alone
+  (the starting file's deny 6 denies `-delete` anyway), and `find build
+  -name '*.tmp' -delete` is not.
+- **What is not known**: an argument of one of these programs that is
+  not known (`rm $F`, a glob, `cp $OPTS x y`, whose word could be
+  `-t DIR`), arguments `xargs` adds, `find -exec`'s `{}`, and a
+  relative path after a `cd` make the command unreadable, as a
+  redirection's target already did: with a policy file, asked in a
+  Desktop session and denied in a headless run; with the built-in
+  rules alone, no decision. A denial in the same command wins (`xargs
+  cp -t SNAPSHOT`). This turns `rm *.tmp` and `cd x && touch y` from no
+  decision into an ask where a policy file is in force; those commands
+  were not allowed before either, and a headless run's own rules did
+  not allow them.
+- **Allowed** is as for a redirection: a command whose changed files
+  are all inside the repository, outside `.git`, and that an allow rule
+  matches. A change outside the repository (`cp x /tmp/y`) leaves the
+  command undecided. Of these programs the starting file allows `sed
+  -n` alone, and of what it allowed only a `sed -n` script that may
+  write or run a command (above) changes, to unreadable. Its deny 7
+  names BSD's `-I` beside `-i` and `--in-place` (the maintainer's
+  decision), so `sed -n -I.bak s/a/b/ x.go` is denied there as `sed -n
+  -i.bak` is, the attached suffix read as `option` reads a cluster; its
+  coarse copy gains `Bash(sed -I*)` and `Bash(sed * -I*)`, which
+  `TestGuardSettingsInStep` holds this repository's
+  `.claude/settings.json` to.
+- **Beyond its reach**: other programs that change files (`git
+  checkout`, `git rm`, `git mv`, `rsync`, `tar -x`, `unzip`, `patch`,
+  `curl -o`, `wget -O`, `gofmt -w`, `perl -i`, `go run`, an
+  interpreter), the same programs under other names (Homebrew's
+  `gcp`, `gmv` and `grm`, `busybox rm`), `git rm`, `git checkout --
+  PATH` and `git -C DIR rm` where a policy allows `run: git` (git's
+  commands that change files are left to an issue of their own), a
+  path spelled in another case on a file system that ignores case (`rm
+  .MCP.json` on macOS), BSD options that GNU's do not have, an option the
+  guard does not know to take a value (which can make it read the
+  value as a file, a denial too many, or a file as the value, the same
+  file then read as the next operand), and a link made in an earlier
+  command, which `resolve` follows only once it exists. `git` changes
+  only the repository, whose changes reach the default branch by
+  review; the snapshot is outside it.
+- **The coarse copy** and `aries setup`'s rules are unchanged: Claude
+  Code's `Edit(path)` rules match the file tools alone, and a prefix
+  rule cannot tell which argument of `cp` is its destination.
+- **Tests.** `TestDecideFileArguments` holds each program, its option
+  spellings, the directories that hold a protected path, a destination
+  a tree becomes, sed's scripts, find's leading options and
+  `-execdir`, a rule that starts with a wildcard, wrappers,
+  `sh -c`, `xargs`, `find -exec`, and `cd` before an absolute and a
+  relative path, with the built-in rules and the starting file, and the
+  reads and writes elsewhere that stay as they were;
+  `TestDecideFileArgumentsReason` the verbs a denial names; and
+  `TestHookOutsideRepository` a Desktop session's snapshot and a
+  headless run's policy by `cp`, `rm` and `mv` after a `cd`.
+
+**As built (Cursor, 10 December 2026).** `aries guard --hook=cursor`
+reads Cursor's hook payloads and prints Cursor's permission JSON. The
+same policy decides. Where this departs from §9, which had not read
+Cursor's hooks:
+
+- **Events.** `beforeShellExecution` is Bash (`command`, `cwd`).
+  `preToolUse` maps `Shell` to Bash and `Write`, `Delete`, `Edit`,
+  `StrReplace` and `MultiEdit` to the file tools (`tool_input` as an
+  object or a JSON string; `path`, `file_path` or `target_file`).
+  `beforeReadFile` is a read. The policy denies a read of `~/.ssh` or
+  `/proc/*/environ` (the session key, below) and leaves every other
+  read undecided. Any other
+  event, an MCP tool included, is no decision. The setup writer renders
+  the shell hook and a `preToolUse` hook matched to `Write|Delete`,
+  beside `sessionStart`. `aries setup cursor` does not install that
+  pair, and `.cursor/hooks.json` does not carry it, while
+  `CursorGuardHooksEnabled` is false.
+- **Answers.** Deny, ask and allow are `permission` with that value.
+  The reason goes to the agent whole (`agent_message`); the person gets
+  the one-line note, or the reason's first line (`user_message`). A
+  no-decision is `{"continue":true}` with no `permission`. Whether a
+  current Cursor build treats that object as no decision, or as a
+  schema error that blocks the call, is open. Printing nothing would be
+  a failure under `failClosed`, and `permission: "allow"` would approve
+  a command the policy did not allow. `ask` is enforced on
+  `beforeShellExecution`. Cursor's reference says `preToolUse` accepts
+  `ask` and does not enforce it; the file hook does not ask, because a
+  path is denied or left undecided.
+- **Failing closed.** The hook sets `failClosed`, so a crash, a timeout,
+  a non-zero exit or no output blocks. The command keeps aries's output
+  only when it exits 0 and the output is one JSON object; otherwise the
+  fallback runs. In a repository with `.aries/guard.yaml` or
+  `.aries.yaml` (Cursor's project directory, Claude's alias of it, the
+  repository's top, or its main worktree's) that fallback denies. In
+  one with neither, it prints a line and no permission, so Cursor's own
+  rules still decide. Once the hooks are installed, `--write` refuses
+  when the `aries` it would write cannot run `guard --hook=cursor`. It
+  does not probe while they are not installed.
+- **Not installed on the cloud image.** The image pins v0.10.0
+  (`version=` in `scripts/cloud-agent-install.sh`). That client accepts
+  `prime --hook=cursor` and rejects `guard --hook=cursor`: `--hook` is a
+  boolean there, the value `cursor` is a parse error, and the command
+  exits 2. The hook command's fallback then denies every call in a
+  repository with `.aries.yaml`. `sessionStart` stays in
+  `.cursor/hooks.json`. The guard hooks are turned on together with the
+  pin bump, to a release that accepts the flag: set
+  `CursorGuardHooksEnabled` and update `.cursor/hooks.json` to what
+  setup writes. `TestCursorFilesMatchSetup` holds the file to that
+  output.
+- **The snapshot.** `prime --hook=cursor` takes the Desktop snapshot, as
+  Claude Code's hook does. A cloud agent does not run `sessionStart`, so
+  `guard --hook=cursor` takes the snapshot itself when the session has
+  none, once, from `origin` of the default branch, never from the
+  worktree. Later calls in that session read the file. A headless run
+  still uses `ARIES_GUARD_POLICY` and does not take one.
+- **Not built.** Cursor's coarse deny list (`permissions.deny` in a
+  per-run `cli-config.json`, harnesses.md §2) and Codex's and Gemini's
+  guards. `preToolUse`'s `ask` is not a prompt. A response Cursor's
+  schema rejects is a denial of that call, which is the safe side.
+- **Tests.** `TestHookCursor` and `TestHookCursorFails` hold the
+  payloads and the fail-closed answers. `TestHookCursorSessionKey`
+  holds the session-key denies on this path while
+  `CursorGuardHooksEnabled` stays false. `TestCursorGuardHookFailsClosed`
+  runs the hook command the writer renders.
+  `TestSetupCursorOmitsGuardHooks` holds setup to
+  `CursorGuardHooksEnabled` and the writer to the guard hooks.
+  `TestCursorGuardSnapshot` holds the snapshot to origin's file.
+
+**As built (Gemini CLI, 10 December 2026; ar-ye5ybwis).** `aries guard
+--hook=gemini` reads Gemini CLI's `BeforeTool` payloads (hooks
+reference, updated 9 December 2026; Gemini CLI 0.73.0) and answers in
+Gemini's shape. The same policy decides. Where this departs from §9:
+
+- **Tools.** `run_shell_command` is Bash (`command`), judged from its
+  `dir_path`, the directory Gemini runs it in. `write_file` is Write
+  and `replace` is Edit (`file_path`). A relative `dir_path` or
+  `file_path` is joined to the project's directory
+  (`GEMINI_PROJECT_DIR`, as Gemini's `path.resolve(targetDir, …)`), or
+  to `cwd` when the hook has none; without `dir_path` the command is
+  judged from `cwd`, so `rm ../.mcp.json` with `dir_path: internal`
+  is the top's `.mcp.json`. Any other tool, the MCP tools `mcp_aries_*` included, and
+  any event but `BeforeTool`, is no decision. The writer's matcher,
+  `run_shell_command|write_file|replace`, keeps the others from
+  running the hook at all.
+- **Deny only.** A denial is `{"decision":"deny","reason":…}` with the
+  rule and the fix. An allow prints nothing, so Gemini's approval mode
+  decides the call. Gemini has no ask a hook can return, so a Desktop
+  session's ask for a command the guard cannot read (rule
+  `unreadable`) is a denial, with the same fix and the refusal's last
+  line: under `--approval-mode=yolo` it would run unasked. Any other ask
+  prints nothing. A line for the
+  person, when the policy was not applied, is `systemMessage`. Without
+  a snapshot, or with input that cannot be read, the answers are
+  Claude Code's: a repository that uses the guard denies a shell
+  command with `aries setup gemini --write` in the fix, and a headless
+  run (`ARIES_GUARD_POLICY`) denies every call.
+- **A guardrail.** Gemini runs the call on any exit but 0 and 2, and on
+  a timeout. The hook command keeps aries's output only when it exits 0
+  with nothing or one JSON object; otherwise the fallback denies in a
+  repository with `.aries/guard.yaml` or `.aries.yaml`
+  (`GEMINI_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, the repository's top or
+  its main worktree's) and prints a `systemMessage` elsewhere. It always
+  exits 0, so exit 2 is never a denial without a fix. A timeout (5000
+  ms) runs the call. Gemini CLI 0.73.0 spawns the command as `bash -c`
+  on Linux and macOS, never `$SHELL` (`hookRunner.ts`,
+  `getShellConfiguration`), so the POSIX wrapper parses there, and
+  `TestGeminiGuardHookFailsClosed` runs it under bash. On Windows it
+  spawns PowerShell: the wrapper fails to parse and exits 1, a warning,
+  and the call runs. The guard does not decide on Windows. The literal
+  `$GEMINI_PROJECT_DIR` and `$CLAUDE_PROJECT_DIR` that Gemini
+  substitutes in the command text do not match the wrapper's
+  `${…:-.}` forms, which read the environment.
+- **The snapshot.** `prime --hook=gemini` takes it at SessionStart.
+  Whether SessionStart fires under `gemini -p` is not documented, so
+  `guard --hook=gemini` takes it, once, from `origin`, when the session
+  has none, as Cursor's does.
+- **Not installed.** `aries setup gemini` writes SessionStart only while
+  `GeminiGuardHooksEnabled` is false, for Cursor's reason: v0.10.0
+  rejects `--hook=gemini` with exit 2, which the fallback turns into a
+  denial of every call in a repository with `.aries.yaml`. It is set
+  with the pin bump; `--write` then probes `guard --hook=gemini`.
+- **Tests.** `TestHookGemini`, `TestHookGeminiFails`,
+  `TestHookGeminiDirPath` and `TestHookGeminiDeniesUnreadable` hold the
+  payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
+  command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
+  setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and
+  `TestGeminiGuardSnapshot` hold the command and the snapshot.
+
+**As built (the session key, 10 December 2026; ar-tvzb6ek4).**
+`ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold the key a cloud
+session signs in with. A command that printed either, or that read
+`~/.ssh`, would leak it. This adds to §3's built-in denies, which hold
+with or without a policy file, whatever the file says. Each denial is
+rule `builtin`, with one fix ("the session's key stays in the
+environment: …"). Claude Code's hook applies them now. The Cursor
+adapter decides through the same policy, so the same commands are
+refused there when its hooks run. The coarse copy does not name them:
+a prefix rule cannot tell `printenv PATH` from `printenv
+ARIES_PRIVATE_KEY`, `set -e` from `set`, or a commit message that
+mentions the name from a print of the value, and a hook's allow cannot
+loosen a deny rule.
+
+- **Expanding either name.** A word, an assignment or a redirection
+  that expands `ARIES_PRIVATE_KEY` or `AWX_ARIES_KEY_B64` is denied,
+  whatever the program: `echo $NAME`, `echo "$NAME"`, `echo ${NAME}`,
+  `echo -n`, `printf`, `git commit -m "$NAME"`, `FOO=$NAME …`,
+  `test -n "$NAME"`, a here-string `<<< "$NAME"`, and an unquoted
+  here-document. The value would be an argument or the document's
+  text. A single-quoted `$NAME`, and a commit message or a `grep`
+  pattern that only mentions the name, expands nothing and stays under
+  the ordinary rules.
+- **Dumping the environment.** `printenv` and `printenv -0` with no
+  name, and `printenv NAME` for either variable. `printenv PATH` and
+  `printenv --help` stay under the ordinary rules. A name not known
+  before the command runs (`printenv $NAME`) is denied: it cannot be
+  ruled out. `env` and `env -0` with no command print the environment;
+  `env -i` prints only the assignments on the command, and `env go
+  test` runs that command. `set` with no arguments prints every
+  variable. `set -e`, `set -euo pipefail`, `set -o pipefail`, `set -x`
+  and `set --` set options or positionals. `set $OPTS` is denied,
+  because the argument could expand to none. `declare`, `typeset`,
+  `export` and `readonly` with no arguments print variables, and so
+  does `-p` with no name, with either key variable, or with a name not
+  known (`declare -p "$NAME"`). `declare -p PATH`, `export PATH` and
+  `declare -f` (functions) stay under the ordinary rules. `local` with
+  no arguments does not print; `local -p` does.
+- **Reading `~/.ssh` and `/proc/*/environ`.** A program that prints or
+  copies a file it is given (`cat`, `head`, `tail`, `less`, `more`,
+  `od`, `xxd`, `hexdump`, `strings`, `base64`, the `*sum` tools, `wc`,
+  `file`, `stat`, `cp`, `mv`, `ln`, `ls`, `sed`'s input files, `awk`'s
+  input files, `grep`'s files, `find`'s starting points, `dd`'s `if=`,
+  and the same family) is denied when an argument is under `~/.ssh`
+  (`~/.ssh`, `~user/.ssh`, a path with a `/.ssh` segment, or `.ssh`
+  itself) or is a process environment (`/proc/self/environ`,
+  `/proc/N/environ`, `/proc/*/environ`, `/proc/$$/environ`). `grep`'s
+  pattern is not a file, so `grep -n .ssh docs/security-model.md`
+  stays allowed. After `cd ~/.ssh` or `pushd ~/.ssh`, `ls` and `find`
+  with no path read that directory, and a later relative path does too
+  (`cd ~/.ssh && cat id_ed25519`). `cd /tmp` leaves it. A redirection
+  `< ~/.ssh/…` is the same read on any command. Read, Edit and Write
+  of those paths are denied when the hook sends the call. Claude
+  Code's PreToolUse matcher is Bash, Edit, Write and NotebookEdit, so
+  a Read is decided when a matcher names it; the Cursor adapter's
+  beforeReadFile sends Read through this decision.
+- **Beyond its reach.** A print the shell does not expand
+  (`python -c 'import os; print(os.environ["ARIES_PRIVATE_KEY"])'`), a
+  path held in a variable whose text shows neither `.ssh` nor
+  `environ` (`cat "$f"`), `eval` and a function body (§5), and a
+  program outside the reader list (`python`, `perl`, `tar`, `rsync`).
+- **Tests.** `TestDecideDeniesSessionKey` holds each print for each
+  variable, the dumps, the paths, wrappers, compound commands and an
+  unquoted here-document, with the built-in rules and the starting
+  file, in both modes. `TestDecideDeniesSessionKeyFiles` holds Read,
+  Edit and Write. `TestDecideAllowsOrdinaryBesideSessionKey` holds a
+  commit message that mentions the name, `printenv PATH`, `set -euo
+  pipefail`, `grep -n .ssh`, `ssh-keygen -lf` of a key outside
+  `~/.ssh`, a `git push` over SSH, `env -i PATH=… cmd`, `env FOO=1
+  cmd`, `export FOO=bar`, and the commands the cloud wrapper runs.
+  `TestHookCursorSessionKey` holds the same denies on Cursor's
+  payloads.
+
+**As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
+--hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
+writer renders it in a project's `.codex/hooks.json` beside SessionStart
+([Codex CLI](../codex-cli-setup.md#guard)). `aries setup codex` writes
+SessionStart only while `CodexGuardHooksEnabled` is false. The hooks page
+could not be reached from the session that built it; what is below was
+read in Codex's source at `rust-v0.175.0` (`codex-rs/hooks`,
+`codex-rs/protocol/src/hooks.rs`, `codex-rs/apply-patch`). No Codex
+session has run the hook. Where this departs from §9:
+
+- **Calls.** The matcher is `Bash|apply_patch`. `Bash` is a shell
+  command or unified exec, decided as Claude Code's. `apply_patch`, and
+  `Edit` or `Write` should Codex name it so, carries the patch in
+  `tool_input.command`: each path after `*** Add File:`, `*** Update
+  File:`, `*** Delete File:` and `*** Move to:`, on a line trimmed of
+  Unicode white space as Codex's parser trims it, is made absolute
+  against `cwd` and decided as a `Write`; the first denial is the
+  answer. A `Bash` command naming `apply_patch` or `applypatch` has its
+  patch checked the same way. A patch with no such line decides
+  nothing. Any other tool is no decision. The input's `cwd` is the
+  tool's working directory for a local command; a missing or relative
+  `cwd` is the process's absolute directory, joined with a relative one
+  (Claude Code, Gemini CLI and Cursor take the same fallback). A remote
+  target keeps the host's `cwd`, a known gap.
+- **Answers.** Deny only, as §9 planned. A denial is
+  `hookSpecificOutput` alone. An allow and no decision print nothing.
+  An ask for a command the guard cannot read is a denial, as in a
+  headless run, since Codex ignores ask and its full-auto would run the
+  command unchecked.
+- **Failing closed.** §9 read that Codex has no way to fail closed.
+  0.175.0 has one: a hook's `onFailure: "block"` refuses the call when
+  the hook fails (it cannot start, exits other than 0 or 2, prints JSON
+  it cannot parse, or times out). Setup writes it, with the plain
+  command: Codex runs a hook with the user's `$SHELL -lc` (`cmd /C` on
+  Windows), so Claude Code's POSIX fallback would not parse under fish
+  or cmd. An aries older than `--hook=codex` exits 2 with its usage on
+  stderr, which Codex reads as a denial. A Codex older than `onFailure`
+  ignores it and runs the call. `aries guard --hook=codex` takes the
+  process's directory, the session's, as the project directory for
+  input it cannot read. `--write` probes `guard --hook=codex`.
+- **Not installed on the cloud image.** As Cursor's guard hooks are
+  (above), `aries setup codex` writes SessionStart alone while
+  `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
+  `--hook=codex`, which `onFailure: "block"` turns into a denial of
+  every call. The hook is turned on with the pin bump. Remove takes a
+  guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
+  to the constant, and the writer's tests render the hook with it on.- **Project only.** `--global` writes SessionStart alone, as Claude
+  Code's guard is a project's; `--global --remove` takes a guard there
+  out too.
+- **The snapshot.** `prime --hook=codex` takes it under the hook's
+  `session_id`, the root session, which PreToolUse gives as well. A
+  guard call with no snapshot takes it from `origin`, as Cursor's does,
+  for a session whose SessionStart is not trusted or not matched.
+- **Tests.** `TestHookCodex`, `TestHookCodexFails` and
+  `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
+  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexOmitsGuardHook`
+  and `TestCodexGuardHookFailsClosed`, which runs the rendered command
+  under `sh` against Codex's reading of a hook's result
+  (`internal/agentsetup`).

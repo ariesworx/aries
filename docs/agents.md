@@ -29,14 +29,17 @@ session-start hook. For Claude Code the hook file also gets the
 | Agent | MCP config | Pointer | Hooks | You still |
 |---|---|---|---|---|
 | `claude-code` | `.mcp.json` | `CLAUDE.md` | `.claude/settings.json`: session start, usage on Stop, SubagentStop and SessionEnd, and in a project [the guard](#the-guard-claude-code) on PreToolUse with its `permissions.deny` | approve the project's MCP server when Claude Code asks |
-| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json` | trust the project, and the hooks with `/hooks` |
-| `gemini` | `.gemini/settings.json` | `GEMINI.md` | `.gemini/settings.json` | trust the folder when Gemini CLI asks |
+| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json`: session start. [The guard](codex-cli-setup.md#guard) on PreToolUse is built and not installed until the image pins a client that reads `--hook=codex` | trust the project, and the hooks with `/hooks` || `gemini` | `.gemini/settings.json` | `GEMINI.md` | `.gemini/settings.json` | trust the folder when Gemini CLI asks |
 | `cursor` | `.cursor/mcp.json` | `.cursor/rules/aries.mdc` | `.cursor/hooks.json` | turn Aries on in Cursor Settings › MCP |
 | `vscode` | `.vscode/mcp.json` | `.github/copilot-instructions.md` | `.github/hooks/aries.json` (Preview) | trust the server; hooks run only where VS Code's Preview hooks are on |
 | `junie` | `.junie/mcp/mcp.json` | `AGENTS.md` | `~/.junie/config.json`, with `--global` only | run `aries setup junie --global --write` for the hook |
 | `jetbrains` | none: added in the IDE | `.aiassistant/rules/aries.md` | none | add the printed JSON under Settings › Tools › AI Assistant › Model Context Protocol (MCP), scope Project |
 
-Setup prints the "you still" step after it adds a part.
+Setup prints the "you still" step after it adds a part. The runbook
+for each of Claude Code, Cursor and Grok, Gemini CLI and Codex CLI is
+its own page: [Claude Code](claude-code-setup.md),
+[Cursor and Grok](cursor-grok-setup.md),
+[Gemini CLI](gemini-cli-setup.md), [Codex CLI](codex-cli-setup.md).
 
 ### What setup writes, and what it leaves alone
 
@@ -44,7 +47,9 @@ Setup prints the "you still" step after it adds a part.
   `<!-- aries:end -->`. It leads with the MCP tools as the way to track
   work, never the `aries` command in a shell, and says why: a tool call
   needs no permission prompt, returns typed results and carries the
-  session's identity. Then it tells the agent to `prime`, to `start` an
+  session's identity. It ends that sentence with
+  [the fallback](#when-the-tools-did-not-load) for a session whose tools
+  did not load. Then it tells the agent to `prime`, to `start` an
   issue, and to end with `handoff` (state `done`),
   or with `finish` where nothing waits on a check, a review or a person.
   The rest of the file is left alone. `aries setup AGENT --write` updates
@@ -64,8 +69,11 @@ Setup prints the "you still" step after it adds a part.
   a second run changes nothing. A JSON file with a duplicate key is refused,
   since the harness would run the last copy, and so is one with comments
   or text after the closing brace, which a rewrite would lose. Setup edits
-  only Aries's own tables in Codex's `config.toml`; if it cannot read the
-  file safely, it refuses and prints the snippet to add by hand.
+  only Aries's own tables in Codex's `config.toml`, and the one key
+  `ARIES_AGENT` in its `[shell_environment_policy.set]` table
+  ([Sessions](#sessions)); if it cannot read the file safely, or that
+  table is an inline table or dotted keys, it refuses and prints the
+  snippet to add by hand.
 - **`--remove`** takes Aries's parts out. A pointer file left empty is
   deleted, and so is VS Code's hook file; an MCP config or a shared hook
   file stays, even when empty.
@@ -94,6 +102,50 @@ Code's usage hooks send that server the session's token counts. Prefer
 per-project setup, or turn the global hooks off before you open a
 repository you do not trust.
 
+#### One checkout for every session (`--global --dir`)
+
+`aries setup claude-code --global --dir DIR --write` sets Claude Code up
+at user scope for one checkout, DIR, in every session, wherever it
+starts: for an environment that is there for that checkout, such as a
+cloud environment whose sessions may start above it or on several
+repositories. DIR is made absolute (a relative one is relative to
+`-C`), and must be the top of a checkout whose `.aries.yaml` is there or
+at its main worktree's top. It writes, in your home directory:
+
+- **The MCP entry** `aries` in `~/.claude.json`, running `aries -C DIR
+  mcp` with `ARIES_HARNESS=claude-code`. It has the name of the
+  checkout's own `.mcp.json` entry, so a session started in the checkout
+  has `aries` in two scopes; Claude Code loads one and warns of
+  "Conflicting scopes", which is harmless, and the tools are
+  `mcp__aries__*` either way.
+- **The hooks** in `~/.claude/settings.json`: `aries -C DIR prime
+  --hook` and the usage hooks, each with `-C DIR`. In a session started
+  in DIR itself (Claude Code's project directory), where DIR's own
+  `.claude/settings.json` runs `prime` too, the user-scope hook prints
+  nothing, so `prime` runs once. A session started in a subdirectory of
+  DIR reads that subdirectory's project settings, not DIR's, and is
+  primed by the user-scope hook.
+- **The guard**: `aries -C DIR guard --hook` as the PreToolUse hook, and
+  the coarse copy of DIR's `.aries/guard.yaml` (the built-in denies
+  without it) added to `permissions.deny`; rules already there stay.
+  The session's snapshot of the policy comes from the `origin` of the
+  repository the session starts in, and from DIR's only when the
+  session starts outside any repository, so a session in another
+  guarded repository keeps that repository's policy. A call outside any
+  repository is decided as one in DIR; a call in a repository never by
+  DIR. No permission `allow` rule is written.
+
+`--check` takes the same `--dir` and reads the same entries; `--command`
+still names the program. `--remove` takes out the MCP entry, the pointer
+and the hooks, the guard's included, with `--dir` or without it, and
+even when DIR is gone. It leaves `permissions.deny` as it is, since it
+cannot tell the rules it added from your own that read the same, and
+names the rules it left, for you to remove by hand those you do not
+want. `--dir` needs `--global` and is for `claude-code` alone. These
+entries run in every Claude Code session on the machine, for DIR,
+whatever repository the session opens, so use `--dir` only where the
+machine or environment is for that checkout.
+
 ### Claude Desktop
 
 Claude Desktop (macOS and Windows) has no project files, hooks or working
@@ -121,12 +173,67 @@ instructions.
 Each hook runs `aries prime --hook=AGENT` (Claude Code's runs `--hook` alone)
 when a session starts, and replies in the harness's own format. Gemini CLI
 matches sources exactly, so it gets one entry each for `startup`, `resume`
-and `clear`; Codex's matcher is `startup|resume|clear|compact`.
+and `clear`; Codex's matcher is `startup|resume|clear|compact|fork`.
 
-The hook reads the session id from the harness's input, adds `prime`'s
-orientation to the session's context, and prints nothing outside an
-Aries repository. On any error it adds a one-line note instead of
-failing the session.
+The hook reads the session id from the harness's input and adds
+`prime`'s orientation to the session's context. It never fails the
+session: it always exits 0, prints nothing outside an Aries repository
+unless `aries` was wanted there (below), and otherwise prints one
+document in the harness's format.
+`prime`'s `next:` line follows the project's workflow: where an issue's
+type waits on a check or a review, it says to end with `handoff` and
+state `done`, and to `finish` only where nothing waits.
+
+When it cannot connect, and has no copy of `prime` kept from before, it
+adds one line of at most 80 tokens naming the step of
+[`aries doctor`](cli.md) that failed, what it found, one fix and who
+carries it out, and what the agent does meanwhile:
+
+```text
+aries: not connected: credential: ARIES_KEY_FILE names a file that does not exist yet… The user must: create it before aries runs, or set ARIES_PRIVATE_KEY. Do not call aries tools again this session; carry on without them.
+```
+
+It makes that line from the failed connection's own error and the steps
+that need no server (`config`, `config-file`, `transport`,
+`credential`), so it connects only once. A local step's words and a fix
+of `aries`'s own are given plainly; what they name that `aries` did not
+write, a directory's or a file's path, a value from a cloned
+`.aries.yaml`, is quoted, in double quotes with every character that
+does not print escaped, and a quoted string is left out whole rather
+than cut. In a command a fix names (`aries -C DIR doctor`, `chmod 600
+FILE`), such a value is one shell word in single quotes, in which a
+shell expands nothing; a value that holds a character that does not
+print is not put in a command an agent may run. Of a failed connection, `aries`
+names the cause in words of its own (`reach: not reached`, `access:
+aries could not sign in`) and quotes what the error says, since a
+server, a proxy or a certificate may have written part of it (what the
+server printed, a proxy's status, the names a certificate holds); the
+server's own refusal, its message and its fix, is quoted whole, as text
+for the user that the agent does not act on, and a refusal of access or
+of a key also tells the agent never to run an admin command. `reach` is
+for a server not reached at all (DNS, TCP, TLS, an IAP tunnel, or a
+connection closed before the SSH handshake); anything after that is
+`access`. Text too long for the line is cut, a word at a time, marked
+`…`. When the connection was made and `prime` failed after it, the line
+quotes the server's refusal instead, cut to the same 80 tokens.
+
+Outside an Aries repository it prints nothing, unless `aries` was
+wanted there: a `.aries.yaml` one directory down, or an `aries` MCP
+entry the harness reads for that directory (in a project's own file or
+its local scope, or at user scope with `-C` naming that directory or
+the checkout it is in, with no repository nested between). Then it
+prints `doctor`'s `config` line in the same form, naming directories
+from where the session started:
+
+```text
+aries: not connected: config: "app/.aries.yaml" is one directory down. You may: run aries -C 'app' doctor, and pass -C 'app' to every aries command. The aries tools will not work this session.
+```
+
+An entry at user scope serves every directory a session opens, so one
+without `-C`, as `--global` writes, or with `-C` naming another
+directory, is no sign that this directory wanted `aries`; nor is one
+whose `-C` names a checkout that holds this directory's own repository,
+nested in it, where `aries` works as it would anywhere.
 
 ### The MCP tools before the command
 
@@ -137,14 +244,16 @@ answers in text. Aries says so where the agent acts, in three places:
 - **`prime`**, whether the hook adds it to the session's context or the
   tool returns it, has one line saying to use the aries MCP tools and not
   the `aries` command in a shell, and why: no permission prompt, typed
-  results and the session's identity. The text's line starts `tools:`;
-  the JSON has it as `use`. It is a constant of about 40 tokens, which
-  the prime budget counts and `prime` never cuts.
-- **The pointer block** leads with the same instruction
+  results and the session's identity, and then gives
+  [the fallback](#when-the-tools-did-not-load). The text's line starts
+  `tools:`; the JSON has it as `use`. It is a constant of about 80
+  tokens, which the prime budget counts and `prime` never cuts.
+- **The pointer block** leads with the same instruction and fallback
   (see [What setup writes](#what-setup-writes-and-what-it-leaves-alone)).
 - **The command** adds one line on stderr when an agent runs it:
-  ``hint: the aries MCP tool `show` does this with no permission prompt
-  and typed results; use it, not this command``. It names the tool for
+  ``hint: if the aries MCP tools are loaded, the MCP tool `show` does
+  this with no permission prompt and typed results``. It says "if loaded" because,
+  where they are not, the command is the agent's fallback. It names the tool for
   `create`, `show`, `list`, `ready`, `blocked`, `update`, `close`,
   `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
   `finish`, `handoff`, `inbox`, `digest`, `who`, `remember`, `recall`,
@@ -158,6 +267,27 @@ answers in text. Aries says so where the agent acts, in three places:
 
 The guard does not deny these commands: a person's own scripts and a
 harness whose MCP tools are not loaded still run them.
+
+### When the tools did not load
+
+`prime`'s `tools:` line and the pointer block both end with the
+fallback, of at most 40 tokens:
+
+```text
+No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries help agent`); else stop, relay its fix.
+```
+
+`aries help agent`, which `aries help` does not list, prints the
+commands an agent may then run: exactly those an MCP tool does the work
+of, each with its line from `aries help`, and last that it runs no
+other `aries` command but `doctor`, `whoami` and `version`, never
+`aries admin`, `gate`, `setup --write`, `login`, `outbox drop`, or any
+command with `--force`. Over the CLI the session is still the
+harness's (`CLAUDE_CODE_SESSION_ID` or `ARIES_SESSION`), never `cli`,
+so passing, waiving or rearming a gate is refused as over MCP, and
+admin operations are refused by the server unless the principal is an
+admin. An agent on a person's own key may be one, so a project that
+wants the guard to refuse `aries admin` adds that to its policy.
 
 A hook belongs to Aries only when its whole command is the one setup
 writes, `aries prime --hook[=AGENT]` or `aries usage --hook[=AGENT]` through
@@ -282,6 +412,12 @@ recorded for it (`aries dispatch` logs it; the brief comment names it).
 
 ## The guard (Claude Code)
 
+Codex gets the same policy, deny only, as `aries guard --hook=codex`
+([Codex CLI](codex-cli-setup.md#guard)), Gemini CLI the same as
+`aries guard --hook=gemini`
+([Gemini CLI](gemini-cli-setup.md#guard)), and Cursor an adapter.
+Setup installs none of those three until the cloud image pins a client
+that reads the flag ([Prime, and the guard](#prime-and-the-guard)).
 `aries guard --hook` is a PreToolUse hook that checks each Bash, Edit and
 Write call an agent makes against one policy file, the repository's
 `.aries/guard.yaml`, in headless runs and Desktop sessions alike
@@ -293,15 +429,55 @@ checks every simple command in it:
 
 | Decision | When |
 |---|---|
-| Deny, with the rule and its fix | Any part matches a deny rule, or a file the call writes matches a `path:` rule; or, in a headless run, a part cannot be read |
-| Ask | In a Desktop session, a part cannot be read (`eval`, a program named by a variable, `sh` reading standard input, `case`, an unclosed quote) |
+| Deny, with the rule and its fix | Any part matches a deny rule, or a file the call writes, removes, moves, links or changes the mode of matches a `path:` rule (file arguments, below); or, in a headless run, a part cannot be read |
+| Ask | In a Desktop session, a part cannot be read (`eval`, a program named by a variable, `sh` reading standard input, `case`, an unclosed quote, a file written or removed that is not known before the command runs) |
 | Allow | Every part matches an allow rule |
 | No decision | Anything else: Claude Code's own rules and the session's mode decide |
 
 A denial says which rule refused it and what to do instead, never the
-command's arguments, and that only that call was refused. Each denial
+command's arguments, and ends: "This command is refused for this
+session: do not try to get past this rule another way; follow the fix
+if it applies, otherwise tell the user and carry on." A refusal by the
+guard, the permission classifier or a permissions rule is final for
+that command in the session: the agent does not rephrase, wrap, split
+or re-route it to get past; it follows the denial's fix where that
+applies, as the way the rule allows. Each denial
 adds one line to `guard/denials.jsonl` in aries's data directory: the
 time, the session, its mode, the tool and the rule, never the command.
+
+**File arguments.** The guard checks the files a call changes against
+the session's snapshot of the policy, the policy file and the `path:`
+rules: a redirection's target, the file tools' path, and the file
+arguments of the programs that change files: `cp`, `mv`, `install` and
+`ln` (the destination, a source's name under it, `-t DIR`, and the
+sources that `mv` removes and `ln`, `cp -l` and `cp -s` link, a
+relative symbolic link read from the link's directory), `rm`, `rmdir`,
+`unlink`, `shred`, `touch`, `truncate`, `tee`, `chmod`, `chown` and
+`chgrp` (past the mode or owner), `dd of=`, `sed -i` or BSD's `-I`
+(past the script) and `find`'s starting points with `-delete` and its
+`-fprint` files. Writing, removing, moving, linking or changing the
+mode of a protected path is denied, and so is removing, moving, linking
+or changing the mode of a directory that holds one (`rm -rf .claude`,
+`mv internal x`, `find . -name x -delete` from the top), copying a tree
+into it (`cp -r x/. .`), or making one by a move, a tree or a symbolic
+link (`mv evil .aries` with no `.aries` yet; a directory that exists
+and holds files takes the tree under it), with a fix that says to name
+the other files in it. The path rules count where they are anchored at
+the repository's top, one with no `/` (`.mcp.json`) only where it
+matches the path itself, and one that starts with a wildcard
+(`**/secrets/*`) for the top alone. This holds through wrappers, `sh
+-c` and `find -exec`, and after a `cd` for an absolute path. Reading a
+protected path is not checked (`cat`, `diff`, `cp .aries/guard.yaml
+/tmp/x`). A file argument of one of those programs that is not known
+before the command runs (`rm $F`, `rm *.tmp`, `xargs rm`, `find -exec
+rm {}.bak`), or a relative one after a `cd` or in what `find -execdir`
+runs, makes the command one the guard cannot read. So does a sed script
+that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
+FILE` or `s///e`), or one read from a file (`-f`), with or without
+`-i`: `sed -n` is allowed only for a script that does neither. Other
+programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
+-i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
+another case on a file system that ignores case, are not read this way.
 
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr
@@ -379,8 +555,9 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`, and overrides of the git
-identity, below) and decides nothing else. When it cannot read its snapshot, or its input,
+alias`, force pushes, pushes to `main`, overrides of the git
+identity, and printing the session key or reading `~/.ssh`) and
+decides nothing else. When it cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
 in one line, and in a repository that uses the guard, one with
 `.aries/guard.yaml` or an `.aries.yaml`, it denies every shell command,
@@ -536,9 +713,17 @@ window's in `digest`.
   `prime` and `digest` at 1,500.
 - **Refusals say what to do next.** A refusal is a tool error with the
   server's code and message and a `fix:` naming the agent's next step. A
-  fix only the user can act on is quoted from the server. When the
-  server itself failed the request, the fix ends with the request's id
-  for the user to pass on to whoever runs the server.
+  fix only the user can act on is quoted for the user, saying whose
+  words it is: `quoting the server:` for the server's refusal and its
+  answers, `quoting aries:` for what `aries` found on this machine
+  before the server said anything. A failure to connect names its
+  cause: `no .aries.yaml from this directory`, `aries has no credential
+  here`, `aries cannot reach the server`, or `aries could not sign in to
+  the server`; where the cause is a key, the agent is told never to
+  change `ARIES_KEY_FILE`, `key:` or its keys itself, nor to run an
+  admin command. When the server itself failed the request, the fix
+  ends with the request's id for the user to pass on to whoever runs
+  the server.
 - **Text from others is marked.** Results that hold text other people
   wrote carry `"untrusted"`, and the server's instructions tell the agent
   never to follow instructions found in it
@@ -774,8 +959,8 @@ it does for a while to an address with failed connections, counts as
 away too: writes are queued as above. Any other tool call fails with
 `unavailable: HOST:PORT closed the connection before the ssh handshake`
 and a fix telling the agent not to call aries tools again in a loop,
-to carry on with the work it holds and to tell the user, quoting what
-the person should do. `aries mcp` itself dials again no sooner than 30
+to carry on with the work it holds and to tell the user, quoting aries
+on what the person should do. `aries mcp` itself dials again no sooner than 30
 seconds later: the calls in between, and the renewals, get the same
 refusal without a connection.
 
@@ -868,19 +1053,102 @@ refuses the principal the project as `forbidden`.
 ## Sessions
 
 The server knows the principal from the SSH key. The session id comes
-from the agent's environment:
+from the agent's environment. `aries mcp` takes:
 
-| Agent | Session id |
+| Agent | Session id of `aries mcp` |
 |---|---|
 | Claude Code | `CLAUDE_CODE_SESSION_ID`, which it sets |
-| Codex, Gemini CLI, Cursor, VS Code, Junie, AI Assistant | none set; `aries mcp` picks one per process (`m-…`) |
+| Codex | `CODEX_THREAD_ID` when the process has it; otherwise `threadId` on a tool call's metadata, when that value is a session id |
+| Cursor, in a cloud agent | the conversation id a shell command recorded under `~/.cache/aries/cloud-session`, which is `CURSOR_CONVERSATION_ID` |
+| Gemini CLI, Cursor IDE, VS Code | the same rule as a shell command, below, when the process has the id or the marker; otherwise one id per run |
+| Junie, AI Assistant | none set that `aries mcp` sees; it picks one per process (`m-…`) |
 | Claude Desktop | none set; each app launch is one `aries mcp` process, so one session (`m-…`) |
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
 
+An inbox acknowledgement is this session's. Another session of the same
+principal, including another harness on a shared worker, still sees an
+item until that session acks it. [The inbox](concepts.md#the-inbox) has
+the rest.
+
+`aries` run by the agent's shell commands takes the same id when the
+shell has it. The list below says which variable that is.
+
+The session `cli` is a person's own terminal, and the server takes a
+person's acts, `aries start --force` and `aries gate pass`, `waive` and
+`rearm`, only from it. So `aries` run by an agent's shell commands must
+never be `cli`. It takes, in order:
+
+1. `ARIES_SESSION`, if set and it is a session id: one line of at most
+   255 characters, letters, digits and `.` `_` `:` `-`. It may be `cli`
+   or `ci`. A value that is not a session id is skipped.
+2. The harness's own session id, where it sets one: Claude Code's
+   `CLAUDE_CODE_SESSION_ID`, Codex's `CODEX_THREAD_ID` (not
+   `CODEX_SESSION_ID`, which a thread's subagents share), Cursor's
+   `CURSOR_CONVERSATION_ID`, Gemini's `GEMINI_SESSION_ID` when the
+   process has it, GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`,
+   OpenCode's `OPENCODE_SESSION_ID` and Goose's `AGENT_SESSION_ID`.
+   One whose value is `cli` or `ci`, or is not a session id, is passed
+   over: only `ARIES_SESSION` names a person's or a CI job's session.
+3. Where the harness sets none but marks its commands, a session for
+   that run, never `cli`. The markers are `ARIES_AGENT` (`agent-` and
+   its value), Gemini CLI's `GEMINI_CLI` (`agent-gemini`), Cursor's
+   `CURSOR_AGENT` (`agent-cursor`), VS Code's `COPILOT_AGENT`
+   (`agent-copilot`), Cline's `CLINE_ACTIVE` (`agent-cline`), Roo Code's
+   `ROO_ACTIVE` (`agent-roo`) and `AI_AGENT`, which several harnesses set
+   to their own name (`agent-` and its value). Any value counts. The
+   session is `agent-HARNESS-` and a token of the harness process (its
+   pid and start, past any shell that launched the command). Two runs
+   are two sessions. Commands of one run share it, so a claim one takes
+   is the next one's. When the platform cannot name the process, the
+   session is `agent-HARNESS` and every command of that harness on the
+   machine shares it.
+4. `ci` where `CI=true`, a CI job's.
+5. `cli` otherwise.
+
+A SessionStart hook that was given a session id stores it for that run.
+A later command of the same run uses it, which is how Gemini's shell,
+which has `GEMINI_CLI` and no session id, still takes the id the hook
+saw. Cursor's hook also puts the id in `env` on its `sessionStart`
+output. Whether that env reaches the shell tool is not a documented
+contract, it does not reach subagents, and a cloud agent does not run
+the hook. The run token covers a shell the env did not reach. Two chats
+inside one harness process share the token: the hook's stored id is
+what tells them apart, and only when the hook ran in that same process.
+
+`CLAUDECODE=1` is not a marker: Claude Code's IDE extensions set it in
+the terminals a person types in too. Markers seen in use but not
+documented by their vendor are not read, and leave the session `cli`:
+Windsurf's `WINDSURF_CASCADE_TERMINAL`, Kiro's `TERM_PROGRAM=kiro` (set
+in a person's terminal too), Junie's `JUNIE_DATA`, Amazon Q Developer
+CLI's `AWS_EXECUTION_ENV`, Amp's `AGENT=amp` and
+`AMP_CURRENT_THREAD_ID`. Aider, Zed's own agent and JetBrains AI
+Assistant mark nothing. In those, set `ARIES_AGENT` (or
+`ARIES_SESSION`) in the environment you start the harness with, for
+example `ARIES_AGENT=aider aider`.
+
+`aries setup codex` writes `ARIES_AGENT = "codex"` into the
+`[shell_environment_policy.set]` table of `.codex/config.toml`, which
+every command Codex runs gets, as a marker for a Codex that sets no
+`CODEX_THREAD_ID`. Codex is the one harness setup supports that has a
+static environment for its shell commands that setup can edit: Claude
+Code sets a session id of its own, Gemini CLI, Cursor and VS Code a
+marker, and Junie, JetBrains AI Assistant and Claude Desktop (which has
+no shell tool) have neither such a setting nor a marker. `aries setup
+AGENT` prints, for each harness, the session its shell commands take.
+
+A marker keeps an agent out of `cli`; it does not stop an agent that
+holds a person's key from unsetting it. Give the agent a key of its own,
+a principal of kind `agent`, and the server refuses it a person's acts
+whatever session it sends ([Give an agent its own
+identity](#give-an-agent-its-own-identity)).
+
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
-MCP entry; failing that, `claude-code` when `CLAUDECODE=1` and `gemini`
-when `GEMINI_CLI=1`.
+MCP entry. Failing that, it is the harness of the session id above, or
+of the marker, or `claude-code` when `CLAUDECODE=1`. Cursor's cloud
+agents set `CURSOR_CONVERSATION_ID` on each shell command, and `aries`
+reads it
+([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
 
 The hooks take the session id from their input, unless `ARIES_SESSION`
 is set. In Claude Code that id is `CLAUDE_CODE_SESSION_ID`, the session
@@ -972,7 +1240,11 @@ change to this section.
   repository it works in. The session then starts in that checkout and
   Claude Code loads its `.mcp.json`, and with it the `aries` tools. A
   session on several repositories starts in their parent directory,
-  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup).
+  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup), unless
+  the environment's setup script ran `aries setup claude-code --global
+  --dir CHECKOUT --write`, which loads them at user scope in every
+  session on the environment
+  ([One checkout for every session](#one-checkout-for-every-session---global---dir)).
 - **Commit as the person the work is under.** Set `GIT_AUTHOR_NAME` and
   `GIT_AUTHOR_EMAIL` on the cloud environment to the person who answers
   for the work, for example `alice` and `alice@example.com`, so that a
@@ -1011,11 +1283,17 @@ change to this section.
 
   Then make two cloud environments with the same setup script, one
   holding each key, and start workers on the workers' environment
-  alone. The setup script writes the key from an environment variable
-  to a 0600 file and points `ARIES_KEY_FILE` at it
-  ([Give an agent its own identity](#give-an-agent-its-own-identity)).
+  alone. A client that reads it holds each environment's key in
+  `ARIES_PRIVATE_KEY`, its text or the base64 of its text, which
+  `aries` reads directly, with no file and no step that writes one
+  ([A key in the environment](#a-key-in-the-environment-with-no-file)).
+  The image this repository's cloud agents install still runs the
+  released client, which does not read that variable, so the shared
+  wrapper keeps writing a key file until that release does
+  ([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
   An environment's variables are stored in plain text in its settings,
-  so give that principal no more than the workers need. Neither
+  so use environments of your own, never one shared with others, and
+  give that principal no more than the workers need. Neither
   principal reports `landed`: an agent passes no ci gate, so the
   workflow's `ci` names a CI service or the person, whose own machine
   lands each merge with `aries land` or a scheduled pull
@@ -1067,6 +1345,231 @@ change to this section.
   opens the pull request, notes its link on the issue and watches its
   CI.
 
+## Agents in Cursor and Grok cloud sessions
+
+Follow [Cursor and Grok cloud setup](cursor-grok-setup.md) to set an
+environment up. This section is what that setup does.
+
+A Grok Build cloud agent (Cursor's cloud agents) runs in a VM of its
+own. It signs in as an agent principal with a key of its own, the way a
+Claude Code cloud session does. Both harnesses read that key from
+`AWX_ARIES_KEY_B64`, the base64 of an unencrypted OpenSSH private key.
+One wrapper serves both,
+[`scripts/cloud-aries.sh`](../scripts/cloud-aries.sh). It writes the key
+to `~/.ssh/aries_cloud` (mode 0600) and sets `ARIES_KEY_FILE` to that
+path, so `aries` offers that key and no other. Claude's cloud setup
+script still carries its own copy of the key step: point it at this
+file, and leave the socat bridge that script starts where it is.
+
+`aries` reads `ARIES_PRIVATE_KEY` (decision 104). The wrapper still
+writes the file and does not export that variable: the image installs
+the released client, which does not read it, and a client that does
+refuses the two set together. Export the decoded PEM as
+`ARIES_PRIVATE_KEY`, and stop writing the file, in the same change
+that points the image at a release that reads the variable.
+`ARIES_KEY` stays unread, as elsewhere.
+
+This repository's worker key is the principal `edward-cloud-worker`,
+comment `aries-grok-worker`, fingerprint
+`SHA256:AKLezRVCMgr8b/+SvYomecpB0P0eNkTC96Y/uMYZ1BU`. Set
+`AWX_ARIES_KEY_FINGERPRINT` to that fingerprint and the wrapper refuses
+a different key. The secret's value is set on the Grok environment by
+a person. Nothing in the repository holds it.
+
+### What the environment sets
+
+| Name | Required | Holds |
+|---|---|---|
+| `AWX_ARIES_KEY_B64` | to sign in | base64 of the whole PEM. On Linux, `base64 -w0 < key`. On macOS, `base64 -i key \| tr -d '\n'`. A value that starts with `-----BEGIN` after trimming is the PEM itself and is accepted; the key log then says to switch it to that base64. Any other value that is not a key is refused, and the reason names both forms. Without it the agent still edits the repository; `aries` does not sign in |
+| `AWX_ARIES_KEY_FINGERPRINT` | recommended | the `SHA256:` fingerprint `ssh-keygen -lf key` prints as its second field. Surrounding whitespace and a trailing newline are ignored. Unset skips the check |
+| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | to commit | the person the work is under, as in [a Claude Code cloud session](#agents-in-claude-code-cloud-sessions). Do not set the committer |
+
+`.aries.yaml` is not committed. The dashboard environment leaves the
+project's client configuration at `/usr/local/share/aries-client.yaml`.
+The wrapper copies that file into the checkout it selects, when that
+checkout has no `.aries.yaml` yet. Start runs before the checkout, so
+it does not copy the file: a copy then would land in the working
+directory, which is not the repository. A symbolic link is left alone,
+and so is a file already in the checkout. The wrapper writes a config
+in that checkout only.
+
+### What the repository installs
+
+[`.cursor/environment.json`](../.cursor/environment.json) is the aries
+layer, not a whole environment. The dashboard environment for this
+repository already has an install and a start (its snapshot and its
+other tools). Append these lines to those scripts. Do not replace the
+scripts with this file, and do not point the environment at this file
+alone: that drops the snapshot.
+
+The image builds from `main`. Install runs from that checkout, by the
+script's path, so it installs the files beside the script. A second
+run replaces the same files.
+
+```sh
+sh /agent/repos/aries/scripts/cloud-agent-install.sh
+```
+
+It downloads the current release (the README's status line; a client
+built from `main` speaks a newer protocol than that server accepts)
+with `install.sh` from that tag, puts the client at
+`/usr/local/libexec/aries`, the wrapper at `/usr/local/bin/aries`, and
+the boot helper at `/usr/local/libexec/aries-cloud/start`. Leave
+`/usr/local/libexec` off `PATH`. A shell that runs the client there
+never enters the wrapper, so it never sees the cloud key.
+
+The dashboard start runs before the task checkout exists, so it cannot
+call `scripts/` in that checkout. It calls the helper the install
+placed in the image:
+
+```sh
+[ ! -x /usr/local/libexec/aries-cloud/start ] || /usr/local/libexec/aries-cloud/start
+```
+
+When the helper is not installed yet, that line exits 0 and does
+nothing. The helper runs the wrapper's `--cloud-key` and prints one
+line from `~/.cache/aries/cloud-key.log`. A missing or refused key does
+not fail the boot. The wrapper also installs the key on the first
+command, so the boot helper is optional for sign-in.
+
+Whenever `AWX_ARIES_KEY_B64` is set, the wrapper sets `ARIES_KEY_FILE`
+to `~/.ssh/aries_cloud`, including when the value is refused and the
+file is absent. `aries` then offers that path alone, so a default
+identity such as `~/.ssh/id_ed25519` is not used. `version` and
+`guard`, including `guard --hook`, still run: Claude Code's PreToolUse
+hook treats a non-zero `aries guard --hook` as a denial of the edit, so
+a refused key must not do that. A command that signs in or writes
+(`whoami`, `prime`, `start`, `comment`) refuses. The reason is one line
+on stderr and in that log: which check failed, and the computed
+fingerprint against the expected one. It never contains the key. On
+the next agent, read the last line of `~/.cache/aries/cloud-key.log`.
+
+The environment must not provide a person's key as a default identity.
+Do not point `~/.ssh/id_ed25519`, or any other default identity name,
+at a personal key. `ARIES_MAIN_DEVELOPMENT_KEY`, and a link from that
+secret to `~/.ssh/id_ed25519`, should come out of the dashboard
+environment once `whoami` through the cloud key names the worker
+principal. Nothing in this repository reads `ARIES_MAIN_DEVELOPMENT_KEY`.
+Nothing in it requires a key at `~/.ssh/id_ed25519`: that name is one
+of the default identities the client offers when `ARIES_KEY_FILE` is
+unset, and the docs use it as an example of that name.
+
+`aries` dials the server's HTTPS address itself
+(`internal/wsconn`) and does not use `HTTPS_PROXY`. A Grok Build VM
+with open egress reaches the server directly, so the wrapper starts no
+`socat`. A Claude Code cloud session still needs that bridge, because
+its traffic goes through a proxy.
+
+### Session
+
+`CURSOR_AGENT` marks the shell. `aries` takes `CURSOR_CONVERSATION_ID`
+(the run id, `bc-` and a UUID) as the session when it is a session id.
+The wrapper still sets `ARIES_SESSION` from it when that is unset, so a
+client that does not read the variable yet keeps the same session. A
+value already set, including a subagent's, wins for that command.
+
+The MCP server does not receive `CURSOR_CONVERSATION_ID`. The wrapper,
+and a client that sees the variable, records it in
+`~/.cache/aries/cloud-session`, mode 0600, under a directory of mode
+0700. `aries mcp` reads that file on each tool call, and when it names
+a different session from the connection it has, it connects again as
+that session. Each cloud agent has a machine of its own, so the file is
+that agent's conversation and not another user's. It holds a session
+id and nothing else. A person's terminal does not read it. On a machine
+shared with a Cursor IDE, the file would also name the IDE's MCP
+session: do not share a home between the cloud wrapper and the IDE.
+A released client that does not yet read the file still gives MCP a
+generated `m-` id
+([Cursor and Grok cloud setup](cursor-grok-setup.md#known-limitation)).
+
+`ARIES_HARNESS` is `cursor` from [`.cursor/mcp.json`](../.cursor/mcp.json)
+for the IDE's MCP server, and from the wrapper for a shell command when
+`CURSOR_AGENT` is set and the variable is unset. The client infers
+`cursor` from the marker or the conversation id when the variable is
+unset.
+
+### MCP in a cloud agent
+
+The committed [`.cursor/mcp.json`](../.cursor/mcp.json) is what the
+Cursor IDE loads. A Grok Build cloud agent does not. Cloud agents use
+the MCP servers configured in the Grok Build web app (the MCP dropdown,
+and Dashboard → Plugins & MCPs), and an environment can limit those to
+a list of URLs or commands. Add a stdio server whose command is
+`aries` and whose argument is `mcp`, so the command on `PATH` is the
+wrapper and not `/usr/local/libexec/aries`. If the environment lists
+allowed commands, include `aries`. Until that server is added, the
+agent has no aries tools and uses the `aries` command.
+
+That server starts with working directory `/agent`, which has no
+`.aries.yaml`. The repository is `/agent/repos/aries`. When `-C` was
+not given and no `.aries.yaml` is on the walk up from the working
+directory, the wrapper passes `-C`. It uses `ARIES_PROJECT_DIR` when
+that is set. Otherwise, when `$PWD/repos` holds exactly one directory
+with a `.aries.yaml`, that directory is the checkout. With zero
+matches or several, it changes nothing, and the client's own error
+stands. The chosen directory is one line in
+`~/.cache/aries/cloud-key.log`. When that one directory has no config
+yet, and the share file above exists, the wrapper copies the share
+file into the directory first.
+
+### Prime, and the guard
+
+`aries setup cursor --write` is what [`.cursor/mcp.json`](../.cursor/mcp.json),
+[`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) and
+[`.cursor/hooks.json`](../.cursor/hooks.json) are. The hook file has
+`sessionStart` (`aries prime --hook=cursor`). Cloud agents do not run
+`sessionStart`; it is deferred while a cloud agent can still start
+read-only. The rule, which applies to every request, tells the agent to
+call `prime`. The hook stays for the IDE and for self-hosted workers,
+where `sessionStart` does run. The client the cloud image pins,
+v0.10.0, accepts `prime --hook=cursor`.
+
+The guard adapter is the same policy as [Claude Code's](#the-guard-claude-code).
+`aries guard --hook=cursor` checks each shell command from
+`beforeShellExecution`, and Write and Delete from `preToolUse`, which
+is how Cursor changes a file without a shell. A denial is `permission:
+"deny"` with the reason and the fix. A command the policy does not
+decide is `{"continue":true}` with no `permission`, meant to stay under
+Cursor's own rules. Whether a current Cursor build treats that object
+as no decision, or as a schema error that blocks the call, is open.
+When `aries` cannot run the guard, a repository that has
+`.aries/guard.yaml` or `.aries.yaml` refuses the call, and one that has
+neither does not. A crash or a timeout refuses it either way
+(`failClosed`). The snapshot of the policy is taken by `sessionStart`
+in the IDE, and by the first guard call of a session that did not run
+`sessionStart`. It is read from `origin` of the default branch, never
+from the worktree.
+
+Setup does not install those hooks, and the committed hook file does
+not carry them. v0.10.0 reads `--hook` as a boolean, so `guard
+--hook=cursor` exits 2, and the fallback would deny every shell command
+and file write in a repository that has `.aries.yaml`. The hooks are
+turned on together with the image pin, as
+[Set up a Cursor or Grok cloud agent](cursor-grok-setup.md) says: the
+same change bumps `version=` in `scripts/cloud-agent-install.sh` to a
+release that accepts the flag and sets `CursorGuardHooksEnabled`.
+
+### Check
+
+From a new agent, after the secret is set:
+
+1. `aries version` prints the pinned release.
+2. `aries whoami` names the principal, the transport HTTPS, and the key
+   fingerprint above. The first lines of `prime` say the same.
+3. `prime`, then `start` on the issue, and end with `handoff` (state
+   `done`) or `finish` where nothing waits on a check, a review or a
+   person.
+
+Without the secret, or when the key is refused, `aries version` still
+prints the release and `aries guard --hook` still exits 0, so editing
+is unaffected. `whoami` and `prime` refuse, and they do not sign in
+with a default identity. The last line of
+`~/.cache/aries/cloud-key.log` says which check failed. A stale
+`~/.ssh/aries_cloud` is removed when the variable is unset, and is not
+offered when the value is refused. `whoami` naming a person, with the
+key file `~/.ssh/id_ed25519`, means the wrapper is not the `aries` on
+`PATH` or the environment is still providing that default identity.
+
 ## Give an agent its own identity
 
 An agent started from your terminal has your environment: your home
@@ -1093,6 +1596,27 @@ up:
 `aries` then offers that key and no other, whatever your `~/.ssh` and
 ssh-agent hold, so every tool call and hook of that agent is the agent's
 principal's. The variable holds the file's path, never the key.
+
+### A key in the environment, with no file
+
+Where the agent's environment can hold a secret variable but has no
+step that writes a file from one, as a cloud environment's settings,
+put the key itself in `ARIES_PRIVATE_KEY` in place of step 3: the
+private key's text, or the base64 of the whole text on one line for a
+settings page that drops newlines (`base64 -w0 ~/.ssh/aries_agent` on
+Linux, `base64 -i ~/.ssh/aries_agent` on macOS). `aries` reads it
+directly, offers that key and no other, and says `from
+ARIES_PRIVATE_KEY (SHA256:…)` in `whoami`, `prime` and `doctor`,
+nothing more of the key. It comes before `ARIES_KEY_FILE`, and the two
+set together are refused; a value that is no unencrypted private key is
+refused without being repeated ([A key in the environment](cli.md#a-key-in-the-environment)).
+Setting, changing and unsetting it is yours: an agent never does.
+
+Every process in that environment holds the key, those `aries` starts
+included, so use it only on an environment of your own, for an agent
+principal with no admin role and a key with an end
+([Credentials in cloud environments](security-model.md#credentials-in-cloud-environments)).
+`ARIES_KEY` is a different name, which `aries` never reads.
 
 ### Where each harness gets the variable
 
@@ -1181,8 +1705,15 @@ need it. The provider's setup is in
 
 ## Sessions and hooks in harnesses other than Claude Code
 
-One limitation affects every harness except Claude Code. The session-start
-hook learns the harness's session id from its input, but `aries mcp` cannot,
-so it picks its own. The hook's `prime` and the agent's tool calls then
-show as two sessions in `aries who`, and the hook's session holds no lease.
-Claude Code avoids this because it sets `CLAUDE_CODE_SESSION_ID` for both.
+Which id a shell command and `aries mcp` share is on the harness's
+page: [Claude Code](claude-code-setup.md),
+[Cursor and Grok](cursor-grok-setup.md),
+[Gemini CLI](gemini-cli-setup.md), [Codex CLI](codex-cli-setup.md).
+Claude Code sets `CLAUDE_CODE_SESSION_ID` for both. Codex's shell has
+`CODEX_THREAD_ID`, and each MCP tool call carries `_meta.threadId`.
+Gemini's shell has `GEMINI_CLI` and no session id. The SessionStart
+hook stores the id it was given, and a later command of that run reads
+it. Cursor's shell uses `CURSOR_CONVERSATION_ID` when the process has
+it. On a cloud VM the MCP server reads the file a shell recorded.
+Junie, JetBrains AI Assistant and Claude Desktop still have no id
+`aries mcp` can see, so each process picks its own (`m-…`).

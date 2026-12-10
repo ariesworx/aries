@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestWhoami(t *testing.T) {
 
 	// prime, which an agent reads, names the principal and the key too.
 	alice.env = map[string]string{"ARIES_SESSION": "s-alice"}
-	if got := alice.ok("prime"); !strings.Contains(got, "you are alice, session s-alice\nsigned in with key "+alice.fingerprint()+" from "+aliceKey+"\n") {
+	if got := alice.ok("prime"); !strings.Contains(got, "you are alice, session s-alice\nsigned in with key "+alice.fingerprint()+" from "+strconv.Quote(aliceKey)+"\n") {
 		t.Errorf("aries prime does not say who and by which key:\n%s", got)
 	}
 

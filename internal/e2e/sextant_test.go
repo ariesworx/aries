@@ -230,6 +230,7 @@ func (u *user) sextantServer() string {
 // principal's, as a member.
 func TestSextantSignsInAsAService(t *testing.T) {
 	t.Parallel()
+	pinnedOnce(t)
 	w := newWorld(t, daemonOpts{many: true, keys: true, https: true, workload: true, admins: []string{"dana"}})
 	dana := w.newUser("dana", "")
 	dana.ok("admin", "principal", "add", "alice")

@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-const showHint = "hint: the aries MCP tool `show` does this with no permission prompt and typed results; use it, not this command\n"
+// showHint does not tell the agent to use the tool: where the tools are
+// not loaded, the CLI is the agent's fallback (docs/design/setup.md §4).
+const showHint = "hint: if the aries MCP tools are loaded, the MCP tool `show` does this with no permission prompt and typed results\n"
 
 // An agent that runs a command the MCP has a tool for, in a shell, is told
 // on stderr, in one line, which tool does the same (ar-rzedonot). The
@@ -26,6 +28,8 @@ func TestMCPHint(t *testing.T) {
 		{"claude code's session", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, []string{"show", "ar-a1b2"}, false, true},
 		{"the harness named", map[string]string{"ARIES_HARNESS": "codex"}, []string{"show", "ar-a1b2"}, false, true},
 		{"claude code's marker", map[string]string{"CLAUDECODE": "1"}, []string{"show", "ar-a1b2"}, false, true},
+		{"codex's thread", map[string]string{"CODEX_THREAD_ID": "th-1"}, []string{"show", "ar-a1b2"}, false, true},
+		{"cursor's marker", map[string]string{"CURSOR_AGENT": "1"}, []string{"show", "ar-a1b2"}, false, true},
 		{"a person's shell", nil, []string{"show", "ar-a1b2"}, false, false},
 		{"a terminal", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, []string{"show", "ar-a1b2"}, true, false},
 		{"--json", map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, []string{"--json", "show", "ar-a1b2"}, false, false},
@@ -105,7 +109,7 @@ func TestMCPHintSilentWithForce(t *testing.T) {
 		r := &runner{env: Env{Stderr: &errb, Terminal: func() bool { return false },
 			Getenv: func(k string) string { return map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}[k] }}}
 		r.mcpHint(c, tc.args)
-		if got := strings.Contains(errb.String(), "hint: the aries MCP tool `close`"); got != tc.want {
+		if got := strings.Contains(errb.String(), "hint: if the aries MCP tools are loaded, the MCP tool `close` does this"); got != tc.want {
 			t.Errorf("close %v: hint = %v (%q), want %v", tc.args, got, errb.String(), tc.want)
 		}
 	}

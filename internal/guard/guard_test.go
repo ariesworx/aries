@@ -174,7 +174,7 @@ func TestDecideDenies(t *testing.T) {
 func checkReason(t *testing.T, cmd, reason string) {
 	t.Helper()
 	if !strings.HasPrefix(reason, "aries guard: ") || !strings.Contains(reason, "\nfix: ") ||
-		!strings.HasSuffix(reason, "Only this command was refused; other commands, Bash included, still run.") {
+		!strings.HasSuffix(reason, "This command is refused for this session: do not try to get past this rule another way; follow the fix if it applies, otherwise tell the user and carry on.") {
 		t.Errorf("%q: reason %q is not in the form of guard.md §7", cmd, reason)
 	}
 	for _, secret := range []string{"-mod=mod", "go1.20", "o/r", "KILL", "/tmp/l", "x.go", "fix/x", "$BRANCH", "$X", "ids"} {
@@ -375,7 +375,9 @@ func TestDecideAllocations(t *testing.T) {
 func FuzzDecide(f *testing.F) {
 	top, p := repo(f)
 	for _, s := range []string{"gh pr merge 1", "sh -c 'gh api x'", "git -C . push origin main", "eval x",
-		"find . -exec rm {} +", "echo x > .mcp.json", "GOFLAGS=x go test", "xargs git push o"} {
+		"find . -exec rm {} +", "echo x > .mcp.json", "GOFLAGS=x go test", "xargs git push o",
+		"cp -t .claude x", "rm -rf .aries", "mv x .mcp.json", "chmod -w .mcp.json", "sed -i.b s/a/b/ .mcp.json", "dd of=.mcp.json",
+		"sed -n 's/a/b/w .mcp.json' x", "find -L . -execdir rm x \\;", "mv evil .aries"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, cmd string) {

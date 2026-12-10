@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "aries": {
+      "command": "aries",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "ARIES_HARNESS": "cursor"
+      }
+    }
+  }
+}

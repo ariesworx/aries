@@ -8,8 +8,9 @@
 // one connection per MCP session, opened on the first tool call and
 // redialed when it drops. Identity is implicit: the server learns the
 // principal from the SSH key, and the session id is the one the caller
-// dials with (`aries mcp` takes the harness's, from client.SessionEnv, or
-// picks one for the process). No tool takes an identity.
+// dials with (`aries mcp` takes the harness's, from client.Identity, or
+// picks one for the process; a call may name another, and the connection
+// is opened again as that one). No tool takes an identity.
 //
 // A tool call may bring the agent's W3C trace context in its request's
 // metadata (_meta's traceparent and tracestate, which the MCP

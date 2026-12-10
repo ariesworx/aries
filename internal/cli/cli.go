@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"time"
@@ -47,7 +48,12 @@ type Env struct {
 	// Stdout and Stderr receive all output.
 	Stdout, Stderr io.Writer
 	// Getenv reads an environment variable. Default os.Getenv.
-	Getenv func(string) string
+	// LookupEnv says whether a variable is set, which Getenv cannot:
+	// an empty ARIES_PRIVATE_KEY is not the same as one unset. Default
+	// os.LookupEnv when Getenv is also left to its default. A caller
+	// that sets Getenv leaves LookupEnv nil unless the two must agree.
+	Getenv    func(string) string
+	LookupEnv func(string) (string, bool)
 	// Hostname names this machine to the server. Default os.Hostname.
 	Hostname func() (string, error)
 	// UserHomeDir finds the home directory, for the default SSH identities, `setup --global` and a
@@ -62,6 +68,9 @@ type Env struct {
 	// os.Executable.
 	GOOS       string
 	Executable func() (string, error)
+	// LookPath finds a program on PATH, for `doctor`. Default
+	// exec.LookPath.
+	LookPath func(string) (string, error)
 	// Version is this binary's build version.
 	Version string
 	// Upgrader overrides what `upgrade` uses. Nil uses the releases
@@ -177,6 +186,7 @@ func init() {
 		{"digest", "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]", "summarize what closed, started, stalled, is blocked and was handed off", cmdDigest},
 		{"who", "who [--since DURATION] [-n N]", "list the agents at work and the issues each holds (seen in the last 5m)", cmdWho},
 		{"whoami", "whoami", "say which principal the server takes you for, and which sign-in or key let you in", cmdWhoami},
+		{"doctor", doctorUsage, "check, in order, what aries needs to work from here and what the agent's harness needs, and name the first broken one with its fix", cmdDoctor},
 		{"login", loginUsage, "sign in at the server's identity provider, for the day; --url when no browser opens here", cmdLogin},
 		{"logout", "logout", "end your sign-in at the server, and remove it from this machine", cmdLogout},
 		{"outcome", outcomeUsage, "experimental: record what issues' outcomes led to (CI, merges, rework) as an outcome: comment, once each", cmdOutcome},
@@ -191,7 +201,7 @@ func init() {
 		{"org", "org [TEXT...] [--key K] [--tag T] [-n N]", "search organization memories, pinned then newest first", cmdOrg},
 		{"prime", "prime [--hook[=AGENT]]", "orient a session: your in-progress issues, top ready work, memories, notices", cmdPrime},
 		{"usage", "usage --hook[=AGENT]", "send the session's token counts from the agent's transcript (run by its hooks)", cmdUsage},
-		{"guard", guardUsage, "check an agent's tool call against the repository's .aries/guard.yaml, as Claude Code's PreToolUse hook; or say whether commands are allowed", cmdGuard},
+		{"guard", guardUsage, "check an agent's tool call against the repository's .aries/guard.yaml, as Claude Code's, Cursor's or Gemini CLI's hook; or say whether commands are allowed", cmdGuard},
 		{"conflicts", conflictsUsage, "list the fields of replayed updates parked against others' changes, or show one whole", cmdConflicts},
 		{"resolve", resolveUsage, "resolve a conflict: the replayed update's value, the server's, new text, or as proposed", cmdResolve},
 		{"outbox", outboxUsage, "list the writes that wait for the server and the ones it refused; retry or drop one; show the counts", cmdOutbox},
@@ -206,14 +216,24 @@ func init() {
 	}
 }
 
-// aliases are other names of commands, which help does not list: log,
-// hours's name before 1.0, and tick, accept's name in the MCP tools'
-// `ticked`; both are kept through 1.x.
-var aliases = map[string]string{"log": "hours", "tick": "accept"}
+// alias returns the command an alias names, or "": log, hours's name
+// before 1.0, and tick, accept's name in the MCP tools' `ticked`; both
+// are kept through 1.x, and help lists neither. A switch, not a map:
+// aries allocates as little as it can at start (cmd/aries's
+// TestInitAllocations).
+func alias(name string) string {
+	switch name {
+	case "log":
+		return "hours"
+	case "tick":
+		return "accept"
+	}
+	return ""
+}
 
 // lookup returns the command named name, or by an alias name, or nil.
 func lookup(name string) *command {
-	if a, ok := aliases[name]; ok {
+	if a := alias(name); a != "" {
 		name = a
 	}
 	for i := range commands {
@@ -253,8 +273,9 @@ type runner struct {
 	moved string
 	// dir is the directory commands run in, where the search for
 	// .aries.yaml starts: -C's, else the hook input's cwd for prime
-	// --hook, else ".".
-	dir string
+	// --hook, else ".". dirFromHook says the hook input named it, not -C.
+	dir         string
+	dirFromHook bool
 	// conn is the connection connect opened, if any; Run closes it.
 	conn *mcpserver.RepoConn
 	// server is the config `aries admin --server` built, which connect
@@ -343,8 +364,13 @@ func Run(ctx context.Context, args []string, env Env) int {
 			if c := lookup(args[1]); c != nil {
 				return r.commandHelp(ctx, c, args[2:])
 			}
-			if args[1] == "hooks" {
+			switch args[1] {
+			case "hooks":
 				r.hooksHelp(env.Stdout)
+				return ExitOK
+			case "agent":
+				// Hidden: the fallback names it (docs/design/setup.md §4).
+				r.agentHelp(env.Stdout)
 				return ExitOK
 			}
 			return r.fail(usagef("help [COMMAND|hooks]", "unknown help topic %q", args[1]))
@@ -387,6 +413,9 @@ func Run(ctx context.Context, args []string, env Env) int {
 func (env Env) withDefaults() Env {
 	if env.Getenv == nil {
 		env.Getenv = os.Getenv
+		if env.LookupEnv == nil {
+			env.LookupEnv = os.LookupEnv
+		}
 	}
 	if env.Hostname == nil {
 		env.Hostname = os.Hostname
@@ -405,6 +434,9 @@ func (env Env) withDefaults() Env {
 	}
 	if env.Executable == nil {
 		env.Executable = ariesPath
+	}
+	if env.LookPath == nil {
+		env.LookPath = exec.LookPath
 	}
 	if env.Stdin == nil {
 		env.Stdin = strings.NewReader("")
@@ -494,7 +526,12 @@ func (r *runner) fail(err error) int {
 		}
 		r.emit(doc)
 	} else {
-		// The message and fix may be the server's: one line each.
+		// The message and fix may be the server's: one line each, and
+		// otherwise printed as they are. Only the server's own refusals
+		// (client.FromServer) are printed unquoted as a whole; every
+		// message aries builds itself quotes, by construction, whatever
+		// text from outside aries it carries (safetext.Outside), so that
+		// none of it reads as aries's words (docs/design/setup.md §3.1).
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries: %s\n", safetext.Line(msg))
 		if fix != "" {
 			_, _ = fmt.Fprintf(r.env.Stderr, "fix: %s\n", safetext.Line(fix))
@@ -578,16 +615,23 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 }
 
 // clientOptions describe this machine and session to the server. The
-// session id is r.session (prime --hook's), else the harness's from the
-// environment, else a CI job's or a person's (client.DefaultSession).
+// session id is r.session (prime --hook's), else [client.LoadIdentity]:
+// the harness's id, or this run's, or a person's (cli). A Cursor
+// conversation id is also recorded for `aries mcp`, which does not
+// see that variable on a cloud VM.
 func (r *runner) clientOptions() client.Options {
 	host, err := r.env.Hostname()
 	if err != nil || host == "" {
 		host = "unknown"
 	}
+	home, _ := r.env.UserHomeDir()
+	id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{})
+	if v := r.env.Getenv("CURSOR_CONVERSATION_ID"); client.ValidSessionID(v) && v != client.CLISession && v != proto.CISession {
+		_ = client.WriteCloudSession(home, v)
+	}
 	session := r.session
 	if session == "" {
-		session = client.DefaultSession(r.env.Getenv)
+		session = id.Session
 	}
 	// The trace context is the environment's, read once for the process:
 	// right for a command, which is one piece of work. `aries mcp` lives
@@ -599,7 +643,7 @@ func (r *runner) clientOptions() client.Options {
 	// key over HTTPS; with no data directory, there is none to find.
 	data, _ := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	return client.Options{Version: r.env.Version, Session: session,
-		Machine: host, Harness: client.HarnessFromEnv(r.env.Getenv), Getenv: r.env.Getenv, UserHomeDir: r.env.UserHomeDir,
+		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, UserHomeDir: r.env.UserHomeDir,
 		Trace: client.TraceFromEnv(r.env.Getenv), OnPush: r.onPush, DataDir: data, Now: r.env.Now}
 }
 

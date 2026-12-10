@@ -4,40 +4,127 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
+	"strings"
 
 	"github.com/ariesworx/aries/internal/proto"
 )
 
 // SessionEnv lists the environment variables that name the harness session,
 // most specific first. ARIES_SESSION is set by hand or by a harness's
-// MCP config; CLAUDE_CODE_SESSION_ID is set by Claude Code for the
-// processes it starts; CLAUDE_SESSION_ID is the older spelling. Codex and
-// Gemini CLI set no session variable that Aries knows of: the CLI then
-// uses CLISession, and `aries mcp` picks one per process.
-var SessionEnv = []string{"ARIES_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"}
+// MCP config. The others are each harness's own, set for the commands
+// its agent runs, each unique to a session or thread (docs/agents.md,
+// Sessions): Claude Code's CLAUDE_CODE_SESSION_ID (CLAUDE_SESSION_ID is
+// its older spelling), Codex's CODEX_THREAD_ID (not CODEX_SESSION_ID,
+// which a thread's subagents share), Cursor's CURSOR_CONVERSATION_ID,
+// Gemini's GEMINI_SESSION_ID when the process has it, GitHub Copilot
+// CLI's COPILOT_AGENT_SESSION_ID, OpenCode's OPENCODE_SESSION_ID and
+// Goose's AGENT_SESSION_ID. A harness that sets none may still mark its
+// commands (AgentMarkers). [Identity] is the rule that reads them.
+var SessionEnv = []string{"ARIES_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID",
+	"CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "GEMINI_SESSION_ID",
+	"COPILOT_AGENT_SESSION_ID", "OPENCODE_SESSION_ID", "AGENT_SESSION_ID"}
 
-// SessionFromEnv returns the first non-empty variable of SessionEnv, or ""
-// to let the server assign a session id.
+// SessionFromEnv returns the first usable variable of SessionEnv, or "".
+// A value that is not a session id is skipped, and a harness's variable
+// whose value is CLISession or proto.CISession is passed over: only
+// ARIES_SESSION, set by hand, names a person's or a CI job's session.
+// The whole rule, including a harness that only marks its commands, is
+// [Identity].
 func SessionFromEnv(getenv func(string) string) string {
-	for _, k := range SessionEnv {
-		if v := getenv(k); v != "" {
-			return v
-		}
+	id := Identity(Input{Getenv: getenv})
+	if slices.Contains(SessionEnv, id.Source) {
+		return id.Session
 	}
 	return ""
 }
 
-// DefaultSession returns the session a command runs in: the harness's
-// (SessionFromEnv); else, where CI=true, as GitHub Actions and GitLab CI
-// set it, CISession, a CI job's; else CLISession, a person's terminal.
+// AgentEnv is the marker `aries setup` writes into a harness's static
+// environment for the commands its agent runs, where the harness has
+// one, set to the harness's name; a person may set it in a wrapper of
+// their own for a harness that has none.
+const AgentEnv = "ARIES_AGENT"
+
+// AgentMarker is an environment variable a harness sets, to any value,
+// for the commands its agent runs and never in a terminal a person
+// types in. Harness names the session's harness; "" takes it from the
+// variable's value.
+type AgentMarker struct{ Env, Harness string }
+
+// AgentMarkers are the markers that say an agent runs this process,
+// read in order where no SessionEnv variable is set: aries's own, then
+// each harness's as its vendor documents it or its source sets it, then
+// AI_AGENT, which several harnesses set to their own name. CLAUDECODE is
+// not one: Claude Code's IDE extensions set it in a person's terminals
+// too. docs/agents.md lists markers seen but not documented, which are
+// not read.
+var AgentMarkers = []AgentMarker{
+	{Env: AgentEnv},
+	{Env: "GEMINI_CLI", Harness: "gemini"},
+	{Env: "CURSOR_AGENT", Harness: "cursor"},
+	{Env: "COPILOT_AGENT", Harness: "copilot"},
+	{Env: "CLINE_ACTIVE", Harness: "cline"},
+	{Env: "ROO_ACTIVE", Harness: "roo"},
+	{Env: "AI_AGENT"},
+}
+
+// AgentSessionPrefix begins the session of a command an agent marker
+// marks.
+const AgentSessionPrefix = "agent-"
+
+// maxAgentName bounds the harness's name in an agent's session.
+const maxAgentName = 40
+
+// AgentSession returns the label of a command that the first marker of
+// AgentMarkers set marks: "agent-" and the harness's name, lowercase
+// letters, digits and hyphens. It is the same for every command of that
+// harness on the machine. The session a command takes is [Identity],
+// which uses a harness id when there is one and otherwise this label
+// with the run's token, so two runs do not share a claim. It is never
+// CLISession. It returns "" when no marker is set. Any value counts: a
+// marker set by mistake costs a person the session cli, which a refusal's
+// fix names, and never gives an agent that session.
+func AgentSession(getenv func(string) string) string {
+	name, ok := markerName(getenv)
+	if !ok {
+		return ""
+	}
+	return AgentSessionPrefix + name
+}
+
+// agentName reduces a marker's value to lowercase letters, digits and
+// single hyphens, at most maxAgentName bytes; "unknown" when nothing is
+// left.
+func agentName(v string) string {
+	var b strings.Builder
+	hyphen := false
+	for _, c := range strings.ToLower(v) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+			if hyphen && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			hyphen = false
+			b.WriteRune(c)
+		default:
+			hyphen = true
+		}
+		if b.Len() >= maxAgentName {
+			break
+		}
+	}
+	name := strings.TrimRight(b.String()[:min(b.Len(), maxAgentName)], "-")
+	if name == "" {
+		return "unknown"
+	}
+	return name
+}
+
+// DefaultSession returns the session a command runs in: [Identity] for
+// this process's run. A person's terminal is cli. A harness id, or a
+// marker with this run's token, is never cli.
 func DefaultSession(getenv func(string) string) string {
-	if s := SessionFromEnv(getenv); s != "" {
-		return s
-	}
-	if getenv("CI") == "true" {
-		return proto.CISession
-	}
-	return CLISession
+	return Identity(Input{Getenv: getenv, Run: RunToken()}).Session
 }
 
 // The environment variables that carry a W3C trace context into a
@@ -79,20 +166,11 @@ func TraceFrom(ctx context.Context) (proto.TraceContext, bool) {
 }
 
 // HarnessFromEnv names the agent harness this process runs under, as an
-// `aries setup` agent name, for the agents registry: ARIES_HARNESS (which
-// setup writes into every MCP config) wins; else CLAUDECODE=1 means
-// claude-code and GEMINI_CLI=1 means gemini, the markers those harnesses
-// set for the commands they run; else "".
+// `aries setup` agent name, for the agents registry. [Identity] is the
+// rule: ARIES_HARNESS wins, else the harness of a session id, else a
+// marker, else claude-code where CLAUDECODE=1.
 func HarnessFromEnv(getenv func(string) string) string {
-	switch {
-	case getenv("ARIES_HARNESS") != "":
-		return getenv("ARIES_HARNESS")
-	case getenv("CLAUDECODE") == "1":
-		return "claude-code"
-	case getenv("GEMINI_CLI") == "1":
-		return "gemini"
-	}
-	return ""
+	return Identity(Input{Getenv: getenv}).Harness
 }
 
 // CLISession is the session of a person's own `aries` commands: one per

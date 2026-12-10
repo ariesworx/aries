@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,12 +26,13 @@ import (
 // every agent. It edits the project's own files unless --global says the
 // person's home ones may be touched.
 func cmdSetup(ctx context.Context, r *runner, args []string) error {
-	const usage = "setup AGENT|--all|post-merge|pull-job [--write|--check|--remove] [--global [--key-file PATH]] [--command PATH] [--every DURATION]"
+	const usage = "setup AGENT|--all|post-merge|pull-job [--write|--check|--remove] [--global [--dir DIR] [--key-file PATH]] [--command PATH] [--every DURATION]"
 	fs := r.newFlags("setup")
 	write := fs.Bool("write", false, "edit the files")
 	check := fs.Bool("check", false, "fail unless everything is in place")
 	remove := fs.Bool("remove", false, "take aries out of the files")
 	global := fs.Bool("global", false, "the user's files in the home directory, not the project's")
+	dir := fs.String("dir", "", "with --global, for claude-code: the checkout every session's aries serves (aries -C DIR), with its guard")
 	all := fs.Bool("all", false, "every supported agent")
 	entry := agentsetup.DefaultEntry
 	fs.StringVar(&entry.Command, "command", entry.Command, "how the agent runs aries")
@@ -49,6 +50,14 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 	}
 	if n > 1 {
 		return usagef(usage, "give at most one of --write, --check and --remove")
+	}
+	if set(fs, "dir") {
+		switch {
+		case !*global:
+			return usagef(usage, "--dir needs --global: it writes your own files, for one checkout")
+		case *all || len(pos) != 1 || pos[0] != "claude-code":
+			return usagef(usage, "--dir is for claude-code alone: `aries setup claude-code --global --dir DIR`")
+		}
 	}
 	if len(pos) == 1 && pos[0] == postMerge {
 		if set(fs, "key-file") {
@@ -130,26 +139,45 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*global && slices.ContainsFunc(plans, func(p setupPlan) bool { return p.Guard != "" && p.skipped == "" }) {
-		if entry.Deny, err = guardDeny(root); err != nil {
+	if set(fs, "dir") {
+		if entry.Dir, err = r.setupDir(*dir, mode.remove); err != nil {
 			return err
 		}
-		if mode.write {
-			if err := r.guardRuns(ctx, entry.Command); err != nil {
-				return err
+	}
+	// The project's guard, or with --dir that checkout's, at user scope.
+	// Removing at user scope reads no policy: it leaves permissions.deny
+	// to the person (agentsetup's removeGuard), and the checkout may be
+	// gone. Cursor, Gemini CLI and Codex are probed only while their guard
+	// hooks are installed (GuardProbe). Claude Code's probe is its guard
+	// target.
+	if !*global || entry.Dir != "" && !mode.remove {
+		guarded := cmp.Or(entry.Dir, root)
+		probed := false
+		for i := range plans {
+			if plans[i].skipped != "" {
+				continue
+			}
+			args, ok := plans[i].GuardProbe()
+			if !ok {
+				continue
+			}
+			probed = true
+			if plans[i].Guard != "" {
+				if entry.Deny, err = guardDeny(guarded); err != nil {
+					return err
+				}
+			}
+			if mode.write {
+				if err := r.guardRuns(ctx, entry.Command, args); err != nil {
+					return err
+				}
 			}
 		}
-		if !mode.remove {
-			r.guardPolicyFinding(root)
+		if probed && !mode.remove {
+			r.guardPolicyFinding(guarded)
 		}
 	}
-	again := "aries setup " + names[0]
-	if *all {
-		again = "aries setup --all"
-	}
-	if *global {
-		again += " --global"
-	}
+	again := setupAgain(names[0], *all, *global, entry.Dir)
 	base := fileBase{dir: root, user: *global, home: root}
 	// Read each file once: two parts may share one (Gemini's settings,
 	// AGENTS.md for Codex and Junie), and each sees the last one's edit.
@@ -161,7 +189,13 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 		if p.skipped != "" {
 			continue
 		}
-		for _, t := range p.Targets(*global) {
+		targets := p.Targets(*global)
+		// Plain --global --remove takes out what --dir wrote too: the
+		// guard's hook, with any -C.
+		if entry.Dir != "" || *global && mode.remove {
+			targets = p.DirTargets()
+		}
+		for _, t := range targets {
 			path := filepath.Join(root, filepath.FromSlash(t.Path))
 			d, ok := disk[path]
 			if !ok {
@@ -183,6 +217,54 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 	}
 	r.keyFileNotes(plans, entry, mode)
 	return r.applySetup(plans, entry, mode, *all, *global, again, order)
+}
+
+// setupAgain is the setup command that writes what was asked, for a fix.
+func setupAgain(agent string, all, global bool, dir string) string {
+	again := "aries setup " + agent
+	if all {
+		again = "aries setup --all"
+	}
+	if global {
+		again += " --global"
+	}
+	if dir != "" {
+		again += " --dir " + esc(agentsetup.ShellQuote(dir))
+	}
+	return again
+}
+
+// setupDir checks --dir and returns the checkout it names, made
+// absolute, relative to -C: the top of a checkout whose .aries.yaml is
+// there, or at its main worktree's top (Config.Checkout). To remove, it
+// checks nothing: the entries are taken out by name and their hooks
+// whatever -C they give, so a checkout that is gone does not keep them.
+func (r *runner) setupDir(value string, remove bool) (string, error) {
+	dir := value
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(r.dir, dir)
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil || remove {
+		return dir, err
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return "", proto.Errf(proto.CodeInvalid, "give --dir the checkout's directory, the one holding .aries.yaml",
+			fmt.Sprintf("--dir %s is not a directory", esc(dir)))
+	}
+	cfg, err := client.LoadConfig(dir)
+	if errors.Is(err, client.ErrNoConfig) {
+		return "", proto.Errf(proto.CodeInvalid, "give --dir the checkout whose "+client.ConfigFile+" the agent's aries is to use, or write that file there first",
+			fmt.Sprintf("--dir %s: %s not found there or above it", esc(dir), client.ConfigFile))
+	}
+	if err != nil {
+		return "", err
+	}
+	if filepath.Clean(cfg.Checkout) != dir {
+		return "", proto.Errf(proto.CodeInvalid, "give --dir "+esc(cfg.Checkout)+", the checkout's top",
+			fmt.Sprintf("--dir %s is inside the checkout %s, not its top", esc(dir), esc(cfg.Checkout)))
+	}
+	return dir, nil
 }
 
 // keyFileOption checks --key-file and returns the path to write: the
@@ -270,6 +352,10 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 					m = append(m, f.rel+" ("+guardList(f.MissingHooks(f.disk.orig, entry), f.MissingDeny(f.disk.orig, entry))+")")
 					continue
 				}
+				if f.Kind == agentsetup.KindEnv {
+					m = append(m, f.rel+" ("+agentsetup.AgentEnvVar+")")
+					continue
+				}
 				m = append(m, f.rel)
 			}
 			if len(m) > 0 {
@@ -307,8 +393,9 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 			}
 			f.disk.cur = out
 			// An emptied pointer or hook file was Aries's alone; an
-			// emptied MCP config is kept, as the person's file.
-			f.disk.drop = len(out) == 0 && f.res == agentsetup.Removed && f.Kind != agentsetup.KindMCP
+			// emptied MCP config is kept, as the person's file, and so is
+			// the harness's config that held the agent marker.
+			f.disk.drop = len(out) == 0 && f.res == agentsetup.Removed && f.Kind != agentsetup.KindMCP && f.Kind != agentsetup.KindEnv
 		}
 	}
 	for _, d := range order {
@@ -331,13 +418,39 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 			case f.res != agentsetup.Added, f.Kind == agentsetup.KindGuard: // the guard asks nothing of the person
 			case !global:
 				p.note = p.Steps(entry)
+			case f.Kind == agentsetup.KindHook && entry.Dir != "":
+				p.note = dirHookNote(entry.Dir)
 			case f.Kind == agentsetup.KindHook:
 				p.note = globalHookNote
 			}
 		}
 	}
 	r.report(plans, all, "")
+	if mode.remove && global {
+		r.denyLeftNote(plans)
+	}
 	return nil
+}
+
+// denyLeftNote says, on stderr, which permissions.deny rules --remove
+// left in the person's own settings after taking out the guard's hook:
+// setup --dir may have added some of them, and cannot tell those from
+// the person's own that read the same (agentsetup's removeGuard).
+func (r *runner) denyLeftNote(plans []setupPlan) {
+	for _, p := range plans {
+		for _, f := range p.files {
+			if f.Kind != agentsetup.KindGuard || f.res != agentsetup.Removed {
+				continue
+			}
+			rules, err := agentsetup.DenyRules(f.disk.cur)
+			if err != nil || len(rules) == 0 {
+				continue
+			}
+			_, _ = fmt.Fprintf(r.env.Stderr, "aries: note: %s keeps its %d permissions.deny rules: %s\n"+
+				"setup --dir may have added some of them from the checkout's policy, and cannot tell them from your own; remove by hand those you do not want\n",
+				esc(f.rel), len(rules), esc(strings.Join(rules, ", ")))
+		}
+	}
 }
 
 // hookList names hook events: "SessionStart hook", "Stop and
@@ -407,19 +520,19 @@ func (r *runner) guardPolicyFinding(root string) {
 // a repository that uses the guard (agentsetup's guard.go), so this is to
 // tell the person now rather than at each tool call. Without
 // Env.RunProgram it runs nothing.
-func (r *runner) guardRuns(ctx context.Context, command string) error {
+func (r *runner) guardRuns(ctx context.Context, command string, args []string) error {
 	if r.env.RunProgram == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, dispatch.GuardTimeout*time.Second)
 	defer cancel()
-	err := r.env.RunProgram(ctx, command, "guard", "--hook")
+	err := r.env.RunProgram(ctx, command, args...)
 	if err == nil {
 		return nil
 	}
 	first, _, _ := strings.Cut(err.Error(), "\n")
 	return proto.Errf(proto.CodeInvalid, "upgrade it (aries upgrade), or name an aries that has guard with --command",
-		fmt.Sprintf("the guard's hook would run %s, which cannot run `guard --hook`: %s", esc(command), esc(first)))
+		fmt.Sprintf("the guard's hook would run %s, which cannot run `%s`: %s", esc(command), esc(strings.Join(args, " ")), esc(first)))
 }
 
 // globalHookNote is said after setup adds or prints hooks in the home
@@ -429,6 +542,14 @@ func (r *runner) guardRuns(ctx context.Context, command string) error {
 // hooks have the same reach but are part of the repository the person
 // chose to set up.
 const globalHookNote = "These hooks run in every repository with a .aries.yaml that you open with the agent, and connect to the server that file names; Claude Code's usage hooks send it the session's token counts. Turn them off before opening a repository you do not trust, or drop --global and set the hooks up per project."
+
+// dirHookNote is said after setup --global --dir adds or prints hooks:
+// they, the MCP entry and the guard serve dir in every session, whatever
+// repository it opens (docs/design/setup.md §6).
+func dirHookNote(dir string) string {
+	return "These hooks, the MCP entry and the guard run in every Claude Code session on this machine, for " + esc(dir) +
+		" whatever repository the session opens, and connect to the server its .aries.yaml names; the usage hooks send it the session's token counts. Use --dir only where the machine or environment is for that checkout."
+}
 
 // noGlobal is the message refusing --global for a, whose fix is
 // a.NoGlobal.
@@ -621,13 +742,7 @@ func (r *runner) printSnippets(plan setupPlan, entry agentsetup.Entry, all, glob
 		p("# %s: skipped; fix: %s\n", agent.Title, plan.skipped)
 		return
 	}
-	again := "aries setup " + agent.Name
-	if all {
-		again = "aries setup --all"
-	}
-	if global {
-		again += " --global"
-	}
+	again := setupAgain(agent.Name, all, global, entry.Dir)
 	p("# %s: run `%s --write` to make these edits, or make them by hand\n", agent.Title, again)
 	if agent.ManualMCP() && !global {
 		p("\n# MCP server: %s\n%s", agent.Note, agent.Snippet(entry))
@@ -643,18 +758,57 @@ func (r *runner) printSnippets(plan setupPlan, entry agentsetup.Entry, all, glob
 			p("\n# pointer: add to %s\n%s", f.rel, f.Snippet(entry))
 		case agentsetup.KindHook:
 			p("\n# %s: merge into %s\n%s", hookList(f.MissingHooks(nil, entry)), f.rel, f.Snippet(entry))
-			if global {
+			switch {
+			case entry.Dir != "":
+				p("# %s\n", dirHookNote(entry.Dir))
+			case global:
 				p("# %s\n", globalHookNote)
 			}
 		case agentsetup.KindGuard:
 			p("\n# the guard and the coarse copy of %s's denies (docs/design/guard.md): merge into %s\n%s", guard.File, f.rel, f.Snippet(entry))
+		case agentsetup.KindEnv:
+			p("\n# marker for the agent's shell commands, so aries there is never the session cli: merge into %s\n%s", f.rel, f.Snippet(entry))
 		}
 	}
-	if agent.SessionEnv != "" {
+	switch {
+	case agent.SessionEnv != "":
 		p("\n# session id: read from %s\n", agent.SessionEnv)
-	} else {
+	case agent.ShellSession != "" && agent.ShellMarker != "":
+		p("\n# session id: %s gives aries mcp none of its own; aries mcp uses %s when the process has it, or the id a shell command recorded, or one id per run\n", agent.Title, agent.ShellSession)
+	case agent.ShellSession != "":
+		p("\n# session id: %s gives aries mcp %s when the process has it, and otherwise one id per process (m-…) unless ARIES_SESSION is set\n", agent.Title, agent.ShellSession)
+	default:
 		p("\n# session id: %s gives aries mcp none; aries mcp picks its own per process (m-…) unless ARIES_SESSION is set\n", agent.Title)
 	}
+	p("# shell commands: %s\n", shellSession(agent))
+}
+
+// shellSession says which session aries takes when the agent's shell
+// commands run it (client.Identity).
+func shellSession(a agentsetup.Agent) string {
+	switch {
+	case a.ShellSession != "" && a.ShellMarker != "":
+		base := client.AgentSession(func(k string) string {
+			if k == a.ShellMarker {
+				return "1"
+			}
+			return ""
+		})
+		return fmt.Sprintf("session id read from %s when set; otherwise marked by %s, so each run has its own session (%s-…), never %s",
+			a.ShellSession, a.ShellMarker, base, client.CLISession)
+	case a.ShellSession != "":
+		return "session id read from " + a.ShellSession
+	case a.ShellMarker != "":
+		s := client.AgentSession(func(k string) string {
+			if k == a.ShellMarker {
+				return "1"
+			}
+			return ""
+		})
+		return fmt.Sprintf("marked by %s, so each run has its own session (%s-…), never %s", a.ShellMarker, s, client.CLISession)
+	}
+	return fmt.Sprintf("%s marks none that aries reads: aries run there is the session %s, a person's, unless ARIES_SESSION or %s is set (docs/agents.md, Sessions)",
+		a.Title, client.CLISession, client.AgentEnv)
 }
 
 // setupRoot is the directory the targets are relative to: the directory

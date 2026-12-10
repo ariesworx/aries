@@ -60,24 +60,6 @@ const (
 	GateWaived GateOutcome = "waived"
 )
 
-// The gate events and inbox kinds.
-const (
-	OpGateAdd   Op = "gate.add"
-	OpGatePass  Op = "gate.pass"
-	OpGateWaive Op = "gate.waive"
-	OpGateRearm Op = "gate.rearm"
-	OpGateFail  Op = "gate.fail"
-
-	// InboxGatePending tells a gate's approvers it waits for them.
-	InboxGatePending InboxKind = "gate.pending"
-	// InboxGatePassed tells the assignees of what a gate held that it
-	// passed or was waived.
-	InboxGatePassed InboxKind = "gate.passed"
-	// InboxGateFailed tells the holder of a ci gate's subject, or its
-	// assignee, that a check failed, with the evidence.
-	InboxGateFailed InboxKind = "gate.failed"
-)
-
 // Gate is a gate as read back: its issue's id, title, creator and time,
 // and its own fields. Holds are the issues that depend on it directly,
 // at most maxGateHolds. A ci gate's Approvers are the principals that
@@ -195,6 +177,8 @@ func kindPhrase(k PrincipalKind) string {
 		return "an agent"
 	case KindService:
 		return "a service"
+	case KindUnset:
+		return "of no kind on this server"
 	default:
 		return "not a person"
 	}
@@ -419,9 +403,11 @@ func (w *wtx) roleApproves(g *gateRow) bool {
 func (w *wtx) inPerson() bool { return w.actor.Session == proto.CLISession }
 
 // humanPrincipal reports whether w's actor may act as a person. Empty
-// kind is a person: a server of one project has no kinds, and a store
-// caller that names none is naming a person, as every principal was
-// before agents had a kind. An agent, a service, or any other kind is not.
+// kind is a person: a server of one project without kinds has none, and
+// a store caller that names none is naming a person, as every principal
+// was before agents had a kind. An agent, a service, a principal of
+// [KindUnset] on a server of one project with kinds, or any other kind
+// is not.
 func (w *wtx) humanPrincipal() bool {
 	switch w.actor.Kind {
 	case "", KindPerson:

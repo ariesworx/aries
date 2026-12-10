@@ -15,6 +15,8 @@ import (
 
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 const (
@@ -211,7 +213,7 @@ func TestDirectoryMustBeTheUsersOwn(t *testing.T) {
 				t.Helper()
 				pe, ok := errors.AsType[*proto.Error](err)
 				if !ok || pe.Code != proto.CodeUnavailable || !strings.Contains(pe.Message, dir) ||
-					!strings.Contains(pe.Fix, "chmod 700 "+dir) || !strings.Contains(pe.Fix, EnvDataDir) {
+					!strings.Contains(pe.Fix, safetext.From(dir).Command("chmod 700 %s")) || !strings.Contains(pe.Fix, EnvDataDir) {
 					t.Errorf("%s = %v, want a refusal that names %s and a fix to chmod it or set %s", what, err, dir, EnvDataDir)
 				}
 			}
@@ -237,6 +239,86 @@ func TestDirectoryMustBeTheUsersOwn(t *testing.T) {
 		})
 	}
 }
+
+// A refusal to queue names the data directory, which ARIES_DATA_DIR may
+// set to any text, only within quotes, in its message and in the
+// command its fix gives a person, and an error's text with it
+// (docs/design/setup.md §3.1, "Whose text").
+func TestRefusalsQuoteTheDataDirectory(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses \", | and < in a file's name, and has no mode bits")
+	}
+	file := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name string
+		// data makes the data directory, named p, under base, and returns
+		// its path.
+		data func(t *testing.T, base, p string) string
+	}{
+		{"open to others", func(t *testing.T, base, p string) string {
+			dir := filepath.Join(base, p)
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // the mode aries must refuse
+				t.Fatal(err)
+			}
+			return dir
+		}},
+		{"a file", func(t *testing.T, base, p string) string {
+			file(t, filepath.Join(base, p))
+			return filepath.Join(base, p)
+		}},
+		{"under a file", func(t *testing.T, base, p string) string {
+			file(t, filepath.Join(base, p))
+			return filepath.Join(base, p, "data")
+		}},
+		{"an outbox that cannot be written", func(t *testing.T, base, p string) string {
+			dir := filepath.Join(base, p)
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			l := Open(dir, hostKey, project, Options{})
+			if _, err := l.Keep("alice", entry(proto.OpComment, "ar-a"), errReach); err != nil {
+				t.Fatal(err)
+			}
+			// A directory where the outbox's file is: no write reaches it.
+			path := filepath.Join(l.outboxDir("alice"), "outbox.ndjson")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}},
+	}
+	for _, tc := range tests {
+		for i, p := range quotetest.Payloads {
+			t.Run(fmt.Sprintf("%s/%d", tc.name, i), func(t *testing.T) {
+				t.Parallel()
+				l := Open(tc.data(t, ownDir(t), p), hostKey, project, Options{})
+				_, err := l.Keep("alice", entry(proto.OpComment, "ar-b"), errReach)
+				pe, ok := errors.AsType[*proto.Error](err)
+				if !ok || !errors.Is(err, ErrNotQueued) || !strings.Contains(pe.Message, "evil.example.com") {
+					t.Fatalf("Keep = %v, want a refusal that names the data directory", err)
+				}
+				for _, said := range []string{pe.Message, pe.Fix} {
+					for _, problem := range quotetest.Problems(said, false, p) {
+						t.Errorf("Keep's refusal %q %s", said, problem)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestLocalFilesAreTheOwnersAlone(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

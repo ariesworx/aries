@@ -19,11 +19,6 @@ import (
 // admins of its own, a role in the control store, which the daemon
 // answers for through Options.IsAdmin (design §15.3).
 
-// OpAdminOverride records an admin changing an issue another principal
-// holds. Its after state names the holder, the claim's epoch and the
-// operation.
-const OpAdminOverride Op = "admin.override"
-
 // ReservedPrincipals are the names the server uses itself: the claim
 // reaper and the bd importer record their changes under theirs, and the
 // health probe of `ariesd upgrade` and `ariesd status` connect as
@@ -65,6 +60,14 @@ func (s *Store) IsAdmin(principal string) bool {
 // an admin; an admin's change records an admin.override event first.
 func (w *wtx) guard(ctx context.Context, c claimRow, op string) error {
 	if !c.active(w.now) || c.Holder.Principal == w.actor.Principal {
+		// The session a cross-harness take displaced may not change the
+		// issue while that taker holds it. Another session of the
+		// principal, and a comment, still may.
+		if c.active(w.now) && c.Holder.Session != w.actor.Session {
+			if err := w.fenceLost(ctx, c); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	if !w.admin {
