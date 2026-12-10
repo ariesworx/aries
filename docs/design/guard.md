@@ -1455,15 +1455,24 @@ Cursor's hooks:
 reference, updated 9 December 2026; Gemini CLI 0.73.0) and answers in
 Gemini's shape. The same policy decides. Where this departs from §9:
 
-- **Tools.** `run_shell_command` is Bash (`command`). `write_file` is
-  Write and `replace` is Edit (`file_path`, joined to `cwd` when it is
-  relative). Any other tool, the MCP tools `mcp_aries_*` included, and
+- **Tools.** `run_shell_command` is Bash (`command`), judged from its
+  `dir_path`, the directory Gemini runs it in. `write_file` is Write
+  and `replace` is Edit (`file_path`). A relative `dir_path` or
+  `file_path` is joined to the project's directory
+  (`GEMINI_PROJECT_DIR`, as Gemini's `path.resolve(targetDir, …)`), or
+  to `cwd` when the hook has none; without `dir_path` the command is
+  judged from `cwd`, so `rm ../.mcp.json` with `dir_path: internal`
+  is the top's `.mcp.json`. Any other tool, the MCP tools `mcp_aries_*` included, and
   any event but `BeforeTool`, is no decision. The writer's matcher,
   `run_shell_command|write_file|replace`, keeps the others from
   running the hook at all.
 - **Deny only.** A denial is `{"decision":"deny","reason":…}` with the
-  rule and the fix. An allow, and a Desktop session's ask, print
-  nothing, so Gemini's approval mode decides the call. A line for the
+  rule and the fix. An allow prints nothing, so Gemini's approval mode
+  decides the call. Gemini has no ask a hook can return, so a Desktop
+  session's ask for a command the guard cannot read (rule
+  `unreadable`) is a denial, with the same fix and the refusal's last
+  line: under `--approval-mode=yolo` it would run unasked. Any other ask
+  prints nothing. A line for the
   person, when the policy was not applied, is `systemMessage`. Without
   a snapshot, or with input that cannot be read, the answers are
   Claude Code's: a repository that uses the guard denies a shell
@@ -1486,7 +1495,8 @@ Gemini's shape. The same policy decides. Where this departs from §9:
   rejects `--hook=gemini` with exit 2, which the fallback turns into a
   denial of every call in a repository with `.aries.yaml`. It is set
   with the pin bump; `--write` then probes `guard --hook=gemini`.
-- **Tests.** `TestHookGemini` and `TestHookGeminiFails` hold the
+- **Tests.** `TestHookGemini`, `TestHookGeminiFails`,
+  `TestHookGeminiDirPath` and `TestHookGeminiDeniesUnreadable` hold the
   payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
   command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
   setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and

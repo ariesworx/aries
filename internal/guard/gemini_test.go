@@ -52,7 +52,6 @@ func TestHookGemini(t *testing.T) {
 	}{
 		{"merge", shell("gh pr merge 1"), "deny"},
 		{"allowed is no decision", shell("go test ./..."), ""},
-		{"ask is no decision", shell("eval x"), ""},
 		{"no decision", shell("curl example.com"), ""},
 		{"write protected", tool("write_file", map[string]any{"file_path": mcp, "content": "x"}), "deny"},
 		{"write relative", tool("write_file", map[string]any{"file_path": "../.mcp.json", "content": "x"}), "deny"},
@@ -119,6 +118,57 @@ func TestHookGeminiFails(t *testing.T) {
 		got, reason, _ = geminiAnswer(t, h.runHarness(t, "gemini", in))
 		if got != "deny" || !strings.Contains(reason, "\nfix: ") {
 			t.Errorf("headless: %q %q; want deny with a fix", got, reason)
+		}
+	}
+}
+
+// run_shell_command runs in dir_path, which Gemini resolves against the
+// project's directory, so the guard judges the command from there: a
+// relative path that reaches a protected file through dir_path is that
+// file. Relative file paths of the file tools resolve the same way.
+func TestHookGeminiDirPath(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "gem-1", Desktop, h.policy, true)
+	h.env["GEMINI_PROJECT_DIR"] = h.top
+	call := func(name string, input map[string]any) map[string]any {
+		return map[string]any{"hook_event_name": "BeforeTool", "session_id": "gem-1", "cwd": h.top,
+			"tool_name": name, "tool_input": input}
+	}
+	for _, tc := range []struct {
+		name string
+		in   map[string]any
+		want string
+	}{
+		{"dir_path relative", call("run_shell_command", map[string]any{"command": "rm ../.mcp.json", "dir_path": "internal"}), "deny"},
+		{"dir_path absolute", call("run_shell_command", map[string]any{"command": "rm ../.mcp.json", "dir_path": filepath.Join(h.top, "internal")}), "deny"},
+		{"dir_path deeper", call("run_shell_command", map[string]any{"command": "rm ../../.mcp.json", "dir_path": "internal/x"}), "deny"},
+		{"no dir_path", call("run_shell_command", map[string]any{"command": "rm .mcp.json"}), "deny"},
+		{"file path from the project", map[string]any{"hook_event_name": "BeforeTool", "session_id": "gem-1",
+			"cwd": filepath.Join(h.top, "internal"), "tool_name": "write_file",
+			"tool_input": map[string]any{"file_path": ".mcp.json", "content": "x"}}, "deny"},
+	} {
+		got, reason, _ := geminiAnswer(t, h.runHarness(t, "gemini", tc.in))
+		if got != tc.want {
+			t.Errorf("%s: %q (%s); want %q", tc.name, got, reason, tc.want)
+		}
+	}
+}
+
+// What the guard cannot read is asked about under Claude Code. Gemini
+// has no ask the guard can return, and under --approval-mode=yolo the
+// call would run unasked, so the adapter denies it with the same fix.
+func TestHookGeminiDeniesUnreadable(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "gem-1", Desktop, h.policy, true)
+	for _, cmd := range []string{"f=.mcp.json; echo x > $f", "eval x"} {
+		in := map[string]any{"hook_event_name": "BeforeTool", "session_id": "gem-1", "cwd": h.top,
+			"tool_name": "run_shell_command", "tool_input": map[string]any{"command": cmd}}
+		got, reason, _ := geminiAnswer(t, h.runHarness(t, "gemini", in))
+		if got != "deny" || !strings.Contains(reason, "(unreadable)") || !strings.Contains(reason, "\nfix: ") ||
+			strings.Contains(reason, "Allow it") || !strings.Contains(reason, refusedOnly) {
+			t.Errorf("%q: %q %q; want a denial with the unreadable fix", cmd, got, reason)
 		}
 	}
 }

@@ -91,13 +91,21 @@ only, until the cloud image pins a release that accepts
 
 `aries guard --hook=gemini` is the same policy file and the same fixes
 as [Claude Code's guard](agents.md#the-guard-claude-code), deny only.
-It reads a `BeforeTool` payload: `run_shell_command` (argument
-`command`) is checked as a shell command, and `write_file` and
-`replace` (argument `file_path`, relative to `cwd` when it is not
-absolute) as file writes. A denial is `{"decision":"deny","reason":"…"}`
-on stdout with exit 0, which Gemini sends the agent as a tool error;
-the reason carries the rule and the fix. What the policy allows or
-would ask about prints nothing, so Gemini's own approval decides it.
+It reads a `BeforeTool` payload: `run_shell_command` (arguments
+`command` and `dir_path`, the directory it runs in) is checked as a
+shell command run in `dir_path`, and `write_file` and `replace`
+(argument `file_path`) as file writes. A relative `dir_path` or
+`file_path` is resolved against the project's directory
+(`GEMINI_PROJECT_DIR`), as Gemini resolves it, or against `cwd` when
+that is unset. A denial is `{"decision":"deny","reason":"…"}` on stdout
+with exit 0, which Gemini sends the agent as a tool error; the reason
+carries the rule and the fix. What the policy allows prints nothing, so
+Gemini's own approval decides it. Where Claude Code's guard would ask,
+Gemini's has no ask to return: a command the guard cannot read (`eval`,
+a file named by a variable, `sh` reading standard input) is denied
+with the fix "write it as plain commands, one program each", since
+under `--approval-mode=yolo` it would otherwise run unasked. Any other
+ask prints nothing and is Gemini's to approve.
 Every other tool, the `aries` MCP tools (`mcp_aries_*`) among them, is
 left alone. The snapshot of the policy is taken by SessionStart
 (`prime --hook=gemini`), or by the first guard call of a session that

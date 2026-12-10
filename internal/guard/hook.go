@@ -116,7 +116,7 @@ func (h Hook) read() (hookInput, error) {
 	case h.cursor():
 		return cursorCall(b)
 	case h.gemini():
-		return geminiCall(b)
+		return geminiCall(b, h.projectDir())
 	}
 	var in hookInput
 	if err = json.Unmarshal(b, &in); err != nil {
