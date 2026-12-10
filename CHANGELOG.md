@@ -14,15 +14,35 @@ had another name then, and its notes say Aries and `aries` today.
 
 ## v0.11.0 (unreleased)
 
-- ariesd's stderr log and its audit stream name a principal by the same
-  `p_` handle a span uses, and a session by `s_`. A server admin resolves
-  a handle with `aries admin principal whois`, which also prints the
-  display name. No protocol change.
-- `ariesd upgrade --check` names the clients the release would refuse,
-  by principal and version, from the sessions of the 7 days up to each
-  project's latest session.
-  Project migration 0005 records each session's client version and
-  protocol: `ariesd upgrade` takes a dump first. New `ariesd protocols`.
+- Protocol 13, accepting 12: v0.10.0's `aries` keeps working against a
+  v0.11.0 server, v0.8.0's and v0.9.x's (protocol 11) are refused, and
+  `aries` v0.11.0 needs a v0.11.0 server; upgrade `ariesd` first, then
+  the clients. `start` takes `force` and `reason` (`StartArgs.Reason`).
+  Project migrations 0005 and 0006 (each session's client, then
+  per-session inbox acknowledgements): `ariesd upgrade` takes a dump
+  first, and v0.10.0's `ariesd` refuses the schema after them. No
+  control migration.
+- `start --take` refuses a live claim held by another harness unless
+  `--force` is given with a reason (PR 470). The holder gets
+  `claim.lost`, and its later writes are refused naming the taker. A
+  protocol 12 client is not refused. The journal names principals by
+  handle. `ARIES_PRIVATE_KEY` is read natively (decision 104).
+- The guard denies printing the session key and reading `~/.ssh`.
+  A presence test (`-n`, `-z` or `-v` in `[`, `[[` or `test`, and
+  `${NAME:+word}` as that test) is allowed; printing, comparing, a
+  substring, a length, an assignment and passing the value on stay
+  denied (PR 469). Claude Code's coarse rules deny
+  `Read(//**/.ssh/**)` and `Read(//proc/**/environ)`. Cursor, Gemini
+  CLI and Codex adapters ship with their hooks off until the cloud
+  image pins a release that accepts the new `--hook` values. Setup
+  pages for each harness, and `aries doctor`.
+- Inbox acknowledgements are capped by `limits: acks_per_item`
+  (default 64). The ack that reaches it marks the item read for every
+  session and deletes the rows; nothing is refused. A new session
+  counts read an item another session acked before it started (PR 471).
+- The end-to-end suite over HTTPS runs beside the rest (`e2e-https`).
+  `test` waits for `go-test` and `e2e-https` and fails unless both
+  succeeded, so `lint` and `test` stay the required checks (PR 451).
 - Notes: [docs/releases/v0.11.0.md](docs/releases/v0.11.0.md).
 
 ## v0.10.0 (2026-12-03)

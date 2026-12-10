@@ -57,27 +57,29 @@ func TestCursorFilesMatchSetup(t *testing.T) {
 	}
 }
 
-// TestCloudEnvironmentPinsTheRelease holds the Grok install to the
-// release the README calls current, fetched from that tag rather than
-// from main, and the environment file to the two scripts.
+// TestCloudEnvironmentPinsTheRelease holds the Grok install to v0.10.0,
+// fetched from that tag rather than from main, and the environment file
+// to the two scripts. The README may name a newer release as current:
+// a v0.11.0 client speaks protocol 13 and a v0.10.0 server refuses it,
+// so the cloud image stays on v0.10.0 until it pins a release that
+// server accepts.
 func TestCloudEnvironmentPinsTheRelease(t *testing.T) {
 	t.Parallel()
 	readme, err := os.ReadFile("../README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`Status: (v\d+\.\d+\.\d+) is the current release`).FindSubmatch(readme)
-	if m == nil {
+	if !regexp.MustCompile(`Status: (v\d+\.\d+\.\d+) is the current release`).Match(readme) {
 		t.Fatal("README status line no longer names the current release")
 	}
-	version := string(m[1])
 	install, err := os.ReadFile("cloud-agent-install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(install)
-	if !strings.Contains(text, "version="+version) {
-		t.Errorf("cloud-agent-install.sh does not pin %s, the README's current release", version)
+	const pinned = "v0.10.0"
+	if !strings.Contains(text, "version="+pinned) {
+		t.Errorf("cloud-agent-install.sh does not pin %s", pinned)
 	}
 	if strings.Contains(text, "/main/install.sh") {
 		t.Error("cloud-agent-install.sh fetches install.sh from main")
