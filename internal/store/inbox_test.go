@@ -424,7 +424,7 @@ func TestMigrateInboxAcks(t *testing.T) {
 	}
 	for _, q := range []string{
 		`ALTER TABLE inbox ALTER COLUMN body TYPE VARCHAR(512)`, // 0007
-		`DROP TABLE inbox_acks`, // 0006
+		`DROP TABLE inbox_acks`,                                 // 0006
 	} {
 		if _, err := s.w.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
