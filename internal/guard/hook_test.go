@@ -525,3 +525,154 @@ func TestSnapshot(t *testing.T) {
 		t.Errorf("SnapshotPath: %q, %v", p, err)
 	}
 }
+
+// runHarness is run with the hook's harness set, so Cursor's payloads
+// come back in Cursor's shape.
+func (h *hookEnv) runHarness(t *testing.T, harness string, in any) map[string]any {
+	t.Helper()
+	b, ok := in.([]byte)
+	if !ok {
+		var err error
+		if b, err = json.Marshal(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := Hook{Stdin: bytes.NewReader(b), Getenv: func(k string) string { return h.env[k] }, DataDir: h.data,
+		Project: func(string) bool { return h.project }, Harness: harness,
+		Now: func() time.Time { return time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC) }}.Run()
+	if out == nil {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("hook output %q is not JSON: %v", out, err)
+	}
+	return doc
+}
+
+// cursorAnswer is a Cursor hook response's permission, or "" for a
+// no-decision ({"continue":true} and no permission). user is the line
+// for the person, agent the text for the agent.
+func cursorAnswer(t *testing.T, doc map[string]any) (permission, user, agent string) {
+	t.Helper()
+	if doc == nil {
+		t.Fatal("no JSON: a Cursor permission hook that prints nothing fails closed")
+	}
+	permission, _ = doc["permission"].(string)
+	user, _ = doc["user_message"].(string)
+	agent, _ = doc["agent_message"].(string)
+	if permission == "" {
+		c, ok := doc["continue"].(bool)
+		if !ok || !c {
+			t.Errorf("no-decision is %v; want {\"continue\":true}", doc)
+		}
+	}
+	return permission, user, agent
+}
+
+// Cursor's beforeShellExecution, preToolUse and beforeReadFile payloads
+// get the same answers as Claude Code's PreToolUse, in Cursor's shape.
+// A no-decision is {"continue":true}, not silence and not an allow.
+func TestHookCursor(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "conv-1", Desktop, h.policy, true)
+	shell := func(cmd string) map[string]any {
+		return map[string]any{
+			"hook_event_name": "beforeShellExecution", "conversation_id": "conv-1",
+			"cwd": filepath.Join(h.top, "internal"), "command": cmd, "sandbox": false,
+		}
+	}
+	tool := func(name string, input map[string]any) map[string]any {
+		return map[string]any{
+			"hook_event_name": "preToolUse", "conversation_id": "conv-1",
+			"cwd": filepath.Join(h.top, "internal"), "tool_name": name, "tool_input": input,
+		}
+	}
+	mcp := filepath.Join(h.top, ".mcp.json")
+	goFile := filepath.Join(h.top, "internal", "x", "y.go")
+	for _, tc := range []struct {
+		name string
+		in   any
+		want string
+	}{
+		{"merge", shell("gh pr merge 1"), "deny"},
+		{"test", shell("go test ./..."), "allow"},
+		{"unreadable", shell("eval x"), "ask"},
+		{"no decision", shell("curl example.com"), ""},
+		{"shell tool", tool("Shell", map[string]any{"command": "gh pr merge 1", "working_directory": h.top}), "deny"},
+		{"shell tool allowed", tool("Shell", map[string]any{"command": "go test ./..."}), "allow"},
+		{"write protected", tool("Write", map[string]any{"path": mcp, "contents": "x"}), "deny"},
+		{"write ordinary", tool("Write", map[string]any{"file_path": goFile, "contents": "package x"}), ""},
+		{"delete protected", tool("Delete", map[string]any{"path": mcp}), "deny"},
+		{"edit ordinary", tool("StrReplace", map[string]any{"path": goFile, "old_string": "a", "new_string": "b"}), ""},
+		{"read protected", map[string]any{"hook_event_name": "beforeReadFile", "conversation_id": "conv-1",
+			"cwd": h.top, "file_path": mcp, "content": "x"}, ""},
+		{"mcp tool", tool("MCP:aries", map[string]any{"id": "ar-a1b2"}), ""},
+		{"stop", map[string]any{"hook_event_name": "stop", "conversation_id": "conv-1", "cwd": h.top}, ""},
+		{"tool input as a string", map[string]any{"hook_event_name": "preToolUse", "session_id": "conv-1",
+			"cwd": h.top, "tool_name": "Shell", "tool_input": `{"command":"gh pr merge 1"}`}, "deny"},
+	} {
+		doc := h.runHarness(t, "cursor", tc.in)
+		got, _, agent := cursorAnswer(t, doc)
+		if got != tc.want {
+			t.Errorf("%s: %q (%s); want %q", tc.name, got, agent, tc.want)
+		}
+		if tc.want == "deny" && !strings.Contains(agent, "\nfix: ") {
+			t.Errorf("%s: reason %q; want a fix", tc.name, agent)
+		}
+		if tc.want == "allow" && (doc["user_message"] != nil || doc["agent_message"] != nil) {
+			t.Errorf("%s: an allow carries a message: %v", tc.name, doc)
+		}
+		if tc.want == "" && doc["permission"] != nil {
+			t.Errorf("%s: permission set on a no-decision: %v", tc.name, doc["permission"])
+		}
+	}
+}
+
+// Without a snapshot, Cursor fails closed the same way Claude Code does:
+// a repository that uses the guard denies a shell command, and one that
+// does not only says so. Bad input does too. A headless run denies every
+// call. The project directory may be CURSOR_PROJECT_DIR alone.
+func TestHookCursorFails(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.project = true
+	shell := map[string]any{"hook_event_name": "beforeShellExecution", "conversation_id": "none", "cwd": h.top, "command": "go test ./..."}
+	doc := h.runHarness(t, "cursor", shell)
+	got, user, agent := cursorAnswer(t, doc)
+	if got != "deny" || !strings.Contains(user, "aries guard: policy not applied") || !strings.Contains(agent, "aries setup cursor --write") {
+		t.Errorf("no snapshot in an aries project: %v", doc)
+	}
+	if strings.Contains(user, "\n") || strings.Contains(user, "go test") {
+		t.Errorf("user message %q; want one line, and not the command", user)
+	}
+
+	h.project = false
+	doc = h.runHarness(t, "cursor", shell)
+	got, user, _ = cursorAnswer(t, doc)
+	if got != "" || !strings.Contains(user, "policy not applied") || strings.Contains(user, "go test") {
+		t.Errorf("no snapshot, repository uses no guard: %v; want no decision and one line", doc)
+	}
+	merge := map[string]any{"hook_event_name": "beforeShellExecution", "conversation_id": "none", "cwd": h.top, "command": "gh pr merge 1"}
+	if got, _, _ = cursorAnswer(t, h.runHarness(t, "cursor", merge)); got != "deny" {
+		t.Errorf("built-in deny with no snapshot: %q; want deny", got)
+	}
+
+	h.project = true
+	delete(h.env, "CLAUDE_PROJECT_DIR")
+	h.env["CURSOR_PROJECT_DIR"] = h.top
+	bad := h.runHarness(t, "cursor", []byte("not json"))
+	got, user, agent = cursorAnswer(t, bad)
+	if got != "deny" || !strings.Contains(user, "policy not applied") || !strings.Contains(agent, "aries setup cursor --write") {
+		t.Errorf("bad input, project dir from CURSOR_PROJECT_DIR: %v", bad)
+	}
+
+	h.env["ARIES_GUARD_POLICY"] = filepath.Join(h.data, "missing.yaml")
+	for _, in := range []any{shell, []byte("not json")} {
+		got, _, agent = cursorAnswer(t, h.runHarness(t, "cursor", in))
+		if got != "deny" || !strings.Contains(agent, "\nfix: ") {
+			t.Errorf("headless: %q %q; want deny with a fix", got, agent)
+		}
+	}
+}

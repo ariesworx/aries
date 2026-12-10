@@ -145,6 +145,12 @@ func captureCmd(cmd string) string {
 	return `out=$(` + cmd + `) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *) false;; esac`
 }
 
+// captureObjectCmd is captureCmd for a harness that blocks output that
+// is not one JSON object. Empty output fails, and the fallback runs.
+func captureObjectCmd(cmd string) string {
+	return `out=$(` + cmd + `) && case "$out" in "{"*"}") printf '%s\n' "$out";; *) false;; esac`
+}
+
 // ShellQuote quotes s as one word for a POSIX shell, as setup writes a
 // hook's program and -C's directory.
 func ShellQuote(s string) string { return shellQuote(s) }
@@ -178,7 +184,14 @@ func (s hookStyle) command(e Entry, harness string) string {
 		cmd += "=" + harness
 	}
 	if s.capture {
-		cmd = captureCmd(cmd)
+		// Cursor's guard is flat. Its permission hooks block output that
+		// is not one JSON object, so empty output is a failure and the
+		// fallback runs. Claude Code's capture keeps an empty decision.
+		if s.cursorGuard() {
+			cmd = captureObjectCmd(cmd)
+		} else {
+			cmd = captureCmd(cmd)
+		}
 	}
 	if s.fallback != "" {
 		cmd += " || " + s.fallback
@@ -310,7 +323,41 @@ func (s hookStyle) exact(h object, e Entry, harness string) bool {
 			return false
 		}
 	}
+	if s.cursorGuard() && !cursorGuardExact(h, s.flatMatcher()) {
+		return false
+	}
 	return ok && cmd == s.command(e, harness) && async(h) == s.async
+}
+
+// cursorGuard reports a Cursor guard hook: flat, verb guard. It is the
+// only flat guard, so the Cursor-only keys (failClosed, a per-hook
+// matcher) hang off that without a field of their own. A field would
+// grow every hook value, and initialization is at its bound
+// (cmd/aries TestInitAllocations).
+func (s hookStyle) cursorGuard() bool { return s.verb == "guard" && s.flat }
+
+// flatMatcher is the matcher written on a flat hook. "" matches every
+// call and is not written. A non-empty one is the style's only matcher.
+func (s hookStyle) flatMatcher() string {
+	if len(s.matchers) == 1 {
+		return s.matchers[0]
+	}
+	return ""
+}
+
+// cursorGuardExact reports whether h has Cursor's failClosed and the
+// style's matcher, and no other matcher. A matcher on the shell hook
+// would skip commands.
+func cursorGuardExact(h object, matcher string) bool {
+	var b bool
+	if raw, has := h.get("failClosed"); !has || json.Unmarshal(raw, &b) != nil || !b {
+		return false
+	}
+	var got string
+	if raw, has := h.get("matcher"); has && json.Unmarshal(raw, &got) != nil {
+		return false
+	}
+	return got == matcher
 }
 
 // async reports whether h is set to run in the background.
@@ -329,6 +376,14 @@ func (s hookStyle) fix(h object, e Entry, harness string) object {
 	h = h.set("command", mustJSON(s.command(e, harness)))
 	if _, ok := h.get("onFailure"); s.onFailure != "" && (!ok || s.ownOnFailure) {
 		h = h.set("onFailure", mustJSON(s.onFailure))
+	}
+	if s.cursorGuard() {
+		h = h.set("failClosed", mustJSON(true))
+		if m := s.flatMatcher(); m != "" {
+			h = h.set("matcher", mustJSON(m))
+		} else {
+			h = h.del("matcher")
+		}
 	}
 	if async(h) == s.async {
 		return h
@@ -488,6 +543,12 @@ func (s hookStyle) entry(e Entry, harness string) json.RawMessage {
 	}
 	if s.onFailure != "" {
 		o = o.set("onFailure", mustJSON(s.onFailure))
+	}
+	if s.cursorGuard() {
+		o = o.set("failClosed", mustJSON(true))
+		if m := s.flatMatcher(); m != "" {
+			o = o.set("matcher", mustJSON(m))
+		}
 	}
 	return o.marshal()
 }

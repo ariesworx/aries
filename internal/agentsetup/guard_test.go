@@ -494,3 +494,187 @@ func TestGuardHookUpgrade(t *testing.T) {
 		})
 	}
 }
+
+// TestSetupCursorOmitsGuardHooks holds what setup installs to
+// CursorGuardHooksEnabled, and holds the writer to the guard hooks
+// either way. The constant stays false until the cloud image pins a
+// client that accepts guard --hook=cursor.
+func TestSetupCursorOmitsGuardHooks(t *testing.T) {
+	t.Parallel()
+	installed := false
+	for _, s := range Agents["cursor"].setupHooks() {
+		if s.verb == "guard" {
+			installed = true
+		}
+	}
+	if installed != CursorGuardHooksEnabled {
+		t.Fatalf("setup installs the guard: %v; CursorGuardHooksEnabled: %v", installed, CursorGuardHooksEnabled)
+	}
+	var shell, write bool
+	for _, s := range Agents["cursor"].cursorHooks() {
+		switch s.event {
+		case "beforeShellExecution":
+			shell = s.verb == "guard"
+		case "preToolUse":
+			write = s.verb == "guard" && len(s.matchers) == 1 && s.matchers[0] == "Write|Delete"
+		}
+	}
+	if !shell || !write {
+		t.Fatalf("writer renders shell %v write %v; want both guard hooks", shell, write)
+	}
+}
+
+// cursorGuardHooks is the guard hooks the Cursor writer renders: the shell
+// hook's command and whether it fails closed, and the file hook's matcher.
+func cursorGuardHooks(t *testing.T) (command string, failClosed bool, matcher string) {
+	t.Helper()
+	out, _, err := applyHooks(Agents["cursor"].cursorHooks(), nil, DefaultEntry, "cursor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Hooks map[string][]struct {
+			Command    string `json:"command"`
+			FailClosed bool   `json:"failClosed"`
+			Matcher    string `json:"matcher"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	shell := doc.Hooks["beforeShellExecution"]
+	write := doc.Hooks["preToolUse"]
+	if len(shell) != 1 || len(write) != 1 || !shell[0].FailClosed || !write[0].FailClosed || write[0].Matcher != "Write|Delete" || shell[0].Matcher != "" {
+		t.Fatalf("cursor guard hooks: shell %v write %v", shell, write)
+	}
+	if shell[0].Command != write[0].Command || !strings.Contains(shell[0].Command, "guard --hook=cursor") {
+		t.Fatalf("commands: shell %q write %q", shell[0].Command, write[0].Command)
+	}
+	return shell[0].Command, true, write[0].Matcher
+}
+
+// cursorDecides is what Cursor does with a permission hook's result.
+// Exit 2 denies. Invalid JSON denies. A timeout, a non-zero exit other
+// than 2, or no output denies when failClosed is set and otherwise lets
+// the call go on. A JSON object with no permission is no decision.
+func cursorDecides(exit int, stdout string, timedOut, failClosed bool) string {
+	block := func() string {
+		if failClosed {
+			return "deny"
+		}
+		return ""
+	}
+	switch {
+	case timedOut:
+		return block()
+	case exit == 2:
+		return "deny"
+	case exit != 0:
+		return block()
+	}
+	trimmed := strings.TrimSpace(stdout)
+	if trimmed == "" {
+		return block()
+	}
+	var out struct {
+		Permission string `json:"permission"`
+	}
+	if json.Unmarshal([]byte(trimmed), &out) != nil {
+		return "deny"
+	}
+	switch out.Permission {
+	case "allow", "deny", "ask":
+		return out.Permission
+	case "":
+		return ""
+	default:
+		return "deny"
+	}
+}
+
+// Cursor's guard hook fails closed like Claude Code's: in a repository
+// that uses the guard, an aries that is missing, fails, or prints what is
+// not one JSON object refuses the call; a timeout or a crash does too,
+// because the hook sets failClosed. A repository that uses neither is
+// not shut out. A no-decision the guard prints is left as no decision.
+func TestCursorGuardHookFailsClosed(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("stands in for aries with POSIX shell scripts")
+	}
+	command, failClosed, matcher := cursorGuardHooks(t)
+	if !failClosed || matcher != "Write|Delete" {
+		t.Fatalf("failClosed %v matcher %q", failClosed, matcher)
+	}
+	deny := `{"permission":"deny","agent_message":"no"}`
+	allow := `{"permission":"allow"}`
+	none := `{"continue":true}`
+	type failure struct {
+		name, script     string
+		timedOut         bool
+		closed, open     string
+		caught, fellBack bool
+	}
+	failures := []failure{
+		{name: "not on PATH", closed: "deny", open: "", caught: true, fellBack: true},
+		{name: "predates guard", closed: "deny", open: "", caught: true, fellBack: true,
+			script: `echo 'aries: unknown command "guard"' >&2; exit 2`},
+		{name: "exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `exit 1`},
+		{name: "denies, then exits 1", closed: "deny", open: "", caught: true, fellBack: true, script: `printf '%s\n' '` + deny + `'; exit 1`},
+		{name: "prints what is not JSON", closed: "deny", open: "", caught: true, fellBack: true, script: `echo 'panic: runtime error'`},
+		{name: "JSON cut short", closed: "deny", open: "", caught: true, fellBack: true, script: `echo '{"permission":'`},
+		{name: "prints nothing", closed: "deny", open: "", caught: true, fellBack: true, script: `exit 0`},
+		{name: "times out", closed: "deny", open: "deny", timedOut: true, script: `exit 0`},
+		{name: "denies", closed: "deny", open: "deny", caught: true, script: `printf '%s\n' '` + deny + `'`},
+		{name: "allows", closed: "allow", open: "allow", caught: true, script: `printf '%s\n' '` + allow + `'`},
+		{name: "no decision", closed: "", open: "", caught: true, script: `printf '%s\n' '` + none + `'`},
+	}
+	for _, l := range []struct {
+		name, file string
+		closed     bool
+	}{
+		{name: "policy file", file: ".aries/guard.yaml", closed: true},
+		{name: "aries project", file: ".aries.yaml", closed: true},
+		{name: "neither"},
+		{name: "policy file, subdirectory", file: ".aries/guard.yaml", closed: true},
+	} {
+		for _, tc := range failures {
+			t.Run(l.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				r := hookRepo(t, l.file, !strings.Contains(l.name, "subdirectory"), false)
+				exit, stdout, stderr := r.run(t, command, tc.script, "Shell")
+				want := tc.open
+				if l.closed {
+					want = tc.closed
+				}
+				// caught runs are decided by the command itself, which
+				// exits 0, so failClosed does not apply. A timeout is the
+				// case failClosed is there for.
+				closed := failClosed && !tc.caught
+				if got := cursorDecides(exit, stdout, tc.timedOut, closed); got != want {
+					t.Errorf("sh -c exited %d, printed %q: Cursor would %q; want %q\nstderr: %s",
+						exit, stdout, got, want, stderr)
+				}
+				if tc.fellBack {
+					var out struct {
+						Permission  string `json:"permission"`
+						UserMessage string `json:"user_message"`
+						Agent       string `json:"agent_message"`
+					}
+					if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+						t.Fatalf("fallback printed %q: %v", stdout, err)
+					}
+					if !strings.Contains(out.UserMessage, "aries guard did not run") || !strings.Contains(out.UserMessage, "fix: ") || strings.Contains(out.UserMessage, "\n") {
+						t.Errorf("user message %q", out.UserMessage)
+					}
+					if l.closed && (out.Permission != "deny" || !strings.Contains(out.Agent, "aries setup cursor")) {
+						t.Errorf("closed fallback: %+v", out)
+					}
+					if !l.closed && out.Permission != "" {
+						t.Errorf("open fallback set permission %q", out.Permission)
+					}
+				}
+			})
+		}
+	}
+}

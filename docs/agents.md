@@ -1503,15 +1503,37 @@ file into the directory first.
 `aries setup cursor --write` is what [`.cursor/mcp.json`](../.cursor/mcp.json),
 [`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) and
 [`.cursor/hooks.json`](../.cursor/hooks.json) are. The hook file has
-only `sessionStart` (`aries prime --hook=cursor`). Cloud agents do not
-run `sessionStart`; it is deferred while a cloud agent can still start
-read-only. The rule, which applies to every request, tells the agent
-to call `prime`. The hook stays for the IDE and for self-hosted
-workers, where `sessionStart` does run.
+`sessionStart` (`aries prime --hook=cursor`). Cloud agents do not run
+`sessionStart`; it is deferred while a cloud agent can still start
+read-only. The rule, which applies to every request, tells the agent to
+call `prime`. The hook stays for the IDE and for self-hosted workers,
+where `sessionStart` does run. The client the cloud image pins,
+v0.10.0, accepts `prime --hook=cursor`.
 
-The guard is Claude Code's. [`.cursor/hooks.json`](../.cursor/hooks.json)
-does not register `beforeShellExecution`, which a Cursor guard adapter
-will use (ar-eqpqnj4w).
+The guard adapter is the same policy as [Claude Code's](#the-guard-claude-code).
+`aries guard --hook=cursor` checks each shell command from
+`beforeShellExecution`, and Write and Delete from `preToolUse`, which
+is how Cursor changes a file without a shell. A denial is `permission:
+"deny"` with the reason and the fix. A command the policy does not
+decide is `{"continue":true}` with no `permission`, meant to stay under
+Cursor's own rules. Whether a current Cursor build treats that object
+as no decision, or as a schema error that blocks the call, is open.
+When `aries` cannot run the guard, a repository that has
+`.aries/guard.yaml` or `.aries.yaml` refuses the call, and one that has
+neither does not. A crash or a timeout refuses it either way
+(`failClosed`). The snapshot of the policy is taken by `sessionStart`
+in the IDE, and by the first guard call of a session that did not run
+`sessionStart`. It is read from `origin` of the default branch, never
+from the worktree.
+
+Setup does not install those hooks, and the committed hook file does
+not carry them. v0.10.0 reads `--hook` as a boolean, so `guard
+--hook=cursor` exits 2, and the fallback would deny every shell command
+and file write in a repository that has `.aries.yaml`. The hooks are
+turned on together with the image pin, as
+[Set up a Cursor or Grok cloud agent](cursor-grok-setup.md) says: the
+same change bumps `version=` in `scripts/cloud-agent-install.sh` to a
+release that accepts the flag and sets `CursorGuardHooksEnabled`.
 
 ### Check
 

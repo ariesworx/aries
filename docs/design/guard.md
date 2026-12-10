@@ -510,9 +510,10 @@ runs under `gemini -p`, and Codex's under `codex exec` without
 adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
-Cursor's `beforeShellExecution`, VS Code's agent hooks and Junie were
-not read for this design; `aries setup` keeps writing only their
-SessionStart hooks, and says the guard is not installed for them.
+Cursor's hooks were read on 10 December 2026 and the adapter is built
+(§14). VS Code's agent hooks and Junie were not; `aries setup` keeps
+writing only their SessionStart hooks, and says the guard is not
+installed for them.
 
 ## 10. What it does not do
 
@@ -1381,6 +1382,74 @@ the programs it does not list (below).
   `TestHookOutsideRepository` a Desktop session's snapshot and a
   headless run's policy by `cp`, `rm` and `mv` after a `cd`.
 
+**As built (Cursor, 10 December 2026).** `aries guard --hook=cursor`
+reads Cursor's hook payloads and prints Cursor's permission JSON. The
+same policy decides. Where this departs from §9, which had not read
+Cursor's hooks:
+
+- **Events.** `beforeShellExecution` is Bash (`command`, `cwd`).
+  `preToolUse` maps `Shell` to Bash and `Write`, `Delete`, `Edit`,
+  `StrReplace` and `MultiEdit` to the file tools (`tool_input` as an
+  object or a JSON string; `path`, `file_path` or `target_file`).
+  `beforeReadFile` is a read. The policy denies a read of `~/.ssh` or
+  `/proc/*/environ` (the session key, below) and leaves every other
+  read undecided. Any other
+  event, an MCP tool included, is no decision. The setup writer renders
+  the shell hook and a `preToolUse` hook matched to `Write|Delete`,
+  beside `sessionStart`. `aries setup cursor` does not install that
+  pair, and `.cursor/hooks.json` does not carry it, while
+  `CursorGuardHooksEnabled` is false.
+- **Answers.** Deny, ask and allow are `permission` with that value.
+  The reason goes to the agent whole (`agent_message`); the person gets
+  the one-line note, or the reason's first line (`user_message`). A
+  no-decision is `{"continue":true}` with no `permission`. Whether a
+  current Cursor build treats that object as no decision, or as a
+  schema error that blocks the call, is open. Printing nothing would be
+  a failure under `failClosed`, and `permission: "allow"` would approve
+  a command the policy did not allow. `ask` is enforced on
+  `beforeShellExecution`. Cursor's reference says `preToolUse` accepts
+  `ask` and does not enforce it; the file hook does not ask, because a
+  path is denied or left undecided.
+- **Failing closed.** The hook sets `failClosed`, so a crash, a timeout,
+  a non-zero exit or no output blocks. The command keeps aries's output
+  only when it exits 0 and the output is one JSON object; otherwise the
+  fallback runs. In a repository with `.aries/guard.yaml` or
+  `.aries.yaml` (Cursor's project directory, Claude's alias of it, the
+  repository's top, or its main worktree's) that fallback denies. In
+  one with neither, it prints a line and no permission, so Cursor's own
+  rules still decide. Once the hooks are installed, `--write` refuses
+  when the `aries` it would write cannot run `guard --hook=cursor`. It
+  does not probe while they are not installed.
+- **Not installed on the cloud image.** The image pins v0.10.0
+  (`version=` in `scripts/cloud-agent-install.sh`). That client accepts
+  `prime --hook=cursor` and rejects `guard --hook=cursor`: `--hook` is a
+  boolean there, the value `cursor` is a parse error, and the command
+  exits 2. The hook command's fallback then denies every call in a
+  repository with `.aries.yaml`. `sessionStart` stays in
+  `.cursor/hooks.json`. The guard hooks are turned on together with the
+  pin bump, to a release that accepts the flag: set
+  `CursorGuardHooksEnabled` and update `.cursor/hooks.json` to what
+  setup writes. `TestCursorFilesMatchSetup` holds the file to that
+  output.
+- **The snapshot.** `prime --hook=cursor` takes the Desktop snapshot, as
+  Claude Code's hook does. A cloud agent does not run `sessionStart`, so
+  `guard --hook=cursor` takes the snapshot itself when the session has
+  none, once, from `origin` of the default branch, never from the
+  worktree. Later calls in that session read the file. A headless run
+  still uses `ARIES_GUARD_POLICY` and does not take one.
+- **Not built.** Cursor's coarse deny list (`permissions.deny` in a
+  per-run `cli-config.json`, harnesses.md §2) and Codex's and Gemini's
+  guards. `preToolUse`'s `ask` is not a prompt. A response Cursor's
+  schema rejects is a denial of that call, which is the safe side.
+- **Tests.** `TestHookCursor` and `TestHookCursorFails` hold the
+  payloads and the fail-closed answers. `TestHookCursorSessionKey`
+  holds the session-key denies on this path while
+  `CursorGuardHooksEnabled` stays false. `TestCursorGuardHookFailsClosed`
+  runs the hook command the writer renders.
+  `TestSetupCursorOmitsGuardHooks` holds setup to
+  `CursorGuardHooksEnabled` and the writer to the guard hooks.
+  `TestCursorGuardSnapshot` holds the snapshot to origin's file.
+
 **As built (the session key, 10 December 2026; ar-tvzb6ek4).**
 `ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold the key a cloud
 session signs in with. A command that printed either, or that read
@@ -1448,5 +1517,8 @@ loosen a deny rule.
   file, in both modes. `TestDecideDeniesSessionKeyFiles` holds Read,
   Edit and Write. `TestDecideAllowsOrdinaryBesideSessionKey` holds a
   commit message that mentions the name, `printenv PATH`, `set -euo
-  pipefail`, `grep -n .ssh` and the ordinary commands the policy
-  allows.
+  pipefail`, `grep -n .ssh`, `ssh-keygen -lf` of a key outside
+  `~/.ssh`, a `git push` over SSH, `env -i PATH=… cmd`, `env FOO=1
+  cmd`, `export FOO=bar`, and the commands the cloud wrapper runs.
+  `TestHookCursorSessionKey` holds the same denies on Cursor's
+  payloads.
