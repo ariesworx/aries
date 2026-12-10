@@ -2276,21 +2276,31 @@ person.
   once to server admins; add its members with
   `aries admin member add NAME --project NAME`.
 - **Archive stops a project. It does not erase it.** ariesd never drops
-  a schema. Archiving stops the project being served. Delete, which
-  drops the schema and the project's row, is not built yet: it comes in
-  the release after the next minor. Until then a dump keeps the
+  a schema. Archiving makes the project read-only. Delete, which drops
+  the schema and the project's row, is not built yet: it comes in a
+  later minor, before v1.0.0, behind the safeguards of design decision
+  103 ([§14](design/aries.md#14-decisions)): a fresh export, the
+  project archived through a cooling-off period, the operator typing
+  the project's name, a second server admin's approval, and the purge
+  as a separate step that the server logs. Until then a dump keeps the
   project's rows until that dump rotates
   ([Backups and restore](#backups-and-restore)).
 - **Archiving** keeps the project's schema, members and name, and
-  serves it to no one: its connections are closed, its claims end, and
-  its store closes with them, after one more sweep for a claim that a
-  request in flight took meanwhile, which gives up the schema's
-  writer's lock (see [One writer for each project](#one-writer-for-each-project)).
+  makes it read-only **(planned for v0.11.0, decision 103)**: its
+  members and server admins can still read it and export it whole,
+  every write, `start` and outbox replay is refused with a fix that
+  names `aries admin project activate PROJECT`, and `aries admin
+  project list` leaves it out unless `--all`. Until that lands, an
+  archived project is served to no one. Either way its claims end at
+  the archive and its open connections are closed, and its store
+  closes with them, after one more sweep for a claim that a request in
+  flight took meanwhile, which gives up the schema's writer's lock (see
+  [One writer for each project](#one-writer-for-each-project)).
   An ariesd that stopped before it had released them ends them when it
   starts, before it listens. The server's last active project cannot be
   archived, since `aries admin` needs a project to connect to.
   `activate` opens the schema, which applies any migration it missed
-  while archived, and serves it again.
+  while archived, and serves it again in full.
 - **Everything is on the record** in the control store's event log,
   under the principal who ran the command.
 
