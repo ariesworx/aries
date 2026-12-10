@@ -130,8 +130,8 @@ type Limits struct {
 	// BriefBytes caps a brief's text, in bytes (design §22.2); at most
 	// 65,000, a comment's column less the record's line.
 	BriefBytes int `yaml:"brief_bytes"`
-	// MessageBytes caps a message's text, in bytes; at most 500, which
-	// an inbox item's body holds.
+	// MessageBytes caps a message's text, in bytes; at most 4,000, which
+	// an inbox item's body holds (VARCHAR(4096), migration 0007).
 	MessageBytes int `yaml:"message_bytes"`
 	// MessagesPerHour caps the messages one principal may send in an
 	// hour, counted by its message.send events, whatever each reached;
@@ -151,7 +151,7 @@ var DefaultLimits = Limits{Labels: 50, AcceptanceItems: 200, Deps: 200, Sessions
 	ConflictsPerIssue: 20, ConflictsPerPrincipal: 100, GateApprovers: 10, OpenGates: 1000,
 	GateChecks: 20, GateEvidence: 1024, Locks: 200, LockCapacity: 64, LockWaiters: 100, LockWaits: 20,
 	WorkflowBytes: 16384, WorkflowItems: 20, WorkflowChecks: 5, WorkflowCloseout: 20,
-	BriefBytes: 32768, MessageBytes: 500, MessagesPerHour: 60, MessageRecipients: 20}
+	BriefBytes: 32768, MessageBytes: 4000, MessagesPerHour: 120, MessageRecipients: 50}
 
 // maxLocks and maxLockQueue bound the lock limits: a list of locks reads
 // every lock in use, with its holds and its queue.
@@ -176,10 +176,10 @@ const maxGateApprovers = 100
 const maxPrices = 10000
 
 // maxMessage and maxMessageRecipients bound the message limits: a message
-// is an inbox item's body, VARCHAR(512), and one send writes an item for
+// is an inbox item's body, VARCHAR(4096), and one send writes an item for
 // each recipient in one transaction.
 const (
-	maxMessage           = 500
+	maxMessage           = 4000
 	maxMessageRecipients = 1000
 )
 

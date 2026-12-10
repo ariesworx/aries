@@ -17,7 +17,8 @@ func TestSendToSession(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	register(t, s, alice, alice2, bob)
-	text := "the migration in " + strings.Repeat("ar-1 ", 50) + "is yours next"
+	// Longer than the 512 an item's body held before migration 0007.
+	text := "the migration in " + strings.Repeat("ar-1 ", 790) + "is yours next"
 	sent, err := s.Send(ctx, bob, alice2.Session, text)
 	if err != nil {
 		t.Fatalf("Send to %s: %v", alice2.Session, err)

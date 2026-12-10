@@ -1,6 +1,7 @@
 # Messages to a session, a role or a topic
 
-Design, 10 December 2026 (ar-fvo7xic6). Slice A, a message to a session
+Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
+on roles, topics and caps the same day. Slice A, a message to a session
 over the op `send`, is built (As built, below); `aries send`, the MCP
 `send` tool, roles and topics are not.
 
@@ -63,25 +64,35 @@ caps; and either is a second protocol surface to keep for v1.0.0.
 | Target | Names | Built |
 |---|---|---|
 | A session id | Every session of that id in the agents registry, of whichever principal, but the sender's own | Slice A |
-| `@admins` | The project's admins' sessions | Waits on the maintainer |
-| `@harness:NAME` | The sessions whose hello named harness NAME | Waits on the maintainer |
-| `issue:ID`, `epic:ID` | The sessions working on the issue, or on the epic and its children | Waits on the maintainer |
+| `@admins` | The live sessions of the project's admins | Slice C |
+| `@harness:NAME` | The live sessions whose hello named harness NAME | Slice C |
+| `@coordinators` | The live sessions of the project's coordinators, a role granted with `aries admin` | Slice D |
+| `issue:ID` | The session holding the issue's claim, or else the assignee's live sessions; and the live sessions of every principal who commented on it | Slice C |
+| `epic:ID` | The same, over the epic and its direct children, each session once | Slice C |
+
+The maintainer decided the roles and topics on 10 December 2026. A
+session is live when the agents registry has seen it within `who`'s
+window. Aries has no watchers of an issue (a watch is a session's live
+push, not a subscription to an issue), so a topic reaches none.
 
 Session ids are the client's to name, so one id may be registered by
 more than one principal; each is a recipient. A target that names only
 the sender's own session is refused, and one that names nobody is
-`not_found`. Roles and topics are refused with `invalid` until their
-recipients are decided: which roles exist beyond `@admins`, whether a
-topic reaches a holder's session or every session of an assignee, and
-how far an epic reaches.
+`not_found`. Until slice C, roles and topics are refused with
+`invalid`.
 
 ## 4. Caps (rule 18)
 
 | Limit | Default | Bounds |
 |---|---|---|
-| `message_bytes` | 500 | A message's text. At most 500, which an inbox item's body (`VARCHAR(512)`) holds, so no migration |
-| `messages_per_hour` | 60 | Messages one principal sends in an hour, from every session, counted by its `message.send` events; past it `busy`. Per principal, since sessions are the client's to name |
-| `recipients_per_message` | 20 | Sessions one message may reach. A target that names more is refused whole, never cut, so a sender never believes it reached sessions it did not; at most 1,000 |
+| `message_bytes` | 4000 | A message's text. At most 4000, which an inbox item's body holds once project migration 0007 widens it from `VARCHAR(512)` to `VARCHAR(4096)` |
+| `messages_per_hour` | 120 | Messages one principal sends in an hour, from every session, counted by its `message.send` events; past it `busy`. Per principal, since sessions are the client's to name |
+| `recipients_per_message` | 50 | Sessions one message may reach. A target that names more is refused whole, never cut, so a sender never believes it reached sessions it did not; at most 1,000 |
+
+The defaults are the maintainer's (10 December 2026). A message is
+longer than any other item's 200 bytes, so MCP's result cap (2,000
+tokens for `inbox`) holds fewer of them; slice B lists a long message
+cut short, saying how to read it whole.
 
 A message is exempt from `notices_per_minute`, which drops notices
 silently: a sender that was told a message was delivered must not have
@@ -109,12 +120,14 @@ sent, and a message replayed hours later would reach others, or none.
 ## 7. Slices
 
 - **A** (this pull request): the inbox kind `message`, `Store.Send` for
-  a session id, the event, the secrets lint, the three caps, the op
-  `send`, protocol 14.
+  a session id, the event, the secrets lint, the three caps, migration
+  0007, the op `send`, protocol 14.
+- **C**: the targets `@admins`, `@harness:NAME`, `issue:ID` and
+  `epic:ID` (§3).
+- **D**: the role `@coordinators`, held in the control store and granted
+  by `aries admin` alone.
 - **B**: `aries send TO TEXT` and the MCP tool `send`, within the tool
   set's token budget, and the user guides.
-- **C**: roles and topics, once the maintainer has decided their
-  recipients (§3).
 
 ## As built
 
