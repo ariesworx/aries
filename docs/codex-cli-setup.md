@@ -29,7 +29,7 @@ aries setup codex --write
 |---|---|
 | `.codex/config.toml` | `[mcp_servers.aries]` (`aries mcp`, `ARIES_HARNESS=codex`) and `[shell_environment_policy.set]` with `ARIES_AGENT = "codex"` |
 | `AGENTS.md` | the pointer block. Codex and Junie share this file |
-| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact`, command `aries prime --hook=codex`; and the [guard](#guard), PreToolUse, matcher `Bash\|apply_patch`, command `aries guard --hook=codex`, timeout 5 seconds, `onFailure` `block` |
+| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact\|fork`, command `aries prime --hook=codex`; and the [guard](#guard), PreToolUse, matcher `Bash\|apply_patch`, command `aries guard --hook=codex`, timeout 5 seconds, `onFailure` `block` |
 
 Codex reads a project's `.codex/config.toml` only after the project is
 trusted, and runs `.codex/hooks.json` only after each hook is trusted
@@ -39,9 +39,11 @@ again. Commit the files. `--global` writes SessionStart into
 Code's is. `--write` refuses, writing nothing, when the `aries` it would
 write cannot run `guard --hook=codex`.
 
-The SessionStart sources Codex documents are `startup`, `resume`,
-`clear`, `compact` and `fork`. Setup matches the first four. A forked
-session does not run this hook until the matcher includes `fork`.
+The matcher names every SessionStart source Codex documents:
+`startup`, `resume`, `clear`, `compact` and `fork`. Setup leaves the
+matcher of a hook already in `.codex/hooks.json` as it finds it, so a
+hook written before setup matched `fork` keeps its old matcher: add
+`|fork` to it by hand, and check in `/hooks` that it is still trusted.
 
 ## Sign in
 
@@ -89,10 +91,11 @@ thread id arrives on the tool call. `aries mcp` reconnects when that
 id changes.
 
 A hook's stdin `session_id` is the root session, and a subagent's hook
-uses the parent's. `aries prime --hook=codex` takes that id for the
-hook's own connection. Shell commands and MCP tool calls use the
-thread id, so `aries who` can show the hook's prime under the root
-session and the tools under the thread.
+uses the parent's. `aries prime --hook=codex` takes `CODEX_THREAD_ID`
+for the hook's own connection when its process has it, and the stdin
+`session_id` only when it does not. Shell commands and MCP tool calls
+use the thread id, so the hook's prime and the tools share one session
+in `aries who`.
 
 `ARIES_SESSION`, when set, wins.
 
@@ -139,7 +142,7 @@ gap.
 The snapshot is taken by `aries prime --hook=codex` under the hook's
 `session_id`, the root session, which every PreToolUse call of that
 session gives. A session that did not run SessionStart (the hook not
-yet trusted, or a `fork`) takes it at its first guard call, from
+yet trusted) takes it at its first guard call, from
 `origin` of the default branch, never from the worktree. Without a
 snapshot, a repository that uses the guard denies every shell command,
 and a patch gets the built-in denies.
@@ -169,9 +172,9 @@ the session that built it. No Codex session has run the hook yet.
 | Symptom | Cause | Fix |
 |---|---|---|
 | No aries tools | The project is not trusted, or `.codex/config.toml` was not read | Trust the project. `aries setup codex --check` |
-| SessionStart never runs | The hook is not trusted, or the session source is `fork` | Trust it in `/hooks`. `fork` is outside the matcher setup writes |
+| SessionStart never runs | The hook is not trusted, or the session source is outside its matcher (`fork`, in a hook written before setup matched it) | Trust it in `/hooks`. Add `\|fork` to the matcher |
 | `prime` names a person | `ARIES_KEY_FILE` is unset where Codex started | Export it in that environment and start Codex again |
-| `who` shows two sessions for one thread | The hook's prime used the root `session_id`, and the tools used `CODEX_THREAD_ID` | Expected with the current hook. Tool calls share the thread id |
+| `who` shows two sessions for one thread | The hook's process had no `CODEX_THREAD_ID`, so its prime used the root `session_id`, and the tools used the thread id | Expected where Codex gives the hook no thread id. Tool calls share the thread id |
 | Every call is refused, "PreToolUse hook failed" or `invalid boolean value "codex"` | The `aries` on `PATH` is missing or older than `guard --hook=codex` | `aries upgrade`, then `aries setup codex --write` and trust the hook in `/hooks` |
 | Every shell command is denied, "could not read its policy" | The session has no snapshot of the policy, and `origin`'s could not be read | Start a new session. `aries guard --check` shows what is wrong with `.aries/guard.yaml` |
 | The guard does not run | The PreToolUse hook is not trusted, or setup ran with `--global` | Trust it in `/hooks`. Run `aries setup codex --write` in the project |
