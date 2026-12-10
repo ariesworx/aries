@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,8 @@ func TestDoctorWorks(t *testing.T) {
 					t.Errorf("%s = %s %q, want ok", name, status, found)
 				}
 			}
-			if _, found := d.status("access"); !strings.HasPrefix(found, "alice, project "+project) {
+			// The principal is the server's name for it, and quoted.
+			if _, found := d.status("access"); !strings.HasPrefix(found, `"alice", project `+project) {
 				t.Errorf("access found %q, want alice and the project", found)
 			}
 			text := alice.run("v0.2.0", "doctor").stdout
@@ -182,9 +184,9 @@ func TestDoctorConfigOneDown(t *testing.T) {
 	defer cancel()
 	code := cli.Run(ctx, []string{"-C", above, "doctor"}, cli.Env{Stdout: &out, Stderr: &errb,
 		Getenv: func(k string) string { return alice.env[k] }, Version: "v0.2.0"})
-	want := filepath.Join(alice.repo, ".aries.yaml") + " is one directory down"
+	want := strconv.Quote(filepath.Join(alice.repo, ".aries.yaml")) + " is one directory down"
 	if code != cli.ExitFailure || !strings.Contains(out.String(), "FAIL  config ") || !strings.Contains(out.String(), want) ||
-		!strings.Contains(out.String(), "fix (agent): run aries -C "+alice.repo+" doctor") {
+		!strings.Contains(out.String(), "fix (agent): run aries -C '"+alice.repo+"' doctor") {
 		t.Errorf("aries -C %s doctor: exit %d, want config to fail naming %s\n%s%s", above, code, want, out.String(), errb.String())
 	}
 }

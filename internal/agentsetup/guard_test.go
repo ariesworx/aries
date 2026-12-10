@@ -225,7 +225,7 @@ func TestGuardHookFailsClosed(t *testing.T) {
 		t.Skip("stands in for aries with POSIX shell scripts")
 	}
 	deny := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no"}}`
-	settings, _, err := applyGuard(nil, DefaultEntry)
+	settings, _, err := applyGuard(nil, DefaultEntry, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func (e hookEnv) run(t *testing.T, command, script, tool string) (exit int, stdo
 func TestGuardHookUpgrade(t *testing.T) {
 	t.Parallel()
 	g := guardOf(t, "claude-code")
-	want, _, err := applyGuard(nil, DefaultEntry)
+	want, _, err := applyGuard(nil, DefaultEntry, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ func TestAdminServerUsage(t *testing.T) {
 	}{
 		{"no project", []string{"admin", "--server", "https://aries.example.com", "project", "list"}, "--server needs --project"},
 		{"a project by name", []string{"admin", "--server", "https://aries.example.com", "--project", "acme", "project", "list"}, "--project must be the project's lowercase UUID"},
-		{"a URL not https", []string{"admin", "--server", "http://aries.example.com", "--project", id, "project", "list"}, "--server http://aries.example.com"},
+		{"a URL not https", []string{"admin", "--server", "http://aries.example.com", "--project", id, "project", "list"}, `--server "http://aries.example.com"`},
 		{"no URL", []string{"admin", "--project", id, "--server"}, "--server needs a value"},
 		{"twice", []string{"admin", "--server", "https://a.example.com", "--server=https://b.example.com", "--project", id, "project", "list"}, "--server is given twice"},
 		{"two projects", []string{"admin", "--server", "https://a.example.com", "--project", id, "--project", id, "member", "list"}, "--project is given twice"},

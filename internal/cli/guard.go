@@ -84,7 +84,13 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 		_, err := client.LoadConfig(dir)
 		return !errors.Is(err, client.ErrNoConfig) // a file that does not load is still one
 	}
-	h := guard.Hook{Stdin: src, Getenv: r.env.Getenv, DataDir: data, Project: project}
+	// -C, as setup --global --dir writes it, names the session's project.
+	// src replays the payload already read for the Cursor snapshot.
+	projectDir := ""
+	if r.dir != "." {
+		projectDir, _ = filepath.Abs(r.dir) // without a working directory, the harness's project directory
+	}
+	h := guard.Hook{Stdin: src, Getenv: r.env.Getenv, DataDir: data, Project: project, ProjectDir: projectDir}
 	if harness == "cursor" {
 		h.Harness = harness
 	}

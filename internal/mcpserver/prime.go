@@ -71,6 +71,39 @@ type Prime struct {
 	// cached: this prime is this machine's copy, shown while the server
 	// cannot be reached ([CachedPrime]); its first notice says so.
 	cached bool
+	// waits are the issue types whose workflow waits on a check or a
+	// review, which refuse finish; waitsAll says every type does.
+	waits    []string
+	waitsAll bool
+}
+
+// waitingTypes are the issue types the workflow in wf has wait on a
+// check or a review before an issue closes, in proto.WorkflowTypes'
+// order, and whether that is every type. An approval holds an issue's
+// start, not its close, so it is not counted.
+func waitingTypes(wf proto.WorkflowResult) (waits []string, all bool) {
+	if wf.Rev == 0 || wf.Workflow == nil {
+		return nil, false
+	}
+	for _, t := range proto.WorkflowTypes {
+		if p, ok := wf.Effective[t]; ok && (len(p.Checks) > 0 || p.Review != nil) {
+			waits = append(waits, t)
+		}
+	}
+	return waits, len(waits) == len(proto.WorkflowTypes)
+}
+
+// nextLine is prime's next line for a live prime: how a session ends its
+// work, which the project's workflow decides.
+func (p *Prime) nextLine() string {
+	const start = "next: start (the top ready issue, or an id), then "
+	switch {
+	case p.waitsAll:
+		return start + "handoff with state done when done: a check or review closes the issue, not finish\n"
+	case len(p.waits) > 0:
+		return start + "handoff with state done for " + strings.Join(p.waits, ", ") + " (a check or review closes them), finish for the rest\n"
+	}
+	return start + "finish when done\n"
 }
 
 // DateItem is an issue a date makes worth saying: At is the date.
@@ -190,7 +223,7 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 		Working: []proto.Summary{}, Ready: []proto.Summary{}, Notices: append(c.Notices(clientVersion), notices...)}
 	if k, ok := c.(interface{ Key() client.KeyInfo }); ok {
 		if key := k.Key(); key.Fingerprint != "" {
-			p.Key = key.Fingerprint + " from " + cmp.Or(key.Path, "ssh-agent")
+			p.Key = key.Fingerprint + " from " + key.Origin()
 		}
 	}
 	if p.You != "" {
@@ -250,6 +283,7 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 	switch err := c.Call(ctx, proto.OpWorkflow, proto.WorkflowArgs{}, &wf); {
 	case err == nil:
 		p.Workflow = wf.Summary()
+		p.waits, p.waitsAll = waitingTypes(wf)
 	case c.Err() != nil:
 		return nil, err
 	}
@@ -364,7 +398,7 @@ func (p *Prime) Text() string {
 	if p.cached {
 		b.WriteString("next: carry on with the work in progress; nothing can be started until the server answers, and finish, handoff and comment are kept until then\n")
 	} else {
-		b.WriteString("next: start (the top ready issue, or an id), then finish when done\n")
+		b.WriteString(p.nextLine())
 	}
 	b.WriteString(primeDataNote + "\n" + primeDataBegin + "\n")
 	section := func(name, empty string, list []proto.Summary) {

@@ -122,14 +122,17 @@ func (a Agent) GuardProbe() (args []string, ok bool) {
 
 // applyGuard puts the guard's hook and e.Deny in content. The result is
 // the hook's when it changed, else Updated when a deny rule was added.
-func applyGuard(content []byte, e Entry) ([]byte, Result, error) {
+// In a project's settings it also takes out the rules retiredDeny lists;
+// in the person's own (user), a rule that reads the same is the person's
+// as likely as an earlier aries's, so it stays.
+func applyGuard(content []byte, e Entry, user bool) ([]byte, Result, error) {
 	out, res, err := guardHook.apply(content, e, guardHarness)
 	if err != nil {
 		return nil, Unchanged, err
 	}
 	out, added, err := editDeny(out, func(have []string) []string {
 		have = slices.DeleteFunc(have, func(d string) bool {
-			return slices.Contains(retiredDeny, d) && !slices.Contains(e.Deny, d)
+			return !user && slices.Contains(retiredDeny, d) && !slices.Contains(e.Deny, d)
 		})
 		for _, d := range e.Deny {
 			if !slices.Contains(have, d) {
@@ -150,10 +153,17 @@ func applyGuard(content []byte, e Entry) ([]byte, Result, error) {
 }
 
 // removeGuard takes the guard's hook and e.Deny's rules out of content.
-func removeGuard(content []byte, e Entry) ([]byte, Result, error) {
+// In the person's own settings (user) it takes the hook alone: setup
+// cannot tell a deny rule it added from the person's that reads the
+// same, so permissions.deny stays as it is, and the caller names what is
+// left there (DenyRules).
+func removeGuard(content []byte, e Entry, user bool) ([]byte, Result, error) {
 	out, res, err := guardHook.remove(content, e, guardHarness)
 	if err != nil {
 		return nil, Unchanged, err
+	}
+	if user {
+		return out, res, nil
 	}
 	out, removed, err := editDeny(out, func(have []string) []string {
 		return slices.DeleteFunc(have, func(d string) bool { return slices.Contains(e.Deny, d) })
@@ -181,6 +191,10 @@ func missingDeny(content []byte, e Entry) []string {
 	}
 	return out
 }
+
+// DenyRules reads the strings of a Claude Code settings file's
+// permissions.deny.
+func DenyRules(content []byte) ([]string, error) { return denyRules(content) }
 
 // denyRules reads permissions.deny's strings.
 func denyRules(content []byte) ([]string, error) {

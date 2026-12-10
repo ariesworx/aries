@@ -37,7 +37,7 @@ func TestLooseKeyFileRefused(t *testing.T) {
 				t.Fatalf("a key file of mode %04o was used", mode)
 			}
 			pe, ok := errors.AsType[*proto.Error](err)
-			if !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Fix, "chmod 600 "+path) || !strings.Contains(pe.Message, "other users") {
+			if !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Fix, "chmod 600 '"+path+"'") || !strings.Contains(pe.Message, "other users") {
 				t.Errorf("loadIdentity with a key of mode %04o = %v, want an auth refusal saying others can read it, with the fix chmod 600 %s", mode, err, path)
 			}
 			if strings.Contains(pe.Message+pe.Fix, "PRIVATE KEY") {

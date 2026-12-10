@@ -168,7 +168,7 @@ func TestDialIAPRefusals(t *testing.T) {
 			msg: []string{"host key mismatch for aries-1"}, fix: "server.host_key"},
 		{name: "tunnel refused", mode: iaptest.Deny, pin: fpr, code: proto.CodeUnavailable,
 			// gcloud's words are quoted, escaped.
-			msg: []string{"instance aries-1", "4033: 'not authorized'", `\x1b]0;pwned\x07`}, fix: "IAP-secured Tunnel User"},
+			msg: []string{"instance aries-1", "4033: 'not authorized'", `\x1b]0;pwned\a`, `(gcloud said: "`}, fix: "IAP-secured Tunnel User"},
 		{name: "tunnel silent", mode: iaptest.Hang, pin: fpr, timeout: time.Second, code: proto.CodeUnavailable,
 			msg: []string{"timed out", "instance aries-1"}, fix: "gcloud compute start-iap-tunnel aries-1"},
 	}

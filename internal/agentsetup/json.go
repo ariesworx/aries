@@ -148,7 +148,7 @@ func owned(f format, e Entry) object {
 		o = o.set("type", mustJSON("stdio"))
 	}
 	o = o.set("command", mustJSON(e.Command))
-	return o.set("args", mustJSON(e.Args))
+	return o.set("args", mustJSON(e.args()))
 }
 
 // serversKey is the top-level key that holds the servers.

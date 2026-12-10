@@ -159,9 +159,14 @@ type Input struct {
 	// Setup is --setup: the run of a setup script, which cannot see the
 	// environment's variables, so credential and access are not checked.
 	Setup bool
-	// Step is --step: the one step reported, after the steps it needs;
-	// "" reports all. It must be Known.
+	// Step is --step: the one step reported, after the steps it needs,
+	// and after the one of those that failed, if one did; "" reports all.
+	// It must be Known.
 	Step string
+	// Harness is the agent's harness by setup's name where the caller
+	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
+	// it from the environment.
+	Harness string
 }
 
 func (in Input) withDefaults() Input {
@@ -265,7 +270,9 @@ func Run(ctx context.Context, in Input) *Report {
 	// step has not checked what follows it.
 	rep.Usable = ran && failed == "" && !in.Setup && (in.Step == "" || in.Step == "clock")
 	if in.Step != "" {
-		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step })
+		// The step that failed before --step's stays, with its fixes, so
+		// that a recheck fails rather than printing a skip and exiting 0.
+		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step && r.Step != failed })
 	}
 	return rep
 }
@@ -287,7 +294,8 @@ func label(s Status) string {
 }
 
 // WriteText prints the report: a line a step, its fixes under it, and the
-// result last, but for --step, which prints its step alone.
+// result last, but for --step, which prints its step alone, after the
+// step before it that failed, if one did.
 func (r *Report) WriteText(w io.Writer) {
 	for _, s := range r.Steps {
 		_, _ = fmt.Fprintf(w, "%-5s %-16s %s\n", label(s.Status), s.Step, s.Found)
@@ -346,18 +354,49 @@ func kindOf(name string) Kind {
 // maxFound caps what a step prints of what it found.
 const maxFound = 200
 
+// maxQuoted is the longest quoted string capFound keeps whole across the
+// cap: a path, which is at most this long on any system aries runs on.
+const maxQuoted = 4*maxFound + 2
+
 // capFound cuts s, which safetext.Line has escaped, to about maxFound
-// bytes, at a space, so that no path is cut through. With no space to cut
-// at, it cuts before an escape that would not fit whole.
+// bytes, at a space outside any quoted string, so that no path is cut
+// through and no quote is left open. A quoted path that leads, across the
+// cap, is kept whole, with the words after it to a quarter of the cap.
+// With no space to cut at, it cuts before a quoted string across the cap,
+// or after one that begins s, which safetext.Outside caps, and before an
+// escape that would not fit whole.
 func capFound(s string) string {
 	if len(s) <= maxFound {
 		return s
 	}
-	cut := strings.LastIndexByte(s[:maxFound], ' ')
+	qs := quotes(s)
+	cut := lastBare(s[:maxFound], " ", qs)
+	for _, q := range qs {
+		if cut > 0 || q[1] <= maxFound {
+			continue
+		}
+		if q[0] < maxFound && q[1]-q[0] <= maxQuoted {
+			limit := q[1] + maxFound/4
+			if len(s) <= limit {
+				return s
+			}
+			cut = max(lastBare(s[:limit], " ", qs), q[1])
+		}
+		break
+	}
 	if cut <= 0 {
 		cut = maxFound
 		if i := strings.LastIndexByte(s[:cut], '\\'); i >= 0 && i+escapeLen(s[i:]) > cut {
 			cut = i
+		}
+		for _, q := range qs {
+			if q[0] < cut && cut < q[1] {
+				cut = q[0]
+				if cut == 0 {
+					cut = q[1]
+				}
+				break
+			}
 		}
 	}
 	return strings.ToValidUTF8(strings.TrimRight(s[:cut], ",;:"), "") + "…"
@@ -390,8 +429,11 @@ type state struct {
 	cfg     *client.Config
 	cfgErr  error
 	cfgPath string
-	via     string
-	info    *client.ServerInfo
+	// configNote, when config found none, is its failure as the hook's
+	// note says it (NotConnected, Wanted).
+	configNote *Result
+	via        string
+	info       *client.ServerInfo
 	// access is what access's handshake answered.
 	access Access
 }

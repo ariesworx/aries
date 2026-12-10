@@ -4,9 +4,12 @@
 # from AWX_ARIES_KEY_B64 (base64 of an unencrypted OpenSSH private key,
 # or the PEM text itself) and from no other key.
 #
-# When https://github.com/ariesworx/aries/pull/453 lands, stop writing
-# the key file. Export the decoded PEM as ARIES_PRIVATE_KEY and let
-# aries read it. Until then aries does not read that variable.
+# aries reads ARIES_PRIVATE_KEY (the PEM, or the base64 of that PEM) and
+# refuses it set beside ARIES_KEY_FILE. This wrapper still writes the key file
+# and sets ARIES_KEY_FILE. The image installs the released client, which
+# does not read ARIES_PRIVATE_KEY. Export the decoded PEM as
+# ARIES_PRIVATE_KEY, and stop writing the file, in the same change that
+# points the image at a release that reads the variable.
 #
 # Claude Code cloud sessions still bridge the server with socat: aries
 # dials TCP itself and does not use the session proxy. Grok Build

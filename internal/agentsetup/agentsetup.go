@@ -3,6 +3,7 @@ package agentsetup
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -179,6 +180,12 @@ type Entry struct {
 	// Claude Code project's settings get as permissions.deny; nil writes
 	// none.
 	Deny []string
+	// Dir, when set, is the checkout the entry serves whatever directory
+	// the harness starts aries in: the MCP entry runs `aries -C Dir mcp`,
+	// and each hook `aries -C Dir VERB --hook`. It is an absolute path on
+	// one person's machine, so only the person's own files get it (`aries
+	// setup claude-code --global --dir`, docs/design/setup.md §6).
+	Dir string
 }
 
 // KeyFileEnv is the environment variable that names the key file aries
@@ -336,6 +343,9 @@ type Target struct {
 	// a global target, the home directory.
 	Path  string
 	agent Agent
+	// user is set for a target in the home directory, the person's own
+	// files, where setup never takes out a guard deny rule (applyGuard).
+	user bool
 }
 
 // CursorGuardHooksEnabled is whether `aries setup cursor` installs the
@@ -391,7 +401,7 @@ func (a Agent) Targets(global bool) []Target {
 	if global {
 		guard = "" // a project's policy, in the project's settings alone
 	}
-	for _, t := range []Target{{KindMCP, mcp, a}, {KindPointer, pointer, a}, {KindHook, hook, a}, {KindGuard, guard, a}, {KindEnv, env, a}} {
+	for _, t := range []Target{{KindMCP, mcp, a, global}, {KindPointer, pointer, a, global}, {KindHook, hook, a, global}, {KindGuard, guard, a, global}, {KindEnv, env, a, global}} {
 		if t.Path != "" {
 			out = append(out, t)
 		}
@@ -399,12 +409,51 @@ func (a Agent) Targets(global bool) []Target {
 	return out
 }
 
+// DirTargets lists the files `aries setup --global --dir` maintains for
+// the agent: the home directory's, and, for the harness with the guard,
+// the guard in the user's settings, since the entries serve one checkout
+// and carry its policy.
+func (a Agent) DirTargets() []Target {
+	out := a.Targets(true)
+	if a.Guard != "" && a.GlobalHook != "" {
+		out = append(out, Target{KindGuard, a.GlobalHook, a, true})
+	}
+	return out
+}
+
+// PrimesHere reports whether content, the settings file of the project
+// at dir, holds Aries's SessionStart hook for dir: one with no -C, or
+// with -C naming dir as written. A hook that primes another directory
+// does not prime this one.
+func (a Agent) PrimesHere(content []byte, dir string) bool {
+	return slices.ContainsFunc(a.PrimeDirs(content, DefaultEntry), func(c string) bool { return c == "" || c == dir })
+}
+
+// PrimeDirs lists the directory each of Aries's SessionStart hooks in
+// content gives -C, unquoted, or "" for a hook with none: a hook that
+// runs aries, or e's program, as PrimesHere reads it.
+func (a Agent) PrimeDirs(content []byte, e Entry) []string {
+	if len(a.hooks) == 0 {
+		return nil
+	}
+	return a.hooks[0].dirs(content, e, a.Name)
+}
+
+// args are the arguments the entry runs its command with: Args, after
+// -C Dir when the entry serves one checkout.
+func (e Entry) args() []string {
+	if e.Dir == "" {
+		return e.Args
+	}
+	return append([]string{"-C", e.Dir}, e.Args...)
+}
+
 // Apply puts the target's part in content and returns the new content
 // and what changed, as [Agent.Apply] does.
 func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 	switch t.Kind {
 	case KindGuard:
-		return applyGuard(content, e)
+		return applyGuard(content, e, t.user)
 	case KindPointer:
 		return applyPointer(content, t.agent.pointer)
 	case KindHook:
@@ -421,7 +470,7 @@ func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 	switch t.Kind {
 	case KindGuard:
-		return removeGuard(content, e)
+		return removeGuard(content, e, t.user)
 	case KindPointer:
 		return removePointer(content, t.agent.pointer)
 	case KindHook:
@@ -453,7 +502,7 @@ func (t Target) Registered(content []byte, e Entry) bool {
 func (t Target) Snippet(e Entry) string {
 	switch t.Kind {
 	case KindGuard:
-		b, _, err := applyGuard(nil, e)
+		b, _, err := applyGuard(nil, e, t.user)
 		if err != nil {
 			panic(fmt.Sprintf("agentsetup: guard snippet: %v", err)) // only on a programming error
 		}

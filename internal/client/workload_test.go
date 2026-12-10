@@ -2,12 +2,17 @@ package client
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 // aJWT reads as a compact JWT, which is all aries checks.
@@ -117,6 +122,39 @@ func TestPlatformTokenRefusals(t *testing.T) {
 	}
 }
 
+// A platform's status line, its reason phrase among it, is the
+// platform's or a proxy's text: the refusal names it only within quotes.
+func TestPlatformTokenQuotesStatus(t *testing.T) {
+	t.Parallel()
+	for i, p := range quotetest.Payloads {
+		reason := strings.ReplaceAll(p, "\n", "") // a status line holds no newline
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				c, buf, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					return
+				}
+				defer func() { _ = c.Close() }()
+				_, _ = buf.WriteString("HTTP/1.1 403 " + reason + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+				_ = buf.Flush()
+			}))
+			srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+			t.Cleanup(srv.Close)
+			env := WorkloadEnv{Client: srv.Client(), Getenv: envOf(map[string]string{
+				"ACTIONS_ID_TOKEN_REQUEST_URL": srv.URL + "/t", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t"})}
+			_, err := PlatformToken(t.Context(), WorkloadGitHubActions, "a", env)
+			pe, ok := errors.AsType[*proto.Error](err)
+			if !ok || !strings.Contains(pe.Message, "evil.example.com") {
+				t.Fatalf("PlatformToken(a 403 of reason %q) = %v, want a refusal naming it", reason, err)
+			}
+			for _, problem := range quotetest.Problems(pe.Message, false, "403 "+reason) {
+				t.Errorf("PlatformToken's refusal = %q %s", pe.Message, problem)
+			}
+		})
+	}
+}
+
 func TestChooseWorkload(t *testing.T) {
 	t.Parallel()
 	gha := WorkloadInfo{Name: "github-actions", Kind: WorkloadGitHubActions, Audience: "https://aries.example.com", Bound: true}
@@ -133,7 +171,7 @@ func TestChooseWorkload(t *testing.T) {
 		{"the one of its kind", []WorkloadInfo{gha, az}, WorkloadAzure, "", "azure", true},
 		{"named", []WorkloadInfo{gha, ghes}, WorkloadGitHubActions, "ghes", "ghes", true},
 		{"two of a kind", []WorkloadInfo{gha, ghes}, WorkloadGitHubActions, "", "--provider", false},
-		{"none of the kind", []WorkloadInfo{gha}, WorkloadGoogle, "", "github-actions (github-actions)", false},
+		{"none of the kind", []WorkloadInfo{gha}, WorkloadGoogle, "", `"github-actions" ("github-actions")`, false},
 		{"none at all", nil, WorkloadGoogle, "", "workload: providers", false},
 	} {
 		w, err := chooseWorkload(&ServerInfo{Workloads: tc.have}, tc.kind, tc.provider)

@@ -31,7 +31,14 @@ type Hook struct {
 	// policy file, it says whether the repository uses the guard
 	// (UsesGuard).
 	Project func(dir string) bool
-	Now     func() time.Time
+	// ProjectDir is the directory of the session's project when the hook
+	// was given one (`aries -C DIR guard --hook`, as `aries setup
+	// --global --dir` writes it). Empty takes the harness's project
+	// directory (projectDir). It decides only what is not in a repository:
+	// a call outside any, and input that cannot be read. A call in a
+	// repository is that repository's.
+	ProjectDir string
+	Now        func() time.Time
 	// Harness is the hook's output shape: "" and "claude-code" for Claude
 	// Code, "cursor" for Cursor.
 	Harness string
@@ -144,6 +151,9 @@ func (h Hook) decide(in hookInput, err error) (Verdict, string) {
 		v = failClosed(perr)
 	case perr != nil:
 		msg = "aries guard: policy not applied: " + perr.Error()
+		// A call in a repository is that repository's to fail closed,
+		// never ProjectDir's: -C names the project only for a call made
+		// outside any repository (outside).
 		if c.Tool == "Bash" && h.UsesGuard(top) {
 			v = h.shellClosed(perr)
 		} else {
@@ -203,9 +213,13 @@ func (h Hook) outside(in hookInput) (Verdict, string) {
 	return v, ""
 }
 
-// projectDir is the harness's project directory: Claude Code's, or
-// Cursor's when that alias is unset.
+// projectDir is the session's project directory. ProjectDir, from -C,
+// wins. Otherwise Claude Code's variable, and for Cursor that variable's
+// alias when it is unset.
 func (h Hook) projectDir() string {
+	if h.ProjectDir != "" {
+		return h.ProjectDir
+	}
 	if d := h.Getenv(EnvProjectDir); d != "" {
 		return d
 	}

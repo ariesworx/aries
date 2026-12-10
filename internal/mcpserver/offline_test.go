@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +23,7 @@ import (
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
 
 // errDown is what a dial returns while the server is away.
@@ -67,10 +70,17 @@ type away struct {
 // own, and returns the way to its outboxes and the key's fingerprint.
 func checkout(t *testing.T) (*offline.Client, string) {
 	t.Helper()
-	repo, data := t.TempDir(), t.TempDir()
+	data := t.TempDir()
 	if err := os.Chmod(data, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
 		t.Fatal(err)
 	}
+	return checkoutIn(t, data)
+}
+
+// checkoutIn is checkout with data as its data directory.
+func checkoutIn(t *testing.T, data string) (*offline.Client, string) {
+	t.Helper()
+	repo := t.TempDir()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +109,14 @@ func checkout(t *testing.T) (*offline.Client, string) {
 
 func newAway(t *testing.T, conns ...*fakeConn) *away {
 	t.Helper()
-	a := &away{net: &outage{conns: conns}}
-	a.off, a.key = checkout(t)
+	off, key := checkout(t)
+	return awayWith(t, off, key, conns...)
+}
+
+// awayWith is newAway with the checkout off, whose key is key.
+func awayWith(t *testing.T, off *offline.Client, key string, conns ...*fakeConn) *away {
+	t.Helper()
+	a := &away{net: &outage{conns: conns}, off: off, key: key}
 	for _, c := range conns {
 		c.who, c.key = "alice", a.key
 	}
@@ -338,6 +354,63 @@ func TestOutboxRefusalsForAnAgent(t *testing.T) {
 	})
 }
 
+// ARIES_DATA_DIR may name any text: a refusal to queue in an outbox
+// directory open to others names it, under the data directory, to the
+// agent only within quotes, in the tool's text and its structured
+// content (docs/design/setup.md §3.1, "Whose text").
+func TestOutboxRefusalQuotesTheDataDirectory(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses \", | and < in a file's name, and has no mode bits")
+	}
+	for i, p := range quotetest.Payloads {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			data := filepath.Join(t.TempDir(), p)
+			if err := os.Mkdir(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			off, key := checkoutIn(t, data)
+			a := awayWith(t, off, key, &fakeConn{reply: okReply})
+			if res := callTool(t, a.cs, "ready", nil); res.IsError {
+				t.Fatalf("ready before the outage: %s", text(t, res))
+			}
+			drop(a.net.conns[0])
+			a.net.set(true)
+			if res := callTool(t, a.cs, "comment", map[string]any{"id": "ar-1", "body": "queued"}); res.IsError {
+				t.Fatalf("the first comment = %q, want it queued", text(t, res))
+			}
+			// The outbox's directory, and not the file beside it naming its
+			// owner, which aries refuses to queue in once others can read it.
+			dirs, err := filepath.Glob(filepath.Join(data, "*", "outbox-*[0-9a-f]"))
+			if err != nil || len(dirs) != 1 {
+				t.Fatalf("outboxes under %q = %q, %v; want one", data, dirs, err)
+			}
+			if err := os.Chmod(dirs[0], 0o755); err != nil { //nolint:gosec // the mode aries must refuse
+				t.Fatal(err)
+			}
+			res := callTool(t, a.cs, "comment", map[string]any{"id": "ar-1", "body": "hi"})
+			got := text(t, res)
+			if !res.IsError || !strings.Contains(got, "not queued") || !strings.Contains(got, "evil.example.com") {
+				t.Fatalf("comment = %q (error %v), want the refusal naming the data directory", got, res.IsError)
+			}
+			var doc errorDoc
+			b, err := json.Marshal(res.StructuredContent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(b, &doc); err != nil {
+				t.Fatalf("structured content %s: %v", b, err)
+			}
+			for _, said := range append(strings.Split(got, "\n"), doc.Error.Message, doc.Error.Fix) {
+				for _, problem := range quotetest.Problems(said, false, p) {
+					t.Errorf("comment's refusal %q %s", said, problem)
+				}
+			}
+		})
+	}
+}
+
 // On the next connection what waits is sent first, in order, before the
 // request that opened the connection; and a refusal among it reaches a
 // person through prime's notices.
@@ -469,7 +542,7 @@ func TestNoOutboxNoQueue(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	res := callTool(t, cs, "comment", map[string]any{"id": "ar-1", "body": "hi"})
-	if got := text(t, res); !res.IsError || !strings.Contains(got, "fix: tell the user aries cannot connect") {
+	if got := text(t, res); !res.IsError || !strings.Contains(got, "fix: aries cannot reach the server: tell the user") {
 		t.Errorf("comment with no outbox = %q (error %v), want the dial error", got, res.IsError)
 	}
 }
