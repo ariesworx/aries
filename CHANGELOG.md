@@ -31,6 +31,9 @@ had another name then, and its notes say Aries and `aries` today.
   Cursor, Gemini CLI and Codex adapters ship with their hooks off
   until the cloud image pins a release that accepts the new `--hook`
   values. Setup pages for each harness, and `aries doctor`.
+- The end-to-end suite over HTTPS runs beside the rest (`e2e-https`).
+  `test` waits for `go-test` and `e2e-https` and fails unless both
+  succeeded, so `lint` and `test` stay the required checks (PR 451).
 - Notes: [docs/releases/v0.11.0.md](docs/releases/v0.11.0.md).
 
 ## v0.10.0 (2026-12-03)
