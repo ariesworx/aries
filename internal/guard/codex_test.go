@@ -49,8 +49,10 @@ func codexPatch(lines ...string) string {
 
 // Codex's shell and patch calls get the policy's denies, and nothing
 // else: an allow would be read as Codex's own approval, and an ask is
-// ignored there, so both print nothing and Codex's sandbox and approval
-// policy decide.
+// ignored there, so neither is printed and Codex's sandbox and approval
+// policy decide. A command the guard cannot read, which Claude Code asks
+// about, is denied: Codex would run it unasked under full-auto or
+// never-approve. A patch run through the shell is read as a patch.
 func TestHookCodex(t *testing.T) {
 	t.Parallel()
 	h := newHookEnv(t)
@@ -61,7 +63,7 @@ func TestHookCodex(t *testing.T) {
 	}{
 		{"merge", "Bash", "gh pr merge 1", "deny"},
 		{"allowed", "Bash", "go test ./...", ""},
-		{"unreadable", "Bash", "eval x", ""},
+		{"unreadable", "Bash", "eval x", "deny"},
 		{"no decision", "Bash", "curl example.com", ""},
 		{"patch protected", "apply_patch", codexPatch("*** Update File: ../.mcp.json", "@@", "-a", "+b"), "deny"},
 		{"patch absolute", "apply_patch", codexPatch("*** Add File: "+abs, "+{}"), "deny"},
@@ -74,6 +76,12 @@ func TestHookCodex(t *testing.T) {
 		{"patch as Write", "Write", codexPatch("*** Add File: ../.mcp.json", "+{}"), "deny"},
 		{"patch with no file", "apply_patch", codexPatch(), ""},
 		{"mcp tool", "mcp__aries__show", "", ""},
+		{"patch led by a vertical tab", "apply_patch", codexPatch("\v*** Update File: ../.mcp.json", "@@", "-a", "+b"), "deny"},
+		{"patch led by a form feed", "apply_patch", codexPatch("\f*** Add File: ../.mcp.json", "+{}"), "deny"},
+		{"patch led by a no-break space", "apply_patch", codexPatch("\u00a0*** Add File: ../.mcp.json", "+{}"), "deny"},
+		{"patch through the shell", "Bash", "apply_patch <<'EOF'\n" + codexPatch("*** Add File: ../.mcp.json", "+{}") + "EOF\n", "deny"},
+		{"patch through the shell, ordinary", "Bash", "apply_patch <<'EOF'\n" + codexPatch("*** Add File: x/z.go", "+package x") + "EOF\n", ""},
+		{"applypatch through the shell", "Bash", "applypatch <<'EOF'\n" + codexPatch("*** Update File: ../.mcp.json", "@@", "-a", "+b") + "EOF\n", "deny"},
 	} {
 		got, reason := codexAnswer(t, h.runHarness(t, "codex", h.codexInput("thread-1", tc.tool, tc.command)))
 		if got != tc.want {
@@ -81,6 +89,9 @@ func TestHookCodex(t *testing.T) {
 		}
 		if tc.want == "deny" && !strings.Contains(reason, "\nfix: ") {
 			t.Errorf("%s: reason %q; want a fix", tc.name, reason)
+		}
+		if tc.name == "unreadable" && (!strings.Contains(reason, "cannot be read") || strings.Contains(reason, "Allow it")) {
+			t.Errorf("unreadable: reason %q; want the refusal, not the ask's wording", reason)
 		}
 	}
 }
@@ -138,6 +149,7 @@ func TestPatchPaths(t *testing.T) {
 		{"each header", codexPatch("*** Add File: a", "+x", "*** Delete File: /abs/b", "*** Update File: c", "*** Move to: d", "@@", "-x", "+y"),
 			[]string{"/w/a", "/abs/b", "/w/c", "/w/d"}},
 		{"indented and crlf", "*** Begin Patch\r\n  *** Update File: e f\r\n*** End Patch\r\n", []string{"/w/e f"}},
+		{"unicode spaces", "*** Begin Patch\n\v\u00a0*** Add File: a \u00a0\n\f*** Delete File: b\n*** End Patch\n", []string{"/w/a", "/w/b"}},
 		{"heredoc", "apply_patch <<'EOF'\n" + codexPatch("*** Add File: g", "+x") + "EOF\n", []string{"/w/g"}},
 		{"a line that only looks like one", codexPatch("*** Update File: h", "@@", "+*** Add File: i"), []string{"/w/h"}},
 		{"empty name", codexPatch("*** Add File: ", "+x"), nil},

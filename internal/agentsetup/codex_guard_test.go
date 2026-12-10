@@ -65,7 +65,7 @@ func TestSetupCodexGuard(t *testing.T) {
 		t.Fatalf("PreToolUse: %+v", pre)
 	}
 	h := pre[0].Hooks[0]
-	if h.Type != "command" || h.Timeout != 5 || h.OnFailure != "" || !strings.Contains(h.Command, "aries guard --hook=codex") {
+	if h.Type != "command" || h.Timeout != 5 || h.OnFailure != "block" || h.Command != "aries guard --hook=codex" {
 		t.Errorf("PreToolUse hook: %+v", h)
 	}
 	if global := codexHooksOf(t, true); len(global.Hooks["PreToolUse"]) != 0 || len(global.Hooks["SessionStart"]) != 1 {
@@ -76,17 +76,25 @@ func TestSetupCodexGuard(t *testing.T) {
 	}
 }
 
-// codexDecides is what Codex does with a PreToolUse hook's result
-// (docs/codex-cli-setup.md, Guard): exit 2 denies; a timeout, another
-// non-zero exit, no output or output it cannot parse lets the call run;
-// permissionDecision deny or decision block denies, and anything else
-// decides nothing.
-func codexDecides(exit int, stdout string, timedOut bool) string {
+// codexDecides is what Codex 0.175.0 does with a PreToolUse hook's
+// result (codex-rs/hooks/src/events/pre_tool_use.rs, parse_completed),
+// with onFailure "block": a timeout, an exit other than 0 and 2, exit 2
+// with nothing on stderr, or output that looks like JSON and does not
+// parse is a failure, which blocks; exit 2 with a reason on stderr, and
+// permissionDecision deny or decision block, deny; empty output, or
+// plain text that does not look like JSON, decides nothing.
+func codexDecides(exit int, stdout, stderr string, timedOut bool) string {
 	switch {
-	case timedOut, exit != 0 && exit != 2:
-		return ""
-	case exit == 2:
+	case timedOut:
+		return "block"
+	case exit == 2 && strings.TrimSpace(stderr) != "":
 		return "deny"
+	case exit != 0:
+		return "block"
+	}
+	t := strings.TrimSpace(stdout)
+	if t == "" {
+		return ""
 	}
 	var out struct {
 		Specific struct {
@@ -94,7 +102,10 @@ func codexDecides(exit int, stdout string, timedOut bool) string {
 		} `json:"hookSpecificOutput"`
 		Decision string `json:"decision"`
 	}
-	if strings.TrimSpace(stdout) == "" || json.Unmarshal([]byte(stdout), &out) != nil {
+	if json.Unmarshal([]byte(t), &out) != nil {
+		if strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+			return "block"
+		}
 		return ""
 	}
 	if out.Specific.Decision == "deny" || out.Decision == "block" {
@@ -103,77 +114,44 @@ func codexDecides(exit int, stdout string, timedOut bool) string {
 	return ""
 }
 
-// Codex runs a call when its hook fails, so the hook catches what it can
-// itself: in a repository that uses the guard, an aries that is missing,
-// fails, predates guard --hook=codex or prints what is not one JSON
-// object refuses the call with the fix. A repository that uses neither
-// .aries/guard.yaml nor .aries.yaml gets nothing. A timeout lets the
-// call run: Codex has no way to fail closed.
+// The hook is the plain command, which every shell Codex may run it with
+// reads alike ($SHELL -lc, or cmd /C on Windows), with onFailure
+// "block": an aries that is missing, crashes, exits other than 0, prints
+// broken JSON or times out refuses the call, and one from before
+// guard --hook=codex refuses it with its usage line. Only aries's own
+// answer lets a call through.
 func TestCodexGuardHookFailsClosed(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("stands in for aries with POSIX shell scripts")
 	}
 	command := codexHooksOf(t, false).Hooks["PreToolUse"][0].Hooks[0].Command
+	if command != "aries guard --hook=codex" {
+		t.Fatalf("command %q; want the plain command", command)
+	}
 	deny := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no"}}`
-	type failure struct {
+	for _, tc := range []struct {
 		name, script string
 		timedOut     bool
-		closed, open string
-		fellBack     bool
-	}
-	failures := []failure{
-		{name: "not on PATH", closed: "deny", fellBack: true},
-		{name: "predates guard --hook=codex", closed: "deny", fellBack: true,
-			script: `echo 'aries: invalid boolean value "codex" for -hook' >&2; exit 2`},
-		{name: "exits 1", closed: "deny", fellBack: true, script: `exit 1`},
-		{name: "denies, then exits 1", closed: "deny", fellBack: true, script: `printf '%s\n' '` + deny + `'; exit 1`},
-		{name: "prints what is not JSON", closed: "deny", fellBack: true, script: `echo 'panic: runtime error'`},
-		{name: "JSON cut short", closed: "deny", fellBack: true, script: `echo '{"hookSpecificOutput":'`},
-		{name: "times out", timedOut: true, script: `exit 0`},
-		{name: "denies", closed: "deny", open: "deny", script: `printf '%s\n' '` + deny + `'`},
-		{name: "no decision", script: `exit 0`},
-	}
-	for _, l := range []struct {
-		name, file string
-		worktree   bool
-		closed     bool
+		want         string
 	}{
-		{name: "policy file", file: ".aries/guard.yaml", closed: true},
-		{name: "aries project", file: ".aries.yaml", closed: true},
-		{name: "aries project, worktree", file: ".aries.yaml", worktree: true, closed: true},
-		{name: "neither"},
+		{name: "not on PATH", want: "block"},
+		{name: "predates guard --hook=codex", want: "deny",
+			script: `echo 'aries: invalid boolean value "codex" for -hook' >&2; exit 2`},
+		{name: "exits 1", script: `exit 1`, want: "block"},
+		{name: "denies, then exits 1", script: `printf '%s\n' '` + deny + `'; exit 1`, want: "block"},
+		{name: "JSON cut short", script: `echo '{"hookSpecificOutput":'`, want: "block"},
+		{name: "times out", timedOut: true, script: `exit 0`, want: "block"},
+		{name: "denies", script: `printf '%s\n' '` + deny + `'`, want: "deny"},
+		{name: "no decision", script: `exit 0`},
 	} {
-		for _, tc := range failures {
-			t.Run(l.name+"/"+tc.name, func(t *testing.T) {
-				t.Parallel()
-				r := hookRepo(t, l.file, false, l.worktree)
-				exit, stdout, stderr := r.run(t, command, tc.script, "Bash")
-				want := tc.open
-				if l.closed {
-					want = tc.closed
-				}
-				if got := codexDecides(exit, stdout, tc.timedOut); got != want {
-					t.Errorf("sh -c exited %d, printed %q: Codex would %q; want %q\nstderr: %s", exit, stdout, got, want, stderr)
-				}
-				if !tc.fellBack {
-					return
-				}
-				if !l.closed {
-					if stdout != "" {
-						t.Errorf("open fallback printed %q; want nothing", stdout)
-					}
-					return
-				}
-				var out map[string]map[string]string
-				if err := json.Unmarshal([]byte(stdout), &out); err != nil || len(out) != 1 {
-					t.Fatalf("fallback printed %q: %v; want hookSpecificOutput alone", stdout, err)
-				}
-				if r := out["hookSpecificOutput"]["permissionDecisionReason"]; !strings.Contains(r, "aries guard did not run") ||
-					!strings.Contains(r, "fix: ") || !strings.Contains(r, "aries setup codex") {
-					t.Errorf("reason %q", r)
-				}
-			})
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := hookRepo(t, ".aries.yaml", false, false)
+			exit, stdout, stderr := r.run(t, command, tc.script, "Bash")
+			if got := codexDecides(exit, stdout, stderr, tc.timedOut); got != tc.want {
+				t.Errorf("sh -c exited %d, printed %q: Codex would %q; want %q\nstderr: %s", exit, stdout, got, tc.want, stderr)
+			}
+		})
 	}
 }

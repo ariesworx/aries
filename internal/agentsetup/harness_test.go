@@ -86,8 +86,9 @@ func TestHookFormats(t *testing.T) {
         "hooks": [
           {
             "type": "command",
-            "command": "out=$(aries guard --hook=codex) && case \"$out\" in \"\"|\"{\"*\"}\") printf '%s\\n' \"$out\";; *) false;; esac || { u=; for d in . \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/..\"; do if [ -f \"$d/.aries/guard.yaml\" ] || [ -f \"$d/.aries.yaml\" ]; then u=1; fi; done; if [ -n \"$u\" ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=codex, and this repository uses the guard, so nothing runs. fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup codex --write\"}}'; fi; }",
-            "timeout": 5
+            "command": "aries guard --hook=codex",
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }

@@ -12,8 +12,9 @@ import (
 )
 
 // guard --hook=codex reads Codex's PreToolUse input and prints a denial
-// alone: an allow, an ask or no decision prints nothing, which Codex
-// reads as no decision, so its own approval policy stands.
+// alone: an allow or no decision prints nothing, which Codex reads as no
+// decision, so its own approval policy stands. A command the guard
+// cannot read is denied, not asked about.
 func TestGuardHookCodex(t *testing.T) {
 	t.Parallel()
 	top := t.TempDir()
@@ -47,15 +48,17 @@ func TestGuardHookCodex(t *testing.T) {
 		strings.Contains(out, `"systemMessage"`) || strings.Contains(out, `"permission":`) {
 		t.Errorf("gh pr merge: %d %q", code, out)
 	}
-	for _, c := range [][2]string{{"Bash", "go test ./..."}, {"Bash", "eval x"}, {"Bash", "curl example.com"},
+	for _, c := range [][2]string{{"Bash", "go test ./..."}, {"Bash", "curl example.com"},
 		{"apply_patch", "*** Begin Patch\n*** Update File: a.go\n@@\n-a\n+b\n*** End Patch\n"}} {
 		if code, out := run(c[0], c[1]); code != ExitOK || out != "" {
 			t.Errorf("%s %q: %d %q; want nothing", c[0], c[1], code, out)
 		}
 	}
-	if code, out := run("apply_patch", "*** Begin Patch\n*** Update File: .mcp.json\n@@\n-a\n+b\n*** End Patch\n"); code != ExitOK ||
-		!strings.Contains(out, `"permissionDecision":"deny"`) {
-		t.Errorf("patch of .mcp.json: %d %q", code, out)
+	for _, c := range [][2]string{{"apply_patch", "*** Begin Patch\n*** Update File: .mcp.json\n@@\n-a\n+b\n*** End Patch\n"},
+		{"Bash", "eval x"}} {
+		if code, out := run(c[0], c[1]); code != ExitOK || !strings.Contains(out, `"permissionDecision":"deny"`) {
+			t.Errorf("%s %q: %d %q; want deny", c[0], c[1], code, out)
+		}
 	}
 }
 

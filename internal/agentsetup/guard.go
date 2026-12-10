@@ -72,29 +72,20 @@ const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE
 // codexGuard is Codex's PreToolUse hook (docs/codex-cli-setup.md,
 // Guard): the shell, which unified exec shares as Bash, and apply_patch,
 // whose aliases Edit and Write name the same calls. It only denies
-// (internal/guard's codex.go). Codex runs a call whose hook fails, times
-// out or prints what it cannot parse, and has no onFailure, so the
-// command catches what it can: aries's output is kept only when aries
-// exits 0 and it is empty or one `{…}` (captureCmd), and otherwise
-// codexGuardFallback runs. A timeout still lets the call run. The
-// timeout is the design's five seconds (§11). It is a project's, as
-// Claude Code's is, and is not on Agent.hooks (setupHooks).
+// (internal/guard's codex.go). The command is the plain one: Codex runs
+// a hook with the user's $SHELL -lc, or cmd /C on Windows, not sh, so a
+// POSIX fallback such as guardFallback would not parse under fish or
+// cmd. onFailure "block" makes the hook fail closed instead
+// (codex-rs/hooks, read at rust-v0.175.0): an aries that is missing,
+// crashes, exits other than 0 or 2, prints broken JSON or outlasts the
+// timeout refuses the call; one that predates guard --hook=codex exits 2
+// with its usage on stderr, which Codex reads as a denial with that
+// reason. A Codex older than onFailure ignores the key, and runs the
+// call when the hook fails. The timeout is the design's five seconds
+// (§11). It is a project's, as Claude Code's is, and is not on
+// Agent.hooks (setupHooks).
 var codexGuard = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|apply_patch"}, timeout: 5,
-	capture: true, fallback: codexGuardFallback}
-
-// codexGuardFallback is guardFallback in Codex's shape: in a repository
-// that uses the guard, found at the hook's directory (Codex sets no
-// project directory for a hook), the repository's top or its main
-// worktree's, a denial with the fix; in one that does not, nothing,
-// which Codex reads as no decision. Codex is not documented to take
-// systemMessage here, and output it cannot parse runs the call, so the
-// denial is hookSpecificOutput alone. It holds no single quote.
-const codexGuardFallback = `{ u=; for d in . "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
-	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
-	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
-	`if [ -n "$u" ]; then echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",` +
-	`"permissionDecisionReason":"aries guard did not run: the aries on PATH is missing, failed, or predates guard --hook=codex, and this repository uses the guard, so nothing runs. ` +
-	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup codex --write"}}'; fi; }`
+	onFailure: "block", ownOnFailure: true}
 
 // guardFallback is what the hook runs when aries does not: in a
 // repository that uses the guard, a denial with the fix and a line for

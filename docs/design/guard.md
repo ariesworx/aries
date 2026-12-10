@@ -1527,32 +1527,40 @@ loosen a deny rule.
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape, and
 `aries setup codex` writes it in a project's `.codex/hooks.json` beside
-SessionStart ([Codex CLI](../codex-cli-setup.md#guard)). From the plan
-read on 10 December 2026 and Codex CLI 0.175.0; the hooks page could
-not be read again from the session that built it, and no Codex session
-has run the hook. Where this departs from §9:
+SessionStart ([Codex CLI](../codex-cli-setup.md#guard)). The hooks page
+could not be reached from the session that built it; what is below was
+read in Codex's source at `rust-v0.175.0` (`codex-rs/hooks`,
+`codex-rs/protocol/src/hooks.rs`, `codex-rs/apply-patch`). No Codex
+session has run the hook. Where this departs from §9:
 
 - **Calls.** The matcher is `Bash|apply_patch`. `Bash` is a shell
   command or unified exec, decided as Claude Code's. `apply_patch`, and
   `Edit` or `Write` should Codex name it so, carries the patch in
   `tool_input.command`: each path after `*** Add File:`, `*** Update
-  File:`, `*** Delete File:` and `*** Move to:` is made absolute against
-  `cwd` and decided as a `Write`; the first denial is the answer. A
-  patch with no such line decides nothing. Any other tool is no
-  decision.
+  File:`, `*** Delete File:` and `*** Move to:`, on a line trimmed of
+  Unicode white space as Codex's parser trims it, is made absolute
+  against `cwd` and decided as a `Write`; the first denial is the
+  answer. A `Bash` command naming `apply_patch` or `applypatch` has its
+  patch checked the same way. A patch with no such line decides
+  nothing. Any other tool is no decision. The input's `cwd` is the
+  tool's working directory for a local command; a remote target keeps
+  the host's, a known gap.
 - **Answers.** Deny only, as §9 planned. A denial is
-  `hookSpecificOutput` alone, with no `systemMessage`, since output
-  Codex cannot parse runs the call. An allow, an ask (an unreadable
-  command in a Desktop session) and no decision print nothing.
-- **Failing closed, as far as Codex lets it.** There is no `onFailure`.
-  The command keeps aries's output only when it exits 0 and the output
-  is empty or one JSON object (`captureCmd`); otherwise the fallback
-  denies in a repository with `.aries/guard.yaml` or `.aries.yaml`, at
-  the hook's directory (Codex sets no project directory for a hook),
-  the repository's top or its main worktree's, and prints nothing in one
-  with neither. A timeout runs the call. `aries guard --hook=codex`
-  takes the process's directory as the project directory for input it
-  cannot read. `--write` probes `guard --hook=codex`.
+  `hookSpecificOutput` alone. An allow and no decision print nothing.
+  An ask for a command the guard cannot read is a denial, as in a
+  headless run, since Codex ignores ask and its full-auto would run the
+  command unchecked.
+- **Failing closed.** §9 read that Codex has no way to fail closed.
+  0.175.0 has one: a hook's `onFailure: "block"` refuses the call when
+  the hook fails (it cannot start, exits other than 0 or 2, prints JSON
+  it cannot parse, or times out). Setup writes it, with the plain
+  command: Codex runs a hook with the user's `$SHELL -lc` (`cmd /C` on
+  Windows), so Claude Code's POSIX fallback would not parse under fish
+  or cmd. An aries older than `--hook=codex` exits 2 with its usage on
+  stderr, which Codex reads as a denial. A Codex older than `onFailure`
+  ignores it and runs the call. `aries guard --hook=codex` takes the
+  process's directory, the session's, as the project directory for
+  input it cannot read. `--write` probes `guard --hook=codex`.
 - **Project only.** `--global` writes SessionStart alone, as Claude
   Code's guard is a project's; `--global --remove` takes a guard there
   out too.
@@ -1564,4 +1572,5 @@ has run the hook. Where this departs from §9:
   `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
   `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexGuard`
   and `TestCodexGuardHookFailsClosed`, which runs the rendered command
-  under `sh` (`internal/agentsetup`).
+  under `sh` against Codex's reading of a hook's result
+  (`internal/agentsetup`).
