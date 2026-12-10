@@ -103,7 +103,7 @@ func TestDefaultIdentities(t *testing.T) {
 			if tc.agent != nil {
 				env["SSH_AUTH_SOCK"] = agentWith(t, tc.agent...)
 			}
-			id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, func() (string, error) { return home, nil })
+			id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, nil, func() (string, error) { return home, nil })
 			if err != nil {
 				t.Fatal(err)
 			}

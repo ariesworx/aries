@@ -199,7 +199,11 @@ func (d *fakeSSHD) dial(t *testing.T, key string, env map[string]string) (who st
 	d.mu.Lock()
 	d.offered = nil
 	d.mu.Unlock()
-	c, err := Dial(t.Context(), cfg, Options{Timeout: 10 * time.Second, Getenv: func(k string) string { return env[k] },
+	// A key present in env with an empty value is set, not absent:
+	// Getenv cannot say which.
+	c, err := Dial(t.Context(), cfg, Options{Timeout: 10 * time.Second,
+		Getenv:      func(k string) string { return env[k] },
+		LookupEnv:   func(k string) (string, bool) { v, ok := env[k]; return v, ok },
 		UserHomeDir: func() (string, error) { return d.home, nil }})
 	if err == nil {
 		_ = c.Close()
@@ -462,7 +466,7 @@ func TestKeyOfAConnection(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			id, err := loadIdentity(&Config{Root: dir}, func(k string) string { return tc.env[k] }, func() (string, error) { return t.TempDir(), nil })
+			id, err := loadIdentity(&Config{Root: dir}, func(k string) string { return tc.env[k] }, nil, func() (string, error) { return t.TempDir(), nil })
 			if err != nil {
 				t.Fatal(err)
 			}

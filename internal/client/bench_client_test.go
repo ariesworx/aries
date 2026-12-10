@@ -141,7 +141,7 @@ func BenchmarkClientIdentity(b *testing.B) {
 			home := func() (string, error) { return "", os.ErrNotExist }
 			b.ReportAllocs()
 			for b.Loop() {
-				id, err := loadIdentity(&Config{}, getenv, home)
+				id, err := loadIdentity(&Config{}, getenv, nil, home)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -160,7 +160,7 @@ func BenchmarkClientIdentity(b *testing.B) {
 		home := func() (string, error) { return dir, nil }
 		b.ReportAllocs()
 		for b.Loop() {
-			id, err := loadIdentity(&Config{}, none, home)
+			id, err := loadIdentity(&Config{}, none, nil, home)
 			if err != nil {
 				b.Fatal(err)
 			}

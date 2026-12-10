@@ -288,8 +288,12 @@ one. `aries` reads it directly:
   newlines (`base64 -w0 KEYFILE` on Linux, `base64 -i KEYFILE` on macOS).
   `aries` tells the two apart. A value that is neither, or a
   passphrase-protected key, is refused, and the refusal never repeats
-  the value. Use an ed25519 key: an RSA key's base64 passes 1024
-  characters, more than Windows' `setx` keeps.
+  the value. Set to nothing, or to only whitespace, it is refused when
+  a harness is running or in a cloud session, and otherwise ignored, as
+  if it were unset; a harness that never set it is unchanged. The
+  refusal is yours to fix and does not repeat the value. Use an
+  ed25519 key: an RSA key's base64 passes 1024 characters, more than
+  Windows' `setx` keeps.
 - **Never shown.** `aries whoami`, `aries prime` and `aries doctor` say
   `from ARIES_PRIVATE_KEY (SHA256:…)`, the key's fingerprint and nothing
   else of it. `aries` never prints it, logs it or passes it in a
@@ -311,7 +315,7 @@ Keep it to an environment of your own, never one shared with others
 
 | Variable | Holds |
 |---|---|
-| `ARIES_PRIVATE_KEY` | The key itself, as its text or the base64 of its text, to sign in with: then the only key offered, ahead of `ARIES_KEY_FILE`, which may not be set with it ([A key in the environment](#a-key-in-the-environment)). Never printed |
+| `ARIES_PRIVATE_KEY` | The key itself, as its text or the base64 of its text, to sign in with: then the only key offered, ahead of `ARIES_KEY_FILE`, which may not be set with it ([A key in the environment](#a-key-in-the-environment)). Empty, or only whitespace, it is refused when a harness is running or in a cloud session, and otherwise ignored. Never printed |
 | `ARIES_KEY_FILE` | The path of the key file to sign in with: then the only key offered (above). Never the key itself |
 | `ARIES_KEY` | Never read: a name deployments gave a key's text for `ssh-add`. A refusal says once that it is set; use `ARIES_PRIVATE_KEY` |
 | `ARIES_TRANSPORT` | `ssh` or `https`: the transport, where `.aries.yaml` names the server both ways ([HTTPS or SSH](#https-or-ssh)). Unset, `server.url` wins |

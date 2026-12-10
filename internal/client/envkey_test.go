@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -209,6 +210,128 @@ func TestPrivateKeyVariableNamesItsKey(t *testing.T) {
 	}
 	if strings.Contains(pe.Message+pe.Fix, "ssh-agent)") {
 		t.Errorf("the refusal says the variable's key came from ssh-agent: %v\nfix: %s", pe.Message, pe.Fix)
+	}
+}
+
+// TestBlankPrivateKey pins a set-but-empty ARIES_PRIVATE_KEY. With a
+// harness or in a cloud session it is refused, and nothing is offered
+// in its place. With neither, it is ignored, as if unset. A value that
+// holds a key is offered either way. The refusal is the person's and
+// never repeats the value.
+func TestBlankPrivateKey(t *testing.T) {
+	t.Parallel()
+	mine, other := newKeyPair(t), newKeyPair(t)
+	d := newFakeSSHD(t, map[string]keyPair{"me": mine, "other": other})
+	keyFile := mine.write(t, t.TempDir(), "id", "", false)
+	text := mine.pemText(t, "")
+	agent := agentWith(t, other)
+	blank := " \t\n "
+
+	tests := []struct {
+		name    string
+		env     map[string]string
+		who     string
+		offered []string
+		msg     []string
+		fix     []string
+		secret  string
+	}{
+		{name: "empty, with ARIES_HARNESS",
+			env: map[string]string{EnvPrivateKey: "", "ARIES_HARNESS": "claude-code", "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "empty"}, fix: []string{"the person"}, secret: ""},
+		{name: "whitespace only, with ARIES_HARNESS",
+			env: map[string]string{EnvPrivateKey: blank, "ARIES_HARNESS": "claude-code", "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "whitespace"}, fix: []string{"the person"}, secret: blank},
+		{name: "empty, with a detected harness",
+			env: map[string]string{EnvPrivateKey: "", "CLAUDECODE": "1", "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "empty"}, fix: []string{"the person"}},
+		{name: "empty, with a harness marker",
+			env: map[string]string{EnvPrivateKey: " \t ", "CURSOR_AGENT": "1", "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "whitespace"}, fix: []string{"the person"}, secret: "\t"},
+		{name: "empty, with a harness session id",
+			env: map[string]string{EnvPrivateKey: "", "CLAUDE_CODE_SESSION_ID": "cc-1", "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "empty"}, fix: []string{"the person"}},
+		{name: "empty, in a cloud session with no harness name",
+			env: map[string]string{EnvPrivateKey: "", "CLAUDE_CODE_REMOTE": "true", "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "empty"}, fix: []string{"the person"}},
+		{name: "empty, with a harness, and a key file set too",
+			env: map[string]string{EnvPrivateKey: "", "ARIES_HARNESS": "cursor", EnvKeyFile: keyFile, "SSH_AUTH_SOCK": agent},
+			msg: []string{EnvPrivateKey, "empty"}, fix: []string{"the person"}, secret: keyFile},
+		{name: "empty, with no harness",
+			env: map[string]string{EnvPrivateKey: "", "SSH_AUTH_SOCK": agent},
+			who: "other", offered: []string{other.fingerprint()}},
+		{name: "whitespace only, with no harness",
+			env: map[string]string{EnvPrivateKey: blank, "SSH_AUTH_SOCK": agent},
+			who: "other", offered: []string{other.fingerprint()}},
+		{name: "unset, with a harness",
+			env: map[string]string{"ARIES_HARNESS": "claude-code", "SSH_AUTH_SOCK": agent},
+			who: "other", offered: []string{other.fingerprint()}},
+		{name: "a cloud flag that is not a cloud session",
+			env: map[string]string{EnvPrivateKey: "", "CLAUDE_CODE_REMOTE": "1", "SSH_AUTH_SOCK": agent},
+			who: "other", offered: []string{other.fingerprint()}},
+		{name: "a key, with a harness",
+			env: map[string]string{EnvPrivateKey: text, "ARIES_HARNESS": "claude-code", "SSH_AUTH_SOCK": agent},
+			who: "me", offered: []string{mine.fingerprint()}},
+		{name: "a key with space around it, in a cloud session",
+			env: map[string]string{EnvPrivateKey: "\n  " + text + "  \n", "CLAUDE_CODE_REMOTE": "true", "SSH_AUTH_SOCK": agent},
+			who: "me", offered: []string{mine.fingerprint()}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			who, offered, err := d.dial(t, "", tc.env)
+			if tc.who != "" || tc.offered != nil {
+				if who != tc.who || !slices.Equal(offered, tc.offered) {
+					t.Errorf("signed in as %q having offered %v, Dial = %v\nwant %q having offered %v", who, offered, err, tc.who, tc.offered)
+				}
+				return
+			}
+			pe, ok := errors.AsType[*proto.Error](err)
+			if !ok {
+				t.Fatalf("Dial = %v, want a *proto.Error", err)
+			}
+			if who != "" || len(offered) != 0 || pe.Code != proto.CodeInvalid {
+				t.Errorf("signed in as %q, %d keys offered, refused with %s; want it refused as invalid before anything is offered\n%v\nfix: %s",
+					who, len(offered), pe.Code, pe.Message, pe.Fix)
+			}
+			for _, want := range tc.msg {
+				if !strings.Contains(pe.Message, want) {
+					t.Errorf("message %q lacks %q", pe.Message, want)
+				}
+			}
+			for _, want := range tc.fix {
+				if !strings.Contains(pe.Fix, want) {
+					t.Errorf("fix %q lacks %q", pe.Fix, want)
+				}
+			}
+			if tc.secret != "" {
+				said := pe.Message + "\n" + pe.Fix + "\n" + err.Error()
+				if strings.Contains(said, tc.secret) {
+					t.Errorf("the refusal repeats the variable's value:\n%s", said)
+				}
+			}
+		})
+	}
+}
+
+// TestBlankPrivateKeyOnTheProcess is the path a command takes. Getenv is
+// os.Getenv, which cannot tell an empty variable from one unset, so the
+// read uses os.LookupEnv.
+func TestBlankPrivateKeyOnTheProcess(t *testing.T) {
+	// Serial: sets the process environment (t.Setenv).
+	t.Setenv(EnvPrivateKey, " \t")
+	t.Setenv("ARIES_HARNESS", "claude-code")
+	home := func() (string, error) { return t.TempDir(), nil }
+	_, err := OfferedKeys(&Config{Root: t.TempDir()}, os.Getenv, os.LookupEnv, home)
+	pe, ok := errors.AsType[*proto.Error](err)
+	if !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Message, "whitespace") || !strings.Contains(pe.Fix, "the person") || strings.Contains(pe.Message+"\n"+pe.Fix, "\t") {
+		t.Fatalf("OfferedKeys = %v, want a blank %s refused as invalid, with the person's fix and without the value", err, EnvPrivateKey)
+	}
+	if err := os.Unsetenv(EnvPrivateKey); err != nil {
+		t.Fatal(err)
+	}
+	_, err = OfferedKeys(&Config{Root: t.TempDir()}, os.Getenv, os.LookupEnv, home)
+	if pe, ok := errors.AsType[*proto.Error](err); ok && strings.Contains(pe.Message, "is set but") {
+		t.Fatalf("an unset %s with a harness was refused as blank: %v", EnvPrivateKey, err)
 	}
 }
 

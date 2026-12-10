@@ -44,6 +44,13 @@ type Options struct {
 	// Getenv reads SSH_AUTH_SOCK, EnvPrivateKey and EnvKeyFile. Default
 	// os.Getenv.
 	Getenv func(string) string
+	// LookupEnv reports whether a variable is set, which Getenv cannot:
+	// EnvPrivateKey set to empty is not the same as unset. Nil, when
+	// Getenv is also nil, is os.LookupEnv. A caller that sets Getenv
+	// sets LookupEnv too when the two must agree, as the CLI does with
+	// os.Getenv and os.LookupEnv; otherwise a non-empty Getenv result
+	// is set and an empty one is not.
+	LookupEnv func(string) (string, bool)
 	// UserHomeDir finds the home directory, whose .ssh holds the default
 	// identities and which "~/" in EnvKeyFile means. Default
 	// os.UserHomeDir, which reads HOME, or USERPROFILE on Windows: the
@@ -157,6 +164,9 @@ const RemoteCommand = "ariesd stdio"
 func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if opts.Getenv == nil {
 		opts.Getenv = os.Getenv
+		if opts.LookupEnv == nil {
+			opts.LookupEnv = os.LookupEnv
+		}
 	}
 	if opts.UserHomeDir == nil {
 		opts.UserHomeDir = os.UserHomeDir
@@ -185,7 +195,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		}
 		ended = s
 	}
-	id, err := loadIdentity(cfg, opts.Getenv, opts.UserHomeDir)
+	id, err := loadIdentity(cfg, opts.Getenv, opts.LookupEnv, opts.UserHomeDir)
 	if err != nil {
 		return nil, noCredential(signInHint(err, via, ended))
 	}
@@ -948,14 +958,27 @@ func noteSigner(s ssh.Signer, note func()) ssh.Signer {
 //
 // The key EnvPrivateKey holds comes before both (docs/design/setup.md
 // §5): it is then the only key offered, as EnvKeyFile's is, and the two
-// set together are refused.
+// set together are refused. A value that is empty or only whitespace is
+// not a key. With a harness running, or in a cloud session, it is
+// refused, so a session that meant to sign in with the variable does
+// not fall through to the default identities and ssh-agent. With
+// neither, it is ignored, as if the variable were unset. Unset is not
+// the same as set-and-empty: lookup says which, and a harness that
+// signs in with a key file or with ssh-agent is unchanged.
 //
 // home finds the home directory. EnvNotRead is never read: only
 // whether it is set is noted, for a refusal.
-func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, error)) (*identity, error) {
+func loadIdentity(cfg *Config, getenv func(string) string, lookup func(string) (string, bool), home func() (string, error)) (*identity, error) {
 	id := &identity{notRead: getenv(EnvNotRead) != ""}
 	id.signed.Store(-1)
-	if v := getenv(EnvPrivateKey); v != "" {
+	v, set := readPrivateKey(getenv, lookup)
+	if set && strings.TrimSpace(v) == "" {
+		if privateKeyRequired(getenv) {
+			return nil, id.noted(blankPrivateKey(v))
+		}
+		set = false
+	}
+	if set {
 		if getenv(EnvKeyFile) != "" {
 			return nil, proto.Errf(proto.CodeInvalid,
 				fmt.Sprintf("the person unsets one of %s and %s", EnvPrivateKey, EnvKeyFile),
@@ -997,6 +1020,47 @@ func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, 
 	}
 	id.close()
 	return nil, missing
+}
+
+// readPrivateKey returns EnvPrivateKey's value and whether the variable
+// is set. lookup, when set, is the authority for that one variable, so
+// a caller can say empty from absent: os.LookupEnv for the process, or
+// a test's map. Without it, getenv can say only that a non-empty value
+// is set.
+func readPrivateKey(getenv func(string) string, lookup func(string) (string, bool)) (string, bool) {
+	if lookup != nil {
+		return lookup(EnvPrivateKey)
+	}
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	v := getenv(EnvPrivateKey)
+	return v, strings.TrimSpace(v) != ""
+}
+
+// privateKeyRequired reports whether a blank EnvPrivateKey is refused
+// rather than ignored. A harness is ARIES_HARNESS, or one HarnessFromEnv
+// detects from a session id, CLAUDECODE=1 or an agent marker. A cloud
+// session is Claude Code's CLAUDE_CODE_REMOTE=true, which names no
+// harness of its own; a Cursor or Grok cloud session is already a
+// detected harness.
+func privateKeyRequired(getenv func(string) string) bool {
+	if HarnessFromEnv(getenv) != "" {
+		return true
+	}
+	return getenv("CLAUDE_CODE_REMOTE") == "true"
+}
+
+// blankPrivateKey is the refusal of EnvPrivateKey set to nothing a key
+// could be. It names the variable and never the value.
+func blankPrivateKey(v string) *proto.Error {
+	why := "empty"
+	if v != "" {
+		why = "holds only whitespace"
+	}
+	return proto.Errf(proto.CodeInvalid,
+		fmt.Sprintf("the person sets %s to an unencrypted OpenSSH private key, as its text or the base64 of the whole text on one line, or unsets it", EnvPrivateKey),
+		fmt.Sprintf("%s is set but %s", EnvPrivateKey, why))
 }
 
 // parsePrivateKeyVar reads EnvPrivateKey's value v: a private key's PEM
