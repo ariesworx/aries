@@ -34,6 +34,7 @@ var opScopes = sync.OnceValue(func() map[string][]string {
 		proto.OpAccept: ciOnly, proto.OpClaims: ciOnly, proto.OpUsage: ciOnly, proto.OpPin: ciOnly,
 		// Memory and the inbox.
 		proto.OpRemember: both, proto.OpRecall: both, proto.OpForget: both, proto.OpInbox: both, proto.OpAck: both,
+		proto.OpSend: both,
 		// Organization memory: an agent reads it with org. Recording it,
 		// and granting who may read it, stay on the command line.
 		proto.OpOrg: both,

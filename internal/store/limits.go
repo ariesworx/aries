@@ -15,7 +15,7 @@ import (
 // would hold the one writer for 17 s, and a principal could grow the
 // registry and another's inbox without end. Zero fields take
 // [DefaultLimits]. A request past a limit is refused with ErrInvalid,
-// except UsagePerDay, refused with ErrBusy, and Sessions, InboxUnread,
+// except UsagePerDay and MessagesPerHour, refused with ErrBusy, and Sessions, InboxUnread,
 // AcksPerItem and Notices, which drop rows or notices as their fields
 // say.
 type Limits struct {
@@ -130,6 +130,17 @@ type Limits struct {
 	// BriefBytes caps a brief's text, in bytes (design §22.2); at most
 	// 65,000, a comment's column less the record's line.
 	BriefBytes int `yaml:"brief_bytes"`
+	// MessageBytes caps a message's text, in bytes; at most 4,000, which
+	// an inbox item's body holds (VARCHAR(4096), migration 0007).
+	MessageBytes int `yaml:"message_bytes"`
+	// MessagesPerHour caps the messages one principal may send in an
+	// hour, counted by its message.send events, whatever each reached;
+	// past it a send is refused as busy. Per principal, as usage_per_day
+	// is: sessions are the client's to name.
+	MessagesPerHour int `yaml:"messages_per_hour"`
+	// MessageRecipients caps the sessions one message may reach; a target
+	// that expands to more is refused whole. At most 1,000.
+	MessageRecipients int `yaml:"recipients_per_message"`
 }
 
 // DefaultLimits are the limits a zero field takes.
@@ -140,7 +151,7 @@ var DefaultLimits = Limits{Labels: 50, AcceptanceItems: 200, Deps: 200, Sessions
 	ConflictsPerIssue: 20, ConflictsPerPrincipal: 100, GateApprovers: 10, OpenGates: 1000,
 	GateChecks: 20, GateEvidence: 1024, Locks: 200, LockCapacity: 64, LockWaiters: 100, LockWaits: 20,
 	WorkflowBytes: 16384, WorkflowItems: 20, WorkflowChecks: 5, WorkflowCloseout: 20,
-	BriefBytes: 32768}
+	BriefBytes: 32768, MessageBytes: 4000, MessagesPerHour: 120, MessageRecipients: 50}
 
 // maxLocks and maxLockQueue bound the lock limits: a list of locks reads
 // every lock in use, with its holds and its queue.
@@ -163,6 +174,14 @@ const maxGateApprovers = 100
 // maxPrices bounds the prices_per_project limit: every cost report, show and digest
 // reads the whole prices table into memory.
 const maxPrices = 10000
+
+// maxMessage and maxMessageRecipients bound the message limits: a message
+// is an inbox item's body, VARCHAR(4096), and one send writes an item for
+// each recipient in one transaction.
+const (
+	maxMessage           = 4000
+	maxMessageRecipients = 1000
+)
 
 // maxPlans and maxPlanPrincipals bound the plans_per_project and principals_per_plan limits: every cost
 // report reads every plan and its principals into memory, so their
@@ -195,6 +214,8 @@ func (l Limits) withDefaults() Limits {
 		{&l.WorkflowBytes, &DefaultLimits.WorkflowBytes}, {&l.WorkflowItems, &DefaultLimits.WorkflowItems},
 		{&l.WorkflowChecks, &DefaultLimits.WorkflowChecks}, {&l.WorkflowCloseout, &DefaultLimits.WorkflowCloseout},
 		{&l.BriefBytes, &DefaultLimits.BriefBytes},
+		{&l.MessageBytes, &DefaultLimits.MessageBytes}, {&l.MessagesPerHour, &DefaultLimits.MessagesPerHour},
+		{&l.MessageRecipients, &DefaultLimits.MessageRecipients},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -223,6 +244,7 @@ func (l Limits) Validate() error {
 		{"workflow_bytes", l.WorkflowBytes}, {"workflow_items_per_type", l.WorkflowItems},
 		{"workflow_checks_per_type", l.WorkflowChecks}, {"workflow_closeout_per_type", l.WorkflowCloseout},
 		{"brief_bytes", l.BriefBytes},
+		{"message_bytes", l.MessageBytes}, {"messages_per_hour", l.MessagesPerHour}, {"recipients_per_message", l.MessageRecipients},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%w: limit %s is %d; give a positive number, or leave it out for the default", ErrInvalid, f.name, f.v)
@@ -243,6 +265,7 @@ func (l Limits) Validate() error {
 		{"workflow_checks_per_type", l.WorkflowChecks, cmp.Or(l.GateChecks, DefaultLimits.GateChecks)},
 		{"workflow_closeout_per_type", l.WorkflowCloseout, maxWorkflowCloseout},
 		{"brief_bytes", l.BriefBytes, maxBrief},
+		{"message_bytes", l.MessageBytes, maxMessage}, {"recipients_per_message", l.MessageRecipients, maxMessageRecipients},
 	} {
 		if f.v > f.most {
 			return fmt.Errorf("%w: limit %s is %d; it can be at most %d", ErrInvalid, f.name, f.v, f.most)

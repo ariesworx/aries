@@ -33,7 +33,15 @@ reads first ([Who can authenticate](#who-can-authenticate)).
 - A `ForceCommand` would override every key's command, and so its
   principal. Never add one for the account.
 - A session id, which comes from the client's environment, only tells one
-  principal's sessions apart. It grants nothing.
+  principal's sessions apart. It grants nothing, with one exception: a
+  [message](design/messages.md) sent to a session id reaches every
+  principal that has connected with that id. Any member can connect
+  with another's session id under its own principal and receive what is
+  sent to that session from then on, and the item names the recipient's
+  principal, not the session's owner. The sender is told how many
+  sessions a message reached, so a count above one is the sign that
+  someone else holds the id. Do not send a secret in a message; the
+  server refuses text that looks like one.
 - Token usage records carry no identity: the server stamps each with the
   connection's principal, session and machine, and keys them by
   principal, so one principal's records cannot shadow another's. A

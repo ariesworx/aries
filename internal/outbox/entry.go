@@ -113,6 +113,11 @@ func Unqueued(op string) (why string, ok bool) {
 	// the claim it starts on, and no claim is made without the server.
 	case proto.OpBrief:
 		return "it records the brief a session starts with, and no session starts without the server", true
+	// A message is for sessions at work now (docs/design/messages.md),
+	// and which sessions its target names is the server's to say when
+	// it is sent; replayed later it would reach others, or none.
+	case proto.OpSend:
+		return "it sends a message to the sessions at work now, which only the server knows", true
 	}
 	return "", false
 }

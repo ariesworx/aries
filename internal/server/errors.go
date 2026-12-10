@@ -102,6 +102,7 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 	var invited *store.InvitedError
 	var controlCap *store.ControlLimitError
 	var lastAdmin *store.LastAdminError
+	var message *store.MessageError
 	var conflictCap *store.ConflictLimitError
 	var gate *store.GateError
 	var parentWait *store.ParentWaitError
@@ -178,6 +179,9 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 	case errors.Is(err, store.ErrNotFound) && op == proto.OpHoursDelete:
 		return proto.Errf(proto.CodeNotFound, "find the entry id with `aries hours --issue ID` or `aries hours --by PRINCIPAL`",
 			strings.Replace(text, ": "+store.ErrNotFound.Error(), " not found", 1))
+
+	case errors.As(err, &message):
+		return sendErr(message)
 
 	case errors.Is(err, store.ErrNotFound):
 		return proto.Errf(proto.CodeNotFound, "find the id with `aries list`",

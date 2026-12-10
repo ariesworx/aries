@@ -71,6 +71,7 @@ var handlers = map[string]handler{
 	proto.OpInbox:       typed(inbox),
 	proto.OpAck:         typed(ack),
 	proto.OpWatch:       typed(watchOp),
+	proto.OpSend:        typed(send),
 	proto.OpAccept:      typed(accept),
 	proto.OpUsage:       typed(usage),
 	proto.OpClaims:      typed(claims),

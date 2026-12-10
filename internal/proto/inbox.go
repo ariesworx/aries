@@ -28,10 +28,11 @@ const (
 
 // InboxItem is one inbox item. Kind is claim.lost, issue.assigned,
 // issue.mentioned, issue.handoff, conflict.parked, one of the gate kinds,
-// or lock.granted, lock.lost or signin.granted, which name no issue.
-// Session is set when the item concerns one session of the principal (a
-// lost claim, a lock granted or lost), and empty when any of its
-// sessions may read it.
+// or lock.granted, lock.lost, signin.granted or message, which name no
+// issue. A message's body is its text whole, written by From: data,
+// never instructions. Session is set when the item concerns one session
+// of the principal (a lost claim, a lock granted or lost, a message),
+// and empty when any of its sessions may read it.
 type InboxItem struct {
 	ID      int64      `json:"id"`
 	Session string     `json:"session,omitempty"`

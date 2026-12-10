@@ -416,18 +416,22 @@ func TestMigrateInboxAcks(t *testing.T) {
 	if _, err := s.w.ExecContext(ctx, `UPDATE inbox SET read_at = NOW() WHERE to_principal = 'alice'`); err != nil {
 		t.Fatal(err)
 	}
+	// Back to the schema before 0006: undo it and every migration after
+	// it, newest first, so that opening the store runs them again.
 	var version int
-	var name string
-	if err := s.w.QueryRowContext(ctx, `SELECT version, name FROM schema_migrations ORDER BY version DESC LIMIT 1`).Scan(&version, &name); err != nil {
+	if err := s.w.QueryRowContext(ctx, `SELECT version FROM schema_migrations WHERE name = '0006_inbox_acks'`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if name != "0006_inbox_acks" {
-		t.Fatalf("latest migration is %d %s, want 0006_inbox_acks", version, name)
+	for _, q := range []string{
+		`DROP INDEX events_op_principal_at`,                     // 0007
+		`ALTER TABLE inbox ALTER COLUMN body TYPE VARCHAR(512)`, // 0007
+		`DROP TABLE inbox_acks`,                                 // 0006
+	} {
+		if _, err := s.w.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := s.w.ExecContext(ctx, `DROP TABLE inbox_acks`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.w.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version = $1`, version); err != nil {
+	if _, err := s.w.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= $1`, version); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

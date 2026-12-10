@@ -166,7 +166,7 @@ code 3. `aries version` says so before you try:
 
 ```console
 $ aries version
-aries dev (protocol 13, a dev build)
+aries dev (protocol 14, a dev build)
 aries: note: a dev build speaks the protocol of the commit it was built from, …
 ```
 
