@@ -93,7 +93,7 @@ func TestHelpExitCodes(t *testing.T) {
 		{name: "help", args: []string{"help"}, code: ExitOK, stdout: []string{"Issues:", "aries help COMMAND"}},
 		{name: "-h", args: []string{"-h"}, code: ExitOK, stdout: []string{"Issues:"}},
 		{name: "help of a command", args: []string{"help", "start"}, code: ExitOK,
-			stdout: []string{"usage: aries start [ID] [--for DURATION] [--take] [--force] [--new-branch | --worktree DIR]",
+			stdout: []string{"usage: aries start [ID] [--for DURATION] [--take] [--force] [--reason TEXT] [--new-branch | --worktree DIR]",
 				"flags: --for DURATION how long the claim lasts", "--new-branch", "examples: # Claim the top ready issue aries start"}},
 		{name: "--help after a command", args: []string{"start", "--help"}, code: ExitOK,
 			stdout: []string{"usage: aries start [ID]", "flags: --for DURATION", "examples:"}},

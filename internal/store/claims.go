@@ -198,7 +198,7 @@ func takeClaim(ctx context.Context, w *wtx, c claimRow, lease time.Duration) (Cl
 			why = ""
 		}
 		if err := w.notify(ctx, InboxItem{To: c.Holder.Principal, Session: c.Holder.Session, Kind: InboxClaimLost, Issue: c.Issue,
-			Body: fmt.Sprintf("%staken by %s/%s (epoch %d): stop work on it", why, w.actor.Principal, w.actor.Session, c.Epoch+1)}); err != nil {
+			Body: fmt.Sprintf("%staken by %s (epoch %d): stop work on it", why, takerPhrase(w.actor, w.takeBy), c.Epoch+1)}); err != nil {
 			return Claim{}, err
 		}
 	}
@@ -224,8 +224,7 @@ func takeClaim(ctx context.Context, w *wtx, c claimRow, lease time.Duration) (Cl
 		if err := w.queued(ctx, c.Issue); err != nil {
 			return Claim{}, err
 		}
-		if err := w.event(ctx, OpClaimTake, string(c.Issue), replaced,
-			map[string]any{"epoch": c.Epoch, "expires_at": c.ExpiresAt}); err != nil {
+		if err := w.event(ctx, OpClaimTake, string(c.Issue), replaced, takeAfter(w, c)); err != nil {
 			return Claim{}, err
 		}
 	} else {

@@ -151,6 +151,10 @@ func nextStep(pe *proto.Error) string {
 			return "call start with the next ready id named above"
 		case strings.HasPrefix(pe.Fix, proto.FixTakeOver):
 			return "another session of yours holds it: call start with take: true only if the user says that session has stopped; otherwise pick other work"
+		case strings.HasPrefix(pe.Fix, proto.FixCourtesy):
+			return "a live session of yours in another harness holds it: do not take it; tell the user" + personFix(pe)
+		case strings.HasPrefix(pe.Fix, proto.FixClaimLost):
+			return "your claim was taken: stop work on it; tell the user" + personFix(pe)
 		case strings.HasPrefix(pe.Fix, proto.FixLeaveIt):
 			return "someone else holds this issue: pick other work with start, or tell the user if it must move"
 		case strings.HasPrefix(pe.Fix, proto.FixReread):
