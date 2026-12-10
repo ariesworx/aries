@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,8 @@ type Options struct {
 	// the connection whose call brings none of its own ([WithTrace]), or
 	// the zero value for none (TraceFromEnv).
 	Trace proto.TraceContext
-	// Getenv reads SSH_AUTH_SOCK and EnvKeyFile. Default os.Getenv.
+	// Getenv reads SSH_AUTH_SOCK, EnvPrivateKey and EnvKeyFile. Default
+	// os.Getenv.
 	Getenv func(string) string
 	// UserHomeDir finds the home directory, whose .ssh holds the default
 	// identities and which "~/" in EnvKeyFile means. Default
@@ -748,10 +750,12 @@ func (c *Conn) Close() error {
 }
 
 // KeyInfo says which key signed a connection in: its SHA-256
-// fingerprint, whether a key file signed ("file") or ssh-agent did
-// ("agent"), the file that named the key, when one did, and what chose
-// it: EnvKeyFile, key: in the config file, "default identity" for a file
-// of ~/.ssh with one of ssh's default names, or "ssh-agent".
+// fingerprint, whether a key file signed ("file"), ssh-agent did
+// ("agent") or the key EnvPrivateKey holds did ("env"), the file that
+// named the key, when one did, and what chose it: EnvPrivateKey,
+// EnvKeyFile, key: in the config file, "default identity" for a file of
+// ~/.ssh with one of ssh's default names, or "ssh-agent". It holds
+// nothing of a key beyond its fingerprint.
 type KeyInfo struct {
 	Fingerprint string `json:"fingerprint"`
 	Source      string `json:"source"`
@@ -759,10 +763,32 @@ type KeyInfo struct {
 	By          string `json:"chosen_by,omitempty"`
 }
 
-// Configured reports whether the key is the one EnvKeyFile or key: in
-// the config file names, and so was the only key offered, rather than
-// one found among the default identities and ssh-agent's keys.
+// Configured reports whether the key is the one EnvPrivateKey holds, or
+// EnvKeyFile or key: in the config file names, and so was the only key
+// offered, rather than one found among the default identities and
+// ssh-agent's keys.
 func (k KeyInfo) Configured() bool { return k.By != "" && k.By != byDefault && k.By != byAgent }
+
+// Origin says where the key came from, as output names it: EnvPrivateKey,
+// a file quoted (it is text from outside aries), or else ssh-agent.
+func (k KeyInfo) Origin() string {
+	if k.By == EnvPrivateKey {
+		return EnvPrivateKey
+	}
+	if k.Path != "" {
+		return safetext.From(k.Path).Quote()
+	}
+	return byAgent
+}
+
+// anotherKey is the fix for a key that cannot be used: another key, put
+// where this one came from. A key variable is the person's to change.
+func (k KeyInfo) anotherKey() string {
+	if k.By == EnvPrivateKey {
+		return fmt.Sprintf("the person sets %s to another key, or unsets it", EnvPrivateKey)
+	}
+	return fmt.Sprintf("name another key with %s", EnvKeyFile)
+}
 
 // Ways a key is chosen when none is configured (KeyInfo.By).
 const (
@@ -839,11 +865,7 @@ func (id *identity) has(pub ssh.PublicKey) bool {
 func (id *identity) offered() string {
 	var out []string
 	for _, k := range id.keys {
-		where := byAgent
-		if k.Path != "" {
-			where = safetext.From(k.Path).Quote()
-		}
-		out = append(out, k.Fingerprint+" ("+where+")")
+		out = append(out, k.Fingerprint+" ("+k.Origin()+")")
 	}
 	return strings.Join(out, ", ")
 }
@@ -924,15 +946,33 @@ func noteSigner(s ssh.Signer, note func()) ssh.Signer {
 // knows decides who the connection is: which is why whoami and prime
 // say which key that was.
 //
+// The key EnvPrivateKey holds comes before both (docs/design/setup.md
+// §5): it is then the only key offered, as EnvKeyFile's is, and the two
+// set together are refused.
+//
 // home finds the home directory. EnvNotRead is never read: only
 // whether it is set is noted, for a refusal.
 func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, error)) (*identity, error) {
+	id := &identity{notRead: getenv(EnvNotRead) != ""}
+	id.signed.Store(-1)
+	if v := getenv(EnvPrivateKey); v != "" {
+		if getenv(EnvKeyFile) != "" {
+			return nil, proto.Errf(proto.CodeInvalid,
+				fmt.Sprintf("the person unsets one of %s and %s", EnvPrivateKey, EnvKeyFile),
+				fmt.Sprintf("%s and %s are both set, and each gives the one key aries offers", EnvPrivateKey, EnvKeyFile))
+		}
+		signer, perr := parsePrivateKeyVar(v)
+		if perr != nil {
+			return nil, id.noted(perr)
+		}
+		id.from = EnvPrivateKey
+		id.add(signer, "env", "", EnvPrivateKey)
+		return id, nil
+	}
 	path, from, err := cfg.KeyFile(getenv, home)
 	if err != nil {
 		return nil, err
 	}
-	id := &identity{notRead: getenv(EnvNotRead) != ""}
-	id.signed.Store(-1)
 	if path == "" {
 		return id.unconfigured(getenv, home)
 	}
@@ -959,6 +999,42 @@ func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, 
 	return nil, missing
 }
 
+// parsePrivateKeyVar reads EnvPrivateKey's value v: a private key's PEM
+// text, its newlines there or written as the two characters \n, or the
+// base64 of that whole text, which a settings page that drops newlines
+// keeps. A refusal names the variable and never what it
+// holds, nor the parser's error, which might quote it.
+func parsePrivateKeyVar(v string) (ssh.Signer, *proto.Error) {
+	const fix = "the person sets %s to an unencrypted OpenSSH private key, as its text or the base64 of the whole text on one line, or unsets it"
+	text := []byte(strings.TrimSpace(v))
+	if !bytes.HasPrefix(text, []byte("-----BEGIN ")) {
+		compact := strings.Join(strings.Fields(string(text)), "")
+		b, err := base64.StdEncoding.DecodeString(compact)
+		if err != nil {
+			b, err = base64.RawStdEncoding.DecodeString(compact)
+		}
+		if b = bytes.TrimSpace(b); err != nil || !bytes.HasPrefix(b, []byte("-----BEGIN ")) {
+			return nil, proto.Errf(proto.CodeInvalid, fmt.Sprintf(fix, EnvPrivateKey),
+				fmt.Sprintf("%s holds neither a private key's text nor the base64 of one", EnvPrivateKey))
+		}
+		text = b
+	}
+	// A settings page or a JSON value may turn each newline into the two
+	// characters \n; a PEM's text holds no backslash of its own.
+	text = bytes.ReplaceAll(bytes.ReplaceAll(text, []byte(`\r\n`), []byte("\n")), []byte(`\n`), []byte("\n"))
+	s, err := ssh.ParsePrivateKey(text)
+	if _, locked := errors.AsType[*ssh.PassphraseMissingError](err); locked {
+		return nil, proto.Errf(proto.CodeInvalid,
+			fmt.Sprintf("the person sets %s to a key with no passphrase, such as an agent principal's own key, or unsets it and uses ssh-agent", EnvPrivateKey),
+			fmt.Sprintf("%s holds a passphrase-protected key, which aries cannot use from a variable", EnvPrivateKey))
+	}
+	if err != nil {
+		return nil, proto.Errf(proto.CodeInvalid, fmt.Sprintf(fix, EnvPrivateKey),
+			fmt.Sprintf("%s holds a PEM block that is not a private key aries can read", EnvPrivateKey))
+	}
+	return s, nil
+}
+
 // agentSigners returns the keys ssh-agent holds, in its order, and
 // keeps the connection for signing; none when there is no agent, or it
 // cannot list.
@@ -979,7 +1055,8 @@ func (id *identity) noted(e *proto.Error) *proto.Error {
 	if !id.notRead {
 		return e
 	}
-	return proto.Errf(e.Code, e.Fix, fmt.Sprintf("%s; %s is set, and aries does not read it: %s names a key file, by its path", e.Message, EnvNotRead, EnvKeyFile))
+	return proto.Errf(e.Code, e.Fix, fmt.Sprintf("%s; %s is set, and aries does not read it: %s holds a key's text, and %s names a key file, by its path",
+		e.Message, EnvNotRead, EnvPrivateKey, EnvKeyFile))
 }
 
 // unconfigured gathers the keys to offer when none is configured.
@@ -1182,6 +1259,11 @@ func (id *identity) refusedKeys(addr string, err error) *proto.Error {
 // many that it hung up: the keys, by fingerprint and where each came
 // from, which were left out or skipped, and EnvKeyFile.
 func (id *identity) noneAccepted(addr string, hungUp bool) *proto.Error {
+	if id.from == EnvPrivateKey {
+		return id.noted(proto.Errf(proto.CodeAuth,
+			fmt.Sprintf("the person sends the key's public half to the aries admin, who adds it with `aries admin key add NAME FILE.pub`; while %s is set, aries offers no other key", EnvPrivateKey),
+			fmt.Sprintf("%s accepted no key: aries offered %s, the one key %s holds", addr, id.keys[0].Fingerprint, EnvPrivateKey)))
+	}
 	if id.from != "" {
 		return id.noted(proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("send your public key, the .pub of that file, to the aries admin, who adds it with `aries admin key add NAME FILE.pub`; while %s names a key, aries offers no other, so unset it to offer your default identities and ssh-agent's keys instead", id.from),

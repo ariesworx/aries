@@ -47,7 +47,9 @@ func Isolate() (restore func()) {
 	// the process's own home.
 	// Harness session variables too: a test run from an agent would
 	// otherwise take that agent's session (client.Identity).
-	unset := setenv(map[string]string{"HOME": home, "USERPROFILE": home, "SSH_AUTH_SOCK": "", "ARIES_KEY_FILE": "", "ARIES_KEY": "",
+	// ARIES_PRIVATE_KEY too: a test would otherwise sign in with the
+	// key of whoever runs it.
+	unset := setenv(map[string]string{"HOME": home, "USERPROFILE": home, "SSH_AUTH_SOCK": "", "ARIES_KEY_FILE": "", "ARIES_PRIVATE_KEY": "", "ARIES_KEY": "",
 		"ARIES_DATA_DIR": data, "ARIES_NO_QUEUE": "", "XDG_DATA_HOME": "",
 		"ARIES_SESSION": "", "ARIES_HARNESS": "", "ARIES_AGENT": "",
 		"CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "", "CLAUDECODE": "",

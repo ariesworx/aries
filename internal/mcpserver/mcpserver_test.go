@@ -438,7 +438,7 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 		// are the user's to change.
 		{"dial", &dialError{err: proto.Errf(proto.CodeAuth, "send your public key to the aries admin", "refused your SSH key")},
 			"auth: refused your SSH key\nfix: aries could not sign in to the server: stop and tell the user; " +
-				"never change ARIES_KEY_FILE, key: or your keys yourself, and never run an admin command yourself, " +
+				"never change ARIES_KEY_FILE, ARIES_PRIVATE_KEY, key: or your keys yourself, and never run an admin command yourself, " +
 				"quoting aries: \"send your public key to the aries admin\""},
 		// A certificate that does not verify is no key refused: the server
 		// was not reached, and keys are not the cause.

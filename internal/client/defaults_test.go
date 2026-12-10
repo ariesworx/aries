@@ -212,8 +212,9 @@ func TestAKeyIsNeverTakenForAPath(t *testing.T) {
 		} {
 			who, _, err := d.dial(t, tc.key, env)
 			pe, ok := errors.AsType[*proto.Error](err)
-			if who != "" || !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Message, tc.note) || !strings.Contains(pe.Message+pe.Fix, EnvKeyFile) {
-				t.Errorf("%s: signed in as %q, Dial = %v; want an auth refusal that says %q and names %s", tc.name, who, err, tc.note, EnvKeyFile)
+			if who != "" || !ok || pe.Code != proto.CodeAuth || !strings.Contains(pe.Message, tc.note) || !strings.Contains(pe.Message+pe.Fix, EnvKeyFile) ||
+				!strings.Contains(pe.Message, EnvPrivateKey+" holds a key's text") {
+				t.Errorf("%s: signed in as %q, Dial = %v; want an auth refusal that says %q and names %s and %s", tc.name, who, err, tc.note, EnvKeyFile, EnvPrivateKey)
 			}
 			leaks(t, err)
 		}

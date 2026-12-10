@@ -51,7 +51,7 @@ func TestMCPStep(t *testing.T) {
 		{"user scope without -C outside a checkout", func(t *testing.T, f *fixture) {
 			writeFile(t, f.home, ".claude.json", entry)
 			f.in.Cwd = t.TempDir()
-		}, check{status: Fail, found: []string{"without -C"}, fixes: []string{"person restart"}}},
+		}, check{status: Fail, found: []string{"without -C"}, fixes: []string{"person restart", "person restart"}}},
 		{"user scope with -C outside a checkout", func(t *testing.T, f *fixture) {
 			writeFile(t, f.home, ".claude.json", `{"mcpServers":{"aries":{"command":"aries","args":["-C",`+jsonString(f.repo)+`,"mcp"]}}}`)
 			f.in.Cwd = t.TempDir()

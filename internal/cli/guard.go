@@ -64,7 +64,12 @@ func (r *runner) guardHook() {
 		_, err := client.LoadConfig(dir)
 		return !errors.Is(err, client.ErrNoConfig) // a file that does not load is still one
 	}
-	if out := (guard.Hook{Stdin: stdin, Getenv: r.env.Getenv, DataDir: data, Project: project}).Run(); out != nil {
+	// -C, as setup --global --dir writes it, names the session's project.
+	projectDir := ""
+	if r.dir != "." {
+		projectDir, _ = filepath.Abs(r.dir) // without a working directory, Claude Code's project directory
+	}
+	if out := (guard.Hook{Stdin: stdin, Getenv: r.env.Getenv, DataDir: data, Project: project, ProjectDir: projectDir}).Run(); out != nil {
 		r.emit(json.RawMessage(out))
 	}
 }

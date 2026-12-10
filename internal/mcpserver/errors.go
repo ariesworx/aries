@@ -237,7 +237,7 @@ func requestID(pe *proto.Error) string {
 
 // keysFix keeps an agent's hands off the credential, which is the
 // person's (docs/design/setup.md §3.1).
-const keysFix = "never change ARIES_KEY_FILE, key: or your keys yourself"
+const keysFix = "never change " + client.EnvKeyFile + ", " + client.EnvPrivateKey + ", key: or your keys yourself"
 
 // personFix relays the server's fix for the user, quoted.
 func personFix(pe *proto.Error) string {

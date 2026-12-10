@@ -209,7 +209,11 @@ func stepConfig(_ context.Context, st *state) Result {
 		// where it began.
 		rel := filepath.Base(down)
 		st.configNote = &Result{Status: Fail, Found: fmt.Sprintf("%s is one directory down", safetext.From(filepath.Join(rel, client.ConfigFile))), Fixes: fx(rel)}
-		return Result{Status: Fail, Found: fmt.Sprintf("%s is one directory down; %s", safetext.From(filepath.Join(down, client.ConfigFile)), notFound), Fixes: fx(down)}
+		r := Result{Status: Fail, Found: fmt.Sprintf("%s is one directory down; %s", safetext.From(filepath.Join(down, client.ConfigFile)), notFound), Fixes: fx(down)}
+		if st.harness == "claude-code" {
+			r.Fixes = append(r.Fixes, globalDir(down))
+		}
+		return r
 	}
 	fx := fixes(person(Restart, "start sessions in the checkout that holds %s; a project admin prints the file for one that has none", client.ConfigFile))
 	st.configNote = &Result{Status: Fail, Found: short, Fixes: fx}
@@ -453,9 +457,18 @@ func (st *state) credential() Result {
 			}
 		}
 	}
-	// ARIES_PRIVATE_KEY (docs/design/setup.md §5) is read here, before
-	// ARIES_KEY_FILE, once aries reads it; it is printed as
-	// "from ARIES_PRIVATE_KEY (SHA256:…)" and nothing else of the key.
+	// ARIES_PRIVATE_KEY (docs/design/setup.md §5) comes before
+	// ARIES_KEY_FILE and key:, and its refusals are the variable's alone:
+	// the person sets it right or unsets it.
+	if st.in.Getenv(client.EnvPrivateKey) != "" {
+		o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.Home)
+		if err != nil {
+			r := refusal(err, Stop)
+			r.Found += ended
+			return r
+		}
+		return Result{Status: OK, Found: describeKeys(o, client.EnvPrivateKey) + ended}
+	}
 	path, from, err := st.cfg.KeyFile(st.in.Getenv, st.in.Home)
 	if err != nil {
 		return refusal(err, Stop)
@@ -574,9 +587,13 @@ func missing(path string) bool {
 }
 
 // describeKeys says which keys would be offered, by fingerprint and file,
-// and which files were skipped.
+// and which files were skipped. A key from ARIES_PRIVATE_KEY is the
+// variable and its fingerprint, and nothing else of it.
 func describeKeys(o client.Offer, from string) string {
 	var out string
+	if len(o.Keys) == 1 && o.Keys[0].By == client.EnvPrivateKey {
+		return fmt.Sprintf("from %s (%s)", client.EnvPrivateKey, o.Keys[0].Fingerprint)
+	}
 	if len(o.Keys) == 1 && o.Keys[0].Configured() {
 		k := o.Keys[0]
 		how := safetext.From(k.Path).Quote()
@@ -587,11 +604,7 @@ func describeKeys(o client.Offer, from string) string {
 	} else {
 		var ks []string
 		for _, k := range o.Keys[:min(len(o.Keys), 2)] {
-			where := "ssh-agent"
-			if k.Path != "" {
-				where = safetext.From(k.Path).Quote()
-			}
-			ks = append(ks, k.Fingerprint+" ("+where+")")
+			ks = append(ks, k.Fingerprint+" ("+k.Origin()+")")
 		}
 		out = fmt.Sprintf("%d keys offered: %s", len(o.Keys), strings.Join(ks, ", "))
 		if n := len(o.Keys) - 2; n > 0 {

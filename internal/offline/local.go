@@ -356,7 +356,8 @@ func (l *Local) replace(name string, data []byte) error {
 
 // Reached notes that the server took the key with this fingerprint for
 // principal, at a handshake; configured says the key
-// was the one ARIES_KEY_FILE or `key:` names, and not one of several
+// was the one ARIES_PRIVATE_KEY holds or ARIES_KEY_FILE or `key:` names,
+// and not one of several
 // offered. It returns who the key was noted for before, when that was
 // someone else:
 // the server has moved the key, and what the other principal queued with

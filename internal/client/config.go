@@ -723,6 +723,13 @@ func (c *Config) ForProject(project string) ([]byte, error) {
 // IdentityFile does, never a key.
 const EnvKeyFile = "ARIES_KEY_FILE"
 
+// EnvPrivateKey is the environment variable that holds the text of the
+// key aries offers, for an environment that can hold a secret in a
+// variable but cannot write a file (docs/design/setup.md §5): an
+// unencrypted private key's PEM text, or the base64 of that whole text.
+// Its value is never printed, logged or repeated in a refusal.
+const EnvPrivateKey = "ARIES_PRIVATE_KEY"
+
 // EnvNotRead is a variable aries never reads. Deployments used the name
 // for a secret holding a private key's text, which they piped to
 // ssh-add, so its value is never a path, and never printed: a refusal
