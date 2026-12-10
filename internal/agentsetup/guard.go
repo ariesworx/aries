@@ -90,7 +90,8 @@ const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE
 // reason. A Codex older than onFailure ignores the key, and runs the
 // call when the hook fails. The timeout is the design's five seconds
 // (§11). It is a project's, as Claude Code's is, and is not on
-// Agent.hooks (setupHooks).
+// Agent.hooks: setup installs it only while CodexGuardHooksEnabled is
+// set (setupHooks).
 var codexGuard = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|apply_patch"}, timeout: 5,
 	onFailure: "block", ownOnFailure: true}
 
@@ -158,10 +159,10 @@ const guardHarness = "claude-code"
 
 // GuardProbe is the argv setup runs to see that command can be this
 // agent's guard hook. ok is false when the agent has none. Claude Code's
-// is `guard --hook`. Codex's is `guard --hook=codex`, Cursor's
-// `guard --hook=cursor` and Gemini CLI's `guard --hook=gemini`, each
-// only while its guard hooks are installed (CodexGuardHooksEnabled,
-// CursorGuardHooksEnabled, GeminiGuardHooksEnabled).
+// is `guard --hook`. Cursor's is `guard --hook=cursor`, Gemini CLI's
+// `guard --hook=gemini` and Codex's `guard --hook=codex`, each only
+// while its guard hooks are installed (CursorGuardHooksEnabled,
+// GeminiGuardHooksEnabled, CodexGuardHooksEnabled).
 func (a Agent) GuardProbe() (args []string, ok bool) {
 	if a.Guard != "" {
 		return []string{"guard", "--hook"}, true

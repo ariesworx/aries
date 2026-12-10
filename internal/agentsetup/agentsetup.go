@@ -346,6 +346,10 @@ type Target struct {
 	// user is set for a target in the home directory, the person's own
 	// files, where setup never takes out a guard deny rule (applyGuard).
 	user bool
+	// hookList, when set, is the hook target's list in place of
+	// setupHooks: tests render a writer whose hooks setup does not
+	// install yet (codexHooks) through it.
+	hookList []hookStyle
 }
 
 // CursorGuardHooksEnabled is whether `aries setup cursor` installs the
@@ -360,6 +364,17 @@ type Target struct {
 // docs/design/guard.md record the same turn-on.
 const CursorGuardHooksEnabled = false
 
+// CodexGuardHooksEnabled is whether `aries setup codex` installs the
+// guard's PreToolUse hook (codexGuard). It stays false until the cloud
+// image pins a release whose client accepts `aries guard --hook=codex`
+// (`version=` in scripts/cloud-agent-install.sh). v0.10.0 reads `--hook`
+// as a boolean and exits 2 on the value `codex`, and with onFailure
+// "block" Codex reads that exit as a denial of every Bash and
+// apply_patch call. Set this true in the same change that bumps that
+// pin. docs/codex-cli-setup.md and docs/design/guard.md record the same
+// turn-on.
+const CodexGuardHooksEnabled = false
+
 // GeminiGuardHooksEnabled is whether `aries setup gemini` installs the
 // guard's BeforeTool hook. It waits on the same pin as
 // CursorGuardHooksEnabled: v0.10.0 rejects `aries guard --hook=gemini`
@@ -371,16 +386,6 @@ const CursorGuardHooksEnabled = false
 // docs/design/guard.md record the same turn-on.
 const GeminiGuardHooksEnabled = false
 
-// CodexGuardHooksEnabled is whether `aries setup codex` installs the
-// guard's PreToolUse hook. It waits on the same pin as
-// CursorGuardHooksEnabled: the cloud image's client is v0.10.0, which
-// exits 2 on the unknown `--hook=codex`, and Codex treats that exit as a
-// denial. Set it true in the change that bumps that pin, with the golden
-// SessionStart output of TestHookFormats, which then gains the PreToolUse
-// group. docs/codex-cli-setup.md and docs/design/guard.md record the same
-// turn-on.
-const CodexGuardHooksEnabled = false
-
 // setupHooks are the hooks setup writes for the agent. Cursor's, Gemini
 // CLI's and Codex's guard hooks are not stored on Agent.hooks: that slice
 // is built while aries initializes, and more values there, or a wider hook
@@ -390,7 +395,8 @@ const CodexGuardHooksEnabled = false
 // SessionStart hook stays first, which is what HookOutput reads.
 //
 // Codex's guard is a project's, as Claude Code's is: Target.hooks leaves
-// it out of the home directory's even when the gate is on.
+// it out of the home directory's even when the gate is on. Remove takes
+// it out either way (removeHooks).
 func (a Agent) setupHooks() []hookStyle {
 	switch {
 	case a.Name == "cursor" && CursorGuardHooksEnabled:
@@ -403,16 +409,38 @@ func (a Agent) setupHooks() []hookStyle {
 	return a.hooks
 }
 
-// hooks are the hooks setup writes in the target's file: the agent's
-// (setupHooks), less Codex's guard in the home directory's. Remove takes
-// out all of setupHooks, so a guard written there by hand as setup
-// writes it goes too.
+// codexHooks is the Codex writer's list: SessionStart, then the guard on
+// PreToolUse. setup installs it only while CodexGuardHooksEnabled is
+// set. Tests of the writer render this list either way.
+func (a Agent) codexHooks() []hookStyle {
+	if a.Name != "codex" {
+		return a.hooks
+	}
+	return append(slices.Clip(a.hooks), codexGuard)
+}
+
+// hooks are the hooks setup writes in the target's file: hookList when
+// set, else the agent's (setupHooks), less Codex's guard in the home
+// directory's.
 func (t Target) hooks() []hookStyle {
-	hs := t.agent.setupHooks()
+	hs := t.hookList
+	if hs == nil {
+		hs = t.agent.setupHooks()
+	}
 	if t.user && t.agent.Name == "codex" {
 		return slices.DeleteFunc(slices.Clone(hs), func(s hookStyle) bool { return s.verb == "guard" })
 	}
 	return hs
+}
+
+// removeHooks are the hooks Remove takes out of the target's file: for
+// Codex, its guard too, whether setup installs it now or not, so a guard
+// written by an earlier setup or by hand as setup writes it goes.
+func (t Target) removeHooks() []hookStyle {
+	if t.agent.Name == "codex" {
+		return t.agent.codexHooks()
+	}
+	return t.agent.setupHooks()
 }
 
 // cursorHooks is the Cursor writer's list: sessionStart, then the guard
@@ -441,20 +469,6 @@ func (a Agent) geminiHooks() []hookStyle {
 	return append(out, geminiGuard)
 }
 
-// codexHooks is the Codex writer's list: SessionStart, then the guard on
-// PreToolUse for Bash and apply_patch. setup installs it only while
-// CodexGuardHooksEnabled is set, and only in a project: Target.hooks
-// leaves the guard out of the home directory's. Tests of the writer
-// render this list either way.
-func (a Agent) codexHooks() []hookStyle {
-	if a.Name != "codex" {
-		return a.hooks
-	}
-	out := make([]hookStyle, len(a.hooks), len(a.hooks)+1)
-	copy(out, a.hooks)
-	return append(out, codexGuard)
-}
-
 // Targets lists the files setup maintains for the agent, in the project
 // or, with global, in the home directory. A part with no file there, such
 // as an MCP config the harness keeps in its own settings or a hook it
@@ -470,7 +484,8 @@ func (a Agent) Targets(global bool) []Target {
 	if global {
 		guard = "" // a project's policy, in the project's settings alone
 	}
-	for _, t := range []Target{{KindMCP, mcp, a, global}, {KindPointer, pointer, a, global}, {KindHook, hook, a, global}, {KindGuard, guard, a, global}, {KindEnv, env, a, global}} {
+	for _, t := range []Target{{Kind: KindMCP, Path: mcp, agent: a, user: global}, {Kind: KindPointer, Path: pointer, agent: a, user: global},
+		{Kind: KindHook, Path: hook, agent: a, user: global}, {Kind: KindGuard, Path: guard, agent: a, user: global}, {Kind: KindEnv, Path: env, agent: a, user: global}} {
 		if t.Path != "" {
 			out = append(out, t)
 		}
@@ -485,7 +500,7 @@ func (a Agent) Targets(global bool) []Target {
 func (a Agent) DirTargets() []Target {
 	out := a.Targets(true)
 	if a.Guard != "" && a.GlobalHook != "" {
-		out = append(out, Target{KindGuard, a.GlobalHook, a, true})
+		out = append(out, Target{Kind: KindGuard, Path: a.GlobalHook, agent: a, user: true})
 	}
 	return out
 }
@@ -543,7 +558,7 @@ func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 	case KindPointer:
 		return removePointer(content, t.agent.pointer)
 	case KindHook:
-		return removeHooks(t.agent.setupHooks(), content, e, t.agent.Name)
+		return removeHooks(t.removeHooks(), content, e, t.agent.Name)
 	case KindEnv:
 		return removeAgentEnv(content, t.agent.Name)
 	}

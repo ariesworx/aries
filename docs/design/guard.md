@@ -511,8 +511,8 @@ adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
 Cursor's hooks were read on 10 December 2026 and the adapter is built
-(§14). Codex's guard is built and installed, deny only (§14, As built
-(Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
+(§14). Codex's guard is built, deny only, and not installed until the
+image's pin moves (§14, As built (Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
 writing only their SessionStart hooks, and says the guard is not
 installed for them.
 
@@ -1623,12 +1623,14 @@ session has run the hook. Where this departs from §9:
   stderr, which Codex reads as a denial. A Codex older than `onFailure`
   ignores it and runs the call. `aries guard --hook=codex` takes the
   process's directory, the session's, as the project directory for
-  input it cannot read.
-- **Not installed.** `aries setup codex` writes SessionStart only while
-  `CodexGuardHooksEnabled` is false, for Cursor's reason: v0.10.0 exits
-  2 on `--hook=codex`, which Codex reads as a denial. It is set with the
-  pin bump; `--write` then probes `guard --hook=codex`.
-- **Project only.** `--global` writes SessionStart alone, as Claude
+  input it cannot read. `--write` probes `guard --hook=codex`.
+- **Not installed on the cloud image.** As Cursor's guard hooks are
+  (above), `aries setup codex` writes SessionStart alone while
+  `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
+  `--hook=codex`, which `onFailure: "block"` turns into a denial of
+  every call. The hook is turned on with the pin bump. Remove takes a
+  guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
+  to the constant, and the writer's tests render the hook with it on.- **Project only.** `--global` writes SessionStart alone, as Claude
   Code's guard is a project's; `--global --remove` takes a guard there
   out too.
 - **The snapshot.** `prime --hook=codex` takes it under the hook's

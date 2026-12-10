@@ -130,6 +130,17 @@ func TestHookCodexFails(t *testing.T) {
 		t.Errorf("bad input, -C names an aries project: %q %q", got, reason)
 	}
 
+	// A call with no cwd, or a relative one, is judged from the project
+	// directory, the hook's own: Codex runs a hook in the session's.
+	h.snapshot(t, "thread-2", Desktop, h.policy, true)
+	for _, cwd := range []string{"", "internal"} {
+		in := h.codexInput("thread-2", "apply_patch", codexPatch("*** Update File: .mcp.json", "@@", "-a", "+b"))
+		in["cwd"] = cwd
+		if got, _ := codexAnswer(t, h.runHarnessDir(t, "codex", in)); got != "deny" {
+			t.Errorf("patch of .mcp.json with cwd %q: %q; want deny", cwd, got)
+		}
+	}
+
 	h.env["ARIES_GUARD_POLICY"] = filepath.Join(h.data, "missing.yaml")
 	for _, in := range []any{shell, []byte("not json")} {
 		got, reason := codexAnswer(t, h.runHarnessDir(t, "codex", in))

@@ -55,12 +55,12 @@ func cmdGuard(ctx context.Context, r *runner, args []string) error {
 
 // guardHook decides the call on standard input. It always exits 0: what
 // it cannot do, it says in its output (guard.Hook.Run). harness is
-// claude-code, codex, cursor or gemini. Cursor's cloud agents do not run
-// sessionStart, which is where a Desktop snapshot is taken, a Codex
-// session may not have run SessionStart either (a hook not yet trusted in
-// /hooks, a source outside its matcher), and whether Gemini CLI runs
-// SessionStart under -p is not documented, so a cursor, codex or gemini
-// call with no snapshot yet takes one before it decides.
+// claude-code, codex, cursor or gemini. Cursor's cloud agents do not
+// run sessionStart, which is where a Desktop snapshot is taken, whether
+// Gemini CLI runs SessionStart under -p is not documented, and a Codex
+// session may not have run SessionStart either (a hook not yet trusted
+// in /hooks), so a call of any of them with no snapshot yet takes one
+// before it decides.
 func (r *runner) guardHook(ctx context.Context, harness string) {
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
@@ -80,7 +80,7 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 	if readErr != nil {
 		src = errReader{readErr}
 	}
-	if (harness == "cursor" || harness == "codex" || harness == "gemini") && readErr == nil {
+	if (harness == "cursor" || harness == "gemini" || harness == "codex") && readErr == nil {
 		r.ensureSnapshot(ctx, data, b)
 	}
 	project := func(dir string) bool {
@@ -110,15 +110,15 @@ type errReader struct{ err error }
 
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
-// ensureSnapshot takes the Desktop snapshot when a Cursor, Codex or
-// Gemini CLI session has none yet. prime --hook=AGENT takes it at the
-// session's start; a Cursor cloud agent does not run that hook, a Codex
-// session whose SessionStart is not trusted or not matched does not, and
-// Gemini CLI under -p may not. The guard would otherwise deny every shell
-// command in a repository that uses it. The payloads name the session and
-// the directory; Cursor's may name them conversation_id and
-// workspace_roots. A snapshot already there is left as prime wrote it. A
-// headless run names its own with ARIES_GUARD_POLICY.
+// ensureSnapshot takes the Desktop snapshot when a Cursor, Gemini CLI or
+// Codex session has none yet. prime --hook=AGENT takes it at the
+// session's start; a Cursor cloud agent does not run that hook, Gemini
+// CLI under -p may not, nor a Codex session whose SessionStart is not
+// trusted, and the guard would otherwise deny every shell command in a
+// repository that uses it. The payloads name the session and the
+// directory; Cursor's may name them conversation_id and workspace_roots.
+// A snapshot already there is left as prime wrote it. A headless run
+// names its own with ARIES_GUARD_POLICY.
 func (r *runner) ensureSnapshot(ctx context.Context, data string, raw []byte) {
 	if data == "" || r.env.Getenv(guard.EnvPolicy) != "" {
 		return

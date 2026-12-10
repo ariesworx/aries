@@ -30,6 +30,13 @@ func (h Hook) codexRun() []byte {
 		v, _ := h.decide(in, err)
 		return codexOut(v)
 	}
+	// A call with no cwd, or a relative one, is judged from the project
+	// directory: the hook's own, the session's, where Codex runs it.
+	if !filepath.IsAbs(in.Cwd) {
+		if d := h.projectDir(); d != "" {
+			in.Cwd = d
+		}
+	}
 	switch in.ToolName {
 	case "Bash":
 		v, _ := h.decide(in, nil)

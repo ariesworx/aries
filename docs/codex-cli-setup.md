@@ -29,17 +29,15 @@ aries setup codex --write
 |---|---|
 | `.codex/config.toml` | `[mcp_servers.aries]` (`aries mcp`, `ARIES_HARNESS=codex`) and `[shell_environment_policy.set]` with `ARIES_AGENT = "codex"` |
 | `AGENTS.md` | the pointer block. Codex and Junie share this file |
-| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact\|fork`, command `aries prime --hook=codex`. The [guard](#guard) writer can add PreToolUse; setup does not install it until the cloud image pins a client that accepts `guard --hook=codex` |
-
+| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact\|fork`, command `aries prime --hook=codex`; once [the guard](#guard) is turned on, also PreToolUse, matcher `Bash\|apply_patch`, command `aries guard --hook=codex`, timeout 5 seconds, `onFailure` `block` |
 Codex reads a project's `.codex/config.toml` only after the project is
 trusted, and runs `.codex/hooks.json` only after each hook is trusted
 in `/hooks`. A changed hook command is skipped until it is trusted
 again. Commit the files. `--global` writes SessionStart into
 `~/.codex/hooks.json` and no guard: the guard is a project's, as Claude
-Code's is. While the guard hook is not installed, `--write` does not
-probe `guard --hook=codex`. Once it is, `--write` refuses, writing
-nothing, when the `aries` it would write cannot run that command.
-
+Code's is. Once the guard is turned on, `--write` refuses, writing
+nothing, when the `aries` it would write cannot run `guard
+--hook=codex`; `--remove` takes a guard hook out either way.
 The matcher names every SessionStart source Codex documents:
 `startup`, `resume`, `clear`, `compact` and `fork`. Setup leaves the
 matcher of a hook already in `.codex/hooks.json` as it finds it, so a
@@ -102,13 +100,16 @@ in `aries who`.
 
 ## Guard
 
-Built, not installed yet. `aries setup codex` writes SessionStart
-only, until the cloud image pins a release that accepts
-`aries guard --hook=codex`. v0.10.0 exits 2 on the unknown flag, and
-Codex treats that exit as a denial of the call.
+Not installed yet. `aries guard --hook=codex` is built, and the setup
+writer renders the hook below, but `aries setup codex` writes
+SessionStart alone while `CodexGuardHooksEnabled` is false. The client
+the cloud image pins, v0.10.0, reads `--hook` as a boolean and exits 2
+on `--hook=codex`, and with `onFailure: "block"` Codex reads that exit
+as a denial of every `Bash` and `apply_patch` call. The hook is turned
+on in the change that bumps `version=` in
+`scripts/cloud-agent-install.sh` to a release that accepts the flag.
 
-The writer renders `aries guard --hook=codex` as a PreToolUse
-hook in the project's `.codex/hooks.json`, matched to `Bash` and
+The hook is `aries guard --hook=codex` as a PreToolUsehook in the project's `.codex/hooks.json`, matched to `Bash` and
 `apply_patch`. `Bash` covers shell commands and unified exec
 (`exec_command`). A patch's `tool_name` is `apply_patch`, which `Edit`
 and `Write` also match, and `tool_input.command` is the patch text.

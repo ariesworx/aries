@@ -25,6 +25,7 @@ func codexHooksOf(t *testing.T, global bool) codexHooksDoc {
 	var hook *Target
 	for _, tg := range Agents["codex"].Targets(global) {
 		if tg.Kind == KindHook {
+			tg.hookList = Agents["codex"].codexHooks() // the writer with its guard on
 			hook = &tg
 		}
 	}
@@ -68,12 +69,28 @@ func TestSetupCodexOmitsGuardHook(t *testing.T) {
 	if _, ok := a.GuardProbe(); ok != CodexGuardHooksEnabled {
 		t.Errorf("GuardProbe ok %v; CodexGuardHooksEnabled: %v", ok, CodexGuardHooksEnabled)
 	}
-	doc := codexHooksOf(t, false)
+	var plain *Target
+	for _, tg := range a.Targets(false) {
+		if tg.Kind == KindHook {
+			plain = &tg
+		}
+	}
+	if plain == nil {
+		t.Fatal("codex has no hook target")
+	}
+	out, res, err := plain.Apply(nil, DefaultEntry)
+	if err != nil || res != Added {
+		t.Fatalf("setup apply: %v %v\n%s", res, err, out)
+	}
+	var doc codexHooksDoc
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
 	if len(doc.Hooks["SessionStart"]) != 1 {
 		t.Errorf("SessionStart: %+v", doc.Hooks["SessionStart"])
 	}
 	if has := len(doc.Hooks["PreToolUse"]) != 0; has != CodexGuardHooksEnabled {
-		t.Errorf("setup PreToolUse present=%v; CodexGuardHooksEnabled=%v", has, CodexGuardHooksEnabled)
+		t.Errorf("setup PreToolUse present=%v; CodexGuardHooksEnabled=%v\n%s", has, CodexGuardHooksEnabled, out)
 	}
 	if global := codexHooksOf(t, true); len(global.Hooks["PreToolUse"]) != 0 || len(global.Hooks["SessionStart"]) != 1 {
 		t.Errorf("--global writes %+v; want SessionStart alone", global.Hooks)
@@ -81,6 +98,15 @@ func TestSetupCodexOmitsGuardHook(t *testing.T) {
 	hooks := a.codexHooks()
 	if len(hooks) == 0 || hooks[0].event != "SessionStart" {
 		t.Fatalf("SessionStart is not first: %+v", hooks)
+	}
+	guarded := *plain
+	guarded.hookList = a.codexHooks()
+	withGuard, _, err := guarded.Apply(nil, DefaultEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rm, res, err := plain.Remove(withGuard, DefaultEntry); err != nil || res != Removed || strings.Contains(string(rm), "guard") {
+		t.Errorf("Remove = %s, %v\n%s; want the guard gone too", res, err, rm)
 	}
 	command, timeout, onFailure := codexGuardHook(t)
 	if command != "aries guard --hook=codex" || timeout != 5 || onFailure != "block" {
