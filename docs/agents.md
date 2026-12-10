@@ -174,7 +174,7 @@ instructions.
 Each hook runs `aries prime --hook=AGENT` (Claude Code's runs `--hook` alone)
 when a session starts, and replies in the harness's own format. Gemini CLI
 matches sources exactly, so it gets one entry each for `startup`, `resume`
-and `clear`; Codex's matcher is `startup|resume|clear|compact`.
+and `clear`; Codex's matcher is `startup|resume|clear|compact|fork`.
 
 The hook reads the session id from the harness's input and adds
 `prime`'s orientation to the session's context. It never fails the
