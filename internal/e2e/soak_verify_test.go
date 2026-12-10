@@ -122,7 +122,8 @@ func readTables(ctx context.Context, q querier) (tables, error) {
 			tb.agents[p] = n
 			return err
 		}},
-		{`SELECT to_principal, COUNT(*) FROM inbox WHERE read_at IS NULL GROUP BY to_principal`, func(rows *sql.Rows) error {
+		{`SELECT i.to_principal, COUNT(*) FROM inbox i WHERE i.read_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM inbox_acks a WHERE a.inbox_id = i.id) GROUP BY i.to_principal`, func(rows *sql.Rows) error {
 			var p string
 			var n int
 			err := rows.Scan(&p, &n)

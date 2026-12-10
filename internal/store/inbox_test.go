@@ -366,11 +366,16 @@ func TestInboxListAndAck(t *testing.T) {
 	if p, _ := s.Inbox(ctx, alice, true, 0); len(p.Items) != 3 || p.Items[0].ReadAt == nil {
 		t.Fatalf("Inbox(all) = %+v; want 3 items, the first read", p.Items)
 	}
-	if n, err := s.AckInbox(ctx, alice2, nil, true); err != nil || n != 1 {
-		t.Fatalf("AckInbox(alice2, all) = %d, %v; want 1 (alice2 cannot see alice's session item)", n, err)
+	// Alice's ack is hers. The other session still has both principal-wide
+	// items, and cannot see the session item.
+	if p, _ := s.Inbox(ctx, alice2, false, 0); p.Unread != 2 || !slices.Equal(kinds(p), []InboxKind{InboxMention, InboxAssigned}) {
+		t.Fatalf("Inbox(alice2) after alice's ack = %v, %d unread; want the mention and the assignment", kinds(p), p.Unread)
 	}
-	if n, err := s.AckInbox(ctx, alice, nil, true); err != nil || n != 1 {
-		t.Fatalf("AckInbox(alice, all) = %d, %v; want 1", n, err)
+	if n, err := s.AckInbox(ctx, alice2, nil, true); err != nil || n != 2 {
+		t.Fatalf("AckInbox(alice2, all) = %d, %v; want 2 (alice2 cannot see alice's session item)", n, err)
+	}
+	if n, err := s.AckInbox(ctx, alice, nil, true); err != nil || n != 2 {
+		t.Fatalf("AckInbox(alice, all) = %d, %v; want 2", n, err)
 	}
 	if p, _ := s.Inbox(ctx, alice, false, 0); p.Unread != 0 || len(p.Items) != 0 {
 		t.Fatalf("after ack all: %+v", p)
@@ -392,6 +397,187 @@ func TestInboxListAndAck(t *testing.T) {
 	}
 	if _, err := s.Inbox(ctx, alice, false, MaxInboxLimit+1); !errors.Is(err, ErrInvalid) {
 		t.Errorf("Inbox(limit too big) = %v, want ErrInvalid", err)
+	}
+}
+
+// Migration 0006 adds inbox_acks and leaves a principal-wide read_at
+// read for every session. Replaying it on a schema that already holds
+// such a row does not reopen that mail.
+func TestMigrateInboxAcks(t *testing.T) {
+	t.Parallel()
+	dsn := newDSN(t)
+	s := openStore(t, dsn, Options{})
+	ctx := t.Context()
+	register(t, s, alice)
+	is := mustCreate(t, s, NewIssue{Title: "old"})
+	if _, err := s.AddComment(ctx, bob, is.ID, "@alice before", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.w.ExecContext(ctx, `UPDATE inbox SET read_at = NOW() WHERE to_principal = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	var name string
+	if err := s.w.QueryRowContext(ctx, `SELECT version, name FROM schema_migrations ORDER BY version DESC LIMIT 1`).Scan(&version, &name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "0006_inbox_acks" {
+		t.Fatalf("latest migration is %d %s, want 0006_inbox_acks", version, name)
+	}
+	if _, err := s.w.ExecContext(ctx, `DROP TABLE inbox_acks`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.w.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version = $1`, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openStore(t, dsn, Options{})
+	for _, a := range []Actor{alice, alice2} {
+		p, err := s.Inbox(ctx, a, true, 0)
+		if err != nil || p.Unread != 0 || len(p.Items) != 1 || p.Items[0].ReadAt == nil {
+			t.Fatalf("Inbox(%s) after migration = %+v, %v; want the old read still read", a.Session, p, err)
+		}
+	}
+}
+
+// An acknowledgement is the session's, for a person and for an agent.
+// Another session of the same principal still sees the item, a second
+// ack of the same session marks nothing, and a read_at left by an older
+// server stays read for every session.
+func TestInboxAckIsPerSession(t *testing.T) {
+	t.Parallel()
+	s, clk := clockStore(t)
+	ctx := t.Context()
+	register(t, s, alice)
+	is := mustCreate(t, s, NewIssue{Title: "shared"})
+	if _, err := s.AddComment(ctx, bob, is.ID, "@alice both harnesses", ""); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Inbox(ctx, alice, false, 0)
+	if err != nil || page.Unread != 1 || len(page.Items) != 1 {
+		t.Fatalf("Inbox(alice) = %+v, %v; want one unread mention", page, err)
+	}
+	id := page.Items[0].ID
+
+	person := alice
+	person.Kind = KindPerson
+	seq := lastSeq(t, s)
+	if n, err := s.AckInbox(ctx, person, []int64{id}, false); err != nil || n != 1 {
+		t.Fatalf("AckInbox(person) = %d, %v; want 1", n, err)
+	}
+	if n, err := s.AckInbox(ctx, person, []int64{id}, false); err != nil || n != 0 {
+		t.Fatalf("AckInbox(same session again) = %d, %v; want 0", n, err)
+	}
+	if lastSeq(t, s) != seq {
+		t.Fatal("ack recorded an event; reading mail is not history")
+	}
+	if n, err := s.AckInbox(ctx, person, nil, true); err != nil || n != 0 || lastSeq(t, s) != seq {
+		t.Fatalf("AckInbox(all, already read) = %d, %v; want 0 and no event", n, err)
+	}
+
+	other := alice2
+	other.Kind = KindAgent
+	got, err := s.Inbox(ctx, other, true, 0)
+	if err != nil || got.Unread != 1 || len(got.Items) != 1 || got.Items[0].ID != id || got.Items[0].ReadAt != nil {
+		t.Fatalf("Inbox(other session) = %+v, %v; want the mention unread", got, err)
+	}
+	own, err := s.Inbox(ctx, person, true, 0)
+	if err != nil || own.Unread != 0 || len(own.Items) != 1 || own.Items[0].ReadAt == nil {
+		t.Fatalf("Inbox(acker, all) = %+v, %v; want the mention read", own, err)
+	}
+	if n, err := s.AckInbox(ctx, other, []int64{id}, false); err != nil || n != 1 {
+		t.Fatalf("AckInbox(agent session) = %d, %v; want 1", n, err)
+	}
+	if p, err := s.Inbox(ctx, other, false, 0); err != nil || p.Unread != 0 || len(p.Items) != 0 {
+		t.Fatalf("Inbox(other) after its ack = %+v, %v; want nothing unread", p, err)
+	}
+
+	// A row an older server marked read (read_at, no session ack) stays
+	// read for every session, including one that has not connected before.
+	if _, err := s.AddComment(ctx, bob, is.ID, "@alice already read", ""); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := s.Inbox(ctx, alice, false, 0)
+	if err != nil || len(legacy.Items) != 1 {
+		t.Fatalf("Inbox before the legacy read = %+v, %v", legacy, err)
+	}
+	legacyID := legacy.Items[0].ID
+	readAt := clk.now().UTC()
+	if _, err := s.w.ExecContext(ctx, `UPDATE inbox SET read_at = $1 WHERE id = $2`, readAt, legacyID); err != nil {
+		t.Fatal(err)
+	}
+	fresh := Actor{Principal: "alice", Session: "sess-new", Machine: "phone", Kind: KindPerson}
+	for _, a := range []Actor{alice, alice2, fresh} {
+		p, err := s.Inbox(ctx, a, true, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var item *InboxItem
+		for i := range p.Items {
+			if p.Items[i].ID == legacyID {
+				item = &p.Items[i]
+			}
+		}
+		// The two sessions that acked the first mention have nothing
+		// unread. A session that has not still has that mention. The
+		// legacy item is read for all three.
+		wantUnread := 0
+		if a.Session == fresh.Session {
+			wantUnread = 1
+		}
+		if item == nil || item.ReadAt == nil || p.Unread != wantUnread {
+			t.Fatalf("Inbox(%s) = %+v, %v; want the legacy item read and %d unread", a.Session, p, err, wantUnread)
+		}
+		if n, err := s.AckInbox(ctx, a, []int64{legacyID}, false); err != nil || n != 0 {
+			t.Fatalf("AckInbox(%s, legacy) = %d, %v; want 0", a.Session, n, err)
+		}
+	}
+
+	// A session ack does not set the principal-wide read, so the cap
+	// keeps counting only items nobody has read. Two acked items and a
+	// new one stay under a cap of 2 for the session that has not acked.
+	capped := openStore(t, newDSN(t), Options{Limits: Limits{InboxUnread: 2, Notices: 10}})
+	register(t, capped, alice)
+	issue := mustCreate(t, capped, NewIssue{Title: "cap"})
+	for _, body := range []string{"@alice one", "@alice two"} {
+		if _, err := capped.AddComment(ctx, bob, issue.ID, body, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine, err := capped.Inbox(ctx, alice, false, 0)
+	if err != nil || mine.Unread != 2 {
+		t.Fatalf("Inbox before the cap = %+v, %v", mine, err)
+	}
+	if n, err := capped.AckInbox(ctx, alice, nil, true); err != nil || n != 2 {
+		t.Fatalf("AckInbox(all) = %d, %v; want 2", n, err)
+	}
+	if _, err := capped.AddComment(ctx, bob, issue.ID, "@alice three", ""); err != nil {
+		t.Fatal(err)
+	}
+	still, err := capped.Inbox(ctx, alice2, false, 0)
+	if err != nil || still.Unread != 3 {
+		t.Fatalf("Inbox(other) under the cap = %+v, %v; want 3 unread", still, err)
+	}
+	for _, it := range still.Items {
+		if it.ReadAt != nil {
+			t.Errorf("item %d was marked read for every session", it.ID)
+		}
+	}
+
+	// A session ack and a principal-wide read are both reads for the keep
+	// window: past it the items are gone, which bounds the table.
+	clk.add(31 * 24 * time.Hour)
+	n, err := s.Prune(ctx, 7*24*time.Hour, 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Inbox != 2 {
+		t.Errorf("Prune removed %d items, want the session-acked mention and the legacy read", n.Inbox)
+	}
+	if p, err := s.Inbox(ctx, alice, true, 0); err != nil || len(p.Items) != 0 {
+		t.Fatalf("Inbox after Prune = %+v, %v; want nothing", p, err)
 	}
 }
 
