@@ -29,16 +29,18 @@ aries setup codex --write
 |---|---|
 | `.codex/config.toml` | `[mcp_servers.aries]` (`aries mcp`, `ARIES_HARNESS=codex`) and `[shell_environment_policy.set]` with `ARIES_AGENT = "codex"` |
 | `AGENTS.md` | the pointer block. Codex and Junie share this file |
-| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact`, command `aries prime --hook=codex` |
+| `.codex/hooks.json` | SessionStart, matcher `startup\|resume\|clear\|compact\|fork`, command `aries prime --hook=codex` |
 
 Codex reads a project's `.codex/config.toml` only after the project is
 trusted, and runs `.codex/hooks.json` only after each hook is trusted
 in `/hooks`. A changed hook command is skipped until it is trusted
 again. Commit the files.
 
-The SessionStart sources Codex documents are `startup`, `resume`,
-`clear`, `compact` and `fork`. Setup matches the first four. A forked
-session does not run this hook until the matcher includes `fork`.
+The matcher names every SessionStart source Codex documents:
+`startup`, `resume`, `clear`, `compact` and `fork`. Setup leaves the
+matcher of a hook already in `.codex/hooks.json` as it finds it, so a
+hook written before setup matched `fork` keeps its old matcher: add
+`|fork` to it by hand, and check in `/hooks` that it is still trusted.
 
 ## Sign in
 
@@ -120,7 +122,7 @@ orchestration is not supported. Local Codex is the place this hook runs.
 | Symptom | Cause | Fix |
 |---|---|---|
 | No aries tools | The project is not trusted, or `.codex/config.toml` was not read | Trust the project. `aries setup codex --check` |
-| SessionStart never runs | The hook is not trusted, or the session source is `fork` | Trust it in `/hooks`. `fork` is outside the matcher setup writes |
+| SessionStart never runs | The hook is not trusted, or the session source is outside its matcher (`fork`, in a hook written before setup matched it) | Trust it in `/hooks`. Add `\|fork` to the matcher |
 | `prime` names a person | `ARIES_KEY_FILE` is unset where Codex started | Export it in that environment and start Codex again |
 | `who` shows two sessions for one thread | The hook's prime used the root `session_id`, and the tools used `CODEX_THREAD_ID` | Expected with the current hook. Tool calls share the thread id |
 | `ARIES_KEY_FILE` missing inside a command | `ignore_default_excludes` is false | Set it back to true, or put the variable in `[shell_environment_policy.set]` by hand. Setup writes only `ARIES_AGENT` there |

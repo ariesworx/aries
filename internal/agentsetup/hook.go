@@ -87,7 +87,7 @@ var (
 	// claudeHook is Claude Code's, Junie's, and with a matcher Codex's.
 	claudeHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{""}}
 	// codexHook: Codex's matcher is a regex on the session's source.
-	codexHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup|resume|clear|compact"}}
+	codexHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup|resume|clear|compact|fork"}}
 	// geminiHook: Gemini's matcher is an exact source, and its timeout is
 	// in milliseconds.
 	geminiHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup", "resume", "clear"}, timeout: 15000}
