@@ -973,7 +973,10 @@ identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
 MCP entry; failing that, `claude-code` when `CLAUDECODE=1` and `gemini`
-when `GEMINI_CLI=1`.
+when `GEMINI_CLI=1`. Cursor's cloud agents set `CURSOR_CONVERSATION_ID`
+on each shell command. `aries` does not read it (ar-hesklhs3); the cloud
+wrapper sets `ARIES_SESSION` from it
+([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
 
 The hooks take the session id from their input, unless `ARIES_SESSION`
 is set. In Claude Code that id is `CLAUDE_CODE_SESSION_ID`, the session
@@ -1159,6 +1162,113 @@ change to this section.
   body from the template in the note, and tells its coordinator, which
   opens the pull request, notes its link on the issue and watches its
   CI.
+
+## Agents in Cursor and Grok cloud sessions
+
+A Grok Build cloud agent (Cursor's cloud agents) runs in a VM of its
+own. It signs in as an agent principal with a key of its own, the way a
+Claude Code cloud session does. Both harnesses read that key from
+`AWX_ARIES_KEY_B64`, the base64 of an unencrypted OpenSSH private key.
+One wrapper serves both,
+[`scripts/cloud-aries.sh`](../scripts/cloud-aries.sh). It writes the key
+to `~/.ssh/aries_cloud` (mode 0600) and sets `ARIES_KEY_FILE` to that
+path, so `aries` offers that key and no other. Claude's cloud setup
+script still carries its own copy of the key step: point it at this
+file, and leave the socat bridge that script starts where it is.
+
+When [pull request 453](https://github.com/ariesworx/aries/pull/453)
+lands, the wrapper stops writing the file and exports the decoded PEM
+as `ARIES_PRIVATE_KEY`, which `aries` will read itself. Until then
+`aries` does not read that variable. `ARIES_KEY` stays unread, as
+elsewhere.
+
+This repository's worker key is the principal `edward-cloud-worker`,
+comment `aries-grok-worker`, fingerprint
+`SHA256:AKLezRVCMgr8b/+SvYomecpB0P0eNkTC96Y/uMYZ1BU`. Set
+`AWX_ARIES_KEY_FINGERPRINT` to that fingerprint and the wrapper refuses
+a different key. The secret's value is set on the Grok environment by
+a person. Nothing in the repository holds it.
+
+### What the environment sets
+
+| Name | Required | Holds |
+|---|---|---|
+| `AWX_ARIES_KEY_B64` | to sign in | base64 of the whole PEM, one line. Without it the agent still edits the repository; `aries` does not sign in |
+| `AWX_ARIES_KEY_FINGERPRINT` | recommended | `SHA256:…` of that key. Unset skips the check |
+| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | to commit | the person the work is under, as in [a Claude Code cloud session](#agents-in-claude-code-cloud-sessions). Do not set the committer |
+
+`.aries.yaml` is not committed. The boot script copies
+`/usr/local/share/aries-client.yaml` into the checkout when that file
+exists, which is where the dashboard environment leaves the project's
+client configuration. A symbolic link is left alone.
+
+### What the repository installs
+
+[`.cursor/environment.json`](../.cursor/environment.json) runs two
+scripts. The install, at build time, downloads the current release
+(the README's status line; a client built from `main` speaks a newer
+protocol than that server accepts) with `install.sh` from that tag,
+puts the binary at `/usr/local/libexec/aries`, and installs the wrapper
+as `/usr/local/bin/aries`. The start, on every boot, copies the client
+configuration and runs `aries version`, which makes the wrapper write
+the key. A missing or refused key is printed and the boot still
+succeeds.
+
+The live dashboard environment for this repository also installs other
+tools and writes that client configuration. It is not replaced by this
+file. Add the two script lines to its install and start, and keep its
+snapshot. Pointing the environment at this file alone drops that base.
+
+`aries` dials the server's HTTPS address itself
+(`internal/wsconn`) and does not use `HTTPS_PROXY`. A Grok Build VM
+with open egress reaches the server directly, so the wrapper starts no
+`socat`. A Claude Code cloud session still needs that bridge, because
+its traffic goes through a proxy.
+
+### Session
+
+`CURSOR_AGENT` marks the shell, which would otherwise share one session,
+`agent-cursor`, across every cloud agent on the machine. The wrapper,
+when `ARIES_SESSION` is unset, sets it to `CURSOR_CONVERSATION_ID` (the
+run id, `bc-` and a UUID, one line of at most 255 letters, digits,
+`.`, `_`, `:` and `-`). A value already set is kept. `aries mcp` uses
+the same id when the harness starts it with that variable, because the
+command on `PATH` is the wrapper. The client's own reading of the
+variable is ar-hesklhs3.
+
+`ARIES_HARNESS` is `cursor` from [`.cursor/mcp.json`](../.cursor/mcp.json)
+for the MCP server, and from the wrapper for a shell command when
+`CURSOR_AGENT` is set and the variable is unset.
+
+### Prime, and the guard
+
+`aries setup cursor --write` is what [`.cursor/mcp.json`](../.cursor/mcp.json),
+[`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) and
+[`.cursor/hooks.json`](../.cursor/hooks.json) are. The hook file has
+only `sessionStart` (`aries prime --hook=cursor`). Cloud agents do not
+run `sessionStart`; it is deferred while a cloud agent can still start
+read-only. The rule, which applies to every request, tells the agent
+to call `prime`. The hook stays for the IDE and for self-hosted
+workers, where `sessionStart` does run.
+
+The guard is Claude Code's. [`.cursor/hooks.json`](../.cursor/hooks.json)
+does not register `beforeShellExecution`, which a Cursor guard adapter
+will use (ar-eqpqnj4w).
+
+### Check
+
+From a new agent, after the secret is set:
+
+1. `aries version` prints the pinned release.
+2. `aries whoami` names the principal, the transport HTTPS, and the key
+   fingerprint above. The first lines of `prime` say the same.
+3. `prime`, then `start` on the issue, and end with `handoff` (state
+   `done`) or `finish` where nothing waits on a check, a review or a
+   person.
+
+Without the secret, `aries version` still prints the release, and
+`whoami` and `prime` refuse, naming `AWX_ARIES_KEY_B64`, and do not use
+another key in `~/.ssh`. Editing the repository is unaffected.
 
 ## Give an agent its own identity
 

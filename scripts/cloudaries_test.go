@@ -1,0 +1,365 @@
+package scripts_test
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/ariesworx/aries/internal/agentsetup"
+)
+
+// cloudAries is the wrapper both cloud harnesses install as aries.
+const cloudAries = "cloud-aries.sh"
+
+// TestCursorFilesMatchSetup holds the committed Cursor files to what
+// `aries setup cursor --write` produces, and holds the hook file to
+// sessionStart alone so a later guard can add beforeShellExecution
+// beside it.
+func TestCursorFilesMatchSetup(t *testing.T) {
+	t.Parallel()
+	a := agentsetup.Agents["cursor"]
+	var n int
+	for _, tg := range a.Targets(false) {
+		n++
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(tg.Path))) //nolint:gosec // a path from agentsetup, inside this repository
+		if err != nil {
+			t.Errorf("read %s: %v", tg.Path, err)
+			continue
+		}
+		if !tg.Registered(b, agentsetup.DefaultEntry) {
+			t.Errorf("%s is not what aries setup cursor writes", tg.Path)
+		}
+		again, res, err := tg.Apply(b, agentsetup.DefaultEntry)
+		if err != nil || res != agentsetup.Unchanged || string(again) != string(b) {
+			t.Errorf("%s: setup --write would change it (%s)\n%s", tg.Path, res, again)
+		}
+		if tg.Kind == agentsetup.KindHook {
+			if bytes.Contains(b, []byte("beforeShellExecution")) || bytes.Contains(b, []byte("guard")) {
+				t.Errorf("%s registers a guard hook; that adapter is separate:\n%s", tg.Path, b)
+			}
+		}
+	}
+	if n != 3 {
+		t.Fatalf("cursor project targets: %d, want mcp, pointer and hook", n)
+	}
+}
+
+// TestCloudEnvironmentPinsTheRelease holds the Grok install to the
+// release the README calls current, fetched from that tag rather than
+// from main, and the environment file to the two scripts.
+func TestCloudEnvironmentPinsTheRelease(t *testing.T) {
+	t.Parallel()
+	readme, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`Status: (v\d+\.\d+\.\d+) is the current release`).FindSubmatch(readme)
+	if m == nil {
+		t.Fatal("README status line no longer names the current release")
+	}
+	version := string(m[1])
+	install, err := os.ReadFile("cloud-agent-install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(install)
+	if !strings.Contains(text, "version="+version) {
+		t.Errorf("cloud-agent-install.sh does not pin %s, the README's current release", version)
+	}
+	if strings.Contains(text, "/main/install.sh") {
+		t.Error("cloud-agent-install.sh fetches install.sh from main")
+	}
+	if !strings.Contains(text, "raw.githubusercontent.com/ariesworx/aries/${version}/install.sh") {
+		t.Error("cloud-agent-install.sh does not fetch install.sh from the pinned tag")
+	}
+	for _, bad := range []string{"BEGIN ", "AWX_ARIES_KEY_B64=", "PRIVATE"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("cloud-agent-install.sh contains %q; the build must not see a key", bad)
+		}
+	}
+
+	env, err := os.ReadFile("../.cursor/environment.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Install, Start string
+		Snapshot       *string
+	}
+	if err := json.Unmarshal(env, &doc); err != nil {
+		t.Fatalf("environment.json: %v", err)
+	}
+	const cd = "[ ! -d '/agent/repos/aries' ] || cd '/agent/repos/aries' || exit $?"
+	if !strings.HasPrefix(doc.Install, cd+"\n") || !strings.Contains(doc.Install, "sh scripts/cloud-agent-install.sh") {
+		t.Errorf("install = %q", doc.Install)
+	}
+	if !strings.HasPrefix(doc.Start, cd+"\n") || !strings.Contains(doc.Start, "sh scripts/cloud-agent-start.sh") {
+		t.Errorf("start = %q", doc.Start)
+	}
+	if doc.Snapshot != nil {
+		t.Error("environment.json names a snapshot; that base belongs to the dashboard environment")
+	}
+}
+
+// TestCloudAriesWrapper runs the shared wrapper against a stand-in
+// aries: a missing key does not sign in as some other key, a bad value
+// is refused without being repeated, and a good key is offered alone.
+func TestCloudAriesWrapper(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the cloud wrapper is a POSIX shell script")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen not on PATH")
+	}
+	src, err := os.ReadFile(cloudAries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "ARIES_PRIVATE_KEY") || !strings.Contains(string(src), "453") {
+		t.Fatal("cloud-aries.sh must say it switches to ARIES_PRIVATE_KEY once #453 lands")
+	}
+
+	fake := writeFakeAries(t)
+	key, fp := newKey(t, t.TempDir())
+
+	t.Run("unset", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		keyPath := filepath.Join(home, ".ssh", "aries_cloud")
+		// A stale key from an earlier boot must not be offered.
+		if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(keyPath, key, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, errb, status := runWrapper(t, home, fake, map[string]string{
+			"CURSOR_AGENT":           "1",
+			"CURSOR_CONVERSATION_ID": "bc-01234567-89ab-cdef-0123-456789abcdef",
+		})
+		if status != 0 {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		if !strings.Contains(errb, "AWX_ARIES_KEY_B64 is unset") {
+			t.Errorf("stderr does not name the missing variable:\n%s", errb)
+		}
+		if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+			t.Errorf("stale key file still there: %v", err)
+		}
+		if !strings.Contains(out, "keyfile="+keyPath+"\n") || !strings.Contains(out, "mode=absent\n") {
+			t.Errorf("stdout:\n%s", out)
+		}
+		if !strings.Contains(out, "session=bc-01234567-89ab-cdef-0123-456789abcdef\n") {
+			t.Errorf("session not taken from CURSOR_CONVERSATION_ID:\n%s", out)
+		}
+		if !strings.Contains(out, "harness=cursor\n") {
+			t.Errorf("harness:\n%s", out)
+		}
+	})
+
+	t.Run("keeps a session and a harness already set", func(t *testing.T) {
+		t.Parallel()
+		out, _, status := runWrapper(t, t.TempDir(), fake, map[string]string{
+			"ARIES_SESSION":          "keep-me",
+			"ARIES_HARNESS":          "gemini",
+			"CURSOR_AGENT":           "1",
+			"CURSOR_CONVERSATION_ID": "bc-01234567-89ab-cdef-0123-456789abcdef",
+		})
+		if status != 0 || !strings.Contains(out, "session=keep-me\n") || !strings.Contains(out, "harness=gemini\n") {
+			t.Fatalf("status %d\n%s", status, out)
+		}
+	})
+
+	t.Run("refuses a conversation id that is not one token", func(t *testing.T) {
+		t.Parallel()
+		out, _, status := runWrapper(t, t.TempDir(), fake, map[string]string{
+			"CURSOR_CONVERSATION_ID": "bc-bad id",
+		})
+		if status != 0 || !strings.Contains(out, "session=\n") {
+			t.Fatalf("status %d\n%s", status, out)
+		}
+	})
+
+	t.Run("good key", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64":         base64.StdEncoding.EncodeToString(key),
+			"AWX_ARIES_KEY_FINGERPRINT": fp,
+			"CURSOR_AGENT":              "1",
+		}, "version")
+		if status != 0 {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		if strings.Contains(errb, "BEGIN") || strings.Contains(errb, base64.StdEncoding.EncodeToString(key)[:20]) {
+			t.Fatalf("stderr repeats the key:\n%s", errb)
+		}
+		got := filepath.Join(h, ".ssh", "aries_cloud")
+		if !strings.Contains(out, "keyfile="+got+"\n") || !strings.Contains(out, "mode=600\n") || !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("stdout:\n%s", out)
+		}
+		if !strings.Contains(out, "args=version\n") {
+			t.Fatalf("args:\n%s", out)
+		}
+	})
+
+	t.Run("pem text", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": string(key),
+		})
+		if status != 0 || strings.Contains(errb, "BEGIN") {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		if !strings.Contains(out, "fp="+fp+"\n") {
+			t.Fatalf("stdout:\n%s", out)
+		}
+	})
+
+	t.Run("garbage is not repeated", func(t *testing.T) {
+		t.Parallel()
+		const token = "NOTAKEYTOKEN"
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": token,
+		})
+		if status == 0 || out != "" {
+			t.Fatalf("ran aries anyway: status %d\n%s", status, out)
+		}
+		if strings.Contains(errb, token) || strings.Contains(errb, "BEGIN") {
+			t.Fatalf("stderr repeats the value:\n%s", errb)
+		}
+		if !strings.Contains(errb, "AWX_ARIES_KEY_B64") {
+			t.Errorf("stderr does not name the variable:\n%s", errb)
+		}
+		if _, err := os.Stat(filepath.Join(h, ".ssh", "aries_cloud")); !os.IsNotExist(err) {
+			t.Errorf("key file left behind: %v", err)
+		}
+	})
+
+	t.Run("fingerprint mismatch removes the file", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		_, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64":         base64.StdEncoding.EncodeToString(key),
+			"AWX_ARIES_KEY_FINGERPRINT": "SHA256:not-the-key",
+		})
+		if status == 0 {
+			t.Fatal("accepted a fingerprint that does not match")
+		}
+		if strings.Contains(errb, "BEGIN") || strings.Contains(errb, base64.StdEncoding.EncodeToString(key)[:12]) {
+			t.Fatalf("stderr repeats the key:\n%s", errb)
+		}
+		if !strings.Contains(errb, fp) || !strings.Contains(errb, "SHA256:not-the-key") {
+			t.Errorf("stderr:\n%s", errb)
+		}
+		if _, err := os.Stat(filepath.Join(h, ".ssh", "aries_cloud")); !os.IsNotExist(err) {
+			t.Errorf("rejected key file left behind: %v", err)
+		}
+	})
+
+	t.Run("both key variables", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"ARIES_KEY_FILE":    filepath.Join(h, "other"),
+			"AWX_ARIES_KEY_B64": base64.StdEncoding.EncodeToString(key),
+		})
+		if status == 0 || out != "" {
+			t.Fatalf("ran aries: status %d\n%s", status, out)
+		}
+		if !strings.Contains(errb, "ARIES_KEY_FILE") || !strings.Contains(errb, "AWX_ARIES_KEY_B64") {
+			t.Errorf("stderr:\n%s", errb)
+		}
+		if strings.Contains(errb, "BEGIN") {
+			t.Fatalf("stderr repeats the key:\n%s", errb)
+		}
+	})
+}
+
+// writeFakeAries is a stand-in binary that prints the identity the
+// wrapper handed it and nothing of a key.
+func writeFakeAries(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "aries")
+	const body = "#!/bin/sh\n" +
+		"printf 'session=%s\\n' \"${ARIES_SESSION-}\"\n" +
+		"printf 'harness=%s\\n' \"${ARIES_HARNESS-}\"\n" +
+		"printf 'keyfile=%s\\n' \"${ARIES_KEY_FILE-}\"\n" +
+		"if [ -f \"${ARIES_KEY_FILE-}\" ]; then\n" +
+		"  printf 'mode=%s\\n' \"$(stat -c %a \"$ARIES_KEY_FILE\")\"\n" +
+		"  ssh-keygen -lf \"$ARIES_KEY_FILE\" | awk '{print \"fp=\" $2}'\n" +
+		"else\n" +
+		"  printf 'mode=absent\\n'\n" +
+		"fi\n" +
+		"printf 'args=%s\\n' \"$*\"\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil { //nolint:gosec // an executable stand-in
+		t.Fatal(err)
+	}
+	return path
+}
+
+// newKey writes a throwaway ed25519 key and returns its PEM and fingerprint.
+func newKey(t *testing.T, dir string) ([]byte, string) {
+	t.Helper()
+	path := filepath.Join(dir, "throwaway")
+	cmd := exec.Command("ssh-keygen", "-t", "ed25519", "-N", "", "-f", path, "-C", "test") //nolint:gosec // ssh-keygen, with a path in the test's directory
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen: %v\n%s", err, out)
+	}
+	pem, err := os.ReadFile(path) //nolint:gosec // the key the test just wrote
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf := exec.Command("ssh-keygen", "-lf", path) //nolint:gosec // ssh-keygen, with a path in the test's directory
+	out, err := lf.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) < 2 || !strings.HasPrefix(fields[1], "SHA256:") {
+		t.Fatalf("ssh-keygen -lf: %q", out)
+	}
+	_ = os.Remove(path)
+	_ = os.Remove(path + ".pub")
+	return pem, fields[1]
+}
+
+// runWrapper runs the wrapper with a clean environment. The parent
+// process may hold secrets; none of them are passed on.
+func runWrapper(t *testing.T, home, fake string, extra map[string]string, args ...string) (stdout, stderr string, status int) {
+	t.Helper()
+	argv := append([]string{cloudAries}, args...)
+	cmd := exec.Command("sh", argv...) //nolint:gosec // the repository's script and the test's arguments
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home,
+		"ARIES_BIN=" + fake,
+	}
+	for k, v := range extra {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+		return out.String(), errb.String(), ee.ExitCode()
+	}
+	if err != nil {
+		t.Fatalf("run wrapper: %v", err)
+	}
+	return out.String(), errb.String(), 0
+}
