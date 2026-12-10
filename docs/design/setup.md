@@ -591,9 +591,12 @@ variables and docs/security-model.md. Below, it is "the key variable".
 - **Order.** It is the first key: with no sign-in kept (over HTTPS),
   `aries` offers that key and no other, as `ARIES_KEY_FILE` does. Both
   variables set is refused, naming both, with the fix that the person
-  unsets one; it wins over `key:`. Every refusal here is the person's
-  to fix: an agent never sets, unsets or edits a key variable, a key
-  file or `key:`.
+  unsets one; it wins over `key:`. A value that is empty or only
+  whitespace is not a key: it is refused when a harness is running or
+  in a cloud session, and otherwise ignored, as if unset (decision 104,
+  As built, a blank `ARIES_PRIVATE_KEY`). Every refusal here is the
+  person's to fix: an agent never sets, unsets or edits a key variable,
+  a key file or `key:`.
 - **Never seen again.** Never printed, never in argv, never in a log or
   span; `doctor` and `whoami` print `from ARIES_PRIVATE_KEY
   (SHA256:…)`, and nothing of the key beyond its fingerprint, not its
@@ -734,7 +737,15 @@ above (decision 104), but for these:
   and so is one whose line ends arrived as the two characters `\n` (or
   `\r\n`), as a settings page or a JSON value may leave them.
   Any key `ssh.ParsePrivateKey` reads is taken, RSA, ECDSA and PKCS#8
-  among them, not only OpenSSH's format.
+  among them, not only OpenSSH's format. A value that is empty or only
+  whitespace is refused with `invalid` when a harness is running
+  (`ARIES_HARNESS`, or one `HarnessFromEnv` detects) or in a cloud
+  session (`CLAUDE_CODE_REMOTE=true`; a Cursor or Grok cloud session is
+  a detected harness), naming the variable and the person's fix and
+  never the value, and is otherwise ignored, as if unset. Unset is not
+  refused: a harness that did not set the variable still uses its key
+  file or ssh-agent. The blank value is decided before both variables
+  set are refused.
 - `KeyInfo` gives such a key `source` `env` and `chosen_by`
   `ARIES_PRIVATE_KEY`, with no path; `whoami` prints `key  from
   ARIES_PRIVATE_KEY (SHA256:…)`, `doctor`'s `credential` the same

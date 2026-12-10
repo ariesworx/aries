@@ -134,8 +134,13 @@ type Input struct {
 	// Version is this binary's version; GOOS its system, default
 	// runtime.GOOS.
 	Version, GOOS string
-	// Getenv reads a variable. Default os.Getenv.
-	Getenv func(string) string
+	// Getenv reads a variable. Default os.Getenv. LookupEnv says whether
+	// a variable is set, which Getenv cannot: an empty ARIES_PRIVATE_KEY
+	// is not the same as one unset. Default os.LookupEnv when Getenv is
+	// also left nil; a caller that sets Getenv sets LookupEnv too when
+	// the two must agree.
+	Getenv    func(string) string
+	LookupEnv func(string) (string, bool)
 	// Home finds the home directory. Default os.UserHomeDir.
 	Home func() (string, error)
 	// Executable is this aries's path. Default os.Executable.
@@ -172,6 +177,9 @@ type Input struct {
 func (in Input) withDefaults() Input {
 	if in.Getenv == nil {
 		in.Getenv = os.Getenv
+		if in.LookupEnv == nil {
+			in.LookupEnv = os.LookupEnv
+		}
 	}
 	if in.Home == nil {
 		in.Home = os.UserHomeDir

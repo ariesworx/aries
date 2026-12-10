@@ -52,7 +52,7 @@ func Isolate() (restore func()) {
 	unset := setenv(map[string]string{"HOME": home, "USERPROFILE": home, "SSH_AUTH_SOCK": "", "ARIES_KEY_FILE": "", "ARIES_PRIVATE_KEY": "", "ARIES_KEY": "",
 		"ARIES_DATA_DIR": data, "ARIES_NO_QUEUE": "", "XDG_DATA_HOME": "",
 		"ARIES_SESSION": "", "ARIES_HARNESS": "", "ARIES_AGENT": "",
-		"CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "", "CLAUDECODE": "",
+		"CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "", "CLAUDECODE": "", "CLAUDE_CODE_REMOTE": "",
 		"CODEX_THREAD_ID": "", "CURSOR_CONVERSATION_ID": "", "CURSOR_AGENT": "",
 		"GEMINI_SESSION_ID": "", "GEMINI_CLI": "", "COPILOT_AGENT_SESSION_ID": "", "COPILOT_AGENT": "",
 		"OPENCODE_SESSION_ID": "", "AGENT_SESSION_ID": "", "CLINE_ACTIVE": "", "ROO_ACTIVE": "", "AI_AGENT": ""})

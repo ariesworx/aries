@@ -22,7 +22,7 @@ import (
 // away is this invocation's way to its outboxes (internal/offline).
 func (r *runner) away() *offline.Client {
 	o := r.clientOptions()
-	return &offline.Client{Dir: r.dir, Config: r.server, GOOS: r.env.GOOS, Getenv: r.env.Getenv, UserHomeDir: r.env.UserHomeDir,
+	return &offline.Client{Dir: r.dir, Config: r.server, GOOS: r.env.GOOS, Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, UserHomeDir: r.env.UserHomeDir,
 		Now: r.env.Now, Session: o.Session, Machine: o.Machine}
 }
 

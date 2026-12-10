@@ -11,6 +11,24 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
+// A caller that supplies Getenv keeps LookupEnv nil. Filling it with
+// os.LookupEnv would ignore that Getenv's ARIES_PRIVATE_KEY, which is
+// how the end-to-end tests sign in. The process default sets both.
+func TestLookupEnvFollowsGetenv(t *testing.T) {
+	t.Parallel()
+	custom := Env{Getenv: func(string) string { return "from-the-caller" }}.withDefaults()
+	if custom.LookupEnv != nil {
+		t.Fatal("withDefaults set LookupEnv beside a caller's Getenv")
+	}
+	if custom.Getenv("ARIES_PRIVATE_KEY") != "from-the-caller" {
+		t.Fatalf("Getenv() = %q, want the caller's", custom.Getenv("ARIES_PRIVATE_KEY"))
+	}
+	def := (Env{}).withDefaults()
+	if def.Getenv == nil || def.LookupEnv == nil {
+		t.Fatal("a default Env has no Getenv or LookupEnv")
+	}
+}
+
 func runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errb bytes.Buffer

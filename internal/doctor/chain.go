@@ -459,9 +459,11 @@ func (st *state) credential() Result {
 	}
 	// ARIES_PRIVATE_KEY (docs/design/setup.md §5) comes before
 	// ARIES_KEY_FILE and key:, and its refusals are the variable's alone:
-	// the person sets it right or unsets it.
-	if st.in.Getenv(client.EnvPrivateKey) != "" {
-		o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.Home)
+	// the person sets it right or unsets it. A blank value is not a key
+	// here: with a harness or in a cloud session, OfferedKeys refuses it,
+	// and otherwise it is ignored, as loadIdentity ignores it.
+	if strings.TrimSpace(st.in.Getenv(client.EnvPrivateKey)) != "" {
+		o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.LookupEnv, st.in.Home)
 		if err != nil {
 			r := refusal(err, Stop)
 			r.Found += ended
@@ -480,7 +482,7 @@ func (st *state) credential() Result {
 		return Result{Status: Fail, Found: fmt.Sprintf("%s names a file that does not exist yet: %s%s", from, safetext.From(path), ended),
 			Fixes: fixes(stop("create it before aries runs (the setup script or wrapper that writes it), or set ARIES_PRIVATE_KEY"))}
 	}
-	o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.Home)
+	o, err := client.OfferedKeys(st.cfg, st.in.Getenv, st.in.LookupEnv, st.in.Home)
 	if err != nil {
 		r := refusal(err, Stop)
 		if rest, ok := strings.CutPrefix(r.Found, "no SSH key available"); ok {

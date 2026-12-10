@@ -48,7 +48,12 @@ type Env struct {
 	// Stdout and Stderr receive all output.
 	Stdout, Stderr io.Writer
 	// Getenv reads an environment variable. Default os.Getenv.
-	Getenv func(string) string
+	// LookupEnv says whether a variable is set, which Getenv cannot:
+	// an empty ARIES_PRIVATE_KEY is not the same as one unset. Default
+	// os.LookupEnv when Getenv is also left to its default. A caller
+	// that sets Getenv leaves LookupEnv nil unless the two must agree.
+	Getenv    func(string) string
+	LookupEnv func(string) (string, bool)
 	// Hostname names this machine to the server. Default os.Hostname.
 	Hostname func() (string, error)
 	// UserHomeDir finds the home directory, for the default SSH identities, `setup --global` and a
@@ -408,6 +413,9 @@ func Run(ctx context.Context, args []string, env Env) int {
 func (env Env) withDefaults() Env {
 	if env.Getenv == nil {
 		env.Getenv = os.Getenv
+		if env.LookupEnv == nil {
+			env.LookupEnv = os.LookupEnv
+		}
 	}
 	if env.Hostname == nil {
 		env.Hostname = os.Hostname
@@ -635,7 +643,7 @@ func (r *runner) clientOptions() client.Options {
 	// key over HTTPS; with no data directory, there is none to find.
 	data, _ := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	return client.Options{Version: r.env.Version, Session: session,
-		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, UserHomeDir: r.env.UserHomeDir,
+		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, UserHomeDir: r.env.UserHomeDir,
 		Trace: client.TraceFromEnv(r.env.Getenv), OnPush: r.onPush, DataDir: data, Now: r.env.Now}
 }
 

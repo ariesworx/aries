@@ -217,7 +217,7 @@ func noCredential(err error) error {
 // identities and then ssh-agent's (design §14, decision 35). It fails as
 // Dial does when there is no key to offer.
 func Offered(cfg *Config, getenv func(string) string, home func() (string, error)) ([]KeyInfo, error) {
-	o, err := OfferedKeys(cfg, getenv, home)
+	o, err := OfferedKeys(cfg, getenv, nil, home)
 	return o.Keys, err
 }
 
@@ -228,9 +228,11 @@ type Offer struct {
 	Skipped []string
 }
 
-// OfferedKeys is [Offered] with the files skipped.
-func OfferedKeys(cfg *Config, getenv func(string) string, home func() (string, error)) (Offer, error) {
-	id, err := loadIdentity(cfg, getenv, home)
+// OfferedKeys is [Offered] with the files skipped. lookup says whether
+// EnvPrivateKey is set, as [Options.LookupEnv] does; nil cannot tell an
+// empty value from one unset.
+func OfferedKeys(cfg *Config, getenv func(string) string, lookup func(string) (string, bool), home func() (string, error)) (Offer, error) {
+	id, err := loadIdentity(cfg, getenv, lookup, home)
 	if err != nil {
 		return Offer{}, err
 	}

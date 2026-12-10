@@ -334,7 +334,11 @@ this is what it exposes:
   never printed, logged, put on a span or in a command's arguments;
   `whoami`, `prime` and `doctor` show its fingerprint alone, and a
   refusal of its form never repeats it. A passphrase-protected key is
-  refused rather than asked about.
+  refused rather than asked about. Set to nothing, or to only
+  whitespace, it is refused when a harness is running or in a cloud
+  session, so that session does not fall through to `~/.ssh` and
+  ssh-agent, and otherwise ignored; the refusal names the variable and
+  not the value.
 - **A cloud environment's variables are kept in plain text in its
   settings**, and every session on an environment shared with others
   signs in as that one principal. So the key belongs only to an
