@@ -124,10 +124,14 @@ else
 		# KEY_OUT is the only path. The variable's value is never an
 		# argument and never printed. python's own errors are dropped
 		# so a traceback cannot carry the value.
-		if ! KEY_OUT=$tmp python3 - <<'PY' 2>/dev/null
+		form=$tmp.form
+		if ! KEY_OUT=$tmp KEY_FORM=$form python3 - <<'PY' 2>/dev/null
 import base64, os, re, sys
 raw = os.environ.get("AWX_ARIES_KEY_B64", "").strip()
-raw = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
+raw = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n").replace("\r", "\n").strip()
+# A secret store may keep the PEM itself. After trimming, a value that
+# starts with -----BEGIN is that PEM, not base64 of it.
+was_pem = raw.startswith("-----BEGIN")
 
 def pem(text):
     m = re.search(r"(-----BEGIN [A-Z0-9 ]+-----)\s*(.*?)\s*(-----END [A-Z0-9 ]+-----)", text, re.S)
@@ -137,8 +141,8 @@ def pem(text):
     wrapped = "\n".join(body[i:i + 70] for i in range(0, len(body), 70))
     return m.group(1) + "\n" + wrapped + "\n" + m.group(3) + "\n"
 
-text = pem(raw)
-if text is None:
+text = pem(raw) if was_pem else None
+if text is None and not was_pem:
     compact = "".join(raw.split()).replace("-", "+").replace("_", "/")
     pad = "=" * ((4 - len(compact) % 4) % 4)
     try:
@@ -158,22 +162,24 @@ if not text:
     sys.exit(2)
 with open(os.environ["KEY_OUT"], "w", encoding="utf-8") as f:
     f.write(text)
+with open(os.environ["KEY_FORM"], "w", encoding="utf-8") as f:
+    f.write("pem\n" if was_pem else "b64\n")
 PY
 		then
-			rm -f "$tmp"
-			key_reason="AWX_ARIES_KEY_B64 is not the base64 of an OpenSSH private key. fix: base64 -w0 < key on Linux, or base64 -i key | tr -d '\\n' on macOS"
+			rm -f "$tmp" "$form"
+			key_reason="AWX_ARIES_KEY_B64 is not an OpenSSH private key. Expected the base64 of the PEM (base64 -w0 < key on Linux, base64 -i key | tr -d '\\n' on macOS), or the PEM itself beginning with -----BEGIN."
 		else
 			chmod 600 "$tmp"
 			pub=$(mktemp)
 			if ! ssh-keygen -y -P '' -f "$tmp" >"$pub" 2>/dev/null; then
-				rm -f "$tmp" "$pub"
+				rm -f "$tmp" "$pub" "$form"
 				key_reason="the key in AWX_ARIES_KEY_B64 is not an unencrypted OpenSSH private key. fix: use an unencrypted OpenSSH key"
 			else
 				fp=$(ssh-keygen -lf "$pub" | awk '{print $2}')
 				rm -f "$pub"
 				want=$(printf '%s' "${AWX_ARIES_KEY_FINGERPRINT:-}" | tr -d '[:space:]')
 				if [ -n "$want" ] && [ "$fp" != "$want" ]; then
-					rm -f "$tmp"
+					rm -f "$tmp" "$form"
 					if show_fp "$want"; then
 						key_reason="fingerprint $fp does not match $want"
 					else
@@ -186,6 +192,10 @@ PY
 					export ARIES_KEY_FILE="$keyfile"
 					key_ok=1
 					record "cloud key installed $fp"
+					if [ -f "$form" ] && [ "$(tr -d '[:space:]' <"$form")" = pem ]; then
+						record "AWX_ARIES_KEY_B64 is a PEM, not base64. It was accepted. fix: set the base64 of that PEM (base64 -w0 < key on Linux, base64 -i key | tr -d '\\n' on macOS)." stderr
+					fi
+					rm -f "$form"
 				fi
 			fi
 		fi

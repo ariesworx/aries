@@ -213,20 +213,22 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if !strings.Contains(out, "args=version\n") {
 			t.Fatalf("args:\n%s", out)
 		}
+		if strings.Contains(cloudLog(t, h), "not base64") {
+			t.Fatal("base64 input was described as a PEM")
+		}
 	})
 
 	t.Run("pem text", func(t *testing.T) {
 		t.Parallel()
 		h := t.TempDir()
+		// Leading whitespace, as a secret store may wrap the value.
 		out, errb, status := runWrapper(t, h, fake, map[string]string{
-			"AWX_ARIES_KEY_B64": string(key),
+			"AWX_ARIES_KEY_B64": " \n" + string(key) + "\n",
 		})
-		if status != 0 || strings.Contains(errb, "BEGIN") {
+		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
 			t.Fatalf("status %d\n%s\n%s", status, out, errb)
 		}
-		if !strings.Contains(out, "fp="+fp+"\n") {
-			t.Fatalf("stdout:\n%s", out)
-		}
+		assertPEMNote(t, h, errb, string(key))
 	})
 
 	t.Run("garbage is not repeated", func(t *testing.T) {
@@ -239,11 +241,17 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if status == 0 || out != "" {
 			t.Fatalf("ran aries anyway: status %d\n%s", status, out)
 		}
-		if strings.Contains(errb, token) || strings.Contains(errb, "BEGIN") {
+		if strings.Contains(errb, token) {
 			t.Fatalf("stderr repeats the value:\n%s", errb)
 		}
-		if !strings.Contains(errb, "AWX_ARIES_KEY_B64") {
-			t.Errorf("stderr does not name the variable:\n%s", errb)
+		log := cloudLog(t, h)
+		for _, text := range []string{errb, log} {
+			if !strings.Contains(text, "base64") || !strings.Contains(text, "-----BEGIN") {
+				t.Errorf("reason does not name the expected format:\n%s", text)
+			}
+			if strings.Contains(text, token) {
+				t.Fatalf("reason repeats the value:\n%s", text)
+			}
 		}
 		if _, err := os.Stat(filepath.Join(h, ".ssh", "aries_cloud")); !os.IsNotExist(err) {
 			t.Errorf("key file left behind: %v", err)
@@ -320,7 +328,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 			if !strings.Contains(errb, "AWX_ARIES_KEY_B64") || !strings.Contains(log, "AWX_ARIES_KEY_B64") {
 				t.Fatalf("stderr:\n%s\nlog:\n%s", errb, log)
 			}
-			if strings.Contains(errb, token) || strings.Contains(log, token) || strings.Contains(log, "BEGIN") {
+			if strings.Contains(errb, token) || strings.Contains(log, token) {
 				t.Fatalf("reason repeats the value\nstderr:\n%s\nlog:\n%s", errb, log)
 			}
 		})
@@ -380,9 +388,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
 			t.Fatalf("status %d\n%s\n%s", status, out, errb)
 		}
-		if strings.Contains(errb, "BEGIN") || strings.Contains(cloudLog(t, h), "BEGIN") {
-			t.Fatal("the reason repeats the key")
-		}
+		assertPEMNote(t, h, errb, one)
 	})
 
 	t.Run("PEM with escaped newlines", func(t *testing.T) {
@@ -395,6 +401,7 @@ func TestCloudAriesWrapper(t *testing.T) {
 		if status != 0 || !strings.Contains(out, "fp="+fp+"\n") {
 			t.Fatalf("status %d\n%s\n%s", status, out, errb)
 		}
+		assertPEMNote(t, h, errb, escaped)
 	})
 
 	t.Run("a key pasted into the fingerprint is not logged", func(t *testing.T) {
@@ -464,6 +471,34 @@ func TestCloudAgentStartPrintsTheKeyLog(t *testing.T) {
 	if strings.Contains(errb.String(), token) || strings.Contains(out.String(), token) {
 		t.Fatal("boot output repeats the key")
 	}
+}
+
+// assertPEMNote checks that a raw PEM was accepted and the log tells
+// the operator to switch to base64, without quoting the key.
+func assertPEMNote(t *testing.T, home, errb, secret string) {
+	t.Helper()
+	log := cloudLog(t, home)
+	const note = "is a PEM, not base64"
+	if !strings.Contains(errb, note) || !strings.Contains(log, note) || !strings.Contains(log, "base64 -w0") {
+		t.Fatalf("missing the base64 recommendation\nstderr:\n%s\nlog:\n%s", errb, log)
+	}
+	chunk := keyMaterial(secret)
+	if chunk != "" && (strings.Contains(errb, chunk) || strings.Contains(log, chunk)) {
+		t.Fatal("the note repeats key bytes")
+	}
+}
+
+// keyMaterial is 24 characters of the PEM body, headers removed.
+func keyMaterial(secret string) string {
+	s := strings.ReplaceAll(secret, `\n`, "")
+	s = strings.ReplaceAll(s, "\n", "")
+	const begin = "-----BEGIN OPENSSH PRIVATE KEY-----"
+	const end = "-----END OPENSSH PRIVATE KEY-----"
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, begin), end))
+	if len(s) < 24 {
+		return ""
+	}
+	return s[:24]
 }
 
 // cloudLog is the wrapper's reason file.

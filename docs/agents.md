@@ -1193,7 +1193,7 @@ a person. Nothing in the repository holds it.
 
 | Name | Required | Holds |
 |---|---|---|
-| `AWX_ARIES_KEY_B64` | to sign in | base64 of the whole PEM. On Linux, `base64 -w0 < key`. On macOS, `base64 -i key \| tr -d '\n'`. Newlines and URL-safe base64 are accepted, and so is the PEM text. Without it the agent still edits the repository; `aries` does not sign in |
+| `AWX_ARIES_KEY_B64` | to sign in | base64 of the whole PEM. On Linux, `base64 -w0 < key`. On macOS, `base64 -i key \| tr -d '\n'`. A value that starts with `-----BEGIN` after trimming is the PEM itself and is accepted; the key log then says to switch it to that base64. Any other value that is not a key is refused, and the reason names both forms. Without it the agent still edits the repository; `aries` does not sign in |
 | `AWX_ARIES_KEY_FINGERPRINT` | recommended | the `SHA256:` fingerprint `ssh-keygen -lf key` prints as its second field. Surrounding whitespace and a trailing newline are ignored. Unset skips the check |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | to commit | the person the work is under, as in [a Claude Code cloud session](#agents-in-claude-code-cloud-sessions). Do not set the committer |
 
