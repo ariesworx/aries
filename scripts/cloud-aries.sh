@@ -5,11 +5,11 @@
 # or the PEM text itself) and from no other key.
 #
 # aries reads ARIES_PRIVATE_KEY (the PEM, or the base64 of that PEM) and
-# refuses it set beside ARIES_KEY_FILE. This wrapper still writes the
-# key file and sets ARIES_KEY_FILE. The image installs the released
-# client, which does not read ARIES_PRIVATE_KEY. Export the decoded PEM
-# as ARIES_PRIVATE_KEY, and stop writing the file, in the same change
-# that points the image at a release that reads the variable.
+# refuses it set beside ARIES_KEY_FILE. This wrapper still writes the key file
+# and sets ARIES_KEY_FILE. The image installs the released client, which
+# does not read ARIES_PRIVATE_KEY. Export the decoded PEM as
+# ARIES_PRIVATE_KEY, and stop writing the file, in the same change that
+# points the image at a release that reads the variable.
 #
 # Claude Code cloud sessions still bridge the server with socat: aries
 # dials TCP itself and does not use the session proxy. Grok Build
