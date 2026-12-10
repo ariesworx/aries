@@ -1451,6 +1451,66 @@ Cursor's hooks:
   `CursorGuardHooksEnabled` and the writer to the guard hooks.
   `TestCursorGuardSnapshot` holds the snapshot to origin's file.
 
+**As built (Gemini CLI, 10 December 2026; ar-ye5ybwis).** `aries guard
+--hook=gemini` reads Gemini CLI's `BeforeTool` payloads (hooks
+reference, updated 9 December 2026; Gemini CLI 0.73.0) and answers in
+Gemini's shape. The same policy decides. Where this departs from §9:
+
+- **Tools.** `run_shell_command` is Bash (`command`), judged from its
+  `dir_path`, the directory Gemini runs it in. `write_file` is Write
+  and `replace` is Edit (`file_path`). A relative `dir_path` or
+  `file_path` is joined to the project's directory
+  (`GEMINI_PROJECT_DIR`, as Gemini's `path.resolve(targetDir, …)`), or
+  to `cwd` when the hook has none; without `dir_path` the command is
+  judged from `cwd`, so `rm ../.mcp.json` with `dir_path: internal`
+  is the top's `.mcp.json`. Any other tool, the MCP tools `mcp_aries_*` included, and
+  any event but `BeforeTool`, is no decision. The writer's matcher,
+  `run_shell_command|write_file|replace`, keeps the others from
+  running the hook at all.
+- **Deny only.** A denial is `{"decision":"deny","reason":…}` with the
+  rule and the fix. An allow prints nothing, so Gemini's approval mode
+  decides the call. Gemini has no ask a hook can return, so a Desktop
+  session's ask for a command the guard cannot read (rule
+  `unreadable`) is a denial, with the same fix and the refusal's last
+  line: under `--approval-mode=yolo` it would run unasked. Any other ask
+  prints nothing. A line for the
+  person, when the policy was not applied, is `systemMessage`. Without
+  a snapshot, or with input that cannot be read, the answers are
+  Claude Code's: a repository that uses the guard denies a shell
+  command with `aries setup gemini --write` in the fix, and a headless
+  run (`ARIES_GUARD_POLICY`) denies every call.
+- **A guardrail.** Gemini runs the call on any exit but 0 and 2, and on
+  a timeout. The hook command keeps aries's output only when it exits 0
+  with nothing or one JSON object; otherwise the fallback denies in a
+  repository with `.aries/guard.yaml` or `.aries.yaml`
+  (`GEMINI_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, the repository's top or
+  its main worktree's) and prints a `systemMessage` elsewhere. It always
+  exits 0, so exit 2 is never a denial without a fix. A timeout (5000
+  ms) runs the call. Gemini CLI 0.73.0 spawns the command as `bash -c`
+  on Linux and macOS, never `$SHELL` (`hookRunner.ts`,
+  `getShellConfiguration`), so the POSIX wrapper parses there, and
+  `TestGeminiGuardHookFailsClosed` runs it under bash. On Windows it
+  spawns PowerShell: the wrapper fails to parse and exits 1, a warning,
+  and the call runs. The guard does not decide on Windows. The literal
+  `$GEMINI_PROJECT_DIR` and `$CLAUDE_PROJECT_DIR` that Gemini
+  substitutes in the command text do not match the wrapper's
+  `${…:-.}` forms, which read the environment.
+- **The snapshot.** `prime --hook=gemini` takes it at SessionStart.
+  Whether SessionStart fires under `gemini -p` is not documented, so
+  `guard --hook=gemini` takes it, once, from `origin`, when the session
+  has none, as Cursor's does.
+- **Not installed.** `aries setup gemini` writes SessionStart only while
+  `GeminiGuardHooksEnabled` is false, for Cursor's reason: v0.10.0
+  rejects `--hook=gemini` with exit 2, which the fallback turns into a
+  denial of every call in a repository with `.aries.yaml`. It is set
+  with the pin bump; `--write` then probes `guard --hook=gemini`.
+- **Tests.** `TestHookGemini`, `TestHookGeminiFails`,
+  `TestHookGeminiDirPath` and `TestHookGeminiDeniesUnreadable` hold the
+  payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
+  command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
+  setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and
+  `TestGeminiGuardSnapshot` hold the command and the snapshot.
+
 **As built (the session key, 10 December 2026; ar-tvzb6ek4).**
 `ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold the key a cloud
 session signs in with. A command that printed either, or that read

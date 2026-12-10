@@ -360,11 +360,23 @@ type Target struct {
 // docs/design/guard.md record the same turn-on.
 const CursorGuardHooksEnabled = false
 
-// setupHooks are the hooks setup writes for the agent. Cursor's guard
-// hooks are not stored on Agent.hooks: that slice is built while aries
+// GeminiGuardHooksEnabled is whether `aries setup gemini` installs the
+// guard's BeforeTool hook. It waits on the same pin as
+// CursorGuardHooksEnabled: v0.10.0 rejects `aries guard --hook=gemini`
+// (exit 2), and the hook command's fallback then denies every shell
+// command and file write in a repository that has `.aries.yaml`. Set it
+// true in the change that bumps that pin, with the golden SessionStart
+// output of TestHookFormats and TestGeminiHookAddsMissingSource, which
+// then gains the BeforeTool group. docs/gemini-cli-setup.md and
+// docs/design/guard.md record the same turn-on.
+const GeminiGuardHooksEnabled = false
+
+// setupHooks are the hooks setup writes for the agent. Cursor's and
+// Gemini CLI's guard hooks are not stored on Agent.hooks: that slice is built while aries
 // initializes, and two more values there, or a wider hook value, would
 // pass the bound cmd/aries TestInitAllocations holds. They are appended
-// when setup runs, and only while CursorGuardHooksEnabled is set. The
+// when setup runs, and only while CursorGuardHooksEnabled or
+// GeminiGuardHooksEnabled is set. The
 // SessionStart hook stays first, which is what HookOutput reads.
 //
 // Codex's guard (codexGuard) is appended the same way, in a project's
@@ -374,6 +386,8 @@ func (a Agent) setupHooks() []hookStyle {
 	switch {
 	case a.Name == "cursor" && CursorGuardHooksEnabled:
 		return a.cursorHooks()
+	case a.Name == "gemini" && GeminiGuardHooksEnabled:
+		return a.geminiHooks()
 	case a.Name == "codex":
 		return append(slices.Clip(a.hooks), codexGuard)
 	}
@@ -403,6 +417,19 @@ func (a Agent) cursorHooks() []hookStyle {
 	out := make([]hookStyle, len(a.hooks), len(a.hooks)+2)
 	copy(out, a.hooks)
 	return append(out, cursorGuardShell, cursorGuardWrite)
+}
+
+// geminiHooks is the Gemini CLI writer's list: SessionStart, then the
+// guard on BeforeTool. setup installs it only while
+// GeminiGuardHooksEnabled is set. Tests of the writer render this list
+// either way.
+func (a Agent) geminiHooks() []hookStyle {
+	if a.Name != "gemini" {
+		return a.hooks
+	}
+	out := make([]hookStyle, len(a.hooks), len(a.hooks)+1)
+	copy(out, a.hooks)
+	return append(out, geminiGuard)
 }
 
 // Targets lists the files setup maintains for the agent, in the project

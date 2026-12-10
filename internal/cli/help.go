@@ -319,7 +319,7 @@ var examples = map[string][]example{
 	},
 	"guard": {
 		{"As Claude Code's PreToolUse hook runs it, with the call's JSON on stdin", "aries guard --hook"},
-		{"As Cursor's beforeShellExecution hook runs it", "aries guard --hook=cursor"},
+		{"As another harness's hook runs it, named: cursor or gemini", "aries guard --hook=gemini"},
 		{"Say whether a command is allowed in a headless run", `aries guard --check --headless "go test ./..."`},
 	},
 	"usage": {

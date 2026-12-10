@@ -20,7 +20,8 @@ const maxInput = 1 << 20
 // "claude-code" are Claude Code's PreToolUse decision. "cursor" is
 // Cursor's permission decision for beforeShellExecution, preToolUse and
 // beforeReadFile (docs/design/guard.md §9). "codex" is Codex's
-// PreToolUse, which only denies (codex.go).
+// PreToolUse, which only denies (codex.go). "gemini" is Gemini CLI's
+// BeforeTool decision, deny only.
 type Hook struct {
 	Stdin  io.Reader
 	Getenv func(string) string
@@ -41,7 +42,7 @@ type Hook struct {
 	ProjectDir string
 	Now        func() time.Time
 	// Harness is the hook's output shape: "" and "claude-code" for Claude
-	// Code, "cursor" for Cursor, "codex" for Codex.
+	// Code, "cursor" for Cursor, "codex" for Codex, "gemini" for Gemini CLI.
 	Harness string
 }
 
@@ -96,8 +97,11 @@ func (h Hook) Run() []byte {
 		return h.codexRun()
 	}
 	v, msg := h.decide(h.read())
-	if h.cursor() {
+	switch {
+	case h.cursor():
 		return cursorOut(v, msg)
+	case h.gemini():
+		return geminiOut(v, msg)
 	}
 	return h.out(v, msg)
 }
@@ -112,8 +116,11 @@ func (h Hook) read() (hookInput, error) {
 	case len(b) > maxInput:
 		return hookInput{}, errors.New("the hook's input is larger than 1 MiB")
 	}
-	if h.cursor() {
+	switch {
+	case h.cursor():
 		return cursorCall(b)
+	case h.gemini():
+		return geminiCall(b, h.projectDir())
 	}
 	var in hookInput
 	if err = json.Unmarshal(b, &in); err != nil {
@@ -221,8 +228,8 @@ func (h Hook) outside(in hookInput) (Verdict, string) {
 }
 
 // projectDir is the session's project directory. ProjectDir, from -C,
-// wins. Otherwise Claude Code's variable, and for Cursor that variable's
-// alias when it is unset.
+// wins. Otherwise Claude Code's variable, and for Cursor or Gemini CLI,
+// whose hooks get it as an alias, their own when it is unset.
 func (h Hook) projectDir() string {
 	if h.ProjectDir != "" {
 		return h.ProjectDir
@@ -230,13 +237,18 @@ func (h Hook) projectDir() string {
 	if d := h.Getenv(EnvProjectDir); d != "" {
 		return d
 	}
-	if h.cursor() {
+	switch {
+	case h.cursor():
 		return h.Getenv(EnvCursorProjectDir)
+	case h.gemini():
+		return h.Getenv(EnvGeminiProjectDir)
 	}
 	return ""
 }
 
 func (h Hook) cursor() bool { return h.Harness == "cursor" }
+
+func (h Hook) gemini() bool { return h.Harness == "gemini" }
 
 // UsesGuard reports whether the repository whose top is top uses the
 // guard: it has the policy file, or it is an Aries project (Project).
