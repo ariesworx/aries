@@ -464,7 +464,7 @@ What the job holds, and where each part is kept:
 Aries runs this on its own pull requests: [`deps.yml`](../.github/workflows/deps.yml)
 runs `go test ./internal/depcheck/` with `ARIES_DEPS_BASE` set to the
 pull request's base, and the job `deps` fails the pull request if any
-part is broken. `ci.yml` runs the same tests in the `test` job as well,
+part is broken. `ci.yml` runs the same tests in the `go-test` job as well,
 so the dependency tests cannot be skipped, but `deps` names what failed
 and is the check to require in branch protection (a setting of the
 repository, the maintainer's). The cooldown is the part that needs the

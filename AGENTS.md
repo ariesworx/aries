@@ -220,8 +220,13 @@ the two alike.
 Around those commands, in `ci.yml` and not in the gate a contributor
 runs: every job of every workflow has a `timeout-minutes` (a job that
 calls a workflow cannot, so `release.yml`'s `gate` relies on those of
-`ci.yml`). `lint` and `test` each restore a Go build cache of their
-own, and one module cache between them, keyed by the Go version and the
+`ci.yml`). The tests run in two jobs side by side: `go-test`, the
+whole suite with the peer check and the coverage, and `e2e-https`, the
+end-to-end run over HTTPS. `test`, the check the merge queue requires,
+waits for both and fails unless both succeeded, whether one failed, was
+canceled or was skipped (`scripts/ci_test.go`). `lint` and `go-test`
+each restore a Go build cache of their own, which `e2e-https` reads
+too, and one module cache among them, keyed by the Go version and the
 hashes of `go.sum` and the tools module's with no fallback; only a push to `main` saves one, a
 pull request and the merge queue's run of one only read them, and any
 other run, the release's gate among them, uses none. The tests' temporary files, Postgres's data
@@ -543,7 +548,8 @@ adds working method only; repository facts and rules belong here.
 ## Git
 
 - `main` is protected: squash merges through a pull request and the merge
-  queue, which runs `lint` and `test` on each pull request as it would
+  queue, which requires `lint` and `test` (which waits for `go-test`
+  and `e2e-https`) on each pull request as it would
   merge (the `merge_group` event in `ci.yml`), so a branch need not be
   brought up to date by hand.
 - Branch with a type prefix: `feature/`, `fix/`, `maintenance/`, `docs/` or
