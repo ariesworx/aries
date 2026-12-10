@@ -12,37 +12,30 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
-## v0.11.0 (unreleased)
+## v0.11.0 (2026-12-11)
 
 - Protocol 13, accepting 12: v0.10.0's `aries` keeps working against a
   v0.11.0 server, v0.8.0's and v0.9.x's (protocol 11) are refused, and
   `aries` v0.11.0 needs a v0.11.0 server; upgrade `ariesd` first, then
-  the clients. `start` takes `force` and `reason` (`StartArgs.Reason`).
-  Project migrations 0005 and 0006 (each session's client, then
-  per-session inbox acknowledgements): `ariesd upgrade` takes a dump
-  first, and v0.10.0's `ariesd` refuses the schema after them. No
-  control migration.
-- `start --take` refuses a live claim held by another harness unless
-  `--force` is given with a reason (PR 470). The holder gets
-  `claim.lost`, and its later writes are refused naming the taker. A
-  protocol 12 client is not refused. The journal names principals by
-  handle. `ARIES_PRIVATE_KEY` is read natively (decision 104).
-- The guard denies printing the session key and reading `~/.ssh`.
-  A presence test (`-n`, `-z` or `-v` in `[`, `[[` or `test`, and
-  `${NAME:+word}` as that test) is allowed; printing, comparing, a
-  substring, a length, an assignment and passing the value on stay
-  denied (PR 469). Claude Code's coarse rules deny
-  `Read(//**/.ssh/**)` and `Read(//proc/**/environ)`. Cursor, Gemini
-  CLI and Codex adapters ship with their hooks off until the cloud
-  image pins a release that accepts the new `--hook` values. Setup
-  pages for each harness, and `aries doctor`.
-- Inbox acknowledgements are capped by `limits: acks_per_item`
-  (default 64). The ack that reaches it marks the item read for every
-  session and deletes the rows; nothing is refused. A new session
-  counts read an item another session acked before it started (PR 471).
-- The end-to-end suite over HTTPS runs beside the rest (`e2e-https`).
-  `test` waits for `go-test` and `e2e-https` and fails unless both
-  succeeded, so `lint` and `test` stay the required checks (PR 451).
+  the clients. `start` takes `force` and `reason`. Project migrations
+  0005 and 0006: `ariesd upgrade` takes a dump first, and v0.10.0's
+  `ariesd` refuses the schema after them. No control migration.
+- Harnesses that share a principal stop stepping on each other: inbox
+  items are acknowledged per session, capped by the new `limits:
+  acks_per_item` (default 64) (PRs 463, 471), and `start --take`
+  refuses a live claim of another harness without `--force --reason`,
+  telling the holder (PR 470). Codex's SessionStart hook matches
+  `fork`, and its prime hook takes `CODEX_THREAD_ID` (PRs 465, 466).
+- The guard denies printing the session key and reading `~/.ssh`,
+  allowing a presence test, and Claude Code's coarse rules add
+  `Read(//**/.ssh/**)` and `Read(//proc/**/environ)` (PRs 464, 469);
+  its hook now fails closed. Rerun `aries setup AGENT --write`.
+  Cursor, Gemini CLI and Codex guard adapters ship with their hooks
+  off. `aries doctor` and a setup page for each harness are new.
+- The journal names principals by handle (decision 97); a server set up
+  before needs `/var/lib/aries/telemetry`. `ARIES_PRIVATE_KEY` is read
+  as a key (decision 104). Stop the dispatcher before upgrading: run
+  slots are each principal's.
 - Notes: [docs/releases/v0.11.0.md](docs/releases/v0.11.0.md).
 
 ## v0.10.0 (2026-12-03)
