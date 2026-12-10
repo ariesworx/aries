@@ -275,12 +275,16 @@ func (p *Poller) conn(ctx context.Context, project string) (*client.Conn, error)
 }
 
 // getenv is the environment the client reads: the configured key as
-// its key file, and no ssh-agent, so that Sextant offers its own key and
-// nothing else.
+// its key file, and no ambient private key or ssh-agent, so that
+// Sextant offers its own key and nothing else. An ambient
+// ARIES_PRIVATE_KEY would be offered ahead of that file, or the two
+// set together would be refused.
 func (p *Poller) getenv(k string) string {
 	switch k {
 	case client.EnvKeyFile:
 		return p.cfg.KeyFile()
+	case client.EnvPrivateKey:
+		return ""
 	case "SSH_AUTH_SOCK":
 		return ""
 	}
