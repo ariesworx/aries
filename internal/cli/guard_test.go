@@ -59,7 +59,7 @@ func TestGuardCheckRefuses(t *testing.T) {
 		{[]string{"guard", "--hook", "x"}, ExitUsage, "no arguments"},
 		{[]string{"guard", "--hook=cursor", "x"}, ExitUsage, "no arguments"},
 		{[]string{"guard", "--hook=codex", "x"}, ExitUsage, "no arguments"},
-		{[]string{"guard", "--hook=gemini"}, ExitUsage, "no hook for"},
+		{[]string{"guard", "--hook=vscode"}, ExitUsage, "no hook for"},
 		{[]string{"guard", "--check", "--policy", bad}, ExitFailure, `line 2: unknown key "alow"`},
 		{[]string{"guard", "--check", "--policy", filepath.Join(dir, "none.yaml")}, ExitFailure, "no policy file"},
 		{[]string{"-C", dir, "guard", "--check"}, ExitFailure, "not in a git repository"},
