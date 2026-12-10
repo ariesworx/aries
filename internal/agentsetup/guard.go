@@ -6,14 +6,19 @@ import (
 	"slices"
 )
 
-// The guard (docs/design/guard.md §3, §8) is Claude Code's alone, and a
-// project's: `aries guard --hook` as a PreToolUse hook for the shell and
-// file tools, which fails closed where the guard cannot run, and the
-// coarse copy of the policy's denies (Entry.Deny) in the settings'
-// permissions.deny, a second layer. Setup writes no permissions.allow: the guard's allow is the one
-// allow list. It adds the deny rules it is given and keeps the person's;
-// a rule the policy no longer holds stays until removed by hand, since a
-// rule of the person's reads the same.
+// The guard (docs/design/guard.md §3, §8, §9) is a project's. Claude Code
+// gets `aries guard --hook` as a PreToolUse hook for the shell and file
+// tools, which fails closed where the guard cannot run, and the coarse
+// copy of the policy's denies (Entry.Deny) in the settings'
+// permissions.deny, a second layer. Cursor's writer renders the same
+// check as `aries guard --hook=cursor` on beforeShellExecution and on
+// preToolUse for Write and Delete, in .cursor/hooks.json beside the
+// SessionStart hook, failing closed the same way. setup installs that
+// pair only while CursorGuardHooksEnabled is set, which waits on a
+// pinned client that accepts the flag. Setup writes no permissions.allow:
+// the guard's allow is the one allow list. It adds the deny rules it is
+// given and keeps the person's; a rule the policy no longer holds stays
+// until removed by hand, since a rule of the person's reads the same.
 
 // guardHook is the guard's PreToolUse hook: its matcher and timeout, in
 // seconds, are the design's (§3, §11). It fails closed (§14,
@@ -34,6 +39,33 @@ import (
 // closed through the dispatcher's own hook as well.
 var guardHook = hookStyle{event: "PreToolUse", verb: "guard", matchers: []string{"Bash|Edit|Write|NotebookEdit"}, timeout: 5,
 	capture: true, fallback: guardFallback, onFailure: "block", ownOnFailure: true}
+
+// cursorGuardShell is Cursor's beforeShellExecution hook: every shell
+// command, the same check as Claude Code's Bash. cursorGuardWrite is
+// preToolUse for Write and Delete, which is how Cursor changes a file
+// without a shell. Both fail closed: the entry's failClosed, which a
+// flat guard hook writes, and the fallback when aries does not print
+// one JSON object. The shell hook's matcher is empty, so it sees every
+// command; a matcher there would skip some. The timeout is the design's
+// five seconds (§11). They are not on Agent.hooks (setupHooks).
+var (
+	cursorGuardShell = hookStyle{event: "beforeShellExecution", verb: "guard", flat: true, matchers: []string{""},
+		untyped: true, timeout: 5, version: 1, capture: true, fallback: cursorGuardFallback}
+	cursorGuardWrite = hookStyle{event: "preToolUse", verb: "guard", flat: true, matchers: []string{"Write|Delete"},
+		untyped: true, timeout: 5, version: 1, capture: true, fallback: cursorGuardFallback}
+)
+
+// cursorGuardFallback is guardFallback in Cursor's shape. CURSOR_PROJECT_DIR
+// is the workspace root; CLAUDE_PROJECT_DIR is the alias Cursor also sets.
+// A repository that uses the guard is denied; one that does not gets a
+// line and no permission, so Cursor's own rules still decide. The text
+// holds no single quote, so each echo stays one word.
+const cursorGuardFallback = `{ u=; for d in "${CURSOR_PROJECT_DIR:-.}" "${CLAUDE_PROJECT_DIR:-.}" "$(git rev-parse --show-toplevel 2>/dev/null)" ` +
+	`"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ` +
+	`do if [ -f "$d/.aries/guard.yaml" ] || [ -f "$d/.aries.yaml" ]; then u=1; fi; done; ` +
+	`if [ -n "$u" ]; then echo '{"permission":"deny","agent_message":"aries guard did not run: the aries on PATH is missing, failed, or predates guard, and this repository uses the guard, so nothing runs. ` +
+	`fix: stop, and tell the person to install or upgrade aries (aries upgrade), or to run aries setup cursor --write","user_message":"aries guard did not run, so this repository refuses the shell and file tools. fix: install or upgrade aries (aries upgrade), or run aries setup cursor --write"}'; ` +
+	`else echo '{"user_message":"aries guard did not run: the aries on PATH is missing, failed, or predates guard; the permission rules of Cursor still apply. fix: install or upgrade aries (aries upgrade)"}'; fi; }`
 
 // guardFallback is what the hook runs when aries does not: in a
 // repository that uses the guard, a denial with the fix and a line for
@@ -68,8 +100,25 @@ var retiredDeny = []string{"Bash(gh api *)"}
 // takes out unless the policy renders them (retiredDeny).
 func RetiredDeny() []string { return slices.Clone(retiredDeny) }
 
-// guardHarness is the one harness the guard is set up for.
+// guardHarness is the harness whose settings get the coarse deny copy.
+// Cursor's guard lives in its hook file, not a separate target.
 const guardHarness = "claude-code"
+
+// GuardProbe is the argv setup runs to see that command can be this
+// agent's guard hook. ok is false when the agent has none. Claude Code's
+// is `guard --hook`. Cursor's is `guard --hook=cursor`, and only while
+// the guard hooks are installed (CursorGuardHooksEnabled).
+func (a Agent) GuardProbe() (args []string, ok bool) {
+	if a.Guard != "" {
+		return []string{"guard", "--hook"}, true
+	}
+	for _, s := range a.setupHooks() {
+		if s.verb == "guard" {
+			return []string{"guard", "--hook=" + a.Name}, true
+		}
+	}
+	return nil, false
+}
 
 // applyGuard puts the guard's hook and e.Deny in content. The result is
 // the hook's when it changed, else Updated when a deny rule was added.

@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -148,18 +147,32 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 	// The project's guard, or with --dir that checkout's, at user scope.
 	// Removing at user scope reads no policy: it leaves permissions.deny
 	// to the person (agentsetup's removeGuard), and the checkout may be
-	// gone.
-	if guarded := cmp.Or(entry.Dir, root); (!*global || entry.Dir != "" && !mode.remove) &&
-		slices.ContainsFunc(plans, func(p setupPlan) bool { return p.Guard != "" && p.skipped == "" }) {
-		if entry.Deny, err = guardDeny(guarded); err != nil {
-			return err
-		}
-		if mode.write {
-			if err := r.guardRuns(ctx, entry.Command); err != nil {
-				return err
+	// gone. Cursor is probed only while its guard hooks are installed
+	// (GuardProbe). Claude Code's probe is its guard target.
+	if !*global || entry.Dir != "" && !mode.remove {
+		guarded := cmp.Or(entry.Dir, root)
+		probed := false
+		for i := range plans {
+			if plans[i].skipped != "" {
+				continue
+			}
+			args, ok := plans[i].GuardProbe()
+			if !ok {
+				continue
+			}
+			probed = true
+			if plans[i].Guard != "" {
+				if entry.Deny, err = guardDeny(guarded); err != nil {
+					return err
+				}
+			}
+			if mode.write {
+				if err := r.guardRuns(ctx, entry.Command, args); err != nil {
+					return err
+				}
 			}
 		}
-		if !mode.remove {
+		if probed && !mode.remove {
 			r.guardPolicyFinding(guarded)
 		}
 	}
@@ -506,19 +519,19 @@ func (r *runner) guardPolicyFinding(root string) {
 // a repository that uses the guard (agentsetup's guard.go), so this is to
 // tell the person now rather than at each tool call. Without
 // Env.RunProgram it runs nothing.
-func (r *runner) guardRuns(ctx context.Context, command string) error {
+func (r *runner) guardRuns(ctx context.Context, command string, args []string) error {
 	if r.env.RunProgram == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, dispatch.GuardTimeout*time.Second)
 	defer cancel()
-	err := r.env.RunProgram(ctx, command, "guard", "--hook")
+	err := r.env.RunProgram(ctx, command, args...)
 	if err == nil {
 		return nil
 	}
 	first, _, _ := strings.Cut(err.Error(), "\n")
 	return proto.Errf(proto.CodeInvalid, "upgrade it (aries upgrade), or name an aries that has guard with --command",
-		fmt.Sprintf("the guard's hook would run %s, which cannot run `guard --hook`: %s", esc(command), esc(first)))
+		fmt.Sprintf("the guard's hook would run %s, which cannot run `%s`: %s", esc(command), esc(strings.Join(args, " ")), esc(first)))
 }
 
 // globalHookNote is said after setup adds or prints hooks in the home
