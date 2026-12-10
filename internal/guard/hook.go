@@ -41,6 +41,10 @@ type Hook struct {
 	// repository is that repository's.
 	ProjectDir string
 	Now        func() time.Time
+	// Getwd is the process's working directory, os.Getwd when nil. A hook
+	// payload whose cwd is missing or relative is decided there
+	// (workDir): the hook process runs in the session's directory.
+	Getwd func() (string, error)
 	// Harness is the hook's output shape: "" and "claude-code" for Claude
 	// Code, "cursor" for Cursor, "codex" for Codex, "gemini" for Gemini CLI.
 	Harness string
@@ -120,7 +124,7 @@ func (h Hook) read() (hookInput, error) {
 	case h.cursor():
 		return cursorCall(b)
 	case h.gemini():
-		return geminiCall(b, h.projectDir())
+		return geminiCall(b, h.projectDir(), h.workDir)
 	}
 	var in hookInput
 	if err = json.Unmarshal(b, &in); err != nil {
@@ -148,6 +152,7 @@ func (h Hook) decide(in hookInput, err error) (Verdict, string) {
 		}
 		return Verdict{}, msg
 	}
+	in.Cwd = h.workDir(in.Cwd)
 	top := Top(in.Cwd)
 	if top == "" {
 		return h.outside(in)
@@ -247,6 +252,33 @@ func (h Hook) projectDir() string {
 }
 
 func (h Hook) cursor() bool { return h.Harness == "cursor" }
+
+// workDir is the directory the call runs in. An absolute cwd is that
+// directory. A missing or relative cwd is the process's absolute
+// directory, with a relative cwd joined to it, so a payload that omits
+// cwd is still decided in the checkout the hook process is in. A process
+// directory that cannot be read, or is not absolute, leaves cwd as the
+// payload sent it, and Top then finds no repository.
+func (h Hook) workDir(cwd string) string {
+	if filepath.IsAbs(cwd) {
+		return cwd
+	}
+	wd, err := h.getwd()
+	if err != nil || !filepath.IsAbs(wd) {
+		return cwd
+	}
+	if cwd == "" {
+		return wd
+	}
+	return filepath.Join(wd, cwd)
+}
+
+func (h Hook) getwd() (string, error) {
+	if h.Getwd != nil {
+		return h.Getwd()
+	}
+	return os.Getwd()
+}
 
 func (h Hook) gemini() bool { return h.Harness == "gemini" }
 

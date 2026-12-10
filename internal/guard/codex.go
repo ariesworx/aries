@@ -53,6 +53,7 @@ func (h Hook) codexRun() []byte {
 // patchVerdict is the denial of the first file the call's patch writes
 // that is denied, or no decision.
 func (h Hook) patchVerdict(in hookInput) Verdict {
+	in.Cwd = h.workDir(in.Cwd)
 	for _, p := range patchPaths(in.ToolInput.Command, in.Cwd) {
 		c := in
 		c.ToolName = "Write"

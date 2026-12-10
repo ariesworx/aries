@@ -1585,9 +1585,10 @@ loosen a deny rule.
   payloads.
 
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
---hook=codex` reads Codex's PreToolUse input, Claude Code's shape, and
-`aries setup codex` writes it in a project's `.codex/hooks.json` beside
-SessionStart ([Codex CLI](../codex-cli-setup.md#guard)). The hooks page
+--hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
+writer renders it in a project's `.codex/hooks.json` beside SessionStart
+([Codex CLI](../codex-cli-setup.md#guard)). `aries setup codex` writes
+SessionStart only while `CodexGuardHooksEnabled` is false. The hooks page
 could not be reached from the session that built it; what is below was
 read in Codex's source at `rust-v0.175.0` (`codex-rs/hooks`,
 `codex-rs/protocol/src/hooks.rs`, `codex-rs/apply-patch`). No Codex
@@ -1603,8 +1604,10 @@ session has run the hook. Where this departs from §9:
   answer. A `Bash` command naming `apply_patch` or `applypatch` has its
   patch checked the same way. A patch with no such line decides
   nothing. Any other tool is no decision. The input's `cwd` is the
-  tool's working directory for a local command; a remote target keeps
-  the host's, a known gap.
+  tool's working directory for a local command; a missing or relative
+  `cwd` is the process's absolute directory, joined with a relative one
+  (Claude Code, Gemini CLI and Cursor take the same fallback). A remote
+  target keeps the host's `cwd`, a known gap.
 - **Answers.** Deny only, as §9 planned. A denial is
   `hookSpecificOutput` alone. An allow and no decision print nothing.
   An ask for a command the guard cannot read is a denial, as in a
@@ -1620,7 +1623,11 @@ session has run the hook. Where this departs from §9:
   stderr, which Codex reads as a denial. A Codex older than `onFailure`
   ignores it and runs the call. `aries guard --hook=codex` takes the
   process's directory, the session's, as the project directory for
-  input it cannot read. `--write` probes `guard --hook=codex`.
+  input it cannot read.
+- **Not installed.** `aries setup codex` writes SessionStart only while
+  `CodexGuardHooksEnabled` is false, for Cursor's reason: v0.10.0 exits
+  2 on `--hook=codex`, which Codex reads as a denial. It is set with the
+  pin bump; `--write` then probes `guard --hook=codex`.
 - **Project only.** `--global` writes SessionStart alone, as Claude
   Code's guard is a project's; `--global --remove` takes a guard there
   out too.
@@ -1630,7 +1637,7 @@ session has run the hook. Where this departs from §9:
   for a session whose SessionStart is not trusted or not matched.
 - **Tests.** `TestHookCodex`, `TestHookCodexFails` and
   `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
-  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexGuard`
+  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexOmitsGuardHook`
   and `TestCodexGuardHookFailsClosed`, which runs the rendered command
   under `sh` against Codex's reading of a hook's result
   (`internal/agentsetup`).

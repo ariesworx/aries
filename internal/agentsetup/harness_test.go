@@ -79,19 +79,6 @@ func TestHookFormats(t *testing.T) {
           }
         ]
       }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash|apply_patch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "aries guard --hook=codex",
-            "timeout": 5,
-            "onFailure": "block"
-          }
-        ]
-      }
     ]
   }
 }

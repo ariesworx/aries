@@ -3,7 +3,6 @@ package agentsetup
 import (
 	"encoding/json"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -49,31 +48,68 @@ func codexHooksOf(t *testing.T, global bool) codexHooksDoc {
 	return doc
 }
 
-// aries setup codex writes the guard as a PreToolUse hook in the
-// project's .codex/hooks.json, beside SessionStart, matched to the shell
-// (Bash, which unified exec shares) and to apply_patch. The guard is a
-// project's, as Claude Code's is: --global writes SessionStart alone.
-// Setup probes the aries it writes with guard --hook=codex.
-func TestSetupCodexGuard(t *testing.T) {
+// TestSetupCodexOmitsGuardHook holds what setup installs to
+// CodexGuardHooksEnabled, and the writer to the guard hook either way.
+// The constant stays false until the cloud image pins a client that
+// accepts guard --hook=codex: v0.10.0 exits 2 on the unknown flag, and
+// Codex treats that exit as a denial.
+func TestSetupCodexOmitsGuardHook(t *testing.T) {
 	t.Parallel()
+	a := Agents["codex"]
+	installed := false
+	for _, s := range a.setupHooks() {
+		if s.verb == "guard" {
+			installed = true
+		}
+	}
+	if installed != CodexGuardHooksEnabled {
+		t.Fatalf("setup installs the guard: %v; CodexGuardHooksEnabled: %v", installed, CodexGuardHooksEnabled)
+	}
+	if _, ok := a.GuardProbe(); ok != CodexGuardHooksEnabled {
+		t.Errorf("GuardProbe ok %v; CodexGuardHooksEnabled: %v", ok, CodexGuardHooksEnabled)
+	}
 	doc := codexHooksOf(t, false)
 	if len(doc.Hooks["SessionStart"]) != 1 {
 		t.Errorf("SessionStart: %+v", doc.Hooks["SessionStart"])
 	}
-	pre := doc.Hooks["PreToolUse"]
-	if len(pre) != 1 || pre[0].Matcher != "Bash|apply_patch" || len(pre[0].Hooks) != 1 {
-		t.Fatalf("PreToolUse: %+v", pre)
-	}
-	h := pre[0].Hooks[0]
-	if h.Type != "command" || h.Timeout != 5 || h.OnFailure != "block" || h.Command != "aries guard --hook=codex" {
-		t.Errorf("PreToolUse hook: %+v", h)
+	if has := len(doc.Hooks["PreToolUse"]) != 0; has != CodexGuardHooksEnabled {
+		t.Errorf("setup PreToolUse present=%v; CodexGuardHooksEnabled=%v", has, CodexGuardHooksEnabled)
 	}
 	if global := codexHooksOf(t, true); len(global.Hooks["PreToolUse"]) != 0 || len(global.Hooks["SessionStart"]) != 1 {
 		t.Errorf("--global writes %+v; want SessionStart alone", global.Hooks)
 	}
-	if args, ok := Agents["codex"].GuardProbe(); !ok || !slices.Equal(args, []string{"guard", "--hook=codex"}) {
-		t.Errorf("GuardProbe: %v %v", args, ok)
+	hooks := a.codexHooks()
+	if len(hooks) == 0 || hooks[0].event != "SessionStart" {
+		t.Fatalf("SessionStart is not first: %+v", hooks)
 	}
+	command, timeout, onFailure := codexGuardHook(t)
+	if command != "aries guard --hook=codex" || timeout != 5 || onFailure != "block" {
+		t.Errorf("command %q timeout %d onFailure %q", command, timeout, onFailure)
+	}
+}
+
+// codexGuardHook is the PreToolUse hook the Codex writer renders: its
+// command, timeout and onFailure. It is one group, matched to the shell
+// and apply_patch, beside SessionStart.
+func codexGuardHook(t *testing.T) (command string, timeout int, onFailure string) {
+	t.Helper()
+	out, _, err := applyHooks(Agents["codex"].codexHooks(), nil, DefaultEntry, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc codexHooksDoc
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Hooks["SessionStart"]) != 1 {
+		t.Errorf("SessionStart groups: %+v", doc.Hooks["SessionStart"])
+	}
+	groups := doc.Hooks["PreToolUse"]
+	if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Matcher != "Bash|apply_patch" || groups[0].Hooks[0].Type != "command" {
+		t.Fatalf("PreToolUse: %+v", groups)
+	}
+	h := groups[0].Hooks[0]
+	return h.Command, h.Timeout, h.OnFailure
 }
 
 // codexDecides is what Codex 0.175.0 does with a PreToolUse hook's
@@ -125,7 +161,7 @@ func TestCodexGuardHookFailsClosed(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("stands in for aries with POSIX shell scripts")
 	}
-	command := codexHooksOf(t, false).Hooks["PreToolUse"][0].Hooks[0].Command
+	command, _, _ := codexGuardHook(t)
 	if command != "aries guard --hook=codex" {
 		t.Fatalf("command %q; want the plain command", command)
 	}

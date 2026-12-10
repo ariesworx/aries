@@ -371,25 +371,34 @@ const CursorGuardHooksEnabled = false
 // docs/design/guard.md record the same turn-on.
 const GeminiGuardHooksEnabled = false
 
-// setupHooks are the hooks setup writes for the agent. Cursor's and
-// Gemini CLI's guard hooks are not stored on Agent.hooks: that slice is built while aries
-// initializes, and two more values there, or a wider hook value, would
-// pass the bound cmd/aries TestInitAllocations holds. They are appended
-// when setup runs, and only while CursorGuardHooksEnabled or
-// GeminiGuardHooksEnabled is set. The
+// CodexGuardHooksEnabled is whether `aries setup codex` installs the
+// guard's PreToolUse hook. It waits on the same pin as
+// CursorGuardHooksEnabled: the cloud image's client is v0.10.0, which
+// exits 2 on the unknown `--hook=codex`, and Codex treats that exit as a
+// denial. Set it true in the change that bumps that pin, with the golden
+// SessionStart output of TestHookFormats, which then gains the PreToolUse
+// group. docs/codex-cli-setup.md and docs/design/guard.md record the same
+// turn-on.
+const CodexGuardHooksEnabled = false
+
+// setupHooks are the hooks setup writes for the agent. Cursor's, Gemini
+// CLI's and Codex's guard hooks are not stored on Agent.hooks: that slice
+// is built while aries initializes, and more values there, or a wider hook
+// value, would pass the bound cmd/aries TestInitAllocations holds. They
+// are appended when setup runs, and only while CursorGuardHooksEnabled,
+// GeminiGuardHooksEnabled or CodexGuardHooksEnabled is set. The
 // SessionStart hook stays first, which is what HookOutput reads.
 //
-// Codex's guard (codexGuard) is appended the same way, in a project's
-// .codex/hooks.json alone: Target.hooks leaves it out of the home
-// directory's, as Claude Code's guard is a project's.
+// Codex's guard is a project's, as Claude Code's is: Target.hooks leaves
+// it out of the home directory's even when the gate is on.
 func (a Agent) setupHooks() []hookStyle {
 	switch {
 	case a.Name == "cursor" && CursorGuardHooksEnabled:
 		return a.cursorHooks()
 	case a.Name == "gemini" && GeminiGuardHooksEnabled:
 		return a.geminiHooks()
-	case a.Name == "codex":
-		return append(slices.Clip(a.hooks), codexGuard)
+	case a.Name == "codex" && CodexGuardHooksEnabled:
+		return a.codexHooks()
 	}
 	return a.hooks
 }
@@ -430,6 +439,20 @@ func (a Agent) geminiHooks() []hookStyle {
 	out := make([]hookStyle, len(a.hooks), len(a.hooks)+1)
 	copy(out, a.hooks)
 	return append(out, geminiGuard)
+}
+
+// codexHooks is the Codex writer's list: SessionStart, then the guard on
+// PreToolUse for Bash and apply_patch. setup installs it only while
+// CodexGuardHooksEnabled is set, and only in a project: Target.hooks
+// leaves the guard out of the home directory's. Tests of the writer
+// render this list either way.
+func (a Agent) codexHooks() []hookStyle {
+	if a.Name != "codex" {
+		return a.hooks
+	}
+	out := make([]hookStyle, len(a.hooks), len(a.hooks)+1)
+	copy(out, a.hooks)
+	return append(out, codexGuard)
 }
 
 // Targets lists the files setup maintains for the agent, in the project

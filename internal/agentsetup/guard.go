@@ -15,13 +15,16 @@ import (
 // preToolUse for Write and Delete, in .cursor/hooks.json beside the
 // SessionStart hook, failing closed the same way. setup installs that
 // pair only while CursorGuardHooksEnabled is set, which waits on a
-// pinned client that accepts the flag. Codex gets `aries guard
-// --hook=codex` on PreToolUse in a project's .codex/hooks.json, deny
-// only (codexGuard). Gemini CLI's writer renders `aries guard
-// --hook=gemini` as a BeforeTool hook for run_shell_command, write_file
-// and replace, deny only, which Gemini cannot be made to fail closed on:
-// a guardrail (§9). setup installs Gemini's only while
-// GeminiGuardHooksEnabled is set. Setup writes no permissions.allow:
+// pinned client that accepts the flag. Codex's writer renders `aries
+// guard --hook=codex` on PreToolUse in a project's .codex/hooks.json,
+// deny only (codexGuard). setup installs it only while
+// CodexGuardHooksEnabled is set, which waits on the same pin: v0.10.0
+// exits 2 on the unknown flag, and Codex treats that as a denial. Gemini
+// CLI's writer renders `aries guard --hook=gemini` as a BeforeTool hook
+// for run_shell_command, write_file and replace, deny only, which Gemini
+// cannot be made to fail closed on: a guardrail (§9). setup installs
+// Gemini's only while GeminiGuardHooksEnabled is set. Setup writes no
+// permissions.allow:
 // the guard's allow is the one allow list. It adds the deny rules it is
 // given and keeps the person's; a rule the policy no longer holds stays
 // until removed by hand, since a rule of the person's reads the same.
@@ -155,10 +158,10 @@ const guardHarness = "claude-code"
 
 // GuardProbe is the argv setup runs to see that command can be this
 // agent's guard hook. ok is false when the agent has none. Claude Code's
-// is `guard --hook`. Codex's is `guard --hook=codex`. Cursor's is
-// `guard --hook=cursor` and Gemini CLI's `guard --hook=gemini`, each of
-// those two only while its guard hooks are installed
-// (CursorGuardHooksEnabled, GeminiGuardHooksEnabled).
+// is `guard --hook`. Codex's is `guard --hook=codex`, Cursor's
+// `guard --hook=cursor` and Gemini CLI's `guard --hook=gemini`, each
+// only while its guard hooks are installed (CodexGuardHooksEnabled,
+// CursorGuardHooksEnabled, GeminiGuardHooksEnabled).
 func (a Agent) GuardProbe() (args []string, ok bool) {
 	if a.Guard != "" {
 		return []string{"guard", "--hook"}, true
