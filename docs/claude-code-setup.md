@@ -53,8 +53,8 @@ private key. A Claude Code cloud environment uses the same wrapper as
 Grok, [`scripts/cloud-aries.sh`](../scripts/cloud-aries.sh): set
 `AWX_ARIES_KEY_B64` to the base64 of this key, and
 `AWX_ARIES_KEY_FINGERPRINT` to the fingerprint `key add` printed. The
-wrapper writes `~/.ssh/aries_cloud` and points `ARIES_KEY_FILE` at it.
-Hooks do not read the MCP entry, so the variable has to be in the
+wrapper checks the key and exports it as `ARIES_PRIVATE_KEY`, writing
+no key file. Hooks do not read the MCP entry, so the variable has to be in the
 environment the harness starts in
 ([Where each harness gets the variable](agents.md#where-each-harness-gets-the-variable)).
 

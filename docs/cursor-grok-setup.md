@@ -147,29 +147,28 @@ Cloud agents do not run `sessionStart`. The rule in
 [`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) tells the agent
 to call `prime`. [`.cursor/hooks.json`](../.cursor/hooks.json) registers
 `sessionStart` (`aries prime --hook=cursor`) and no other hook. The
-pinned client, v0.10.0, accepts that flag.
+pinned client, v0.11.0, accepts that flag.
 
 The guard adapter is built. `aries guard --hook=cursor` reads Cursor's
 payloads and answers with the same policy as Claude Code's guard, and
 the setup writer can put that command on `beforeShellExecution` and on
 `preToolUse` for Write and Delete
 ([Prime, and the guard](agents.md#prime-and-the-guard)). Setup does not
-install those hooks, and the committed file does not carry them. The
-image pins v0.10.0 (`version=` in
+install those hooks yet, and the committed file does not carry them.
+The image pinned v0.10.0 until it moved to v0.11.0 (`version=` in
 [`scripts/cloud-agent-install.sh`](../scripts/cloud-agent-install.sh)).
-That client reads `--hook` as a boolean, so `guard --hook=cursor` exits
-2 with `invalid boolean value "cursor" for -hook`. The hook command's
+v0.10.0 reads `--hook` as a boolean, so `guard --hook=cursor` exits 2
+with `invalid boolean value "cursor" for -hook`. The hook command's
 fallback then prints `permission: "deny"` in a repository that has
 `.aries.yaml` or `.aries/guard.yaml`, and every shell command and file
 write is refused.
 
-Turn the guard hooks on in the same change that bumps that pin to a
-release whose `aries guard --hook=cursor` accepts the flag. Set
-`CursorGuardHooksEnabled` in `internal/agentsetup` to true, and update
-`.cursor/hooks.json` to what `aries setup cursor` then writes.
-`TestCursorFilesMatchSetup` holds the committed file to that output and
-fails while the constant and the file disagree. Until that release is
-the pin, leave the constant false.
+v0.11.0 accepts the flag, so the guard hooks can be turned on (issue
+ar-n3c6rrf4): set `CursorGuardHooksEnabled` in `internal/agentsetup` to
+true, and update `.cursor/hooks.json` to what `aries setup cursor` then
+writes. `TestCursorFilesMatchSetup` holds the committed file to that
+output and fails while the constant and the file disagree. Until that
+change lands, the constant stays false.
 
 ## 5. Rebuild, then wait
 
@@ -197,10 +196,10 @@ Then call `prime` through MCP. Together this takes under a minute.
 
 | Check | Passes when |
 |---|---|
-| `aries version` | `aries v0.10.0`, or a newer release. Install pins the release the README's status line names |
+| `aries version` | `aries v0.11.0`, or a newer release. Install pins the release the README's status line names |
 | `command -v aries` | `/usr/local/bin/aries`, the wrapper |
-| `tail -2 ~/.cache/aries/cloud-key.log` | `cloud key installed SHA256:…` and `project dir …` |
-| `aries whoami` | `principal` is the agent, `key` names `~/.ssh/aries_cloud`, `session` is this run's `bc-` id |
+| `tail -2 ~/.cache/aries/cloud-key.log` | `cloud key accepted SHA256:…` and `project dir …` |
+| `aries whoami` | `principal` is the agent, `key` names `ARIES_PRIVATE_KEY`, `session` is this run's `bc-` id |
 | MCP `prime` | `you` is that same agent principal |
 
 A log line `AWX_ARIES_KEY_B64 is a PEM, not base64` means the secret is
@@ -210,8 +209,8 @@ generated `m-` id ([Known limitation](#known-limitation)).
 
 ## 7. Remove a personal key
 
-When `whoami` names the agent principal and the key file
-`~/.ssh/aries_cloud`, remove any personal key secret from the
+When `whoami` names the agent principal and the key
+`ARIES_PRIVATE_KEY`, remove any personal key secret from the
 environment, and any link from that secret onto a default identity
 such as `~/.ssh/id_ed25519`. `ARIES_MAIN_DEVELOPMENT_KEY` is one such
 secret. Nothing in this repository reads it

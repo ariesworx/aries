@@ -1357,19 +1357,18 @@ own. It signs in as an agent principal with a key of its own, the way a
 Claude Code cloud session does. Both harnesses read that key from
 `AWX_ARIES_KEY_B64`, the base64 of an unencrypted OpenSSH private key.
 One wrapper serves both,
-[`scripts/cloud-aries.sh`](../scripts/cloud-aries.sh). It writes the key
-to `~/.ssh/aries_cloud` (mode 0600) and sets `ARIES_KEY_FILE` to that
-path, so `aries` offers that key and no other. Claude's cloud setup
-script still carries its own copy of the key step: point it at this
-file, and leave the socat bridge that script starts where it is.
-
-`aries` reads `ARIES_PRIVATE_KEY` (decision 104). The wrapper still
-writes the file and does not export that variable: the image installs
-the released client, which does not read it, and a client that does
-refuses the two set together. Export the decoded PEM as
-`ARIES_PRIVATE_KEY`, and stop writing the file, in the same change
-that points the image at a release that reads the variable.
-`ARIES_KEY` stays unread, as elsewhere.
+[`scripts/cloud-aries.sh`](../scripts/cloud-aries.sh). It checks the
+key and exports its PEM as `ARIES_PRIVATE_KEY` (decision 104), which
+the client the image pins, v0.11.0, reads, so `aries` offers that key
+and no other. It writes no key file and does not set `ARIES_KEY_FILE`,
+which v0.11.0 refuses beside `ARIES_PRIVATE_KEY`: the key is on disk
+only while `ssh-keygen` checks it, in a 0700 temporary directory
+removed before the client runs, and a `~/.ssh/aries_cloud` an earlier
+wrapper wrote is removed. Claude's cloud setup script still carries its
+own copy of the key step: point it at this file, have it neither write
+`~/.ssh/aries_cloud` nor set `ARIES_KEY_FILE`, and leave the socat
+bridge that script starts where it is. `ARIES_KEY` stays unread, as
+elsewhere.
 
 This repository's worker key is the principal `edward-cloud-worker`,
 comment `aries-grok-worker`, fingerprint
@@ -1431,13 +1430,18 @@ placed in the image:
 When the helper is not installed yet, that line exits 0 and does
 nothing. The helper runs the wrapper's `--cloud-key` and prints one
 line from `~/.cache/aries/cloud-key.log`. A missing or refused key does
-not fail the boot. The wrapper also installs the key on the first
-command, so the boot helper is optional for sign-in.
+not fail the boot. The wrapper checks the key again on every command
+and keeps nothing between them, so the boot helper is optional for
+sign-in.
 
-Whenever `AWX_ARIES_KEY_B64` is set, the wrapper sets `ARIES_KEY_FILE`
-to `~/.ssh/aries_cloud`, including when the value is refused and the
-file is absent. `aries` then offers that path alone, so a default
-identity such as `~/.ssh/id_ed25519` is not used. `version` and
+The wrapper exports `ARIES_PRIVATE_KEY` on every command it owns the
+key for: the PEM when the key is accepted, and set but empty when
+`AWX_ARIES_KEY_B64` is unset or refused. A client under a harness
+refuses an empty `ARIES_PRIVATE_KEY` rather than offering a default
+identity such as `~/.ssh/id_ed25519` or ssh-agent's keys. When the
+environment already sets `ARIES_KEY_FILE` or `ARIES_PRIVATE_KEY` and
+not `AWX_ARIES_KEY_B64`, the wrapper passes it on untouched; with
+either beside `AWX_ARIES_KEY_B64`, it refuses and names both. `version` and
 `guard`, including `guard --hook`, still run: Claude Code's PreToolUse
 hook treats a non-zero `aries guard --hook` as a denial of the edit, so
 a refused key must not do that. A command that signs in or writes
@@ -1453,8 +1457,8 @@ secret to `~/.ssh/id_ed25519`, should come out of the dashboard
 environment once `whoami` through the cloud key names the worker
 principal. Nothing in this repository reads `ARIES_MAIN_DEVELOPMENT_KEY`.
 Nothing in it requires a key at `~/.ssh/id_ed25519`: that name is one
-of the default identities the client offers when `ARIES_KEY_FILE` is
-unset, and the docs use it as an example of that name.
+of the default identities the client offers when no key is configured,
+and the docs use it as an example of that name.
 
 `aries` dials the server's HTTPS address itself
 (`internal/wsconn`) and does not use `HTTPS_PROXY`. A Grok Build VM
@@ -1524,7 +1528,7 @@ file into the directory first.
 read-only. The rule, which applies to every request, tells the agent to
 call `prime`. The hook stays for the IDE and for self-hosted workers,
 where `sessionStart` does run. The client the cloud image pins,
-v0.10.0, accepts `prime --hook=cursor`.
+v0.11.0, accepts `prime --hook=cursor`.
 
 The guard adapter is the same policy as [Claude Code's](#the-guard-claude-code).
 `aries guard --hook=cursor` checks each shell command from
@@ -1542,14 +1546,14 @@ in the IDE, and by the first guard call of a session that did not run
 `sessionStart`. It is read from `origin` of the default branch, never
 from the worktree.
 
-Setup does not install those hooks, and the committed hook file does
-not carry them. v0.10.0 reads `--hook` as a boolean, so `guard
---hook=cursor` exits 2, and the fallback would deny every shell command
-and file write in a repository that has `.aries.yaml`. The hooks are
-turned on together with the image pin, as
-[Set up a Cursor or Grok cloud agent](cursor-grok-setup.md) says: the
-same change bumps `version=` in `scripts/cloud-agent-install.sh` to a
-release that accepts the flag and sets `CursorGuardHooksEnabled`.
+Setup does not install those hooks yet, and the committed hook file
+does not carry them. v0.10.0 read `--hook` as a boolean, so `guard
+--hook=cursor` exited 2, and the fallback would deny every shell
+command and file write in a repository that has `.aries.yaml`. The
+image now pins v0.11.0, which accepts the flag; setting
+`CursorGuardHooksEnabled` and putting the hooks back is a change of its
+own (ar-n3c6rrf4), as
+[Set up a Cursor or Grok cloud agent](cursor-grok-setup.md) says.
 
 ### Check
 
@@ -1566,11 +1570,11 @@ Without the secret, or when the key is refused, `aries version` still
 prints the release and `aries guard --hook` still exits 0, so editing
 is unaffected. `whoami` and `prime` refuse, and they do not sign in
 with a default identity. The last line of
-`~/.cache/aries/cloud-key.log` says which check failed. A stale
-`~/.ssh/aries_cloud` is removed when the variable is unset, and is not
-offered when the value is refused. `whoami` naming a person, with the
-key file `~/.ssh/id_ed25519`, means the wrapper is not the `aries` on
-`PATH` or the environment is still providing that default identity.
+`~/.cache/aries/cloud-key.log` says which check failed. A
+`~/.ssh/aries_cloud` an earlier wrapper wrote is removed on the first
+command. `whoami` naming a person, with the key file
+`~/.ssh/id_ed25519`, means the wrapper is not the `aries` on `PATH` or
+the environment is still providing that default identity.
 
 ## Give an agent its own identity
 

@@ -86,8 +86,9 @@ run, a tool call uses it. Until then the session is the run's own id.
 ## Guard
 
 Built, not installed yet. `aries setup gemini` writes SessionStart
-only, until the cloud image pins a release that accepts
-`aries guard --hook=gemini`.
+only. The cloud image now pins v0.11.0, which accepts
+`aries guard --hook=gemini`; the hook is turned on in a change of its
+own (issue ar-n3c6rrf4).
 
 `aries guard --hook=gemini` is the same policy file and the same fixes
 as [Claude Code's guard](agents.md#the-guard-claude-code), deny only.
@@ -136,9 +137,9 @@ never decides** and every call runs under Gemini's approval alone.
 v0.10.0 reads `--hook` as a boolean and exits 2 on `--hook=gemini`,
 which the fallback would turn into a denial of every shell command and
 file write in a repository that has `.aries.yaml`. The hook is turned
-on in the same change that bumps `version=` in
-`scripts/cloud-agent-install.sh` to a release that accepts the flag,
-by setting `GeminiGuardHooksEnabled` (`internal/agentsetup`). Once it
+on, now that `version=` in `scripts/cloud-agent-install.sh` pins a
+release that accepts the flag, by setting `GeminiGuardHooksEnabled`
+(`internal/agentsetup`; issue ar-n3c6rrf4). Once it
 is on, `aries setup gemini --write` refuses when the `aries` it would
 write cannot run `guard --hook=gemini`.
 

@@ -102,12 +102,13 @@ in `aries who`.
 
 Not installed yet. `aries guard --hook=codex` is built, and the setup
 writer renders the hook below, but `aries setup codex` writes
-SessionStart alone while `CodexGuardHooksEnabled` is false. The client
-the cloud image pins, v0.10.0, reads `--hook` as a boolean and exits 2
-on `--hook=codex`, and with `onFailure: "block"` Codex reads that exit
-as a denial of every `Bash` and `apply_patch` call. The hook is turned
-on in the change that bumps `version=` in
-`scripts/cloud-agent-install.sh` to a release that accepts the flag.
+SessionStart alone while `CodexGuardHooksEnabled` is false. v0.10.0,
+which the cloud image pinned before v0.11.0, reads `--hook` as a
+boolean and exits 2 on `--hook=codex`, and with `onFailure: "block"`
+Codex reads that exit as a denial of every `Bash` and `apply_patch`
+call. The image now pins v0.11.0 (`version=` in
+`scripts/cloud-agent-install.sh`), which accepts the flag; the hook is
+turned on in a change of its own (issue ar-n3c6rrf4).
 
 The hook is `aries guard --hook=codex` as a PreToolUsehook in the project's `.codex/hooks.json`, matched to `Bash` and
 `apply_patch`. `Bash` covers shell commands and unified exec
@@ -165,9 +166,10 @@ command is the plain one because Codex runs a hook with the user's
 Code's would not parse under fish or cmd. A Codex older than
 `onFailure` ignores the key and runs the call when the hook fails.
 
-The hook is turned on in the same change that bumps `version=` in
-`scripts/cloud-agent-install.sh` to a release that accepts the flag,
-by setting `CodexGuardHooksEnabled` (`internal/agentsetup`). Once it
+The hook is turned on, now that `version=` in
+`scripts/cloud-agent-install.sh` pins a release that accepts the flag,
+by setting `CodexGuardHooksEnabled` (`internal/agentsetup`; issue
+ar-n3c6rrf4). Once it
 is on, `aries setup codex --write` refuses when the `aries` it would
 write cannot run `guard --hook=codex`, and the new hook is trusted in
 `/hooks`.
