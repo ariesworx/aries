@@ -676,3 +676,81 @@ func TestHookCursorFails(t *testing.T) {
 		}
 	}
 }
+
+// The session-key denies are the shared policy's, so Cursor's payloads
+// get them from Hook with Harness cursor. Setup does not install those
+// hooks while CursorGuardHooksEnabled is false (TestSetupCursorOmitsGuardHooks).
+func TestHookCursorSessionKey(t *testing.T) {
+	t.Parallel()
+	h := newHookEnv(t)
+	h.snapshot(t, "conv-key", Desktop, h.policy, true)
+	shell := func(cmd string) map[string]any {
+		return map[string]any{
+			"hook_event_name": "beforeShellExecution", "conversation_id": "conv-key",
+			"cwd": h.top, "command": cmd,
+		}
+	}
+	for _, cmd := range []string{
+		"printenv ARIES_PRIVATE_KEY",
+		"printenv AWX_ARIES_KEY_B64",
+		"echo $ARIES_PRIVATE_KEY",
+		`echo "$AWX_ARIES_KEY_B64"`,
+		"echo ${ARIES_PRIVATE_KEY}",
+		"env",
+		"set",
+		"declare -p ARIES_PRIVATE_KEY",
+		"cat ~/.ssh/id_ed25519",
+		"cat /proc/self/environ",
+		"head -n 5 ~/.ssh/config",
+	} {
+		doc := h.runHarness(t, "cursor", shell(cmd))
+		got, _, agent := cursorAnswer(t, doc)
+		if got != "deny" || !strings.Contains(agent, "the session's key stays in the environment") {
+			t.Errorf("shell %q: %q (%s); want deny of the session key", cmd, got, agent)
+		}
+	}
+	shellTool := map[string]any{
+		"hook_event_name": "preToolUse", "conversation_id": "conv-key", "cwd": h.top,
+		"tool_name": "Shell", "tool_input": map[string]any{"command": "printenv ARIES_PRIVATE_KEY"},
+	}
+	if got, _, agent := cursorAnswer(t, h.runHarness(t, "cursor", shellTool)); got != "deny" || !strings.Contains(agent, "ARIES_PRIVATE_KEY") {
+		t.Errorf("Shell tool: %q (%s); want deny", got, agent)
+	}
+	for _, path := range []string{"/home/alice/.ssh/id_ed25519", "/proc/self/environ"} {
+		in := map[string]any{
+			"hook_event_name": "beforeReadFile", "conversation_id": "conv-key",
+			"cwd": h.top, "file_path": path,
+		}
+		got, _, agent := cursorAnswer(t, h.runHarness(t, "cursor", in))
+		if got != "deny" || !strings.Contains(agent, "the session's key stays in the environment") {
+			t.Errorf("read %s: %q (%s); want deny", path, got, agent)
+		}
+	}
+	ordinary := map[string]any{
+		"hook_event_name": "beforeReadFile", "conversation_id": "conv-key",
+		"cwd": h.top, "file_path": filepath.Join(h.top, "README.md"),
+	}
+	if got, _, _ := cursorAnswer(t, h.runHarness(t, "cursor", ordinary)); got != "" {
+		t.Errorf("read of a repository file: %q; want no decision", got)
+	}
+	for _, tc := range []struct {
+		cmd  string
+		want string
+	}{
+		{"ssh-keygen -lf /tmp/id_ed25519", ""},
+		{`ssh-keygen -lf "$pub"`, ""},
+		{"ssh-keygen -y -P '' -f \"$tmp\"", ""},
+		{`mkdir -p "$HOME/.ssh"`, "allow"},
+		{`stat -c %a "$ARIES_KEY_FILE"`, ""},
+		{"export FOO=bar", ""},
+		{"git push ssh://git@example.com/owner/repo.git HEAD:feature/x", "allow"},
+		{"env -i PATH=/usr/bin:/bin go test ./...", ""},
+		{"env FOO=1 go test ./...", ""},
+		{"go test ./...", "allow"},
+	} {
+		got, _, agent := cursorAnswer(t, h.runHarness(t, "cursor", shell(tc.cmd)))
+		if got != tc.want {
+			t.Errorf("%q: %q (%s); want %q", tc.cmd, got, agent, tc.want)
+		}
+	}
+}

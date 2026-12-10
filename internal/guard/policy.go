@@ -93,6 +93,10 @@ var builtinOptions = map[string][]string{
 
 // builtinDeny are the rules that apply with no policy file, and with
 // one, whatever it says (docs/design/guard.md §3, decision 4).
+// Printing the session key and reading ~/.ssh are built in too
+// (secrets.go). They are not word rules: a prefix cannot tell a dump
+// of one variable from a print of the key, so the coarse copy does
+// not name them.
 var builtinDeny = []Rule{
 	{Words: []string{"gh", "pr", "merge"}, Fix: "merges are the coordinator's: hand off with the PR's link"},
 	{Words: []string{"gh", "api"}, Fix: ghAPIFix},

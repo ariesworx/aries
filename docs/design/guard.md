@@ -149,7 +149,8 @@ It never calls the server, reads no `.aries.yaml`, opens no network
 connection and starts no git process. The one file it writes is the
 denial count (§7). With no policy file, it applies its built-in denies
 (decision 4): `gh pr merge`, `gh api`, force pushes and pushes to
-`main`, each with its fix, and decides nothing else. Outside a git
+`main`, the git identity, and printing the session key or reading
+`~/.ssh` (§14), each with its fix, and decides nothing else. Outside a git
 repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
@@ -332,7 +333,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key and reading `~/.ssh` denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -1390,7 +1391,9 @@ Cursor's hooks:
   `preToolUse` maps `Shell` to Bash and `Write`, `Delete`, `Edit`,
   `StrReplace` and `MultiEdit` to the file tools (`tool_input` as an
   object or a JSON string; `path`, `file_path` or `target_file`).
-  `beforeReadFile` is a read, which the policy does not deny. Any other
+  `beforeReadFile` is a read. The policy denies a read of `~/.ssh` or
+  `/proc/*/environ` (the session key, below) and leaves every other
+  read undecided. Any other
   event, an MCP tool included, is no decision. The setup writer renders
   the shell hook and a `preToolUse` hook matched to `Write|Delete`,
   beside `sessionStart`. `aries setup cursor` does not install that
@@ -1439,7 +1442,9 @@ Cursor's hooks:
   guards. `preToolUse`'s `ask` is not a prompt. A response Cursor's
   schema rejects is a denial of that call, which is the safe side.
 - **Tests.** `TestHookCursor` and `TestHookCursorFails` hold the
-  payloads and the fail-closed answers. `TestCursorGuardHookFailsClosed`
+  payloads and the fail-closed answers. `TestHookCursorSessionKey`
+  holds the session-key denies on this path while
+  `CursorGuardHooksEnabled` stays false. `TestCursorGuardHookFailsClosed`
   runs the hook command the writer renders.
   `TestSetupCursorOmitsGuardHooks` holds setup to
   `CursorGuardHooksEnabled` and the writer to the guard hooks.
@@ -1486,3 +1491,76 @@ Gemini's shape. The same policy decides. Where this departs from §9:
   command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
   setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and
   `TestGeminiGuardSnapshot` hold the command and the snapshot.
+
+**As built (the session key, 10 December 2026; ar-tvzb6ek4).**
+`ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold the key a cloud
+session signs in with. A command that printed either, or that read
+`~/.ssh`, would leak it. This adds to §3's built-in denies, which hold
+with or without a policy file, whatever the file says. Each denial is
+rule `builtin`, with one fix ("the session's key stays in the
+environment: …"). Claude Code's hook applies them now. The Cursor
+adapter decides through the same policy, so the same commands are
+refused there when its hooks run. The coarse copy does not name them:
+a prefix rule cannot tell `printenv PATH` from `printenv
+ARIES_PRIVATE_KEY`, `set -e` from `set`, or a commit message that
+mentions the name from a print of the value, and a hook's allow cannot
+loosen a deny rule.
+
+- **Expanding either name.** A word, an assignment or a redirection
+  that expands `ARIES_PRIVATE_KEY` or `AWX_ARIES_KEY_B64` is denied,
+  whatever the program: `echo $NAME`, `echo "$NAME"`, `echo ${NAME}`,
+  `echo -n`, `printf`, `git commit -m "$NAME"`, `FOO=$NAME …`,
+  `test -n "$NAME"`, a here-string `<<< "$NAME"`, and an unquoted
+  here-document. The value would be an argument or the document's
+  text. A single-quoted `$NAME`, and a commit message or a `grep`
+  pattern that only mentions the name, expands nothing and stays under
+  the ordinary rules.
+- **Dumping the environment.** `printenv` and `printenv -0` with no
+  name, and `printenv NAME` for either variable. `printenv PATH` and
+  `printenv --help` stay under the ordinary rules. A name not known
+  before the command runs (`printenv $NAME`) is denied: it cannot be
+  ruled out. `env` and `env -0` with no command print the environment;
+  `env -i` prints only the assignments on the command, and `env go
+  test` runs that command. `set` with no arguments prints every
+  variable. `set -e`, `set -euo pipefail`, `set -o pipefail`, `set -x`
+  and `set --` set options or positionals. `set $OPTS` is denied,
+  because the argument could expand to none. `declare`, `typeset`,
+  `export` and `readonly` with no arguments print variables, and so
+  does `-p` with no name, with either key variable, or with a name not
+  known (`declare -p "$NAME"`). `declare -p PATH`, `export PATH` and
+  `declare -f` (functions) stay under the ordinary rules. `local` with
+  no arguments does not print; `local -p` does.
+- **Reading `~/.ssh` and `/proc/*/environ`.** A program that prints or
+  copies a file it is given (`cat`, `head`, `tail`, `less`, `more`,
+  `od`, `xxd`, `hexdump`, `strings`, `base64`, the `*sum` tools, `wc`,
+  `file`, `stat`, `cp`, `mv`, `ln`, `ls`, `sed`'s input files, `awk`'s
+  input files, `grep`'s files, `find`'s starting points, `dd`'s `if=`,
+  and the same family) is denied when an argument is under `~/.ssh`
+  (`~/.ssh`, `~user/.ssh`, a path with a `/.ssh` segment, or `.ssh`
+  itself) or is a process environment (`/proc/self/environ`,
+  `/proc/N/environ`, `/proc/*/environ`, `/proc/$$/environ`). `grep`'s
+  pattern is not a file, so `grep -n .ssh docs/security-model.md`
+  stays allowed. After `cd ~/.ssh` or `pushd ~/.ssh`, `ls` and `find`
+  with no path read that directory, and a later relative path does too
+  (`cd ~/.ssh && cat id_ed25519`). `cd /tmp` leaves it. A redirection
+  `< ~/.ssh/…` is the same read on any command. Read, Edit and Write
+  of those paths are denied when the hook sends the call. Claude
+  Code's PreToolUse matcher is Bash, Edit, Write and NotebookEdit, so
+  a Read is decided when a matcher names it; the Cursor adapter's
+  beforeReadFile sends Read through this decision.
+- **Beyond its reach.** A print the shell does not expand
+  (`python -c 'import os; print(os.environ["ARIES_PRIVATE_KEY"])'`), a
+  path held in a variable whose text shows neither `.ssh` nor
+  `environ` (`cat "$f"`), `eval` and a function body (§5), and a
+  program outside the reader list (`python`, `perl`, `tar`, `rsync`).
+- **Tests.** `TestDecideDeniesSessionKey` holds each print for each
+  variable, the dumps, the paths, wrappers, compound commands and an
+  unquoted here-document, with the built-in rules and the starting
+  file, in both modes. `TestDecideDeniesSessionKeyFiles` holds Read,
+  Edit and Write. `TestDecideAllowsOrdinaryBesideSessionKey` holds a
+  commit message that mentions the name, `printenv PATH`, `set -euo
+  pipefail`, `grep -n .ssh`, `ssh-keygen -lf` of a key outside
+  `~/.ssh`, a `git push` over SSH, `env -i PATH=… cmd`, `env FOO=1
+  cmd`, `export FOO=bar`, and the commands the cloud wrapper runs.
+  `TestHookCursorSessionKey` holds the same denies on Cursor's
+  payloads.
