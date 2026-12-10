@@ -8,7 +8,9 @@ import (
 // The session's key is in the environment, so a command that expands
 // ARIES_PRIVATE_KEY or AWX_ARIES_KEY_B64, dumps the environment, or
 // reads ~/.ssh or /proc/*/environ is denied however the policy file
-// reads (docs/design/guard.md, As built for the session key).
+// reads (docs/design/guard.md, As built for the session key). An
+// expansion that only asks whether the variable is set or empty is
+// not a print (presenceOperand).
 const secretFix = "the session's key stays in the environment: do not expand or print ARIES_PRIVATE_KEY or AWX_ARIES_KEY_B64, dump the environment, or read ~/.ssh or /proc/*/environ" //nolint:gosec // the variables' names, not a credential
 
 // secretRule is the built-in rule of those denials.
@@ -492,29 +494,98 @@ func (ch *checker) secretParams(names []string) {
 }
 
 // secretArgs denies a command that expands a key variable, and a
-// redirection that reads ~/.ssh or the process environment.
+// redirection that reads ~/.ssh or the process environment. The one
+// expansion it allows is the operand of a presence test.
 func (ch *checker) secretArgs(cmd Command) {
+	allow := presenceOperand(cmd)
 	for _, a := range cmd.Assigns {
-		ch.secretWord(a.Value)
+		ch.secretWord(a.Value, false)
 	}
-	for _, w := range cmd.Words {
-		ch.secretWord(w)
+	for i, w := range cmd.Words {
+		ch.secretWord(w, i == allow)
 	}
 	for _, r := range cmd.Redirs {
-		ch.secretWord(r.Target)
+		ch.secretWord(r.Target, false)
 		if r.Op == "<" {
 			ch.secretFile(r.Target, false)
 		}
 	}
 }
 
-// secretWord denies a word that expands a key variable.
-func (ch *checker) secretWord(w Word) {
+// presenceOperand is the index in cmd.Words of the one word that may
+// expand a session-key variable. That word is the sole operand of -n
+// or -z in [, [[ or test: the test asks whether the value is empty and
+// does not print it. It is also the sole operand of such a test when
+// every expansion of the key is ${name:+word} or ${name+word}, which
+// substitutes another word or nothing and never the value. -v with the
+// bare name expands nothing, so it needs no index. A leading ! is the
+// test's own. The index is -1 when the command is not that test, and
+// an expansion anywhere else, a comparison included, stays denied.
+func presenceOperand(cmd Command) int {
+	ws := cmd.Words
+	if len(ws) == 0 || !ws[0].Known {
+		return -1
+	}
+	prog := path.Base(ws[0].Text)
+	if prog != "[" && prog != "test" && prog != "[[" {
+		return -1
+	}
+	end := len(ws)
+	if prog == "[" || prog == "[[" {
+		clos := "]"
+		if prog == "[[" {
+			clos = "]]"
+		}
+		if end < 2 || !ws[end-1].Known || ws[end-1].Text != clos {
+			return -1
+		}
+		end--
+	}
+	i := 1
+	for i < end && ws[i].Known && ws[i].Text == "!" {
+		i++
+	}
+	if i >= end {
+		return -1
+	}
+	if i+1 == end-1 && ws[i].Known && (ws[i].Text == "-n" || ws[i].Text == "-z") {
+		return i + 1
+	}
+	if i == end-1 && altSecret(ws[i]) {
+		return i
+	}
+	return -1
+}
+
+// altSecret reports whether w expands a session-key variable and every
+// such expansion substitutes another word or nothing, not the value.
+func altSecret(w Word) bool {
+	saw := false
+	for _, u := range w.uses {
+		if !secretVar(u.name) {
+			continue
+		}
+		if u.kind != "alt" {
+			return false
+		}
+		saw = true
+	}
+	return saw
+}
+
+// secretWord denies a word that expands a key variable. presence says
+// the word is the operand of a presence test, so an expansion that
+// substitutes the value, or another word in its place, is not a print.
+// A length, a substring, a pattern or an indirect expansion still is.
+func (ch *checker) secretWord(w Word, presence bool) {
 	if ch.secretPathWord(w) {
 		ch.sshWord = true
 	}
-	for _, n := range w.params {
-		if ch.secretParam(n) {
+	for _, u := range w.uses {
+		if presence && secretVar(u.name) && (u.kind == "value" || u.kind == "alt") {
+			continue
+		}
+		if ch.secretParam(u.name) {
 			return
 		}
 	}

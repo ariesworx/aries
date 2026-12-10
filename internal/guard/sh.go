@@ -11,6 +11,16 @@ const (
 	maxDepth  = 8
 )
 
+// paramUse is one parameter expansion in a word. kind is "value" when
+// the parameter's value is substituted ($name, ${name}, ${name:-word},
+// ${name-word}, ${name:=word}, ${name=word}), "alt" when another word
+// or nothing is substituted and the value is not (${name:+word},
+// ${name+word}), and "other" for a length, a substring, a pattern, a
+// transform or an indirect expansion.
+type paramUse struct {
+	name, kind string
+}
+
 // Word is one word of a command after quote removal. Known says its text
 // is what the shell passes: false when an unquoted or double-quoted
 // expansion ($VAR, $(…), `…`), a glob, a brace expansion or a tilde could
@@ -29,8 +39,11 @@ type Word struct {
 	param bool
 	// params are the parameters this word expands (`$NAME`, `${NAME…}`):
 	// the name only. A command substitution and the special parameters
-	// are not among them. The shell's value is not.
+	// are not among them. The shell's value is not. uses are those
+	// expansions with how each is used; every name in params has one,
+	// in the same order.
 	params []string
+	uses   []paramUse
 	// pattern is Text with a NUL where each expansion, or an escape of
 	// $'…' not decoded, was: what the word could become, for a match
 	// against a path (secrets.go's globHit). It is empty when there is
@@ -627,6 +640,7 @@ func isDup(s string) bool {
 func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	var b strings.Builder
 	var params []string
+	var uses []paramUse
 	known, plain, split, param, subst := true, true, false, false, false
 	// An unquoted [ or { seen before, which an unquoted ] or } after it
 	// makes a glob or a brace list. A quoted ] or } does not close one,
@@ -669,9 +683,10 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		case '"':
 			plain = false
 			p.pos++
-			k, s, pr, sub, ps := p.doubleQuoted(depth, &b)
+			k, s, pr, sub, ps, us := p.doubleQuoted(depth, &b)
 			known, split, param, subst = known && k, split || s, param || pr, subst || sub
 			params = append(params, ps...)
+			uses = append(uses, us...)
 		case '$':
 			plain = false
 			switch {
@@ -681,17 +696,19 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 				}
 			case p.peek("$\""):
 				p.pos += 2
-				k, s, pr, sub, ps := p.doubleQuoted(depth, &b)
+				k, s, pr, sub, ps, us := p.doubleQuoted(depth, &b)
 				known, split, param, subst = known && k, split || s, param || pr, subst || sub
 				params = append(params, ps...)
+				uses = append(uses, us...)
 			default:
 				at := p.pos
-				if name, exp := p.dollar(depth, &b); exp {
+				if name, kind, exp := p.dollar(depth, &b); exp {
 					b.WriteByte(0)
 					subst = subst || strings.HasPrefix(p.src[at:], "$(")
 					known, split = false, true
 					if name != "" {
 						params = append(params, name)
+						uses = append(uses, paramUse{name, kind})
 					}
 				}
 			}
@@ -732,21 +749,21 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		pattern, text = text, strings.ReplaceAll(text, "\x00", "")
 	}
 	return Word{Text: text, Known: known, Split: split && !known, param: param, params: params,
-		pattern: pattern, subst: subst}, plain, true
+		uses: uses, pattern: pattern, subst: subst}, plain, true
 }
 
 // doubleQuoted reads the inside of "…" after its opening quote into b,
 // and reports whether its text is known, and whether it could be split
 // all the same: "$@", an expansion ${…} naming @ ("${a[@]}"), and an
 // indirect one, ${!…}, whose name could be @ or an array's [@].
-func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param, subst bool, params []string) {
+func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param, subst bool, params []string, uses []paramUse) {
 	known = true
 	for p.pos < len(p.src) && !p.failed() {
 		c := p.src[p.pos]
 		switch c {
 		case '"':
 			p.pos++
-			return known, split, param, subst, params
+			return known, split, param, subst, params, uses
 		case '\\':
 			if p.pos+1 < len(p.src) && strings.IndexByte("$`\"\\\n", p.src[p.pos+1]) >= 0 {
 				if p.src[p.pos+1] != '\n' {
@@ -759,13 +776,14 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 			p.pos++
 		case '$':
 			start := p.pos
-			name, exp := p.dollar(depth, b)
+			name, kind, exp := p.dollar(depth, b)
 			if exp {
 				b.WriteByte(0)
 				subst = subst || strings.HasPrefix(p.src[start:], "$(")
 				known = false
 				if name != "" {
 					params = append(params, name)
+					uses = append(uses, paramUse{name, kind})
 				}
 				span := p.src[start:p.pos]
 				if span == "$@" || strings.HasPrefix(span, "${!") ||
@@ -787,59 +805,92 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 		}
 	}
 	p.fail("a double quote is not closed")
-	return false, false, false, false, nil
+	return false, false, false, false, nil, nil
 }
 
 // dollar reads what follows a `$`. name is the parameter it expands
 // when it is one (`$NAME`, `${NAME…}`); a command substitution and the
-// special parameters have none. A lone `$` is the character itself,
-// written to b, and is not an expansion.
-func (p *parser) dollar(depth int, b *strings.Builder) (name string, exp bool) {
+// special parameters have none. kind is how a parameter is used
+// (paramUse). A lone `$` is the character itself, written to b, and is
+// not an expansion.
+func (p *parser) dollar(depth int, b *strings.Builder) (name, kind string, exp bool) {
 	p.pos++ // the $
 	if p.pos >= len(p.src) {
 		b.WriteByte('$')
-		return "", false
+		return "", "", false
 	}
 	c := p.src[p.pos]
 	switch {
 	case c == '(':
 		if p.peek("((") {
 			p.fail("arithmetic")
-			return "", true
+			return "", "", true
 		}
 		p.pos++
 		p.list(depth+1, true)
 		p.closeParen()
-		return "", true
+		return "", "", true
 	case c == '{':
 		end := strings.IndexByte(p.src[p.pos:], '}')
 		if end < 0 {
 			p.fail("a ${ is not closed")
-			return "", true
+			return "", "", true
 		}
 		inner := p.src[p.pos+1 : p.pos+end]
 		if strings.ContainsAny(inner, "$`'\"\\{") {
 			p.fail("a parameter expansion holds an expansion or quotes")
-			return "", true
+			return "", "", true
 		}
 		if strings.HasPrefix(inner, "!") {
 			p.indirect = true
 		}
 		p.pos += end + 1
-		return paramName(inner), true
+		name, kind = paramClass(inner)
+		return name, kind, true
 	case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
 		start := p.pos
 		for p.pos < len(p.src) && (p.src[p.pos] == '_' || p.src[p.pos] >= 'a' && p.src[p.pos] <= 'z' ||
 			p.src[p.pos] >= 'A' && p.src[p.pos] <= 'Z' || p.src[p.pos] >= '0' && p.src[p.pos] <= '9') {
 			p.pos++
 		}
-		return p.src[start:p.pos], true
+		return p.src[start:p.pos], "value", true
 	case c >= '0' && c <= '9' || strings.IndexByte("@*#?$!-", c) >= 0:
 		p.pos++
-		return "", true
+		return "", "", true
 	}
 	b.WriteByte('$')
-	return "", false
+	return "", "", false
+}
+
+// paramClass is the parameter ${inner} names and how the expansion uses
+// it. The name is paramName's; kind is paramUse's.
+func paramClass(inner string) (name, kind string) {
+	name = paramName(inner)
+	if name == "" || name == indirectParam {
+		return name, "other"
+	}
+	if strings.HasPrefix(inner, "#") {
+		return name, "other" // ${#name}: the length
+	}
+	rest := inner[len(identAt(inner)):]
+	if strings.HasPrefix(rest, "[") { // ${name[i]} and an operator after ]
+		i := strings.IndexByte(rest, ']')
+		if i < 0 {
+			return name, "other"
+		}
+		rest = rest[i+1:]
+	}
+	switch {
+	case rest == "":
+		return name, "value"
+	case strings.HasPrefix(rest, ":+"), strings.HasPrefix(rest, "+"):
+		return name, "alt"
+	case strings.HasPrefix(rest, ":-"), strings.HasPrefix(rest, "-"),
+		strings.HasPrefix(rest, ":="), strings.HasPrefix(rest, "="):
+		return name, "value"
+	default:
+		return name, "other"
+	}
 }
 
 // paramName is the parameter ${inner} names, without its operator.

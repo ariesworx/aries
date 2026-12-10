@@ -1529,9 +1529,10 @@ loosen a deny rule.
   that expands `ARIES_PRIVATE_KEY` or `AWX_ARIES_KEY_B64` is denied,
   whatever the program: `echo $NAME`, `echo "$NAME"`, `echo ${NAME}`,
   `echo -n`, `printf`, `git commit -m "$NAME"`, `FOO=$NAME …`,
-  `test -n "$NAME"`, a here-string `<<< "$NAME"`, and an unquoted
+  a here-string `<<< "$NAME"`, and an unquoted
   here-document. The value would be an argument or the document's
-  text. A single-quoted `$NAME`, and a commit message or a `grep`
+  text. A presence test (`test -n "$NAME"`) is allowed, as the later
+  note says. A single-quoted `$NAME`, and a commit message or a `grep`
   pattern that only mentions the name, expands nothing and stays under
   the ordinary rules.
 - **Dumping the environment.** `printenv` and `printenv -0` with no
@@ -1691,6 +1692,39 @@ reason; `TestDecideXargsReaderUndecided` and
 with a reader are not allowed; `TestDecideProcRecursiveReason` the
 reason of a recursive read of `/proc`; and `TestDecideManyBracesFast`
 that a word of many braces is refused without being expanded.
+
+**As built (a test of the session key, 10 December 2026;
+ar-62yqpxvd).** The two questions the note above left open are
+decided. A command that only asks whether `ARIES_PRIVATE_KEY` or
+`AWX_ARIES_KEY_B64` is set or empty is not a print of the value, so
+it is allowed, with the built-in rules and with a policy file. The
+expansion is allowed only as the sole operand of `-n` or `-z` in `[`,
+`[[` or `test` (`[ -n "$NAME" ]`, `[ -z "$NAME" ]`, `test -n`,
+`test -z`, `[[ -n $NAME ]]`, and `${NAME:-}` in that place), or when
+it is `${NAME:+word}`, which substitutes `word` or nothing and never
+the value, used as that test's one operand (`[ "${NAME:+set}" ]`).
+`[ -v NAME ]`, `[[ -v NAME ]]` and `test -v NAME` name the variable
+and expand nothing. A leading `!` is the test's own. The same command
+inside `if`, or joined to another with `&&` or `||`, stays allowed.
+Still denied: `echo $NAME`, `printf %s "$NAME"`, an assignment of the
+value (`x=$NAME`), a comparison (`[ "$NAME" = foo ]`, which leaks by
+which branch runs), a substring (`${NAME:0:4}`), a length
+(`${#NAME}`), the expansion passed to any other command, and the same
+forms where the expansion is not the sole operand (`[ -n "$NAME" ] &&
+echo "$NAME"`, `[ "$NAME" ]`, `[ -n "$NAME" -a -n x ]`).
+`TestDecideAllowsSessionKeyPresence` holds the allowed forms, in `if`
+and with `&&` and `||`, for both variables, in both modes;
+`TestDecideDeniesSessionKeyProbe` the ones that stay denied.
+
+The coarse copy now starts with `Read(//**/.ssh/**)` and
+`Read(//proc/**/environ)` (`secretCoarse`). Claude Code matches a
+Read rule against Read, Grep and Glob, and `//` is an absolute path,
+so those tools are kept out of `~/.ssh` and a process's environ. The
+hook is still not sent Read, Grep or Glob. The expansions have no
+Bash rule: a prefix still cannot tell `printenv PATH` from `printenv`
+of the key. `aries setup claude-code --write` writes the two rules at
+the front of `permissions.deny`. The repository's
+`.claude/settings.json` is the maintainer's to update.
 
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The

@@ -308,7 +308,13 @@ which keys `aries` offers decides who you are.
   and `readonly`), or that gives `~/.ssh` or `/proc/*/environ`, or a
   glob or brace list that could match them, to a program on its list
   of readers, or starts a recursive read (`grep -r`, `rg`, `tar`) at a
-  home directory, above one, or in `/proc`. xargs running a reader, and
+  home directory, above one, or in `/proc`. A test that only asks
+  whether the variable is set or empty is allowed: `[ -n "$NAME" ]`,
+  `[ -z "$NAME" ]`, the same with `test` and `[[ ]]`, `${NAME:-}` in
+  that place, `${NAME:+word}` as that test's operand (the word, never
+  the value), and `[ -v NAME ]` with the bare name. A comparison, a
+  substring, a length, an assignment and any other argument stay
+  denied. xargs running a reader, and
   a reader given a command substitution, get no decision, since what
   they read comes from another program. The denial is built in: it holds with or
   without a policy file, and a policy file cannot allow it. A command
@@ -319,10 +325,12 @@ which keys `aries` offers decides who you are.
   agent keeps it out of the agent's environment. When the hook sends
   the call, Edit and Write of those paths get the same denial, and so
   does Read from the Cursor adapter. Claude Code does not send its
-  Read, Grep and Glob tools to the hook, so in Claude Code those tools
-  are not kept out of `~/.ssh` by the guard. The rules live in the
-  guard's policy, so Claude Code's hook and the Cursor adapter decide
-  them the same way ([The guard](design/guard.md)).
+  Read, Grep and Glob tools to the hook. The coarse copy denies
+  `Read(//**/.ssh/**)` and `Read(//proc/**/environ)`, which Claude
+  Code also applies to Grep and Glob, so those tools stay out of
+  `~/.ssh` and a process's environ. The rules live in the guard's
+  policy, so Claude Code's hook and the Cursor adapter decide them
+  the same way ([The guard](design/guard.md)).
 - **`aries whoami` says who you are**: the principal the server took the
   connection for, the project and server, and the fingerprint of the key
   that signed and where it came from, with any default file that was

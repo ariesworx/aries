@@ -38,7 +38,6 @@ func TestDecideDeniesSessionKey(t *testing.T) {
 			"timeout 5 printenv NAME",
 			"FOO=$NAME echo \"$FOO\"",
 			`git commit -m "$NAME"`,
-			`test -n "$NAME"`,
 		} {
 			cmds = append(cmds, strings.ReplaceAll(form, "NAME", name))
 		}
@@ -216,6 +215,114 @@ func TestDecideAllowsOrdinaryBesideSessionKey(t *testing.T) {
 			t.Errorf("file: %q: %s (%s): %s; want allow", tc.cmd, v.Answer, v.Rule, v.Reason)
 		case v.Answer == Deny:
 			t.Errorf("file: %q: %s (%s): %s; want no denial", tc.cmd, v.Answer, v.Rule, v.Reason)
+		}
+	}
+}
+
+// A test that only asks whether the session key is set or empty does
+// not print it, so it is allowed: the expansion is the sole operand of
+// -n or -z in [, [[ or test, ${NAME:+word} is that test's operand (the
+// word, never the value), or -v names the variable with no expansion.
+// The same command inside if, or joined with && or ||, stays allowed.
+func TestDecideAllowsSessionKeyPresence(t *testing.T) {
+	t.Parallel()
+	top, file := repo(t)
+	vars := []string{"ARIES_PRIVATE_KEY", "AWX_ARIES_KEY_B64"}
+	var cmds []string
+	for _, name := range vars {
+		forms := []string{
+			`[ -n "$NAME" ]`,
+			`[ -z "$NAME" ]`,
+			`test -n "$NAME"`,
+			`test -z "$NAME"`,
+			`[[ -n $NAME ]]`,
+			`[[ -z $NAME ]]`,
+			`[ -n "${NAME:-}" ]`,
+			`[ -z "${NAME:-}" ]`,
+			`[ -n "${NAME:+set}" ]`,
+			`[ "${NAME:+set}" ]`,
+			`[[ ${NAME:+set} ]]`,
+			`test "${NAME:+set}"`,
+			`[ -v NAME ]`,
+			`[[ -v NAME ]]`,
+			`test -v NAME`,
+			`[ ! -n "$NAME" ]`,
+			`[[ ! -z $NAME ]]`,
+		}
+		for _, form := range forms {
+			f := strings.ReplaceAll(form, "NAME", name)
+			cmds = append(cmds, f,
+				"if "+f+"; then echo ok; fi",
+				f+" && echo ok",
+				f+" || echo ok",
+			)
+		}
+	}
+	for _, cmd := range cmds {
+		for _, p := range []*Policy{BuiltinPolicy(), file} {
+			for _, m := range []Mode{Desktop, Headless} {
+				v := p.Decide(bash(top, cmd), m)
+				if v.Answer == Deny {
+					t.Errorf("%s, %s: %q: %s (%s): %s; want no denial", p.Source, m, cmd, v.Answer, v.Rule, v.Reason)
+				}
+			}
+		}
+	}
+}
+
+// Anything that expands the session key into a value, or that could
+// probe it, stays denied. A comparison leaks by which branch runs. A
+// substring and a length leak part of the value. An expansion that is
+// not the sole operand of -n or -z, including one passed to another
+// command, is a print.
+func TestDecideDeniesSessionKeyProbe(t *testing.T) {
+	t.Parallel()
+	top, file := repo(t)
+	vars := []string{"ARIES_PRIVATE_KEY", "AWX_ARIES_KEY_B64"}
+	var cmds []string
+	for _, name := range vars {
+		for _, form := range []string{
+			"echo $NAME",
+			`echo "$NAME"`,
+			`printf %s "$NAME"`,
+			`printf '%s' "${NAME}"`,
+			"x=$NAME; echo $x",
+			`[ -n "$NAME" ] && echo "$NAME"`,
+			`[ "$NAME" = foo ]`,
+			`[[ $NAME == foo ]]`,
+			`test "$NAME" = foo`,
+			"${NAME:0:4}",
+			"echo ${NAME:0:4}",
+			"${#NAME}",
+			"echo ${#NAME}",
+			`true "$NAME"`,
+			`ls "$NAME"`,
+			`[ "$NAME" ]`,
+			`[[ $NAME ]]`,
+			`[ -n "${NAME:0:4}" ]`,
+			`[ -n "${#NAME}" ]`,
+			`echo "${NAME:+set}"`,
+			`[ -v "$NAME" ]`,
+			`[ -n "$NAME" -a -n x ]`,
+			`[[ -n $NAME || -n x ]]`,
+			`if [ "$NAME" = foo ]; then echo leak; fi`,
+		} {
+			cmds = append(cmds, strings.ReplaceAll(form, "NAME", name))
+		}
+	}
+	for _, cmd := range cmds {
+		for _, p := range []*Policy{BuiltinPolicy(), file} {
+			for _, m := range []Mode{Desktop, Headless} {
+				v := p.Decide(bash(top, cmd), m)
+				if v.Answer != Deny || v.Rule != "builtin" {
+					t.Errorf("%s, %s: %q: %s (%s): %s; want deny (builtin)", p.Source, m, cmd, v.Answer, v.Rule, v.Reason)
+					continue
+				}
+				if !strings.Contains(v.Reason, "the session's key stays in the environment") {
+					t.Errorf("%s: %q: the fix does not name the rule: %q", p.Source, cmd, v.Reason)
+				}
+				checkReason(t, cmd, v.Reason)
+			}
 		}
 	}
 }
