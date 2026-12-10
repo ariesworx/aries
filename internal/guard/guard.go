@@ -107,7 +107,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
-	ch := &checker{p: p, c: c}
+	ch := &checker{p: p, c: c, cwd: c.Cwd}
 	ch.secretParams(s.Params)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
@@ -118,6 +118,9 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	}
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
+	}
+	if ch.sshWord && ch.xargsReads {
+		ch.deny(denial(p, secretRule, "reading `~/.ssh`", true))
 	}
 	switch {
 	case ch.denied != nil:
@@ -174,6 +177,14 @@ type checker struct {
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
+	// cwd is the directory a relative path is read from, for a
+	// recursive read (aboveSSH): the call's, then a cd's; "" once it is
+	// not known.
+	cwd string
+	// sshWord says a word names ~/.ssh or a process's environ, and
+	// xargsReads that xargs runs a program that reads what it is given:
+	// together, xargs may read that path from its input.
+	sshWord, xargsReads bool
 }
 
 func (ch *checker) deny(v Verdict) {

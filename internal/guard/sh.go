@@ -821,10 +821,13 @@ func (p *parser) dollar(depth int, b *strings.Builder) (name string, exp bool) {
 
 // paramName is the parameter ${inner} names, without its operator.
 // An indirect expansion (${!name}) names whatever that variable holds,
-// which is not known here.
+// which is not known here: its name is indirectParam.
 func paramName(inner string) string {
-	if inner == "" || inner[0] == '!' {
+	if inner == "" || inner == "!" {
 		return ""
+	}
+	if inner[0] == '!' {
+		return indirectParam
 	}
 	if inner[0] == '#' && inner != "#" {
 		inner = inner[1:]

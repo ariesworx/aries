@@ -1,6 +1,9 @@
 package guard
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // The session's key is in the environment, so a command that expands
 // ARIES_PRIVATE_KEY or AWX_ARIES_KEY_B64, dumps the environment, or
@@ -17,6 +20,24 @@ func secretVar(name string) bool {
 	return name == "ARIES_PRIVATE_KEY" || name == "AWX_ARIES_KEY_B64"
 }
 
+// indirectParam is the name a word's params give an indirect expansion,
+// ${!name}: the variable it expands is not known before it runs.
+const indirectParam = "!"
+
+// secretParam denies the expansion of a key variable, and an indirect
+// one, which could be.
+func (ch *checker) secretParam(n string) bool {
+	switch {
+	case secretVar(n):
+		ch.deny(denial(ch.p, secretRule, "printing `"+n+"`", false))
+	case n == indirectParam:
+		ch.deny(denial(ch.p, secretRule, "printing a variable another names", true))
+	default:
+		return false
+	}
+	return true
+}
+
 // secretPath reports whether text names a file under ~/.ssh or a
 // process's environ file. text is the source with quotes removed; a
 // tilde and an expansion stay as written.
@@ -29,7 +50,10 @@ func procEnviron(text string) bool {
 	return strings.HasSuffix(text, "/environ") && strings.Contains(text, "/proc/")
 }
 
+// sshPath compares without case: a file system that ignores it opens
+// ~/.SSH as ~/.ssh.
 func sshPath(text string) bool {
+	text = strings.ToLower(text)
 	if text == ".ssh" || strings.HasPrefix(text, ".ssh/") {
 		return true
 	}
@@ -45,6 +69,111 @@ func sshPath(text string) bool {
 		return rest == ".ssh" || strings.HasPrefix(rest, ".ssh/")
 	}
 	return false
+}
+
+// secretPathWord is secretPath for a word, which, when it is not known
+// before it runs, may be a glob or a brace list that names ~/.ssh.
+func (ch *checker) secretPathWord(w Word) bool {
+	return secretPath(w.Text) || !w.Known && sshGlob(w.Text, ch.dotglob())
+}
+
+// dotglob reports whether the command may make a glob match a name that
+// starts with a dot (bash's dotglob or GLOBIGNORE, zsh's GLOB_DOTS).
+func (ch *checker) dotglob() bool {
+	c := strings.ReplaceAll(strings.ToLower(ch.c.Command), "_", "")
+	return strings.Contains(c, "dotglob") || strings.Contains(c, "globdots") || strings.Contains(c, "globignore")
+}
+
+// maxBraceWords bounds the words a brace list expands to here; past it,
+// a word is taken to name ~/.ssh.
+const maxBraceWords = 64
+
+// sshGlob reports whether text, read as a glob with brace lists, could
+// match a path with a component .ssh, compared without case. A glob's
+// *, ? or [ matches a leading dot only when the pattern starts with a
+// dot or a bracket, or dotglob is set.
+func sshGlob(text string, dotglob bool) bool {
+	words, ok := braces(strings.ReplaceAll(text, "\\", "/"))
+	if !ok {
+		return true
+	}
+	for _, w := range words {
+		for _, comp := range strings.Split(w, "/") {
+			comp = strings.ToLower(comp)
+			if comp == ".ssh" {
+				return true
+			}
+			if comp == "" || !strings.ContainsAny(comp, "*?[") {
+				continue
+			}
+			if !dotglob && comp[0] != '.' && comp[0] != '[' {
+				continue
+			}
+			if m, err := path.Match(comp, ".ssh"); m || err != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// braces expands text's brace lists ({a,b}), and reports false when
+// they make more than maxBraceWords words. A brace with no comma at its
+// level is literal.
+func braces(text string) ([]string, bool) {
+	out := []string{text}
+	for i := 0; i < len(out); {
+		open, end, alts := braceList(out[i])
+		if open < 0 {
+			i++
+			continue
+		}
+		w := out[i]
+		exp := make([]string, 0, len(alts))
+		for _, a := range alts {
+			exp = append(exp, w[:open]+a+w[end+1:])
+		}
+		out = append(out[:i], append(exp, out[i+1:]...)...)
+		if len(out) > maxBraceWords {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// braceList finds the first { in w whose matching } closes a list with a
+// comma at its level, and returns both positions and the list's items;
+// open is -1 when there is none.
+func braceList(w string) (open, end int, alts []string) {
+	for open = 0; open < len(w); open++ {
+		if w[open] != '{' {
+			continue
+		}
+		depth, last := 0, open+1
+		alts = alts[:0]
+		for j := open + 1; j < len(w); j++ {
+			switch w[j] {
+			case '{':
+				depth++
+			case '}':
+				if depth > 0 {
+					depth--
+					continue
+				}
+				if len(alts) == 0 {
+					j = len(w) // no comma: literal
+					continue
+				}
+				return open, j, append(alts, w[last:j])
+			case ',':
+				if depth == 0 {
+					alts = append(alts, w[last:j])
+					last = j + 1
+				}
+			}
+		}
+	}
+	return -1, -1, nil
 }
 
 func secretPathSubject(text string) string {
@@ -68,8 +197,7 @@ func relativePath(text string) bool {
 // secretParams denies a here-document that expands a key variable.
 func (ch *checker) secretParams(names []string) {
 	for _, n := range names {
-		if secretVar(n) {
-			ch.deny(denial(ch.p, secretRule, "printing `"+n+"`", false))
+		if ch.secretParam(n) {
 			return
 		}
 	}
@@ -94,9 +222,11 @@ func (ch *checker) secretArgs(cmd Command) {
 
 // secretWord denies a word that expands a key variable.
 func (ch *checker) secretWord(w Word) {
+	if ch.secretPathWord(w) {
+		ch.sshWord = true
+	}
 	for _, n := range w.params {
-		if secretVar(n) {
-			ch.deny(denial(ch.p, secretRule, "printing `"+n+"`", false))
+		if ch.secretParam(n) {
 			return
 		}
 	}
@@ -124,12 +254,136 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	if files == nil && !cwd {
 		return
 	}
-	if cwd && len(files) == 0 {
+	recursive := recursiveRead(name, args)
+	if (cwd || recursive) && len(files) == 0 {
 		ch.secretFile(Word{Known: true}, true)
+		if recursive && ch.aboveSSH(Word{Text: ".", Known: true}) {
+			ch.deny(denial(ch.p, secretRule, "reading `~/.ssh`", false))
+		}
 	}
 	for _, f := range files {
 		ch.secretFile(f, false)
+		if recursive && ch.aboveSSH(f) {
+			ch.deny(denial(ch.p, secretRule, "reading `~/.ssh`", !f.Known))
+		}
 	}
+}
+
+// recursiveRead reports whether a reader descends into the directories
+// it is given: rg always, and grep, diff and cp with their options for
+// it.
+func recursiveRead(name string, args []Word) bool {
+	var long []string
+	var short, stop string
+	switch name {
+	case "rg":
+		return true
+	case "grep", "egrep", "fgrep":
+		long, short, stop = []string{"--recursive", "--dereference-recursive", "--directories=recurse"}, "rR", "eABCmf"
+	case "diff":
+		long, short, stop = []string{"--recursive"}, "r", "UCIxXSFLD"
+	case "cp":
+		long, short, stop = []string{"--recursive", "--archive"}, "rRa", "tS"
+	default:
+		return false
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !a.Known {
+			continue
+		}
+		t := a.Text
+		if t == "--" {
+			return false
+		}
+		if t == "--regexp" || t == "--file" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(t, "--") {
+			for _, l := range long {
+				if t == l {
+					return true
+				}
+			}
+			if t == "--directories" && i+1 < len(args) && args[i+1].Text == "recurse" && name != "diff" && name != "cp" {
+				return true
+			}
+			continue
+		}
+		if len(t) < 2 || t[0] != '-' {
+			continue
+		}
+		for j := 1; j < len(t); j++ {
+			c := t[j]
+			if strings.IndexByte(short, c) >= 0 {
+				return true
+			}
+			if c == 'd' && (name == "grep" || name == "egrep" || name == "fgrep") {
+				v := t[j+1:]
+				if v == "" && i+1 < len(args) {
+					v = args[i+1].Text
+				}
+				return v == "recurse"
+			}
+			if strings.IndexByte(stop, c) >= 0 {
+				if j == len(t)-1 {
+					i++ // its value is the next word
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
+// aboveSSH reports whether a recursive read that starts at w could reach
+// ~/.ssh or a process's environ: the home directory or one above it, a
+// directory in /home or /Users, the root, or /proc. A word whose text is
+// only an expansion ($HOME) could be any of them.
+func (ch *checker) aboveSSH(w Word) bool {
+	t := strings.ReplaceAll(w.Text, "\\", "/")
+	if !w.Known && len(w.params) > 0 {
+		// The parameters' values are not known: $HOME is the home
+		// directory, and another could be anything, which is left to
+		// the ordinary rules rather than refuse every "$dir".
+		home := false
+		for _, n := range w.params {
+			home = home || n == "HOME" || n == indirectParam
+		}
+		if !home {
+			return false
+		}
+		t = "~" + t
+	} else if !w.Known && t == "" {
+		return true // a command substitution
+	}
+	if !strings.HasPrefix(t, "/") && !strings.HasPrefix(t, "~") {
+		if ch.cwd == "" {
+			return false
+		}
+		t = ch.cwd + "/" + t
+	}
+	if strings.HasPrefix(t, "~") {
+		i := strings.IndexByte(t, '/')
+		if i < 0 {
+			return true
+		}
+		rest := path.Clean(t[i+1:])
+		return rest == "." || rest == ".." || strings.HasPrefix(rest, "../")
+	}
+	t = strings.ToLower(path.Clean(t))
+	if t == "/proc" || strings.HasPrefix(t, "/proc/") {
+		return true
+	}
+	comps := strings.Split(strings.Trim(t, "/"), "/")
+	switch {
+	case t == "/" || len(comps) == 1:
+		return true
+	case len(comps) == 2:
+		return comps[0] == "home" || comps[0] == "users"
+	}
+	return false
 }
 
 // secretCd notes a cd or pushd into ~/.ssh, and leaves it when the next
@@ -151,14 +405,30 @@ func (ch *checker) secretCd(args []Word) {
 		break
 	}
 	if dir == nil || dir.Text == "-" {
+		ch.cwd = ""
 		return
 	}
-	if secretPath(dir.Text) {
+	ch.chdir(*dir)
+	if ch.secretPathWord(*dir) {
 		ch.inSSH = true
 		return
 	}
 	if dir.Known {
 		ch.inSSH = false
+	}
+}
+
+// chdir follows a cd for aboveSSH: the directory is known when it is
+// written out, or starts with ~ or /; otherwise it is not.
+func (ch *checker) chdir(dir Word) {
+	t := dir.Text
+	switch {
+	case strings.HasPrefix(t, "/") || strings.HasPrefix(t, "~"):
+		ch.cwd = t
+	case dir.Known && ch.cwd != "" && t != "":
+		ch.cwd = ch.cwd + "/" + t
+	default:
+		ch.cwd = ""
 	}
 }
 
@@ -301,11 +571,31 @@ func (ch *checker) readerFiles(name string, args []Word) (files []Word, cwd bool
 		return ch.patternFiles(args, "e", "f"), false
 	case "awk":
 		return ch.patternFiles(args, "evF", "f"), false
+	case "rg":
+		return ch.patternFiles(args, "egtTmABCjMrE", "f"), true
+	case "git":
+		// git diff --no-index compares two files outside a repository.
+		for _, a := range args {
+			if a.Known && a.Text == "--no-index" {
+				return ch.fileWords(args), false
+			}
+		}
+		return nil, false
 	}
 	if !readsFiles(name) {
 		return nil, false
 	}
 	return ch.fileWords(args), name == "ls" || name == "dir" || name == "vdir"
+}
+
+// reader reports whether name is a program readerFiles knows, or a
+// shell: what xargs feeds it may be a file to read.
+func reader(name string) bool {
+	switch name {
+	case "dd", "find", "grep", "egrep", "fgrep", "sed", "awk", "rg", "git":
+		return true
+	}
+	return readsFiles(name) || shells[name]
 }
 
 // readsFiles reports whether name prints or copies a file it is given.
@@ -316,7 +606,10 @@ func readsFiles(name string) bool {
 		"md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "wc",
 		"file", "stat", "rev", "fold", "fmt", "pr", "expand", "unexpand",
 		"column", "sort", "uniq", "cut", "paste",
-		"cp", "mv", "ln", "ls", "dir", "vdir":
+		"cp", "mv", "ln", "ls", "dir", "vdir",
+		"diff", "cmp", "tar", "rsync", "scp", "zip", "7z",
+		"gzip", "gunzip", "zcat", "bzip2", "bzcat", "xz", "xzcat", "zstd", "zstdcat",
+		"openssl", "vi", "vim", "view", "nano", "emacs", "ed":
 		return true
 	}
 	return false
@@ -328,7 +621,7 @@ func (ch *checker) fileWords(args []Word) []Word {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.Known {
-			if secretPath(a.Text) || !strings.HasPrefix(a.Text, "-") {
+			if ch.secretPathWord(a) || !strings.HasPrefix(a.Text, "-") {
 				out = append(out, a)
 			}
 			continue
@@ -355,7 +648,8 @@ func (ch *checker) patternFiles(args []Word, skip, fileVals string) []Word {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.Known {
-			if a.Text != "" && !strings.HasPrefix(a.Text, "-") {
+			// "$pattern" reads as "": it is still an operand.
+			if !strings.HasPrefix(a.Text, "-") {
 				ops = append(ops, a)
 			}
 			continue
@@ -464,7 +758,7 @@ func ddInputs(args []Word) []Word {
 // secretFile denies a file under ~/.ssh or a process environ file, and,
 // after a cd into ~/.ssh, a relative path.
 func (ch *checker) secretFile(w Word, cwd bool) {
-	if secretPath(w.Text) {
+	if ch.secretPathWord(w) {
 		ch.deny(denial(ch.p, secretRule, secretPathSubject(w.Text), false))
 		return
 	}

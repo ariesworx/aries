@@ -1,6 +1,8 @@
 package guard
 
 import (
+	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -183,8 +185,14 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 			return ch.script(Word{Text: b.String(), Known: true}, depth+1), true
 		}
 	case "xargs":
+		if f, ok := has(opts, "-a", "--arg-file"); ok {
+			ch.secretFile(f, false)
+		}
 		if len(rest) == 0 {
 			return false, true // echo
+		}
+		if rest[0].Known && reader(path.Base(filepath.ToSlash(rest[0].Text))) {
+			ch.xargsReads = true
 		}
 		return ch.words(rest, true, depth+1), true
 	}

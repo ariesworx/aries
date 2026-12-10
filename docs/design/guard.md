@@ -1522,3 +1522,59 @@ loosen a deny rule.
   cmd`, `export FOO=bar`, and the commands the cloud wrapper runs.
   `TestHookCursorSessionKey` holds the same denies on Cursor's
   payloads.
+
+**As built (the session key's bypasses, 10 December 2026;
+ar-62yqpxvd).** A review of the rules above found forms they allowed,
+each now denied as rule `builtin` with the same fix:
+
+- **Globs, brace lists and case.** A word not known before it runs
+  that, read as a glob with its brace lists expanded (64 words at
+  most; past that it is taken to name it), could match a path segment
+  `.ssh` is a read of `~/.ssh`: `~/.s*`, `~/.[s]sh`, `~/{.ssh,x}`,
+  `/root/.s?h`. A `*`, `?` or `[` matches a leading dot only when the
+  segment starts with a dot or a bracket, as the shells do, unless the
+  command names `dotglob`, `GLOB_DOTS` or `GLOBIGNORE`: `cat ~/*/x`
+  stays allowed, `shopt -s dotglob; cat ~/*/id_rsa` does not. `.ssh`
+  is compared without case, since a file system that ignores it opens
+  `~/.SSH` as `~/.ssh`.
+- **More readers.** `diff`, `cmp`, `git diff --no-index`, `rg`, `tar`,
+  `rsync`, `scp`, `zip`, `7z`, the compressors (`gzip`, `zcat`,
+  `bzip2`, `xz`, `zstd` and their `cat` forms), `openssl` (its `-in`
+  file is an operand), and the editors `vi`, `vim`, `view`, `nano`,
+  `emacs` and `ed` join the list. A `grep` pattern written as a
+  parameter (`grep "$p" FILE`) is still the pattern, so `FILE` is
+  checked.
+- **Recursive reads.** `rg`, and `grep`, `diff` and `cp` with their
+  recursive options (`-r`, `-R`, `-d recurse`, `cp -a`), are denied
+  when a starting point is the home directory or above it: `~`,
+  `~user`, `$HOME`, `/`, a top-level directory (`/root`, `/home`), a
+  directory directly in `/home` or `/Users`, or `/proc` and below. With
+  no starting point, the directory is the session's, or the last `cd`'s
+  when the guard knows it (`cd ~ && grep -r x`). A starting point held
+  in another variable (`grep -r x "$dir"`) is left to the ordinary
+  rules; a command substitution is denied, since it cannot be ruled
+  out.
+- **xargs.** `xargs -a FILE` reads FILE. And when a command line both
+  names a path under `~/.ssh` or a process environment in any word or
+  redirection and runs `xargs` with a reader or a shell
+  (`echo ~/.ssh/id_rsa | xargs cat`, `xargs cat <<< ~/.ssh/id_rsa`),
+  the line is denied: the guard does not follow what a pipe carries.
+- **Indirect expansion.** `${!name}` expands the variable `name`
+  holds, which is not known before it runs, so it is denied as one
+  that cannot be ruled out (`v=ARIES_PRIVATE_KEY; echo ${!v}`), and so
+  is `${!prefix*}`.
+
+Claude Code's Read, Grep and Glob tools are not sent to the hook: its
+matcher is Bash, Edit, Write and NotebookEdit, and the coarse copy has
+no Read rule, so nothing of the guard's keeps those tools out of
+`~/.ssh`. Adding `Read(~/.ssh/**)` and `Read(//proc/*/environ)` to the
+coarse copy, which Claude Code also applies to Grep and Glob, is left
+to the maintainer: it changes the project's `.claude/settings.json`,
+which the guard keeps for the maintainer. `[ -n "$ARIES_PRIVATE_KEY" ]`
+and `test -z` stay denied, as expanding the name; whether to allow a
+test of emptiness is the maintainer's to decide. Still beyond reach:
+programs outside the list (`python`, `perl`), a path
+held in another variable, and what a pipe carries to any program but
+xargs. `TestDecideDeniesSessionKeyBypasses` holds each form above in
+both modes, and `TestDecideAllowsBesideSessionKeyBypasses` the globs,
+recursive reads and diffs that stay allowed.
