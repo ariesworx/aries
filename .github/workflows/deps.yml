@@ -3,7 +3,7 @@
 #
 # internal/depcheck holds go.mod, the tools module, each binary's linked
 # modules and every workflow's Actions to deps.allow, and every job to a
-# timeout; ci.yml's test job runs those tests with the rest. This job runs
+# timeout; ci.yml's go-test job runs those tests with the rest. This job runs
 # them alone, so a dependency change is told apart from a failing test,
 # and adds the cooldown (TestCooldown): every module version the pull
 # request takes must have been published 14 days before, 30 for a new
