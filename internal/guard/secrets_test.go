@@ -164,6 +164,13 @@ func TestDecideAllowsOrdinaryBesideSessionKey(t *testing.T) {
 		{"sed -n 1,20p x.go", true},
 		{"find . -name '*.go'", true},
 		{"env go test ./...", true},
+		// An unlisted assignment is not a denial: the command stays
+		// undecided and the harness's own rules apply. PATH and FOO
+		// are not the session key.
+		{"env -i PATH=/usr/bin:/bin go test ./...", false},
+		{"env FOO=1 go test ./...", false},
+		{"git push ssh://git@example.com/owner/repo.git HEAD:feature/x", true},
+		{`mkdir -p "$HOME/.ssh"`, true},
 		{"cd internal && cat x.go", true},
 		{"cd /tmp && cat id_ed25519", true},
 		{"echo hello", false},
@@ -184,6 +191,14 @@ func TestDecideAllowsOrdinaryBesideSessionKey(t *testing.T) {
 		{"declare -f", false},
 		{"export PATH", false},
 		{"export GOFLAGS", false},
+		{"export FOO=bar", false},
+		{`export ARIES_KEY_FILE="$keyfile"`, false},
+		{`export ARIES_SESSION="$cloud_session"`, false},
+		{"ssh-keygen -lf /tmp/id_ed25519", false},
+		{"ssh-keygen -lf /tmp/id_ed25519.pub", false},
+		{`ssh-keygen -lf "$pub"`, false},
+		{"ssh-keygen -y -P '' -f \"$tmp\"", false},
+		{`stat -c %a "$ARIES_KEY_FILE"`, false},
 		{"base64 README.md", false},
 		{"strings README.md", false},
 		{"dd if=README.md of=/dev/null", false},
