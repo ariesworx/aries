@@ -1197,38 +1197,75 @@ a person. Nothing in the repository holds it.
 | `AWX_ARIES_KEY_FINGERPRINT` | recommended | the `SHA256:` fingerprint `ssh-keygen -lf key` prints as its second field. Surrounding whitespace and a trailing newline are ignored. Unset skips the check |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | to commit | the person the work is under, as in [a Claude Code cloud session](#agents-in-claude-code-cloud-sessions). Do not set the committer |
 
-`.aries.yaml` is not committed. The boot script copies
-`/usr/local/share/aries-client.yaml` into the checkout when that file
-exists, which is where the dashboard environment leaves the project's
-client configuration. A symbolic link is left alone.
+`.aries.yaml` is not committed. The dashboard environment leaves the
+project's client configuration at `/usr/local/share/aries-client.yaml`.
+The wrapper copies that file into the checkout it selects, when that
+checkout has no `.aries.yaml` yet. Start runs before the checkout, so
+it does not copy the file: a copy then would land in the working
+directory, which is not the repository. A symbolic link is left alone,
+and so is a file already in the checkout. The wrapper writes a config
+in that checkout only.
 
 ### What the repository installs
 
 [`.cursor/environment.json`](../.cursor/environment.json) is the aries
 layer, not a whole environment. The dashboard environment for this
-repository already has an install and a start (its snapshot, its other
-tools, and the file it copies to `.aries.yaml`). Append the two script
-lines to those scripts. Do not replace them with this file, and do not
-point the environment at this file alone: that drops the snapshot.
+repository already has an install and a start (its snapshot and its
+other tools). Append these lines to those scripts. Do not replace the
+scripts with this file, and do not point the environment at this file
+alone: that drops the snapshot.
 
-The install downloads the current release (the README's status line; a
-client built from `main` speaks a newer protocol than that server
-accepts) with `install.sh` from that tag, puts the client at
-`/usr/local/libexec/aries`, and installs the wrapper as
-`/usr/local/bin/aries`. Leave `/usr/local/libexec` off `PATH`. A shell
-that runs the client there never enters the wrapper, so it never sees
-the cloud key. The start, on every boot, copies the client
-configuration and prints one line from `~/.cache/aries/cloud-key.log`.
-A missing or refused key does not fail the boot.
+The image builds from `main`. Install runs from that checkout, by the
+script's path, so it installs the files beside the script. A second
+run replaces the same files.
 
-`version` and `guard`, including `guard --hook`, run the client even
-when the key is missing or refused. Claude Code's PreToolUse hook
-treats a non-zero `aries guard --hook` as a denial of the edit, so a
-refused key must not do that. A command that signs in (`whoami`,
-`prime`, `start`) still refuses. The reason is one line on stderr and
-in that log: which check failed, and the computed fingerprint against
-the expected one. It never contains the key. On the next agent, read
-the last line of `~/.cache/aries/cloud-key.log`.
+```sh
+sh /agent/repos/aries/scripts/cloud-agent-install.sh
+```
+
+It downloads the current release (the README's status line; a client
+built from `main` speaks a newer protocol than that server accepts)
+with `install.sh` from that tag, puts the client at
+`/usr/local/libexec/aries`, the wrapper at `/usr/local/bin/aries`, and
+the boot helper at `/usr/local/libexec/aries-cloud/start`. Leave
+`/usr/local/libexec` off `PATH`. A shell that runs the client there
+never enters the wrapper, so it never sees the cloud key.
+
+The dashboard start runs before the task checkout exists, so it cannot
+call `scripts/` in that checkout. It calls the helper the install
+placed in the image:
+
+```sh
+[ ! -x /usr/local/libexec/aries-cloud/start ] || /usr/local/libexec/aries-cloud/start
+```
+
+When the helper is not installed yet, that line exits 0 and does
+nothing. The helper runs the wrapper's `--cloud-key` and prints one
+line from `~/.cache/aries/cloud-key.log`. A missing or refused key does
+not fail the boot. The wrapper also installs the key on the first
+command, so the boot helper is optional for sign-in.
+
+Whenever `AWX_ARIES_KEY_B64` is set, the wrapper sets `ARIES_KEY_FILE`
+to `~/.ssh/aries_cloud`, including when the value is refused and the
+file is absent. `aries` then offers that path alone, so a default
+identity such as `~/.ssh/id_ed25519` is not used. `version` and
+`guard`, including `guard --hook`, still run: Claude Code's PreToolUse
+hook treats a non-zero `aries guard --hook` as a denial of the edit, so
+a refused key must not do that. A command that signs in or writes
+(`whoami`, `prime`, `start`, `comment`) refuses. The reason is one line
+on stderr and in that log: which check failed, and the computed
+fingerprint against the expected one. It never contains the key. On
+the next agent, read the last line of `~/.cache/aries/cloud-key.log`.
+
+The environment must not provide a person's key as a default identity.
+Do not point `~/.ssh/id_ed25519`, or any other default identity name,
+at a personal key. `ARIES_MAIN_DEVELOPMENT_KEY`, and a link from that
+secret to `~/.ssh/id_ed25519`, should come out of the dashboard
+environment once `whoami` through the cloud key names the worker
+principal. Nothing in this repository reads `ARIES_MAIN_DEVELOPMENT_KEY`.
+Nothing in it requires a key at `~/.ssh/id_ed25519`: that name is one
+of the default identities the client offers when `ARIES_KEY_FILE` is
+unset, and the docs use it as an example of that name.
 
 `aries` dials the server's HTTPS address itself
 (`internal/wsconn`) and does not use `HTTPS_PROXY`. A Grok Build VM
@@ -1263,6 +1300,18 @@ wrapper and not `/usr/local/libexec/aries`. If the environment lists
 allowed commands, include `aries`. Until that server is added, the
 agent has no aries tools and uses the `aries` command.
 
+That server starts with working directory `/agent`, which has no
+`.aries.yaml`. The repository is `/agent/repos/aries`. When `-C` was
+not given and no `.aries.yaml` is on the walk up from the working
+directory, the wrapper passes `-C`. It uses `ARIES_PROJECT_DIR` when
+that is set. Otherwise, when `$PWD/repos` holds exactly one directory
+with a `.aries.yaml`, that directory is the checkout. With zero
+matches or several, it changes nothing, and the client's own error
+stands. The chosen directory is one line in
+`~/.cache/aries/cloud-key.log`. When that one directory has no config
+yet, and the share file above exists, the wrapper copies the share
+file into the directory first.
+
 ### Prime, and the guard
 
 `aries setup cursor --write` is what [`.cursor/mcp.json`](../.cursor/mcp.json),
@@ -1291,10 +1340,13 @@ From a new agent, after the secret is set:
 
 Without the secret, or when the key is refused, `aries version` still
 prints the release and `aries guard --hook` still exits 0, so editing
-is unaffected. `whoami` and `prime` refuse. The last line of
+is unaffected. `whoami` and `prime` refuse, and they do not sign in
+with a default identity. The last line of
 `~/.cache/aries/cloud-key.log` says which check failed. A stale
 `~/.ssh/aries_cloud` is removed when the variable is unset, and is not
-offered when the value is refused.
+offered when the value is refused. `whoami` naming a person, with the
+key file `~/.ssh/id_ed25519`, means the wrapper is not the `aries` on
+`PATH` or the environment is still providing that default identity.
 
 ## Give an agent its own identity
 

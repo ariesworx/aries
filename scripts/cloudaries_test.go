@@ -97,15 +97,40 @@ func TestCloudEnvironmentPinsTheRelease(t *testing.T) {
 	if err := json.Unmarshal(env, &doc); err != nil {
 		t.Fatalf("environment.json: %v", err)
 	}
-	const cd = "[ ! -d '/agent/repos/aries' ] || cd '/agent/repos/aries' || exit $?"
-	if !strings.HasPrefix(doc.Install, cd+"\n") || !strings.Contains(doc.Install, "sh scripts/cloud-agent-install.sh") {
-		t.Errorf("install = %q", doc.Install)
+	// The image build runs install from the main checkout by path. Start
+	// calls the helper that install placed in the image. When that helper
+	// is not there yet, the line is a no-op and exits 0: the task
+	// checkout does not exist when the dashboard start runs.
+	const (
+		installLine = "sh /agent/repos/aries/scripts/cloud-agent-install.sh"
+		startLine   = "[ ! -x /usr/local/libexec/aries-cloud/start ] || /usr/local/libexec/aries-cloud/start"
+	)
+	if doc.Install != installLine {
+		t.Errorf("install = %q, want %q", doc.Install, installLine)
 	}
-	if !strings.HasPrefix(doc.Start, cd+"\n") || !strings.Contains(doc.Start, "sh scripts/cloud-agent-start.sh") {
-		t.Errorf("start = %q", doc.Start)
+	if doc.Start != startLine {
+		t.Errorf("start = %q, want %q", doc.Start, startLine)
 	}
 	if doc.Snapshot != nil {
 		t.Error("environment.json names a snapshot; that base belongs to the dashboard environment")
+	}
+	if !strings.Contains(text, "aries-cloud/start") {
+		t.Error("cloud-agent-install.sh does not install the boot helper into the image")
+	}
+	guide, err := os.ReadFile("../docs/agents.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(guide), installLine) || !strings.Contains(string(guide), startLine) {
+		t.Error("docs/agents.md does not give the dashboard install and start lines")
+	}
+	cmd := exec.Command("sh", "-c", startLine) //nolint:gosec // the start line this test pins, with no secret in the environment
+	cmd.Dir = t.TempDir()
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("start line with no helper installed: %v\n%s%s", err, out.String(), errb.String())
 	}
 }
 
@@ -345,6 +370,43 @@ func TestCloudAriesWrapper(t *testing.T) {
 		}
 	})
 
+	// A default identity in ~/.ssh must not be offered when the cloud
+	// key variable is set, including when the value is refused.
+	// version still runs, and it sees ARIES_KEY_FILE pointing at the
+	// cloud key path. A write does not run.
+	t.Run("refused key sets ARIES_KEY_FILE and does not fall back", func(t *testing.T) {
+		t.Parallel()
+		h := t.TempDir()
+		plantDefaultIdentity(t, h)
+		const token = "NOTAKEYTOKEN"
+		out, errb, status := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": token,
+		}, "version")
+		if status != 0 {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		cloud := filepath.Join(h, ".ssh", "aries_cloud")
+		if !strings.Contains(out, "keyfile="+cloud+"\n") || !strings.Contains(out, "mode=absent\n") {
+			t.Fatalf("stdout:\n%s", out)
+		}
+		if strings.Contains(out, "id_ed25519") || strings.Contains(errb, "id_ed25519") {
+			t.Fatalf("fell back to the default identity\nstdout:\n%s\nstderr:\n%s", out, errb)
+		}
+		if strings.Contains(errb, token) || strings.Contains(cloudLog(t, h), token) {
+			t.Fatal("the reason repeats the value")
+		}
+		if _, err := os.Stat(cloud); !os.IsNotExist(err) {
+			t.Errorf("refused key file left behind: %v", err)
+		}
+
+		wrote, _, st := runWrapper(t, h, fake, map[string]string{
+			"AWX_ARIES_KEY_B64": token,
+		}, "comment", "x", "hello")
+		if st == 0 || wrote != "" {
+			t.Fatalf("write ran: status %d\n%s", st, wrote)
+		}
+	})
+
 	t.Run("fingerprint ignores surrounding whitespace", func(t *testing.T) {
 		t.Parallel()
 		h := t.TempDir()
@@ -425,51 +487,430 @@ func TestCloudAriesWrapper(t *testing.T) {
 	})
 }
 
-// TestCloudAgentStartPrintsTheKeyLog is the boot script: it reports the
-// wrapper's reason once and still exits 0 when the key is refused.
-func TestCloudAgentStartPrintsTheKeyLog(t *testing.T) {
+// TestCloudAgentStartNeedsNoCheckout is the boot helper. The dashboard
+// runs it before the task checkout exists, so it must not read
+// scripts/ from the working directory. A missing wrapper is a no-op.
+// A refused key is reported once and the helper still exits 0.
+func TestCloudAgentStartNeedsNoCheckout(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the cloud wrapper is a POSIX shell script")
-	}
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	wrap, err := os.ReadFile(cloudAries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "scripts", "cloud-aries.sh"), wrap, 0o755); err != nil { //nolint:gosec // an executable script
-		t.Fatal(err)
 	}
 	start, err := os.ReadFile("cloud-agent-start.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "start.sh"), start, 0o755); err != nil { //nolint:gosec // an executable script
+
+	t.Run("missing wrapper", func(t *testing.T) {
+		t.Parallel()
+		work := t.TempDir()
+		out, errb, err := runStart(t, work, start, map[string]string{
+			"ARIES_CLOUD_WRAPPER": filepath.Join(t.TempDir(), "missing"),
+		})
+		if err != nil {
+			t.Fatalf("start: %v\n%s\n%s", err, out, errb)
+		}
+		if out != "" || errb != "" {
+			t.Fatalf("no-op printed something\nstdout:\n%s\nstderr:\n%s", out, errb)
+		}
+		if _, err := os.Stat(filepath.Join(work, ".aries.yaml")); !os.IsNotExist(err) {
+			t.Errorf("start wrote .aries.yaml outside a checkout: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(work, "scripts")); !os.IsNotExist(err) {
+			t.Errorf("start required a checkout: %v", err)
+		}
+	})
+
+	t.Run("refused key with no checkout", func(t *testing.T) {
+		t.Parallel()
+		work := t.TempDir()
+		home := t.TempDir()
+		wrap, err := os.ReadFile(cloudAries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(t.TempDir(), "aries")
+		if err := os.WriteFile(bin, wrap, 0o755); err != nil { //nolint:gosec // an executable script
+			t.Fatal(err)
+		}
+		const token = "NOTAKEYTOKEN"
+		out, errb, err := runStart(t, work, start, map[string]string{
+			"HOME":                home,
+			"ARIES_CLOUD_WRAPPER": bin,
+			"AWX_ARIES_KEY_B64":   token,
+		})
+		if err != nil {
+			t.Fatalf("start: %v\n%s\n%s", err, out, errb)
+		}
+		if !strings.Contains(errb, "AWX_ARIES_KEY_B64") {
+			t.Fatalf("stderr:\n%s", errb)
+		}
+		if strings.Contains(errb, "not in this checkout") || strings.Contains(out, "not in this checkout") {
+			t.Fatalf("start still depends on the checkout\nstdout:\n%s\nstderr:\n%s", out, errb)
+		}
+		if strings.Contains(errb, token) || strings.Contains(out, token) {
+			t.Fatal("boot output repeats the key")
+		}
+		if _, err := os.Stat(filepath.Join(work, ".aries.yaml")); !os.IsNotExist(err) {
+			t.Errorf("start wrote .aries.yaml outside a checkout: %v", err)
+		}
+	})
+}
+
+// TestCloudAriesProjectDir is the wrapper's -C when the process was
+// started above the repository, as the cloud MCP server is (cwd
+// /agent, repository at /agent/repos/aries).
+func TestCloudAriesProjectDir(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the cloud wrapper is a POSIX shell script")
+	}
+	fake := writeFakeAries(t)
+
+	// project empty means the wrapper must not add -C and must not log a choice.
+	assertProject := func(t *testing.T, cwd, home string, extra map[string]string, args []string, project string) {
+		t.Helper()
+		out, errb, status := runWrapperAt(t, cwd, home, fake, extra, args...)
+		if status != 0 {
+			t.Fatalf("status %d\n%s\n%s", status, out, errb)
+		}
+		line := "args=" + strings.Join(args, " ") + "\n"
+		if project != "" {
+			line = "args=-C " + project + " " + strings.Join(args, " ") + "\n"
+		}
+		if !strings.Contains(out, line) {
+			t.Fatalf("stdout:\n%s\nwant a line %q", out, strings.TrimSuffix(line, "\n"))
+		}
+		log := cloudLog(t, home)
+		if project == "" {
+			if strings.Contains(log, "project dir ") {
+				t.Fatalf("log names a project dir:\n%s", log)
+			}
+		} else if !strings.Contains(log, "project dir "+project+"\n") {
+			t.Fatalf("log:\n%s", log)
+		}
+		if _, err := os.Stat(filepath.Join(cwd, ".aries.yaml")); !os.IsNotExist(err) {
+			t.Errorf(".aries.yaml in the working directory, outside the checkout: %v", err)
+		}
+	}
+
+	t.Run("one match", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "aries")
+		writeConfig(t, proj, "project: one\n")
+		assertProject(t, root, home, nil, []string{"mcp"}, proj)
+	})
+
+	t.Run("one match whose name has a space", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "my repo")
+		writeConfig(t, proj, "project: space\n")
+		assertProject(t, root, home, nil, []string{"mcp"}, proj)
+	})
+
+	t.Run("zero matches", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "repos", "empty"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// A missing share file must not become a match. The path is
+		// absolute so this does not depend on the image's copy.
+		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": filepath.Join(root, "no-such.yaml")}, []string{"mcp"}, "")
+	})
+
+	t.Run("no repos directory", func(t *testing.T) {
+		t.Parallel()
+		assertProject(t, t.TempDir(), t.TempDir(), nil, []string{"mcp"}, "")
+	})
+
+	t.Run("several matches", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		writeConfig(t, filepath.Join(root, "repos", "a"), "project: a\n")
+		writeConfig(t, filepath.Join(root, "repos", "b"), "project: b\n")
+		assertProject(t, root, home, nil, []string{"mcp"}, "")
+	})
+
+	t.Run("ARIES_PROJECT_DIR", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		writeConfig(t, filepath.Join(root, "repos", "aries"), "project: one\n")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+		if err := os.MkdirAll(elsewhere, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, root, home, map[string]string{"ARIES_PROJECT_DIR": elsewhere}, []string{"mcp"}, elsewhere)
+	})
+
+	t.Run("empty ARIES_PROJECT_DIR falls through", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "aries")
+		writeConfig(t, proj, "project: one\n")
+		assertProject(t, root, home, map[string]string{"ARIES_PROJECT_DIR": ""}, []string{"mcp"}, proj)
+	})
+
+	t.Run("-C is left alone", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		writeConfig(t, filepath.Join(root, "repos", "aries"), "project: one\n")
+		explicit := t.TempDir()
+		assertProject(t, root, home, map[string]string{"ARIES_PROJECT_DIR": filepath.Join(root, "repos", "aries")}, []string{"-C", explicit, "mcp"}, "")
+		out, _, status := runWrapperAt(t, root, home, fake, nil, "-C="+explicit, "guard")
+		if status != 0 || !strings.Contains(out, "args=-C="+explicit+" guard\n") {
+			t.Fatalf("status %d\n%s", status, out)
+		}
+		if strings.Contains(out, root+string(filepath.Separator)+"repos") {
+			t.Fatalf("-C= was replaced:\n%s", out)
+		}
+	})
+
+	t.Run("config above the working directory", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "aries")
+		sub := filepath.Join(proj, "sub")
+		writeConfig(t, proj, "project: one\n")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, sub, home, nil, []string{"mcp"}, "")
+	})
+
+	t.Run("share file is copied into the one checkout", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "aries")
+		if err := os.MkdirAll(proj, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		share := filepath.Join(t.TempDir(), "client.yaml")
+		const body = "project: from-share\n"
+		if err := os.WriteFile(share, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, proj)
+		got, err := os.ReadFile(filepath.Join(proj, ".aries.yaml")) //nolint:gosec // the test's checkout
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != body {
+			t.Fatalf("checkout config = %q, want %q", got, body)
+		}
+		if strings.Contains(cloudLog(t, home), "from-share") {
+			t.Fatal("the log quotes the client config")
+		}
+	})
+
+	t.Run("share file is not copied when several checkouts exist", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		for _, name := range []string{"a", "b"} {
+			if err := os.MkdirAll(filepath.Join(root, "repos", name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		share := filepath.Join(t.TempDir(), "client.yaml")
+		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, "")
+		for _, name := range []string{"a", "b"} {
+			if _, err := os.Stat(filepath.Join(root, "repos", name, ".aries.yaml")); !os.IsNotExist(err) {
+				t.Errorf("repos/%s/.aries.yaml: %v", name, err)
+			}
+		}
+	})
+
+	t.Run("one yaml among several checkouts", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "a")
+		writeConfig(t, proj, "project: a\n")
+		if err := os.MkdirAll(filepath.Join(root, "repos", "b"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		share := filepath.Join(t.TempDir(), "client.yaml")
+		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, proj)
+		if _, err := os.Stat(filepath.Join(root, "repos", "b", ".aries.yaml")); !os.IsNotExist(err) {
+			t.Errorf("copied into the other checkout: %v", err)
+		}
+	})
+
+	t.Run("existing config and a symbolic link are left alone", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "aries")
+		writeConfig(t, proj, "keep\n")
+		share := filepath.Join(t.TempDir(), "client.yaml")
+		if err := os.WriteFile(share, []byte("replace\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, proj)
+		got, err := os.ReadFile(filepath.Join(proj, ".aries.yaml")) //nolint:gosec // the test's checkout
+		if err != nil || string(got) != "keep\n" {
+			t.Fatalf("config = %q, %v", got, err)
+		}
+
+		linkRoot, linkHome := t.TempDir(), t.TempDir()
+		linkProj := filepath.Join(linkRoot, "repos", "aries")
+		if err := os.MkdirAll(linkProj, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(linkProj, "real.yaml"), []byte("keep\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("real.yaml", filepath.Join(linkProj, ".aries.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		assertProject(t, linkRoot, linkHome, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"mcp"}, linkProj)
+		got, err = os.ReadFile(filepath.Join(linkProj, "real.yaml")) //nolint:gosec // the test's checkout
+		if err != nil || string(got) != "keep\n" {
+			t.Fatalf("symlink target = %q, %v", got, err)
+		}
+	})
+
+	t.Run("-C does not copy the share file", func(t *testing.T) {
+		t.Parallel()
+		root, home := t.TempDir(), t.TempDir()
+		proj := filepath.Join(root, "repos", "aries")
+		if err := os.MkdirAll(proj, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		share := filepath.Join(t.TempDir(), "client.yaml")
+		if err := os.WriteFile(share, []byte("project: from-share\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		explicit := t.TempDir()
+		assertProject(t, root, home, map[string]string{"ARIES_CLIENT_YAML": share}, []string{"-C", explicit, "mcp"}, "")
+		if _, err := os.Stat(filepath.Join(proj, ".aries.yaml")); !os.IsNotExist(err) {
+			t.Errorf("copied despite -C: %v", err)
+		}
+	})
+}
+
+// TestCloudAgentInstallIsIdempotent runs the image-build install twice
+// from a checkout that is not the working directory. The client download
+// is replaced by ARIES_CLOUD_CLIENT so the test does not use the network.
+func TestCloudAgentInstallIsIdempotent(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the cloud install is a POSIX shell script")
+	}
+	checkout := t.TempDir()
+	scripts := filepath.Join(checkout, "scripts")
+	if err := os.MkdirAll(scripts, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
+	for _, name := range []string{"cloud-agent-install.sh", "cloud-agent-start.sh", cloudAries} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(scripts, name), b, 0o755); err != nil { //nolint:gosec // an executable script
+			t.Fatal(err)
+		}
+	}
+	client := filepath.Join(t.TempDir(), "client")
+	clientBody := []byte("#!/bin/sh\necho client\n")
+	if err := os.WriteFile(client, clientBody, 0o755); err != nil { //nolint:gosec // an executable stand-in
+		t.Fatal(err)
+	}
+	prefix := filepath.Join(t.TempDir(), "prefix")
+	bin := t.TempDir()
+	for _, name := range []string{"curl", "sudo"} {
+		body := "#!/bin/sh\necho " + name + "-called >&2\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil { //nolint:gosec // an executable stand-in
+			t.Fatal(err)
+		}
+	}
+	run := func() (string, string, error) {
+		t.Helper()
+		cmd := exec.Command("sh", filepath.Join(scripts, "cloud-agent-install.sh")) //nolint:gosec // the repository's script, copied into the test's directory
+		cmd.Dir = t.TempDir()
+		cmd.Env = []string{
+			"PATH=" + bin + ":/usr/bin:/bin",
+			"HOME=" + t.TempDir(),
+			"ARIES_CLOUD_PREFIX=" + prefix,
+			"ARIES_CLOUD_CLIENT=" + client,
+		}
+		var out, errb bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		return out.String(), errb.String(), err
+	}
+	out, errb, err := run()
+	if err != nil {
+		t.Fatalf("install: %v\n%s\n%s", err, out, errb)
+	}
+	out2, errb2, err := run()
+	if err != nil {
+		t.Fatalf("second install: %v\n%s\n%s", err, out2, errb2)
+	}
+	if strings.Contains(errb+errb2, "curl-called") || strings.Contains(errb+errb2, "sudo-called") {
+		t.Fatalf("install used the network or sudo\n%s\n%s", errb, errb2)
+	}
+	wantWrap, err := os.ReadFile(filepath.Join(scripts, cloudAries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStart, err := os.ReadFile(filepath.Join(scripts, "cloud-agent-start.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		want []byte
+	}{
+		{filepath.Join(prefix, "bin", "aries"), wantWrap},
+		{filepath.Join(prefix, "libexec", "aries-cloud", "start"), wantStart},
+		{filepath.Join(prefix, "libexec", "aries"), clientBody},
+	} {
+		got, err := os.ReadFile(c.path) //nolint:gosec // a path under the test's prefix
+		if err != nil {
+			t.Fatalf("%s: %v", c.path, err)
+		}
+		if string(got) != string(c.want) {
+			t.Fatalf("%s is not the file install was given", c.path)
+		}
+		info, err := os.Stat(c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0o111 == 0 {
+			t.Errorf("%s mode %o, want executable", c.path, info.Mode().Perm())
+		}
+	}
+
+	work, home := t.TempDir(), t.TempDir()
+	cmd := exec.Command(filepath.Join(prefix, "libexec", "aries-cloud", "start")) //nolint:gosec // the helper the test just installed
+	cmd.Dir = work
 	const token = "NOTAKEYTOKEN"
-	cmd := exec.Command("sh", "start.sh") //nolint:gosec // the repository's script, copied into the test's directory
-	cmd.Dir = root
 	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + bin + ":/usr/bin:/bin",
 		"HOME=" + home,
+		"ARIES_CLOUD_WRAPPER=" + filepath.Join(prefix, "bin", "aries"),
 		"AWX_ARIES_KEY_B64=" + token,
 	}
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	err = cmd.Run()
-	if err != nil {
-		t.Fatalf("start: %v\n%s\n%s", err, out.String(), errb.String())
+	var sout, serr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &sout, &serr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("installed start, no checkout: %v\n%s\n%s", err, sout.String(), serr.String())
 	}
-	if !strings.Contains(errb.String(), "AWX_ARIES_KEY_B64") {
-		t.Fatalf("stderr:\n%s", errb.String())
+	if !strings.Contains(serr.String(), "AWX_ARIES_KEY_B64") {
+		t.Fatalf("stderr:\n%s", serr.String())
 	}
-	if strings.Contains(errb.String(), token) || strings.Contains(out.String(), token) {
-		t.Fatal("boot output repeats the key")
+	if strings.Contains(serr.String(), token) || strings.Contains(sout.String(), token) {
+		t.Fatal("installed start repeats the key")
+	}
+	if _, err := os.Stat(filepath.Join(work, ".aries.yaml")); !os.IsNotExist(err) {
+		t.Errorf("installed start wrote .aries.yaml: %v", err)
 	}
 }
 
@@ -566,12 +1007,72 @@ func newKey(t *testing.T, dir string) ([]byte, string) {
 	return pem, fields[1]
 }
 
+// writeConfig writes .aries.yaml in dir.
+func writeConfig(t *testing.T, dir, body string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".aries.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// plantDefaultIdentity is a stand-in for ~/.ssh/id_ed25519, the key a
+// cloud image must not offer.
+func plantDefaultIdentity(t *testing.T, home string) {
+	t.Helper()
+	dir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "id_ed25519"), []byte("not a cloud key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runStart runs the boot helper from dir. The environment is only PATH,
+// HOME and extra: the parent process may hold secrets.
+func runStart(t *testing.T, dir string, script []byte, extra map[string]string) (stdout, stderr string, err error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "start")
+	if err := os.WriteFile(path, script, 0o755); err != nil { //nolint:gosec // an executable script
+		t.Fatal(err)
+	}
+	cmd := exec.Command(path) //nolint:gosec // the test's copy of the repository's script
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	if _, ok := extra["HOME"]; !ok {
+		cmd.Env = append(cmd.Env, "HOME="+t.TempDir())
+	}
+	for k, v := range extra {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err = cmd.Run()
+	return out.String(), errb.String(), err
+}
+
 // runWrapper runs the wrapper with a clean environment. The parent
 // process may hold secrets; none of them are passed on.
 func runWrapper(t *testing.T, home, fake string, extra map[string]string, args ...string) (stdout, stderr string, status int) {
 	t.Helper()
-	argv := append([]string{cloudAries}, args...)
+	return runWrapperAt(t, "", home, fake, extra, args...)
+}
+
+// runWrapperAt is runWrapper with the working directory set.
+func runWrapperAt(t *testing.T, dir, home, fake string, extra map[string]string, args ...string) (stdout, stderr string, status int) {
+	t.Helper()
+	script, err := filepath.Abs(cloudAries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := append([]string{script}, args...)
 	cmd := exec.Command("sh", argv...) //nolint:gosec // the repository's script and the test's arguments
+	if dir != "" {
+		cmd.Dir = dir
+	}
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + home,
@@ -582,7 +1083,7 @@ func runWrapper(t *testing.T, home, fake string, extra map[string]string, args .
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
+	err = cmd.Run()
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		return out.String(), errb.String(), ee.ExitCode()
 	}

@@ -1,4 +1,4 @@
 {
-  "install": "[ ! -d '/agent/repos/aries' ] || cd '/agent/repos/aries' || exit $?\nsh scripts/cloud-agent-install.sh",
-  "start": "[ ! -d '/agent/repos/aries' ] || cd '/agent/repos/aries' || exit $?\nsh scripts/cloud-agent-start.sh"
+  "install": "sh /agent/repos/aries/scripts/cloud-agent-install.sh",
+  "start": "[ ! -x /usr/local/libexec/aries-cloud/start ] || /usr/local/libexec/aries-cloud/start"
 }

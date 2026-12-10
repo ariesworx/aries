@@ -23,6 +23,10 @@ set -eu
 real=${ARIES_BIN:-/usr/local/libexec/aries}
 keyfile=${HOME:?HOME is not set}/.ssh/aries_cloud
 keylog=$HOME/.cache/aries/cloud-key.log
+# The dashboard's client config. The wrapper copies it into the checkout
+# it selects, never into the working directory. ARIES_CLIENT_YAML
+# overrides the path; the image build leaves it unset.
+client_yaml=${ARIES_CLIENT_YAML:-/usr/local/share/aries-client.yaml}
 
 # One session per cloud-agent run. aries does not read
 # CURSOR_CONVERSATION_ID (ar-hesklhs3); the environment sets ARIES_SESSION
@@ -79,6 +83,94 @@ may_refuse() {
 			;;
 		esac
 	done
+	return 0
+}
+
+# gave_c is true when the arguments already name a directory.
+gave_c() {
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-C | --C | -C=* | --C=*)
+			return 0
+			;;
+		*)
+			shift
+			;;
+		esac
+	done
+	return 1
+}
+
+# config_above is true when dir or a parent holds .aries.yaml.
+config_above() {
+	dir=$1
+	while :; do
+		if [ -e "$dir/.aries.yaml" ] || [ -L "$dir/.aries.yaml" ]; then
+			return 0
+		fi
+		parent=$(dirname "$dir")
+		if [ "$parent" = "$dir" ]; then
+			return 1
+		fi
+		dir=$parent
+	done
+}
+
+# place_client_yaml copies the dashboard's client config into a checkout.
+# A symbolic link, and a file already there, stay. It writes only in dir.
+place_client_yaml() {
+	dir=$1
+	[ -n "$dir" ] || return 0
+	[ -f "$client_yaml" ] || return 0
+	[ -d "$dir" ] || return 0
+	if [ -e "$dir/.aries.yaml" ] || [ -L "$dir/.aries.yaml" ]; then
+		return 0
+	fi
+	cp "$client_yaml" "$dir/.aries.yaml"
+	chmod 644 "$dir/.aries.yaml"
+}
+
+# project_dir prints the checkout to pass as -C, or nothing. The caller
+# gave -C, or a .aries.yaml is already on the walk up: nothing. Otherwise
+# ARIES_PROJECT_DIR, or the one directory under $PWD/repos that holds
+# .aries.yaml. Zero or several: nothing, and the client's own error stands.
+# When repos holds exactly one directory and it has no config, the share
+# file is copied there first, so a fresh checkout still resolves.
+project_dir() {
+	if gave_c "$@"; then
+		return 0
+	fi
+	if config_above "$PWD"; then
+		return 0
+	fi
+	if [ -n "${ARIES_PROJECT_DIR:-}" ]; then
+		place_client_yaml "$ARIES_PROJECT_DIR"
+		printf '%s\n' "$ARIES_PROJECT_DIR"
+		return 0
+	fi
+	[ -d "$PWD/repos" ] || return 0
+	nd=0
+	only=
+	for d in "$PWD/repos"/*; do
+		[ -d "$d" ] || continue
+		nd=$((nd + 1))
+		only=$d
+	done
+	if [ "$nd" -eq 1 ]; then
+		place_client_yaml "$only"
+	fi
+	n=0
+	found=
+	for d in "$PWD/repos"/*; do
+		[ -d "$d" ] || continue
+		if [ -e "$d/.aries.yaml" ] || [ -L "$d/.aries.yaml" ]; then
+			n=$((n + 1))
+			found=$d
+		fi
+	done
+	if [ "$n" -eq 1 ]; then
+		printf '%s\n' "$found"
+	fi
 	return 0
 }
 
@@ -202,6 +294,13 @@ PY
 	fi
 fi
 
+# The cloud key, accepted or refused, is the only key offered. A refused
+# value leaves the file absent, so the client refuses instead of falling
+# back to ~/.ssh's default identities (id_ed25519 and the rest).
+if [ -n "${AWX_ARIES_KEY_B64:-}" ] && [ -z "${ARIES_KEY_FILE:-}" ]; then
+	export ARIES_KEY_FILE="$keyfile"
+fi
+
 if [ -n "$key_reason" ]; then
 	record "$key_reason" stderr
 fi
@@ -212,6 +311,15 @@ fi
 
 if [ "$key_ok" -ne 1 ] && may_refuse "$@"; then
 	exit 1
+fi
+
+# The MCP server's working directory is above the repository. -C is
+# added only when the client was not given one. The chosen directory is
+# logged and is the only place a missing config may be written.
+project=$(project_dir "$@")
+if [ -n "$project" ]; then
+	record "project dir $project"
+	set -- -C "$project" "$@"
 fi
 
 if [ ! -x "$real" ]; then
