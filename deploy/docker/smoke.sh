@@ -170,8 +170,9 @@ fail() {
 # data directory of the user's own (ARIES_DATA_DIR), for a sign-in, which
 # is kept there; unset, it is the shared home's. smoke_session
 # is another session, or none when it is empty, as in a CI job, where
-# aries takes the session ci from CI=true. The session variables of an
-# agent harness the test may run under are cleared, so they name none.
+# aries takes the session ci from CI=true. The session variables and the
+# agent markers of a harness the test may run under (client.SessionEnv
+# and client.AgentMarkers) are cleared, so they name none.
 aries_as() {
   local who=$1
   shift
@@ -179,7 +180,10 @@ aries_as() {
   (cd "$work/$who" && HOME="${smoke_home-$work/home}" XDG_CACHE_HOME="$work/home/.cache" SSH_AUTH_SOCK="${smoke_agent-}" \
     ARIES_KEY_FILE="$key" ARIES_KEY="${smoke_old-}" ARIES_SESSION="${smoke_session-smoke-$who}" ARIES_TRANSPORT="${ssh:+ssh}" \
     ARIES_DATA_DIR="${smoke_data-}" \
-    CLAUDE_CODE_SESSION_ID='' CLAUDE_SESSION_ID='' "$aries" "$@")
+    CLAUDE_CODE_SESSION_ID='' CLAUDE_SESSION_ID='' CODEX_THREAD_ID='' CURSOR_CONVERSATION_ID='' \
+    GEMINI_SESSION_ID='' COPILOT_AGENT_SESSION_ID='' OPENCODE_SESSION_ID='' AGENT_SESSION_ID='' \
+    ARIES_AGENT='' GEMINI_CLI='' CURSOR_AGENT='' COPILOT_AGENT='' CLINE_ACTIVE='' ROO_ACTIVE='' AI_AGENT='' \
+    "$aries" "$@")
 }
 
 # yaml_for PROJECT prints the .aries.yaml of a checkout of PROJECT, as
@@ -212,12 +216,24 @@ agent_add() {
   SSH_AUTH_SOCK=$agent_sock ssh-add -q "$@" 2>/dev/null || fail "could not add a key to the test's ssh-agent"
 }
 
+# mcp_hint is the start of the line aries adds on stderr when a harness's
+# session runs a command the MCP has a tool for (docs/agents.md): every
+# call here has a session (aries_as) and no terminal, so a command that
+# succeeds prints it. without_hint drops it from last, so that what a
+# check reads, and an id it keeps, is the command's own output; the
+# check after "driving aries" holds the hint itself.
+mcp_hint='hint: if the aries MCP tools are loaded, the MCP tool `'
+without_hint() {
+  last=$(grep -vF -- "$mcp_hint" <<<"$last" || true)
+}
+
 # expect NAME PATTERN WHO ARGS... runs aries as WHO, and fails unless it
 # exits 0 and prints a line matching the extended regexp PATTERN.
 expect() {
   local name=$1 pattern=$2
   shift 2
   last=$(aries_as "$@" 2>&1) || fail "$name: aries ${*:2} exited $?" "$last"
+  without_hint
   grep -Eq -- "$pattern" <<<"$last" || fail "$name: aries ${*:2} printed nothing matching /$pattern/" "$last"
   passed=$((passed + 1))
 }
@@ -229,6 +245,7 @@ refuse() {
   if last=$(aries_as "$@" 2>&1); then
     fail "$name: aries ${*:2} succeeded, want a refusal" "$last"
   fi
+  without_hint
   grep -Eq -- "$pattern" <<<"$last" || fail "$name: aries ${*:2} printed nothing matching /$pattern/" "$last"
   passed=$((passed + 1))
 }
@@ -1161,7 +1178,7 @@ absent "sshd did not hang up" 'too many refused keys'
 passed=$((passed + 2))
 # A default identity that needs a passphrase is skipped, and said to be.
 ssh-keygen -q -t ed25519 -N 'smoke passphrase' -C locked@example.com -f "$work/home-locked/.ssh/id_ed25519"
-smoke_home="$work/home-locked" smoke_key='' refuse "a passphrase-protected default identity is skipped" 'no SSH key available; skipped .*/id_ed25519: it is passphrase-protected' alice whoami
+smoke_home="$work/home-locked" smoke_key='' refuse "a passphrase-protected default identity is skipped" 'no SSH key available; skipped "[^"]*/home-locked/[.]ssh/id_ed25519": it is passphrase-protected, and ssh-agent does not hold its key' alice whoami
 # The agent alone, holding only alice's key.
 SSH_AUTH_SOCK=$agent_sock ssh-add -q -D 2>/dev/null || fail "could not empty the test's ssh-agent"
 agent_add "$work/keys/alice"
@@ -1182,6 +1199,15 @@ absent "a set ARIES_KEY is not mentioned when sign-in works" 'ARIES_KEY is set'
 echo "smoke: driving aries"
 expect "create" '^ar-[a-z0-9]+$' alice create "Fix the login redirect" -p 1 -t bug
 a=$last
+# A session with no terminal is told of the MCP tool, on stderr alone,
+# and never with --json.
+hint_out=$(aries_as alice show "$a" 2>&1 >/dev/null) || fail "show $a exited $?" "$hint_out"
+grep -qF -- "${mcp_hint}show\` does this" <<<"$hint_out" || fail "show in a session does not name the MCP tool on stderr" "$hint_out"
+hint_out=$(aries_as alice --json show "$a" 2>&1) || fail "show --json $a exited $?" "$hint_out"
+if grep -qF -- "$mcp_hint" <<<"$hint_out"; then
+  fail "show --json names the MCP tool" "$hint_out"
+fi
+passed=$((passed + 2))
 expect "create" '^ar-[a-z0-9]+$' alice create "Add a sign-out button" -p 2 -t feature
 b=$last
 expect "dep add" '' alice dep add "$b" "$a"
