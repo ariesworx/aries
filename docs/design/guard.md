@@ -1485,7 +1485,15 @@ Gemini's shape. The same policy decides. Where this departs from §9:
   (`GEMINI_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, the repository's top or
   its main worktree's) and prints a `systemMessage` elsewhere. It always
   exits 0, so exit 2 is never a denial without a fix. A timeout (5000
-  ms) runs the call.
+  ms) runs the call. Gemini CLI 0.73.0 spawns the command as `bash -c`
+  on Linux and macOS, never `$SHELL` (`hookRunner.ts`,
+  `getShellConfiguration`), so the POSIX wrapper parses there, and
+  `TestGeminiGuardHookFailsClosed` runs it under bash. On Windows it
+  spawns PowerShell: the wrapper fails to parse and exits 1, a warning,
+  and the call runs. The guard does not decide on Windows. The literal
+  `$GEMINI_PROJECT_DIR` and `$CLAUDE_PROJECT_DIR` that Gemini
+  substitutes in the command text do not match the wrapper's
+  `${…:-.}` forms, which read the environment.
 - **The snapshot.** `prime --hook=gemini` takes it at SessionStart.
   Whether SessionStart fires under `gemini -p` is not documented, so
   `guard --hook=gemini` takes it, once, from `origin`, when the session

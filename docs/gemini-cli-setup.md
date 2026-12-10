@@ -124,6 +124,15 @@ prints a `systemMessage` and no decision. The command always exits 0.
 Gemini documents no fail-closed switch: any exit but 0 and 2, and a
 timeout, run the call. So this guard is a guardrail, not a boundary.
 
+Gemini CLI 0.73.0 runs a hook command with `bash -c` on Linux and
+macOS, never the user's `$SHELL`, so the POSIX wrapper above parses
+whatever the person's login shell is. Without `bash` on `PATH` the
+hook cannot start, and the call runs. On Windows it runs the command
+with PowerShell (`ComSpec` when that names PowerShell, else `pwsh.exe`,
+else `powershell.exe`). The wrapper is not PowerShell, fails to parse
+and exits 1, which Gemini reads as a warning, so **on Windows the guard
+never decides** and every call runs under Gemini's approval alone.
+
 v0.10.0 reads `--hook` as a boolean and exits 2 on `--hook=gemini`,
 which the fallback would turn into a denial of every shell command and
 file write in a repository that has `.aries.yaml`. The hook is turned

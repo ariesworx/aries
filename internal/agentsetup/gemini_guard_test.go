@@ -178,17 +178,24 @@ func TestGeminiGuardHookFailsClosed(t *testing.T) {
 	}
 }
 
-// runGemini runs command as Gemini CLI runs a hook: GEMINI_PROJECT_DIR
-// and its alias CLAUDE_PROJECT_DIR set, and a BeforeTool call on stdin.
+// runGemini runs command as Gemini CLI 0.73.0 runs a hook on Linux and
+// macOS: `bash -c COMMAND`, never $SHELL (hookRunner.ts,
+// getShellConfiguration), with GEMINI_PROJECT_DIR and its alias
+// CLAUDE_PROJECT_DIR set and a BeforeTool call on stdin. It skips
+// without bash.
 func (e hookEnv) runGemini(t *testing.T, command, script string) (exit int, stdout, stderr string) {
 	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("Gemini CLI runs hooks with bash")
+	}
 	bin := t.TempDir()
 	if script != "" {
 		if err := exectest.WriteFile(filepath.Join(bin, "aries"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", command) //nolint:gosec // the command setup writes, run as Gemini CLI runs it
+	cmd := exec.CommandContext(t.Context(), bash, "-c", command) //nolint:gosec // the command setup writes, run as Gemini CLI runs it
 	cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + e.git, "HOME=" + t.TempDir(),
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
 	if e.projectDir != "" {
