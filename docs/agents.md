@@ -1352,15 +1352,25 @@ file into the directory first.
 `aries setup cursor --write` is what [`.cursor/mcp.json`](../.cursor/mcp.json),
 [`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) and
 [`.cursor/hooks.json`](../.cursor/hooks.json) are. The hook file has
-only `sessionStart` (`aries prime --hook=cursor`). Cloud agents do not
-run `sessionStart`; it is deferred while a cloud agent can still start
-read-only. The rule, which applies to every request, tells the agent
-to call `prime`. The hook stays for the IDE and for self-hosted
-workers, where `sessionStart` does run.
+`sessionStart` (`aries prime --hook=cursor`), `beforeShellExecution`
+and `preToolUse` for Write and Delete (`aries guard --hook=cursor`).
+Cloud agents do not run `sessionStart`; it is deferred while a cloud
+agent can still start read-only. The rule, which applies to every
+request, tells the agent to call `prime`. The hook stays for the IDE
+and for self-hosted workers, where `sessionStart` does run. Cloud
+agents do run the guard hooks.
 
-The guard is Claude Code's. [`.cursor/hooks.json`](../.cursor/hooks.json)
-does not register `beforeShellExecution`, which a Cursor guard adapter
-will use (ar-eqpqnj4w).
+The guard is the same policy as [Claude Code's](#the-guard-claude-code).
+`beforeShellExecution` checks each shell command. `preToolUse` checks
+Write and Delete, which is how Cursor changes a file without a shell.
+A denial is `permission: "deny"` with the reason and the fix. A command
+the policy does not decide stays under Cursor's own rules. When `aries`
+cannot run the guard, a repository that has `.aries/guard.yaml` or
+`.aries.yaml` refuses the call, and one that has neither does not. A
+crash or a timeout refuses it either way (`failClosed`). The snapshot
+of the policy is taken by `sessionStart` in the IDE, and by the first
+guard call of a cloud agent, which does not run `sessionStart`. It is
+read from `origin` of the default branch, never from the worktree.
 
 ### Check
 

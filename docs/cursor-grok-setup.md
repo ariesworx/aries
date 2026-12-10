@@ -136,7 +136,11 @@ environment whose `aries` is not the wrapper has no aries tools.
 
 Cloud agents do not run `sessionStart`. The rule in
 [`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) tells the agent
-to call `prime`
+to call `prime`. They do run the guard hooks in
+[`.cursor/hooks.json`](../.cursor/hooks.json): `beforeShellExecution`
+for shell commands, and `preToolUse` for Write and Delete. The check is
+the same policy as Claude Code's guard. The first call of a session
+takes the snapshot, because `sessionStart` does not run here
 ([Prime, and the guard](agents.md#prime-and-the-guard)).
 
 ## 5. Rebuild, then wait
@@ -193,7 +197,7 @@ secret. Nothing in this repository reads it
 | `whoami` names a person, and the key file is `~/.ssh/id_ed25519` | A personal key is still a default identity, or `aries` on `PATH` is not the wrapper | Install the wrapper, then [remove the personal key](#7-remove-a-personal-key) |
 | MCP reports `.aries.yaml not found here or in any parent directory` | The MCP working directory is `/agent`. The wrapper is not installed, or more than one directory under `/agent/repos` has a `.aries.yaml` | Install the wrapper. When several checkouts have a `.aries.yaml`, set `ARIES_PROJECT_DIR` to this one |
 | A refusal line in `~/.cache/aries/cloud-key.log` | `AWX_ARIES_KEY_B64` is not the base64 or the PEM of the unencrypted private key, or `AWX_ARIES_KEY_FINGERPRINT` is a different fingerprint | Set both from the key you registered. The line names the computed fingerprint and the expected one, and contains no key |
-| Every shell command is denied | The image's wrapper exits non-zero on `guard` when the key is refused, which Claude Code's hook treats as a denial | Rebuild from `main` and wait for the snapshot. `aries guard --hook` exits 0 |
+| Every shell command is denied | The image's wrapper exits non-zero on `guard` when the key is refused, which a guard hook treats as a failure and, in this repository, a denial | Rebuild from `main` and wait for the snapshot. `aries guard --hook` and `aries guard --hook=cursor` exit 0 |
 
 ## Known limitation
 

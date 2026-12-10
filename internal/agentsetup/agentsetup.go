@@ -122,8 +122,9 @@ var Agents = map[string]Agent{
 	"cursor": {Name: "cursor", Title: "Cursor", Project: ".cursor/mcp.json", Global: ".cursor/mcp.json",
 		Pointer: ".cursor/rules/aries.mdc", // user rules live in Cursor's settings, not a file
 		Hook:    ".cursor/hooks.json", GlobalHook: ".cursor/hooks.json",
-		ShellSession: "CURSOR_CONVERSATION_ID", ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule, hooks: []hookStyle{cursorHook},
-		Note: "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
+		ShellSession: "CURSOR_CONVERSATION_ID", ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule,
+		hooks: []hookStyle{cursorHook}, // the guard hooks are setupHooks, not here: initialization is at its bound
+		Note:  "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
 	"vscode": {Name: "vscode", Title: "VS Code", Project: ".vscode/mcp.json",
 		NoGlobal:    "drop --global and commit .vscode/mcp.json, or run `MCP: Add Server` in VS Code and choose Global",
 		Pointer:     ".github/copilot-instructions.md",
@@ -337,6 +338,21 @@ type Target struct {
 	agent Agent
 }
 
+// setupHooks are the hooks setup writes for the agent. Cursor's guard
+// hooks are not stored on Agent.hooks: that slice is built while aries
+// initializes, and two more values there, or a wider hook value, would
+// pass the bound cmd/aries TestInitAllocations holds. They are appended
+// when setup runs. The SessionStart hook stays first, which is what
+// HookOutput reads.
+func (a Agent) setupHooks() []hookStyle {
+	if a.Name != "cursor" {
+		return a.hooks
+	}
+	out := make([]hookStyle, len(a.hooks), len(a.hooks)+2)
+	copy(out, a.hooks)
+	return append(out, cursorGuardShell, cursorGuardWrite)
+}
+
 // Targets lists the files setup maintains for the agent, in the project
 // or, with global, in the home directory. A part with no file there, such
 // as an MCP config the harness keeps in its own settings or a hook it
@@ -369,7 +385,7 @@ func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 	case KindPointer:
 		return applyPointer(content, t.agent.pointer)
 	case KindHook:
-		return applyHooks(t.agent.hooks, content, e, t.agent.Name)
+		return applyHooks(t.agent.setupHooks(), content, e, t.agent.Name)
 	case KindEnv:
 		return applyAgentEnv(content, t.agent.Name)
 	}
@@ -386,7 +402,7 @@ func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 	case KindPointer:
 		return removePointer(content, t.agent.pointer)
 	case KindHook:
-		return removeHooks(t.agent.hooks, content, e, t.agent.Name)
+		return removeHooks(t.agent.setupHooks(), content, e, t.agent.Name)
 	case KindEnv:
 		return removeAgentEnv(content, t.agent.Name)
 	}
@@ -402,7 +418,7 @@ func (t Target) Registered(content []byte, e Entry) bool {
 	case KindPointer:
 		return pointerRegistered(content, t.agent.pointer)
 	case KindHook:
-		return len(missingHooks(t.agent.hooks, content, e, t.agent.Name)) == 0
+		return len(missingHooks(t.agent.setupHooks(), content, e, t.agent.Name)) == 0
 	case KindEnv:
 		out, err := applyAgentEnvTOML(content, t.agent.Name)
 		return err == nil && string(out) == string(content)
@@ -422,7 +438,7 @@ func (t Target) Snippet(e Entry) string {
 	case KindPointer:
 		return pointerSnippet(t.agent.pointer)
 	case KindHook:
-		return hooksSnippet(t.agent.hooks, e, t.agent.Name)
+		return hooksSnippet(t.agent.setupHooks(), e, t.agent.Name)
 	case KindEnv:
 		return agentEnvSnippet(t.agent.Name)
 	}
@@ -434,7 +450,7 @@ func (t Target) Snippet(e Entry) string {
 func (t Target) MissingHooks(content []byte, e Entry) []string {
 	switch t.Kind {
 	case KindHook:
-		return missingHooks(t.agent.hooks, content, e, t.agent.Name)
+		return missingHooks(t.agent.setupHooks(), content, e, t.agent.Name)
 	case KindGuard:
 		return missingHooks([]hookStyle{guardHook}, content, e, guardHarness)
 	}

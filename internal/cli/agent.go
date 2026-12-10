@@ -116,7 +116,10 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
 	defer cancel()
 	note := ""
-	if agent.Name == "claude-code" {
+	// Cursor's sessionStart takes the same snapshot. A cloud agent does
+	// not run this hook; guard --hook=cursor takes the snapshot then,
+	// once, when the session has none.
+	if agent.Name == "claude-code" || agent.Name == "cursor" {
 		note = r.guardSnapshot(ctx, in)
 	}
 	text, err := r.primeText(ctx)

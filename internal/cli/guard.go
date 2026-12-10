@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,16 +17,21 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
-const guardUsage = "guard --hook | --check [--policy FILE] [--headless] [COMMAND...]"
+const guardUsage = "guard --hook[=AGENT] | --check [--policy FILE] [--headless] [COMMAND...]"
 
-// cmdGuard is aries guard (docs/design/guard.md): Claude Code's
-// PreToolUse hook over the repository's policy, and the check of the
-// policy and of commands against it.
-func cmdGuard(_ context.Context, r *runner, args []string) error {
+// guardHooks are the harnesses `aries guard --hook=` runs as. Bare
+// --hook is Claude Code's, as setup writes it.
+var guardHooks = []string{"claude-code", "cursor"}
+
+// cmdGuard is aries guard (docs/design/guard.md): a harness's hook over
+// the repository's policy, and the check of the policy and of commands
+// against it.
+func cmdGuard(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("guard")
-	var hook, check, headless bool
+	hook := hookFlag{agents: guardHooks}
+	var check, headless bool
 	var policy string
-	fs.BoolVar(&hook, "hook", false, "run as Claude Code's PreToolUse hook: the call's JSON on stdin, the decision as JSON; never fails")
+	fs.Var(&hook, "hook", "run as AGENT's hook (bare: claude-code): the call's JSON on stdin, the decision as JSON; never fails")
 	fs.BoolVar(&check, "check", false, "load the policy, and say whether each COMMAND is allowed; exits 1 when one is not")
 	fs.StringVar(&policy, "policy", "", "with --check: the policy `FILE` (default: .aries/guard.yaml at the repository's top)")
 	fs.BoolVar(&headless, "headless", false, "with --check: decide as for a headless run, which denies a command it cannot read")
@@ -33,20 +40,25 @@ func cmdGuard(_ context.Context, r *runner, args []string) error {
 		return err
 	}
 	switch {
-	case hook == check:
+	case hook.agent != "" && check:
 		return usagef(guardUsage, "guard needs --hook or --check")
-	case hook && len(pos) > 0:
+	case hook.agent == "" && !check:
+		return usagef(guardUsage, "guard needs --hook or --check")
+	case hook.agent != "" && len(pos) > 0:
 		return usagef(guardUsage, "guard --hook takes no arguments")
-	case hook:
-		r.guardHook()
+	case hook.agent != "":
+		r.guardHook(ctx, hook.agent)
 		return nil
 	}
 	return r.guardCheck(policy, headless, pos)
 }
 
 // guardHook decides the call on standard input. It always exits 0: what
-// it cannot do, it says in its output (guard.Hook.Run).
-func (r *runner) guardHook() {
+// it cannot do, it says in its output (guard.Hook.Run). harness is
+// claude-code or cursor. Cursor's cloud agents do not run sessionStart,
+// which is where a Desktop snapshot is taken, so a cursor call with no
+// snapshot yet takes one before it decides.
+func (r *runner) guardHook(ctx context.Context, harness string) {
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
 		data = ""
@@ -60,13 +72,68 @@ func (r *runner) guardHook() {
 	if stdin == nil {
 		stdin = strings.NewReader("")
 	}
+	b, readErr := io.ReadAll(io.LimitReader(stdin, 1<<20+1))
+	var src io.Reader = bytes.NewReader(b)
+	if readErr != nil {
+		src = errReader{readErr}
+	}
+	if harness == "cursor" && readErr == nil {
+		r.ensureCursorSnapshot(ctx, data, b)
+	}
 	project := func(dir string) bool {
 		_, err := client.LoadConfig(dir)
 		return !errors.Is(err, client.ErrNoConfig) // a file that does not load is still one
 	}
-	if out := (guard.Hook{Stdin: stdin, Getenv: r.env.Getenv, DataDir: data, Project: project}).Run(); out != nil {
+	h := guard.Hook{Stdin: src, Getenv: r.env.Getenv, DataDir: data, Project: project}
+	if harness == "cursor" {
+		h.Harness = harness
+	}
+	if out := h.Run(); out != nil {
 		r.emit(json.RawMessage(out))
 	}
+}
+
+// errReader is a read that failed, so the hook reports it instead of
+// deciding an empty call.
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) { return 0, e.err }
+
+// ensureCursorSnapshot takes the Desktop snapshot when this session has
+// none yet. prime --hook=cursor takes it at sessionStart; a cloud agent
+// does not run that hook, and the guard would otherwise deny every shell
+// command in a repository that uses it. A snapshot already there is left
+// as prime wrote it. A headless run names its own with ARIES_GUARD_POLICY.
+func (r *runner) ensureCursorSnapshot(ctx context.Context, data string, raw []byte) {
+	if data == "" || r.env.Getenv(guard.EnvPolicy) != "" {
+		return
+	}
+	var in struct {
+		SessionID      string   `json:"session_id"`
+		ConversationID string   `json:"conversation_id"`
+		Cwd            string   `json:"cwd"`
+		Roots          []string `json:"workspace_roots"`
+	}
+	if json.Unmarshal(raw, &in) != nil {
+		return
+	}
+	if in.SessionID == "" {
+		in.SessionID = in.ConversationID
+	}
+	if in.Cwd == "" && len(in.Roots) > 0 {
+		in.Cwd = in.Roots[0]
+	}
+	if in.SessionID == "" || in.Cwd == "" {
+		return
+	}
+	path, err := guard.SnapshotPath(data, in.SessionID)
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	_ = r.guardSnapshot(ctx, hookInput{SessionID: in.SessionID, Cwd: in.Cwd})
 }
 
 // checked is one command's verdict, as --check prints it.
