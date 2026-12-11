@@ -58,7 +58,7 @@ Twenty-one findings, one high:
 | L-2 | medium | A kept-alive connection idles 2 minutes after one answer | demonstrated | fixed, #230 |
 | L-3 | medium | One held request adds 5 seconds to every stop and restart | demonstrated | deferred, `aries-hguptcq2` (v0.6.0) |
 | L-4 | medium | The per-address limits count each IPv6 address alone, so a /64 has none | read | fixed, #227 |
-| L-5 | low | Nothing bounds the rate of new connections or TLS handshakes from one address | measured | fixed in v0.12.0, `ar-wwud3rhz` (deferred from v0.5.0 as `aries-bt467whn`) |
+| L-5 | low | Nothing bounds the rate of new connections or TLS handshakes from one address | measured | fixed in v0.12.0, #478, `ar-wwud3rhz` (deferred from v0.5.0 as `aries-bt467whn`) |
 | K-1 | medium | Over HTTPS, a hand-kept line's `from=`, `expiry-time`, `cert-authority` and `verify-required` are ignored | demonstrated | fixed, #221 |
 | K-2 | medium | The key proof is not bound to the TLS session, so a holder of a certificate the client trusts can relay a proof | read | accepted for v0.5.0 and documented; fixed for v0.6.0 where ariesd terminates TLS (protocol 9), `aries-tl2cc2df` |
 | K-3 | low | An ended key's refusal names its principal and end to anyone holding the public key, before any proof | demonstrated | fixed, #223 |
@@ -550,7 +550,7 @@ profiles; loading them in enforce mode on a machine is P5's (below).
 | L-2 | flood F-2 | Fixed: idle time is `https_header_timeout` | #230, `aries-kwkvbcyu` |
 | L-3 | flood F-3 | Deferred to v0.6.0 | `aries-hguptcq2` |
 | L-4 | flood F-4 | Fixed: `https_addr_prefix_v6` | #227, `aries-2gpal65n` |
-| L-5 | flood F-5 | Fixed in v0.12.0: `https_new_conns_per_minute` | `ar-wwud3rhz`, was `aries-bt467whn` |
+| L-5 | flood F-5 | Fixed in v0.12.0: `https_new_conns_per_minute` | #478, `ar-wwud3rhz`, was `aries-bt467whn` |
 | K-1 | key proof F-1 | Fixed: a conditioned hand-kept line is no one's over HTTPS | #221, `aries-n2kzuhhn` |
 | K-2 | key proof F-2 | Accepted for v0.5.0, documented in security-model.md (#202); fixed for v0.6.0 where ariesd terminates TLS, with v0.5.0's clients served until `ProtoMin` is 9 | `aries-tl2cc2df` |
 | K-3 | key proof F-3 | Fixed: an ended key is told so only once proved | #223, `aries-bfdpgsyh` |
