@@ -69,7 +69,7 @@ func TestOrgMigrationListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(control); n < 2 || control[n-2] != "0007_agent_principals" || control[n-1] != "0008_organization_memory" {
+	if i := slices.Index(control, "0008_organization_memory"); i < 1 || control[i-1] != "0007_agent_principals" {
 		t.Fatalf("Migrations(true) = %q, want 0008_organization_memory after 0007_agent_principals", control)
 	}
 	project, err := Migrations(false)

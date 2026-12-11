@@ -183,8 +183,9 @@ func (w *cwtx) addMember(ctx context.Context, principal, project string, role Ro
 }
 
 // RemoveMember ends a principal's membership of a project and returns
-// it. Who may is as for [Control.SetMember]. A principal that is not a
-// member is ErrNotFound.
+// it, and with it the role @coordinators there, if held. Who may is as
+// for [Control.SetMember]. A principal that is not a member is
+// ErrNotFound.
 func (c *Control) RemoveMember(ctx context.Context, actor Actor, principal, project string) (Member, error) {
 	if err := validMember(principal, project); err != nil {
 		return Member{}, err
@@ -196,6 +197,11 @@ func (c *Control) RemoveMember(ctx context.Context, actor Actor, principal, proj
 		}
 		cur, err := readMember(ctx, w.tx, principal, project)
 		if err != nil {
+			return err
+		}
+		// The role @coordinators is a member's: it ends with the
+		// membership, in this write.
+		if _, err := w.endCoordinator(ctx, principal, project); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		if _, err := w.exec(ctx, `DELETE FROM members WHERE principal = $1 AND project = $2`, principal, project); err != nil {
