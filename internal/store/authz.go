@@ -55,6 +55,19 @@ func (s *Store) IsAdmin(principal string) bool {
 	return slices.Contains(s.opts.Admins, principal) || (s.opts.IsAdmin != nil && s.opts.IsAdmin(principal))
 }
 
+// listAdmins lists the principals IsAdmin answers for: Options.Admins
+// and what Options.ListAdmins gives, each once. It is not ok when
+// Options.IsAdmin is set without ListAdmins, which a server of many
+// projects never does: then only IsAdmin can say who is an admin.
+func (s *Store) listAdmins() ([]string, bool) {
+	if s.opts.ListAdmins == nil {
+		return s.opts.Admins, s.opts.IsAdmin == nil
+	}
+	out := slices.Concat(s.opts.Admins, s.opts.ListAdmins())
+	slices.Sort(out)
+	return slices.Compact(out), true
+}
+
 // guard refuses w's actor a change (op, for the record) to the issue
 // whose claim is c when another principal holds it, unless the actor is
 // an admin; an admin's change records an admin.override event first.

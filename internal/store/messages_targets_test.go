@@ -18,6 +18,11 @@ type targetWorld struct {
 	held, assigned, empty IssueID
 	ownHeld               IssueID
 	epic, task            IssueID
+	// heldAssigned is held by carol and assigned to erin; goneHeld is
+	// held by a session gone quiet; lapsed has a claim past its lease
+	// that nothing reaped, and an assignee; handedOff has only a handoff
+	// note on it.
+	heldAssigned, goneHeld, lapsed, handedOff IssueID
 }
 
 var (
@@ -37,9 +42,22 @@ func newTargetWorld(t *testing.T, lim Limits) targetWorld {
 			t.Fatal(err)
 		}
 	}
-	// Sessions last seen past who's window are not live.
+	var w targetWorld
+	w.s = s
+	sql := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.w.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Sessions last seen past who's window are not live; one of them
+	// holds an issue whose lease outlasts the window.
 	touch(aliceGone, "claude-code")
 	touch(danaGone, "cursor")
+	w.goneHeld = mustCreate(t, s, NewIssue{Title: "held by a quiet session"}).ID
+	if _, _, err := s.StartIssue(ctx, danaGone, w.goneHeld, 0, false); err != nil {
+		t.Fatal(err)
+	}
 	clk.add(AgentActiveFor + time.Second)
 	touch(alice, "")
 	touch(alice2, "claude-code")
@@ -49,8 +67,6 @@ func newTargetWorld(t *testing.T, lim Limits) targetWorld {
 	touch(dana, "cursor")
 	touch(erin, "codex")
 
-	var w targetWorld
-	w.s = s
 	comment := func(a Actor, id IssueID) {
 		t.Helper()
 		if _, err := s.AddComment(ctx, a, id, "noted", ""); err != nil {
@@ -86,6 +102,22 @@ func newTargetWorld(t *testing.T, lim Limits) targetWorld {
 	comment(carol, c2)
 	mustCreate(t, s, NewIssue{Title: "grandchild", ParentID: c1, Assignee: "erin"})
 	w.task = w.held
+	// heldAssigned: carol holds it, and erin is its assignee all the same.
+	w.heldAssigned = mustCreate(t, s, NewIssue{Title: "held and assigned"}).ID
+	start(carol, w.heldAssigned)
+	sql(`UPDATE issues SET assignee = 'erin' WHERE id = $1`, string(w.heldAssigned))
+	// lapsed: carol's claim ran out and was not reaped; erin is assigned.
+	w.lapsed = mustCreate(t, s, NewIssue{Title: "lapsed"}).ID
+	start(carol, w.lapsed)
+	sql(`UPDATE claims SET expires_at = $1 WHERE issue_id = $2`, clk.now().Add(-time.Second), string(w.lapsed))
+	sql(`UPDATE issues SET assignee = 'erin' WHERE id = $1`, string(w.lapsed))
+	// handedOff: erin took it and handed it off releasing it, which ends
+	// the claim and the assignment and leaves the handoff note.
+	w.handedOff = mustCreate(t, s, NewIssue{Title: "handed off"}).ID
+	start(erin, w.handedOff)
+	if _, err := s.HandoffIssue(ctx, erin, w.handedOff, 0, HandoffNote{Note: "over to you"}, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
 	return w
 }
 
@@ -142,6 +174,10 @@ func TestSendToTargets(t *testing.T) {
 		{"the assignee when nobody holds it, and the sender's other session", bob, "issue:" + string(w.assigned), []Actor{dana, bob2}},
 		{"the epic and its direct children, each session once", bob, "epic:" + string(w.epic), []Actor{alice, alice2, carol, dana}},
 		{"the epic's sender is left out", carol, "epic:" + string(w.epic), []Actor{alice, alice2, dana}},
+		{"a held issue's assignee is left out", bob, "issue:" + string(w.heldAssigned), []Actor{carol}},
+		{"the holder's session even when it is not live", bob, "issue:" + string(w.goneHeld), []Actor{danaGone}},
+		{"a lapsed claim falls back to the assignee", bob, "issue:" + string(w.lapsed), []Actor{erin}},
+		{"a handoff note counts as a comment", bob, "issue:" + string(w.handedOff), []Actor{erin}},
 	} {
 		text := fmt.Sprintf("message %d", i)
 		sent, err := w.s.Send(t.Context(), tc.from, tc.to, text)
@@ -155,6 +191,28 @@ func TestSendToTargets(t *testing.T) {
 		}
 		if sent.Recipients != len(want) {
 			t.Errorf("%s: Send(%s) reports %d recipients, want %d", tc.name, tc.to, sent.Recipients, len(want))
+		}
+	}
+}
+
+// @admins reaches the admins a server of many projects lists
+// (Options.IsAdmin with ListAdmins) as well as Options.Admins, and still
+// reaches them where IsAdmin alone is given.
+func TestSendToAdminsListed(t *testing.T) {
+	t.Parallel()
+	isCarol := func(p string) bool { return p == "carol" }
+	for _, tc := range []struct {
+		name string
+		opts Options
+	}{
+		{"listed", Options{Admins: []string{"alice"}, IsAdmin: isCarol, ListAdmins: func() []string { return []string{"carol", "alice"} }}},
+		{"IsAdmin alone", Options{Admins: []string{"alice"}, IsAdmin: isCarol}},
+	} {
+		s := openStore(t, newDSN(t), tc.opts)
+		register(t, s, alice, bob, carol, dana)
+		sent, err := s.Send(t.Context(), bob, "@admins", "to the admins")
+		if got, want := recipientsOf(t, s, "to the admins"), sessionsOf(alice, carol); err != nil || sent.Recipients != 2 || !slices.Equal(got, want) {
+			t.Errorf("%s: Send(@admins) = %+v, %v, reaching %v; want %v", tc.name, sent, err, got, want)
 		}
 	}
 }
@@ -203,7 +261,7 @@ func TestSendTargetRecipientsCap(t *testing.T) {
 	}
 	w2 := newTargetWorld(t, Limits{MessageRecipients: 1})
 	_, err := w2.s.Send(t.Context(), bob, "@harness:cursor", "to two")
-	if !isReason(err, MessageRecipients) || !strings.Contains(err.Error(), "2 sessions") {
+	if !isReason(err, MessageRecipients) || !strings.Contains(err.Error(), "more than 1 sessions") {
 		t.Errorf("Send to two past a cap of one = %v, want reason recipients naming the count", err)
 	}
 	if got := recipientsOf(t, w2.s, "to two"); len(got) != 0 {

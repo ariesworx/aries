@@ -139,7 +139,7 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 			return err
 		}
 		if len(recipients) > w.lim.MessageRecipients {
-			return refuse(MessageRecipients, "%s names %d sessions, and a message may reach at most %d", to, len(recipients), w.lim.MessageRecipients)
+			return refuse(MessageRecipients, "%s names more than %d sessions, and a message may reach at most %d", to, w.lim.MessageRecipients, w.lim.MessageRecipients)
 		}
 		for _, r := range recipients {
 			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Body: body}); err != nil {
@@ -242,18 +242,29 @@ func parseTarget(to string) (target, error) {
 
 // resolve is the sessions t names, each once, but the actor's own, in
 // principal and session order. None is MessageNoSession; only the
-// actor's own is MessageOwnSession.
+// actor's own is MessageOwnSession. It reads at most
+// Limits.MessageRecipients + 2 rows (rule 18): the cap, the actor's own
+// session, and one more to tell that the cap is passed, which Send
+// refuses; so past the cap the result is longer than the cap, not every
+// session the target names.
 func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) {
 	live := w.now.Add(-AgentActiveFor)
 	var (
 		q    string
 		args []any
+		// filter is set when the admins cannot be listed, and the live
+		// sessions are read whole and kept by IsAdmin.
+		filter bool
 	)
 	switch t.kind {
 	case toSession:
 		q, args = `SELECT principal, session FROM agents WHERE session = $1`, []any{t.name}
 	case toAdmins:
-		q, args = `SELECT principal, session FROM agents WHERE last_seen >= $1`, []any{live}
+		if admins, ok := s.listAdmins(); ok {
+			q, args = `SELECT principal, session FROM agents WHERE last_seen >= $1 AND principal = ANY($2)`, []any{live, admins}
+		} else {
+			q, args, filter = `SELECT principal, session FROM agents WHERE last_seen >= $1`, []any{live}, true
+		}
 	case toHarness:
 		q, args = `SELECT principal, session FROM agents WHERE harness = $1 AND last_seen >= $2`, []any{t.name, live}
 	case toIssue, toEpic:
@@ -264,7 +275,7 @@ func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) 
 		// children. Each one's active claim's session, or, where none
 		// holds it, its assignee's live sessions; and the live sessions
 		// of everyone who commented on any of them.
-		q = `WITH ids AS (SELECT id FROM issues WHERE id = $1 OR ($2 AND parent_id = $1)),
+		q = `WITH ids AS (SELECT CAST($1 AS VARCHAR(64)) AS id UNION SELECT id FROM issues WHERE $2 AND parent_id = $1),
 held AS (SELECT c.issue_id, c.principal, c.session FROM claims c JOIN ids ON c.issue_id = ids.id
   WHERE COALESCE(c.principal, '') <> '' AND c.expires_at > $3),
 people AS (
@@ -275,10 +286,16 @@ SELECT principal, session FROM held
 UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal = p.principal WHERE a.last_seen >= $4`
 		args = []any{string(t.issue), t.kind == toEpic, w.now, live}
 	}
-	rows, err := w.tx.QueryContext(ctx, q+` ORDER BY 1, 2`, args...)
+	q += ` ORDER BY 1, 2`
+	if !filter {
+		q += fmt.Sprintf(` LIMIT %d`, w.lim.MessageRecipients+2)
+	}
+	rows, err := w.tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("message recipients: %w", err)
 	}
+	// Each query returns distinct rows: (principal, session) is the
+	// agents table's key, and a topic's is a UNION.
 	var out []Actor
 	own := false
 	for rows.Next() {
@@ -288,10 +305,9 @@ UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal =
 			return nil, fmt.Errorf("message recipients: %w", err)
 		}
 		switch {
-		case t.kind == toAdmins && !s.IsAdmin(a.Principal):
+		case filter && !s.IsAdmin(a.Principal):
 		case a.Principal == w.actor.Principal && a.Session == w.actor.Session:
 			own = true
-		case len(out) > 0 && out[len(out)-1] == a:
 		default:
 			out = append(out, a)
 		}

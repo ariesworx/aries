@@ -178,15 +178,26 @@ write: `@admins`, `@harness:NAME` (NAME as a hello's harness may be),
 `issue:ID` and `epic:ID` (ID a valid issue id); anything else starting
 with `@`, `@coordinators` among them, is refused with `invalid` and a
 fix listing the targets, and anything else is a session id. Live is
-`last_seen` within `AgentActiveFor`, who's default window. `@admins`
-reads the live sessions and keeps those `Store.IsAdmin` answers for. A
+`last_seen` within `AgentActiveFor`, who's default window; the server
+touches `last_seen` only when a session connects and when it renews a
+claim, so an admin connected for over five minutes with no claim is
+not reached. `@admins` reads the live sessions of the principals in
+`Options.Admins` and `Options.ListAdmins`, in SQL; where `IsAdmin` is
+given without `ListAdmins`, which a server of many projects never
+does, it reads every live session and keeps those `IsAdmin` answers
+for. A
 topic is one query: the topic's issues (the issue, and for `epic:` its
 children by `parent_id`), each one's active claim's session (any, not
 only a live one: the holder renews it), the assignee of each that none
 holds, and every comment's author, handoff notes included, whose live
-sessions are taken. `epic:` of an issue that is not an epic is
+sessions are taken. `epic:` reaches the assignees and commenters of
+closed children too, since a child's status is not read. `epic:` of an
+issue that is not an epic is
 `invalid`, with a fix naming `issue:`; a topic whose issue does not
 exist is `not_found` (reason `no_issue`), as is a role or topic that
-names no live session. The recipients are deduplicated by principal
-and session before `recipients_per_message` is applied, and the
-sender's own session is dropped; a target naming only it is `invalid`.
+names no live session. The recipients are distinct by principal and
+session, and the sender's own session is dropped; a target naming only
+it is `invalid`. Each query reads at most `recipients_per_message` + 2
+rows (the cap, the sender's own session, and one to tell the cap is
+passed), so a refusal past the cap says the target names more than the
+cap, not how many it names.

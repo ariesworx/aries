@@ -219,7 +219,7 @@ func TestSendRecipientsCap(t *testing.T) {
 		t.Fatalf("Send to two = %+v, %v; want two recipients", sent, err)
 	}
 	register(t, s, Actor{Principal: "dana", Session: shared, Machine: "m"})
-	if _, err := s.Send(ctx, bob, shared, "hi all"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "3 sessions") {
+	if _, err := s.Send(ctx, bob, shared, "hi all"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "more than 2 sessions") {
 		t.Errorf("Send to three = %v, want ErrInvalid naming the count", err)
 	}
 	if got := items(t, s, Actor{Principal: "dana", Session: shared, Machine: "m"}); len(got) != 0 {
