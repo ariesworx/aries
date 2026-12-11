@@ -310,7 +310,11 @@ default is loose for an office behind one address, since every `aries`
 command opens a connection, and an operator raises it for such an
 address. Behind a proxy it does not apply, as `https_conns_per_addr`
 does not. A malformed upgrade is not charged separately: it is one of
-the address's new connections.
+the address's new connections. The buckets are held for at most
+`https_rate_addrs_per_server` (65,536) addresses, so that a client
+with many /64s cannot grow them without bound; full, a new address is
+closed unanswered (`addrs_full`), failing closed by the maintainer's
+decision, and `https_conns_per_server` stays the backstop.
 
 ### K-2 (medium): the key proof is not bound to the TLS session
 

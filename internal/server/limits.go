@@ -130,6 +130,13 @@ type Limits struct {
 	// HTTPSConnsPerAddr does not.
 	HTTPSNewConnRate  float64 `yaml:"https_new_conns_per_minute"`
 	HTTPSNewConnBurst int     `yaml:"https_new_conn_burst"`
+	// HTTPSRateAddrs caps the addresses whose buckets of new connections,
+	// and of their answers, the daemon holds (buckets.max); an address is
+	// let go of once its bucket is full again. It fails closed: while the
+	// buckets hold this many, a connection from an address they do not
+	// hold is closed unanswered, and those they hold are served. Behind a
+	// proxy it does not apply, as HTTPSNewConnRate does not.
+	HTTPSRateAddrs int `yaml:"https_rate_addrs_per_server"`
 	// SignInsPending caps the sign-ins in the daemon's memory that were
 	// started and not finished (transport.md §6.2): those sent to the
 	// provider, 10 minutes each at most, and the codes not yet spent, a
@@ -187,7 +194,7 @@ var DefaultLimits = Limits{
 	ControlWriteRate: 1, ControlWriteBurst: 30,
 	HTTPSConns: 4096, HTTPSConnsPerAddr: 64, HTTPSAddrPrefixV6: 64, HTTPSHeaderBytes: 16 << 10, HTTPSHeaderTimeout: Duration(10 * time.Second), HTTPSBodyTimeout: Duration(10 * time.Second),
 	HTTPSBodyBytes: 64 << 10, UpgradeTimeout: Duration(10 * time.Second), WSMessageBytes: proto.MaxFrame, WSWriteTimeout: Duration(30 * time.Second),
-	AuthFailureRate: 30, AuthFailureBurst: 60, HTTPSNewConnRate: 600, HTTPSNewConnBurst: 300, SignInsPending: 10000, SignInsPendingPerAddr: 16, DPoPProofs: 100000,
+	AuthFailureRate: 30, AuthFailureBurst: 60, HTTPSNewConnRate: 600, HTTPSNewConnBurst: 300, HTTPSRateAddrs: 65536, SignInsPending: 10000, SignInsPendingPerAddr: 16, DPoPProofs: 100000,
 	WorkloadTokens: 10000,
 }
 
@@ -237,6 +244,7 @@ func (l Limits) WithDefaults() Limits {
 		{&l.Control.GrantsPerTrustRule, &d.Control.GrantsPerTrustRule}, {&l.Control.OrgMemories, &d.Control.OrgMemories},
 		{&l.Control.OrgAdmins, &d.Control.OrgAdmins},
 		{&l.WorkloadTokens, &d.WorkloadTokens}, {&l.HTTPSNewConnBurst, &d.HTTPSNewConnBurst},
+		{&l.HTTPSRateAddrs, &d.HTTPSRateAddrs},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -287,7 +295,7 @@ func (l Limits) Validate() error {
 		{"auth_failures_per_minute", l.AuthFailureRate < 0 || math.IsNaN(l.AuthFailureRate) || math.IsInf(l.AuthFailureRate, 0)},
 		{"auth_failure_burst", l.AuthFailureBurst < 0},
 		{"https_new_conns_per_minute", l.HTTPSNewConnRate < 0 || math.IsNaN(l.HTTPSNewConnRate) || math.IsInf(l.HTTPSNewConnRate, 0)},
-		{"https_new_conn_burst", l.HTTPSNewConnBurst < 0},
+		{"https_new_conn_burst", l.HTTPSNewConnBurst < 0}, {"https_rate_addrs_per_server", l.HTTPSRateAddrs < 0},
 		{"signins_pending_per_server", l.SignInsPending < 0}, {"signins_pending_per_addr", l.SignInsPendingPerAddr < 0},
 		{"dpop_proofs_per_server", l.DPoPProofs < 0}, {"workload_tokens_per_server", l.WorkloadTokens < 0},
 	} {

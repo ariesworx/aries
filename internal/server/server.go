@@ -334,9 +334,8 @@ func New(cfg Config) (*Server, error) {
 	s.ctlWrites = buckets{rate: cfg.Limits.ControlWriteRate, burst: float64(cfg.Limits.ControlWriteBurst)}
 	s.refusals = sampler{n: cfg.Limits.RefusalLogs}
 	s.authFails = buckets{rate: cfg.Limits.AuthFailureRate / 60, burst: float64(cfg.Limits.AuthFailureBurst)}
-	s.newConns = buckets{rate: cfg.Limits.HTTPSNewConnRate / 60, burst: float64(cfg.Limits.HTTPSNewConnBurst),
-		max: newConnKeysPerConn * cfg.Limits.HTTPSConns}
-	s.newConnAnswers = buckets{rate: newConnAnswerRate / 60, burst: newConnAnswerBurst, max: newConnKeysPerConn * cfg.Limits.HTTPSConns}
+	s.newConns = buckets{rate: cfg.Limits.HTTPSNewConnRate / 60, burst: float64(cfg.Limits.HTTPSNewConnBurst), max: cfg.Limits.HTTPSRateAddrs}
+	s.newConnAnswers = buckets{rate: newConnAnswerRate / 60, burst: newConnAnswerBurst, max: cfg.Limits.HTTPSRateAddrs}
 	s.slots.tel = cfg.Telemetry
 	if pg := cfg.Postgres; pg != nil {
 		cfg.Telemetry.Watch(telemetry.DBPoolConns, func() float64 { return float64(pg.Pool().Conns) })

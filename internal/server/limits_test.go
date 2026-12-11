@@ -187,7 +187,12 @@ func TestResolveSettingsLimits(t *testing.T) {
 				return l.HTTPSNewConnRate == 30 && l.HTTPSNewConnBurst == 10 && l.HTTPSConnsPerAddr == DefaultLimits.HTTPSConnsPerAddr
 			}},
 		{name: "new connections' rate default", body: "limits:\n  https_new_conns_per_minute: 0\n",
-			want: func(l Limits) bool { return l.HTTPSNewConnRate == 600 && l.HTTPSNewConnBurst == 300 }},
+			want: func(l Limits) bool {
+				return l.HTTPSNewConnRate == 600 && l.HTTPSNewConnBurst == 300 && l.HTTPSRateAddrs == 65536
+			}},
+		{name: "rate addresses", body: "limits:\n  https_rate_addrs_per_server: 1000\n",
+			want: func(l Limits) bool { return l.HTTPSRateAddrs == 1000 && l.HTTPSNewConnBurst == 300 }},
+		{name: "negative rate addresses", body: "limits:\n  https_rate_addrs_per_server: -1\n", err: "limit https_rate_addrs_per_server must be zero or a positive number"},
 		{name: "new connections' rate not a number", body: "limits:\n  https_new_conns_per_minute: .inf\n", err: "limit https_new_conns_per_minute"},
 		{name: "negative new connections' rate", body: "limits:\n  https_new_conns_per_minute: -1\n", err: "limit https_new_conns_per_minute must be zero or a positive number"},
 		{name: "negative new connections' burst", body: "limits:\n  https_new_conn_burst: -1\n", err: "limit https_new_conn_burst must be zero or a positive number"},

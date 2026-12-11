@@ -108,9 +108,12 @@ func TestHTTPSNewConnRate(t *testing.T) {
 func TestHTTPSNewConnRateRefills(t *testing.T) {
 	t.Parallel()
 	// One connection a minute, two at once.
-	cfg := Config{Limits: Limits{HTTPSNewConnRate: 1, HTTPSNewConnBurst: 2}, AuthorizedKeys: handFile(t, bridgeLine(t, "alice", "alice"))}
+	cfg := Config{Limits: Limits{HTTPSNewConnRate: 1, HTTPSNewConnBurst: 2, HTTPSRateAddrs: 5}, AuthorizedKeys: handFile(t, bridgeLine(t, "alice", "alice"))}
 	u, pool := listenHTTPS(t, &cfg, nil)
 	s, _ := newServerConfig(t, cfg, nil)
+	if s.newConns.max != 5 || s.newConnAnswers.max != 5 {
+		t.Fatalf("https_rate_addrs_per_server of 5 caps the buckets at %d and the answers at %d, want 5", s.newConns.max, s.newConnAnswers.max)
+	}
 	clk := newClock()
 	s.now = clk.now
 	serving(t, s)

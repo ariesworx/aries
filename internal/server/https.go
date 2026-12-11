@@ -850,16 +850,6 @@ const newConnAnswerRate float64 = 6
 
 const newConnAnswerBurst = 3
 
-// newConnKeysPerConn times Limits.HTTPSConns caps the addresses the
-// buckets of new connections and of their answers hold (buckets.max):
-// 65,536 by default. An address is let go of once its bucket is full
-// again, a tenth of a second for each connection it used at the default
-// rate, so the cap is reached only by addresses that keep opening
-// connections; past it a new address is refused, while those it holds
-// are served. A client with many /64s still gets a bucket for each, so
-// that HTTPSConns stays the backstop.
-const newConnKeysPerConn = 16
-
 // newConn takes one of the new connections of key, an address's bucket
 // (addrBucket). Past Limits.HTTPSNewConnRate, refuse says the connection
 // is to be refused busy, its address waiting wait, while the address has
