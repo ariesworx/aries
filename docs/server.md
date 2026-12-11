@@ -1651,8 +1651,9 @@ instead of it, and grants nothing else.
 
 On a server of [many projects](#serving-many-projects), a project's
 admin or a server admin grants it, from their own terminal:
-`aries admin coordinator grant NAME`, `revoke NAME` and `list`
-([cli.md](cli.md#aries-admin-coordinator)). The grantee must be a
+`aries admin coordinator grant NAME`, `revoke NAME` and `list`, each
+with `--project P` for another project than the repository's
+([cli.md](cli.md#agents-and-maintenance)). The grantee must be a
 member of the project, and removing the membership ends the grant in
 the same write. Each grant and revoke is an event of the control
 store's log and a line of [the audit stream](#the-audit-stream), and

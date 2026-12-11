@@ -157,6 +157,25 @@ func TestCoordinatorMigrationListed(t *testing.T) {
 	}
 }
 
+// A control schema at v0.11.0's 0008 is upgraded to 0009 with the table
+// empty, so nobody coordinates until a grant.
+func TestCoordinatorMigration(t *testing.T) {
+	t.Parallel()
+	dsn := newDSN(t)
+	migrateControlPrefix(t, dsn, 8)
+	c := openControl(t, dsn, ControlOptions{})
+	d, err := ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := testDB(t, dsn).Migrated(t.Context(), d.Schema, true); err != nil || got != 9 {
+		t.Fatalf("Migrated(control) = %d, %v; want 9", got, err)
+	}
+	if n := orgRows(t, c, "coordinators"); n != 0 {
+		t.Errorf("coordinators has %d rows after the migration, want 0", n)
+	}
+}
+
 // The grants survive a reopen: the index is loaded from the table.
 func TestCoordinatorsLoaded(t *testing.T) {
 	t.Parallel()

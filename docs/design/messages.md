@@ -170,3 +170,24 @@ Anyone can connect with another's session id under its own principal
 and receive what is sent to that id; the sender sees the recipient
 count (docs/security-model.md). Whether delivery should change is the
 maintainer's to decide.
+
+**11 December 2026, slice D.** As §3.1, built beside slice C, which
+resolves the other roles and the topics. The table `coordinators` is
+keyed by (project, principal), with `granted_by` and `granted_at`, and
+its events' target is a membership's, `PROJECT/PRINCIPAL`, so the audit
+stream names the project and the subject as it does for a membership.
+`RemoveMember` deletes the grant first and records a
+`coordinator.revoke` before its `member.remove`, in the same write. A
+grantee of any kind may hold the role, an agent's principal included;
+a disabled one is refused, and one disabled after the grant stops
+counting until enabled. A project's store is given the list, not a
+yes-or-no question: `Options.ListCoordinators` (the daemon's index,
+active members only) beside `Options.Coordinators` (the one-project
+config's `coordinators:`, which a server of many refuses); the issue's
+`Options.IsCoordinator` was not needed, since only `@coordinators`
+asks. Live is as for every role: seen within `who`'s default window,
+5 minutes. A target that reaches nobody, because the project has no
+coordinators or none of theirs is live, is refused `not_found` with the
+reason `no_coordinator`, whose fix names `aries admin coordinator
+grant`. `coordinator.list` is a project admin's or a server admin's,
+as `member.list` is. The new admin ops join protocol 14 (rule 10).
