@@ -143,6 +143,11 @@ func soakConfigFrom(getenv func(string) string) (soakConfig, error) {
 			// that checks the key is refused among them. TestHTTPSLimits
 			// holds the bucket to its limit.
 			AuthFailureRate: 100_000, AuthFailureBurst: 100_000,
+			// Not met either, for the same reason: loopback's one bucket
+			// of new connections stands for every machine's, and the
+			// sessions open one for each command. TestHTTPSNewConnRate
+			// holds the bucket to its limit.
+			HTTPSNewConnRate: 1_000_000, HTTPSNewConnBurst: 100_000,
 			// A store with no connection closes soon, so the quiet
 			// project's does, and every store does once the run is over.
 			StoreIdle: server.Duration(300 * time.Millisecond),

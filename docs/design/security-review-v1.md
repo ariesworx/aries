@@ -58,7 +58,7 @@ Twenty-one findings, one high:
 | L-2 | medium | A kept-alive connection idles 2 minutes after one answer | demonstrated | fixed, #230 |
 | L-3 | medium | One held request adds 5 seconds to every stop and restart | demonstrated | deferred, `aries-hguptcq2` (v0.6.0) |
 | L-4 | medium | The per-address limits count each IPv6 address alone, so a /64 has none | read | fixed, #227 |
-| L-5 | low | Nothing bounds the rate of new connections or TLS handshakes from one address | measured | deferred, `aries-bt467whn` (v0.6.0) |
+| L-5 | low | Nothing bounds the rate of new connections or TLS handshakes from one address | measured | fixed in v0.12.0, #478, `ar-wwud3rhz` (deferred from v0.5.0 as `aries-bt467whn`) |
 | K-1 | medium | Over HTTPS, a hand-kept line's `from=`, `expiry-time`, `cert-authority` and `verify-required` are ignored | demonstrated | fixed, #221 |
 | K-2 | medium | The key proof is not bound to the TLS session, so a holder of a certificate the client trusts can relay a proof | read | accepted for v0.5.0 and documented; fixed for v0.6.0 where ariesd terminates TLS (protocol 9), `aries-tl2cc2df` |
 | K-3 | low | An ended key's refusal names its principal and end to anyone holding the public key, before any proof | demonstrated | fixed, #223 |
@@ -299,6 +299,23 @@ malformed upgrade charged to the address. Accepted for v0.5.0: it
 slows sessions and refuses none, and a default must be weighed against
 offices behind one NAT address.
 
+**Fixed in v0.12.0** (`ar-wwud3rhz`, v1 exit criterion S4): each
+address has a bucket of new connections, `https_new_conns_per_minute`
+(600) and `https_new_conn_burst` (300), charged at accept, before the
+TLS handshake. With none left, an address's next connection is answered
+`busy`, 429, saying how long to wait and naming the limit, three at
+once and six a minute at most, so that a person behind a busy address
+reads why; the rest are closed unanswered, and cost no handshake. The
+default is loose for an office behind one address, since every `aries`
+command opens a connection, and an operator raises it for such an
+address. Behind a proxy it does not apply, as `https_conns_per_addr`
+does not. A malformed upgrade is not charged separately: it is one of
+the address's new connections. The buckets are held for at most
+`https_rate_addrs_per_server` (65,536) addresses, so that a client
+with many /64s cannot grow them without bound; full, a new address is
+closed unanswered (`addrs_full`), failing closed by the maintainer's
+decision, and `https_conns_per_server` stays the backstop.
+
 ### K-2 (medium): the key proof is not bound to the TLS session
 
 **Where.** The transcript of `internal/keyproof` signs a domain, the
@@ -537,7 +554,7 @@ profiles; loading them in enforce mode on a machine is P5's (below).
 | L-2 | flood F-2 | Fixed: idle time is `https_header_timeout` | #230, `aries-kwkvbcyu` |
 | L-3 | flood F-3 | Deferred to v0.6.0 | `aries-hguptcq2` |
 | L-4 | flood F-4 | Fixed: `https_addr_prefix_v6` | #227, `aries-2gpal65n` |
-| L-5 | flood F-5 | Deferred to v0.6.0 | `aries-bt467whn` |
+| L-5 | flood F-5 | Fixed in v0.12.0: `https_new_conns_per_minute` | #478, `ar-wwud3rhz`, was `aries-bt467whn` |
 | K-1 | key proof F-1 | Fixed: a conditioned hand-kept line is no one's over HTTPS | #221, `aries-n2kzuhhn` |
 | K-2 | key proof F-2 | Accepted for v0.5.0, documented in security-model.md (#202); fixed for v0.6.0 where ariesd terminates TLS, with v0.5.0's clients served until `ProtoMin` is 9 | `aries-tl2cc2df` |
 | K-3 | key proof F-3 | Fixed: an ended key is told so only once proved | #223, `aries-bfdpgsyh` |

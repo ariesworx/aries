@@ -36,6 +36,7 @@ var limitNames = []string{
 	// server.Limits, the HTTPS listener's
 	"https_conns_per_server", "https_conns_per_addr", "https_addr_prefix_v6", "https_header_bytes", "https_header_timeout", "https_body_bytes", "https_body_timeout",
 	"upgrade_timeout", "ws_message_bytes", "ws_write_timeout", "auth_failures_per_minute", "auth_failure_burst",
+	"https_new_conns_per_minute", "https_new_conn_burst", "https_rate_addrs_per_server",
 	// server.Limits, the sign-in's, in the daemon's memory
 	"signins_pending_per_server", "signins_pending_per_addr", "dpop_proofs_per_server", "workload_tokens_per_server",
 }
