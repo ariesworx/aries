@@ -2,8 +2,9 @@
 
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
-over the op `send`, is built (As built, below); `aries send`, the MCP
-`send` tool, roles and topics are not.
+over the op `send`, and slice C, the roles `@admins` and
+`@harness:NAME` and the topics, are built (As built, below); `aries
+send`, the MCP `send` tool and `@coordinators` are not.
 
 ## 1. What a message is
 
@@ -78,8 +79,8 @@ push, not a subscription to an issue), so a topic reaches none.
 Session ids are the client's to name, so one id may be registered by
 more than one principal; each is a recipient. A target that names only
 the sender's own session is refused, and one that names nobody is
-`not_found`. Until slice C, roles and topics are refused with
-`invalid`.
+`not_found`. Until slice D, `@coordinators` is refused with `invalid`,
+as is any other role not in the table.
 
 ### 3.1 The role `@coordinators`
 
@@ -171,8 +172,39 @@ and receive what is sent to that id; the sender sees the recipient
 count (docs/security-model.md). Whether delivery should change is the
 maintainer's to decide.
 
-**11 December 2026, slice D.** As §3.1, built beside slice C, which
-resolves the other roles and the topics. The table `coordinators` is
+**11 December 2026, slice C** (ar-dvnqkwo4). As §3, in the same op
+`send`, so protocol 14 is unchanged. A target is parsed before the
+write: `@admins`, `@harness:NAME` (NAME as a hello's harness may be),
+`issue:ID` and `epic:ID` (ID a valid issue id); anything else starting
+with `@`, `@coordinators` among them, is refused with `invalid` and a
+fix listing the targets, and anything else is a session id. Live is
+`last_seen` within `AgentActiveFor`, who's default window; the server
+touches `last_seen` only when a session connects and when it renews a
+claim, so an admin connected for over five minutes with no claim is
+not reached. `@admins` reads the live sessions of the principals in
+`Options.Admins` and `Options.ListAdmins`, in SQL; where `IsAdmin` is
+given without `ListAdmins`, which a server of many projects never
+does, it reads every live session and keeps those `IsAdmin` answers
+for. A
+topic is one query: the topic's issues (the issue, and for `epic:` its
+children by `parent_id`), each one's active claim's session (any, not
+only a live one: the holder renews it), the assignee of each that none
+holds, and every comment's author, handoff notes included, whose live
+sessions are taken. `epic:` reaches the assignees and commenters of
+closed children too, since a child's status is not read. `epic:` of an
+issue that is not an epic is
+`invalid`, with a fix naming `issue:`; a topic whose issue does not
+exist is `not_found` (reason `no_issue`), as is a role or topic that
+names no live session. The recipients are distinct by principal and
+session, and the sender's own session is dropped; a target naming only
+it is `invalid`. Each query reads at most `recipients_per_message` + 2
+rows (the cap, the sender's own session, and one to tell the cap is
+passed), so a refusal past the cap says the target names more than the
+cap, not how many it names.
+
+**11 December 2026, slice D** (ar-4ozjyzzm). As §3.1, built beside
+slice C and merged after it, so `@coordinators` is no longer refused:
+it is a target kind of C's resolver. The table `coordinators` is
 keyed by (project, principal), with `granted_by` and `granted_at`, and
 its events' target is a membership's, `PROJECT/PRINCIPAL`, so the audit
 stream names the project and the subject as it does for a membership.
@@ -186,10 +218,9 @@ compare-and-swap: as with `members`, whose delete takes no rev and
 whose rev moves only on a change of role, and `org_admins`, whose rev
 stays 1. `rev` is kept for a later field of the row, which would CAS on
 it, and so that every control table has one. The recipients are read
-in SQL, `principal = ANY` the coordinators and seen within the window,
-with a `LIMIT` of `recipients_per_message` plus two (the sender's own
-session and one past the cap), so a busy project's other sessions are
-never read (rule 18). A project's store is given the list, not a
+as `@admins`' are, in SQL, `principal = ANY` the coordinators and seen
+within the window, under the same `LIMIT`, so a busy project's other
+sessions are never read (rule 18). A project's store is given the list, not a
 yes-or-no question: `Options.ListCoordinators` (the daemon's index,
 active members only) beside `Options.Coordinators` (the one-project
 config's `coordinators:`, which a server of many refuses); the issue's

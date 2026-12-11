@@ -48,7 +48,9 @@ func TestRouteSendRefusals(t *testing.T) {
 		{"too long", proto.SendArgs{To: alice.Session, Text: strings.Repeat("x", 31)}, proto.CodeInvalid, "message_bytes"},
 		{"a secret", proto.SendArgs{To: alice.Session, Text: "AKIA" + "FAKEFAKEFAKEFAKE"}, proto.CodeInvalid, "remove the secret"},
 		{"nobody", proto.SendArgs{To: "sess-gone", Text: "hi"}, proto.CodeNotFound, "aries who"},
-		{"a role", proto.SendArgs{To: "@admins", Text: "hi"}, proto.CodeInvalid, "a session id"},
+		{"an unknown role", proto.SendArgs{To: "@humans", Text: "hi"}, proto.CodeInvalid, "@harness:NAME"},
+		{"a role nobody holds", proto.SendArgs{To: "@harness:gemini-cli", Text: "hi"}, proto.CodeNotFound, "aries who"},
+		{"an issue nobody made", proto.SendArgs{To: "issue:tst-nope", Text: "hi"}, proto.CodeNotFound, "aries show"},
 	} {
 		_, e := call[proto.SendResult](t, s, bob, proto.OpSend, tc.args)
 		if e == nil || e.Code != tc.code || !strings.Contains(e.Fix, tc.fix) {

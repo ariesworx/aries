@@ -72,12 +72,12 @@ func TestSendToCoordinatorsCapped(t *testing.T) {
 	}
 }
 
-// The other roles and the topics stay refused until slice C.
-func TestSendOtherRolesRefused(t *testing.T) {
+// A near miss of the role's name is no role, and is refused as one.
+func TestSendCoordinatorsNearMiss(t *testing.T) {
 	t.Parallel()
-	s := newStore(t)
+	s := openStore(t, newDSN(t), Options{Coordinators: []string{"alice"}})
 	register(t, s, alice, bob)
-	for _, to := range []string{"@admins", "@coordinator", "@harness:claude-code", "issue:ar-1", "epic:ar-1"} {
+	for _, to := range []string{"@coordinator", "@Coordinators", "@coordinators:alice"} {
 		if _, err := s.Send(t.Context(), bob, to, "hi"); !isReason(err, MessageTarget) {
 			t.Errorf("Send(%s) = %v; want target", to, err)
 		}
