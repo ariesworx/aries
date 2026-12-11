@@ -195,7 +195,7 @@ type Server struct {
 	// two archives sent together cannot each see the other's project
 	// still active and leave the server with none.
 	archiving sync.Mutex
-	// unopened holds the active projects whose databases the last
+	// unopened holds the active and archived projects whose databases the last
 	// OpenProjects could not open, by id, until one opens or is
 	// archived; guarded by mu. While it holds any, the upgrade's health
 	// probe is refused.

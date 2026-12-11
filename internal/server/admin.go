@@ -348,9 +348,10 @@ func page[T any](rows []T, name func(T) string, in proto.AdminListArgs) ([]T, in
 }
 
 // projects lists every project for a server admin, and for anyone else
-// the active projects they belong to; an archived project only when the
-// request asks for all (decision 103).
-func projects(ctx context.Context, s *Server, sess *session, in proto.ProjectsArgs) (any, *proto.Error) {
+// the active and archived projects they belong to, each with its state:
+// `aries admin project list` leaves the archived out unless --all
+// (decision 103), so the request needs no field for it.
+func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListArgs) (any, *proto.Error) {
 	const op = proto.OpProjects
 	ctl, actor := s.cfg.Control, sess.actor.Principal
 	var rows []proto.Project
@@ -360,9 +361,6 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.ProjectsAr
 			return nil, s.ctlErr(ctx, sess, op, err)
 		}
 		for _, p := range all {
-			if p.State == store.ProjectArchived && !in.All {
-				continue
-			}
 			rows = append(rows, proto.Project{ID: p.ID, Name: p.Name, Prefix: p.Prefix, Account: p.Account, State: string(p.State),
 				Schema: p.Schema, CreatedBy: p.CreatedBy})
 		}
@@ -372,7 +370,7 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.ProjectsAr
 			return nil, s.ctlErr(ctx, sess, op, err)
 		}
 		for _, m := range of {
-			if acc := ctl.Access(actor, m.Project); (acc.Active || acc.Archived && in.All) && acc.Role != "" {
+			if acc := ctl.Access(actor, m.Project); (acc.Active || acc.Archived) && acc.Role != "" {
 				p := acc.Project
 				rows = append(rows, proto.Project{ID: p.ID, Name: p.Name, Prefix: p.Prefix, Account: p.Account, State: string(p.State),
 					Role: string(acc.Role)})
@@ -380,7 +378,7 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.ProjectsAr
 		}
 		slices.SortFunc(rows, func(a, b proto.Project) int { return strings.Compare(a.Name, b.Name) })
 	}
-	rows, more, perr := page(rows, func(p proto.Project) string { return p.Name }, in.AdminListArgs)
+	rows, more, perr := page(rows, func(p proto.Project) string { return p.Name }, in)
 	if perr != nil {
 		return nil, perr
 	}
@@ -1013,8 +1011,9 @@ func keyRemove(ctx context.Context, s *Server, sess *session, in proto.KeyRemove
 	return out, nil
 }
 
-// OpenProjects opens the store of every active project in turn and
-// closes it again, which applies this ariesd's migrations to each
+// OpenProjects opens the store of every active and every archived
+// project in turn (an archived one is served read-only, decision 103)
+// and closes it again, which applies this ariesd's migrations to each
 // database (about 3 ms for one already migrated). A daemon runs it once,
 // before it listens, so that an upgrade migrates every project while
 // `ariesd upgrade` still watches, not each at its next connection.
@@ -1039,7 +1038,10 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 	// here anyway.
 	behind := []*behindLog{s.startBehind(ControlLog, s.cfg.Control.ClockState())}
 	for _, p := range all {
-		if p.State != store.ProjectActive {
+		// An archived project is served read-only (decision 103), so its
+		// schema is migrated with the active ones: one this ariesd
+		// serves is one it can open.
+		if p.State != store.ProjectActive && p.State != store.ProjectArchived {
 			continue
 		}
 		// This is where an upgrade's migrations run, so it is measured
@@ -1074,11 +1076,12 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 // lock.leave.
 //
 // open opens an archived project's database as it is, without migrating
-// it ([store.Options.NoMigrate]): a database an older ariesd last
-// migrated is left untouched, with a line in the log, and any claim in
-// it ends when the project is activated, which migrates it and sweeps
-// it before its first request. So an upgrade changes no database that
-// nobody can use, and a rollback finds the archived ones as they were.
+// it ([store.Options.NoMigrate]). OpenProjects, which runs first, has
+// migrated every archived project it could open (decision 103: they are
+// served read-only); one it could not, an older ariesd's, is left
+// untouched here, with a line in the log, and any claim in it ends when
+// the store next opens, which migrates it and sweeps it before its first
+// request.
 //
 // A project that cannot be opened is logged and does not stop the
 // others, or the server. ReleaseArchived returns an error only when the

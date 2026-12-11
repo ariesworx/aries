@@ -150,19 +150,17 @@ protocol bump rule 10 requires for a new op.
 ## Data lifecycle and operations
 
 **D1. Archive a project, export a whole project, and delete one
-behind safeguards.** Must. Partly built.
+behind safeguards.** Must. Partly built: the read-only archive and
+the export landed in v0.12.0, not v0.11.0 (11 December 2026, decision
+103's As built); delete is not built.
 
 Amended 9 December 2026 by [decision 103](aries.md#14-decisions)
-(ar-z7ik3wum). v0.11.0 was to ship archive and a whole-project export,
-not delete; they landed in v0.12.0 instead (11 December 2026), with
-the read-only archive, `project list --all` and `ariesd export`
-([docs/server.md](../server.md#managing-access)). Delete comes in a
-later minor, before v1.0.0. Still to build besides delete: the daemon
-migrates an archived schema when it is first opened, not at start with
-the active ones, so `ariesd upgrade` does not yet migrate or report it.
+(ar-z7ik3wum). v0.11.0 ships archive and a whole-project export, not
+delete. Delete comes in a later minor, before v1.0.0.
 
-Archive stopped a project and kept the schema, but served it to no
-one. From v0.12.0 an archived project is read-only: its members and server admins can read
+Archive already stops a project and keeps the schema, but serves it to
+no one ([docs/server.md](../server.md#managing-access)). In v0.11.0 an
+archived project is read-only: its members and server admins can read
 and export it, and every write, every `start` and every outbox replay
 is refused, with a fix that names `aries admin project activate
 PROJECT`. `aries admin project list` leaves it out unless `--all`.
@@ -302,9 +300,8 @@ at one version spoken alone, is history: decision 93 replaced it.
 What is not written is one place that says which numbers v1.0.0
 speaks, that a 1.x release keeps the previous protocol, and that the
 names in P1 stay kept. A new op in v0.11.0 joins protocol 13, which
-`start`'s `force` already raised. D1's archive and export add no op;
-`project list --all` adds one argument field, `ProjectsArgs.All`,
-which joined v0.12.0's protocol 14 (decision 103, As built). Delete's ops raise the protocol of the later
+`start`'s `force` already raised. D1's archive and export add no op or
+field (decision 103). Delete's ops raise the protocol of the later
 minor that carries them, and I7 would raise it in whichever later
 minor takes it.
 

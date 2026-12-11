@@ -1,6 +1,7 @@
 package server
 
 import (
+	"database/sql"
 	"slices"
 	"strings"
 	"testing"
@@ -77,6 +78,67 @@ func TestArchivedReadOnly(t *testing.T) {
 	}
 }
 
+// TestOpenProjectsMigratesArchived pins decision 103's half of an
+// upgrade: an archived project is served read-only, so the daemon's
+// start opens its schema with the active ones, through the opener that
+// migrates (Config.Open, as every opening for a connection), and
+// ReleaseArchived then ends a claim the archive left in it. A project
+// still being created is not opened.
+func TestOpenProjectsMigratesArchived(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	e := mustDialTo(t, m.Server, erin, projB)
+	erins := held(e, "erin's")
+	// Archived behind the server, as by a daemon that stopped before its
+	// release: the claim is still in the schema.
+	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projB); err != nil {
+		t.Fatal(err)
+	}
+	e.hangUp()
+	m.stores.closeAll()
+	p, _ := m.ctl.ProjectNamed("proj-b")
+	dsn, err := store.SchemaDSN(m.dsn, p.Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const creating = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	if _, err := m.ctl.AddProject(t.Context(), dana, store.NewProject{ID: creating, Name: "proj-d", Prefix: "pd",
+		Account: "internal", Schema: "not_made_yet"}); err != nil {
+		t.Fatal(err)
+	}
+
+	before := m.opened(projB)
+	if err := m.OpenProjects(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.opened(projB) - before; got != 1 {
+		t.Errorf("OpenProjects opened the archived project's schema %d times, want once, migrating it", got)
+	}
+	if got := m.opened(creating); got != 0 {
+		t.Errorf("OpenProjects opened a project still being created %d times, want none", got)
+	}
+	// Then, as the daemon does before it listens, ReleaseArchived ends
+	// the claim, in a schema now at this ariesd's migrations.
+	if err := m.ReleaseArchived(t.Context(), m.asIs()); err != nil {
+		t.Fatal(err)
+	}
+	var claims int
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM claims WHERE principal IS NOT NULL`).Scan(&claims); err != nil {
+		t.Fatal(err)
+	}
+	if claims != 0 {
+		t.Errorf("%d claims left in the archived project after the start, want none (erin held %s)", claims, erins)
+	}
+	if bad := m.unopenedProjects(); len(bad) != 0 {
+		t.Errorf("OpenProjects could not open %+v", bad)
+	}
+}
+
 // archivedRefusal reports whether perr is the refusal of a write to the
 // archived project name.
 func archivedRefusal(perr *proto.Error, name string) bool {
@@ -110,10 +172,12 @@ func TestArchivedAccess(t *testing.T) {
 	}
 }
 
-// TestProjectsListHidesArchived pins `aries admin project list`: an
-// archived project is left out unless the request asks for all, for a
-// server admin and for a member alike.
-func TestProjectsListHidesArchived(t *testing.T) {
+// TestProjectsListsArchived pins what `aries admin project list` reads:
+// an archived project, with its state, to a server admin and to a
+// member of it alike, which the command leaves out unless --all
+// (decision 103; the e2e TestAdminEndsAccess). A project still being
+// created is not listed to a member.
+func TestProjectsListsArchived(t *testing.T) {
 	t.Parallel()
 	m := adminWorld(t, Limits{})
 	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projA); err != nil {
@@ -127,25 +191,16 @@ func TestProjectsListHidesArchived(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		who       store.Actor
-		all       bool
-		want      []string
-		wantShort string
+		who  store.Actor
+		want []string
 	}{
-		{dana, false, []string{"proj-b=active"}, "a server admin, by default"},
-		{dana, true, []string{"proj-a=archived", "proj-b=active"}, "a server admin, with all"},
-		{carol, false, []string{"proj-b=active"}, "a member of both, by default"},
-		{carol, true, []string{"proj-a=archived", "proj-b=active"}, "a member of both, with all"},
+		{dana, []string{"proj-a=archived", "proj-b=active"}},
+		{carol, []string{"proj-a=archived", "proj-b=active"}},
+		{erin, []string{"proj-b=active"}},
 	} {
 		c := mustDialTo(t, m.Server, tc.who, projB)
-		got := names(mustAsk[proto.ProjectsResult](c, proto.OpProjects, proto.ProjectsArgs{All: tc.all}))
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s: projects = %v, want %v", tc.wantShort, got, tc.want)
+		if got := names(mustAsk[proto.ProjectsResult](c, proto.OpProjects, proto.AdminListArgs{})); !slices.Equal(got, tc.want) {
+			t.Errorf("projects for %s = %v, want %v", tc.who.Principal, got, tc.want)
 		}
-	}
-	// A page counts only what the request lists.
-	c := mustDialTo(t, m.Server, dana, projB)
-	if r := mustAsk[proto.ProjectsResult](c, proto.OpProjects, proto.ProjectsArgs{AdminListArgs: proto.AdminListArgs{Limit: 1}}); r.More != 0 || len(r.Projects) != 1 {
-		t.Errorf("one page of active projects = %+v, want proj-b and no more", r)
 	}
 }

@@ -964,7 +964,7 @@ func TestClientWaitsLongerThanTheServer(t *testing.T) {
 }
 
 // TestOpenProjects pins what a daemon does before it listens: every
-// active project's database is opened, and so migrated; one that cannot
+// active and archived project's database is opened, and so migrated; one that cannot
 // be is held against the upgrade's health probe until it opens or is
 // archived, while the rest are served.
 func TestOpenProjects(t *testing.T) {
@@ -985,8 +985,10 @@ func TestOpenProjects(t *testing.T) {
 	if err := m.OpenProjects(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if a, b, c := m.opened(projA), m.opened(projB), m.opened(projC); a != 1 || b != 1 || c != 0 {
-		t.Errorf("OpenProjects opened a %d, b %d and the archived c %d times; want 1, 1 and 0", a, b, c)
+	// The archived project is served read-only, and migrated with the
+	// others (decision 103).
+	if a, b, c := m.opened(projA), m.opened(projB), m.opened(projC); a != 1 || b != 1 || c != 1 {
+		t.Errorf("OpenProjects opened a %d, b %d and the archived c %d times; want each once", a, b, c)
 	}
 	if got := m.OpenStores(); got != 0 {
 		t.Errorf("OpenProjects left %d stores open, want none", got)

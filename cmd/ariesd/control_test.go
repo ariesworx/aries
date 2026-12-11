@@ -770,7 +770,8 @@ func tables(t *testing.T, s *site, schema, table string) int {
 // TestServeMigratesEveryProject starts the daemon on a server whose
 // second project has a schema no ariesd ever opened: it is migrated
 // before the daemon listens, with no connection to it, as every active
-// project's is after an upgrade. An archived project's is left alone.
+// project's is after an upgrade. So is an archived project's, which is
+// served read-only (decision 103).
 func TestServeMigratesEveryProject(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, "")
@@ -783,6 +784,9 @@ func TestServeMigratesEveryProject(t *testing.T) {
 	const third = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 	const archived = "aries_shelved"
 	if _, err := c.AddProject(t.Context(), dana, store.NewProject{ID: third, Name: "shelved", Prefix: "sh", Account: "internal", Schema: archived}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CreateSchema(t.Context(), dana, third); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.ArchiveProject(t.Context(), dana, third); err != nil {
@@ -799,8 +803,8 @@ func TestServeMigratesEveryProject(t *testing.T) {
 	if n := tables(t, s, other.Schema, "issues"); n != 1 {
 		t.Errorf("the second project's schema has %d issues tables once the daemon serves, want it migrated at start", n)
 	}
-	if n := tables(t, s, archived, "issues"); n != 0 {
-		t.Errorf("the archived project's schema was migrated at start; it is migrated when it is activated")
+	if n := tables(t, s, archived, "issues"); n != 1 {
+		t.Errorf("the archived project's schema has %d issues tables once the daemon serves, want it migrated at start with the active ones", n)
 	}
 	if v, err := server.Probe(t.Context(), sock, adopted, "v0.0.0"); err != nil || v == "" {
 		t.Errorf("Probe = %q, %v; want the daemon's version", v, err)

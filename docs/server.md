@@ -2347,14 +2347,14 @@ ariesd asks each archived project's schema whether it holds a claim,
 and opens the ones that do, ends every claim, recorded under `ariesd`
 for `project archived`, and closes them. A project with nothing to end
 costs that one read, a fraction of a millisecond, and nothing is
-written. It does not migrate: a schema that an older ariesd last
-migrated is left as it is, with a line in the log at `info`, and a
-claim in it ends when the project is next opened. A reader's
-connection opens it as any project's store is opened, which migrates
-it, and the 30-second sweep then covers it as it covers every open
-store. One that cannot be opened is logged at `error` and does not
-stop the server or the other projects. No claim can be taken in an
-archived project: `start` is refused.
+written. The start has migrated each archived schema already, with
+the active ones ([Upgrades](#upgrades)); one it could not open is left
+as it is here, with a line in the log at `info`, and a claim in it
+ends when the store next opens. A reader's connection opens the store
+as any project's is opened, and the 30-second sweep then covers it as
+it covers every open store. One that cannot be opened is logged at
+`error` and does not stop the server or the other projects. No claim
+can be taken in an archived project: `start` is refused.
 
 ### Identities and invitations
 
@@ -4183,7 +4183,7 @@ What each counts:
 | `store.write.duration` | A write that changed a row and committed: the same measurement as P50 and P99 in the status report, the wait for the project's one writer and any retry included |
 | `store.write.retries` | Each attempt of a write that lost to a concurrent transaction and was tried again |
 | `stores.open` | Project stores open, opening or closing; always 1 on a server of one project |
-| `store.open.duration` | With `control_schema`: opening a project's store, migrations included: once for each active project before the daemon listens, which is where an upgrade's migrations run, then whenever a connection or an archive opens one that was closed |
+| `store.open.duration` | With `control_schema`: opening a project's store, migrations included: once for each active or archived project before the daemon listens, which is where an upgrade's migrations run, then whenever a connection or an archive opens one that was closed |
 | `claims` | Changes of a claim, as the event log records them, and renewals |
 | `locks` | Changes of a [lock](concepts.md#locks)'s holds and queue, as the event log records them, and renewals of a hold or a place. A lock's name is no attribute: it is a person's text |
 | `gates` | Changes of a [gate](concepts.md#gates), as the event log records them: added, passed (by a person or a CI job's report), failed (a CI job's report), waived, rearmed. A report or a decision that changed nothing, such as a pass of a passed gate or a report of an older run, is not counted |
@@ -4929,10 +4929,10 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    so: read them then with `ariesd status --schema`
    ([ariesd status](#ariesd-status)). When the schemas cannot be read,
    the line says `not read` and why, and the upgrade still stands. A
-   project archived since step 3, which ariesd does not migrate at
-   start, and a schema dropped since are not read again: each has a
-   line ending `not read: no longer active` or `no longer exists`, and
-   neither fails the upgrade.
+   project archived since step 3 is read again, since ariesd migrates
+   it at start as an active one. A project no longer served and a
+   schema dropped since are not: each has a line ending `not read: no
+   longer served` or `no longer exists`, and neither fails the upgrade.
 
    sudo compares the whole command with its rule, so the rule must spell
    the unit as `systemd_unit` does: `ariesd.service` in both, as steps
@@ -4941,15 +4941,16 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    answers `a password is required`, nothing is restarted, and upgrade
    reports the daemon as not healthy (seen with `--rollback --restart`).
 
-With `control_schema`, ariesd opens the schema of every active project
-once before it listens, which applies the new version's migrations to
-each (a few milliseconds for a schema already current), and the check
-answers for all of them: it does not depend on the config file's
-`project` being active. If a project's schema cannot be opened, the
-check is refused and names the project, so upgrade puts the old binary
-back; the log says why. An archived project's schema is migrated when
-the project is activated, and not at start: ariesd opens it then only
-as it is, to end a claim left in it
+With `control_schema`, ariesd opens the schema of every active and
+every archived project once before it listens (an archived project is
+served read-only, so it is migrated with the others), which applies
+the new version's migrations to each (a few milliseconds for a schema
+already current), and the check answers for all of them: it does not
+depend on the config file's `project` being active. `upgrade --check`
+and the dump's plan count the archived schemas too. If a project's
+schema cannot be opened, the check is refused and names the project,
+so upgrade puts the old binary back; the log says why. ariesd then
+opens each archived schema as it is, to end a claim left in it
 ([Managing access](#managing-access)).
 
 The same happens at every start. A project whose schema cannot be

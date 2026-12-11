@@ -296,6 +296,7 @@ enforcing kernel.
 | Runs the staged release's `ariesd migrations` | Nothing new: it runs `version` there already (`.ariesd.new-*`, `ix`) |
 | Runs `pg_dump` and `pg_restore --list` of the server's major version | `/usr/lib/postgresql/*/bin/pg_dump mrix,` and the same for `pg_restore`, under this profile, which reaches Postgres as the daemon does. `/usr/bin/pg_dump` is Ubuntu's `pg_wrapper`, a Perl script, which upgrade does not run |
 | Writes the dump | `owner @{ariesd_dumps}/ rw,` and `owner @{ariesd_dumps}/* rw,`, with the tunable at `/var/lib/aries/upgrade-dumps`. With `upgrade_dumps:` set elsewhere, change the tunable |
+| `ariesd export -o FILE` runs the same two and writes its dump | Nothing new where FILE is in the top of the home directory (`owner @{ariesd_home}/* rw,`) or in that directory; anywhere else needs a rule in `local/ariesd-admin` |
 | Reads a dump given with `--dump FILE` | Nothing new where it is in that directory or the top of the home directory; anywhere else needs a rule in `local/ariesd-admin` |
 
 ## The bridge's profile, with SSH alone

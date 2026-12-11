@@ -168,12 +168,12 @@ func TestAppliedSince(t *testing.T) {
 			"migrations applied: 1, as the schemas record them; 1 the release carries has not run\n" +
 				"  project web (schema project_web): 0002_b\n" +
 				"  project web (schema project_web): not run: 0003_c\n", 1},
-		{"a project archived since is not the upgrade's",
+		{"a project no longer served is not the upgrade's",
 			migrationPlan{pending: []pendingSchema{{schemaAt: web("0001_init"), names: []string{"0002_b"}}}},
 			[]schemaAt{web("0001_init")},
-			[]schemaAt{{label: "project web", schema: "project_web", skipped: "no longer active"}},
+			[]schemaAt{{label: "project web", schema: "project_web", skipped: "no longer served"}},
 			"migrations applied: none, as the schemas record them\n" +
-				"  project web (schema project_web): not read: no longer active\n", 0},
+				"  project web (schema project_web): not read: no longer served\n", 0},
 		{"a project added since is not the upgrade's", migrationPlan{},
 			[]schemaAt{web("0001_init")},
 			[]schemaAt{web("0001_init"), schemaRan("project api", "project_api", "0001_init")},

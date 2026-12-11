@@ -115,7 +115,7 @@ type schemaAt struct {
 	// was read.
 	applied []store.AppliedMigration
 	// skipped says why a schema read before an upgrade was not read
-	// after it: "no longer active" or "no longer exists".
+	// after it: "no longer served" or "no longer exists".
 	skipped string
 }
 
@@ -135,8 +135,8 @@ func readApplied(ctx context.Context, db *store.DB, label, schema string, contro
 
 // readSchemas reads how far each schema the restarted daemon would
 // migrate has run: the one project's, or the control store's and each
-// active project's. An archived project's schema is migrated when it is
-// activated, by the binary then running, and is not among them. It
+// active or archived project's (an archived one is served read-only,
+// and migrated at the start with the active ones, decision 103). It
 // changes nothing, beside the running daemon.
 func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error) {
 	var out []schemaAt
@@ -154,34 +154,34 @@ func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath 
 // rereadSchemas reads again the schemas readSchemas read before an
 // upgrade, by name. It opens no store: the binary that runs the upgrade
 // refuses to open a control store the new release has migrated. A
-// project archived since, which the restarted daemon does not migrate,
-// and a schema that no longer exists are not read, and say so in
-// skipped.
+// project no longer served (neither active nor archived), which the
+// restarted daemon does not migrate, and a schema that no longer exists
+// are not read, and say so in skipped.
 func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, before []schemaAt) ([]schemaAt, error) {
 	db, _, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	var active map[string]bool
+	var served map[string]bool
 	for _, b := range before {
 		if !b.control {
 			continue
 		}
-		projects, err := db.ActiveProjects(ctx, b.schema)
+		projects, err := db.ServedProjects(ctx, b.schema)
 		if err != nil {
 			return nil, err
 		}
-		active = make(map[string]bool, len(projects))
+		served = make(map[string]bool, len(projects))
 		for _, p := range projects {
-			active[p.Schema] = true
+			served[p.Schema] = true
 		}
 	}
 	out := make([]schemaAt, 0, len(before))
 	for _, b := range before {
 		skip := schemaAt{label: b.label, schema: b.schema, control: b.control}
-		if active != nil && !b.control && !active[b.schema] {
-			skip.skipped = "no longer active"
+		if served != nil && !b.control && !served[b.schema] {
+			skip.skipped = "no longer served"
 			out = append(out, skip)
 			continue
 		}
@@ -217,8 +217,8 @@ func openSchemaDB(ctx context.Context, env adminEnv, fl server.Settings, cfgPath
 }
 
 // eachSchema calls fn for each schema the restarted daemon would serve:
-// the one project's, or the control store's and each active project's,
-// labeled for people ("control store", "project NAME"). It opens the
+// the one project's, or the control store's and each active or archived
+// project's, labeled for people ("control store", "project NAME"). It opens the
 // database read-only, beside the running daemon, and stops at fn's
 // first error.
 func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string,
@@ -242,7 +242,7 @@ func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath s
 	// this binary refuses read-only when it is behind its migrations, as
 	// after an upgrade not yet restarted, or ahead of them, as after a
 	// rollback.
-	projects, err := db.ActiveProjects(ctx, s.ControlSchema)
+	projects, err := db.ServedProjects(ctx, s.ControlSchema)
 	if err != nil {
 		return err
 	}

@@ -605,8 +605,9 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 	if err := srv.WriteKeys(); err != nil {
 		return nil, err
 	}
-	// Every active project's schema is opened, and so migrated,
-	// before the daemon listens: after an upgrade, the health check
+	// Every active and archived project's schema is opened, and so
+	// migrated, before the daemon listens (an archived one is served
+	// read-only, decision 103): after an upgrade, the health check
 	// then answers for all of them. One that fails is logged and held
 	// against that check; the others are served.
 	if err := srv.OpenProjects(ctx); err != nil {
@@ -618,8 +619,8 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 	// Every claim in an archived project ends before the daemon listens
 	// (decision 24): one left by a daemon that stopped between an
 	// archive and its release would otherwise wait for the project to
-	// be activated. An archived project's schema is opened as it is
-	// and never migrated here; activating the project does that.
+	// be activated. OpenProjects has migrated the archived schemas it
+	// could open; here each is opened as it is.
 	asIs := opts
 	asIs.NoMigrate = true
 	if err := srv.ReleaseArchived(ctx, server.ProjectOpener(db, ctl, asIs, h.tel)); err != nil {

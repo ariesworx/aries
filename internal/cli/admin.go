@@ -100,8 +100,8 @@ func adminProject(ctx context.Context, r *runner, args []string) error {
 		if len(pos) != 1 {
 			return usagef(usage, "project list takes no arguments")
 		}
-		var out proto.ProjectsResult
-		if err := r.call(ctx, proto.OpProjects, proto.ProjectsArgs{AdminListArgs: *list, All: *all}, &out); err != nil {
+		out, err := listProjects(ctx, r, usage, *list, *all)
+		if err != nil {
 			return err
 		}
 		if r.json {
@@ -134,6 +134,42 @@ func adminProject(ctx context.Context, r *runner, args []string) error {
 		return nil
 	}
 	return usagef(usage, "unknown project action %q", pos[0])
+}
+
+// projectArchived is the state of an archived project, as a project's
+// row in the list carries it (store.ProjectArchived).
+const projectArchived = "archived"
+
+// listProjects reads the projects as `admin project list` shows them:
+// an archived one only with all (decision 103). The server lists every
+// project the caller may see, each with its state, so the filter is the
+// client's and the protocol gains no field. To page what it keeps as
+// the server pages, it reads every page, which projects_per_server
+// bounds (a few hundred, one request), then takes in.Limit of them.
+func listProjects(ctx context.Context, r *runner, usage string, in proto.AdminListArgs, all bool) (proto.ProjectsResult, error) {
+	if in.Limit < 0 || in.Limit > proto.AdminListMax {
+		return proto.ProjectsResult{}, usagef(usage, "give -n from 1 to %d", proto.AdminListMax)
+	}
+	limit := cmp.Or(in.Limit, proto.AdminListDefault)
+	kept := []proto.Project{}
+	req := proto.AdminListArgs{Limit: proto.AdminListMax, After: in.After}
+	for {
+		var page proto.ProjectsResult
+		if err := r.call(ctx, proto.OpProjects, req, &page); err != nil {
+			return proto.ProjectsResult{}, err
+		}
+		for _, p := range page.Projects {
+			if all || p.State != projectArchived {
+				kept = append(kept, p)
+			}
+		}
+		if page.More == 0 || len(page.Projects) == 0 {
+			break
+		}
+		req.After = page.Projects[len(page.Projects)-1].Name
+	}
+	n := min(len(kept), limit)
+	return proto.ProjectsResult{Projects: kept[:n], More: len(kept) - n}, nil
 }
 
 // projectAdd creates a project and prints its id and the .aries.yaml
