@@ -68,27 +68,27 @@ func TestListenerCountsAnIPv6NetworkOnce(t *testing.T) {
 	l := &limitedListener{total: 100, perAddr: 2, prefixV6: 64}
 	a := netip.MustParseAddr
 	for i, addr := range []string{"2001:db8:1:2::1", "2001:db8:1:2:ffff::2"} {
-		if got := l.enter(a(addr)); got != "" {
+		if got, _, _ := l.enter(a(addr)); got != "" {
 			t.Fatalf("connection %d from %s refused: %s", i+1, addr, got)
 		}
 	}
-	if got := l.enter(a("2001:db8:1:2:1234::3")); got != "conns_per_addr" {
+	if got, _, _ := l.enter(a("2001:db8:1:2:1234::3")); got != "conns_per_addr" {
 		t.Errorf("a third connection from the /64 = %q, want conns_per_addr", got)
 	}
-	if got := l.enter(a("2001:db8:1:3::1")); got != "" {
+	if got, _, _ := l.enter(a("2001:db8:1:3::1")); got != "" {
 		t.Errorf("a connection from another /64 = %q, want it served", got)
 	}
 	l.leave(a("2001:db8:1:2:ffff::2"))
-	if got := l.enter(a("2001:db8:1:2:9::9")); got != "" {
+	if got, _, _ := l.enter(a("2001:db8:1:2:9::9")); got != "" {
 		t.Errorf("a connection after one of the /64 closed = %q, want it served", got)
 	}
 	// IPv4 stays one address to a bucket.
 	for i, addr := range []string{"192.0.2.1", "192.0.2.1", "192.0.2.2"} {
-		if got := l.enter(a(addr)); got != "" {
+		if got, _, _ := l.enter(a(addr)); got != "" {
 			t.Errorf("IPv4 connection %d from %s refused: %s", i+1, addr, got)
 		}
 	}
-	if got := l.enter(a("192.0.2.1")); got != "conns_per_addr" {
+	if got, _, _ := l.enter(a("192.0.2.1")); got != "conns_per_addr" {
 		t.Errorf("a third connection from one IPv4 address = %q, want conns_per_addr", got)
 	}
 }

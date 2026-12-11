@@ -119,6 +119,24 @@ type Limits struct {
 	// HTTPSConnsPerAddr does not.
 	AuthFailureRate  float64 `yaml:"auth_failures_per_minute"`
 	AuthFailureBurst int     `yaml:"auth_failure_burst"`
+	// HTTPSNewConnRate is how many new connections a minute, each a TLS
+	// handshake, one address's token bucket refills, and
+	// HTTPSNewConnBurst how many it holds (security-review-v1.md, L-5).
+	// HTTPSConnsPerAddr bounds the connections an address holds; this
+	// bounds how fast it opens them. With none left a connection is
+	// answered busy, 429, saying how long to wait, a few times
+	// (newConnAnswerBurst), and otherwise closed unanswered before its
+	// TLS handshake. Behind a proxy it does not apply, as
+	// HTTPSConnsPerAddr does not.
+	HTTPSNewConnRate  float64 `yaml:"https_new_conns_per_minute"`
+	HTTPSNewConnBurst int     `yaml:"https_new_conn_burst"`
+	// HTTPSRateAddrs caps the addresses whose buckets of new connections,
+	// and of their answers, the daemon holds (buckets.max); an address is
+	// let go of once its bucket is full again. It fails closed: while the
+	// buckets hold this many, a connection from an address they do not
+	// hold is closed unanswered, and those they hold are served. Behind a
+	// proxy it does not apply, as HTTPSNewConnRate does not.
+	HTTPSRateAddrs int `yaml:"https_rate_addrs_per_server"`
 	// SignInsPending caps the sign-ins in the daemon's memory that were
 	// started and not finished (transport.md §6.2): those sent to the
 	// provider, 10 minutes each at most, and the codes not yet spent, a
@@ -176,7 +194,7 @@ var DefaultLimits = Limits{
 	ControlWriteRate: 1, ControlWriteBurst: 30,
 	HTTPSConns: 4096, HTTPSConnsPerAddr: 64, HTTPSAddrPrefixV6: 64, HTTPSHeaderBytes: 16 << 10, HTTPSHeaderTimeout: Duration(10 * time.Second), HTTPSBodyTimeout: Duration(10 * time.Second),
 	HTTPSBodyBytes: 64 << 10, UpgradeTimeout: Duration(10 * time.Second), WSMessageBytes: proto.MaxFrame, WSWriteTimeout: Duration(30 * time.Second),
-	AuthFailureRate: 30, AuthFailureBurst: 60, SignInsPending: 10000, SignInsPendingPerAddr: 16, DPoPProofs: 100000,
+	AuthFailureRate: 30, AuthFailureBurst: 60, HTTPSNewConnRate: 600, HTTPSNewConnBurst: 300, HTTPSRateAddrs: 65536, SignInsPending: 10000, SignInsPendingPerAddr: 16, DPoPProofs: 100000,
 	WorkloadTokens: 10000,
 }
 
@@ -225,7 +243,8 @@ func (l Limits) WithDefaults() Limits {
 		{&l.Control.TrustRules, &d.Control.TrustRules}, {&l.Control.TrustRulesPerPrincipal, &d.Control.TrustRulesPerPrincipal},
 		{&l.Control.GrantsPerTrustRule, &d.Control.GrantsPerTrustRule}, {&l.Control.OrgMemories, &d.Control.OrgMemories},
 		{&l.Control.OrgAdmins, &d.Control.OrgAdmins}, {&l.Control.Coordinators, &d.Control.Coordinators},
-		{&l.WorkloadTokens, &d.WorkloadTokens},
+		{&l.WorkloadTokens, &d.WorkloadTokens}, {&l.HTTPSNewConnBurst, &d.HTTPSNewConnBurst},
+		{&l.HTTPSRateAddrs, &d.HTTPSRateAddrs},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -239,7 +258,7 @@ func (l Limits) WithDefaults() Limits {
 		}
 	}
 	for _, f := range []struct{ v, d *float64 }{{&l.WriteRate, &d.WriteRate}, {&l.ControlWriteRate, &d.ControlWriteRate},
-		{&l.AuthFailureRate, &d.AuthFailureRate}} {
+		{&l.AuthFailureRate, &d.AuthFailureRate}, {&l.HTTPSNewConnRate, &d.HTTPSNewConnRate}} {
 		if *f.v == 0 {
 			*f.v = *f.d
 		}
@@ -275,6 +294,8 @@ func (l Limits) Validate() error {
 		{"ws_message_bytes", l.WSMessageBytes < 0 || l.WSMessageBytes > proto.MaxFrame},
 		{"auth_failures_per_minute", l.AuthFailureRate < 0 || math.IsNaN(l.AuthFailureRate) || math.IsInf(l.AuthFailureRate, 0)},
 		{"auth_failure_burst", l.AuthFailureBurst < 0},
+		{"https_new_conns_per_minute", l.HTTPSNewConnRate < 0 || math.IsNaN(l.HTTPSNewConnRate) || math.IsInf(l.HTTPSNewConnRate, 0)},
+		{"https_new_conn_burst", l.HTTPSNewConnBurst < 0}, {"https_rate_addrs_per_server", l.HTTPSRateAddrs < 0},
 		{"signins_pending_per_server", l.SignInsPending < 0}, {"signins_pending_per_addr", l.SignInsPendingPerAddr < 0},
 		{"dpop_proofs_per_server", l.DPoPProofs < 0}, {"workload_tokens_per_server", l.WorkloadTokens < 0},
 	} {
@@ -370,7 +391,19 @@ type buckets struct {
 	rate  float64
 	burst float64
 	m     map[string]*bucket // by principal, guarded by mu
+	// max, when not zero, caps the keys m holds (rule 18), for buckets
+	// whose keys a client can mint cheaply: an address's, one for every
+	// TCP connect from a new IPv6 /64. A key take has not seen, past
+	// max, first lets go of the full buckets, at most once a second
+	// (pruned), so that a cap held full costs no scan per connection; if
+	// m is still at max, the key is refused as if its bucket were empty.
+	max    int
+	pruned time.Time
 }
+
+// keyFullWait is how long a key refused at buckets.max is told to wait:
+// the time until take may let go of full buckets again.
+const keyFullWait = time.Second
 
 // bucket is one principal's tokens, as of at.
 type bucket struct {
@@ -381,6 +414,13 @@ type bucket struct {
 // take takes a token from key's bucket at now, or reports how long until
 // one is there.
 func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
+	ok, wait, _ := b.takeKey(key, now)
+	return ok, wait
+}
+
+// takeKey is take, and says whether a refusal was of a new key at max
+// (full) rather than of a bucket with no token left.
+func (b *buckets) takeKey(key string, now time.Time) (ok bool, wait time.Duration, full bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.m == nil {
@@ -388,6 +428,15 @@ func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
 	}
 	k := b.m[key]
 	if k == nil {
+		if b.max > 0 && len(b.m) >= b.max {
+			if now.Sub(b.pruned) >= keyFullWait || now.Before(b.pruned) {
+				b.pruneLocked(now)
+				b.pruned = now
+			}
+			if len(b.m) >= b.max {
+				return false, keyFullWait, true
+			}
+		}
 		k = &bucket{tokens: b.burst, at: now}
 		b.m[key] = k
 	}
@@ -397,9 +446,9 @@ func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
 	k.at = now
 	if k.tokens >= 1 {
 		k.tokens--
-		return true, 0
+		return true, 0, false
 	}
-	return false, time.Duration(math.Ceil((1-k.tokens)/b.rate)) * time.Second
+	return false, time.Duration(math.Ceil((1-k.tokens)/b.rate)) * time.Second, false
 }
 
 // has reports whether key's bucket holds a token at now, without taking
@@ -427,6 +476,11 @@ func (b *buckets) has(key string, now time.Time) (bool, time.Duration) {
 func (b *buckets) prune(now time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.pruneLocked(now)
+}
+
+// pruneLocked is prune, with b.mu held.
+func (b *buckets) pruneLocked(now time.Time) {
 	for key, k := range b.m {
 		if k.tokens+max(0, now.Sub(k.at).Seconds())*b.rate >= b.burst {
 			delete(b.m, key)
