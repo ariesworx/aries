@@ -311,6 +311,11 @@ UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal =
 		default:
 			out = append(out, a)
 		}
+		if len(out) > w.lim.MessageRecipients {
+			// Past the cap, which Send refuses: the unbounded IsAdmin
+			// read stops here too.
+			break
+		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, fmt.Errorf("message recipients: %w", err)

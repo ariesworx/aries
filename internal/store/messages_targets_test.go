@@ -268,3 +268,26 @@ func TestSendTargetRecipientsCap(t *testing.T) {
 		t.Errorf("a refused send reached %v", got)
 	}
 }
+
+// The sender's own session among a target's rows does not count toward
+// the cap, nor hide one session past it: with a cap of two, the
+// sender's session and two others is sent, and with three others it is
+// refused. The sender's session sorts among the first rows read.
+func TestSendTargetCapLeavesOutTheSender(t *testing.T) {
+	t.Parallel()
+	w := newTargetWorld(t, Limits{MessageRecipients: 2})
+	ctx := t.Context()
+	// claude-code: alice2, bob (the sender) and bob2.
+	if sent, err := w.s.Send(ctx, bob, "@harness:claude-code", "own and two"); err != nil || sent.Recipients != 2 {
+		t.Errorf("Send to the sender's session and two others = %+v, %v; want two recipients", sent, err)
+	}
+	if err := w.s.TouchAgent(ctx, Actor{Principal: "erin", Session: "sess-e2", Machine: "laptop-e"}, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.s.Send(ctx, bob, "@harness:claude-code", "own and three"); !isReason(err, MessageRecipients) {
+		t.Errorf("Send to the sender's session and three others past a cap of two = %v, want reason recipients", err)
+	}
+	if got := recipientsOf(t, w.s, "own and three"); len(got) != 0 {
+		t.Errorf("a refused send reached %v", got)
+	}
+}

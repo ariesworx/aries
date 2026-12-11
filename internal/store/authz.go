@@ -61,7 +61,7 @@ func (s *Store) IsAdmin(principal string) bool {
 // projects never does: then only IsAdmin can say who is an admin.
 func (s *Store) listAdmins() ([]string, bool) {
 	if s.opts.ListAdmins == nil {
-		return s.opts.Admins, s.opts.IsAdmin == nil
+		return slices.Clone(s.opts.Admins), s.opts.IsAdmin == nil
 	}
 	out := slices.Concat(s.opts.Admins, s.opts.ListAdmins())
 	slices.Sort(out)
