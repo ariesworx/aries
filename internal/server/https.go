@@ -861,16 +861,26 @@ const newConnAnswerBurst = 3
 const newConnKeysPerConn = 16
 
 // newConn takes one of the new connections of key, an address's bucket
-// (addrBucket). ok is false past Limits.HTTPSNewConnRate; answer then
-// says whether this connection is refused busy, waiting wait, or closed
-// unanswered.
-func (s *Server) newConn(key netip.Addr) (ok, answer bool, wait time.Duration) {
+// (addrBucket). Past Limits.HTTPSNewConnRate, refuse says the connection
+// is to be refused busy, its address waiting wait, while the address has
+// answers left (newConnAnswerRate); with none, reason is "new_conns", to
+// close it unanswered. A new address while the buckets hold as many as
+// they may (buckets.max) is closed unanswered too, as "addrs_full", and
+// takes nothing from the answers: an answer costs the handshake the cap
+// is there to spare.
+func (s *Server) newConn(key netip.Addr) (reason string, refuse bool, wait time.Duration) {
 	now := s.now()
-	if ok, wait = s.newConns.take(key.String(), now); ok {
-		return true, false, 0
+	ok, wait, full := s.newConns.takeKey(key.String(), now)
+	switch {
+	case ok:
+		return "", false, 0
+	case full:
+		return "addrs_full", false, 0
 	}
-	answer, _ = s.newConnAnswers.take(key.String(), now)
-	return false, answer, wait
+	if answer, _, _ := s.newConnAnswers.takeKey(key.String(), now); !answer {
+		return "new_conns", false, 0
+	}
+	return "", true, wait
 }
 
 // newConnWait is the context key of a connection past its address's rate
@@ -901,7 +911,7 @@ type limitedListener struct {
 	prefixV6       int // Limits.HTTPSAddrPrefixV6
 	trusted        []netip.Prefix
 	refused        func(addr netip.Addr, reason string)
-	rate           func(key netip.Addr) (ok, answer bool, wait time.Duration)
+	rate           func(key netip.Addr) (reason string, refuse bool, wait time.Duration) // Server.newConn
 	tel            *telemetry.Telemetry
 
 	mu sync.Mutex
@@ -939,6 +949,9 @@ func (l *limitedListener) count(reason string) {
 	case "untrusted":
 		l.tel.Count(telemetry.HTTPSConnectionsRefused, telemetry.ListenerUntrusted)
 		return
+	case "addrs_full":
+		l.tel.Count(telemetry.HTTPSConnectionsRefused, telemetry.ListenerAddrsFull)
+		return
 	case "conns":
 		l.tel.Count(telemetry.LimitRefusals, telemetry.LimitHTTPSConns)
 	case "conns_per_addr":
@@ -959,35 +972,45 @@ func (l *limitedListener) enter(addr netip.Addr) (reason string, refuse bool, wa
 	}
 	key := addrBucket(addr, l.prefixV6)
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	switch {
 	case l.n >= l.total:
+		l.mu.Unlock()
 		return "conns", false, 0
 	case !proxied && l.by[key] >= l.perAddr:
+		l.mu.Unlock()
 		return "conns_per_addr", false, 0
-	}
-	if !proxied && l.rate != nil {
-		ok, answer, w := l.rate(key)
-		if !ok && !answer {
-			return "new_conns", false, 0
-		}
-		refuse, wait = !ok, w
 	}
 	if l.by == nil {
 		l.by = map[netip.Addr]int{}
 	}
 	l.n++
 	l.by[key]++
+	l.mu.Unlock()
+	// The rate is taken with the slot held, and outside l.mu: a bucket
+	// map at its cap may scan its keys (buckets.max), which must not
+	// hold up the connections that close meanwhile. A connection the
+	// counts refuse takes nothing from the rate; one the rate refuses
+	// gives its slot back.
+	if !proxied && l.rate != nil {
+		if reason, refuse, wait = l.rate(key); reason != "" {
+			l.uncount(key)
+			return reason, false, 0
+		}
+	}
 	return "", refuse, wait
 }
 
 // leave uncounts a connection enter counted.
 func (l *limitedListener) leave(addr netip.Addr) {
 	l.tel.Record(telemetry.HTTPSConnections, -1)
+	l.uncount(addrBucket(addr, l.prefixV6))
+}
+
+// uncount gives back the slot of a connection from the address key.
+func (l *limitedListener) uncount(key netip.Addr) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.n--
-	key := addrBucket(addr, l.prefixV6)
 	if l.by[key]--; l.by[key] <= 0 {
 		delete(l.by, key)
 	}

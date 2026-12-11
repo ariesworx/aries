@@ -405,6 +405,13 @@ type bucket struct {
 // take takes a token from key's bucket at now, or reports how long until
 // one is there.
 func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
+	ok, wait, _ := b.takeKey(key, now)
+	return ok, wait
+}
+
+// takeKey is take, and says whether a refusal was of a new key at max
+// (full) rather than of a bucket with no token left.
+func (b *buckets) takeKey(key string, now time.Time) (ok bool, wait time.Duration, full bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.m == nil {
@@ -418,7 +425,7 @@ func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
 				b.pruned = now
 			}
 			if len(b.m) >= b.max {
-				return false, keyFullWait
+				return false, keyFullWait, true
 			}
 		}
 		k = &bucket{tokens: b.burst, at: now}
@@ -430,9 +437,9 @@ func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
 	k.at = now
 	if k.tokens >= 1 {
 		k.tokens--
-		return true, 0
+		return true, 0, false
 	}
-	return false, time.Duration(math.Ceil((1-k.tokens)/b.rate)) * time.Second
+	return false, time.Duration(math.Ceil((1-k.tokens)/b.rate)) * time.Second, false
 }
 
 // has reports whether key's bucket holds a token at now, without taking

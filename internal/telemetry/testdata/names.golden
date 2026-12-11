@@ -166,6 +166,7 @@ value aries.handshakes result unavailable
 value aries.handshakes result version
 value aries.https.cert.reloads result failed
 value aries.https.cert.reloads result ok
+value aries.https.connections.refused reason addrs_full
 value aries.https.connections.refused reason limit
 value aries.https.connections.refused reason untrusted
 value aries.https.key_proofs result bad_proof

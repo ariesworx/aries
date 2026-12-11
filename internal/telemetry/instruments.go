@@ -284,9 +284,11 @@ const (
 
 	// Why the HTTPS listener closed a connection unanswered: from an
 	// address it does not trust behind a proxy, or past one of its
-	// limits, which LimitRefusals names.
+	// limits, which LimitRefusals names, or from a new address while the
+	// buckets of new connections hold as many addresses as they may.
 	ListenerUntrusted = "untrusted"
 	ListenerLimit     = "limit"
+	ListenerAddrsFull = "addrs_full"
 
 	// How an upgrade to a WebSocket ended: ResultOK with ReasonNone, or
 	// UpgradeRefused with why: a browser's Origin, an address past its
@@ -433,7 +435,7 @@ var (
 	attrWrote    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed}, fallback: Other}
 	attrSignal   = attr{key: KeySignal, values: []string{SignalMetrics, SignalTraces, SignalLogs}, fallback: Other}
 	attrStep     = attr{key: KeyDirection, values: []string{StepForward, StepBackward}, fallback: Other}
-	attrListener = attr{key: KeyReason, values: []string{ListenerUntrusted, ListenerLimit}, fallback: Other}
+	attrListener = attr{key: KeyReason, values: []string{ListenerUntrusted, ListenerLimit, ListenerAddrsFull}, fallback: Other}
 	attrUpgraded = attr{key: KeyResult, values: []string{ResultOK, UpgradeRefused}, fallback: Other}
 	attrUpgrade  = attr{key: KeyReason, values: []string{ReasonNone, UpgradeOrigin, UpgradeAuthFailures, UpgradeBadRequest, UpgradeToken}, fallback: Other}
 	attrProof    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed, ProofInvalid, ProofURL, ProofUnknownKey, ProofKeyEnded, ProofBadProof, ProofDisabled}, fallback: Other}

@@ -137,13 +137,73 @@ func TestHTTPSNewConnRateRefills(t *testing.T) {
 	if code, err := dial(); err != nil {
 		t.Fatalf("a connection a minute later = %d, %v; want it served", code, err)
 	}
-	if n := len(s.newConns.m); n != 1 {
+	if n := s.newConns.keys(); n != 1 {
 		t.Fatalf("the buckets of new connections hold %d addresses, want 1", n)
 	}
 	clk.advance(3 * time.Minute) // full again
 	s.Prune(t.Context())
-	if n, a := len(s.newConns.m), len(s.newConnAnswers.m); n != 0 || a != 0 {
+	if n, a := s.newConns.keys(), s.newConnAnswers.keys(); n != 0 || a != 0 {
 		t.Errorf("after Prune with every bucket full, %d addresses' new connections and %d's answers are held, want none", n, a)
+	}
+}
+
+// keys is how many keys b holds, read under its lock.
+func (b *buckets) keys() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.m)
+}
+
+// A new address while the buckets of new connections are at their cap
+// is closed unanswered, as addrs_full, and takes none of the answers,
+// each of which costs a handshake; an address they hold is still
+// refused busy past its rate.
+func TestNewConnAtTheCap(t *testing.T) {
+	t.Parallel()
+	clk := newClock()
+	s := &Server{now: clk.now,
+		newConns:       buckets{rate: 0.001, burst: 1, max: 2},
+		newConnAnswers: buckets{rate: newConnAnswerRate / 60, burst: newConnAnswerBurst, max: 2}}
+	a := netip.MustParseAddr
+	for _, tc := range []struct {
+		addr   string
+		reason string
+		refuse bool
+	}{
+		{"192.0.2.1", "", false},
+		{"192.0.2.2", "", false},
+		{"192.0.2.3", "addrs_full", false}, // a third address at the cap of 2
+		{"192.0.2.1", "", true},            // held, past its rate: answered
+	} {
+		reason, refuse, _ := s.newConn(a(tc.addr))
+		if reason != tc.reason || refuse != tc.refuse {
+			t.Errorf("newConn(%s) = %q, refuse %v; want %q, refuse %v", tc.addr, reason, refuse, tc.reason, tc.refuse)
+		}
+	}
+	if n := s.newConnAnswers.keys(); n != 1 {
+		t.Errorf("the answers hold %d addresses, want 1: the one refused at the cap takes none", n)
+	}
+}
+
+// A connection the rate refuses gives back the slot enter counted for
+// it, whatever the reason.
+func TestListenerGivesBackARateRefusal(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"new_conns", "addrs_full"} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			l := &limitedListener{total: 1, perAddr: 1, prefixV6: 64,
+				rate: func(netip.Addr) (string, bool, time.Duration) { return reason, false, 0 }}
+			addr := netip.MustParseAddr("192.0.2.1")
+			for i := range 2 {
+				if got, _, _ := l.enter(addr); got != reason {
+					t.Fatalf("enter %d = %q, want %q", i+1, got, reason)
+				}
+			}
+			if l.n != 0 || len(l.by) != 0 {
+				t.Errorf("after two connections refused %s, the listener counts %d, %v; want none", reason, l.n, l.by)
+			}
+		})
 	}
 }
 
@@ -170,12 +230,12 @@ func TestBucketsMax(t *testing.T) {
 					t.Fatalf("key %s, under the cap, refused", k)
 				}
 			}
-			ok, wait := b.take("c", start.Add(tc.after))
+			ok, wait, full := b.takeKey("c", start.Add(tc.after))
 			if ok != tc.ok {
 				t.Fatalf("a third key at the cap of 2, %v later = %v, want %v", tc.after, ok, tc.ok)
 			}
-			if !ok && wait != keyFullWait {
-				t.Errorf("a key refused at the cap waits %v, want %v", wait, keyFullWait)
+			if !ok && (wait != keyFullWait || !full) {
+				t.Errorf("a key refused at the cap waits %v, full %v; want %v, full", wait, full, keyFullWait)
 			}
 			if len(b.m) > b.max {
 				t.Errorf("the map holds %d keys, past its cap of %d", len(b.m), b.max)
