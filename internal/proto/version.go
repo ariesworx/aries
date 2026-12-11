@@ -22,11 +22,22 @@ import (
 // 10). TestReleasedClients pins which clients are refused, and what each
 // is told.
 //
-// Protocol 13 is the release after v0.10.0's: start takes force
+// Protocol 14 is the release after v0.11.0's: the op send delivers a
+// message to a session as inbox items (SendArgs,
+// docs/design/messages.md), which a protocol 13 server refuses as an
+// unknown op and a protocol 13 client never sends. It moves ProtoMin to
+// 13, v0.11.0's: v0.10.0's clients, which speak protocol 12, are no
+// longer served.
+//
+// Protocol 13 was v0.11.0's: start takes force
 // (StartArgs), with which a person at their own terminal starts an issue
 // an open blocker or a deferral holds back, which a start by id now
-// refuses. A protocol 12 server refuses the field as unknown, and a
-// protocol 12 client never sends it. It moves ProtoMin to 12, v0.10.0's:
+// refuses, and start takes reason, with which a take of a live claim
+// another harness holds is allowed. Force does not cover that take: it
+// is a person's, from the session cli, and it names no harness. A
+// protocol 12 server refuses either field as unknown, and a protocol 12
+// client never sends them, so that client is not refused the take. It
+// moves ProtoMin to 12, v0.10.0's:
 // v0.8.0's and v0.9.x's clients, which speak protocol 11, are no longer
 // served.
 //
@@ -72,9 +83,9 @@ import (
 // It is read leniently, so a bridge from before a binary swap works
 // against the daemon after it, and the reverse.
 const (
-	Proto    = 13
-	ProtoMin = 12
-	ProtoMax = 13
+	Proto    = 14
+	ProtoMin = 13
+	ProtoMax = 14
 )
 
 // CheckProto returns nil when the client protocol version p is in

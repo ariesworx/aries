@@ -50,6 +50,18 @@ contributor who keeps the backlog on the Docker test server rebuilds it
 as [docs/deploy/docker.md](docs/deploy/docker.md#rebuild-a-server-you-work-on)
 says: a dump first, the same variables, and the CA checked after.
 
+## Harness setup
+
+One page per harness covers setup, the key on `edward-cloud-worker`,
+the session variables, the guard and troubleshooting:
+
+| Harness | Page |
+|---|---|
+| Claude Code | [docs/claude-code-setup.md](docs/claude-code-setup.md) |
+| Cursor and Grok | [docs/cursor-grok-setup.md](docs/cursor-grok-setup.md) |
+| Gemini CLI | [docs/gemini-cli-setup.md](docs/gemini-cli-setup.md) |
+| Codex CLI | [docs/codex-cli-setup.md](docs/codex-cli-setup.md) |
+
 ## Layout
 
 | Path | Holds |
@@ -67,7 +79,7 @@ says: a dump first, the same variables, and the CA checked after.
 | `internal/oidc` | The verifier of identity providers' tokens (transport.md §8): a provider's settings (`login: providers`, kinds `oidc` and `entra`, the latter with no default authority), discovery read at the first sign-in or every endpoint written out, keys fetched from a configured URL and cached or read from a key set file with nothing fetched, the authorization request and the server-side code exchange; and workload providers (`workload.go`): GitHub Actions', Google Cloud's and Azure's tokens, each kind's required claims, and the audience bound to a job's DPoP key. Nothing in it names a provider's host. `oidctest` is a stand-in provider in process for tests; fuzzed (`FuzzVerify`) |
 | `internal/dpop` | DPoP (RFC 9449) with ES256: aries's proofs, and the server's check of one against its configured URLs, with the proofs seen remembered, bounded, for their window; fuzzed (`FuzzVerify`) |
 | `internal/keyproof` | The key proof of a connection over HTTPS (docs/server.md, How aries signs in over HTTPS): the offer, the challenge and the signed transcript, bound to the server's configured URL, never the request's `Host`; fuzzed |
-| `internal/safetext` | Unsafe characters (controls, bidi): the store's validation, bd import cleaning, and the escaping of everything clients print |
+| `internal/safetext` | Unsafe characters (controls, bidi): the store's validation, bd import cleaning, and the escaping of everything clients print; and `Outside`, text from outside aries (a path, a config's value, a server's or a proxy's words, an error's), which prints only quoted, or in a command as one single-quoted shell word (docs/design/setup.md §3.1, "Whose text"). `quotetest`, for tests: hostile payloads, and the check that a line names them only within quotes |
 | `internal/lazyregexp` | Regular expressions in package variables, compiled on first use, so that a process does not pay at start for those it never uses: sshd starts an `ariesd stdio` for every connection. Use it, not `regexp.MustCompile`, for a package variable of a package `ariesd` links; `TestInitAllocations` (`cmd/ariesd`) bounds what initialization allocates |
 | `internal/logs` | The schema of ariesd's log (design §16.4), on the standard library alone: every field a line may have, with whether it may leave the machine (`schema.go`), the stable name of every event (`events.go`), a request's id, and the `slog.Handler` that puts a request's id and its span's ids on each line from the line's context and hands every line to a tap, which is how lines are exported. Its tests hold every log call of the daemon's packages, and the tables of docs/server.md, to the lists |
 | `internal/telemetry` | ariesd's metrics, traces and exported log records, and the only importer of the OpenTelemetry SDK, its exporters and the Prometheus client (design §16): the instruments and their fixed attribute values (`instruments.go`), spans with their fixed names, keys and values (`trace.go`, whose rule is that a span carries ids, codes and small numbers and never text), how a person appears on a span and the key of the stand-ins (`people.go`), log records over OTLP with only the fields a span could carry (`logs.go`), OTLP/HTTP push of all three from the `OTEL_*` variables, the Prometheus handler, the loopback listener with `/metrics`, `/healthz` and `/readyz`, and `Manual`, which reads the instruments, the spans and the exported log records in process for tests. A nil `*Telemetry` does nothing. `sextant.go` holds Sextant's exporters and instruments, on a meter provider of their own that holds none of ariesd's. Its tests fail if `cmd/aries` links any of the SDK or another package imports it |
@@ -92,7 +104,7 @@ says: a dump first, the same variables, and the CA checked after.
 | `internal/gitx` | Branch names from issues, issue ids from branches and `Aries:` trailers; what a commit says of its issue (`IssueOfMessage`), the default branch, the commits since one (`Since`) and a hook's path, for `aries land`; and a file as a commit has it (`ShowFile`), for the guard's snapshots |
 | `internal/forge` | How aries calls the forge, the host of pull requests and CI (GitHub, through gh): `Call` gives each call a timeout and a bounded retry with backoff, honoring a `Retry-After`, and returns `Unavailable` for a forge not reached or refusing gh's sign-in, which the dispatcher holds on and never counts as a CI failure, and `Fix` for the commands' refusals. `internal/merges`, `internal/dispatch` and `internal/outcome` call gh through it |
 | `internal/merges` | `aries prs merges` (docs/design/merges.md, slice M1): the merge rule's file, `.aries/merges.yaml`, read strictly (`rules.go`); the product's floor, which no file lifts (`floor.go`); the classifier, a pure function from the rule and what was read of a pull request to queue or hold with the condition that failed, failing closed (`classify.go`); the epic's approval and the `brief:` opener, read through `show` and `comments` (`issue.go`); and the host behind `Forge`, over `gh pr list`, `gh pr checks --required` and `gh pr diff` alone, with the diff's parser (`github.go`, `diff.go`). Read only: it queues nothing |
-| `internal/guard` | `aries guard` (docs/design/guard.md): its own `sh` parser on the standard library, fuzzed (`sh.go`), the policy file `.aries/guard.yaml` and the built-in denies (`policy.go`), the decision through wrappers and compound commands (`guard.go`, `wrap.go`), Claude Code's PreToolUse hook and the denial count (`hook.go`), a session's snapshot of the policy (`snapshot.go`), and the coarse copy of the policy in Claude Code's own rules, which the dispatcher and `aries setup` share (`coarse.go`). It runs nothing and opens no connection |
+| `internal/guard` | `aries guard` (docs/design/guard.md): its own `sh` parser on the standard library, fuzzed (`sh.go`), the policy file `.aries/guard.yaml` and the built-in denies (`policy.go`), the decision through wrappers and compound commands (`guard.go`, `wrap.go`), Claude Code's PreToolUse hook and the denial count (`hook.go`), Codex's, deny only, with the paths of a patch (`codex.go`), a session's snapshot of the policy (`snapshot.go`), and the coarse copy of the policy in Claude Code's own rules, which the dispatcher and `aries setup` share (`coarse.go`). It runs nothing and opens no connection |
 | `internal/bdimport` | bd JSONL import and export, over the `Source` and `Target` it needs of a project's store |
 | `internal/release` | Release download, signature and checksum checks, binary swap. A release is read from one of two sources behind one interface: GitHub's API (`release.go`), or a static tree on any HTTPS file host or in a directory (`static.go`, with `index.json` in `index.go`), chosen by `DefaultSource`, `ARIES_RELEASES` and `release.Open`. The source is transport and is never trusted: `Fetch` accepts a release on its signature and checksum alone, a static tree's tags are checked before they reach a URL, and no redirect from one is followed. `releasetest` serves a fake of each source |
 | `internal/depcheck` | Tests only, of the dependency policy (rule 4) against `deps.allow` at the root: `go.mod`'s and the tools module's direct modules both ways, each binary's linked modules on the systems the release builds against `testdata/links-aries.golden` and `links-ariesd.golden` (`-update`), and Sextant's, held to ariesd's scope, against `links-sextant.golden`, with no package of Sextant's in `aries`, and each module's scope, every workflow's `uses:` (by owner/repo, pinned by commit with a version comment; `./` is exempt), and no `go run` or `go install` of `pkg@version` in a workflow or script; every workflow job has a `timeout-minutes`; and `TestCooldown`, which `.github/workflows/deps.yml` runs with `ARIES_DEPS_BASE` set to a pull request's base (it skips without it): a module version the branch takes was published 14 days before, 30 for a new major version, unless the pull request is labeled `security-fix` |
@@ -101,7 +113,7 @@ says: a dump first, the same variables, and the CA checked after.
 | `internal/tools/cla` | The contributor license agreement check that `cla.yml` runs from the base branch (decision 94): who must sign a pull request, its one comment, and signatures recorded on the `cla-signatures` branch, each with the version of the agreement it signs (only `CLA.md`'s, decision 102, passes), through GitHub's API with the workflow's token alone. Tested against a fake API in memory |
 | `internal/tools/trailer` | The `Aries:` trailer check that `trailer.yml` runs on pull requests (CONTRIBUTING.md, "The `Aries:` trailer"): the commits from the event's base to its head, merges left out, each read by `internal/gitx`'s `IssueOfMessage` as `aries land` reads it; it fails unless one names an issue and all name the same, and the label `no-issue` exempts a pull request. Reads git and the event file only. Tested with commits it is given and with a real repository |
 | `internal/version` | Build version, and `Postgres`, the pinned Postgres release, its major version and the oldest the store opens, with the SHA-256 of its source archive (`postgres.sha256`); its tests keep every copy of a tool pin in step |
-| `internal/pgtest` | Starts a throwaway Postgres for tests, in a temporary directory with a unix socket and no TCP port, with a superuser only it uses and the locked-down role `aries` the tests connect as, and drops a test's database when the test is done with it. `Pool` is a test binary's servers: each test holds one alone while it runs, so tests run in parallel |
+| `internal/pgtest` | Starts a throwaway Postgres for tests, in a temporary directory with a unix socket and no TCP port, with a superuser only it uses and the locked-down role `aries` the tests connect as, and drops a test's database when the test is done with it; `Template` is a database built once on each server, which a test's database is copied from. `Pool` is a test binary's servers: each test holds one alone while it runs, so tests run in parallel |
 | `internal/iaptest` | A fake `gcloud` for tests of the IAP transport: the test binary, re-executed from `PATH` |
 | `internal/exectest` | `WriteFile`, for a program a test writes and then runs: `os.WriteFile` under `syscall.ForkLock`, so that no process another test starts meanwhile inherits the file open for writing and makes running it fail with `text file busy` (golang/go#22315) |
 | `internal/e2e` | End-to-end tests: CLI and MCP through an in-process SSH server to a real daemon and store, or with `ARIES_E2E_TRANSPORT=https` over the daemon's HTTPS listener (`https_test.go`; the gate runs both). The SSH server can read the keys file the daemon writes, before its own keys, as sshd reads its `AuthorizedKeysFile`. `TestSoak` (`soak*_test.go`) is the gate of stages 3 and 3a ([CONTRIBUTING.md](CONTRIBUTING.md#the-soak-test)); with `ARIES_SOAK_TELEMETRY` it runs with the daemon's telemetry on, and holds the instruments, the spans and the audit stream to the event logs or gives the daemon a collector that is not there (`soak_telemetry_test.go`); with `ARIES_SOAK_PARTITION` it is the gate of stage 5, cutting agents off from the server for minutes at a time and holding every write they queued to their outboxes and the event logs (`soak_partition_test.go`) |
@@ -211,8 +223,13 @@ the two alike.
 Around those commands, in `ci.yml` and not in the gate a contributor
 runs: every job of every workflow has a `timeout-minutes` (a job that
 calls a workflow cannot, so `release.yml`'s `gate` relies on those of
-`ci.yml`). `lint` and `test` each restore a Go build cache of their
-own, and one module cache between them, keyed by the Go version and the
+`ci.yml`). The tests run in two jobs side by side: `go-test`, the
+whole suite with the peer check and the coverage, and `e2e-https`, the
+end-to-end run over HTTPS. `test`, the check the merge queue requires,
+waits for both and fails unless both succeeded, whether one failed, was
+canceled or was skipped (`scripts/ci_test.go`). `lint` and `go-test`
+each restore a Go build cache of their own, which `e2e-https` reads
+too, and one module cache among them, keyed by the Go version and the
 hashes of `go.sum` and the tools module's with no fallback; only a push to `main` saves one, a
 pull request and the merge queue's run of one only read them, and any
 other run, the release's gate among them, uses none. The tests' temporary files, Postgres's data
@@ -275,7 +292,13 @@ one for every two processors, four at most. A test's database is
 dropped when the test ends (the store's and `cmd/ariesd`'s `newDSN`,
 the server's `newDatabase`, bdimport's `newStore` and the e2e world's,
 over `pgtest.Pool`): get a test's database from those, not from
-`NewDatabase` directly.
+`NewDatabase` directly. Where a test only opens a store, its database
+is a copy of a template migrated once on each server
+(`pgtest.Template`: the store's `newStore` and `newControl`, the
+server's `newServerConfig` and `newMultiWith`'s control store,
+bdimport's `newStore`,
+a world of one project); a test of migrating or of opening an empty
+database takes an empty one.
 
 **Tests.** A test begins with `t.Parallel()`, or with a comment
 `// Serial:` and the reason it cannot run beside another; a test in
@@ -442,8 +465,9 @@ and what a test that passes there does not do.
     the protocol is raised once per release: the first change after a
     release raises `Proto` and `ProtoMax`, and later changes before that
     release ships join it, with `ProtoMin` at the last released version.
-    Protocol 13 is the next release's (`Proto = ProtoMax = 13`,
-    `ProtoMin = 12`): `start` takes `force`. Protocol 12 was v0.10.0's:
+    Protocol 14 is the next release's (`Proto = ProtoMax = 14`,
+    `ProtoMin = 13`): the op `send`. Protocol 13 was v0.11.0's: `start`
+    takes `force`. Protocol 12 was v0.10.0's:
     the op `org` and organization memory's admin writes. Protocol 11
     was v0.8.0's: the op `brief` records a session's brief.
     Protocol 10 was v0.7.0's: `price.set` takes `tier`. Protocol 9 was v0.6.0's:
@@ -528,7 +552,8 @@ adds working method only; repository facts and rules belong here.
 ## Git
 
 - `main` is protected: squash merges through a pull request and the merge
-  queue, which runs `lint` and `test` on each pull request as it would
+  queue, which requires `lint` and `test` (which waits for `go-test`
+  and `e2e-https`) on each pull request as it would
   merge (the `merge_group` event in `ci.yml`), so a branch need not be
   brought up to date by hand.
 - Branch with a type prefix: `feature/`, `fix/`, `maintenance/`, `docs/` or

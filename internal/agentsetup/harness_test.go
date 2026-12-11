@@ -71,11 +71,24 @@ func TestHookFormats(t *testing.T) {
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear|compact",
+        "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
           {
             "type": "command",
             "command": "aries prime --hook=codex"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aries guard --hook=codex",
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -126,6 +139,11 @@ func TestHookFormats(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.agent, func(t *testing.T) {
 			h := hookOf(t, tc.agent, tc.global)
+			if tc.agent == "codex" {
+				// The writer with its guard on, whatever
+				// CodexGuardHooksEnabled says setup installs.
+				h.hookList = Agents["codex"].codexHooks()
+			}
 			out, res, err := h.Apply(nil, DefaultEntry)
 			if err != nil || res != Added || string(out) != tc.want {
 				t.Fatalf("Apply(new) = %s, %v\n%s\nwant added\n%s", res, err, out, tc.want)
@@ -157,7 +175,7 @@ func TestHookFormats(t *testing.T) {
 				t.Fatalf("Apply(moved) left %d hooks, want %d:\n%s", got, want, up)
 			}
 
-			other := strings.ReplaceAll(tc.want, "aries prime", "bd prime")
+			other := strings.ReplaceAll(tc.want, "aries ", "bd ")
 			if _, res, err := h.Remove([]byte(other), DefaultEntry); err != nil || res != Unchanged {
 				t.Fatalf("Remove(another tool's hook) = %s, %v", res, err)
 			}
@@ -165,7 +183,7 @@ func TestHookFormats(t *testing.T) {
 			if err != nil || res != Added || !strings.Contains(string(both), "bd prime") {
 				t.Fatalf("Apply beside another tool's hook = %s, %v\n%s", res, err, both)
 			}
-			if rm, _, _ := h.Remove(both, DefaultEntry); !strings.Contains(string(rm), "bd prime") || strings.Contains(string(rm), "aries prime") {
+			if rm, _, _ := h.Remove(both, DefaultEntry); !strings.Contains(string(rm), "bd prime") || strings.Contains(string(rm), "aries ") {
 				t.Fatalf("Remove took the other hook, or left its own:\n%s", rm)
 			}
 		})

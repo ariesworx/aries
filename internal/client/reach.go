@@ -90,9 +90,9 @@ func hungUp(addr string, err error) *hungUpError {
 		"wait a minute, then run it once more, not in a loop: each attempt can lengthen sshd's penalty; "+
 			"check that `aries whoami` signs in with the key the server knows ("+EnvKeyFile+" names it); "+
 			"if it persists, ask the server's operator to look for \"penalty\" in sshd's log",
-		fmt.Sprintf("%s closed the connection before the ssh handshake (%v): sshd does this for a while to an address with failed or dropped connections "+
+		fmt.Sprintf("%s closed the connection before the ssh handshake (%s): sshd does this for a while to an address with failed or dropped connections "+
 			"(PerSourcePenalties, OpenSSH 9.8 and later), or past MaxStartups; so can a firewall or proxy",
-			addr, err))}
+			addr, errText(err)))}
 }
 
 // isHangUp reports whether err is the far end closing or resetting the
@@ -217,7 +217,7 @@ func noCredential(err error) error {
 // identities and then ssh-agent's (design §14, decision 35). It fails as
 // Dial does when there is no key to offer.
 func Offered(cfg *Config, getenv func(string) string, home func() (string, error)) ([]KeyInfo, error) {
-	o, err := OfferedKeys(cfg, getenv, home)
+	o, err := OfferedKeys(cfg, getenv, nil, home)
 	return o.Keys, err
 }
 
@@ -228,9 +228,11 @@ type Offer struct {
 	Skipped []string
 }
 
-// OfferedKeys is [Offered] with the files skipped.
-func OfferedKeys(cfg *Config, getenv func(string) string, home func() (string, error)) (Offer, error) {
-	id, err := loadIdentity(cfg, getenv, home)
+// OfferedKeys is [Offered] with the files skipped. lookup says whether
+// EnvPrivateKey is set, as [Options.LookupEnv] does; nil cannot tell an
+// empty value from one unset.
+func OfferedKeys(cfg *Config, getenv func(string) string, lookup func(string) (string, bool), home func() (string, error)) (Offer, error) {
+	id, err := loadIdentity(cfg, getenv, lookup, home)
 	if err != nil {
 		return Offer{}, err
 	}

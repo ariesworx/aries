@@ -21,7 +21,7 @@ func TestOfferedKeysSkipped(t *testing.T) {
 	}
 	ed := newKeyPair(t)
 	ed.write(t, dir, "id_ed25519", "", false)
-	o, err := OfferedKeys(&Config{Root: t.TempDir()}, func(string) string { return "" }, func() (string, error) { return home, nil })
+	o, err := OfferedKeys(&Config{Root: t.TempDir()}, func(string) string { return "" }, nil, func() (string, error) { return home, nil })
 	if err != nil {
 		t.Fatalf("OfferedKeys = %v", err)
 	}

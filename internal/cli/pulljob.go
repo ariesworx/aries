@@ -15,6 +15,7 @@ import (
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 const pullJobUsage = "pull-job --run [--branch NAME] [--remote NAME] [--key-file PATH]"
@@ -87,33 +88,33 @@ func cmdPullJob(ctx context.Context, r *runner, args []string) error {
 func (r *runner) pullJob(ctx context.Context, branch, remote string) (string, error) {
 	cur, err := gitx.CurrentBranch(ctx, r.dir)
 	if err != nil {
-		return "", proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %v", err))
+		return "", proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %s", gitText(err)))
 	}
 	def := branch
 	if def == "" {
 		if def, err = gitx.DefaultBranch(ctx, r.dir); err != nil {
-			return "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %v", err))
+			return "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %s", gitText(err)))
 		}
 	}
 	switch {
 	case def == "":
 		return "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", "git does not say which branch is the default")
 	case cur != def:
-		return fmt.Sprintf("skipped: the checkout is on %s, not %s", branchText(cur), def), nil
+		return fmt.Sprintf("skipped: the checkout is on %s, not %s", branchText(cur), safetext.From(def)), nil
 	}
 	var pulled string
 	switch dirty, err := gitx.Dirty(ctx, r.dir); {
 	case err != nil:
-		return "", fmt.Errorf("read the checkout's state: %w", err)
+		return "", fmt.Errorf("read the checkout's state: %s", gitText(err))
 	case dirty:
 		pulled = "skipped the pull: the checkout has uncommitted changes"
 	default:
 		before, after, err := gitx.FastForward(ctx, r.dir, remote, def)
 		switch {
 		case errors.Is(err, gitx.ErrNotFastForward):
-			pulled = "skipped the pull: " + def + " has commits that " + remote + " lacks"
+			pulled = fmt.Sprintf("skipped the pull: %s has commits that %s lacks", safetext.From(def), remote)
 		case err != nil:
-			return "", proto.Errf(proto.CodeUnavailable, "check that git can fetch from "+remote+" without asking anything: its credentials, or ssh-agent, in the job's environment", err.Error())
+			return "", proto.Errf(proto.CodeUnavailable, "check that git can fetch from "+remote+" without asking anything: its credentials, or ssh-agent, in the job's environment", gitText(err).String())
 		case before == after:
 			pulled = "nothing to pull"
 		default:

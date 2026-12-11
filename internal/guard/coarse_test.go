@@ -29,6 +29,8 @@ deny:
 	}
 	got := Coarse(p)
 	want := []string{
+		"Read(//**/.ssh/**)",
+		"Read(//proc/**/environ)",
 		"Bash(gh pr merge *)",
 		"Bash(gh api -*)", "Bash(gh api graphql*)",
 		"Bash(gh api * -X*)", "Bash(gh api * --method*)",
@@ -70,7 +72,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:76]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:78]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

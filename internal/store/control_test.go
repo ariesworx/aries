@@ -59,7 +59,7 @@ func openControl(t *testing.T, dsn string, opts ControlOptions) *Control {
 
 func newControl(t *testing.T) *Control {
 	t.Helper()
-	return openControl(t, newDSN(t), ControlOptions{})
+	return openControl(t, newDSNFrom(t, controlTemplate), ControlOptions{})
 }
 
 // testKey returns a public key line, without a comment, and its

@@ -16,13 +16,13 @@ import (
 var limitNames = []string{
 	// store.Limits
 	"labels_per_issue", "acceptance_items_per_issue", "deps_per_issue", "sessions_per_principal",
-	"unread_per_principal", "notices_per_minute", "records_per_usage_call", "usage_per_day", "paths_per_issue",
+	"unread_per_principal", "acks_per_item", "notices_per_minute", "records_per_usage_call", "usage_per_day", "paths_per_issue",
 	"memory_body_bytes", "tags_per_memory", "memory_tag_bytes", "memories_per_scope", "memory_key_bytes",
 	"prices_per_project", "hours_per_day", "hours_note_bytes", "plans_per_project", "principals_per_plan",
 	"conflicts_per_issue", "conflicts_per_principal", "approvers_per_gate", "open_gates_per_project",
 	"checks_per_issue", "gate_evidence_bytes", "locks_per_project", "holders_per_lock", "waiters_per_lock",
 	"lock_waits_per_principal", "workflow_bytes", "workflow_items_per_type", "workflow_checks_per_type",
-	"workflow_closeout_per_type", "brief_bytes",
+	"workflow_closeout_per_type", "brief_bytes", "message_bytes", "messages_per_hour", "recipients_per_message",
 	// store.ControlLimits
 	"projects_per_server", "principals_per_server", "principals_per_creator", "keys_per_principal",
 	"members_per_project", "identities_per_principal", "invites_per_server", "grants_per_principal",

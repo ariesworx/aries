@@ -10,7 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ariesworx/aries/internal/agentsetup"
@@ -21,6 +24,7 @@ import (
 	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 func cmdPrime(ctx context.Context, r *runner, args []string) error {
@@ -89,6 +93,7 @@ func (h *hookFlag) Set(s string) error {
 type hookInput struct {
 	SessionID           string `json:"session_id"`
 	SessionIDCamel      string `json:"sessionId"`
+	ConversationID      string `json:"conversation_id"`
 	Cwd                 string `json:"cwd"`
 	TranscriptPath      string `json:"transcript_path"`
 	AgentTranscriptPath string `json:"agent_transcript_path"`
@@ -105,15 +110,14 @@ type hookInput struct {
 // and when prime fails on a connection made, a one-line note quoting
 // the server.
 //
-// The session id comes from ARIES_SESSION, else the hook input's
-// session id, else the environment, so the connection prime opens
+// The session id comes from ARIES_SESSION, else Codex's
+// CODEX_THREAD_ID, else the hook input's session id, else the
+// environment, so the connection prime opens
 // registers the harness's session in the agents registry (`aries who`).
 func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	r.hook = true
 	in := readHookInput(r.env.Stdin)
-	if in.SessionID != "" && r.env.Getenv("ARIES_SESSION") == "" {
-		r.session = in.SessionID
-	}
+	r.takeHookSession(in.SessionID)
 	if in.Cwd != "" && r.dir == "." {
 		r.dir, r.dirFromHook = in.Cwd, true
 	} else if r.primedByCheckout(agent, in) {
@@ -125,7 +129,12 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	// line outside the note's 80 tokens (docs/design/setup.md §4, As
 	// built): the session must hear of it whether or not aries connected.
 	note := ""
-	if agent.Name == "claude-code" {
+	// Cursor's sessionStart, and Gemini CLI's and Codex's SessionStart,
+	// take the same snapshot. A Cursor cloud agent does not run this hook,
+	// Gemini CLI under -p may not, nor a Codex session whose hook is not
+	// trusted; guard --hook=AGENT takes the snapshot then, once, when the
+	// session has none.
+	if agent.Name == "claude-code" || agent.Name == "cursor" || agent.Name == "gemini" || agent.Name == "codex" {
 		note = r.guardSnapshot(ctx, in)
 	}
 	text, err := r.primeText(ctx)
@@ -147,7 +156,52 @@ func (r *runner) primeHook(ctx context.Context, agent agentsetup.Agent) {
 	case err != nil:
 		text = hookFailure(err)
 	}
-	r.emit(agent.HookOutput(text + note))
+	var hookEnv map[string]string
+	// Cursor's sessionStart output may carry env, which its shell tool
+	// has been seen to receive. It is not a documented contract, it does
+	// not reach subagents, and a cloud agent does not run this hook.
+	// The run file is what a shell reads when the env does not arrive.
+	if agent.Name == "cursor" && r.session != "" && r.env.Getenv("ARIES_SESSION") == "" {
+		hookEnv = map[string]string{clientSessionEnv: r.session}
+	}
+	r.emit(agent.HookOutputEnv(text+note, hookEnv))
+}
+
+// clientSessionEnv is the variable a hook may publish for the shell.
+const clientSessionEnv = "ARIES_SESSION"
+
+// codexThreadEnv is the Codex thread's own id (docs/codex-cli-setup.md).
+const codexThreadEnv = "CODEX_THREAD_ID"
+
+// usableHookSession reports whether a hook may take id as its session:
+// a session id that is neither cli nor ci.
+func usableHookSession(id string) bool {
+	return client.ValidSessionID(id) && id != client.CLISession && id != proto.CISession
+}
+
+// takeHookSession uses id as this command's session when it is a session
+// id and ARIES_SESSION is unset, and stores it for the run so a later
+// shell command of the same run reads it. cli and ci are not taken:
+// only ARIES_SESSION names those. A Codex hook's id is the root
+// session, which a thread's subagents share, so CODEX_THREAD_ID, the
+// thread's own id that its shell commands and tool calls use, is taken
+// first when the process has it.
+func (r *runner) takeHookSession(id string) {
+	if r.env.Getenv(clientSessionEnv) != "" {
+		return
+	}
+	if thread := r.env.Getenv(codexThreadEnv); usableHookSession(thread) {
+		id = thread
+	}
+	if !usableHookSession(id) {
+		return
+	}
+	r.session = id
+	home, err := r.env.UserHomeDir()
+	if err != nil {
+		return
+	}
+	_ = client.WriteRunSession(home, client.RunToken(), id)
 }
 
 // primedByCheckout reports whether a hook given -C, as `aries setup
@@ -214,7 +268,10 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	if top == "" {
 		return ""
 	}
-	fail := func(why string) string { return "aries guard: policy not applied: " + why + "\n" }
+	// Why the policy did not load may quote the file, which its author
+	// wrote: escaped onto one line and capped, it cannot add a line to the
+	// session's context.
+	fail := func(why string) string { return "aries guard:" + guardLine(" policy not applied: "+why) + "\n" }
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
 		return fail("aries has no data directory to keep the session's snapshot in")
@@ -231,7 +288,7 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	note := ""
 	if err != nil {
 		b, present = nil, false
-		note = "aries guard: origin/" + base + " not found, so only the built-in denies apply; fetch origin and start a new session\n"
+		note = "aries guard:" + guardLine(" "+safetext.From("origin/"+base).Quote()+" not found, so only the built-in denies apply; fetch origin and start a new session") + "\n"
 	}
 	snap := guard.Snapshot(guard.Desktop, b, present)
 	guard.PruneSnapshots(data, r.env.Now().Add(-guard.SnapshotAge))
@@ -242,6 +299,36 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 		return fail(err.Error())
 	}
 	return note
+}
+
+// maxGuardNote is the most bytes of the guard's line on a policy it
+// could not apply, after its "aries guard:".
+const maxGuardNote = 240
+
+// guardLine is s, escaped onto one line, cut at a space to at most
+// maxGuardNote bytes and marked … where cut. A quoted string the cut
+// falls within goes whole, so that the line leaves no quote open.
+func guardLine(s string) string {
+	s = safetext.Line(s)
+	if len(s) <= maxGuardNote {
+		return s
+	}
+	cut := strings.LastIndexByte(s[:maxGuardNote-len("…")], ' ')
+	if cut <= 0 {
+		cut = maxGuardNote - len("…")
+	}
+	for i := 0; i < cut; i++ {
+		if s[i] != '"' {
+			continue
+		}
+		q, err := strconv.QuotedPrefix(s[i:])
+		if err != nil || i+len(q) > cut {
+			cut = i
+			break
+		}
+		i += len(q) - 1
+	}
+	return strings.ToValidUTF8(strings.TrimRight(s[:cut], " :"), "") + "…"
 }
 
 // hookFailure is the hook's one-line note on a prime that failed on a
@@ -279,6 +366,9 @@ func readHookInput(stdin io.Reader) hookInput {
 	if in.SessionID == "" {
 		in.SessionID = in.SessionIDCamel
 	}
+	if in.SessionID == "" {
+		in.SessionID = in.ConversationID
+	}
 	return in
 }
 
@@ -296,11 +386,29 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	if len(pos) > 0 {
 		return usagef(usage, "mcp takes no arguments")
 	}
+	home, _ := r.env.UserHomeDir()
+	var fallback string
+	var once sync.Once
+	var cur atomic.Pointer[mcpPick]
+	// choose is the session of one tool call. It is read again on each
+	// call: a cloud shell records the conversation id when it runs, and
+	// this process, which does not see that variable, picks it up then.
+	// A person's terminal has no marker and no recorded id, and stays a
+	// fresh m- id for the process, as a desktop app's server does.
+	choose := func(meta string) string {
+		id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{AllowRecorded: true, Meta: meta})
+		session := id.Session
+		if session == "" || session == client.CLISession {
+			once.Do(func() { fallback = client.NewSessionID() })
+			session = fallback
+		}
+		cur.Store(&mcpPick{session: session, harness: id.Harness})
+		return session
+	}
 	opts := r.clientOptions()
-	if client.SessionFromEnv(r.env.Getenv) == "" {
-		// No harness session id: pick one for this process, so a reconnect
-		// keeps the session's history under one id.
-		opts.Session = client.NewSessionID()
+	opts.Session = choose("")
+	if p := cur.Load(); p != nil && p.harness != "" {
+		opts.Harness = p.harness
 	}
 	// The server pushes inbox items on the connection's reader goroutine;
 	// srv counts them for the next tool result. srv is assigned before
@@ -315,10 +423,34 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	cache := r.away()
 	cache.Session = opts.Session
 	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache,
+		Align: func(meta map[string]any) string { return choose(metaThread(meta)) },
 		Dial: func(ctx context.Context) (mcpserver.Conn, error) {
-			return mcpserver.DialRepo(ctx, r.dir, opts)
+			o := opts
+			if p := cur.Load(); p != nil {
+				o.Session = p.session
+				if p.harness != "" {
+					o.Harness = p.harness
+				}
+			}
+			return mcpserver.DialRepo(ctx, r.dir, o)
 		}})
 	return srv.Serve(ctx, io.NopCloser(r.env.Stdin), nopWriteCloser{r.mcpOut()})
+}
+
+// mcpPick is the session and harness the next dial should use.
+type mcpPick struct {
+	session, harness string
+}
+
+// metaThread is Codex's thread id on a tool call's _meta, when the
+// server sent one. Anything else is ignored: the field is the harness's
+// and is not a session id until it parses as one.
+func metaThread(meta map[string]any) string {
+	if meta == nil {
+		return ""
+	}
+	s, _ := meta["threadId"].(string)
+	return s
 }
 
 // nopWriteCloser gives aries mcp's output the Close the SDK calls when the

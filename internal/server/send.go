@@ -1,0 +1,45 @@
+package server
+
+import (
+	"context"
+	"strings"
+
+	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/store"
+)
+
+// send delivers a message to the sessions its target names
+// (docs/design/messages.md). The text reaches no log or span: the
+// request's span carries the op and its outcome alone.
+func send(ctx context.Context, pr *served, a store.Actor, in proto.SendArgs) (any, *proto.Error) {
+	sent, err := pr.store.Send(ctx, a, in.To, in.Text)
+	if err != nil {
+		return nil, pr.mapErr(ctx, proto.OpSend, "", 0, err)
+	}
+	return proto.SendResult{ID: sent.ID, Recipients: sent.Recipients}, nil
+}
+
+// sendErr is a refused message on the wire, with the fix for its
+// reason. The store's message names the cause and never quotes the text.
+func sendErr(me *store.MessageError) *proto.Error {
+	msg := strings.TrimPrefix(me.Error(), me.Unwrap().Error()+": ")
+	code, fix := proto.CodeInvalid, "correct the text and send it again"
+	switch me.Reason {
+	case store.MessageText:
+	case store.MessageTooLong:
+		fix = "shorten the message and send it again, or ask the server admin to raise message_bytes under limits: in ariesd's config"
+	case store.MessageSecret:
+		fix = "remove the secret from the message and send it again; share a secret another way"
+	case store.MessageTarget:
+		fix = "send to a session id; `aries who` lists the sessions at work"
+	case store.MessageOwnSession:
+		fix = "send to another session; `aries who` lists the sessions at work"
+	case store.MessageNoSession:
+		code, fix = proto.CodeNotFound, "check the session id with `aries who`, which lists the sessions at work"
+	case store.MessageRecipients:
+		fix = "send to fewer sessions, or ask the server admin to raise recipients_per_message under limits: in ariesd's config"
+	case store.MessageBusy:
+		code, fix = proto.CodeBusy, "send it later: the cap counts the last hour; the server admin can raise messages_per_hour under limits: in ariesd's config"
+	}
+	return proto.Errf(code, fix, msg)
+}

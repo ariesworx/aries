@@ -151,6 +151,9 @@ func newKey(t *testing.T, path string) (pemText, fingerprint string) {
 type server struct {
 	url, ca   string
 	providers []string
+	// reason, when set, is the reason phrase of a 502 that
+	// /.well-known/aries answers with, as a proxy in front may.
+	reason atomic.Pointer[string]
 }
 
 // serveHTTPS starts a stand-in server and writes a .aries.yaml naming
@@ -160,6 +163,16 @@ func (f *fixture) serveHTTPS(providers ...string) *server {
 	s := &server{providers: providers}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/aries", func(w http.ResponseWriter, _ *http.Request) {
+		if reason := s.reason.Load(); reason != nil {
+			c, buf, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				return
+			}
+			defer func() { _ = c.Close() }()
+			_, _ = buf.WriteString("HTTP/1.1 502 " + *reason + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			_ = buf.Flush()
+			return
+		}
 		var ps []map[string]string
 		for _, p := range s.providers {
 			ps = append(ps, map[string]string{"name": p, "kind": "oidc"})

@@ -11,6 +11,16 @@ const (
 	maxDepth  = 8
 )
 
+// paramUse is one parameter expansion in a word. kind is "value" when
+// the parameter's value is substituted ($name, ${name}, ${name:-word},
+// ${name-word}, ${name:=word}, ${name=word}), "alt" when another word
+// or nothing is substituted and the value is not (${name:+word},
+// ${name+word}), and "other" for a length, a substring, a pattern, a
+// transform or an indirect expansion.
+type paramUse struct {
+	name, kind string
+}
+
 // Word is one word of a command after quote removal. Known says its text
 // is what the shell passes: false when an unquoted or double-quoted
 // expansion ($VAR, $(…), `…`), a glob, a brace expansion or a tilde could
@@ -27,6 +37,19 @@ type Word struct {
 	// param says a parameter is expanded in double quotes ("$r"), which
 	// a nameref or an indirection could make several words.
 	param bool
+	// params are the parameters this word expands (`$NAME`, `${NAME…}`):
+	// the name only. A command substitution and the special parameters
+	// are not among them. The shell's value is not. uses are those
+	// expansions with how each is used; every name in params has one,
+	// in the same order.
+	params []string
+	uses   []paramUse
+	// pattern is Text with a NUL where each expansion, or an escape of
+	// $'…' not decoded, was: what the word could become, for a match
+	// against a path (secrets.go's globHit). It is empty when there is
+	// none. subst says the word holds a command substitution.
+	pattern string
+	subst   bool
 }
 
 // Assign is a NAME=value in front of a command, or a command of its own.
@@ -61,8 +84,13 @@ type Command struct {
 type Script struct {
 	Commands   []Command
 	Unreadable string
-	// LoopNames are the names for loops assign to.
+	// LoopNames are the names for loops assign to, and LoopWords the
+	// words they assign; a loop word's parameters are among Params.
 	LoopNames []string
+	LoopWords []Word
+	// Params are parameters an unquoted here-document or a for loop's
+	// list expands. A command word's own expansions are on the word.
+	Params []string
 }
 
 // Parse reads src as POSIX sh, with bash's [[ … ]], |&, &>, <<<, $'…' and
@@ -211,6 +239,9 @@ func (p *parser) heredocBody(h heredoc) {
 		if !h.raw && (strings.Contains(line, "$(") || strings.Contains(line, "`") || strings.Contains(line, "${")) {
 			p.fail("a here-document runs a command substitution")
 			return
+		}
+		if !h.raw {
+			p.out.Params = append(p.out.Params, lineParams(line)...)
 		}
 	}
 }
@@ -371,9 +402,12 @@ func (p *parser) forLoop(depth int) {
 			p.fail("unexpected " + quoteChar(p.src[p.pos]) + " in a for loop")
 			return
 		}
-		if _, _, ok := p.word(depth); !ok {
+		w, _, ok := p.word(depth)
+		if !ok {
 			return
 		}
+		p.out.Params = append(p.out.Params, w.params...)
+		p.out.LoopWords = append(p.out.LoopWords, w)
 	}
 }
 
@@ -605,7 +639,9 @@ func isDup(s string) bool {
 // which a reserved word must be.
 func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	var b strings.Builder
-	known, plain, split, param := true, true, false, false
+	var params []string
+	var uses []paramUse
+	known, plain, split, param, subst := true, true, false, false, false
 	// An unquoted [ or { seen before, which an unquoted ] or } after it
 	// makes a glob or a brace list. A quoted ] or } does not close one,
 	// and the main loop alone knows what is quoted: $'…', "…" with the
@@ -647,8 +683,10 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		case '"':
 			plain = false
 			p.pos++
-			k, s, pr := p.doubleQuoted(depth, &b)
-			known, split, param = known && k, split || s, param || pr
+			k, s, pr, sub, ps, us := p.doubleQuoted(depth, &b)
+			known, split, param, subst = known && k, split || s, param || pr, subst || sub
+			params = append(params, ps...)
+			uses = append(uses, us...)
 		case '$':
 			plain = false
 			switch {
@@ -658,17 +696,27 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 				}
 			case p.peek("$\""):
 				p.pos += 2
-				k, s, pr := p.doubleQuoted(depth, &b)
-				known, split, param = known && k, split || s, param || pr
+				k, s, pr, sub, ps, us := p.doubleQuoted(depth, &b)
+				known, split, param, subst = known && k, split || s, param || pr, subst || sub
+				params = append(params, ps...)
+				uses = append(uses, us...)
 			default:
-				if p.dollar(depth, &b) {
+				at := p.pos
+				if name, kind, exp := p.dollar(depth, &b); exp {
+					b.WriteByte(0)
+					subst = subst || strings.HasPrefix(p.src[at:], "$(")
 					known, split = false, true
+					if name != "" {
+						params = append(params, name)
+						uses = append(uses, paramUse{name, kind})
+					}
 				}
 			}
 		case '`':
 			plain = false
-			known, split = false, true
+			known, split, subst = false, true, true
 			p.backquote(depth)
+			b.WriteByte(0)
 		case '*', '?':
 			known, split = false, true
 			b.WriteByte(c)
@@ -696,21 +744,26 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 		p.fail("an empty word")
 		return Word{}, false, false
 	}
-	return Word{Text: b.String(), Known: known, Split: split && !known, param: param}, plain, true
+	text, pattern := b.String(), ""
+	if strings.IndexByte(text, 0) >= 0 {
+		pattern, text = text, strings.ReplaceAll(text, "\x00", "")
+	}
+	return Word{Text: text, Known: known, Split: split && !known, param: param, params: params,
+		uses: uses, pattern: pattern, subst: subst}, plain, true
 }
 
 // doubleQuoted reads the inside of "…" after its opening quote into b,
 // and reports whether its text is known, and whether it could be split
 // all the same: "$@", an expansion ${…} naming @ ("${a[@]}"), and an
 // indirect one, ${!…}, whose name could be @ or an array's [@].
-func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param bool) {
+func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, param, subst bool, params []string, uses []paramUse) {
 	known = true
 	for p.pos < len(p.src) && !p.failed() {
 		c := p.src[p.pos]
 		switch c {
 		case '"':
 			p.pos++
-			return known, split, param
+			return known, split, param, subst, params, uses
 		case '\\':
 			if p.pos+1 < len(p.src) && strings.IndexByte("$`\"\\\n", p.src[p.pos+1]) >= 0 {
 				if p.src[p.pos+1] != '\n' {
@@ -723,8 +776,15 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 			p.pos++
 		case '$':
 			start := p.pos
-			if p.dollar(depth, b) {
+			name, kind, exp := p.dollar(depth, b)
+			if exp {
+				b.WriteByte(0)
+				subst = subst || strings.HasPrefix(p.src[start:], "$(")
 				known = false
+				if name != "" {
+					params = append(params, name)
+					uses = append(uses, paramUse{name, kind})
+				}
 				span := p.src[start:p.pos]
 				if span == "$@" || strings.HasPrefix(span, "${!") ||
 					strings.HasPrefix(span, "${") && strings.Contains(span, "@") {
@@ -734,8 +794,9 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 				param = param || !strings.HasPrefix(span, "$(")
 			}
 		case '`':
-			known = false
+			known, subst = false, true
 			p.backquote(depth)
+			b.WriteByte(0)
 		case 0:
 			p.fail("a NUL byte")
 		default:
@@ -744,56 +805,160 @@ func (p *parser) doubleQuoted(depth int, b *strings.Builder) (known, split, para
 		}
 	}
 	p.fail("a double quote is not closed")
-	return false, false, false
+	return false, false, false, false, nil, nil
 }
 
-// dollar reads what follows a `$`. It reports whether it was an
-// expansion; a lone `$` is the character itself, written to b.
-func (p *parser) dollar(depth int, b *strings.Builder) bool {
+// dollar reads what follows a `$`. name is the parameter it expands
+// when it is one (`$NAME`, `${NAME…}`); a command substitution and the
+// special parameters have none. kind is how a parameter is used
+// (paramUse). A lone `$` is the character itself, written to b, and is
+// not an expansion.
+func (p *parser) dollar(depth int, b *strings.Builder) (name, kind string, exp bool) {
 	p.pos++ // the $
 	if p.pos >= len(p.src) {
 		b.WriteByte('$')
-		return false
+		return "", "", false
 	}
 	c := p.src[p.pos]
 	switch {
 	case c == '(':
 		if p.peek("((") {
 			p.fail("arithmetic")
-			return true
+			return "", "", true
 		}
 		p.pos++
 		p.list(depth+1, true)
 		p.closeParen()
-		return true
+		return "", "", true
 	case c == '{':
 		end := strings.IndexByte(p.src[p.pos:], '}')
 		if end < 0 {
 			p.fail("a ${ is not closed")
-			return true
+			return "", "", true
 		}
 		inner := p.src[p.pos+1 : p.pos+end]
 		if strings.ContainsAny(inner, "$`'\"\\{") {
 			p.fail("a parameter expansion holds an expansion or quotes")
-			return true
+			return "", "", true
 		}
 		if strings.HasPrefix(inner, "!") {
 			p.indirect = true
 		}
 		p.pos += end + 1
-		return true
+		name, kind = paramClass(inner)
+		return name, kind, true
 	case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+		start := p.pos
 		for p.pos < len(p.src) && (p.src[p.pos] == '_' || p.src[p.pos] >= 'a' && p.src[p.pos] <= 'z' ||
 			p.src[p.pos] >= 'A' && p.src[p.pos] <= 'Z' || p.src[p.pos] >= '0' && p.src[p.pos] <= '9') {
 			p.pos++
 		}
-		return true
+		return p.src[start:p.pos], "value", true
 	case c >= '0' && c <= '9' || strings.IndexByte("@*#?$!-", c) >= 0:
 		p.pos++
-		return true
+		return "", "", true
 	}
 	b.WriteByte('$')
-	return false
+	return "", "", false
+}
+
+// paramClass is the parameter ${inner} names and how the expansion uses
+// it. The name is paramName's; kind is paramUse's.
+func paramClass(inner string) (name, kind string) {
+	name = paramName(inner)
+	if name == "" || name == indirectParam {
+		return name, "other"
+	}
+	if strings.HasPrefix(inner, "#") {
+		return name, "other" // ${#name}: the length
+	}
+	rest := inner[len(identAt(inner)):]
+	if strings.HasPrefix(rest, "[") { // ${name[i]} and an operator after ]
+		i := strings.IndexByte(rest, ']')
+		if i < 0 {
+			return name, "other"
+		}
+		rest = rest[i+1:]
+	}
+	switch {
+	case rest == "":
+		return name, "value"
+	case strings.HasPrefix(rest, ":+"), strings.HasPrefix(rest, "+"):
+		return name, "alt"
+	case strings.HasPrefix(rest, ":-"), strings.HasPrefix(rest, "-"),
+		strings.HasPrefix(rest, ":="), strings.HasPrefix(rest, "="):
+		return name, "value"
+	default:
+		return name, "other"
+	}
+}
+
+// paramName is the parameter ${inner} names, without its operator.
+// An indirect expansion (${!name}) names whatever that variable holds,
+// which is not known here: its name is indirectParam.
+func paramName(inner string) string {
+	if inner == "" || inner == "!" {
+		return ""
+	}
+	if inner[0] == '!' {
+		// ${!prefix*}, ${!prefix@} and ${!arr[@]} expand names or keys,
+		// not values; any other ${!name…} expands what name names.
+		rest := inner[1+len(identAt(inner[1:])):]
+		if identAt(inner[1:]) != "" && (rest == "*" || rest == "@" || rest == "[@]" || rest == "[*]") {
+			return ""
+		}
+		return indirectParam
+	}
+	if inner[0] == '#' && inner != "#" {
+		inner = inner[1:]
+	}
+	return identAt(inner)
+}
+
+// identAt is the identifier s starts with, or "" when it does not.
+func identAt(s string) string {
+	if s == "" {
+		return ""
+	}
+	if !identByte(s[0], false) {
+		return ""
+	}
+	i := 1
+	for i < len(s) && identByte(s[i], true) {
+		i++
+	}
+	return s[:i]
+}
+
+func identByte(c byte, digit bool) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || digit && c >= '0' && c <= '9'
+}
+
+// lineParams are the parameters an unquoted here-document line expands.
+func lineParams(line string) []string {
+	var out []string
+	for i := 0; i < len(line); i++ {
+		if line[i] != '$' || i+1 >= len(line) {
+			continue
+		}
+		rest := line[i+1:]
+		if rest[0] == '{' {
+			end := strings.IndexByte(rest, '}')
+			if end < 0 {
+				continue
+			}
+			if n := paramName(rest[1:end]); n != "" {
+				out = append(out, n)
+			}
+			i += end
+			continue
+		}
+		if n := identAt(rest); n != "" {
+			out = append(out, n)
+			i += len(n)
+		}
+	}
+	return out
 }
 
 // ansiC reads $'…' into b, and reports whether it decoded every escape.
@@ -816,7 +981,12 @@ func (p *parser) ansiC(b *strings.Builder) bool {
 			if r, ok := ansiEscapes[e]; ok {
 				b.WriteByte(r)
 			} else {
-				known = false // \x, \u, \c and octal: not decoded
+				// \x, \u, \U, \c and octal are not decoded: the
+				// pattern holds a NUL for them, and their digits are
+				// skipped.
+				known = false
+				b.WriteByte(0)
+				p.pos += ansiDigits(e, p.src[p.pos:])
 			}
 		default:
 			b.WriteByte(c)
@@ -825,6 +995,34 @@ func (p *parser) ansiC(b *strings.Builder) bool {
 	}
 	p.fail("a $' is not closed")
 	return false
+}
+
+// ansiDigits is how many bytes of s, after the escape \e, the escape
+// takes: hex digits after \x (2), \u (4) and \U (8), octal digits
+// after \0-\7 (3 with the first), and one character after \c.
+func ansiDigits(e byte, s string) int {
+	limit, ok := 0, func(byte) bool { return false }
+	hex := func(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+	switch {
+	case e == 'x':
+		limit, ok = 2, hex
+	case e == 'u':
+		limit, ok = 4, hex
+	case e == 'U':
+		limit, ok = 8, hex
+	case e >= '0' && e <= '7':
+		limit, ok = 2, func(c byte) bool { return c >= '0' && c <= '7' }
+	case e == 'c':
+		if s != "" && s[0] != '\'' {
+			return 1
+		}
+		return 0
+	}
+	n := 0
+	for n < limit && n < len(s) && ok(s[n]) {
+		n++
+	}
+	return n
 }
 
 var ansiEscapes = map[byte]byte{'a': '\a', 'b': '\b', 'e': 0x1b, 'E': 0x1b, 'f': '\f', 'n': '\n',

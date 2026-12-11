@@ -89,6 +89,42 @@ func newDatabase(t testing.TB) string {
 	return dsn
 }
 
+// Templates of the databases newServerConfig and newMultiWith open: a
+// project's schema, or the control store's, migrated in the default
+// schema, which is all opening one writes (pgtest.Template). A test of
+// migrating, or of opening an empty database, takes newDatabase's.
+var (
+	projectTemplate = &pgtest.Template{Name: "server_project", Build: func(ctx context.Context, dsn string) error {
+		st, err := store.Open(ctx, dsn, store.Options{})
+		if err != nil {
+			return err
+		}
+		return st.Close()
+	}}
+	controlTemplate = &pgtest.Template{Name: "server_control", Build: func(ctx context.Context, dsn string) error {
+		db, err := store.OpenDB(ctx, dsn, store.DBOptions{})
+		if err != nil {
+			return err
+		}
+		ctl, err := db.OpenControl(ctx, store.DefaultSchema, store.ControlOptions{})
+		if err != nil {
+			return errors.Join(err, db.Close())
+		}
+		return errors.Join(ctl.Close(), db.Close())
+	}}
+)
+
+// newDatabaseFrom is newDatabase for a database copied from tpl.
+func newDatabaseFrom(t testing.TB, tpl *pgtest.Template) string {
+	t.Helper()
+	pgOf(t)
+	dsn, err := pgs.DatabaseFrom(t, tpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dsn
+}
+
 // openDB opens the pool a daemon would on dsn's database, sized by lim,
 // closed when t ends, after the stores t opened on it.
 func openDB(t testing.TB, dsn string, lim Limits) *store.DB {
@@ -148,7 +184,7 @@ func newServerClock(t *testing.T, lim Limits, now func() time.Time) (*Server, st
 func newServerConfig(t *testing.T, cfg Config, now func() time.Time) (*Server, string) {
 	t.Helper()
 	lim := cfg.Limits
-	dsn := newDatabase(t)
+	dsn := newDatabaseFrom(t, projectTemplate)
 	st, err := store.Open(t.Context(), dsn, store.Options{Prefix: "ar", Admins: []string{dana.Principal},
 		Limits: lim.Limits, Now: now, IdemWindow: time.Duration(lim.IdemWindow), AwayMax: time.Duration(lim.AwayMax)})
 	if err != nil {

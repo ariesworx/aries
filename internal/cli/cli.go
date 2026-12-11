@@ -48,7 +48,12 @@ type Env struct {
 	// Stdout and Stderr receive all output.
 	Stdout, Stderr io.Writer
 	// Getenv reads an environment variable. Default os.Getenv.
-	Getenv func(string) string
+	// LookupEnv says whether a variable is set, which Getenv cannot:
+	// an empty ARIES_PRIVATE_KEY is not the same as one unset. Default
+	// os.LookupEnv when Getenv is also left to its default. A caller
+	// that sets Getenv leaves LookupEnv nil unless the two must agree.
+	Getenv    func(string) string
+	LookupEnv func(string) (string, bool)
 	// Hostname names this machine to the server. Default os.Hostname.
 	Hostname func() (string, error)
 	// UserHomeDir finds the home directory, for the default SSH identities, `setup --global` and a
@@ -196,7 +201,7 @@ func init() {
 		{"org", "org [TEXT...] [--key K] [--tag T] [-n N]", "search organization memories, pinned then newest first", cmdOrg},
 		{"prime", "prime [--hook[=AGENT]]", "orient a session: your in-progress issues, top ready work, memories, notices", cmdPrime},
 		{"usage", "usage --hook[=AGENT]", "send the session's token counts from the agent's transcript (run by its hooks)", cmdUsage},
-		{"guard", guardUsage, "check an agent's tool call against the repository's .aries/guard.yaml, as Claude Code's PreToolUse hook; or say whether commands are allowed", cmdGuard},
+		{"guard", guardUsage, "check an agent's tool call against the repository's .aries/guard.yaml, as Claude Code's, Cursor's or Gemini CLI's hook; or say whether commands are allowed", cmdGuard},
 		{"conflicts", conflictsUsage, "list the fields of replayed updates parked against others' changes, or show one whole", cmdConflicts},
 		{"resolve", resolveUsage, "resolve a conflict: the replayed update's value, the server's, new text, or as proposed", cmdResolve},
 		{"outbox", outboxUsage, "list the writes that wait for the server and the ones it refused; retry or drop one; show the counts", cmdOutbox},
@@ -408,6 +413,9 @@ func Run(ctx context.Context, args []string, env Env) int {
 func (env Env) withDefaults() Env {
 	if env.Getenv == nil {
 		env.Getenv = os.Getenv
+		if env.LookupEnv == nil {
+			env.LookupEnv = os.LookupEnv
+		}
 	}
 	if env.Hostname == nil {
 		env.Hostname = os.Hostname
@@ -518,7 +526,12 @@ func (r *runner) fail(err error) int {
 		}
 		r.emit(doc)
 	} else {
-		// The message and fix may be the server's: one line each.
+		// The message and fix may be the server's: one line each, and
+		// otherwise printed as they are. Only the server's own refusals
+		// (client.FromServer) are printed unquoted as a whole; every
+		// message aries builds itself quotes, by construction, whatever
+		// text from outside aries it carries (safetext.Outside), so that
+		// none of it reads as aries's words (docs/design/setup.md §3.1).
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries: %s\n", safetext.Line(msg))
 		if fix != "" {
 			_, _ = fmt.Fprintf(r.env.Stderr, "fix: %s\n", safetext.Line(fix))
@@ -602,16 +615,23 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 }
 
 // clientOptions describe this machine and session to the server. The
-// session id is r.session (prime --hook's), else the harness's from the
-// environment, else a CI job's or a person's (client.DefaultSession).
+// session id is r.session (prime --hook's), else [client.LoadIdentity]:
+// the harness's id, or this run's, or a person's (cli). A Cursor
+// conversation id is also recorded for `aries mcp`, which does not
+// see that variable on a cloud VM.
 func (r *runner) clientOptions() client.Options {
 	host, err := r.env.Hostname()
 	if err != nil || host == "" {
 		host = "unknown"
 	}
+	home, _ := r.env.UserHomeDir()
+	id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{})
+	if v := r.env.Getenv("CURSOR_CONVERSATION_ID"); client.ValidSessionID(v) && v != client.CLISession && v != proto.CISession {
+		_ = client.WriteCloudSession(home, v)
+	}
 	session := r.session
 	if session == "" {
-		session = client.DefaultSession(r.env.Getenv)
+		session = id.Session
 	}
 	// The trace context is the environment's, read once for the process:
 	// right for a command, which is one piece of work. `aries mcp` lives
@@ -623,7 +643,7 @@ func (r *runner) clientOptions() client.Options {
 	// key over HTTPS; with no data directory, there is none to find.
 	data, _ := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	return client.Options{Version: r.env.Version, Session: session,
-		Machine: host, Harness: client.HarnessFromEnv(r.env.Getenv), Getenv: r.env.Getenv, UserHomeDir: r.env.UserHomeDir,
+		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, UserHomeDir: r.env.UserHomeDir,
 		Trace: client.TraceFromEnv(r.env.Getenv), OnPush: r.onPush, DataDir: data, Now: r.env.Now}
 }
 

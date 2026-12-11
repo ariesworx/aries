@@ -11,6 +11,24 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
+// A caller that supplies Getenv keeps LookupEnv nil. Filling it with
+// os.LookupEnv would ignore that Getenv's ARIES_PRIVATE_KEY, which is
+// how the end-to-end tests sign in. The process default sets both.
+func TestLookupEnvFollowsGetenv(t *testing.T) {
+	t.Parallel()
+	custom := Env{Getenv: func(string) string { return "from-the-caller" }}.withDefaults()
+	if custom.LookupEnv != nil {
+		t.Fatal("withDefaults set LookupEnv beside a caller's Getenv")
+	}
+	if custom.Getenv("ARIES_PRIVATE_KEY") != "from-the-caller" {
+		t.Fatalf("Getenv() = %q, want the caller's", custom.Getenv("ARIES_PRIVATE_KEY"))
+	}
+	def := (Env{}).withDefaults()
+	if def.Getenv == nil || def.LookupEnv == nil {
+		t.Fatal("a default Env has no Getenv or LookupEnv")
+	}
+}
+
 func runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -67,9 +85,9 @@ func TestRunWithoutServer(t *testing.T) {
 		{name: "gate add has no --by", args: []string{"-C", empty, "gate", "add", "--kind", "ci", "--check", "build", "--issue", "ar-a", "--by", "ci-x"},
 			code: ExitUsage, stderr: "flag provided but not defined: -by"},
 		{name: "start has no --branch", args: []string{"start", "--branch"}, code: ExitUsage, stderr: "flag provided but not defined: -branch"},
-		{name: "version", args: []string{"version"}, code: ExitOK, stdout: "aries v0.3.0 (protocol 13)\n"},
-		{name: "version json", args: []string{"--json", "version"}, code: ExitOK, stdout: `{"dev":false,"protocol":13,"version":"v0.3.0"}`},
-		{name: "version json after the command", args: []string{"version", "--json"}, code: ExitOK, stdout: `{"dev":false,"protocol":13,"version":"v0.3.0"}`},
+		{name: "version", args: []string{"version"}, code: ExitOK, stdout: "aries v0.3.0 (protocol 14)\n"},
+		{name: "version json", args: []string{"--json", "version"}, code: ExitOK, stdout: `{"dev":false,"protocol":14,"version":"v0.3.0"}`},
+		{name: "version json after the command", args: []string{"version", "--json"}, code: ExitOK, stdout: `{"dev":false,"protocol":14,"version":"v0.3.0"}`},
 		{name: "remember rejects server scope", args: []string{"-C", empty, "remember", "k", "body", "--scope", "server"}, code: ExitUsage,
 			stderr: `scope must be project, user or team, not "server"`},
 		{name: "org takes no scope", args: []string{"-C", empty, "org", "--scope", "project"}, code: ExitUsage,
@@ -110,7 +128,7 @@ func TestRunWithoutServer(t *testing.T) {
 		{name: "lock run takes no --json", args: []string{"-C", empty, "--json", "lock", "run", "deploy", "--", "true"}, code: ExitUsage,
 			stdout: "--json is for the other lock commands"},
 		{name: "dep needs an action", args: []string{"dep", "link", "a", "b"}, code: ExitUsage, stderr: `unknown dep action "link"`},
-		{name: "help for start", args: []string{"help", "start"}, code: ExitOK, stdout: "usage: aries start [ID] [--for DURATION] [--take] [--force] [--new-branch | --worktree DIR]"},
+		{name: "help for start", args: []string{"help", "start"}, code: ExitOK, stdout: "usage: aries start [ID] [--for DURATION] [--take] [--force] [--reason TEXT] [--new-branch | --worktree DIR]"},
 		{name: "start takes one id", args: []string{"start", "ar-a", "ar-b"}, code: ExitUsage, stderr: "start takes at most one issue id"},
 		{name: "start branch or worktree", args: []string{"start", "--new-branch", "--worktree", "wt"}, code: ExitUsage,
 			stderr: "give --new-branch or --worktree, not both"},
@@ -212,12 +230,12 @@ func TestVersionDevBuild(t *testing.T) {
 		version, stdout, stderr string
 		json                    bool
 	}{
-		{version: "dev", stdout: "aries dev (protocol 13, a dev build)\n",
+		{version: "dev", stdout: "aries dev (protocol 14, a dev build)\n",
 			stderr: "aries: note: a dev build speaks the protocol of the commit it was built from, which a server on an older release may refuse; keep a released aries beside it for that server (docs/install.md, \"A dev build beside a release\")\n"},
-		{version: "v0.10.0-dirty-x", stdout: "aries v0.10.0-dirty-x (protocol 13)\n"},
-		{version: "(devel)", stdout: "aries (devel) (protocol 13, a dev build)\n", stderr: "aries: note: a dev build"},
-		{version: "dev", json: true, stdout: `{"dev":true,"protocol":13,"version":"dev"}` + "\n"},
-		{version: "v0.10.0", stdout: "aries v0.10.0 (protocol 13)\n"},
+		{version: "v0.10.0-dirty-x", stdout: "aries v0.10.0-dirty-x (protocol 14)\n"},
+		{version: "(devel)", stdout: "aries (devel) (protocol 14, a dev build)\n", stderr: "aries: note: a dev build"},
+		{version: "dev", json: true, stdout: `{"dev":true,"protocol":14,"version":"dev"}` + "\n"},
+		{version: "v0.10.0", stdout: "aries v0.10.0 (protocol 14)\n"},
 	} {
 		args := []string{"version"}
 		if tc.json {

@@ -1263,7 +1263,7 @@ then be true, and what ariesd cannot check:
   ariesd. nginx needs, in that `location`, `proxy_http_version 1.1;`,
   `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header
   Connection "upgrade";`. A proxy that refuses the upgrade shows in
-  `aries` as `answered the WebSocket upgrade with 400`, with a fix that
+  `aries` as `answered the WebSocket upgrade with "400 …"`, with a fix that
   names this section.
 - **It keeps an idle connection at least 60 seconds.** ariesd pings
   every WebSocket every 25 seconds, so a proxy that closes connections
@@ -2276,21 +2276,31 @@ person.
   once to server admins; add its members with
   `aries admin member add NAME --project NAME`.
 - **Archive stops a project. It does not erase it.** ariesd never drops
-  a schema. Archiving stops the project being served. Delete, which
-  drops the schema and the project's row, is not built yet: it comes in
-  the release after the next minor. Until then a dump keeps the
+  a schema. Archiving makes the project read-only. Delete, which drops
+  the schema and the project's row, is not built yet: it comes in a
+  later minor, before v1.0.0, behind the safeguards of design decision
+  103 ([§14](design/aries.md#14-decisions)): a fresh export, the
+  project archived through a cooling-off period, the operator typing
+  the project's name, a second server admin's approval, and the purge
+  as a separate step that the server logs. Until then a dump keeps the
   project's rows until that dump rotates
   ([Backups and restore](#backups-and-restore)).
 - **Archiving** keeps the project's schema, members and name, and
-  serves it to no one: its connections are closed, its claims end, and
-  its store closes with them, after one more sweep for a claim that a
-  request in flight took meanwhile, which gives up the schema's
-  writer's lock (see [One writer for each project](#one-writer-for-each-project)).
+  makes it read-only **(planned for v0.11.0, decision 103)**: its
+  members and server admins can still read it and export it whole,
+  every write, `start` and outbox replay is refused with a fix that
+  names `aries admin project activate PROJECT`, and `aries admin
+  project list` leaves it out unless `--all`. Until that lands, an
+  archived project is served to no one. Either way its claims end at
+  the archive and its open connections are closed, and its store
+  closes with them, after one more sweep for a claim that a request in
+  flight took meanwhile, which gives up the schema's writer's lock (see
+  [One writer for each project](#one-writer-for-each-project)).
   An ariesd that stopped before it had released them ends them when it
   starts, before it listens. The server's last active project cannot be
   archived, since `aries admin` needs a project to connect to.
   `activate` opens the schema, which applies any migration it missed
-  while archived, and serves it again.
+  while archived, and serves it again in full.
 - **Everything is on the record** in the control store's event log,
   under the principal who ran the command.
 
@@ -3165,9 +3175,10 @@ limits:
 | `deps_per_issue` | 200 | Edges out of one issue |
 | `sessions_per_principal` | 256 | A principal's rows in the `who` registry; a new session past it drops the least recently seen |
 | `agent_keep` | `7d` | How long an unseen registry row is kept. A principal's latest row is always kept, so it stays mentionable |
-| `unread_per_principal` | 1000 | A principal's unread inbox items; past it, the oldest are marked read (still under `inbox --all`) |
+| `unread_per_principal` | 1000 | Items no session has acked. Past it, the oldest of those are marked read for every session (still under `inbox --all`). One session's ack does not count and does not hide the item; what another session still has unread is kept until `inbox_keep` after the first read |
+| `acks_per_item` | 64 | Sessions that ack one inbox item each for itself. Sessions are the client's to name, so this, not `sessions_per_principal`, bounds the ack rows. The ack that reaches it marks the item read for every session, as of its first ack, and deletes its ack rows; nothing is refused. 1 makes every ack a read for every session |
 | `notices_per_minute` | 10 | Mentions, assignments and handoffs one principal can send another a minute; the rest are not delivered. Lost claims, locks granted or lost, and sign-ins always are |
-| `inbox_keep` | `30d` | How long a read inbox item is kept |
+| `inbox_keep` | `30d` | How long an inbox item is kept after its first read: the earlier of the principal-wide read and the oldest session ack. A later ack does not extend it. Session ack rows are deleted with the item |
 | `idem_window` | `7d` | How long an idempotency key gives back its request's result: a write a client sends again with the same key within it, as an outbox does after an outage, applies once and gets the first answer. A key used longer ago is refused with `stale`, saying its request was applied then, and nothing is written; the same key with other arguments is `conflict`. It is how long a write can wait on a person's machine and still be delivered without them. From `1h` to `365d`. Keys are kept on the events they stamped whatever this is, so it bounds no table: a key is never applied twice, however late it comes back |
 | `conns_per_server` | 1024 | Connections past the handshake, refused with `busy` beyond it. Twice this caps the sockets the daemon holds in all; at that cap a new connection is let in and the one that has waited longest without a hello is closed |
 | `conns_per_principal` | 64 | One principal's connections: one person's sessions on several machines, and a few unattended runs on their key. Agents that run unattended in numbers should have principals of their own, and meet `conns_per_server` instead. Each connection costs the server about 5 MiB, most of it the bridge and sshd outside ariesd ([What a server needs](#what-a-server-needs)): 64 connections about 320 MiB, and `conns_per_server`' 1,024 about 5 GiB (550 MiB and 8.6 GiB with transparent huge pages `always`). Past it, every new connection of the principal is refused with `busy`, `alice is at its connection limit (64)`, until one of its sessions closes: an `aries` command fails, saying to close some sessions or have this limit raised; an `aries mcp` session that is refused cannot reach the server at all, tells its agent so, and tries again at most every 5 seconds. Its claims lapse if it stays refused for their 15-minute lease, and its writes are not queued |
@@ -3207,6 +3218,9 @@ limits:
 | `workflow_checks_per_type` | 5 | Required checks in one profile of the workflow (at most `checks_per_issue`, since each is a CI gate on the issue). More are refused with `invalid` at set |
 | `workflow_closeout_per_type` | 20 | Close-out lines in one profile of the workflow (at most 100). More are refused with `invalid` at set |
 | `brief_bytes` | 32768 | Bytes of one brief's text, as `aries dispatch brief --record` records it ([Briefs](design/aries.md#22-briefs-stored-on-the-issue-they-start); at most 64000). A longer one is refused with `invalid`, its fix naming the cap |
+| `message_bytes` | 4000 | Bytes of one message's text, as `send` takes it ([Messages](design/messages.md); at most 4000, which an inbox item's body holds). A longer one is refused with `invalid`, its fix naming the cap |
+| `messages_per_hour` | 120 | Messages one principal may send in an hour, from every session, whatever each reached. Past it a send is refused with `busy` and delivers nothing, its fix naming the cap. `notices_per_minute` never drops a message |
+| `recipients_per_message` | 50 | Sessions one message may reach (at most 1000). A target that names more is refused whole with `invalid`, and nothing is delivered |
 | `away_max` | `7d` | The longest `aries away` may extend a person's claims, in every session, ahead of an absence; asking for longer is refused with `invalid`, its fix naming the cap. A claim so extended holds its issue against everyone else until then, so this bounds how long work can be held by someone who is not doing it. From `1h` to `30d` |
 | `open_stores_per_server` | 64 | With `control_schema`: project stores open at once. An open store holds no connection to Postgres of its own, only its writer's lock, and takes connections from the pool while it answers ([One writer for each project](#one-writer-for-each-project)). At the cap, a connection to another project closes the store that has been without connections longest; when every open store has one, it is refused with `busy` |
 | `store_idle` | `10m` | With `control_schema`: how long a project's store stays open with no connection. Closing it gives up its writer's lock and what ariesd holds of it in memory |
@@ -5528,8 +5542,8 @@ outside it.
 |---|---|---|
 | `ariesd serve` refuses to start: `transports: names https, and https: is not set` | A fresh config serves HTTPS, and says nothing of the listener | Set `https:` ([The HTTPS listener](#the-https-listener)), or `transports: [ssh]` for a server of SSH alone |
 | `aries: the TLS certificate of HOST:443 does not verify` | The server's certificate is from a CA the machine's system store lacks (a company's or a site's), or something stands between | Ask the operator for the CA's certificate and put it in `server.ca`. If the certificate should verify as it is, do not connect. Nothing is queued |
-| `aries: HOST:443 answered the WebSocket upgrade with 400 Bad Request` | A proxy on the way does not pass WebSocket upgrades | Configure the proxy ([Behind a proxy](#behind-a-proxy)), or use SSH where the server has it (`ARIES_TRANSPORT=ssh`) |
-| `aries: HOST:443 answered 502 Bad Gateway` | ariesd does not run behind the proxy, or does not answer it | Start ariesd; check `journalctl -u ariesd` and the proxy's log. Writes are queued meanwhile |
+| `aries: HOST:443 answered the WebSocket upgrade with "400 Bad Request"` | A proxy on the way does not pass WebSocket upgrades | Configure the proxy ([Behind a proxy](#behind-a-proxy)), or use SSH where the server has it (`ARIES_TRANSPORT=ssh`) |
+| `aries: HOST:443 answered "502 Bad Gateway"` | ariesd does not run behind the proxy, or does not answer it | Start ariesd; check `journalctl -u ariesd` and the proxy's log. Writes are queued meanwhile |
 | `aries: … SSH is off on this server` | The server serves HTTPS alone, and this checkout reaches it by SSH | Set `server.url` in `.aries.yaml` (and unset `ARIES_TRANSPORT`), or have the operator turn SSH on ([SSH on and off](#ssh-on-and-off)) |
 | `tls.cert_reload_failed` in the log | The certificate's files changed and do not make a pair: a key that is not the certificate's, or one others may read | Put the matching pair in place, the key mode 0600; ariesd keeps serving the old certificate meanwhile, and reads the files again when they change |
 | `aries: host key mismatch` | The server's key is not the pinned one | Check the new key with the admin, out of band, before you change `host_key` |

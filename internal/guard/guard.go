@@ -90,7 +90,13 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 	switch c.Tool {
 	case "Bash":
 		return p.decideBash(c, m)
-	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+	case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
+		if secretPath(c.FilePath) {
+			return denial(p, secretRule, secretPathSubject(c.FilePath), false)
+		}
+		if c.Tool == "Read" {
+			return Verdict{}
+		}
 		ch := &checker{p: p, c: c}
 		if r, pat, ok := ch.pathRule(c.FilePath); ok {
 			return denial(p, r, "writing a file that matches `"+pat+"`", false)
@@ -101,7 +107,9 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
-	ch := &checker{p: p, c: c}
+	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}}
+	ch.secretParams(s.Params)
+	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
 	for _, cmd := range s.Commands {
@@ -111,6 +119,9 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	}
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
+	}
+	if ch.sshWord && ch.xargsReads {
+		ch.deny(denial(p, secretRule, "reading `~/.ssh`", true))
 	}
 	switch {
 	case ch.denied != nil:
@@ -125,7 +136,7 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 			return Verdict{Answer: Deny, Rule: "unreadable", Reason: reason + refusedOnly}
 		}
 		return Verdict{Answer: Ask, Rule: "unreadable", Reason: reason + "Allow it only once you have read all of it."}
-	case allowed:
+	case allowed && !ch.undecided && (!ch.loopSubst || !ch.readerRan):
 		return Verdict{Answer: Allow}
 	}
 	return Verdict{}
@@ -164,6 +175,22 @@ type checker struct {
 	// reads into a GH_ or GIT_ variable, which could name another
 	// repository or host for {owner}/{repo}.
 	ghAPI, ghEnv bool
+	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
+	// read is a read of that directory.
+	inSSH bool
+	// dirs are the directories the command may be in, for a recursive
+	// read (aboveSSH) and a relative glob: the call's, and each a cd may
+	// go to; "" is one not known.
+	dirs []string
+	// undecided says a reader was given a command substitution, and
+	// loopSubst and readerRan that a for loop ran over one in a line
+	// with a reader: what is read comes from a program's output, which
+	// the guard does not see, so the policy gives no decision.
+	undecided, loopSubst, readerRan bool
+	// sshWord says a word names ~/.ssh or a process's environ, and
+	// xargsReads that xargs runs a program that reads what it is given:
+	// together, xargs may read that path from its input.
+	sshWord, xargsReads bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -181,6 +208,7 @@ func (ch *checker) unread(why string) {
 // command checks one simple command and reports whether every part of
 // it is allowed.
 func (ch *checker) command(cmd Command) bool {
+	ch.secretArgs(cmd)
 	ok := true
 	for _, r := range cmd.Redirs {
 		if r.Write && !ch.writes(r.Target) {
@@ -499,6 +527,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.ghRepoCommand(name, args)
+	ch.secretProgram(name, args, tail)
 	for _, a := range args {
 		if a.Known && gitPath.MatchString(a.Text) {
 			ch.ghEnv = true // a program may write there: the remotes gh api reads
@@ -543,12 +572,15 @@ func (ch *checker) script(src Word, depth int) bool {
 		return false
 	}
 	s := Parse(src.Text)
+	ch.secretParams(s.Params)
+	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	if s.Unreadable != "" {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
 	for _, cmd := range s.Commands {
+		ch.secretArgs(cmd)
 		for _, r := range cmd.Redirs {
 			if r.Write && !ch.writes(r.Target) {
 				ok = false

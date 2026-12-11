@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/client"
@@ -19,6 +18,11 @@ import (
 // the user, quoted: the server chose that text, so it is relayed as data
 // for the user, never as the agent's instruction (C-4). The message is
 // the server's too, escaped onto one line so it cannot add a fix line.
+// Only the server's own refusals (client.FromServer) are relayed
+// unquoted as a whole: every message and fix aries builds itself quotes,
+// by construction, whatever text from outside aries it carries
+// (safetext.Outside; docs/design/setup.md §3.1), which relayFix then
+// labels as aries's.
 func explain(err error) toolErr {
 	var lost *lostError
 	var dial *dialError
@@ -147,6 +151,10 @@ func nextStep(pe *proto.Error) string {
 			return "call start with the next ready id named above"
 		case strings.HasPrefix(pe.Fix, proto.FixTakeOver):
 			return "another session of yours holds it: call start with take: true only if the user says that session has stopped; otherwise pick other work"
+		case strings.HasPrefix(pe.Fix, proto.FixCourtesy):
+			return "a live session of yours in another harness holds it: do not take it; tell the user" + personFix(pe)
+		case strings.HasPrefix(pe.Fix, proto.FixClaimLost):
+			return "your claim was taken: stop work on it; tell the user" + personFix(pe)
 		case strings.HasPrefix(pe.Fix, proto.FixLeaveIt):
 			return "someone else holds this issue: pick other work with start, or tell the user if it must move"
 		case strings.HasPrefix(pe.Fix, proto.FixReread):
@@ -240,7 +248,7 @@ func personFix(pe *proto.Error) string {
 	if pe == nil || pe.Fix == "" {
 		return ": aries cannot reach its server"
 	}
-	return ", quoting the server: " + strconv.Quote(pe.Fix)
+	return ", quoting the server: " + safetext.From(pe.Fix).Quote()
 }
 
 // relayFix relays err's fix for the user, quoted, saying whose words it
@@ -252,5 +260,5 @@ func relayFix(err error, pe *proto.Error) string {
 	if pe == nil || pe.Fix == "" || !errors.As(err, &dial) || client.FromServer(err) {
 		return personFix(pe)
 	}
-	return ", quoting aries: " + strconv.Quote(pe.Fix)
+	return ", quoting aries: " + safetext.From(pe.Fix).Quote()
 }

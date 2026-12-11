@@ -16,9 +16,10 @@
 // Options.OnPush. A refusal, the server's or the client's own, is a
 // [proto.Error] with a fix.
 //
-// [SessionFromEnv] and [HarnessFromEnv] read the session and the agent
-// harness a process runs under, so the server can tell one agent's claims
-// from another's.
+// [Identity] is the rule for the session and the harness a process runs
+// under, so the server can tell one agent's claims from another's.
+// [SessionFromEnv] and [HarnessFromEnv] are that rule for the environment
+// alone.
 //
 // The design is docs/design/aries.md: §2, with its note on the IAP
 // transport, and §5's note on security review batch 3 for bounded config

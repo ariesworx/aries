@@ -190,7 +190,7 @@ func TestSetupUpgradesHooks(t *testing.T) {
 		// from before the guard gains it.
 		guard string
 	}{
-		{name: "prime only", hint: "(Stop, SubagentStop and SessionEnd hooks), .claude/settings.json (the guard's PreToolUse hook; 76 permissions.deny rules of .aries/guard.yaml)",
+		{name: "prime only", hint: "(Stop, SubagentStop and SessionEnd hooks), .claude/settings.json (the guard's PreToolUse hook; 78 permissions.deny rules of .aries/guard.yaml)",
 			guard: "added", old: func(string) string {
 				return `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "aries prime --hook"}]}]}}`
 			}},
@@ -547,10 +547,13 @@ func TestSetupSessionID(t *testing.T) {
 	const person = " marks none that aries reads: aries run there is the session cli, a person's, unless ARIES_SESSION or ARIES_AGENT is set (docs/agents.md, Sessions)\n"
 	for _, tc := range []struct{ agent, want, shell string }{
 		{"claude-code", "# session id: read from CLAUDE_CODE_SESSION_ID\n", "# shell commands: session id read from CLAUDE_CODE_SESSION_ID\n"},
-		{"codex", "# session id: Codex" + picks, "# shell commands: session id read from CODEX_THREAD_ID\n"},
-		{"gemini", "# session id: Gemini CLI" + picks, "# shell commands: marked by GEMINI_CLI, so aries run there is the session agent-gemini, never cli\n"},
-		{"cursor", "# session id: Cursor" + picks, "# shell commands: marked by CURSOR_AGENT, so aries run there is the session agent-cursor, never cli\n"},
-		{"vscode", "# session id: VS Code" + picks, "# shell commands: marked by COPILOT_AGENT, so aries run there is the session agent-copilot, never cli\n"},
+		{"codex", "# session id: Codex gives aries mcp CODEX_THREAD_ID when the process has it, and otherwise one id per process (m-…) unless ARIES_SESSION is set\n",
+			"# shell commands: session id read from CODEX_THREAD_ID\n"},
+		{"gemini", "# session id: Gemini CLI gives aries mcp none of its own; aries mcp uses GEMINI_SESSION_ID when the process has it, or the id a shell command recorded, or one id per run\n",
+			"# shell commands: session id read from GEMINI_SESSION_ID when set; otherwise marked by GEMINI_CLI, so each run has its own session (agent-gemini-…), never cli\n"},
+		{"cursor", "# session id: Cursor gives aries mcp none of its own; aries mcp uses CURSOR_CONVERSATION_ID when the process has it, or the id a shell command recorded, or one id per run\n",
+			"# shell commands: session id read from CURSOR_CONVERSATION_ID when set; otherwise marked by CURSOR_AGENT, so each run has its own session (agent-cursor-…), never cli\n"},
+		{"vscode", "# session id: VS Code" + picks, "# shell commands: marked by COPILOT_AGENT, so each run has its own session (agent-copilot-…), never cli\n"},
 		{"junie", "# session id: Junie" + picks, "# shell commands: Junie" + person},
 		{"jetbrains", "# session id: JetBrains AI Assistant" + picks, "# shell commands: JetBrains AI Assistant" + person},
 	} {

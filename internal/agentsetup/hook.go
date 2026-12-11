@@ -87,7 +87,7 @@ var (
 	// claudeHook is Claude Code's, Junie's, and with a matcher Codex's.
 	claudeHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{""}}
 	// codexHook: Codex's matcher is a regex on the session's source.
-	codexHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup|resume|clear|compact"}}
+	codexHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup|resume|clear|compact|fork"}}
 	// geminiHook: Gemini's matcher is an exact source, and its timeout is
 	// in milliseconds.
 	geminiHook = hookStyle{event: "SessionStart", verb: "prime", matchers: []string{"startup", "resume", "clear"}, timeout: 15000}
@@ -145,6 +145,12 @@ func captureCmd(cmd string) string {
 	return `out=$(` + cmd + `) && case "$out" in ""|"{"*"}") printf '%s\n' "$out";; *) false;; esac`
 }
 
+// captureObjectCmd is captureCmd for a harness that blocks output that
+// is not one JSON object. Empty output fails, and the fallback runs.
+func captureObjectCmd(cmd string) string {
+	return `out=$(` + cmd + `) && case "$out" in "{"*"}") printf '%s\n' "$out";; *) false;; esac`
+}
+
 // ShellQuote quotes s as one word for a POSIX shell, as setup writes a
 // hook's program and -C's directory.
 func ShellQuote(s string) string { return shellQuote(s) }
@@ -178,7 +184,14 @@ func (s hookStyle) command(e Entry, harness string) string {
 		cmd += "=" + harness
 	}
 	if s.capture {
-		cmd = captureCmd(cmd)
+		// Cursor's guard is flat. Its permission hooks block output that
+		// is not one JSON object, so empty output is a failure and the
+		// fallback runs. Claude Code's capture keeps an empty decision.
+		if s.cursorGuard() {
+			cmd = captureObjectCmd(cmd)
+		} else {
+			cmd = captureCmd(cmd)
+		}
 	}
 	if s.fallback != "" {
 		cmd += " || " + s.fallback
@@ -190,8 +203,19 @@ func (s hookStyle) command(e Entry, harness string) string {
 // context for the session: Cursor's own shape, else Claude Code's, which
 // the others share.
 func (a Agent) HookOutput(context string) any {
+	return a.HookOutputEnv(context, nil)
+}
+
+// HookOutputEnv is HookOutput with env for the shell commands the
+// session then runs. Cursor's sessionStart document has an env object;
+// the others have nowhere to put one, so env is ignored for them. An
+// empty env leaves the document as HookOutput prints it.
+func (a Agent) HookOutputEnv(context string, env map[string]string) any {
 	if len(a.hooks) > 0 && a.hooks[0].event == "sessionStart" {
-		return map[string]string{"additional_context": context}
+		if len(env) == 0 {
+			return map[string]string{"additional_context": context}
+		}
+		return map[string]any{"additional_context": context, "env": env}
 	}
 	return map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName": "SessionStart", "additionalContext": context}}
@@ -299,7 +323,41 @@ func (s hookStyle) exact(h object, e Entry, harness string) bool {
 			return false
 		}
 	}
+	if s.cursorGuard() && !cursorGuardExact(h, s.flatMatcher()) {
+		return false
+	}
 	return ok && cmd == s.command(e, harness) && async(h) == s.async
+}
+
+// cursorGuard reports a Cursor guard hook: flat, verb guard. It is the
+// only flat guard, so the Cursor-only keys (failClosed, a per-hook
+// matcher) hang off that without a field of their own. A field would
+// grow every hook value, and initialization is at its bound
+// (cmd/aries TestInitAllocations).
+func (s hookStyle) cursorGuard() bool { return s.verb == "guard" && s.flat }
+
+// flatMatcher is the matcher written on a flat hook. "" matches every
+// call and is not written. A non-empty one is the style's only matcher.
+func (s hookStyle) flatMatcher() string {
+	if len(s.matchers) == 1 {
+		return s.matchers[0]
+	}
+	return ""
+}
+
+// cursorGuardExact reports whether h has Cursor's failClosed and the
+// style's matcher, and no other matcher. A matcher on the shell hook
+// would skip commands.
+func cursorGuardExact(h object, matcher string) bool {
+	var b bool
+	if raw, has := h.get("failClosed"); !has || json.Unmarshal(raw, &b) != nil || !b {
+		return false
+	}
+	var got string
+	if raw, has := h.get("matcher"); has && json.Unmarshal(raw, &got) != nil {
+		return false
+	}
+	return got == matcher
 }
 
 // async reports whether h is set to run in the background.
@@ -318,6 +376,14 @@ func (s hookStyle) fix(h object, e Entry, harness string) object {
 	h = h.set("command", mustJSON(s.command(e, harness)))
 	if _, ok := h.get("onFailure"); s.onFailure != "" && (!ok || s.ownOnFailure) {
 		h = h.set("onFailure", mustJSON(s.onFailure))
+	}
+	if s.cursorGuard() {
+		h = h.set("failClosed", mustJSON(true))
+		if m := s.flatMatcher(); m != "" {
+			h = h.set("matcher", mustJSON(m))
+		} else {
+			h = h.del("matcher")
+		}
 	}
 	if async(h) == s.async {
 		return h
@@ -478,6 +544,12 @@ func (s hookStyle) entry(e Entry, harness string) json.RawMessage {
 	if s.onFailure != "" {
 		o = o.set("onFailure", mustJSON(s.onFailure))
 	}
+	if s.cursorGuard() {
+		o = o.set("failClosed", mustJSON(true))
+		if m := s.flatMatcher(); m != "" {
+			o = o.set("matcher", mustJSON(m))
+		}
+	}
 	return o.marshal()
 }
 
@@ -568,28 +640,27 @@ func (s hookStyle) remove(content []byte, e Entry, harness string) ([]byte, Resu
 	return out, Removed, err
 }
 
-// present reports whether content holds one of this style's Aries hooks
-// (ourDir), as setup writes them or not, whose -C directory, "" for none,
-// dir accepts.
-func (s hookStyle) present(content []byte, e Entry, harness string, dir func(string) bool) bool {
+// dirs lists the -C directory, "" for none, of each of this style's
+// Aries hooks in content (ourDir), as setup writes them or not.
+func (s hookStyle) dirs(content []byte, e Entry, harness string) []string {
 	d, err := s.open(content)
 	if err != nil {
-		return false
+		return nil
 	}
-	found := false
+	var out []string
 	_ = d.edit(func(_ string, hs []json.RawMessage) ([]json.RawMessage, error) {
 		for _, raw := range hs {
 			h, err := parseObject(raw)
 			if err != nil {
 				continue
 			}
-			if c, ok := s.ourDir(h, e, harness); ok && dir(c) {
-				found = true
+			if c, ok := s.ourDir(h, e, harness); ok {
+				out = append(out, c)
 			}
 		}
 		return hs, nil
 	}) // f never fails; a malformed group just is not ours
-	return found
+	return out
 }
 
 // registered reports whether every matcher's group has a hook running

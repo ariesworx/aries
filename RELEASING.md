@@ -135,7 +135,14 @@ prerelease.
    ([v0.5.0's](docs/releases/v0.5.0.md) is the model), by pull request:
    what is new, breaking changes, security changes, removals, the
    supported platforms, and what was not verified. Nothing may still be
-   marked **(planned)**: an item has landed, or it leaves the notes. A
+   marked **(planned)**: an item has landed, or it leaves the notes.
+   The notes open with an **Upgrading** table, the same rows every
+   release, as [v0.11.0's](docs/releases/v0.11.0.md#upgrading) has:
+   the protocol it speaks and accepts and which earlier clients keep
+   working, the order (server, then clients, then agents), the
+   migrations of each schema, whether `ariesd upgrade` takes a dump and
+   what a rollback needs, AppArmor, configuration, the agents' setup
+   and the dispatcher. A row with nothing to say says "None". A
    release that needs more than `aries upgrade` and `ariesd upgrade`
    also gets an upgrade guide beside them, as
    [Upgrading to 0.5](docs/upgrade-to-0.5.md) is for v0.5.0; take its
@@ -159,6 +166,10 @@ prerelease.
    git push origin v0.3.0
    ```
 
+   The push prints that it bypassed a rule (`Bypassed rule violations
+   for refs/tags/…`): the tag ruleset lets the maintainer alone create
+   `v*` tags, so that line is expected.
+
 4. When `build` passes, its run's summary gives the command that signs
    and publishes; run it. It names the tag and that run:
 
@@ -171,10 +182,12 @@ prerelease.
 5. Check the release page lists eight archives, `checksums.txt` and
    `checksums.txt.sig`, then on any machine: `aries upgrade --check`.
 6. Put the release notes on the release page; the workflow writes only
-   a line and GitHub's generated list:
+   a line and GitHub's generated list. Read them from the tag, not the
+   working tree, which may not have pulled the notes' merge:
 
    ```sh
-   gh release edit v0.3.0 --notes-file docs/releases/v0.3.0.md
+   git fetch origin tag v0.3.0
+   git show v0.3.0:docs/releases/v0.3.0.md | gh release edit v0.3.0 --notes-file -
    ```
 
 A tag with a `-` (`v0.3.0-rc.1`) is published as a prerelease, which

@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -148,18 +147,33 @@ func cmdSetup(ctx context.Context, r *runner, args []string) error {
 	// The project's guard, or with --dir that checkout's, at user scope.
 	// Removing at user scope reads no policy: it leaves permissions.deny
 	// to the person (agentsetup's removeGuard), and the checkout may be
-	// gone.
-	if guarded := cmp.Or(entry.Dir, root); (!*global || entry.Dir != "" && !mode.remove) &&
-		slices.ContainsFunc(plans, func(p setupPlan) bool { return p.Guard != "" && p.skipped == "" }) {
-		if entry.Deny, err = guardDeny(guarded); err != nil {
-			return err
-		}
-		if mode.write {
-			if err := r.guardRuns(ctx, entry.Command); err != nil {
-				return err
+	// gone. Cursor, Gemini CLI and Codex are probed only while their guard
+	// hooks are installed (GuardProbe). Claude Code's probe is its guard
+	// target.
+	if !*global || entry.Dir != "" && !mode.remove {
+		guarded := cmp.Or(entry.Dir, root)
+		probed := false
+		for i := range plans {
+			if plans[i].skipped != "" {
+				continue
+			}
+			args, ok := plans[i].GuardProbe()
+			if !ok {
+				continue
+			}
+			probed = true
+			if plans[i].Guard != "" {
+				if entry.Deny, err = guardDeny(guarded); err != nil {
+					return err
+				}
+			}
+			if mode.write {
+				if err := r.guardRuns(ctx, entry.Command, args); err != nil {
+					return err
+				}
 			}
 		}
-		if !mode.remove {
+		if probed && !mode.remove {
 			r.guardPolicyFinding(guarded)
 		}
 	}
@@ -506,19 +520,19 @@ func (r *runner) guardPolicyFinding(root string) {
 // a repository that uses the guard (agentsetup's guard.go), so this is to
 // tell the person now rather than at each tool call. Without
 // Env.RunProgram it runs nothing.
-func (r *runner) guardRuns(ctx context.Context, command string) error {
+func (r *runner) guardRuns(ctx context.Context, command string, args []string) error {
 	if r.env.RunProgram == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, dispatch.GuardTimeout*time.Second)
 	defer cancel()
-	err := r.env.RunProgram(ctx, command, "guard", "--hook")
+	err := r.env.RunProgram(ctx, command, args...)
 	if err == nil {
 		return nil
 	}
 	first, _, _ := strings.Cut(err.Error(), "\n")
 	return proto.Errf(proto.CodeInvalid, "upgrade it (aries upgrade), or name an aries that has guard with --command",
-		fmt.Sprintf("the guard's hook would run %s, which cannot run `guard --hook`: %s", esc(command), esc(first)))
+		fmt.Sprintf("the guard's hook would run %s, which cannot run `%s`: %s", esc(command), esc(strings.Join(args, " ")), esc(first)))
 }
 
 // globalHookNote is said after setup adds or prints hooks in the home
@@ -756,18 +770,32 @@ func (r *runner) printSnippets(plan setupPlan, entry agentsetup.Entry, all, glob
 			p("\n# marker for the agent's shell commands, so aries there is never the session cli: merge into %s\n%s", f.rel, f.Snippet(entry))
 		}
 	}
-	if agent.SessionEnv != "" {
+	switch {
+	case agent.SessionEnv != "":
 		p("\n# session id: read from %s\n", agent.SessionEnv)
-	} else {
+	case agent.ShellSession != "" && agent.ShellMarker != "":
+		p("\n# session id: %s gives aries mcp none of its own; aries mcp uses %s when the process has it, or the id a shell command recorded, or one id per run\n", agent.Title, agent.ShellSession)
+	case agent.ShellSession != "":
+		p("\n# session id: %s gives aries mcp %s when the process has it, and otherwise one id per process (m-…) unless ARIES_SESSION is set\n", agent.Title, agent.ShellSession)
+	default:
 		p("\n# session id: %s gives aries mcp none; aries mcp picks its own per process (m-…) unless ARIES_SESSION is set\n", agent.Title)
 	}
 	p("# shell commands: %s\n", shellSession(agent))
 }
 
 // shellSession says which session aries takes when the agent's shell
-// commands run it (client.DefaultSession).
+// commands run it (client.Identity).
 func shellSession(a agentsetup.Agent) string {
 	switch {
+	case a.ShellSession != "" && a.ShellMarker != "":
+		base := client.AgentSession(func(k string) string {
+			if k == a.ShellMarker {
+				return "1"
+			}
+			return ""
+		})
+		return fmt.Sprintf("session id read from %s when set; otherwise marked by %s, so each run has its own session (%s-…), never %s",
+			a.ShellSession, a.ShellMarker, base, client.CLISession)
 	case a.ShellSession != "":
 		return "session id read from " + a.ShellSession
 	case a.ShellMarker != "":
@@ -777,7 +805,7 @@ func shellSession(a agentsetup.Agent) string {
 			}
 			return ""
 		})
-		return fmt.Sprintf("marked by %s, so aries run there is the session %s, never %s", a.ShellMarker, s, client.CLISession)
+		return fmt.Sprintf("marked by %s, so each run has its own session (%s-…), never %s", a.ShellMarker, s, client.CLISession)
 	}
 	return fmt.Sprintf("%s marks none that aries reads: aries run there is the session %s, a person's, unless ARIES_SESSION or %s is set (docs/agents.md, Sessions)",
 		a.Title, client.CLISession, client.AgentEnv)

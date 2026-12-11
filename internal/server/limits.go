@@ -198,7 +198,7 @@ func (l Limits) WithDefaults() Limits {
 	d := DefaultLimits
 	for _, f := range []struct{ v, d *int }{
 		{&l.Labels, &d.Labels}, {&l.AcceptanceItems, &d.AcceptanceItems}, {&l.Deps, &d.Deps},
-		{&l.Sessions, &d.Sessions}, {&l.InboxUnread, &d.InboxUnread}, {&l.Notices, &d.Notices},
+		{&l.Sessions, &d.Sessions}, {&l.InboxUnread, &d.InboxUnread}, {&l.AcksPerItem, &d.AcksPerItem}, {&l.Notices, &d.Notices},
 		{&l.UsageRecords, &d.UsageRecords}, {&l.UsagePerDay, &d.UsagePerDay}, {&l.Paths, &d.Paths},
 		{&l.Conns, &d.Conns}, {&l.ConnsPerPrincipal, &d.ConnsPerPrincipal}, {&l.Handshakes, &d.Handshakes}, {&l.WriteBurst, &d.WriteBurst},
 		{&l.DBConns, &d.DBConns}, {&l.DBConnsPerProject, &d.DBConnsPerProject},
@@ -212,6 +212,7 @@ func (l Limits) WithDefaults() Limits {
 		{&l.Locks, &d.Locks}, {&l.LockCapacity, &d.LockCapacity}, {&l.LockWaiters, &d.LockWaiters}, {&l.LockWaits, &d.LockWaits},
 		{&l.WorkflowBytes, &d.WorkflowBytes}, {&l.WorkflowItems, &d.WorkflowItems}, {&l.WorkflowChecks, &d.WorkflowChecks},
 		{&l.WorkflowCloseout, &d.WorkflowCloseout}, {&l.BriefBytes, &d.BriefBytes},
+		{&l.MessageBytes, &d.MessageBytes}, {&l.MessagesPerHour, &d.MessagesPerHour}, {&l.MessageRecipients, &d.MessageRecipients},
 		{&l.Control.Projects, &d.Control.Projects}, {&l.Control.Principals, &d.Control.Principals},
 		{&l.Control.PrincipalsPerCreator, &d.Control.PrincipalsPerCreator},
 		{&l.Control.Keys, &d.Control.Keys}, {&l.Control.Members, &d.Control.Members}, {&l.OpenStores, &d.OpenStores},

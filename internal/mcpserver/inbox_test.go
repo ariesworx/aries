@@ -141,6 +141,72 @@ func TestInboxTool(t *testing.T) {
 	}
 }
 
+// A message may be 4000 bytes, and each of its quotes, backslashes and
+// <>& costs several bytes once marshaled, so one item alone could pass
+// MaxResultTokens. The inbox tool cuts a long body and says so; the
+// short ones are left whole.
+func TestInboxToolCutsALongMessage(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	long := strings.Repeat(`"\<>&`, 800) // 4000 bytes, about 22 KB marshaled
+	f := &fakeConn{reply: func(op string, _ any) (any, error) {
+		if op == proto.OpInbox {
+			return proto.InboxResult{Items: []proto.InboxItem{
+				{ID: 2, Session: "s-test", Kind: "message", Body: long, From: "bob", At: at},
+				{ID: 1, Kind: "issue.mentioned", Issue: "ar-a1b2", Body: "short", From: "bob", At: at},
+			}, Unread: 2}, nil
+		}
+		return nil, fmt.Errorf("unexpected %s", op)
+	}}
+	cs, _ := connect(t, f)
+	res := callTool(t, cs, "inbox", nil)
+	if res.IsError {
+		t.Fatal(text(t, res))
+	}
+	body := text(t, res)
+	if n := Tokens([]byte(body)); n > MaxResultTokens {
+		t.Fatalf("inbox with one 4000-byte message = %d tokens, over %d", n, MaxResultTokens)
+	}
+	var got Inbox
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 {
+		t.Fatalf("items = %+v, want both", got.Items)
+	}
+	if m := got.Items[0]; !m.Cut || !strings.HasSuffix(m.Body, "…") || !strings.HasPrefix(long, strings.TrimSuffix(m.Body, "…")) {
+		t.Errorf("the message = %+v, want a prefix of its text, cut and marked so", m)
+	}
+	if s := got.Items[1]; s.Cut || s.Body != "short" {
+		t.Errorf("the short item = %+v, want it whole", s)
+	}
+}
+
+// cutMarshaled's bound is what json.Marshal writes, for text of every
+// kind of character it escapes, and it cuts nothing that already fits.
+func TestCutMarshaled(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{
+		strings.Repeat("a", 4000), strings.Repeat(`"`, 4000), strings.Repeat(`\`, 4000), strings.Repeat("<>&", 1333),
+		strings.Repeat("\x01\n\t", 1333), strings.Repeat("é€😀", 400), strings.Repeat(" ", 1333), "short", "",
+	} {
+		got, c := cutMarshaled(s, inboxBodyJSON)
+		b, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, _ := json.Marshal(s)
+		switch {
+		case len(b)-2 > inboxBodyJSON:
+			t.Errorf("cutMarshaled(%.12q…) marshals to %d bytes, over %d", s, len(b)-2, inboxBodyJSON)
+		case c != (len(whole)-2 > inboxBodyJSON):
+			t.Errorf("cutMarshaled(%.12q…) cut = %v, but whole it marshals to %d bytes", s, c, len(whole)-2)
+		case !c && got != s:
+			t.Errorf("cutMarshaled(%.12q…) changed text it did not cut", s)
+		}
+	}
+}
+
 // prime shows the unread count and the newest items, and lists the
 // issues whose claims this session lost, from its unread claim.lost items.
 func TestPrimeInbox(t *testing.T) {

@@ -22,7 +22,7 @@ const doctorWhoTimeout = 10 * time.Second
 // write: the connection it makes for access sends nothing queued.
 func cmdDoctor(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("doctor")
-	only := fs.String("step", "", "run one step, after the steps it needs, and print it alone")
+	only := fs.String("step", "", "run one step, after the steps it needs, and print it alone, or after the one that failed")
 	setup := fs.Bool("setup", false, "for a setup script, which cannot see the environment's variables: check no credential or access")
 	pos, err := parse(fs, args, doctorUsage)
 	if err != nil {
@@ -59,7 +59,7 @@ func cmdDoctor(ctx context.Context, r *runner, args []string) error {
 func (r *runner) doctorInput(harness, cwd string) doctor.Input {
 	return doctor.Input{
 		Dir: r.dir, DirGiven: r.dir != "." && !r.dirFromHook, Cwd: cwd, Harness: harness, Version: r.env.Version, GOOS: r.env.GOOS,
-		Getenv: r.env.Getenv, Home: r.env.UserHomeDir, Executable: r.env.Executable, LookPath: r.env.LookPath, Now: r.env.Now,
+		Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, Home: r.env.UserHomeDir, Executable: r.env.Executable, LookPath: r.env.LookPath, Now: r.env.Now,
 	}
 }
 

@@ -32,7 +32,7 @@ server:
 | Field | Holds | Default |
 |---|---|---|
 | `project` | The project's UUID. It must match the server's `project:` setting | required |
-| `server.url` | The server's `https://` URL, the one its operator gives ([The HTTPS listener](server.md#the-https-listener)). `aries` uses HTTPS when it is set, unless `ARIES_TRANSPORT=ssh` | required, or `host` |
+| `server.url` | The server's `https://` URL, the one its operator gives ([The HTTPS listener](server.md#the-https-listener)), whose host is a host name or an address: one holding anything else, such as `$`, `;` or parentheses, is refused. `aries` uses HTTPS when it is set, unless `ARIES_TRANSPORT=ssh` | required, or `host` |
 | `server.ca` | A certificate authority for a server whose certificate the system's store does not trust, a company's or a site's own: its certificate in PEM (a `\|` block), or a PEM file inside the repository, by a path relative to its root. It is added to the system's roots for this server, never in their place; a CA's certificate is public, so it may be committed | the system's roots |
 | `server.host` | The server's host name or address, for SSH | required without `url` |
 | `server.port` | The SSH port | `22` |
@@ -71,11 +71,11 @@ What fails over HTTPS, and what is kept to send later
 
 | What fails | `aries` says | A write is queued |
 |---|---|---|
-| The name does not resolve, nothing answers, the connection is reset, TLS does not finish in time, or a proxy answers 502, 503 or 504 | `cannot reach HOST:PORT`, or `HOST:PORT answered 503 …` | Yes |
+| The name does not resolve, nothing answers, the connection is reset, TLS does not finish in time, or a proxy answers 502, 503 or 504 | `cannot reach HOST:PORT`, or `HOST:PORT answered "503 …"` | Yes |
 | The server's certificate does not verify | `the TLS certificate of HOST:PORT does not verify`, with a fix naming `server.ca` | No: it is a setting to correct, or something between you and the server |
 | The server knows none of your keys | `HOST:PORT accepted no key: aries offered …`, as over SSH, with `aries login` named as the other way in | No |
 | Your sign-in ended, was ended, or its key on this machine is not its own | `your sign-in ended at …`, or why the server refused it, with a fix naming `aries login` | No |
-| A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with 400 …`, with a fix naming the proxy | No |
+| A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with "400 …"`, with a fix naming the proxy | No |
 | The server refuses you (disabled, not a member) | Its refusal, as over SSH | No |
 
 A server with SSH off refuses every key over SSH, since sshd has none
@@ -288,8 +288,12 @@ one. `aries` reads it directly:
   newlines (`base64 -w0 KEYFILE` on Linux, `base64 -i KEYFILE` on macOS).
   `aries` tells the two apart. A value that is neither, or a
   passphrase-protected key, is refused, and the refusal never repeats
-  the value. Use an ed25519 key: an RSA key's base64 passes 1024
-  characters, more than Windows' `setx` keeps.
+  the value. Set to nothing, or to only whitespace, it is refused when
+  a harness is running or in a cloud session, and otherwise ignored, as
+  if it were unset; a harness that never set it is unchanged. The
+  refusal is yours to fix and does not repeat the value. Use an
+  ed25519 key: an RSA key's base64 passes 1024 characters, more than
+  Windows' `setx` keeps.
 - **Never shown.** `aries whoami`, `aries prime` and `aries doctor` say
   `from ARIES_PRIVATE_KEY (SHA256:…)`, the key's fingerprint and nothing
   else of it. `aries` never prints it, logs it or passes it in a
@@ -311,15 +315,15 @@ Keep it to an environment of your own, never one shared with others
 
 | Variable | Holds |
 |---|---|
-| `ARIES_PRIVATE_KEY` | The key itself, as its text or the base64 of its text, to sign in with: then the only key offered, ahead of `ARIES_KEY_FILE`, which may not be set with it ([A key in the environment](#a-key-in-the-environment)). Never printed |
+| `ARIES_PRIVATE_KEY` | The key itself, as its text or the base64 of its text, to sign in with: then the only key offered, ahead of `ARIES_KEY_FILE`, which may not be set with it ([A key in the environment](#a-key-in-the-environment)). Empty, or only whitespace, it is refused when a harness is running or in a cloud session, and otherwise ignored. Never printed |
 | `ARIES_KEY_FILE` | The path of the key file to sign in with: then the only key offered (above). Never the key itself |
 | `ARIES_KEY` | Never read: a name deployments gave a key's text for `ssh-add`. A refusal says once that it is set; use `ARIES_PRIVATE_KEY` |
 | `ARIES_TRANSPORT` | `ssh` or `https`: the transport, where `.aries.yaml` names the server both ways ([HTTPS or SSH](#https-or-ssh)). Unset, `server.url` wins |
 | `SSH_AUTH_SOCK` | ssh-agent's socket |
 | `HOME`, or `USERPROFILE` on Windows | Your home directory: `~/` in `ARIES_KEY_FILE`, and `~/.ssh` for the default identities |
 | `ARIES_SESSION`, `ARIES_HARNESS`, `TRACEPARENT`, `TRACESTATE` | The session id, the agent harness's name and the caller's trace context ([agent guide](agents.md#sessions), [Trace context](agents.md#trace-context)) |
-| `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COPILOT_AGENT_SESSION_ID`, `OPENCODE_SESSION_ID`, `AGENT_SESSION_ID` | An agent harness's own session id, which it sets for the commands its agent runs: `aries` takes it as the session, after `ARIES_SESSION` ([Sessions](agents.md#sessions)) |
-| `ARIES_AGENT`, `GEMINI_CLI`, `CURSOR_AGENT`, `COPILOT_AGENT`, `CLINE_ACTIVE`, `ROO_ACTIVE`, `AI_AGENT` | Set to anything, with no session id above: an agent harness runs `aries`, which then runs in the session `agent-HARNESS`, never `cli`, so the server refuses it a person's acts ([Sessions](agents.md#sessions)). Unset them in a terminal of your own |
+| `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CURSOR_CONVERSATION_ID`, `GEMINI_SESSION_ID`, `COPILOT_AGENT_SESSION_ID`, `OPENCODE_SESSION_ID`, `AGENT_SESSION_ID` | An agent harness's own session id, which it sets for the commands its agent runs: `aries` takes the first that is a session id, after `ARIES_SESSION` ([Sessions](agents.md#sessions)) |
+| `ARIES_AGENT`, `GEMINI_CLI`, `CURSOR_AGENT`, `COPILOT_AGENT`, `CLINE_ACTIVE`, `ROO_ACTIVE`, `AI_AGENT` | Set to anything, with no session id above: an agent harness runs `aries`, which then runs in a session of its own for that run (`agent-HARNESS-…`), never `cli`, so the server refuses it a person's acts ([Sessions](agents.md#sessions)). Unset them in a terminal of your own |
 | `CI` | Set to `true`, as GitHub Actions and GitLab CI set it, and no harness names a session or marks the command: `aries` runs in the session `ci`, a CI job's, rather than `cli` ([CI gates](ci.md#who-may-report)) |
 | `GITHUB_HEAD_REF`, `GITHUB_REF_NAME` with `GITHUB_REF_TYPE`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, `CI_COMMIT_BRANCH` | The branch a CI job runs on, for `aries gate pass\|fail --from-branch`, in that order; git's branch when none is set |
 | `ARIES_LOCK_EPOCH` | Set by `aries lock run` for the command it runs: the epoch of the lock's hold, for a resource that checks it ([Locks](#locks)). `aries` itself never reads it |
@@ -448,7 +452,7 @@ list and exits 2, as a mistake on the command line does
 
 ```text
 $ aries help start
-usage: aries start [ID] [--for DURATION] [--take] [--force]
+usage: aries start [ID] [--for DURATION] [--take] [--force] [--reason TEXT]
                [--new-branch | --worktree DIR]
 
 claim an issue (the top ready one without ID) and show it
@@ -456,10 +460,14 @@ claim an issue (the top ready one without ID) and show it
 flags:
   --for DURATION  how long the claim lasts (1m to 24h); `aries away` extends it
                   (default 8h)
-  --force         start ID even though an open blocker or a deferral holds it
-                  back (a person's, at their own terminal)
+  --force         with --take and --reason, take a live claim another harness
+                  holds; alone, start ID despite an open blocker or a deferral
+                  (a person's, at their own terminal)
   --new-branch    create or switch to the issue's branch here
-  --take          take it over from another session of yours that holds it
+  --reason TEXT   why a live session of another harness may lose the claim;
+                  required with --take --force
+  --take          take it over from another session of yours; a live one of
+                  another harness needs --force and --reason
   --worktree DIR  create a worktree at DIR on the issue's branch
 
 examples:
@@ -483,7 +491,7 @@ waiting in the outbox
 
 | Command | Does |
 |---|---|
-| `start [ID]` | Claim an issue, the top ready one that is not handed off if you give no ID (with an ID, one handed off is taken with a warning on standard error, and `warning` with `--json`), and show it with its checklist, last handoff, relevant memories and branch name. `--for 4h` sets the lease (default 8h, at most 24h). `--new-branch` checks the branch out, making it if it is new; `--worktree DIR` creates a worktree on it. `--take` takes the claim over from another session of yours. With an ID, it refuses an issue that is not in progress and that an open `blocks` or `conditional-blocks` target, or a deferral, holds back, its own or an ancestor's, as `ready` would leave it out; the refusal names the blockers ([Dependencies](concepts.md#dependencies-ready-and-blocked)). `--force` starts it anyway from your own terminal: the server refuses it from any session other than `cli`, which an agent's shell commands are not in ([Sessions](agents.md#sessions)), and for agent and service principals and, on a server of one project with [`kinds:`](server.md#principal-kinds), a principal it does not name; no MCP tool sends it, and a gate still holds |
+| `start [ID]` | Claim an issue, the top ready one that is not handed off if you give no ID (with an ID, one handed off is taken with a warning on standard error, and `warning` with `--json`), and show it with its checklist, last handoff, relevant memories and branch name. `--for 4h` sets the lease (default 8h, at most 24h). `--new-branch` checks the branch out, making it if it is new; `--worktree DIR` creates a worktree on it. `--take` takes the claim over from another session of yours. A session seen within its lease, under another harness, keeps the claim unless `--force` is given with `--reason`; history and `who` then name the taker's harness and session. A protocol 12 client is not refused, because it cannot send the reason. With an ID, it refuses an issue that is not in progress and that an open `blocks` or `conditional-blocks` target, or a deferral, holds back, its own or an ancestor's, as `ready` would leave it out; the refusal names the blockers ([Dependencies](concepts.md#dependencies-ready-and-blocked)). `--force` starts it anyway from your own terminal: the server refuses it from any session other than `cli`, which an agent's shell commands are not in ([Sessions](agents.md#sessions)), and for agent and service principals and, on a server of one project with [`kinds:`](server.md#principal-kinds), a principal it does not name; no MCP tool sends it, and a gate still holds |
 | `finish ID` | Close your issue and end the claim in one step: `--reason`, a `--handoff` note (with the handoff fields below), and `--discovered TITLE` for each new issue found on the way. `--tick 1,3` and `--waive N=REASON` settle acceptance items first; finish is refused while any item is open. `--epoch N` refuses unless N is still the claim's epoch ([Claims and leases](concepts.md#claims-and-leases)). It sends the paths the issue's work touched, read from git ([Files](concepts.md#files-what-an-issue-touches)) |
 | `accept ID N...` | Tick acceptance items. `--undo` unticks them; `--waive REASON` waives them. `tick` is another name for it, as the MCP tools' `ticked` is for the same act |
 | `handoff ID NOTE` | Leave a note for whoever continues. Fields: `--state done\|partial\|blocked`, `--next TEXT`, `--branch B`, `--worktree DIR`, and `--to P` to put it in P's inbox. `--release` ends your claim and unassigns the issue, and takes `--epoch N` like `finish`. It sends the issue's paths like `finish` |
@@ -783,7 +791,7 @@ the epic.
 
 | Command | Does |
 |---|---|
-| `inbox` | List your unread inbox, newest first: 20 items, or `-n N` (at most 100). `--all` includes read items; `--ack ID` (repeatable or comma-separated) or `--ack-all` marks items read |
+| `inbox` | List your unread inbox, newest first: 20 items, or `-n N` (at most 100). `--all` includes read items; `--ack ID` (repeatable or comma-separated) or `--ack-all` marks items read for this session. Another session of the same principal still sees an item until it acks it, unless that session started after the ack ([The inbox](concepts.md#the-inbox)) |
 | `watch` | Print inbox items as they arrive, until ctrl-c (exit 0). With `--json`, one object per line: `{"op":"inbox","item":{…}}`, or `{"op":"resync"}` when it missed items (`aries inbox` lists them). `--events` also prints every event committed on an issue, your own included (an inbox item is never made for your own act), as `{"op":"event","event":{…}}`; after a `resync` the watch resumes with events still on, and a program that follows events rereads what it needs. It is the protocol's `watch` with `events`, as `aries tui` uses it, and needs no newer server |
 | `tui` | Show the [live board](#the-live-board) until `q` |
 | `whoami` | Say who the server takes you for: your principal, the project and server, the session id, and your sign-in (its provider, its end and its id) or the fingerprint of the key that signed in, with whether it came from a key file or from ssh-agent. `--json` gives the same as one document, never a token. Run it when a command acts as someone you did not expect |
@@ -818,10 +826,9 @@ Memories are notes kept across sessions, in `project` (the default),
 | `doctor` | Check, in order, what `aries` needs to work from here and what the agent's harness needs, and name what is broken with its fix ([Check a setup](#check-a-setup-aries-doctor)). CLI only, never an MCP tool: it is most needed when the tools are missing |
 | `outbox` | List the writes that wait for the server and the ones it refused, for your principal on this machine; `outbox retry N` sends a refused entry again, `outbox drop N` removes an entry for good, and `outbox stats` shows the counts; `--host-key KEY` reaches what was queued under a host key the server had before. It never connects ([When the server cannot be reached](#when-the-server-cannot-be-reached)) |
 | `cache` | Say what this machine keeps of what was read from the server for this project, shown while the server cannot be reached; `cache clear` deletes it. It never connects ([What is shown from the cache](#what-is-shown-from-the-cache)) |
-| `setup AGENT` | Set an agent up for this repository (`setup post-merge` is no agent: git's hook that runs `aries land`, [offered](ci.md#a-server-ci-cannot-reach) and never written unasked, and `setup pull-job [--every DURATION] [--key-file PATH]` no agent either: a per-user scheduled job, a launchd agent, a systemd user timer or a Task Scheduler task, that runs `aries pull-job --run`, also never written unasked and removed with `--remove`, taking out only its own); see [Set up an agent](agents.md#set-up-an-agent). For Claude Code, a project's `.claude/settings.json` also gets the guard: `aries guard --hook` as a PreToolUse hook for Bash, Edit, Write and NotebookEdit, which lets the call go on with a one-line message when that `aries` cannot run the guard, and a coarse copy of `.aries/guard.yaml`'s denies (the built-in ones without the file) in `permissions.deny`, beside your own rules; `--write` refuses, writing nothing, when the `aries` it would write fails to run `guard --hook` (one from before the guard), and `--check` reports either missing ([The guard](agents.md#the-guard-claude-code)). With `--global`, or for Claude Desktop, `--key-file PATH` also names the key file the agent signs in with, in your own files only ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)). For Claude Code, `--global --dir DIR` writes your own files for one checkout: the MCP entry, the hooks and the guard each run `aries -C DIR`, with DIR's policy's coarse copy added to `permissions.deny`, which `--remove` leaves as it is and names ([One checkout for every session](agents.md#one-checkout-for-every-session---global---dir)) |
+| `setup AGENT` | Set an agent up for this repository (`setup post-merge` is no agent: git's hook that runs `aries land`, [offered](ci.md#a-server-ci-cannot-reach) and never written unasked, and `setup pull-job [--every DURATION] [--key-file PATH]` no agent either: a per-user scheduled job, a launchd agent, a systemd user timer or a Task Scheduler task, that runs `aries pull-job --run`, also never written unasked and removed with `--remove`, taking out only its own); see [Set up an agent](agents.md#set-up-an-agent). For Claude Code, a project's `.claude/settings.json` also gets the guard: `aries guard --hook` as a PreToolUse hook for Bash, Edit, Write and NotebookEdit, which lets the call go on with a one-line message when that `aries` cannot run the guard, and a coarse copy of `.aries/guard.yaml`'s denies (the built-in ones without the file) in `permissions.deny`, beside your own rules; `--write` refuses, writing nothing, when the `aries` it would write fails to run `guard --hook` (one from before the guard), and `--check` reports either missing ([The guard](agents.md#the-guard-claude-code)). For Cursor, `.cursor/hooks.json` gets `sessionStart` (`aries prime --hook=cursor`). `guard --hook=cursor` is that same check for Cursor's payloads. The setup writer can put it on `beforeShellExecution` and on `preToolUse` for Write and Delete, failing closed the same way, and `--write` then refuses when that `aries` cannot run `guard --hook=cursor`. Setup does not install those hooks until the cloud image pins a release that reads the flag ([Prime, and the guard](agents.md#prime-and-the-guard)). For Gemini CLI, the writer can add `aries guard --hook=gemini` as a `BeforeTool` hook for `run_shell_command`, `write_file` and `replace`, deny only, held back the same way ([Gemini CLI](gemini-cli-setup.md#guard)). For Codex, the setup writer can put `aries guard --hook=codex` in a project's `.codex/hooks.json` as a PreToolUse hook for `Bash` and `apply_patch` beside SessionStart, which denies only, with `onFailure: "block"`, so the call is refused when that `aries` cannot run it; setup does not install it until the cloud image pins a release that reads the flag, and once it does, `--write` refuses when it fails to run `guard --hook=codex`, and `--global` writes SessionStart alone ([Codex CLI](codex-cli-setup.md#guard)). With `--global`, or for Claude Desktop, `--key-file PATH` also names the key file the agent signs in with, in your own files only ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)). For Claude Code, `--global --dir DIR` writes your own files for one checkout: the MCP entry, the hooks and the guard each run `aries -C DIR`, with DIR's policy's coarse copy added to `permissions.deny`, which `--remove` leaves as it is and names ([One checkout for every session](agents.md#one-checkout-for-every-session---global---dir)) |
 | `usage --hook[=AGENT]` | Send the token counts in the session's transcripts that earlier runs have not sent. Run by Claude Code's Stop, SubagentStop and SessionEnd hooks, which `setup claude-code` installs, with the hook's JSON on stdin; bare `--hook` is Claude Code's, the only agent captured so far. It always exits 0 and sends only counts ([Token usage hooks](agents.md#token-usage-hooks-claude-code)) |
-| `guard --hook` / `guard --check` | Check an agent's tool call against the repository's policy, `.aries/guard.yaml` ([The guard](agents.md#the-guard-claude-code)). `--hook` is Claude Code's PreToolUse hook: the call's JSON on stdin, and on stdout its decision (allow, deny with a fix, ask) or nothing; it reads the session's snapshot of the policy, never the worktree's file, and always exits 0. `--check` loads the policy, the repository's or `--policy FILE`, says what is wrong with it on one line, and with commands as arguments prints each one's decision, `--headless` deciding as for a headless run; it exits 1 when the file is wrong or a command is not allowed |
-| `admin price` | `admin price list` lists the model prices, in US dollars per million tokens. `admin price set MODEL --from DATE --input USD --output USD --cache-write USD --cache-write-1h USD --cache-read USD` sets a model's rates from a date (midnight UTC) or an RFC 3339 time, and prints `added`, `replaced` (the same model and `--from`) or `unchanged`. Every rate must be given, 0 where the model charges nothing, with at most six decimals. For a model priced by prompt length, add `--over TOKENS --over-input USD --over-output USD --over-cache-write USD --over-cache-write-1h USD --over-cache-read USD` (all six together): requests whose prompt is over that many tokens are priced at those rates ([Prices by prompt length](server.md#prices)). Setting is for admins ([Prices](server.md#prices)) |
+| `guard --hook[=AGENT]` / `guard --check` | Check an agent's tool call against the repository's policy, `.aries/guard.yaml` ([The guard](agents.md#the-guard-claude-code), [Cursor](agents.md#prime-and-the-guard), [Codex](codex-cli-setup.md#guard)). `--hook` is Claude Code's PreToolUse hook, `--hook=cursor` Cursor's, `--hook=gemini` Gemini CLI's `BeforeTool` hook and `--hook=codex` Codex's PreToolUse: the call's JSON on stdin, and on stdout its decision (allow, deny with a fix, ask, or for Cursor `{"continue":true}` when there is none; for Gemini CLI and Codex a denial alone, and nothing otherwise); it reads the session's snapshot of the policy, never the worktree's file, and always exits 0. A Cursor, Gemini CLI or Codex call with no snapshot yet takes one from `origin`. `--check` loads the policy, the repository's or `--policy FILE`, says what is wrong with it on one line, and with commands as arguments prints each one's decision, `--headless` deciding as for a headless run; it exits 1 when the file is wrong or a command is not allowed || `admin price` | `admin price list` lists the model prices, in US dollars per million tokens. `admin price set MODEL --from DATE --input USD --output USD --cache-write USD --cache-write-1h USD --cache-read USD` sets a model's rates from a date (midnight UTC) or an RFC 3339 time, and prints `added`, `replaced` (the same model and `--from`) or `unchanged`. Every rate must be given, 0 where the model charges nothing, with at most six decimals. For a model priced by prompt length, add `--over TOKENS --over-input USD --over-output USD --over-cache-write USD --over-cache-write-1h USD --over-cache-read USD` (all six together): requests whose prompt is over that many tokens are priced at those rates ([Prices by prompt length](server.md#prices)). Setting is for admins ([Prices](server.md#prices)) |
 | `admin plan` | `admin plan list` lists the subscription plans, in US dollars a seat a month, with each row's monthly total. `admin plan set NAME --from YYYY-MM --fee USD --seats N --principal P...` sets a plan's terms from a month until a later `--from` of the same name, the principals being those whose usage it pays for (repeatable or comma-separated), and prints `added`, `replaced` (the same name and `--from`) or `unchanged`. `--fee 0 --seats 0` ends a plan. Setting is for admins ([Plans](server.md#plans)) |
 | `admin --server URL --project UUID [--ca FILE] GROUP ...` | Any `admin` command, connected to the server and project named before its group in place of a `.aries.yaml`'s; the group's own `--project`, after it, still names its target ([Where aries looks for the file](#where-aries-looks-for-the-file)) |
 | `admin project` | On a server of [many projects](server.md#serving-many-projects). `admin project add NAME [--prefix P] [--account A]` creates a project, in a schema the server names for it (`project_` and NAME, with hyphens as underscores; NAME is then at most 55 characters, and a schema of that name already in the database is refused), and prints its UUID and the `.aries.yaml` to commit to its repository: this repository's server with the new project, never your key path. NAME is a code name; the prefix of its issue ids defaults to NAME and its account to `internal`. Run again after a failure, it finishes the same project. `admin project list` lists every project for a server admin, with its schema, and for anyone else the active projects they belong to, with their role; `admin project archive PROJECT` stops serving a project, closes every connection to it and releases every claim in it, keeping its data and its schema (no command removes a project); `admin project activate PROJECT` serves it again. PROJECT is a UUID or a name. Adding, archiving and activating are for server admins ([Managing access](server.md#managing-access)) |
@@ -888,15 +895,26 @@ acts), and `fixes` absent where there are none. `usable` is true only
 when every step `aries` needs ran, through `clock`, and passed. The
 step names are kept from one release to the next. `--step NAME` runs
 one step, after the steps it needs, and prints it alone: a recheck
-after a fix; `usable` is then false unless NAME is `clock`, since an
-agent's step runs alone and a step before `clock` checks less than
-`aries` needs. `--setup` is for an environment's setup script, which
+after a fix. When a step it needs fails, it prints that step too, with
+its fixes, then NAME as skipped, and exits 1. `usable` is then false
+unless NAME is `clock`, since an agent's step runs alone and a step
+before `clock` checks less than `aries` needs. `--setup` is for an environment's setup script, which
 cannot see the environment's variables: it skips `credential` and
 `access`, saying so, and still checks the agent's environment, and
-`usable` is false. Text that `aries` did not write, such as the
-server's names and refusals, a network error or a directory's name, is
-printed with control and bidirectional characters escaped: ESC as
-`\x1b`, a bidirectional override as `\u` and its code point.
+`usable` is false. Text that `aries` did not write, such as a path or a
+directory's name, a value of `.aries.yaml`, the server's names and
+refusals, a proxy's status, a network error or a variable's value, is
+printed quoted, in double quotes as Go writes a string, with control
+and bidirectional characters escaped: ESC as `\x1b`, a bidirectional
+override as `\u` and its code point. In a command a fix names, such as
+`aries -C '/home/alice/app' doctor` or `chmod 600
+'/home/alice/app/keys/agent'`, the value is one shell word in single
+quotes, in which a shell expands nothing (`$(…)`, backquotes and `;`
+among them); a value with a character that does not print is never put
+in an agent's command, and a person's says it does not run as printed.
+These commands are for a POSIX shell, sh, bash or zsh: fish reads a
+backslash within single quotes as an escape, so where a value holds a
+backslash, run the command in one of those.
 
 [Set up an environment](setup.md) has a recipe for each place `aries`
 runs, each ending in `aries doctor`, and a table of the failures

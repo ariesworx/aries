@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -67,6 +68,7 @@ type InboxIn struct {
 }
 
 // InboxItem is one inbox item, compact. At is in UTC, to the minute.
+// Cut says Body was cut to inboxBodyJSON: a message may be 4000 bytes.
 type InboxItem struct {
 	ID    int64  `json:"id"`
 	Kind  string `json:"kind"`
@@ -74,6 +76,44 @@ type InboxItem struct {
 	From  string `json:"from"`
 	At    string `json:"at"`
 	Body  string `json:"body"`
+	Cut   bool   `json:"cut,omitempty"`
+}
+
+// inboxBodyJSON bounds one item's body as marshaled, in bytes: about 500
+// tokens, so one item, whatever its text, is well under MaxResultTokens.
+// Every kind but a message quotes at most 200 bytes and is never cut.
+const inboxBodyJSON = 1500
+
+// cutMarshaled returns the longest prefix of s, on a rune boundary,
+// whose marshaled form with the "…" it then ends in is at most n bytes,
+// and whether it cut anything. It counts each rune as encoding/json
+// writes it, HTML escaping included, so text of quotes, backslashes or
+// <>& is cut sooner than plain text.
+func cutMarshaled(s string, n int) (string, bool) {
+	const ellipsis = 3 // "…" in UTF-8, which json writes as it is
+	total, end := 0, -1
+	for i, r := range s {
+		w := jsonRuneLen(r)
+		if total+w > n-ellipsis && end < 0 {
+			end = i
+		}
+		total += w
+	}
+	if total <= n || end < 0 {
+		return s, false
+	}
+	return s[:end] + "…", true
+}
+
+// jsonRuneLen is how many bytes encoding/json writes for r in a string.
+func jsonRuneLen(r rune) int {
+	switch {
+	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t' || r == '\b' || r == '\f':
+		return 2
+	case r < 0x20 || r == '<' || r == '>' || r == '&' || r == ' ' || r == ' ' || r == utf8.RuneError:
+		return 6
+	}
+	return utf8.RuneLen(r)
 }
 
 // Inbox is the unread items, newest first. More says some were left out.
@@ -118,7 +158,8 @@ func (r *Inbox) fit() {
 func compactItems(items []proto.InboxItem) []InboxItem {
 	out := []InboxItem{}
 	for _, it := range items {
-		out = append(out, InboxItem{ID: it.ID, Kind: it.Kind, Issue: it.Issue, From: it.From, At: stamp(it.At), Body: it.Body})
+		body, c := cutMarshaled(it.Body, inboxBodyJSON)
+		out = append(out, InboxItem{ID: it.ID, Kind: it.Kind, Issue: it.Issue, From: it.From, At: stamp(it.At), Body: body, Cut: c})
 	}
 	return out
 }

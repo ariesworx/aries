@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestDefaultIdentities(t *testing.T) {
 		{name: "a passphrase-protected file the agent does not hold is skipped",
 			files:   func(t *testing.T, dir string) { locked.write(t, dir, "id_ed25519", "secret", true) },
 			agent:   []keyPair{inAgent},
-			offered: fps(inAgent), by: []string{"ssh-agent"}, skipped: []string{"id_ed25519: it is passphrase-protected, and ssh-agent does not hold its key"}},
+			offered: fps(inAgent), by: []string{"ssh-agent"}, skipped: []string{"id_ed25519\": it is passphrase-protected, and ssh-agent does not hold its key"}},
 		{name: "a hardware-backed key is used through the agent",
 			files: func(t *testing.T, dir string) {
 				if err := os.WriteFile(filepath.Join(dir, "id_ed25519_sk"), []byte("a handle to a key on a token\n"), 0o600); err != nil {
@@ -82,7 +83,7 @@ func TestDefaultIdentities(t *testing.T) {
 				hardware.writePub(t, dir, "id_ecdsa_sk.pub")
 				edNamed.write(t, dir, "id_ed25519", "", false)
 			},
-			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_ecdsa_sk: it is a hardware-backed key, which aries uses only through ssh-agent, and ssh-agent does not hold it"}},
+			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_ecdsa_sk\": it is a hardware-backed key, which aries uses only through ssh-agent, and ssh-agent does not hold it"}},
 		{name: "a file that is no key is skipped, and the rest used",
 			files: func(t *testing.T, dir string) {
 				if err := os.WriteFile(filepath.Join(dir, "id_rsa"), []byte("not a key\n"), 0o600); err != nil {
@@ -90,7 +91,7 @@ func TestDefaultIdentities(t *testing.T) {
 				}
 				edNamed.write(t, dir, "id_ed25519", "", false)
 			},
-			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_rsa: it is not a private key aries can read"}},
+			offered: fps(edNamed), by: []string{"default identity"}, skipped: []string{"id_rsa\": it is not a private key aries can read"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,7 +103,7 @@ func TestDefaultIdentities(t *testing.T) {
 			if tc.agent != nil {
 				env["SSH_AUTH_SOCK"] = agentWith(t, tc.agent...)
 			}
-			id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, func() (string, error) { return home, nil })
+			id, err := loadIdentity(&Config{Root: t.TempDir()}, func(k string) string { return env[k] }, nil, func() (string, error) { return home, nil })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +153,7 @@ func TestOffersAreCapped(t *testing.T) {
 	if !slices.Equal(offered, want) {
 		t.Errorf("the server was offered %v\nwant the default identity and then the agent's first keys, %d in all: %v", offered, maxOffered, want)
 	}
-	for _, s := range []string{"accepted none of the 5 keys aries offered", crowd[0].fingerprint() + " (" + filepath.Join(d.home, ".ssh", "id_ed25519") + ")",
+	for _, s := range []string{"accepted none of the 5 keys aries offered", crowd[0].fingerprint() + " (" + strconv.Quote(filepath.Join(d.home, ".ssh", "id_ed25519")) + ")",
 		crowd[1].fingerprint() + " (ssh-agent)", "3 more keys that ssh-agent holds were not offered"} {
 		if !strings.Contains(pe.Message, s) {
 			t.Errorf("message %q lacks %q", pe.Message, s)

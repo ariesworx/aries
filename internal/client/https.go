@@ -19,6 +19,7 @@ import (
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 	"github.com/ariesworx/aries/internal/wsconn"
 )
 
@@ -66,7 +67,7 @@ func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*C
 	}
 	ch, err := keyproof.ParseChallenge(m)
 	if err != nil || ch.Key >= len(id.signers) {
-		return fail(proto.Errf(proto.CodeVersion, proto.FixUpgrade+" aries to match the server", fmt.Sprintf("the server answered the key offer with what this aries does not read (%v)", err)))
+		return fail(proto.Errf(proto.CodeVersion, proto.FixUpgrade+" aries to match the server", fmt.Sprintf("the server answered the key offer with what this aries does not read (%s)", errText(err))))
 	}
 	exporter, err := binding(ws, far, ch.Bind)
 	if err != nil {
@@ -74,7 +75,7 @@ func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*C
 	}
 	sig, err := keyproof.SignV2(id.signers[ch.Key], u, ch.Nonce, exporter)
 	if err != nil {
-		return fail(proto.Errf(proto.CodeAuth, id.keys[ch.Key].anotherKey(), fmt.Sprintf("the key %s could not sign the server's challenge: %v", id.keys[ch.Key].Fingerprint, err)))
+		return fail(proto.Errf(proto.CodeAuth, id.keys[ch.Key].anotherKey(), fmt.Sprintf("the key %s could not sign the server's challenge: %s", id.keys[ch.Key].Fingerprint, errText(err))))
 	}
 	if err := ws.Write(keyproof.NewProofV2(sig)); err != nil {
 		return fail(gone(ctx, far, "take the key proof", err, opts))
@@ -94,7 +95,7 @@ func binding(ws *wsconn.Conn, far, bind string) ([]byte, error) {
 		exporter, err := keyproof.Exporter(ws.TLS())
 		if err != nil {
 			return nil, proto.Errf(proto.CodeAuth, "connect over TLS 1.3, or TLS 1.2 with the extended master secret; if something between you and the server terminates TLS, connect where nothing does",
-				fmt.Sprintf("the server at %s asks for a key proof bound to the TLS session: %v", far, err))
+				fmt.Sprintf("the server at %s asks for a key proof bound to the TLS session: %s", far, errText(err)))
 		}
 		return exporter, nil
 	case keyproof.BindNone:
@@ -104,7 +105,7 @@ func binding(ws *wsconn.Conn, far, bind string) ([]byte, error) {
 			fmt.Sprintf("aries speaks protocol %d; the server at %s asks for no TLS binding of the key proof, as one older than protocol 9 does (or something between you changed its challenge)", proto.Proto, far))
 	}
 	return nil, proto.Errf(proto.CodeVersion, "upgrade this client: run `aries upgrade`, or install the latest release (docs/install.md)",
-		fmt.Sprintf("the server at %s asks for a key proof bound by %q, which this aries does not know", far, bind))
+		fmt.Sprintf("the server at %s asks for a key proof bound by %s, which this aries does not know", far, safetext.From(bind).Cut(maxStatus)))
 }
 
 // dialSignedIn is Dial over HTTPS with a sign-in (transport.md §5.4):
@@ -162,7 +163,7 @@ func gone(ctx context.Context, far, step string, err error, opts Options) error 
 		return httpsGaveUp(ctx, far, step, opts)
 	}
 	return proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server's operator to check ariesd, and any proxy in front of it",
-		fmt.Sprintf("the connection to %s ended while it was to %s: %v", far, step, err))
+		fmt.Sprintf("the connection to %s ended while it was to %s: %s", far, step, errText(err)))
 }
 
 // greet sends the hello on ws and reads the welcome, as over SSH. The
@@ -215,7 +216,7 @@ func signInHint(err error, via string, ended *SignIn) error {
 	}
 	out := *pe
 	if ended != nil {
-		out.Message = fmt.Sprintf("your sign-in as %s ended at %s, and %s", ended.Principal, ended.ExpiresAt.Format(time.RFC3339), out.Message)
+		out.Message = fmt.Sprintf("your sign-in as %s ended at %s, and %s", safetext.From(ended.Principal).Cut(maxStatus), ended.ExpiresAt.Format(time.RFC3339), out.Message)
 		out.Fix = proto.FixSignIn + " to sign in again; or " + out.Fix
 	} else {
 		out.Fix += "; or, where the server signs people in at a provider, run `aries login`"
@@ -273,7 +274,7 @@ func upgradeFailed(ctx context.Context, serverURL, far string, resp *http.Respon
 		// A configuration error, or someone between: never queued.
 		return notReached(proto.Errf(proto.CodeAuth,
 			"ask the server's operator for the site's CA and put it in server.ca in "+ConfigFile+"; if the server's certificate should verify as it is, do not connect: something may stand between you and the server",
-			fmt.Sprintf("the TLS certificate of %s does not verify: %v", far, tlsErr.Err)))
+			fmt.Sprintf("the TLS certificate of %s does not verify: %s", far, errText(tlsErr.Err))))
 	}
 	if ctx.Err() != nil {
 		return notReached(httpsGaveUp(ctx, far, "connect", opts))
@@ -281,12 +282,12 @@ func upgradeFailed(ctx context.Context, serverURL, far string, resp *http.Respon
 	_, tlsFailed := errors.AsType[*wsconn.TLSError](err)
 	if op, ok := errors.AsType[*net.OpError](err); tlsFailed || ok && op.Op == "dial" {
 		return notReached(proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network",
-			fmt.Sprintf("cannot reach %s: %v", far, err)))
+			fmt.Sprintf("cannot reach %s: %s", far, errText(err))))
 	}
 	// Past TLS, what answered the upgrade spoke no HTTP, or dropped the
 	// connection: the server, or a proxy on the way, was reached.
 	return proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server's operator to check ariesd and any proxy in front of it",
-		fmt.Sprintf("%s gave no HTTP answer to the WebSocket upgrade: %v", far, err))
+		fmt.Sprintf("%s gave no HTTP answer to the WebSocket upgrade: %s", far, errText(err)))
 }
 
 // untrusted reports whether a TLS failure is the server's certificate
@@ -315,12 +316,12 @@ func refusedUpgrade(serverURL, far string, resp *http.Response) error {
 	switch resp.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return proto.Errf(proto.CodeUnavailable, "retry in a minute; if it persists, ask the server's operator to check ariesd and the proxy in front of it",
-			fmt.Sprintf("%s answered %s: ariesd, or the proxy before it, is not serving", far, resp.Status))
+			fmt.Sprintf("%s answered %s: ariesd, or the proxy before it, is not serving", far, safetext.From(resp.Status).Cut(maxStatus)))
 	case http.StatusNotFound:
 		return &setupError{pe: proto.Errf(proto.CodeInvalid, "check server.url in "+ConfigFile+": it is the server's URL, with no path but one a proxy serves Aries under",
-			fmt.Sprintf("%s answered 404 Not Found: %s has no %s", far, serverURL, keyproof.ConnectPath))}
+			fmt.Sprintf("%s answered 404 Not Found: %s has no %s", far, safetext.From(serverURL), keyproof.ConnectPath))}
 	}
 	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
 		"the proxy between you and the server must pass WebSocket upgrades on "+keyproof.ConnectPath+" (docs/server.md, Behind a proxy); ask the server's operator, or use SSH where the server has it (ARIES_TRANSPORT=ssh)",
-		fmt.Sprintf("%s answered the WebSocket upgrade with %s", far, resp.Status))}
+		fmt.Sprintf("%s answered the WebSocket upgrade with %s", far, safetext.From(resp.Status).Cut(maxStatus)))}
 }

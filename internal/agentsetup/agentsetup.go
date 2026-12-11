@@ -3,6 +3,7 @@ package agentsetup
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -45,10 +46,12 @@ type Agent struct {
 	SessionEnv string
 	// ShellSession is the variable the harness sets to its session id
 	// for the shell commands its agent runs, which aries reads
-	// (client.SessionEnv); ShellMarker, where it sets none, the marker it
-	// sets for them (client.AgentMarkers). Both "" when it sets neither
-	// that aries reads: aries run there is then the session cli, a
-	// person's, unless ARIES_SESSION or ARIES_AGENT is set.
+	// (client.SessionEnv). ShellMarker, where that variable is absent,
+	// is the marker it sets for them (client.AgentMarkers). A harness
+	// may set both: the id when the shell has one, and a marker for the
+	// commands that do not. Both "" when it sets neither that aries
+	// reads: aries run there is then the session cli, a person's, unless
+	// ARIES_SESSION or ARIES_AGENT is set.
 	ShellSession, ShellMarker string
 	// AgentEnv is the file, relative to the repository root, whose
 	// static environment for the agent's shell commands gets
@@ -115,13 +118,14 @@ var Agents = map[string]Agent{
 	"gemini": {Name: "gemini", Title: "Gemini CLI", Project: ".gemini/settings.json", Global: ".gemini/settings.json",
 		Pointer: "GEMINI.md", GlobalPointer: ".gemini/GEMINI.md",
 		Hook: ".gemini/settings.json", GlobalHook: ".gemini/settings.json",
-		ShellMarker: "GEMINI_CLI", format: jsonGemini, hooks: []hookStyle{geminiHook},
+		ShellSession: "GEMINI_SESSION_ID", ShellMarker: "GEMINI_CLI", format: jsonGemini, hooks: []hookStyle{geminiHook},
 		Note: "Gemini CLI loads a project's .gemini/settings.json, its MCP server and hooks included, only in a trusted folder: trust the folder when Gemini CLI asks."},
 	"cursor": {Name: "cursor", Title: "Cursor", Project: ".cursor/mcp.json", Global: ".cursor/mcp.json",
 		Pointer: ".cursor/rules/aries.mdc", // user rules live in Cursor's settings, not a file
 		Hook:    ".cursor/hooks.json", GlobalHook: ".cursor/hooks.json",
-		ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule, hooks: []hookStyle{cursorHook},
-		Note: "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
+		ShellSession: "CURSOR_CONVERSATION_ID", ShellMarker: "CURSOR_AGENT", format: jsonGemini, pointer: cursorRule,
+		hooks: []hookStyle{cursorHook}, // the guard hooks are cursorHooks, not here: initialization is at its bound
+		Note:  "Cursor starts a project's .cursor/mcp.json servers only once enabled: turn aries on in Cursor Settings › MCP."},
 	"vscode": {Name: "vscode", Title: "VS Code", Project: ".vscode/mcp.json",
 		NoGlobal:    "drop --global and commit .vscode/mcp.json, or run `MCP: Add Server` in VS Code and choose Global",
 		Pointer:     ".github/copilot-instructions.md",
@@ -342,6 +346,128 @@ type Target struct {
 	// user is set for a target in the home directory, the person's own
 	// files, where setup never takes out a guard deny rule (applyGuard).
 	user bool
+	// hookList, when set, is the hook target's list in place of
+	// setupHooks: tests render a writer whose hooks setup does not
+	// install yet (codexHooks) through it.
+	hookList []hookStyle
+}
+
+// CursorGuardHooksEnabled is whether `aries setup cursor` installs the
+// guard hooks. It was held false while the cloud image pinned v0.10.0
+// (`version=` in scripts/cloud-agent-install.sh), which reads `--hook`
+// as a boolean and rejects the value `cursor` (exit 2); the hook
+// command's fallback then denies every call in a repository that has
+// `.aries.yaml`. The pin is now v0.11.0, which accepts the value: set
+// this true, and put the hooks back in `.cursor/hooks.json`, in a change
+// of its own (ar-n3c6rrf4). TestCursorFilesMatchSetup holds the committed
+// file to what setup writes. docs/cursor-grok-setup.md and
+// docs/design/guard.md record the same turn-on.
+const CursorGuardHooksEnabled = false
+
+// CodexGuardHooksEnabled is whether `aries setup codex` installs the
+// guard's PreToolUse hook (codexGuard). It was held false while the
+// cloud image pinned v0.10.0 (`version=` in
+// scripts/cloud-agent-install.sh), which reads `--hook` as a boolean and
+// exits 2 on the value `codex`, and with onFailure "block" Codex reads
+// that exit as a denial of every Bash and apply_patch call. The pin is
+// now v0.11.0: set this true in a change of its own (ar-n3c6rrf4).
+// docs/codex-cli-setup.md and docs/design/guard.md record the same
+// turn-on.
+const CodexGuardHooksEnabled = false
+
+// GeminiGuardHooksEnabled is whether `aries setup gemini` installs the
+// guard's BeforeTool hook. It waited on the same pin as
+// CursorGuardHooksEnabled: v0.10.0 rejects `aries guard --hook=gemini`
+// (exit 2), and the hook command's fallback then denies every shell
+// command and file write in a repository that has `.aries.yaml`. The
+// pin is now v0.11.0: set it true in a change of its own (ar-n3c6rrf4),
+// with the golden SessionStart
+// output of TestHookFormats and TestGeminiHookAddsMissingSource, which
+// then gains the BeforeTool group. docs/gemini-cli-setup.md and
+// docs/design/guard.md record the same turn-on.
+const GeminiGuardHooksEnabled = false
+
+// setupHooks are the hooks setup writes for the agent. Cursor's, Gemini
+// CLI's and Codex's guard hooks are not stored on Agent.hooks: that slice
+// is built while aries initializes, and more values there, or a wider hook
+// value, would pass the bound cmd/aries TestInitAllocations holds. They
+// are appended when setup runs, and only while CursorGuardHooksEnabled,
+// GeminiGuardHooksEnabled or CodexGuardHooksEnabled is set. The
+// SessionStart hook stays first, which is what HookOutput reads.
+//
+// Codex's guard is a project's, as Claude Code's is: Target.hooks leaves
+// it out of the home directory's even when the gate is on. Remove takes
+// it out either way (removeHooks).
+func (a Agent) setupHooks() []hookStyle {
+	switch {
+	case a.Name == "cursor" && CursorGuardHooksEnabled:
+		return a.cursorHooks()
+	case a.Name == "gemini" && GeminiGuardHooksEnabled:
+		return a.geminiHooks()
+	case a.Name == "codex" && CodexGuardHooksEnabled:
+		return a.codexHooks()
+	}
+	return a.hooks
+}
+
+// codexHooks is the Codex writer's list: SessionStart, then the guard on
+// PreToolUse. setup installs it only while CodexGuardHooksEnabled is
+// set. Tests of the writer render this list either way.
+func (a Agent) codexHooks() []hookStyle {
+	if a.Name != "codex" {
+		return a.hooks
+	}
+	return append(slices.Clip(a.hooks), codexGuard)
+}
+
+// hooks are the hooks setup writes in the target's file: hookList when
+// set, else the agent's (setupHooks), less Codex's guard in the home
+// directory's.
+func (t Target) hooks() []hookStyle {
+	hs := t.hookList
+	if hs == nil {
+		hs = t.agent.setupHooks()
+	}
+	if t.user && t.agent.Name == "codex" {
+		return slices.DeleteFunc(slices.Clone(hs), func(s hookStyle) bool { return s.verb == "guard" })
+	}
+	return hs
+}
+
+// removeHooks are the hooks Remove takes out of the target's file: for
+// Codex, its guard too, whether setup installs it now or not, so a guard
+// written by an earlier setup or by hand as setup writes it goes.
+func (t Target) removeHooks() []hookStyle {
+	if t.agent.Name == "codex" {
+		return t.agent.codexHooks()
+	}
+	return t.agent.setupHooks()
+}
+
+// cursorHooks is the Cursor writer's list: sessionStart, then the guard
+// on beforeShellExecution and on preToolUse for Write and Delete. setup
+// installs it only while CursorGuardHooksEnabled is set. Tests of the
+// writer render this list either way.
+func (a Agent) cursorHooks() []hookStyle {
+	if a.Name != "cursor" {
+		return a.hooks
+	}
+	out := make([]hookStyle, len(a.hooks), len(a.hooks)+2)
+	copy(out, a.hooks)
+	return append(out, cursorGuardShell, cursorGuardWrite)
+}
+
+// geminiHooks is the Gemini CLI writer's list: SessionStart, then the
+// guard on BeforeTool. setup installs it only while
+// GeminiGuardHooksEnabled is set. Tests of the writer render this list
+// either way.
+func (a Agent) geminiHooks() []hookStyle {
+	if a.Name != "gemini" {
+		return a.hooks
+	}
+	out := make([]hookStyle, len(a.hooks), len(a.hooks)+1)
+	copy(out, a.hooks)
+	return append(out, geminiGuard)
 }
 
 // Targets lists the files setup maintains for the agent, in the project
@@ -359,7 +485,8 @@ func (a Agent) Targets(global bool) []Target {
 	if global {
 		guard = "" // a project's policy, in the project's settings alone
 	}
-	for _, t := range []Target{{KindMCP, mcp, a, global}, {KindPointer, pointer, a, global}, {KindHook, hook, a, global}, {KindGuard, guard, a, global}, {KindEnv, env, a, global}} {
+	for _, t := range []Target{{Kind: KindMCP, Path: mcp, agent: a, user: global}, {Kind: KindPointer, Path: pointer, agent: a, user: global},
+		{Kind: KindHook, Path: hook, agent: a, user: global}, {Kind: KindGuard, Path: guard, agent: a, user: global}, {Kind: KindEnv, Path: env, agent: a, user: global}} {
 		if t.Path != "" {
 			out = append(out, t)
 		}
@@ -374,7 +501,7 @@ func (a Agent) Targets(global bool) []Target {
 func (a Agent) DirTargets() []Target {
 	out := a.Targets(true)
 	if a.Guard != "" && a.GlobalHook != "" {
-		out = append(out, Target{KindGuard, a.GlobalHook, a, true})
+		out = append(out, Target{Kind: KindGuard, Path: a.GlobalHook, agent: a, user: true})
 	}
 	return out
 }
@@ -384,8 +511,17 @@ func (a Agent) DirTargets() []Target {
 // with -C naming dir as written. A hook that primes another directory
 // does not prime this one.
 func (a Agent) PrimesHere(content []byte, dir string) bool {
-	return len(a.hooks) > 0 && a.hooks[0].present(content, DefaultEntry, a.Name,
-		func(c string) bool { return c == "" || c == dir })
+	return slices.ContainsFunc(a.PrimeDirs(content, DefaultEntry), func(c string) bool { return c == "" || c == dir })
+}
+
+// PrimeDirs lists the directory each of Aries's SessionStart hooks in
+// content gives -C, unquoted, or "" for a hook with none: a hook that
+// runs aries, or e's program, as PrimesHere reads it.
+func (a Agent) PrimeDirs(content []byte, e Entry) []string {
+	if len(a.hooks) == 0 {
+		return nil
+	}
+	return a.hooks[0].dirs(content, e, a.Name)
 }
 
 // args are the arguments the entry runs its command with: Args, after
@@ -406,7 +542,7 @@ func (t Target) Apply(content []byte, e Entry) ([]byte, Result, error) {
 	case KindPointer:
 		return applyPointer(content, t.agent.pointer)
 	case KindHook:
-		return applyHooks(t.agent.hooks, content, e, t.agent.Name)
+		return applyHooks(t.hooks(), content, e, t.agent.Name)
 	case KindEnv:
 		return applyAgentEnv(content, t.agent.Name)
 	}
@@ -423,7 +559,7 @@ func (t Target) Remove(content []byte, e Entry) ([]byte, Result, error) {
 	case KindPointer:
 		return removePointer(content, t.agent.pointer)
 	case KindHook:
-		return removeHooks(t.agent.hooks, content, e, t.agent.Name)
+		return removeHooks(t.removeHooks(), content, e, t.agent.Name)
 	case KindEnv:
 		return removeAgentEnv(content, t.agent.Name)
 	}
@@ -439,7 +575,7 @@ func (t Target) Registered(content []byte, e Entry) bool {
 	case KindPointer:
 		return pointerRegistered(content, t.agent.pointer)
 	case KindHook:
-		return len(missingHooks(t.agent.hooks, content, e, t.agent.Name)) == 0
+		return len(missingHooks(t.hooks(), content, e, t.agent.Name)) == 0
 	case KindEnv:
 		out, err := applyAgentEnvTOML(content, t.agent.Name)
 		return err == nil && string(out) == string(content)
@@ -459,7 +595,7 @@ func (t Target) Snippet(e Entry) string {
 	case KindPointer:
 		return pointerSnippet(t.agent.pointer)
 	case KindHook:
-		return hooksSnippet(t.agent.hooks, e, t.agent.Name)
+		return hooksSnippet(t.hooks(), e, t.agent.Name)
 	case KindEnv:
 		return agentEnvSnippet(t.agent.Name)
 	}
@@ -471,7 +607,7 @@ func (t Target) Snippet(e Entry) string {
 func (t Target) MissingHooks(content []byte, e Entry) []string {
 	switch t.Kind {
 	case KindHook:
-		return missingHooks(t.agent.hooks, content, e, t.agent.Name)
+		return missingHooks(t.hooks(), content, e, t.agent.Name)
 	case KindGuard:
 		return missingHooks([]hookStyle{guardHook}, content, e, guardHarness)
 	}

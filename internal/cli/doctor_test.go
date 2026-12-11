@@ -39,10 +39,12 @@ func TestDoctorCommand(t *testing.T) {
 	env := map[string]string{"CLAUDECODE": "1"}
 
 	code, out, errOut := runDoctor(t, env, "-C", repo, "doctor")
-	app := strconv.Quote(filepath.Join(repo, "app")) // a cloned repository's name is chosen by others
+	// A cloned repository's name is chosen by others: quoted, and one
+	// shell word in a command.
+	app, word := strconv.Quote(filepath.Join(repo, "app")), "'"+filepath.Join(repo, "app")+"'"
 	if code != ExitFailure || errOut != "" ||
 		!strings.Contains(out, "FAIL  config ") ||
-		!strings.Contains(out, "      fix (agent): run aries -C "+app+" doctor, and pass -C "+app+" to every aries command\n") ||
+		!strings.Contains(out, "      fix (agent): run aries -C "+word+" doctor, and pass -C "+word+" to every aries command\n") ||
 		!strings.Contains(out, "      fix (person): stop and tell the user: start sessions in "+app+"\n") ||
 		// mcp reads the directory the process started in, which is not the
 		// test's: the result line is checked as far as config.
@@ -68,7 +70,7 @@ func TestDoctorCommand(t *testing.T) {
 	}
 
 	code, out, _ = runDoctor(t, env, "-C", "/nonexistent/x", "doctor", "--step", "config")
-	if code != ExitFailure || !strings.Contains(out, "-C /nonexistent/x: no such directory") {
+	if code != ExitFailure || !strings.Contains(out, `-C "/nonexistent/x": no such directory`) {
 		t.Errorf("aries -C /nonexistent/x doctor: exit %d, stdout\n%s", code, out)
 	}
 

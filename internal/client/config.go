@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -77,32 +78,36 @@ type Config struct {
 	Unknown []string `yaml:"-"`
 }
 
-// warnKeys and warnKeyLen bound Warning's line, which a file of any
-// number of keys, of any length, must not stretch past what prime keeps
-// of a notice: it names warnKeys keys, each cut to warnKeyLen bytes.
+// warnKeys, warnKeyLen and warnListLen bound Warning's line, which a
+// file of any number of keys, of any length, must not stretch past what
+// prime keeps of a notice, 300 bytes: it names at most warnKeys keys,
+// each cut to warnKeyLen bytes and quoted, and no more of them than fit
+// in warnListLen bytes, the first always.
 const (
-	warnKeys   = 5
-	warnKeyLen = 24
+	warnKeys    = 5
+	warnKeyLen  = 24
+	warnListLen = 150
 )
 
 // Warning is one line naming the keys of the file this aries ignored,
 // with what to do, or "" when it knew them all. The keys are the
-// repository's text, escaped.
+// repository's text, quoted, so that none can pose as the fix.
 func (c *Config) Warning() string {
 	if len(c.Unknown) == 0 {
 		return ""
 	}
-	n := min(len(c.Unknown), warnKeys)
-	keys := make([]string, n)
-	for i, k := range c.Unknown[:n] {
-		k = safetext.Line(k)
-		if len(k) > warnKeyLen {
-			k = strings.ToValidUTF8(k[:warnKeyLen], "") + "…"
+	var keys []string
+	size := 0
+	for _, k := range c.Unknown[:min(len(c.Unknown), warnKeys)] {
+		q := safetext.From(k).Cut(warnKeyLen).Quote()
+		if len(keys) > 0 && size+len(", ")+len(q) > warnListLen {
+			break
 		}
-		keys[i] = k
+		keys = append(keys, q)
+		size += len(", ") + len(q)
 	}
 	list := strings.Join(keys, ", ")
-	if more := len(c.Unknown) - n; more > 0 {
+	if more := len(c.Unknown) - len(keys); more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
 	return fmt.Sprintf("%s has keys this aries does not know, ignored: %s; fix: run `aries upgrade` if a newer aries reads them, else remove them",
@@ -387,16 +392,16 @@ func sameDir(dir string, home fs.FileInfo) bool {
 func checkConfigFile(path string, fi fs.FileInfo) error {
 	if !fi.Mode().IsRegular() {
 		return proto.Errf(proto.CodeInvalid, "replace it with the project's "+ConfigFile+" file",
-			fmt.Sprintf("%s is not a regular file: %q", ConfigFile, path))
+			fmt.Sprintf("%s is not a regular file: %s", ConfigFile, safetext.From(path)))
 	}
 	if !OwnedByUser(fi) {
 		return proto.Errf(proto.CodeInvalid,
 			"check where it came from; if it is your project's, copy it into your checkout as your own file, else delete it",
-			fmt.Sprintf("%s is owned by another user, and aries reads only your own: %q", ConfigFile, path))
+			fmt.Sprintf("%s is owned by another user, and aries reads only your own: %s", ConfigFile, safetext.From(path)))
 	}
 	if groupOrWorldWritable(fi) {
-		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("run chmod go-w %q", path),
-			fmt.Sprintf("%s is writable by other users (mode %04o): %q", ConfigFile, fi.Mode().Perm(), path))
+		return proto.Errf(proto.CodeInvalid, "run "+safetext.From(path).Command("chmod go-w %s"),
+			fmt.Sprintf("%s is writable by other users (mode %04o): %s", ConfigFile, fi.Mode().Perm(), safetext.From(path)))
 	}
 	return nil
 }
@@ -408,7 +413,7 @@ func configErr(path string, err error) error {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		err = pe.Err
 	}
-	return fmt.Errorf("%q: %w", path, err)
+	return fmt.Errorf("%s: %w", safetext.From(path), err)
 }
 
 // ParseConfig reads and validates a config, filling defaults. A key it
@@ -460,7 +465,7 @@ func ServerConfig(url, project, ca string) (*Config, error) {
 	}
 	u, err := keyproof.NormalizeURL(url)
 	if err != nil {
-		return nil, bad("give --server the URL clients use, such as https://aries.example.com", fmt.Sprintf("--server %s: %v", url, err))
+		return nil, bad("give --server the URL clients use, such as https://aries.example.com", fmt.Sprintf("--server %s: %v", safetext.From(url), err))
 	}
 	if !uuidRE.MatchString(project) {
 		return nil, bad("give --project the project's UUID: `aries admin project list` shows it, and the installer writes the first project's to /etc/aries/first-project.aries.yaml",
@@ -502,6 +507,11 @@ func (c *Config) validate() error {
 		u, err := keyproof.NormalizeURL(c.Server.URL)
 		if err != nil {
 			return fmt.Errorf("server.url: %w", err)
+		}
+		// A URL's host may hold what a shell reads ($, ;, parentheses),
+		// which the fixes that name the server would carry.
+		if pu, err := url.Parse(u); err != nil || !hostRE.MatchString(pu.Hostname()) {
+			return fmt.Errorf("server.url's host is not a host name: %s", safetext.From(u))
 		}
 		c.Server.URL = u
 	}
@@ -798,8 +808,8 @@ func (c *Config) KeyPath() (string, error) {
 	}
 	// k is quoted: in a cloned repository someone else wrote it.
 	outside := proto.Errf(proto.CodeInvalid,
-		fmt.Sprintf("set %s=%q in your environment, and delete the key: line from %s", EnvKeyFile, k, ConfigFile),
-		fmt.Sprintf("key: in %s names a file outside the repository, %q; the file is committed, so it may name only a key inside the repository", ConfigFile, k))
+		fmt.Sprintf("set %s in your environment, and delete the key: line from %s", safetext.From(k).Command(EnvKeyFile+"=%s"), ConfigFile),
+		fmt.Sprintf("key: in %s names a file outside the repository, %s; the file is committed, so it may name only a key inside the repository", ConfigFile, safetext.From(k)))
 	if filepath.IsAbs(k) || k == "~" || strings.HasPrefix(k, "~/") || filepath.VolumeName(k) != "" {
 		return "", outside
 	}

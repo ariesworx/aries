@@ -2,6 +2,7 @@ package bdimport
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,11 +31,22 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
+// projectTemplate is the template of newStore's databases: a project's
+// schema migrated in the default schema, which is all opening one
+// writes (pgtest.Template).
+var projectTemplate = &pgtest.Template{Name: "bdimport_project", Build: func(ctx context.Context, dsn string) error {
+	st, err := store.Open(ctx, dsn, store.Options{})
+	if err != nil {
+		return err
+	}
+	return st.Close()
+}}
+
 // newStore opens a store on a new database of the test's Postgres
 // server, which is dropped when the test ends, once the store is closed.
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
-	dsn, err := pgs.Database(t)
+	dsn, err := pgs.DatabaseFrom(t, projectTemplate)
 	if errors.Is(err, pgtest.ErrNoPostgres) {
 		t.Skip("postgres is not on PATH: run scripts/install-postgres.sh to run the import tests")
 	}

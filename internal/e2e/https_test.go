@@ -456,7 +456,8 @@ func (w *world) down() (message, fix string) {
 	if w.web == nil {
 		return "ariesd is not running on the server", "ask the server admin to start it (`systemctl start ariesd`)"
 	}
-	return strings.TrimPrefix(w.web.url, "https://") + " answered 502 Bad Gateway: ariesd, or the proxy before it, is not serving",
+	// The status line is the proxy's, and quoted.
+	return strings.TrimPrefix(w.web.url, "https://") + ` answered "502 Bad Gateway": ariesd, or the proxy before it, is not serving`,
 		"retry in a minute; if it persists, ask the server's operator to check ariesd and the proxy in front of it"
 }
 

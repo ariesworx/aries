@@ -99,14 +99,14 @@ found; then, under a `FAIL` or `warn`, one fix per line, each naming
 who carries it out. The last line is the result. For example:
 
 ```text
-ok    version          aries vX.Y.Z (/usr/local/bin/aries, the one on PATH)
-ok    harness          Claude Code, cloud session, started in /home/alice
+ok    version          aries vX.Y.Z ("/usr/local/bin/aries", first on PATH)
+ok    harness          Claude Code, cloud session, started in "/home/alice"
 FAIL  config           "/home/alice/app/.aries.yaml" is one directory down; .aries.yaml not found here or above: the search stopped at your home directory
-      fix (agent): run aries -C "/home/alice/app" doctor, and pass -C "/home/alice/app" to every aries command
+      fix (agent): run aries -C '/home/alice/app' doctor, and pass -C '/home/alice/app' to every aries command
       fix (person): stop and tell the user: start sessions in "/home/alice/app"
 skip  transport        (needs config)
 …
-note  mcp              Claude Code warns "Conflicting scopes", which is harmless: aries is defined at user scope and in /home/alice/app/.mcp.json
+note  mcp              Claude Code warns "Conflicting scopes", which is harmless: aries is defined at user scope and in "/home/alice/app/.mcp.json"
 result                 aries does not work from here: config
 ```
 
@@ -166,7 +166,9 @@ server's, quoted as untrusted, as the hook quotes them today. Within
 `aries`'s own words, what comes from outside is quoted
 (`strconv.Quote`) as well as escaped: a server's or a proxy's text, a
 certificate's, the names `/.well-known/aries` gives, a repository's file
-and directory names, and a cloned `.aries.yaml`'s values and keys.
+and directory names, its branches' names and what git says of it, the
+data directory `ARIES_DATA_DIR` names, and a cloned `.aries.yaml`'s
+values and keys.
 
 ### 3.2 The chain
 
@@ -203,7 +205,7 @@ files when the directory has them and says which harness it assumed.
 | `approval` | the harness's record that the project's server is approved or trusted, where it keeps one | a record that says not approved (warn); no record is a `note` | approve it when the harness asks; Cursor: turn it on in its settings (person, restart) |
 | `hook` | the SessionStart hook in a file this harness reads from the start directory | none in scope (warn) | as for `mcp` (person, restart) |
 | `loaded` | whether this session's tools loaded cannot be read from outside the agent; `doctor` says how to tell | always a `note` | the agent looks for tools named `mcp__aries__*` (`mcp__aries-NAME__*` for a desktop entry) |
-| `guard` | `.aries/guard.yaml` on `origin`'s default branch; this session's copy of it; and, for each need of an agent's workflow in [§3.4](#34-the-known-refusals), whether some command that meets it runs: a deny's own suggested commands are checked against the other refusals there | no copy for this session (warn); a need with no allowed way in this session (warn), naming the deny and why its suggestion cannot run, e.g. `no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses gh api, and its fix (gh pr checks) needs GraphQL, which this session refuses` | fetch `origin` (agent, retry), then the person starts a new session (person, restart); change the policy by pull request, or have the coordinator read CI (person, stop for that need) |
+| `guard` | `.aries/guard.yaml` on `origin`'s default branch; this session's copy of it; and, for each need of an agent's workflow in [§3.4](#34-the-known-refusals), whether some command that meets it runs: a deny's own suggested commands are checked against the other refusals there | no copy for this session (warn); a need with no allowed way in this session (warn), naming the deny and why its suggestion cannot run, e.g. `no allowed way to read CI checks in this session: .aries/guard.yaml deny 2 refuses "gh api", and its fix (gh pr checks) needs GraphQL, which this session refuses` | fetch `origin` (agent, retry), then the person starts a new session (person, restart); change the policy by pull request, or have the coordinator read CI (person, stop for that need) |
 | `permissions` | Claude Code's `permissions.deny` and `allow` rules that match the same commands; that the classifier may still refuse | a deny rule (warn); the classifier is a `note`, never checked | the rule's file (person, stop for that need) |
 | `git` | an author from `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, or `user.*`, said to be set, never printed; and no committer override where the harness signs commits as their committer (Claude Code in the cloud), which leaves a signature that matches no one ([agents.md](../agents.md#agents-in-claude-code-cloud-sessions)) | no author (warn); a committer override there (warn) | set the author in the environment; unset the committer (person, restart) |
 | `gh` | `gh` on `PATH`, and `gh auth status`'s exit status, which also covers no token; never its output. Where running it meets the harness's permission check, `skip` with that reason | absent or signed out (warn) | install `gh`, or `gh auth login`; in a cloud session, the harness's GitHub connection (person, restart) |
@@ -295,7 +297,17 @@ for these:
 - `--step` with an agent step runs that step alone, with `usable`
   false, and with a step `aries` needs before `clock` `usable` is false
   too; `--setup`'s result line says that `aries` reaches its server,
-  and `usable` is false.
+  and `usable` is false. Since slice 4 (ar-a5ytllsd), when a chain step
+  before NAME fails, `--step` prints that step too, with its fixes,
+  before NAME's `skip (needs STEP)`, and exits 1: printing the skip
+  alone exited 0, and a recheck looked clean.
+- `hook` reads the hooks `setup claude-code --global --dir DIR` writes
+  (slice 4, ar-a5ytllsd): a SessionStart hook running `aries -C DIR
+  prime --hook` is this checkout's when DIR, as written, is the
+  session's directory or its checkout's top (`agentsetup.PrimeDirs`,
+  `PrimesHere`'s rule). One naming another directory is a `warn` that
+  names it, with a person's fix, then restart: `aries setup
+  claude-code --global --dir "CHECKOUT" --write`.
 - `guard` in a checkout with no `origin` remote says so, with a
   person's fix (add the remote, or clone from it), rather than offering
   `git fetch origin`; `gh`'s fixes offer connecting GitHub to the cloud
@@ -408,24 +420,71 @@ guard's deny text of §3.4 are built as above, but for these:
   more than a short one (`FuzzFit`, `TestFitLong`). A long word with
   no space, as a server may send, is cut a rune at a time rather than
   dropped.
-- The local steps, in the note and in `doctor`'s text, quote
-  (`strconv.Quote`) what they name that `aries` did not write: the
-  directories and files of the checkout, whose names a cloned
-  repository chose, and a cloned `.aries.yaml`'s values, `key:` among
-  them, and its unknown keys; the client's own refusals of the config
-  file quote its path and the value too, in the message and the fix.
-  `doctor` quotes the names `/.well-known/aries` gives (transports, auth,
-  providers), a kept sign-in's provider, and the DNS, TCP and TLS errors
-  of `reach`. Other paths it prints (the `aries` on `PATH`, a harness's
-  files) are escaped and not quoted. A quoted string is never cut: a
-  line too long drops it whole, or `doctor`'s cap of about 200 bytes
-  keeps a quoted path that leads whole, so every quote a line opens it
-  closes. Where the key phrase and a long path share a finding, the key
-  phrase leads (`ARIES_KEY_FILE names a file that does not exist yet:
-  "…"`, `.aries.yaml is writable by other users (mode 0664): "…"`).
+- Text from outside `aries` is a type of its own,
+  `safetext.Outside`, which prints only quoted: `strconv.Quote`'s form,
+  after `safetext.Line`, cut to 4,096 bytes (the longest path), for
+  every verb `fmt` has. In a command a fix names it is one POSIX shell
+  word, in single quotes with `'` written `'\''`, in which a shell
+  expands nothing (`Outside.Shell`): a word for sh, bash and zsh. fish
+  reads a backslash within single quotes as an escape, so there a value
+  holding one may name something else; a backslash is not refused,
+  since Windows paths hold them. A value that holds a character
+  that does not print, or is longer than that, is never put in an
+  agent's command, whose fix is then left out, and a person's command
+  shows it quoted and says it does not run as printed
+  (`Outside.Command`). So the fixes read `aries -C '…' doctor`,
+  `chmod 600 '…'`, `chmod go-w '…'` and `ARIES_KEY_FILE='…'` (aries
+  reads a leading `~/` in that variable itself); prose names a value in
+  double quotes (`start sessions in "…"`). What is outside: every path
+  and directory name (the session's, `-C`'s, the checkout's, the one
+  down, the `aries` on `PATH` and this one, a harness's and a settings
+  file's, key files, sign-in files), `.aries.yaml`'s values and unknown
+  keys, `server.url`, an error's text (DNS, TCP, TLS, a key that does
+  not parse, the file system's), a proxy's or a server's status line,
+  the names the server gives (`/.well-known/aries`'s, the principal,
+  the session, a sign-in's provider and id), a harness named by
+  `ARIES_HARNESS` that `aries` does not know, `origin`'s default
+  branch, and a guard policy's and a permissions rule's words, YAML's
+  text on one among them (a verbatim tag's %-escapes decode to any
+  text). The client's refusals (`internal/client`: key files, the config
+  file, `server.ca`'s file and its PEM block types, a sign-in's files,
+  `/.well-known/aries`, a workload platform's status line, the refusal a
+  sign-in's address carries) are built the same way, so the hook's
+  note, `doctor`'s text and JSON, the CLI's text and `--json` and the MCP
+  server's errors carry them quoted. `server.url`'s host must be a host
+  name or an address, as `server.host` must. A test plants three
+  payloads, one that does not print, one that does and one with no
+  quote in it (`internal/safetext/quotetest`), at each of these and
+  holds every step, the notes, `prime --hook` and the MCP server's
+  errors to naming them only within quotes, each quoted string that
+  holds part of one holding the whole value planted, or its start cut
+  and marked `…`, and every agent's fix to no shell metacharacter
+  outside them. A message quoted whole, as the hook's note quotes a
+  dial's, is cut only at its end, never losing an aside from within. A
+  quoted string is
+  never cut: a line too long drops it whole, or `doctor`'s cap of about
+  200 bytes keeps a quoted path that leads whole, however long, so every
+  quote a line opens it closes. Where the key phrase and a long path
+  share a finding, the key phrase leads (`ARIES_KEY_FILE names a file
+  that does not exist yet: "…"`, `.aries.yaml is writable by other users
+  (mode 0664): "…"`).
+- The `code: message` line of the CLI and of an MCP tool's error keeps
+  the server's refusal of a request as the server's: escaped onto its
+  line by `safetext.Line`, after the code that labels it, and not
+  quoted. Every request the server refuses has such a line, most of
+  them its ordinary answers (not found, a conflict), which quoting
+  would make read as foreign text throughout; the line says what
+  happened and carries no step to take, which is the `fix:` line's
+  alone, where the server's fix is relayed quoted. The exemption is the
+  server's own refusals' alone (`client.FromServer`): every message
+  `aries` builds itself, a failure to connect's among them, quotes what
+  it names from outside by construction, as above, and the hook's note
+  quotes the server's refusal whole. `.aries.yaml`'s unknown keys are
+  quoted in prime's notice, each cut to 24 bytes and as many named as
+  fit, so that none poses as its fix.
 - `config`'s note names directories from where the session began: the
   file one directory down as `"app/.aries.yaml" is one directory down`,
-  with `-C "app"` in the agent's fix, and a search that found none as
+  with `-C 'app'` in the agent's fix, and a search that found none as
   `.aries.yaml not found here or above (the search stopped at …)`, so
   that no long path to the session's directory pushes the fix out of
   the cap. `doctor`'s own text names the absolute paths, quoted. A
@@ -436,7 +495,10 @@ guard's deny text of §3.4 are built as above, but for these:
   in Claude Code, is not counted in the note's 80 tokens: it is a
   second line, of its own, printed only when the policy was not
   applied, which the session must hear of whether or not `aries`
-  connected.
+  connected. What it quotes of the policy file, an `env` key and YAML's
+  own text among them, is quoted and escaped onto that line, which is
+  cut to 240 bytes after `aries guard:`, a quoted string the cut falls
+  within dropped whole.
 - The note carries the step's first fix alone: `The user must:` for a
   person's, `A project admin must:` for an admin's, `You may:` for the
   agent's, which ends `The aries tools will not work this session.`; a
@@ -529,9 +591,12 @@ variables and docs/security-model.md. Below, it is "the key variable".
 - **Order.** It is the first key: with no sign-in kept (over HTTPS),
   `aries` offers that key and no other, as `ARIES_KEY_FILE` does. Both
   variables set is refused, naming both, with the fix that the person
-  unsets one; it wins over `key:`. Every refusal here is the person's
-  to fix: an agent never sets, unsets or edits a key variable, a key
-  file or `key:`.
+  unsets one; it wins over `key:`. A value that is empty or only
+  whitespace is not a key: it is refused when a harness is running or
+  in a cloud session, and otherwise ignored, as if unset (decision 104,
+  As built, a blank `ARIES_PRIVATE_KEY`). Every refusal here is the
+  person's to fix: an agent never sets, unsets or edits a key variable,
+  a key file or `key:`.
 - **Never seen again.** Never printed, never in argv, never in a log or
   span; `doctor` and `whoami` print `from ARIES_PRIVATE_KEY
   (SHA256:…)`, and nothing of the key beyond its fingerprint, not its
@@ -657,7 +722,7 @@ token and its workload provider, which are not built.
 ### 6.2 As built
 
 **As built (7 December 2026, ar-a5ytllsd).** §5 and §6 are built as
-above (decision 103), but for these:
+above (decision 104), but for these:
 
 - `ARIES_PRIVATE_KEY` is read in `client.loadIdentity`, before
   `ARIES_KEY_FILE` and `key:`, which it does not check: a `key:` that
@@ -672,7 +737,15 @@ above (decision 103), but for these:
   and so is one whose line ends arrived as the two characters `\n` (or
   `\r\n`), as a settings page or a JSON value may leave them.
   Any key `ssh.ParsePrivateKey` reads is taken, RSA, ECDSA and PKCS#8
-  among them, not only OpenSSH's format.
+  among them, not only OpenSSH's format. A value that is empty or only
+  whitespace is refused with `invalid` when a harness is running
+  (`ARIES_HARNESS`, or one `HarnessFromEnv` detects) or in a cloud
+  session (`CLAUDE_CODE_REMOTE=true`; a Cursor or Grok cloud session is
+  a detected harness), naming the variable and the person's fix and
+  never the value, and is otherwise ignored, as if unset. Unset is not
+  refused: a harness that did not set the variable still uses its key
+  file or ssh-agent. The blank value is decided before both variables
+  set are refused.
 - `KeyInfo` gives such a key `source` `env` and `chosen_by`
   `ARIES_PRIVATE_KEY`, with no path; `whoami` prints `key  from
   ARIES_PRIVATE_KEY (SHA256:…)`, `doctor`'s `credential` the same

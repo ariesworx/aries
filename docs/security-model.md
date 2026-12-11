@@ -33,7 +33,15 @@ reads first ([Who can authenticate](#who-can-authenticate)).
 - A `ForceCommand` would override every key's command, and so its
   principal. Never add one for the account.
 - A session id, which comes from the client's environment, only tells one
-  principal's sessions apart. It grants nothing.
+  principal's sessions apart. It grants nothing, with one exception: a
+  [message](design/messages.md) sent to a session id reaches every
+  principal that has connected with that id. Any member can connect
+  with another's session id under its own principal and receive what is
+  sent to that session from then on, and the item names the recipient's
+  principal, not the session's owner. The sender is told how many
+  sessions a message reached, so a count above one is the sign that
+  someone else holds the id. Do not send a secret in a message; the
+  server refuses text that looks like one.
 - Token usage records carry no identity: the server stamps each with the
   connection's principal, session and machine, and keys them by
   principal, so one principal's records cannot shadow another's. A
@@ -298,6 +306,39 @@ which keys `aries` offers decides who you are.
   signed in by it unawares. No refusal, `whoami` line or log line holds
   what a key file or any of these variables contains, only paths and
   fingerprints.
+- **An agent's shell is kept from printing the session key or reading
+  `~/.ssh`, by the commands the guard knows.**
+  `ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold key material in the
+  environment of a cloud session. `aries guard` denies a command that
+  expands either name, or an indirect `${!name}`, that dumps the
+  environment (`printenv`, `env` with no command, `set` with no
+  arguments, `declare -p` and the same forms of `typeset`, `export`
+  and `readonly`), or that gives `~/.ssh` or `/proc/*/environ`, or a
+  glob or brace list that could match them, to a program on its list
+  of readers, or starts a recursive read (`grep -r`, `rg`, `tar`) at a
+  home directory, above one, or in `/proc`. A test that only asks
+  whether the variable is set or empty is allowed: `[ -n "$NAME" ]`,
+  `[ -z "$NAME" ]`, the same with `test` and `[[ ]]`, `${NAME:-}` in
+  that place, `${NAME:+word}` as that test's operand (the word, never
+  the value), and `[ -v NAME ]` with the bare name. A comparison, a
+  substring, a length, an assignment and any other argument stay
+  denied. xargs running a reader, and
+  a reader given a command substitution, get no decision, since what
+  they read comes from another program. The denial is built in: it holds with or
+  without a policy file, and a policy file cannot allow it. A command
+  that only mentions the name, a commit message among them, is left to
+  the ordinary rules. It is a list, not a sandbox: a program off the
+  list (`python`, `perl`, git's other readers), a path held in a
+  variable, and what a pipe carries are beyond it, and a person who must keep the key from an
+  agent keeps it out of the agent's environment. When the hook sends
+  the call, Edit and Write of those paths get the same denial, and so
+  does Read from the Cursor adapter. Claude Code does not send its
+  Read, Grep and Glob tools to the hook. The coarse copy denies
+  `Read(//**/.ssh/**)` and `Read(//proc/**/environ)`, which Claude
+  Code also applies to Grep and Glob, so those tools stay out of
+  `~/.ssh` and a process's environ. The rules live in the guard's
+  policy, so Claude Code's hook and the Cursor adapter decide them
+  the same way ([The guard](design/guard.md)).
 - **`aries whoami` says who you are**: the principal the server took the
   connection for, the project and server, and the fingerprint of the key
   that signed and where it came from, with any default file that was
@@ -320,7 +361,7 @@ which keys `aries` offers decides who you are.
 `ARIES_PRIVATE_KEY` holds a private key's text, for an environment
 that can give a process a secret variable and cannot write a file,
 such as a cloud agent's ([cli.md](cli.md#a-key-in-the-environment);
-design decision 103). It is wider than a key file of mode 0600, and
+design decision 104). It is wider than a key file of mode 0600, and
 this is what it exposes:
 
 - **Every process in the environment holds it**: the harness, the
@@ -334,7 +375,11 @@ this is what it exposes:
   never printed, logged, put on a span or in a command's arguments;
   `whoami`, `prime` and `doctor` show its fingerprint alone, and a
   refusal of its form never repeats it. A passphrase-protected key is
-  refused rather than asked about.
+  refused rather than asked about. Set to nothing, or to only
+  whitespace, it is refused when a harness is running or in a cloud
+  session, so that session does not fall through to `~/.ssh` and
+  ssh-agent, and otherwise ignored; the refusal names the variable and
+  not the value.
 - **A cloud environment's variables are kept in plain text in its
   settings**, and every session on an environment shared with others
   signs in as that one principal. So the key belongs only to an

@@ -27,14 +27,15 @@ type started struct {
 // it, so it covers a working day. `aries away` extends it.
 const cliLease = "8h"
 
-const startUsage = "start [ID] [--for DURATION] [--take] [--force] [--new-branch | --worktree DIR]"
+const startUsage = "start [ID] [--for DURATION] [--take] [--force] [--reason TEXT] [--new-branch | --worktree DIR]"
 
 func cmdStart(ctx context.Context, r *runner, args []string) error {
 	const usage = startUsage
 	fs := r.newFlags("start")
 	lease := fs.String("for", cliLease, "how long the claim lasts (1m to 24h); `aries away` extends it")
-	take := fs.Bool("take", false, "take it over from another session of yours that holds it")
-	force := fs.Bool("force", false, "start ID even though an open blocker or a deferral holds it back (a person's, at their own terminal)")
+	take := fs.Bool("take", false, "take it over from another session of yours; a live one of another harness needs --force and --reason")
+	force := fs.Bool("force", false, "with --take and --reason, take a live claim another harness holds; alone, start ID despite an open blocker or a deferral (a person's, at their own terminal)")
+	reason := fs.String("reason", "", "why a live session of another harness may lose the claim; required with --take --force")
 	branch := fs.Bool("new-branch", false, "create or switch to the issue's branch here")
 	worktree := fs.String("worktree", "", "create a worktree at DIR on the issue's branch")
 	pos, err := parse(fs, args, usage)
@@ -50,7 +51,21 @@ func cmdStart(ctx context.Context, r *runner, args []string) error {
 	if *force && len(pos) == 0 {
 		return usagef(usage, "--force starts the issue named: give its id")
 	}
-	in := proto.StartArgs{Lease: *lease, Take: *take, Force: *force}
+	// --take --force is the courtesy override, not the blocker bypass:
+	// a held issue is already in progress, and an agent's session may
+	// say why it takes a live claim. --force alone stays the person's
+	// start of a blocked issue, which sends Force and no reason.
+	why := strings.TrimSpace(*reason)
+	if *take && *force && why == "" {
+		return usagef(usage, "--take --force needs --reason, why the live session of another harness may lose the claim")
+	}
+	if !*take && *reason != "" {
+		return usagef(usage, "--reason is for --take --force")
+	}
+	in := proto.StartArgs{Lease: *lease, Take: *take, Reason: why}
+	if *force && !*take {
+		in.Force = true
+	}
 	if len(pos) == 1 {
 		in.ID = pos[0]
 	}

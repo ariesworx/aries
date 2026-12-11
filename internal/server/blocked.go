@@ -11,6 +11,15 @@ import (
 // forceProto is the first protocol whose clients can send start's force.
 const forceProto = 13
 
+// courtesyProto is the first protocol whose start is refused when it
+// would take a live claim another harness holds, unless the request
+// gives a reason (StartArgs.Reason). Protocol 13's force does not cover
+// that take: force starts an issue a blocker or a deferral holds back,
+// and only from the session cli. Reason joins protocol 13, which has
+// not shipped. A protocol 12 client never sends it and is not refused
+// the take, so a released client keeps the take it has.
+const courtesyProto = 13
+
 // clientProtoKey is the context key of the protocol the request's client
 // speaks.
 type clientProtoKey struct{}

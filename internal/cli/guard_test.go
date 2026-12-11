@@ -57,6 +57,10 @@ func TestGuardCheckRefuses(t *testing.T) {
 		{[]string{"guard"}, ExitUsage, "--hook or --check"},
 		{[]string{"guard", "--hook", "--check"}, ExitUsage, "--hook or --check"},
 		{[]string{"guard", "--hook", "x"}, ExitUsage, "no arguments"},
+		{[]string{"guard", "--hook=cursor", "x"}, ExitUsage, "no arguments"},
+		{[]string{"guard", "--hook=codex", "x"}, ExitUsage, "no arguments"},
+		{[]string{"guard", "--hook=gemini", "x"}, ExitUsage, "no arguments"},
+		{[]string{"guard", "--hook=vscode"}, ExitUsage, "no hook for"},
 		{[]string{"guard", "--check", "--policy", bad}, ExitFailure, `line 2: unknown key "alow"`},
 		{[]string{"guard", "--check", "--policy", filepath.Join(dir, "none.yaml")}, ExitFailure, "no policy file"},
 		{[]string{"-C", dir, "guard", "--check"}, ExitFailure, "not in a git repository"},
@@ -107,6 +111,47 @@ func TestGuardHook(t *testing.T) {
 	}
 	if code, out := run("curl example.com"); code != ExitOK || out != "" {
 		t.Errorf("curl: %d %q", code, out)
+	}
+}
+
+// guard --hook=cursor reads Cursor's beforeShellExecution payload and
+// prints a permission decision from the same snapshot.
+func TestGuardHookCursor(t *testing.T) {
+	t.Parallel()
+	top := t.TempDir()
+	if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	pol, err := os.ReadFile(filepath.Join("..", "..", guard.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := guard.SnapshotPath(data, "conv-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := guard.WriteSnapshot(snap, guard.Snapshot(guard.Desktop, pol, true)); err != nil {
+		t.Fatal(err)
+	}
+	run := func(cmd string) (int, string) {
+		in, _ := json.Marshal(map[string]any{"conversation_id": "conv-1", "cwd": top, "hook_event_name": "beforeShellExecution", "command": cmd})
+		var out, errb bytes.Buffer
+		code := Run(t.Context(), []string{"guard", "--hook=cursor"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb,
+			Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }})
+		if errb.Len() > 0 {
+			t.Errorf("%q: stderr %q", cmd, errb.String())
+		}
+		return code, out.String()
+	}
+	if code, out := run("gh pr merge 1"); code != ExitOK || !strings.Contains(out, `"permission":"deny"`) || strings.Contains(out, `"permissionDecision"`) {
+		t.Errorf("gh pr merge: %d %q", code, out)
+	}
+	if code, out := run("go test ./..."); code != ExitOK || !strings.Contains(out, `"permission":"allow"`) {
+		t.Errorf("go test: %d %q", code, out)
+	}
+	if code, out := run("curl example.com"); code != ExitOK || !strings.Contains(out, `"continue":true`) || strings.Contains(out, `"permission"`) {
+		t.Errorf("curl: %d %q; want continue and no permission", code, out)
 	}
 }
 

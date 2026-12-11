@@ -134,8 +134,13 @@ type Input struct {
 	// Version is this binary's version; GOOS its system, default
 	// runtime.GOOS.
 	Version, GOOS string
-	// Getenv reads a variable. Default os.Getenv.
-	Getenv func(string) string
+	// Getenv reads a variable. Default os.Getenv. LookupEnv says whether
+	// a variable is set, which Getenv cannot: an empty ARIES_PRIVATE_KEY
+	// is not the same as one unset. Default os.LookupEnv when Getenv is
+	// also left nil; a caller that sets Getenv sets LookupEnv too when
+	// the two must agree.
+	Getenv    func(string) string
+	LookupEnv func(string) (string, bool)
 	// Home finds the home directory. Default os.UserHomeDir.
 	Home func() (string, error)
 	// Executable is this aries's path. Default os.Executable.
@@ -159,8 +164,9 @@ type Input struct {
 	// Setup is --setup: the run of a setup script, which cannot see the
 	// environment's variables, so credential and access are not checked.
 	Setup bool
-	// Step is --step: the one step reported, after the steps it needs;
-	// "" reports all. It must be Known.
+	// Step is --step: the one step reported, after the steps it needs,
+	// and after the one of those that failed, if one did; "" reports all.
+	// It must be Known.
 	Step string
 	// Harness is the agent's harness by setup's name where the caller
 	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
@@ -171,6 +177,9 @@ type Input struct {
 func (in Input) withDefaults() Input {
 	if in.Getenv == nil {
 		in.Getenv = os.Getenv
+		if in.LookupEnv == nil {
+			in.LookupEnv = os.LookupEnv
+		}
 	}
 	if in.Home == nil {
 		in.Home = os.UserHomeDir
@@ -269,7 +278,9 @@ func Run(ctx context.Context, in Input) *Report {
 	// step has not checked what follows it.
 	rep.Usable = ran && failed == "" && !in.Setup && (in.Step == "" || in.Step == "clock")
 	if in.Step != "" {
-		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step })
+		// The step that failed before --step's stays, with its fixes, so
+		// that a recheck fails rather than printing a skip and exiting 0.
+		rep.Steps = slices.DeleteFunc(rep.Steps, func(r Result) bool { return r.Step != in.Step && r.Step != failed })
 	}
 	return rep
 }
@@ -291,7 +302,8 @@ func label(s Status) string {
 }
 
 // WriteText prints the report: a line a step, its fixes under it, and the
-// result last, but for --step, which prints its step alone.
+// result last, but for --step, which prints its step alone, after the
+// step before it that failed, if one did.
 func (r *Report) WriteText(w io.Writer) {
 	for _, s := range r.Steps {
 		_, _ = fmt.Fprintf(w, "%-5s %-16s %s\n", label(s.Status), s.Step, s.Found)
@@ -358,8 +370,9 @@ const maxQuoted = 4*maxFound + 2
 // bytes, at a space outside any quoted string, so that no path is cut
 // through and no quote is left open. A quoted path that leads, across the
 // cap, is kept whole, with the words after it to a quarter of the cap.
-// With no space to cut at, it cuts before an escape that would not fit
-// whole.
+// With no space to cut at, it cuts before a quoted string across the cap,
+// or after one that begins s, which safetext.Outside caps, and before an
+// escape that would not fit whole.
 func capFound(s string) string {
 	if len(s) <= maxFound {
 		return s
@@ -383,6 +396,15 @@ func capFound(s string) string {
 		cut = maxFound
 		if i := strings.LastIndexByte(s[:cut], '\\'); i >= 0 && i+escapeLen(s[i:]) > cut {
 			cut = i
+		}
+		for _, q := range qs {
+			if q[0] < cut && cut < q[1] {
+				cut = q[0]
+				if cut == 0 {
+					cut = q[1]
+				}
+				break
+			}
 		}
 	}
 	return strings.ToValidUTF8(strings.TrimRight(s[:cut], ",;:"), "") + "…"

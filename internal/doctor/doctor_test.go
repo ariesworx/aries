@@ -225,6 +225,19 @@ func TestOnlyStep(t *testing.T) {
 	if r, _, _ := f.run(); len(r.Steps) != 1 || r.Steps[0].Step != "loaded" || f.dialed.Load() != 2 || r.Usable {
 		t.Errorf("--step loaded = %+v, usable %t, want loaded alone, dialing nothing, not usable", r.Steps, r.Usable)
 	}
+	// A step before --step's that fails is printed too, with its fixes,
+	// so that a recheck does not look clean: exit 1.
+	f.writeConfig("project: " + testProject + "\nserver:\n  url: https://127.0.0.1:1\nkey: id_ed25519\n")
+	f.in.Step = "access"
+	r, text, _ = f.run()
+	if len(r.Steps) != 2 || r.Steps[0].Step != "reach" || r.Steps[0].Status != Fail || len(r.Steps[0].Fixes) == 0 ||
+		r.Steps[1].Step != "access" || r.Steps[1].Status != Skip || r.Exit() != 1 || r.Usable {
+		t.Errorf("--step access, reach failing = %+v, exit %d, usable %t, want reach failing with its fixes, then access skipped, exit 1, not usable", r.Steps, r.Exit(), r.Usable)
+	}
+	if !strings.HasPrefix(text, "FAIL  reach ") || !strings.Contains(text, "fix (") || !strings.Contains(text, "skip  access ") || strings.Contains(text, "result") {
+		t.Errorf("--step access, reach failing, printed\n%s\nwant reach's line and fixes, then access's", text)
+	}
+
 	if !Known("clock") || Known("nosuchstep") {
 		t.Errorf("Known(clock), Known(nosuchstep) = %t, %t, want true, false", Known("clock"), Known("nosuchstep"))
 	}

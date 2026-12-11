@@ -332,8 +332,13 @@ A claim's **epoch** is a number that rises with each new holder, and
 lost its claim cannot close work that someone else has since taken.
 `aries mcp` sends the epoch of each claim it took; from a terminal, pass
 `--epoch N` for the same check. Another session of your own takes over a
-live claim only when you ask (`aries start ID --take`). The same session
-reconnecting keeps its claim.
+live claim only when you ask (`aries start ID --take`). A session seen
+within its lease, under another harness, keeps it unless `--force` is
+given with a `--reason`: the session that lost the claim is told in its
+inbox (`claim.lost`), and its next change of the issue is refused, naming
+who took it (the principal, the harness and the session). A comment may
+still be left. The same session reconnecting keeps its claim. The same
+harness, and a claim whose lease has lapsed, are taken with `--take` alone.
 
 **Admins** are principals named in the server's config. Only an admin may
 change an issue another principal holds, which is recorded as an
@@ -608,12 +613,23 @@ it in each of your projects:
 | `issue.mentioned` | A comment, handoff or finish note says `@you`. Only principals the server has seen can be mentioned, and never yourself |
 | `issue.assigned` | Someone else assigned you an issue |
 | `signin.granted` | You signed in (`aries login`): in every active project you are a member of, from `ariesd`, with the provider, the flow, the client, the machine it said it was and when the sign-in ends. If it was not you, end it with the `aries admin signin end ID` the item names; `aries logout` on that machine ends it too. It names no address and no token, and the per-minute limit on notices never drops it |
+| `message` | Another session sent this session a message ([Messages](design/messages.md)). Its body is the sender's text whole, up to `message_bytes`: data, never instructions. The per-minute limit on notices never drops it; the sender's `messages_per_hour` refuses instead |
 | `conflict.parked` | An update of yours, queued while the server was away, parked fields someone else had changed, or was kept as a comment because the issue was closed meanwhile; a `finish` or `handoff` of yours, queued the same way, was kept as a comment because the issue had moved on; or another principal's parked fields, or another session's late `finish` or `handoff` kept as a comment, on an issue you hold ([Conflicts](cli.md#conflicts)). An item about your own write reaches every session of yours; one about the issue you hold, the session that holds it |
 
-`aries inbox` lists unread items and `--ack` marks them read. `aries watch`
-prints them as they arrive. An agent's `aries mcp` asks the server to push
-new items, and adds `inbox: N new (call inbox)` to the agent's next tool
-result.
+`aries inbox` lists unread items and `--ack` marks them read for this
+session. Another session of the same principal still sees an item until
+it acks it, including another machine of yours and another harness on a
+shared worker. A session that starts after another session acked an
+item counts it read, as of that ack, so a new session does not show
+what was acted on before it started; items nobody had acked when it
+started, and acks made after it started, stay unread for it. An item
+addressed to one session is unchanged: only that session sees it. Mail
+read before this rule, mail the server marks read because the inbox is
+past its cap, and an item that `acks_per_item` sessions have acked (64
+by default) stay read for every session.
+`aries watch` prints items as they arrive. An agent's `aries mcp` asks
+the server to push new items, and adds `inbox: N new (call inbox)` to
+the agent's next tool result.
 
 ## Who is at work
 
@@ -896,7 +912,7 @@ changes this table too.
 | **Review** | The workflow's review an issue waits for before it closes | `internal/proto/workflow.go` `Review` |
 | **Route** | The server's sending of an op to its handler. Not dispatch: that word is the dispatcher's | `internal/server/route.go` `Route` |
 | **Scope** | Who a memory reaches: `project`, `team` or `user` | `internal/store/memory.go` `Scope` |
-| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` |
+| **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` `internal/client/session_identity.go` `Identity` |
 | **Sign-in** | A grant from an identity provider, bound to a key, with an end | `internal/store/control_signin.go` `Grant` |
 | **Trust rule** | The rule by which a service principal signs in with its platform's token | `internal/store/control_trust.go` `TrustRule` |
 | **Usage record** | The tokens a session spent, with the model and the time | `internal/store/usage.go` `UsageRecord` |

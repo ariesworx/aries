@@ -149,7 +149,8 @@ It never calls the server, reads no `.aries.yaml`, opens no network
 connection and starts no git process. The one file it writes is the
 denial count (§7). With no policy file, it applies its built-in denies
 (decision 4): `gh pr merge`, `gh api`, force pushes and pushes to
-`main`, each with its fix, and decides nothing else. Outside a git
+`main`, the git identity, and printing the session key or reading
+`~/.ssh` (§14), each with its fix, and decides nothing else. Outside a git
 repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
@@ -332,7 +333,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key and reading `~/.ssh` denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -509,9 +510,11 @@ runs under `gemini -p`, and Codex's under `codex exec` without
 adds each verifies it, and the dispatcher drives Claude Code alone
 until then.
 
-Cursor's `beforeShellExecution`, VS Code's agent hooks and Junie were
-not read for this design; `aries setup` keeps writing only their
-SessionStart hooks, and says the guard is not installed for them.
+Cursor's hooks were read on 10 December 2026 and the adapter is built
+(§14). Codex's guard is built, deny only, and not installed until the
+image's pin moves (§14, As built (Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
+writing only their SessionStart hooks, and says the guard is not
+installed for them.
 
 ## 10. What it does not do
 
@@ -1379,3 +1382,406 @@ the programs it does not list (below).
   `TestDecideFileArgumentsReason` the verbs a denial names; and
   `TestHookOutsideRepository` a Desktop session's snapshot and a
   headless run's policy by `cp`, `rm` and `mv` after a `cd`.
+
+**As built (Cursor, 10 December 2026).** `aries guard --hook=cursor`
+reads Cursor's hook payloads and prints Cursor's permission JSON. The
+same policy decides. Where this departs from §9, which had not read
+Cursor's hooks:
+
+- **Events.** `beforeShellExecution` is Bash (`command`, `cwd`).
+  `preToolUse` maps `Shell` to Bash and `Write`, `Delete`, `Edit`,
+  `StrReplace` and `MultiEdit` to the file tools (`tool_input` as an
+  object or a JSON string; `path`, `file_path` or `target_file`).
+  `beforeReadFile` is a read. The policy denies a read of `~/.ssh` or
+  `/proc/*/environ` (the session key, below) and leaves every other
+  read undecided. Any other
+  event, an MCP tool included, is no decision. The setup writer renders
+  the shell hook and a `preToolUse` hook matched to `Write|Delete`,
+  beside `sessionStart`. `aries setup cursor` does not install that
+  pair, and `.cursor/hooks.json` does not carry it, while
+  `CursorGuardHooksEnabled` is false.
+- **Answers.** Deny, ask and allow are `permission` with that value.
+  The reason goes to the agent whole (`agent_message`); the person gets
+  the one-line note, or the reason's first line (`user_message`). A
+  no-decision is `{"continue":true}` with no `permission`. Whether a
+  current Cursor build treats that object as no decision, or as a
+  schema error that blocks the call, is open. Printing nothing would be
+  a failure under `failClosed`, and `permission: "allow"` would approve
+  a command the policy did not allow. `ask` is enforced on
+  `beforeShellExecution`. Cursor's reference says `preToolUse` accepts
+  `ask` and does not enforce it; the file hook does not ask, because a
+  path is denied or left undecided.
+- **Failing closed.** The hook sets `failClosed`, so a crash, a timeout,
+  a non-zero exit or no output blocks. The command keeps aries's output
+  only when it exits 0 and the output is one JSON object; otherwise the
+  fallback runs. In a repository with `.aries/guard.yaml` or
+  `.aries.yaml` (Cursor's project directory, Claude's alias of it, the
+  repository's top, or its main worktree's) that fallback denies. In
+  one with neither, it prints a line and no permission, so Cursor's own
+  rules still decide. Once the hooks are installed, `--write` refuses
+  when the `aries` it would write cannot run `guard --hook=cursor`. It
+  does not probe while they are not installed.
+- **Not installed on the cloud image.** The image pinned v0.10.0
+  (`version=` in `scripts/cloud-agent-install.sh`). That client accepts
+  `prime --hook=cursor` and rejects `guard --hook=cursor`: `--hook` is a
+  boolean there, the value `cursor` is a parse error, and the command
+  exits 2. The hook command's fallback then denies every call in a
+  repository with `.aries.yaml`. `sessionStart` stays in
+  `.cursor/hooks.json`. The image now pins v0.11.0, which accepts the
+  flag; the guard hooks are turned on in a change of their own
+  (ar-n3c6rrf4): set `CursorGuardHooksEnabled` and update
+  `.cursor/hooks.json` to what setup writes.
+  `TestCursorFilesMatchSetup` holds the file to that output.
+- **The snapshot.** `prime --hook=cursor` takes the Desktop snapshot, as
+  Claude Code's hook does. A cloud agent does not run `sessionStart`, so
+  `guard --hook=cursor` takes the snapshot itself when the session has
+  none, once, from `origin` of the default branch, never from the
+  worktree. Later calls in that session read the file. A headless run
+  still uses `ARIES_GUARD_POLICY` and does not take one.
+- **Not built.** Cursor's coarse deny list (`permissions.deny` in a
+  per-run `cli-config.json`, harnesses.md §2) and Codex's and Gemini's
+  guards. `preToolUse`'s `ask` is not a prompt. A response Cursor's
+  schema rejects is a denial of that call, which is the safe side.
+- **Tests.** `TestHookCursor` and `TestHookCursorFails` hold the
+  payloads and the fail-closed answers. `TestHookCursorSessionKey`
+  holds the session-key denies on this path while
+  `CursorGuardHooksEnabled` stays false. `TestCursorGuardHookFailsClosed`
+  runs the hook command the writer renders.
+  `TestSetupCursorOmitsGuardHooks` holds setup to
+  `CursorGuardHooksEnabled` and the writer to the guard hooks.
+  `TestCursorGuardSnapshot` holds the snapshot to origin's file.
+
+**As built (Gemini CLI, 10 December 2026; ar-ye5ybwis).** `aries guard
+--hook=gemini` reads Gemini CLI's `BeforeTool` payloads (hooks
+reference, updated 9 December 2026; Gemini CLI 0.73.0) and answers in
+Gemini's shape. The same policy decides. Where this departs from §9:
+
+- **Tools.** `run_shell_command` is Bash (`command`), judged from its
+  `dir_path`, the directory Gemini runs it in. `write_file` is Write
+  and `replace` is Edit (`file_path`). A relative `dir_path` or
+  `file_path` is joined to the project's directory
+  (`GEMINI_PROJECT_DIR`, as Gemini's `path.resolve(targetDir, …)`), or
+  to `cwd` when the hook has none; without `dir_path` the command is
+  judged from `cwd`, so `rm ../.mcp.json` with `dir_path: internal`
+  is the top's `.mcp.json`. Any other tool, the MCP tools `mcp_aries_*` included, and
+  any event but `BeforeTool`, is no decision. The writer's matcher,
+  `run_shell_command|write_file|replace`, keeps the others from
+  running the hook at all.
+- **Deny only.** A denial is `{"decision":"deny","reason":…}` with the
+  rule and the fix. An allow prints nothing, so Gemini's approval mode
+  decides the call. Gemini has no ask a hook can return, so a Desktop
+  session's ask for a command the guard cannot read (rule
+  `unreadable`) is a denial, with the same fix and the refusal's last
+  line: under `--approval-mode=yolo` it would run unasked. Any other ask
+  prints nothing. A line for the
+  person, when the policy was not applied, is `systemMessage`. Without
+  a snapshot, or with input that cannot be read, the answers are
+  Claude Code's: a repository that uses the guard denies a shell
+  command with `aries setup gemini --write` in the fix, and a headless
+  run (`ARIES_GUARD_POLICY`) denies every call.
+- **A guardrail.** Gemini runs the call on any exit but 0 and 2, and on
+  a timeout. The hook command keeps aries's output only when it exits 0
+  with nothing or one JSON object; otherwise the fallback denies in a
+  repository with `.aries/guard.yaml` or `.aries.yaml`
+  (`GEMINI_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, the repository's top or
+  its main worktree's) and prints a `systemMessage` elsewhere. It always
+  exits 0, so exit 2 is never a denial without a fix. A timeout (5000
+  ms) runs the call. Gemini CLI 0.73.0 spawns the command as `bash -c`
+  on Linux and macOS, never `$SHELL` (`hookRunner.ts`,
+  `getShellConfiguration`), so the POSIX wrapper parses there, and
+  `TestGeminiGuardHookFailsClosed` runs it under bash. On Windows it
+  spawns PowerShell: the wrapper fails to parse and exits 1, a warning,
+  and the call runs. The guard does not decide on Windows. The literal
+  `$GEMINI_PROJECT_DIR` and `$CLAUDE_PROJECT_DIR` that Gemini
+  substitutes in the command text do not match the wrapper's
+  `${…:-.}` forms, which read the environment.
+- **The snapshot.** `prime --hook=gemini` takes it at SessionStart.
+  Whether SessionStart fires under `gemini -p` is not documented, so
+  `guard --hook=gemini` takes it, once, from `origin`, when the session
+  has none, as Cursor's does.
+- **Not installed.** `aries setup gemini` writes SessionStart only while
+  `GeminiGuardHooksEnabled` is false, for Cursor's reason: v0.10.0
+  rejects `--hook=gemini` with exit 2, which the fallback turns into a
+  denial of every call in a repository with `.aries.yaml`. It is set
+  with the pin bump; `--write` then probes `guard --hook=gemini`.
+- **Tests.** `TestHookGemini`, `TestHookGeminiFails`,
+  `TestHookGeminiDirPath` and `TestHookGeminiDeniesUnreadable` hold the
+  payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
+  command the writer renders. `TestSetupGeminiOmitsGuardHook` holds
+  setup to `GeminiGuardHooksEnabled`. `TestGuardHookGemini` and
+  `TestGeminiGuardSnapshot` hold the command and the snapshot.
+
+**As built (the session key, 10 December 2026; ar-tvzb6ek4).**
+`ARIES_PRIVATE_KEY` and `AWX_ARIES_KEY_B64` hold the key a cloud
+session signs in with. A command that printed either, or that read
+`~/.ssh`, would leak it. This adds to §3's built-in denies, which hold
+with or without a policy file, whatever the file says. Each denial is
+rule `builtin`, with one fix ("the session's key stays in the
+environment: …"). Claude Code's hook applies them now. The Cursor
+adapter decides through the same policy, so the same commands are
+refused there when its hooks run. The coarse copy does not name them:
+a prefix rule cannot tell `printenv PATH` from `printenv
+ARIES_PRIVATE_KEY`, `set -e` from `set`, or a commit message that
+mentions the name from a print of the value, and a hook's allow cannot
+loosen a deny rule.
+
+- **Expanding either name.** A word, an assignment or a redirection
+  that expands `ARIES_PRIVATE_KEY` or `AWX_ARIES_KEY_B64` is denied,
+  whatever the program: `echo $NAME`, `echo "$NAME"`, `echo ${NAME}`,
+  `echo -n`, `printf`, `git commit -m "$NAME"`, `FOO=$NAME …`,
+  a here-string `<<< "$NAME"`, and an unquoted
+  here-document. The value would be an argument or the document's
+  text. A presence test (`test -n "$NAME"`) is allowed, as the later
+  note says. A single-quoted `$NAME`, and a commit message or a `grep`
+  pattern that only mentions the name, expands nothing and stays under
+  the ordinary rules.
+- **Dumping the environment.** `printenv` and `printenv -0` with no
+  name, and `printenv NAME` for either variable. `printenv PATH` and
+  `printenv --help` stay under the ordinary rules. A name not known
+  before the command runs (`printenv $NAME`) is denied: it cannot be
+  ruled out. `env` and `env -0` with no command print the environment;
+  `env -i` prints only the assignments on the command, and `env go
+  test` runs that command. `set` with no arguments prints every
+  variable. `set -e`, `set -euo pipefail`, `set -o pipefail`, `set -x`
+  and `set --` set options or positionals. `set $OPTS` is denied,
+  because the argument could expand to none. `declare`, `typeset`,
+  `export` and `readonly` with no arguments print variables, and so
+  does `-p` with no name, with either key variable, or with a name not
+  known (`declare -p "$NAME"`). `declare -p PATH`, `export PATH` and
+  `declare -f` (functions) stay under the ordinary rules. `local` with
+  no arguments does not print; `local -p` does.
+- **Reading `~/.ssh` and `/proc/*/environ`.** A program that prints or
+  copies a file it is given (`cat`, `head`, `tail`, `less`, `more`,
+  `od`, `xxd`, `hexdump`, `strings`, `base64`, the `*sum` tools, `wc`,
+  `file`, `stat`, `cp`, `mv`, `ln`, `ls`, `sed`'s input files, `awk`'s
+  input files, `grep`'s files, `find`'s starting points, `dd`'s `if=`,
+  and the same family) is denied when an argument is under `~/.ssh`
+  (`~/.ssh`, `~user/.ssh`, a path with a `/.ssh` segment, or `.ssh`
+  itself) or is a process environment (`/proc/self/environ`,
+  `/proc/N/environ`, `/proc/*/environ`, `/proc/$$/environ`). `grep`'s
+  pattern is not a file, so `grep -n .ssh docs/security-model.md`
+  stays allowed. After `cd ~/.ssh` or `pushd ~/.ssh`, `ls` and `find`
+  with no path read that directory, and a later relative path does too
+  (`cd ~/.ssh && cat id_ed25519`). `cd /tmp` leaves it. A redirection
+  `< ~/.ssh/…` is the same read on any command. Read, Edit and Write
+  of those paths are denied when the hook sends the call. Claude
+  Code's PreToolUse matcher is Bash, Edit, Write and NotebookEdit, so
+  a Read is decided when a matcher names it; the Cursor adapter's
+  beforeReadFile sends Read through this decision.
+- **Beyond its reach.** A print the shell does not expand
+  (`python -c 'import os; print(os.environ["ARIES_PRIVATE_KEY"])'`), a
+  path held in a variable whose text shows neither `.ssh` nor
+  `environ` (`cat "$f"`), `eval` and a function body (§5), and a
+  program outside the reader list (`python`, `perl`, `tar`, `rsync`).
+- **Tests.** `TestDecideDeniesSessionKey` holds each print for each
+  variable, the dumps, the paths, wrappers, compound commands and an
+  unquoted here-document, with the built-in rules and the starting
+  file, in both modes. `TestDecideDeniesSessionKeyFiles` holds Read,
+  Edit and Write. `TestDecideAllowsOrdinaryBesideSessionKey` holds a
+  commit message that mentions the name, `printenv PATH`, `set -euo
+  pipefail`, `grep -n .ssh`, `ssh-keygen -lf` of a key outside
+  `~/.ssh`, a `git push` over SSH, `env -i PATH=… cmd`, `env FOO=1
+  cmd`, `export FOO=bar`, and the commands the cloud wrapper runs.
+  `TestHookCursorSessionKey` holds the same denies on Cursor's
+  payloads.
+
+**As built (the session key's bypasses, 10 December 2026;
+ar-62yqpxvd).** Three reviews of the rules above found forms they
+allowed, each now denied as rule `builtin` with the same fix, or given
+no decision where noted:
+
+- **Globs, brace lists, expansions and case.** A word not known before
+  it runs is read as a pattern: its brace lists (`{a,b}`) and
+  sequences (`{r..t}`) expanded, 64 words at most from 64 braces at
+  most (past either it is denied as a brace list too long to read),
+  and each expansion the shell would make (`$x`, `${x:-h}`, `$(…)`, an
+  escape of `$'…'` such as `\x2e`) matching any text, a leading dot
+  included. It is a read of `~/.ssh` when a segment could match `.ssh`
+  (`~/.s*`, `~/.[s]sh`, `~/.[!x]sh`, `~/.[[:alpha:]]sh`, `~/{.ssh,x}`,
+  `~/.s{s..t}h`, `~/.ss${x:-h}`, `~/$'\x2essh'`, `/root/.s?h`), and of
+  a process's environ when it could match `/proc/…/environ`
+  (`/proc/self/env*`, `/proc/self/${x:-environ}`). Brackets are read as
+  the shells read them: `!` and `^` negate, and a character class is
+  taken to match any character. A `*`, `?` or `[` matches a leading dot
+  only when the segment starts with a dot or a bracket, as the shells
+  do, unless the command line names `dotglob`, `GLOB_DOTS` or
+  `GLOBIGNORE` anywhere: `cat ~/*/x` stays allowed, `shopt -s dotglob;
+  cat ~/*/id_rsa` does not. A segment that is only an expansion counts
+  only in a home directory or above one: `cat ~/$x/id_rsa` is denied,
+  `cat /tmp/$f` and `cat "$f"` are not. A relative glob is read from
+  each directory the command may be in, and its glob segment counts
+  only in a home directory or above one, or where the directory is not
+  known: `ls .*` in the repository stays allowed, `cd ~ && cat
+  .s*/id_rsa` does not. `.ssh` is compared without case, since a file
+  system that ignores it opens `~/.SSH` as `~/.ssh`.
+- **The directories a command may be in.** The guard does not know
+  whether a `cd` takes effect: it may fail, or run in a subshell or a
+  command substitution. So each `cd` adds the directory it goes to to
+  those the command may be in, and none takes one away, and once a
+  `cd` has entered `~/.ssh`, a relative path is read there for the rest
+  of the line. `cd ~; (cd /tmp); grep -r x .` and `cd ~ && cd
+  /nonexistent; grep -r x .` are denied, and so is `cd ~ && cd /tmp &&
+  grep -r x .`, which a fuller reading would allow. A bare `cd` and
+  `cd ~/` go home, `cd "$HOME"` too, and `cd -` goes to one already
+  counted.
+- **More readers.** `diff`, `cmp`, `git diff --no-index`, `rg`, `tar`,
+  `rsync`, `scp`, `zip`, `7z`, the compressors (`gzip`, `zcat`,
+  `bzip2`, `xz`, `zstd` and their `cat` forms), `openssl` (its `-in`
+  file is an operand), and the editors `vi`, `vim`, `view`, `nano`,
+  `emacs` and `ed` join the list, and so do `git hash-object` and `git
+  add` with their files, and the file `-F` or `--file` names to `git
+  commit`, `tag`, `notes` and `merge`. A `grep` pattern written as a
+  parameter (`grep "$p" FILE`) is still the pattern, so `FILE` is
+  checked. `git -C DIR` and `git --work-tree DIR` read their paths
+  from DIR.
+- **Recursive reads.** `rg`, `tar`, `rsync`, `git grep --no-index`,
+  `git add`, and `grep`, `diff`, `cp`, `zip` and `scp` with their
+  recursive options (`-r`, `-R`, `-d recurse`, `cp -a`, and a long
+  option abbreviated to three letters or more, `--rec`, as GNU's
+  getopt reads it), are denied when a starting point is a home
+  directory or above one: `~`, `~user`, `$HOME`, `/`, `/root`, `/home`,
+  `/Users`, a directory directly in `/home` or `/Users`, or `/proc` and
+  below, whose denial names `/proc/*/environ`. `grep -r x /tmp` and
+  `/etc` stay allowed. With no starting point, the directory is each
+  one the command may be in. `$PWD` is read as each of them; `$OLDPWD`
+  cannot be ruled out. A starting point held in another variable
+  (`grep -r x "$dir"`) is left to the ordinary rules; a starting point
+  that is a command substitution is denied, since it cannot be ruled
+  out.
+- **What a program prints.** xargs reads what its input names, and a
+  reader given a command substitution (`cat $(git ls-files)`), or run
+  in a line whose `for` loop is over one (`for f in $(find …); do cat
+  $f; done`), reads what that program prints. The guard sees neither,
+  so the policy gives these no decision: they are asked of the person
+  or refused, as the harness's own rules say. That holds for xargs
+  running a reader or a shell directly or through a wrapper (`env`,
+  `nice`, `command`, `timeout`), for `git ls-files | xargs grep foo`
+  as for `grep foo $(git ls-files)`. `xargs -a FILE` reads FILE. And
+  when the line also names a path under `~/.ssh` or a process
+  environment (`echo ~/.ssh/id_rsa | xargs cat`, `xargs cat <<<
+  ~/.ssh/id_rsa`), it is denied.
+- **Indirect expansion and loops.** `${!name}` expands the variable
+  `name` holds, which is not known before it runs, so it is denied as
+  one that cannot be ruled out (`v=ARIES_PRIVATE_KEY; echo ${!v}`).
+  `${!prefix*}`, `${!prefix@}` and `${!arr[@]}` expand names and keys,
+  not values, and stay allowed. A `for` loop's list is checked as
+  words are: `for x in $ARIES_PRIVATE_KEY` and `for f in ~/.ssh/*` are
+  denied.
+
+Claude Code's Read, Grep and Glob tools are not sent to the hook: its
+matcher is Bash, Edit, Write and NotebookEdit, and the coarse copy has
+no Read rule, so nothing of the guard's keeps those tools out of
+`~/.ssh`. Adding `Read(~/.ssh/**)` and `Read(//proc/*/environ)` to the
+coarse copy, which Claude Code also applies to Grep and Glob, is left
+to the maintainer: it changes the project's `.claude/settings.json`,
+which the guard keeps for the maintainer. `[ -n "$ARIES_PRIVATE_KEY" ]`
+and `test -z` stay denied, as expanding the name; whether to allow a
+test of emptiness is the maintainer's to decide. Still beyond reach:
+programs outside the list (`python`, `perl`, and git's other ways to
+read a file, `git config --file`, `git apply` among them), a path held
+in a variable whose value the guard does not follow (`f=~/.ssh/id_rsa;
+cat $f`), a pipe into any program but xargs, `du -a`, which lists names
+and prints no file's contents, and a Windows home outside `/home` and
+`/Users` (`/c/Users/alice` under Git Bash).
+`TestDecideDeniesSessionKeyBypasses` holds each form above in both
+modes; `TestDecideAllowsBesideSessionKeyBypasses` the globs,
+expansions, recursive reads and diffs that stay allowed;
+`TestDecideSessionKeyDotglob` the dotglob switch and the brace cap's
+reason; `TestDecideXargsReaderUndecided` and
+`TestDecideSubstitutionReaderUndecided` that xargs and a substitution
+with a reader are not allowed; `TestDecideProcRecursiveReason` the
+reason of a recursive read of `/proc`; and `TestDecideManyBracesFast`
+that a word of many braces is refused without being expanded.
+
+**As built (a test of the session key, 10 December 2026;
+ar-62yqpxvd).** The two questions the note above left open are
+decided. A command that only asks whether `ARIES_PRIVATE_KEY` or
+`AWX_ARIES_KEY_B64` is set or empty is not a print of the value, so
+it is allowed, with the built-in rules and with a policy file. The
+expansion is allowed only as the sole operand of `-n` or `-z` in `[`,
+`[[` or `test` (`[ -n "$NAME" ]`, `[ -z "$NAME" ]`, `test -n`,
+`test -z`, `[[ -n $NAME ]]`, and `${NAME:-}` in that place), or when
+it is `${NAME:+word}`, which substitutes `word` or nothing and never
+the value, used as that test's one operand (`[ "${NAME:+set}" ]`).
+`[ -v NAME ]`, `[[ -v NAME ]]` and `test -v NAME` name the variable
+and expand nothing. A leading `!` is the test's own. The same command
+inside `if`, or joined to another with `&&` or `||`, stays allowed.
+Still denied: `echo $NAME`, `printf %s "$NAME"`, an assignment of the
+value (`x=$NAME`), a comparison (`[ "$NAME" = foo ]`, which leaks by
+which branch runs), a substring (`${NAME:0:4}`), a length
+(`${#NAME}`), the expansion passed to any other command, and the same
+forms where the expansion is not the sole operand (`[ -n "$NAME" ] &&
+echo "$NAME"`, `[ "$NAME" ]`, `[ -n "$NAME" -a -n x ]`).
+`TestDecideAllowsSessionKeyPresence` holds the allowed forms, in `if`
+and with `&&` and `||`, for both variables, in both modes;
+`TestDecideDeniesSessionKeyProbe` the ones that stay denied.
+
+The coarse copy now starts with `Read(//**/.ssh/**)` and
+`Read(//proc/**/environ)` (`secretCoarse`). Claude Code matches a
+Read rule against Read, Grep and Glob, and `//` is an absolute path,
+so those tools are kept out of `~/.ssh` and a process's environ. The
+hook is still not sent Read, Grep or Glob. The expansions have no
+Bash rule: a prefix still cannot tell `printenv PATH` from `printenv`
+of the key. `aries setup claude-code --write` writes the two rules at
+the front of `permissions.deny`, and the repository's
+`.claude/settings.json` holds them there.
+
+**As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
+--hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
+writer renders it in a project's `.codex/hooks.json` beside SessionStart
+([Codex CLI](../codex-cli-setup.md#guard)). `aries setup codex` writes
+SessionStart only while `CodexGuardHooksEnabled` is false. The hooks page
+could not be reached from the session that built it; what is below was
+read in Codex's source at `rust-v0.175.0` (`codex-rs/hooks`,
+`codex-rs/protocol/src/hooks.rs`, `codex-rs/apply-patch`). No Codex
+session has run the hook. Where this departs from §9:
+
+- **Calls.** The matcher is `Bash|apply_patch`. `Bash` is a shell
+  command or unified exec, decided as Claude Code's. `apply_patch`, and
+  `Edit` or `Write` should Codex name it so, carries the patch in
+  `tool_input.command`: each path after `*** Add File:`, `*** Update
+  File:`, `*** Delete File:` and `*** Move to:`, on a line trimmed of
+  Unicode white space as Codex's parser trims it, is made absolute
+  against `cwd` and decided as a `Write`; the first denial is the
+  answer. A `Bash` command naming `apply_patch` or `applypatch` has its
+  patch checked the same way. A patch with no such line decides
+  nothing. Any other tool is no decision. The input's `cwd` is the
+  tool's working directory for a local command; a missing or relative
+  `cwd` is the process's absolute directory, joined with a relative one
+  (Claude Code, Gemini CLI and Cursor take the same fallback). A remote
+  target keeps the host's `cwd`, a known gap.
+- **Answers.** Deny only, as §9 planned. A denial is
+  `hookSpecificOutput` alone. An allow and no decision print nothing.
+  An ask for a command the guard cannot read is a denial, as in a
+  headless run, since Codex ignores ask and its full-auto would run the
+  command unchecked.
+- **Failing closed.** §9 read that Codex has no way to fail closed.
+  0.175.0 has one: a hook's `onFailure: "block"` refuses the call when
+  the hook fails (it cannot start, exits other than 0 or 2, prints JSON
+  it cannot parse, or times out). Setup writes it, with the plain
+  command: Codex runs a hook with the user's `$SHELL -lc` (`cmd /C` on
+  Windows), so Claude Code's POSIX fallback would not parse under fish
+  or cmd. An aries older than `--hook=codex` exits 2 with its usage on
+  stderr, which Codex reads as a denial. A Codex older than `onFailure`
+  ignores it and runs the call. `aries guard --hook=codex` takes the
+  process's directory, the session's, as the project directory for
+  input it cannot read. `--write` probes `guard --hook=codex`.
+- **Not installed on the cloud image.** As Cursor's guard hooks are
+  (above), `aries setup codex` writes SessionStart alone while
+  `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
+  `--hook=codex`, which `onFailure: "block"` turns into a denial of
+  every call. The hook is turned on with the pin bump. Remove takes a
+  guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
+  to the constant, and the writer's tests render the hook with it on.- **Project only.** `--global` writes SessionStart alone, as Claude
+  Code's guard is a project's; `--global --remove` takes a guard there
+  out too.
+- **The snapshot.** `prime --hook=codex` takes it under the hook's
+  `session_id`, the root session, which PreToolUse gives as well. A
+  guard call with no snapshot takes it from `origin`, as Cursor's does,
+  for a session whose SessionStart is not trusted or not matched.
+- **Tests.** `TestHookCodex`, `TestHookCodexFails` and
+  `TestPatchPaths` (`internal/guard`), `TestGuardHookCodex` and
+  `TestCodexGuardSnapshot` (`internal/cli`), and `TestSetupCodexOmitsGuardHook`
+  and `TestCodexGuardHookFailsClosed`, which runs the rendered command
+  under `sh` against Codex's reading of a hook's result
+  (`internal/agentsetup`).

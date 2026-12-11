@@ -2,7 +2,6 @@ package client
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -45,6 +44,13 @@ type Options struct {
 	// Getenv reads SSH_AUTH_SOCK, EnvPrivateKey and EnvKeyFile. Default
 	// os.Getenv.
 	Getenv func(string) string
+	// LookupEnv reports whether a variable is set, which Getenv cannot:
+	// EnvPrivateKey set to empty is not the same as unset. Nil, when
+	// Getenv is also nil, is os.LookupEnv. A caller that sets Getenv
+	// sets LookupEnv too when the two must agree, as the CLI does with
+	// os.Getenv and os.LookupEnv; otherwise a non-empty Getenv result
+	// is set and an empty one is not.
+	LookupEnv func(string) (string, bool)
 	// UserHomeDir finds the home directory, whose .ssh holds the default
 	// identities and which "~/" in EnvKeyFile means. Default
 	// os.UserHomeDir, which reads HOME, or USERPROFILE on Windows: the
@@ -158,6 +164,9 @@ const RemoteCommand = "ariesd stdio"
 func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if opts.Getenv == nil {
 		opts.Getenv = os.Getenv
+		if opts.LookupEnv == nil {
+			opts.LookupEnv = os.LookupEnv
+		}
 	}
 	if opts.UserHomeDir == nil {
 		opts.UserHomeDir = os.UserHomeDir
@@ -186,7 +195,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		}
 		ended = s
 	}
-	id, err := loadIdentity(cfg, opts.Getenv, opts.UserHomeDir)
+	id, err := loadIdentity(cfg, opts.Getenv, opts.LookupEnv, opts.UserHomeDir)
 	if err != nil {
 		return nil, noCredential(signInHint(err, via, ended))
 	}
@@ -247,7 +256,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		if e := id.refusedKeys(addr, err); e != nil {
 			if cfg.Server.URL != "" {
 				// sshd lets no key in when the server has SSH off.
-				e = proto.Errf(e.Code, fmt.Sprintf("the server may have SSH off: unset %s to connect to %s; otherwise, %s", EnvTransport, cfg.Server.URL, e.Fix), e.Message)
+				e = proto.Errf(e.Code, fmt.Sprintf("the server may have SSH off: unset %s to connect to %s; otherwise, %s", EnvTransport, safetext.From(cfg.Server.URL), e.Fix), e.Message)
 			}
 			return nil, e
 		}
@@ -266,7 +275,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			return nil, hungUp(addr, err)
 		}
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile,
-			fmt.Sprintf("ssh handshake with %s failed: %v", addr, err))
+			fmt.Sprintf("ssh handshake with %s failed: %s", addr, errText(err)))
 	}
 	client := ssh.NewClient(cc, chans, reqs)
 	c, err := start(ctx, client, tr, far, cfg, opts)
@@ -306,7 +315,7 @@ func dialTransport(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 			return nil, hungUp(addr, err)
 		}
 		return nil, notReached(proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile+", and your network",
-			fmt.Sprintf("cannot reach %s: %v", addr, err)))
+			fmt.Sprintf("cannot reach %s: %s", addr, errText(err))))
 	}
 	return nc, nil
 }
@@ -415,7 +424,13 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 		if ctx.Err() != nil {
 			return nil, gaveUp(ctx, far, "open an ssh session", opts.Timeout, "")
 		}
-		return nil, proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server admin", fmt.Sprintf("open ssh session: %v", err))
+		// errClosedEarly is aries's own words; any other error's are
+		// quoted.
+		what := errText(err).Quote()
+		if errors.Is(err, errClosedEarly) {
+			what = err.Error()
+		}
+		return nil, proto.Errf(proto.CodeUnavailable, "retry; if it persists, ask the server admin", "open ssh session: "+what)
 	}
 	stdin, err := sess.StdinPipe()
 	if err != nil {
@@ -433,7 +448,7 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 			return nil, gaveUp(ctx, far, "start ariesd", opts.Timeout, c.stderr.String())
 		}
 		return nil, proto.Errf(proto.CodeUnavailable, "check that this key's authorized_keys line forces `ariesd stdio --principal NAME`",
-			fmt.Sprintf("the server would not start ariesd: %v", err))
+			fmt.Sprintf("the server would not start ariesd: %s", errText(err)))
 	}
 	if err := c.enc.Encode(&proto.Frame{T: proto.FrameHello, Version: opts.Version, Proto: proto.Proto,
 		Project: cfg.Project, Session: opts.Session, Machine: opts.Machine, Harness: opts.Harness}); err != nil {
@@ -457,7 +472,7 @@ func start(ctx context.Context, client *ssh.Client, nc *transport, far string, c
 	}
 	if w.T != proto.FrameWelcome {
 		return nil, proto.Errf(proto.CodeVersion, "upgrade aries to match the server",
-			fmt.Sprintf("expected a welcome from the server, got a %q frame", w.T))
+			fmt.Sprintf("expected a welcome from the server, got a %s frame", safetext.From(string(w.T)).Cut(maxStatus)))
 	}
 	if w.Err != nil {
 		_ = sess.Close()
@@ -544,7 +559,7 @@ func (c *Conn) next() (*proto.Frame, error) {
 func (c *Conn) lost(err error) *proto.Error {
 	msg := "the server closed the connection"
 	if !errors.Is(err, io.EOF) {
-		msg = fmt.Sprintf("connection to the server failed: %v", err)
+		msg = fmt.Sprintf("connection to the server failed: %s", errText(err))
 	}
 	msg += quoteStderr(c.stderr.String(), "server")
 	fix := "retry; if it persists, check that this key's authorized_keys line forces `ariesd stdio --principal NAME` and that ariesd is running"
@@ -764,13 +779,16 @@ type KeyInfo struct {
 // ssh-agent's keys.
 func (k KeyInfo) Configured() bool { return k.By != "" && k.By != byDefault && k.By != byAgent }
 
-// Origin says where the key came from, as output names it: the file that
-// holds or names it, EnvPrivateKey, or else ssh-agent.
+// Origin says where the key came from, as output names it: EnvPrivateKey,
+// a file quoted (it is text from outside aries), or else ssh-agent.
 func (k KeyInfo) Origin() string {
 	if k.By == EnvPrivateKey {
 		return EnvPrivateKey
 	}
-	return cmp.Or(k.Path, byAgent)
+	if k.Path != "" {
+		return safetext.From(k.Path).Quote()
+	}
+	return byAgent
 }
 
 // anotherKey is the fix for a key that cannot be used: another key, put
@@ -940,14 +958,27 @@ func noteSigner(s ssh.Signer, note func()) ssh.Signer {
 //
 // The key EnvPrivateKey holds comes before both (docs/design/setup.md
 // §5): it is then the only key offered, as EnvKeyFile's is, and the two
-// set together are refused.
+// set together are refused. A value that is empty or only whitespace is
+// not a key. With a harness running, or in a cloud session, it is
+// refused, so a session that meant to sign in with the variable does
+// not fall through to the default identities and ssh-agent. With
+// neither, it is ignored, as if the variable were unset. Unset is not
+// the same as set-and-empty: lookup says which, and a harness that
+// signs in with a key file or with ssh-agent is unchanged.
 //
 // home finds the home directory. EnvNotRead is never read: only
 // whether it is set is noted, for a refusal.
-func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, error)) (*identity, error) {
+func loadIdentity(cfg *Config, getenv func(string) string, lookup func(string) (string, bool), home func() (string, error)) (*identity, error) {
 	id := &identity{notRead: getenv(EnvNotRead) != ""}
 	id.signed.Store(-1)
-	if v := getenv(EnvPrivateKey); v != "" {
+	v, set := readPrivateKey(getenv, lookup)
+	if set && strings.TrimSpace(v) == "" {
+		if privateKeyRequired(getenv) {
+			return nil, id.noted(blankPrivateKey(v))
+		}
+		set = false
+	}
+	if set {
 		if getenv(EnvKeyFile) != "" {
 			return nil, proto.Errf(proto.CodeInvalid,
 				fmt.Sprintf("the person unsets one of %s and %s", EnvPrivateKey, EnvKeyFile),
@@ -979,8 +1010,8 @@ func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, 
 	}
 	// Only the key's public half is to hand: the agent signs, with that
 	// key alone.
-	missing := id.noted(proto.Errf(proto.CodeAuth, "add it to ssh-agent: `ssh-add "+strings.TrimSuffix(path, ".pub")+"`",
-		fmt.Sprintf("key file %s %s, and ssh-agent does not hold it (%s)", path, why, ssh.FingerprintSHA256(pub))))
+	missing := id.noted(proto.Errf(proto.CodeAuth, "add it to ssh-agent: "+safetext.From(strings.TrimSuffix(path, ".pub")).Command("ssh-add %s"),
+		fmt.Sprintf("key file %s %s, and ssh-agent does not hold it (%s)", safetext.From(path), why, ssh.FingerprintSHA256(pub))))
 	for _, s := range id.agentSigners(getenv) {
 		if bytes.Equal(s.PublicKey().Marshal(), pub.Marshal()) {
 			id.add(s, "agent", path, from)
@@ -989,6 +1020,47 @@ func loadIdentity(cfg *Config, getenv func(string) string, home func() (string, 
 	}
 	id.close()
 	return nil, missing
+}
+
+// readPrivateKey returns EnvPrivateKey's value and whether the variable
+// is set. lookup, when set, is the authority for that one variable, so
+// a caller can say empty from absent: os.LookupEnv for the process, or
+// a test's map. Without it, getenv can say only that a non-empty value
+// is set.
+func readPrivateKey(getenv func(string) string, lookup func(string) (string, bool)) (string, bool) {
+	if lookup != nil {
+		return lookup(EnvPrivateKey)
+	}
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	v := getenv(EnvPrivateKey)
+	return v, strings.TrimSpace(v) != ""
+}
+
+// privateKeyRequired reports whether a blank EnvPrivateKey is refused
+// rather than ignored. A harness is ARIES_HARNESS, or one HarnessFromEnv
+// detects from a session id, CLAUDECODE=1 or an agent marker. A cloud
+// session is Claude Code's CLAUDE_CODE_REMOTE=true, which names no
+// harness of its own; a Cursor or Grok cloud session is already a
+// detected harness.
+func privateKeyRequired(getenv func(string) string) bool {
+	if HarnessFromEnv(getenv) != "" {
+		return true
+	}
+	return getenv("CLAUDE_CODE_REMOTE") == "true"
+}
+
+// blankPrivateKey is the refusal of EnvPrivateKey set to nothing a key
+// could be. It names the variable and never the value.
+func blankPrivateKey(v string) *proto.Error {
+	why := "empty"
+	if v != "" {
+		why = "holds only whitespace"
+	}
+	return proto.Errf(proto.CodeInvalid,
+		fmt.Sprintf("the person sets %s to an unencrypted OpenSSH private key, as its text or the base64 of the whole text on one line, or unsets it", EnvPrivateKey),
+		fmt.Sprintf("%s is set but %s", EnvPrivateKey, why))
 }
 
 // parsePrivateKeyVar reads EnvPrivateKey's value v: a private key's PEM
@@ -1077,9 +1149,9 @@ func (id *identity) unconfigured(getenv func(string) string, home func() (string
 					id.add(inAgent(pub), "agent", path, byDefault)
 				}
 			case pub != nil:
-				id.skipped = append(id.skipped, fmt.Sprintf("%s: %s, and ssh-agent does not hold %s", path, why, map[bool]string{true: "it", false: "its key"}[strings.HasSuffix(name, "_sk")]))
+				id.skipped = append(id.skipped, fmt.Sprintf("%s: %s, and ssh-agent does not hold %s", safetext.From(path), why, map[bool]string{true: "it", false: "its key"}[strings.HasSuffix(name, "_sk")]))
 			case why != "":
-				id.skipped = append(id.skipped, path+": "+why)
+				id.skipped = append(id.skipped, safetext.From(path).Quote()+": "+why)
 			}
 		}
 	}
@@ -1152,7 +1224,7 @@ func readDefaultIdentity(path string) (signer ssh.Signer, pub ssh.PublicKey, why
 		return nil, nil, "it is not a private key aries can read"
 	}
 	if mode, open := openToOthers(path); open {
-		return nil, nil, fmt.Sprintf("it can be read by other users (mode %04o), so it is not used; fix: chmod 600 %s", mode, path)
+		return nil, nil, fmt.Sprintf("it can be read by other users (mode %04o), so it is not used; fix: %s", mode, safetext.From(path).Command("chmod 600 %s"))
 	}
 	return s, nil, ""
 }
@@ -1184,7 +1256,7 @@ func readKeyFile(path, from string) (signer ssh.Signer, pub ssh.PublicKey, why s
 		}
 		return proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("fix key: in %s, or set %s to your key file, or remove both to use ssh-agent", ConfigFile, EnvKeyFile),
-			fmt.Sprintf("cannot read key file %s, which %s names: %v", path, from, cause))
+			fmt.Sprintf("cannot read key file %s, which %s names: %s", safetext.From(path), from, safetext.From(cause.Error())))
 	}
 	b, err := os.ReadFile(path) //nolint:gosec // the configured key file
 	if errors.Is(err, fs.ErrNotExist) {
@@ -1194,7 +1266,7 @@ func readKeyFile(path, from string) (signer ssh.Signer, pub ssh.PublicKey, why s
 			return nil, nil, "", unreadable(err)
 		}
 		if k, _, _, _, kerr := ssh.ParseAuthorizedKey(pb); kerr == nil {
-			return nil, k, "is not there, only " + filepath.Base(path) + ".pub, the public half", nil
+			return nil, k, "is not there, only " + safetext.From(filepath.Base(path)+".pub").Quote() + ", the public half", nil
 		}
 		return nil, nil, "", unreadable(err)
 	}
@@ -1216,19 +1288,19 @@ func readKeyFile(path, from string) (signer ssh.Signer, pub ssh.PublicKey, why s
 		}
 		if pub == nil {
 			return nil, nil, "", proto.Errf(proto.CodeAuth,
-				fmt.Sprintf("put its public key beside it as %s.pub and add the key to ssh-agent: `ssh-add %s`", path, path),
-				fmt.Sprintf("key file %s is passphrase-protected, and its public half is not known, so ssh-agent cannot be asked for it", path))
+				fmt.Sprintf("put its public key beside it as %s and add the key to ssh-agent: %s", safetext.From(path+".pub"), safetext.From(path).Command("ssh-add %s")),
+				fmt.Sprintf("key file %s is passphrase-protected, and its public half is not known, so ssh-agent cannot be asked for it", safetext.From(path)))
 		}
 		return nil, pub, "is passphrase-protected", nil
 	}
 	if err != nil {
 		return nil, nil, "", proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("point %s at an OpenSSH private key or its .pub file, or remove it to use ssh-agent", from),
-			fmt.Sprintf("cannot parse key file %s: %v", path, err))
+			fmt.Sprintf("cannot parse key file %s: %s", safetext.From(path), safetext.From(err.Error())))
 	}
 	if mode, open := openToOthers(path); open {
-		return nil, nil, "", proto.Errf(proto.CodeAuth, "chmod 600 "+path,
-			fmt.Sprintf("key file %s, which %s names, can be read by other users (mode %04o), so aries does not sign with it, as ssh does not", path, from, mode))
+		return nil, nil, "", proto.Errf(proto.CodeAuth, safetext.From(path).Command("chmod 600 %s"),
+			fmt.Sprintf("key file %s, which %s names, can be read by other users (mode %04o), so aries does not sign with it, as ssh does not", safetext.From(path), from, mode))
 	}
 	return s, nil, "", nil
 }
@@ -1259,7 +1331,7 @@ func (id *identity) noneAccepted(addr string, hungUp bool) *proto.Error {
 	if id.from != "" {
 		return id.noted(proto.Errf(proto.CodeAuth,
 			fmt.Sprintf("send your public key, the .pub of that file, to the aries admin, who adds it with `aries admin key add NAME FILE.pub`; while %s names a key, aries offers no other, so unset it to offer your default identities and ssh-agent's keys instead", id.from),
-			fmt.Sprintf("%s accepted no key: aries offered %s, the one key %s names (%s)", addr, id.keys[0].Fingerprint, id.from, id.keys[0].Path)))
+			fmt.Sprintf("%s accepted no key: aries offered %s, the one key %s names (%s)", addr, id.keys[0].Fingerprint, id.from, safetext.From(id.keys[0].Path))))
 	}
 	msg := fmt.Sprintf("%s accepted none of the %d keys aries offered: %s", addr, len(id.keys), id.offered())
 	if len(id.keys) == 1 {
@@ -1282,8 +1354,9 @@ func (id *identity) noneAccepted(addr string, hungUp bool) *proto.Error {
 	return id.noted(proto.Errf(proto.CodeAuth, fix, msg))
 }
 
-// quoteStderr is " (who said: …)" quoting what a program printed on
-// stderr, escaped, on one line; or "" when it printed nothing.
+// quoteStderr is " (who said: "…")" quoting what a program printed on
+// stderr, its lines joined by " | " and quoted on one line; or "" when it
+// printed nothing.
 func quoteStderr(stderr, who string) string {
 	s := strings.TrimSpace(stderr)
 	if s == "" {
@@ -1291,9 +1364,18 @@ func quoteStderr(stderr, who string) string {
 	}
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
-		lines[i] = safetext.Line(strings.TrimSuffix(l, "\r"))
+		lines[i] = strings.TrimSuffix(l, "\r")
 	}
-	return " (" + who + " said: " + strings.Join(lines, " | ") + ")"
+	return " (" + who + " said: " + safetext.From(strings.Join(lines, " | ")).Quote() + ")"
+}
+
+// errText is err's text, which may carry what a server, a proxy, a
+// certificate or the network said, quoted and cut to maxStatus bytes.
+func errText(err error) safetext.Outside {
+	if err == nil {
+		return safetext.From("")
+	}
+	return safetext.From(err.Error()).Cut(maxStatus)
 }
 
 // capBuffer keeps the first max bytes written to it, or with tail the

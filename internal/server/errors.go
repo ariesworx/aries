@@ -86,6 +86,8 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 	pr.observeLimit(op, err)
 	text := err.Error()
 	var stale *store.StaleEpochError
+	var courtesy *store.CourtesyError
+	var lost *store.LostClaimError
 	var idem *store.IdemError
 	var unmet *store.AcceptanceError
 	var forbidden *store.ForbiddenError
@@ -100,6 +102,7 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 	var invited *store.InvitedError
 	var controlCap *store.ControlLimitError
 	var lastAdmin *store.LastAdminError
+	var message *store.MessageError
 	var conflictCap *store.ConflictLimitError
 	var gate *store.GateError
 	var parentWait *store.ParentWaitError
@@ -177,6 +180,9 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 		return proto.Errf(proto.CodeNotFound, "find the entry id with `aries hours --issue ID` or `aries hours --by PRINCIPAL`",
 			strings.Replace(text, ": "+store.ErrNotFound.Error(), " not found", 1))
 
+	case errors.As(err, &message):
+		return sendErr(message)
+
 	case errors.Is(err, store.ErrNotFound):
 		return proto.Errf(proto.CodeNotFound, "find the id with `aries list`",
 			strings.Replace(text, ": "+store.ErrNotFound.Error(), " not found", 1))
@@ -196,6 +202,12 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 		}
 		return proto.Errf(proto.CodeConflict,
 			fmt.Sprintf("stop work on it; keep anything useful as a comment (`aries comment %s`), or start it again if it is free", stale.ID), msg)
+
+	case errors.As(err, &courtesy):
+		return courtesyWire(courtesy)
+
+	case errors.As(err, &lost):
+		return lostWire(lost)
 
 	case errors.As(err, &idem) && idem.Expired:
 		return proto.Errf(proto.CodeStale,
@@ -601,4 +613,32 @@ func (pr *served) held(ctx context.Context, a store.Actor, h *store.HeldError) *
 	}
 	return proto.Errf(proto.CodeConflict, fmt.Sprintf(proto.FixTakeNext+" with `aries start %s`", next[0].ID),
 		fmt.Sprintf("%s; next ready: %s", msg, next[0].ID))
+}
+
+// harnessName is a harness in a refusal. An empty one is said so.
+func harnessName(h string) string {
+	if h == "" {
+		return "no harness"
+	}
+	return h
+}
+
+// courtesyWire refuses a take of a live claim another harness holds.
+// The fix names the holder: principal, harness and session.
+func courtesyWire(e *store.CourtesyError) *proto.Error {
+	h := harnessName(e.Harness)
+	return proto.Errf(proto.CodeConflict,
+		fmt.Sprintf("%s %s, harness %s, session %s; take it with `aries start %s --take --force --reason REASON` only if that session should stop",
+			proto.FixCourtesy, e.Holder.Principal, h, e.Holder.Session, e.ID),
+		fmt.Sprintf("%s is held by your live session %s (harness %s)", e.ID, e.Holder.Session, h))
+}
+
+// lostWire refuses a change from the session a cross-harness take
+// displaced. The fix names the taker: principal, harness and session.
+func lostWire(e *store.LostClaimError) *proto.Error {
+	h := harnessName(e.Harness)
+	return proto.Errf(proto.CodeConflict,
+		fmt.Sprintf("%s %s, harness %s, session %s: stop work on %s; a comment may stay (`aries comment %s`)",
+			proto.FixClaimLost, e.Taker.Principal, h, e.Taker.Session, e.ID, e.ID),
+		fmt.Sprintf("your claim on %s was taken by %s, harness %s, session %s", e.ID, e.Taker.Principal, h, e.Taker.Session))
 }
