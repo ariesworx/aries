@@ -168,7 +168,7 @@ func (s *Server) serveHTTPS(ctx context.Context) error {
 	w := &web{s: s, h: h, ctx: ctx, conns: map[*wsconn.Conn]struct{}{},
 		plain: map[net.Conn]bool{}, streams: map[*http.ResponseController]struct{}{}}
 	l := &limitedListener{Listener: h.Listener, total: lim.HTTPSConns, perAddr: lim.HTTPSConnsPerAddr, prefixV6: lim.HTTPSAddrPrefixV6, trusted: h.Trusted, tel: s.cfg.Telemetry,
-		refused: func(addr netip.Addr, reason string) { w.refused(ctx, addr, reason) }}
+		refused: func(addr netip.Addr, reason string) { w.refused(ctx, addr, reason) }, rate: s.newConn}
 	srv := &http.Server{
 		Handler:           w.handler(),
 		ReadHeaderTimeout: time.Duration(lim.HTTPSHeaderTimeout),
@@ -183,6 +183,7 @@ func (s *Server) serveHTTPS(ctx context.Context) error {
 		// peer's, so none of it reaches the log.
 		ErrorLog:    log.New(io.Discard, "", 0),
 		BaseContext: func(net.Listener) context.Context { return ctx },
+		ConnContext: limitedContext,
 		ConnState: func(c net.Conn, st http.ConnState) {
 			countTLSFailure(s.cfg.Telemetry, c, st)
 			w.connState(c, st)
@@ -252,6 +253,17 @@ func (w *web) handler() http.Handler {
 		rw.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		rw.Header().Set("Cache-Control", "no-store")
+		if wait, ok := r.Context().Value(newConnWait{}).(time.Duration); ok {
+			// A connection past its address's rate, answered: every
+			// request on it is refused, and an HTTP/1.1 one is closed.
+			if r.ProtoMajor == 1 {
+				rw.Header().Set("Connection", "close")
+			}
+			writeRefusal(rw, http.StatusTooManyRequests, proto.Errf(proto.CodeBusy,
+				fmt.Sprintf("wait %s and retry; this address opens connections faster than https_new_conns_per_minute allows: run fewer aries commands at once, or ask the server's operator to raise it", wait),
+				"too many new connections from this address"))
+			return
+		}
 		r.Body = http.MaxBytesReader(rw, r.Body, body)
 		// The headers are in; the body, which net/http reads even when
 		// the handler does not (to reuse the connection), has this long.
@@ -824,16 +836,58 @@ func (s *Server) bucketOf(remote string) netip.Addr {
 	return addrBucket(peerAddr(remote), s.cfg.Limits.HTTPSAddrPrefixV6)
 }
 
+// The refusals past Limits.HTTPSNewConnRate that are answered, busy,
+// from one address: a minute's rate and a burst. Each costs a TLS
+// handshake, which the rate is there to spare, so they are few: enough
+// that a person behind a busy address reads why, not so many that a
+// flood is answered. The rest are closed unanswered.
+const (
+	newConnAnswerRate  = 6
+	newConnAnswerBurst = 3
+)
+
+// newConn takes one of the new connections of key, an address's bucket
+// (addrBucket). ok is false past Limits.HTTPSNewConnRate; answer then
+// says whether this connection is refused busy, waiting wait, or closed
+// unanswered.
+func (s *Server) newConn(key netip.Addr) (ok, answer bool, wait time.Duration) {
+	now := s.now()
+	if ok, wait = s.newConns.take(key.String(), now); ok {
+		return true, false, 0
+	}
+	answer, _ = s.newConnAnswers.take(key.String(), now)
+	return false, answer, wait
+}
+
+// newConnWait is the context key of a connection past its address's rate
+// that is answered: its value is how long the address must wait.
+type newConnWait struct{}
+
+// limitedContext is the HTTPS server's ConnContext: it marks a
+// connection the listener let in only to refuse.
+func limitedContext(ctx context.Context, c net.Conn) context.Context {
+	if tc, ok := c.(*tls.Conn); ok {
+		c = tc.NetConn()
+	}
+	if lc, ok := c.(*limitedConn); ok && lc.refuse {
+		return context.WithValue(ctx, newConnWait{}, lc.wait)
+	}
+	return ctx
+}
+
 // limitedListener is the HTTPS listener's own: it closes, unanswered, a
 // connection past the total or its address's share, and, behind a
-// proxy, one from an address it does not trust. tel counts the
-// connections it holds, and those it refuses.
+// proxy, one from an address it does not trust. Past its address's rate
+// of new connections (rate), a connection is let in only to be refused
+// busy, or closed unanswered when the address has had its answers. tel
+// counts the connections it holds, and those it refuses.
 type limitedListener struct {
 	net.Listener
 	total, perAddr int
 	prefixV6       int // Limits.HTTPSAddrPrefixV6
 	trusted        []netip.Prefix
 	refused        func(addr netip.Addr, reason string)
+	rate           func(key netip.Addr) (ok, answer bool, wait time.Duration)
 	tel            *telemetry.Telemetry
 
 	mu sync.Mutex
@@ -848,14 +902,19 @@ func (l *limitedListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		addr := peerAddr(c.RemoteAddr().String())
-		if reason := l.enter(addr); reason != "" {
+		reason, refuse, wait := l.enter(addr)
+		if reason != "" {
 			_ = c.Close()
 			l.count(reason)
 			l.refused(addr, reason)
 			continue
 		}
+		if refuse {
+			l.tel.Count(telemetry.LimitRefusals, telemetry.LimitHTTPSNewConns)
+			l.refused(addr, "new_conns")
+		}
 		l.tel.Record(telemetry.HTTPSConnections, 1)
-		return &limitedConn{Conn: c, l: l, addr: addr}, nil
+		return &limitedConn{Conn: c, l: l, addr: addr, refuse: refuse, wait: wait}, nil
 	}
 }
 
@@ -870,30 +929,42 @@ func (l *limitedListener) count(reason string) {
 		l.tel.Count(telemetry.LimitRefusals, telemetry.LimitHTTPSConns)
 	case "conns_per_addr":
 		l.tel.Count(telemetry.LimitRefusals, telemetry.LimitHTTPSConnsPerAddr)
+	case "new_conns":
+		l.tel.Count(telemetry.LimitRefusals, telemetry.LimitHTTPSNewConns)
 	}
 	l.tel.Count(telemetry.HTTPSConnectionsRefused, telemetry.ListenerLimit)
 }
 
-// enter counts a connection from addr, or says why it is refused.
-func (l *limitedListener) enter(addr netip.Addr) string {
+// enter counts a connection from addr, or says why it is closed
+// unanswered. refuse says it is counted only to be refused busy, its
+// address past its rate, which it must wait wait for.
+func (l *limitedListener) enter(addr netip.Addr) (reason string, refuse bool, wait time.Duration) {
 	proxied := len(l.trusted) > 0
 	if proxied && !slices.ContainsFunc(l.trusted, func(p netip.Prefix) bool { return p.Contains(addr) }) {
-		return "untrusted"
+		return "untrusted", false, 0
 	}
+	key := addrBucket(addr, l.prefixV6)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
 	case l.n >= l.total:
-		return "conns"
-	case !proxied && l.by[addrBucket(addr, l.prefixV6)] >= l.perAddr:
-		return "conns_per_addr"
+		return "conns", false, 0
+	case !proxied && l.by[key] >= l.perAddr:
+		return "conns_per_addr", false, 0
+	}
+	if !proxied && l.rate != nil {
+		ok, answer, w := l.rate(key)
+		if !ok && !answer {
+			return "new_conns", false, 0
+		}
+		refuse, wait = !ok, w
 	}
 	if l.by == nil {
 		l.by = map[netip.Addr]int{}
 	}
 	l.n++
-	l.by[addrBucket(addr, l.prefixV6)]++
-	return ""
+	l.by[key]++
+	return "", refuse, wait
 }
 
 // leave uncounts a connection enter counted.
@@ -914,6 +985,10 @@ type limitedConn struct {
 	l    *limitedListener
 	addr netip.Addr
 	once sync.Once
+	// refuse marks a connection past its address's rate, let in to be
+	// refused busy; wait is how long the address must wait.
+	refuse bool
+	wait   time.Duration
 }
 
 func (c *limitedConn) Close() error {

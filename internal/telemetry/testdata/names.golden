@@ -251,6 +251,7 @@ value aries.limit.refusals limit handshakes_per_principal
 value aries.limit.refusals limit hours_per_day
 value aries.limit.refusals limit https_conns_per_addr
 value aries.limit.refusals limit https_conns_per_server
+value aries.limit.refusals limit https_new_conns_per_minute
 value aries.limit.refusals limit identities_per_principal
 value aries.limit.refusals limit invites_per_server
 value aries.limit.refusals limit keys_per_principal

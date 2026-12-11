@@ -131,6 +131,7 @@ Each a `server.Limits` field with a default, a `limits:` key, a table-driven tes
 |---|---|---|
 | `https_conns` | 4,096 | Open TCP connections to the listener |
 | `https_conns_per_addr` | 64 | Per client address (the proxy's peer address is not used; behind a proxy this limit is the proxy's) |
+| `https_new_conns_per_minute`, `https_new_conn_burst` | 600 a minute, burst 300 | New connections, each a TLS handshake, per client address, charged at accept; past it a few are answered `busy`, 429, and the rest closed before their handshake. Behind a proxy it is the proxy's. Added in v0.12.0 (security review L-5, v1 exit criterion S4) |
 | `https_addr_prefix_v6` | 64 | An IPv6 client is counted by its first 64 bits for every limit per address, an IPv4 client by its address (the flood review, aries-2gpal65n) |
 | `https_header_bytes` | 16 KiB | Request headers |
 | `https_header_timeout` | 10 s | Reading the headers; the slow client's bound. Also a kept-alive connection's idle time, which was 2 minutes until the flood review (§12.4 item 6) |

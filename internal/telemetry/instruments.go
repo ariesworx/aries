@@ -365,6 +365,7 @@ const (
 	LimitHTTPSConns            = "https_conns_per_server"
 	LimitHTTPSConnsPerAddr     = "https_conns_per_addr"
 	LimitAuthFailures          = "auth_failures_per_minute"
+	LimitHTTPSNewConns         = "https_new_conns_per_minute"
 	LimitGrants                = "grants_per_principal"
 	LimitSignInsPending        = "signins_pending_per_server"
 	LimitSignInsPendingPerAddr = "signins_pending_per_addr"
@@ -396,7 +397,7 @@ var results = []string{ResultOK, ResultFailed,
 var limits = []string{LimitConns, LimitConnsPerPrincipal, LimitHandshakes, LimitSockets, LimitWriteRate, LimitControlWriteRate,
 	LimitOpenStores, LimitTelemetryRequests, LimitProjects, LimitPrincipals, LimitKeys, LimitMembers, LimitIdentities, LimitInvites,
 	LimitPrices, LimitPlans, LimitHoursPerDay, LimitUsagePerDay, LimitLocks, LimitLockWaiters, LimitLockWaits,
-	LimitHTTPSConns, LimitHTTPSConnsPerAddr, LimitAuthFailures,
+	LimitHTTPSConns, LimitHTTPSConnsPerAddr, LimitAuthFailures, LimitHTTPSNewConns,
 	LimitGrants, LimitSignInsPending, LimitSignInsPendingPerAddr, LimitDPoPProofs,
 	LimitTrustRules, LimitTrustRulesPerPrincipal, LimitGrantsPerTrustRule, LimitWorkloadTokens}
 

@@ -119,6 +119,17 @@ type Limits struct {
 	// HTTPSConnsPerAddr does not.
 	AuthFailureRate  float64 `yaml:"auth_failures_per_minute"`
 	AuthFailureBurst int     `yaml:"auth_failure_burst"`
+	// HTTPSNewConnRate is how many new connections a minute, each a TLS
+	// handshake, one address's token bucket refills, and
+	// HTTPSNewConnBurst how many it holds (security-review-v1.md, L-5).
+	// HTTPSConnsPerAddr bounds the connections an address holds; this
+	// bounds how fast it opens them. With none left a connection is
+	// answered busy, 429, saying how long to wait, a few times
+	// (newConnAnswerBurst), and otherwise closed unanswered before its
+	// TLS handshake. Behind a proxy it does not apply, as
+	// HTTPSConnsPerAddr does not.
+	HTTPSNewConnRate  float64 `yaml:"https_new_conns_per_minute"`
+	HTTPSNewConnBurst int     `yaml:"https_new_conn_burst"`
 	// SignInsPending caps the sign-ins in the daemon's memory that were
 	// started and not finished (transport.md §6.2): those sent to the
 	// provider, 10 minutes each at most, and the codes not yet spent, a
@@ -176,7 +187,7 @@ var DefaultLimits = Limits{
 	ControlWriteRate: 1, ControlWriteBurst: 30,
 	HTTPSConns: 4096, HTTPSConnsPerAddr: 64, HTTPSAddrPrefixV6: 64, HTTPSHeaderBytes: 16 << 10, HTTPSHeaderTimeout: Duration(10 * time.Second), HTTPSBodyTimeout: Duration(10 * time.Second),
 	HTTPSBodyBytes: 64 << 10, UpgradeTimeout: Duration(10 * time.Second), WSMessageBytes: proto.MaxFrame, WSWriteTimeout: Duration(30 * time.Second),
-	AuthFailureRate: 30, AuthFailureBurst: 60, SignInsPending: 10000, SignInsPendingPerAddr: 16, DPoPProofs: 100000,
+	AuthFailureRate: 30, AuthFailureBurst: 60, HTTPSNewConnRate: 600, HTTPSNewConnBurst: 300, SignInsPending: 10000, SignInsPendingPerAddr: 16, DPoPProofs: 100000,
 	WorkloadTokens: 10000,
 }
 
@@ -225,7 +236,7 @@ func (l Limits) WithDefaults() Limits {
 		{&l.Control.TrustRules, &d.Control.TrustRules}, {&l.Control.TrustRulesPerPrincipal, &d.Control.TrustRulesPerPrincipal},
 		{&l.Control.GrantsPerTrustRule, &d.Control.GrantsPerTrustRule}, {&l.Control.OrgMemories, &d.Control.OrgMemories},
 		{&l.Control.OrgAdmins, &d.Control.OrgAdmins},
-		{&l.WorkloadTokens, &d.WorkloadTokens},
+		{&l.WorkloadTokens, &d.WorkloadTokens}, {&l.HTTPSNewConnBurst, &d.HTTPSNewConnBurst},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -239,7 +250,7 @@ func (l Limits) WithDefaults() Limits {
 		}
 	}
 	for _, f := range []struct{ v, d *float64 }{{&l.WriteRate, &d.WriteRate}, {&l.ControlWriteRate, &d.ControlWriteRate},
-		{&l.AuthFailureRate, &d.AuthFailureRate}} {
+		{&l.AuthFailureRate, &d.AuthFailureRate}, {&l.HTTPSNewConnRate, &d.HTTPSNewConnRate}} {
 		if *f.v == 0 {
 			*f.v = *f.d
 		}
@@ -275,6 +286,8 @@ func (l Limits) Validate() error {
 		{"ws_message_bytes", l.WSMessageBytes < 0 || l.WSMessageBytes > proto.MaxFrame},
 		{"auth_failures_per_minute", l.AuthFailureRate < 0 || math.IsNaN(l.AuthFailureRate) || math.IsInf(l.AuthFailureRate, 0)},
 		{"auth_failure_burst", l.AuthFailureBurst < 0},
+		{"https_new_conns_per_minute", l.HTTPSNewConnRate < 0 || math.IsNaN(l.HTTPSNewConnRate) || math.IsInf(l.HTTPSNewConnRate, 0)},
+		{"https_new_conn_burst", l.HTTPSNewConnBurst < 0},
 		{"signins_pending_per_server", l.SignInsPending < 0}, {"signins_pending_per_addr", l.SignInsPendingPerAddr < 0},
 		{"dpop_proofs_per_server", l.DPoPProofs < 0}, {"workload_tokens_per_server", l.WorkloadTokens < 0},
 	} {

@@ -360,17 +360,22 @@ a list in SECURITY.md and the v1.0.0 notes of what stays outside the
 reviewed surface. L-5 is S4. U6 names what stays experimental.
 
 **S4. A rate on new HTTPS connections and TLS handshakes from one
-address (L-5).** Must. Not built.
+address (L-5).** Must. Done.
 
 [security-review-v1.md](security-review-v1.md#l-5-low-no-rate-on-new-connections)
 rates it low, measured, and defers it (`aries-bt467whn`). Every
 release's "Not in this release" from v0.6.0 through v0.10.0 still
-carries it. It is built in v0.11.0.
+carries it. Kept in v0.11.0, it is built in v0.12.0 (`ar-wwud3rhz`):
+`https_new_conns_per_minute` and `https_new_conn_burst`, a bucket of
+new connections per address charged before the TLS handshake, past
+which a connection is refused `busy` with a fix, a few times, and then
+closed unanswered.
 
 How we know: a limit in `server.Limits`, a `limits:` setting, a
 refusal with a fix, the row in the Limits table
 ([docs/server.md](../server.md#limits)), and the finding's disposition
-saying fixed. The v0.11.0 notes name it.
+saying fixed. The v0.12.0 notes name it (amended from v0.11.0, which
+kept it).
 
 **S5. Secret scanning, push protection, validity checks, and Dependabot
 security updates.** Must. Done.

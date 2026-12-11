@@ -178,6 +178,11 @@ type Server struct {
 	// authFails is each address's refused key proofs over HTTPS
 	// (Limits.AuthFailureRate), a minute's rate in a second's bucket.
 	authFails buckets
+	// newConns is each address's new connections over HTTPS
+	// (Limits.HTTPSNewConnRate), and newConnAnswers the refusals past it
+	// that are answered (newConnAnswerRate); both a minute's rate in a
+	// second's bucket.
+	newConns, newConnAnswers buckets
 	// keys is the state of the keys file (Config.KeysFile).
 	keys keysFile
 	// ends is what the daemon knows of keys' ends (expiry.go).
@@ -329,6 +334,8 @@ func New(cfg Config) (*Server, error) {
 	s.ctlWrites = buckets{rate: cfg.Limits.ControlWriteRate, burst: float64(cfg.Limits.ControlWriteBurst)}
 	s.refusals = sampler{n: cfg.Limits.RefusalLogs}
 	s.authFails = buckets{rate: cfg.Limits.AuthFailureRate / 60, burst: float64(cfg.Limits.AuthFailureBurst)}
+	s.newConns = buckets{rate: cfg.Limits.HTTPSNewConnRate / 60, burst: float64(cfg.Limits.HTTPSNewConnBurst)}
+	s.newConnAnswers = buckets{rate: newConnAnswerRate / 60, burst: newConnAnswerBurst}
 	s.slots.tel = cfg.Telemetry
 	if pg := cfg.Postgres; pg != nil {
 		cfg.Telemetry.Watch(telemetry.DBPoolConns, func() float64 { return float64(pg.Pool().Conns) })
@@ -774,6 +781,8 @@ func (s *Server) Prune(ctx context.Context) {
 	s.writes.prune(now)
 	s.ctlWrites.prune(now)
 	s.authFails.prune(now)
+	s.newConns.prune(now)
+	s.newConnAnswers.prune(now)
 }
 
 // Reap ends expired claims now, in every open store, and logs each.

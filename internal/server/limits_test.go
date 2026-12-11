@@ -182,6 +182,15 @@ func TestResolveSettingsLimits(t *testing.T) {
 		{name: "negative ws_write_timeout", body: "limits:\n  ws_write_timeout: -1s\n", err: "not a duration"},
 		{name: "ws_message_bytes past a frame", body: "limits:\n  ws_message_bytes: 4194305\n", err: "limit ws_message_bytes must be zero or a positive number"},
 		{name: "auth failures not a number", body: "limits:\n  auth_failures_per_minute: .nan\n", err: "limit auth_failures_per_minute"},
+		{name: "new connections' rate", body: "limits:\n  https_new_conns_per_minute: 30\n  https_new_conn_burst: 10\n",
+			want: func(l Limits) bool {
+				return l.HTTPSNewConnRate == 30 && l.HTTPSNewConnBurst == 10 && l.HTTPSConnsPerAddr == DefaultLimits.HTTPSConnsPerAddr
+			}},
+		{name: "new connections' rate default", body: "limits:\n  https_new_conns_per_minute: 0\n",
+			want: func(l Limits) bool { return l.HTTPSNewConnRate == 600 && l.HTTPSNewConnBurst == 300 }},
+		{name: "new connections' rate not a number", body: "limits:\n  https_new_conns_per_minute: .inf\n", err: "limit https_new_conns_per_minute"},
+		{name: "negative new connections' rate", body: "limits:\n  https_new_conns_per_minute: -1\n", err: "limit https_new_conns_per_minute must be zero or a positive number"},
+		{name: "negative new connections' burst", body: "limits:\n  https_new_conn_burst: -1\n", err: "limit https_new_conn_burst must be zero or a positive number"},
 		{name: "bad duration", body: "limits:\n  idle_timeout: soon\n", err: "soon"},
 		{name: "unknown limit", body: "limits:\n  lables: 3\n", err: "lables"},
 	}
