@@ -78,9 +78,8 @@ func TestSendRefuses(t *testing.T) {
 		{"no target", "", "hi", ErrInvalid, "to must be"},
 		{"a session nobody has", "sess-nobody", "hi", ErrNotFound, "no session sess-nobody"},
 		{"the sender's own session", bob.Session, "hi", ErrInvalid, "your own session"},
-		{"a role", "@admins", "hi", ErrInvalid, "a session id"},
-		{"an issue topic", "issue:ar-1", "hi", ErrInvalid, "a session id"},
-		{"an epic topic", "epic:ar-1", "hi", ErrInvalid, "a session id"},
+		{"an unknown role", "@humans", "hi", ErrInvalid, "@admins"},
+		{"a role nobody holds", "@harness:codex", "hi", ErrNotFound, "names no live session"},
 	} {
 		_, err := s.Send(ctx, bob, tc.to, tc.text)
 		if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.says) {
@@ -181,7 +180,8 @@ func TestSendRefusalReasons(t *testing.T) {
 		{"whitespace", alice.Session, " ", MessageText},
 		{"too long", alice.Session, strings.Repeat("x", 41), MessageTooLong},
 		{"a secret", alice.Session, "AKIA" + "FAKEFAKEFAKEFAKE", MessageSecret},
-		{"a role", "@admins", "hi", MessageTarget},
+		{"an unknown role", "@humans", "hi", MessageTarget},
+		{"an issue nobody made", "issue:tst-nope", "hi", MessageNoIssue},
 		{"bad target", "", "hi", MessageTarget},
 		{"own session", bob.Session, "hi", MessageOwnSession},
 		{"nobody", "sess-gone", "hi", MessageNoSession},
