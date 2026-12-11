@@ -52,8 +52,11 @@ says: a dump first, the same variables, and the CA checked after.
 
 ## Harness setup
 
-One page per harness covers setup, the key on `edward-cloud-worker`,
-the session variables, the guard and troubleshooting:
+[docs/setup.md](docs/setup.md) sets up each place an agent runs (a
+laptop, a worktree, a cloud session, a CI job) and lists every
+`aries doctor` failure with its fix. One page per harness covers setup,
+the key on `edward-cloud-worker`, the session variables, the guard and
+troubleshooting:
 
 | Harness | Page |
 |---|---|

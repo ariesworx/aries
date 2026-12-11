@@ -208,13 +208,14 @@ and the project, `mcp` as defined at user scope (with a note of
 "Conflicting scopes" in the checkout), `git` with the author set in the
 environment, and the result `aries works from here`. In a cloud session
 `gh auth status` may fail, which `gh` notes: the session reaches GitHub
-through its own connection. The first two lines of `prime` say the same
-principal and key.
+through its own connection, and `doctor` notes it rather than failing.
+`hook` finds the hook `--global --dir` writes when its `-C` names the
+checkout the session is in, and warns, naming the directory, when it
+names another. The first two lines of `prime` say the same principal
+and key.
 
-`doctor`'s `hook` step does not yet recognize the hook `--global --dir`
-writes, which passes `-C`: in a session started outside the checkout it
-warns that no SessionStart hook runs `aries prime`. `prime`'s
-orientation in the session's context is the check that the hook ran.
+[Claude Code](claude-code-setup.md) has the harness's own page: its
+setup, sign-in, session variables, guard and troubleshooting.
 
 ## An environment shared with an organization
 
@@ -286,6 +287,12 @@ ARIES_HARNESS=codex aries doctor
 Run in the harness's session, `doctor` finds the harness itself. The
 `guard` and `permissions` steps are Claude Code's and note that the
 others have none.
+
+Each harness has a page of its own, with its setup, sign-in, session
+variables, guard and troubleshooting: [Codex CLI](codex-cli-setup.md),
+[Gemini CLI](gemini-cli-setup.md), and
+[Cursor and Grok](cursor-grok-setup.md), which also sets up a Grok
+Build cloud agent's environment, its key an environment secret.
 
 ## Claude Desktop
 
@@ -359,7 +366,7 @@ person's or an admin's fix as `stop and tell the user: …`.
 | The guard has no copy of the policy, or `origin` is not fetched | `guard` | agent, person | retry, restart | the agent runs `git fetch origin`; the person starts a new session |
 | The guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop for that need | allow a way in `.aries/guard.yaml` by pull request, or narrow the `permissions.deny` rule, or have the coordinator do it |
 | No git author; Unverified commits where the committer is overridden | `git` | person | restart | set `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`; unset `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` |
-| `gh` missing or signed out | `gh` | person | restart | install `gh`, or `gh auth login`; in a cloud session, connect GitHub to the environment |
+| `gh` missing or signed out | `gh` | person | restart | install `gh`, or `gh auth login`; in a cloud session, connect GitHub to the environment (there `gh auth status` failing is only a note) |
 
 After a fix, `aries doctor --step NAME` reruns that step, after the
 steps it needs, and prints it alone; a step it could not reach prints
