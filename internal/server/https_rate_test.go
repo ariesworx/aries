@@ -150,6 +150,33 @@ func TestHTTPSNewConnRateRefills(t *testing.T) {
 	}
 }
 
+// New gives both maps of the rate, the new connections' and their
+// answers', the cap https_rate_addrs_per_server sets, or its default.
+func TestNewCapsTheRateAddrs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		set  int
+		want int
+	}{
+		{name: "default", set: 0, want: 65536},
+		{name: "set", set: 5, want: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, err := New(Config{Store: &fakeStore{}, Project: project, Version: "v0.2.0", ReapInterval: -1, PeerCheck: anyPeer,
+				Limits: Limits{HTTPSRateAddrs: tc.set}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.newConns.max != tc.want || s.newConnAnswers.max != tc.want {
+				t.Errorf("https_rate_addrs_per_server of %d caps the buckets at %d and the answers at %d, want %d",
+					tc.set, s.newConns.max, s.newConnAnswers.max, tc.want)
+			}
+		})
+	}
+}
+
 // keys is how many keys b holds, read under its lock.
 func (b *buckets) keys() int {
 	b.mu.Lock()
