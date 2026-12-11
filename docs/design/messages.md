@@ -2,9 +2,9 @@
 
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
-over the op `send`, and slice C, the roles `@admins` and
-`@harness:NAME` and the topics, are built (As built, below); `aries
-send`, the MCP `send` tool and `@coordinators` are not.
+over the op `send`, slice C, the roles `@admins` and `@harness:NAME`
+and the topics, and slice D, the role `@coordinators`, are built (As
+built, below); `aries send` and the MCP `send` tool are not.
 
 ## 1. What a message is
 
@@ -79,8 +79,8 @@ push, not a subscription to an issue), so a topic reaches none.
 Session ids are the client's to name, so one id may be registered by
 more than one principal; each is a recipient. A target that names only
 the sender's own session is refused, and one that names nobody is
-`not_found`. Until slice D, `@coordinators` is refused with `invalid`,
-as is any other role not in the table.
+`not_found`. A role not in the table is refused with `invalid`;
+`@coordinators` with no coordinator, or none live, is `not_found`.
 
 ### 3.1 The role `@coordinators`
 

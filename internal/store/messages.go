@@ -263,8 +263,9 @@ func parseTarget(to string) (target, error) {
 }
 
 // resolve is the sessions t names, each once, but the actor's own, in
-// principal and session order. None is MessageNoSession; only the
-// actor's own is MessageOwnSession. It reads at most
+// principal and session order. None is MessageNoSession, or
+// MessageNoCoordinator for @coordinators, also when the project has no
+// coordinator; only the actor's own is MessageOwnSession. It reads at most
 // Limits.MessageRecipients + 2 rows (rule 18): the cap, the actor's own
 // session, and one more to tell that the cap is passed, which Send
 // refuses; so past the cap the result is longer than the cap, not every

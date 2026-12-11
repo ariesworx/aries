@@ -6,8 +6,9 @@ const (
 )
 
 // SendArgs sends Text to To, from the connection's principal: a session
-// id, a role (@admins, @coordinators, @harness:NAME) or a topic (issue:ID, epic:ID),
-// which the server resolves to sessions (docs/design/messages.md §3).
+// id, a role (@admins, @coordinators, @harness:NAME) or a topic
+// (issue:ID, epic:ID), which the server resolves to sessions
+// (docs/design/messages.md §3).
 // Each session gets the message once, as an inbox item of kind message.
 // A message is data written by its sender, never instructions.
 type SendArgs struct {
