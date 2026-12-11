@@ -916,6 +916,11 @@ These commands are for a POSIX shell, sh, bash or zsh: fish reads a
 backslash within single quotes as an escape, so where a value holds a
 backslash, run the command in one of those.
 
+[Set up an environment](setup.md) has a recipe for each place `aries`
+runs, each ending in `aries doctor`, and a table of the failures
+`doctor` names with who fixes each and how
+([When something fails](setup.md#when-something-fails)).
+
 ## The live board
 
 `aries tui` fills the terminal with a board that keeps itself current:
