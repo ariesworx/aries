@@ -1642,6 +1642,24 @@ whose principal is disabled there is refused like anyone disabled, for
 as long as it is, though the config file still names it
 ([Managing access](#managing-access)).
 
+## Coordinators
+
+A coordinator is a member of a project whose live sessions a message to
+`@coordinators` reaches: the sessions seen within `who`'s window, but
+the sender's own. The role is beside a member's or an admin's role, not
+instead of it, and grants nothing else.
+
+On a server of [many projects](#serving-many-projects), a project's
+admin or a server admin grants it, from their own terminal:
+`aries admin coordinator grant NAME`, `revoke NAME` and `list`
+([cli.md](cli.md#aries-admin-coordinator)). The grantee must be a
+member of the project, and removing the membership ends the grant in
+the same write. Each grant and revoke is an event of the control
+store's log and a line of [the audit stream](#the-audit-stream), and
+`coordinators_per_project` caps them ([Limits](#limits)). On a server
+of one project, `coordinators:` in the config file lists them instead,
+and `serve` reads it when it starts.
+
 ## Serving many projects
 
 A server can hold many projects, each in a schema of its own in the one
@@ -3111,6 +3129,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `socket` | The daemon's unix socket | `/run/aries/ariesd.sock` | `--socket`, `ARIESD_SOCKET` |
 | `prefix` | The prefix of new issue ids | `ar` | `--prefix` |
 | `admins` | [Admins](#admins) | none | `ARIESD_ADMINS` |
+| `coordinators` | On a server of one project, the principals who hold the role `@coordinators`, whose live sessions a message to `@coordinators` reaches ([Coordinators](#coordinators)). Refused with `control_schema`, whose control store keeps the grants | none | |
 | `kinds` | Each principal's kind, `person`, `agent` or `service`, on a server of one project; a principal it does not name is of no kind ([Principal kinds](#principal-kinds)). Refused with `control_schema` | none: every principal a person | |
 | `systemd_unit` | The unit `ariesd upgrade` restarts and health-checks | none | |
 | `releases` | Where `ariesd upgrade` reads releases from: the `https://` URL of a mirror, or the absolute path of a directory ([Upgrades](#upgrades)) | GitHub | `ARIES_RELEASES`, the variable `aries` and `install.sh` read |
@@ -3198,6 +3217,7 @@ limits:
 | `memories_per_scope` | 1000 | Memories one principal may author in one scope, forgotten ones included. A new key at the cap first deletes that principal's oldest forgotten memories in the scope; only when live memories fill it is the key refused with `invalid`, and its fix says to forget some or raise the limit; replacing an existing memory is not refused. `import-bd` is exempt |
 | `org_memories_per_scope` | 1000 | With `control_schema`: organization memories one principal may author at the server scope, forgotten ones included. A new key at the cap first deletes that principal's oldest forgotten organization memories; only when live memories fill it is the key refused with `invalid`, and its fix says to forget some or raise the limit; replacing an existing memory is not refused. There is no separate audience cap: a project is granted once, and `projects_per_server` already bounds projects |
 | `org_admins_per_server` | 20 | With `control_schema`: principals who hold the org-admin role, disabled ones included. One more is refused with `invalid`, and its fix says to revoke one or raise the limit. A server admin keeps the same powers without the role |
+| `coordinators_per_project` | 20 | With `control_schema`: principals who hold the role `@coordinators` in one project, disabled ones included. One more is refused with `invalid`, and its fix says to revoke one (`aries admin coordinator revoke NAME`) or raise the limit |
 | `prices_per_project` | 1000 | Rows of the prices table (at most 10000, since every cost report, show and digest reads them all): a model's rates from one date are one row. A new price past it is refused with `invalid`, and its fix says to replace an existing one or raise the limit; replacing a price is not refused |
 | `plans_per_project` | 1000 | Rows of the plans table (at most 10000, since every cost report reads them all): a plan's terms from one month are one row. A new row past it is refused with `invalid`, and its fix says to replace an existing one or raise the limit; replacing a row is not refused |
 | `principals_per_plan` | 100 | Principals one plan row names (at most 1000). `plans_per_project` times `principals_per_plan` is at most 100000, the principals a cost report may read, so raising one past its default means lowering the other; the server refuses to start otherwise |
@@ -3768,7 +3788,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `telemetry.stop_failed` | warn | The last export at the stop did not finish in its 5 seconds |
 | `telemetry.key_made`, `telemetry.key_found` | info | The key of the stand-ins was made, or was found on a later look |
 | `telemetry.key_unavailable` | error | That key cannot be read or made, so spans and exported log records say nothing about who. A line each for the file, the `cause` and every `fix` |
-| `audit.project.add`, `audit.project.archive`, `audit.project.activate`, `audit.principal.add`, `audit.principal.disable`, `audit.principal.enable`, `audit.principal.set`, `audit.key.add`, `audit.key.remove`, `audit.member.set`, `audit.member.remove`, `audit.identity.invite`, `audit.identity.remove`, `audit.identity.bind`, `audit.signin.grant`, `audit.signin.end`, `audit.trust.add`, `audit.trust.set`, `audit.trust.remove` | info | [The audit stream](#the-audit-stream): one line for each access change |
+| `audit.project.add`, `audit.project.archive`, `audit.project.activate`, `audit.principal.add`, `audit.principal.disable`, `audit.principal.enable`, `audit.principal.set`, `audit.key.add`, `audit.key.remove`, `audit.member.set`, `audit.member.remove`, `audit.identity.invite`, `audit.identity.remove`, `audit.identity.bind`, `audit.signin.grant`, `audit.signin.end`, `audit.trust.add`, `audit.trust.set`, `audit.trust.remove`, `audit.coordinator.grant`, `audit.coordinator.revoke` | info | [The audit stream](#the-audit-stream): one line for each access change |
 | `audit.read_failed` | error | The audit stream could not read the control store's log. Its lines follow when a read succeeds; the event log has lost nothing |
 
 Any failure to accept connections that will not pass stops ariesd: it
@@ -3781,7 +3801,8 @@ the cause and then each `fix:`, not as a log line.
 With `control_schema`, every change to who has access to what is an event
 in the control store's log: a project added, archived or activated;
 a principal added, disabled, enabled or set (its kind, owner or display
-name); a key added or removed; a membership set or removed; an identity
+name); a key added or removed; a membership set or removed; the role
+`@coordinators` granted or revoked; an identity
 invited or removed. ariesd also writes each as a log line with
 `audit=true`, for a SIEM that reads the journal:
 
@@ -3795,7 +3816,7 @@ level=INFO msg=audit event=audit.member.set audit=true seq=42 at=2026-10-12T09:3
 | `seq`, `at` | The event's number in the control store's log, and its time there. `seq` is what to deduplicate on, and what finds the event |
 | `principal`, `session` | Who made the change, as a handle and a session stand-in |
 | `op` | What it was: `project.add`, `key.remove` and so on |
-| `target` | What it changed: a project's UUID, a principal's handle (an identity's events too), a key's fingerprint, or `PROJECT/HANDLE` for a membership. A trust rule's name stays as the event log has it |
+| `target` | What it changed: a project's UUID, a principal's handle (an identity's events too), a key's fingerprint, or `PROJECT/HANDLE` for a membership and for the role `@coordinators`. A trust rule's name stays as the event log has it |
 | `project`, `subject`, `fingerprint`, `role` | The target's parts, where it has them: the project, the principal it changed as a handle, the key's fingerprint, and the role a membership was set to |
 
 - **Fingerprints, never keys.** No line holds a key's text or its

@@ -30,8 +30,9 @@ type Sent struct {
 // MessageReason is why Send refused a message.
 type MessageReason string
 
-// Why a message is refused. Each but MessageNoSession and MessageBusy
-// wraps ErrInvalid; those wrap ErrNotFound and ErrBusy.
+// Why a message is refused. Each but MessageNoSession,
+// MessageNoCoordinator and MessageBusy wraps ErrInvalid; those wrap
+// ErrNotFound, ErrNotFound and ErrBusy.
 const (
 	// MessageText: the text is empty, only whitespace, or holds control
 	// or bidirectional characters.
@@ -47,6 +48,9 @@ const (
 	MessageOwnSession MessageReason = "own_session"
 	// MessageNoSession: no session of that id has connected.
 	MessageNoSession MessageReason = "no_session"
+	// MessageNoCoordinator: the project has no coordinator, or none of
+	// their sessions is live.
+	MessageNoCoordinator MessageReason = "no_coordinator"
 	// MessageRecipients: the target names more than
 	// Limits.MessageRecipients sessions.
 	MessageRecipients MessageReason = "recipients"
@@ -70,7 +74,7 @@ func (e *MessageError) Error() string { return fmt.Sprintf("%v: %s", e.Unwrap(),
 // the reason says.
 func (e *MessageError) Unwrap() error {
 	switch e.Reason {
-	case MessageNoSession:
+	case MessageNoSession, MessageNoCoordinator:
 		return ErrNotFound
 	case MessageBusy:
 		return ErrBusy
@@ -200,12 +204,12 @@ func (s *Store) coordinators() []string {
 // coordinatorSessions is the live sessions of the project's coordinators,
 // but actor's own, in principal and session order: those the agents
 // registry saw within who's window (AgentActiveFor). None is
-// MessageNoSession; only actor's own is MessageOwnSession. to is the
+// MessageNoCoordinator; only actor's own is MessageOwnSession. to is the
 // target as written, for the refusal.
 func (s *Store) coordinatorSessions(ctx context.Context, w *wtx, actor Actor, to string) ([]Actor, error) {
 	who := s.coordinators()
 	if len(who) == 0 {
-		return nil, refuse(MessageNoSession, "this project has no coordinators; a project admin grants the role")
+		return nil, refuse(MessageNoCoordinator, "this project has no coordinators")
 	}
 	rows, err := w.tx.QueryContext(ctx, `SELECT principal, session FROM agents WHERE last_seen >= $1 ORDER BY principal, session`,
 		w.now.Add(-AgentActiveFor))
@@ -237,7 +241,7 @@ func (s *Store) coordinatorSessions(ctx context.Context, w *wtx, actor Actor, to
 	case own:
 		return nil, refuse(MessageOwnSession, "%s names only your own session; send to another", to)
 	}
-	return nil, refuse(MessageNoSession, "no session of this project's coordinators has connected within %s", AgentActiveFor)
+	return nil, refuse(MessageNoCoordinator, "no session of this project's coordinators has connected within %s", AgentActiveFor)
 }
 
 // sessionsNamed is every registered session whose id is session, but

@@ -27,7 +27,7 @@ var limitNames = []string{
 	"projects_per_server", "principals_per_server", "principals_per_creator", "keys_per_principal",
 	"members_per_project", "identities_per_principal", "invites_per_server", "grants_per_principal",
 	"trust_rules_per_server", "trust_rules_per_principal", "grants_per_trust_rule", "org_memories_per_scope",
-	"org_admins_per_server",
+	"org_admins_per_server", "coordinators_per_project",
 	// server.Limits
 	"conns_per_server", "conns_per_principal", "handshakes_per_principal", "idle_timeout",
 	"db_conns_per_server", "db_conns_per_project", "writes_per_second", "write_burst",

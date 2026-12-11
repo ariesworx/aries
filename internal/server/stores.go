@@ -262,6 +262,7 @@ type Index interface {
 	IsServerAdmin(principal string) bool
 	Admins() []string
 	ProjectAdmins(project string) []string
+	ProjectCoordinators(project string) []string
 	AdministersProjectOf(actor, principal string) bool
 	ReachGained(principal, left string) []string
 	AuthorizedKey(fingerprint string) (principal, key string, ok bool)
@@ -313,6 +314,9 @@ type PrincipalAdmin interface {
 	ProjectsOf(ctx context.Context, principal string) ([]store.Member, error)
 	MembersAddedBy(ctx context.Context, adder string) ([]store.Member, error)
 	Role(ctx context.Context, principal, project string) (role store.Role, ok bool, err error)
+	GrantCoordinator(ctx context.Context, actor store.Actor, principal, project string) (store.Coordinator, bool, error)
+	RevokeCoordinator(ctx context.Context, actor store.Actor, principal, project string) (store.Coordinator, error)
+	Coordinators(ctx context.Context, project string) ([]store.Coordinator, error)
 	IdentityAdmin
 }
 

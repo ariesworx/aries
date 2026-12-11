@@ -73,6 +73,9 @@ var adminHandlers = map[string]adminHandler{
 	proto.OpOrgAdminGrant:    adminTyped(orgAdminGrant),
 	proto.OpOrgAdminRevoke:   adminTyped(orgAdminRevoke),
 	proto.OpOrgAdminList:     adminTyped(orgAdminList),
+	proto.OpCoordinatorGrant:  adminTyped(coordinatorGrant),
+	proto.OpCoordinatorRevoke: adminTyped(coordinatorRevoke),
+	proto.OpCoordinatorList:   adminTyped(coordinatorList),
 }
 
 // adminTyped decodes args strictly into A and calls fn.

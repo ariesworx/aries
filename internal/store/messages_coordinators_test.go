@@ -48,8 +48,13 @@ func TestSendToCoordinators(t *testing.T) {
 	listed = nil
 	none := openStore(t, newDSN(t), Options{})
 	register(t, none, alice)
-	if _, err := none.Send(ctx, alice, "@coordinators", "hi"); !isReason(err, MessageNoSession) || !errors.Is(err, ErrNotFound) {
-		t.Errorf("a project with no coordinator = %v; want no_session, not found", err)
+	if _, err := none.Send(ctx, alice, "@coordinators", "hi"); !isReason(err, MessageNoCoordinator) || !errors.Is(err, ErrNotFound) {
+		t.Errorf("a project with no coordinator = %v; want no_coordinator, not found", err)
+	}
+	gone := openStore(t, newDSN(t), Options{Coordinators: []string{"carol"}})
+	register(t, gone, alice)
+	if _, err := gone.Send(ctx, alice, "@coordinators", "hi"); !isReason(err, MessageNoCoordinator) {
+		t.Errorf("a coordinator with no live session = %v; want no_coordinator", err)
 	}
 }
 

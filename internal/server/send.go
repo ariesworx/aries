@@ -36,6 +36,8 @@ func sendErr(me *store.MessageError) *proto.Error {
 		fix = "send to another session; `aries who` lists the sessions at work"
 	case store.MessageNoSession:
 		code, fix = proto.CodeNotFound, "check the session id with `aries who`, which lists the sessions at work"
+	case store.MessageNoCoordinator:
+		code, fix = proto.CodeNotFound, "send to a session id instead (`aries who` lists the sessions at work); a project admin grants the role with `aries admin coordinator grant NAME`"
 	case store.MessageRecipients:
 		fix = "send to fewer sessions, or ask the server admin to raise recipients_per_message under limits: in ariesd's config"
 	case store.MessageBusy:

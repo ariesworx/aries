@@ -224,7 +224,7 @@ func (l Limits) WithDefaults() Limits {
 		{&l.SignInsPendingPerAddr, &d.SignInsPendingPerAddr}, {&l.DPoPProofs, &d.DPoPProofs},
 		{&l.Control.TrustRules, &d.Control.TrustRules}, {&l.Control.TrustRulesPerPrincipal, &d.Control.TrustRulesPerPrincipal},
 		{&l.Control.GrantsPerTrustRule, &d.Control.GrantsPerTrustRule}, {&l.Control.OrgMemories, &d.Control.OrgMemories},
-		{&l.Control.OrgAdmins, &d.Control.OrgAdmins},
+		{&l.Control.OrgAdmins, &d.Control.OrgAdmins}, {&l.Control.Coordinators, &d.Control.Coordinators},
 		{&l.WorkloadTokens, &d.WorkloadTokens},
 	} {
 		if *f.v == 0 {
@@ -330,7 +330,7 @@ var readOps = map[string]bool{
 	proto.OpStatus: true, proto.OpPrincipalWhois: true,
 	proto.OpPrincipalShow: true, proto.OpInvites: true, proto.OpIdentities: true, proto.OpSignIns: true,
 	proto.OpTrustRules: true, proto.OpTrustShow: true,
-	proto.OpMemoryAudience: true, proto.OpOrgAdminList: true,
+	proto.OpMemoryAudience: true, proto.OpOrgAdminList: true, proto.OpCoordinatorList: true,
 }
 
 // controlWrites are the operations that write to the control store.
@@ -346,6 +346,7 @@ var controlWrites = map[string]bool{
 	proto.OpTrustAdd:  true, proto.OpTrustSet: true, proto.OpTrustRemove: true,
 	proto.OpMemoryGrant: true, proto.OpMemoryRevoke: true,
 	proto.OpOrgAdminGrant: true, proto.OpOrgAdminRevoke: true,
+	proto.OpCoordinatorGrant: true, proto.OpCoordinatorRevoke: true,
 }
 
 // adminOp reports whether op manages access (proto's admin.go): one of
@@ -356,7 +357,7 @@ func adminOp(op string) bool {
 	switch op {
 	case proto.OpProjects, proto.OpPrincipals, proto.OpMembers, proto.OpKeys, proto.OpStatus, proto.OpPrincipalWhois,
 		proto.OpPrincipalShow, proto.OpInvites, proto.OpIdentities, proto.OpSignIns, proto.OpTrustRules, proto.OpTrustShow,
-		proto.OpMemoryAudience, proto.OpOrgAdminList:
+		proto.OpMemoryAudience, proto.OpOrgAdminList, proto.OpCoordinatorList:
 		return true
 	}
 	return controlWrites[op]

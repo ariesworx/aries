@@ -98,6 +98,7 @@ func ProjectOpener(db *store.DB, ctl Index, opts store.Options, tel *telemetry.T
 		o.Prefix = p.Prefix
 		o.IsAdmin = func(principal string) bool { return ctl.Access(principal, p.ID).Role == store.RoleAdmin }
 		o.ListAdmins = func() []string { return ctl.ProjectAdmins(p.ID) }
+		o.ListCoordinators = func() []string { return ctl.ProjectCoordinators(p.ID) }
 		o.IsMember = func(principal string) bool { return ctl.Access(principal, p.ID).Role != "" }
 		o.ServerFloor = serverFloorOf(ctl)
 		o.Observer = StoreObserver(tel, o.Logger, p.ID)
