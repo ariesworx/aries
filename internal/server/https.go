@@ -846,10 +846,9 @@ func (s *Server) bucketOf(remote string) netip.Addr {
 // handshake, which the rate is there to spare, so they are few: enough
 // that a person behind a busy address reads why, not so many that a
 // flood is answered. The rest are closed unanswered.
-const (
-	newConnAnswerRate  float64 = 6
-	newConnAnswerBurst         = 3
-)
+const newConnAnswerRate float64 = 6
+
+const newConnAnswerBurst = 3
 
 // newConnKeysPerConn times Limits.HTTPSConns caps the addresses the
 // buckets of new connections and of their answers hold (buckets.max):
