@@ -5,7 +5,9 @@ shell. `aries mcp` is the MCP server: the app that runs the agent (its
 harness, such as Claude Code) starts it, and it talks to the Aries
 server for the agent. This page covers setting agents up, the tools they
 get and how sessions are identified. Claims, handoffs and the inbox are
-explained in [How Aries works](concepts.md).
+explained in [How Aries works](concepts.md). Recipes for each place an
+agent runs, a laptop, a worktree, a cloud session, a CI job, and what to
+do when something fails are in [Set up an environment](setup.md).
 
 ## Set up an agent
 
@@ -1233,10 +1235,13 @@ line for the request. `aries` itself starts no span and exports nothing.
 
 A Claude Code cloud session (claude.ai/code) runs in a container of its
 own, started fresh from the cloud environment's settings and setup
-script, as root, with GitHub reached through a proxy. Agents work there
-as on a workstation, with these differences. Where an issue would
-change a point, the point names it; when that issue ships, so does a
-change to this section.
+script, as root, with GitHub reached through a proxy. Setting the
+environment up, its principals and key, its variables, its network,
+its setup script and where a session starts, is in
+[Set up an environment](setup.md#a-claude-code-cloud-session). Agents
+then work there as on a workstation, with these differences. Where an
+issue would change a point, the point names it; when that issue ships,
+so does a change to this section.
 
 - **One repository per session.** Start a worker's session on the one
   repository it works in. The session then starts in that checkout and
