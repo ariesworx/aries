@@ -101,7 +101,9 @@ func TestSetupGuideNamesEveryStep(t *testing.T) {
 
 // TestSetupGuideFailuresNameSteps holds docs/setup.md's table of
 // failures to doctor's steps: each row names at least one step, in
-// backticks, in its second cell, and every step it names is doctor's.
+// backticks, in its second cell, and every step it names is doctor's;
+// its third cell names who acts and its fourth what then, each one or
+// more of doctor's own words (Who, Then), comma-separated.
 func TestSetupGuideFailuresNameSteps(t *testing.T) {
 	t.Parallel()
 	ts := tables(section(t, setupGuide, "## When something fails"))
@@ -109,9 +111,19 @@ func TestSetupGuideFailuresNameSteps(t *testing.T) {
 		t.Fatalf("%s: When something fails has no table", setupGuide)
 	}
 	for _, row := range ts[0] {
-		if len(row) < 2 {
-			t.Errorf("%s: a row of the failures' table has %d cells, want the doctor step second: %q", setupGuide, len(row), row)
+		if len(row) < 5 {
+			t.Errorf("%s: a row of the failures' table has %d cells, want 5 (seen, step, who, then, fix): %q", setupGuide, len(row), row)
 			continue
+		}
+		for col, allowed := range map[int][]string{
+			2: {string(doctor.WhoPerson), string(doctor.WhoAgent), string(doctor.WhoAdmin)},
+			3: {string(doctor.Retry), string(doctor.Restart), string(doctor.Stop)},
+		} {
+			for w := range strings.SplitSeq(row[col], ",") {
+				if w = strings.TrimSpace(w); !slices.Contains(allowed, w) {
+					t.Errorf("%s: the failure %q has %q in column %d, want one of %v", setupGuide, row[0], w, col+1, allowed)
+				}
+			}
 		}
 		steps := backticked(row[1])
 		if len(steps) == 0 {

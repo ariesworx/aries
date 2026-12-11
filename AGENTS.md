@@ -41,8 +41,8 @@ naming the role `@admins` and no principal; the copy a project admin
 applies, `.aries/workflow.yaml`, is untracked too and may name the
 server's own principals, so nothing a new user copies names a real one
 (rule 1).
-Without one, the SessionStart hook says only that no `.aries.yaml` was
-found and to carry on without the tools, the `aries` tools refuse,
+Without one, the SessionStart hook says that no `.aries.yaml` was
+found, with the person's fix, and to carry on without the tools, the `aries` tools refuse,
 saying the same, and `aries doctor` stops at `config`: work without
 them
 ([docs/setup.md](docs/setup.md#when-something-fails)). A
@@ -55,8 +55,7 @@ says: a dump first, the same variables, and the CA checked after.
 [docs/setup.md](docs/setup.md) sets up each place an agent runs (a
 laptop, a worktree, a cloud session, a CI job) and lists every
 `aries doctor` failure with its fix. One page per harness covers setup,
-the key on `edward-cloud-worker`, the session variables, the guard and
-troubleshooting:
+the worker key, the session variables, the guard and troubleshooting:
 
 | Harness | Page |
 |---|---|

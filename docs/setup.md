@@ -50,7 +50,10 @@ committed setup files.
    ```
 
 From a terminal, `doctor` checks Claude Code's files. For another
-harness, name it: `ARIES_HARNESS=codex aries doctor`.
+harness, name it: `ARIES_HARNESS=codex aries doctor`. With a harness
+named, `doctor` prints as it would to an agent: every fix that is not
+the agent's begins `stop and tell the user:`, which from a terminal
+means you.
 
 ## A worktree
 
@@ -258,9 +261,20 @@ key in its secret store ([CI gates](ci.md),
 [GitHub Actions](ci.md#github-actions),
 [Service principals](server.md#service-principals)).
 
-```sh
-aries login --workload github-actions
-aries whoami
+On GitHub Actions, the job keeps the sign-in in the runner's temporary
+directory, which `aries login --workload github-actions` requires where
+`RUNNER_TEMP` is set, since a self-hosted runner's home outlives the
+job, and ends it at the job's end:
+
+```yaml
+env:
+  ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
+steps:
+  - run: aries login --workload github-actions
+  - run: aries whoami
+  # … the job's work …
+  - if: always()
+    run: aries logout
 ```
 
 When it does not work, run `aries doctor` in the job and read its
@@ -284,7 +298,9 @@ aries setup codex --write
 ARIES_HARNESS=codex aries doctor
 ```
 
-Run in the harness's session, `doctor` finds the harness itself. The
+Run in the harness's session, `doctor` finds the harness itself; from a
+terminal, `ARIES_HARNESS` makes it print a person's fixes as an agent
+is told them, `stop and tell the user: …`. The
 `guard` and `permissions` steps are Claude Code's and note that the
 others have none.
 
@@ -364,12 +380,13 @@ person's or an admin's fix as `stop and tell the user: …`.
 | Another `aries` first on `PATH`, or none on it | `version` | person | restart | keep one `aries`, or `aries upgrade` |
 | The project's MCP server turned off | `approval` | person | restart | approve it when Claude Code asks, or enable it with `/mcp` |
 | The guard has no copy of the policy, or `origin` is not fetched | `guard` | agent, person | retry, restart | the agent runs `git fetch origin`; the person starts a new session |
-| The guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop for that need | allow a way in `.aries/guard.yaml` by pull request, or narrow the `permissions.deny` rule, or have the coordinator do it |
+| The guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop | for that need alone: allow a way in `.aries/guard.yaml` by pull request, or narrow the `permissions.deny` rule, or have the coordinator do it |
 | No git author; Unverified commits where the committer is overridden | `git` | person | restart | set `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`; unset `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` |
 | `gh` missing or signed out | `gh` | person | restart | install `gh`, or `gh auth login`; in a cloud session, connect GitHub to the environment (there `gh auth status` failing is only a note) |
 
 After a fix, `aries doctor --step NAME` reruns that step, after the
-steps it needs, and prints it alone; a step it could not reach prints
+steps it needs, and prints it alone, or after the earlier step that
+failed, with its fixes; a step it could not reach prints
 `skip` with what it needs. Run plain `aries doctor` again to see the
 result line.
 
