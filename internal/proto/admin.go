@@ -19,7 +19,7 @@ import "time"
 // a trace carries in place of a principal's name (design §16.4).
 const (
 	OpProjectAdd       = "project.add"       // ProjectAddArgs → ProjectAddResult; server admins
-	OpProjects         = "projects"          // AdminListArgs → ProjectsResult
+	OpProjects         = "projects"          // ProjectsArgs → ProjectsResult
 	OpProjectArchive   = "project.archive"   // ProjectArgs → ProjectResult; server admins
 	OpProjectActivate  = "project.activate"  // ProjectArgs → ProjectResult; server admins
 	OpPrincipalAdd     = "principal.add"     // PrincipalAddArgs → PrincipalAddResult
@@ -97,6 +97,13 @@ type ProjectArgs struct {
 type AdminListArgs struct {
 	Limit int    `json:"limit,omitempty"`
 	After string `json:"after,omitempty"`
+}
+
+// ProjectsArgs page the list of projects as AdminListArgs do. An
+// archived project is left out unless All is set.
+type ProjectsArgs struct {
+	AdminListArgs
+	All bool `json:"all,omitempty"`
 }
 
 // Project is one project in a list. Role is the caller's role in it,

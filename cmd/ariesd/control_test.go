@@ -934,8 +934,9 @@ func TestUpgradeChecksEveryProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		sock := serveSite(t, s)
-		if w := hello(t, sock, "dana", adopted); w.Err == nil || w.Err.Code != proto.CodeNotFound {
-			t.Fatalf("hello to the archived project = %+v, want not found", w.Err)
+		// Served read-only (decision 103): a server admin is let in.
+		if w := hello(t, sock, "dana", adopted); w.Err != nil {
+			t.Fatalf("hello to the archived project = %+v, want a welcome", w.Err)
 		}
 		r := siteRig(t, s, sock)
 		out, err := r.run(t)

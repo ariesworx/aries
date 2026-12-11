@@ -602,9 +602,10 @@ func (m *multi) asOwnRole(t *testing.T, stmts ...string) {
 
 // TestAdminArchive archives a project in use: its connections are
 // closed and its store with them, while the admin, connected elsewhere,
-// gets the answer. Activated again, it is served from the same schema,
-// which the archive kept with everything in it, and gave up the writer's
-// lock of while it was archived.
+// gets the answer. Its members may connect again to read it
+// (TestArchivedReadOnly). Activated again, it is served from the same
+// schema, which the archive kept with everything in it, and gave up the
+// writer's lock of while nobody used it.
 func TestAdminArchive(t *testing.T) {
 	t.Parallel()
 	m := adminWorld(t, Limits{})
@@ -634,16 +635,13 @@ func TestAdminArchive(t *testing.T) {
 	if !strings.Contains(m.log.String(), "reason=archived") {
 		t.Errorf("the log does not say the store was closed for the archive:\n%s", m.log)
 	}
-	if w, _ := dialTo(t, m.Server, alice, projA); w.Err == nil || w.Err.Code != proto.CodeNotFound {
-		t.Errorf("a handshake for the archived project = %+v, want not found", w.Err)
-	}
 	// Archiving again changes nothing.
 	if again := mustAsk[proto.ProjectResult](d, proto.OpProjectArchive, proto.ProjectArgs{Project: projA}); again.Rev != res.Rev {
 		t.Errorf("project.archive again = %+v, want rev %d unchanged", again, res.Rev)
 	}
-	// The schema is kept, with what was in it, and the daemon serves it
-	// no longer: another process may open it to write, as an operator's
-	// import would.
+	// The schema is kept, with what was in it, and while nobody reads it
+	// the daemon holds no store of it: another process may open it to
+	// write, as an operator's import would.
 	p, err := m.ctl.Project(t.Context(), projA)
 	if err != nil {
 		t.Fatal(err)
@@ -658,6 +656,12 @@ func TestAdminArchive(t *testing.T) {
 	if err := other.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// A member connects again to read it (decision 103).
+	ro := mustDialTo(t, m.Server, alice, projA)
+	if l := mustAsk[proto.ListResult](ro, proto.OpList, proto.ListArgs{}); len(l.Issues) != 1 {
+		t.Errorf("the archived project lists %d issues, want the 1 written before", len(l.Issues))
+	}
+	ro.hangUp()
 
 	back := mustAsk[proto.ProjectResult](d, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
 	if back.State != "active" || back.Rev != 4 {

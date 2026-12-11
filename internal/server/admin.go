@@ -348,8 +348,9 @@ func page[T any](rows []T, name func(T) string, in proto.AdminListArgs) ([]T, in
 }
 
 // projects lists every project for a server admin, and for anyone else
-// the active projects they belong to.
-func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListArgs) (any, *proto.Error) {
+// the active projects they belong to; an archived project only when the
+// request asks for all (decision 103).
+func projects(ctx context.Context, s *Server, sess *session, in proto.ProjectsArgs) (any, *proto.Error) {
 	const op = proto.OpProjects
 	ctl, actor := s.cfg.Control, sess.actor.Principal
 	var rows []proto.Project
@@ -359,6 +360,9 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListA
 			return nil, s.ctlErr(ctx, sess, op, err)
 		}
 		for _, p := range all {
+			if p.State == store.ProjectArchived && !in.All {
+				continue
+			}
 			rows = append(rows, proto.Project{ID: p.ID, Name: p.Name, Prefix: p.Prefix, Account: p.Account, State: string(p.State),
 				Schema: p.Schema, CreatedBy: p.CreatedBy})
 		}
@@ -368,7 +372,7 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListA
 			return nil, s.ctlErr(ctx, sess, op, err)
 		}
 		for _, m := range of {
-			if acc := ctl.Access(actor, m.Project); acc.Active && acc.Role != "" {
+			if acc := ctl.Access(actor, m.Project); (acc.Active || acc.Archived && in.All) && acc.Role != "" {
 				p := acc.Project
 				rows = append(rows, proto.Project{ID: p.ID, Name: p.Name, Prefix: p.Prefix, Account: p.Account, State: string(p.State),
 					Role: string(acc.Role)})
@@ -376,7 +380,7 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListA
 		}
 		slices.SortFunc(rows, func(a, b proto.Project) int { return strings.Compare(a.Name, b.Name) })
 	}
-	rows, more, perr := page(rows, func(p proto.Project) string { return p.Name }, in)
+	rows, more, perr := page(rows, func(p proto.Project) string { return p.Name }, in.AdminListArgs)
 	if perr != nil {
 		return nil, perr
 	}
@@ -384,8 +388,9 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListA
 }
 
 // projectArchive archives a project, then closes every connection to it
-// and its store: an archived project is served to no one. It refuses the
-// server's last active project.
+// and its store, and ends its claims: an archived project is served
+// read-only (decision 103; archivedWrite), and its members connect to it
+// again to read it. It refuses the server's last active project.
 func projectArchive(ctx context.Context, s *Server, sess *session, in proto.ProjectArgs) (any, *proto.Error) {
 	const op = proto.OpProjectArchive
 	if perr := s.serverOnly(sess, op, in.Project); perr != nil {
@@ -395,9 +400,10 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	if perr != nil {
 		return nil, perr
 	}
-	// Every admin op rides a connection to an active project, so with
-	// none left nobody could connect to activate one again, and the
-	// daemon would not start. The check and the write are one step
+	// With no active project left the daemon would not start (ariesd
+	// refuses a control store that holds none), and nobody could write
+	// anywhere until an admin connected to an archived one to activate
+	// it. The check and the write are one step
 	// (s.archiving): the daemon is the only writer that archives, and the
 	// index the count comes from has taken each archive before the next
 	// is checked.
@@ -426,9 +432,8 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	}
 	// Every claim in it ends now (decisions 21 and 24). A store that is
 	// closed is opened for it, through the registry so that the project
-	// never has two writers: nobody can connect to an archived project,
-	// so nothing else would open it before its activation or the
-	// daemon's next start. The opening ends the claims as every opening
+	// never has two writers: a member who connects to read it meanwhile
+	// shares the store. The opening ends the claims as every opening
 	// does, under the server's name; the count is of the admin's own.
 	// One project is opened for one admin's request, which the control
 	// write bucket bounds. The archive is committed, so the release goes

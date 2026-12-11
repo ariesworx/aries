@@ -900,19 +900,20 @@ func (cd *conductor) role() {
 }
 
 // archive archives the second project, checks that every connection to
-// it closes, that nobody is let in, a server admin included, that every
-// claim in it ends and its store closes, and activates it again.
+// it closes, that a member and a server admin are let in again to read
+// it (decision 103), that every claim in it ends, and activates it
+// again.
 //
 // The claims end at once, whatever happened meanwhile (decisions 21 and
 // 24). When the daemon has the project's store open as the archive
-// commits, the admin's release ends them, and the sweep as the store
-// closes ends one taken by a request in flight. When the store is
-// closed, the archive opens it to end them. And a daemon that restarted
-// between the archive's control write and its release ends them before
-// it listens again, though no one may connect to the project and so
-// nothing else opens its store. So once the archive is answered and the
-// daemon reports the store closed, the project's table holds no claim,
-// with the project still archived.
+// commits, the admin's release ends them, and the reaper's sweep, or the
+// one as the store closes, ends one taken by a request in flight. When
+// the store is closed, the archive opens it to end them. And a daemon
+// that restarted between the archive's control write and its release
+// ends them before it listens again. No claim is taken once the archive
+// has committed: every start is refused. So within a reaper tick of the
+// answer, the project's table holds no claim, with the project still
+// archived.
 func (cd *conductor) archive() {
 	s, p := cd.s, cd.s.b
 	why := fmt.Sprintf("%s archived project %s", s.cfg.root, p.name)
@@ -928,10 +929,15 @@ func (cd *conductor) archive() {
 	since := time.Now()
 	s.acc.archives.Add(1)
 	cd.closes(why, conns)
-	// A member, and a server admin, who is let into every active project.
-	cd.dial("alice", p, proto.CodeNotFound, why)
-	cd.dial(s.cfg.admin, p, proto.CodeNotFound, why)
-	cd.storeCloses(why, p)
+	// A member, and a server admin, are let in to read it (decision 103),
+	// as the sessions that were closed are when they dial again; so its
+	// store may stay open, and a claim a request in flight took after
+	// the admin's release is ended by the reaper's sweep instead.
+	for _, who := range []string{"alice", s.cfg.admin} {
+		if c := cd.dial(who, p, "", why); c != nil {
+			_ = c.Close()
+		}
+	}
 	// The time of the project's latest event, which is its store's own:
 	// a claim taken later is dated later, whatever the run's reckoning of
 	// that time says, which may be minutes ahead of it after a restart.

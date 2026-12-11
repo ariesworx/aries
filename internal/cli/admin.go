@@ -26,7 +26,7 @@ import (
 var adminGroups = []string{"price", "plan", "project", "principal", "member", "key", "invite", "identity", "signin", "trust", "workflow", "memory", "org-admin", "status"}
 
 // adminUsage is the usage of the access commands, for the command table.
-const adminUsage = "admin project add NAME [--prefix P] [--account A] | list | archive PROJECT | activate PROJECT" +
+const adminUsage = "admin project add NAME [--prefix P] [--account A] | list [--all] | archive PROJECT | activate PROJECT" +
 	" | " + principalUsage +
 	" | admin member add NAME [--project P] [--role admin] [--accept-keys] | list [--project P] [--added-by NAME] | remove NAME [--project P]" +
 	" | admin key add NAME FILE|- [--expires DURATION|TIME] | list NAME | list --added-by NAME | remove FINGERPRINT" +
@@ -69,12 +69,13 @@ func more(w io.Writer, n int, last string) {
 }
 
 func adminProject(ctx context.Context, r *runner, args []string) error {
-	const usage = "admin project add NAME [--prefix P] [--account A] | list [-n N] [--after NAME] | archive PROJECT | activate PROJECT"
+	const usage = "admin project add NAME [--prefix P] [--account A] | list [--all] [-n N] [--after NAME] | archive PROJECT | activate PROJECT"
 	fs := r.newFlags("admin project")
 	var add proto.ProjectAddArgs
 	fs.StringVar(&add.Prefix, "prefix", "", "what the project's issue ids start with (default: its name)")
 	fs.StringVar(&add.Account, "account", "", "the account its issues report against by default (default: internal)")
 	list := listFlags(fs)
+	all := fs.Bool("all", false, "list archived projects too")
 	pos, err := parse(fs, args, usage)
 	if err != nil {
 		return err
@@ -93,14 +94,14 @@ func adminProject(ctx context.Context, r *runner, args []string) error {
 		add.Name = pos[1]
 		return projectAdd(ctx, r, add)
 	case "list":
-		if err := only(fs, usage, "project list", "n", "after"); err != nil {
+		if err := only(fs, usage, "project list", "n", "after", "all"); err != nil {
 			return err
 		}
 		if len(pos) != 1 {
 			return usagef(usage, "project list takes no arguments")
 		}
 		var out proto.ProjectsResult
-		if err := r.call(ctx, proto.OpProjects, *list, &out); err != nil {
+		if err := r.call(ctx, proto.OpProjects, proto.ProjectsArgs{AdminListArgs: *list, All: *all}, &out); err != nil {
 			return err
 		}
 		if r.json {

@@ -29,6 +29,8 @@ func TestAdminAccessUsage(t *testing.T) {
 		{"project archive needs a project", []string{"admin", "project", "archive"}, "project archive needs one project"},
 		{"project activate needs a project", []string{"admin", "project", "activate"}, "project activate needs one project"},
 		{"project archive takes no flags", []string{"admin", "project", "archive", "acme", "--account", "x"}, "project archive does not take --account"},
+		{"project archive takes no --all", []string{"admin", "project", "archive", "acme", "--all"}, "project archive does not take --all"},
+		{"project add takes no --all", []string{"admin", "project", "add", "acme", "--all"}, "project add does not take --all"},
 		{"principal needs an action", []string{"admin", "principal"}, "admin principal needs add, list, set, show, disable, enable or whois"},
 		{"principal whois needs a stand-in", []string{"admin", "principal", "whois"}, "principal whois needs one stand-in, such as p_0123456789abcdef"},
 		{"principal whois takes one stand-in", []string{"admin", "principal", "whois", "p_0123456789abcdef", "p_fedcba9876543210"}, "principal whois needs one stand-in"},
@@ -62,7 +64,7 @@ func TestAdminAccessUsage(t *testing.T) {
 	}
 	// Every group is in the command's help.
 	help := helpText(t, "admin")
-	for _, want := range []string{"admin price list | set MODEL", "admin plan list | set NAME", "admin project add NAME [--prefix P] [--account A] | list | archive PROJECT | activate PROJECT",
+	for _, want := range []string{"admin price list | set MODEL", "admin plan list | set NAME", "admin project add NAME [--prefix P] [--account A] | list [--all] | archive PROJECT | activate PROJECT",
 		"admin principal add NAME [--pubkey FILE]... [--project P | --no-project] [--kind person|service|agent]", "| show NAME | disable NAME | enable NAME | whois STAND-IN",
 		"admin member add NAME [--project P] [--role admin] [--accept-keys] | list [--project P] [--added-by NAME] | remove NAME [--project P]"} {
 		if !strings.Contains(help, want) {
