@@ -40,6 +40,9 @@ func adminCoordinator(ctx context.Context, r *runner, args []string) error {
 			r.emit(out)
 			return nil
 		}
+		if len(out.Coordinators) == 0 {
+			_, _ = fmt.Fprintf(r.env.Stdout, "no coordinators in %s\n", esc(out.ProjectName))
+		}
 		for _, c := range out.Coordinators {
 			_, _ = fmt.Fprintf(r.env.Stdout, "%s granted by %s %s\n", esc(c.Name), esc(c.GrantedBy), when(c.GrantedAt))
 		}

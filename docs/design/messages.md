@@ -179,8 +179,17 @@ stream names the project and the subject as it does for a membership.
 `RemoveMember` deletes the grant first and records a
 `coordinator.revoke` before its `member.remove`, in the same write. A
 grantee of any kind may hold the role, an agent's principal included;
-a disabled one is refused, and one disabled after the grant stops
-counting until enabled. A project's store is given the list, not a
+a disabled one is refused, and one disabled after the grant keeps its
+row and stops counting until enabled, when it counts again. A row is
+inserted at rev 1 and deleted, never updated, so there is no
+compare-and-swap: as with `members`, whose delete takes no rev and
+whose rev moves only on a change of role, and `org_admins`, whose rev
+stays 1. `rev` is kept for a later field of the row, which would CAS on
+it, and so that every control table has one. The recipients are read
+in SQL, `principal = ANY` the coordinators and seen within the window,
+with a `LIMIT` of `recipients_per_message` plus two (the sender's own
+session and one past the cap), so a busy project's other sessions are
+never read (rule 18). A project's store is given the list, not a
 yes-or-no question: `Options.ListCoordinators` (the daemon's index,
 active members only) beside `Options.Coordinators` (the one-project
 config's `coordinators:`, which a server of many refuses); the issue's

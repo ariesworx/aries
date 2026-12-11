@@ -64,6 +64,26 @@ func TestCoordinatorOps(t *testing.T) {
 	}
 }
 
+// A server of one project refuses the ops, and its fix names the
+// config's coordinators: list.
+func TestCoordinatorOpsOneProject(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	for _, tc := range []struct {
+		op   string
+		args any
+	}{
+		{proto.OpCoordinatorList, proto.CoordinatorListArgs{}},
+		{proto.OpCoordinatorGrant, proto.CoordinatorArgs{Name: "bob"}},
+	} {
+		_, perr := call[proto.CoordinatorListResult](t, s, dana, tc.op, tc.args)
+		if perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, "this server holds one project") ||
+			!strings.Contains(perr.Fix, "coordinators: in ariesd's config") {
+			t.Errorf("%s on a server of one project = %+v; want invalid, with a fix naming coordinators:", tc.op, perr)
+		}
+	}
+}
+
 // coordinators_per_project refuses one more with invalid, and a fix that
 // names the list and the revoke.
 func TestCoordinatorCapRefusal(t *testing.T) {

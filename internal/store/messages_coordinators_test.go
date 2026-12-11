@@ -58,6 +58,20 @@ func TestSendToCoordinators(t *testing.T) {
 	}
 }
 
+// More live coordinators' sessions than recipients_per_message is
+// refused whole, the sender's own not counted.
+func TestSendToCoordinatorsCapped(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, newDSN(t), Options{Coordinators: []string{"alice", "carol"}, Limits: Limits{MessageRecipients: 2}})
+	register(t, s, alice, alice2, carol)
+	if sent, err := s.Send(t.Context(), alice, "@coordinators", "hi"); err != nil || sent.Recipients != 2 {
+		t.Errorf("two others at a cap of 2 = %+v, %v; want both", sent, err)
+	}
+	if _, err := s.Send(t.Context(), bob, "@coordinators", "hi"); !isReason(err, MessageRecipients) {
+		t.Errorf("three at a cap of 2 = %v; want recipients", err)
+	}
+}
+
 // The other roles and the topics stay refused until slice C.
 func TestSendOtherRolesRefused(t *testing.T) {
 	t.Parallel()

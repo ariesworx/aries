@@ -1655,7 +1655,8 @@ admin or a server admin grants it, from their own terminal:
 with `--project P` for another project than the repository's
 ([cli.md](cli.md#agents-and-maintenance)). The grantee must be a
 member of the project, and removing the membership ends the grant in
-the same write. Each grant and revoke is an event of the control
+the same write. Disabling the principal keeps the grant, which counts
+again once they are enabled. Each grant and revoke is an event of the control
 store's log and a line of [the audit stream](#the-audit-stream), and
 `coordinators_per_project` caps them ([Limits](#limits)). On a server
 of one project, `coordinators:` in the config file lists them instead,

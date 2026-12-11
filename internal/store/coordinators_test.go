@@ -67,6 +67,13 @@ func TestGrantCoordinator(t *testing.T) {
 	if c.IsCoordinator("carol", projB) || len(c.ProjectCoordinators(projB)) != 0 {
 		t.Errorf("a disabled coordinator still counts")
 	}
+	// Disabling keeps the row: enabled again, carol coordinates again.
+	if _, err := c.EnablePrincipal(ctx, dana, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsCoordinator("carol", projB) || !slices.Equal(c.ProjectCoordinators(projB), []string{"carol"}) {
+		t.Errorf("an enabled coordinator does not count again")
+	}
 	mustPrincipal(t, c, "erin", projA+"=member")
 	if _, err := c.DisablePrincipal(ctx, dana, "erin"); err != nil {
 		t.Fatal(err)

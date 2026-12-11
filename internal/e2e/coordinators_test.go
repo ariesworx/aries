@@ -30,8 +30,19 @@ func TestAdminCoordinator(t *testing.T) {
 	if !strings.Contains(e.Message, "not a member") {
 		t.Errorf("granting a non-member: %+v", e)
 	}
+	if got := decode[proto.CoordinatorListResult](t, dana.ok("admin", "coordinator", "list", "--json")); len(got.Coordinators) != 1 ||
+		got.Coordinators[0].Name != "bob" || got.Coordinators[0].GrantedBy != "dana" || got.Coordinators[0].GrantedAt.IsZero() {
+		t.Errorf("coordinator list --json: %+v", got)
+	}
+	if got := decode[proto.CoordinatorWriteResult](t, dana.ok("admin", "coordinator", "revoke", "bob", "--json")); !got.Changed || got.Name != "bob" || got.ProjectName != "first" {
+		t.Errorf("coordinator revoke --json: %+v", got)
+	}
+	dana.ok("admin", "coordinator", "grant", "bob")
 	if got := dana.ok("admin", "coordinator", "revoke", "bob"); got != "bob revoked in first\n" {
 		t.Errorf("coordinator revoke: %q", got)
+	}
+	if got := dana.ok("admin", "coordinator", "list"); got != "no coordinators in first\n" {
+		t.Errorf("coordinator list with none: %q", got)
 	}
 	if e := dana.refused(proto.CodeNotFound, "admin", "coordinator", "revoke", "bob"); !strings.Contains(e.Fix, "aries admin coordinator list") {
 		t.Errorf("revoking again: %+v", e)

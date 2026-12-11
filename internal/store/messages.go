@@ -93,9 +93,9 @@ const maxTarget = maxName
 // Send delivers text from actor to the sessions to names. to is a
 // session id: every session of that id in the agents registry but the
 // actor's own, of whichever principal; or RoleCoordinators: the live
-// sessions of the project's coordinators but the actor's own. The text's runs of whitespace are
-// collapsed to single spaces and its ends trimmed, as every item's are,
-// and nothing else of it changes. A refusal is a [*MessageError], and
+// sessions of the project's coordinators but the actor's own. The
+// text's runs of whitespace are collapsed to single spaces and its ends
+// trimmed, as every item's are, and nothing else of it changes. A refusal is a [*MessageError], and
 // delivers nothing; its reasons are listed with [MessageReason]. The
 // write records one message.send event, which holds no text.
 func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, error) {
@@ -211,8 +211,11 @@ func (s *Store) coordinatorSessions(ctx context.Context, w *wtx, actor Actor, to
 	if len(who) == 0 {
 		return nil, refuse(MessageNoCoordinator, "this project has no coordinators")
 	}
-	rows, err := w.tx.QueryContext(ctx, `SELECT principal, session FROM agents WHERE last_seen >= $1 ORDER BY principal, session`,
-		w.now.Add(-AgentActiveFor))
+	// Read no more than can be sent, the sender's own session and one
+	// past the cap, which Send refuses whole (rule 18).
+	rows, err := w.tx.QueryContext(ctx, `SELECT principal, session FROM agents
+  WHERE last_seen >= $1 AND principal = ANY($2) ORDER BY principal, session LIMIT $3`,
+		w.now.Add(-AgentActiveFor), who, w.lim.MessageRecipients+2)
 	if err != nil {
 		return nil, fmt.Errorf("message recipients: %w", err)
 	}
@@ -225,7 +228,6 @@ func (s *Store) coordinatorSessions(ctx context.Context, w *wtx, actor Actor, to
 			return nil, fmt.Errorf("message recipients: %w", err)
 		}
 		switch {
-		case !slices.Contains(who, a.Principal):
 		case a.Principal == actor.Principal && a.Session == actor.Session:
 			own = true
 		default:
