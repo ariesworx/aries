@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,8 +16,9 @@ import (
 // session, delivered as inbox items. A message is an item addressed to
 // each session its target names, acked by that session as any item is,
 // pushed to its watch, capped by unread_per_principal and kept for
-// inbox_keep; nothing else holds it. A target is a session id today;
-// roles and topics are refused until slice C.
+// inbox_keep; nothing else holds it. A target is a session id, a role
+// (@admins, @harness:NAME) or a topic (issue:ID, epic:ID), resolved to
+// sessions when the message is sent; @coordinators waits for slice D.
 
 // Sent is what Send reports: the first inbox item it made, and how many
 // sessions the message reached.
@@ -28,8 +30,9 @@ type Sent struct {
 // MessageReason is why Send refused a message.
 type MessageReason string
 
-// Why a message is refused. Each but MessageNoSession and MessageBusy
-// wraps ErrInvalid; those wrap ErrNotFound and ErrBusy.
+// Why a message is refused. Each but MessageNoSession, MessageNoIssue
+// and MessageBusy wraps ErrInvalid; the first two wrap ErrNotFound, and
+// MessageBusy ErrBusy.
 const (
 	// MessageText: the text is empty, only whitespace, or holds control
 	// or bidirectional characters.
@@ -38,13 +41,18 @@ const (
 	MessageTooLong MessageReason = "too_long"
 	// MessageSecret: the text looks like it holds a credential (Kind).
 	MessageSecret MessageReason = "secret"
-	// MessageTarget: the target is empty, unsafe, too long, or a role or
-	// topic, which slice C resolves.
+	// MessageTarget: the target is empty, unsafe or too long, a role
+	// that is not known (or @coordinators, until slice D), a harness or
+	// issue id that cannot be one, or epic:ID of an issue that is not an
+	// epic.
 	MessageTarget MessageReason = "target"
 	// MessageOwnSession: the target names the sender's own session alone.
 	MessageOwnSession MessageReason = "own_session"
-	// MessageNoSession: no session of that id has connected.
+	// MessageNoSession: no session of that id has connected, or the role
+	// or topic names no live session.
 	MessageNoSession MessageReason = "no_session"
+	// MessageNoIssue: the topic's issue does not exist.
+	MessageNoIssue MessageReason = "no_issue"
 	// MessageRecipients: the target names more than
 	// Limits.MessageRecipients sessions.
 	MessageRecipients MessageReason = "recipients"
@@ -68,7 +76,7 @@ func (e *MessageError) Error() string { return fmt.Sprintf("%v: %s", e.Unwrap(),
 // the reason says.
 func (e *MessageError) Unwrap() error {
 	switch e.Reason {
-	case MessageNoSession:
+	case MessageNoSession, MessageNoIssue:
 		return ErrNotFound
 	case MessageBusy:
 		return ErrBusy
@@ -84,9 +92,20 @@ func refuse(r MessageReason, format string, args ...any) *MessageError {
 // most a name's length.
 const maxTarget = maxName
 
-// Send delivers text from actor to the sessions to names. to is a
-// session id: every session of that id in the agents registry but the
-// actor's own, of whichever principal. The text's runs of whitespace are
+// Send delivers text from actor to the sessions to names, each once and
+// never the actor's own session (docs/design/messages.md §3):
+//
+//   - a session id: every session of that id in the agents registry, of
+//     whichever principal;
+//   - @admins: the live sessions of the project's admins ([Store.IsAdmin]);
+//   - @harness:NAME: the live sessions whose client named harness NAME;
+//   - issue:ID: the session holding the issue's claim, or else its
+//     assignee's live sessions, and the live sessions of every principal
+//     who commented on it;
+//   - epic:ID: the same over the epic and its direct children.
+//
+// A session is live when the registry saw it within AgentActiveFor,
+// who's window. The text's runs of whitespace are
 // collapsed to single spaces and its ends trimmed, as every item's are,
 // and nothing else of it changes. A refusal is a [*MessageError], and
 // delivers nothing; its reasons are listed with [MessageReason]. The
@@ -99,12 +118,13 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 	if err := checkMessage(text, lim.MessageBytes); err != nil {
 		return Sent{}, err
 	}
-	if err := checkTarget(to); err != nil {
+	tg, err := parseTarget(to)
+	if err != nil {
 		return Sent{}, err
 	}
 	body := strings.Join(strings.FieldsFunc(text, unicode.IsSpace), " ")
 	var out Sent
-	err := s.write(ctx, actor, func(w *wtx) error {
+	err = s.write(ctx, actor, func(w *wtx) error {
 		out = Sent{}
 		var sent int
 		if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE op = $1 AND principal = $2 AND at > $3`,
@@ -114,12 +134,12 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 		if sent >= w.lim.MessagesPerHour {
 			return refuse(MessageBusy, "%s may send %d messages an hour", actor.Principal, w.lim.MessagesPerHour)
 		}
-		recipients, err := sessionsNamed(ctx, w, actor, to)
+		recipients, err := s.resolve(ctx, w, tg)
 		if err != nil {
 			return err
 		}
 		if len(recipients) > w.lim.MessageRecipients {
-			return refuse(MessageRecipients, "%s names %d sessions, and a message may reach at most %d", to, len(recipients), w.lim.MessageRecipients)
+			return refuse(MessageRecipients, "%s names more than %d sessions, and a message may reach at most %d", to, w.lim.MessageRecipients, w.lim.MessageRecipients)
 		}
 		for _, r := range recipients {
 			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Body: body}); err != nil {
@@ -160,39 +180,142 @@ func checkMessage(text string, most int) error {
 	return nil
 }
 
-// checkTarget refuses a target that is not a session id: empty, too
-// long or unsafe, a role, or a topic.
-func checkTarget(to string) error {
-	if err := checkLine("to", to, maxTarget, true); err != nil {
-		return &MessageError{Reason: MessageTarget, msg: strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")}
-	}
-	if strings.HasPrefix(to, "@") || strings.HasPrefix(to, "issue:") || strings.HasPrefix(to, "epic:") {
-		return refuse(MessageTarget, "%s is a role or a topic, and a message goes to a session id for now", to)
-	}
-	return nil
+// targetKind is what a target names.
+type targetKind int
+
+const (
+	toSession targetKind = iota
+	toAdmins
+	toHarness
+	toIssue
+	toEpic
+)
+
+// target is a message's target as parsed: its kind, the text as the
+// sender wrote it, and the session id, harness name or issue id it
+// carries.
+type target struct {
+	kind  targetKind
+	text  string
+	name  string
+	issue IssueID
 }
 
-// sessionsNamed is every registered session whose id is session, but
-// actor's own, in principal order. None is MessageNoSession; only
-// actor's own is MessageOwnSession.
-func sessionsNamed(ctx context.Context, w *wtx, actor Actor, session string) ([]Actor, error) {
-	rows, err := w.tx.QueryContext(ctx, `SELECT principal FROM agents WHERE session = $1 ORDER BY principal`, session)
+// The roles and topics a target may name, as a refusal lists them.
+const knownTargets = "a session id, @admins, @harness:NAME, issue:ID or epic:ID"
+
+// parseTarget reads to, refusing with MessageTarget one that is empty,
+// too long or unsafe, a role not known, or a harness or issue id that
+// cannot be one. Anything not starting with "@", "issue:" or "epic:" is
+// a session id.
+func parseTarget(to string) (target, error) {
+	if err := checkLine("to", to, maxTarget, true); err != nil {
+		return target{}, &MessageError{Reason: MessageTarget, msg: strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")}
+	}
+	t := target{text: to}
+	switch {
+	case to == "@admins":
+		t.kind = toAdmins
+	case strings.HasPrefix(to, "@harness:"):
+		t.kind, t.name = toHarness, strings.TrimPrefix(to, "@harness:")
+		if t.name == "" || !ValidHarness(t.name) {
+			return target{}, refuse(MessageTarget, "%s: a harness name is 1-32 lowercase letters, digits or hyphens", to)
+		}
+	case to == "@coordinators":
+		return target{}, refuse(MessageTarget, "the role @coordinators is not built yet; a target is %s", knownTargets)
+	case strings.HasPrefix(to, "@"):
+		return target{}, refuse(MessageTarget, "%s is not a role; a target is %s", to, knownTargets)
+	case strings.HasPrefix(to, "issue:"), strings.HasPrefix(to, "epic:"):
+		kind, id, _ := strings.Cut(to, ":")
+		t.kind, t.issue = toIssue, IssueID(id)
+		if kind == "epic" {
+			t.kind = toEpic
+		}
+		if t.issue.Validate() != nil {
+			return target{}, refuse(MessageTarget, "%s does not name an issue id", to)
+		}
+	default:
+		t.kind, t.name = toSession, to
+	}
+	return t, nil
+}
+
+// resolve is the sessions t names, each once, but the actor's own, in
+// principal and session order. None is MessageNoSession; only the
+// actor's own is MessageOwnSession. It reads at most
+// Limits.MessageRecipients + 2 rows (rule 18): the cap, the actor's own
+// session, and one more to tell that the cap is passed, which Send
+// refuses; so past the cap the result is longer than the cap, not every
+// session the target names.
+func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) {
+	live := w.now.Add(-AgentActiveFor)
+	var (
+		q    string
+		args []any
+		// filter is set when the admins cannot be listed, and the live
+		// sessions are read whole and kept by IsAdmin.
+		filter bool
+	)
+	switch t.kind {
+	case toSession:
+		q, args = `SELECT principal, session FROM agents WHERE session = $1`, []any{t.name}
+	case toAdmins:
+		if admins, ok := s.listAdmins(); ok {
+			q, args = `SELECT principal, session FROM agents WHERE last_seen >= $1 AND principal = ANY($2)`, []any{live, admins}
+		} else {
+			q, args, filter = `SELECT principal, session FROM agents WHERE last_seen >= $1`, []any{live}, true
+		}
+	case toHarness:
+		q, args = `SELECT principal, session FROM agents WHERE harness = $1 AND last_seen >= $2`, []any{t.name, live}
+	case toIssue, toEpic:
+		if err := topicIssue(ctx, w, t); err != nil {
+			return nil, err
+		}
+		// The topic's issues: the issue, and for an epic its direct
+		// children. Each one's active claim's session, or, where none
+		// holds it, its assignee's live sessions; and the live sessions
+		// of everyone who commented on any of them.
+		q = `WITH ids AS (SELECT CAST($1 AS VARCHAR(64)) AS id UNION SELECT id FROM issues WHERE $2 AND parent_id = $1),
+held AS (SELECT c.issue_id, c.principal, c.session FROM claims c JOIN ids ON c.issue_id = ids.id
+  WHERE COALESCE(c.principal, '') <> '' AND c.expires_at > $3),
+people AS (
+  SELECT i.assignee AS principal FROM issues i JOIN ids ON i.id = ids.id
+    WHERE COALESCE(i.assignee, '') <> '' AND NOT EXISTS (SELECT 1 FROM held h WHERE h.issue_id = i.id)
+  UNION SELECT cm.author FROM comments cm JOIN ids ON cm.issue_id = ids.id)
+SELECT principal, session FROM held
+UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal = p.principal WHERE a.last_seen >= $4`
+		args = []any{string(t.issue), t.kind == toEpic, w.now, live}
+	}
+	q += ` ORDER BY 1, 2`
+	if !filter {
+		q += fmt.Sprintf(` LIMIT %d`, w.lim.MessageRecipients+2)
+	}
+	rows, err := w.tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("message recipients: %w", err)
 	}
+	// Each query returns distinct rows: (principal, session) is the
+	// agents table's key, and a topic's is a UNION.
 	var out []Actor
 	own := false
 	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
+		var a Actor
+		if err := rows.Scan(&a.Principal, &a.Session); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("message recipients: %w", err)
 		}
-		if p == actor.Principal && session == actor.Session {
+		switch {
+		case filter && !s.IsAdmin(a.Principal):
+		case a.Principal == w.actor.Principal && a.Session == w.actor.Session:
 			own = true
-			continue
+		default:
+			out = append(out, a)
 		}
-		out = append(out, Actor{Principal: p, Session: session})
+		if len(out) > w.lim.MessageRecipients {
+			// Past the cap, which Send refuses: the unbounded IsAdmin
+			// read stops here too.
+			break
+		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, fmt.Errorf("message recipients: %w", err)
@@ -200,8 +323,28 @@ func sessionsNamed(ctx context.Context, w *wtx, actor Actor, session string) ([]
 	switch {
 	case len(out) > 0:
 		return out, nil
+	case own && t.kind == toSession:
+		return nil, refuse(MessageOwnSession, "%s is your own session; send to another", t.text)
 	case own:
-		return nil, refuse(MessageOwnSession, "%s is your own session; send to another", session)
+		return nil, refuse(MessageOwnSession, "%s names only your own session; send to another", t.text)
+	case t.kind == toSession:
+		return nil, refuse(MessageNoSession, "no session %s has connected to this project", t.text)
 	}
-	return nil, refuse(MessageNoSession, "no session %s has connected to this project", session)
+	return nil, refuse(MessageNoSession, "%s names no live session", t.text)
+}
+
+// topicIssue refuses a topic whose issue does not exist
+// (MessageNoIssue), or an epic: topic whose issue is not an epic.
+func topicIssue(ctx context.Context, w *wtx, t target) error {
+	var typ IssueType
+	err := w.tx.QueryRowContext(ctx, `SELECT type FROM issues WHERE id = $1`, string(t.issue)).Scan(&typ)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return refuse(MessageNoIssue, "no issue %s", t.issue)
+	case err != nil:
+		return fmt.Errorf("message topic %s: %w", t.issue, err)
+	case t.kind == toEpic && typ != TypeEpic:
+		return refuse(MessageTarget, "%s is a %s, not an epic; send to issue:%s", t.issue, typ, t.issue)
+	}
+	return nil
 }
