@@ -500,6 +500,12 @@ func checkDump(path string, now time.Time) error {
 // pg_restore --list, so that a dump that cannot be restored is not taken
 // for one.
 func pgDump(ctx context.Context, s server.Settings, file string) error {
+	return pgDumpSchema(ctx, s, file, "")
+}
+
+// pgDumpSchema is pgDump of the one schema it names, with what is in it
+// (pg_dump --schema), or of the whole database when schema is "".
+func pgDumpSchema(ctx context.Context, s server.Settings, file, schema string) error {
 	uri, password, err := store.DumpTarget(s.DSN)
 	if err != nil {
 		return err
@@ -534,7 +540,13 @@ func pgDump(ctx context.Context, s server.Settings, file string) error {
 		}
 		return nil
 	}
-	if err := run("pg_dump", "--format=custom", "--file="+file, "--dbname="+uri); err != nil {
+	args := []string{"--format=custom", "--file=" + file, "--dbname=" + uri}
+	if schema != "" {
+		// A schema's name is checked (store.ValidSchemaName) before a
+		// project is made, so it needs no quoting as a pattern.
+		args = append(args, "--schema="+schema)
+	}
+	if err := run("pg_dump", args...); err != nil {
 		return err
 	}
 	if err := os.Chmod(file, 0o600); err != nil {

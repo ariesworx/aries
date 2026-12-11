@@ -6,6 +6,7 @@
 //	ariesd control invite --provider P [--config FILE] [--dsn DSN] NAME ADDRESS
 //	ariesd import-bd [--config FILE] [--dsn DSN] [--project UUID] [--principal NAME] [--dry-run] [--json] FILE|-
 //	ariesd export-bd [--config FILE] [--dsn DSN] [--project UUID] [-o FILE]
+//	ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
 //	ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
 //	ariesd migrations
 //	ariesd protocols
@@ -18,7 +19,9 @@
 // key's authorized_keys line; it bridges the SSH session to that socket.
 // import-bd and export-bd are admin commands run on the server: they open
 // the store directly with the daemon's DSN settings and move a backlog in
-// and out as bd's JSONL. With control_schema set the server holds many
+// and out as bd's JSONL. export dumps one project's whole schema, active
+// or archived, with pg_dump, as upgrade dumps the database. With
+// control_schema set the server holds many
 // projects, each in a schema of its own: control init adopts the
 // existing schema as the first and imports authorized_keys, control
 // invite invites an address for a principal as the operator (how a
@@ -82,6 +85,7 @@ const usage = `usage:
   ariesd control invite --provider P [--config FILE] [--dsn DSN] NAME ADDRESS
   ariesd import-bd [--config FILE] [--dsn DSN] [--project UUID] [--principal NAME] [--dry-run] [--json] FILE|-
   ariesd export-bd [--config FILE] [--dsn DSN] [--project UUID] [-o FILE]
+  ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
   ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
   ariesd migrations
   ariesd protocols
@@ -209,6 +213,8 @@ func run(ctx context.Context, args []string) error {
 		return importBD(ctx, osEnv(), args[1:])
 	case "export-bd":
 		return exportBD(ctx, osEnv(), args[1:])
+	case "export":
+		return exportCmd(ctx, osEnv(), args[1:])
 	case "upgrade":
 		return upgradeCmd(ctx, osEnv(), osUpgradeDeps(), args[1:])
 	case "status":
