@@ -256,6 +256,11 @@ func (w *web) handler() http.Handler {
 		if wait, ok := r.Context().Value(newConnWait{}).(time.Duration); ok {
 			// A connection past its address's rate, answered: every
 			// request on it is refused, and an HTTP/1.1 one is closed.
+			// HTTP/2 ignores Connection: close and cannot be hijacked,
+			// so an HTTP/2 connection stays open, each request refused,
+			// until https_header_timeout idles it out, holding its place
+			// in https_conns_per_addr meanwhile. aries's WebSocket is
+			// HTTP/1.1 (wsconn), so only another client meets that.
 			if r.ProtoMajor == 1 {
 				rw.Header().Set("Connection", "close")
 			}
@@ -842,9 +847,19 @@ func (s *Server) bucketOf(remote string) netip.Addr {
 // that a person behind a busy address reads why, not so many that a
 // flood is answered. The rest are closed unanswered.
 const (
-	newConnAnswerRate  = 6
-	newConnAnswerBurst = 3
+	newConnAnswerRate  float64 = 6
+	newConnAnswerBurst         = 3
 )
+
+// newConnKeysPerConn times Limits.HTTPSConns caps the addresses the
+// buckets of new connections and of their answers hold (buckets.max):
+// 65,536 by default. An address is let go of once its bucket is full
+// again, a tenth of a second for each connection it used at the default
+// rate, so the cap is reached only by addresses that keep opening
+// connections; past it a new address is refused, while those it holds
+// are served. A client with many /64s still gets a bucket for each, so
+// that HTTPSConns stays the backstop.
+const newConnKeysPerConn = 16
 
 // newConn takes one of the new connections of key, an address's bucket
 // (addrBucket). ok is false past Limits.HTTPSNewConnRate; answer then

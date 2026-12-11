@@ -102,3 +102,103 @@ func TestHTTPSNewConnRate(t *testing.T) {
 		})
 	}
 }
+
+// An address past its rate is served again once its bucket refills, by
+// the server's clock; and Prune lets go of the buckets that are full.
+func TestHTTPSNewConnRateRefills(t *testing.T) {
+	t.Parallel()
+	// One connection a minute, two at once.
+	cfg := Config{Limits: Limits{HTTPSNewConnRate: 1, HTTPSNewConnBurst: 2}, AuthorizedKeys: handFile(t, bridgeLine(t, "alice", "alice"))}
+	u, pool := listenHTTPS(t, &cfg, nil)
+	s, _ := newServerConfig(t, cfg, nil)
+	clk := newClock()
+	s.now = clk.now
+	serving(t, s)
+	dial := func() (int, error) {
+		c, resp, err := wsDial(t, u, pool, nil)
+		if err == nil {
+			_ = c.Close()
+			return http.StatusSwitchingProtocols, nil
+		}
+		if resp == nil {
+			return 0, err
+		}
+		return resp.StatusCode, err
+	}
+	for i := range 2 {
+		if code, err := dial(); err != nil {
+			t.Fatalf("connection %d of a burst of 2 = %d, %v", i+1, code, err)
+		}
+	}
+	if code, _ := dial(); code != http.StatusTooManyRequests {
+		t.Fatalf("a third connection at once = %d, want 429", code)
+	}
+	clk.advance(61 * time.Second)
+	if code, err := dial(); err != nil {
+		t.Fatalf("a connection a minute later = %d, %v; want it served", code, err)
+	}
+	if n := len(s.newConns.m); n != 1 {
+		t.Fatalf("the buckets of new connections hold %d addresses, want 1", n)
+	}
+	clk.advance(3 * time.Minute) // full again
+	s.Prune(t.Context())
+	if n, a := len(s.newConns.m), len(s.newConnAnswers.m); n != 0 || a != 0 {
+		t.Errorf("after Prune with every bucket full, %d addresses' new connections and %d's answers are held, want none", n, a)
+	}
+}
+
+// buckets.max caps the keys a bucket map holds (rule 18): a new key past
+// it is refused unless full buckets can be let go of, which take tries
+// at most once a second.
+func TestBucketsMax(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		after time.Duration // since the held keys were last used
+		ok    bool
+	}{
+		{name: "the held keys still in use", after: 100 * time.Millisecond, ok: false},
+		{name: "the held keys full again", after: 2 * time.Second, ok: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// A token a second, a burst of 2: one used is back in a second.
+			b := &buckets{rate: 1, burst: 2, max: 2}
+			for _, k := range []string{"a", "b"} {
+				if ok, _ := b.take(k, start); !ok {
+					t.Fatalf("key %s, under the cap, refused", k)
+				}
+			}
+			ok, wait := b.take("c", start.Add(tc.after))
+			if ok != tc.ok {
+				t.Fatalf("a third key at the cap of 2, %v later = %v, want %v", tc.after, ok, tc.ok)
+			}
+			if !ok && wait != keyFullWait {
+				t.Errorf("a key refused at the cap waits %v, want %v", wait, keyFullWait)
+			}
+			if len(b.m) > b.max {
+				t.Errorf("the map holds %d keys, past its cap of %d", len(b.m), b.max)
+			}
+		})
+	}
+	t.Run("one scan a second", func(t *testing.T) {
+		t.Parallel()
+		b := &buckets{rate: 1, burst: 2, max: 1}
+		if ok, _ := b.take("a", start); !ok {
+			t.Fatal("the first key refused")
+		}
+		// Refused at the cap: "a" is not full yet, and the scan is spent.
+		if ok, _ := b.take("b", start.Add(500*time.Millisecond)); ok {
+			t.Fatal("a second key at a cap of 1 was taken while the first was in use")
+		}
+		// "a" is full now, but the next scan is not due until a second
+		// after the last.
+		if ok, _ := b.take("c", start.Add(1200*time.Millisecond)); ok {
+			t.Error("a key was taken by a second scan within a second of the first")
+		}
+		if ok, _ := b.take("d", start.Add(1600*time.Millisecond)); !ok {
+			t.Error("a key a second after the last scan, the held key full, was refused")
+		}
+	})
+}

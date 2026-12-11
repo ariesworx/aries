@@ -382,7 +382,19 @@ type buckets struct {
 	rate  float64
 	burst float64
 	m     map[string]*bucket // by principal, guarded by mu
+	// max, when not zero, caps the keys m holds (rule 18), for buckets
+	// whose keys a client can mint cheaply: an address's, one for every
+	// TCP connect from a new IPv6 /64. A key take has not seen, past
+	// max, first lets go of the full buckets, at most once a second
+	// (pruned), so that a cap held full costs no scan per connection; if
+	// m is still at max, the key is refused as if its bucket were empty.
+	max    int
+	pruned time.Time
 }
+
+// keyFullWait is how long a key refused at buckets.max is told to wait:
+// the time until take may let go of full buckets again.
+const keyFullWait = time.Second
 
 // bucket is one principal's tokens, as of at.
 type bucket struct {
@@ -400,6 +412,15 @@ func (b *buckets) take(key string, now time.Time) (bool, time.Duration) {
 	}
 	k := b.m[key]
 	if k == nil {
+		if b.max > 0 && len(b.m) >= b.max {
+			if now.Sub(b.pruned) >= keyFullWait || now.Before(b.pruned) {
+				b.pruneLocked(now)
+				b.pruned = now
+			}
+			if len(b.m) >= b.max {
+				return false, keyFullWait
+			}
+		}
 		k = &bucket{tokens: b.burst, at: now}
 		b.m[key] = k
 	}
@@ -439,6 +460,11 @@ func (b *buckets) has(key string, now time.Time) (bool, time.Duration) {
 func (b *buckets) prune(now time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.pruneLocked(now)
+}
+
+// pruneLocked is prune, with b.mu held.
+func (b *buckets) pruneLocked(now time.Time) {
 	for key, k := range b.m {
 		if k.tokens+max(0, now.Sub(k.at).Seconds())*b.rate >= b.burst {
 			delete(b.m, key)
