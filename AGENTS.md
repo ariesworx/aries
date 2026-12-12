@@ -498,7 +498,7 @@ and what a test that passes there does not do.
     session from the environment, never from a tool argument. A trace
     context is the request's metadata (`_meta`), never an argument. Results are capped
     (`budget.go`: 2,000 tokens, prime and digest 1,500) and the whole tool
-    schema set at about 3,000 estimated tokens (decision 76); the tests enforce both and
+    schema set at 3,200 estimated tokens (decision 76 and its As built); the tests enforce both and
     pin the tool list. Keep schema descriptions terse.
 13. **Output stays terse.** Writes return `{id, rev}`; lists return the
     compact summary. `aries --json` prints exactly one JSON document, errors

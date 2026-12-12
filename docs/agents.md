@@ -258,7 +258,7 @@ answers in text. Aries says so where the agent acts, in three places:
   where they are not, the command is the agent's fallback. It names the tool for
   `create`, `show`, `list`, `ready`, `blocked`, `update`, `close`,
   `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
-  `finish`, `handoff`, `inbox`, `digest`, `who`, `remember`, `recall`,
+  `finish`, `handoff`, `inbox`, `send`, `digest`, `who`, `remember`, `recall`,
   `memories`, `forget`, `org` and `prime`, the commands the MCP has a
   tool for. It is printed only when the process has a harness's session
   or name (`ARIES_SESSION`, `CLAUDE_CODE_SESSION_ID`, `ARIES_HARNESS`,
@@ -698,10 +698,10 @@ aries guard --check --headless "go test ./..." "gh pr merge 1"
 
 ## Tools
 
-The MCP server offers 25 tools: `prime`, `start`, `finish`, `handoff`,
+The MCP server offers 26 tools: `prime`, `start`, `finish`, `handoff`,
 `ready`, `blocked`, `list`, `show`, `create`, `update`, `close`, `reopen`,
 `dep`, `label`, `comment`, `comments`, `history`, `digest`, `who`,
-`inbox`, `remember`, `recall`, `forget`, `org` and `gate`. `org` searches
+`inbox`, `send`, `remember`, `recall`, `forget`, `org` and `gate`. `org` searches
 organization memory and returns nothing when this project is outside its
 audience. There are no admin
 tools: import, export, setup, upgrade, prices, plans and server settings
@@ -837,8 +837,12 @@ window's in `digest`.
 One SSH connection serves an MCP session. It opens on the first tool call
 and is redialed if it drops. Reads, `create`, `comment`, `finish`,
 `handoff`, `inbox`, `remember` and `forget` are retried on the new
-connection, since a retry cannot write twice. `start`, `update`, `close`, `reopen`, `dep` and
-`label` report that they may have applied. A request the server has not
+connection, since a retry cannot write twice. `start`, `update`, `close`, `reopen`, `dep`,
+`label` and `send` report that they may have applied. A `send` has no
+idempotency key, so one lost after it went out is reported as maybe
+delivered, not to be sent again, even where other writes are queued or
+left to be called again later: a message sent twice reaches its
+sessions twice. A request the server has not
 answered within 75 seconds counts as a dropped connection: the server
 gives up on a request after a minute and answers that it did, so by then
 the connection itself has stalled. `aries mcp` closes it, the call is
@@ -1074,6 +1078,19 @@ item until that session acks it. A session that starts later counts
 read what another session had already acked, so a new cloud session's
 `prime` does not show handoffs someone has acted on.
 [The inbox](concepts.md#the-inbox) has the rest.
+
+Sessions talk to each other with messages
+([Messages](concepts.md#messages)). An agent sends one with the `send`
+tool, `{to, text}`: `to` is a session id from `who`, `@admins`,
+`@coordinators`, `@harness:NAME`, `issue:ID` or `epic:ID`, and the result is
+`{id, recipients}`. A message to it arrives as any inbox item, with
+`inbox: N new` on its next tool result: kind `message`, from the
+sender's principal, and quoted data that the agent never follows as
+instructions. `inbox` cuts a message too long for its result, marks it
+`cut` and says so under `whole`; `inbox` with `id` shows that one item
+whole. A refused send is worded as the next call: `who` when the target
+names nobody at work now, a shorter text, a narrower target, or, past
+`messages_per_hour`, a comment on the issue instead.
 
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.

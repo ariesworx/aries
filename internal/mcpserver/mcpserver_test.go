@@ -214,7 +214,7 @@ func TestTools(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{"blocked", "close", "comment", "comments", "create", "dep", "digest", "finish", "forget", "gate", "handoff", "history",
-		"inbox", "label", "list", "org", "prime", "ready", "recall", "remember", "reopen", "show", "start", "update", "who"}
+		"inbox", "label", "list", "org", "prime", "ready", "recall", "remember", "reopen", "send", "show", "start", "update", "who"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v\nwant    %v", names, want)
 	}
@@ -235,7 +235,9 @@ func TestTools(t *testing.T) {
 	// (docs/design/organization-memory.md): 25 tools, about 32 over 3,000,
 	// with headroom under 3,100. aries-pidxyzub spent about 110 of it on descriptions
 	// that tell finish, handoff and close apart and say what waived and
-	// take are for (TestDescriptionsSteer). Counted is
+	// take are for (TestDescriptionsSteer). Messages' send, and inbox's
+	// id to read a cut message whole, raised it to 3,200
+	// (docs/design/messages.md, slice B): 26 tools, about 3,160. Counted is
 	// what a model reads: names, descriptions and input schemas;
 	// annotations steer the harness's approval prompts.
 	type seen struct {
@@ -255,7 +257,7 @@ func TestTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("tool schemas cost ~%d tokens (%d bytes)", Tokens(b), len(b))
-	if got, budget := Tokens(b), 3100; got > budget {
+	if got, budget := Tokens(b), 3200; got > budget {
 		t.Errorf("tool schemas cost ~%d tokens (%d bytes), budget %d", got, len(b), budget)
 	}
 }

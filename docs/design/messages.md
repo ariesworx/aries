@@ -3,8 +3,8 @@
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
 over the op `send`, slice C, the roles `@admins` and `@harness:NAME`
-and the topics, and slice D, the role `@coordinators`, are built (As
-built, below); `aries send` and the MCP `send` tool are not.
+and the topics, slice D, the role `@coordinators`, and slice B, `aries
+send` and the MCP `send` tool, are built (As built, below).
 
 ## 1. What a message is
 
@@ -231,3 +231,42 @@ coordinators or none of theirs is live, is refused `not_found` with the
 reason `no_coordinator`, whose fix names `aries admin coordinator
 grant`. `coordinator.list` is a project admin's or a server admin's,
 as `member.list` is. The new admin ops join protocol 14 (rule 10).
+
+**12 December 2026, slice B** (ar-ir75szjo). `aries send TO TEXT...|-`
+and the MCP tool `send` {to, text} over the op `send`, with no new op
+or field, so protocol 14 is unchanged. The CLI prints `sent #ID to N
+sessions`, or `{id, recipients}` under `--json`; the tool answers
+`{id, recipients}`. Neither is queued offline (§6), and a send has no
+idempotency key, so the two ways one can fail are kept apart. One whose
+dial failed never went out, and is to be sent again when the server
+answers. One whose connection dropped after it went out may have been
+delivered: the tool is not sent again on the new connection, and its
+loss (`maybeAppliedError`, for a tool marked `once`) is never turned
+into "call it again later", outbox or not, but says not to send it
+again, as `aries send` does when its connection is lost with the send.
+The server's own `unavailable` on a connection still open (its bound on
+the request, or its store away) was not applied, and is to be sent
+again later. Each refusal's fix opens with a `proto.Fix`
+phrase (`FixShorten`, `FixMessageSecret`, `FixSendTo`, `FixSendOther`,
+`FixSendFewer`, `FixCheckTarget`, `FixSendLater`; slice D's
+`no_coordinator` opens with `FixSendTo`), which `aries mcp` rewords as the
+agent's next call: `who` for a target that names nobody at work, a
+comment on the issue past `messages_per_hour`. The way to read a cut
+message whole (§4) is the `inbox` tool's `id`: the protocol has no read
+of one item, so it lists the newest 100 items, read or not, and shows
+that one alone, its body cut only past what the 2,000-token result
+leaves (about 5,400 bytes marshaled), which a 4000-byte message of
+plain text fits; one of mostly quotes or `<>&` is still cut, and `aries
+inbox` prints it whole. A list that cut an item says so in `whole`.
+That read of up to 100 items is offered to this machine's cache as any
+`inbox` answer is, and an answer past its 1 MiB entry cap
+(`DefaultCacheEntryBytes`) is not kept, so with the server away an `id`
+is answered only from an identical read that was. A negative `id` is
+refused, and one not among the newest 100 is refused with a fix naming
+`aries inbox --all`.
+`aries inbox` prints a message whole on one line, as before. The tool
+set's schema cost went from about 3,032 estimated tokens to 3,159, past
+the 3,100 budget; the maintainer raised the budget to 3,200 the same
+day (decision 76's As built), which `TestTools` holds. The help examples became
+an array rather than a map, as `commandTools` is, since `send`'s made
+the map grow past `TestInitAllocations`' bound.

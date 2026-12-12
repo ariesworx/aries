@@ -152,6 +152,9 @@ func (s *Server) away(err error, w *sent, rerun func(Conn)) (*mcp.CallToolResult
 	if _, unq := errors.AsType[*unqueuedError](err); unq {
 		return nil, err
 	}
+	if _, maybe := errors.AsType[*maybeAppliedError](err); maybe {
+		return nil, err
+	}
 	if len(w.writes) == 0 {
 		rerun(recorder{Conn: noConn{err: err}, sent: w})
 	}
