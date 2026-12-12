@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/proto"
@@ -190,6 +191,9 @@ func TestArchivedReadsWriteNothing(t *testing.T) {
 			}
 		}
 	}
+	// A write a watch made on its own after its answer (w.until) is
+	// not caught here: watch writes nothing at all, and what it pushes
+	// is read from the store, not written to it.
 	for _, args := range []proto.WatchArgs{{}, {Events: true}} {
 		w := mustDialTo(t, m.Server, carol, projA)
 		w.until(w.send(proto.OpWatch, args))
@@ -294,5 +298,53 @@ func TestProjectsListsArchived(t *testing.T) {
 		if got := names(mustAsk[proto.ProjectsResult](c, proto.OpProjects, proto.AdminListArgs{})); !slices.Equal(got, tc.want) {
 			t.Errorf("projects for %s = %v, want %v", tc.who.Principal, got, tc.want)
 		}
+	}
+}
+
+// TestArchiveAndActivateTogether sends an archive and an activate of one
+// project at once, while a member reads it. However they are ordered,
+// the project ends in one state and its store and connections match it:
+// active, with the store not retired and its members writing; or
+// archived and read-only. An activate never lands between an archive's
+// write and its drop, release and retire (s.archiving).
+func TestArchiveAndActivateTogether(t *testing.T) {
+	t.Parallel()
+	for range 10 {
+		m := adminWorld(t, Limits{})
+		ro := mustDialTo(t, m.Server, bob, projA)
+		mustAsk[proto.ListResult](ro, proto.OpList, proto.ListArgs{}) // the store is open
+		conns := []*conn{mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)}
+		var wg sync.WaitGroup
+		for i, op := range []string{proto.OpProjectArchive, proto.OpProjectActivate} {
+			wg.Go(func() {
+				if _, e := ask[proto.ProjectResult](conns[i], op, proto.ProjectArgs{Project: "proj-a"}); e != nil {
+					t.Errorf("%s = %v", op, e)
+				}
+			})
+		}
+		wg.Wait()
+		p, _ := m.ctl.ProjectNamed("proj-a")
+		m.stores.mu.Lock()
+		e := m.stores.entries[projA]
+		retired := e != nil && e.gone == nil && e.retired
+		m.stores.mu.Unlock()
+		b := mustDialTo(t, m.Server, bob, projA)
+		_, werr := ask[proto.CreateResult](b, proto.OpCreate, proto.CreateArgs{Title: "after both"})
+		switch p.State {
+		case store.ProjectActive:
+			if retired {
+				t.Error("proj-a is active, and its store is retired by the archive")
+			}
+			if werr != nil {
+				t.Errorf("a write to the active proj-a = %v, want it to land", werr)
+			}
+		case store.ProjectArchived:
+			if !archivedRefusal(werr, "proj-a") {
+				t.Errorf("a write to the archived proj-a = %v, want the archive's refusal", werr)
+			}
+		default:
+			t.Fatalf("proj-a ended %s", p.State)
+		}
+		b.hangUp()
 	}
 }

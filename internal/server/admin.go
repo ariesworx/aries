@@ -411,20 +411,24 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	// With no active project left the daemon would not start (ariesd
 	// refuses a control store that holds none), and nobody could write
 	// anywhere until an admin connected to an archived one to activate
-	// it. The check and the write are one step
-	// (s.archiving): the daemon is the only writer that archives, and the
+	// it. The check, the write and what follows are one step
+	// (s.archiving): the daemon is the only writer that archives, the
 	// index the count comes from has taken each archive before the next
-	// is checked.
+	// is checked, and an activate sent meanwhile (projectActivate, which
+	// takes s.archiving too) waits until the connections are dropped,
+	// the claims ended and the store retired, so none of it lands on a
+	// project already active again. An activate may wait up to the
+	// request timeout for the store's opening below; both are an admin's
+	// rare act.
 	was := p.State
 	s.archiving.Lock()
+	defer s.archiving.Unlock()
 	if p.State == store.ProjectActive && s.cfg.Control.ActiveProjects() == 1 {
-		s.archiving.Unlock()
 		return nil, proto.Errf(proto.CodeInvalid,
 			"add another project, or bring one back with `aries admin project activate PROJECT`, before archiving this one",
 			fmt.Sprintf("%s is the server's only active project; without one, nobody could connect to manage the server", p.Name))
 	}
 	p, err := s.cfg.Control.ArchiveProject(ctx, sess.actor, p.ID)
-	s.archiving.Unlock()
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
@@ -435,7 +439,7 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	out := wireProjectResult(p)
 	if was != store.ProjectActive {
 		// Never served, or archived before, when its claims ended.
-		s.retireArchived(p)
+		s.stores.retire(p.ID)
 		return out, nil
 	}
 	// Every claim in it ends now (decisions 21 and 24). A store that is
@@ -447,7 +451,7 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	// write bucket bounds. The archive is committed, so the release goes
 	// on if the admin's connection drops. A store that cannot be opened
 	// is logged, and its claims end at the daemon's next start
-	// (ReleaseArchived) or when the project is activated.
+	// (ReleaseArchived) or when its store next opens.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.RequestTimeout)
 	defer cancel()
 	held, err := s.stores.acquire(rctx, p)
@@ -455,24 +459,11 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 		s.cfg.Logger.ErrorContext(ctx, "open the store of an archived project to end its claims", "event", logs.ProjectOpenFailed, "project", p.ID, "schema", p.Schema, "err", err)
 	}
 	out.Released = s.release(rctx, sess.actor, p.ID, "", lostArchived)
-	s.retireArchived(p)
+	s.stores.retire(p.ID)
 	if err == nil {
 		s.stores.release(held)
 	}
 	return out, nil
-}
-
-// retireArchived retires p's store unless p was activated again since
-// it was archived: under s.archiving, which activate holds around its
-// write and unretire, so of an archive and an activate sent together
-// the store ends as the project's last state says.
-func (s *Server) retireArchived(p store.Project) {
-	s.archiving.Lock()
-	defer s.archiving.Unlock()
-	if q, ok := s.cfg.Control.ProjectNamed(p.Name); ok && q.ID == p.ID && q.State != store.ProjectArchived {
-		return
-	}
-	s.stores.retire(p.ID)
 }
 
 // named resolves the project a server admin's op must name.
@@ -507,8 +498,8 @@ func projectActivate(ctx context.Context, s *Server, sess *session, in proto.Pro
 	if perr := s.open(ctx, op, p); perr != nil {
 		return nil, perr
 	}
-	// The write and the unretire are one step against an archive's
-	// retire (retireArchived).
+	// The write and the unretire are one step against an archive, which
+	// holds s.archiving from its write to its store's retire.
 	s.archiving.Lock()
 	p, err := s.cfg.Control.ActivateProject(ctx, sess.actor, p.ID)
 	if err == nil {

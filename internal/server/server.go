@@ -195,8 +195,9 @@ type Server struct {
 	// two archives sent together cannot each see the other's project
 	// still active and leave the server with none. `project activate`
 	// holds it around its control write and its store's unretire, and
-	// an archive around its store's retire (retireArchived), so that the
-	// store ends as the project's last state says.
+	// an archive from its check to its store's retire, so that no
+	// archive's drop, claim release or retire lands on a project an
+	// activate has made active again.
 	archiving sync.Mutex
 	// unopened holds the active projects whose databases the last
 	// OpenProjects could not open, by id, until one opens or is

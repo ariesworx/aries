@@ -4958,9 +4958,13 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    unit, the migrations run when you restart ariesd, and upgrade says
    so: read them then with `ariesd status --schema`
    ([ariesd status](#ariesd-status)). When the schemas cannot be read,
-   the line says `not read` and why, and the upgrade still stands. A
-   project archived since step 3 is read again, since ariesd migrates
-   it at start as an active one. A project no longer served and a
+   the line says `not read` and why, and the upgrade still stands. An
+   archived project's migrations that have not run do not fail it: the
+   first line counts them as a warning, and a line ending `archived:
+   not run yet: …` names them, which run when its store next opens, at
+   a reader's connection or its activation. A project archived since
+   step 3 is read again, since ariesd migrates it at start as an active
+   one, and counted as archived. A project no longer served and a
    schema dropped since are not: each has a line ending `not read: no
    longer served` or `no longer exists`, and neither fails the upgrade.
 
@@ -4980,9 +4984,9 @@ depend on the config file's `project` being active. `upgrade --check`
 and the dump's plan count the archived schemas too. If an active
 project's schema cannot be opened, the check is refused and names the
 project, so upgrade puts the old binary back; the log says why. An
-archived project's that cannot be opened does not hold the check back:
-it is logged at `error`, its readers are refused with `unavailable`,
-and the rest are served. ariesd then opens each archived schema as it
+archived project's that cannot be opened does not hold the check back,
+nor fail the upgrade's report (step 5): it is logged at `error`, its
+readers are refused with `unavailable`, and the rest are served. ariesd then opens each archived schema as it
 is, to end a claim left in it ([Managing access](#managing-access)).
 
 The upgrade to v0.12.0 is run by v0.11.0's `ariesd upgrade`, which

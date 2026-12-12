@@ -110,7 +110,12 @@ type schemaAt struct {
 	label   string
 	schema  string
 	control bool
-	version int
+	// archived is set for an archived project's schema: its migrations
+	// run at the daemon's start as an active one's, but one that has not
+	// run does not fail the upgrade (the maintainer's decision, 12 Dec
+	// 2026); they run when its store next opens.
+	archived bool
+	version  int
 	// applied is what the schema's table records, in order, where it
 	// was read.
 	applied []store.AppliedMigration
@@ -121,12 +126,12 @@ type schemaAt struct {
 
 // readApplied reads the migrations schema has run, as its table records
 // them.
-func readApplied(ctx context.Context, db *store.DB, label, schema string, control bool) (schemaAt, error) {
-	applied, err := db.Applied(ctx, schema, control)
+func readApplied(ctx context.Context, db *store.DB, sc schemaAt) (schemaAt, error) {
+	applied, err := db.Applied(ctx, sc.schema, sc.control)
 	if err != nil {
 		return schemaAt{}, err
 	}
-	sc := schemaAt{label: label, schema: schema, control: control, applied: applied}
+	sc.applied = applied
 	if len(applied) > 0 {
 		sc.version = applied[len(applied)-1].Version
 	}
@@ -140,8 +145,8 @@ func readApplied(ctx context.Context, db *store.DB, label, schema string, contro
 // changes nothing, beside the running daemon.
 func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error) {
 	var out []schemaAt
-	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, label, schema string, control bool) error {
-		sc, err := readApplied(ctx, db, label, schema, control)
+	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, at schemaAt) error {
+		sc, err := readApplied(ctx, db, at)
 		if err != nil {
 			return err
 		}
@@ -163,7 +168,7 @@ func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPat
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	var served map[string]bool
+	var served map[string]store.ProjectState
 	for _, b := range before {
 		if !b.control {
 			continue
@@ -172,15 +177,19 @@ func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPat
 		if err != nil {
 			return nil, err
 		}
-		served = make(map[string]bool, len(projects))
+		served = make(map[string]store.ProjectState, len(projects))
 		for _, p := range projects {
-			served[p.Schema] = true
+			served[p.Schema] = p.State
 		}
 	}
 	out := make([]schemaAt, 0, len(before))
 	for _, b := range before {
-		skip := schemaAt{label: b.label, schema: b.schema, control: b.control}
-		if served != nil && !b.control && !served[b.schema] {
+		if served != nil && !b.control {
+			// Archived or activated since the plan: its state now.
+			b.archived = served[b.schema] == store.ProjectArchived
+		}
+		skip := schemaAt{label: b.label, schema: b.schema, control: b.control, archived: b.archived}
+		if served != nil && !b.control && served[b.schema] == "" {
 			skip.skipped = "no longer served"
 			out = append(out, skip)
 			continue
@@ -193,7 +202,7 @@ func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPat
 			out = append(out, skip)
 			continue
 		}
-		sc, err := readApplied(ctx, db, b.label, b.schema, b.control)
+		sc, err := readApplied(ctx, db, schemaAt{label: b.label, schema: b.schema, control: b.control, archived: b.archived})
 		if err != nil {
 			return nil, err
 		}
@@ -218,11 +227,12 @@ func openSchemaDB(ctx context.Context, env adminEnv, fl server.Settings, cfgPath
 
 // eachSchema calls fn for each schema the restarted daemon would serve:
 // the one project's, or the control store's and each active or archived
-// project's, labeled for people ("control store", "project NAME"). It opens the
+// project's, labeled for people ("control store", "project NAME"), with
+// archived set for an archived project's. It opens the
 // database read-only, beside the running daemon, and stops at fn's
 // first error.
 func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string,
-	fn func(db *store.DB, label, schema string, control bool) error) error {
+	fn func(db *store.DB, at schemaAt) error) error {
 	db, s, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return err
@@ -233,9 +243,9 @@ func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath s
 		return err
 	}
 	if s.ControlSchema == "" {
-		return fn(db, "project "+s.Project, d.Schema, false)
+		return fn(db, schemaAt{label: "project " + s.Project, schema: d.Schema})
 	}
-	if err := fn(db, "control store", s.ControlSchema, true); err != nil {
+	if err := fn(db, schemaAt{label: "control store", schema: s.ControlSchema, control: true}); err != nil {
 		return err
 	}
 	// The projects table, read without opening the control store, which
@@ -247,7 +257,7 @@ func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath s
 		return err
 	}
 	for _, p := range projects {
-		if err := fn(db, "project "+p.Name, p.Schema, false); err != nil {
+		if err := fn(db, schemaAt{label: "project " + p.Name, schema: p.Schema, archived: p.State == store.ProjectArchived}); err != nil {
 			return err
 		}
 	}
@@ -314,7 +324,10 @@ func planMigrations(ctx context.Context, env adminEnv, d upgradeDeps, fl server.
 // (schemaAt.skipped), whose migrations are not the upgrade's. before is how far each schema
 // had run when the plan was made, and after the same schemas read
 // again; a schema after holds that before does not is not the
-// upgrade's. It returns how many the plan listed that have not run.
+// upgrade's. It returns how many the plan listed that have not run in
+// the control store and active projects' schemas: those in an archived
+// project's are reported on lines of their own, saying when they run,
+// and do not fail the upgrade (the maintainer's decision, 12 Dec 2026).
 func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int {
 	type key struct {
 		schema  string
@@ -326,6 +339,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 	}
 	recorded := make(map[key]map[string]bool, len(after))
 	skipped := make(map[key]bool)
+	archived := make(map[key]bool)
 	var lines []string
 	ran := 0
 	for _, sc := range after {
@@ -334,6 +348,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 		if !ok {
 			continue
 		}
+		archived[k] = sc.archived
 		if sc.skipped != "" {
 			// Not the upgrade's to migrate any more.
 			skipped[k] = true
@@ -353,7 +368,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 			lines = append(lines, fmt.Sprintf("  %s (schema %s): %s\n", sc.label, sc.schema, strings.Join(names, " ")))
 		}
 	}
-	notRun := 0
+	notRun, archivedNotRun := 0, 0
 	for _, ps := range plan.pending {
 		if skipped[key{ps.schema, ps.control}] {
 			continue
@@ -364,7 +379,13 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 				names = append(names, n)
 			}
 		}
-		if len(names) > 0 {
+		switch {
+		case len(names) == 0:
+		case archived[key{ps.schema, ps.control}]:
+			archivedNotRun += len(names)
+			lines = append(lines, fmt.Sprintf("  %s (schema %s), archived: not run yet: %s; they run when its store next opens, at a reader's connection or its activation, and do not fail the upgrade\n",
+				ps.label, ps.schema, strings.Join(names, " ")))
+		default:
 			notRun += len(names)
 			lines = append(lines, fmt.Sprintf("  %s (schema %s): not run: %s\n", ps.label, ps.schema, strings.Join(names, " ")))
 		}
@@ -379,6 +400,12 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 		head += "; 1 the release carries has not run"
 	case notRun > 1:
 		head += fmt.Sprintf("; %d the release carries have not run", notRun)
+	}
+	switch {
+	case archivedNotRun == 1:
+		head += "; 1 in an archived project has not run yet, which is a warning"
+	case archivedNotRun > 1:
+		head += fmt.Sprintf("; %d in archived projects have not run yet, which is a warning", archivedNotRun)
 	}
 	_, _ = fmt.Fprintln(w, head)
 	for _, l := range lines {
