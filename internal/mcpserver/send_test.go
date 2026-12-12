@@ -109,7 +109,7 @@ func TestInboxToolSaysHowToReadWhole(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	body := strings.Repeat("x", 4000)
-	f := &fakeConn{reply: func(op string, _ any) (any, error) {
+	f := &fakeConn{reply: func(string, any) (any, error) {
 		return proto.InboxResult{Items: []proto.InboxItem{{ID: 7, Session: "s-test", Kind: "message", Body: body, From: "bob", At: at}}, Unread: 1}, nil
 	}}
 	cs, _ := connect(t, f)
@@ -121,7 +121,7 @@ func TestInboxToolSaysHowToReadWhole(t *testing.T) {
 		t.Errorf("a cut list = %+v, want the item cut and whole %q", got, inboxWhole)
 	}
 
-	short := &fakeConn{reply: func(op string, _ any) (any, error) {
+	short := &fakeConn{reply: func(string, any) (any, error) {
 		return proto.InboxResult{Items: []proto.InboxItem{{ID: 8, Kind: "message", Body: "hi", From: "bob", At: at}}, Unread: 1}, nil
 	}}
 	cs, _ = connect(t, short)

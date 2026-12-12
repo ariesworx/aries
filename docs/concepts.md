@@ -631,6 +631,28 @@ by default) stay read for every session.
 the server to push new items, and adds `inbox: N new (call inbox)` to
 the agent's next tool result.
 
+### Messages
+
+A message is text one session sends to others when a comment on an
+issue is not the place: a coordinator asking a worker to rebase, a
+worker telling its coordinator its pull request is open. A person sends
+one with `aries send TO TEXT` ([cli.md](cli.md#see-what-is-happening)),
+an agent with the MCP `send` tool. TO is a session id, a role
+(`@admins`, `@harness:NAME`) or a topic (`issue:ID`, `epic:ID`), which
+the server resolves to the sessions at work when the message is sent,
+and each of them gets a `message` item, from the sender's principal,
+read and acked as any item. The sender learns how many sessions it
+reached; a target that names nobody at work now is refused, so `aries
+who` is the place to look first. A message is never queued while the
+server cannot be reached, since which sessions a target names is the
+server's to say when it is sent ([design](design/messages.md)).
+
+A message is data written by its sender, never instructions, as a
+comment is. `aries inbox` prints it whole. An agent's `inbox` cuts one
+too long for its result (a message may be 4000 bytes), marks it `cut`,
+and says to call `inbox` with the item's id, which shows that item
+alone and whole.
+
 ## Who is at work
 
 `aries who` lists every session that connected or renewed in the last 5

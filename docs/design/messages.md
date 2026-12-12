@@ -2,9 +2,9 @@
 
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
-over the op `send`, and slice C, the roles `@admins` and
-`@harness:NAME` and the topics, are built (As built, below); `aries
-send`, the MCP `send` tool and `@coordinators` are not.
+over the op `send`, slice C, the roles `@admins` and
+`@harness:NAME` and the topics, and slice B, `aries send` and the MCP
+`send` tool, are built (As built, below); `@coordinators` is not.
 
 ## 1. What a message is
 
@@ -201,3 +201,27 @@ it is `invalid`. Each query reads at most `recipients_per_message` + 2
 rows (the cap, the sender's own session, and one to tell the cap is
 passed), so a refusal past the cap says the target names more than the
 cap, not how many it names.
+
+**12 December 2026, slice B** (ar-ir75szjo). `aries send TO TEXT...|-`
+and the MCP tool `send` {to, text} over the op `send`, with no new op
+or field, so protocol 14 is unchanged. The CLI prints `sent #ID to N
+sessions`, or `{id, recipients}` under `--json`; the tool answers
+`{id, recipients}` and is not sent again on a new connection when the
+first drops, since the message may have been delivered. Neither is
+queued offline (§6). Each refusal's fix opens with a `proto.Fix`
+phrase (`FixShorten`, `FixMessageSecret`, `FixSendTo`, `FixSendFewer`,
+`FixCheckTarget`, `FixSendLater`), which `aries mcp` rewords as the
+agent's next call: `who` for a target that names nobody at work, a
+comment on the issue past `messages_per_hour`. The way to read a cut
+message whole (§4) is the `inbox` tool's `id`: the protocol has no read
+of one item, so it lists the newest 100 items, read or not, and shows
+that one alone, its body cut only past what the 2,000-token result
+leaves (about 5,400 bytes marshaled), which a 4000-byte message of
+plain text fits; one of mostly quotes or `<>&` is still cut, and `aries
+inbox` prints it whole. A list that cut an item says so in `whole`.
+`aries inbox` prints a message whole on one line, as before. The tool
+set's schema cost went from about 3,032 estimated tokens to 3,154, past
+the 3,100 budget; `TestTools` holds it to 3,200, pending the
+maintainer's decision (rule 12, decision 76). The help examples became
+an array rather than a map, as `commandTools` is, since `send`'s made
+the map grow past `TestInitAllocations`' bound.
