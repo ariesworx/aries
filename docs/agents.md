@@ -596,9 +596,12 @@ one `gh repo set-default` marked with `gh-resolved`, over origin: in a
 checkout that has any remote other than origin, or such a mark, or a
 configuration the guard cannot see behind (an include, a
 `config.worktree`), every gh command must name the origin's repository
-with `-R`, and `gh api`, which takes no `-R`, is denied. A remote from
-`~/.gitconfig` or from `GIT_CONFIG_COUNT` in the environment is beyond
-what the guard reads. Of other gh
+with `-R`, and `gh api`, which takes no `-R`, is denied. So does git
+configuration in the session's environment (`GIT_CONFIG_COUNT` and its
+pairs) that sets a remote, an include or a `gh-resolved` key, or
+rewrites a URL beyond a GitHub host root (a cloud session's own
+rewrites, which change only the scheme, pass). A remote from
+`~/.gitconfig` is beyond what the guard reads. Of other gh
 subcommands it denies an option named for a repository
 (`--branch-repo`, `--repos`) and holds an `OWNER/REPO` argument to the
 origin; what else they reach (`gh issue transfer`, `gh label clone`,

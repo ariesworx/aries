@@ -978,9 +978,17 @@ runs, even `gh --version`), though the guard allowed them.
   in either git directory, or a header it does not read (one with a
   key on its line) counts as another remote, so a gh command there
   needs `-R` naming the origin, and Origin is then `""`, so none
-  passes. The guard runs nothing and cannot ask git, so it misses a
-  remote that comes from `~/.gitconfig` or from configuration in the
-  environment (`GIT_CONFIG_COUNT` and its pairs). The maintainer kept
+  passes. Configuration in the session's environment is read too
+  (`ghConfigEnv`): a `GIT_CONFIG_KEY_n` that sets `remote.*`,
+  `include*` or `gh-resolved`, or a `url.*.insteadOf` or
+  `pushInsteadOf` that rewrites anything but a GitHub host root to one,
+  counts, and so does a `GIT_CONFIG_COUNT` it cannot read (not a number,
+  negative or over 64, a key missing) and any `GIT_CONFIG_PARAMETERS`
+  or `GIT_CONFIG_GLOBAL`. A cloud session's own (`credential.*`, and
+  `insteadOf` rewrites of one GitHub host root to another) does not.
+  The values are compared, never printed. The guard runs nothing and
+  cannot ask git, so it misses a remote from `~/.gitconfig`, the one
+  gap left. The maintainer kept
   this check (12 December 2026) over requiring `-R` on every gh
   command; ar-52cyqfb2 (pushes only to origin) may revisit it.
   `gh api`'s fields read a file only from standard input

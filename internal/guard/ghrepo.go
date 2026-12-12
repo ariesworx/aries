@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/lazyregexp"
@@ -509,9 +510,68 @@ func (ch *checker) ghRepoFlag(args []Word) {
 		}
 		ownR = true
 	}
-	if ch.c.RepoOthers && !ownR {
+	if (ch.c.RepoOthers || ghConfigEnv(ch.c.Getenv)) && !ownR {
 		ch.deny(denial(ch.p, ghRemotesRule, "gh in a checkout with a remote other than origin, or a gh-resolved default, and no `-R` naming the origin", false))
 	}
+}
+
+// ghConfigMax bounds the GIT_CONFIG_COUNT the guard reads; a larger one
+// fails closed.
+const ghConfigMax = 64
+
+// ghConfigEnv reports whether git configuration carried in the session's
+// environment could give gh a remote other than origin: a
+// GIT_CONFIG_KEY_n that sets remote.*, include* or a gh-resolved key, or
+// a url.<base>.insteadOf or pushInsteadOf that rewrites anything but a
+// GitHub host root to a GitHub host root (a scheme rewrite, which
+// changes no owner or repository). It fails closed: a GIT_CONFIG_COUNT
+// that is not a number, is negative or above ghConfigMax, a key missing,
+// and GIT_CONFIG_PARAMETERS or GIT_CONFIG_GLOBAL set at all, count too.
+// It reads the values to compare them and never prints, logs or returns
+// one.
+func ghConfigEnv(getenv func(string) string) bool {
+	if getenv == nil {
+		return false
+	}
+	if getenv("GIT_CONFIG_PARAMETERS") != "" || getenv("GIT_CONFIG_GLOBAL") != "" {
+		return true
+	}
+	count := getenv("GIT_CONFIG_COUNT")
+	if count == "" {
+		return false
+	}
+	n, err := strconv.Atoi(count)
+	if err != nil || n < 0 || n > ghConfigMax {
+		return true
+	}
+	for i := range n {
+		key := strings.ToLower(getenv("GIT_CONFIG_KEY_" + strconv.Itoa(i)))
+		switch {
+		case key == "":
+			return true
+		case strings.HasPrefix(key, "remote."), strings.HasPrefix(key, "include"), strings.Contains(key, "gh-resolved"):
+			return true
+		case strings.HasPrefix(key, "url."):
+			base, ok := strings.CutSuffix(key[len("url."):], ".insteadof")
+			if !ok {
+				base, ok = strings.CutSuffix(key[len("url."):], ".pushinsteadof")
+			}
+			if ok && (!ghHostRoot(base) || !ghHostRoot(getenv("GIT_CONFIG_VALUE_"+strconv.Itoa(i)))) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ghHostRoot reports whether a URL prefix is GitHub's host and nothing
+// more, so that rewriting one to another changes no owner or repository.
+func ghHostRoot(s string) bool {
+	switch strings.ToLower(s) {
+	case "https://github.com/", "ssh://git@github.com/", "git@github.com:", "git://github.com/":
+		return true
+	}
+	return false
 }
 
 // ghGlobalOpt reports whether an option may come before gh's
@@ -681,9 +741,8 @@ func Origin(top string) string {
 // closed: a configuration that could bring in a remote this reader does
 // not see (a config.worktree, an include or includeIf, a header it does
 // not read, such as one with a key on its line) counts as one. A
-// checkout with no configuration at all gives false. ~/.gitconfig and
-// configuration in the session's environment (GIT_CONFIG_COUNT) are not
-// read.
+// checkout with no configuration at all gives false. Configuration in
+// the session's environment is ghConfigEnv's; ~/.gitconfig is not read.
 func OtherRemotes(top string) bool {
 	b, worktree := gitConfigFile(top)
 	if worktree {

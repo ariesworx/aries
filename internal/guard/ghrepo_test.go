@@ -256,6 +256,88 @@ func TestDecideGHRemotes(t *testing.T) {
 	}
 }
 
+// Git configuration in the session's environment counts as another
+// remote where it could give gh one, and fails closed where it cannot be
+// read; a cloud session's own (a credential setting and scheme-only
+// insteadOf rewrites) does not.
+func TestGHConfigEnv(t *testing.T) {
+	t.Parallel()
+	cloud := map[string]string{
+		"GIT_CONFIG_COUNT":   "3",
+		"GIT_CONFIG_KEY_0":   "credential.interactive",
+		"GIT_CONFIG_VALUE_0": "never",
+		"GIT_CONFIG_KEY_1":   "url.https://github.com/.insteadOf",
+		"GIT_CONFIG_VALUE_1": "git@github.com:",
+		"GIT_CONFIG_KEY_2":   "url.https://github.com/.insteadOf",
+		"GIT_CONFIG_VALUE_2": "ssh://git@github.com/",
+	}
+	with := func(extra map[string]string) func(string) string {
+		m := map[string]string{}
+		for k, v := range cloud {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return func(k string) string { return m[k] }
+	}
+	one := func(key, value string) func(string) string {
+		m := map[string]string{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": value}
+		return func(k string) string { return m[k] }
+	}
+	for _, tc := range []struct {
+		name   string
+		getenv func(string) string
+		want   bool
+	}{
+		{"none", func(string) string { return "" }, false},
+		{"nil", nil, false},
+		{"a cloud session's", with(nil), false},
+		{"pushInsteadOf of roots", one("url.git@github.com:.pushInsteadOf", "https://github.com/"), false},
+		{"another setting", one("http.lowSpeedLimit", "1"), false},
+		{"a remote", one("remote.upstream.url", "https://github.com/alice/other"), true},
+		{"origin's url", one("remote.origin.url", "https://github.com/alice/other"), true},
+		{"gh-resolved", one("remote.origin.gh-resolved", "base"), true},
+		{"include", one("include.path", "/tmp/x"), true},
+		{"includeIf", one("includeIf.gitdir:/x/.path", "/tmp/x"), true},
+		{"a rewrite of a repository", one("url.https://github.com/alice/other.insteadOf", "https://github.com/example/aries"), true},
+		{"a rewrite to another host", one("url.https://example.com/.insteadOf", "https://github.com/"), true},
+		{"a rewrite of an owner", one("url.https://github.com/alice/.pushInsteadOf", "https://github.com/"), true},
+		{"case of the key", one("URL.https://github.com/alice/.INSTEADOF", "https://github.com/"), true},
+		{"count not a number", with(map[string]string{"GIT_CONFIG_COUNT": "x"}), true},
+		{"count negative", with(map[string]string{"GIT_CONFIG_COUNT": "-1"}), true},
+		{"count too large", with(map[string]string{"GIT_CONFIG_COUNT": "65"}), true},
+		{"a key missing", with(map[string]string{"GIT_CONFIG_COUNT": "4"}), true},
+		{"GIT_CONFIG_PARAMETERS", with(map[string]string{"GIT_CONFIG_PARAMETERS": "'http.x'='y'"}), true},
+		{"GIT_CONFIG_GLOBAL", with(map[string]string{"GIT_CONFIG_GLOBAL": "/tmp/g"}), true},
+	} {
+		if got := ghConfigEnv(tc.getenv); got != tc.want {
+			t.Errorf("%s: ghConfigEnv = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// In a decision: gh without -R naming the origin is denied, with it
+	// allowed, and a cloud session's environment changes nothing.
+	top, p := repo(t)
+	for _, tc := range []struct {
+		cmd    string
+		getenv func(string) string
+		answer Answer
+	}{
+		{"gh pr view 12", one("remote.upstream.url", "https://github.com/alice/other"), Deny},
+		{"gh api 'repos/{owner}/{repo}/pulls/1'", one("remote.upstream.url", "https://github.com/alice/other"), Deny},
+		{"gh pr view 12 -R example/aries", one("remote.upstream.url", "https://github.com/alice/other"), Allow},
+		{"gh pr view 12", with(nil), Allow},
+		{"gh api 'repos/{owner}/{repo}/pulls/1'", with(nil), Allow},
+	} {
+		c := bash(top, tc.cmd)
+		c.Repo, c.Getenv = "example/aries", tc.getenv
+		if v := p.Decide(c, Headless); v.Answer != tc.answer {
+			t.Errorf("%q: %s (%s): %s; want %s", tc.cmd, v.Answer, v.Rule, v.Reason, tc.answer)
+		}
+	}
+}
+
 // OtherRemotes finds a remote other than origin, or a gh-resolved key.
 func TestOtherRemotes(t *testing.T) {
 	t.Parallel()
