@@ -3,6 +3,7 @@ package guard
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +76,20 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh run view 1 --re\"$X\" alice/aries", "example/aries", Deny, "builtin"},
 		{"gh pr create --title $T --body-file b.md", "example/aries", Deny, "builtin"},
 		{"gh pr create --title \"$T\" --body-file b.md", "example/aries", Allow, ""},
+		{"gh run view \"$RUN\" --log-failed", "example/aries", Deny, "builtin"},
+
+		// A -- or a value option as a value option's value: pflag reads on.
+		{"gh run view -j -- -Ralice/aries --log-failed", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 --json title -t -- -Ralice/aries", "example/aries", Deny, "builtin"},
+		{"gh pr create --title -- -Ralice/aries --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh run view 1 -j -j \"${X:--Ralice/aries}\"", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 -t -t \"${X:--Ralice/aries}\"", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 --json --json \"$X\"", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 --json title -q -q \"$X\"", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 --json -q -q \"$X\"", "example/aries", Allow, ""}, // --json's value is -q; then -q "$X"
+		{"gh pr create --title -Ralice/aries --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh pr create --title -- --body-file b.md", "example/aries", Allow, ""},
+		{"gh run view -- -Ralice/aries", "example/aries", Allow, ""},
 		{"gh pr create --title=\"$T\" --body-file b.md", "example/aries", Allow, ""},
 
 		// Still the rules' own denials first.
@@ -91,6 +106,17 @@ func TestDecideGHRepo(t *testing.T) {
 		if v.Answer == Deny {
 			checkReason(t, tc.cmd, v.Reason)
 		}
+	}
+}
+
+// A number in a variable is denied with the fix to write it out.
+func TestDecideGHRepoNumberFix(t *testing.T) {
+	t.Parallel()
+	top, p := repo(t)
+	c := bash(top, `gh pr view "$PR"`)
+	c.Repo = "example/aries"
+	if v := p.Decide(c, Headless); v.Answer != Deny || !strings.Contains(v.Reason, "number as it is") {
+		t.Errorf("%s (%s): %s; want a denial whose fix says to write the number out", v.Answer, v.Rule, v.Reason)
 	}
 }
 

@@ -17,7 +17,9 @@ import (
 // (Call.Repo): `gh run view --job N --log-failed --repo OWNER/REPO` is
 // allowed when OWNER/REPO is the origin's, and denied otherwise,
 // whatever the policy says, as is any -R or --repo when the origin is
-// not known.
+// not known. The origin is read for each call, so a policy that allows
+// git remote or git config of remote.* lets an agent move it first; the
+// policy's denies, not this rule, keep it where it is.
 //
 // gh's options are pflag's: short ones join into one word (-vR, -vRx),
 // and a short option that takes a value takes the rest of the word or
@@ -45,21 +47,33 @@ var ghValueOpts = []string{
 	"-t", "-b", "-q", "-j",
 }
 
+// ghRepoUnsureRule is ghRepoRule's for a word not known before the
+// command runs: most often a number in a variable.
+var ghRepoUnsureRule = Rule{Fix: "write a run's or a pull request's number as it is, not as \"$RUN\"; " + ghRepoRule.Fix}
+
 // ghRepoFlag checks a gh command's -R and --repo against the origin.
+//
+// It reads the words as pflag does: a word after an option of
+// ghValueOpts written in an option's place is that option's value, and
+// only that, so it never makes the next word a value too, and a -- there
+// does not end the options (`-t -- -Rx` is -t's value, then -R). A known
+// value is still read for an R, failing closed.
 func (ch *checker) ghRepoFlag(args []Word) {
-	unsure := func() { ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo`", true)) }
+	unsure := func() { ch.deny(denial(ch.p, ghRepoUnsureRule, "gh's `-R` or `--repo`", true)) }
+	valueNext := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		isValue := valueNext
+		valueNext = false
 		var value Word
 		switch {
 		case !a.Known:
-			isValue := i > 0 && args[i-1].Known && slices.Contains(ghValueOpts, args[i-1].Text) && !a.Split
-			if ghCouldBeRepo(a) && !isValue {
+			if a.Split || !isValue && ghCouldBeRepo(a) {
 				unsure()
 				return
 			}
 			continue
-		case a.Text == "--":
+		case a.Text == "--" && !isValue:
 			return // gh reads no option after it
 		case a.Text == "--repo":
 			if i+1 >= len(args) {
@@ -83,10 +97,11 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			i++
 			value = args[i]
 		default:
+			valueNext = !isValue && slices.Contains(ghValueOpts, a.Text)
 			continue
 		}
 		if !value.Known {
-			ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo`", true))
+			unsure()
 			return
 		}
 		if !ch.ownRepo(value.Text) {

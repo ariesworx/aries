@@ -545,6 +545,11 @@ unless it is the value of an option that takes one (`--title "$T"`).
 So is a gh command in a command line that sets `GH_REPO`, `GH_HOST` or
 another `GH_` or `GIT_` variable, or changes a remote, as for `gh api`.
 Leave the option out: gh picks the checkout's repository by itself.
+The guard holds `-R` to whatever the origin is when the command runs,
+read afresh for each call: a policy that allows `git remote` or `git
+config` lets an agent move the origin in one command and name the new
+one in the next. To close that, deny `git remote add`, `set-url` and
+`rename`, and `git config` of `remote.*` and `url.*`, in the policy.
 
 **Reading CI.** A session reads its own pull request's CI with these,
 which need no `gh pr` and so work where GitHub answers REST alone:
@@ -582,11 +587,13 @@ These rules are safe only together with the guard's hook and the
 coarse deny rules that `aries setup claude-code --write` installs: on
 their own, `*` matches any text, so copied alone they would allow
 `gh api … -X DELETE`, a field, or `gh run view -vR OTHER/REPO`. With
-both in place, each call they let through is a read of the checkout's
-repository: the deny rules below, which Claude Code applies before an
-allow rule, refuse every `gh api` form that writes or could name
-another repository, and the guard, which runs before both, holds `gh
-api` to the endpoints above and `-R` to the origin. Keep a `--jq` filter to a path written out (`.jobs`,
+both in place, each call they let through is a read of the repository
+the checkout's origin names at that moment (see gh -R and --repo for
+how a policy that allows `git remote` lets that move): the deny rules
+below, which Claude Code applies before an allow rule, refuse every `gh
+api` form that writes or could name another repository, and the guard,
+which runs before both, holds `gh api` to the endpoints above and `-R`
+to the origin. Keep a `--jq` filter to a path written out (`.jobs`,
 `.total_count`): a quote, a bracket or a comma after the endpoint is
 denied.
 

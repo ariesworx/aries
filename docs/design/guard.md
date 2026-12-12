@@ -929,8 +929,20 @@ runs, even `gh --version`), though the guard allowed them.
   (`-v$X`, `--$X`). The `gh api` rule of a command that sets a `GH_` or
   `GIT_` variable or changes a remote (`ghEnvRule`) now covers every gh
   command, `GH_REPO=x gh run view` and `env GH_REPO=x gh …` included.
-  The coarse copy has no rule for any of this: a prefix cannot tell the
-  origin from another.
+  The words are read as pflag reads them: a word after a value option
+  in an option's place is its value only, so it never makes the next
+  word a value, and a `--` there does not end the options (`-t --
+  -Rx`, `-j -j "${X:--Rx}"` are both -R). A denial for a word not known
+  says to write a run's or pull request's number out (`gh run view
+  "$RUN"`). The coarse copy has no rule for any of this: a prefix
+  cannot tell the origin from another.
+  The limit: the guard holds `-R` to the origin as it is when the
+  command runs, rereading the configuration on each call, so a policy
+  that allows git wholesale, as this repository's does, lets an agent
+  move the origin (`git remote set-url origin …`) in one call and name
+  the new one in the next. Denying `git remote add|set-url|rename` and
+  `git config` of `remote.*` and `url.*` is the policy's to do; this
+  change leaves `.aries/guard.yaml` to the maintainer.
 - **The CI reads** (`guard.CIReads`): Claude Code allow rules for `gh
   run view` and `gh api` reads of `actions/runs`, `actions/jobs`,
   `commits` and `rules/branches/main` under the placeholders. They are
@@ -938,7 +950,8 @@ runs, even `gh --version`), though the guard allowed them.
   they hold only beside the coarse copy, which Claude Code applies
   before an allow rule and which refuses every write and every form that
   could name another repository, and the guard's hook, which runs
-  before both and holds the endpoint and `-R`. `aries setup` still writes no allow rule; a project adds these
+  before both and holds the endpoint, and `-R` to the origin as it is
+  at that moment (above). `aries setup` still writes no allow rule; a project adds these
   by hand, and `TestSettingsAllowOnlyCIReads` (`scripts`) holds this
   repository's gh allows to the list and docs/agents.md to giving it.
   The maintainer's `.claude/settings.json` takes them by hand: a
