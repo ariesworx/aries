@@ -25,9 +25,11 @@ import (
 // and gh repo fork, which make one to push to, are built-in denies.
 //
 // The configuration is read from the checkout's files, as Origin reads
-// it; ~/.gitconfig and the system's are not, and are the person's. An
-// alias in them is not read either: the built-in denies keep an agent
-// from writing one (git config alias.*).
+// it, and from the user's and the system's as git finds them
+// (userConfigs); writing any of them, or the checkout's git directory,
+// is a built-in deny (gitPaths), and so is git config of a setting that
+// could move a push. An alias in them is not read: the built-in denies
+// keep an agent from writing one (git config alias.*).
 
 // pushRule is the built-in rule of a push to anything but origin.
 var pushRule = Rule{Fix: pushFix}
@@ -63,6 +65,11 @@ func pushConfigKey(k string) bool {
 			return true
 		}
 	}
+	if rest, ok := strings.CutPrefix(k, "http."); ok {
+		// http.KEY and http.URL.KEY: a proxy, a resolver or a CA.
+		name := rest[strings.LastIndexByte(rest, '.')+1:]
+		return name == "proxy" || name == "curloptresolve" || name == "sslcainfo" || name == "sslcapath" || name == "sslverify"
+	}
 	return false
 }
 
@@ -75,6 +82,9 @@ func pushConfigSet(k, v string) bool {
 		return !submodulesKept(v)
 	case "submodule.recurse":
 		return !gitFalse(v)
+	}
+	if lk := strings.ToLower(k); strings.HasPrefix(lk, "http.") && strings.HasSuffix(lk, ".sslverify") {
+		return gitFalse(v) // checking the certificate is the default
 	}
 	return pushConfigKey(k)
 }
@@ -89,7 +99,7 @@ func submodulesKept(v string) bool {
 // removed, could hold a key pushConfigKey names.
 func pushConfigSection(s string) bool {
 	name, _, _ := strings.Cut(strings.ToLower(s), ".")
-	return slices.Contains([]string{"remote", "url", "branch", "push", "submodule", "protocol", "core"}, name) ||
+	return slices.Contains([]string{"remote", "url", "branch", "push", "submodule", "protocol", "core", "http"}, name) ||
 		strings.HasPrefix(name, "include")
 }
 
@@ -203,7 +213,7 @@ func (ch *checker) gitPush(args []Word, tail bool) {
 		return
 	}
 	url, def := ch.c.Push, ch.c.PushDefault
-	if ch.p.Pinned && url != ch.p.Origin {
+	if ch.p.Pinned && url != ch.p.Origin && url != "" {
 		// The origin moved since the session started (a git config of
 		// another section renamed to remote.origin, in an earlier call).
 		why := "`git push` after origin's url changed since the session started"
@@ -423,6 +433,11 @@ func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
 // or branch.*.remote naming anything but origin.
 func pushScan(b []byte, user bool) (bad, other bool) {
 	section := ""
+	if user {
+		// git takes a UTF-8 byte order mark at the start of a file
+		// (the checkout's is read by originURL, which does not).
+		b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -437,15 +452,22 @@ func pushScan(b []byte, user bool) (bad, other bool) {
 			continue
 		}
 		key, value, ok := gitKeyLine(line)
-		if !ok {
+		if !ok || strings.HasSuffix(value, "\\") {
+			// A value that ends in \ goes on in the next line, which
+			// git reads as part of it: a line read apart from it could
+			// hide a key in this section under another header.
 			return true, other
 		}
 		base, isURL := strings.CutPrefix(section, "url\x00")
 		switch {
-		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy" || user && key == "url"):
+		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy" ||
+			key == "push" || key == "mirror" || user && key == "url"):
 			// Another URL, a remote helper, a program run on the other
-			// side, or a proxy in between.
+			// side, a proxy in between, or refspecs a push takes
+			// without the guard reading them (main, a mirror's deletes).
 			return true, other
+		case (section == "http" || strings.HasPrefix(section, "http\x00")) && httpPushKey(key, value):
+			return true, other // a proxy, a resolver or a CA in between
 		case section == "core" && (key == "sshcommand" || key == "gitproxy"):
 			return true, other // a program that could connect anywhere
 		case isURL && strings.HasSuffix(key, "insteadof") && (!ghHostRoot(base) || !ghHostRoot(value)):
@@ -461,6 +483,113 @@ func pushScan(b []byte, user bool) (bad, other bool) {
 		}
 	}
 	return sc.Err() != nil, other
+}
+
+// gitPathRule is the built-in rule of a write to a git configuration
+// file PushOrigin reads, or to the checkout's git directory and the
+// one it shares with its main checkout: a pushurl, a refspec or a hook
+// written there moves a push without a git config the guard reads.
+var gitPathRule = Rule{Fix: "change git's configuration through git commands the guard reads, never by writing its files or a git directory; say in your handoff if a setting needs changing"}
+
+// gitPathLabel is what a denial says such a write wrote to; the path
+// itself, from the environment, is not printed.
+const gitPathLabel = "git's configuration or the checkout's git directory"
+
+// gitPaths are the files and directories gitPathRule protects: the
+// user's and the system's configuration (userConfigs), the directories
+// of the user's ($XDG_CONFIG_HOME/git, ~/.config/git), and the
+// checkout's .git, its git directory and its common directory, with
+// their symlinks resolved. Computed once for a call.
+func (ch *checker) gitPaths() []string {
+	if ch.gitPathsRead {
+		return ch.gitPathList
+	}
+	ch.gitPathsRead = true
+	out := userConfigs(ch.c.Getenv)
+	if g := ch.c.Getenv; g != nil {
+		if xdg := g("XDG_CONFIG_HOME"); xdg != "" {
+			out = append(out, filepath.Join(xdg, "git"))
+		}
+		if home := g("HOME"); home != "" {
+			out = append(out, filepath.Join(home, ".config", "git"))
+		}
+	}
+	out = append(out, gitDirs(ch.c.Top)...)
+	for i, p := range out {
+		out[i] = resolve(filepath.Clean(p), 0)
+	}
+	ch.gitPathList = out
+	return out
+}
+
+// gitPathHit reports whether file is, or is under, one of gitPaths;
+// holds that a directory holds one.
+func (ch *checker) gitPathHit(file string, holds bool) bool {
+	for _, p := range ch.gitPaths() {
+		if file == p {
+			return true
+		}
+		if _, in := relTo(p, file); in {
+			return true
+		}
+		if _, in := relTo(file, p); holds && in {
+			return true
+		}
+	}
+	return false
+}
+
+// gitDirs are the checkout's .git, and, where it is a file (a
+// worktree's), the git directory it names; and the common directory a
+// commondir names: the main checkout's .git, which a worktree's
+// configuration and hooks are.
+func gitDirs(top string) []string {
+	if top == "" {
+		return nil
+	}
+	dot := filepath.Join(top, ".git")
+	out := []string{dot}
+	fi, err := os.Lstat(dot)
+	if err != nil {
+		return out
+	}
+	gitdir := dot
+	if !fi.IsDir() {
+		b, err := os.ReadFile(dot) //nolint:gosec // the checkout's own .git file
+		if err != nil {
+			return out
+		}
+		g, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+		if !ok {
+			return out
+		}
+		if !filepath.IsAbs(g) {
+			g = filepath.Join(top, g)
+		}
+		gitdir = g
+		out = append(out, g)
+	}
+	if b, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil { //nolint:gosec // the checkout's own git directory
+		c := strings.TrimSpace(string(b))
+		if !filepath.IsAbs(c) {
+			c = filepath.Join(gitdir, c)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// httpPushKey reports whether an http.* or http.URL.* key, in lower
+// case, set to value, could put something between a push and origin: a
+// proxy, a resolver, another CA, or no check of the certificate.
+func httpPushKey(key, value string) bool {
+	switch key {
+	case "proxy", "curloptresolve", "sslcainfo", "sslcapath":
+		return true
+	case "sslverify":
+		return gitFalse(value)
+	}
+	return false
 }
 
 // systemConfigs are where git builds keep their system configuration:

@@ -139,9 +139,9 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	case ch.denied != nil:
 		return *ch.denied
 	case ch.push && ch.ghEnv:
-		return denial(p, pushEnvRule, "`git push` in a command that may change where it goes (a remote, set -a, or a GIT_, GH_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
+		return denial(p, pushEnvRule, "`git push` in a command that may change where it goes (a remote, set -a, or a GIT_, GH_, HOME, XDG_CONFIG_HOME, PATH, proxy or CA variable)", false)
 	case (ch.ghAPI || ch.gh) && ch.ghEnv:
-		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
+		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME, PATH, proxy or CA variable)", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -211,6 +211,9 @@ type checker struct {
 	// xargsReads that xargs runs a program that reads what it is given:
 	// together, xargs may read that path from its input.
 	sshWord, xargsReads bool
+	// gitPathList are gitPaths, once gitPathsRead.
+	gitPathList  []string
+	gitPathsRead bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -317,19 +320,22 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}
-	rel, in := relTo(ch.c.Top, file)
-	if !in {
-		return Rule{}, "", false
-	}
-	for _, r := range ch.p.Deny {
-		for _, pat := range r.Paths {
-			if matchPath(pat, rel) {
-				return r, pat, true
+	if rel, in := relTo(ch.c.Top, file); in {
+		for _, r := range ch.p.Deny {
+			for _, pat := range r.Paths {
+				if matchPath(pat, rel) {
+					return r, pat, true
+				}
 			}
 		}
+		if rel == File {
+			return policyRule, File, true
+		}
 	}
-	if rel == File {
-		return policyRule, File, true
+	// Built in, inside the checkout or out: git's configuration and the
+	// git directories (push.go).
+	if ch.gitPathHit(file, false) {
+		return gitPathRule, gitPathLabel, true
 	}
 	return Rule{}, "", false
 }
@@ -339,7 +345,10 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 // those that move gh's and git's configuration or the programs found.
 func ghRepoVar(name string) bool {
 	switch name {
-	case "HOME", "XDG_CONFIG_HOME", "PATH":
+	case "HOME", "XDG_CONFIG_HOME", "PATH",
+		// A proxy or a CA between git or gh and the forge (push.go).
+		"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+		"SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE":
 		return true
 	}
 	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")

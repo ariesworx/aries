@@ -19,7 +19,7 @@ import (
 
 // gitProgramRule is the built-in rule of a key or variable that names a
 // program git runs.
-var gitProgramRule = Rule{Fix: "set no git configuration or variable that names a program git runs (an editor, a pager, hooks, fsmonitor, ssh, a diff, merge or filter driver, a credential helper): run the program as a command of its own. For no pager use git --no-pager (or -P); for no editor set GIT_EDITOR=true or core.editor=true, or use git commit --no-edit, then git rebase --continue"}
+var gitProgramRule = Rule{Fix: "set no git configuration or variable that names a program git runs (an editor, a pager, hooks, fsmonitor, ssh, a diff, merge or filter driver, a credential helper): run the program as a command of its own. For no pager use git --no-pager (or -P), or git -c core.pager=cat for one command (git config of it is refused); for no editor set GIT_EDITOR=true or core.editor=true, or use git commit --no-edit, then git rebase --continue"}
 
 // gitConfigVarRule is the built-in rule of the variables that carry git
 // configuration or name a file of it, which could set any key: the

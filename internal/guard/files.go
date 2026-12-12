@@ -431,6 +431,20 @@ func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}
+	if r, pat, ok := ch.holdsPolicyRule(dir); ok {
+		return r, pat, true
+	}
+	// Built in, after the policy's rules so that theirs name a denial
+	// first: git's configuration and the git directories (push.go).
+	if ch.gitPathHit(dir, true) {
+		return gitPathRule, gitPathLabel, true
+	}
+	return Rule{}, "", false
+}
+
+// holdsPolicyRule is holdsRule's of the policy's path rules and the
+// policy file, for a directory dir with its symlinks resolved.
+func (ch *checker) holdsPolicyRule(dir string) (Rule, string, bool) {
 	if ch.c.Top == "" {
 		return Rule{}, "", false
 	}
