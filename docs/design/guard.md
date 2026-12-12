@@ -929,17 +929,38 @@ runs, even `gh --version`), though the guard allowed them.
   (`-v$X`, `--$X`). The `gh api` rule of a command that sets a `GH_` or
   `GIT_` variable or changes a remote (`ghEnvRule`) now covers every gh
   command, `GH_REPO=x gh run view` and `env GH_REPO=x gh …` included.
-  Which options take a value is kept per subcommand (`ghValueOpts`,
-  keyed by gh's first two words): `--json` takes one in `gh pr view`
-  and is a boolean in `gh workflow run`, so a global list would let
-  `gh workflow run x --json "$X"` through with `$X` as `-R`. A URL,
-  `github.com/…`, `OWNER/REPO#N` or, for `gh repo`, `OWNER/REPO` as a
-  positional argument is held to the origin as `-R` is (`ghRepoRef`):
-  gh acts on the repository it names (`gh pr edit
+  Which options take a value is kept per subcommand (`ghOptKind`,
+  keyed by gh's first two words, a switch so that nothing is built at
+  start): `--json` takes one in `gh pr view` and is a boolean in `gh
+  workflow run`, so a global list would let `gh workflow run x --json
+  "$X"` through with `$X` as `-R`. A URL, `github.com/…` or
+  `OWNER/REPO#N` as a positional argument is held to the origin as `-R`
+  is (`ghRepoRef`): gh acts on the repository it names (`gh pr edit
   https://github.com/OWNER/REPO/pull/12`), and on any host. A
   positional not known with a `/`, `:` or `#` written in it, or that
   begins with an expansion, is denied as unsure; so is a subcommand
   word not known.
+  Four reviews each found another form, so for the subcommands a
+  worker runs (`ghKnown`: `gh pr create`, `edit`, `view`, `list`,
+  `checks`, `ready`, `gh run view`, `list`, and gh's aliases `pr new`,
+  `pr ls`, `run ls`) the guard allows rather than denies: every
+  positional and every option's value, written apart, after `=` or
+  joined to a short option, must be of the shape the option takes there
+  (`ghKind`): digits for a run, a job, an attempt or a pull request
+  (gh puts them in a path: `gh run view ../../OWNER/REPO/actions/runs/1`
+  and `'1?x='` reached another repository and a query); a branch's name
+  with no `..`, `//`, `?`, `#` or `:`; a search or a label with no `:`
+  (GitHub ORs a second `repo:` qualifier with gh's own); a lower-case
+  word, a login, a hash or a workflow's name with no `/` where those go;
+  free text only for a title, a body, a template, a jq filter and
+  `--json`. A variable where the shape is not free text is denied. Of a
+  subcommand it does not know, the guard denies an option whose name
+  holds `repo` (`gh issue develop --branch-repo`, `gh secret set
+  --repos`) and holds an `OWNER/REPO` or `HOST/OWNER/REPO` positional to
+  the origin (`gh issue transfer 1 OWNER/REPO`, `gh label clone
+  OWNER/REPO`); what else such a subcommand reaches is the policy's.
+  So "whatever the policy says" holds for the subcommands above; a
+  policy that allows other gh subcommands takes on what they can reach.
   The words are read as pflag reads them: a word after a value option
   in an option's place is its value only, so it never makes the next
   word a value, and a `--` there does not end the options (`-t --

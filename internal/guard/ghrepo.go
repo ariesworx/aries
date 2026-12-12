@@ -36,9 +36,24 @@ import (
 //
 // gh also acts on the repository a pull request's or an issue's URL
 // names (`gh pr edit https://github.com/OWNER/REPO/pull/12`), and on an
-// OWNER/REPO#N, and gh repo on an OWNER/REPO: such an argument is held
-// to the origin the same way (ghRepoRef), and one not known that could
-// be one, with a / : or # in what is written of it, is denied as unsure.
+// OWNER/REPO#N: such an argument is held to the origin the same way
+// (ghRepoRef), and one not known that could be one, with a / : or #
+// in what is written of it, is denied as unsure.
+//
+// That is a list of what is denied, and each review found another form,
+// so for the subcommands a worker runs (ghKnown: gh pr create, edit,
+// view, list, checks and ready, gh run view and list, with gh's aliases)
+// the guard allows instead only the shapes it reads: every positional
+// and every option's value must be of the shape the option takes there
+// (ghOptKind, ghPosKind), a number of digits for a run, a job or a pull
+// request, a branch's name with no .., a search with no qualifier,
+// free text for a title, a body or a jq filter. gh builds paths and
+// searches of them, so `gh run view ../../OWNER/REPO/actions/runs/1` or
+// `--search repo:OWNER/REPO` would reach another repository. Of a
+// subcommand it does not know, it denies an option named for a
+// repository (--branch-repo, --repos) and holds an OWNER/REPO to the
+// origin; what else such a subcommand reaches (gh issue transfer, gh
+// secret set) is the policy's to allow or not.
 
 // ghRepoRule is the built-in rule of a gh command that names a
 // repository other than the origin's.
@@ -46,63 +61,197 @@ var ghRepoRule = Rule{Fix: ghRepoFix}
 
 const ghRepoFix = "name no other repository: drop -R and --repo, and give a pull request or an issue by its number, not a URL or OWNER/REPO#N; gh reads the checkout's own repository from its origin, and acts on no other"
 
-// ghValueOpts are, per gh subcommand (its first two words), the options
-// that take the next word as their value, so that a word not known there
-// (`gh pr create --title "$T"`) is read as that value. An option is
-// listed only for a subcommand where it takes a value: one listed where
-// it is a boolean would fail open (`gh workflow run`'s --json is one),
-// while one missing only makes the word after it denied. gh api's are
-// its own (ghapi.go), listed here for its fields' values. A switch, so
-// that nothing is built as aries starts (cmd/aries's TestInitAllocations).
-func ghValueOpts(group, opt string) bool {
+// ghShapeRule is the built-in rule of an argument of a gh subcommand the
+// guard knows that is not of the shape it allows there.
+var ghShapeRule = Rule{Fix: "give gh's arguments plainly: a run, job or pull request by its number, a branch by its name, and no repo:, org: or other qualifier in a search; gh then acts on the checkout's own repository"}
+
+// A ghKind is the shape an argument of a gh subcommand the guard knows
+// may take (ghOptKind, ghPosKind).
+type ghKind uint8
+
+const (
+	ghNone     ghKind = iota // not an option that takes a value
+	ghFree                   // any text: a title, a body, a jq filter
+	ghDigits                 // a number: a run's, a job's, a pull request's
+	ghBranch                 // a branch's name
+	ghWord                   // a lower-case word: a state, an event
+	ghLogin                  // a user's login, or @me
+	ghHex                    // a commit's hash
+	ghWorkflow               // a workflow's name or file name, with no /
+	ghNoQual                 // text with no search qualifier (no :)
+	ghPR                     // a pull request: a number or a branch
+	ghNothing                // no positional argument at all
+)
+
+// ghCanon is a gh subcommand's canonical name, gh's own aliases read.
+func ghCanon(group string) string {
+	switch group {
+	case "pr ls":
+		return "pr list"
+	case "pr new":
+		return "pr create"
+	case "pr co":
+		return "pr checkout"
+	case "run ls":
+		return "run list"
+	}
+	return group
+}
+
+// ghKnown reports whether the guard knows a gh subcommand's arguments,
+// and so allows each only in a shape it reads (ghOptKind, ghPosKind):
+// the reads and pull request commands a worker runs. Of others it holds
+// -R, --repo, any option named for a repository and an OWNER/REPO, and
+// what else they reach is the policy's to allow.
+func ghKnown(group string) bool {
+	switch group {
+	case "pr create", "pr edit", "pr view", "pr list", "pr checks", "pr ready", "run view", "run list":
+		return true
+	}
+	return false
+}
+
+// ghOptKind is the shape of the value an option of a gh subcommand
+// takes, or ghNone for an option that takes none there. An option is
+// given a kind only for a subcommand where it takes a value: one given
+// one where it is a boolean would fail open (`gh workflow run`'s --json
+// is one), while one missing only makes the word after it read as an
+// argument. gh api's are its own (ghapi.go), all free text here. A
+// switch, so that nothing is built as aries starts (cmd/aries's
+// TestInitAllocations).
+func ghOptKind(group, opt string) ghKind {
+	switch opt {
+	case "--json", "--jq", "-q", "--template", "-t":
+		switch group {
+		case "pr view", "pr list", "pr checks", "run view", "run list", "api":
+			return ghFree
+		}
+	}
 	switch group {
 	case "pr create":
 		switch opt {
-		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--head", "-H",
-			"--label", "-l", "--reviewer", "-r", "--assignee", "-a", "--milestone", "-m", "--project", "-p", "--template", "-T":
-			return true
+		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--template", "-T", "--label", "-l",
+			"--reviewer", "-r", "--assignee", "-a", "--milestone", "-m", "--project", "-p":
+			return ghFree
+		case "--base", "-B", "--head", "-H":
+			return ghBranch
 		}
 	case "pr edit":
 		switch opt {
-		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--add-label", "--remove-label",
-			"--add-reviewer", "--remove-reviewer", "--add-assignee", "--remove-assignee", "--milestone", "-m":
-			return true
-		}
-	case "pr view":
-		switch opt {
-		case "--json", "--jq", "-q", "--template", "-t":
-			return true
+		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--add-label", "--remove-label",
+			"--add-reviewer", "--remove-reviewer", "--add-assignee", "--remove-assignee",
+			"--add-project", "--remove-project", "--milestone", "-m":
+			return ghFree
+		case "--base", "-B":
+			return ghBranch
 		}
 	case "pr list":
 		switch opt {
-		case "--json", "--jq", "-q", "--template", "-t", "--state", "-s", "--base", "-B", "--head", "-H",
-			"--limit", "-L", "--label", "-l", "--author", "-A", "--search", "-S":
-			return true
+		case "--state", "-s":
+			return ghWord
+		case "--base", "-B", "--head", "-H":
+			return ghBranch
+		case "--limit", "-L":
+			return ghDigits
+		case "--label", "-l", "--search", "-S":
+			return ghNoQual
+		case "--author", "-A", "--assignee", "-a":
+			return ghLogin
 		}
 	case "pr checks":
 		switch opt {
-		case "--json", "--jq", "-q", "--template", "-t", "--interval", "-i":
-			return true
+		case "--interval", "-i":
+			return ghDigits
 		}
 	case "run view":
 		switch opt {
-		case "--job", "-j", "--attempt", "-a", "--json", "--jq", "-q", "--template", "-t":
-			return true
+		case "--job", "-j", "--attempt", "-a":
+			return ghDigits
 		}
 	case "run list":
 		switch opt {
-		case "--json", "--jq", "-q", "--template", "-t", "--limit", "-L", "--workflow", "-w", "--branch", "-b",
-			"--event", "-e", "--status", "-s", "--commit", "-c", "--user", "-u":
-			return true
+		case "--limit", "-L":
+			return ghDigits
+		case "--workflow", "-w":
+			return ghWorkflow
+		case "--branch", "-b":
+			return ghBranch
+		case "--event", "-e", "--status", "-s":
+			return ghWord
+		case "--commit", "-c":
+			return ghHex
+		case "--user", "-u":
+			return ghLogin
 		}
 	case "api":
 		switch opt {
-		case "--jq", "-q", "--template", "-t", "-f", "--raw-field", "-F", "--field", "-H", "--header",
-			"-X", "--method", "--input", "--hostname", "--cache", "-p", "--preview":
-			return true
+		case "-f", "--raw-field", "-F", "--field", "-H", "--header", "-X", "--method", "--input",
+			"--hostname", "--cache", "-p", "--preview":
+			return ghFree
 		}
 	}
+	return ghNone
+}
+
+// ghPosKind is the shape of a positional argument of a gh subcommand
+// the guard knows.
+func ghPosKind(group string) ghKind {
+	switch group {
+	case "pr view", "pr edit", "pr ready", "pr checks":
+		return ghPR
+	case "run view":
+		return ghDigits
+	}
+	return ghNothing
+}
+
+// ghShape reports whether v is of shape k.
+func ghShape(k ghKind, v string) bool {
+	switch k {
+	case ghFree:
+		return true
+	case ghDigits:
+		return len(v) > 0 && len(v) < 20 && strings.Trim(v, "0123456789") == ""
+	case ghBranch:
+		return ghBranchName(v)
+	case ghWord:
+		return len(v) > 0 && len(v) <= 32 && strings.Trim(v, "abcdefghijklmnopqrstuvwxyz_") == ""
+	case ghLogin:
+		l := strings.TrimSuffix(strings.TrimPrefix(v, "@"), "[bot]")
+		return v == "@me" || len(l) > 0 && len(l) <= 39 && l[0] != '-' && ghOnly(l, "-")
+	case ghHex:
+		return len(v) >= 4 && len(v) <= 40 && strings.Trim(strings.ToLower(v), "0123456789abcdef") == ""
+	case ghWorkflow:
+		return len(v) > 0 && len(v) <= 255 && v[0] != '.' && v[0] != '-' && !strings.Contains(v, "..") && ghOnly(v, " ._-")
+	case ghNoQual:
+		return !strings.Contains(v, ":")
+	case ghPR:
+		return ghShape(ghDigits, v) || ghBranchName(v)
+	}
 	return false
+}
+
+// ghOnly reports whether s holds only ASCII letters, digits and the
+// characters of extra.
+func ghOnly(s, extra string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !asciiLetter(c) && (c < '0' || c > '9') && !strings.ContainsRune(extra, rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// ghBranchName reports whether v is a branch's name the guard allows: a
+// ref's letters, digits and . _ / -, with no .., //, @{, a leading -, /
+// or ., or a trailing / . or .lock: nothing that reads as a path out of
+// the endpoint gh builds, a query or another repository.
+func ghBranchName(v string) bool {
+	return len(v) > 0 && len(v) <= 255 && ghOnly(v, "._/-") &&
+		!strings.Contains(v, "..") && !strings.Contains(v, "//") &&
+		!strings.ContainsAny(v[:1], "-/.") && !strings.HasSuffix(v, "/") &&
+		!strings.HasSuffix(v, ".") && !strings.HasSuffix(v, ".lock")
 }
 
 // ghRepoUnsureRule is ghRepoRule's for a word not known before the
@@ -113,36 +262,74 @@ var ghRepoUnsureRule = Rule{Fix: "write a run's or a pull request's number as it
 // positional argument names, against the origin.
 //
 // It reads the words as pflag does: a word after a value option of the
-// subcommand (ghValueOpts) written in an option's place is that option's
+// subcommand (ghOptKind) written in an option's place is that option's
 // value, and only that, so it never makes the next word a value too, and
 // a -- there does not end the options (`-t -- -Rx` is -t's value, then
 // -R). A known value is still read for an R, failing closed. A -- in an
-// option's place ends the options; what follows is positional.
+// option's place ends the options; what follows is positional. Of a
+// subcommand the guard knows (ghKnown), every positional and value must
+// be of the shape it allows there; of another, an option named for a
+// repository (--branch-repo, --repos) is denied, and an OWNER/REPO held
+// to the origin.
 func (ch *checker) ghRepoFlag(args []Word) {
 	unsure := func() { ch.deny(denial(ch.p, ghRepoUnsureRule, "a repository gh may act on", true)) }
+	other := func(what string) {
+		ch.deny(denial(ch.p, ghRepoRule, what+" naming a repository other than the origin's", false))
+	}
+	shape := func() {
+		ch.deny(denial(ch.p, ghShapeRule, "a gh argument not of a shape the guard reads as this repository's", false))
+	}
 	var cmd []string // the subcommand's words, gh's first two positional ones (api's one)
 	collecting := func() bool { return len(cmd) == 0 || len(cmd) == 1 && cmd[0] != "api" }
-	group := func() string { return strings.Join(cmd, " ") }
-	valueNext, endOpts := false, false
+	group := func() string { return ghCanon(strings.Join(cmd, " ")) }
+	known := func() bool { return !collecting() && ghKnown(group()) }
+	valueKind, endOpts := ghNone, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		isValue := valueNext
-		valueNext = false
+		vk := valueKind
+		valueKind = ghNone
+		isValue := vk != ghNone
 		var value Word
 		switch {
 		case !a.Known:
-			if a.Split || !isValue && (ghCouldBeRepo(a) && !endOpts || ghCouldBeRef(a)) {
+			p := a.pattern
+			if p == "" {
+				p = a.Text
+			}
+			name, _, attached := strings.Cut(p, "=")
+			switch {
+			case a.Split:
 				unsure()
 				return
-			}
-			if !isValue && !endOpts && collecting() {
+			case isValue:
+				if vk != ghFree {
+					unsure() // its shape is not known
+					return
+				}
+			case !endOpts && attached && strings.HasPrefix(name, "--") && !strings.Contains(name, "\x00"):
+				// --opt=$X: the value of a named option.
+				if strings.Contains(name, "repo") || ghOptKind(group(), name) != ghFree && (known() || group() == "api") {
+					unsure()
+					return
+				}
+			case ghCouldBeRepo(a) && !endOpts || ghCouldBeRef(a):
+				unsure()
+				return
+			case !endOpts && collecting():
 				unsure() // the subcommand itself, whose options are not known
+				return
+			case known():
+				unsure() // a positional whose shape is not known
 				return
 			}
 			continue
 		case isValue:
 			// A value, but still read for an R, failing closed.
 			if ghShortR(a.Text) < 0 && a.Text != "--repo" && !strings.HasPrefix(a.Text, "--repo=") {
+				if !ghShape(vk, a.Text) {
+					shape()
+					return
+				}
 				continue
 			}
 		case endOpts || !strings.HasPrefix(a.Text, "-") || a.Text == "-":
@@ -150,8 +337,16 @@ func (ch *checker) ghRepoFlag(args []Word) {
 				cmd = append(cmd, a.Text)
 				continue
 			}
-			if ref, ok := ghRepoRef(a.Text, strings.HasPrefix(group(), "repo ")); ok && !ch.ownRepo(ref) {
-				ch.deny(denial(ch.p, ghRepoRule, "a gh argument naming a repository other than the origin's", false))
+			ref, isRef := ghRepoRef(a.Text, !known() && group() != "api")
+			switch {
+			case isRef && !ch.ownRepo(ref):
+				other("a gh argument")
+				return
+			case isRef && known() && ghPosKind(group()) != ghPR:
+				shape()
+				return
+			case !isRef && known() && !ghShape(ghPosKind(group()), a.Text):
+				shape()
 				return
 			}
 			continue
@@ -181,8 +376,37 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			}
 			i++
 			value = args[i]
+		case strings.HasPrefix(a.Text, "--"):
+			name, v, attached := strings.Cut(a.Text, "=")
+			if strings.Contains(name, "repo") {
+				other("an option") // --branch-repo, --repos
+				return
+			}
+			k := ghOptKind(group(), name)
+			switch {
+			case attached && k != ghNone && !ghShape(k, v):
+				shape()
+				return
+			case !attached:
+				valueKind = k
+			}
+			continue
 		default:
-			valueNext = !isValue && ghValueOpts(group(), a.Text)
+			// Short options joined: the first that takes a value takes
+			// the rest of the word, or the next word.
+			for j := 1; j < len(a.Text) && asciiLetter(a.Text[j]); j++ {
+				k := ghOptKind(group(), "-"+a.Text[j:j+1])
+				if k == ghNone {
+					continue
+				}
+				if rest := a.Text[j+1:]; rest == "" {
+					valueKind = k
+				} else if !ghShape(k, rest) {
+					shape()
+					return
+				}
+				break
+			}
 			continue
 		}
 		if !value.Known {
@@ -281,10 +505,11 @@ var ghRepoSlug = lazyregexp.New(`^([^/\s#]+/)?[^/\s#]+/[^/\s#]+$`)
 
 // ghRepoRef reads a positional argument of gh as a repository it names:
 // a URL's host and first two path segments, github.com/OWNER/REPO/…, an
-// OWNER/REPO#N, and for gh repo (repoCmd) an OWNER/REPO. It reports
+// OWNER/REPO#N, and with slug (a subcommand the guard does not know) an
+// OWNER/REPO or HOST/OWNER/REPO. It reports
 // false for an argument that names none; a URL it cannot read names
 // "?", which is no repository's.
-func ghRepoRef(t string, repoCmd bool) (string, bool) {
+func ghRepoRef(t string, slug bool) (string, bool) {
 	lower := strings.ToLower(t)
 	switch {
 	case strings.Contains(t, "://"):
@@ -305,7 +530,7 @@ func ghRepoRef(t string, repoCmd bool) (string, bool) {
 		return strings.Join(segs[:3], "/"), true
 	case ghRefNumber.MatchString(t):
 		return t[:strings.IndexByte(t, '#')], true
-	case repoCmd && ghRepoSlug.MatchString(t):
+	case slug && ghRepoSlug.MatchString(t):
 		return t, true
 	}
 	return "", false

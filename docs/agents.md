@@ -544,12 +544,31 @@ where it could become the option: one that begins as it does (`-R$X`,
 unless it is the value of an option that takes one in that subcommand
 (`gh pr create --title "$T"`; a run's number in `"$RUN"` is denied, so
 write it out). gh also acts on the repository a pull request's or an
-issue's URL names, or an `OWNER/REPO#N`, and `gh repo` on an
-`OWNER/REPO`: such an argument is held to the origin the same way, and
-one with a variable in it is denied. Name a pull request by its number.
-So is a gh command in a command line that sets `GH_REPO`, `GH_HOST` or
-another `GH_` or `GIT_` variable, or changes a remote, as for `gh api`.
-Leave the option out: gh picks the checkout's repository by itself.
+issue's URL names, or an `OWNER/REPO#N`: such an argument is held to
+the origin the same way, and one with a variable in it is denied. Name
+a pull request by its number. So is a gh command in a command line that
+sets `GH_REPO`, `GH_HOST` or another `GH_` or `GIT_` variable, or
+changes a remote, as for `gh api`. Leave the option out: gh picks the
+checkout's repository by itself.
+
+gh builds paths and searches from its other arguments too (`gh run view
+../../OWNER/REPO/actions/runs/1`, `gh pr list --search repo:OWNER/REPO`),
+so for the subcommands a worker runs, `gh pr create`, `edit`, `view`,
+`list`, `checks` and `ready` and `gh run view` and `list` (with gh's
+aliases `pr new`, `pr ls`, `run ls`), the guard allows each argument
+only in a shape it reads: a run's, a job's, an attempt's or a pull
+request's number in digits; a branch's name of letters, digits and `.
+_ / -` with no `..`; a search or a label with no `:`; a state, an event
+or a status as one lower-case word; a login; a commit's hash; a
+workflow's name with no `/`; and free text only for a title, a body, a
+template, a jq filter and `--json`'s fields. Anything else is denied,
+and so is a variable where a number or a name goes. Of other gh
+subcommands it denies an option named for a repository
+(`--branch-repo`, `--repos`) and holds an `OWNER/REPO` argument to the
+origin; what else they reach (`gh issue transfer`, `gh label clone`,
+`gh secret set`) is the policy's to allow or not. So the guard keeps
+the read and pull request subcommands above to the origin; a policy
+that allows other gh subcommands takes on what they can reach.
 The guard holds `-R` to whatever the origin is when the command runs,
 read afresh for each call: a policy that allows `git remote` or `git
 config` lets an agent move the origin in one command and name the new

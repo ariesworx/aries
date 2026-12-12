@@ -274,6 +274,10 @@ func TestCIReads(t *testing.T) {
 		"gh run view 1 $X alice/aries",
 		"gh run view -j -- -Ralice/aries --log-failed",
 		"gh run view https://github.com/alice/aries/actions/runs/1",
+		"gh run view ../../../../alice/x/actions/runs/1",
+		"gh run view --job ../../../../alice/x/actions/jobs/1 --log",
+		"gh run view --job=../../alice/x/actions/jobs/1 --log",
+		"gh api 'repos/{owner}/{repo}/actions/runs/1/../../../../../alice/x/pulls'",
 		"gh run view 1 -j -j \"${X:--Ralice/aries}\"",
 		"GH_REPO=alice/aries gh run view 1 --log",
 	} {

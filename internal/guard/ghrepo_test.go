@@ -89,7 +89,50 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr view 1 --json -q -q \"$X\"", "example/aries", Allow, ""}, // --json's value is -q; then -q "$X"
 		{"gh pr create --title -Ralice/aries --body-file b.md", "example/aries", Deny, "builtin"},
 		{"gh pr create --title -- --body-file b.md", "example/aries", Allow, ""},
-		{"gh run view -- -Ralice/aries", "example/aries", Allow, ""},
+		{"gh run view -- -Ralice/aries", "example/aries", Deny, "builtin"}, // not a run's number
+
+		// Run, job and pull request ids hold digits alone: gh puts them in a path.
+		{"gh run view ../../../../alice/x/actions/runs/1", "example/aries", Deny, "builtin"},
+		{"gh run view --job ../../../../alice/x/actions/jobs/1 --log", "example/aries", Deny, "builtin"},
+		{"gh run view -j../../../../alice/x/actions/jobs/1 --log", "example/aries", Deny, "builtin"},
+		{"gh run view -vj../../alice/x/actions/jobs/1 --log", "example/aries", Deny, "builtin"},
+		{"gh run view --job=../../../../alice/x/actions/jobs/1 --log", "example/aries", Deny, "builtin"},
+		{"gh run view '1?x='", "example/aries", Deny, "builtin"},
+		{"gh run view 1 --attempt 1/../2", "example/aries", Deny, "builtin"},
+		{"gh run view --job \"$J\" --log", "example/aries", Deny, "builtin"},
+		{"gh run view --job=$J --log", "example/aries", Deny, "builtin"},
+		{"gh run view 123 --log-failed", "example/aries", Allow, ""},
+		{"gh run view --job 456 --log-failed", "example/aries", Allow, ""},
+		{"gh run view -j456 --log", "example/aries", Allow, ""},
+		{"gh run view --job=456 --attempt=2 --log", "example/aries", Allow, ""},
+		{"gh pr view ../x", "example/aries", Deny, "builtin"},
+		{"gh pr view 12?x", "example/aries", Deny, "builtin"},
+		{"gh pr view 12 --json title --jq .title", "example/aries", Allow, ""},
+		{"gh pr checks 12", "example/aries", Allow, ""},
+		{"gh pr checks feature/x", "example/aries", Allow, ""},
+
+		// Search qualifiers in what gh puts in a search.
+		{"gh pr list --search 'repo:alice/x is:open'", "example/aries", Deny, "builtin"},
+		{"gh pr list -S 'repo:alice/x'", "example/aries", Deny, "builtin"},
+		{"gh pr list --search=repo:alice/x", "example/aries", Deny, "builtin"},
+		{"gh pr list --label 'x repo:alice/x'", "example/aries", Deny, "builtin"},
+		{"gh pr ls --search repo:alice/x", "example/aries", Deny, "builtin"},
+		{"gh pr list --search 'fix flaky test' --state open --limit 5", "example/aries", Allow, ""},
+		{"gh pr list --head feature/x --author @me", "example/aries", Allow, ""},
+		{"gh pr list --head ../x", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --head alice:main --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh pr new --title x --base ../main --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --base main --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create stray --title x", "example/aries", Deny, "builtin"},
+
+		// Subcommands the guard does not know: options named for a
+		// repository, and an OWNER/REPO, are held.
+		{"gh issue transfer 1 alice/x", "example/aries", Deny, "builtin"},
+		{"gh issue develop 1 --branch-repo alice/x", "example/aries", Deny, "builtin"},
+		{"gh issue develop 1 --branch-repo=alice/x", "example/aries", Deny, "builtin"},
+		{"gh label clone alice/x", "example/aries", Deny, "builtin"},
+		{"gh secret set X --repos alice/x", "example/aries", Deny, "builtin"},
+		{"gh label clone example/aries", "example/aries", None, ""}, // not denied; the policy does not allow it
 
 		// A value option of one subcommand is a boolean of another.
 		{"gh workflow run ci.yml --json \"$X\"", "example/aries", Deny, "builtin"},
