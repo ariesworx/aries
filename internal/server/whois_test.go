@@ -117,7 +117,7 @@ func TestWhoisHandle(t *testing.T) {
 	mu := adminWorldTel(t, Limits{}, nil)
 	d := mustDialTo(t, mu.Server, dana, projA)
 	a := mustDialTo(t, mu.Server, alice, projA)
-	bob, err := mu.Server.cfg.Control.Principal(t.Context(), "bob")
+	bob, err := mu.cfg.Control.Principal(t.Context(), "bob")
 	if err != nil || bob.Handle == "" {
 		t.Fatalf("bob = %+v, %v; want a row with a handle", bob, err)
 	}
