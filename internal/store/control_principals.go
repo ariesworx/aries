@@ -219,11 +219,14 @@ func (c *Control) AddNewPrincipal(ctx context.Context, actor Actor, in NewPrinci
 		}
 		out = Principal{Name: name, State: PrincipalActive, Kind: kind, Owner: in.Owner, DisplayName: in.DisplayName,
 			CreatedBy: w.actor.Principal, CreatedAt: w.now, UpdatedAt: w.now, Rev: 1}
-		if _, err := w.exec(ctx, `INSERT INTO principals (name, state, kind, owner, display_name, created_by, created_at, updated_at, rev)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)`, name, string(out.State), string(kind), nullStr(in.Owner), nullStr(in.DisplayName),
-			out.CreatedBy, w.now, w.now); err != nil {
+		// The handle is the column's default, made once here and never
+		// changed (control migration 0010).
+		if err := w.tx.QueryRowContext(ctx, `INSERT INTO principals (name, state, kind, owner, display_name, created_by, created_at, updated_at, rev)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1) RETURNING handle`, name, string(out.State), string(kind), nullStr(in.Owner), nullStr(in.DisplayName),
+			out.CreatedBy, w.now, w.now).Scan(&out.Handle); err != nil {
 			return fmt.Errorf("add principal %s: %w", name, err)
 		}
+		w.mutated = true
 		if err := w.event(ctx, OpPrincipalAdd, name, nil, out); err != nil {
 			return err
 		}

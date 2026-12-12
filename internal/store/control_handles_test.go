@@ -49,7 +49,10 @@ func TestPrincipalHandles(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := openControl(t, dsn, ControlOptions{})
-	mustPrincipal(t, c, "carol")
+	carol, err := c.AddPrincipal(t.Context(), dana, "carol", "")
+	if err != nil || !ValidHandle(carol.Handle) {
+		t.Fatalf("AddPrincipal(carol) = %+v, %v; want her row with its handle", carol, err)
+	}
 
 	seen := map[string]string{}
 	for _, name := range []string{"alice", "bob", "carol"} {

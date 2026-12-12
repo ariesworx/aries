@@ -915,6 +915,7 @@ changes this table too.
 | **Finish** | Close, handoff, ticks, waivers and discovered work in one write | `internal/store/work.go` `Finish` |
 | **Gate** | An issue of type `gate`, `human` or `ci`, that holds back the issues it blocks | `internal/proto/gates.go` `Gate` |
 | **Guard** | The hook that checks a harness's commands against `.aries/guard.yaml` before they run | `internal/guard/hook.go` `Hook` |
+| **Handle** | The opaque name the event log keeps for a principal, `u:` and 16 hex digits, made once by the control store and kept in the principal's row; `whois` resolves it. Not a stand-in | `internal/store/control_principals.go` `ValidHandle` |
 | **Handoff** | A note with a state (`done`, `partial`, `blocked`) left on an issue for whoever continues | `internal/store/handoffs.go` `Handoff` `HandoffDone` |
 | **Inbox item** | A notice to a principal: a claim lost, a handoff, a mention, an assignment, a conflict, a gate or lock change, a sign-in | `internal/store/inbox.go` `InboxItem` |
 | **Landed** | An issue landed when a close of it gave the reason `landed` (the closing pass's), or its `landed` check had passed by then: closed by hand after its change merged still counts. `aries cost --group-by outcome` and `aries outcome` both use this rule | `internal/proto/landed.go` `Landed` `CheckLanded` `ReasonLanded` |
@@ -936,6 +937,7 @@ changes this table too.
 | **Scope** | Who a memory reaches: `project`, `team` or `user` | `internal/store/memory.go` `Scope` |
 | **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` `internal/client/session_identity.go` `Identity` |
 | **Sign-in** | A grant from an identity provider, bound to a key, with an end | `internal/store/control_signin.go` `Grant` |
+| **Stand-in** | What the journal, the audit stream and spans write in place of a principal (`p_`), a session (`s_`) or, in what the server keeps, a machine (`m_`): 16 hex digits of an HMAC under telemetry's key, so it changes when the key does. The code's `handle` package makes them; the guides say stand-in, and keep handle for the event log's | `internal/handle/handle.go` `New` `Person` `Session` `Machine` |
 | **Trust rule** | The rule by which a service principal signs in with its platform's token | `internal/store/control_trust.go` `TrustRule` |
 | **Usage record** | The tokens a session spent, with the model and the time | `internal/store/usage.go` `UsageRecord` |
 | **Workflow** | A project's flow: default items by type, required checks and the review, applied from `.aries/workflow.yaml` | `internal/proto/workflow.go` `Workflow` |

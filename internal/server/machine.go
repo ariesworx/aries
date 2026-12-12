@@ -37,6 +37,11 @@ func validRecordMachine(v string) bool {
 // so that a test's server keeps what it is given; ariesd serve's
 // default is hash (Settings.RecordMachine).
 func (s *Server) recordMachine(name string) string {
+	if name == MachineUnrecorded {
+		// A client that named no machine, or one that could not be
+		// kept: it says nothing, and a stand-in of it would say less.
+		return name
+	}
 	switch s.cfg.RecordMachine {
 	case RecordMachineHash:
 		if h, ok := s.cfg.Telemetry.MachineHandle(name); ok {
