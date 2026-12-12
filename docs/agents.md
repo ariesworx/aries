@@ -1210,6 +1210,14 @@ from the agent's environment. `aries mcp` takes:
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
 
+`cli` and `ci` are shared by a principal's machines, and the server
+tells their holders apart by the machine it keeps for each
+([`record_machine`](server.md#settings)). Where it keeps `unknown` for
+every machine (`record_machine: off`, or `hash` with no key), they are
+one holder: two CI jobs of one service principal with no harness, on
+different runners, share a lock's hold. Give concurrent jobs that must
+hold a lock apart a session each, such as `ARIES_SESSION=ci-$RUN_ID`.
+
 An inbox acknowledgement is this session's. Another session of the same
 principal, including another harness on a shared worker, still sees an
 item until that session acks it. A session that starts later counts

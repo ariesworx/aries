@@ -424,7 +424,6 @@ func TestForgedHeadersRedirects(t *testing.T) {
 					h.TLS, h.Trusted = nil, []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
 				}
 			}, nil)
-
 			base := w.url
 			tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: w.pool, MinVersion: tls.VersionTLS12}}
 			if mode == "proxy" {
