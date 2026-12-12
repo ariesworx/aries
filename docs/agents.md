@@ -635,12 +635,20 @@ push in a command line that sets a `GIT_` variable or changes a
 remote. The git configuration, the checkout's and the user's and
 system's alike, must send a push to origin to origin's url: with a
 `pushurl`, a `url.*.insteadOf` beyond the scheme, an include, a
-`config.worktree`, a `core.sshCommand`, or submodules pushed by
-`push.recurseSubmodules` or `submodule.recurse`, every push is denied
-and a person mends the configuration (`aries doctor` reports it); with
-a `pushRemote`, `pushDefault` or branch remote naming another, name
-origin in the push. `git config` of any such setting, in any scope or
-file, is denied; reading one is not. Origin's url is also recorded at
+`config.worktree`, a `core.sshCommand`, an `http.proxy`, another CA or
+`http.sslVerify` false, a refspec or mirror on origin, submodules
+pushed by `push.recurseSubmodules` or `submodule.recurse`, or a value
+continued onto the next line with `\`, every push is denied and a
+person mends the configuration (`aries doctor` reports it). That
+includes the person's own `~/.gitconfig`: an `[include]` or
+`[includeIf]` there, or a `core.sshCommand`, denies every agent push
+from that machine. With a `pushRemote`, `pushDefault` or branch remote
+naming another, name origin in the push. `git config` of any such
+setting, in any scope or file, is denied; reading one is not. Writing
+git's configuration files or a git directory as files (`~/.gitconfig`,
+a worktree's shared `.git/config` or hooks) is denied too, and so is a
+proxy's or a CA's variable (`HTTPS_PROXY`, `SSL_CERT_FILE`) in front of
+a push. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own

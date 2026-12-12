@@ -2018,17 +2018,42 @@ got through.
   `GIT_CONFIG_SYSTEM` or the system's file (`/etc/gitconfig`, and
   Homebrew's and Apple's places, read where they are), and fails closed
   on what moves a push there as in the checkout's, an include and
-  origin's `url` among them. And `git config` writes, in any scope or
-  file (`--global`, `--system`, `-f`, `--add`, `git config set`,
-  renaming or removing a section), of a setting that could move a
-  push (`pushConfigKey`: `remote.*`, `url.*`, `branch.*`, `include*`,
-  `protocol.*`, `core.sshCommand`, `core.gitProxy`,
-  `push.recurseSubmodules`, `submodule.recurse`) are built-in denies
-  (`pushConfigRule`): the policy's rule of `remote.*` and `url.*`
-  matches `git -c` alone. `git -c` of the submodule settings is
-  allowed with a value that pushes none (`no`, `check`, false), and of
+  origin's `url` among them, taking a UTF-8 byte order mark at the
+  start as git does. In every file it reads it fails closed on a value
+  that ends in `\`: git joins it with the next line, so a header read
+  apart from it could hide a key of `[remote "origin"]` (a fourth
+  review pushed so). It fails closed too on origin's `push` and
+  `mirror` (refspecs the guard does not read: `main`, a mirror's
+  deletes) and on `http.proxy`, `http.curloptResolve`,
+  `http.sslCAInfo`, `http.sslCAPath` and `http.sslVerify` false, of
+  `http` or `http.URL`: something put between a push and origin. And
+  `git config` writes, in any scope or file (`--global`, `--system`,
+  `-f`, `--add`, `git config set`, renaming or removing a section), of
+  a setting that could move a push (`pushConfigKey`: `remote.*`,
+  `url.*`, `branch.*`, `include*`, `protocol.*`, `core.sshCommand`,
+  `core.gitProxy`, `push.recurseSubmodules`, `submodule.recurse`, and
+  those `http` settings) are built-in denies (`pushConfigRule`): the
+  policy's rule of `remote.*` and `url.*` matches `git -c` alone. `git
+  -c` of the submodule settings is allowed with a value that pushes
+  none (`no`, `check`, false), of `http.sslVerify` with true, and of
   the rest of `push.*` (`push.default`) always. Reads (`git config
-  remote.origin.url`, `--get`) stay allowed.
+  remote.origin.url`, `--get`) stay allowed. A proxy's or a CA's
+  variable (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`,
+  `CURL_CA_BUNDLE` and the like) in a command line with a push or gh
+  denies it, as a `GIT_` variable does.
+- **git's files written as files** (`gitPaths`, `gitPathRule`). The
+  policy's `.git/**` is relative to the checkout's top, so a worktree
+  could write the main checkout's `.git/config`, which it shares, and
+  `~/.gitconfig` is outside every checkout: a fourth review appended a
+  pushurl to one and a refspec of `main` to the other, with `printf
+  >>`, and pushed. Whatever the policy says, writing the user's and the
+  system's configuration files (`userConfigs`), the user's git
+  directories (`$XDG_CONFIG_HOME/git`, `~/.config/git`), or the
+  checkout's `.git`, the git directory it names and the common
+  directory, by any path, with a redirection, a file argument or the
+  Edit and Write tools, is denied, and so is removing a directory that
+  holds one. The check runs after the policy's path rules, so theirs
+  name a denial first, and the reason names no path.
 - **Options git's parser takes before the subcommand.** git's own
   (`gitGlobalValue`, `gitGlobalFlags`, git 2.47) are read; any other
   could take the next word as its value (`git --attr-source HEAD push
@@ -2112,7 +2137,7 @@ got through.
   bypasses), `TestDecidePushAllowed`, `TestDecidePushPolicyFirst`,
   `TestDecidePushUntrusted`, `TestDecidePushPinned`, `TestPinOrigin`,
   `TestPinOriginKeepsPrevious`, `TestPushOriginUserConfig`,
-  `TestDecideGoFlags`,
+  `TestDecideGoFlags`, `TestDecideGitPaths`, `TestDecidePushConfigReason`,
   `TestPushOrigin` (a `git worktree add` layout included),
   `TestSessionPushOrigin`, `FuzzPushRepository` (no repository but
   origin is ever allowed), `TestDecideGitPrograms` and
