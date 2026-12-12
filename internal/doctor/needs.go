@@ -99,8 +99,8 @@ func stepGuard(ctx context.Context, st *state) Result {
 	if url, _ := guard.PushOrigin(top, st.in.Getenv); origin && url == "" {
 		// The guard refuses every push then (docs/design/guard.md, As
 		// built: push to the origin).
-		found = append(found, "this checkout's git configuration could send a push to origin somewhere else (a pushurl, a URL rewrite, an include, a worktree's own configuration, an ssh command, or submodules pushed with it), so the guard refuses git push")
-		fs = append(fs, person(Restart, "remove that setting from the checkout's git configuration, and start a new session"))
+		found = append(found, "the git configuration, the checkout's or the user's, could send a push to origin somewhere else (a pushurl, a URL rewrite, an include, a worktree's own configuration, an ssh command, or submodules pushed with it), so the guard refuses git push")
+		fs = append(fs, person(Restart, "remove that setting from the git configuration, and start a new session"))
 	}
 	if session := client.SessionFromEnv(st.in.Getenv); session != "" && !st.hasCopy(session) {
 		found = append(found, "this session has no copy of the policy, which the SessionStart hook takes")

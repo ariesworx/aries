@@ -632,14 +632,16 @@ is this one's, as a worktree's is; a session that went into a clone of
 another repository cannot push from it. `git -c` of a remote, a URL
 rewrite or a branch's remote in front of a push is denied, and so is a
 push in a command line that sets a `GIT_` variable or changes a
-remote. The checkout's own configuration must send a push to origin to
-origin's url: with a `pushurl`, a `url.*.insteadOf` beyond the scheme,
-an include, a `config.worktree`, a `core.sshCommand`, or submodules
-pushed by `push.recurseSubmodules` or `submodule.recurse`, every push is
-denied and a person mends the configuration (`aries doctor` reports
-it); with a `pushRemote`, `pushDefault` or branch remote naming another,
-name origin in the push. Origin's url is also recorded at the session's
-start, and a push is denied once it has changed. An option before
+remote. The git configuration, the checkout's and the user's and
+system's alike, must send a push to origin to origin's url: with a
+`pushurl`, a `url.*.insteadOf` beyond the scheme, an include, a
+`config.worktree`, a `core.sshCommand`, or submodules pushed by
+`push.recurseSubmodules` or `submodule.recurse`, every push is denied
+and a person mends the configuration (`aries doctor` reports it); with
+a `pushRemote`, `pushDefault` or branch remote naming another, name
+origin in the push. `git config` of any such setting, in any scope or
+file, is denied; reading one is not. Origin's url is also recorded at
+the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own
 `git-push` by that name, `gh repo create` and `gh repo fork` are denied.
@@ -649,13 +651,19 @@ and some options name, which the guard does not read. So, with or
 without a policy file, it denies `git -c`, `--config-env` and `git
 config` of a key that names a program (`core.pager`, `core.editor`,
 `core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `pager.*`,
-`diff.*.command`, `filter.*`, `credential.helper` and others), setting
-or exporting `GIT_EDITOR`, `GIT_PAGER`, `GIT_SSH_COMMAND`, `EDITOR`,
-`VISUAL`, `PAGER` and the like, and `git rebase -x`, `git submodule
-foreach`, `git bisect run`, `git difftool -x`, `git filter-branch`,
-`git grep -O`, `--upload-pack`, `git clone -c` or `--template`, `git
-init --template` and `git send-email`. Run the program as a command of
-its own instead; for output, `git --no-pager` needs no pager.
+`diff.*.command`, `filter.*`, `credential.helper`, `hook.*`,
+`submodule.*.update` and others), `git --exec-path=DIR`, setting or
+exporting `GIT_EDITOR`, `GIT_PAGER`, `GIT_SSH_COMMAND`,
+`GIT_ALLOW_PROTOCOL`, `EDITOR`, `VISUAL`, `PAGER` and the like, and `git
+rebase -x`, `git submodule foreach`, `git bisect run`, `git difftool
+-x`, `git filter-branch`, `git grep -O`, `--upload-pack`, `git clone -c`
+or `--template`, `git init --template` and `git send-email`. An editor
+or a pager set to `true`, `:`, `cat` or `false` runs nothing and is
+allowed: `GIT_EDITOR=true git rebase --continue`, `git -c
+core.pager=cat log`. Otherwise run the program as a command of its own;
+`git --no-pager` (`-P`) needs no pager and `git commit --no-edit` no
+editor. `git credential` and git's credential helpers are denied: they
+print the person's forge credentials.
 
 **Reading CI.** A session reads its own pull request's CI with these,
 which need no `gh pr` and so work where GitHub answers REST alone:

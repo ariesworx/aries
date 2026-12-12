@@ -2003,10 +2003,32 @@ got through.
   prime --hook` for a Desktop session, the dispatcher for a run, the
   field `origin=HEX`, or `origin=-` when none was trusted then), and a
   push is allowed only while the url is still that one
-  (`Policy.Origin`, `Policy.Pinned`). A snapshot with no such field,
-  taken by an older aries, holds nothing; `aries guard --check` has no
-  session and no pin, and holds the checkout to `CLAUDE_PROJECT_DIR`'s
-  origin when that is set, as the hook does.
+  (`Policy.Origin`, `Policy.Pinned`). A snapshot taken again in the
+  same session (`aries prime --hook`, or `-hook` as Go's flag package
+  reads it, run by hand after moving origin) keeps the first one's
+  pin. A snapshot with no such field, taken by an older aries, holds
+  nothing; `aries guard --check` has no session and no pin, and holds
+  the checkout to `CLAUDE_PROJECT_DIR`'s origin when that is set, as
+  the hook does.
+- **The user's and the system's configuration** (`userConfigs`,
+  `pushScan`). git reads them too, and a third review pushed through
+  `git config --global remote.origin.pushurl`. `PushOrigin` reads
+  `GIT_CONFIG_GLOBAL` or `~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`
+  (`~/.config/git/config`) and, unless `GIT_CONFIG_NOSYSTEM` is set,
+  `GIT_CONFIG_SYSTEM` or the system's file (`/etc/gitconfig`, and
+  Homebrew's and Apple's places, read where they are), and fails closed
+  on what moves a push there as in the checkout's, an include and
+  origin's `url` among them. And `git config` writes, in any scope or
+  file (`--global`, `--system`, `-f`, `--add`, `git config set`,
+  renaming or removing a section), of a setting that could move a
+  push (`pushConfigKey`: `remote.*`, `url.*`, `branch.*`, `include*`,
+  `protocol.*`, `core.sshCommand`, `core.gitProxy`,
+  `push.recurseSubmodules`, `submodule.recurse`) are built-in denies
+  (`pushConfigRule`): the policy's rule of `remote.*` and `url.*`
+  matches `git -c` alone. `git -c` of the submodule settings is
+  allowed with a value that pushes none (`no`, `check`, false), and of
+  the rest of `push.*` (`push.default`) always. Reads (`git config
+  remote.origin.url`, `--get`) stay allowed.
 - **Options git's parser takes before the subcommand.** git's own
   (`gitGlobalValue`, `gitGlobalFlags`, git 2.47) are read; any other
   could take the next word as its value (`git --attr-source HEAD push
@@ -2051,33 +2073,46 @@ got through.
   `diff.*.command` and `textconv`, `merge.*.driver`, `filter.*`,
   `credential.helper` and `credential.*.helper`, `difftool.*`,
   `mergetool.*`, `protocol.*`, `remote.*.uploadpack`, `receivepack`
-  and `vcs`, `gpg.*`, `sendemail.*` and others); setting or exporting a
-  variable that names one (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`,
-  `GIT_PAGER`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_PROXY_COMMAND`,
-  `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXEC_PATH`,
-  `GIT_TEMPLATE_DIR`, `EDITOR`, `VISUAL`, `PAGER`); and the
+  and `vcs`, `submodule.*.update`, `hook.*`, `gpg.*`, `sendemail.*` and
+  others); `git --exec-path=DIR` before any subcommand (git runs its
+  programs, `git-remote-https` among them, from there); setting or
+  exporting a variable that names one (`GIT_EDITOR`,
+  `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+  `GIT_PROXY_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`,
+  `SSH_ASKPASS`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`,
+  `GIT_ALLOW_PROTOCOL`, `EDITOR`, `VISUAL`, `PAGER`); and the
   subcommands and options that run a command they are given
   (`builtinRuns`: `rebase -x`/`--exec`, `submodule foreach`, `bisect
   run`, `difftool -x`/`--extcmd`, `filter-branch`, `grep -O`,
   `--upload-pack` of fetch, pull, ls-remote and clone, `ls-remote` and
   `archive --exec`, `clone -c`/`--config`/
-  `--template`, `init --template`, `send-email`, `instaweb`). These are
-  not copied into Claude Code's coarse rules: the guard reads each.
+  `--template`, `init --template`, `send-email`, `instaweb`). An
+  editor's or a pager's key with `git -c`, or its variable, set to an
+  inert program (`true`, `:`, `cat`, or `false`) runs nothing and is
+  allowed: `GIT_EDITOR=true git rebase --continue`, `git -c
+  core.pager=cat log`; the fix names `git --no-pager` and `git commit
+  --no-edit` for the rest. The `GIT_CONFIG_*` variables, which carry
+  any key, are denied with a reason naming programs and remotes as well
+  as the identity. `git credential` and git's credential helpers
+  (`git credential-store`, `git-credential-*` by name) are denied: they
+  print the person's forge credentials. These are not copied into
+  Claude Code's coarse rules: the guard reads each.
   What a configuration in place before the session runs (hooks in
-  `.git/hooks`, a `core.hooksPath` a person set) is the person's, as
-  `~/.gitconfig` is; the policy's denies of `.git/**` keep an agent from
-  writing hooks there.
-- **Not read.** `~/.gitconfig` and the system's configuration, as for
-  gh -R; and an alias defined before the session (the built-in denies
-  keep an agent from writing one). A program the agent runs directly
-  (a script it wrote) is read only as far as the guard reads its
-  command line, not what the script does. `aries doctor`'s guard step
-  reports a checkout whose configuration makes the guard refuse every
-  push.
+  `.git/hooks`, a `core.hooksPath` a person set) is the person's; the
+  policy's denies of `.git/**` keep an agent from writing hooks there.
+- **Not read.** An alias defined before the session (the built-in
+  denies keep an agent from writing one); configuration files on
+  Windows outside the checkout. A program the agent runs directly (a
+  script it wrote) is read only as far as the guard reads its command
+  line, not what the script does. `aries doctor`'s guard step reports
+  a checkout whose configuration, or the user's, makes the guard refuse
+  every push.
 - **Tests.** `TestDecidePush` (each form, built in and under the
   repository's policy, wrapped and with `-C`, and the review's
   bypasses), `TestDecidePushAllowed`, `TestDecidePushPolicyFirst`,
   `TestDecidePushUntrusted`, `TestDecidePushPinned`, `TestPinOrigin`,
+  `TestPinOriginKeepsPrevious`, `TestPushOriginUserConfig`,
+  `TestDecideGoFlags`,
   `TestPushOrigin` (a `git worktree add` layout included),
   `TestSessionPushOrigin`, `FuzzPushRepository` (no repository but
   origin is ever allowed), `TestDecideGitPrograms` and
