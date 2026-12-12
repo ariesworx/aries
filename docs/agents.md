@@ -620,6 +620,26 @@ config` lets an agent move the origin in one command and name the new
 one in the next. To close that, deny `git remote add`, `set-url` and
 `rename`, and `git config` of `remote.*` and `url.*`, in the policy.
 
+**git push goes to origin alone.** An agent pushes to the repository
+it works in and to no other, so the guard, with or without a policy
+file, allows `git push` only to the remote `origin`, named or taken by
+default: `git push -u origin HEAD`. A URL, a path, another remote, or
+`--repo` naming one is denied, and so are `--receive-pack`, `--exec`
+and a `--recurse-submodules` that pushes submodules. A push from
+another checkout (`git -C DIR`, `--git-dir`, `--work-tree`, or after a
+`cd` in the same command) is allowed only when that checkout's origin
+is this one's, as a worktree's is; a session that went into a clone of
+another repository cannot push from it. `git -c` of a remote, a URL
+rewrite or a branch's remote in front of a push is denied, and so is a
+push in a command line that sets a `GIT_` variable or changes a
+remote. The checkout's own configuration must send a push to origin to
+origin's url: with a `pushurl`, a `url.*.insteadOf` beyond the scheme,
+an include or a `config.worktree`, every push is denied and a person
+mends the configuration (`aries doctor` reports it); with a
+`pushRemote`, `pushDefault` or branch remote naming another, name
+origin in the push. `git send-pack`, `git http-push`, `git subtree push`,
+`gh repo create` and `gh repo fork` are denied.
+
 **Reading CI.** A session reads its own pull request's CI with these,
 which need no `gh pr` and so work where GitHub answers REST alone:
 
@@ -695,7 +715,8 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`, overrides of the git
+alias`, force pushes, pushes to `main`, pushes to anything but
+origin, `gh repo create` and `fork`, overrides of the git
 identity, and printing the session key or reading `~/.ssh`) and
 decides nothing else. When it cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so

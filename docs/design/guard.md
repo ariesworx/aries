@@ -1953,3 +1953,67 @@ session has run the hook. Where this departs from §9:
   and `TestCodexGuardHookFailsClosed`, which runs the rendered command
   under `sh` against Codex's reading of a hook's result
   (`internal/agentsetup`).
+
+**As built (push to the origin, 12 December 2026; ar-52cyqfb2).** The
+maintainer decided that an agent pushes to no repository but the one it
+works in. A policy could deny remote and config writes, but not "git
+push goes only to origin": `git push https://…`, `git push upstream`, a
+path, `--repo` and a pushurl or `insteadOf` set before the session all
+got through.
+- **Built in, not a policy field** (`internal/guard/push.go`). The rule
+  holds with no policy file and whatever one says, as gh -R does: it is
+  the maintainer's decision for every session, not a project's choice,
+  and a field (`push: origin`) would leave a project that omits it open.
+  It runs after the deny rules, so a policy's own push rule (its force
+  and refs denies) names the denial first.
+- **What is allowed.** `git push` whose repository is `origin`: the
+  first positional argument, else `--repo`'s value (a positional one
+  wins, as in git), else none, which git resolves by
+  `branch.*.pushRemote`, `remote.pushDefault` and `branch.*.remote`.
+  A URL, a path, another remote's name, a word not known, a push with
+  more arguments to come (`xargs git push`), `--receive-pack`, `--exec`
+  and `--recurse-submodules` that pushes submodules (`on-demand`,
+  `only`) are denied. Long options are read with git's abbreviations;
+  options may follow the positional ones.
+- **The origin trusted** (`PushOrigin`, `Call.Push`,
+  `Call.PushDefault`). The hook and `aries guard --check` read origin's
+  url from the checkout's configuration, as `Origin` reads it but on any
+  host: none, so every push is denied with a fix that sends the
+  configuration to a person, where `Origin`'s reader fails (an include,
+  a rewrite other than of one GitHub host root to another, a
+  `config.worktree`, two urls) or origin has a `pushurl`. A push naming
+  no repository is denied when a `pushRemote`, `pushDefault` or
+  branch's `remote` names anything but origin. So is a push while the
+  session's environment carries git configuration that could move it
+  (`GIT_CONFIG_PARAMETERS`, another file, `GIT_DIR`, or a
+  `GIT_CONFIG_COUNT` key of a remote, a rewrite beyond the scheme, a
+  branch or an include), and one in a command line that sets a `GIT_`,
+  `GH_`, `HOME` or `PATH` variable or changes a remote
+  (`pushEnvRule`), as for gh.
+- **Another checkout.** `git -C DIR push` is read from DIR, each `-C`
+  from the one before: allowed when DIR's checkout's origin url is this
+  one's (a worktree of the same repository), denied otherwise, and
+  denied when DIR is not known or is relative after a `cd` (or `env
+  -C`) in the same command. `--git-dir`, `--work-tree`, `--bare` and
+  `--exec-path` before a push are denied, and so is `git -c` or
+  `--config-env` of `remote.*`, `url.*`, `branch.*`, `include*`,
+  `core.sshCommand`, `core.gitProxy` or `protocol.*` in front of one.
+  Claude Code keeps a session's directory between calls, so a session
+  could `cd` into a clone of another repository and push to its origin
+  in the next call: the hook holds the checkout's origin url to the
+  project directory's (`SessionPushOrigin`), and pushes from a checkout
+  whose origin differs are denied.
+- **The other ways.** `git send-pack`, `git http-push`, `git
+  remote-HELPER` and `git subtree push` push to a repository they name
+  and are denied; `gh repo create` and `gh repo fork`, which make one to
+  push to, are built-in deny rules with a fix (and so join the coarse
+  copy). `gh pr create --head OWNER:BRANCH` was already denied by the
+  shape of `--head` (a branch's name, no `:`).
+- **Not read.** `~/.gitconfig` and the system's configuration, as for
+  gh -R; and an alias defined before the session (the built-in denies
+  keep an agent from writing one). `aries doctor`'s guard step reports
+  a checkout whose configuration makes the guard refuse every push.
+- **Tests.** `TestDecidePush` (each form, built in and under the
+  repository's policy, wrapped and with `-C`), `TestDecidePushAllowed`,
+  `TestDecidePushPolicyFirst`, `TestDecidePushUntrusted`,
+  `TestPushOrigin` and `TestSessionPushOrigin` (`internal/guard`).
