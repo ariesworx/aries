@@ -416,12 +416,13 @@ func adminPrincipal(ctx context.Context, r *runner, args []string) error {
 	case "whois":
 		// The stand-in a trace carries in place of a principal's name
 		// (the server's `telemetry: principals: pseudonym`), resolved by
-		// the server, which holds the key: for server admins.
+		// the server, which holds the key, or the handle the event log
+		// keeps, which the control store holds: for server admins.
 		if err := only(fs, usage, "principal whois"); err != nil {
 			return err
 		}
 		if len(pos) != 2 {
-			return usagef(usage, "principal whois needs one stand-in, such as p_0123456789abcdef")
+			return usagef(usage, "principal whois needs one stand-in, such as p_0123456789abcdef, or one handle, such as u:0123456789abcdef")
 		}
 		var out proto.PrincipalWhoisResult
 		if err := r.call(ctx, proto.OpPrincipalWhois, proto.PrincipalWhoisArgs{StandIn: pos[1]}, &out); err != nil {

@@ -108,6 +108,33 @@ func TestWhois(t *testing.T) {
 	})
 }
 
+// whois resolves a principal's handle, the u: value the event log keeps
+// (design §17.7, exit criterion I4), from the control store's row: with
+// no telemetry key at all, since the handle is not made from one. Only
+// a server admin may, as for a stand-in.
+func TestWhoisHandle(t *testing.T) {
+	t.Parallel()
+	mu := adminWorldTel(t, Limits{}, nil)
+	d := mustDialTo(t, mu.Server, dana, projA)
+	a := mustDialTo(t, mu.Server, alice, projA)
+	bob, err := mu.cfg.Control.Principal(t.Context(), "bob")
+	if err != nil || bob.Handle == "" {
+		t.Fatalf("bob = %+v, %v; want a row with a handle", bob, err)
+	}
+	whois := func(c *conn, h string) (proto.PrincipalWhoisResult, *proto.Error) {
+		return ask[proto.PrincipalWhoisResult](c, proto.OpPrincipalWhois, proto.PrincipalWhoisArgs{StandIn: h})
+	}
+	if got, perr := whois(d, bob.Handle); perr != nil || got != (proto.PrincipalWhoisResult{StandIn: bob.Handle, Name: "bob", State: "active"}) {
+		t.Errorf("whois %s = %+v, %v; want bob, active", bob.Handle, got, perr)
+	}
+	if _, perr := whois(a, bob.Handle); perr == nil || perr.Code != proto.CodeForbidden {
+		t.Errorf("whois by a project admin = %+v; want forbidden", perr)
+	}
+	if _, perr := whois(d, "u:0123456789abcdef"); perr == nil || perr.Code != proto.CodeNotFound || strings.Contains(perr.Message+perr.Fix, "bob") {
+		t.Errorf("whois of nobody's handle = %+v; want not found, naming nobody", perr)
+	}
+}
+
 // A key that cannot be made does not stop the server, and is not papered
 // over: requests are served, their spans say nothing about who (no
 // stand-in, and never the name), the status report says people are left

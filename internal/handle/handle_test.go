@@ -35,6 +35,16 @@ func TestNewHandle(t *testing.T) {
 	if got := New(testKey, Session, "s-abcdefgh"); got.String() != "s_bfa08f3a9857b6d8" {
 		t.Fatalf("session handle = %q", got)
 	}
+	// A machine has a domain of its own too: a machine named as a
+	// principal or a session is neither's handle.
+	mach := New(testKey, Machine, "alice")
+	if !strings.HasPrefix(mach.String(), "m_") || !ValidMachine(mach.String()) ||
+		mach.String()[2:] == alice.String()[2:] || mach.String()[2:] == sess.String()[2:] {
+		t.Fatalf("a machine handle = %q, principal = %q, session = %q", mach, alice, sess)
+	}
+	if Valid(mach.String()) || ValidSession(mach.String()) || ValidMachine(alice.String()) {
+		t.Fatalf("a machine handle passes as another kind, or another kind as a machine's")
+	}
 	for _, tc := range []struct {
 		name string
 		key  []byte
