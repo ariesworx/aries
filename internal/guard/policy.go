@@ -107,7 +107,17 @@ var builtinDeny = []Rule{
 	{Words: []string{"git"}, Config: identityKeys, Fix: identityFix},
 	{Words: []string{"git", "config"}, Config: identityKeys, Fix: identityFix},
 	{Words: []string{"git", "commit"}, Flags: []string{"--author", "--gpg-sign", "--no-gpg-sign"}, Fix: identityFix},
+	// An agent pushes to its checkout's origin alone (push.go): these
+	// push to a repository they name, or make one to push to.
+	{Words: []string{"git", "send-pack"}, Fix: pushFix},
+	{Words: []string{"git", "http-push"}, Fix: pushFix},
+	{Words: []string{"git", "subtree", "push"}, Fix: pushFix},
+	{Words: []string{"gh", "repo", "create"}, Fix: ghRepoMakeFix},
+	{Words: []string{"gh", "repo", "fork"}, Fix: ghRepoMakeFix},
 }
+
+// ghRepoMakeFix is the fix of gh repo create and gh repo fork.
+const ghRepoMakeFix = "work in the checkout's own repository: make no other repository or fork to push to; say in your handoff if one is needed"
 
 // An agent's git identity is the session's (ar-f6n4cnqf): its
 // environment sets the author (GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL), for

@@ -198,8 +198,10 @@ func (r *runner) guardCheck(policy string, headless bool, cmds []string) error {
 	var out []checked
 	refused := 0
 	repo, others := guard.Origin(top), guard.OtherRemotes(top)
+	push, pushDefault := guard.PushOrigin(top)
 	for _, c := range cmds {
-		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: cwd, Top: top, Repo: repo, RepoOthers: others, Getenv: r.env.Getenv}, mode)
+		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: cwd, Top: top, Repo: repo, RepoOthers: others,
+			Push: push, PushDefault: pushDefault, Getenv: r.env.Getenv}, mode)
 		answer := string(v.Answer)
 		if v.Answer == guard.None {
 			answer = "none"

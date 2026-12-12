@@ -70,6 +70,11 @@ type Call struct {
 	// gh-resolved key (OtherRemotes), so gh may act on another
 	// repository unless -R names the origin's.
 	RepoOthers bool
+	// Push is the url a git push to origin from Top goes to, and ""
+	// when its configuration could send it elsewhere; PushDefault says
+	// a push naming no repository goes to origin (SessionPushOrigin).
+	Push        string
+	PushDefault bool
 	// Getenv reads the session's environment, for the env: rules.
 	Getenv func(string) string
 	// Protected are directories nothing may write to: the guard's
@@ -133,6 +138,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	switch {
 	case ch.denied != nil:
 		return *ch.denied
+	case ch.push && ch.ghEnv:
+		return denial(p, pushEnvRule, "`git push` in a command that may change where it goes (a remote, set -a, or a GIT_, GH_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
 	case (ch.ghAPI || ch.gh) && ch.ghEnv:
 		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
 	case p.Source == Builtin:
@@ -185,6 +192,9 @@ type checker struct {
 	// gh says the command runs gh, whose repository GH_REPO, GH_HOST and
 	// the remotes change as they change gh api's {owner}/{repo}.
 	gh bool
+	// push says the command runs git push, whose remote GIT_ variables
+	// and a remote's change move as they move gh's (push.go).
+	push bool
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
@@ -543,6 +553,11 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	// After the deny rules, so that a policy's own rule of a push (its
+	// force, its refs) is the one a denial names.
+	if strings.EqualFold(name, "git") {
+		ch.gitPush(args, tail)
+	}
 	if name == "gh" {
 		ch.gh = true
 		ch.ghRepoFlag(args)

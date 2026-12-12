@@ -876,7 +876,7 @@ func TestHookCursorSessionKey(t *testing.T) {
 		{`mkdir -p "$HOME/.ssh"`, "allow"},
 		{`stat -c %a "$ARIES_KEY_FILE"`, ""},
 		{"export FOO=bar", ""},
-		{"git push ssh://git@example.com/owner/repo.git HEAD:feature/x", "allow"},
+		{"git fetch ssh://git@example.com/owner/repo.git feature/x", "allow"},
 		{"env -i PATH=/usr/bin:/bin go test ./...", ""},
 		{"env FOO=1 go test ./...", ""},
 		{"go test ./...", "allow"},
