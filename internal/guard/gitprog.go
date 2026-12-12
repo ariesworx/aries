@@ -39,7 +39,7 @@ var builtinRuns = []Rule{
 	{Words: []string{"git", "fetch"}, Flags: []string{"--upload-pack"}, Fix: gitRunsFix},
 	{Words: []string{"git", "pull"}, Flags: []string{"--upload-pack"}, Fix: gitRunsFix},
 	{Words: []string{"git", "ls-remote"}, Flags: []string{"--upload-pack", "--exec"}, Fix: gitRunsFix},
-	{Words: []string{"git", "archive"}, Flags: []string{"--exec", "--remote"}, Fix: gitRunsFix},
+	{Words: []string{"git", "archive"}, Flags: []string{"--exec"}, Fix: gitRunsFix},
 	{Words: []string{"git", "clone"}, Flags: []string{"-u", "--upload-pack", "-c", "--config", "--template"}, Fix: gitRunsFix},
 	{Words: []string{"git", "init"}, Flags: []string{"--template"}, Fix: gitRunsFix},
 	{Words: []string{"git", "send-email"}, Fix: gitRunsFix},
