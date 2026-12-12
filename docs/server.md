@@ -3745,6 +3745,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
 | `after`, `oldest`, `connections`, `own`, `lines`, `per_minute` | Connections: how long one idled or how long before a retry, whether the one closed was the oldest waiting, how many were dropped and whether the admin's own was one, and how many refusal lines the cap left out of how many allowed |
 | `agents`, `inbox`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
+| `handles`, `names_kept`, `machines` | How many events a migration rewrote to their principal's handle, how many kept a name that has no principal's row, and how many rows' machines it rewrote as `record_machine` says |
 | `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. `check` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
 | `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. `lock` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)) |
 | `path`, `keys` | The keys file, or the stand-in key's file, and how many keys were written |
@@ -3790,6 +3791,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `project.close_failed` | error | Closing a project's store failed |
 | `store.schema_too_new` | error | A database was migrated by a newer ariesd |
 | `store.unsafe_account` | warn | `--allow-unsafe-account` let a database role with too many rights through, on a developer's machine |
+| `store.log_rewritten` | info | A schema's migration rewrote what it held from before handles: its event log's principals to their handles, and its machines as `record_machine` says ([Traces](#traces), People) |
 | `control.reload_failed` | error | The reaper could not reread the control store |
 | `control.index_stale` | error | A control write failed and the reread after it failed too: what ariesd holds in memory of keys and members may be stale until a restart |
 | `claim.expired` | info | A claim's lease ran out and the reaper ended it |

@@ -1,0 +1,192 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/ariesworx/aries/internal/logs"
+)
+
+// machineUnrecorded is the machine of a client that names none, and what
+// record_machine: off keeps: a stored machine of this value says nothing,
+// and is left as it is.
+const machineUnrecorded = "unknown"
+
+// machineStandIn reports whether m has the form of a machine's
+// stand-in, m_ and 16 lowercase hex digits (internal/handle, which this
+// package does not import: its tests import this one).
+func machineStandIn(m string) bool {
+	rest, ok := strings.CutPrefix(m, "m_")
+	if !ok || len(rest) != 16 {
+		return false
+	}
+	return strings.Trim(rest, "0123456789abcdef") == ""
+}
+
+// rewriteEventLog is the step of the migrations that rewrite what a
+// schema already holds (exit criterion I4, decided by the maintainer
+// 12 Dec 2026): the project's 0008_event_handles and the control
+// store's 0011_event_handles.
+//
+// It rewrites the principal of each event to that principal's handle:
+// from env.names in a project's schema, and from the principals table
+// in the control store's, which holds them. A reserved name, a value
+// that is a handle already, and a name with no principal's row are left
+// as they are; the last are counted in the log line. With no names, as
+// on a server of one project, principals are left as they are.
+//
+// It rewrites the machine of every row of every table with a machine
+// column, the event log's and those of claims, locks, the agents
+// registry, keys and sign-in grants, through env.machine, so that a
+// session's own claims and locks still match it once the server keeps
+// its machine as record_machine says (Actor.same compares the machine).
+// A machine that is already a stand-in, or [machineUnrecorded], is left
+// as it is. An error from env.machine, such as record_machine: hash with
+// no key, refuses the migration, whose transaction then changes nothing.
+// With no env.machine, machines are left as they are.
+func rewriteEventLog(control bool) step {
+	return func(ctx context.Context, tx *sql.Tx, env migrateEnv) error {
+		names := env.names
+		if control {
+			ps, err := handlesIn(ctx, tx)
+			if err != nil {
+				return err
+			}
+			names = ps
+		}
+		handles, kept, err := rewritePrincipals(ctx, tx, names)
+		if err != nil {
+			return err
+		}
+		machines, err := rewriteMachines(ctx, tx, env.machine)
+		if err != nil {
+			return err
+		}
+		if env.log != nil {
+			env.log.InfoContext(ctx, "event log rewritten", "event", logs.StoreLogRewritten, "schema", env.schema,
+				"handles", handles, "names_kept", kept, "machines", machines)
+		}
+		return nil
+	}
+}
+
+// handlesIn reads the control store's principals' handles in tx.
+func handlesIn(ctx context.Context, tx *sql.Tx) (Names, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name, handle FROM principals`)
+	if err != nil {
+		return nil, fmt.Errorf("read handles: %w", err)
+	}
+	m := staticNames{byName: map[string]string{}, byHandle: map[string]string{}}
+	for rows.Next() {
+		var name, h string
+		if err := rows.Scan(&name, &h); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("read handles: %w", err)
+		}
+		m.byName[name], m.byHandle[h] = h, name
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("read handles: %w", err)
+	}
+	return m, nil
+}
+
+// rewritePrincipals sets each event's principal to its handle, and
+// returns how many events it rewrote and how many kept a name that has
+// no row.
+func rewritePrincipals(ctx context.Context, tx *sql.Tx, names Names) (handles, kept int64, err error) {
+	if names == nil {
+		return 0, 0, nil
+	}
+	type count struct {
+		principal string
+		n         int64
+	}
+	var all []count
+	rows, err := tx.QueryContext(ctx, `SELECT principal, COUNT(*) FROM events GROUP BY principal`)
+	if err != nil {
+		return 0, 0, fmt.Errorf("read principals: %w", err)
+	}
+	for rows.Next() {
+		var c count
+		if err := rows.Scan(&c.principal, &c.n); err != nil {
+			_ = rows.Close()
+			return 0, 0, fmt.Errorf("read principals: %w", err)
+		}
+		all = append(all, c)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, 0, fmt.Errorf("read principals: %w", err)
+	}
+	for _, c := range all {
+		if Reserved(c.principal) || ValidHandle(c.principal) {
+			continue
+		}
+		h, ok := names.Handle(c.principal)
+		if !ok {
+			kept += c.n
+			continue
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE events SET principal = $1 WHERE principal = $2`, h, c.principal)
+		if err != nil {
+			return 0, 0, fmt.Errorf("rewrite principal: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, 0, fmt.Errorf("rewrite principal: %w", err)
+		}
+		handles += n
+	}
+	return handles, kept, nil
+}
+
+// rewriteMachines sets every stored machine to what machine makes of it,
+// in each table of the schema that has a machine column, and returns how
+// many rows changed.
+func rewriteMachines(ctx context.Context, tx *sql.Tx, machine func(string) (string, error)) (int64, error) {
+	if machine == nil {
+		return 0, nil
+	}
+	tables, err := queryStrings(ctx, tx, `SELECT table_name FROM information_schema.columns
+  WHERE table_schema = current_schema() AND column_name = 'machine' ORDER BY table_name`)
+	if err != nil {
+		return 0, fmt.Errorf("find machine columns: %w", err)
+	}
+	made := map[string]string{}
+	var total int64
+	for _, t := range tables {
+		table := quoteIdent(t)
+		stored, err := queryStrings(ctx, tx, `SELECT DISTINCT machine FROM `+table+` WHERE machine IS NOT NULL`) //nolint:gosec // a table name from the catalog, quoted
+		if err != nil {
+			return 0, fmt.Errorf("read machines of %s: %w", t, err)
+		}
+		for _, m := range stored {
+			if m == machineUnrecorded || machineStandIn(m) {
+				continue
+			}
+			to, ok := made[m]
+			if !ok {
+				if to, err = machine(m); err != nil {
+					return 0, err
+				}
+				made[m] = to
+			}
+			if to == m {
+				continue
+			}
+			res, err := tx.ExecContext(ctx, `UPDATE `+table+` SET machine = $1 WHERE machine = $2`, to, m) //nolint:gosec // a table name from the catalog, quoted
+			if err != nil {
+				return 0, fmt.Errorf("rewrite machines of %s: %w", t, err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return 0, fmt.Errorf("rewrite machines of %s: %w", t, err)
+			}
+			total += n
+		}
+	}
+	return total, nil
+}

@@ -83,6 +83,7 @@ event signin.ended
 event signin.granted
 event signin.provider_failed
 event signin.refused
+event store.log_rewritten
 event store.schema_too_new
 event store.unsafe_account
 event systemd.notify_failed
@@ -138,6 +139,7 @@ field forward_since_start
 field from
 field gate
 field grant
+field handles
 field harness
 field history
 field inbox
@@ -151,8 +153,10 @@ field log
 field log_headers
 field logs
 field machine
+field machines
 field mode
 field name
+field names_kept
 field oldest
 field op
 field own

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path"
 	"sort"
 	"strconv"
@@ -34,21 +35,47 @@ type schema struct {
 	// foreign is the other set's table. A schema that has it holds the
 	// other kind, and migrating it as this one would mix the two.
 	foreign string
+	// steps are the Go parts of migrations, by the migration's name: run
+	// after its statements, in its transaction, with env. A step has a
+	// NNNN_name.sql file like any migration, numbered and recorded the
+	// same way, so rule 9 and ErrSchemaTooNew hold for it.
+	steps map[string]step
+	// env is what the steps of a store's open are given (Store.prepare).
+	env migrateEnv
+}
+
+// step is the Go part of a migration, for what SQL alone cannot do.
+type step func(ctx context.Context, tx *sql.Tx, env migrateEnv) error
+
+// migrateEnv is what a migration's step may need of the store's open.
+type migrateEnv struct {
+	// names maps a principal to its handle (Options.Names); nil keeps
+	// names, as on a server of one project.
+	names Names
+	// machine is what a machine name kept before record_machine becomes
+	// (Options.RecordMachine); nil keeps machines as they are.
+	machine func(name string) (string, error)
+	log     *slog.Logger
+	schema  string
 }
 
 var (
 	projectSchema = schema{kind: "a project", fsys: migrationFiles, dir: "migrations",
-		table: "schema_migrations", foreign: "control_migrations"}
+		table: "schema_migrations", foreign: "control_migrations",
+		steps: map[string]step{"0008_event_handles": rewriteEventLog(false)}}
 	controlSchema = schema{kind: "the control store", fsys: controlMigrationFiles, dir: "controlmigrations",
-		table: "control_migrations", foreign: "schema_migrations"}
+		table: "control_migrations", foreign: "schema_migrations",
+		steps: map[string]step{"0011_event_handles": rewriteEventLog(true)}}
 )
 
 // migration is one NNNN_name.sql file of a schema: its version (NNNN),
-// its file name without .sql, and its statements.
+// its file name without .sql, its statements, and its Go step, if it
+// has one.
 type migration struct {
 	version int
 	name    string
 	stmts   []string
+	step    step
 }
 
 // loadMigrations parses dir/NNNN_name.sql in version order.
@@ -148,6 +175,7 @@ func migrate(ctx context.Context, db *sql.DB, now time.Time, sc schema, apply bo
 	}
 	n := 0
 	for _, m := range ms[cur:] { //nolint:gosec // 0 <= cur <= len(ms)
+		m.step = sc.steps[m.name]
 		if err := applyMigration(ctx, db, now, sc, m); err != nil {
 			return n, err
 		}
@@ -165,6 +193,11 @@ func applyMigration(ctx context.Context, db *sql.DB, now time.Time, sc schema, m
 	}
 	for _, s := range m.stmts {
 		if _, err := tx.ExecContext(ctx, s); err != nil {
+			return errors.Join(fmt.Errorf("migration %s: %w", m.name, err), rollback(tx))
+		}
+	}
+	if m.step != nil {
+		if err := m.step(ctx, tx, sc.env); err != nil {
 			return errors.Join(fmt.Errorf("migration %s: %w", m.name, err), rollback(tx))
 		}
 	}

@@ -35,6 +35,9 @@ type ControlOptions struct {
 	// (control_authz.go). None may be a [Reserved] name. They come from
 	// ariesd's config file, so nothing over the protocol makes one.
 	Admins []string
+	// RecordMachine is [Options.RecordMachine], for the machines the
+	// control store keeps: its event log's, keys' and sign-ins'.
+	RecordMachine func(name string) (string, error)
 	// Limits bound the rows the store holds. Zero fields take
 	// [DefaultControlLimits].
 	Limits ControlLimits
@@ -189,7 +192,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 	s, err := db.open(ctx, schema, Options{
 		Admins: opts.Admins, Now: opts.Now, Clock: opts.Clock, Logger: opts.Logger, AllowUnsafeAccount: opts.AllowUnsafeAccount,
 		MaxAttempts: opts.MaxAttempts, Readers: opts.Readers, Tracer: opts.Tracer, ReadOnly: opts.ReadOnly,
-		Limits: opts.MemoryLimits,
+		Limits: opts.MemoryLimits, RecordMachine: opts.RecordMachine,
 	}, controlSchema, opts.Operator)
 	if err != nil {
 		return nil, err

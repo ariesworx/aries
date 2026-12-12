@@ -1,0 +1,234 @@
+package store
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestEventHandlesMigrationListed: 0008 is the project set's next, and
+// 0011 the control set's, each with its Go step and no statement.
+func TestEventHandlesMigrationListed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		control     bool
+		name, after string
+		sc          schema
+	}{
+		{false, "0008_event_handles", "0007_message_body", projectSchema},
+		{true, "0011_event_handles", "0010_principal_handles", controlSchema},
+	} {
+		names, err := Migrations(tc.control)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := slices.Index(names, tc.name); i < 1 || names[i-1] != tc.after {
+			t.Errorf("Migrations(%v) = %q, want %s after %s", tc.control, names, tc.name, tc.after)
+		}
+		if tc.sc.steps[tc.name] == nil {
+			t.Errorf("%s has no step", tc.name)
+		}
+		ms, err := loadMigrations(tc.sc.fsys, tc.sc.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			if m.name == tc.name && len(m.stmts) != 0 {
+				t.Errorf("%s has statements %q; its work is its step's", tc.name, m.stmts)
+			}
+		}
+		// Every step names a migration that exists.
+		for name := range tc.sc.steps {
+			if !slices.Contains(names, name) {
+				t.Errorf("step %s has no migration", name)
+			}
+		}
+	}
+}
+
+// hashMachine stands in for record_machine: hash with a key.
+func hashMachine(name string) (string, error) {
+	return "m_" + strings.Repeat("0", 16-len(name)%16) + strings.Repeat("a", len(name)%16), nil
+}
+
+// rawColumn reads one column of a table, sorted.
+func rawColumn(t *testing.T, s *Store, query string) []string {
+	t.Helper()
+	got, err := queryStrings(t.Context(), s.r, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	return got
+}
+
+// rewindEventHandles makes dsn's project schema as a binary before
+// migration 0008 left it, with what a store that keeps names wrote: 0008
+// has no statement, so its row is all that tells the two apart.
+func rewindEventHandles(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.w.ExecContext(t.Context(), `DELETE FROM schema_migrations WHERE name = '0008_event_handles'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A project's migration 0008 rewrites what the schema holds from before
+// it (exit criterion I4): each event's principal to its handle, but a
+// reserved name and one with no row, and every stored machine as
+// record_machine says, the claims' and the registry's with the log's.
+// What reads the log after it, and the claims and keys from before it,
+// still work: history and digest name alice, her idempotency key gives
+// back its result, and her session, now known by its machine's stand-in,
+// still holds its claim.
+func TestEventHandlesMigration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSNFrom(t, projectTemplate)
+	before := openStore(t, dsn, Options{Names: noNames{}})
+	laptop := Actor{Principal: "alice", Session: "sess-a", Machine: "alices-macbook"}
+	carol := Actor{Principal: "carol", Session: "sess-c", Machine: "unknown"}
+	first, err := before.Create(ctx, laptop, NewIssue{Title: "from before", IdempotencyKey: "k-before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := before.StartIssue(ctx, laptop, first.ID, time.Hour, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := before.CreateIssue(ctx, carol, NewIssue{Title: "carol has no row"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rawColumn(t, before, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"alice", "carol"}) {
+		t.Fatalf("before the migration the log keeps %q, want the names", got)
+	}
+	// The registry's row, which the server writes as a session connects.
+	if _, err := before.w.ExecContext(ctx, `INSERT INTO agents (principal, session, machine, harness, started, last_seen, rev)
+  VALUES ('alice', 'sess-a', 'alices-macbook', '', $1, $1, 1), ('carol', 'sess-c', 'unknown', '', $1, $1, 1)`, before.now()); err != nil {
+		t.Fatal(err)
+	}
+	rewindEventHandles(t, before)
+
+	s := openStore(t, dsn, Options{RecordMachine: hashMachine})
+	if got := s.Migrated(); got != 1 {
+		t.Errorf("the open ran %d migrations, want 0008 alone", got)
+	}
+	alices := handleOf(t, "alice")
+	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"carol", alices}) {
+		t.Errorf("after the migration the log keeps %q, want alice's handle and carol's name", got)
+	}
+	stand, _ := hashMachine("alices-macbook")
+	for table, want := range map[string][]string{
+		"events": {stand, "unknown"},
+		"claims": {stand},
+		"agents": {stand, "unknown"},
+	} {
+		if got := rawColumn(t, s, `SELECT DISTINCT machine FROM `+table+` WHERE machine IS NOT NULL`); !slices.Equal(got, want) {
+			t.Errorf("%s keeps the machines %q, want %q", table, got, want)
+		}
+	}
+
+	hist, err := s.History(ctx, first.ID)
+	if err != nil || len(hist) == 0 || hist[0].Actor.Principal != "alice" || hist[0].Actor.Machine != stand {
+		t.Errorf("History = %+v, %v; want alice on %s", hist, err, stand)
+	}
+	if d, err := s.Digest(ctx, DigestFilter{Window: time.Hour, By: "alice"}); err != nil || d.Events != len(hist) {
+		t.Errorf("Digest --by alice = %d events, %v; want her %d", d.Events, err, len(hist))
+	}
+	again, err := s.Create(ctx, laptop, NewIssue{Title: "from before", IdempotencyKey: "k-before"})
+	if err != nil || again.ID != first.ID {
+		t.Errorf("the key from before the migration = %s, %v; want %s again", again.ID, err, first.ID)
+	}
+	// The server keeps the machine's stand-in from the upgrade on; her
+	// session's claim, made before, is still hers.
+	hashed := Actor{Principal: "alice", Session: "sess-a", Machine: stand}
+	renewed, err := s.RenewClaims(ctx, hashed, time.Hour, false, nil)
+	if err != nil || len(renewed) != 1 || renewed[0].Issue != first.ID {
+		t.Errorf("RenewClaims by her session after the upgrade = %+v, %v; want her claim on %s", renewed, err, first.ID)
+	}
+	if got := rawPrincipals(t, s, string(first.ID)); got[len(got)-1] != alices {
+		t.Errorf("an event after the migration keeps %q, want her handle", got[len(got)-1])
+	}
+}
+
+// record_machine: hash with no key refuses the migration, with its fix,
+// and leaves the schema as it was; with no names and no recorder, as on
+// a server of one project, the migration runs and changes nothing.
+func TestEventHandlesMigrationRefusesAndKeeps(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSNFrom(t, projectTemplate)
+	before := openStore(t, dsn, Options{Names: noNames{}})
+	laptop := Actor{Principal: "alice", Session: "sess-a", Machine: "alices-macbook"}
+	if _, err := before.CreateIssue(ctx, laptop, NewIssue{Title: "from before"}); err != nil {
+		t.Fatal(err)
+	}
+	rewindEventHandles(t, before)
+
+	noKey := errors.New("record_machine is hash and there is no key; fix: set telemetry: principals_key")
+	d, err := ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = testDB(t, dsn).Open(ctx, d.Schema, Options{Prefix: "tst", Names: testNames,
+		RecordMachine: func(string) (string, error) { return "", noKey }})
+	if !errors.Is(err, noKey) || !strings.Contains(err.Error(), "0008_event_handles") {
+		t.Fatalf("open with no key = %v; want the migration refused with %v", err, noKey)
+	}
+
+	s := openStore(t, dsn, Options{Names: noNames{}})
+	if got := s.Migrated(); got != 1 {
+		t.Errorf("the open after the refusal ran %d migrations, want 0008", got)
+	}
+	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"alice"}) {
+		t.Errorf("with no names the log keeps %q, want alice's name", got)
+	}
+	if got := rawColumn(t, s, `SELECT DISTINCT machine FROM events`); !slices.Equal(got, []string{"alices-macbook"}) {
+		t.Errorf("with no recorder the log keeps the machines %q, want the name", got)
+	}
+}
+
+// The control store's migration 0011 rewrites its own log the same way,
+// from its principals' handles, and every machine it keeps: its log's,
+// a key's and a sign-in's. A server admin of the config file with no
+// row keeps the name.
+func TestControlEventHandlesMigration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSN(t)
+	migrateControlPrefix(t, dsn, 10)
+	conn := rawConn(t, dsn)
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := conn.ExecContext(ctx, `INSERT INTO principals (name, state, created_by, created_at, updated_at, rev)
+  VALUES ('bob', 'active', 'dana', $1, $1, 1)`, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target)
+  VALUES (1, $1, 'dana', 's-d', 'danas-laptop', 'principal.add', 'bob'),
+         (2, $1, 'bob', 's-b', 'bobs-desktop', 'key.add', 'SHA256:x'),
+         (3, $1, 'import', 'control-init', 'unknown', 'project.add', 'p')`, at); err != nil {
+		t.Fatal(err)
+	}
+	c := openControl(t, dsn, ControlOptions{RecordMachine: hashMachine})
+	bobs, ok := c.Handle("bob")
+	if !ok {
+		t.Fatal("bob has no handle")
+	}
+	if got := rawColumn(t, c.s, `SELECT principal FROM events`); !slices.Equal(got, []string{"dana", "import", bobs}) {
+		t.Errorf("the control log keeps %q, want bob's handle and the names of dana, who has no row, and import", got)
+	}
+	d, _ := hashMachine("danas-laptop")
+	b, _ := hashMachine("bobs-desktop")
+	want := []string{d, b, "unknown"}
+	slices.Sort(want)
+	if got := rawColumn(t, c.s, `SELECT machine FROM events`); !slices.Equal(got, want) {
+		t.Errorf("the control log keeps the machines %q, want %q", got, want)
+	}
+	evs, err := c.Events(ctx, 0, 10)
+	if err != nil || len(evs) != 3 || evs[1].Actor.Principal != "bob" {
+		t.Errorf("Events = %+v, %v; want bob by name", evs, err)
+	}
+}

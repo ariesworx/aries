@@ -123,6 +123,12 @@ type Options struct {
 	// projects passes its control store. Unset, the log keeps names,
 	// as on a server of one project.
 	Names Names
+	// RecordMachine, when set, is what a machine name the schema kept
+	// before record_machine becomes when the schema is migrated to keep
+	// handles (event_rewrite.go): the daemon's record_machine. An error
+	// refuses the migration with it, such as record_machine: hash with
+	// no key. Unset, machines are left as they are.
+	RecordMachine func(name string) (string, error)
 }
 
 // Store is the server-side issue store. It is safe for concurrent use.
@@ -349,6 +355,7 @@ func (s *Store) prepare(ctx context.Context, d DSN, sc schema, create bool) erro
 		}
 	}
 	mctx, migrated := s.begin(ctx, StageMigrate, 0)
+	sc.env = migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema}
 	n, err := migrate(mctx, s.w, s.now(), sc, !s.opts.NoMigrate)
 	migrated(outcomeOf(err))
 	if err != nil {

@@ -1,0 +1,8 @@
+-- The control store's event log keeps each principal's handle (control
+-- migration 0010), and every machine the control store keeps is
+-- rewritten as record_machine says (design §17.7, exit criterion I4,
+-- decided by the maintainer 12 Dec 2026). A machine's stand-in is made
+-- with telemetry's key, which SQL does not have, so this migration is
+-- its Go step, rewriteEventLog in event_rewrite.go, run in this
+-- migration's transaction and recorded with it; it has no statement of
+-- its own.
