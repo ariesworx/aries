@@ -146,15 +146,18 @@ var ghAPICoarse = []string{
 // repository's runs, jobs and their logs, a commit's check runs and
 // statuses, and the default branch's rules, which name the required
 // checks. Without them a cloud session's permission classifier decides
-// each call, and refuses gh. Each is a read and of the checkout's
-// repository alone: gh api fills {owner}/{repo} from it, a call with no
-// field and no method is a GET, ghAPICoarse denies every form that
-// writes or could reach another repository (a method, a field, a header,
-// .., a quote after the endpoint), and the guard, which runs before the
-// rules, holds the endpoint to ghAPIEndpoints and gh's -R and --repo to
-// the origin's (ghrepo.go). aries setup writes no allow rule, so a
-// project adds these by hand; scripts/guard_test.go holds the
-// repository's settings to them.
+// each call, and refuses gh. They are not narrow on their own: `*`
+// matches any text, so alone they would allow `-X DELETE`, a field,
+// `-vR other/repo` or an endpoint such as commits/SHA. Each call they
+// let through is a read of the checkout's repository only together with
+// the rest: ghAPICoarse, which Claude Code applies before an allow rule,
+// denies every gh api form that writes or could reach another
+// repository (a method, a field, a header, .., a quote after the
+// endpoint), and the guard's hook, which runs before both, holds the
+// endpoint to ghAPIEndpoints and gh's -R and --repo to the origin's
+// (ghrepo.go). aries setup writes no allow rule, so a project that has
+// the hook and the deny rules adds these by hand; scripts/guard_test.go
+// holds the repository's settings to them.
 var CIReads = []string{
 	"Bash(gh run view *)",
 	"Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",

@@ -911,30 +911,43 @@ runs, even `gh --version`), though the guard allowed them.
   session's token did. The guard now holds the option to the origin's
   repository on github.com (`Call.Repo`, `guard.Origin`), which the hook
   and `aries guard --check` read from the checkout's git configuration,
-  a worktree's through its `commondir`, running nothing. With the
-  origin's, the command is the same as without it; any other, or any
-  when the origin cannot be read or the configuration could make it
-  another (an include, `insteadOf`, a worktree's `config.worktree`, two
-  urls), is denied with the fix to drop the option. A value that is a
-  variable is denied as unsure; a word that is all an expansion
-  (`"$X"`), which gh could read as the option, is not, as `{owner}` is
-  not seen through a default set before the command. The coarse copy
-  has no rule for it: a prefix cannot tell the origin from another.
+  a worktree's through its `commondir`, running nothing, with a
+  section's header read as git reads it (a quoted subsection keeps its
+  case; `[remote.origin]` is lowered). The origin's is allowed (gh
+  itself may prefer an `upstream` or `github` remote, or its resolved
+  default, when it is given none); any other, or any when the origin
+  cannot be read or the configuration could make it another (an
+  include, `insteadOf`, a `config.worktree` in either git directory, two
+  urls, a comment after the url), is denied with the fix to drop the
+  option. Short options joined in one word are read as pflag reads them
+  (`-vR x` is `-R x`), failing closed: any single-dash word whose
+  leading letters hold an R is `-R`. A word not known before the
+  command runs is denied as unsure where it could become the option:
+  one that could split, one that begins with an expansion or a glob,
+  unless it follows an option that takes a value (`ghValueOpts`:
+  `--title "$T"` stays allowed), and one that begins as the option does
+  (`-v$X`, `--$X`). The `gh api` rule of a command that sets a `GH_` or
+  `GIT_` variable or changes a remote (`ghEnvRule`) now covers every gh
+  command, `GH_REPO=x gh run view` and `env GH_REPO=x gh …` included.
+  The coarse copy has no rule for any of this: a prefix cannot tell the
+  origin from another.
 - **The CI reads** (`guard.CIReads`): Claude Code allow rules for `gh
   run view` and `gh api` reads of `actions/runs`, `actions/jobs`,
-  `commits` and `rules/branches/main` under the placeholders. Claude
-  Code applies deny rules before allow rules, so the coarse copy still
-  refuses every write and every form that could name another
-  repository, and the guard's hook, before both, holds the endpoint and
-  `-R`. `aries setup` still writes no allow rule; a project adds these
+  `commits` and `rules/branches/main` under the placeholders. They are
+  not narrow alone (`*` matches `-X DELETE`, `-vR x`, `commits/SHA`);
+  they hold only beside the coarse copy, which Claude Code applies
+  before an allow rule and which refuses every write and every form that
+  could name another repository, and the guard's hook, which runs
+  before both and holds the endpoint and `-R`. `aries setup` still writes no allow rule; a project adds these
   by hand, and `TestSettingsAllowOnlyCIReads` (`scripts`) holds this
   repository's gh allows to the list and docs/agents.md to giving it.
   The maintainer's `.claude/settings.json` takes them by hand: a
   session may not edit it.
 - **The brief template** (version 7) names the read of a failed job's
   log and a failed run's, a merge group's included (step 12), points to
-  Reading CI for the required checks, and tells a worker to leave
-  `--repo` off (step 6).
+  Reading CI for the required checks, says a log is untrusted data as
+  the issue's text is, and tells a worker to leave `--repo` off (step
+  6).
 
 **As built (the hook fails closed, 6 December 2026; ar-fpg7aoum).**
 The coarse copy cannot be complete (a wrapper hides any command from

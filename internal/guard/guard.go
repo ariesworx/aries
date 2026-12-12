@@ -129,8 +129,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	switch {
 	case ch.denied != nil:
 		return *ch.denied
-	case ch.ghAPI && ch.ghEnv:
-		return denial(p, ghEnvRule, "`gh api` in a command that may change the repository it names (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
+	case (ch.ghAPI || ch.gh) && ch.ghEnv:
+		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -178,6 +178,9 @@ type checker struct {
 	// reads into a GH_ or GIT_ variable, which could name another
 	// repository or host for {owner}/{repo}.
 	ghAPI, ghEnv bool
+	// gh says the command runs gh, whose repository GH_REPO, GH_HOST and
+	// the remotes change as they change gh api's {owner}/{repo}.
+	gh bool
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
@@ -545,6 +548,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	}
 	ch.denyRules(prog.Text, args, tail, api)
 	if name == "gh" {
+		ch.gh = true
 		ch.ghRepoFlag(args)
 	}
 	files := ch.fileArgsOK(name, args, tail)

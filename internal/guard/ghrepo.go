@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -14,39 +15,53 @@ import (
 // act on any repository the session's token reaches. The guard holds
 // that option to the checkout's own repository, the origin's
 // (Call.Repo): `gh run view --job N --log-failed --repo OWNER/REPO` is
-// the same command as without it when OWNER/REPO is the origin's, and is
-// denied otherwise, whatever the policy says, as is any -R or --repo
-// when the origin is not known.
+// allowed when OWNER/REPO is the origin's, and denied otherwise,
+// whatever the policy says, as is any -R or --repo when the origin is
+// not known.
 //
-// The guard reads the option as written: one whose value is not known
-// before the command runs is denied as unsure, and so is an unknown word
-// that begins as the option does; a word that is all an expansion
-// ("$X"), which could also become the option, is not read, as gh api's
-// {owner}/{repo} does not see a default changed before the command.
+// gh's options are pflag's: short ones join into one word (-vR, -vRx),
+// and a short option that takes a value takes the rest of the word or
+// the next one. So a single-dash word whose letters hold an R is read as
+// -R, whatever comes before it (failing closed: -qR could be -q's value).
+// A word not known before the command runs is denied as unsure where it
+// could become the option: one that begins as the option does (-R…,
+// --r…, a cluster of letters before an expansion), and one that begins
+// with an expansion or a glob (`$X`, `"$X"`, `*`), unless it is the
+// value of an option that takes one (ghValueOpts: `--title "$T"`) and
+// cannot split into words.
 
 // ghRepoRule is the built-in rule of a gh -R or --repo that names a
 // repository other than the origin's.
 var ghRepoRule = Rule{Fix: "drop -R and --repo: gh reads the checkout's own repository from its origin, and acts on no other"}
 
+// ghValueOpts are gh options that take the next word as their value,
+// so that a word not known there (`--title "$T"`) is read as that value.
+// Only long options, and the short ones of gh pr create and gh pr edit
+// (-t, -b), gh api and --json's (-q) and gh run view's (-j): a boolean
+// option missing here only makes the word after it denied.
+var ghValueOpts = []string{
+	"--title", "--body", "--body-file", "--base", "--head", "--label", "--reviewer", "--assignee",
+	"--milestone", "--project", "--jq", "--json", "--template", "--job", "--attempt",
+	"-t", "-b", "-q", "-j",
+}
+
 // ghRepoFlag checks a gh command's -R and --repo against the origin.
 func (ch *checker) ghRepoFlag(args []Word) {
+	unsure := func() { ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo`", true)) }
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		var value Word
 		switch {
 		case !a.Known:
-			p := a.pattern
-			if p == "" {
-				p = a.Text
-			}
-			if strings.HasPrefix(p, "-R") || strings.HasPrefix(p, "--r") {
-				ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo`", true))
+			isValue := i > 0 && args[i-1].Known && slices.Contains(ghValueOpts, args[i-1].Text) && !a.Split
+			if ghCouldBeRepo(a) && !isValue {
+				unsure()
 				return
 			}
 			continue
 		case a.Text == "--":
 			return // gh reads no option after it
-		case a.Text == "-R" || a.Text == "--repo":
+		case a.Text == "--repo":
 			if i+1 >= len(args) {
 				ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo` with no repository", false))
 				return
@@ -55,8 +70,18 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			value = args[i]
 		case strings.HasPrefix(a.Text, "--repo="):
 			value = Word{Text: strings.TrimPrefix(a.Text, "--repo="), Known: true}
-		case strings.HasPrefix(a.Text, "-R"):
-			value = Word{Text: a.Text[2:], Known: true}
+		case ghShortR(a.Text) >= 0:
+			rest := a.Text[ghShortR(a.Text)+1:]
+			if rest != "" {
+				value = Word{Text: rest, Known: true}
+				break
+			}
+			if i+1 >= len(args) {
+				ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo` with no repository", false))
+				return
+			}
+			i++
+			value = args[i]
 		default:
 			continue
 		}
@@ -69,6 +94,65 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			return
 		}
 	}
+}
+
+// ghShortR is the index of R in a word of joined short options (-R,
+// -vR, -vRx), and -1 for any other word: R among the letters that lead
+// it after one dash.
+func ghShortR(t string) int {
+	if len(t) < 2 || t[0] != '-' || t[1] == '-' {
+		return -1
+	}
+	for i := 1; i < len(t); i++ {
+		c := t[i]
+		switch {
+		case c == 'R':
+			return i
+		case asciiLetter(c):
+		default:
+			return -1
+		}
+	}
+	return -1
+}
+
+func asciiLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// ghCouldBeRepo reports whether a word not known before the command runs
+// could become gh's -R or --repo: one the shell could split into words;
+// one that begins with an expansion or a glob; or one whose written start
+// is --repo, a start of it (--, --re), or a dash and letters that hold an
+// R or run into the expansion.
+func ghCouldBeRepo(w Word) bool {
+	if w.Split {
+		return true
+	}
+	p := w.pattern
+	if p == "" {
+		p = w.Text
+	}
+	lit := p
+	if i := strings.IndexAny(p, "\x00*?["); i >= 0 {
+		lit = p[:i]
+	}
+	switch {
+	case lit == "":
+		return true
+	case strings.HasPrefix(lit, "--"):
+		return strings.HasPrefix("--repo", lit) || strings.HasPrefix(lit, "--repo")
+	case lit[0] == '-':
+		for i := 1; i < len(lit); i++ {
+			c := lit[i]
+			if c == 'R' {
+				return true
+			}
+			if !asciiLetter(c) {
+				return false
+			}
+		}
+		return true // -, or -v and then the expansion
+	}
+	return false
 }
 
 // ownRepo reports whether a -R value names the origin's repository:
@@ -110,7 +194,7 @@ func Origin(top string) string {
 		if !filepath.IsAbs(gitdir) {
 			gitdir = filepath.Join(top, gitdir)
 		}
-		if _, err := os.Stat(filepath.Join(gitdir, "config.worktree")); err == nil { //nolint:gosec // the checkout's own git directory, only stat'ed
+		if worktreeConfig(gitdir) {
 			return ""
 		}
 		common = gitdir
@@ -122,6 +206,9 @@ func Origin(top string) string {
 			common = c
 		}
 	}
+	if worktreeConfig(common) {
+		return ""
+	}
 	b, err := os.ReadFile(filepath.Join(common, "config")) //nolint:gosec // the checkout's own configuration
 	if err != nil {
 		return ""
@@ -131,6 +218,13 @@ func Origin(top string) string {
 		return ""
 	}
 	return githubRepo(url)
+}
+
+// worktreeConfig reports whether a git directory holds config.worktree,
+// which git reads over config when extensions.worktreeConfig is set.
+func worktreeConfig(gitDir string) bool {
+	_, err := os.Stat(filepath.Join(gitDir, "config.worktree")) //nolint:gosec // the checkout's own git directory, only stat'ed
+	return err == nil
 }
 
 // originURL finds remote.origin.url in a git configuration file, and
@@ -146,8 +240,11 @@ func originURL(b []byte) (string, bool) {
 			continue
 		}
 		if line[0] == '[' {
-			section = strings.ToLower(line)
-			if strings.HasPrefix(section, "[include") {
+			var ok bool
+			if section, ok = gitSectionHeader(line); !ok {
+				return "", false
+			}
+			if strings.HasPrefix(section, "include") {
 				return "", false
 			}
 			continue
@@ -158,7 +255,7 @@ func originURL(b []byte) (string, bool) {
 		if strings.HasSuffix(key, "insteadof") || strings.HasSuffix(value, "\\") {
 			return "", false
 		}
-		if section == `[remote "origin"]` && key == "url" {
+		if section == "remote\x00origin" && key == "url" {
 			url = value
 			n++
 		}
@@ -167,6 +264,35 @@ func originURL(b []byte) (string, bool) {
 		return "", false
 	}
 	return url, true
+}
+
+// gitSectionHeader reads a section's header as git does: its name in
+// lower case, then a NUL and its subsection, kept in its case when
+// quoted ([remote "origin"]) and lowered in the old form
+// ([remote.origin]). It reports false for a header it does not take: one
+// with text after it, or a quoted subsection with an escape.
+func gitSectionHeader(line string) (string, bool) {
+	inner, ok := strings.CutPrefix(line, "[")
+	if !ok {
+		return "", false
+	}
+	end := strings.LastIndex(inner, "]")
+	if end < 0 || strings.TrimSpace(inner[end+1:]) != "" {
+		return "", false
+	}
+	inner = inner[:end]
+	if name, sub, quoted := strings.Cut(inner, " "); quoted {
+		sub = strings.TrimSpace(sub)
+		if len(sub) < 2 || sub[0] != '"' || sub[len(sub)-1] != '"' || strings.ContainsAny(sub[1:len(sub)-1], "\"\\") {
+			return "", false
+		}
+		return strings.ToLower(name) + "\x00" + sub[1:len(sub)-1], true
+	}
+	name, sub, dotted := strings.Cut(inner, ".")
+	if dotted {
+		return strings.ToLower(name) + "\x00" + strings.ToLower(sub), true
+	}
+	return strings.ToLower(inner), true
 }
 
 // githubRepo is OWNER/REPO, in lower case, of a github.com remote's

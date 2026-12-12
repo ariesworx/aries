@@ -180,9 +180,11 @@ func TestCoarseGHAPI(t *testing.T) {
 	}
 }
 
-// claudeMatches reports whether a Claude Code Bash rule matches a
-// command: its * stands for any text, and a trailing " *" also matches
-// the bare command.
+// claudeMatches models Claude Code's matching of a Bash rule against a
+// command, as its documentation describes it: * stands for any text,
+// and a trailing " *" also matches the bare command. It is a model for
+// these tests, not Claude Code's matcher, which also splits compound
+// commands and reads past some prefixes.
 func claudeMatches(rule, cmd string) bool {
 	body, ok := strings.CutPrefix(rule, "Bash(")
 	if !ok {
@@ -266,6 +268,11 @@ func TestCIReads(t *testing.T) {
 		"gh run view 123 --repo alice/aries",
 		"gh run view 123 -R alice/aries --log-failed",
 		"gh run view --job 99 --repo=example/other --log",
+		"gh run view -vR alice/aries 1",
+		"gh run view 1 -wRalice/aries --log",
+		"gh run view -cR alice/aries 1",
+		"gh run view 1 $X alice/aries",
+		"GH_REPO=alice/aries gh run view 1 --log",
 	} {
 		if allowedBy(CIReads, cmd) == "" {
 			continue // the classifier, not these rules, decides it

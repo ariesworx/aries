@@ -49,10 +49,33 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr create --repo alice/aries --title x --body-file b.md", "example/aries", Deny, "builtin"},
 		{"gh pr edit 12 -R alice/aries --title x", "example/aries", Deny, "builtin"},
 
+		// Short options joined, as pflag reads them.
+		{"gh run view -vR alice/aries 1", "example/aries", Deny, "builtin"},
+		{"gh run view 1 -vRalice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view -wRalice/aries 1", "example/aries", Deny, "builtin"},
+		{"gh pr view -cR alice/aries 1", "example/aries", Deny, "builtin"},
+		{"gh run view -vR", "example/aries", Deny, "builtin"},
+		{"gh run view -vR example/aries 1", "example/aries", Allow, ""},
+		{"gh run view 1 -v --log", "example/aries", Allow, ""},
+
+		// The repository changed by a variable or a remote.
+		{"GH_REPO=alice/aries gh run view 1 --log", "example/aries", Deny, "builtin"},
+		{"env GH_REPO=alice/aries gh run view 1", "example/aries", Deny, "builtin"},
+		{"GH_HOST=example.com gh pr view 1", "example/aries", Deny, "builtin"},
+		{"git remote set-url origin https://github.com/alice/aries && gh run view 1", "example/aries", Deny, "builtin"},
+
 		// What the guard cannot hold to the origin.
 		{"gh run view --repo example/aries", "", Deny, "builtin"},
 		{"gh run view --repo $R", "example/aries", Deny, "builtin"},
 		{"gh run view --job 99 --repo", "example/aries", Deny, "builtin"},
+		{"gh run view 1 $X alice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view 1 \"$X\" alice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view 1 -v$X alice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view 1 --$X alice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view 1 --re\"$X\" alice/aries", "example/aries", Deny, "builtin"},
+		{"gh pr create --title $T --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh pr create --title \"$T\" --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create --title=\"$T\" --body-file b.md", "example/aries", Allow, ""},
 
 		// Still the rules' own denials first.
 		{"gh -R alice/aries pr merge 1", "example/aries", Deny, "deny 1"},
@@ -109,6 +132,14 @@ func TestOrigin(t *testing.T) {
 		{"includeIf", "[includeIf \"gitdir:/x/\"]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
 		{"quoted", "[remote \"origin\"]\n\turl = \"https://github.com/example/aries\"\n", ""},
 		{"empty", "", ""},
+		{"subsection's case", "[remote \"Origin\"]\n\turl = https://github.com/example/aries\n", ""},
+		{"old form", "[remote.origin]\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"old form lowered", "[Remote.Origin]\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"trailing slash", "[remote \"origin\"]\n\turl = https://github.com/example/aries/\n", "example/aries"},
+		{"comment line", "# [remote \"origin\"]\n[remote \"origin\"]\n\t; url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"comment after url", "[remote \"origin\"]\n\turl = https://github.com/example/aries # x\n", ""},
+		{"key on the header's line", "[remote \"origin\"] url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", ""},
+		{"escaped subsection", "[remote \"ori\\gin\"]\n\turl = https://github.com/example/aries\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -167,6 +198,26 @@ func TestOrigin(t *testing.T) {
 		}
 		if got := Origin(wt); got != "" {
 			t.Errorf("Origin = %q, want none: a worktree's own config could name another", got)
+		}
+	})
+
+	t.Run("main checkout's config.worktree", func(t *testing.T) {
+		t.Parallel()
+		top := t.TempDir()
+		gitDir := filepath.Join(top, ".git")
+		if err := os.Mkdir(gitDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range map[string]string{
+			"config":          "[extensions]\n\tworktreeConfig = true\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n",
+			"config.worktree": "[remote \"origin\"]\n\turl = https://github.com/alice/aries\n",
+		} {
+			if err := os.WriteFile(filepath.Join(gitDir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := Origin(top); got != "" {
+			t.Errorf("Origin = %q, want none: config.worktree could name another", got)
 		}
 	})
 

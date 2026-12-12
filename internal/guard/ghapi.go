@@ -54,11 +54,11 @@ const ghAPIFix = "gh api may only read a pull request, its checks and its runs, 
 	"gh api 'repos/{owner}/{repo}/pulls/N' to read one, " +
 	"gh api 'repos/{owner}/{repo}/pulls' -f title=T -f base=main -F 'head={branch}' -F body=@FILE to open one"
 
-// ghEnvRule denies a gh api call the guard would let through when the
-// same command sets a GH_ or GIT_ variable (GH_REPO, GH_HOST, GIT_DIR,
-// GIT_WORK_TREE, GIT_CONFIG_*) or changes its directory, any of which
-// changes the repository {owner}/{repo} names.
-var ghEnvRule = Rule{Words: []string{"gh", "api"}, Fix: "run gh api in a command of its own, from the checkout's directory, setting no variable"}
+// ghEnvRule denies a gh command, gh api or another, when the same
+// command sets a GH_ or GIT_ variable (GH_REPO, GH_HOST, GIT_DIR,
+// GIT_WORK_TREE, GIT_CONFIG_*) or changes a remote, any of which changes
+// the repository gh acts on and {owner}/{repo} names.
+var ghEnvRule = Rule{Words: []string{"gh"}, Fix: "run gh in a command of its own, from the checkout's directory, setting no variable"}
 
 // ghAPIRule reports whether r is a rule that denies gh api: its words
 // alone, with nothing narrowing them.
