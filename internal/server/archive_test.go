@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -331,14 +332,37 @@ type answer[T any] struct {
 	err *proto.Error
 }
 
-// askAsync sends op on c from a goroutine of its own and returns where
-// its answer arrives. It never fails the test itself, so a test that
-// waits for something else meanwhile is not left hanging.
+// askAsync sends op on c and reads its answer from a goroutine of its
+// own, returning where the answer arrives. Unlike ask, it never touches
+// c.t: a connection that fails, or a frame that is not the answer,
+// arrives as an answer whose err says so, so a test waiting on the
+// channel is never left hanging by a goroutine that ended the test.
 func askAsync[T any](c *conn, op string, args any) <-chan answer[T] {
 	out := make(chan answer[T], 1)
+	id := c.send(op, args)
 	go func() {
-		res, err := ask[T](c, op, args)
-		out <- answer[T]{res, err}
+		var a answer[T]
+		defer func() { out <- a }()
+		for {
+			_ = c.nc.SetReadDeadline(time.Now().Add(patience))
+			f, err := c.dec.Decode()
+			switch {
+			case err != nil:
+				a.err = &proto.Error{Code: "test", Message: fmt.Sprintf("%s: read the answer: %v", op, err)}
+				return
+			case f.T != proto.FrameRes:
+				continue
+			case f.ID != id:
+				a.err = &proto.Error{Code: "test", Message: fmt.Sprintf("%s: an answer to request %d, want %d", op, f.ID, id)}
+			case f.Err != nil:
+				a.err = f.Err
+			default:
+				if err := json.Unmarshal(f.OK, &a.res); err != nil {
+					a.err = &proto.Error{Code: "test", Message: fmt.Sprintf("%s result: %v", op, err)}
+				}
+			}
+			return
+		}
 	}()
 	return out
 }
@@ -371,17 +395,18 @@ func TestActivateWaitsForAnArchive(t *testing.T) {
 			atDone = p.State
 		}
 	})
-	t.Cleanup(release)
 	b := mustDialTo(t, m.Server, bob, projA)
 	id := held(b, "held as it is archived")
 	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)
+	// After the dials: cleanups run last first, so the held archive goes
+	// on before its connection's hang-up waits for it.
+	t.Cleanup(release)
 
 	archived := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
 	awaitReached(t, reached, archived)
 	activated := askAsync[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
 	select {
 	case a := <-activated:
-		release() // before the connections' cleanups, which wait for the archive
 		t.Fatalf("the activate answered (%v) while the archive held its lock, want it to wait", a.err)
 	case <-time.After(200 * time.Millisecond):
 	}
@@ -431,10 +456,10 @@ func TestArchiveRereadsUnderItsLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	reached, release := holdArchive(m, archiveBeforeLock, projB, nil)
-	t.Cleanup(release)
 	// d1 is to proj-b, which no archive below drops; d2's own connection
 	// ends with the archive of proj-c, its last request.
 	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projC)
+	t.Cleanup(release) // after the dials, so it runs before their hang-ups
 
 	stale := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-b"})
 	awaitReached(t, reached, stale)
@@ -442,7 +467,6 @@ func TestArchiveRereadsUnderItsLock(t *testing.T) {
 		{proto.OpProjectActivate, "proj-b"}, {proto.OpProjectArchive, "proj-a"}, {proto.OpProjectArchive, "proj-c"},
 	} {
 		if _, e := ask[proto.ProjectResult](d2, step.op, proto.ProjectArgs{Project: step.project}); e != nil {
-			release()
 			t.Fatalf("%s %s = %v", step.op, step.project, e)
 		}
 	}
@@ -466,13 +490,12 @@ func TestArchiveReleasesWhatItReadsUnderItsLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	reached, release := holdArchive(m, archiveBeforeLock, projB, nil)
-	t.Cleanup(release)
 	d1, d2 := mustDialTo(t, m.Server, dana, projA), mustDialTo(t, m.Server, dana, projA)
+	t.Cleanup(release) // after the dials, so it runs before their hang-ups
 
 	archived := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-b"})
 	awaitReached(t, reached, archived)
 	if _, e := ask[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-b"}); e != nil {
-		release()
 		t.Fatalf("project.activate proj-b = %v", e)
 	}
 	erin1 := mustDialTo(t, m.Server, erin, projB)
@@ -481,7 +504,6 @@ func TestArchiveReleasesWhatItReadsUnderItsLock(t *testing.T) {
 		_, e = ask[proto.StartResult](erin1, proto.OpStart, proto.StartArgs{ID: is.ID, Lease: "1h"})
 	}
 	if e != nil {
-		release()
 		t.Fatalf("erin's claim in the activated proj-b = %v", e)
 	}
 	release()
@@ -504,15 +526,21 @@ func TestArchiveReleasesWhatItReadsUnderItsLock(t *testing.T) {
 func TestActivateGivenUpWritesNothing(t *testing.T) {
 	t.Parallel()
 	m := adminWorld(t, Limits{})
-	m.cfg.RequestTimeout = time.Second
+	const timeout = 2 * time.Second
+	m.cfg.RequestTimeout = timeout
 	reached, release := holdArchive(m, archiveWritten, projA, nil)
-	t.Cleanup(release)
 	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)
+	t.Cleanup(release) // after the dials, so it runs before their hang-ups
 
 	archived := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
 	awaitReached(t, reached, archived)
 	activated := askAsync[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
-	time.Sleep(1500 * time.Millisecond) // past the activate's request timeout
+	// Nothing tells the test when the activate's request has timed out
+	// while it waits for the lock, so it sleeps past that, with a wide
+	// margin: the activate opens the store before it waits, and under
+	// load an opening that took up the timeout would end in another
+	// error.
+	time.Sleep(timeout + time.Second)
 	release()
 	if a := <-archived; a.err != nil {
 		t.Fatalf("project.archive = %v", a.err)
