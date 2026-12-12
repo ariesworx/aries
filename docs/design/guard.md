@@ -2070,7 +2070,12 @@ got through.
   /run q && cp x q/../…/.git/hooks/pre-push`, a sixth review), so where
   the `..` goes is not known. That also denies `mkdir -p a/b && cp x
   a/b/../y`, which is rare and has a plain form (`cp x a/y`), and is
-  accepted. On macOS and
+  accepted. A name that exists when the guard looks can be replaced by
+  a link before the write (`rm -r d && ln -s /run d && cp x d/../…`, a
+  seventh review), so in a command that is not the first of its line a
+  written path with a `..` after a name it gives (`d/..`, not a leading
+  `../`) is denied too (`laterDotDot`), with the same fix; reads, and a
+  first command's paths, are not. On macOS and
   Windows, whose file systems ignore case by default, paths are
   compared without it (`.GIT/config` is `.git/config` there); that
   much is held by tests of the comparison, not run on those systems.

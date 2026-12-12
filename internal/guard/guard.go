@@ -125,7 +125,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
-	for _, cmd := range s.Commands {
+	for i, cmd := range s.Commands {
+		ch.later = i > 0
 		if !ch.command(cmd) {
 			allowed = false
 		}
@@ -212,6 +213,10 @@ type checker struct {
 	// xargsReads that xargs runs a program that reads what it is given:
 	// together, xargs may read that path from its input.
 	sshWord, xargsReads bool
+	// later says the command being checked is not the first of its
+	// line: one before it may have changed the names its paths go
+	// through (laterDotDot).
+	later bool
 	// gitPathList are gitPaths, once gitPathsRead.
 	gitPathList  []string
 	gitPathsRead bool
@@ -285,6 +290,9 @@ func (ch *checker) writes(target Word) bool {
 	}
 	if !filepath.IsAbs(t) && ch.dirChanged {
 		ch.unread("it writes to a relative path after cd")
+		return false
+	}
+	if ch.laterDotDot(t) {
 		return false
 	}
 	abs := t
@@ -634,6 +642,34 @@ var dotdotRule = Rule{Fix: "write the path without .. after a directory the comm
 // dotdotLabel is what such a denial says was written.
 const dotdotLabel = "a path with .. after a name that does not exist yet"
 
+// laterDotDot denies a written path with a .. after a name it gives
+// (d/.., not a leading ../) in a command that is not the first of its
+// line, and reports whether it did: an earlier command could have
+// made d a link since the guard looked (rm -r d && ln -s /run d && cp x
+// d/../…), so where the .. goes is not known.
+func (ch *checker) laterDotDot(p string) bool {
+	if !ch.later {
+		return false
+	}
+	named := false
+	for _, name := range strings.Split(filepath.ToSlash(p), "/") {
+		switch name {
+		case "", ".":
+		case "..":
+			if named {
+				ch.deny(denial(ch.p, dotdotRule, "writing "+dotdotLaterLabel, false))
+				return true
+			}
+		default:
+			named = true
+		}
+	}
+	return false
+}
+
+// dotdotLaterLabel is what laterDotDot's denial says was written.
+const dotdotLaterLabel = "a path with .. after a name, after another command in the same line"
+
 // unknownPath is the rule and label of a path physical reported as not
 // known, file being what it returned.
 func unknownPath(file string) (Rule, string, bool) {
@@ -794,7 +830,10 @@ func (ch *checker) script(src Word, depth int) bool {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
-	for _, cmd := range s.Commands {
+	outer := ch.later
+	defer func() { ch.later = outer }()
+	for i, cmd := range s.Commands {
+		ch.later = outer || i > 0
 		ch.secretArgs(cmd)
 		for _, r := range cmd.Redirs {
 			if r.Write && !ch.writes(r.Target) {

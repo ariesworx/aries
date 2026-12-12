@@ -396,6 +396,9 @@ func (ch *checker) changes(t fileTarget) bool {
 		ch.unread("it changes a relative path after cd")
 		return false
 	}
+	if ch.laterDotDot(p) {
+		return false
+	}
 	abs := p
 	if !filepath.IsAbs(abs) {
 		abs = joinRaw(ch.c.Cwd, abs)

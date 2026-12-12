@@ -636,6 +636,16 @@ func TestDecideGitPaths(t *testing.T) {
 		{"cp x nosuch/../y", true},
 		{"mkdir -p a/b && cp x a/b/../y", true},
 		{"cp x lnk/../../../notes2.txt", false},
+		// A name an earlier command in the line replaced with a link:
+		// d exists now as a directory.
+		{"rm -r d && ln -s /run d && cp x d/../" + main + "/.git/hooks/pre-push", true},
+		{"mv lnk lnk.bak && ln -s /run lnk && cp x lnk/../y", true},
+		{"rm -rf d; ln -s /run d; printf x > d/../y", true},
+		{"true && cp x " + base + "/x/../y", true},
+		{"cp a ../b", false},
+		{"true && cp a ../b", false},
+		{"mkdir -p build && cp f build/", false},
+		{"go test ./... > out.txt && cp out.txt build/out.txt", false},
 		{"git apply --unsafe-paths --directory=.git/hooks /tmp/p.patch", true},
 		{"git apply --unsafe-paths /tmp/p.patch", true},
 		{"git apply --directory=.git/hooks /tmp/p.patch", true},
