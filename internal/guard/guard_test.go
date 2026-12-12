@@ -221,11 +221,11 @@ func TestDecideNone(t *testing.T) {
 	t.Parallel()
 	top, p := repo(t)
 	for _, cmd := range []string{
-		"echo hi",
+		"make test",
 		"curl example.com",
 		"go test ./... && curl example.com",
 		"gh pr close 12",
-		"rm -rf x",
+		"awk 1 x",
 		"mise exec -- go test ./...",
 		"go test ./... > /tmp/out",
 		"PATH=/x:$PATH go test ./...",

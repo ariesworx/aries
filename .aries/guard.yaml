@@ -22,11 +22,16 @@ env:
   ARIES_SOAK: {any: true}
   GOOS: {any: true}
   GOARCH: {any: true}
+  GODEBUG: {any: true}
 
 # Programs that run the command that follows their own options. The
 # guard reads that command; the wrapper alone allows nothing.
+# as-tester runs a command as the user tester, for the tests that start
+# Postgres, which refuses root; a cloud environment's setup script
+# installs it (docs/agents.md, Claude Code cloud sessions).
 wrappers:
   - scripts/leftovers.sh
+  - as-tester
 
 # Options that take a value, per program, so that the guard finds the
 # subcommand past them: `git -C dir push`, `gh -R owner/repo pr merge`.
@@ -41,6 +46,10 @@ allow:
   - run: [scripts/gate.sh, scripts/install-postgres.sh, deploy/docker/smoke.sh]
   - run: [gh pr create, gh pr view, gh pr checks, gh pr list, gh pr ready, gh pr edit, gh run view]
   - run: [cd, ls, cat, head, tail, wc, grep, find, sed -n, mkdir, diff]
+  - run: [aries]
+  # A session's container is its own and thrown away: these change only
+  # its files and processes. The path denies below still hold for them.
+  - run: [cp, mv, rm, touch, tar, python3, echo, printf, printenv, true, sleep, seq, sort, uniq, cut, tr, pkill, kill]
 
 # Every deny rule says what to do instead (AGENTS.md rule 11). Each is
 # numbered by its place here: deny 1 is the first.
@@ -72,3 +81,14 @@ deny:
     fix: "nothing here needs root: run the command as yourself"
   - path: [.claude/**, .mcp.json, .aries/guard.yaml, internal/release/keys.go]
     fix: "this file is the maintainer's: say what it needs in your handoff"
+  - path: [.git/**]
+    fix: "change the repository through git commands, not by writing under .git"
+  - run: git
+    config: [remote.*, url.*]
+    fix: "work with the checkout's origin repository as it is: name no other remote or URL rewrite"
+  - run: git remote add
+    fix: "work with the checkout's origin repository: add no other remote"
+  - run: git remote set-url
+    fix: "work with the checkout's origin repository as it is: change no remote's URL"
+  - run: git remote rename
+    fix: "work with the checkout's origin repository as it is: rename no remote"

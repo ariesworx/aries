@@ -171,7 +171,15 @@
       "Bash(git commit --gpg-sign*)",
       "Bash(git commit * --gpg-sign*)",
       "Bash(git commit --no-gpg-sign*)",
-      "Bash(git commit * --no-gpg-sign*)"
+      "Bash(git commit * --no-gpg-sign*)",
+      "Edit(.git/**)",
+      "Bash(git -c remote.*)",
+      "Bash(git * -c remote.*)",
+      "Bash(git -c url.*)",
+      "Bash(git * -c url.*)",
+      "Bash(git remote add *)",
+      "Bash(git remote set-url *)",
+      "Bash(git remote rename *)"
     ]
   }
 }
