@@ -42,7 +42,7 @@ func cmdSend(ctx context.Context, r *runner, args []string) error {
 	var out proto.SendResult
 	if err := c.Call(ctx, proto.OpSend, proto.SendArgs{To: pos[0], Text: text}, &out); err != nil {
 		r.missed(err)
-		return maybeDelivered(err)
+		return r.sendFailed(c, err)
 	}
 	if r.json {
 		r.emit(out)
@@ -56,13 +56,22 @@ func cmdSend(ctx context.Context, r *runner, args []string) error {
 	return nil
 }
 
-// maybeDelivered is err, a send's failure on a connection that was open,
-// with the fix for a message that may have been delivered when the
-// connection was lost; any other error is returned as it is.
-func maybeDelivered(err error) error {
+// sendFailed is err, a send's failure after it was handed to c. When c
+// was lost with it, the message may have been delivered, and the fix
+// says not to send it again. That includes a connection already broken
+// before the call, whose send never went out: saying it may have been
+// delivered errs on the safe side. A server's own refusal on a
+// connection still open was not applied: one that is unavailable (the
+// server's bound on the request, or its store away) says to send it
+// again when the server answers, as r.unqueued does, and any other is
+// returned as it is.
+func (r *runner) sendFailed(c interface{ Err() error }, err error) error {
 	pe, ok := errors.AsType[*proto.Error](err)
 	if !ok || !client.Unreachable(err) {
 		return err
+	}
+	if c.Err() == nil {
+		return r.unqueued(proto.OpSend, err)
 	}
 	e := *pe
 	e.Fix = "the connection dropped after the message went out, so it may have been delivered: do not send it again; " +

@@ -243,7 +243,10 @@ answers. One whose connection dropped after it went out may have been
 delivered: the tool is not sent again on the new connection, and its
 loss (`maybeAppliedError`, for a tool marked `once`) is never turned
 into "call it again later", outbox or not, but says not to send it
-again, as `aries send` does. Each refusal's fix opens with a `proto.Fix`
+again, as `aries send` does when its connection is lost with the send.
+The server's own `unavailable` on a connection still open (its bound on
+the request, or its store away) was not applied, and is to be sent
+again later. Each refusal's fix opens with a `proto.Fix`
 phrase (`FixShorten`, `FixMessageSecret`, `FixSendTo`, `FixSendOther`,
 `FixSendFewer`, `FixCheckTarget`, `FixSendLater`; slice D's
 `no_coordinator` opens with `FixSendTo`), which `aries mcp` rewords as the

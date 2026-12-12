@@ -150,6 +150,10 @@ const inboxLimit = 20
 // dropping the oldest until the result fits MaxResultTokens; or, with
 // in.ID, shows that item alone.
 func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
+	if in.ID < 0 { // before any ack: a refused call changes nothing
+		return Inbox{}, proto.Errf(proto.CodeInvalid, "give an id that inbox listed, or none to list the unread items",
+			fmt.Sprintf("inbox item %d: an id is a positive number", in.ID))
+	}
 	var out Inbox
 	if len(in.Ack) > 0 {
 		var r proto.AckResult
@@ -157,10 +161,6 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 			return Inbox{}, err
 		}
 		out.Acked = r.Acked
-	}
-	if in.ID < 0 {
-		return Inbox{}, proto.Errf(proto.CodeInvalid, "give an id that inbox listed, or none to list the unread items",
-			fmt.Sprintf("inbox item %d: an id is a positive number", in.ID))
 	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)

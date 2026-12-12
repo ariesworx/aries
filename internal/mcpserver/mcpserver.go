@@ -552,7 +552,9 @@ type tool struct {
 	// once: the write has no idempotency key, so one lost with its
 	// connection may have been applied and must not be sent again, nor
 	// left to the agent to send later: send. Its loss is a
-	// maybeAppliedError.
+	// maybeAppliedError. A connection already broken before the call,
+	// whose write never went out, is reported the same way: saying it
+	// may have applied errs on the safe side.
 	once bool
 	// showsInbox: the result shows the inbox, so it resets the count of
 	// pushed items instead of carrying the "inbox: N new" line.

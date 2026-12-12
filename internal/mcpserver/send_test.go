@@ -140,9 +140,12 @@ func TestInboxToolShowsOneWhole(t *testing.T) {
 	if pe, ok := errors.AsType[*proto.Error](err); !ok || pe.Fix == "" || !strings.Contains(pe.Fix, "aries inbox --all") {
 		t.Errorf("an id not in the inbox = %v, want a refusal whose fix names aries inbox --all", err)
 	}
-	res = callTool(t, cs, "inbox", map[string]any{"id": -2})
+	res = callTool(t, cs, "inbox", map[string]any{"id": -2, "ack": []int64{3}})
 	if !res.IsError || !strings.Contains(text(t, res), "-2") {
 		t.Errorf("a negative id = %s, want refused", text(t, res))
+	}
+	if n := len(f.callsOf(proto.OpAck)); n != 0 {
+		t.Errorf("a call refused for its id acked %d times first, want nothing acked", n)
 	}
 }
 
