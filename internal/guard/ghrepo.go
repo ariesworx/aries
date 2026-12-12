@@ -677,11 +677,18 @@ func Origin(top string) string {
 // OtherRemotes reports whether the checkout whose top is top has a
 // remote other than origin, or a gh-resolved key, from either of which
 // gh may take its repository in origin's place: it prefers an upstream
-// or github remote, and the one gh repo set-default marked. A
-// configuration Origin does not read gives false: Origin gives "" for
-// it, and no -R is then allowed.
+// or github remote, and the one gh repo set-default marked. It fails
+// closed: a configuration that could bring in a remote this reader does
+// not see (a config.worktree, an include or includeIf, a header it does
+// not read, such as one with a key on its line) counts as one. A
+// checkout with no configuration at all gives false. ~/.gitconfig and
+// configuration in the session's environment (GIT_CONFIG_COUNT) are not
+// read.
 func OtherRemotes(top string) bool {
-	b := gitConfig(top)
+	b, worktree := gitConfigFile(top)
+	if worktree {
+		return true
+	}
 	if b == nil {
 		return false
 	}
@@ -693,7 +700,8 @@ func OtherRemotes(top string) bool {
 		}
 		if line[0] == '[' {
 			s, ok := gitSectionHeader(line)
-			if ok && strings.HasPrefix(s, "remote\x00") && s != "remote\x00origin" {
+			if !ok || strings.HasPrefix(s, "include") ||
+				strings.HasPrefix(s, "remote\x00") && s != "remote\x00origin" {
 				return true
 			}
 			continue
@@ -710,29 +718,39 @@ func OtherRemotes(top string) bool {
 // a worktree's through its commondir; nil where there is none, or where
 // a config.worktree could override it.
 func gitConfig(top string) []byte {
-	if top == "" {
+	b, worktree := gitConfigFile(top)
+	if worktree {
 		return nil
+	}
+	return b
+}
+
+// gitConfigFile is gitConfig's file, and whether a config.worktree in
+// either git directory could override it (then the file is nil).
+func gitConfigFile(top string) ([]byte, bool) {
+	if top == "" {
+		return nil, false
 	}
 	dir := filepath.Join(top, ".git")
 	fi, err := os.Stat(dir)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	common := dir
 	if !fi.IsDir() {
 		b, err := os.ReadFile(dir) //nolint:gosec // the checkout's own .git file
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
 		if !ok {
-			return nil
+			return nil, false
 		}
 		if !filepath.IsAbs(gitdir) {
 			gitdir = filepath.Join(top, gitdir)
 		}
 		if worktreeConfig(gitdir) {
-			return nil
+			return nil, true
 		}
 		common = gitdir
 		if b, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil { //nolint:gosec // the worktree's own git directory
@@ -744,13 +762,13 @@ func gitConfig(top string) []byte {
 		}
 	}
 	if worktreeConfig(common) {
-		return nil
+		return nil, true
 	}
 	b, err := os.ReadFile(filepath.Join(common, "config")) //nolint:gosec // the checkout's own configuration
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return b
+	return b, false
 }
 
 // worktreeConfig reports whether a git directory holds config.worktree,

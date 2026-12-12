@@ -269,6 +269,11 @@ func TestOtherRemotes(t *testing.T) {
 		{"old form", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote.fork]\n\turl = https://github.com/alice/other\n", true},
 		{"gh-resolved", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\tgh-resolved = base\n", true},
 		{"no remote", "[core]\n\tbare = false\n", false},
+		// What the reader cannot see behind counts as another remote.
+		{"include", "[include]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
+		{"includeIf", "[includeIf \"gitdir:/x/\"]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
+		{"key on the header's line", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote \"upstream\"] url = https://github.com/alice/other\n", true},
+		{"header it does not read", "[remote \"ori\\gin\"]\n\turl = https://github.com/example/aries\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -302,6 +307,24 @@ func TestOtherRemotes(t *testing.T) {
 		}
 		if !OtherRemotes(wt) {
 			t.Error("OtherRemotes = false through a worktree's commondir, want true")
+		}
+	})
+	t.Run("config.worktree", func(t *testing.T) {
+		t.Parallel()
+		top := t.TempDir()
+		for name, text := range map[string]string{
+			"config":          "[remote \"origin\"]\n\turl = https://github.com/example/aries\n",
+			"config.worktree": "[core]\n\tbare = false\n",
+		} {
+			if err := os.MkdirAll(filepath.Join(top, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(top, ".git", name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !OtherRemotes(top) {
+			t.Error("OtherRemotes = false with a config.worktree, want true")
 		}
 	})
 }

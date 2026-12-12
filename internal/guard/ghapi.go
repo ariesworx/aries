@@ -30,10 +30,10 @@ import (
 //     pull request, whose head is -F head={branch}, the branch gh finds
 //     checked out;
 //   - of the options, only --jq (-q), --paginate, --slurp and --silent,
-//     the fields, and --input - to open a pull request; a field or a
-//     body read from a file reads standard input alone (body=@-,
-//     --input -), since a path checked first could be made a link to a
-//     key in the same command.
+//     and the fields; a field read from a file reads standard input
+//     alone (body=@-), since a path checked first could be made a link
+//     to a key in the same command. --input, a whole body whose head
+//     the guard cannot read, is denied.
 
 // ghAPICall is a gh api call as the guard reads it: the porcelain
 // command it stands for, or why it is not one the guard reads.
@@ -138,7 +138,6 @@ func ghAPI(args []Word, tail bool) ghAPICall {
 		typed      bool
 	}
 	var fields []field
-	input := false // --input -: the body from standard input
 	addField := func(w Word, typed bool) bool {
 		if !w.Known {
 			c.unsure = true
@@ -206,26 +205,10 @@ func ghAPI(args []Word, tail bool) ghAPICall {
 			c.why = "with -X or --method (fields alone make it a post)"
 			return c
 		case t == "--input" || eq && name == "--input":
-			// The request's body, which makes it a post. Standard input
-			// alone: a path checked first could become a link to a key.
-			v := strings.TrimPrefix(t, "--input=")
-			if !eq {
-				i++
-				if i >= len(args) {
-					c.why = "with --input and no file"
-					return c
-				}
-				if !args[i].Known {
-					c.unsure = true
-					return c
-				}
-				v = args[i].Text
-			}
-			if v != "-" {
-				c.why = "with --input other than standard input (--input -)"
-				return c
-			}
-			input = true
+			// The request's whole body, whose fields (a pull request's
+			// head among them) the guard cannot read: open one with -F.
+			c.why = "with --input (a body whose head the guard cannot read: open a pull request with -F 'head={branch}' -F body=@-)"
+			return c
 		case strings.HasPrefix(t, "-"):
 			c.why = "with an option the guard does not read"
 			return c
@@ -250,22 +233,6 @@ func ghAPI(args []Word, tail bool) ghAPICall {
 	}
 	if get == "" {
 		c.why = "on an endpoint other than a pull request's, its checks' or its runs'"
-		return c
-	}
-	if input {
-		// gh sends fields given with --input as a query, and the body's
-		// own fields, a pull request's head among them, are not read
-		// here: the post is opening a pull request, and no other.
-		switch {
-		case len(fields) > 0:
-			c.why = "with --input and fields"
-		case post == "":
-			c.why = "posting a body, other than to open a pull request"
-		case hasQuery:
-			c.why = "posting with a query"
-		default:
-			c.porcelain = ghWords(post)
-		}
 		return c
 	}
 	if len(fields) == 0 {

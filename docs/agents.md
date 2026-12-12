@@ -519,9 +519,8 @@ takes `title`, `body`, `head`, `base`, `draft` and
 alone, from standard input (`-F body=@- < pr.md`): a path, checked
 before the command runs, could be made a link to a key by a `git
 checkout` or `git apply` earlier in the same command. `--input`, the
-request's whole body, is read only as `--input -`, with no field, and
-only to open a pull request; the guard does not read the fields of that
-body, its head among them. A command that
+request's whole body, is denied: the guard could not read its head. A
+command that
 could point `{owner}/{repo}` elsewhere is denied: one that changes its
 directory before `gh api` (`cd`, `env -C`); sets, exports or reads into
 a `GH_` or `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH`, or
@@ -531,6 +530,22 @@ runs `git remote`, `git config` naming a `remote.*`, `url.*` or
 names a path under `.git` in any argument or redirection. `gh alias` is denied outright, since an
 alias can stand for any `gh api` call. A default repository, a remote
 or a gh alias set in an earlier command is beyond what the guard reads.
+
+**gh in short.** An agent may use gh only on this repository, the one
+its checkout came from. In practice:
+
+- Name runs, jobs and pull requests by their number: `gh run view
+  --job 456 --log-failed`, `gh pr view 12`.
+- Leave out `--repo` and `-R`. gh finds this repository by itself.
+- Pass a pull request's text through standard input: `gh pr create
+  --title "…" --body-file - < pr.md`.
+- Write values out rather than putting them in variables: `gh run
+  view 123`, not `gh run view "$RUN"`.
+- Searches may not hold qualifiers such as `repo:`.
+
+When the guard refuses a gh command, its message says which of these
+to follow. The paragraphs below give the exact rules and why each is
+there.
 
 **gh -R and --repo.** gh acts on the repository `-R` or `--repo` names
 instead of the checkout's, so the guard, with or without a policy file,
@@ -578,9 +593,12 @@ before the subcommand (cobra reads `gh pr --search=… list` as `gh pr
 list --search=…`). Anything else is denied, and so is a variable where a number
 or a name goes. gh prefers an `upstream` or `github` remote, or the
 one `gh repo set-default` marked with `gh-resolved`, over origin: in a
-checkout that has any remote other than origin, or such a mark, every
-gh command must name the origin's repository with `-R`, and `gh api`,
-which takes no `-R`, is denied. Of other gh
+checkout that has any remote other than origin, or such a mark, or a
+configuration the guard cannot see behind (an include, a
+`config.worktree`), every gh command must name the origin's repository
+with `-R`, and `gh api`, which takes no `-R`, is denied. A remote from
+`~/.gitconfig` or from `GIT_CONFIG_COUNT` in the environment is beyond
+what the guard reads. Of other gh
 subcommands it denies an option named for a repository
 (`--branch-repo`, `--repos`) and holds an `OWNER/REPO` argument to the
 origin; what else they reach (`gh issue transfer`, `gh label clone`,

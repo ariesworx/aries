@@ -77,7 +77,7 @@ func TestDecideGHAPI(t *testing.T) {
 		// Other options.
 		{"gh api 'repos/{owner}/{repo}/pulls/12' -H 'X-HTTP-Method-Override: PUT'", Deny, "option the guard does not read"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' --header=X:y", Deny, "option the guard does not read"},
-		{"gh api 'repos/{owner}/{repo}/pulls' --input body.json", Deny, "standard input"},
+		{"gh api 'repos/{owner}/{repo}/pulls' --input body.json", Deny, "--input"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' --hostname example.com", Deny, "option the guard does not read"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' -iX PUT", Deny, "option the guard does not read"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq", Deny, "no filter"},
@@ -217,16 +217,13 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api " + repoPulls + open + " -F body=@-", Allow, ""},
 		{"gh api " + repoPulls + open + " -F body=@- < pr.md", Allow, ""},
 
-		// --input: the request's body, from standard input alone, and
-		// only to open a pull request.
-		{"gh api " + repoPulls + " --input b.json", Deny, "standard input"},
-		{"gh api " + repoPulls + " --input=b.json", Deny, "standard input"},
-		{"gh api " + repoPulls + " --input", Deny, "no file"},
-		{"gh api " + repoPulls + " --input -", Allow, ""},
-		{"gh api " + repoPulls + " --input=- < pr.json", Allow, ""},
-		{"gh api " + repoPulls + " --input - -f title=x", Deny, "--input and fields"},
-		{"gh api 'repos/{owner}/{repo}/issues/1/comments' --input -", Deny, "posting a body"},
-		{"gh api 'repos/{owner}/{repo}/pulls/1' --input -", Deny, "posting a body"},
+		// --input: a whole body, whose head the guard cannot read.
+		{"gh api " + repoPulls + " --input b.json", Deny, "--input"},
+		{"gh api " + repoPulls + " --input=b.json", Deny, "--input"},
+		{"gh api " + repoPulls + " --input", Deny, "--input"},
+		{"gh api " + repoPulls + " --input -", Deny, "--input"},
+		{"gh api " + repoPulls + " --input=- < pr.json", Deny, "--input"},
+		{"gh api 'repos/{owner}/{repo}/issues/1/comments' --input -", Deny, "--input"},
 
 		// A GH_ variable could point {owner}/{repo} elsewhere.
 		{"GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},

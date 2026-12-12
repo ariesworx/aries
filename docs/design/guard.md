@@ -972,23 +972,21 @@ runs, even `gh --version`), though the guard allowed them.
   before origin, so in a checkout with any remote but origin or such a
   key (`OtherRemotes`, `Call.RepoOthers`) every gh command must name
   the origin's with `-R` (`ghRemotesRule`), and `gh api` is denied.
-  `OtherRemotes` reads only the repository's own `config` (a
-  worktree's through `commondir`), as `Origin` does, and the guard runs
-  nothing, so it cannot ask git; it misses a remote, or a `gh-resolved`
-  key, that comes from `include.path` or `includeIf`, a
-  `config.worktree`, a section header with a key on the same line
-  (`[remote "upstream"] url = …`), `~/.gitconfig`, or
-  `GIT_CONFIG_COUNT` and its pairs in the environment. Where an
-  include, a `config.worktree` or such a header is in the repository's
-  `config`, `Origin` gives `""`, so no `-R` passes, but a gh command
-  without one does. The maintainer kept this check (12 December 2026)
-  over requiring `-R` on every gh command; ar-52cyqfb2 (pushes only to
-  origin) may revisit it.
+  `OtherRemotes` reads the repository's own `config` (a worktree's
+  through `commondir`), as `Origin` does, and fails closed on what it
+  cannot see behind: an `include` or `includeIf`, a `config.worktree`
+  in either git directory, or a header it does not read (one with a
+  key on its line) counts as another remote, so a gh command there
+  needs `-R` naming the origin, and Origin is then `""`, so none
+  passes. The guard runs nothing and cannot ask git, so it misses a
+  remote that comes from `~/.gitconfig` or from configuration in the
+  environment (`GIT_CONFIG_COUNT` and its pairs). The maintainer kept
+  this check (12 December 2026) over requiring `-R` on every gh
+  command; ar-52cyqfb2 (pushes only to origin) may revisit it.
   `gh api`'s fields read a file only from standard input
-  (`-F body=@-`, with the command's `< pr.md`), and `--input` only as
-  `--input -`, with no field and only to open a pull request, for the
-  same reason as `--body-file`; the guard does not read the fields of
-  such a body, its head among them. Of a
+  (`-F body=@-`, with the command's `< pr.md`), for the same reason as
+  `--body-file`, and `--input`, a whole body whose head the guard
+  cannot read, is denied. Of a
   subcommand it does not know, the guard denies an option whose name
   holds `repo` (`gh issue develop --branch-repo`, `gh secret set
   --repos`) and holds an `OWNER/REPO` or `HOST/OWNER/REPO` positional to
