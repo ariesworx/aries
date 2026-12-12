@@ -41,9 +41,10 @@ func machineStandIn(m string) bool {
 //
 // It rewrites the machine of every row of every table with a machine
 // column, the event log's and those of claims, locks, the agents
-// registry, keys and sign-in grants, through env.machine, so that what
-// the server keeps of a machine is one value wherever it is once it keeps
-// it as record_machine says.
+// registry, keys and sign-in grants, through env.machine. A holder is
+// its machine too (Actor.same), so a session that holds a claim or a
+// lock's hold or place across the upgrade still holds it once the
+// server keeps its machine as record_machine says.
 // A machine that is already a stand-in, or [machineUnrecorded], is left
 // as it is. An error from env.machine, such as record_machine: hash with
 // no key, refuses the migration, whose transaction then changes nothing.

@@ -113,6 +113,17 @@ func TestEventHandlesMigration(t *testing.T) {
   VALUES ('alice', 'sess-a', 'alices-macbook', '', $1, $1, 1), ('carol', 'sess-c', 'unknown', '', $1, $1, 1)`, before.now()); err != nil {
 		t.Fatal(err)
 	}
+	// A lock she holds, and her place in another's queue behind bob.
+	hold, err := before.AcquireLock(ctx, laptop, LockAcquire{Name: "train", Capacity: 1, Lease: time.Hour})
+	if err != nil || hold.Held == nil {
+		t.Fatalf("acquire = %+v, %v", hold, err)
+	}
+	if _, err := before.AcquireLock(ctx, bob, LockAcquire{Name: "pool", Capacity: 1, Lease: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if place, err := before.AcquireLock(ctx, laptop, LockAcquire{Name: "pool", Capacity: 1, Lease: time.Hour, Wait: true}); err != nil || place.Position != 1 {
+		t.Fatalf("wait = %+v, %v", place, err)
+	}
 	rewindEventHandles(t, before)
 
 	s := openStore(t, dsn, Options{RecordMachine: hashMachine})
@@ -128,14 +139,20 @@ func TestEventHandlesMigration(t *testing.T) {
 		t.Errorf("the states from before keep %s; want alice's handle and her machine's stand-in", states)
 	}
 	alices := handleOf(t, "alice")
-	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"carol", alices}) {
-		t.Errorf("after the migration the log keeps %q, want alice's handle and carol's name", got)
+	wantPrincipals := []string{"carol", alices, handleOf(t, "bob")}
+	slices.Sort(wantPrincipals)
+	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, wantPrincipals) {
+		t.Errorf("after the migration the log keeps %q, want alice's and bob's handles and carol's name", got)
 	}
 	stand, _ := hashMachine("alices-macbook")
+	bobs, _ := hashMachine(bob.Machine)
+	sorted := func(ms ...string) []string { slices.Sort(ms); return slices.Compact(ms) }
 	for table, want := range map[string][]string{
-		"events": {stand, "unknown"},
-		"claims": {stand},
-		"agents": {stand, "unknown"},
+		"events":       sorted(stand, bobs, "unknown"),
+		"claims":       {stand},
+		"agents":       sorted(stand, "unknown"),
+		"lock_holders": sorted(stand, bobs),
+		"lock_waiters": {stand},
 	} {
 		if got := rawColumn(t, s, `SELECT DISTINCT machine FROM `+table+` WHERE machine IS NOT NULL`); !slices.Equal(got, want) {
 			t.Errorf("%s keeps the machines %q, want %q", table, got, want)
@@ -147,8 +164,9 @@ func TestEventHandlesMigration(t *testing.T) {
 		!strings.Contains(string(hist[0].After), `"created_by":"alice"`) {
 		t.Errorf("History = %+v, %v; want alice on %s, and her name in the create's state", hist, err, stand)
 	}
-	if d, err := s.Digest(ctx, DigestFilter{Window: time.Hour, By: "alice"}); err != nil || d.Events != len(hist) {
-		t.Errorf("Digest --by alice = %d events, %v; want her %d", d.Events, err, len(hist))
+	hers := len(rawColumn(t, s, `SELECT CAST(seq AS TEXT) FROM events WHERE principal = '`+alices+`'`))
+	if d, err := s.Digest(ctx, DigestFilter{Window: time.Hour, By: "alice"}); err != nil || d.Events != hers {
+		t.Errorf("Digest --by alice = %d events, %v; want her %d", d.Events, err, hers)
 	}
 	again, err := s.Create(ctx, laptop, NewIssue{Title: "from before", IdempotencyKey: "k-before"})
 	if err != nil || again.ID != first.ID {
@@ -160,6 +178,17 @@ func TestEventHandlesMigration(t *testing.T) {
 	renewed, err := s.RenewClaims(ctx, hashed, time.Hour, false, nil)
 	if err != nil || len(renewed) != 1 || renewed[0].Issue != first.ID {
 		t.Errorf("RenewClaims by her session after the upgrade = %+v, %v; want her claim on %s", renewed, err, first.ID)
+	}
+	// A holder is its machine too: the session known by the stand-in is
+	// still the one that took the claim, holds the lock and waits.
+	if _, _, err := s.StartIssue(ctx, hashed, first.ID, time.Hour, false); err != nil {
+		t.Errorf("start of her own claim after the upgrade = %v; want it hers", err)
+	}
+	if _, err := s.RenewLock(ctx, hashed, "train", hold.Held.Epoch, time.Hour); err != nil {
+		t.Errorf("renewal of her lock's hold after the upgrade = %v", err)
+	}
+	if again, err := s.AcquireLock(ctx, hashed, LockAcquire{Name: "pool", Capacity: 1, Lease: time.Hour, Wait: true}); err != nil || again.Position != 1 {
+		t.Errorf("waiting again after the upgrade = %+v, %v; want her one place, 1", again, err)
 	}
 	if got := rawPrincipals(t, s, string(first.ID)); got[len(got)-1] != alices {
 		t.Errorf("an event after the migration keeps %q, want her handle", got[len(got)-1])
