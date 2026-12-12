@@ -108,6 +108,13 @@ type Settings struct {
 	// and a server of many projects refuses it: its control store keeps
 	// the kinds.
 	Kinds map[string]string `yaml:"kinds"`
+	// RecordMachine is what an event, the agents registry, a sign-in's
+	// grant and the journal store for the machine a client names
+	// (design §17.7, exit criterion I4): RecordMachineName as given,
+	// RecordMachineHash, the default, a stand-in under telemetry's
+	// principals_key, or RecordMachineOff, nothing. Only the config
+	// file sets it.
+	RecordMachine string `yaml:"record_machine"`
 	// AllowUnsafeAccount opens the store even when its database role is
 	// unsafe (store.Options.AllowUnsafeAccount, S-2). Only a command-line
 	// flag sets it, and only with --dev (decision D3); no config file or
@@ -731,6 +738,11 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 		if !PrincipalPattern.MatchString(a) || store.Reserved(a) {
 			return Settings{}, fmt.Errorf("admin %q is not a principal name, or is reserved for the server; fix: list the admins' principal names under admins: or in %s", a, EnvAdmins)
 		}
+	}
+	out.RecordMachine = cmp.Or(file.RecordMachine, RecordMachineHash)
+	if !validRecordMachine(out.RecordMachine) {
+		return Settings{}, fmt.Errorf("record_machine: %q is not %s, %s or %s; fix: set it to one of them, or leave it out for %s, a stand-in for each machine",
+			out.RecordMachine, RecordMachineName, RecordMachineHash, RecordMachineOff, RecordMachineHash)
 	}
 	if err := out.resolveKinds(file.Kinds); err != nil {
 		return Settings{}, err

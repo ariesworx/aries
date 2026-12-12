@@ -389,6 +389,13 @@ func (t *Telemetry) SessionHandle(id string) (handle.Handle, bool) {
 	return t.handle(handle.Session, id)
 }
 
+// MachineHandle is the stand-in an event stores for a client's machine
+// under record_machine: hash. It reports false when the server has no
+// key.
+func (t *Telemetry) MachineHandle(name string) (handle.Handle, bool) {
+	return t.handle(handle.Machine, name)
+}
+
 func (t *Telemetry) handle(kind handle.Kind, value string) (handle.Handle, bool) {
 	if t == nil {
 		return handle.Handle{}, false
