@@ -52,7 +52,7 @@ func TestRouteSendRefusals(t *testing.T) {
 		{"a secret", proto.SendArgs{To: alice.Session, Text: "AKIA" + "FAKEFAKEFAKEFAKE"}, proto.CodeInvalid, "remove the secret", proto.FixMessageSecret},
 		{"nobody", proto.SendArgs{To: "sess-gone", Text: "hi"}, proto.CodeNotFound, "aries who", proto.FixCheckTarget},
 		{"an unknown role", proto.SendArgs{To: "@humans", Text: "hi"}, proto.CodeInvalid, "@harness:NAME", proto.FixSendTo},
-		{"its own session", proto.SendArgs{To: bob.Session, Text: "hi"}, proto.CodeInvalid, "another session", proto.FixSendTo},
+		{"its own session", proto.SendArgs{To: bob.Session, Text: "hi"}, proto.CodeInvalid, "another session", proto.FixSendOther},
 		{"a role nobody holds", proto.SendArgs{To: "@harness:gemini-cli", Text: "hi"}, proto.CodeNotFound, "aries who", proto.FixCheckTarget},
 		{"an issue nobody made", proto.SendArgs{To: "issue:tst-nope", Text: "hi"}, proto.CodeNotFound, "aries show", ""},
 		{"no coordinators", proto.SendArgs{To: "@coordinators", Text: "hi"}, proto.CodeNotFound, "aries admin coordinator grant", proto.FixSendTo},

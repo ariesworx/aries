@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -49,11 +50,44 @@ func TestSendNotRetried(t *testing.T) {
 	second := &fakeConn{reply: func(string, any) (any, error) { return proto.SendResult{ID: 1, Recipients: 1}, nil }}
 	cs, _ := connect(t, first, second)
 	res := callTool(t, cs, "send", map[string]any{"to": "s-1", "text": "hi"})
-	if !res.IsError || !strings.Contains(text(t, res), "may have applied") {
-		t.Fatalf("send over a dropped connection = %s, want refused, saying it may have applied", text(t, res))
+	if got := text(t, res); !res.IsError || !strings.HasSuffix(got, "\nfix: "+sendLostStep) {
+		t.Fatalf("send over a dropped connection = %s, want refused, saying it may have been delivered", got)
 	}
 	if n := len(second.callsOf(proto.OpSend)); n != 0 {
 		t.Errorf("send was sent again on the new connection, %d times", n)
+	}
+}
+
+// With an outbox, as aries mcp always has one, a send whose connection
+// dropped after it went out may have been delivered: the agent is told
+// not to send it again, never to call it again later, and nothing is
+// queued. One whose dial failed never went out, and is to be sent later.
+func TestSendLostWithAnOutbox(t *testing.T) {
+	t.Parallel()
+	a := newAway(t, &fakeConn{reply: func(op string, args any) (any, error) {
+		if op == proto.OpSend {
+			return nil, errLost
+		}
+		return okReply(op, args)
+	}})
+	if res := callTool(t, a.cs, "ready", nil); res.IsError {
+		t.Fatalf("ready before the drop: %s", text(t, res))
+	}
+	res := callTool(t, a.cs, "send", map[string]any{"to": "s-1", "text": "hi"})
+	if got := text(t, res); !res.IsError || !strings.HasSuffix(got, "\nfix: "+sendLostStep) {
+		t.Errorf("send lost after it went out = %q, want the fix %q", got, sendLostStep)
+	}
+	if l := a.list(t); len(l.Pending) != 0 {
+		t.Errorf("the outbox holds %+v, want nothing", l.Pending)
+	}
+
+	a.net.set(true) // the redial fails: the next send never goes out
+	res = callTool(t, a.cs, "send", map[string]any{"to": "s-1", "text": "hi"})
+	if got := text(t, res); !res.IsError || !strings.Contains(got, "this was not queued") || !strings.Contains(got, "call it again later") {
+		t.Errorf("send with the server away = %q, want it not queued and to be called again later", got)
+	}
+	if l := a.list(t); len(l.Pending) != 0 {
+		t.Errorf("the outbox holds %+v, want nothing", l.Pending)
 	}
 }
 
@@ -101,6 +135,15 @@ func TestInboxToolShowsOneWhole(t *testing.T) {
 	if !res.IsError || !strings.Contains(text(t, res), "inbox item 9") {
 		t.Errorf("an id not in the inbox = %s, want refused naming it", text(t, res))
 	}
+	// Every refusal says what to do next (rule 11), this one too.
+	_, err := inbox(t.Context(), f, InboxIn{ID: 9})
+	if pe, ok := errors.AsType[*proto.Error](err); !ok || pe.Fix == "" || !strings.Contains(pe.Fix, "aries inbox --all") {
+		t.Errorf("an id not in the inbox = %v, want a refusal whose fix names aries inbox --all", err)
+	}
+	res = callTool(t, cs, "inbox", map[string]any{"id": -2})
+	if !res.IsError || !strings.Contains(text(t, res), "-2") {
+		t.Errorf("a negative id = %s, want refused", text(t, res))
+	}
 }
 
 // A list that cuts an item says how to read it whole; one that cuts
@@ -145,7 +188,7 @@ func TestExplainSendRefusals(t *testing.T) {
 			"never send a secret: send the rest, naming where the secret is kept (a vault path or an environment variable) instead"},
 		{"no target", proto.Errf(proto.CodeInvalid, proto.FixSendTo+"a session id, @admins, @harness:NAME, issue:ID or epic:ID", `"@humans" is no target`),
 			sendToStep},
-		{"its own session", proto.Errf(proto.CodeInvalid, proto.FixSendTo+"another session", "the target names only your own session"),
+		{"its own session", proto.Errf(proto.CodeInvalid, proto.FixSendOther+"; `aries who` lists the sessions at work", "the target names only your own session"),
 			sendToStep},
 		{"too many", proto.Errf(proto.CodeInvalid, proto.FixSendFewer+", or ask the server admin to raise recipients_per_message", "the target names more than 50 sessions"),
 			"the target names more sessions than one message may reach: send to a narrower one, such as a session id from who"},

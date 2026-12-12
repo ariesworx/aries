@@ -27,6 +27,7 @@ func explain(err error) toolErr {
 	var lost *lostError
 	var dial *dialError
 	var unq *unqueuedError
+	var maybe *maybeAppliedError
 	var pe *proto.Error
 	errors.As(err, &pe)
 	e := toolErr{Code: string(proto.CodeUnavailable), Message: err.Error()}
@@ -36,6 +37,8 @@ func explain(err error) toolErr {
 	e.Message = safetext.Line(e.Message)
 	var off *offlineRead
 	switch {
+	case errors.As(err, &maybe):
+		e.Fix = sendLostStep
 	case errors.As(err, &off):
 		// What everyone is doing now, from a copy, is wrong in the way
 		// that has two sessions take the same work (design §18.6).
@@ -120,6 +123,12 @@ const blockedStep = "this issue waits for the open blockers or the deferral name
 // or names only its own session.
 const sendToStep = "call send with to: another session's id from who, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID"
 
+// sendLostStep is the agent's next step when the connection dropped
+// after its message went out: it may have been delivered, and a send
+// has no key that would make a second one harmless.
+const sendLostStep = "the connection dropped after the message went out, so it may have been delivered: do not send it again; " +
+	"an answer comes to your inbox, and if it matters that it arrived, tell the user"
+
 // signInFix is the agent's next step when the user's sign-in at the
 // server has ended: the person signs in again, at a terminal.
 const signInFix = "the user's sign-in at the server has ended: tell the user to run `aries login` in a terminal; never run it yourself, since signing in is the person's act"
@@ -191,14 +200,14 @@ func nextStep(pe *proto.Error) string {
 		case strings.HasPrefix(pe.Fix, proto.FixUpgrade):
 			return "tell the user" + personFix(pe)
 		// FixMessageSecret opens with FixSecret's words, so it is read
-		// first, and FixSendFewer with FixSendTo's.
+		// first.
 		case strings.HasPrefix(pe.Fix, proto.FixMessageSecret):
 			return "never send a secret: send the rest, naming where the secret is kept (a vault path or an environment variable) instead"
 		case strings.HasPrefix(pe.Fix, proto.FixShorten):
 			return "shorten the text and call send again"
 		case strings.HasPrefix(pe.Fix, proto.FixSendFewer):
 			return "the target names more sessions than one message may reach: send to a narrower one, such as a session id from who"
-		case strings.HasPrefix(pe.Fix, proto.FixSendTo):
+		case strings.HasPrefix(pe.Fix, proto.FixSendTo), strings.HasPrefix(pe.Fix, proto.FixSendOther):
 			return sendToStep
 		case strings.HasPrefix(pe.Fix, proto.FixSecret):
 			return "never store a secret: remember the rest, naming where the secret is kept (a vault path or an environment variable) instead"

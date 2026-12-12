@@ -359,6 +359,14 @@ type lostError struct {
 func (e *lostError) Error() string { return e.err.Error() }
 func (e *lostError) Unwrap() error { return e.err }
 
+// maybeAppliedError is a tool's write that went out, with no idempotency
+// key, on a connection that then dropped (tool.once): the server may
+// have applied it, so it is neither queued nor to be sent again.
+type maybeAppliedError struct{ err error }
+
+func (e *maybeAppliedError) Error() string { return e.err.Error() }
+func (e *maybeAppliedError) Unwrap() error { return e.err }
+
 // limitWait is how long a session refused because its principal is at its
 // connection limit waits before it dials again. Each dial is an SSH
 // handshake and a process on the server, and an agent's turn makes its
@@ -541,6 +549,11 @@ type tool struct {
 	enums      enums
 	// retry: safe to run again on a new connection if the first one drops.
 	retry bool
+	// once: the write has no idempotency key, so one lost with its
+	// connection may have been applied and must not be sent again, nor
+	// left to the agent to send later: send. Its loss is a
+	// maybeAppliedError.
+	once bool
 	// showsInbox: the result shows the inbox, so it resets the count of
 	// pushed items instead of carrying the "inbox: N new" line.
 	showsInbox bool
@@ -614,6 +627,9 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 				out, err = h(ctx, c, in)
 				return err
 			})
+			if _, lost := errors.AsType[*lostError](err); lost && t.once {
+				err = &maybeAppliedError{err: err}
+			}
 			if err != nil {
 				var queued *mcp.CallToolResult
 				queued, err = s.away(err, &wrote, func(c Conn) { _, _ = h(ctx, c, in) })

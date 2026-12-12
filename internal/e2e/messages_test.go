@@ -119,6 +119,40 @@ func TestMessageCoordinators(t *testing.T) {
 	}
 }
 
+// A message whose answer is lost with the connection was delivered, and
+// aries send says it may have been and not to send it again; one that
+// never reached the server, which was away, says to send it when the
+// server answers. Neither is queued.
+func TestMessageLostOrUnsent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, daemonOpts{})
+	alice, bob := w.newUser("alice", ""), w.newUser("bob", "")
+	alice.env["CLAUDE_CODE_SESSION_ID"] = "cc-alice"
+	alice.ok("who") // registers cc-alice
+
+	w.dropReplyTo(proto.OpSend)
+	r := bob.run("v0.2.0", "send", "cc-alice", "rebase on main")
+	if r.code != 1 || !strings.Contains(r.stderr, "it may have been delivered") || !strings.Contains(r.stderr, "do not send it again") ||
+		strings.Contains(r.stderr, "run it again") {
+		t.Errorf("send whose answer was lost = exit %d\n%s", r.code, r.stderr)
+	}
+	in := decode[proto.InboxResult](t, alice.ok("inbox", "--json"))
+	if len(in.Items) != 1 || in.Items[0].Body != "rebase on main" {
+		t.Errorf("alice's inbox = %+v, want the message the server applied", in.Items)
+	}
+
+	w.stop()
+	r = bob.run("v0.2.0", "send", "cc-alice", "then run the tests")
+	if r.code != 1 || !strings.Contains(r.stderr, "this was not queued for later") || !strings.Contains(r.stderr, "run it again when the server answers") ||
+		strings.Contains(r.stderr, "may have been delivered") {
+		t.Errorf("send with the server away = exit %d\n%s", r.code, r.stderr)
+	}
+	w.start()
+	if out := bob.ok("outbox"); !strings.Contains(out, "bob's outbox is empty") {
+		t.Errorf("a send was queued:\n%s", out)
+	}
+}
+
 // A refused message says why and what to do: the CLI prints the server's
 // fix, and the send tool words it as the agent's next call.
 func TestMessageRefused(t *testing.T) {

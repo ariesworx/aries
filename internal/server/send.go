@@ -31,13 +31,13 @@ func sendErr(me *store.MessageError) *proto.Error {
 	case store.MessageSecret:
 		fix = proto.FixMessageSecret + " and send it again; share a secret another way"
 	case store.MessageTarget:
-		fix = proto.FixSendTo + "a session id, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID; `aries who` lists the sessions at work"
+		fix = proto.FixSendTo + ", @admins, @coordinators, @harness:NAME, issue:ID or epic:ID; `aries who` lists the sessions at work"
 	case store.MessageOwnSession:
-		fix = proto.FixSendTo + "another session; `aries who` lists the sessions at work"
+		fix = proto.FixSendOther + "; `aries who` lists the sessions at work"
 	case store.MessageNoSession:
 		code, fix = proto.CodeNotFound, proto.FixCheckTarget+" with `aries who`, which lists the sessions at work; a role or topic reaches only sessions seen in its window"
 	case store.MessageNoCoordinator:
-		code, fix = proto.CodeNotFound, proto.FixSendTo+"a session id instead (`aries who` lists the sessions at work); a project admin grants the role with `aries admin coordinator grant NAME`"
+		code, fix = proto.CodeNotFound, proto.FixSendTo+" instead (`aries who` lists the sessions at work); a project admin grants the role with `aries admin coordinator grant NAME`"
 	case store.MessageNoIssue:
 		code, fix = proto.CodeNotFound, "check the issue id with `aries show ID`, then send again"
 	case store.MessageRecipients:

@@ -158,6 +158,10 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 		}
 		out.Acked = r.Acked
 	}
+	if in.ID < 0 {
+		return Inbox{}, proto.Errf(proto.CodeInvalid, "give an id that inbox listed, or none to list the unread items",
+			fmt.Sprintf("inbox item %d: an id is a positive number", in.ID))
+	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)
 	}
@@ -193,7 +197,8 @@ func inboxOne(ctx context.Context, c Conn, id int64, out Inbox) (Inbox, error) {
 			return out, nil
 		}
 	}
-	return Inbox{}, proto.Errf(proto.CodeInvalid, "",
+	return Inbox{}, proto.Errf(proto.CodeInvalid,
+		fmt.Sprintf("call inbox for the ids of the newest items; the user sees older ones with `aries inbox --all -n %d`", inboxOneLimit),
 		fmt.Sprintf("inbox item %d is not among your newest %d items; call inbox for their ids", id, inboxOneLimit))
 }
 

@@ -838,8 +838,11 @@ One SSH connection serves an MCP session. It opens on the first tool call
 and is redialed if it drops. Reads, `create`, `comment`, `finish`,
 `handoff`, `inbox`, `remember` and `forget` are retried on the new
 connection, since a retry cannot write twice. `start`, `update`, `close`, `reopen`, `dep`,
-`label` and `send` report that they may have applied: a message sent
-again would reach its sessions twice. A request the server has not
+`label` and `send` report that they may have applied. A `send` has no
+idempotency key, so one lost after it went out is reported as maybe
+delivered, not to be sent again, even where other writes are queued or
+left to be called again later: a message sent twice reaches its
+sessions twice. A request the server has not
 answered within 75 seconds counts as a dropped connection: the server
 gives up on a request after a minute and answers that it did, so by then
 the connection itself has stalled. `aries mcp` closes it, the call is

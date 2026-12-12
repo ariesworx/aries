@@ -662,9 +662,10 @@ func (s *Server) register() {
 	add(s, tool{name: "inbox", desc: "Yours: lost claims, handoffs, mentions, assignments, messages; ack marks read.", ann: idem, retry: true,
 		showsInbox: true, read: proto.OpInbox},
 		func(ctx context.Context, c Conn, in InboxIn) (Inbox, error) { return inbox(ctx, c, in) })
-	// send is not retried: a message dropped with the connection may have
-	// reached its sessions, and sent again it would reach them twice.
-	add(s, tool{name: "send", desc: "Message sessions; they read it in their inbox.", ann: write},
+	// send is not retried, nor left to be sent later, once it went out: a
+	// message dropped with the connection may have reached its sessions,
+	// and sent again it would reach them twice.
+	add(s, tool{name: "send", desc: "Message sessions; they read it in their inbox.", ann: write, once: true},
 		func(ctx context.Context, c Conn, in SendIn) (Sent, error) {
 			var r proto.SendResult
 			err := c.Call(ctx, proto.OpSend, proto.SendArgs{To: in.To, Text: in.Text}, &r)
