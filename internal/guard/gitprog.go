@@ -52,6 +52,10 @@ func inertKey(k string) bool {
 // values are allowed.
 var inertVars = []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "EDITOR", "VISUAL", "PAGER"}
 
+// gitMaintenanceFix is the fix of git maintenance's commands that
+// change the user's configuration and schedule.
+const gitMaintenanceFix = "git maintenance changes the user's git configuration and schedules background runs: leave it to the person; git maintenance run, once, is allowed"
+
 // gitRunsFix is the fix of the subcommands and options that run a
 // command they are given.
 const gitRunsFix = "git would run a command the guard does not read: run that command as one of its own"
@@ -75,6 +79,12 @@ var builtinRuns = []Rule{
 	{Words: []string{"git", "init"}, Flags: []string{"--template"}, Fix: gitRunsFix},
 	{Words: []string{"git", "send-email"}, Fix: gitRunsFix},
 	{Words: []string{"git", "instaweb"}, Fix: gitRunsFix},
+	// git maintenance writes the user's configuration ([maintenance]
+	// repo=) and schedules runs with the system's scheduler.
+	{Words: []string{"git", "maintenance", "register"}, Fix: gitMaintenanceFix},
+	{Words: []string{"git", "maintenance", "unregister"}, Fix: gitMaintenanceFix},
+	{Words: []string{"git", "maintenance", "start"}, Fix: gitMaintenanceFix},
+	{Words: []string{"git", "maintenance", "stop"}, Fix: gitMaintenanceFix},
 	{Words: []string{"git", "credential"}, Fix: gitCredentialRule.Fix},
 	{Words: []string{"git", "credential-store"}, Fix: gitCredentialRule.Fix},
 	{Words: []string{"git", "credential-cache"}, Fix: gitCredentialRule.Fix},

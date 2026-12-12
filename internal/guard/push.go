@@ -640,8 +640,41 @@ func (ch *checker) gitWrites(args []Word) {
 		}
 	case "config":
 		values(false, "-f", "--file")
+	case "apply", "am":
+		// --unsafe-paths lets a patch write outside the worktree, and
+		// --directory puts its paths under a directory of the
+		// repository's (from its top, not the session's directory).
+		for j := 0; j < len(rest); j++ {
+			a := rest[j]
+			if !a.Known {
+				continue
+			}
+			name, val, eq := strings.Cut(a.Text, "=")
+			switch {
+			case len(name) > 4 && abbreviates(name, "--unsafe-paths"):
+				ch.deny(denial(ch.p, gitPatchRule, "git "+sub+" --unsafe-paths", false))
+				return
+			case len(name) > 4 && abbreviates(name, "--directory"):
+				w := Word{Text: val, Known: true}
+				if !eq {
+					if j+1 >= len(rest) {
+						continue
+					}
+					j++
+					w = rest[j]
+				}
+				if w.Known && !filepath.IsAbs(w.Text) && ch.c.Top != "" {
+					w.Text = joinRaw(ch.c.Top, w.Text)
+				}
+				write(w, true)
+			}
+		}
 	}
 }
+
+// gitPatchRule is the built-in rule of git apply --unsafe-paths, which
+// writes a patch's files outside the worktree.
+var gitPatchRule = Rule{Fix: "apply the patch inside the worktree, with no --unsafe-paths"}
 
 // gitDirs are the checkout's .git, and, where it is a file (a
 // worktree's), the git directory it names; and the common directory a

@@ -318,7 +318,7 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 	// is wherever the link led, up one (physical).
 	file, known := ch.physicalPath(abs)
 	if !known {
-		return procRule, procLabel, true
+		return unknownPath(file)
 	}
 	for _, d := range ch.c.Protected {
 		d = resolve(filepath.Clean(d), 0)
@@ -538,9 +538,10 @@ func resolve(p string, depth int) string {
 // (`lnk/..` is not `.`, so p is never cleaned as text first). A name
 // that does not exist is taken as it is written. known is false where
 // the path passes through /proc or /dev/fd, which name the guard's own
-// process rather than the shell's (/proc/self/cwd), or follows more
-// than 40 links. Not used on Windows, whose paths resolve applies
-// filepath.EvalSymlinks to.
+// process rather than the shell's (/proc/self/cwd), where a .. follows
+// a name that does not exist yet (an earlier command in the line could
+// make it a link), or where it follows more than 40 links. Not used on
+// Windows, whose paths resolve applies filepath.EvalSymlinks to.
 func physical(p string) (string, bool) {
 	if !filepath.IsAbs(p) {
 		return filepath.Clean(p), true
@@ -548,6 +549,7 @@ func physical(p string) (string, bool) {
 	rest := strings.Split(p, "/")
 	cur := "/"
 	links := 0
+	missing := false // a name before this one does not exist yet
 	for len(rest) > 0 {
 		name := rest[0]
 		rest = rest[1:]
@@ -555,6 +557,12 @@ func physical(p string) (string, bool) {
 		case "", ".":
 			continue
 		case "..":
+			if missing {
+				// What the name will be when the command runs (a link
+				// an earlier command makes: ln -s /run q && cp x q/..)
+				// is not known, so neither is where .. goes.
+				return p, false
+			}
 			cur = filepath.Dir(cur)
 			continue
 		}
@@ -563,6 +571,9 @@ func physical(p string) (string, bool) {
 			return filepath.Join(append([]string{next}, rest...)...), false
 		}
 		fi, err := os.Lstat(next)
+		if err != nil {
+			missing = true
+		}
 		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
 			cur = next
 			continue
@@ -593,7 +604,7 @@ func joinRaw(dir, rel string) string {
 // file that matches the rule's pattern, or, for the built-in rules of
 // git's files and /proc, what they protect.
 func pathSubject(verb, pat string) string {
-	if pat == gitPathLabel || pat == procLabel {
+	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel {
 		return verb + " " + pat
 	}
 	return verb + " a file that matches `" + pat + "`"
@@ -614,6 +625,23 @@ var procRule = Rule{Fix: "write to the file by its own path, not through /proc o
 
 // procLabel is what such a denial says was written.
 const procLabel = "a path through /proc or /dev/fd"
+
+// dotdotRule is the built-in rule of a path physical cannot follow: a
+// .. after a name that does not exist yet, which an earlier command in
+// the line could make a link to anywhere, or more than 40 links.
+var dotdotRule = Rule{Fix: "write the path without .. after a directory the command makes, or make the directory in a command of its own first"}
+
+// dotdotLabel is what such a denial says was written.
+const dotdotLabel = "a path with .. after a name that does not exist yet"
+
+// unknownPath is the rule and label of a path physical reported as not
+// known, file being what it returned.
+func unknownPath(file string) (Rule, string, bool) {
+	if procPath(file) {
+		return procRule, procLabel, true
+	}
+	return dotdotRule, dotdotLabel, true
+}
 
 // foldCase says the file system ignores case, as macOS's and Windows's
 // do by default: .GIT/config is .git/config there.

@@ -426,7 +426,7 @@ func (ch *checker) changes(t fileTarget) bool {
 func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 	dir, known := ch.physicalPath(abs)
 	if !known {
-		return procRule, procLabel, true
+		return unknownPath(dir)
 	}
 	for _, d := range ch.c.Protected {
 		d = resolve(filepath.Clean(d), 0)

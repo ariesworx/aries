@@ -648,9 +648,12 @@ setting, in any scope or file, is denied; reading one is not. Writing
 git's configuration files or a git directory as files (`~/.gitconfig`,
 a worktree's shared `.git/config` or hooks) is denied too, by any path
 (a `..` after a link is followed as the system follows it; a path
-through `/proc/self` or `/dev/fd` is denied), and so are git's own
-writes there (`git checkout-index --prefix`, `git --work-tree` and
-`--git-dir` anywhere, `git archive -o`, `--output`, a clone into one),
+through `/proc/self` or `/dev/fd`, or with a `..` after a directory
+that does not exist yet, is denied: write such a path plainly), and so
+are git's own writes there (`git checkout-index --prefix`, `git
+--work-tree` and `--git-dir` anywhere, `git archive -o`, `--output`, `git
+apply --directory`, a clone into one) and `git apply --unsafe-paths`,
+and `git maintenance register`, `start` and their undoing,
 and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
 `SSL_CERT_FILE`, `LD_PRELOAD`) in front of a push or gh. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before

@@ -2064,7 +2064,13 @@ got through.
   followed where it stands, and a relative one is joined to the
   session's directory without cleaning. A path through `/proc` or
   `/dev/fd`, which names the guard's own process rather than the
-  shell's (`/proc/self/cwd`), is denied (`procRule`). On macOS and
+  shell's (`/proc/self/cwd`), is denied (`procRule`). So is a `..` after
+  a name that does not exist when the guard checks (`dotdotRule`): an
+  earlier command in the same line could make that name a link (`ln -s
+  /run q && cp x q/../…/.git/hooks/pre-push`, a sixth review), so where
+  the `..` goes is not known. That also denies `mkdir -p a/b && cp x
+  a/b/../y`, which is rare and has a plain form (`cp x a/y`), and is
+  accepted. On macOS and
   Windows, whose file systems ignore case by default, paths are
   compared without it (`.GIT/config` is `.git/config` there); that
   much is held by tests of the comparison, not run on those systems.
@@ -2076,7 +2082,13 @@ got through.
   create`, `git format-patch -o`, `--output` of the diff family, `git
   clone`'s, `git init`'s and `git worktree add`'s directories and `git
   config --file` write are held to the path rules as a redirection's
-  are. Interpreters, `rsync`, `tar -C`, `curl -o` and `patch` stay
+  are. `git apply --unsafe-paths` (and `am`'s) is denied, and `git apply`
+  and `git am --directory`'s directory, from the repository's top, is
+  held to the path rules (a sixth review wrote a hook with
+  `--directory=.git/hooks`). `git maintenance register`, `unregister`,
+  `start` and `stop`, which write the user's configuration and schedule
+  background runs, are built-in denies; `git maintenance run` is not.
+  Interpreters, `rsync`, `tar -C`, `curl -o` and `patch` stay
   outside what the guard reads (§10).
 - **Options git's parser takes before the subcommand.** git's own
   (`gitGlobalValue`, `gitGlobalFlags`, git 2.47) are read; any other
