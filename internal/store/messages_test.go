@@ -41,8 +41,8 @@ func TestSendToSession(t *testing.T) {
 		t.Errorf("alice's other session sees %+v, want nothing", got)
 	}
 	var after string
-	if err := s.r.QueryRowContext(ctx, `SELECT after_state FROM events WHERE op = $1 AND principal = 'bob'`,
-		string(OpMessageSend)).Scan(&after); err != nil {
+	if err := s.r.QueryRowContext(ctx, `SELECT after_state FROM events WHERE op = $1 AND principal = $2`,
+		string(OpMessageSend), s.names.stored("bob")).Scan(&after); err != nil {
 		t.Fatalf("message.send event: %v", err)
 	}
 	if strings.Contains(after, "migration") {

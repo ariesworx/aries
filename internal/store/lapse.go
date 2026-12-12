@@ -54,12 +54,12 @@ func (s *Store) LastLapse(ctx context.Context, id IssueID) (*Lapse, error) {
 		return nil, fmt.Errorf("lapse of %s: %w", id, err)
 	}
 	defer end()
-	return lastLapse(ctx, q, id)
+	return lastLapse(ctx, q, s.names, id)
 }
 
 // lastLapse is LastLapse on q.
-func lastLapse(ctx context.Context, q querier, id IssueID) (*Lapse, error) {
-	l, endSeq, err := lapsedClaim(ctx, q, id)
+func lastLapse(ctx context.Context, q querier, nm nameMap, id IssueID) (*Lapse, error) {
+	l, endSeq, err := lapsedClaim(ctx, q, nm, id)
 	if err != nil || l == nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func lastLapse(ctx context.Context, q querier, id IssueID) (*Lapse, error) {
 // lapsing, and the seq of the event that ended it; nil when it ended
 // otherwise, or no claim ended, or the session that held it took the
 // issue again: it knows its own work.
-func lapsedClaim(ctx context.Context, q querier, id IssueID) (*Lapse, int64, error) {
+func lapsedClaim(ctx context.Context, q querier, nm nameMap, id IssueID) (*Lapse, int64, error) {
 	rows, err := q.QueryContext(ctx, `SELECT seq, at, op, principal, session, machine, before_state FROM events
   WHERE target = $1 AND op IN ($2, $3, $4) ORDER BY seq DESC LIMIT 2`,
 		string(id), string(OpClaimTake), string(OpClaimExpire), string(OpClaimRelease))
@@ -137,6 +137,7 @@ func lapsedClaim(ctx context.Context, q querier, id IssueID) (*Lapse, int64, err
 			return nil, 0, fmt.Errorf("claims of %s: %w", id, err)
 		}
 		e.op, e.at = Op(op), e.at.UTC()
+		e.actor.Principal = nm.shown(e.actor.Principal)
 		evs = append(evs, e)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {

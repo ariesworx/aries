@@ -62,7 +62,7 @@ func (s *Store) ShowIssue(ctx context.Context, actor Actor, id IssueID, n int) (
 	if v.Items, err = acceptanceItems(ctx, q, v.Issue); err != nil {
 		return IssueView{}, err
 	}
-	if v.Usage, err = issueUsage(ctx, q, id, now); err != nil {
+	if v.Usage, err = issueUsage(ctx, q, s.names, id, now); err != nil {
 		return IssueView{}, err
 	}
 	if v.Files, err = issueFiles(ctx, q, actor, id, n, now); err != nil {
@@ -72,7 +72,7 @@ func (s *Store) ShowIssue(ctx context.Context, actor Actor, id IssueID, n int) (
 		return IssueView{}, err
 	}
 	if v.Issue.Status != StatusClosed {
-		if v.Lapse, err = lastLapse(ctx, q, id); err != nil {
+		if v.Lapse, err = lastLapse(ctx, q, s.names, id); err != nil {
 			return IssueView{}, err
 		}
 	}

@@ -134,6 +134,11 @@ func openStore(t testing.TB, dsn string, opts Options) *Store {
 	if opts.Admins == nil {
 		opts.Admins = []string{"dana"}
 	}
+	if opts.Names == nil {
+		// Every test runs with the event log keeping handles, as on a
+		// server of many projects; one that wants names passes noNames.
+		opts.Names = testNames
+	}
 	d, err := ParseDSN(dsn)
 	if err != nil {
 		t.Fatal(err)

@@ -273,12 +273,13 @@ const eventSelect = `SELECT seq, at, principal, session, machine, op, target,
   before_state, after_state, idem_key FROM events `
 
 func (s *Store) events(ctx context.Context, where string, args ...any) ([]Event, error) {
-	return queryEvents(ctx, s.r, where, args...)
+	return queryEvents(ctx, s.r, s.names, where, args...)
 }
 
 // queryEvents reads the events that where, a constant clause with
-// placeholders for args, selects.
-func queryEvents(ctx context.Context, qr querier, where string, args ...any) ([]Event, error) {
+// placeholders for args, selects, each principal as the name nm gives
+// for what the log keeps.
+func queryEvents(ctx context.Context, qr querier, nm nameMap, where string, args ...any) ([]Event, error) {
 	q := eventSelect + where //nolint:gosec // where is a constant from the callers
 	rows, err := qr.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -302,6 +303,7 @@ func queryEvents(ctx context.Context, qr querier, where string, args ...any) ([]
 		}
 		e.IdemKey = idem.String
 		e.At = e.At.UTC()
+		e.Actor.Principal = nm.shown(e.Actor.Principal)
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {

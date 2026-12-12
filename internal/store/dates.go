@@ -88,7 +88,7 @@ func (s *Store) Dates(ctx context.Context, f DatesFilter) (Dates, error) {
 		return Dates{}, fmt.Errorf("dates: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // read-only: nothing to keep
-	q := &digestQuery{tx: tx, f: DigestFilter{Since: since, DueSoon: f.DueSoon}, now: now}
+	q := &digestQuery{tx: tx, f: DigestFilter{Since: since, DueSoon: f.DueSoon}, now: now, names: s.names}
 	d := Dates{Since: since, Now: now}
 	if err := q.dates(ctx, &d); err != nil {
 		return Dates{}, fmt.Errorf("dates: %w", err)

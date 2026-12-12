@@ -91,8 +91,12 @@ func replay[T any](ctx context.Context, w *wtx, key, op string, args any, out *T
 	var at time.Time
 	var prev sql.NullString
 	var result []byte
-	err = w.tx.QueryRowContext(ctx, `SELECT at, idem_args, idem_result FROM events WHERE principal = $1 AND idem_key = $2`,
-		w.actor.Principal, key).Scan(&at, &prev, &result)
+	// The key is the principal's: the log keeps its handle, or its name
+	// where it kept one (names.go), and a key is unique for each.
+	forms := w.names.forms(w.actor.Principal)
+	byName := forms[len(forms)-1]
+	err = w.tx.QueryRowContext(ctx, `SELECT at, idem_args, idem_result FROM events WHERE principal IN ($1, $2) AND idem_key = $3
+  ORDER BY seq DESC LIMIT 1`, forms[0], byName, key).Scan(&at, &prev, &result)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		w.idem = &idemStamp{key: key, args: hash}

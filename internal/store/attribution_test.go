@@ -657,7 +657,7 @@ func TestSessionHoldsOverlapTheRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer end()
-	got, err := sessionHolds(ctx, q, rows, clk.now())
+	got, err := sessionHolds(ctx, q, s.names, rows, clk.now())
 	if err != nil {
 		t.Fatal(err)
 	}

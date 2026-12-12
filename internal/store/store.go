@@ -118,6 +118,11 @@ type Options struct {
 	// `ariesd export-bd` and the clock check of `ariesd upgrade` open a
 	// running daemon's schemas so.
 	ReadOnly bool
+	// Names, when set, maps each principal's name to the handle the
+	// event log keeps for it, and back (names.go): a server of many
+	// projects passes its control store. Unset, the log keeps names,
+	// as on a server of one project.
+	Names Names
 }
 
 // Store is the server-side issue store. It is safe for concurrent use.
@@ -133,6 +138,8 @@ type Store struct {
 	own    bool
 	fenced bool
 	opts   Options
+	// names is how the event log keeps principals (Options.Names).
+	names nameMap
 
 	closeOnce sync.Once
 	closeErr  error
@@ -295,7 +302,7 @@ func (db *DB) open(ctx context.Context, schema string, opts Options, sc schema, 
 		// writer ran at 233 req/s, within 15% of the best pool).
 		w:    db.sqlDB(schema, 1),
 		r:    db.sqlDB(schema, opts.Readers),
-		opts: opts,
+		opts: opts, names: nameMap{opts.Names},
 		pool: db, schema: schema,
 		// Every writer holds its schema's lock but the operator's
 		// `ariesd control init`, which writes the control store beside
@@ -454,6 +461,8 @@ type wtx struct {
 	window time.Duration
 	// lim are the store's limits.
 	lim Limits
+	// names is how the event log keeps principals (Options.Names).
+	names nameMap
 	// floor is Options.ServerFloor, read while the attempt applies a
 	// workflow to a new issue.
 	floor ServerFloorFunc
@@ -599,7 +608,7 @@ func (w *wtx) flush(ctx context.Context) error {
 			}
 			key, args, result = st.key, st.args, string(st.result)
 		}
-		q, vals := insertEvent, []any{seq, w.now, w.actor.Principal, w.actor.Session, w.actor.Machine, string(e.op),
+		q, vals := insertEvent, []any{seq, w.now, w.names.stored(w.actor.Principal), w.actor.Session, w.actor.Machine, string(e.op),
 			e.target, e.before, e.after, key, args, result}
 		if e.rev > 0 {
 			// Only a project's database has the column: the control
@@ -869,7 +878,8 @@ func (s *Store) writeOnce(ctx context.Context, actor Actor, settle bool, fn func
 			return false, errors.Join(fmt.Errorf("%w: the clock stepped forward again while a step was settled", errRetry), rollback(tx))
 		}
 	}
-	w := &wtx{tx: tx, actor: actor, admin: s.IsAdmin(actor.Principal), now: v.at, lim: s.opts.Limits, window: s.opts.IdemWindow, floor: s.opts.ServerFloor}
+	w := &wtx{tx: tx, actor: actor, admin: s.IsAdmin(actor.Principal), now: v.at, lim: s.opts.Limits, window: s.opts.IdemWindow, floor: s.opts.ServerFloor,
+		names: s.names}
 	if err := fn(w); err != nil {
 		return false, errors.Join(err, rollback(tx))
 	}
