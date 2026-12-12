@@ -65,6 +65,13 @@ func openAdminStore(ctx context.Context, env adminEnv, fl server.Settings, cfgPa
 		return nil, usageError("--project picks one project of a server of many; this server has no control_schema and holds the one in its DSN")
 	}
 	opts := store.Options{Prefix: prefix, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits, ReadOnly: readOnly}
+	if s.ControlSchema != "" {
+		// The project's event log keeps the control store's handles,
+		// as the daemon's store of it does (exit criterion I4).
+		if opts.Names, err = adminNames(ctx, s); err != nil {
+			return nil, err
+		}
+	}
 	st, err := store.Open(ctx, dsn, opts)
 	if readOnly && errors.Is(err, store.ErrSchemaOld) {
 		// A schema behind this binary is one no daemon of this version
@@ -85,6 +92,20 @@ func openAdminStore(ctx context.Context, env adminEnv, fl server.Settings, cfgPa
 		return nil, fmt.Errorf("open store: %w; fix: check the DSN and that Postgres is running", err)
 	}
 	return st, nil
+}
+
+// adminNames reads the principals' handles from the control store of a
+// server of many projects, for a project's store an admin command opens.
+func adminNames(ctx context.Context, s server.Settings) (store.Names, error) {
+	ctl, err := openControl(ctx, s, nil, store.ControlOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	ps, err := ctl.Principals(ctx)
+	if err = closeControl(err, ctl); err != nil {
+		return nil, fmt.Errorf("read principals: %w; fix: check that Postgres is running", err)
+	}
+	return store.NamesOf(ps), nil
 }
 
 // adminProject looks up, in the control store of a server of many

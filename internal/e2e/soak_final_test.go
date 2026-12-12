@@ -358,7 +358,7 @@ func (s *soak) checkPushes(ctx context.Context, p *sproj) {
 // checkPushedEvents: every issue event pushed to a watch is in the event
 // log as it was pushed, and is an issue's.
 func (s *soak) checkPushedEvents(ctx context.Context, p *sproj) {
-	evs, err := readEvents(ctx, p.db, 0)
+	evs, err := readEvents(ctx, p.db, s.w.names(), 0)
 	if err != nil {
 		s.t.Errorf("read events: %v", err)
 		return

@@ -14,6 +14,25 @@ type Names interface {
 	HandleName(h string) (string, bool)
 }
 
+// NamesOf is a [Names] that does not follow the control store: the
+// handles of ps as they were read, for a command that opens a project's
+// store beside the daemon (`ariesd import-bd`, `export-bd`).
+func NamesOf(ps []Principal) Names {
+	m := staticNames{byName: make(map[string]string, len(ps)), byHandle: make(map[string]string, len(ps))}
+	for _, p := range ps {
+		if p.Handle != "" {
+			m.byName[p.Name], m.byHandle[p.Handle] = p.Handle, p.Name
+		}
+	}
+	return m
+}
+
+type staticNames struct{ byName, byHandle map[string]string }
+
+func (m staticNames) Handle(name string) (string, bool) { h, ok := m.byName[name]; return h, ok }
+
+func (m staticNames) HandleName(h string) (string, bool) { n, ok := m.byHandle[h]; return n, ok }
+
 // nameMap is how a store writes and reads the principal of an event.
 // Its zero value keeps names, as a store with no [Names] does.
 type nameMap struct{ n Names }

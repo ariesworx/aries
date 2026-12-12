@@ -21,6 +21,56 @@ func rawConn(t *testing.T, dsn string) *sql.DB {
 	return conn
 }
 
+// The control store's own log keeps a principal's handle as the actor
+// of each event, and Events, which the audit stream reads, gives the
+// name back. A server admin the config file names with no row is kept
+// by name.
+func TestControlEventsKeepHandles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := openControl(t, newDSN(t), ControlOptions{})
+	mustProject(t, c, projA)
+	mustPrincipal(t, c, "bob", projA+"=member")
+	bobActor := Actor{Principal: "bob", Session: "sess-b", Machine: "m"}
+	if _, err := c.SetMember(ctx, dana, "bob", projA, RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	mustPrincipal(t, c, "erin")
+	if _, err := c.AddPrincipal(ctx, bobActor, "frank", projA); err != nil {
+		t.Fatal(err)
+	}
+	bobs, _ := c.Handle("bob")
+	rows, err := c.s.r.QueryContext(ctx, `SELECT principal FROM events ORDER BY seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			t.Fatal(err)
+		}
+		raw = append(raw, p)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(raw, bobs) || slices.Contains(raw, "bob") || !slices.Contains(raw, "dana") {
+		t.Errorf("the control log keeps %q; want bob's handle %q and never his name, and dana's name", raw, bobs)
+	}
+	evs, err := c.Events(ctx, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actors []string
+	for _, e := range evs {
+		actors = append(actors, e.Actor.Principal)
+	}
+	if !slices.Contains(actors, "bob") || slices.ContainsFunc(actors, ValidHandle) {
+		t.Errorf("Events names %q; want bob by name and no handle", actors)
+	}
+}
+
 // TestHandleMigrationListed: 0010 follows 0009 on the control schema
 // and is not a project migration.
 func TestHandleMigrationListed(t *testing.T) {
@@ -81,6 +131,21 @@ func TestPrincipalHandles(t *testing.T) {
 	all, err := c.Principals(t.Context())
 	if err != nil || len(all) != 3 || all[0].Handle == "" {
 		t.Errorf("Principals = %+v, %v; want three, each with its handle", all, err)
+	}
+
+	// The index knows each handle, the migrated rows' and a new row's,
+	// from a reopen and from the write that made it.
+	for _, name := range []string{"alice", "bob", "carol"} {
+		p, _ := c.Principal(t.Context(), name)
+		if h, ok := c.Handle(name); !ok || h != p.Handle {
+			t.Errorf("Handle(%s) = %q, %v; want %q", name, h, ok, p.Handle)
+		}
+		if n, ok := c.HandleName(p.Handle); !ok || n != name {
+			t.Errorf("HandleName(%s's) = %q, %v", name, n, ok)
+		}
+	}
+	if _, ok := c.Handle("dana"); ok {
+		t.Errorf("dana, a server admin with no row, has a handle")
 	}
 
 	for _, h := range []string{"u:0123456789abcdef", "alice", "p_0123456789abcdef", "u:0123", ""} {

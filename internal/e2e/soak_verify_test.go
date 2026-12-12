@@ -34,7 +34,21 @@ func scan(ctx context.Context, q querier, query string, args []any, row func(*sq
 	return rows.Err()
 }
 
-func readEvents(ctx context.Context, q querier, after int64) ([]sevent, error) {
+// names is the world's control store as the store.Names its projects'
+// logs are kept by, or nil in a world of one project.
+func (w *world) names() store.Names {
+	if w.ctl == nil {
+		return nil
+	}
+	return w.ctl
+}
+
+// readEvents reads the events after seq.
+//
+// The log keeps a principal's handle (exit criterion I4); nm, the
+// world's control store, gives the name back, as the server does. A
+// world of one project, which keeps names, passes nil.
+func readEvents(ctx context.Context, q querier, nm store.Names, after int64) ([]sevent, error) {
 	var out []sevent
 	err := scan(ctx, q, `SELECT seq, at, principal, session, op, target, before_state, after_state, COALESCE(idem_key, '')
   FROM events WHERE seq > $1 ORDER BY seq`, []any{after}, func(rows *sql.Rows) error {
@@ -44,6 +58,11 @@ func readEvents(ctx context.Context, q querier, after int64) ([]sevent, error) {
 			return err
 		}
 		e.at = e.at.UTC()
+		if nm != nil && store.ValidHandle(e.actor.principal) {
+			if name, ok := nm.HandleName(e.actor.principal); ok {
+				e.actor.principal = name
+			}
+		}
 		e.before, e.after = before, after
 		out = append(out, e)
 		return nil
@@ -191,7 +210,7 @@ func (s *soak) snapshotOf(p *sproj) error {
 	r := p.rep
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	evs, err := readEvents(ctx, tx, r.seq)
+	evs, err := readEvents(ctx, tx, s.w.names(), r.seq)
 	if err != nil {
 		return err
 	}

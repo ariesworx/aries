@@ -196,6 +196,9 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 	}
 	c := &Control{s: s, lim: opts.Limits.withDefaults(), inviteTTL: cmp.Or(opts.InviteTTL, DefaultInviteTTL), log: s.opts.Logger,
 		operator: opts.Operator}
+	// The control store's own log keeps handles too, from its index,
+	// which it holds before any write is made.
+	s.names = nameMap{c}
 	if err := c.load(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -342,6 +345,9 @@ type index struct {
 	// kinds holds each principal's kind, disabled ones included. A name
 	// absent from it has no row.
 	kinds map[string]PrincipalKind
+	// handles holds each principal's handle by its name, and names each
+	// name by its handle (Control.Handle, Control.HandleName).
+	handles, names map[string]string
 	// projects holds every project, in every state, by id.
 	projects map[string]Project
 	// roles holds every membership, of disabled principals and of
@@ -544,6 +550,35 @@ func (ix *index) setKind(name string, k PrincipalKind) {
 	ix.kinds[name] = k
 }
 
+// setHandle records name's handle. The maps are made when a write lands
+// before the index was loaded, as setKind's is.
+func (ix *index) setHandle(name, h string) {
+	if ix.handles == nil {
+		ix.handles, ix.names = map[string]string{}, map[string]string{}
+	}
+	ix.handles[name], ix.names[h] = h, name
+}
+
+// Handle returns the handle the event log keeps for name, from memory,
+// and false when name has no row: a server admin the config file names
+// without one, or a name that is no principal's. It is the control
+// store's half of [Names], which a project's store is given.
+func (c *Control) Handle(name string) (string, bool) {
+	c.ix.mu.RLock()
+	defer c.ix.mu.RUnlock()
+	h, ok := c.ix.handles[name]
+	return h, ok
+}
+
+// HandleName returns the principal whose handle h is, from memory, and
+// false when it is nobody's.
+func (c *Control) HandleName(h string) (string, bool) {
+	c.ix.mu.RLock()
+	defer c.ix.mu.RUnlock()
+	name, ok := c.ix.names[h]
+	return name, ok
+}
+
 // Kind returns the kind of principal, from memory, and whether the
 // control store has a row for it. A server admin the config file names
 // who has no row is not known. It reads memory only, as [Control.Access]
@@ -603,17 +638,19 @@ func (c *Control) load(ctx context.Context) error {
 	defer end()
 	active, disabled := map[string]bool{}, map[string]bool{}
 	kinds := map[string]PrincipalKind{}
-	krows, err := q.QueryContext(ctx, `SELECT name, state, kind FROM principals`)
+	handles, names := map[string]string{}, map[string]string{}
+	krows, err := q.QueryContext(ctx, `SELECT name, state, kind, handle FROM principals`)
 	if err != nil {
 		return fmt.Errorf("load index: %w", err)
 	}
 	defer func() { _ = krows.Close() }()
 	for krows.Next() {
-		var name, state, kind string
-		if err := krows.Scan(&name, &state, &kind); err != nil {
+		var name, state, kind, h string
+		if err := krows.Scan(&name, &state, &kind, &h); err != nil {
 			return fmt.Errorf("load index: %w", err)
 		}
 		kinds[name] = PrincipalKind(kind)
+		handles[name], names[h] = h, name
 		switch PrincipalState(state) {
 		case PrincipalActive:
 			active[name] = true
@@ -668,6 +705,7 @@ func (c *Control) load(ctx context.Context) error {
 	c.ix.mu.Lock()
 	c.ix.byFingerprint, c.ix.active, c.ix.disabled, c.ix.projects, c.ix.roles = keys, active, disabled, projects, roles
 	c.ix.identities, c.ix.tokens, c.ix.kinds = identities, tokens, kinds
+	c.ix.handles, c.ix.names = handles, names
 	c.ix.orgAdmins, c.ix.audience, c.ix.coordinators = orgAdmins, audience, coordinators
 	c.ix.mu.Unlock()
 	return nil

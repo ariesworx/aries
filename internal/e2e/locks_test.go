@@ -34,7 +34,7 @@ func (w *lockedWriter) String() string {
 // database, oldest first, space-separated.
 func (w *world) lockEvents(t *testing.T, name string) string {
 	t.Helper()
-	evs, err := readEvents(t.Context(), openCheckerDB(t, w.dsn), 0)
+	evs, err := readEvents(t.Context(), openCheckerDB(t, w.dsn), w.names(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

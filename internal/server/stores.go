@@ -259,6 +259,10 @@ type Index interface {
 	// row. A human gate refuses an agent or a service by this, not by
 	// the session the client sent.
 	Kind(name string) (store.PrincipalKind, bool)
+	// Handle and HandleName map a principal's name to the handle its
+	// projects' event logs keep for it, and back (store.Names).
+	Handle(name string) (string, bool)
+	HandleName(h string) (string, bool)
 	IsServerAdmin(principal string) bool
 	Admins() []string
 	ProjectAdmins(project string) []string
