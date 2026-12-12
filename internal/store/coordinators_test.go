@@ -175,8 +175,12 @@ func TestCoordinatorMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := testDB(t, dsn).Migrated(t.Context(), d.Schema, true); err != nil || got != 9 {
-		t.Fatalf("Migrated(control) = %d, %v; want 9", got, err)
+	all, err := Migrations(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := testDB(t, dsn).Migrated(t.Context(), d.Schema, true); err != nil || got != len(all) {
+		t.Fatalf("Migrated(control) = %d, %v; want %d", got, err, len(all))
 	}
 	if n := orgRows(t, c, "coordinators"); n != 0 {
 		t.Errorf("coordinators has %d rows after the migration, want 0", n)

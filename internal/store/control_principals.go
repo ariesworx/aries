@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -55,10 +56,14 @@ type Principal struct {
 	Kind        PrincipalKind  `json:"kind"`
 	Owner       string         `json:"owner,omitempty"`
 	DisplayName string         `json:"-"`
-	CreatedBy   string         `json:"created_by"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	Rev         Rev            `json:"rev"`
+	// Handle is the principal's opaque handle ([ValidHandle]), made
+	// once by the control store and never changed. It is not in an
+	// event's state: the log names a principal by it already.
+	Handle    string    `json:"-"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rev       Rev       `json:"rev"`
 }
 
 // validPrincipal refuses, with ErrInvalid, a name that does not match
@@ -411,12 +416,48 @@ func (c *Control) principals(ctx context.Context, where string, args ...any) ([]
 	return out, nil
 }
 
-const principalSelect = `SELECT name, state, kind, COALESCE(owner, ''), COALESCE(display_name, ''), created_by, created_at, updated_at, rev
+const principalSelect = `SELECT name, state, kind, COALESCE(owner, ''), COALESCE(display_name, ''), handle, created_by, created_at, updated_at, rev
   FROM principals`
+
+// PrincipalByHandle returns the principal whose handle is h, or
+// ErrNotFound; one that is not of a handle's form is refused with
+// ErrInvalid. Like [Control.Principal] it is not guarded.
+func (c *Control) PrincipalByHandle(ctx context.Context, h string) (Principal, error) {
+	if !ValidHandle(h) {
+		return Principal{}, fmt.Errorf("%w: %q is not a principal's handle", ErrInvalid, h)
+	}
+	p, err := scanPrincipal(c.s.r.QueryRowContext(ctx, principalSelect+` WHERE handle = $1`, h))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Principal{}, fmt.Errorf("handle %s: %w", h, ErrNotFound)
+	}
+	if err != nil {
+		return Principal{}, fmt.Errorf("handle %s: %w", h, err)
+	}
+	return p, nil
+}
+
+// handlePrefix begins every principal's handle. A colon is in no
+// principal's name ([PrincipalPattern]), so a handle is never one.
+const handlePrefix = "u:"
+
+// ValidHandle reports whether s has the form of a principal's handle:
+// u: and 16 lowercase hex digits.
+func ValidHandle(s string) bool {
+	rest, ok := strings.CutPrefix(s, handlePrefix)
+	if !ok || len(rest) != 16 {
+		return false
+	}
+	for i := range len(rest) {
+		if c := rest[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 func scanPrincipal(r scanner) (Principal, error) {
 	var p Principal
-	if err := r.Scan(&p.Name, &p.State, &p.Kind, &p.Owner, &p.DisplayName, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &p.Rev); err != nil {
+	if err := r.Scan(&p.Name, &p.State, &p.Kind, &p.Owner, &p.DisplayName, &p.Handle, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &p.Rev); err != nil {
 		return Principal{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = p.CreatedAt.UTC(), p.UpdatedAt.UTC()
