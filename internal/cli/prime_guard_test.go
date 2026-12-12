@@ -77,7 +77,7 @@ func TestPrimeHookTakesGuardSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("no snapshot: %v", err)
 			}
-			if want := guard.Snapshot(guard.Desktop, tc.policy, tc.present); !bytes.Equal(b, want) {
+			if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, tc.policy, tc.present), repo); !bytes.Equal(b, want) {
 				t.Errorf("snapshot =\n%s\nwant\n%s", b, want)
 			}
 			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -142,7 +142,7 @@ func TestCursorGuardSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("no snapshot: %v", err)
 		}
-		if want := guard.Snapshot(guard.Desktop, pol, true); !bytes.Equal(b, want) {
+		if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo); !bytes.Equal(b, want) {
 			t.Fatalf("snapshot =\n%s\nwant origin's policy", b)
 		}
 	})
@@ -159,7 +159,7 @@ func TestCursorGuardSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("no snapshot: %v", err)
 		}
-		if want := guard.Snapshot(guard.Desktop, pol, true); !bytes.Equal(b, want) {
+		if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo); !bytes.Equal(b, want) {
 			t.Fatalf("snapshot read the worktree:\n%s", b)
 		}
 		in, _ = json.Marshal(map[string]any{"conversation_id": "conv-lazy", "cwd": repo, "hook_event_name": "beforeShellExecution", "command": "gh pr merge 1"})

@@ -74,7 +74,7 @@ func TestGeminiGuardSnapshot(t *testing.T) {
 	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 	writeFile(t, filepath.Join(repo, guard.File), "version: 1\n")
 	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
-	want := guard.Snapshot(guard.Desktop, pol, true)
+	want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo)
 
 	t.Run("prime", func(t *testing.T) {
 		in, _ := json.Marshal(map[string]string{"session_id": "gem-prime", "cwd": repo, "hook_event_name": "SessionStart", "source": "startup"})

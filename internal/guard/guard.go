@@ -349,6 +349,9 @@ func ghRepoVar(name string) bool {
 // identity (identityVar), built in whatever the policy says, and
 // reports whether it did.
 func (ch *checker) identity(name string) bool {
+	if ch.gitProgram(name) {
+		return true
+	}
 	if !identityVar(strings.TrimSuffix(name, "+")) {
 		return false
 	}
@@ -555,8 +558,13 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	ch.denyRules(prog.Text, args, tail, api)
 	// After the deny rules, so that a policy's own rule of a push (its
 	// force, its refs) is the one a denial names.
-	if strings.EqualFold(name, "git") {
+	switch g := strings.TrimSuffix(strings.ToLower(name), ".exe"); {
+	case g == "git":
 		ch.gitPush(args, tail)
+		ch.gitPrograms(args, tail)
+	case g == "git-push" || g == "git-send-pack" || g == "git-http-push" || g == "git-subtree" || strings.HasPrefix(g, "git-remote-"):
+		// git's own programs, run by their names (/usr/lib/git-core).
+		ch.deny(denial(ch.p, pushRule, "`"+g+"`, run by its own name,", false))
 	}
 	if name == "gh" {
 		ch.gh = true
@@ -672,7 +680,9 @@ func (ch *checker) matchWords(prog string, rule []string, args []Word, tail bool
 	for _, rw := range rule {
 		if !strings.HasPrefix(rw, "-") {
 			for i < len(args) && args[i].Known && strings.HasPrefix(args[i].Text, "-") && args[i].Text != "-" {
-				if takesValue(withValue, args[i].Text) {
+				// The built-in options too: a policy's list may lack one
+				// (git --attr-source).
+				if takesValue(withValue, args[i].Text) || takesValue(builtinOptions[key], args[i].Text) {
 					i++
 				}
 				i++
@@ -710,7 +720,7 @@ func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall)
 		ch.ghAPI = true
 		ch.denyRules(prog, api.porcelain, false, ghAPICall{})
 	}
-	for _, rules := range [][]Rule{ch.p.Deny, builtinDeny} {
+	for _, rules := range [][]Rule{ch.p.Deny, builtinDeny, builtinRuns} {
 		for _, r := range rules {
 			if len(r.Words) == 0 || !ch.progMatches(r.Words[0], prog, true) {
 				continue
@@ -1045,6 +1055,13 @@ func configShort(t string) (kind string, next bool) {
 // editor writes is not known. An unknown word, or arguments xargs adds
 // (tail), where a key or a write could be, is unsure.
 func configWriteMatch(r Rule, rest []Word, tail bool) match {
+	return configWriteFunc(func(k string) bool { return configKey(r.Config, k) },
+		func(s string) bool { return configSection(r.Config, s) }, rest, tail)
+}
+
+// configWriteFunc is configWriteMatch with the keys and the sections
+// written to matched by isKey and isSection.
+func configWriteFunc(isKey, isSection func(string) bool, rest []Word, tail bool) match {
 	var keys []Word
 	read, write, section, unknown := false, false, false, tail
 	for i := 0; i < len(rest); i++ {
@@ -1115,7 +1132,7 @@ func configWriteMatch(r Rule, rest []Word, tail bool) match {
 			continue
 		}
 		key := strings.ToLower(k.Text)
-		if configKey(r.Config, key) || section && configSection(r.Config, key) {
+		if isKey(key) || section && isSection(key) {
 			return matched
 		}
 	}

@@ -82,12 +82,17 @@ type Policy struct {
 	// Allow are the run: allow rules, as words.
 	Allow [][]string
 	Deny  []Rule
+	// Origin is the url a push to origin went to when the session
+	// started, "" when none was trusted then; Pinned says the session's
+	// snapshot recorded it (PinOrigin), and a push is held to it.
+	Origin string
+	Pinned bool
 }
 
 // builtinOptions are the options that take a value for the programs the
 // built-in rules name, so that `git -C . push` is read as a push.
 var builtinOptions = map[string][]string{
-	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"},
+	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix", "--list-cmds"},
 	"gh":  {"-R", "--repo"},
 }
 

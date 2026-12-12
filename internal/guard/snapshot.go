@@ -2,6 +2,7 @@ package guard
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -40,7 +41,8 @@ func ReadSnapshot(b []byte) (*Policy, Mode, error) {
 		return nil, Desktop, errors.New("not a snapshot of this aries's: take it again at the session's start")
 	}
 	var m Mode
-	var present bool
+	var present, pinned bool
+	origin := ""
 	for _, f := range strings.Fields(fields) {
 		switch f {
 		case "mode=desktop":
@@ -49,18 +51,42 @@ func ReadSnapshot(b []byte) (*Policy, Mode, error) {
 		case "policy=present":
 			present = true
 		case "policy=none":
+		case "origin=-":
+			pinned = true
 		default:
-			return nil, Desktop, fmt.Errorf("a snapshot field this aries does not know: %q", f)
+			h, ok := strings.CutPrefix(f, "origin=")
+			u, err := hex.DecodeString(h)
+			if !ok || err != nil || len(u) == 0 {
+				return nil, Desktop, fmt.Errorf("a snapshot field this aries does not know: %q", f)
+			}
+			pinned, origin = true, string(u)
 		}
 	}
-	if !present {
-		return BuiltinPolicy(), m, nil
+	p := BuiltinPolicy()
+	if present {
+		var err error
+		if p, err = Load(rest); err != nil {
+			return nil, m, fmt.Errorf("%s: %w", File, err)
+		}
 	}
-	p, err := Load(rest)
-	if err != nil {
-		return nil, m, fmt.Errorf("%s: %w", File, err)
-	}
+	p.Origin, p.Pinned = origin, pinned
 	return p, m, nil
+}
+
+// PinOrigin adds to a snapshot the url a push to origin goes to from
+// the checkout whose top is top, as PushOrigin reads it now (or that
+// none is trusted), so that the session's pushes are held to it
+// whatever the configuration later says (docs/design/guard.md, As
+// built: push to the origin). The url is hex-encoded: a snapshot's
+// first line is fields split at spaces.
+func PinOrigin(snap []byte, top string) []byte {
+	line, rest, _ := bytes.Cut(snap, []byte("\n"))
+	field := " origin=-"
+	if url, _ := PushOrigin(top); url != "" {
+		field = " origin=" + hex.EncodeToString([]byte(url))
+	}
+	out := append(append(append([]byte(nil), line...), field...), '\n')
+	return append(out, rest...)
 }
 
 // SnapshotDir is where sessions' snapshots are kept, under aries's data

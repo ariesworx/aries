@@ -46,7 +46,7 @@ var pushEnvRule = Rule{Fix: "push in a command of its own, with no variable set 
 // reaches a remote through.
 func pushConfigKey(k string) bool {
 	k = strings.ToLower(k)
-	for _, p := range [...]string{"remote.", "url.", "branch.", "include", "core.sshcommand", "core.gitproxy", "protocol."} {
+	for _, p := range [...]string{"remote.", "url.", "branch.", "include", "core.sshcommand", "core.gitproxy", "protocol.", "push.", "submodule."} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}
@@ -55,15 +55,23 @@ func pushConfigKey(k string) bool {
 }
 
 // gitGlobalValue are git's options before the subcommand that take the
-// next word as their value.
-var gitGlobalValue = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+// next word as their value (git 2.47); gitGlobalFlags those that take
+// none. Any other option there is one the guard does not read, whose
+// value could be taken for the subcommand (`git --attr-source HEAD push
+// URL`), so a command that may push past one is denied.
+var (
+	gitGlobalValue = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix", "--list-cmds"}
+	gitGlobalFlags = []string{"-p", "--paginate", "-P", "--no-pager", "--no-replace-objects", "--literal-pathspecs",
+		"--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks", "--no-advice",
+		"--no-lazy-fetch", "--bare", "--exec-path", "-v", "--version", "-h", "--help", "--html-path", "--man-path", "--info-path"}
+)
 
 // gitPush checks a git command that pushes, git push and the commands
 // that push to a repository they name, against the origin. tail says
 // more arguments may follow that are not known (xargs).
 func (ch *checker) gitPush(args []Word, tail bool) {
 	var dirs []Word
-	moved := false // --git-dir, --work-tree or --bare
+	moved := false // --git-dir, --work-tree, --bare or --exec-path
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -77,6 +85,12 @@ func (ch *checker) gitPush(args []Word, tail bool) {
 		// git takes -C and -c apart from their values, and its long
 		// options after = or as the next word.
 		name, value, eq := strings.Cut(t, "=")
+		if !slices.Contains(gitGlobalValue, name) && (eq || !slices.Contains(gitGlobalFlags, t)) && name != "--exec-path" {
+			ch.pushCandidate(args[i+1:], func() {
+				ch.deny(denial(ch.p, pushRule, "a git option the guard does not read before a push", true))
+			})
+			return
+		}
 		v := Word{Text: value, Known: true}
 		if !eq && slices.Contains(gitGlobalValue, t) {
 			v = Word{}
@@ -132,13 +146,22 @@ func (ch *checker) gitPush(args []Word, tail bool) {
 		ch.deny(denial(ch.p, pushRule, "`git push` to a repository other than origin (a URL, a path or another remote)", false))
 		return
 	case moved:
-		ch.deny(denial(ch.p, pushRule, "`git push` with --git-dir, --work-tree or --bare", false))
+		ch.deny(denial(ch.p, pushRule, "`git push` with --git-dir, --work-tree, --bare or --exec-path", false))
 		return
 	}
 	url, def := ch.c.Push, ch.c.PushDefault
+	if ch.p.Pinned && url != ch.p.Origin {
+		// The origin moved since the session started (a git config of
+		// another section renamed to remote.origin, in an earlier call).
+		url, def = "", false
+	}
 	if len(dirs) > 0 || ch.dirChanged {
 		u, d, ok := ch.pushFrom(dirs)
-		if !ok {
+		switch {
+		case !ok && ch.dirChanged:
+			ch.deny(denial(ch.p, pushRule, "`git push` after a cd in the same command", false))
+			return
+		case !ok:
 			ch.deny(denial(ch.p, pushRule, "`git push` from a directory not known before the command runs", true))
 			return
 		}
@@ -327,8 +350,15 @@ func PushOrigin(top string) (url string, def bool) {
 			return "", false
 		}
 		switch {
-		case section == "remote\x00origin" && key == "pushurl":
+		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy"):
+			// Another URL, a remote helper, a program run on the other
+			// side, or a proxy in between.
 			return "", false
+		case section == "core" && (key == "sshcommand" || key == "gitproxy"):
+			return "", false // a program that could connect anywhere
+		case section == "push" && key == "recursesubmodules" && !slices.Contains([]string{"no", "check", "false"}, strings.ToLower(value)),
+			section == "submodule" && key == "recurse" && !gitFalse(value):
+			return "", false // a push of each submodule to its own remote
 		case section == "remote" && key == "pushdefault",
 			strings.HasPrefix(section, "branch\x00") && (key == "pushremote" || key == "remote"):
 			if value != "origin" {
@@ -340,6 +370,16 @@ func PushOrigin(top string) (url string, def bool) {
 		return "", false
 	}
 	return url, def
+}
+
+// gitFalse reports whether a configuration value is one git reads as
+// false; a key with no value is true.
+func gitFalse(v string) bool {
+	switch strings.ToLower(v) {
+	case "false", "no", "off", "0":
+		return true
+	}
+	return false
 }
 
 // SessionPushOrigin is PushOrigin of the checkout a call is made in,
@@ -365,7 +405,8 @@ func pushConfigEnv(getenv func(string) string) bool {
 	if getenv == nil {
 		return false
 	}
-	for _, name := range [...]string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"} {
+	for _, name := range [...]string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE",
+		"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND"} {
 		if getenv(name) != "" {
 			return true
 		}
