@@ -86,7 +86,24 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr view 1 -t -t \"${X:--Ralice/aries}\"", "example/aries", Deny, "builtin"},
 		{"gh pr view 1 --json --json \"$X\"", "example/aries", Deny, "builtin"},
 		{"gh pr view 1 --json title -q -q \"$X\"", "example/aries", Deny, "builtin"},
-		{"gh pr view 1 --json -q -q \"$X\"", "example/aries", Allow, ""}, // --json's value is -q; then -q "$X"
+		{"gh pr view 1 --json -q -q \"$X\"", "example/aries", Deny, "builtin"}, // --json's value is -q; then -q "$X", a filter not known
+
+		// A jq filter that reads the environment would print gh's token.
+		{"gh pr view 1 --json title --jq env.GH_TOKEN", "example/aries", Deny, "builtin"},
+		{"gh run view 5 --json status -q '$ENV.GH_TOKEN'", "example/aries", Deny, "builtin"},
+		{"gh pr list --json title --jq=env", "example/aries", Deny, "builtin"},
+		{"gh pr checks 1 --json name -qenv.GH_TOKEN", "example/aries", Deny, "builtin"},
+		{"gh run list --json status -q '.[] | env'", "example/aries", Deny, "builtin"},
+		{"gh run view 5 --json status --jq \"$F\"", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 --json title --jq .title", "example/aries", Allow, ""},
+		{"gh run view 5 --json jobs -q .jobs", "example/aries", Allow, ""},
+
+		// -R=x is pflag's -R x; GH is gh on a file system that ignores case.
+		{"gh pr view 1 -R=example/aries", "example/aries", Allow, ""},
+		{"gh pr view 1 -R=alice/aries", "example/aries", Deny, "builtin"},
+		{"GH pr view 1 -R alice/aries", "example/aries", Deny, "builtin"},
+		{"Gh pr merge 1", "example/aries", Deny, "deny 1"},
+		{"/usr/bin/GH api user", "example/aries", Deny, "deny 2"},
 		{"gh pr create --title -Ralice/aries --body-file b.md", "example/aries", Deny, "builtin"},
 		{"gh pr create --title -- --body-file -", "example/aries", Allow, ""},
 		{"gh run view -- -Ralice/aries", "example/aries", Deny, "builtin"}, // not a run's number
@@ -350,7 +367,13 @@ func TestOtherRemotes(t *testing.T) {
 		{"github", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote \"github\"]\n\turl = https://github.com/alice/other\n", true},
 		{"old form", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote.fork]\n\turl = https://github.com/alice/other\n", true},
 		{"gh-resolved", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\tgh-resolved = base\n", true},
-		{"no remote", "[core]\n\tbare = false\n", false},
+		{"no remote", "[core]\n\tbare = false\n", true}, // no origin it reads
+		{"origin elsewhere", "[remote \"origin\"]\n\turl = https://example.com/example/aries\n", true},
+		{"two urls", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\turl = https://github.com/alice/other\n", true},
+		{"quoted url", "[remote \"origin\"]\n\turl = \"https://github.com/example/aries\"\n", true},
+		{"a repository rewrite", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/alice/other\"]\n\tinsteadOf = https://github.com/example/aries\n", true},
+		{"a push rewrite", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/alice/\"]\n\tpushInsteadOf = https://github.com/\n", true},
+		{"a scheme rewrite", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n", false},
 		// What the reader cannot see behind counts as another remote.
 		{"include", "[include]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
 		{"includeIf", "[includeIf \"gitdir:/x/\"]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
@@ -465,6 +488,7 @@ func TestOrigin(t *testing.T) {
 		{"old form lowered", "[Remote.Origin]\n\turl = https://github.com/example/aries\n", "example/aries"},
 		{"trailing slash", "[remote \"origin\"]\n\turl = https://github.com/example/aries/\n", "example/aries"},
 		{"comment line", "# [remote \"origin\"]\n[remote \"origin\"]\n\t; url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"a scheme rewrite", "[remote \"origin\"]\n\turl = git@github.com:example/aries.git\n[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n", "example/aries"},
 		{"comment after url", "[remote \"origin\"]\n\turl = https://github.com/example/aries # x\n", ""},
 		{"key on the header's line", "[remote \"origin\"] url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", ""},
 		{"escaped subsection", "[remote \"ori\\gin\"]\n\turl = https://github.com/example/aries\n", ""},

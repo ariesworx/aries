@@ -85,6 +85,7 @@ const (
 	ghBool                   // an option that takes no value (=true or =false)
 	ghFile                   // a file read: - (standard input) alone
 	ghTemplate               // a pull request template's name, with no / or ..
+	ghJQ                     // a jq filter that does not read the environment (gh's token)
 	ghDate                   // a date or a range of dates: >=2026-01-01
 	ghUnknown                // an option the guard does not know for the subcommand
 )
@@ -142,6 +143,11 @@ func ghOptKind(group, opt string) ghKind {
 	switch opt {
 	case "--help", "-h":
 		return ghBool
+	case "--jq", "-q":
+		switch group {
+		case "pr view", "pr list", "pr checks", "run view", "run list":
+			return ghJQ
+		}
 	}
 	switch group {
 	case "pr create":
@@ -271,6 +277,9 @@ func ghShape(k ghKind, v string) bool {
 		// standard input alone, which the command's own redirection
 		// gives (--body-file - < pr.md).
 		return v == "-"
+	case ghJQ:
+		// jq's env and $ENV read the environment, gh's token in it.
+		return ghAPIFilter(v)
 	case ghTemplate:
 		// gh pr create --template names one of the repository's
 		// templates; a name with no / or .. cannot leave their folder.
@@ -436,7 +445,8 @@ func (ch *checker) ghRepoFlag(args []Word) {
 		case strings.HasPrefix(a.Text, "--repo="):
 			value = Word{Text: strings.TrimPrefix(a.Text, "--repo="), Known: true}
 		case ghShortR(a.Text) >= 0:
-			rest := a.Text[ghShortR(a.Text)+1:]
+			// pflag reads -R=x as -R x.
+			rest := strings.TrimPrefix(a.Text[ghShortR(a.Text)+1:], "=")
 			if rest != "" {
 				value = Word{Text: rest, Known: true}
 				break
@@ -515,6 +525,15 @@ func (ch *checker) ghRepoFlag(args []Word) {
 	}
 }
 
+// ghName is a program's name, with gh in any case read as gh: a file
+// system that ignores case runs GH or Gh as gh, so its rules apply.
+func ghName(name string) string {
+	if strings.EqualFold(name, "gh") {
+		return "gh"
+	}
+	return name
+}
+
 // ghConfigMax bounds the GIT_CONFIG_COUNT the guard reads; a larger one
 // fails closed.
 const ghConfigMax = 64
@@ -526,15 +545,18 @@ const ghConfigMax = 64
 // GitHub host root to a GitHub host root (a scheme rewrite, which
 // changes no owner or repository). It fails closed: a GIT_CONFIG_COUNT
 // that is not a number, is negative or above ghConfigMax, a key missing,
-// and GIT_CONFIG_PARAMETERS or GIT_CONFIG_GLOBAL set at all, count too.
+// and GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM,
+// GIT_DIR or GIT_COMMON_DIR set at all, count too.
 // It reads the values to compare them and never prints, logs or returns
 // one.
 func ghConfigEnv(getenv func(string) string) bool {
 	if getenv == nil {
 		return false
 	}
-	if getenv("GIT_CONFIG_PARAMETERS") != "" || getenv("GIT_CONFIG_GLOBAL") != "" {
-		return true
+	for _, name := range [...]string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR", "GIT_COMMON_DIR"} {
+		if getenv(name) != "" {
+			return true // another configuration, or another repository's
+		}
 	}
 	count := getenv("GIT_CONFIG_COUNT")
 	if count == "" {
@@ -740,9 +762,13 @@ func Origin(top string) string {
 // or github remote, and the one gh repo set-default marked. It fails
 // closed: a configuration that could bring in a remote this reader does
 // not see (a config.worktree, an include or includeIf, a header it does
-// not read, such as one with a key on its line) counts as one. A
-// checkout with no configuration at all gives false. Configuration in
-// the session's environment is ghConfigEnv's; ~/.gitconfig is not read.
+// not read, such as one with a key on its line) counts as one, and so
+// does a url.*.insteadOf or pushInsteadOf that rewrites anything but a
+// GitHub host root (`git config url.https://github.com/OWNER/OTHER.insteadOf
+// https://github.com/OWNER/REPO` would send gh elsewhere), and an origin
+// Origin does not read (two urls, one quoted). A checkout with no
+// configuration at all gives false. Configuration in the session's
+// environment is ghConfigEnv's; ~/.gitconfig is not read.
 func OtherRemotes(top string) bool {
 	b, worktree := gitConfigFile(top)
 	if worktree {
@@ -751,6 +777,10 @@ func OtherRemotes(top string) bool {
 	if b == nil {
 		return false
 	}
+	if url, ok := originURL(b); !ok || githubRepo(url) == "" {
+		return true
+	}
+	section := ""
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -763,10 +793,16 @@ func OtherRemotes(top string) bool {
 				strings.HasPrefix(s, "remote\x00") && s != "remote\x00origin" {
 				return true
 			}
+			section = s
 			continue
 		}
-		key, _, _ := strings.Cut(line, "=")
-		if strings.EqualFold(strings.TrimSpace(key), "gh-resolved") {
+		key, value, _ := strings.Cut(line, "=")
+		key = strings.ToLower(strings.TrimSpace(key))
+		if key == "gh-resolved" {
+			return true
+		}
+		if base, ok := strings.CutPrefix(section, "url\x00"); ok && (key == "insteadof" || key == "pushinsteadof") &&
+			(!ghHostRoot(base) || !ghHostRoot(strings.TrimSpace(value))) {
 			return true
 		}
 	}
@@ -862,7 +898,13 @@ func originURL(b []byte) (string, bool) {
 		key, value, _ := strings.Cut(line, "=")
 		key = strings.ToLower(strings.TrimSpace(key))
 		value = strings.TrimSpace(value)
-		if strings.HasSuffix(key, "insteadof") || strings.HasSuffix(value, "\\") {
+		if strings.HasSuffix(value, "\\") {
+			return "", false
+		}
+		// A rewrite of one GitHub host root to another changes only the
+		// scheme; any other could make the origin another repository.
+		if base, isURL := strings.CutPrefix(section, "url\x00"); strings.HasSuffix(key, "insteadof") &&
+			(!isURL || !ghHostRoot(base) || !ghHostRoot(value)) {
 			return "", false
 		}
 		if section == "remote\x00origin" && key == "url" {

@@ -952,15 +952,18 @@ runs, even `gh --version`), though the guard allowed them.
   with no `..`, `//`, `?`, `#` or `:`; a search or a label with no `:`
   (GitHub ORs a second `repo:` qualifier with gh's own); a lower-case
   word, a login, a hash or a workflow's name with no `/` where those go;
-  free text only for a title, a body, a template, a jq filter and
-  `--json`; a file for `--body-file`, `-F` and `--recover` only as `-`,
+  free text only for a title, a body, a Go template for output and
+  `--json`'s fields; a jq filter (`--jq`, `-q`) only if it does not
+  read the environment (`env`, `$ENV`), where gh's token is, in every
+  spelling (`--jq=…`, `-q…`), as `gh api`'s (a seventh review printed
+  the token with `gh pr view 1 --json title --jq env.GH_TOKEN`); a file for `--body-file`, `-F` and `--recover` only as `-`,
   standard input, which the command's own `< pr.md` gives: a body read
   from a key would be posted to the origin, and a path checked before
   the command runs can be made a link outside the checkout by a `git
   checkout` or `git apply` earlier in it (a sixth review found both);
   `gh pr create --template` only as a template's name with no `/` or
-  `..`. Any option before the subcommand but `-R`, `--repo`, `--help`
-  and `--version` is denied, as is a `--` there: cobra reads `gh pr
+  `..`. Any option before the subcommand but `-R`, `--repo`, `--help`,
+  `-h` and `--version` is denied, as is a `--` there: cobra reads `gh pr
   --opt=V create` as `gh pr create --opt=V`, which no table would have
   read. `.git` is matched in any case, for file systems that ignore
   it. A variable where the shape is not free text is denied. Each of these subcommands has gh's
@@ -978,13 +981,23 @@ runs, even `gh --version`), though the guard allowed them.
   in either git directory, or a header it does not read (one with a
   key on its line) counts as another remote, so a gh command there
   needs `-R` naming the origin, and Origin is then `""`, so none
-  passes. Configuration in the session's environment is read too
+  passes. A `url.*.insteadOf` or `pushInsteadOf` in that file counts
+  too, unless both its base and its value are GitHub host roots (a
+  scheme rewrite): `git config url.https://github.com/OWNER/OTHER.insteadOf
+  https://github.com/OWNER/REPO` would send gh to another repository.
+  So does an origin `Origin` cannot read (none, two urls, one quoted or
+  on another host). Keeping an agent from writing those keys at all,
+  `git config` of `remote.*`, `url.*` and `include*` and `git remote
+  set-url`, is the policy's part (`.aries/guard.yaml`, ar-wjsl4olc).
+  Configuration in the session's environment is read too
   (`ghConfigEnv`): a `GIT_CONFIG_KEY_n` that sets `remote.*`,
   `include*` or `gh-resolved`, or a `url.*.insteadOf` or
   `pushInsteadOf` that rewrites anything but a GitHub host root to one,
   counts, and so does a `GIT_CONFIG_COUNT` it cannot read (not a number,
-  negative or over 64, a key missing) and any `GIT_CONFIG_PARAMETERS`
-  or `GIT_CONFIG_GLOBAL`. A cloud session's own (`credential.*`, and
+  negative or over 64, a key missing) and any `GIT_CONFIG_PARAMETERS`,
+  `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_DIR` or
+  `GIT_COMMON_DIR`. gh is matched in any case (`GH`), for file systems
+  that ignore it, and `-R=OWNER/REPO` is read as pflag reads it. A cloud session's own (`credential.*`, and
   `insteadOf` rewrites of one GitHub host root to another) does not.
   The values are compared, never printed. The guard runs nothing and
   cannot ask git, so it misses a remote from `~/.gitconfig`, the one

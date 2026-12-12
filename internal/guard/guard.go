@@ -505,7 +505,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.unread("its program is named by a variable or a pattern")
 		return false
 	}
-	name := path.Base(filepath.ToSlash(prog.Text))
+	name := ghName(path.Base(filepath.ToSlash(prog.Text)))
 	args := ws[1:]
 	switch name {
 	case "eval", "source", ".":
@@ -625,7 +625,8 @@ func (ch *checker) progMatches(rule, prog string, loose bool) bool {
 		return ok && rel == path.Clean(rule)
 	}
 	if loose {
-		return path.Base(filepath.ToSlash(prog)) == rule
+		// In any case: a file system that ignores it runs GH as gh.
+		return strings.EqualFold(path.Base(filepath.ToSlash(prog)), rule)
 	}
 	return prog == rule
 }
@@ -685,7 +686,7 @@ func takesValue(withValue []string, opt string) bool {
 // read as a gh api call: one the guard reads as a porcelain command
 // passes a rule that denies gh api, and is checked as that command.
 func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall) {
-	name := path.Base(filepath.ToSlash(prog))
+	name := ghName(path.Base(filepath.ToSlash(prog)))
 	if api.ok() {
 		ch.ghAPI = true
 		ch.denyRules(prog, api.porcelain, false, ghAPICall{})

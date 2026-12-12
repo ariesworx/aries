@@ -536,7 +536,8 @@ its checkout came from. In practice:
 
 - Name runs, jobs and pull requests by their number: `gh run view
   --job 456 --log-failed`, `gh pr view 12`.
-- Leave out `--repo` and `-R`. gh finds this repository by itself.
+- Leave out `--repo` and `-R`. gh finds this repository by itself. If
+  the guard asks for `-R`, name this repository's own `OWNER/REPO`.
 - Pass a pull request's text through standard input: `gh pr create
   --title "…" --body-file - < pr.md`.
 - Write values out rather than putting them in variables: `gh run
@@ -585,17 +586,20 @@ write the body to a file and pass it as `gh pr create --body-file - <
 pr.md` (a path, checked before the command runs, could be turned into
 a link to `~/.ssh` by a `git checkout` earlier in the same command, and
 its text would go into a pull request); and free text only for a
-title, a body, a jq filter and `--json`'s fields. Each of these
+title, a body and `--json`'s fields; a jq filter (`--jq`, `-q`) only
+if it does not read the environment (`env`, `$ENV`), which holds gh's
+token. Each of these
 subcommands has its whole option table, booleans included, and an
 option not in it is denied, written apart, with `=` or joined to
-another, and so is any option but `-R`, `--repo` and `--help` written
-before the subcommand (cobra reads `gh pr --search=… list` as `gh pr
+another, and so is any option but `-R`, `--repo`, `--help`, `-h` and
+`--version` written before the subcommand (cobra reads `gh pr --search=… list` as `gh pr
 list --search=…`). Anything else is denied, and so is a variable where a number
 or a name goes. gh prefers an `upstream` or `github` remote, or the
 one `gh repo set-default` marked with `gh-resolved`, over origin: in a
 checkout that has any remote other than origin, or such a mark, or a
 configuration the guard cannot see behind (an include, a
-`config.worktree`), every gh command must name the origin's repository
+`config.worktree`), or a `url.*.insteadOf` that rewrites more than the
+scheme, every gh command must name the origin's repository
 with `-R`, and `gh api`, which takes no `-R`, is denied. So does git
 configuration in the session's environment (`GIT_CONFIG_COUNT` and its
 pairs) that sets a remote, an include or a `gh-resolved` key, or
