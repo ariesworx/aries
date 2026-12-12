@@ -398,10 +398,10 @@ func (ch *checker) changes(t fileTarget) bool {
 	}
 	abs := p
 	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(ch.c.Cwd, abs)
+		abs = joinRaw(ch.c.Cwd, abs)
 	}
 	if r, pat, ok := ch.pathRule(abs); ok {
-		ch.deny(denial(ch.p, r, t.verb+" a file that matches `"+pat+"`", false))
+		ch.deny(denial(ch.p, r, pathSubject(t.verb, pat), false))
 		return false
 	}
 	if t.holds && (!t.intoDir || !filledDir(abs)) {
@@ -424,10 +424,13 @@ func (ch *checker) changes(t fileTarget) bool {
 // without a wildcard. A rule that is not anchored (`.mcp.json`) can
 // match under any directory, and is held to the path itself alone.
 func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
-	dir := resolve(filepath.Clean(abs), 0)
+	dir, known := ch.physicalPath(abs)
+	if !known {
+		return procRule, procLabel, true
+	}
 	for _, d := range ch.c.Protected {
 		d = resolve(filepath.Clean(d), 0)
-		if _, in := relTo(dir, d); in {
+		if d != dir && within(dir, d) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}

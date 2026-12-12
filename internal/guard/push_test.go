@@ -586,11 +586,53 @@ func TestDecideGitPaths(t *testing.T) {
 		return map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg, "GIT_CONFIG_NOSYSTEM": "1",
 			"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}[k]
 	}
+	// A link in the worktree to a directory three deep outside it: the
+	// kernel takes lnk/../../.. from where the link leads (base), where
+	// text would take it from the worktree (above base).
+	deep := filepath.Join(base, "x", "y", "z")
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(deep, filepath.Join(wt, "lnk")); err != nil {
+		t.Fatal(err)
+	}
 	_, p := repo(t)
 	for _, tc := range []struct {
 		cmd  string
 		deny bool
 	}{
+		// The fifth review's: a .. after a link, /proc, and git's own
+		// writes to a path it is given.
+		{"cp hk.sh lnk/../../../main/.git/hooks/pre-push", true},
+		{"printf x > lnk/../../../main/.git/config", true},
+		{"printf x > lnk/../../../home/.gitconfig", true},
+		{"printf x > /proc/self/cwd/.git/config", true},
+		{"echo x > /dev/fd/3", true},
+		{"printf x > lnk/../../../notes.txt", false},
+		{"git checkout-index --prefix=.git/hooks/ -f pre-push", true},
+		{"git checkout-index --prefix .git/hooks/ -f pre-push", true},
+		{"git --work-tree=.git/hooks checkout HEAD -- pre-push", true},
+		{"git --work-tree .git/hooks restore pre-push", true},
+		{"git --git-dir=" + main + "/.git log", true},
+		{"git archive -o " + main + "/.git/hooks/pre-push HEAD", true},
+		{"git archive --output=" + home + "/.gitconfig HEAD", true},
+		{"git bundle create " + main + "/.git/config HEAD", true},
+		{"git format-patch -o " + main + "/.git/hooks HEAD~1", true},
+		{"git diff --output=" + main + "/.git/hooks/pre-push", true},
+		{"git log -p --output " + home + "/.gitconfig", true},
+		{"git clone https://example.com/r " + xdg + "/git", true},
+		{"git worktree add " + home + "/.config/git", true},
+		{"git init " + home + "/.config/git", true},
+		{"git config --file " + main + "/.git/hooks/pre-push x.y z", true},
+		{"git checkout-index -a -f", false},
+		{"git archive -o out.tar HEAD", false},
+		{"git format-patch -o patches HEAD~1", false},
+		{"git diff --output=d.txt", false},
+		{"git clone https://example.com/r other", false},
+		{"git worktree add ../wt2", false},
+		{"LD_PRELOAD=/tmp/x.so git push origin HEAD", true},
+		{"OPENSSL_CONF=/tmp/c gh pr view 1", true},
+
 		{"printf x >> " + home + "/.gitconfig", true},
 		{"tee -a " + home + "/.gitconfig < x", true},
 		{"cp x " + home + "/.gitconfig", true},
@@ -619,6 +661,61 @@ func TestDecideGitPaths(t *testing.T) {
 		c := Call{Tool: "Edit", FilePath: path, Cwd: wt, Top: wt, Getenv: getenv}
 		if v := BuiltinPolicy().Decide(c, Headless); v.Answer != Deny {
 			t.Errorf("Edit %s: %s (%s); want deny", path, v.Answer, v.Rule)
+		}
+	}
+}
+
+// physical resolves a path as the kernel does: a .. after a link goes
+// up from where the link led.
+func TestPhysical(t *testing.T) {
+	t.Parallel()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	deep, top := filepath.Join(base, "x", "y"), filepath.Join(base, "top")
+	for _, d := range []string{deep, top} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(deep, filepath.Join(top, "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("lnk", filepath.Join(top, "rel")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		in, want string
+		known    bool
+	}{
+		{top + "/lnk/../f", base + "/x/f", true},
+		{top + "/rel/../../f", base + "/f", true},
+		{top + "/lnk/../../top/./g", top + "/g", true},
+		{top + "/missing/../f", top + "/f", true},
+		{"/proc/self/cwd/x", "", false},
+		{"/dev/fd/1", "", false},
+	} {
+		got, known := physical(tc.in)
+		if known != tc.known || tc.known && got != tc.want {
+			t.Errorf("physical(%q) = %q, %v; want %q, %v", tc.in, got, known, tc.want, tc.known)
+		}
+	}
+}
+
+// relFold compares paths without case, as macOS's and Windows's file
+// systems do.
+func TestRelFold(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ base, file, want string }{
+		{"/r", "/r/.GIT/hooks/pre-push", ".GIT/hooks/pre-push"},
+		{"/home/a", "/home/a/.GITCONFIG", ".GITCONFIG"},
+		{"/R", "/r/x", "x"},
+		{"/r", "/rx/y", ""},
+		{"/r", "/r", ""},
+	} {
+		if got := relFold(tc.base, tc.file); got != tc.want {
+			t.Errorf("relFold(%q, %q) = %q; want %q", tc.base, tc.file, got, tc.want)
 		}
 	}
 }

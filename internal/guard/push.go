@@ -493,7 +493,7 @@ var gitPathRule = Rule{Fix: "change git's configuration through git commands the
 
 // gitPathLabel is what a denial says such a write wrote to; the path
 // itself, from the environment, is not printed.
-const gitPathLabel = "git's configuration or the checkout's git directory"
+const gitPathLabel = "git's configuration or a git directory"
 
 // gitPaths are the files and directories gitPathRule protects: the
 // user's and the system's configuration (userConfigs), the directories
@@ -526,17 +526,121 @@ func (ch *checker) gitPaths() []string {
 // holds that a directory holds one.
 func (ch *checker) gitPathHit(file string, holds bool) bool {
 	for _, p := range ch.gitPaths() {
-		if file == p {
-			return true
-		}
-		if _, in := relTo(p, file); in {
-			return true
-		}
-		if _, in := relTo(file, p); holds && in {
+		if within(p, file) || holds && within(file, p) {
 			return true
 		}
 	}
 	return false
+}
+
+// gitDirOptRule is the built-in rule of git's --git-dir and --work-tree,
+// which point any git command at another repository or write its files
+// into another directory (git --work-tree=.git/hooks checkout).
+var gitDirOptRule = Rule{Fix: "run git in the checkout itself, with no --git-dir or --work-tree; git -C DIR names another directory"}
+
+// gitPrefixRule is the built-in rule of git checkout-index --prefix,
+// which writes the index's files under any directory.
+var gitPrefixRule = Rule{Fix: "check files out into the worktree, with no --prefix: git checkout -- FILE"}
+
+// gitWrites checks the files and directories a git command writes that
+// its arguments name, as a redirection's or cp's are (changes): git
+// archive -o, git bundle create, git format-patch -o, --output of the
+// diff family, git clone's, git init's and git worktree add's
+// directories, and git config --file. It denies --git-dir and
+// --work-tree before any subcommand, and checkout-index --prefix.
+func (ch *checker) gitWrites(args []Word) {
+	i := 0
+	for ; i < len(args); i++ {
+		a := args[i]
+		if !a.Known || !strings.HasPrefix(a.Text, "-") {
+			break
+		}
+		name, _, eq := strings.Cut(a.Text, "=")
+		if name == "--git-dir" || name == "--work-tree" {
+			ch.deny(denial(ch.p, gitDirOptRule, "git --git-dir or --work-tree", false))
+			return
+		}
+		if !eq && slices.Contains(gitGlobalValue, a.Text) {
+			i++
+		}
+	}
+	if i >= len(args) || !args[i].Known {
+		return
+	}
+	sub, rest := args[i].Text, args[i+1:]
+	write := func(w Word, holds bool) {
+		ch.changes(fileTarget{w: w, verb: verbWrite, holds: holds})
+	}
+	// values writes the value of each option opts names: apart, after
+	// =, or joined to a short one (-oFILE).
+	values := func(holds bool, opts ...string) {
+		for j := 0; j < len(rest); j++ {
+			a := rest[j]
+			if !a.Known {
+				continue
+			}
+			for _, o := range opts {
+				switch {
+				case a.Text == o && j+1 < len(rest):
+					j++
+					write(rest[j], holds)
+				case strings.HasPrefix(a.Text, o+"=") && strings.HasPrefix(o, "--"):
+					write(Word{Text: a.Text[len(o)+1:], Known: true}, holds)
+				case len(o) == 2 && len(a.Text) > 2 && strings.HasPrefix(a.Text, o) && !strings.HasPrefix(a.Text, "--"):
+					write(Word{Text: a.Text[2:], Known: true}, holds)
+				}
+			}
+		}
+	}
+	// positionals are rest's words that are not options; an option's
+	// value may be among them, which can only check one path more.
+	positionals := func() []Word {
+		var out []Word
+		for _, a := range rest {
+			if !a.Known || !strings.HasPrefix(a.Text, "-") {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	switch sub {
+	case "checkout-index":
+		for _, a := range rest {
+			if !a.Known || strings.HasPrefix(a.Text, "--prefix") {
+				ch.deny(denial(ch.p, gitPrefixRule, "git checkout-index --prefix", !a.Known))
+				return
+			}
+		}
+	case "archive":
+		values(false, "-o", "--output")
+	case "format-patch":
+		values(true, "-o", "--output-directory")
+		values(false, "--output")
+	case "diff", "log", "show", "range-diff", "diff-tree", "diff-index", "diff-files", "whatchanged", "annotate", "blame":
+		values(false, "--output")
+	case "bundle":
+		if ps := positionals(); len(ps) >= 2 && ps[0].Known && ps[0].Text == "create" {
+			write(ps[1], false)
+		}
+	case "clone":
+		if ps := positionals(); len(ps) >= 2 {
+			for _, w := range ps[1:] {
+				write(w, true)
+			}
+		}
+		values(true, "--separate-git-dir")
+	case "init":
+		for _, w := range positionals() {
+			write(w, true)
+		}
+		values(true, "--separate-git-dir")
+	case "worktree":
+		if ps := positionals(); len(ps) >= 2 && ps[0].Known && ps[0].Text == "add" {
+			write(ps[1], true)
+		}
+	case "config":
+		values(false, "-f", "--file")
+	}
 }
 
 // gitDirs are the checkout's .git, and, where it is a file (a
