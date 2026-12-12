@@ -62,9 +62,11 @@ func watch(ctx context.Context, c Conn) {
 	_ = c.Call(ctx, proto.OpWatch, proto.WatchArgs{}, nil)
 }
 
-// InboxIn is the inbox tool's input.
+// InboxIn is the inbox tool's input. With ID it shows that item alone,
+// read or not, with its text whole.
 type InboxIn struct {
 	Ack []int64 `json:"ack,omitempty"` // ids to mark read first
+	ID  int64   `json:"id,omitempty" jsonschema:"one item, whole"`
 }
 
 // InboxItem is one inbox item, compact. At is in UTC, to the minute.
@@ -83,6 +85,20 @@ type InboxItem struct {
 // tokens, so one item, whatever its text, is well under MaxResultTokens.
 // Every kind but a message quotes at most 200 bytes and is never cut.
 const inboxBodyJSON = 1500
+
+// inboxOneJSON bounds the body of the one item inbox shows by its id, as
+// marshaled: what MaxResultTokens leaves once the rest of the result is
+// paid for. A 4000-byte message of plain text fits whole; one of mostly
+// quotes, backslashes or <>&, which marshal to several bytes each, is
+// still cut, and `aries inbox` at a terminal prints it whole.
+const inboxOneJSON = MaxResultTokens*3 - 600
+
+// inboxOneLimit is how many of the newest items, read or not, inbox
+// looks through for the id it is given: the server's most for one page.
+const inboxOneLimit = 100
+
+// inboxWhole is what a list that cut an item says, in the result.
+const inboxWhole = "a cut item is whole in inbox with its id"
 
 // cutMarshaled returns the longest prefix of s, on a rune boundary,
 // whose marshaled form with the "…" it then ends in is at most n bytes,
@@ -123,13 +139,16 @@ type Inbox struct {
 	Unread int         `json:"unread"`
 	Acked  int         `json:"acked,omitempty"`
 	More   bool        `json:"more,omitempty"`
+	// Whole says how to read an item the list cut (inboxWhole).
+	Whole string `json:"whole,omitempty"`
 }
 
 // inboxLimit is how many items the inbox tool asks for.
 const inboxLimit = 20
 
 // inbox is the inbox tool: it acks in.Ack, then lists the unread items,
-// dropping the oldest until the result fits MaxResultTokens.
+// dropping the oldest until the result fits MaxResultTokens; or, with
+// in.ID, shows that item alone.
 func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 	var out Inbox
 	if len(in.Ack) > 0 {
@@ -139,6 +158,9 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 		}
 		out.Acked = r.Acked
 	}
+	if in.ID > 0 {
+		return inboxOne(ctx, c, in.ID, out)
+	}
 	var r proto.InboxResult
 	if err := c.Call(ctx, proto.OpInbox, proto.InboxArgs{Limit: inboxLimit}, &r); err != nil {
 		return Inbox{}, err
@@ -146,7 +168,33 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 	out.Items, out.Unread = compactItems(r.Items), r.Unread
 	out.More = len(out.Items) < r.Unread
 	out.fit()
+	for _, it := range out.Items {
+		if it.Cut {
+			out.Whole = inboxWhole
+			break
+		}
+	}
 	return out, nil
+}
+
+// inboxOne shows item id alone, read or not, with its body cut only past
+// inboxOneJSON. The protocol has no read of one item, so it looks
+// through the newest inboxOneLimit; an older one is refused.
+func inboxOne(ctx context.Context, c Conn, id int64, out Inbox) (Inbox, error) {
+	var r proto.InboxResult
+	if err := c.Call(ctx, proto.OpInbox, proto.InboxArgs{All: true, Limit: inboxOneLimit}, &r); err != nil {
+		return Inbox{}, err
+	}
+	for _, it := range r.Items {
+		if it.ID == id {
+			body, cut := cutMarshaled(it.Body, inboxOneJSON)
+			out.Items = []InboxItem{{ID: it.ID, Kind: it.Kind, Issue: it.Issue, From: it.From, At: stamp(it.At), Body: body, Cut: cut}}
+			out.Unread = r.Unread
+			return out, nil
+		}
+	}
+	return Inbox{}, proto.Errf(proto.CodeInvalid, "",
+		fmt.Sprintf("inbox item %d is not among your newest %d items; call inbox for their ids", id, inboxOneLimit))
 }
 
 // fit drops the oldest items, leaving at least one, until r is under

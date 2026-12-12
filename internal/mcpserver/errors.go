@@ -116,6 +116,10 @@ func explain(err error) toolErr {
 // anyway is a person's act, and the agent has no force.
 const blockedStep = "this issue waits for the open blockers or the deferral named above, and work built on an unmerged blocker may have to be redone: do not start it or work around it; pick other work with ready, or tell the user it waits for them (a person may start it anyway from their own terminal)"
 
+// sendToStep is the agent's next step when send's target is no target,
+// or names only its own session.
+const sendToStep = "call send with to: another session's id from who, @admins, @harness:NAME, issue:ID or epic:ID"
+
 // signInFix is the agent's next step when the user's sign-in at the
 // server has ended: the person signs in again, at a terminal.
 const signInFix = "the user's sign-in at the server has ended: tell the user to run `aries login` in a terminal; never run it yourself, since signing in is the person's act"
@@ -143,6 +147,8 @@ func nextStep(pe *proto.Error) string {
 			return "call recall to find the key and its scope; remember without rev creates it"
 		case strings.HasPrefix(pe.Fix, proto.FixFindConflict):
 			return "call show on the issue to list its open conflicts and their numbers"
+		case strings.HasPrefix(pe.Fix, proto.FixCheckTarget):
+			return "no session the target names is at work now: call who to see who is, or comment on the issue instead"
 		}
 		return "find the id with list or ready"
 	case proto.CodeConflict:
@@ -182,6 +188,16 @@ func nextStep(pe *proto.Error) string {
 			return "nothing to do"
 		case strings.HasPrefix(pe.Fix, proto.FixUpgrade):
 			return "tell the user" + personFix(pe)
+		// FixMessageSecret opens with FixSecret's words, so it is read
+		// first, and FixSendFewer with FixSendTo's.
+		case strings.HasPrefix(pe.Fix, proto.FixMessageSecret):
+			return "never send a secret: send the rest, naming where the secret is kept (a vault path or an environment variable) instead"
+		case strings.HasPrefix(pe.Fix, proto.FixShorten):
+			return "shorten the text and call send again"
+		case strings.HasPrefix(pe.Fix, proto.FixSendFewer):
+			return "the target names more sessions than one message may reach: send to a narrower one, such as a session id from who"
+		case strings.HasPrefix(pe.Fix, proto.FixSendTo):
+			return sendToStep
 		case strings.HasPrefix(pe.Fix, proto.FixSecret):
 			return "never store a secret: remember the rest, naming where the secret is kept (a vault path or an environment variable) instead"
 		case strings.HasPrefix(pe.Fix, proto.FixForgetSome):
@@ -223,6 +239,9 @@ func nextStep(pe *proto.Error) string {
 	case proto.CodeUnavailable:
 		return "retry once; if it fails again, tell the user" + personFix(pe) + requestID(pe)
 	case proto.CodeBusy:
+		if strings.HasPrefix(pe.Fix, proto.FixSendLater) {
+			return "you have sent as many messages as the server allows in an hour: do not send again now; comment on the issue instead, or tell the user" + personFix(pe)
+		}
 		return "the server is limiting your requests: wait a few seconds, then retry once; if it is refused again, tell the user" + personFix(pe)
 	}
 	return "tell the user" + personFix(pe)

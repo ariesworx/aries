@@ -35,6 +35,7 @@ var commandTools = [...]struct{ command, tool string }{
 	{"finish", "finish"},
 	{"handoff", "handoff"},
 	{"inbox", "inbox"},
+	{"send", "send"},
 	{"digest", "digest"},
 	{"who", "who"},
 	{"remember", "remember"},
