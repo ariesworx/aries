@@ -304,12 +304,19 @@ func TestProjectsListsArchived(t *testing.T) {
 
 // holdArchive makes m's archives of project wait at stage until the
 // returned release is called; reached is closed when one gets there.
-// Archives of other projects, and other stages, go straight on.
-func holdArchive(m *multi, stage, project string) (reached <-chan struct{}, release func()) {
+// each, when not nil, runs at every stage of an archive of project, the
+// held one before it waits. Archives of other projects go straight on.
+func holdArchive(m *multi, stage, project string, each func(stage string)) (reached <-chan struct{}, release func()) {
 	at, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	m.archiveHook = func(st, p string) {
-		if st == stage && p == project {
+		if p != project {
+			return
+		}
+		if each != nil {
+			each(st)
+		}
+		if st == stage {
 			once.Do(func() { close(at) })
 			<-resume
 		}
@@ -317,44 +324,82 @@ func holdArchive(m *multi, stage, project string) (reached <-chan struct{}, rele
 	return at, sync.OnceFunc(func() { close(resume) })
 }
 
+// answer is a request's answer, sent from the goroutine that waits for
+// it.
+type answer[T any] struct {
+	res T
+	err *proto.Error
+}
+
+// askAsync sends op on c from a goroutine of its own and returns where
+// its answer arrives. It never fails the test itself, so a test that
+// waits for something else meanwhile is not left hanging.
+func askAsync[T any](c *conn, op string, args any) <-chan answer[T] {
+	out := make(chan answer[T], 1)
+	go func() {
+		res, err := ask[T](c, op, args)
+		out <- answer[T]{res, err}
+	}()
+	return out
+}
+
+// awaitReached waits for an archive to reach its held stage, and fails
+// the test if its request answers first.
+func awaitReached[T any](t *testing.T, reached <-chan struct{}, early <-chan answer[T]) {
+	t.Helper()
+	select {
+	case <-reached:
+	case a := <-early:
+		t.Fatalf("the archive answered (%v) before it reached the stage it is held at", a.err)
+	}
+}
+
 // TestActivateWaitsForAnArchive holds an archive between its control
 // write and what follows it (the drop, the release of claims and the
 // store's retire), and sends an activate meanwhile. The activate waits
-// for the archive to finish, so the archive's release ends the claim in
-// the project it archived, and the project ends active with its store
-// not retired and its members writing.
+// for the whole archive: when the archive is done, under its lock, the
+// project is still archived. Then the activate writes, and the project
+// ends active with its store not retired and its members writing, and
+// the claim the archive released stays ended.
 func TestActivateWaitsForAnArchive(t *testing.T) {
 	t.Parallel()
 	m := adminWorld(t, Limits{})
-	reached, release := holdArchive(m, archiveWritten, projA)
+	var atDone store.ProjectState
+	reached, release := holdArchive(m, archiveWritten, projA, func(st string) {
+		if st == archiveDone {
+			p, _ := m.ctl.ProjectNamed("proj-a")
+			atDone = p.State
+		}
+	})
 	t.Cleanup(release)
 	b := mustDialTo(t, m.Server, bob, projA)
 	id := held(b, "held as it is archived")
 	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)
 
-	archived := make(chan proto.ProjectResult, 1)
-	go func() {
-		archived <- mustAsk[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
-	}()
-	<-reached
-	activated := make(chan *proto.Error, 1)
-	go func() {
-		_, e := ask[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
-		activated <- e
-	}()
+	archived := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
+	awaitReached(t, reached, archived)
+	activated := askAsync[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
 	select {
-	case e := <-activated:
+	case a := <-activated:
 		release() // before the connections' cleanups, which wait for the archive
-		t.Fatalf("the activate answered (%v) while the archive held its lock, want it to wait", e)
+		t.Fatalf("the activate answered (%v) while the archive held its lock, want it to wait", a.err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	release()
 	arch := <-archived
-	if e := <-activated; e != nil {
-		t.Fatalf("project.activate = %v", e)
+	if arch.err != nil {
+		t.Fatalf("project.archive = %v", arch.err)
 	}
-	if arch.Released != 1 {
-		t.Errorf("the archive released %d claims, want bob's 1", arch.Released)
+	if a := <-activated; a.err != nil {
+		t.Fatalf("project.activate = %v", a.err)
+	}
+	// The order, from the hook: the archive was done before the
+	// activate wrote. The timer above does not tell it.
+	if atDone != store.ProjectArchived {
+		t.Errorf("proj-a was %s when the archive was done, want archived: the activate wrote before the archive's drop, release and retire", atDone)
+	}
+	if arch.res.Released != 1 {
+		t.Errorf("the archive released %d claims, want bob's 1", arch.res.Released)
 	}
 	if p, _ := m.ctl.ProjectNamed("proj-a"); p.State != store.ProjectActive {
 		t.Fatalf("proj-a ended %s, want active: the activate came last", p.State)
@@ -385,26 +430,99 @@ func TestArchiveRereadsUnderItsLock(t *testing.T) {
 	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projB); err != nil {
 		t.Fatal(err)
 	}
-	reached, release := holdArchive(m, archiveBeforeLock, projB)
+	reached, release := holdArchive(m, archiveBeforeLock, projB, nil)
 	t.Cleanup(release)
 	// d1 is to proj-b, which no archive below drops; d2's own connection
 	// ends with the archive of proj-c, its last request.
 	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projC)
 
-	stale := make(chan *proto.Error, 1)
-	go func() {
-		_, e := ask[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-b"})
-		stale <- e
-	}()
-	<-reached
-	mustAsk[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-b"})
-	mustAsk[proto.ProjectResult](d2, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
-	mustAsk[proto.ProjectResult](d2, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-c"})
+	stale := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-b"})
+	awaitReached(t, reached, stale)
+	for _, step := range []struct{ op, project string }{
+		{proto.OpProjectActivate, "proj-b"}, {proto.OpProjectArchive, "proj-a"}, {proto.OpProjectArchive, "proj-c"},
+	} {
+		if _, e := ask[proto.ProjectResult](d2, step.op, proto.ProjectArgs{Project: step.project}); e != nil {
+			release()
+			t.Fatalf("%s %s = %v", step.op, step.project, e)
+		}
+	}
 	release()
-	if e := <-stale; e == nil || e.Code != proto.CodeInvalid || !strings.Contains(e.Message, "proj-b is the server's only active project") {
-		t.Errorf("the archive of proj-b, read as archived, then the only active one = %v, want refused", e)
+	if a := <-stale; a.err == nil || a.err.Code != proto.CodeInvalid || !strings.Contains(a.err.Message, "proj-b is the server's only active project") {
+		t.Errorf("the archive of proj-b, read as archived, then the only active one = %v, want refused", a.err)
 	}
 	if got := m.ctl.ActiveProjects(); got != 1 {
 		t.Errorf("the server has %d active projects, want 1", got)
+	}
+}
+
+// TestArchiveReleasesWhatItReadsUnderItsLock holds an archive of proj-b,
+// read as archived, before it takes its lock, while proj-b is activated
+// and a member takes a claim in it. The archive goes by proj-b's state
+// under the lock, active, and so ends the claim.
+func TestArchiveReleasesWhatItReadsUnderItsLock(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projB); err != nil {
+		t.Fatal(err)
+	}
+	reached, release := holdArchive(m, archiveBeforeLock, projB, nil)
+	t.Cleanup(release)
+	d1, d2 := mustDialTo(t, m.Server, dana, projA), mustDialTo(t, m.Server, dana, projA)
+
+	archived := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-b"})
+	awaitReached(t, reached, archived)
+	if _, e := ask[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-b"}); e != nil {
+		release()
+		t.Fatalf("project.activate proj-b = %v", e)
+	}
+	erin1 := mustDialTo(t, m.Server, erin, projB)
+	is, e := ask[proto.CreateResult](erin1, proto.OpCreate, proto.CreateArgs{Title: "held in a project archived meanwhile"})
+	if e == nil {
+		_, e = ask[proto.StartResult](erin1, proto.OpStart, proto.StartArgs{ID: is.ID, Lease: "1h"})
+	}
+	if e != nil {
+		release()
+		t.Fatalf("erin's claim in the activated proj-b = %v", e)
+	}
+	release()
+	a := <-archived
+	if a.err != nil {
+		t.Fatalf("project.archive proj-b = %v", a.err)
+	}
+	if a.res.Released != 1 {
+		t.Errorf("the archive released %d claims, want erin's 1: proj-b was active under its lock", a.res.Released)
+	}
+	if who := claimOf(mustDialTo(t, m.Server, erin, projB), is.ID); who != "" {
+		t.Errorf("issue %s is held by %s after the archive, want its claim ended", is.ID, who)
+	}
+}
+
+// TestActivateGivenUpWritesNothing holds an archive of proj-a after its
+// write, and sends an activate whose request times out while it waits
+// for the archive's lock. It is refused as unavailable, with the fix to
+// run it again, and writes nothing: proj-a stays archived.
+func TestActivateGivenUpWritesNothing(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	m.cfg.RequestTimeout = time.Second
+	reached, release := holdArchive(m, archiveWritten, projA, nil)
+	t.Cleanup(release)
+	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)
+
+	archived := askAsync[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
+	awaitReached(t, reached, archived)
+	activated := askAsync[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
+	time.Sleep(1500 * time.Millisecond) // past the activate's request timeout
+	release()
+	if a := <-archived; a.err != nil {
+		t.Fatalf("project.archive = %v", a.err)
+	}
+	a := <-activated
+	if a.err == nil || a.err.Code != proto.CodeUnavailable || a.err.Message != "the request ended before project proj-a was activated" ||
+		a.err.Fix != "run `aries admin project activate proj-a` again" {
+		t.Errorf("an activate whose request ended while it waited = %+v, want unavailable, with the fix to run it again", a.err)
+	}
+	if p, _ := m.ctl.ProjectNamed("proj-a"); p.State != store.ProjectArchived {
+		t.Errorf("proj-a ended %s, want archived: the activate that gave up writes nothing", p.State)
 	}
 }

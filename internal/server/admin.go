@@ -425,6 +425,7 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	s.archiveStep(archiveBeforeLock, p.ID)
 	s.archiving.Lock()
 	defer s.archiving.Unlock()
+	defer s.archiveStep(archiveDone, p.ID) // before the unlock
 	p, err := s.cfg.Control.Project(ctx, p.ID)
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
@@ -478,6 +479,7 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 const (
 	archiveBeforeLock = "before lock" // s.named has read the project
 	archiveWritten    = "written"     // the archive is committed, nothing after it done
+	archiveDone       = "done"        // all of it done, the lock still held
 )
 
 // archiveStep runs the test hook, if any, at stage of an archive of
@@ -527,7 +529,7 @@ func projectActivate(ctx context.Context, s *Server, sess *session, in proto.Pro
 	if ctx.Err() != nil {
 		s.archiving.Unlock()
 		return nil, proto.Errf(proto.CodeUnavailable, fmt.Sprintf("run `aries admin project activate %s` again", p.Name),
-			fmt.Sprintf("the request ended before project %s was activated, while an archive held it", p.Name))
+			fmt.Sprintf("the request ended before project %s was activated", p.Name))
 	}
 	p, err := s.cfg.Control.ActivateProject(ctx, sess.actor, p.ID)
 	if err == nil {
