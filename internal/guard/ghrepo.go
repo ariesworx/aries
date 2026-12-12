@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/lazyregexp"
@@ -43,7 +42,9 @@ import (
 
 // ghRepoRule is the built-in rule of a gh command that names a
 // repository other than the origin's.
-var ghRepoRule = Rule{Fix: "name no other repository: drop -R and --repo, and give a pull request or an issue by its number, not a URL or OWNER/REPO#N; gh reads the checkout's own repository from its origin, and acts on no other"}
+var ghRepoRule = Rule{Fix: ghRepoFix}
+
+const ghRepoFix = "name no other repository: drop -R and --repo, and give a pull request or an issue by its number, not a URL or OWNER/REPO#N; gh reads the checkout's own repository from its origin, and acts on no other"
 
 // ghValueOpts are, per gh subcommand (its first two words), the options
 // that take the next word as their value, so that a word not known there
@@ -51,23 +52,62 @@ var ghRepoRule = Rule{Fix: "name no other repository: drop -R and --repo, and gi
 // listed only for a subcommand where it takes a value: one listed where
 // it is a boolean would fail open (`gh workflow run`'s --json is one),
 // while one missing only makes the word after it denied. gh api's are
-// its own (ghapi.go), listed here for its fields' values.
-var ghValueOpts = map[string][]string{
-	"pr create": {"--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--head", "-H",
-		"--label", "-l", "--reviewer", "-r", "--assignee", "-a", "--milestone", "-m", "--project", "-p", "--template", "-T"},
-	"pr edit": {"--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--add-label", "--remove-label",
-		"--add-reviewer", "--remove-reviewer", "--add-assignee", "--remove-assignee", "--milestone", "-m"},
-	"pr view":   {"--json", "--jq", "-q", "--template", "-t"},
-	"pr list":   {"--json", "--jq", "-q", "--template", "-t", "--state", "-s", "--base", "-B", "--head", "-H", "--limit", "-L", "--label", "-l", "--author", "-A", "--search", "-S"},
-	"pr checks": {"--json", "--jq", "-q", "--template", "-t", "--interval", "-i"},
-	"run view":  {"--job", "-j", "--attempt", "-a", "--json", "--jq", "-q", "--template", "-t"},
-	"run list":  {"--json", "--jq", "-q", "--template", "-t", "--limit", "-L", "--workflow", "-w", "--branch", "-b", "--event", "-e", "--status", "-s", "--commit", "-c", "--user", "-u"},
-	"api":       {"--jq", "-q", "--template", "-t", "-f", "--raw-field", "-F", "--field", "-H", "--header", "-X", "--method", "--input", "--hostname", "--cache", "-p", "--preview"},
+// its own (ghapi.go), listed here for its fields' values. A switch, so
+// that nothing is built as aries starts (cmd/aries's TestInitAllocations).
+func ghValueOpts(group, opt string) bool {
+	switch group {
+	case "pr create":
+		switch opt {
+		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--head", "-H",
+			"--label", "-l", "--reviewer", "-r", "--assignee", "-a", "--milestone", "-m", "--project", "-p", "--template", "-T":
+			return true
+		}
+	case "pr edit":
+		switch opt {
+		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--add-label", "--remove-label",
+			"--add-reviewer", "--remove-reviewer", "--add-assignee", "--remove-assignee", "--milestone", "-m":
+			return true
+		}
+	case "pr view":
+		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t":
+			return true
+		}
+	case "pr list":
+		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t", "--state", "-s", "--base", "-B", "--head", "-H",
+			"--limit", "-L", "--label", "-l", "--author", "-A", "--search", "-S":
+			return true
+		}
+	case "pr checks":
+		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t", "--interval", "-i":
+			return true
+		}
+	case "run view":
+		switch opt {
+		case "--job", "-j", "--attempt", "-a", "--json", "--jq", "-q", "--template", "-t":
+			return true
+		}
+	case "run list":
+		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t", "--limit", "-L", "--workflow", "-w", "--branch", "-b",
+			"--event", "-e", "--status", "-s", "--commit", "-c", "--user", "-u":
+			return true
+		}
+	case "api":
+		switch opt {
+		case "--jq", "-q", "--template", "-t", "-f", "--raw-field", "-F", "--field", "-H", "--header",
+			"-X", "--method", "--input", "--hostname", "--cache", "-p", "--preview":
+			return true
+		}
+	}
+	return false
 }
 
 // ghRepoUnsureRule is ghRepoRule's for a word not known before the
 // command runs: most often a number in a variable.
-var ghRepoUnsureRule = Rule{Fix: "write a run's or a pull request's number as it is, not as \"$RUN\"; " + ghRepoRule.Fix}
+var ghRepoUnsureRule = Rule{Fix: "write a run's or a pull request's number as it is, not as \"$RUN\"; " + ghRepoFix}
 
 // ghRepoFlag checks a gh command's -R and --repo, and the repository a
 // positional argument names, against the origin.
@@ -142,7 +182,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			i++
 			value = args[i]
 		default:
-			valueNext = !isValue && slices.Contains(ghValueOpts[group()], a.Text)
+			valueNext = !isValue && ghValueOpts(group(), a.Text)
 			continue
 		}
 		if !value.Known {
