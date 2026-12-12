@@ -95,21 +95,21 @@ func TestEventsKeepHandles(t *testing.T) {
 	if _, err := s.CreateIssue(ctx, carol, NewIssue{Title: "carol has no row"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := rawPrincipals(t, s, string(first.Issue.ID)); len(got) != 1 || got[0] != handleOf(t, "alice") {
+	if got := rawPrincipals(t, s, string(first.ID)); len(got) != 1 || got[0] != handleOf(t, "alice") {
 		t.Errorf("the log keeps %q for alice's create, want her handle %q", got, handleOf(t, "alice"))
 	}
 	// The same key gives back the first result: the lookup finds the
 	// handle it was stored under.
 	again, err := s.Create(ctx, alice, NewIssue{Title: "handles", IdempotencyKey: "k-1"})
-	if err != nil || again.Issue.ID != first.Issue.ID {
-		t.Errorf("a retried create = %+v, %v; want %s again", again.Issue.ID, err, first.Issue.ID)
+	if err != nil || again.ID != first.ID {
+		t.Errorf("a retried create = %+v, %v; want %s again", again.ID, err, first.ID)
 	}
 
-	hist, err := s.History(ctx, first.Issue.ID)
+	hist, err := s.History(ctx, first.ID)
 	if err != nil || len(hist) != 1 || hist[0].Actor.Principal != "alice" {
 		t.Errorf("History = %+v, %v; want one event by alice", hist, err)
 	}
-	page, err := s.HistoryPage(ctx, first.Issue.ID, "", 10)
+	page, err := s.HistoryPage(ctx, first.ID, "", 10)
 	if err != nil || len(page.Events) != 1 || page.Events[0].Actor.Principal != "alice" {
 		t.Errorf("HistoryPage = %+v, %v; want one event by alice", page, err)
 	}
