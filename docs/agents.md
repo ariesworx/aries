@@ -541,7 +541,12 @@ joined into one word are read as gh reads them, so `-vR OTHER/REPO` is
 `-R`. A word not known before the command runs is denied as unsure
 where it could become the option: one that begins as it does (`-R$X`,
 `--$X`), and one that is or begins with an expansion (`$X`, `"$X"`)
-unless it is the value of an option that takes one (`--title "$T"`).
+unless it is the value of an option that takes one in that subcommand
+(`gh pr create --title "$T"`; a run's number in `"$RUN"` is denied, so
+write it out). gh also acts on the repository a pull request's or an
+issue's URL names, or an `OWNER/REPO#N`, and `gh repo` on an
+`OWNER/REPO`: such an argument is held to the origin the same way, and
+one with a variable in it is denied. Name a pull request by its number.
 So is a gh command in a command line that sets `GH_REPO`, `GH_HOST` or
 another `GH_` or `GIT_` variable, or changes a remote, as for `gh api`.
 Leave the option out: gh picks the checkout's repository by itself.

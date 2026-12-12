@@ -273,6 +273,7 @@ func TestCIReads(t *testing.T) {
 		"gh run view -cR alice/aries 1",
 		"gh run view 1 $X alice/aries",
 		"gh run view -j -- -Ralice/aries --log-failed",
+		"gh run view https://github.com/alice/aries/actions/runs/1",
 		"gh run view 1 -j -j \"${X:--Ralice/aries}\"",
 		"GH_REPO=alice/aries gh run view 1 --log",
 	} {

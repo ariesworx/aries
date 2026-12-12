@@ -90,6 +90,33 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr create --title -Ralice/aries --body-file b.md", "example/aries", Deny, "builtin"},
 		{"gh pr create --title -- --body-file b.md", "example/aries", Allow, ""},
 		{"gh run view -- -Ralice/aries", "example/aries", Allow, ""},
+
+		// A value option of one subcommand is a boolean of another.
+		{"gh workflow run ci.yml --json \"$X\"", "example/aries", Deny, "builtin"},
+		{"gh workflow run ci.yml --template \"$X\"", "example/aries", Deny, "builtin"},
+		{"gh run view 1 --json \"$X\"", "example/aries", Allow, ""},
+		{"gh $X pr view 1", "example/aries", Deny, "deny 1"}, // could be pr merge, which is denied first
+
+		// A URL or OWNER/REPO#N as the argument.
+		{"gh pr edit https://github.com/alice/aries/pull/12 --title x", "example/aries", Deny, "builtin"},
+		{"gh pr ready https://github.com/alice/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh pr view https://example.com/alice/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh pr view https://example.com/example/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh pr view https://alice@github.com/example/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh pr view github.com/alice/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh pr view alice/aries#12", "example/aries", Deny, "builtin"},
+		{"gh pr view example.com/example/aries#12", "example/aries", Deny, "builtin"},
+		{"gh pr view -- https://github.com/alice/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh pr view \"https://github.com/$O/aries/pull/12\"", "example/aries", Deny, "builtin"},
+		{"gh pr view -- \"$PR\"", "example/aries", Deny, "builtin"},
+		{"gh pr view 12 https://github.com/alice/aries/pull/12", "example/aries", Deny, "builtin"},
+		{"gh repo view alice/aries", "example/aries", Deny, "builtin"},
+		{"gh pr view https://github.com/example/aries/pull/12", "example/aries", Allow, ""},
+		{"gh pr view https://github.com/Example/Aries/pull/12", "example/aries", Allow, ""},
+		{"gh pr view example/aries#12", "example/aries", Allow, ""},
+		{"gh pr view feature/x", "example/aries", Allow, ""},
+		{"gh pr create --title x --body \"see https://github.com/alice/aries/pull/1 and alice/aries#2\"", "example/aries", Allow, ""},
+		{"gh pr view https://github.com/example/aries/pull/12", "", Deny, "builtin"},
 		{"gh pr create --title=\"$T\" --body-file b.md", "example/aries", Allow, ""},
 
 		// Still the rules' own denials first.

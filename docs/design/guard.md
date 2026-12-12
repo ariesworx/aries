@@ -929,6 +929,17 @@ runs, even `gh --version`), though the guard allowed them.
   (`-v$X`, `--$X`). The `gh api` rule of a command that sets a `GH_` or
   `GIT_` variable or changes a remote (`ghEnvRule`) now covers every gh
   command, `GH_REPO=x gh run view` and `env GH_REPO=x gh …` included.
+  Which options take a value is kept per subcommand (`ghValueOpts`,
+  keyed by gh's first two words): `--json` takes one in `gh pr view`
+  and is a boolean in `gh workflow run`, so a global list would let
+  `gh workflow run x --json "$X"` through with `$X` as `-R`. A URL,
+  `github.com/…`, `OWNER/REPO#N` or, for `gh repo`, `OWNER/REPO` as a
+  positional argument is held to the origin as `-R` is (`ghRepoRef`):
+  gh acts on the repository it names (`gh pr edit
+  https://github.com/OWNER/REPO/pull/12`), and on any host. A
+  positional not known with a `/`, `:` or `#` written in it, or that
+  begins with an expansion, is denied as unsure; so is a subcommand
+  word not known.
   The words are read as pflag reads them: a word after a value option
   in an option's place is its value only, so it never makes the next
   word a value, and a `--` there does not end the options (`-t --
