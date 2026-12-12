@@ -1002,11 +1002,17 @@ runs, even `gh --version`), though the guard allowed them.
   `GIT_COMMON_DIR`, and `GH_REPO` or `GH_HOST`, which gh reads in the
   checkout's place. gh is matched in any case (`GH`), for file systems
   that ignore it, as are the options of a deny rule's program (`GIT -C
-  . push -f`), and `-R=OWNER/REPO` is read as pflag reads it (a bare
-  `-R=` is the value `=`). Both config readers split a header at any
-  of git's spaces (`[remote<TAB>"upstream"]` is a remote) and fail
-  closed on a line that is neither a header nor a key: a byte order
-  mark before the first header, which would hide it, is one. A jq
+  . push -f`; a policy's `options:` keys are stored in lower case to
+  match), and `-R=OWNER/REPO` is read as pflag reads it (a bare `-R=`
+  is the value `=`). Both config readers split a header at a space, a
+  tab or a carriage return, as git does (`[remote<TAB>"upstream"]` is a
+  remote), take a comment after a header, and fail closed on a line
+  that is neither a header nor a key (a byte order mark before the
+  first header, which would hide it, is one) and on a quoted
+  subsection after a dotted name (`[remote.evil "x"]`, which git reads
+  as the remote `evil.x` and never writes). A `commondir` in a `.git`
+  directory, which git follows there as in a worktree's, fails closed
+  too. A jq
   filter that reads the environment is denied on every gh subcommand,
   since gh registers `-q` as `--jq` on all that take `--json`, by its
   own rule (`ghJQRule`: drop `env` and `$ENV`; select fields of the

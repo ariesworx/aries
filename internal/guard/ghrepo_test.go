@@ -396,6 +396,12 @@ func TestOtherRemotes(t *testing.T) {
 		{"a BOM", bom + "[remote \"upstream\"]\n\turl = https://github.com/alice/other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
 		{"a stray line", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\t\"x\" = y\n", true},
 		{"a bare key", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\tmirror\n", false},
+		// git reads a dotted name with a quoted subsection as the remote
+		// evil.x; the reader takes no such header.
+		{"a dotted name, quoted", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote.evil \"x\"]\n\turl = https://github.com/alice/other\n", true},
+		{"a dot, then quoted", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote. \"x\"]\n\turl = https://github.com/alice/other\n", true},
+		{"an empty quoted", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote.upstream \"\"]\n\turl = https://github.com/alice/other\n", true},
+		{"a comment after a header", "[core] ; a comment [x]\n\tbare = false\n[remote \"origin\"] # another\n\turl = https://github.com/example/aries\n", false},
 		// What the reader cannot see behind counts as another remote.
 		{"include", "[include]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
 		{"includeIf", "[includeIf \"gitdir:/x/\"]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
@@ -436,6 +442,28 @@ func TestOtherRemotes(t *testing.T) {
 			t.Error("OtherRemotes = false through a worktree's commondir, want true")
 		}
 	})
+	t.Run("commondir in a .git directory", func(t *testing.T) {
+		t.Parallel()
+		top, other := t.TempDir(), t.TempDir()
+		for path, text := range map[string]string{
+			filepath.Join(top, ".git", "config"):    "[remote \"origin\"]\n\turl = https://github.com/example/aries\n",
+			filepath.Join(top, ".git", "commondir"): other + "\n",
+			filepath.Join(other, "config"):          "[remote \"origin\"]\n\turl = https://github.com/alice/other\n",
+		} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !OtherRemotes(top) {
+			t.Error("OtherRemotes = false with a commondir in .git, want true: git reads another configuration")
+		}
+		if got := Origin(top); got != "" {
+			t.Errorf("Origin = %q, want none", got)
+		}
+	})
 	t.Run("config.worktree", func(t *testing.T) {
 		t.Parallel()
 		top := t.TempDir()
@@ -454,6 +482,23 @@ func TestOtherRemotes(t *testing.T) {
 			t.Error("OtherRemotes = false with a config.worktree, want true")
 		}
 	})
+}
+
+// A policy's options are read by the program's name in any case, as
+// the deny rules match it: a key written with capitals still skips the
+// option's value.
+func TestLoadOptionsCase(t *testing.T) {
+	t.Parallel()
+	top, _ := repo(t)
+	p, err := Load([]byte("version: 1\noptions:\n  Rscript: [--opt]\nallow:\n  - run: [Rscript]\ndeny:\n  - run: Rscript danger\n    fix: do not\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"Rscript --opt v danger", "rscript --opt v danger", "Rscript danger"} {
+		if v := p.Decide(bash(top, cmd), Headless); v.Answer != Deny || v.Rule != "deny 1" {
+			t.Errorf("%q: %s (%s): %s; want deny (deny 1)", cmd, v.Answer, v.Rule, v.Reason)
+		}
+	}
 }
 
 // A jq filter that reads the environment is denied with its own fix.
@@ -528,6 +573,8 @@ func TestOrigin(t *testing.T) {
 		{"two origins, one tab-headed", "[remote\t\"origin\"]\n\turl = https://github.com/alice/other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
 		{"a BOM", bom + "[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
 		{"a stray line", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\t%x\n", ""},
+		{"a comment after the header", "[remote \"origin\"] ; it\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"a dotted name, quoted, first", "[remote.evil \"x\"]\n\turl = https://github.com/alice/other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
 		{"comment after url", "[remote \"origin\"]\n\turl = https://github.com/example/aries # x\n", ""},
 		{"key on the header's line", "[remote \"origin\"] url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", ""},
 		{"escaped subsection", "[remote \"ori\\gin\"]\n\turl = https://github.com/example/aries\n", ""},

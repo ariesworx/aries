@@ -845,8 +845,10 @@ func gitConfig(top string) []byte {
 	return b
 }
 
-// gitConfigFile is gitConfig's file, and whether a config.worktree in
-// either git directory could override it (then the file is nil).
+// gitConfigFile is gitConfig's file, and whether git could read another
+// configuration in its place (then the file is nil): a config.worktree in
+// either git directory, or a commondir in a .git directory, which git
+// follows there too and which a checkout of its own does not have.
 func gitConfigFile(top string) ([]byte, bool) {
 	if top == "" {
 		return nil, false
@@ -857,7 +859,11 @@ func gitConfigFile(top string) ([]byte, bool) {
 		return nil, false
 	}
 	common := dir
-	if !fi.IsDir() {
+	if fi.IsDir() {
+		if _, err := os.Lstat(filepath.Join(dir, "commondir")); err == nil { //nolint:gosec // the checkout's own git directory, only stat'ed
+			return nil, true
+		}
+	} else {
 		b, err := os.ReadFile(dir) //nolint:gosec // the checkout's own .git file
 		if err != nil {
 			return nil, false
@@ -945,14 +951,31 @@ func originURL(b []byte) (string, bool) {
 // lower case, then a NUL and its subsection, kept in its case when
 // quoted ([remote "origin"]) and lowered in the old form
 // ([remote.origin]). It reports false for a header it does not take: one
-// with text after it, or a quoted subsection with an escape.
+// with text after it but a comment, or a quoted subsection with an
+// escape.
 func gitSectionHeader(line string) (string, bool) {
 	inner, ok := strings.CutPrefix(line, "[")
 	if !ok {
 		return "", false
 	}
-	end := strings.LastIndex(inner, "]")
-	if end < 0 || strings.TrimSpace(inner[end+1:]) != "" {
+	// The header ends at the first ], or, with a quoted subsection,
+	// right after its closing quote: a comment may follow, and may hold
+	// a ] of its own.
+	end := strings.IndexByte(inner, ']')
+	if q := strings.IndexByte(inner, '"'); q >= 0 && (end < 0 || q < end) {
+		q2 := strings.IndexByte(inner[q+1:], '"')
+		if q2 < 0 {
+			return "", false
+		}
+		end = q + 1 + q2 + 1
+		if end >= len(inner) || inner[end] != ']' {
+			return "", false
+		}
+	}
+	if end < 0 {
+		return "", false
+	}
+	if rest := strings.TrimLeft(inner[end+1:], gitSpace); rest != "" && rest[0] != ';' && rest[0] != '#' {
 		return "", false
 	}
 	inner = inner[:end]
@@ -960,7 +983,9 @@ func gitSectionHeader(line string) (string, bool) {
 	// characters, a tab as a space.
 	if i := strings.IndexAny(inner, gitSpace); i >= 0 {
 		name, sub := inner[:i], strings.Trim(inner[i:], gitSpace)
-		if !gitName(name, "-.") || len(sub) < 2 || sub[0] != '"' || sub[len(sub)-1] != '"' ||
+		// A quoted subsection follows a name with no dot: git reads
+		// [remote.x "y"] as the remote x.y, which no other form here is.
+		if !gitName(name, "-") || len(sub) < 2 || sub[0] != '"' || sub[len(sub)-1] != '"' ||
 			strings.ContainsAny(sub[1:len(sub)-1], "\"\\") {
 			return "", false
 		}
@@ -977,8 +1002,9 @@ func gitSectionHeader(line string) (string, bool) {
 }
 
 // gitSpace are the characters git's isspace accepts between a section's
-// name and its subsection, and around a key.
-const gitSpace = " \t\r\v\f"
+// name and its subsection, and around a key, less the newline that ends
+// a line (git's sane_ctype: space, tab, CR, LF).
+const gitSpace = " \t\r"
 
 // gitName reports whether s is a name git takes: a letter, then letters,
 // digits and the characters of extra.
