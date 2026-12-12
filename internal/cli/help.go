@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ariesworx/aries/internal/mcpserver"
@@ -53,7 +52,8 @@ var helpGroups = []helpGroup{
 		{"handoff", "leave a note for whoever continues; --release lets it go"},
 		{"away", "extend all your claims, before you go offline (a person's)"},
 		{"lock", "take, renew, release or list a lock; run a command under one"},
-		{"inbox", "list your unread lost claims, handoffs, mentions, assignments"},
+		{"inbox", "list your unread claims lost, handoffs, mentions, messages"},
+		{"send", "message a session, a role or an issue's sessions"},
 		{"watch", "print inbox items and, with --events, issue events"},
 		{"who", "list the agents at work and the issues each holds"},
 		{"digest", "summarize what closed, started, stalled and was handed off"},
@@ -150,267 +150,283 @@ var hiddenFlags = map[string][]string{"create": {"id"}, "admin principal": {"key
 // one's flags and subcommand are held to the command's (TestHelpExamples).
 type example struct{ does, line string }
 
-// examples are each command's, two or three, built the first time help
-// shows one: a table in a package variable is built as every aries
-// process starts, and this one was the largest (TestInitAllocations).
-var examples = sync.OnceValue(func() map[string][]example {
-	return map[string][]example{
-		"create": {
-			{"A bug at priority 1", `aries create "Fix the login redirect" -t bug -p 1`},
-			{"A task under an epic, its body read from stdin", `aries create "Write the upgrade notes" --parent ar-a1b2c3d4 --body -`},
-			{"A labeled feature with a due date", `aries create "Export to CSV" -t feature --label ui --due 2026-12-01`},
-		},
-		"show": {
-			{"An issue in full", "aries show ar-a1b2c3d4"},
-			{"Its fields alone, without comments and history", "aries show ar-a1b2c3d4 --compact"},
-			{"As one JSON document, for a script", "aries --json show ar-a1b2c3d4"},
-		},
-		"list": {
-			{"Open bugs at priority 0 or 1", "aries list -t bug -p 0,1"},
-			{"An epic's children in progress", "aries list --status in_progress --parent ar-a1b2c3d4"},
-			{"One row per issue, not nested, for a script that reads the text", "aries list --flat"},
-		},
-		"dispatch": {
-			{"Say what it would start, skip and queue, and why, once", "aries dispatch run --dry-run --once"},
-			{"Stop it, interrupting its runs", "aries dispatch stop --now"},
-			{"Print the brief a coordinator sends a Desktop session", "aries dispatch brief ar-a1b2 --note 'Leave the permission list alone.'"},
-		},
-		"prs": {
-			{"The rule's verdict on every open pull request", "aries prs merges"},
-			{"Two of them, against a rule file not yet merged", "aries prs merges 312 313 --rules .aries/merges.yaml"},
-			{"As one JSON document, for a coordinator", "aries prs merges --json"},
-		},
-		"ready": {
-			{"What to work on next", "aries ready"},
-			{"The top five", "aries ready -n 5"},
-		},
-		"blocked": {
-			{"What waits, and on what", "aries blocked"},
-			{"The first twenty", "aries blocked -n 20"},
-		},
-		"update": {
-			{"Raise the priority and assign it to bob", "aries update ar-a1b2c3d4 -p 0 --assignee bob"},
-			{"Rename it, refused if it changed since rev 3", `aries update ar-a1b2c3d4 --rev 3 --title "Fix the redirect loop"`},
-			{"Keep it out of ready until a date", "aries update ar-a1b2c3d4 --defer-until 2026-11-02"},
-		},
-		"close": {
-			{"Close it, saying why", `aries close ar-a1b2c3d4 --reason "fixed in the next release"`},
-			{"As an admin, despite open acceptance items", `aries close ar-a1b2c3d4 --force --reason "duplicate"`},
-		},
-		"reopen": {
-			{"Reopen it", "aries reopen ar-a1b2c3d4"},
-			{"Refused if it changed since rev 7", "aries reopen ar-a1b2c3d4 --rev 7"},
-		},
-		"dep": {
-			{"ar-a1b2c3d4 waits until ar-e5f6a7b8 closes", "aries dep add ar-a1b2c3d4 ar-e5f6a7b8"},
-			{"Drop that dependency", "aries dep remove ar-a1b2c3d4 ar-e5f6a7b8"},
-		},
-		"label": {
-			{"Add two labels", "aries label add ar-a1b2c3d4 ui needs-review"},
-			{"Remove one", "aries label remove ar-a1b2c3d4 needs-review"},
-		},
-		"comment": {
-			{"Say what you found", `aries comment ar-a1b2c3d4 "It loops only behind the proxy"`},
-			{"Read the comment from stdin", "aries comment ar-a1b2c3d4 -"},
-		},
-		"comments": {
-			{"All of an issue's comments", "aries comments ar-a1b2c3d4"},
-			{"The newest five", "aries comments ar-a1b2c3d4 -n 5"},
-		},
-		"history": {
-			{"All of an issue's changes", "aries history ar-a1b2c3d4"},
-			{"The newest ten", "aries history ar-a1b2c3d4 -n 10"},
-		},
-		"prime": {
-			{"Orient yourself at the start of a session", "aries prime"},
-			{"As Claude Code's SessionStart hook runs it", "aries prime --hook"},
-			{"As Codex's hook runs it", "aries prime --hook=codex"},
-		},
-		"start": {
-			{"Claim the top ready issue", "aries start"},
-			{"Claim it for 4 hours, in a worktree of its own", "aries start ar-a1b2c3d4 --for 4h --worktree ../login-fix"},
-			{"Start one an open blocker holds back, as a person, anyway", "aries start ar-a1b2c3d4 --force"},
-		},
-		"finish": {
-			{"Close it with a note for whoever comes next", `aries finish ar-a1b2c3d4 --reason fixed --handoff "PR open; CI green"`},
-			{"Tick items 1 and 3, waive 2, and file a follow-up", `aries finish ar-a1b2c3d4 --tick 1,3 --waive "2=no UI" --discovered "Test it"`},
-		},
-		"accept": {
-			{"Tick items 1 and 2", "aries accept ar-a1b2c3d4 1 2"},
-			{"Untick item 2", "aries accept ar-a1b2c3d4 2 --undo"},
-			{"Waive item 4, saying why", `aries accept ar-a1b2c3d4 4 --waive "no docs change"`},
-		},
-		"handoff": {
-			{"Say where you stopped and what is next", `aries handoff ar-a1b2c3d4 "Tests pass" --state partial --next "Fix the docs"`},
-			{"Hand it to bob and let the claim go", `aries handoff ar-a1b2c3d4 "Over to you" --to bob --release`},
-		},
-		"away": {
-			{"Keep your claims for a long weekend", "aries away 3d"},
-			{"Overnight", "aries away 16h"},
-		},
-		"lock": {
-			{"Deploy under the lock, waiting while another holds it", "aries lock run deploy --wait -- make deploy"},
-			{"Take it by hand for 10 minutes; it prints the epoch", "aries lock acquire deploy --for 10m"},
-			{"Release it at the epoch acquire printed", "aries lock release deploy 12"},
-		},
-		"inbox": {
-			{"Your unread items", "aries inbox"},
-			{"Mark two read", "aries inbox --ack 12,13"},
-			{"Read items too, fifty of them", "aries inbox --all -n 50"},
-		},
-		"watch": {
-			{"Print inbox items as they arrive", "aries watch"},
-			{"One JSON object a line, for a script", "aries --json watch"},
-			{"Also every issue event, your own included", "aries --json watch --events"},
-		},
-		"who": {
-			{"Who is at work now", "aries who"},
-			{"Who was in the last two hours", "aries who --since 2h"},
-		},
-		"digest": {
-			{"The last day", "aries digest"},
-			{"alice's week", "aries digest --since 7d --by alice"},
-			{"Since a date, of one label", "aries digest --since 2026-10-01 --label ui"},
-		},
-		"tui": {
-			{"The board of this repository's project", "aries tui"},
-			{"Of another repository's", "aries -C ../billing tui"},
-		},
-		"remember": {
-			{"Keep what the next session needs", `aries remember deploy-steps "Deploy from main only" --tag deploy`},
-			{"Replace revision 2 with stdin, and pin it", "aries remember deploy-steps - --rev 2 --pin"},
-			{"A note of your own, linked to an issue", `aries remember login "Stale cookie" --scope user --issue ar-a1b2c3d4`},
-		},
-		"recall": {
-			{"Memories that mention deploy", "aries recall deploy"},
-			{"The five newest tagged deploy", "aries recall --tag deploy -n 5"},
-			{"One by its key", "aries recall --key deploy-steps"},
-		},
-		"memories": {
-			{"Every memory you can see", "aries memories"},
-			{"Your own, fifty of them", "aries memories --scope user -n 50"},
-		},
-		"forget": {
-			{"Delete a memory", "aries forget deploy-steps"},
-			{"Refused if it changed since revision 3", "aries forget deploy-steps --rev 3"},
-		},
-		"pin": {
-			{"Pin a project memory", "aries pin deploy-steps"},
-			{"Pin one of your own", "aries pin style --scope user"},
-		},
-		"unpin": {
-			{"Unpin a project memory", "aries unpin deploy-steps"},
-			{"Unpin one of your own", "aries unpin style --scope user"},
-		},
-		"org": {
-			{"Organization memories that mention deploy", "aries org deploy"},
-			{"One by its key", "aries org --key deploy-steps"},
-		},
-		"cost": {
-			{"The last week's cost by account", "aries cost --since 7d"},
-			{"October's, by person", "aries cost --since 2026-10-01 --until 2026-11-01 --group-by person"},
-			{"The ten costliest epics of the week", "aries cost --since 7d --group-by epic -n 10"},
-		},
-		"outcome": {
-			{"Record what a landed issue took, from Aries and the CI host", "aries outcome ar-a1b2c3d4"},
-			{"Print the record of every outcome of the last day, posting nothing", "aries outcome --since 24h --dry-run"},
-			{"Record the past 30 days' outcomes, marked as a backfill", "aries outcome --since 30d --backfill"},
-		},
-		"hours": {
-			{"Log an hour and a half on an issue", `aries hours 1.5h ar-a1b2c3d4 --note "paired with bob"`},
-			{"Log 90 minutes on an earlier day", "aries hours 90m ar-a1b2c3d4 --on 2026-10-16"},
-			{"List what was logged on an issue", "aries hours --issue ar-a1b2c3d4"},
-		},
-		"guard": {
-			{"As Claude Code's PreToolUse hook runs it, with the call's JSON on stdin", "aries guard --hook"},
-			{"As another harness's hook runs it, named: cursor or gemini", "aries guard --hook=gemini"},
-			{"Say whether a command is allowed in a headless run", `aries guard --check --headless "go test ./..."`},
-		},
-		"usage": {
-			{"As Claude Code's hooks run it, with the hook's JSON on stdin", "aries usage --hook"},
-			{"Named outright", "aries usage --hook=claude-code"},
-		},
-		"gate": {
-			{"Hold an issue until alice approves it", "aries gate add --blocks ar-a1b2c3d4 --approver alice"},
-			{"Pass a gate, as its approver", `aries gate pass ar-e5f6a7b8 --reason "reviewed"`},
-			{"Report from CI that the build passed on this branch", "aries gate pass --check build --from-branch --url https://ci.example.com/7"},
-		},
-		"pull-job": {
-			{"Run it once by hand", "aries pull-job --run"},
-			{"Name the default branch and the remote", "aries pull-job --run --branch trunk --remote upstream"},
-		},
-		"land": {
-			{"After git pull, report what landed", "aries land"},
-			{"Say what it would report, and report nothing", "aries land --dry-run"},
-			{"Start from a commit, on a branch of another name", "aries land --from a1b2c3d --branch trunk"},
-		},
-		"workflow": {
-			{"Show the workflow in force", "aries workflow show"},
-			{"Apply the file (an admin's)", "aries workflow set workflow.yaml"},
-			{"Check the server's workflow against the file", "aries workflow check workflow.yaml"},
-		},
-		"outbox": {
-			{"What waits for the server, and what it refused", "aries outbox"},
-			{"Send refused entry 3 again", "aries outbox retry 3"},
-			{"The counts of what was queued, and the outages", "aries outbox stats"},
-		},
-		"cache": {
-			{"What this machine keeps for the project", "aries cache"},
-			{"Delete it", "aries cache clear"},
-		},
-		"conflicts": {
-			{"Every open conflict", "aries conflicts"},
-			{"An issue's", "aries conflicts ar-a1b2c3d4"},
-			{"Conflict 3, whole", "aries conflicts 3"},
-		},
-		"resolve": {
-			{"Keep the server's value", "aries resolve 3 --theirs"},
-			{"Set new text", `aries resolve 3 --text "Fix the login redirect loop"`},
-			{"Do what its proposal says", "aries resolve 3 --accept"},
-		},
-		"setup": {
-			{"See what setting Claude Code up would change", "aries setup claude-code"},
-			{"Then change it", "aries setup claude-code --write"},
-			{"Check every agent's setup", "aries setup --all --check"},
-		},
-		"login": {
-			{"Sign in, in the browser that opens", "aries login"},
-			{"No browser here: print the URL to open elsewhere", "aries login --url"},
-			{"A CI job, with its platform's token", "aries login --workload github-actions"},
-		},
-		"logout": {
-			{"End your sign-in", "aries logout"},
-			{"For another repository's server", "aries -C ../billing logout"},
-		},
-		"whoami": {
-			{"Who the server takes you for", "aries whoami"},
-			{"As one JSON document", "aries --json whoami"},
-		},
-		"doctor": {
-			{"Check everything from here", "aries doctor"},
-			{"Check again the one step a person just fixed", "aries doctor --step credential"},
-			{"As a setup script runs it, as one JSON document", "aries doctor --setup --json"},
-		},
-		"mcp": {
-			{"What an agent's MCP config runs", "aries mcp"},
-			{"For another repository's project", "aries -C ../billing mcp"},
-		},
-		"upgrade": {
-			{"Say whether there is a newer release", "aries upgrade --check"},
-			{"Install it", "aries upgrade"},
-			{"Put the replaced binary back", "aries upgrade --rollback"},
-		},
-		"version": {
-			{"This binary's version, the protocol it speaks, and whether it is a dev build", "aries version"},
-			{"The same as JSON", "aries --json version"},
-		},
-		"admin": {
-			{"Add bob as a principal, with a public key", "aries admin principal add bob --key bob.pub"},
-			{"Make bob an admin of the project", "aries admin member add bob --role admin"},
-			{"What the server knows of itself", "aries admin status"},
-		},
+// examplesOf returns the examples of the command named name, or nil.
+func examplesOf(name string) []example {
+	for _, e := range examples {
+		if e.name == name {
+			return e.list
+		}
 	}
-})
+	return nil
+}
+
+// examples are each command's, two or three. An array of constants,
+// not a map, so that it costs nothing as aries initializes
+// (TestInitAllocations); examplesOf looks one up.
+var examples = [...]struct {
+	name string
+	list []example
+}{
+	{"create", []example{
+		{"A bug at priority 1", `aries create "Fix the login redirect" -t bug -p 1`},
+		{"A task under an epic, its body read from stdin", `aries create "Write the upgrade notes" --parent ar-a1b2c3d4 --body -`},
+		{"A labeled feature with a due date", `aries create "Export to CSV" -t feature --label ui --due 2026-12-01`},
+	}},
+	{"show", []example{
+		{"An issue in full", "aries show ar-a1b2c3d4"},
+		{"Its fields alone, without comments and history", "aries show ar-a1b2c3d4 --compact"},
+		{"As one JSON document, for a script", "aries --json show ar-a1b2c3d4"},
+	}},
+	{"list", []example{
+		{"Open bugs at priority 0 or 1", "aries list -t bug -p 0,1"},
+		{"An epic's children in progress", "aries list --status in_progress --parent ar-a1b2c3d4"},
+		{"One row per issue, not nested, for a script that reads the text", "aries list --flat"},
+	}},
+	{"dispatch", []example{
+		{"Say what it would start, skip and queue, and why, once", "aries dispatch run --dry-run --once"},
+		{"Stop it, interrupting its runs", "aries dispatch stop --now"},
+		{"Print the brief a coordinator sends a Desktop session", "aries dispatch brief ar-a1b2 --note 'Leave the permission list alone.'"},
+	}},
+	{"prs", []example{
+		{"The rule's verdict on every open pull request", "aries prs merges"},
+		{"Two of them, against a rule file not yet merged", "aries prs merges 312 313 --rules .aries/merges.yaml"},
+		{"As one JSON document, for a coordinator", "aries prs merges --json"},
+	}},
+	{"ready", []example{
+		{"What to work on next", "aries ready"},
+		{"The top five", "aries ready -n 5"},
+	}},
+	{"blocked", []example{
+		{"What waits, and on what", "aries blocked"},
+		{"The first twenty", "aries blocked -n 20"},
+	}},
+	{"update", []example{
+		{"Raise the priority and assign it to bob", "aries update ar-a1b2c3d4 -p 0 --assignee bob"},
+		{"Rename it, refused if it changed since rev 3", `aries update ar-a1b2c3d4 --rev 3 --title "Fix the redirect loop"`},
+		{"Keep it out of ready until a date", "aries update ar-a1b2c3d4 --defer-until 2026-11-02"},
+	}},
+	{"close", []example{
+		{"Close it, saying why", `aries close ar-a1b2c3d4 --reason "fixed in the next release"`},
+		{"As an admin, despite open acceptance items", `aries close ar-a1b2c3d4 --force --reason "duplicate"`},
+	}},
+	{"reopen", []example{
+		{"Reopen it", "aries reopen ar-a1b2c3d4"},
+		{"Refused if it changed since rev 7", "aries reopen ar-a1b2c3d4 --rev 7"},
+	}},
+	{"dep", []example{
+		{"ar-a1b2c3d4 waits until ar-e5f6a7b8 closes", "aries dep add ar-a1b2c3d4 ar-e5f6a7b8"},
+		{"Drop that dependency", "aries dep remove ar-a1b2c3d4 ar-e5f6a7b8"},
+	}},
+	{"label", []example{
+		{"Add two labels", "aries label add ar-a1b2c3d4 ui needs-review"},
+		{"Remove one", "aries label remove ar-a1b2c3d4 needs-review"},
+	}},
+	{"comment", []example{
+		{"Say what you found", `aries comment ar-a1b2c3d4 "It loops only behind the proxy"`},
+		{"Read the comment from stdin", "aries comment ar-a1b2c3d4 -"},
+	}},
+	{"comments", []example{
+		{"All of an issue's comments", "aries comments ar-a1b2c3d4"},
+		{"The newest five", "aries comments ar-a1b2c3d4 -n 5"},
+	}},
+	{"history", []example{
+		{"All of an issue's changes", "aries history ar-a1b2c3d4"},
+		{"The newest ten", "aries history ar-a1b2c3d4 -n 10"},
+	}},
+	{"prime", []example{
+		{"Orient yourself at the start of a session", "aries prime"},
+		{"As Claude Code's SessionStart hook runs it", "aries prime --hook"},
+		{"As Codex's hook runs it", "aries prime --hook=codex"},
+	}},
+	{"start", []example{
+		{"Claim the top ready issue", "aries start"},
+		{"Claim it for 4 hours, in a worktree of its own", "aries start ar-a1b2c3d4 --for 4h --worktree ../login-fix"},
+		{"Start one an open blocker holds back, as a person, anyway", "aries start ar-a1b2c3d4 --force"},
+	}},
+	{"finish", []example{
+		{"Close it with a note for whoever comes next", `aries finish ar-a1b2c3d4 --reason fixed --handoff "PR open; CI green"`},
+		{"Tick items 1 and 3, waive 2, and file a follow-up", `aries finish ar-a1b2c3d4 --tick 1,3 --waive "2=no UI" --discovered "Test it"`},
+	}},
+	{"accept", []example{
+		{"Tick items 1 and 2", "aries accept ar-a1b2c3d4 1 2"},
+		{"Untick item 2", "aries accept ar-a1b2c3d4 2 --undo"},
+		{"Waive item 4, saying why", `aries accept ar-a1b2c3d4 4 --waive "no docs change"`},
+	}},
+	{"handoff", []example{
+		{"Say where you stopped and what is next", `aries handoff ar-a1b2c3d4 "Tests pass" --state partial --next "Fix the docs"`},
+		{"Hand it to bob and let the claim go", `aries handoff ar-a1b2c3d4 "Over to you" --to bob --release`},
+	}},
+	{"send", []example{
+		{"Tell a session its pull request has a review", `aries send 2c9e7f41-8b3a-4d6e-9f10-5a7b3c2d1e0f "PR 12 has a review"`},
+		{"Ask everyone at work on an issue", `aries send issue:ar-a1b2c3d4 "Who holds the migration?"`},
+		{"The project's admins, the text from stdin", "aries send @admins -"},
+	}},
+	{"away", []example{
+		{"Keep your claims for a long weekend", "aries away 3d"},
+		{"Overnight", "aries away 16h"},
+	}},
+	{"lock", []example{
+		{"Deploy under the lock, waiting while another holds it", "aries lock run deploy --wait -- make deploy"},
+		{"Take it by hand for 10 minutes; it prints the epoch", "aries lock acquire deploy --for 10m"},
+		{"Release it at the epoch acquire printed", "aries lock release deploy 12"},
+	}},
+	{"inbox", []example{
+		{"Your unread items", "aries inbox"},
+		{"Mark two read", "aries inbox --ack 12,13"},
+		{"Read items too, fifty of them", "aries inbox --all -n 50"},
+	}},
+	{"watch", []example{
+		{"Print inbox items as they arrive", "aries watch"},
+		{"One JSON object a line, for a script", "aries --json watch"},
+		{"Also every issue event, your own included", "aries --json watch --events"},
+	}},
+	{"who", []example{
+		{"Who is at work now", "aries who"},
+		{"Who was in the last two hours", "aries who --since 2h"},
+	}},
+	{"digest", []example{
+		{"The last day", "aries digest"},
+		{"alice's week", "aries digest --since 7d --by alice"},
+		{"Since a date, of one label", "aries digest --since 2026-10-01 --label ui"},
+	}},
+	{"tui", []example{
+		{"The board of this repository's project", "aries tui"},
+		{"Of another repository's", "aries -C ../billing tui"},
+	}},
+	{"remember", []example{
+		{"Keep what the next session needs", `aries remember deploy-steps "Deploy from main only" --tag deploy`},
+		{"Replace revision 2 with stdin, and pin it", "aries remember deploy-steps - --rev 2 --pin"},
+		{"A note of your own, linked to an issue", `aries remember login "Stale cookie" --scope user --issue ar-a1b2c3d4`},
+	}},
+	{"recall", []example{
+		{"Memories that mention deploy", "aries recall deploy"},
+		{"The five newest tagged deploy", "aries recall --tag deploy -n 5"},
+		{"One by its key", "aries recall --key deploy-steps"},
+	}},
+	{"memories", []example{
+		{"Every memory you can see", "aries memories"},
+		{"Your own, fifty of them", "aries memories --scope user -n 50"},
+	}},
+	{"forget", []example{
+		{"Delete a memory", "aries forget deploy-steps"},
+		{"Refused if it changed since revision 3", "aries forget deploy-steps --rev 3"},
+	}},
+	{"pin", []example{
+		{"Pin a project memory", "aries pin deploy-steps"},
+		{"Pin one of your own", "aries pin style --scope user"},
+	}},
+	{"unpin", []example{
+		{"Unpin a project memory", "aries unpin deploy-steps"},
+		{"Unpin one of your own", "aries unpin style --scope user"},
+	}},
+	{"org", []example{
+		{"Organization memories that mention deploy", "aries org deploy"},
+		{"One by its key", "aries org --key deploy-steps"},
+	}},
+	{"cost", []example{
+		{"The last week's cost by account", "aries cost --since 7d"},
+		{"October's, by person", "aries cost --since 2026-10-01 --until 2026-11-01 --group-by person"},
+		{"The ten costliest epics of the week", "aries cost --since 7d --group-by epic -n 10"},
+	}},
+	{"outcome", []example{
+		{"Record what a landed issue took, from Aries and the CI host", "aries outcome ar-a1b2c3d4"},
+		{"Print the record of every outcome of the last day, posting nothing", "aries outcome --since 24h --dry-run"},
+		{"Record the past 30 days' outcomes, marked as a backfill", "aries outcome --since 30d --backfill"},
+	}},
+	{"hours", []example{
+		{"Log an hour and a half on an issue", `aries hours 1.5h ar-a1b2c3d4 --note "paired with bob"`},
+		{"Log 90 minutes on an earlier day", "aries hours 90m ar-a1b2c3d4 --on 2026-10-16"},
+		{"List what was logged on an issue", "aries hours --issue ar-a1b2c3d4"},
+	}},
+	{"guard", []example{
+		{"As Claude Code's PreToolUse hook runs it, with the call's JSON on stdin", "aries guard --hook"},
+		{"As another harness's hook runs it, named: cursor or gemini", "aries guard --hook=gemini"},
+		{"Say whether a command is allowed in a headless run", `aries guard --check --headless "go test ./..."`},
+	}},
+	{"usage", []example{
+		{"As Claude Code's hooks run it, with the hook's JSON on stdin", "aries usage --hook"},
+		{"Named outright", "aries usage --hook=claude-code"},
+	}},
+	{"gate", []example{
+		{"Hold an issue until alice approves it", "aries gate add --blocks ar-a1b2c3d4 --approver alice"},
+		{"Pass a gate, as its approver", `aries gate pass ar-e5f6a7b8 --reason "reviewed"`},
+		{"Report from CI that the build passed on this branch", "aries gate pass --check build --from-branch --url https://ci.example.com/7"},
+	}},
+	{"pull-job", []example{
+		{"Run it once by hand", "aries pull-job --run"},
+		{"Name the default branch and the remote", "aries pull-job --run --branch trunk --remote upstream"},
+	}},
+	{"land", []example{
+		{"After git pull, report what landed", "aries land"},
+		{"Say what it would report, and report nothing", "aries land --dry-run"},
+		{"Start from a commit, on a branch of another name", "aries land --from a1b2c3d --branch trunk"},
+	}},
+	{"workflow", []example{
+		{"Show the workflow in force", "aries workflow show"},
+		{"Apply the file (an admin's)", "aries workflow set workflow.yaml"},
+		{"Check the server's workflow against the file", "aries workflow check workflow.yaml"},
+	}},
+	{"outbox", []example{
+		{"What waits for the server, and what it refused", "aries outbox"},
+		{"Send refused entry 3 again", "aries outbox retry 3"},
+		{"The counts of what was queued, and the outages", "aries outbox stats"},
+	}},
+	{"cache", []example{
+		{"What this machine keeps for the project", "aries cache"},
+		{"Delete it", "aries cache clear"},
+	}},
+	{"conflicts", []example{
+		{"Every open conflict", "aries conflicts"},
+		{"An issue's", "aries conflicts ar-a1b2c3d4"},
+		{"Conflict 3, whole", "aries conflicts 3"},
+	}},
+	{"resolve", []example{
+		{"Keep the server's value", "aries resolve 3 --theirs"},
+		{"Set new text", `aries resolve 3 --text "Fix the login redirect loop"`},
+		{"Do what its proposal says", "aries resolve 3 --accept"},
+	}},
+	{"setup", []example{
+		{"See what setting Claude Code up would change", "aries setup claude-code"},
+		{"Then change it", "aries setup claude-code --write"},
+		{"Check every agent's setup", "aries setup --all --check"},
+	}},
+	{"login", []example{
+		{"Sign in, in the browser that opens", "aries login"},
+		{"No browser here: print the URL to open elsewhere", "aries login --url"},
+		{"A CI job, with its platform's token", "aries login --workload github-actions"},
+	}},
+	{"logout", []example{
+		{"End your sign-in", "aries logout"},
+		{"For another repository's server", "aries -C ../billing logout"},
+	}},
+	{"whoami", []example{
+		{"Who the server takes you for", "aries whoami"},
+		{"As one JSON document", "aries --json whoami"},
+	}},
+	{"doctor", []example{
+		{"Check everything from here", "aries doctor"},
+		{"Check again the one step a person just fixed", "aries doctor --step credential"},
+		{"As a setup script runs it, as one JSON document", "aries doctor --setup --json"},
+	}},
+	{"mcp", []example{
+		{"What an agent's MCP config runs", "aries mcp"},
+		{"For another repository's project", "aries -C ../billing mcp"},
+	}},
+	{"upgrade", []example{
+		{"Say whether there is a newer release", "aries upgrade --check"},
+		{"Install it", "aries upgrade"},
+		{"Put the replaced binary back", "aries upgrade --rollback"},
+	}},
+	{"version", []example{
+		{"This binary's version, the protocol it speaks, and whether it is a dev build", "aries version"},
+		{"The same as JSON", "aries --json version"},
+	}},
+	{"admin", []example{
+		{"Add bob as a principal, with a public key", "aries admin principal add bob --key bob.pub"},
+		{"Make bob an admin of the project", "aries admin member add bob --role admin"},
+		{"What the server knows of itself", "aries admin status"},
+	}},
+}
 
 // help prints the commands to w, by task.
 func (r *runner) help(w io.Writer) {
@@ -593,7 +609,7 @@ func firstOf(words []string) string {
 // names (admin member, gate add), or all of them when sub names none, or
 // none has an example.
 func commandExamples(c *command, sub []string) []example {
-	all := examples()[c.name]
+	all := examplesOf(c.name)
 	if len(sub) == 0 || !isSubcommand(c.usage, sub[0]) {
 		return all
 	}

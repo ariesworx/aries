@@ -33,6 +33,24 @@ func (s *Settings) resolveKinds(kinds map[string]string) error {
 	return nil
 }
 
+// resolveCoordinators takes the coordinators: list, of principal names,
+// on a server of one project alone.
+func (s *Settings) resolveCoordinators(names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if s.ControlSchema != "" {
+		return fmt.Errorf("coordinators: is for a server of one project; fix: remove it, and grant the role with `aries admin coordinator grant NAME`, which the control store keeps")
+	}
+	for _, name := range names {
+		if !PrincipalPattern.MatchString(name) || store.Reserved(name) {
+			return fmt.Errorf("coordinators: %q is not a principal name, or is reserved for the server; fix: name each principal as its key's line in authorized_keys does", name)
+		}
+	}
+	s.Coordinators = slices.Clone(names)
+	return nil
+}
+
 // PrincipalKinds is the kinds: setting as the server takes it
 // ([Config.Kinds]); nil when it is not set.
 func (s Settings) PrincipalKinds() map[string]store.PrincipalKind {

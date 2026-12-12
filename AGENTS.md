@@ -468,7 +468,9 @@ and what a test that passes there does not do.
     release raises `Proto` and `ProtoMax`, and later changes before that
     release ships join it, with `ProtoMin` at the last released version.
     Protocol 14 is the next release's (`Proto = ProtoMax = 14`,
-    `ProtoMin = 13`): the op `send`. Protocol 13 was v0.11.0's: `start`
+    `ProtoMin = 13`): the op `send`, and the admin ops
+    `coordinator.grant`, `coordinator.revoke` and `coordinator.list`.
+    Protocol 13 was v0.11.0's: `start`
     takes `force`. Protocol 12 was v0.10.0's:
     the op `org` and organization memory's admin writes. Protocol 11
     was v0.8.0's: the op `brief` records a session's brief.
@@ -496,7 +498,7 @@ and what a test that passes there does not do.
     session from the environment, never from a tool argument. A trace
     context is the request's metadata (`_meta`), never an argument. Results are capped
     (`budget.go`: 2,000 tokens, prime and digest 1,500) and the whole tool
-    schema set at about 3,000 estimated tokens (decision 76); the tests enforce both and
+    schema set at 3,200 estimated tokens (decision 76 and its As built); the tests enforce both and
     pin the tool list. Keep schema descriptions terse.
 13. **Output stays terse.** Writes return `{id, rev}`; lists return the
     compact summary. `aries --json` prints exactly one JSON document, errors

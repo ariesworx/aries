@@ -38,9 +38,10 @@ const initRuns = 5
 //
 // The bound has headroom on purpose: aries's own packages allocated
 // about 32,500 bytes against it, and a pull request that added a few
-// lines of help failed it. Since the largest tables were built on first
-// use instead (help's examples, the guard's wrappers), they allocate
-// about 20,500, so that the bound fails a regular expression or a table
+// lines of help failed it. Since the two largest tables left
+// initialization (help's examples became an array the linker lays out,
+// and the guard's wrappers are built on first use), they allocate about
+// 20,400, so that the bound fails a regular expression or a table
 // added at initialization, not the next help example.
 func TestInitAllocations(t *testing.T) {
 	t.Parallel()

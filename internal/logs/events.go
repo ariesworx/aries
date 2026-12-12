@@ -137,26 +137,28 @@ const (
 	// control store's log that changes who has access to what, named
 	// for the event's op. AuditReadFailed is the stream's own failure:
 	// the lines are late, and the event log has lost nothing.
-	AuditProjectAdd       Event = "audit.project.add"
-	AuditProjectArchive   Event = "audit.project.archive"
-	AuditProjectActivate  Event = "audit.project.activate"
-	AuditPrincipalAdd     Event = "audit.principal.add"
-	AuditPrincipalDisable Event = "audit.principal.disable"
-	AuditPrincipalEnable  Event = "audit.principal.enable"
-	AuditPrincipalSet     Event = "audit.principal.set"
-	AuditKeyAdd           Event = "audit.key.add"
-	AuditKeyRemove        Event = "audit.key.remove"
-	AuditMemberSet        Event = "audit.member.set"
-	AuditMemberRemove     Event = "audit.member.remove"
-	AuditIdentityInvite   Event = "audit.identity.invite"
-	AuditIdentityRemove   Event = "audit.identity.remove"
-	AuditIdentityBind     Event = "audit.identity.bind"
-	AuditSignInGrant      Event = "audit.signin.grant"
-	AuditSignInEnd        Event = "audit.signin.end"
-	AuditTrustAdd         Event = "audit.trust.add"
-	AuditTrustSet         Event = "audit.trust.set"
-	AuditTrustRemove      Event = "audit.trust.remove"
-	AuditReadFailed       Event = "audit.read_failed"
+	AuditProjectAdd        Event = "audit.project.add"
+	AuditProjectArchive    Event = "audit.project.archive"
+	AuditProjectActivate   Event = "audit.project.activate"
+	AuditPrincipalAdd      Event = "audit.principal.add"
+	AuditPrincipalDisable  Event = "audit.principal.disable"
+	AuditPrincipalEnable   Event = "audit.principal.enable"
+	AuditPrincipalSet      Event = "audit.principal.set"
+	AuditKeyAdd            Event = "audit.key.add"
+	AuditKeyRemove         Event = "audit.key.remove"
+	AuditMemberSet         Event = "audit.member.set"
+	AuditMemberRemove      Event = "audit.member.remove"
+	AuditIdentityInvite    Event = "audit.identity.invite"
+	AuditIdentityRemove    Event = "audit.identity.remove"
+	AuditIdentityBind      Event = "audit.identity.bind"
+	AuditSignInGrant       Event = "audit.signin.grant"
+	AuditSignInEnd         Event = "audit.signin.end"
+	AuditTrustAdd          Event = "audit.trust.add"
+	AuditTrustSet          Event = "audit.trust.set"
+	AuditTrustRemove       Event = "audit.trust.remove"
+	AuditCoordinatorGrant  Event = "audit.coordinator.grant"
+	AuditCoordinatorRevoke Event = "audit.coordinator.revoke"
+	AuditReadFailed        Event = "audit.read_failed"
 )
 
 // events is every Event, in the order the guide lists them. A test
@@ -180,7 +182,7 @@ var events = []Event{
 	AuditProjectAdd, AuditProjectArchive, AuditProjectActivate, AuditPrincipalAdd, AuditPrincipalDisable, AuditPrincipalEnable,
 	AuditPrincipalSet, AuditKeyAdd, AuditKeyRemove, AuditMemberSet, AuditMemberRemove, AuditIdentityInvite, AuditIdentityRemove,
 	AuditIdentityBind, AuditSignInGrant, AuditSignInEnd, AuditTrustAdd, AuditTrustSet, AuditTrustRemove,
-	AuditReadFailed,
+	AuditCoordinatorGrant, AuditCoordinatorRevoke, AuditReadFailed,
 }
 
 // Events returns every event's name, in the order the guide lists them.

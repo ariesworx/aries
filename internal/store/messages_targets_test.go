@@ -228,8 +228,8 @@ func TestSendTargetRefusals(t *testing.T) {
 		want     error
 		says     string
 	}{
-		{"an unknown role", "@humans", MessageTarget, ErrInvalid, "@admins, @harness:NAME"},
-		{"coordinators, until slice D", "@coordinators", MessageTarget, ErrInvalid, "@coordinators"},
+		{"an unknown role", "@humans", MessageTarget, ErrInvalid, "@admins, @coordinators, @harness:NAME"},
+		{"coordinators, of whom there are none", "@coordinators", MessageNoCoordinator, ErrNotFound, "no coordinators"},
 		{"a harness with no name", "@harness:", MessageTarget, ErrInvalid, "harness"},
 		{"a harness name that cannot be", "@harness:Cursor", MessageTarget, ErrInvalid, "harness"},
 		{"a harness nobody runs", "@harness:gemini-cli", MessageNoSession, ErrNotFound, "@harness:gemini-cli names no live session"},

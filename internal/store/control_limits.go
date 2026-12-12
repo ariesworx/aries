@@ -50,12 +50,16 @@ type ControlLimits struct {
 	// included. The audience has no cap of its own: a project is granted
 	// once, and Projects already bounds projects.
 	OrgAdmins int `yaml:"org_admins_per_server"`
+	// Coordinators caps the principals who hold the role @coordinators
+	// in one project (docs/design/messages.md §3.1), disabled ones
+	// included.
+	Coordinators int `yaml:"coordinators_per_project"`
 }
 
 // DefaultControlLimits are the limits a zero field takes.
 var DefaultControlLimits = ControlLimits{Projects: 500, Principals: 5000, PrincipalsPerCreator: 500, Keys: 20, Members: 1000,
 	Identities: 8, Invites: 1000, Grants: 64, TrustRules: 1000, TrustRulesPerPrincipal: 16, GrantsPerTrustRule: 64,
-	OrgMemories: 1000, OrgAdmins: 20}
+	OrgMemories: 1000, OrgAdmins: 20, Coordinators: 20}
 
 // The limits' names, as a [*ControlLimitError] gives them.
 const (
@@ -73,6 +77,7 @@ const (
 	limitGrantsPerRule     = "grants_per_trust_rule"
 	limitOrgMemories       = "org_memories_per_scope"
 	limitOrgAdmins         = "org_admins_per_server"
+	limitCoordinators      = "coordinators_per_project"
 )
 
 // withDefaults returns l with each zero field set from
@@ -84,7 +89,7 @@ func (l ControlLimits) withDefaults() ControlLimits {
 		{&l.Keys, &d.Keys}, {&l.Members, &d.Members}, {&l.Identities, &d.Identities}, {&l.Invites, &d.Invites},
 		{&l.Grants, &d.Grants}, {&l.TrustRules, &d.TrustRules}, {&l.TrustRulesPerPrincipal, &d.TrustRulesPerPrincipal},
 		{&l.GrantsPerTrustRule, &d.GrantsPerTrustRule}, {&l.OrgMemories, &d.OrgMemories},
-		{&l.OrgAdmins, &d.OrgAdmins},
+		{&l.OrgAdmins, &d.OrgAdmins}, {&l.Coordinators, &d.Coordinators},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -104,7 +109,7 @@ func (l ControlLimits) Validate() error {
 		{limitKeys, l.Keys}, {limitMembers, l.Members}, {limitIdentities, l.Identities}, {limitInvites, l.Invites},
 		{limitGrants, l.Grants}, {limitTrustRules, l.TrustRules}, {limitTrustPerPrincipal, l.TrustRulesPerPrincipal},
 		{limitGrantsPerRule, l.GrantsPerTrustRule}, {limitOrgMemories, l.OrgMemories},
-		{limitOrgAdmins, l.OrgAdmins},
+		{limitOrgAdmins, l.OrgAdmins}, {limitCoordinators, l.Coordinators},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%w: limit %s is %d; give a positive number, or leave it out for the default", ErrInvalid, f.name, f.v)
@@ -119,7 +124,8 @@ func (l ControlLimits) Validate() error {
 // keys_per_principal, members_per_project, identities_per_principal,
 // invites_per_server, grants_per_principal, trust_rules_per_server,
 // trust_rules_per_principal, grants_per_trust_rule,
-// org_memories_per_scope, org_admins_per_server). It wraps ErrInvalid.
+// org_memories_per_scope, org_admins_per_server,
+// coordinators_per_project). It wraps ErrInvalid.
 type ControlLimitError struct {
 	Limit string
 	Max   int
@@ -151,6 +157,8 @@ func (e *ControlLimitError) Error() string {
 		return fmt.Sprintf("%v: a trust rule gives at most %d live sign-ins at once", ErrInvalid, e.Max)
 	case limitOrgAdmins:
 		return fmt.Sprintf("%v: the server keeps at most %d org admins", ErrInvalid, e.Max)
+	case limitCoordinators:
+		return fmt.Sprintf("%v: a project keeps at most %d coordinators", ErrInvalid, e.Max)
 	}
 	return fmt.Sprintf("%v: past the limit %s, %d", ErrInvalid, e.Limit, e.Max)
 }

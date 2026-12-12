@@ -93,7 +93,7 @@ const Instructions = "Issue tracker shared by every agent and person on this pro
 	"create and show name similar closed issues: read them before duplicating work. " +
 	"To stop without closing, call handoff (release lets another start it). " +
 	"For a standup or status report, call digest and write the narrative from it; who lists the agents at work. " +
-	"A line \"inbox: N new\" after a result means call inbox: a lost claim, a handoff, a mention, an assignment or a conflict. " +
+	"A line \"inbox: N new\" after a result means call inbox: a lost claim, a handoff, a mention, an assignment, a message or a conflict; send messages other sessions. " +
 	"A conflict is an edit made offline that met another; show lists them, comment with conflict proposes a resolution, and a person decides. " +
 	"Writes return {id, rev}; pass rev to update or close to refuse a stale edit. " +
 	"Memories outlast sessions: prime and start show the pinned and relevant ones, recall searches, and remember keeps what the next session needs, never a secret. " +
@@ -359,6 +359,14 @@ type lostError struct {
 func (e *lostError) Error() string { return e.err.Error() }
 func (e *lostError) Unwrap() error { return e.err }
 
+// maybeAppliedError is a tool's write that went out, with no idempotency
+// key, on a connection that then dropped (tool.once): the server may
+// have applied it, so it is neither queued nor to be sent again.
+type maybeAppliedError struct{ err error }
+
+func (e *maybeAppliedError) Error() string { return e.err.Error() }
+func (e *maybeAppliedError) Unwrap() error { return e.err }
+
 // limitWait is how long a session refused because its principal is at its
 // connection limit waits before it dials again. Each dial is an SSH
 // handshake and a process on the server, and an agent's turn makes its
@@ -541,6 +549,13 @@ type tool struct {
 	enums      enums
 	// retry: safe to run again on a new connection if the first one drops.
 	retry bool
+	// once: the write has no idempotency key, so one lost with its
+	// connection may have been applied and must not be sent again, nor
+	// left to the agent to send later: send. Its loss is a
+	// maybeAppliedError. A connection already broken before the call,
+	// whose write never went out, is reported the same way: saying it
+	// may have applied errs on the safe side.
+	once bool
 	// showsInbox: the result shows the inbox, so it resets the count of
 	// pushed items instead of carrying the "inbox: N new" line.
 	showsInbox bool
@@ -614,6 +629,9 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 				out, err = h(ctx, c, in)
 				return err
 			})
+			if _, lost := errors.AsType[*lostError](err); lost && t.once {
+				err = &maybeAppliedError{err: err}
+			}
 			if err != nil {
 				var queued *mcp.CallToolResult
 				queued, err = s.away(err, &wrote, func(c Conn) { _, _ = h(ctx, c, in) })

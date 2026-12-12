@@ -27,21 +27,23 @@ func sendErr(me *store.MessageError) *proto.Error {
 	switch me.Reason {
 	case store.MessageText:
 	case store.MessageTooLong:
-		fix = "shorten the message and send it again, or ask the server admin to raise message_bytes under limits: in ariesd's config"
+		fix = proto.FixShorten + " and send it again, or ask the server admin to raise message_bytes under limits: in ariesd's config"
 	case store.MessageSecret:
-		fix = "remove the secret from the message and send it again; share a secret another way"
+		fix = proto.FixMessageSecret + " and send it again; share a secret another way"
 	case store.MessageTarget:
-		fix = "send to a session id, @admins, @harness:NAME, issue:ID or epic:ID; `aries who` lists the sessions at work"
+		fix = proto.FixSendTo + ", @admins, @coordinators, @harness:NAME, issue:ID or epic:ID; `aries who` lists the sessions at work"
 	case store.MessageOwnSession:
-		fix = "send to another session; `aries who` lists the sessions at work"
+		fix = proto.FixSendOther + "; `aries who` lists the sessions at work"
 	case store.MessageNoSession:
-		code, fix = proto.CodeNotFound, "check the target with `aries who`, which lists the sessions at work; a role or topic reaches only sessions seen in its window"
+		code, fix = proto.CodeNotFound, proto.FixCheckTarget+" with `aries who`, which lists the sessions at work; a role or topic reaches only sessions seen in its window"
+	case store.MessageNoCoordinator:
+		code, fix = proto.CodeNotFound, proto.FixSendTo+" instead (`aries who` lists the sessions at work); a project admin grants the role with `aries admin coordinator grant NAME`"
 	case store.MessageNoIssue:
 		code, fix = proto.CodeNotFound, "check the issue id with `aries show ID`, then send again"
 	case store.MessageRecipients:
-		fix = "send to fewer sessions, or ask the server admin to raise recipients_per_message under limits: in ariesd's config"
+		fix = proto.FixSendFewer + ", or ask the server admin to raise recipients_per_message under limits: in ariesd's config"
 	case store.MessageBusy:
-		code, fix = proto.CodeBusy, "send it later: the cap counts the last hour; the server admin can raise messages_per_hour under limits: in ariesd's config"
+		code, fix = proto.CodeBusy, proto.FixSendLater+": the cap counts the last hour; the server admin can raise messages_per_hour under limits: in ariesd's config"
 	}
 	return proto.Errf(code, fix, msg)
 }

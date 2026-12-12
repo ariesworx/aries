@@ -399,7 +399,7 @@ func TestAccessErrorMessages(t *testing.T) {
 func TestControlLimits(t *testing.T) {
 	t.Parallel()
 	lim := ControlLimits{Projects: 2, Principals: 4, PrincipalsPerCreator: 9, Keys: 2, Members: 2, Identities: 8, Invites: 9, Grants: 9,
-		TrustRules: 9, TrustRulesPerPrincipal: 9, GrantsPerTrustRule: 9, OrgMemories: 9, OrgAdmins: 9}
+		TrustRules: 9, TrustRulesPerPrincipal: 9, GrantsPerTrustRule: 9, OrgMemories: 9, OrgAdmins: 9, Coordinators: 9}
 	c := openControl(t, newDSN(t), ControlOptions{Limits: lim})
 	ctx := t.Context()
 	if got := c.Limits(); got != lim {
@@ -516,7 +516,7 @@ func TestControlPrincipalsPerCreator(t *testing.T) {
 func TestControlLimitsDefaults(t *testing.T) {
 	t.Parallel()
 	want := ControlLimits{Projects: 500, Principals: 5000, PrincipalsPerCreator: 500, Keys: 20, Members: 1000, Identities: 8, Invites: 1000, Grants: 64,
-		TrustRules: 1000, TrustRulesPerPrincipal: 16, GrantsPerTrustRule: 64, OrgMemories: 1000, OrgAdmins: 20}
+		TrustRules: 1000, TrustRulesPerPrincipal: 16, GrantsPerTrustRule: 64, OrgMemories: 1000, OrgAdmins: 20, Coordinators: 20}
 	if DefaultControlLimits != want {
 		t.Errorf("DefaultControlLimits = %+v, want %+v", DefaultControlLimits, want)
 	}
@@ -539,6 +539,7 @@ func TestControlLimitsDefaults(t *testing.T) {
 		{ControlLimits{Invites: -1}, "invites_per_server"},
 		{ControlLimits{OrgMemories: -1}, "org_memories_per_scope"},
 		{ControlLimits{OrgAdmins: -1}, "org_admins_per_server"},
+		{ControlLimits{Coordinators: -1}, "coordinators_per_project"},
 	} {
 		if err := tc.l.Validate(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.name) {
 			t.Errorf("%+v.Validate() = %v, want ErrInvalid naming %s", tc.l, err, tc.name)
