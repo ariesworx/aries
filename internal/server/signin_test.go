@@ -67,12 +67,13 @@ func newMeasuredSignInWorld(t *testing.T, edit func(*oidctest.Issuer, *oidc.Sett
 // limits lim.
 func newLimitedSignInWorld(t *testing.T, lim Limits, edit func(*oidctest.Issuer, *oidc.Settings, *Login), tel *telemetry.Telemetry, admins ...string) *signInWorld {
 	t.Helper()
-	return newSignInWorldWith(t, lim, edit, tel, nil, admins...)
+	return newSignInWorldWith(t, lim, edit, tel, nil, nil, admins...)
 }
 
 // newSignInWorldWith is newLimitedSignInWorld whose HTTPS settings
 // https, when it is not nil, changes before the server starts.
-func newSignInWorldWith(t *testing.T, lim Limits, edit func(*oidctest.Issuer, *oidc.Settings, *Login), tel *telemetry.Telemetry, https func(*HTTPS), admins ...string) *signInWorld {
+func newSignInWorldWith(t *testing.T, lim Limits, edit func(*oidctest.Issuer, *oidc.Settings, *Login), tel *telemetry.Telemetry, https func(*HTTPS),
+	more func(*Config), admins ...string) *signInWorld {
 	t.Helper()
 	iss := oidctest.New(t)
 	// The world's time is not the wall clock's (rule 19): what it dates
@@ -99,6 +100,9 @@ func newSignInWorldWith(t *testing.T, lim Limits, edit func(*oidctest.Issuer, *o
 		w.url, w.pool = listenHTTPS(t, cfg, https)
 		cfg.Login = &login
 		cfg.Telemetry = tel
+		if more != nil {
+			more(cfg)
+		}
 	}, append([]string{dana.Principal}, admins...)...)
 	w.stop = serving(t, w.Server)
 	w.project(t, projA, "alice")
@@ -972,7 +976,8 @@ func TestSignInAtAnotherPublicURL(t *testing.T) {
 	w := newSignInWorldWith(t, Limits{}, nil, nil, func(h *HTTPS) {
 		second = strings.Replace(h.URLs[0], "127.0.0.1", "localhost", 1)
 		h.URLs = append(h.URLs, second)
-	})
+	}, nil)
+
 	a := newAttempt(t)
 	u, _ := url.Parse(w.authorizeURL(a))
 	q := u.Query()
@@ -1107,7 +1112,7 @@ func TestStatusSignIn(t *testing.T) {
 // not its connection), and does not hold the stop for shutdownWait.
 func TestTokenEndpointStopsWithBodyHeld(t *testing.T) {
 	t.Parallel()
-	w := newSignInWorldWith(t, Limits{HTTPSBodyTimeout: Duration(time.Minute)}, nil, nil, nil)
+	w := newSignInWorldWith(t, Limits{HTTPSBodyTimeout: Duration(time.Minute)}, nil, nil, nil, nil)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: w.pool, MinVersion: tls.VersionTLS12}, ForceAttemptHTTP2: true}}
 	body, held := io.Pipe()
 	defer func() { _ = held.Close() }()

@@ -5,8 +5,9 @@
 -- handles resolvable. A colon is in no principal's name, so a handle is
 -- never taken for one. A row made before this migration is given one by
 -- it, since the default is evaluated for each row; a row made after, by
--- its insert.
+-- its insert. The digits are SHA-256 of a random UUID's bytes, all
+-- core functions a Postgres in FIPS mode allows (md5 it refuses).
 ALTER TABLE principals ADD COLUMN handle VARCHAR(32) COLLATE "C" NOT NULL
-  DEFAULT ('u:' || substr(md5(gen_random_uuid()::text), 1, 16));
+  DEFAULT ('u:' || substr(encode(sha256(uuid_send(gen_random_uuid())), 'hex'), 1, 16));
 ALTER TABLE principals ADD CONSTRAINT principals_handle_form CHECK (handle ~ '^u:[0-9a-f]{16}$');
 CREATE UNIQUE INDEX principals_handle ON principals (handle);

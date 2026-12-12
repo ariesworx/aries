@@ -3174,7 +3174,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `admins` | [Admins](#admins) | none | `ARIESD_ADMINS` |
 | `coordinators` | On a server of one project, the principals who hold the role `@coordinators`, whose live sessions a message to `@coordinators` reaches ([Coordinators](#coordinators)). Refused with `control_schema`, whose control store keeps the grants | none | |
 | `kinds` | Each principal's kind, `person`, `agent` or `service`, on a server of one project; a principal it does not name is of no kind ([Principal kinds](#principal-kinds)). Refused with `control_schema` | none: every principal a person | |
-| `record_machine` | What the server keeps of the machine a client names (its host name, often a person's: `alices-macbook`), in every event, the agents registry and a sign-in's grant: `name`, as given; `hash`, `m_` and 16 hex digits, the same for one machine, made with the key of `telemetry.principals_key` in a domain of its own; or `off`, `unknown` for every machine. Under `hash` with no key the server keeps what `off` does, never the name. Any other value is refused. It applies to what is written from then on ([Traces](#traces), People) | `hash` | |
+| `record_machine` | What the server keeps of the machine a client names (its host name, often a person's: `alices-macbook`), in the events its requests make, the agents registry and a sign-in's grant: `name`, as given; `hash`, `m_` and 16 hex digits, the same for one machine under one key, made with the key of `telemetry.principals_key` in a domain of its own; or `off`, `unknown` for every machine. Under `hash` with no key the server keeps what `off` does, never the name. Any other value is refused. It applies to what is written from then on ([Traces](#traces), People) | `hash` | |
 | `systemd_unit` | The unit `ariesd upgrade` restarts and health-checks | none | |
 | `releases` | Where `ariesd upgrade` reads releases from: the `https://` URL of a mirror, or the absolute path of a directory ([Upgrades](#upgrades)) | GitHub | `ARIES_RELEASES`, the variable `aries` and `install.sh` read |
 | `upgrade_dumps` | The directory, an absolute path, `ariesd upgrade` writes the dump it takes before a release's migrations to ([Upgrades](#upgrades)) | `upgrade-dumps` in the home directory of the user who runs upgrade | |
@@ -4430,12 +4430,20 @@ is exported.
 - **A machine is kept as `record_machine` says.** A client names its
   machine, and the name often holds a person's. By default
   (`record_machine: hash`) the server keeps `m_` and 16 hex digits in
-  its place, in every event, the agents registry and a sign-in's grant,
-  so `who` and `history` show the stand-in: one machine's events still
-  go together, and the name is not written. It is made with the same
-  key, in a domain of its own; with no key the server keeps `unknown`,
-  as `off` does. Nothing resolves a machine's stand-in. `name` keeps
-  the name as given.
+  its place, in the events a client's requests make, the agents
+  registry and a sign-in's grant, so `who` and `history` show the
+  stand-in: one machine's events still go together under one key, and
+  the name is not written. It is made with the same key, in a domain of
+  its own, so replacing the key gives every machine a new stand-in;
+  with no key the server keeps `unknown`, as `off` does, and a client
+  that names no machine is `unknown` too. Nothing resolves a machine's
+  stand-in. `name` keeps the name as given. A session is its principal
+  and its session id: one whose machine the server comes to keep
+  differently, as after an upgrade or a new key, still holds its claims
+  and locks. The operator's own commands on the server (`ariesd
+  import-bd`, `control init`, `control invite`) keep the server's host
+  name the same way, with the key the daemon made, and `unknown` when
+  there is none.
 - **The event log names a principal by its handle**, on a server of
   many projects: `u:` and 16 hex digits, which the control store gives
   each principal once and keeps in its row. Every project's log and the
@@ -4454,7 +4462,7 @@ is exported.
   as ariesd migrates each schema at its start (project migration 0008,
   control migration 0011): each event's principal to its handle, and
   the machine of every row that keeps one as `record_machine` says, so
-  that a session's claims and locks still match it. Its log line is
+  that the server keeps one value for a machine wherever it is. Its log line is
   `store.log_rewritten`, with how many events it rewrote and how many
   kept a name with no row. Under `record_machine: hash` it needs the
   key: with none, the migration refuses, changes nothing and says to

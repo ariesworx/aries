@@ -111,6 +111,22 @@ func adminMachines(s server.Settings) func(string) (string, error) {
 	return server.MachineRecorder(s.RecordMachine, hash, noKey)
 }
 
+// operatorMachine is what an operator's command on the server records
+// as its machine: the server's host name, kept as record_machine says,
+// as a client's is; with no key under hash, unknown, as a handshake
+// keeps, since the command's own write must not fail for want of it.
+func operatorMachine(s server.Settings) string {
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "server"
+	}
+	m, err := adminMachines(s)(host)
+	if err != nil {
+		return server.MachineUnrecorded
+	}
+	return m
+}
+
 // adminNames reads the principals' handles from the control store of a
 // server of many projects, for a project's store an admin command opens.
 func adminNames(ctx context.Context, s server.Settings) (store.Names, error) {
@@ -219,11 +235,11 @@ func importBD(ctx context.Context, env adminEnv, args []string) (err error) {
 		defer func() { _ = f.Close() }()
 		in = f
 	}
-	host, _ := os.Hostname()
-	if host == "" {
-		host = "server"
+	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
+	if err != nil {
+		return err
 	}
-	actor := store.Actor{Principal: principal, Session: "import-bd-" + time.Now().UTC().Format("20060102T150405Z"), Machine: host}
+	actor := store.Actor{Principal: principal, Session: "import-bd-" + time.Now().UTC().Format("20060102T150405Z"), Machine: operatorMachine(s)}
 
 	st, err := openAdminStore(ctx, env, fl, cfgPath, project, dryRun)
 	if err != nil {

@@ -244,11 +244,7 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 	}
 	defer func() { err = closeControl(err, ctl) }()
 
-	host, _ := os.Hostname()
-	if host == "" {
-		host = "server"
-	}
-	actor := store.Actor{Principal: store.OperatorPrincipal, Session: "control-init-" + time.Now().UTC().Format("20060102T150405Z"), Machine: host}
+	actor := store.Actor{Principal: store.OperatorPrincipal, Session: "control-init-" + time.Now().UTC().Format("20060102T150405Z"), Machine: operatorMachine(s)}
 
 	p, err := ctl.AddProject(ctx, actor, store.NewProject{ID: s.Project, Name: name, Prefix: s.Prefix, Account: s.Account, Schema: dsn.Schema})
 	if _, taken := errors.AsType[*store.TakenError](err); taken {

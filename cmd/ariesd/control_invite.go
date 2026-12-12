@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -80,11 +79,7 @@ func controlInvite(ctx context.Context, env adminEnv, args []string) (err error)
 	}
 	defer func() { err = closeControl(err, ctl) }()
 
-	host, _ := os.Hostname()
-	if host == "" {
-		host = "server"
-	}
-	actor := store.Actor{Principal: store.OperatorPrincipal, Session: "control-invite-" + time.Now().UTC().Format("20060102T150405Z"), Machine: host}
+	actor := store.Actor{Principal: store.OperatorPrincipal, Session: "control-invite-" + time.Now().UTC().Format("20060102T150405Z"), Machine: operatorMachine(s)}
 	id, _, err := ctl.Invite(ctx, actor, name, store.Invitation{Provider: provider, Address: address})
 	if err != nil {
 		return inviteErr(name, err)

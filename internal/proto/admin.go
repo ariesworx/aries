@@ -204,7 +204,9 @@ type PrincipalResult struct {
 
 // PrincipalWhoisArgs asks whose stand-in StandIn is: "p_" and 16 hex
 // digits, as a span of the server's traces carries it in place of a
-// principal's name (`telemetry: principals: pseudonym`).
+// principal's name (`telemetry: principals: pseudonym`), or "u:" and 16
+// hex digits, the handle the control store keeps for a principal and
+// the event log names it by.
 type PrincipalWhoisArgs struct {
 	StandIn string `json:"stand_in"`
 }
