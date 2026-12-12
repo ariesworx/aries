@@ -199,6 +199,9 @@ type Server struct {
 	// archive's drop, claim release or retire lands on a project an
 	// activate has made active again.
 	archiving sync.Mutex
+	// archiveHook, nil but in tests, runs at each stage of an archive
+	// (archiveStep), so that a test can hold one there.
+	archiveHook func(stage, project string)
 	// unopened holds the active projects whose databases the last
 	// OpenProjects could not open, by id, until one opens or is
 	// archived; guarded by mu. While it holds any, the upgrade's health

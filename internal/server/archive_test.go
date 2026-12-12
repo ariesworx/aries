@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
@@ -301,50 +302,109 @@ func TestProjectsListsArchived(t *testing.T) {
 	}
 }
 
-// TestArchiveAndActivateTogether sends an archive and an activate of one
-// project at once, while a member reads it. However they are ordered,
-// the project ends in one state and its store and connections match it:
-// active, with the store not retired and its members writing; or
-// archived and read-only. An activate never lands between an archive's
-// write and its drop, release and retire (s.archiving).
-func TestArchiveAndActivateTogether(t *testing.T) {
+// holdArchive makes m's archives of project wait at stage until the
+// returned release is called; reached is closed when one gets there.
+// Archives of other projects, and other stages, go straight on.
+func holdArchive(m *multi, stage, project string) (reached <-chan struct{}, release func()) {
+	at, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	m.archiveHook = func(st, p string) {
+		if st == stage && p == project {
+			once.Do(func() { close(at) })
+			<-resume
+		}
+	}
+	return at, sync.OnceFunc(func() { close(resume) })
+}
+
+// TestActivateWaitsForAnArchive holds an archive between its control
+// write and what follows it (the drop, the release of claims and the
+// store's retire), and sends an activate meanwhile. The activate waits
+// for the archive to finish, so the archive's release ends the claim in
+// the project it archived, and the project ends active with its store
+// not retired and its members writing.
+func TestActivateWaitsForAnArchive(t *testing.T) {
 	t.Parallel()
-	for range 10 {
-		m := adminWorld(t, Limits{})
-		ro := mustDialTo(t, m.Server, bob, projA)
-		mustAsk[proto.ListResult](ro, proto.OpList, proto.ListArgs{}) // the store is open
-		conns := []*conn{mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)}
-		var wg sync.WaitGroup
-		for i, op := range []string{proto.OpProjectArchive, proto.OpProjectActivate} {
-			wg.Go(func() {
-				if _, e := ask[proto.ProjectResult](conns[i], op, proto.ProjectArgs{Project: "proj-a"}); e != nil {
-					t.Errorf("%s = %v", op, e)
-				}
-			})
-		}
-		wg.Wait()
-		p, _ := m.ctl.ProjectNamed("proj-a")
-		m.stores.mu.Lock()
-		e := m.stores.entries[projA]
-		retired := e != nil && e.gone == nil && e.retired
-		m.stores.mu.Unlock()
-		b := mustDialTo(t, m.Server, bob, projA)
-		_, werr := ask[proto.CreateResult](b, proto.OpCreate, proto.CreateArgs{Title: "after both"})
-		switch p.State {
-		case store.ProjectActive:
-			if retired {
-				t.Error("proj-a is active, and its store is retired by the archive")
-			}
-			if werr != nil {
-				t.Errorf("a write to the active proj-a = %v, want it to land", werr)
-			}
-		case store.ProjectArchived:
-			if !archivedRefusal(werr, "proj-a") {
-				t.Errorf("a write to the archived proj-a = %v, want the archive's refusal", werr)
-			}
-		default:
-			t.Fatalf("proj-a ended %s", p.State)
-		}
-		b.hangUp()
+	m := adminWorld(t, Limits{})
+	reached, release := holdArchive(m, archiveWritten, projA)
+	t.Cleanup(release)
+	b := mustDialTo(t, m.Server, bob, projA)
+	id := held(b, "held as it is archived")
+	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projB)
+
+	archived := make(chan proto.ProjectResult, 1)
+	go func() {
+		archived <- mustAsk[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
+	}()
+	<-reached
+	activated := make(chan *proto.Error, 1)
+	go func() {
+		_, e := ask[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
+		activated <- e
+	}()
+	select {
+	case e := <-activated:
+		release() // before the connections' cleanups, which wait for the archive
+		t.Fatalf("the activate answered (%v) while the archive held its lock, want it to wait", e)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	arch := <-archived
+	if e := <-activated; e != nil {
+		t.Fatalf("project.activate = %v", e)
+	}
+	if arch.Released != 1 {
+		t.Errorf("the archive released %d claims, want bob's 1", arch.Released)
+	}
+	if p, _ := m.ctl.ProjectNamed("proj-a"); p.State != store.ProjectActive {
+		t.Fatalf("proj-a ended %s, want active: the activate came last", p.State)
+	}
+	m.stores.mu.Lock()
+	e := m.stores.entries[projA]
+	retired := e != nil && e.gone == nil && e.retired
+	m.stores.mu.Unlock()
+	if retired {
+		t.Error("proj-a is active, and its store is retired by the archive")
+	}
+	r := mustDialTo(t, m.Server, bob, projA)
+	if who := claimOf(r, id); who != "" {
+		t.Errorf("issue %s is held by %s after the archive, want its claim ended", id, who)
+	}
+	mustAsk[proto.CreateResult](r, proto.OpCreate, proto.CreateArgs{Title: "after both"})
+}
+
+// TestArchiveRereadsUnderItsLock holds an archive of proj-b, read as
+// archived, before it takes its lock, while proj-b is activated and
+// proj-a archived. The archive goes by proj-b's state under the lock,
+// active and now the server's only one, and is refused: the server is
+// never left with no active project.
+func TestArchiveRereadsUnderItsLock(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	m.project(t, projC, "alice")
+	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projB); err != nil {
+		t.Fatal(err)
+	}
+	reached, release := holdArchive(m, archiveBeforeLock, projB)
+	t.Cleanup(release)
+	// d1 is to proj-b, which no archive below drops; d2's own connection
+	// ends with the archive of proj-c, its last request.
+	d1, d2 := mustDialTo(t, m.Server, dana, projB), mustDialTo(t, m.Server, dana, projC)
+
+	stale := make(chan *proto.Error, 1)
+	go func() {
+		_, e := ask[proto.ProjectResult](d1, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-b"})
+		stale <- e
+	}()
+	<-reached
+	mustAsk[proto.ProjectResult](d2, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-b"})
+	mustAsk[proto.ProjectResult](d2, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
+	mustAsk[proto.ProjectResult](d2, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-c"})
+	release()
+	if e := <-stale; e == nil || e.Code != proto.CodeInvalid || !strings.Contains(e.Message, "proj-b is the server's only active project") {
+		t.Errorf("the archive of proj-b, read as archived, then the only active one = %v, want refused", e)
+	}
+	if got := m.ctl.ActiveProjects(); got != 1 {
+		t.Errorf("the server has %d active projects, want 1", got)
 	}
 }

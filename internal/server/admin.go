@@ -419,19 +419,27 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	// the claims ended and the store retired, so none of it lands on a
 	// project already active again. An activate may wait up to the
 	// request timeout for the store's opening below; both are an admin's
-	// rare act.
-	was := p.State
+	// rare act. The project is read again under the lock: an activate or
+	// another archive may have committed since s.named read it, and the
+	// check and the release below go by its state now.
+	s.archiveStep(archiveBeforeLock, p.ID)
 	s.archiving.Lock()
 	defer s.archiving.Unlock()
+	p, err := s.cfg.Control.Project(ctx, p.ID)
+	if err != nil {
+		return nil, s.ctlErr(ctx, sess, op, err)
+	}
+	was := p.State
 	if p.State == store.ProjectActive && s.cfg.Control.ActiveProjects() == 1 {
 		return nil, proto.Errf(proto.CodeInvalid,
 			"add another project, or bring one back with `aries admin project activate PROJECT`, before archiving this one",
 			fmt.Sprintf("%s is the server's only active project; without one, nobody could connect to manage the server", p.Name))
 	}
-	p, err := s.cfg.Control.ArchiveProject(ctx, sess.actor, p.ID)
+	p, err = s.cfg.Control.ArchiveProject(ctx, sess.actor, p.ID)
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
+	s.archiveStep(archiveWritten, p.ID)
 	s.mu.Lock()
 	delete(s.unopened, p.ID)
 	s.mu.Unlock()
@@ -464,6 +472,20 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 		s.stores.release(held)
 	}
 	return out, nil
+}
+
+// Stages of an archive at which Server.archiveHook runs, for tests.
+const (
+	archiveBeforeLock = "before lock" // s.named has read the project
+	archiveWritten    = "written"     // the archive is committed, nothing after it done
+)
+
+// archiveStep runs the test hook, if any, at stage of an archive of
+// project.
+func (s *Server) archiveStep(stage, project string) {
+	if s.archiveHook != nil {
+		s.archiveHook(stage, project)
+	}
 }
 
 // named resolves the project a server admin's op must name.
@@ -499,8 +521,14 @@ func projectActivate(ctx context.Context, s *Server, sess *session, in proto.Pro
 		return nil, perr
 	}
 	// The write and the unretire are one step against an archive, which
-	// holds s.archiving from its write to its store's retire.
+	// holds s.archiving from its write to its store's retire. A request
+	// that ended while it waited for the lock writes nothing.
 	s.archiving.Lock()
+	if ctx.Err() != nil {
+		s.archiving.Unlock()
+		return nil, proto.Errf(proto.CodeUnavailable, fmt.Sprintf("run `aries admin project activate %s` again", p.Name),
+			fmt.Sprintf("the request ended before project %s was activated, while an archive held it", p.Name))
+	}
 	p, err := s.cfg.Control.ActivateProject(ctx, sess.actor, p.ID)
 	if err == nil {
 		s.stores.unretire(p.ID)
