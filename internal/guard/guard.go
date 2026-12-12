@@ -63,6 +63,9 @@ type Call struct {
 	// Cwd is the session's directory, and Top the top of the repository
 	// it is in, both absolute, Top with its symlinks resolved.
 	Cwd, Top string
+	// Repo is the repository of Top's origin remote, OWNER/REPO (Origin),
+	// which gh's -R and --repo may name; "" when it is not known.
+	Repo string
 	// Getenv reads the session's environment, for the env: rules.
 	Getenv func(string) string
 	// Protected are directories nothing may write to: the guard's
@@ -541,6 +544,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	if name == "gh" {
+		ch.ghRepoFlag(args)
+	}
 	files := ch.fileArgsOK(name, args, tail)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w

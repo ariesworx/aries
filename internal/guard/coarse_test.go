@@ -162,6 +162,10 @@ func TestCoarseGHAPI(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{
+		"gh run view --job 99 --log-failed",
+		"gh run view 123 --log-failed",
+		"gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs' --jq .total_count",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs",
 		"gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha",
 		"gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'",
 		"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
@@ -172,6 +176,105 @@ func TestCoarseGHAPI(t *testing.T) {
 	} {
 		if denied(cmd) {
 			t.Errorf("%q: a coarse rule denies a read", cmd)
+		}
+	}
+}
+
+// claudeMatches reports whether a Claude Code Bash rule matches a
+// command: its * stands for any text, and a trailing " *" also matches
+// the bare command.
+func claudeMatches(rule, cmd string) bool {
+	body, ok := strings.CutPrefix(rule, "Bash(")
+	if !ok {
+		return false
+	}
+	body = strings.TrimSuffix(body, ")")
+	if strings.HasSuffix(body, " *") && cmd == strings.TrimSuffix(body, " *") {
+		return true
+	}
+	re := "(?s)^" + strings.ReplaceAll(regexp.QuoteMeta(body), `\*`, ".*") + "$"
+	return regexp.MustCompile(re).MatchString(cmd)
+}
+
+// The CI reads a session's settings allow (CIReads) let through the
+// commands a worker reads its CI with, which the guard and the coarse
+// denies allow too; and every write, other repository or endpoint they
+// would match is denied by the coarse copy or the guard, which run
+// first (ar-s44dcoz5).
+func TestCIReads(t *testing.T) {
+	t.Parallel()
+	top, p := repo(t)
+	coarse := Coarse(p)
+	allowedBy := func(rules []string, cmd string) string {
+		for _, r := range rules {
+			if claudeMatches(r, cmd) {
+				return r
+			}
+		}
+		return ""
+	}
+	decide := func(cmd string) Verdict {
+		c := bash(top, cmd)
+		c.Repo = "example/aries"
+		return p.Decide(c, Headless)
+	}
+	for _, cmd := range []string{
+		"gh run view 123",
+		"gh run view 123 --log-failed",
+		"gh run view --job 99 --log-failed",
+		"gh run view --job 99 --log",
+		"gh run view 123 --log-failed --repo example/aries",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123'",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs'",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs",
+		"gh api 'repos/{owner}/{repo}/actions/jobs/99'",
+		"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'",
+		"gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs'",
+		"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
+		"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs' --jq .total_count",
+		"gh api 'repos/{owner}/{repo}/commits/0123abc/status'",
+		"gh api 'repos/{owner}/{repo}/rules/branches/main'",
+	} {
+		if allowedBy(CIReads, cmd) == "" {
+			t.Errorf("%q: no CI read allows it", cmd)
+		}
+		if r := allowedBy(coarse, cmd); r != "" {
+			t.Errorf("%q: the coarse rule %q denies it", cmd, r)
+		}
+		if v := decide(cmd); v.Answer != Allow {
+			t.Errorf("%q: guard %s (%s): %s; want allow", cmd, v.Answer, v.Rule, v.Reason)
+		}
+	}
+	for _, cmd := range []string{
+		// A write.
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/rerun' -X POST",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/rerun-failed-jobs' --method POST",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123' -X DELETE",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/cancel' -f x=y",
+		"gh api 'repos/{owner}/{repo}/actions/jobs/99/rerun' -F x=1",
+		"gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs' --input run.json",
+		"gh api 'repos/{owner}/{repo}/commits/0123abc/statuses' -f state=success",
+		"gh api 'repos/{owner}/{repo}/commits/0123abc/comments' -f body=x",
+		"gh api 'repos/{owner}/{repo}/actions/runs/1' -H 'X-HTTP-Method-Override: DELETE'",
+		"gh api 'repos/{owner}/{repo}/actions/runs/123/rerun'",
+		// Another repository or endpoint.
+		"gh api 'repos/{owner}/{repo}/actions/runs/1/../../../../alice/aries/pulls'",
+		"gh api 'repos/{owner}/{repo}/actions/runs/1' 'repos/alice/aries/pulls/1'",
+		"gh api 'repos/{owner}/{repo}/actions/runs/1' repos/alice/aries/pulls/1",
+		"gh api 'repos/{owner}/{repo}/commits/main/check-runs'",
+		"gh api 'repos/{owner}/{repo}/actions/runs/1' --hostname example.com",
+		"gh run view 123 --repo alice/aries",
+		"gh run view 123 -R alice/aries --log-failed",
+		"gh run view --job 99 --repo=example/other --log",
+	} {
+		if allowedBy(CIReads, cmd) == "" {
+			continue // the classifier, not these rules, decides it
+		}
+		if allowedBy(coarse, cmd) != "" {
+			continue
+		}
+		if v := decide(cmd); v.Answer != Deny {
+			t.Errorf("%q: a CI read allows it, and neither the coarse copy nor the guard denies it (guard: %s)", cmd, v.Answer)
 		}
 	}
 }

@@ -1,0 +1,178 @@
+package guard
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// A gh command may name a repository with -R or --repo only when it is
+// the checkout's own, the origin's: a cloud worker reads its own runs
+// and logs with gh run view, with or without --repo, and never acts on
+// another repository's (ar-s44dcoz5).
+func TestDecideGHRepo(t *testing.T) {
+	t.Parallel()
+	top, p := repo(t)
+	for _, tc := range []struct {
+		cmd    string
+		origin string
+		answer Answer
+		rule   string
+	}{
+		// The forms a worker reads its CI with.
+		{"gh run view --job 99 --log-failed", "example/aries", Allow, ""},
+		{"gh run view --job 99 --log-failed", "", Allow, ""},
+		{"gh run view 123 --log-failed", "example/aries", Allow, ""},
+		{"gh run view --job 99 --log-failed --repo example/aries", "example/aries", Allow, ""},
+		{"gh run view 123 -R example/aries --log-failed", "example/aries", Allow, ""},
+		{"gh run view --repo=Example/Aries --job 99 --log", "example/aries", Allow, ""},
+		{"gh -R github.com/example/aries run view 123", "example/aries", Allow, ""},
+		{"gh run view --job 99 -Rexample/aries", "example/aries", Allow, ""},
+		{"gh pr checks 12 --required --repo example/aries", "example/aries", Allow, ""},
+		{"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'", "example/aries", Allow, ""},
+		{"gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs'", "example/aries", Allow, ""},
+
+		// Another repository, owner or host.
+		{"gh run view --job 99 --repo example/other", "example/aries", Deny, "builtin"},
+		{"gh run view --job 99 -R alice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view --job 99 -Ralice/aries", "example/aries", Deny, "builtin"},
+		{"gh run view --repo=alice/aries --log-failed", "example/aries", Deny, "builtin"},
+		{"gh -R alice/aries run view 123", "example/aries", Deny, "builtin"},
+		{"gh run view --repo example.com/example/aries", "example/aries", Deny, "builtin"},
+		{"gh run view --repo example/aries/x", "example/aries", Deny, "builtin"},
+		{"gh run view --repo example/aries --repo alice/aries", "example/aries", Deny, "builtin"},
+		{"timeout 30 gh run view --repo alice/aries", "example/aries", Deny, "builtin"},
+		{"gh pr checks 12 --repo alice/aries", "example/aries", Deny, "builtin"},
+		{"gh pr view 12 -R alice/aries", "example/aries", Deny, "builtin"},
+
+		// A write to another repository.
+		{"gh pr create --repo alice/aries --title x --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh pr edit 12 -R alice/aries --title x", "example/aries", Deny, "builtin"},
+
+		// What the guard cannot hold to the origin.
+		{"gh run view --repo example/aries", "", Deny, "builtin"},
+		{"gh run view --repo $R", "example/aries", Deny, "builtin"},
+		{"gh run view --job 99 --repo", "example/aries", Deny, "builtin"},
+
+		// Still the rules' own denials first.
+		{"gh -R alice/aries pr merge 1", "example/aries", Deny, "deny 1"},
+		{"gh run view --job 99 --repo example/aries && gh api user", "example/aries", Deny, "deny 2"},
+	} {
+		c := bash(top, tc.cmd)
+		c.Repo = tc.origin
+		v := p.Decide(c, Headless)
+		if v.Answer != tc.answer || v.Rule != tc.rule {
+			t.Errorf("%q (origin %q): %s (%s): %s; want %s (%s)", tc.cmd, tc.origin, v.Answer, v.Rule, v.Reason, tc.answer, tc.rule)
+			continue
+		}
+		if v.Answer == Deny {
+			checkReason(t, tc.cmd, v.Reason)
+		}
+	}
+}
+
+// The built-in rule applies with no policy file too.
+func TestDecideGHRepoBuiltin(t *testing.T) {
+	t.Parallel()
+	top, _ := repo(t)
+	c := bash(top, "gh pr create --repo alice/aries --title x")
+	c.Repo = "example/aries"
+	if v := BuiltinPolicy().Decide(c, Headless); v.Answer != Deny || v.Rule != "builtin" {
+		t.Errorf("%s (%s): %s; want deny (builtin)", v.Answer, v.Rule, v.Reason)
+	}
+	c = bash(top, "gh pr create --repo example/aries --title x")
+	c.Repo = "example/aries"
+	if v := BuiltinPolicy().Decide(c, Headless); v.Answer == Deny {
+		t.Errorf("%s (%s): %s; want no denial", v.Answer, v.Rule, v.Reason)
+	}
+}
+
+// Origin reads the origin remote's repository from the checkout's git
+// configuration, a worktree's included, and gives none where the
+// configuration could rewrite it.
+func TestOrigin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, config, want string
+	}{
+		{"https", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"https .git", "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/Example/Aries.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", "example/aries"},
+		{"scp", "[remote \"origin\"]\n\turl = git@github.com:example/aries.git\n", "example/aries"},
+		{"ssh", "[remote \"origin\"]\n\turl = ssh://git@github.com/example/aries.git\n", "example/aries"},
+		{"no spaces", "[remote \"origin\"]\nurl=https://github.com/example/aries\n", "example/aries"},
+		{"other remote", "[remote \"upstream\"]\n\turl = https://github.com/alice/aries\n", ""},
+		{"other host", "[remote \"origin\"]\n\turl = https://example.com/example/aries\n", ""},
+		{"deeper path", "[remote \"origin\"]\n\turl = https://github.com/example/aries/x\n", ""},
+		{"two urls", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\turl = https://github.com/alice/aries\n", ""},
+		{"insteadOf", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/alice/\"]\n\tinsteadOf = https://github.com/example/\n", ""},
+		{"include", "[include]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
+		{"includeIf", "[includeIf \"gitdir:/x/\"]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
+		{"quoted", "[remote \"origin\"]\n\turl = \"https://github.com/example/aries\"\n", ""},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(top, ".git", "config"), []byte(tc.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := Origin(top); got != tc.want {
+				t.Errorf("Origin = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("worktree", func(t *testing.T) {
+		t.Parallel()
+		main, wt := t.TempDir(), t.TempDir()
+		gitDir := filepath.Join(main, ".git")
+		wtDir := filepath.Join(gitDir, "worktrees", "x")
+		if err := os.MkdirAll(wtDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/example/aries\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wtDir, "commondir"), []byte("../..\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+wtDir+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := Origin(wt); got != "example/aries" {
+			t.Errorf("Origin = %q, want example/aries", got)
+		}
+	})
+
+	t.Run("worktree config", func(t *testing.T) {
+		t.Parallel()
+		main, wt := t.TempDir(), t.TempDir()
+		gitDir := filepath.Join(main, ".git")
+		wtDir := filepath.Join(gitDir, "worktrees", "x")
+		if err := os.MkdirAll(wtDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range map[string]string{
+			filepath.Join(gitDir, "config"):         "[remote \"origin\"]\n\turl = https://github.com/example/aries\n",
+			filepath.Join(wtDir, "commondir"):       "../..\n",
+			filepath.Join(wtDir, "config.worktree"): "[remote \"origin\"]\n\turl = https://github.com/alice/aries\n",
+			filepath.Join(wt, ".git"):               "gitdir: " + wtDir + "\n",
+		} {
+			if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := Origin(wt); got != "" {
+			t.Errorf("Origin = %q, want none: a worktree's own config could name another", got)
+		}
+	})
+
+	for _, top := range []string{"", t.TempDir()} {
+		if got := Origin(top); got != "" {
+			t.Errorf("Origin(%q) = %q, want none", top, got)
+		}
+	}
+}

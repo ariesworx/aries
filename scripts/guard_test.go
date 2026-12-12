@@ -1,6 +1,7 @@
 package scripts_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,10 @@ var ghAPICommands = []string{
 	"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
 	"gh api 'repos/{owner}/{repo}/rules/branches/main'",
 	"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'",
+	"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs",
+	"gh api 'repos/{owner}/{repo}/actions/jobs/456/logs'",
+	"gh run view --job 456 --log-failed",
+	"gh run view 123 --log-failed",
 	"gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \\\n  -F 'head={branch}' -F body=@pr.md",
 }
 
@@ -85,6 +90,33 @@ func TestGuardAllowsWorkersCommands(t *testing.T) {
 		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: top, Top: top, Getenv: func(k string) string { return env[k] }}, guard.Headless)
 		if v.Answer != guard.Allow {
 			t.Errorf("%s does not allow %q in a headless run: %s (%s) %s", guard.File, c, v.Answer, v.Rule, v.Reason)
+		}
+	}
+}
+
+// The repository's Claude Code settings allow gh only as the CI reads
+// (guard.CIReads), so that no allow rule reaches a write or another
+// repository; docs/agents.md gives the same rules for other projects
+// (ar-s44dcoz5).
+func TestSettingsAllowOnlyCIReads(t *testing.T) {
+	t.Parallel()
+	var settings struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(read(t, ".claude/settings.json")), &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range settings.Permissions.Allow {
+		if strings.HasPrefix(r, "Bash(gh") && !slices.Contains(guard.CIReads, r) {
+			t.Errorf(".claude/settings.json allows %q, which is not one of guard.CIReads", r)
+		}
+	}
+	guide := read(t, "docs/agents.md")
+	for _, r := range guard.CIReads {
+		if !strings.Contains(guide, `"`+r+`"`) {
+			t.Errorf("docs/agents.md does not give the CI read %q", r)
 		}
 	}
 }

@@ -899,6 +899,43 @@ from §3, §4 and §8:
   6). It cannot quote the calls: `{branch}` is one of its slots, and
   `{owner}` and `{repo}` would be refused as unknown ones.
 
+**As built (gh -R and the CI reads, 12 December 2026; ar-s44dcoz5).**
+A cloud worker could not read its own CI: Claude Code's permission
+classifier, in auto mode, refused every gh call that
+`.claude/settings.json` neither allowed nor denied (`gh run view --job N
+--log-failed --repo OWNER/REPO`, a placeholder `gh api` read of check
+runs, even `gh --version`), though the guard allowed them.
+- **gh -R and --repo** (`internal/guard/ghrepo.go`), built in like the
+  rules of §3: gh acts on the repository the option names, so an
+  allowed `gh pr create` or `gh run view` reached any repository the
+  session's token did. The guard now holds the option to the origin's
+  repository on github.com (`Call.Repo`, `guard.Origin`), which the hook
+  and `aries guard --check` read from the checkout's git configuration,
+  a worktree's through its `commondir`, running nothing. With the
+  origin's, the command is the same as without it; any other, or any
+  when the origin cannot be read or the configuration could make it
+  another (an include, `insteadOf`, a worktree's `config.worktree`, two
+  urls), is denied with the fix to drop the option. A value that is a
+  variable is denied as unsure; a word that is all an expansion
+  (`"$X"`), which gh could read as the option, is not, as `{owner}` is
+  not seen through a default set before the command. The coarse copy
+  has no rule for it: a prefix cannot tell the origin from another.
+- **The CI reads** (`guard.CIReads`): Claude Code allow rules for `gh
+  run view` and `gh api` reads of `actions/runs`, `actions/jobs`,
+  `commits` and `rules/branches/main` under the placeholders. Claude
+  Code applies deny rules before allow rules, so the coarse copy still
+  refuses every write and every form that could name another
+  repository, and the guard's hook, before both, holds the endpoint and
+  `-R`. `aries setup` still writes no allow rule; a project adds these
+  by hand, and `TestSettingsAllowOnlyCIReads` (`scripts`) holds this
+  repository's gh allows to the list and docs/agents.md to giving it.
+  The maintainer's `.claude/settings.json` takes them by hand: a
+  session may not edit it.
+- **The brief template** (version 7) names the read of a failed job's
+  log and a failed run's, a merge group's included (step 12), points to
+  Reading CI for the required checks, and tells a worker to leave
+  `--repo` off (step 6).
+
 **As built (the hook fails closed, 6 December 2026; ar-fpg7aoum).**
 The coarse copy cannot be complete (a wrapper hides any command from
 it, and each review of ar-hzav63zy found another spelling), so the

@@ -528,6 +528,58 @@ names a path under `.git` in any argument or redirection. `gh alias` is denied o
 alias can stand for any `gh api` call. A default repository, a remote
 or a gh alias set in an earlier command is beyond what the guard reads.
 
+**gh -R and --repo.** gh acts on the repository `-R` or `--repo` names
+instead of the checkout's, so the guard, with or without a policy file,
+holds that option to the checkout's own repository: its origin remote's
+on github.com, read from the checkout's git configuration (`OWNER/REPO`
+or `github.com/OWNER/REPO`, in any case). `gh run view 123 --repo
+OWNER/REPO` is then the same command as `gh run view 123`; any other
+repository, owner or host is denied, and so is any `-R` or `--repo` when
+the origin cannot be read or the configuration could make it another
+(an include, a `url.*.insteadOf`, a worktree's own configuration). One
+whose value is a variable is denied as unsure. Leave the option out:
+gh reads the checkout's repository by itself.
+
+**Reading CI.** A session reads its own pull request's CI with these,
+which need no `gh pr` and so work where GitHub answers REST alone:
+
+```sh
+gh api 'repos/{owner}/{repo}/rules/branches/main'                       # the required checks' names
+gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'               # each check's run on the branch's head
+gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs          # a run's jobs, and which failed
+gh api 'repos/{owner}/{repo}/actions/jobs/456/logs'                     # a job's log
+gh run view --job 456 --log-failed                                      # the failed steps of a job's log
+gh run view 123 --log-failed                                            # of a run, a merge group's included
+```
+
+`gh pr checks --required` is the first two together: every check the
+rules name has a run in `check-runs` that is `completed` with
+conclusion `success`. A check run's `details_url` holds its run's id
+(`…/actions/runs/123/job/456`). Name the commit by its SHA, or by
+`{branch}`, which gh fills with the branch checked out, never by a
+branch's name. In a Claude Code session whose permissions are not
+bypassed, its permission rules or its classifier decide each gh call
+too; a project lets these through with no prompt by adding the CI reads
+to `permissions.allow` in `.claude/settings.json`:
+
+```json
+"allow": [
+  "Bash(gh run view *)",
+  "Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",
+  "Bash(gh api 'repos/{owner}/{repo}/actions/jobs/*)",
+  "Bash(gh api 'repos/{owner}/{repo}/commits/*)",
+  "Bash(gh api 'repos/{owner}/{repo}/rules/branches/main')"
+]
+```
+
+Each is a read of the checkout's repository alone: the deny rules
+below, which Claude Code applies before them, refuse every `gh api`
+form that writes or could name another repository, and the guard, which
+runs before both, holds `gh api` to the endpoints above and `-R` to the
+origin. Keep a `--jq` filter to a path written out (`.jobs`,
+`.total_count`): a quote, a bracket or a comma after the endpoint is
+denied.
+
 **The git identity.** An agent's git identity is its session's: the
 environment sets the author (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`), and
 the committer and the signature are the harness's, so GitHub can verify
@@ -610,7 +662,7 @@ fails closed (below). `--write` takes out the
 `Bash(gh api *)` an earlier `aries` wrote there, unless the policy
 still renders it. It keeps your own rules and
 hooks, writes no `permissions.allow` (the guard's allow is the one allow
-list), and `--check` reports the hook or any of the rules missing; a
+list; the CI reads above are a project's to add by hand), and `--check` reports the hook or any of the rules missing; a
 rule the policy drops stays until you remove it, since it reads the same
 as one of yours. Not with `--global`: the policy is a project's. A
 dispatched run gets the hook through `--settings`, failing closed, and
@@ -1351,6 +1403,16 @@ so does a change to this section.
   body from the template in the note, and tells its coordinator, which
   opens the pull request, notes its link on the issue and watches its
   CI.
+- **Reading CI.** A worker reads its own pull request's checks and a
+  failed job's log itself, with the reads in [Reading
+  CI](#the-guard-claude-code): `gh run view --job N --log-failed`, or
+  `gh api 'repos/{owner}/{repo}/actions/jobs/N/logs'`, for a job's log,
+  and the required checks' runs on `{branch}` for `gh pr checks
+  --required`. In auto mode the permission classifier refuses gh
+  outright, even `gh --version`, unless `permissions.allow` names the
+  call, so the repository's settings hold the CI reads; without them the
+  coordinator reads CI and relays it. Leave out `--repo`: gh reads the
+  checkout's origin, and the guard denies a `--repo` that names another.
 
 ## Agents in Cursor and Grok cloud sessions
 
