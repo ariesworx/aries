@@ -586,9 +586,10 @@ write the body to a file and pass it as `gh pr create --body-file - <
 pr.md` (a path, checked before the command runs, could be turned into
 a link to `~/.ssh` by a `git checkout` earlier in the same command, and
 its text would go into a pull request); and free text only for a
-title, a body and `--json`'s fields; a jq filter (`--jq`, `-q`) only
-if it does not read the environment (`env`, `$ENV`), which holds gh's
-token. Each of these
+title, a body and `--json`'s fields; a jq filter (`--jq`, `-q`), on
+these and on every other gh command, only if it does not read the
+environment (`env`, `$ENV`), which holds gh's token and the session's
+key: select fields of the JSON instead. Each of these
 subcommands has its whole option table, booleans included, and an
 option not in it is denied, written apart, with `=` or joined to
 another, and so is any option but `-R`, `--repo`, `--help`, `-h` and
@@ -600,7 +601,8 @@ checkout that has any remote other than origin, or such a mark, or a
 configuration the guard cannot see behind (an include, a
 `config.worktree`), or a `url.*.insteadOf` that rewrites more than the
 scheme, every gh command must name the origin's repository
-with `-R`, and `gh api`, which takes no `-R`, is denied. So does git
+with `-R`, and `gh api`, which takes no `-R`, is denied. So does a
+`GH_REPO` or `GH_HOST` in the session's environment, and so does git
 configuration in the session's environment (`GIT_CONFIG_COUNT` and its
 pairs) that sets a remote, an include or a `gh-resolved` key, or
 rewrites a URL beyond a GitHub host root (a cloud session's own

@@ -841,7 +841,10 @@ from §3, §4 and §8:
   puts a verb (`set`) before the key. What was done before the command
   is beyond its reach: `gh repo set-default`, a changed remote, a `cd`
   in an earlier call that left the session in another repository, or a
-  `GH_REPO` in the session's own environment. A body's file is checked
+  `GH_REPO` in the session's own environment (since ar-s44dcoz5 a
+  `GH_REPO` or `GH_HOST` there, a changed remote and a `gh-resolved`
+  default make gh need `-R` naming the origin; see As built: gh -R and
+  the CI reads). A body's file is checked
   before the command runs, and is never under `.git`, whose
   configuration can hold a token (`http.extraheader`); a checkout in
   the same command could put a link in its place, which reads text from
@@ -996,8 +999,18 @@ runs, even `gh --version`), though the guard allowed them.
   counts, and so does a `GIT_CONFIG_COUNT` it cannot read (not a number,
   negative or over 64, a key missing) and any `GIT_CONFIG_PARAMETERS`,
   `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_DIR` or
-  `GIT_COMMON_DIR`. gh is matched in any case (`GH`), for file systems
-  that ignore it, and `-R=OWNER/REPO` is read as pflag reads it. A cloud session's own (`credential.*`, and
+  `GIT_COMMON_DIR`, and `GH_REPO` or `GH_HOST`, which gh reads in the
+  checkout's place. gh is matched in any case (`GH`), for file systems
+  that ignore it, as are the options of a deny rule's program (`GIT -C
+  . push -f`), and `-R=OWNER/REPO` is read as pflag reads it (a bare
+  `-R=` is the value `=`). Both config readers split a header at any
+  of git's spaces (`[remote<TAB>"upstream"]` is a remote) and fail
+  closed on a line that is neither a header nor a key: a byte order
+  mark before the first header, which would hide it, is one. A jq
+  filter that reads the environment is denied on every gh subcommand,
+  since gh registers `-q` as `--jq` on all that take `--json`, by its
+  own rule (`ghJQRule`: drop `env` and `$ENV`; select fields of the
+  JSON). A cloud session's own configuration in its environment (`credential.*`, and
   `insteadOf` rewrites of one GitHub host root to another) does not.
   The values are compared, never printed. The guard runs nothing and
   cannot ask git, so it misses a remote from `~/.gitconfig`, the one

@@ -645,9 +645,13 @@ const (
 // their values) before each word that is not itself an option. It
 // returns the arguments after the words.
 func (ch *checker) matchWords(prog string, rule []string, args []Word, tail bool) (match, []Word) {
-	withValue := ch.p.Options[prog]
+	// Options are listed by the program's name in lower case: a file
+	// system that ignores case runs GIT as git, so `GIT -C . push -f` is
+	// read as git's push.
+	key := strings.ToLower(prog)
+	withValue := ch.p.Options[key]
 	if withValue == nil {
-		withValue = builtinOptions[prog]
+		withValue = builtinOptions[key]
 	}
 	i := 0
 	for _, rw := range rule {

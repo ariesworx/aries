@@ -95,12 +95,20 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr checks 1 --json name -qenv.GH_TOKEN", "example/aries", Deny, "builtin"},
 		{"gh run list --json status -q '.[] | env'", "example/aries", Deny, "builtin"},
 		{"gh run view 5 --json status --jq \"$F\"", "example/aries", Deny, "builtin"},
+		{"gh repo view --json name -q env.ARIES_PRIVATE_KEY", "example/aries", Deny, "builtin"},
+		{"gh pr status --json title --jq env", "example/aries", Deny, "builtin"},
+		{"gh issue list --json title --jq=env.GH_TOKEN", "example/aries", Deny, "builtin"},
+		{"gh search prs x --json title -qenv", "example/aries", Deny, "builtin"},
+		{"gh issue list --json title --jq \"$F\"", "example/aries", Deny, "builtin"},
+		{"gh issue list --json title --jq .title", "example/aries", None, ""}, // the policy does not allow gh issue
 		{"gh pr view 1 --json title --jq .title", "example/aries", Allow, ""},
 		{"gh run view 5 --json jobs -q .jobs", "example/aries", Allow, ""},
 
 		// -R=x is pflag's -R x; GH is gh on a file system that ignores case.
 		{"gh pr view 1 -R=example/aries", "example/aries", Allow, ""},
 		{"gh pr view 1 -R=alice/aries", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 -R= example/aries", "example/aries", Deny, "builtin"}, // the value is "="
+		{"GIT -C . push -f origin x", "example/aries", Deny, "deny 3"},
 		{"GH pr view 1 -R alice/aries", "example/aries", Deny, "builtin"},
 		{"Gh pr merge 1", "example/aries", Deny, "deny 1"},
 		{"/usr/bin/GH api user", "example/aries", Deny, "deny 2"},
@@ -326,6 +334,9 @@ func TestGHConfigEnv(t *testing.T) {
 		{"count too large", with(map[string]string{"GIT_CONFIG_COUNT": "65"}), true},
 		{"a key missing", with(map[string]string{"GIT_CONFIG_COUNT": "4"}), true},
 		{"GIT_CONFIG_PARAMETERS", with(map[string]string{"GIT_CONFIG_PARAMETERS": "'http.x'='y'"}), true},
+		{"GH_REPO", with(map[string]string{"GH_REPO": "alice/other"}), true},
+		{"GH_HOST", with(map[string]string{"GH_HOST": "example.com"}), true},
+		{"GIT_DIR", with(map[string]string{"GIT_DIR": "/tmp/x"}), true},
 		{"GIT_CONFIG_GLOBAL", with(map[string]string{"GIT_CONFIG_GLOBAL": "/tmp/g"}), true},
 	} {
 		if got := ghConfigEnv(tc.getenv); got != tc.want {
@@ -355,6 +366,9 @@ func TestGHConfigEnv(t *testing.T) {
 	}
 }
 
+// bom is UTF-8's byte order mark, which a file may begin with.
+const bom = "\xef\xbb\xbf"
+
 // OtherRemotes finds a remote other than origin, or a gh-resolved key.
 func TestOtherRemotes(t *testing.T) {
 	t.Parallel()
@@ -374,6 +388,14 @@ func TestOtherRemotes(t *testing.T) {
 		{"a repository rewrite", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/alice/other\"]\n\tinsteadOf = https://github.com/example/aries\n", true},
 		{"a push rewrite", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/alice/\"]\n\tpushInsteadOf = https://github.com/\n", true},
 		{"a scheme rewrite", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n", false},
+		// git splits a header at a tab as at a space, and the reader
+		// fails closed on a line it does not read (a BOM before the first
+		// header among them).
+		{"a tab before the subsection", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote\t\"upstream\"]\n\turl = https://github.com/alice/other\n", true},
+		{"a tab-headed origin", "[remote\t\"origin\"]\n\turl = https://github.com/example/aries\n", false},
+		{"a BOM", bom + "[remote \"upstream\"]\n\turl = https://github.com/alice/other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
+		{"a stray line", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\t\"x\" = y\n", true},
+		{"a bare key", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\tmirror\n", false},
 		// What the reader cannot see behind counts as another remote.
 		{"include", "[include]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
 		{"includeIf", "[includeIf \"gitdir:/x/\"]\n\tpath = other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", true},
@@ -434,6 +456,19 @@ func TestOtherRemotes(t *testing.T) {
 	})
 }
 
+// A jq filter that reads the environment is denied with its own fix.
+func TestDecideGHJQFix(t *testing.T) {
+	t.Parallel()
+	top, p := repo(t)
+	for _, cmd := range []string{"gh pr view 1 --json title --jq env.GH_TOKEN", "gh repo view --json name -q '$ENV'"} {
+		c := bash(top, cmd)
+		c.Repo = "example/aries"
+		if v := p.Decide(c, Headless); v.Answer != Deny || !strings.Contains(v.Reason, "drop env and $ENV from the jq filter") {
+			t.Errorf("%q: %s (%s): %s; want a denial whose fix says to drop env", cmd, v.Answer, v.Rule, v.Reason)
+		}
+	}
+}
+
 // A number in a variable is denied with the fix to write it out.
 func TestDecideGHRepoNumberFix(t *testing.T) {
 	t.Parallel()
@@ -489,6 +524,10 @@ func TestOrigin(t *testing.T) {
 		{"trailing slash", "[remote \"origin\"]\n\turl = https://github.com/example/aries/\n", "example/aries"},
 		{"comment line", "# [remote \"origin\"]\n[remote \"origin\"]\n\t; url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", "example/aries"},
 		{"a scheme rewrite", "[remote \"origin\"]\n\turl = git@github.com:example/aries.git\n[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n", "example/aries"},
+		{"a tab-headed origin", "[remote\t\"origin\"]\n\turl = https://github.com/example/aries\n", "example/aries"},
+		{"two origins, one tab-headed", "[remote\t\"origin\"]\n\turl = https://github.com/alice/other\n[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
+		{"a BOM", bom + "[remote \"origin\"]\n\turl = https://github.com/example/aries\n", ""},
+		{"a stray line", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\t%x\n", ""},
 		{"comment after url", "[remote \"origin\"]\n\turl = https://github.com/example/aries # x\n", ""},
 		{"key on the header's line", "[remote \"origin\"] url = https://github.com/alice/aries\n\turl = https://github.com/example/aries\n", ""},
 		{"escaped subsection", "[remote \"ori\\gin\"]\n\turl = https://github.com/example/aries\n", ""},

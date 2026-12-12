@@ -66,6 +66,11 @@ const ghRepoFix = "name no other repository: drop -R and --repo, and give a pull
 // guard knows that is not of the shape it allows there.
 var ghShapeRule = Rule{Fix: "give gh's arguments plainly: a run, job or pull request by its number, a branch by its name, and no repo:, org: or other qualifier in a search; gh then acts on the checkout's own repository"}
 
+// ghJQRule is the built-in rule of a jq filter, of any gh subcommand,
+// that reads the environment, where gh's token and the session's key
+// (ARIES_PRIVATE_KEY) are.
+var ghJQRule = Rule{Fix: "drop env and $ENV from the jq filter; select fields of the JSON instead"}
+
 // A ghKind is the shape an argument of a gh subcommand the guard knows
 // may take (ghOptKind, ghPosKind).
 type ghKind uint8
@@ -85,7 +90,7 @@ const (
 	ghBool                   // an option that takes no value (=true or =false)
 	ghFile                   // a file read: - (standard input) alone
 	ghTemplate               // a pull request template's name, with no / or ..
-	ghJQ                     // a jq filter that does not read the environment (gh's token)
+	ghJQ                     // a jq filter that does not read the environment (gh's token, ARIES_PRIVATE_KEY)
 	ghDate                   // a date or a range of dates: >=2026-01-01
 	ghUnknown                // an option the guard does not know for the subcommand
 )
@@ -131,9 +136,16 @@ func ghKnown(group string) bool {
 // (cmd/aries's TestInitAllocations).
 func ghOptKind(group, opt string) ghKind {
 	if !ghKnown(group) {
+		// gh registers -q as --jq on every command that takes --json
+		// (AddJSONFlags), so a filter that reads the environment is held
+		// on every subcommand, not only those the guard knows.
+		switch opt {
+		case "--jq", "-q":
+			return ghJQ
+		}
 		if group == "api" {
 			switch opt {
-			case "--json", "--jq", "-q", "--template", "-t", "-f", "--raw-field", "-F", "--field", "-H", "--header",
+			case "--json", "--template", "-t", "-f", "--raw-field", "-F", "--field", "-H", "--header",
 				"-X", "--method", "--input", "--hostname", "--cache", "-p", "--preview":
 				return ghFree
 			}
@@ -278,7 +290,8 @@ func ghShape(k ghKind, v string) bool {
 		// gives (--body-file - < pr.md).
 		return v == "-"
 	case ghJQ:
-		// jq's env and $ENV read the environment, gh's token in it.
+		// jq's env and $ENV read the environment: gh's token and the
+		// session's key (ARIES_PRIVATE_KEY) are in it.
 		return ghAPIFilter(v)
 	case ghTemplate:
 		// gh pr create --template names one of the repository's
@@ -355,6 +368,15 @@ func (ch *checker) ghRepoFlag(args []Word) {
 	shape := func() {
 		ch.deny(denial(ch.p, ghShapeRule, "a gh argument not of a shape the guard reads as this repository's", false))
 	}
+	// bad denies a value not of its option's shape, a jq filter that
+	// reads the environment by its own rule.
+	bad := func(k ghKind) {
+		if k == ghJQ {
+			ch.deny(denial(ch.p, ghJQRule, "a jq filter that reads the environment", false))
+			return
+		}
+		shape()
+	}
 	var cmd []string // the subcommand's words, gh's first two positional ones (api's one)
 	collecting := func() bool { return len(cmd) == 0 || len(cmd) == 1 && cmd[0] != "api" }
 	group := func() string { return ghCanon(strings.Join(cmd, " ")) }
@@ -403,7 +425,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			// A value, but still read for an R, failing closed.
 			if ghShortR(a.Text) < 0 && a.Text != "--repo" && !strings.HasPrefix(a.Text, "--repo=") {
 				if !ghShape(vk, a.Text) {
-					shape()
+					bad(vk)
 					return
 				}
 				continue
@@ -445,8 +467,11 @@ func (ch *checker) ghRepoFlag(args []Word) {
 		case strings.HasPrefix(a.Text, "--repo="):
 			value = Word{Text: strings.TrimPrefix(a.Text, "--repo="), Known: true}
 		case ghShortR(a.Text) >= 0:
-			// pflag reads -R=x as -R x.
-			rest := strings.TrimPrefix(a.Text[ghShortR(a.Text)+1:], "=")
+			// pflag reads -R=x as -R x, and a bare -R= as the value "=".
+			rest := a.Text[ghShortR(a.Text)+1:]
+			if len(rest) > 1 && rest[0] == '=' {
+				rest = rest[1:]
+			}
 			if rest != "" {
 				value = Word{Text: rest, Known: true}
 				break
@@ -475,7 +500,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 				shape()
 				return
 			case attached && k != ghNone && !ghShape(k, v):
-				shape()
+				bad(k)
 				return
 			case !attached && k != ghBool:
 				valueKind = k
@@ -503,7 +528,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 				if rest := a.Text[j+1:]; rest == "" {
 					valueKind = k
 				} else if !ghShape(k, rest) {
-					shape()
+					bad(k)
 					return
 				}
 				break
@@ -546,16 +571,17 @@ const ghConfigMax = 64
 // changes no owner or repository). It fails closed: a GIT_CONFIG_COUNT
 // that is not a number, is negative or above ghConfigMax, a key missing,
 // and GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM,
-// GIT_DIR or GIT_COMMON_DIR set at all, count too.
+// GIT_DIR or GIT_COMMON_DIR set at all, count too, as do GH_REPO and
+// GH_HOST, which gh reads in place of the checkout's repository.
 // It reads the values to compare them and never prints, logs or returns
 // one.
 func ghConfigEnv(getenv func(string) string) bool {
 	if getenv == nil {
 		return false
 	}
-	for _, name := range [...]string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR", "GIT_COMMON_DIR"} {
+	for _, name := range [...]string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR", "GIT_COMMON_DIR", "GH_REPO", "GH_HOST"} {
 		if getenv(name) != "" {
-			return true // another configuration, or another repository's
+			return true // another configuration, or another repository's or host's
 		}
 	}
 	count := getenv("GIT_CONFIG_COUNT")
@@ -796,13 +822,12 @@ func OtherRemotes(top string) bool {
 			section = s
 			continue
 		}
-		key, value, _ := strings.Cut(line, "=")
-		key = strings.ToLower(strings.TrimSpace(key))
-		if key == "gh-resolved" {
+		key, value, ok := gitKeyLine(line)
+		if !ok || key == "gh-resolved" {
 			return true
 		}
 		if base, ok := strings.CutPrefix(section, "url\x00"); ok && (key == "insteadof" || key == "pushinsteadof") &&
-			(!ghHostRoot(base) || !ghHostRoot(strings.TrimSpace(value))) {
+			(!ghHostRoot(base) || !ghHostRoot(value)) {
 			return true
 		}
 	}
@@ -895,10 +920,8 @@ func originURL(b []byte) (string, bool) {
 			}
 			continue
 		}
-		key, value, _ := strings.Cut(line, "=")
-		key = strings.ToLower(strings.TrimSpace(key))
-		value = strings.TrimSpace(value)
-		if strings.HasSuffix(value, "\\") {
+		key, value, ok := gitKeyLine(line)
+		if !ok || strings.HasSuffix(value, "\\") {
 			return "", false
 		}
 		// A rewrite of one GitHub host root to another changes only the
@@ -933,18 +956,51 @@ func gitSectionHeader(line string) (string, bool) {
 		return "", false
 	}
 	inner = inner[:end]
-	if name, sub, quoted := strings.Cut(inner, " "); quoted {
-		sub = strings.TrimSpace(sub)
-		if len(sub) < 2 || sub[0] != '"' || sub[len(sub)-1] != '"' || strings.ContainsAny(sub[1:len(sub)-1], "\"\\") {
+	// git splits the name from a quoted subsection at any of its isspace
+	// characters, a tab as a space.
+	if i := strings.IndexAny(inner, gitSpace); i >= 0 {
+		name, sub := inner[:i], strings.Trim(inner[i:], gitSpace)
+		if !gitName(name, "-.") || len(sub) < 2 || sub[0] != '"' || sub[len(sub)-1] != '"' ||
+			strings.ContainsAny(sub[1:len(sub)-1], "\"\\") {
 			return "", false
 		}
 		return strings.ToLower(name) + "\x00" + sub[1:len(sub)-1], true
+	}
+	if !gitName(inner, "-.") {
+		return "", false
 	}
 	name, sub, dotted := strings.Cut(inner, ".")
 	if dotted {
 		return strings.ToLower(name) + "\x00" + strings.ToLower(sub), true
 	}
 	return strings.ToLower(inner), true
+}
+
+// gitSpace are the characters git's isspace accepts between a section's
+// name and its subsection, and around a key.
+const gitSpace = " \t\r\v\f"
+
+// gitName reports whether s is a name git takes: a letter, then letters,
+// digits and the characters of extra.
+func gitName(s, extra string) bool {
+	return s != "" && asciiLetter(s[0]) && ghOnly(s, extra)
+}
+
+// gitKeyLine reads a configuration line that is not a header as git
+// does: a key of a letter, then letters, digits and -, then = and a
+// value or nothing. It reports false for any other line, a BOM before
+// the first header among them, so that a reader fails closed on what it
+// does not read.
+func gitKeyLine(line string) (key, value string, ok bool) {
+	k, v, eq := strings.Cut(line, "=")
+	k = strings.TrimRight(k, gitSpace)
+	if !gitName(k, "-") {
+		return "", "", false
+	}
+	if !eq {
+		v = ""
+	}
+	return strings.ToLower(k), strings.Trim(v, gitSpace), true
 }
 
 // githubRepo is OWNER/REPO, in lower case, of a github.com remote's
