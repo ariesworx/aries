@@ -2,9 +2,9 @@
 
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
-over the op `send`, and slice C, the roles `@admins` and
-`@harness:NAME` and the topics, are built (As built, below); `aries
-send`, the MCP `send` tool and `@coordinators` are not.
+over the op `send`, slice C, the roles `@admins` and `@harness:NAME`
+and the topics, and slice D, the role `@coordinators`, are built (As
+built, below); `aries send` and the MCP `send` tool are not.
 
 ## 1. What a message is
 
@@ -79,8 +79,8 @@ push, not a subscription to an issue), so a topic reaches none.
 Session ids are the client's to name, so one id may be registered by
 more than one principal; each is a recipient. A target that names only
 the sender's own session is refused, and one that names nobody is
-`not_found`. Until slice D, `@coordinators` is refused with `invalid`,
-as is any other role not in the table.
+`not_found`. A role not in the table is refused with `invalid`;
+`@coordinators` with no coordinator, or none live, is `not_found`.
 
 ### 3.1 The role `@coordinators`
 
@@ -201,3 +201,33 @@ it is `invalid`. Each query reads at most `recipients_per_message` + 2
 rows (the cap, the sender's own session, and one to tell the cap is
 passed), so a refusal past the cap says the target names more than the
 cap, not how many it names.
+
+**11 December 2026, slice D** (ar-4ozjyzzm). As §3.1, built beside
+slice C and merged after it, so `@coordinators` is no longer refused:
+it is a target kind of C's resolver. The table `coordinators` is
+keyed by (project, principal), with `granted_by` and `granted_at`, and
+its events' target is a membership's, `PROJECT/PRINCIPAL`, so the audit
+stream names the project and the subject as it does for a membership.
+`RemoveMember` deletes the grant first and records a
+`coordinator.revoke` before its `member.remove`, in the same write. A
+grantee of any kind may hold the role, an agent's principal included;
+a disabled one is refused, and one disabled after the grant keeps its
+row and stops counting until enabled, when it counts again. A row is
+inserted at rev 1 and deleted, never updated, so there is no
+compare-and-swap: as with `members`, whose delete takes no rev and
+whose rev moves only on a change of role, and `org_admins`, whose rev
+stays 1. `rev` is kept for a later field of the row, which would CAS on
+it, and so that every control table has one. The recipients are read
+as `@admins`' are, in SQL, `principal = ANY` the coordinators and seen
+within the window, under the same `LIMIT`, so a busy project's other
+sessions are never read (rule 18). A project's store is given the list, not a
+yes-or-no question: `Options.ListCoordinators` (the daemon's index,
+active members only) beside `Options.Coordinators` (the one-project
+config's `coordinators:`, which a server of many refuses); the issue's
+`Options.IsCoordinator` was not needed, since only `@coordinators`
+asks. Live is as for every role: seen within `who`'s default window,
+5 minutes. A target that reaches nobody, because the project has no
+coordinators or none of theirs is live, is refused `not_found` with the
+reason `no_coordinator`, whose fix names `aries admin coordinator
+grant`. `coordinator.list` is a project admin's or a server admin's,
+as `member.list` is. The new admin ops join protocol 14 (rule 10).

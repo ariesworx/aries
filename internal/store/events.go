@@ -126,6 +126,13 @@ const (
 	OpMemoryRevoke   Op = "memory.revoke"
 )
 
+// The role @coordinators' event operations (docs/design/messages.md
+// §3.1). The target is a membership's, project/principal.
+const (
+	OpCoordinatorGrant  Op = "coordinator.grant"
+	OpCoordinatorRevoke Op = "coordinator.revoke"
+)
+
 // Offline and conflicts: the events of a replayed update that met another
 // change.
 const (

@@ -59,6 +59,8 @@ func command(op string) string {
 		return "admin memory"
 	case proto.OpOrgAdminGrant, proto.OpOrgAdminRevoke, proto.OpOrgAdminList:
 		return "admin org-admin"
+	case proto.OpCoordinatorGrant, proto.OpCoordinatorRevoke, proto.OpCoordinatorList:
+		return "admin coordinator"
 	}
 	if adminOp(op) {
 		return "admin " + strings.ReplaceAll(op, ".", " ")
@@ -147,6 +149,8 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 			fix = "remove an invitation no longer wanted (`aries admin invite list`, then `aries admin invite remove ID`), or " + fix
 		case "trust_rules_per_server", "trust_rules_per_principal":
 			fix = "remove a trust rule no longer used (`aries admin trust list`, then `aries admin trust remove NAME`), or " + fix
+		case "coordinators_per_project":
+			fix = "revoke a coordinator no longer needed (`aries admin coordinator list`, then `aries admin coordinator revoke NAME`), or " + fix
 		}
 		return proto.Errf(proto.CodeInvalid, fix, strings.TrimPrefix(text, store.ErrInvalid.Error()+": "))
 
@@ -475,6 +479,10 @@ func adminNotFoundFix(op string) string {
 		return "see who is a member with `aries admin member list`"
 	case proto.OpMemberSet:
 		return "add the principal first with `aries admin principal add NAME`"
+	case proto.OpCoordinatorRevoke:
+		return "see who coordinates with `aries admin coordinator list`"
+	case proto.OpCoordinatorGrant:
+		return "check the name; see the project's members with `aries admin member list`"
 	case proto.OpPrincipalDisable, proto.OpPrincipalEnable, proto.OpKeyAdd, proto.OpKeys,
 		proto.OpPrincipalSet, proto.OpPrincipalShow, proto.OpInviteAdd, proto.OpIdentities:
 		return "check the name; a server admin lists them with `aries admin principal list`"

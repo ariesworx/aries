@@ -953,7 +953,7 @@ func TestResolveSettingsControl(t *testing.T) {
 		{name: "limits set", body: "limits:\n  projects_per_server: 9\n  principals_per_server: 99\n  principals_per_creator: 7\n  keys_per_principal: 3\n  members_per_project: 12\n  identities_per_principal: 4\n  invites_per_server: 40\n  grants_per_principal: 6\n  trust_rules_per_server: 50\n  trust_rules_per_principal: 5\n  grants_per_trust_rule: 8\n  open_stores_per_server: 5\n  store_idle: 90s\n",
 			check: func(l Settings) bool {
 				return l.Limits.Control == store.ControlLimits{Projects: 9, Principals: 99, PrincipalsPerCreator: 7, Keys: 3, Members: 12, Identities: 4, Invites: 40, Grants: 6,
-					TrustRules: 50, TrustRulesPerPrincipal: 5, GrantsPerTrustRule: 8, OrgMemories: 1000, OrgAdmins: 20} &&
+					TrustRules: 50, TrustRulesPerPrincipal: 5, GrantsPerTrustRule: 8, OrgMemories: 1000, OrgAdmins: 20, Coordinators: 20} &&
 					l.Limits.OpenStores == 5 && l.Limits.StoreIdle == Duration(90*time.Second) && l.Limits.Conns == DefaultLimits.Conns
 			}},
 		{name: "zero takes the default", body: "limits:\n  projects_per_server: 0\n  open_stores_per_server: 0\n",

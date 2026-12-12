@@ -93,6 +93,11 @@ type Settings struct {
 	// nothing over the protocol reads or changes them. None may be
 	// reserved (store.ReservedPrincipals).
 	Admins []string `yaml:"admins"`
+	// Coordinators are the principals who hold the role @coordinators
+	// (docs/design/messages.md §3.1) on a server of one project, which
+	// has no control store to keep the grants. Only the config file sets
+	// it; a server of many projects refuses it.
+	Coordinators []string `yaml:"coordinators"`
 	// Kinds names each principal's kind, person, agent or service, on a
 	// server of one project, which has no control store to keep them
 	// (docs/server.md, Principal kinds). Set, it turns kinds on: a
@@ -728,6 +733,9 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 		}
 	}
 	if err := out.resolveKinds(file.Kinds); err != nil {
+		return Settings{}, err
+	}
+	if err := out.resolveCoordinators(file.Coordinators); err != nil {
 		return Settings{}, err
 	}
 	if err := out.Limits.Validate(); err != nil {

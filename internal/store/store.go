@@ -72,6 +72,15 @@ type Options struct {
 	// (decision 68), before those in Admins. Like IsAdmin it must be
 	// fast, read no database, and be safe for concurrent use.
 	ListAdmins func() []string
+	// Coordinators are the principals who hold the role @coordinators
+	// (docs/design/messages.md §3.1) on a server of one project, from
+	// ariesd's coordinators: list. None may be a [Reserved] name.
+	Coordinators []string
+	// ListCoordinators, when set, lists the principals who hold the role
+	// as the daemon's control store has it now, as well as Coordinators.
+	// Like IsAdmin it must be fast, read no database, and be safe for
+	// concurrent use.
+	ListCoordinators func() []string
 	// IsMember, when set, says whether a principal is a member of the
 	// project, for the principals a workflow names. Unset, any principal
 	// name is taken: a server of one project knows its members only by
@@ -240,6 +249,11 @@ func (db *DB) open(ctx context.Context, schema string, opts Options, sc schema, 
 	if err := checkAdmins(opts.Admins); err != nil {
 		return nil, err
 	}
+	for _, p := range opts.Coordinators {
+		if !PrincipalPattern.MatchString(p) || Reserved(p) {
+			return nil, fmt.Errorf("%w: coordinator %q is not a principal name, or is reserved", ErrInvalid, p)
+		}
+	}
 	if err := opts.Limits.Validate(); err != nil {
 		return nil, err
 	}
@@ -263,6 +277,7 @@ func (db *DB) open(ctx context.Context, schema string, opts Options, sc schema, 
 		opts.AwayMax = MaxLease
 	}
 	opts.Admins = slices.Clone(opts.Admins)
+	opts.Coordinators = slices.Clone(opts.Coordinators)
 	if opts.MaxAttempts <= 0 {
 		opts.MaxAttempts = 5
 	}
