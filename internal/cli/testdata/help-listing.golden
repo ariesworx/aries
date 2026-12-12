@@ -21,6 +21,7 @@ Coordination:
   away
   lock
   inbox
+  send
   watch
   who
   digest
