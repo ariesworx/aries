@@ -53,25 +53,28 @@ func (db *DB) SchemaExists(ctx context.Context, schema string) (bool, error) {
 	return ok, nil
 }
 
-// ActiveProjects returns the active projects the control store in
-// controlSchema lists, by name, with their IDs, names and schemas. It
-// reads the projects table with one query and opens no store, so it
-// reads a control store whatever migrations it has run past the one
-// that named the column schema_name (0002), ahead of this binary or
-// behind it, which [DB.OpenControl] refuses read-only; and, like
-// [DB.Migrated], it changes nothing and runs beside the daemon.
-func (db *DB) ActiveProjects(ctx context.Context, controlSchema string) ([]Project, error) {
+// ServedProjects returns the projects the control store in
+// controlSchema lists as served, active or archived (an archived one is
+// served read-only, decision 103), by name, with their IDs, names,
+// schemas and states: those the daemon migrates at its start. It reads
+// the projects table with one query and opens no store, so it reads a
+// control store whatever migrations it has run past the one that named
+// the column schema_name (0002), ahead of this binary or behind it,
+// which [DB.OpenControl] refuses read-only; and, like [DB.Migrated], it
+// changes nothing and runs beside the daemon.
+func (db *DB) ServedProjects(ctx context.Context, controlSchema string) ([]Project, error) {
 	sdb := db.sqlDB(controlSchema, 1)
 	defer func() { _ = sdb.Close() }()
-	rows, err := sdb.QueryContext(ctx, `SELECT id, name, schema_name FROM projects WHERE state = $1 ORDER BY name`, ProjectActive)
+	rows, err := sdb.QueryContext(ctx, `SELECT id, name, schema_name, state FROM projects WHERE state IN ($1, $2) ORDER BY name`,
+		ProjectActive, ProjectArchived)
 	if err != nil {
 		return nil, fmt.Errorf("control schema %s: list projects: %w", controlSchema, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []Project
 	for rows.Next() {
-		p := Project{State: ProjectActive}
-		if err := rows.Scan(&p.ID, &p.Name, &p.Schema); err != nil {
+		var p Project
+		if err := rows.Scan(&p.ID, &p.Name, &p.Schema, &p.State); err != nil {
 			return nil, fmt.Errorf("control schema %s: list projects: %w", controlSchema, err)
 		}
 		out = append(out, p)

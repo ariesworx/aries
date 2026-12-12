@@ -26,7 +26,7 @@ import (
 var adminGroups = []string{"price", "plan", "project", "principal", "member", "key", "invite", "identity", "signin", "trust", "workflow", "memory", "org-admin", "coordinator", "status"}
 
 // adminUsage is the usage of the access commands, for the command table.
-const adminUsage = "admin project add NAME [--prefix P] [--account A] | list | archive PROJECT | activate PROJECT" +
+const adminUsage = "admin project add NAME [--prefix P] [--account A] | list [--all] | archive PROJECT | activate PROJECT" +
 	" | " + principalUsage +
 	" | admin member add NAME [--project P] [--role admin] [--accept-keys] | list [--project P] [--added-by NAME] | remove NAME [--project P]" +
 	" | admin key add NAME FILE|- [--expires DURATION|TIME] | list NAME | list --added-by NAME | remove FINGERPRINT" +
@@ -70,12 +70,13 @@ func more(w io.Writer, n int, last string) {
 }
 
 func adminProject(ctx context.Context, r *runner, args []string) error {
-	const usage = "admin project add NAME [--prefix P] [--account A] | list [-n N] [--after NAME] | archive PROJECT | activate PROJECT"
+	const usage = "admin project add NAME [--prefix P] [--account A] | list [--all] [-n N] [--after NAME] | archive PROJECT | activate PROJECT"
 	fs := r.newFlags("admin project")
 	var add proto.ProjectAddArgs
 	fs.StringVar(&add.Prefix, "prefix", "", "what the project's issue ids start with (default: its name)")
 	fs.StringVar(&add.Account, "account", "", "the account its issues report against by default (default: internal)")
 	list := listFlags(fs)
+	all := fs.Bool("all", false, "list archived projects too")
 	pos, err := parse(fs, args, usage)
 	if err != nil {
 		return err
@@ -94,14 +95,14 @@ func adminProject(ctx context.Context, r *runner, args []string) error {
 		add.Name = pos[1]
 		return projectAdd(ctx, r, add)
 	case "list":
-		if err := only(fs, usage, "project list", "n", "after"); err != nil {
+		if err := only(fs, usage, "project list", "n", "after", "all"); err != nil {
 			return err
 		}
 		if len(pos) != 1 {
 			return usagef(usage, "project list takes no arguments")
 		}
-		var out proto.ProjectsResult
-		if err := r.call(ctx, proto.OpProjects, *list, &out); err != nil {
+		out, err := listProjects(ctx, r, usage, *list, *all)
+		if err != nil {
 			return err
 		}
 		if r.json {
@@ -134,6 +135,52 @@ func adminProject(ctx context.Context, r *runner, args []string) error {
 		return nil
 	}
 	return usagef(usage, "unknown project action %q", pos[0])
+}
+
+// projectArchived is the state of an archived project, as a project's
+// row in the list carries it (store.ProjectArchived).
+const projectArchived = "archived"
+
+// listProjects reads the projects as `admin project list` shows them:
+// an archived one only with all (decision 103). The server lists every
+// project the caller may see, each with its state, so the filter is the
+// client's and the protocol gains no field. To page what it keeps as
+// the server pages, it reads every page, which projects_per_server
+// bounds (a few hundred, one request), then takes in.Limit of them.
+func listProjects(ctx context.Context, r *runner, usage string, in proto.AdminListArgs, all bool) (proto.ProjectsResult, error) {
+	if in.Limit < 0 || in.Limit > proto.AdminListMax {
+		return proto.ProjectsResult{}, usagef(usage, "give -n from 1 to %d", proto.AdminListMax)
+	}
+	return keptProjects(in, all, func(req proto.AdminListArgs) (proto.ProjectsResult, error) {
+		var page proto.ProjectsResult
+		err := r.call(ctx, proto.OpProjects, req, &page)
+		return page, err
+	})
+}
+
+// keptProjects is listProjects over fetch, which reads one page of the
+// op projects as the server sends it.
+func keptProjects(in proto.AdminListArgs, all bool, fetch func(proto.AdminListArgs) (proto.ProjectsResult, error)) (proto.ProjectsResult, error) {
+	limit := cmp.Or(in.Limit, proto.AdminListDefault)
+	kept := []proto.Project{}
+	req := proto.AdminListArgs{Limit: proto.AdminListMax, After: in.After}
+	for {
+		page, err := fetch(req)
+		if err != nil {
+			return proto.ProjectsResult{}, err
+		}
+		for _, p := range page.Projects {
+			if all || p.State != projectArchived {
+				kept = append(kept, p)
+			}
+		}
+		if page.More == 0 || len(page.Projects) == 0 {
+			break
+		}
+		req.After = page.Projects[len(page.Projects)-1].Name
+	}
+	n := min(len(kept), limit)
+	return proto.ProjectsResult{Projects: kept[:n], More: len(kept) - n}, nil
 }
 
 // projectAdd creates a project and prints its id and the .aries.yaml

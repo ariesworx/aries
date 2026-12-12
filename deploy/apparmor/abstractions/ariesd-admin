@@ -73,6 +73,9 @@ owner @{ariesd_bin}/.ariesd.new-* mrwix,
 # network above, into a directory of the account's own, then
 # pg_restore --list to read the dump back. /usr/bin/pg_dump is
 # Ubuntu's pg_wrapper, a Perl script, which upgrade does not run.
+# `ariesd export` runs the same two, and writes its dump where -o
+# says: the top of the home directory, as import-bd's and export-bd's
+# files (owner @{ariesd_home}/* rw, above), or this directory.
 /usr/lib/postgresql/*/bin/pg_dump mrix,
 /usr/lib/postgresql/*/bin/pg_restore mrix,
 owner @{ariesd_dumps}/ rw,

@@ -1689,7 +1689,8 @@ What works today:
 - **Membership is enforced at connection.** A principal reaches a project
   only as a member of it, or as a server admin (`admins:`). Anyone else is
   refused with `forbidden`, and the fix names the command an admin runs.
-  A project that is unknown or archived is refused as not served.
+  A project that is unknown is refused as not served; an archived one
+  is served read-only ([Managing access](#managing-access)).
 - **Project admins.** A member whose role in a project is `admin` may
   override a held issue and force a close in that project, and set its
   prices and plans, as a server admin may in every project. A role that
@@ -1709,8 +1710,8 @@ What works today:
 - **`aries admin status`** shows an admin the server and each project as
   they are now: open stores, connections, sessions, writes and their
   latency, and ariesd's own memory ([Watching a server](#watching-a-server)).
-- **`import-bd` and `export-bd`** act on the config file's `project`, or
-  on another with `--project UUID`.
+- **`import-bd`, `export-bd` and `export`** act on the config file's
+  `project`, or on another with `--project UUID`.
 
 Everything above is built and tested against a real Postgres and Aries's
 own stand-in for sshd, including a soak test across two projects
@@ -2306,30 +2307,58 @@ person.
   `aries admin member add NAME --project NAME`.
 - **Archive stops a project. It does not erase it.** ariesd never drops
   a schema. Archiving makes the project read-only. Delete, which drops
-  the schema and the project's row, is not built yet: it comes in a
-  later minor, before v1.0.0, behind the safeguards of design decision
-  103 ([§14](design/aries.md#14-decisions)): a fresh export, the
-  project archived through a cooling-off period, the operator typing
-  the project's name, a second server admin's approval, and the purge
-  as a separate step that the server logs. Until then a dump keeps the
+  the schema and the project's row, is deferred: it comes in a later
+  minor, before v1.0.0, behind the safeguards of design decision 103
+  ([§14](design/aries.md#14-decisions)): a fresh export, the project
+  archived through a cooling-off period, the operator typing the
+  project's name, a second server admin's approval, and the purge as a
+  separate step that the server logs. Until then a dump keeps the
   project's rows until that dump rotates
   ([Backups and restore](#backups-and-restore)).
 - **Archiving** keeps the project's schema, members and name, and
-  makes it read-only **(planned for v0.11.0, decision 103)**: its
-  members and server admins can still read it and export it whole,
-  every write, `start` and outbox replay is refused with a fix that
-  names `aries admin project activate PROJECT`, and `aries admin
-  project list` leaves it out unless `--all`. Until that lands, an
-  archived project is served to no one. Either way its claims end at
-  the archive and its open connections are closed, and its store
-  closes with them, after one more sweep for a claim that a request in
-  flight took meanwhile, which gives up the schema's writer's lock (see
-  [One writer for each project](#one-writer-for-each-project)).
-  An ariesd that stopped before it had released them ends them when it
-  starts, before it listens. The server's last active project cannot be
-  archived, since `aries admin` needs a project to connect to.
-  `activate` opens the schema, which applies any migration it missed
-  while archived, and serves it again in full.
+  makes it read-only (decision 103). Its members and the server admins
+  still connect to it, and read it: `list`, `show`, `comments`,
+  `history`, `inbox`, `digest`, `recall` and every other read answer
+  as before. Every write is refused before it reaches the store, as
+  `forbidden`, with a fix that names `aries admin project activate
+  NAME`: an issue's writes, `start` and `renew`, a comment, a memory, an
+  inbox's `ack`, a lock, a gate's report. An outbox's entries are
+  refused the same way as they are replayed, and kept on the refused
+  list for a person to retry once the project is active again (`aries
+  outbox retry N`). Read-only is what clients may do: the daemon still
+  writes the schema's bookkeeping. It notes each session that connects
+  (the `who` list's presence, no event), migrates the schema at start,
+  and on opening the store ends a claim or lock left in it and prunes
+  what has aged out, as for any project; and a write that was in flight
+  as the archive committed may land after it. So an export taken later
+  can differ from the project as it was archived, in those rows alone.
+  The admin ops are the server's, not the project's,
+  and still work on a connection to an archived project, `activate`
+  among them. `aries admin project list` leaves archived projects out
+  unless `--all`. The archive ends every claim in the project and
+  closes its open connections, which connect again read-only. Once
+  nobody uses its store, the store closes, after one more sweep for a
+  claim that a request in flight took meanwhile, and gives up the
+  schema's writer's lock (see
+  [One writer for each project](#one-writer-for-each-project)). An
+  ariesd that stopped before it had released them ends them when it
+  starts, before it listens. The server's last active project cannot
+  be archived, since ariesd does not start with none.
+- **Activating** an archived project (`aries admin project activate
+  PROJECT`) opens the schema, which applies any migration it missed
+  while archived, and serves it again in full: writes, claims and the
+  default list, from the next request on, on the connections already
+  open too.
+- **Exporting** a project whole is `ariesd export [--project UUID] -o
+  FILE`, run on the server as the operator, beside the daemon: a dump
+  of the project's schema, and nothing else of the database, in
+  `pg_dump`'s custom format, mode 0600, taken as `ariesd upgrade`
+  takes its dump ([Upgrades](#upgrades)), and checked with
+  `pg_restore --list`. It works on an active or an archived project,
+  never overwrites a file, and needs `pg_dump` of the server's major
+  version, as upgrade does. Restore it with `pg_restore` into a
+  database whose role may make the schema. It is not `export-bd`,
+  which writes a project's issues as bd's JSONL.
 - **Everything is on the record** in the control store's event log,
   under the principal who ran the command.
 
@@ -2338,20 +2367,21 @@ closed has nothing running in it: when its member is removed or disabled,
 the claims stay in its schema until the store next opens. Nobody can
 use them meanwhile, and they end before the first request is answered.
 
-An archived project's store never opens for a connection, so ariesd
-does not leave its claims to that. The archive opens a closed store to
-end them, and at every start, before it listens, ariesd asks each
-archived project's schema whether it holds a claim, and opens the ones
-that do, ends every claim, recorded under `ariesd` for `project
-archived`, and closes them. A project with nothing to end costs that one
-read, a fraction of a millisecond, and nothing is written. It does not
-migrate: a schema that an older ariesd last migrated is left as it
-is, with a line in the log at `info`, and a claim in it ends when the
-project is activated, as before. One that cannot be opened is logged at
-`error` and does not stop the server or the other projects. Nothing
-runs for archived projects on the 30-second tick: a running ariesd
-leaves a claim in one only if the release itself failed, which it logs,
-and the next start or the activation ends it.
+An archived project's store opens only when someone connects to read
+it, so ariesd does not leave its claims to that. The archive opens a
+closed store to end them, and at every start, before it listens,
+ariesd asks each archived project's schema whether it holds a claim,
+and opens the ones that do, ends every claim, recorded under `ariesd`
+for `project archived`, and closes them. A project with nothing to end
+costs that one read, a fraction of a millisecond, and nothing is
+written. The start has migrated each archived schema already, with
+the active ones ([Upgrades](#upgrades)); one it could not open is left
+as it is here, with a line in the log at `info`, and a claim in it
+ends when the store next opens. A reader's connection opens the store
+as any project's is opened, and the 30-second sweep then covers it as
+it covers every open store. One that cannot be opened is logged at
+`error` and does not stop the server or the other projects. No claim
+can be taken in an archived project: `start` is refused.
 
 ### Identities and invitations
 
@@ -2473,8 +2503,9 @@ connection ends, so a daemon that dies frees its projects for another.
   serves its others.
 - **An operator's command that writes a project the daemon serves**,
   `ariesd import-bd`, is refused with what to do: stop ariesd, import,
-  and start it again. `import-bd --dry-run`, `export-bd`, and the clock
-  check of `ariesd upgrade` only read, and run beside the daemon.
+  and start it again. `import-bd --dry-run`, `export-bd`, `export`, and
+  the clock check of `ariesd upgrade` only read, and run beside the
+  daemon.
   `ariesd control init` and `ariesd control invite` write the control
   store beside the daemon, as before, and take no lock.
 - **When the lock's connection is lost**, the next write connects
@@ -2482,8 +2513,9 @@ connection ends, so a daemon that dies frees its projects for another.
   another process that took the project over writes anything; a
   project another process took meanwhile refuses this ariesd's writes,
   and its reads go on, until its store is closed.
-- **Archiving** a project closes its store and gives its lock up; the
-  schema stays as it is.
+- **Archiving** a project closes its store and gives its lock up once
+  nobody uses it; the schema stays as it is. A member who connects to
+  read it opens the store again, with its lock.
 
 ### Watching a server
 
@@ -3377,9 +3409,9 @@ as a user that owns its own binary, its config file and its
 | Profile | Runs | May |
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
-| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
+| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, and write to systemd's notify socket ([Observability](#observability)). No program |
-| `ariesd-admin` | `control init`, `import-bd`, `export-bd`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
+| `ariesd-admin` | `control init`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -3511,10 +3543,12 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd s
   `/etc/apparmor.d/local/ariesd-admin` with `DIR/ r,` and `DIR/** r,`,
   then `apparmor_parser -r /etc/apparmor.d/ariesd` (run on 26.04: the
   directory was then read).
-- `import-bd` and `export-bd -o` take files in the top of
+- `import-bd`, `export-bd -o` and `export -o` take files in the top of
   `/var/lib/aries`, not below it or elsewhere. A file your shell
   opens is not limited: `ariesd import-bd - < FILE`, `ariesd
-  export-bd > FILE`, or a pipe.
+  export-bd > FILE`, or a pipe. `export` writes its dump with
+  `pg_dump`, which the profile lets it run, as upgrade does; it was not
+  run under the profiles before this release.
 - `aa-exec` is in Ubuntu's `apparmor` package, which is installed.
 - **`ariesd status` needs no `aa-exec`**: `sudo -u aries -H ariesd
   status` runs under the bridge's profile with SSH on, which allows the
@@ -4179,7 +4213,7 @@ What each counts:
 | `store.write.duration` | A write that changed a row and committed: the same measurement as P50 and P99 in the status report, the wait for the project's one writer and any retry included |
 | `store.write.retries` | Each attempt of a write that lost to a concurrent transaction and was tried again |
 | `stores.open` | Project stores open, opening or closing; always 1 on a server of one project |
-| `store.open.duration` | With `control_schema`: opening a project's store, migrations included: once for each active project before the daemon listens, which is where an upgrade's migrations run, then whenever a connection or an archive opens one that was closed |
+| `store.open.duration` | With `control_schema`: opening a project's store, migrations included: once for each active or archived project before the daemon listens, which is where an upgrade's migrations run, then whenever a connection or an archive opens one that was closed |
 | `claims` | Changes of a claim, as the event log records them, and renewals |
 | `locks` | Changes of a [lock](concepts.md#locks)'s holds and queue, as the event log records them, and renewals of a hold or a place. A lock's name is no attribute: it is a person's text |
 | `gates` | Changes of a [gate](concepts.md#gates), as the event log records them: added, passed (by a person or a CI job's report), failed (a CI job's report), waived, rearmed. A report or a decision that changed nothing, such as a pass of a passed gate or a report of an older run, is not counted |
@@ -4924,11 +4958,15 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    unit, the migrations run when you restart ariesd, and upgrade says
    so: read them then with `ariesd status --schema`
    ([ariesd status](#ariesd-status)). When the schemas cannot be read,
-   the line says `not read` and why, and the upgrade still stands. A
-   project archived since step 3, which ariesd does not migrate at
-   start, and a schema dropped since are not read again: each has a
-   line ending `not read: no longer active` or `no longer exists`, and
-   neither fails the upgrade.
+   the line says `not read` and why, and the upgrade still stands. An
+   archived project's migrations that have not run do not fail it: the
+   first line counts them as a warning, and a line ending `archived:
+   not run yet: …` names them, which run when its store next opens, at
+   a reader's connection or its activation. A project archived since
+   step 3 is read again, since ariesd migrates it at start as an active
+   one, and counted as archived. A project no longer served and a
+   schema dropped since are not: each has a line ending `not read: no
+   longer served` or `no longer exists`, and neither fails the upgrade.
 
    sudo compares the whole command with its rule, so the rule must spell
    the unit as `systemd_unit` does: `ariesd.service` in both, as steps
@@ -4937,21 +4975,32 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    answers `a password is required`, nothing is restarted, and upgrade
    reports the daemon as not healthy (seen with `--rollback --restart`).
 
-With `control_schema`, ariesd opens the schema of every active project
-once before it listens, which applies the new version's migrations to
-each (a few milliseconds for a schema already current), and the check
-answers for all of them: it does not depend on the config file's
-`project` being active. If a project's schema cannot be opened, the
-check is refused and names the project, so upgrade puts the old binary
-back; the log says why. An archived project's schema is migrated when
-the project is activated, and not at start: ariesd opens it then only
-as it is, to end a claim left in it
-([Managing access](#managing-access)).
+With `control_schema`, ariesd opens the schema of every active and
+every archived project once before it listens (an archived project is
+served read-only, so it is migrated with the others), which applies
+the new version's migrations to each (a few milliseconds for a schema
+already current), and the check answers for all of them: it does not
+depend on the config file's `project` being active. `upgrade --check`
+and the dump's plan count the archived schemas too. If an active
+project's schema cannot be opened, the check is refused and names the
+project, so upgrade puts the old binary back; the log says why. An
+archived project's that cannot be opened does not hold the check back,
+nor fail the upgrade's report (step 5): it is logged at `error`, its
+readers are refused with `unavailable`, and the rest are served. ariesd then opens each archived schema as it
+is, to end a claim left in it ([Managing access](#managing-access)).
+
+The upgrade to v0.12.0 is run by v0.11.0's `ariesd upgrade`, which
+leaves archived schemas out of its check, its dump's plan and its
+report: it lists and reports only the active projects' migrations. Its
+dump is of the whole database, so it holds the archived schemas
+whenever it is taken, as v0.12.0's migration of every project's schema
+makes it; and the restarted daemon migrates them as above.
 
 The same happens at every start. A project whose schema cannot be
 opened does not stop the others from being served: it is logged at
 `error`, its connections are refused with `unavailable`, and each new
-connection tries it again. Fix its schema, or archive the project.
+connection tries it again. Fix its schema, or archive the project:
+only an active project's holds back an upgrade's health check.
 As on a server of one project, the old binary refuses a schema the new
 one has already migrated, since migrations only go forward. So after an
 upgrade that failed partway, the restored version may not serve the
@@ -5594,7 +5643,7 @@ outside it.
 | `aries: timed out after 15s waiting for … to open an ssh session`, `to start ariesd` or `to answer the hello` | The server accepted the key and then did not answer within the 15 seconds `aries` gives a connection: sshd, or something on the path to it, went quiet (the first two), or `ariesd stdio` or the daemon did not answer (the last) | Run it again. If it persists: `journalctl -u ssh` for the first two, and `ariesd status` and `journalctl -u ariesd` for the last |
 | `aries: HOST:PORT closed the connection before the ssh handshake (…)`, often for everyone behind one address at once; from an older `aries`, `ssh handshake with HOST:PORT failed: ssh: handshake failed: EOF` | The server accepted the TCP connection and hung up before the handshake. Usually sshd turned the address away for a while: on OpenSSH 9.8 and later, Ubuntu 26.04's among them, after failed logins or connections that ended before logging in from it, such as a removed key or a pin of an old host key retried ([step 6](#6-let-the-first-principal-in)). Also sshd past `MaxStartups`, or a firewall or proxy in front of it | Wait a minute and try once, not in a loop: each attempt can lengthen the penalty. Check that `aries whoami` signs in with the key the server knows. A penalty ends within 10 minutes. On the server, `journalctl -u ssh -g 'penalty|MaxStartups'` names the address and the cause; stop the client that fails, and list shared addresses in `PerSourcePenaltyExemptList`. Writes made meanwhile are queued, and `aries mcp` waits 30 seconds before it dials again |
 | `aries: open ssh session: the server closed the connection once it had accepted the key` | sshd took the key and hung up before a session was open: it was restarting, or something between the two machines cut the connection | Run it again. If it persists, `journalctl -u ssh` on the server |
-| `project "…" is not served by this server` | `.aries.yaml` and the config file name different projects; with `control_schema`, the project is unknown or archived | Make the two `project` values match |
+| `project "…" is not served by this server` | `.aries.yaml` and the config file name different projects; with `control_schema`, the project is unknown or still being created (an archived one is served read-only) | Make the two `project` values match; `aries admin project list --all` lists every project |
 | `… is not a member of project "…"` | With `control_schema`: the principal has no row in the control store, or is in other projects only | An admin runs `aries admin member add NAME` in the project's repository (`principal add NAME` for someone new) |
 | `… is disabled on this server` | With `control_schema`: the principal was disabled, whatever `admins:` says | An admin with reach over it runs `aries admin principal enable NAME` |
 | `aries: … accepted no key`, for a key added with `aries admin` | sshd is not reading ariesd's keys file, or the file has no line for the key | On the server: `sshd -T -C user=aries \| grep -i authorizedkeysfile` must name `.ssh/aries_keys`; `grep -c NAME /var/lib/aries/.ssh/aries_keys` shows whether the line is there; `journalctl -u ssh` says when sshd would not read the file for its owner or mode |
@@ -5617,7 +5666,7 @@ outside it.
 | `the control store … is served by another ariesd on this database` | ariesd does not start: another holds the control store's writer's lock | Stop the other ariesd, or give this one a `control_schema` of its own |
 | `… may not …: it is for …` | An `aries admin` command by someone who may not run it ([Managing access](#managing-access)) | Ask the admin the fix names |
 | `ariesd upgrade` restores or installs the binary, then `sudo -n systemctl restart …: fork/exec /usr/bin/sudo: permission denied` | On Ubuntu 26.04, AppArmor profiles from before 14 October 2026: `sudo` is sudo-rs there, at a path the old operator's profile does not name | Install this release's profiles ([Confine ariesd with AppArmor](#confine-ariesd-with-apparmor)), then `sudo systemctl restart ariesd` |
-| `ariesd could not open the database of an active project` from `ariesd upgrade` | A project's database is gone, not granted, or failed to migrate | `journalctl -u ariesd` names it and why; fix it or archive the project, then restart |
+| `ariesd could not open the schema of an active project` from `ariesd upgrade` | An active project's schema is gone, not granted, or failed to migrate. An archived project's does not stop the upgrade: it is logged at error (`project.open_failed`), and its readers are refused as unavailable | `journalctl -u ariesd` names it and why; fix it or archive the project, then restart |
 | `the control store … holds no active project` at start | `control_schema` is set and `control init` has not run | `sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd control init --name NAME'` |
 | ariesd does not start, and `systemctl status ariesd` shows `status=75/TEMPFAIL` under `not starting: the server's clock is behind its own history` | The clock is behind the latest event of the database named, by more than `clock_behind_tolerance`: the clock was reset or set back, the machine booted without its time, or the database was written by a clock that ran ahead | `timedatectl`; correct the clock and `systemctl start ariesd`. If the history is what is wrong, start once with the `--accept-clock-behind` the refusal prints, or set `clock_behind: warn` ([The server's clock](#the-servers-clock)). systemd does not retry this exit |
 | After a boot, ariesd and every timer wait for good; `systemctl list-jobs` shows `time-sync.target start waiting` | `systemd-time-wait-sync` is enabled with its shipped `TimeoutStartSec=infinity`, and no time server answers | Add the drop-in of [Start ariesd after the clock is set](#start-ariesd-after-the-clock-is-set), which bounds the wait at 90 seconds; `systemctl stop systemd-time-wait-sync` lets this boot go on |

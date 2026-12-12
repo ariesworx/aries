@@ -358,7 +358,9 @@ func page[T any](rows []T, name func(T) string, in proto.AdminListArgs) ([]T, in
 }
 
 // projects lists every project for a server admin, and for anyone else
-// the active projects they belong to.
+// the active and archived projects they belong to, each with its state:
+// `aries admin project list` leaves the archived out unless --all
+// (decision 103), so the request needs no field for it.
 func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListArgs) (any, *proto.Error) {
 	const op = proto.OpProjects
 	ctl, actor := s.cfg.Control, sess.actor.Principal
@@ -378,7 +380,7 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListA
 			return nil, s.ctlErr(ctx, sess, op, err)
 		}
 		for _, m := range of {
-			if acc := ctl.Access(actor, m.Project); acc.Active && acc.Role != "" {
+			if acc := ctl.Access(actor, m.Project); (acc.Active || acc.Archived) && acc.Role != "" {
 				p := acc.Project
 				rows = append(rows, proto.Project{ID: p.ID, Name: p.Name, Prefix: p.Prefix, Account: p.Account, State: string(p.State),
 					Role: string(acc.Role)})
@@ -394,8 +396,9 @@ func projects(ctx context.Context, s *Server, sess *session, in proto.AdminListA
 }
 
 // projectArchive archives a project, then closes every connection to it
-// and its store: an archived project is served to no one. It refuses the
-// server's last active project.
+// and its store, and ends its claims: an archived project is served
+// read-only (decision 103; archivedWrite), and its members connect to it
+// again to read it. It refuses the server's last active project.
 func projectArchive(ctx context.Context, s *Server, sess *session, in proto.ProjectArgs) (any, *proto.Error) {
 	const op = proto.OpProjectArchive
 	if perr := s.serverOnly(sess, op, in.Project); perr != nil {
@@ -405,25 +408,39 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	if perr != nil {
 		return nil, perr
 	}
-	// Every admin op rides a connection to an active project, so with
-	// none left nobody could connect to activate one again, and the
-	// daemon would not start. The check and the write are one step
-	// (s.archiving): the daemon is the only writer that archives, and the
+	// With no active project left the daemon would not start (ariesd
+	// refuses a control store that holds none), and nobody could write
+	// anywhere until an admin connected to an archived one to activate
+	// it. The check, the write and what follows are one step
+	// (s.archiving): the daemon is the only writer that archives, the
 	// index the count comes from has taken each archive before the next
-	// is checked.
-	was := p.State
+	// is checked, and an activate sent meanwhile (projectActivate, which
+	// takes s.archiving too) waits until the connections are dropped,
+	// the claims ended and the store retired, so none of it lands on a
+	// project already active again. An activate may wait up to the
+	// request timeout for the store's opening below; both are an admin's
+	// rare act. The project is read again under the lock: an activate or
+	// another archive may have committed since s.named read it, and the
+	// check and the release below go by its state now.
+	s.archiveStep(archiveBeforeLock, p.ID)
 	s.archiving.Lock()
+	defer s.archiving.Unlock()
+	defer s.archiveStep(archiveDone, p.ID) // before the unlock
+	p, err := s.cfg.Control.Project(ctx, p.ID)
+	if err != nil {
+		return nil, s.ctlErr(ctx, sess, op, err)
+	}
+	was := p.State
 	if p.State == store.ProjectActive && s.cfg.Control.ActiveProjects() == 1 {
-		s.archiving.Unlock()
 		return nil, proto.Errf(proto.CodeInvalid,
 			"add another project, or bring one back with `aries admin project activate PROJECT`, before archiving this one",
 			fmt.Sprintf("%s is the server's only active project; without one, nobody could connect to manage the server", p.Name))
 	}
-	p, err := s.cfg.Control.ArchiveProject(ctx, sess.actor, p.ID)
-	s.archiving.Unlock()
+	p, err = s.cfg.Control.ArchiveProject(ctx, sess.actor, p.ID)
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
+	s.archiveStep(archiveWritten, p.ID)
 	s.mu.Lock()
 	delete(s.unopened, p.ID)
 	s.mu.Unlock()
@@ -436,15 +453,14 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	}
 	// Every claim in it ends now (decisions 21 and 24). A store that is
 	// closed is opened for it, through the registry so that the project
-	// never has two writers: nobody can connect to an archived project,
-	// so nothing else would open it before its activation or the
-	// daemon's next start. The opening ends the claims as every opening
+	// never has two writers: a member who connects to read it meanwhile
+	// shares the store. The opening ends the claims as every opening
 	// does, under the server's name; the count is of the admin's own.
 	// One project is opened for one admin's request, which the control
 	// write bucket bounds. The archive is committed, so the release goes
 	// on if the admin's connection drops. A store that cannot be opened
 	// is logged, and its claims end at the daemon's next start
-	// (ReleaseArchived) or when the project is activated.
+	// (ReleaseArchived) or when its store next opens.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.RequestTimeout)
 	defer cancel()
 	held, err := s.stores.acquire(rctx, p)
@@ -457,6 +473,21 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 		s.stores.release(held)
 	}
 	return out, nil
+}
+
+// Stages of an archive at which Server.archiveHook runs, for tests.
+const (
+	archiveBeforeLock = "before lock" // s.named has read the project
+	archiveWritten    = "written"     // the archive is committed, nothing after it done
+	archiveDone       = "done"        // all of it done, the lock still held
+)
+
+// archiveStep runs the test hook, if any, at stage of an archive of
+// project.
+func (s *Server) archiveStep(stage, project string) {
+	if s.archiveHook != nil {
+		s.archiveHook(stage, project)
+	}
 }
 
 // named resolves the project a server admin's op must name.
@@ -491,7 +522,20 @@ func projectActivate(ctx context.Context, s *Server, sess *session, in proto.Pro
 	if perr := s.open(ctx, op, p); perr != nil {
 		return nil, perr
 	}
+	// The write and the unretire are one step against an archive, which
+	// holds s.archiving from its write to its store's retire. A request
+	// that ended while it waited for the lock writes nothing.
+	s.archiving.Lock()
+	if ctx.Err() != nil {
+		s.archiving.Unlock()
+		return nil, proto.Errf(proto.CodeUnavailable, fmt.Sprintf("run `aries admin project activate %s` again", p.Name),
+			fmt.Sprintf("the request ended before project %s was activated", p.Name))
+	}
 	p, err := s.cfg.Control.ActivateProject(ctx, sess.actor, p.ID)
+	if err == nil {
+		s.stores.unretire(p.ID)
+	}
+	s.archiving.Unlock()
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
@@ -1018,17 +1062,21 @@ func keyRemove(ctx context.Context, s *Server, sess *session, in proto.KeyRemove
 	return out, nil
 }
 
-// OpenProjects opens the store of every active project in turn and
-// closes it again, which applies this ariesd's migrations to each
+// OpenProjects opens the store of every active and every archived
+// project in turn (an archived one is served read-only, decision 103)
+// and closes it again, which applies this ariesd's migrations to each
 // database (about 3 ms for one already migrated). A daemon runs it once,
 // before it listens, so that an upgrade migrates every project while
 // `ariesd upgrade` still watches, not each at its next connection.
 //
 // A project that cannot be opened does not stop the others, or the
-// server: it is logged, tried again by its next connection, and held
-// against the upgrade's health probe, which is refused until every such
-// project has opened or been archived. So a failed migration fails the
-// upgrade, and a restart with one broken database still serves the rest.
+// server: it is logged at error and tried again by its next connection.
+// An active one is also held against the upgrade's health probe, which
+// is refused until every such project has opened or been archived. So a
+// failed migration of an active project fails the upgrade, and a restart
+// with one broken database still serves the rest. An archived one is
+// not held against the probe (the maintainer's decision, 12 Dec 2026):
+// its readers are refused as unavailable until its store opens.
 // OpenProjects returns an error only when the projects cannot be read.
 // A server of one project has opened its store already.
 func (s *Server) OpenProjects(ctx context.Context) error {
@@ -1044,7 +1092,10 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 	// here anyway.
 	behind := []*behindLog{s.startBehind(ControlLog, s.cfg.Control.ClockState())}
 	for _, p := range all {
-		if p.State != store.ProjectActive {
+		// An archived project is served read-only (decision 103), so its
+		// schema is migrated with the active ones: one this ariesd
+		// serves is one it can open.
+		if p.State != store.ProjectActive && p.State != store.ProjectArchived {
 			continue
 		}
 		// This is where an upgrade's migrations run, so it is measured
@@ -1059,6 +1110,12 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 				return fmt.Errorf("open projects: %w", ctx.Err())
 			}
 			s.cfg.Logger.ErrorContext(ctx, "open project store at start", "event", logs.ProjectOpenFailed, "project", p.ID, "name", p.Name, "schema", p.Schema, "err", err)
+			if p.State == store.ProjectArchived {
+				// An archived project does not hold the upgrade back
+				// (the maintainer's decision, 12 Dec 2026): its readers
+				// are refused as unavailable, and the rest serve.
+				continue
+			}
 			s.mu.Lock()
 			s.unopened[p.ID] = p
 			s.mu.Unlock()
@@ -1071,19 +1128,21 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 // 24). A daemon runs it once, after OpenProjects and before it listens.
 // An archive ends its project's claims as it commits (projectArchive),
 // but a daemon that stopped between the control write and the release
-// left them in a project nobody may connect to, whose store therefore
-// never opens and is never swept. Each claim ends as the sweep ends one:
+// left them in a project whose store may not open again until a member
+// reads it, and so is not swept meanwhile; until then they would show as
+// held to every reader. Each claim ends as the sweep ends one:
 // a claim.release of the server's own for "project archived", the
 // holder's claim.lost, and the issue open again. The holds and places in
 // the project's locks end the same way, each with its lock.release or
 // lock.leave.
 //
 // open opens an archived project's database as it is, without migrating
-// it ([store.Options.NoMigrate]): a database an older ariesd last
-// migrated is left untouched, with a line in the log, and any claim in
-// it ends when the project is activated, which migrates it and sweeps
-// it before its first request. So an upgrade changes no database that
-// nobody can use, and a rollback finds the archived ones as they were.
+// it ([store.Options.NoMigrate]). OpenProjects, which runs first, has
+// migrated every archived project it could open (decision 103: they are
+// served read-only); one it could not, an older ariesd's, is left
+// untouched here, with a line in the log, and any claim in it ends when
+// the store next opens, which migrates it and sweeps it before its first
+// request.
 //
 // A project that cannot be opened is logged and does not stop the
 // others, or the server. ReleaseArchived returns an error only when the
@@ -1091,9 +1150,9 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 // registry, so it must not run once the server accepts connections.
 //
 // A project that holds no claim costs one read through the control
-// store's connection ([store.Control.HeldClaims]) and opens no store, so
-// a server with hundreds of archived projects starts as fast as one with
-// none. A server of one project has nothing archived.
+// store's connection ([store.Control.HeldClaims]) and opens no store
+// here; OpenProjects has opened each archived store once already. A
+// server of one project has nothing archived.
 func (s *Server) ReleaseArchived(ctx context.Context, open func(context.Context, store.Project) (Store, error)) error {
 	if s.cfg.Control == nil {
 		return nil
@@ -1112,7 +1171,7 @@ func (s *Server) ReleaseArchived(ctx context.Context, open func(context.Context,
 		case ctx.Err() != nil:
 			return fmt.Errorf("release the claims of archived projects: %w", ctx.Err())
 		case errors.Is(err, store.ErrSchemaOld):
-			s.cfg.Logger.InfoContext(ctx, "archived project not opened at start: its schema awaits this ariesd's migrations, and any claim in it ends when the project is activated",
+			s.cfg.Logger.InfoContext(ctx, "archived project not opened at start: its schema awaits this ariesd's migrations, and any claim in it ends when its store next opens",
 				"event", logs.ProjectNotOpened, "project", p.ID, "name", p.Name, "schema", p.Schema)
 		default:
 			s.cfg.Logger.ErrorContext(ctx, "end the claims of an archived project at start", "event", logs.SweepFailed, "project", p.ID, "name", p.Name, "schema", p.Schema, "err", err)

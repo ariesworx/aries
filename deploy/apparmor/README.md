@@ -24,7 +24,7 @@ arguments.
 | `ariesd-stdio` | The binary's path, `/opt/aries/bin/ariesd`, which `/usr/local/bin/ariesd` links to: AppArmor resolves the link | `ariesd stdio`, the bridge sshd runs for every connection, and `ariesd status`. Installed only with SSH on |
 | `ariesd-default` | The binary's path, with SSH off, in the bridge's place | Whatever runs from the path with no profile asked for: `ariesd status` and the operator's commands run without `aa-exec`. It has the operator's rules, so those commands are confined either way. Installed only with SSH off |
 | `ariesd-serve` | The unit's `AppArmorProfile=ariesd-serve` | `ariesd serve`, the daemon |
-| `ariesd-admin` | The operator: `aa-exec -p ariesd-admin -- ariesd …` | `control init`, `import-bd`, `export-bd`, `upgrade`, `status --schema` |
+| `ariesd-admin` | The operator: `aa-exec -p ariesd-admin -- ariesd …` | `control init`, `import-bd`, `export-bd`, `export`, `upgrade`, `status --schema` |
 
 - **The path carries the smallest profile**, because sshd runs the
   bridge with no way to ask for another, and outside the systemd unit:
@@ -296,6 +296,7 @@ enforcing kernel.
 | Runs the staged release's `ariesd migrations` | Nothing new: it runs `version` there already (`.ariesd.new-*`, `ix`) |
 | Runs `pg_dump` and `pg_restore --list` of the server's major version | `/usr/lib/postgresql/*/bin/pg_dump mrix,` and the same for `pg_restore`, under this profile, which reaches Postgres as the daemon does. `/usr/bin/pg_dump` is Ubuntu's `pg_wrapper`, a Perl script, which upgrade does not run |
 | Writes the dump | `owner @{ariesd_dumps}/ rw,` and `owner @{ariesd_dumps}/* rw,`, with the tunable at `/var/lib/aries/upgrade-dumps`. With `upgrade_dumps:` set elsewhere, change the tunable |
+| `ariesd export -o FILE` runs the same two and writes its dump | Nothing new where FILE is in the top of the home directory (`owner @{ariesd_home}/* rw,`) or in that directory; anywhere else needs a rule in `local/ariesd-admin` |
 | Reads a dump given with `--dump FILE` | Nothing new where it is in that directory or the top of the home directory; anywhere else needs a rule in `local/ariesd-admin` |
 
 ## The bridge's profile, with SSH alone

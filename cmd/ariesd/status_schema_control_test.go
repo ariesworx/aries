@@ -54,8 +54,8 @@ func TestStatusSchemaControlBehind(t *testing.T) {
 }
 
 // TestRereadSkipsWhatLeft rereads, after an upgrade, the schemas read
-// before it: a project archived since, which serve does not migrate, is
-// not read, and neither is a schema that no longer exists.
+// before it: a project archived since is read again, since serve
+// migrates it (decision 103), and a schema that no longer exists is not.
 func TestRereadSkipsWhatLeft(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, "")
@@ -80,8 +80,10 @@ func TestRereadSkipsWhatLeft(t *testing.T) {
 	for _, sc := range after {
 		skipped[sc.label] = sc.skipped
 	}
-	if skipped["control store"] != "" || skipped["project acme"] != "" || skipped["project other"] != "no longer active" {
-		t.Errorf("skipped %v, want only project other, no longer active", skipped)
+	// Archived, it is still served, read-only, and its schema is the
+	// restarted daemon's to migrate (decision 103): it is read again.
+	if skipped["control store"] != "" || skipped["project acme"] != "" || skipped["project other"] != "" {
+		t.Errorf("skipped %v, want none: a project archived since is still served", skipped)
 	}
 
 	// A server of one project whose schema is gone.

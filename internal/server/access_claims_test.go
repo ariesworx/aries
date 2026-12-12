@@ -433,7 +433,7 @@ func TestReleaseArchivedDoesNotMigrate(t *testing.T) {
 	if claims != 1 {
 		t.Errorf("%d claims in the database ReleaseArchived must not touch, want erin's 1 (%s)", claims, erins)
 	}
-	if !strings.Contains(m.log.String(), `msg="archived project not opened at start: its schema awaits this ariesd's migrations, and any claim in it ends when the project is activated" event=project.not_opened project=`+projB) {
+	if !strings.Contains(m.log.String(), `msg="archived project not opened at start: its schema awaits this ariesd's migrations, and any claim in it ends when its store next opens" event=project.not_opened project=`+projB) {
 		t.Errorf("no log line saying the archived project was left alone:\n%s", m.log.String())
 	}
 }

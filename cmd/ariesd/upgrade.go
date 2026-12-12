@@ -61,7 +61,7 @@ type upgradeDeps struct {
 	protocols func(ctx context.Context, path string) (protoRange, error)
 	clients   func(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, r protoRange, window time.Duration) ([]clientsAt, error)
 	// dump writes a dump of the database to file, which exists, empty.
-	dump func(ctx context.Context, s server.Settings, file string) error
+	dump func(ctx context.Context, s server.Settings, f *os.File) error
 	// now is the time a dump is named by and a --dump is judged fresh by.
 	now func() time.Time
 	// restart restarts the systemd unit.

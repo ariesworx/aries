@@ -193,8 +193,15 @@ type Server struct {
 	// archiving serializes `project archive` from its check that the
 	// project is not the last active one to its control write, so that
 	// two archives sent together cannot each see the other's project
-	// still active and leave the server with none.
+	// still active and leave the server with none. `project activate`
+	// holds it around its control write and its store's unretire, and
+	// an archive from its check to its store's retire, so that no
+	// archive's drop, claim release or retire lands on a project an
+	// activate has made active again.
 	archiving sync.Mutex
+	// archiveHook, nil but in tests, runs at each stage of an archive
+	// (archiveStep), so that a test can hold one there.
+	archiveHook func(stage, project string)
 	// unopened holds the active projects whose databases the last
 	// OpenProjects could not open, by id, until one opens or is
 	// archived; guarded by mu. While it holds any, the upgrade's health
@@ -1048,6 +1055,8 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 		// §6.8); a key's connection is held to its principal's role alone.
 		if e := mayCall(sess.signedIn, f.Op); e != nil {
 			ok, perr = false, e
+		} else if e := s.archivedWrite(sess, f.Op); e != nil {
+			ok, perr = false, e
 		}
 		switch {
 		case !ok:
@@ -1479,16 +1488,17 @@ func (s *Server) standing(principal string) *proto.Error {
 }
 
 // admit decides a handshake in a server of many projects, from the
-// control store's memory. A project that is unknown, archived or still
-// being created is not served to anyone. An active one is served to a
-// server admin and to an active principal who is a member of it; anyone
-// else is forbidden, whether they are disabled, in other projects only,
-// or unknown to the store. A disabled principal is refused even when
-// the config file names it a server admin (decision 20). The upgrade's
+// control store's memory. A project that is unknown or still being
+// created is not served to anyone. An active one is served to a server
+// admin and to an active principal who is a member of it, and so is an
+// archived one, read-only (decision 103; archivedWrite); anyone else is
+// forbidden, whether they are disabled, in other projects only, or
+// unknown to the store. A disabled principal is refused even when the
+// config file names it a server admin (decision 20). The upgrade's
 // health probe never comes here: the handshake answers it first.
 func (s *Server) admit(principal, project string) (store.Access, *proto.Error) {
 	acc := s.cfg.Control.Access(principal, project)
-	if !acc.Active {
+	if !acc.Active && !acc.Archived {
 		return acc, notServed(project)
 	}
 	if acc.Disabled {
@@ -1500,6 +1510,33 @@ func (s *Server) admit(principal, project string) (store.Access, *proto.Error) {
 			fmt.Sprintf("%s is not a member of project %q", principal, project))
 	}
 	return acc, nil
+}
+
+// archivedWrite refuses op on sess's connection when its project is
+// archived and op writes to the project (decision 103): every op but
+// the reads (readOps) and the admin ops, which are the server's and
+// ride a connection to any project it serves, activate among them. It
+// reads the control store's memory on each request, so a project
+// archived or activated while the connection is open is refused, or
+// written to, from the next request on. Nothing is refused here in a
+// server of one project, which has no archive.
+func (s *Server) archivedWrite(sess *session, op string) *proto.Error {
+	if s.stores == nil || readOps[op] || adminOp(op) {
+		return nil
+	}
+	acc := s.cfg.Control.Access(sess.actor.Principal, sess.proj.id)
+	if !acc.Archived {
+		return nil
+	}
+	return archivedErr(acc.Project.Name)
+}
+
+// archivedErr refuses a write to the archived project name. Its fix
+// opens with proto.FixArchived, which aries mcp rewords for an agent.
+func archivedErr(name string) *proto.Error {
+	return proto.Errf(proto.CodeForbidden,
+		fmt.Sprintf("%s, or have a server admin bring it back with `aries admin project activate %s`", proto.FixArchived, name),
+		fmt.Sprintf("project %s is archived, and read-only", name))
 }
 
 // limitKey is what a principal's connections, writes and refusal log

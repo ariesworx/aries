@@ -204,6 +204,19 @@ func (r *registry) retire(id string) {
 	}
 }
 
+// unretire keeps the store of project id, archived and activated again,
+// open as any other's: a reader of the archived project may still hold
+// it, and its closing when the last connection leaves would otherwise be
+// the archive's, at once, rather than an idle store's. A store already
+// closing is not stopped; the next connection opens it again.
+func (r *registry) unretire(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e := r.entries[id]; e != nil && e.gone == nil {
+		e.retired = false
+	}
+}
+
 // closeRetired starts closing e if it was retired and is now unused.
 // r.mu is held.
 func (r *registry) closeRetired(e *entry) {

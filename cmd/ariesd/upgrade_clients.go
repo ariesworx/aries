@@ -120,15 +120,15 @@ type clientsAt struct {
 // running daemon.
 func readClients(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, r protoRange, window time.Duration) ([]clientsAt, error) {
 	var out []clientsAt
-	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, label, schema string, control bool) error {
-		if control {
+	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, at schemaAt) error {
+		if at.control {
 			return nil
 		}
-		rep, err := db.ClientsOutside(ctx, schema, r.lo, r.hi, window, clientsShown)
+		rep, err := db.ClientsOutside(ctx, at.schema, r.lo, r.hi, window, clientsShown)
 		if err != nil && ctx.Err() != nil {
 			return err
 		}
-		out = append(out, clientsAt{label: label, report: rep, err: err})
+		out = append(out, clientsAt{label: at.label, report: rep, err: err})
 		return nil
 	})
 	return out, err

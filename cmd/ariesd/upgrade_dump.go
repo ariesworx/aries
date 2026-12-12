@@ -110,23 +110,28 @@ type schemaAt struct {
 	label   string
 	schema  string
 	control bool
-	version int
+	// archived is set for an archived project's schema: its migrations
+	// run at the daemon's start as an active one's, but one that has not
+	// run does not fail the upgrade (the maintainer's decision, 12 Dec
+	// 2026); they run when its store next opens.
+	archived bool
+	version  int
 	// applied is what the schema's table records, in order, where it
 	// was read.
 	applied []store.AppliedMigration
 	// skipped says why a schema read before an upgrade was not read
-	// after it: "no longer active" or "no longer exists".
+	// after it: "no longer served" or "no longer exists".
 	skipped string
 }
 
 // readApplied reads the migrations schema has run, as its table records
 // them.
-func readApplied(ctx context.Context, db *store.DB, label, schema string, control bool) (schemaAt, error) {
-	applied, err := db.Applied(ctx, schema, control)
+func readApplied(ctx context.Context, db *store.DB, sc schemaAt) (schemaAt, error) {
+	applied, err := db.Applied(ctx, sc.schema, sc.control)
 	if err != nil {
 		return schemaAt{}, err
 	}
-	sc := schemaAt{label: label, schema: schema, control: control, applied: applied}
+	sc.applied = applied
 	if len(applied) > 0 {
 		sc.version = applied[len(applied)-1].Version
 	}
@@ -135,13 +140,13 @@ func readApplied(ctx context.Context, db *store.DB, label, schema string, contro
 
 // readSchemas reads how far each schema the restarted daemon would
 // migrate has run: the one project's, or the control store's and each
-// active project's. An archived project's schema is migrated when it is
-// activated, by the binary then running, and is not among them. It
+// active or archived project's (an archived one is served read-only,
+// and migrated at the start with the active ones, decision 103). It
 // changes nothing, beside the running daemon.
 func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string) ([]schemaAt, error) {
 	var out []schemaAt
-	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, label, schema string, control bool) error {
-		sc, err := readApplied(ctx, db, label, schema, control)
+	err := eachSchema(ctx, env, fl, cfgPath, func(db *store.DB, at schemaAt) error {
+		sc, err := readApplied(ctx, db, at)
 		if err != nil {
 			return err
 		}
@@ -154,34 +159,38 @@ func readSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath 
 // rereadSchemas reads again the schemas readSchemas read before an
 // upgrade, by name. It opens no store: the binary that runs the upgrade
 // refuses to open a control store the new release has migrated. A
-// project archived since, which the restarted daemon does not migrate,
-// and a schema that no longer exists are not read, and say so in
-// skipped.
+// project no longer served (neither active nor archived), which the
+// restarted daemon does not migrate, and a schema that no longer exists
+// are not read, and say so in skipped.
 func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string, before []schemaAt) ([]schemaAt, error) {
 	db, _, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	var active map[string]bool
+	var served map[string]store.ProjectState
 	for _, b := range before {
 		if !b.control {
 			continue
 		}
-		projects, err := db.ActiveProjects(ctx, b.schema)
+		projects, err := db.ServedProjects(ctx, b.schema)
 		if err != nil {
 			return nil, err
 		}
-		active = make(map[string]bool, len(projects))
+		served = make(map[string]store.ProjectState, len(projects))
 		for _, p := range projects {
-			active[p.Schema] = true
+			served[p.Schema] = p.State
 		}
 	}
 	out := make([]schemaAt, 0, len(before))
 	for _, b := range before {
-		skip := schemaAt{label: b.label, schema: b.schema, control: b.control}
-		if active != nil && !b.control && !active[b.schema] {
-			skip.skipped = "no longer active"
+		if served != nil && !b.control {
+			// Archived or activated since the plan: its state now.
+			b.archived = served[b.schema] == store.ProjectArchived
+		}
+		skip := schemaAt{label: b.label, schema: b.schema, control: b.control, archived: b.archived}
+		if served != nil && !b.control && served[b.schema] == "" {
+			skip.skipped = "no longer served"
 			out = append(out, skip)
 			continue
 		}
@@ -193,7 +202,7 @@ func rereadSchemas(ctx context.Context, env adminEnv, fl server.Settings, cfgPat
 			out = append(out, skip)
 			continue
 		}
-		sc, err := readApplied(ctx, db, b.label, b.schema, b.control)
+		sc, err := readApplied(ctx, db, schemaAt{label: b.label, schema: b.schema, control: b.control, archived: b.archived})
 		if err != nil {
 			return nil, err
 		}
@@ -217,12 +226,13 @@ func openSchemaDB(ctx context.Context, env adminEnv, fl server.Settings, cfgPath
 }
 
 // eachSchema calls fn for each schema the restarted daemon would serve:
-// the one project's, or the control store's and each active project's,
-// labeled for people ("control store", "project NAME"). It opens the
+// the one project's, or the control store's and each active or archived
+// project's, labeled for people ("control store", "project NAME"), with
+// archived set for an archived project's. It opens the
 // database read-only, beside the running daemon, and stops at fn's
 // first error.
 func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath string,
-	fn func(db *store.DB, label, schema string, control bool) error) error {
+	fn func(db *store.DB, at schemaAt) error) error {
 	db, s, err := openSchemaDB(ctx, env, fl, cfgPath)
 	if err != nil {
 		return err
@@ -233,21 +243,21 @@ func eachSchema(ctx context.Context, env adminEnv, fl server.Settings, cfgPath s
 		return err
 	}
 	if s.ControlSchema == "" {
-		return fn(db, "project "+s.Project, d.Schema, false)
+		return fn(db, schemaAt{label: "project " + s.Project, schema: d.Schema})
 	}
-	if err := fn(db, "control store", s.ControlSchema, true); err != nil {
+	if err := fn(db, schemaAt{label: "control store", schema: s.ControlSchema, control: true}); err != nil {
 		return err
 	}
 	// The projects table, read without opening the control store, which
 	// this binary refuses read-only when it is behind its migrations, as
 	// after an upgrade not yet restarted, or ahead of them, as after a
 	// rollback.
-	projects, err := db.ActiveProjects(ctx, s.ControlSchema)
+	projects, err := db.ServedProjects(ctx, s.ControlSchema)
 	if err != nil {
 		return err
 	}
 	for _, p := range projects {
-		if err := fn(db, "project "+p.Name, p.Schema, false); err != nil {
+		if err := fn(db, schemaAt{label: "project " + p.Name, schema: p.Schema, archived: p.State == store.ProjectArchived}); err != nil {
 			return err
 		}
 	}
@@ -314,7 +324,10 @@ func planMigrations(ctx context.Context, env adminEnv, d upgradeDeps, fl server.
 // (schemaAt.skipped), whose migrations are not the upgrade's. before is how far each schema
 // had run when the plan was made, and after the same schemas read
 // again; a schema after holds that before does not is not the
-// upgrade's. It returns how many the plan listed that have not run.
+// upgrade's. It returns how many the plan listed that have not run in
+// the control store and active projects' schemas: those in an archived
+// project's are reported on lines of their own, saying when they run,
+// and do not fail the upgrade (the maintainer's decision, 12 Dec 2026).
 func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int {
 	type key struct {
 		schema  string
@@ -326,6 +339,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 	}
 	recorded := make(map[key]map[string]bool, len(after))
 	skipped := make(map[key]bool)
+	archived := make(map[key]bool)
 	var lines []string
 	ran := 0
 	for _, sc := range after {
@@ -334,6 +348,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 		if !ok {
 			continue
 		}
+		archived[k] = sc.archived
 		if sc.skipped != "" {
 			// Not the upgrade's to migrate any more.
 			skipped[k] = true
@@ -353,7 +368,7 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 			lines = append(lines, fmt.Sprintf("  %s (schema %s): %s\n", sc.label, sc.schema, strings.Join(names, " ")))
 		}
 	}
-	notRun := 0
+	notRun, archivedNotRun := 0, 0
 	for _, ps := range plan.pending {
 		if skipped[key{ps.schema, ps.control}] {
 			continue
@@ -364,7 +379,13 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 				names = append(names, n)
 			}
 		}
-		if len(names) > 0 {
+		switch {
+		case len(names) == 0:
+		case archived[key{ps.schema, ps.control}]:
+			archivedNotRun += len(names)
+			lines = append(lines, fmt.Sprintf("  %s (schema %s), archived: not run yet: %s; they run when its store next opens, at a reader's connection or its activation, and do not fail the upgrade\n",
+				ps.label, ps.schema, strings.Join(names, " ")))
+		default:
 			notRun += len(names)
 			lines = append(lines, fmt.Sprintf("  %s (schema %s): not run: %s\n", ps.label, ps.schema, strings.Join(names, " ")))
 		}
@@ -379,6 +400,12 @@ func printApplied(w io.Writer, plan migrationPlan, before, after []schemaAt) int
 		head += "; 1 the release carries has not run"
 	case notRun > 1:
 		head += fmt.Sprintf("; %d the release carries have not run", notRun)
+	}
+	switch {
+	case archivedNotRun == 1:
+		head += "; 1 in an archived project has not run yet, which is a warning"
+	case archivedNotRun > 1:
+		head += fmt.Sprintf("; %d in archived projects have not run yet, which is a warning", archivedNotRun)
 	}
 	_, _ = fmt.Fprintln(w, head)
 	for _, l := range lines {
@@ -431,14 +458,18 @@ func dumpBeforeMigrations(ctx context.Context, env adminEnv, d upgradeDeps, s se
 		return "", fmt.Errorf("%w; fix: nothing was changed; make %s a directory of the user who runs upgrade, mode 0700, or name another in upgrade_dumps", err, dir)
 	}
 	file := filepath.Join(dir, fmt.Sprintf("ariesd-%s-%s-to-%s.dump", d.now().UTC().Format("20060102T150405Z"), cur, tag))
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dir is the operator's
+	// Made here, and dumped into through this descriptor alone: O_EXCL
+	// refuses a file or a link already at the path, and nothing opens
+	// the path again.
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dir is the operator's
 	if err != nil {
 		return "", fmt.Errorf("create the dump: %w; fix: nothing was changed; check %s", err, dir)
 	}
-	if err := f.Close(); err != nil {
-		return "", fmt.Errorf("create the dump: %w; fix: nothing was changed; check %s", err, dir)
+	err = d.dump(ctx, s, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err := d.dump(ctx, s, file); err != nil {
+	if err != nil {
 		_ = os.Remove(file)
 		return "", fmt.Errorf("dump the database before its migrations: %w; fix: nothing was changed; make pg_dump reach the database as ariesd does (docs/server.md, Upgrades), or take a dump yourself and give it with --dump FILE", err)
 	}
@@ -492,14 +523,22 @@ func checkDump(path string, now time.Time) error {
 	return nil
 }
 
-// pgDump dumps the database s.DSN names to file, which exists, empty
-// and mode 0600, in pg_dump's custom format, as the role ariesd
-// connects as, which owns every schema in it. The URI on pg_dump's
-// command line holds no password: a password the DSN holds goes in
-// PGPASSWORD. It then reads the dump's table of contents back with
-// pg_restore --list, so that a dump that cannot be restored is not taken
-// for one.
-func pgDump(ctx context.Context, s server.Settings, file string) error {
+// pgDump dumps the whole database s.DSN names into f, as pgDumpTo does.
+func pgDump(ctx context.Context, s server.Settings, f *os.File) error {
+	return pgDumpTo(ctx, s, f, "")
+}
+
+// pgDumpTo dumps into f, an empty file opened to read and write, in
+// pg_dump's custom format, as the role ariesd connects as, which owns
+// every schema in the database: of the one schema it names, with what
+// is in it (pg_dump --schema), or of the whole database when schema is
+// "". The URI on pg_dump's command line holds no password: a password
+// the DSN holds goes in PGPASSWORD. The dump goes through f alone:
+// pg_dump writes its standard output, and pg_restore reads its standard
+// input, so neither opens a path. It then reads the dump's table of
+// contents back from the start of f with pg_restore --list, so that a
+// dump that cannot be restored is not taken for one.
+func pgDumpTo(ctx context.Context, s server.Settings, f *os.File, schema string) error {
 	uri, password, err := store.DumpTarget(s.DSN)
 	if err != nil {
 		return err
@@ -519,12 +558,12 @@ func pgDump(ctx context.Context, s server.Settings, file string) error {
 	if password != "" {
 		env = append(env, "PGPASSWORD="+password)
 	}
-	run := func(name string, args ...string) error {
+	run := func(stdin io.Reader, stdout io.Writer, name string, args ...string) error {
 		bin := pgBin(name, major)
 		cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // a Postgres client program, with arguments of ours
 		cmd.Env = env
 		var errOut bytes.Buffer
-		cmd.Stdout, cmd.Stderr = io.Discard, &errOut
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &errOut
 		if err := cmd.Run(); err != nil {
 			msg := strings.TrimSpace(errOut.String())
 			if password != "" {
@@ -534,13 +573,22 @@ func pgDump(ctx context.Context, s server.Settings, file string) error {
 		}
 		return nil
 	}
-	if err := run("pg_dump", "--format=custom", "--file="+file, "--dbname="+uri); err != nil {
+	args := []string{"--format=custom", "--dbname=" + uri}
+	if schema != "" {
+		// A schema's name is checked (store.ValidSchemaName) before a
+		// project is made, so it needs no quoting as a pattern.
+		args = append(args, "--schema="+schema)
+	}
+	if err := run(nil, f, "pg_dump", args...); err != nil {
 		return err
 	}
-	if err := os.Chmod(file, 0o600); err != nil {
+	if err := f.Sync(); err != nil {
 		return err
 	}
-	return run("pg_restore", "--list", file)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return run(f, io.Discard, "pg_restore", "--list")
 }
 
 // pgBin finds a Postgres client program: the one of the server's major

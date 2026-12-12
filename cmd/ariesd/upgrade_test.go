@@ -71,9 +71,10 @@ func newRig(t *testing.T, current, latest, configExtra string) *upgradeRig {
 		schemas: func(context.Context, adminEnv, server.Settings, string) ([]schemaAt, error) {
 			return []schemaAt{{label: "project " + upgradeProject, schema: "public", version: 1}}, nil
 		},
-		dump: func(_ context.Context, _ server.Settings, file string) error {
-			r.dumps = append(r.dumps, file)
-			return os.WriteFile(file, []byte("PGDMP fake"), 0o600)
+		dump: func(_ context.Context, _ server.Settings, f *os.File) error {
+			r.dumps = append(r.dumps, f.Name())
+			_, err := f.WriteString("PGDMP fake")
+			return err
 		},
 		now: time.Now,
 		restart: func(_ context.Context, unit string) error {

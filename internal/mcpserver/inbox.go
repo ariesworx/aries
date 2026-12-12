@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -139,16 +141,26 @@ type Inbox struct {
 	Unread int         `json:"unread"`
 	Acked  int         `json:"acked,omitempty"`
 	More   bool        `json:"more,omitempty"`
+	// NotAcked says why the items asked to be acked were not: the
+	// project is archived, and read-only (decision 103).
+	NotAcked string `json:"not_acked,omitempty"`
 	// Whole says how to read an item the list cut (inboxWhole).
 	Whole string `json:"whole,omitempty"`
 }
+
+// archivedAck is Inbox.NotAcked when the project is archived: an agent
+// asked to ack reads its items all the same, and is told to stop asking.
+const archivedAck = "the project is archived and read-only, so nothing can be acked: read the items, do not ack them again, and tell the user"
 
 // inboxLimit is how many items the inbox tool asks for.
 const inboxLimit = 20
 
 // inbox is the inbox tool: it acks in.Ack, then lists the unread items,
 // dropping the oldest until the result fits MaxResultTokens; or, with
-// in.ID, shows that item alone.
+// in.ID, shows that item alone. An ack refused because the project is
+// archived does not fail the tool: the items are still listed, with
+// NotAcked saying why, so that an agent that sees them unread does not
+// ask again and again.
 func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 	if in.ID < 0 { // before any ack: a refused call changes nothing
 		return Inbox{}, proto.Errf(proto.CodeInvalid, "give an id that inbox listed, or none to list the unread items",
@@ -157,10 +169,16 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 	var out Inbox
 	if len(in.Ack) > 0 {
 		var r proto.AckResult
-		if err := c.Call(ctx, proto.OpAck, proto.AckArgs{IDs: in.Ack}, &r); err != nil {
+		err := c.Call(ctx, proto.OpAck, proto.AckArgs{IDs: in.Ack}, &r)
+		pe, _ := errors.AsType[*proto.Error](err)
+		switch {
+		case pe != nil && pe.Code == proto.CodeForbidden && strings.HasPrefix(pe.Fix, proto.FixArchived):
+			out.NotAcked = archivedAck
+		case err != nil:
 			return Inbox{}, err
+		default:
+			out.Acked = r.Acked
 		}
-		out.Acked = r.Acked
 	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)
