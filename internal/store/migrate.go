@@ -62,10 +62,10 @@ type migrateEnv struct {
 var (
 	projectSchema = schema{kind: "a project", fsys: migrationFiles, dir: "migrations",
 		table: "schema_migrations", foreign: "control_migrations",
-		steps: map[string]step{"0008_event_handles": rewriteEventLog(false)}}
+		steps: map[string]step{"0008_event_handles": rewriteEventLog(false), "0009_state_handles": rewriteStates(false)}}
 	controlSchema = schema{kind: "the control store", fsys: controlMigrationFiles, dir: "controlmigrations",
 		table: "control_migrations", foreign: "schema_migrations",
-		steps: map[string]step{"0011_event_handles": rewriteEventLog(true)}}
+		steps: map[string]step{"0011_event_handles": rewriteEventLog(true), "0012_state_handles": rewriteStates(true)}}
 )
 
 // migration is one NNNN_name.sql file of a schema: its version (NNNN),

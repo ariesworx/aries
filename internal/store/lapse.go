@@ -138,6 +138,7 @@ func lapsedClaim(ctx context.Context, q querier, nm nameMap, id IssueID) (*Lapse
 		}
 		e.op, e.at = Op(op), e.at.UTC()
 		e.actor.Principal = nm.shown(e.actor.Principal)
+		e.before = nm.shownState(e.before)
 		evs = append(evs, e)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {

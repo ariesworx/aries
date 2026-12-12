@@ -142,6 +142,7 @@ func (w *wtx) fenceLost(ctx context.Context, c claimRow) error {
 	if err != nil {
 		return fmt.Errorf("claim take on %s: %w", c.Issue, err)
 	}
+	before, after = w.names.shownState(before), w.names.shownState(after)
 	var aft map[string]any
 	if len(after) == 0 || json.Unmarshal(after, &aft) != nil {
 		return nil

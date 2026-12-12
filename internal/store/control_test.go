@@ -54,7 +54,59 @@ func openControl(t *testing.T, dsn string, opts ControlOptions) *Control {
 			t.Errorf("close control: %v", err)
 		}
 	})
+	// Runs before the close above: cleanups run last first.
+	t.Cleanup(func() { checkControlStatesKeepNoName(t, c) })
 	return c
+}
+
+// checkControlStatesKeepNoName is checkStatesKeepNoName for the control
+// store's own log, whose principals with a row are those of its table:
+// each from the time its row was made, since a name an event kept
+// before then, such as a config file's admin's who was given a row
+// later, stays a name.
+func checkControlStatesKeepNoName(t *testing.T, c *Control) {
+	t.Helper()
+	ctx := context.WithoutCancel(t.Context())
+	// From the seq of the event that added each principal's row, or from
+	// the start for a row a test planted with none.
+	made := map[string]int64{}
+	prows, err := c.s.r.QueryContext(ctx, `SELECT p.name, COALESCE(MIN(e.seq), 0) FROM principals p
+  LEFT JOIN events e ON e.op = 'principal.add' AND e.target = p.name GROUP BY p.name`)
+	if err != nil {
+		return // the test closed the store itself, or its database is gone
+	}
+	for prows.Next() {
+		var name string
+		var seq int64
+		if err := prows.Scan(&name, &seq); err != nil {
+			_ = prows.Close()
+			t.Errorf("read principals: %v", err)
+			return
+		}
+		made[name] = seq
+	}
+	if err := errors.Join(prows.Err(), prows.Close()); err != nil {
+		t.Errorf("read principals: %v", err)
+		return
+	}
+	rows, err := c.s.r.QueryContext(ctx, `SELECT seq, op, COALESCE(CAST(before_state AS TEXT), '') || COALESCE(CAST(after_state AS TEXT), '') FROM events`)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var seq int64
+		var op, states string
+		if err := rows.Scan(&seq, &op, &states); err != nil {
+			t.Errorf("read states: %v", err)
+			return
+		}
+		for _, m := range anyPair.FindAllStringSubmatch(states, -1) {
+			if since, ok := made[m[2]]; ok && seq >= since && !textKeys[m[1]] {
+				t.Errorf("control event %d (%s) keeps %s by name under %q: add the key to stateKeys, or to textKeys if it is text", seq, op, m[2], m[1])
+			}
+		}
+	}
 }
 
 func newControl(t *testing.T) *Control {

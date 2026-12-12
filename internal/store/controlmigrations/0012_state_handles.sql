@@ -1,0 +1,7 @@
+-- The control store's event states keep each principal's handle where
+-- they named a principal, and each machine as record_machine says
+-- (design §17.7, exit criterion I4, decided by the maintainer 12 Dec
+-- 2026), as 0011 did for each event's principal and the machine columns.
+-- Its Go step, rewriteStates in event_rewrite.go, runs in this
+-- migration's transaction and is recorded with it; it has no statement
+-- of its own.

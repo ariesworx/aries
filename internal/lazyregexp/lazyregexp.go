@@ -70,6 +70,16 @@ func (r *Regexp) FindAllStringSubmatch(s string, n int) [][]string {
 	return r.compiled().FindAllStringSubmatch(s, n)
 }
 
+// ReplaceAllStringFunc is [regexp.Regexp.ReplaceAllStringFunc].
+func (r *Regexp) ReplaceAllStringFunc(s string, repl func(string) string) string {
+	return r.compiled().ReplaceAllStringFunc(s, repl)
+}
+
+// ReplaceAllFunc is [regexp.Regexp.ReplaceAllFunc].
+func (r *Regexp) ReplaceAllFunc(b []byte, repl func([]byte) []byte) []byte {
+	return r.compiled().ReplaceAllFunc(b, repl)
+}
+
 // FindAllStringSubmatchIndex is [regexp.Regexp.FindAllStringSubmatchIndex].
 func (r *Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int {
 	return r.compiled().FindAllStringSubmatchIndex(s, n)

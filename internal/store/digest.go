@@ -336,6 +336,7 @@ WHERE e.at >= $1 AND e.op = $2 `
 		seen[it.ID] = true
 		it.At = it.At.UTC()
 		it.By = q.names.shown(it.By)
+		after = q.names.shownState(after)
 		switch op {
 		case OpCommentAdd:
 			var c Comment

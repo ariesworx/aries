@@ -201,7 +201,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 		operator: opts.Operator}
 	// The control store's own log keeps handles too, from its index,
 	// which it holds before any write is made.
-	s.names = nameMap{c}
+	s.names = nameMap{n: c}
 	if err := c.load(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}

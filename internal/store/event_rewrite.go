@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/lazyregexp"
 	"github.com/ariesworx/aries/internal/logs"
 )
 
@@ -72,6 +73,105 @@ func rewriteEventLog(control bool) step {
 		return nil
 	}
 }
+
+// rewriteStates is the step of the migrations that rewrite the names
+// inside the events' states (exit criterion I4, decided by the
+// maintainer 12 Dec 2026): the project's 0009_state_handles and the
+// control store's 0012_state_handles. Each principal's name under a key
+// of stateKeys becomes its handle, as a new event's does
+// (nameMap.storedState), with the same names and the same exceptions as
+// rewriteEventLog; and each "machine" in a state, a holder's or an
+// actor's, is rewritten through env.machine, as the machine columns
+// were. It reads and writes the log a batch at a time, by seq.
+func rewriteStates(control bool) step {
+	return func(ctx context.Context, tx *sql.Tx, env migrateEnv) error {
+		names := env.names
+		if control {
+			ps, err := handlesIn(ctx, tx)
+			if err != nil {
+				return err
+			}
+			names = ps
+		}
+		nm := nameMap{n: names}
+		made := map[string]string{}
+		rewrite := func(s string) (string, error) {
+			s = nm.storedState(s)
+			if env.machine == nil || s == "" {
+				return s, nil
+			}
+			var err error
+			out := stateMachine.ReplaceAllStringFunc(s, func(pair string) string {
+				m := stateMachine.FindStringSubmatch(pair)[1]
+				if err != nil || m == machineUnrecorded || machineStandIn(m) {
+					return pair
+				}
+				to, ok := made[m]
+				if !ok {
+					if to, err = env.machine(m); err != nil {
+						return pair
+					}
+					made[m] = to
+				}
+				return `"machine":"` + to + `"`
+			})
+			return out, err
+		}
+		type row struct {
+			seq           int64
+			before, after sql.NullString
+		}
+		var after, changed int64
+		for {
+			var batch []row
+			rows, err := tx.QueryContext(ctx, `SELECT seq, CAST(before_state AS TEXT), CAST(after_state AS TEXT) FROM events
+  WHERE seq > $1 ORDER BY seq LIMIT 1000`, after)
+			if err != nil {
+				return fmt.Errorf("read states: %w", err)
+			}
+			for rows.Next() {
+				var r row
+				if err := rows.Scan(&r.seq, &r.before, &r.after); err != nil {
+					_ = rows.Close()
+					return fmt.Errorf("read states: %w", err)
+				}
+				batch = append(batch, r)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				return fmt.Errorf("read states: %w", err)
+			}
+			if len(batch) == 0 {
+				break
+			}
+			for _, r := range batch {
+				b, err := rewrite(r.before.String)
+				if err != nil {
+					return err
+				}
+				a, err := rewrite(r.after.String)
+				if err != nil {
+					return err
+				}
+				if b == r.before.String && a == r.after.String {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE events SET before_state = CAST(NULLIF($1, '') AS JSON), after_state = CAST(NULLIF($2, '') AS JSON) WHERE seq = $3`,
+					b, a, r.seq); err != nil {
+					return fmt.Errorf("rewrite states: %w", err)
+				}
+				changed++
+			}
+			after = batch[len(batch)-1].seq
+		}
+		if env.log != nil {
+			env.log.InfoContext(ctx, "event states rewritten", "event", logs.StoreLogRewritten, "schema", env.schema, "handles", changed)
+		}
+		return nil
+	}
+}
+
+// stateMachine is one "machine":"value" of a compact state.
+var stateMachine = lazyregexp.New(`"machine":"([^"\\]{1,255})"`)
 
 // handlesIn reads the control store's principals' handles in tx.
 func handlesIn(ctx context.Context, tx *sql.Tx) (Names, error) {

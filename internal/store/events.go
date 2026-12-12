@@ -296,10 +296,10 @@ func queryEvents(ctx context.Context, qr querier, nm nameMap, where string, args
 			return nil, fmt.Errorf("events: %w", err)
 		}
 		if len(before) > 0 {
-			e.Before = before
+			e.Before = nm.shownState(before)
 		}
 		if len(after) > 0 {
-			e.After = after
+			e.After = nm.shownState(after)
 		}
 		e.IdemKey = idem.String
 		e.At = e.At.UTC()

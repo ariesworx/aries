@@ -152,6 +152,10 @@ func openStore(t testing.TB, dsn string, opts Options) *Store {
 			t.Errorf("close: %v", err)
 		}
 	})
+	if opts.Names == testNames {
+		// Runs before the close above: cleanups run last first.
+		t.Cleanup(func() { checkStatesKeepNoName(t, s) })
+	}
 	return s
 }
 

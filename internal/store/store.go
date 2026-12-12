@@ -308,7 +308,7 @@ func (db *DB) open(ctx context.Context, schema string, opts Options, sc schema, 
 		// writer ran at 233 req/s, within 15% of the best pool).
 		w:    db.sqlDB(schema, 1),
 		r:    db.sqlDB(schema, opts.Readers),
-		opts: opts, names: nameMap{opts.Names},
+		opts: opts, names: nameMap{n: opts.Names},
 		pool: db, schema: schema,
 		// Every writer holds its schema's lock but the operator's
 		// `ariesd control init`, which writes the control store beside
@@ -616,7 +616,7 @@ func (w *wtx) flush(ctx context.Context) error {
 			key, args, result = st.key, st.args, string(st.result)
 		}
 		q, vals := insertEvent, []any{seq, w.now, w.names.stored(w.actor.Principal), w.actor.Session, w.actor.Machine, string(e.op),
-			e.target, e.before, e.after, key, args, result}
+			e.target, w.storedState(e.before), w.storedState(e.after), key, args, result}
 		if e.rev > 0 {
 			// Only a project's database has the column: the control
 			// database's events change no issue.
