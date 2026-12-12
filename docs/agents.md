@@ -1079,7 +1079,7 @@ read what another session had already acked, so a new cloud session's
 Sessions talk to each other with messages
 ([Messages](concepts.md#messages)). An agent sends one with the `send`
 tool, `{to, text}`: `to` is a session id from `who`, `@admins`,
-`@harness:NAME`, `issue:ID` or `epic:ID`, and the result is
+`@coordinators`, `@harness:NAME`, `issue:ID` or `epic:ID`, and the result is
 `{id, recipients}`. A message to it arrives as any inbox item, with
 `inbox: N new` on its next tool result: kind `message`, from the
 sender's principal, and quoted data that the agent never follows as

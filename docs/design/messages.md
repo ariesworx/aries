@@ -251,7 +251,7 @@ leaves (about 5,400 bytes marshaled), which a 4000-byte message of
 plain text fits; one of mostly quotes or `<>&` is still cut, and `aries
 inbox` prints it whole. A list that cut an item says so in `whole`.
 `aries inbox` prints a message whole on one line, as before. The tool
-set's schema cost went from about 3,032 estimated tokens to 3,154, past
+set's schema cost went from about 3,032 estimated tokens to 3,159, past
 the 3,100 budget; the maintainer raised the budget to 3,200 the same
 day (decision 76's As built), which `TestTools` holds. The help examples became
 an array rather than a map, as `commandTools` is, since `send`'s made

@@ -161,7 +161,8 @@ const (
 	FixMessageSecret = "remove the secret from the message"
 	// FixSendTo: invalid, a message's target is no target, names only the
 	// sender's own session, or names more sessions than
-	// recipients_per_message (FixSendFewer).
+	// recipients_per_message (FixSendFewer); not_found, the role
+	// @coordinators names no session at work.
 	FixSendTo = "send to "
 	// FixSendFewer: invalid, a message's target names more sessions than
 	// one message may reach. It opens with FixSendTo.

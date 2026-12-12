@@ -237,7 +237,7 @@ func TestTools(t *testing.T) {
 	// that tell finish, handoff and close apart and say what waived and
 	// take are for (TestDescriptionsSteer). Messages' send, and inbox's
 	// id to read a cut message whole, raised it to 3,200
-	// (docs/design/messages.md, slice B): 26 tools, about 3,150. Counted is
+	// (docs/design/messages.md, slice B): 26 tools, about 3,160. Counted is
 	// what a model reads: names, descriptions and input schemas;
 	// annotations steer the harness's approval prompts.
 	type seen struct {

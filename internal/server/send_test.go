@@ -55,6 +55,7 @@ func TestRouteSendRefusals(t *testing.T) {
 		{"its own session", proto.SendArgs{To: bob.Session, Text: "hi"}, proto.CodeInvalid, "another session", proto.FixSendTo},
 		{"a role nobody holds", proto.SendArgs{To: "@harness:gemini-cli", Text: "hi"}, proto.CodeNotFound, "aries who", proto.FixCheckTarget},
 		{"an issue nobody made", proto.SendArgs{To: "issue:tst-nope", Text: "hi"}, proto.CodeNotFound, "aries show", ""},
+		{"no coordinators", proto.SendArgs{To: "@coordinators", Text: "hi"}, proto.CodeNotFound, "aries admin coordinator grant", proto.FixSendTo},
 	} {
 		_, e := call[proto.SendResult](t, s, bob, proto.OpSend, tc.args)
 		if e == nil || e.Code != tc.code || !strings.Contains(e.Fix, tc.fix) || !hasPhrase(e.Fix, tc.phrase) {

@@ -118,7 +118,7 @@ const blockedStep = "this issue waits for the open blockers or the deferral name
 
 // sendToStep is the agent's next step when send's target is no target,
 // or names only its own session.
-const sendToStep = "call send with to: another session's id from who, @admins, @harness:NAME, issue:ID or epic:ID"
+const sendToStep = "call send with to: another session's id from who, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID"
 
 // signInFix is the agent's next step when the user's sign-in at the
 // server has ended: the person signs in again, at a terminal.
@@ -149,6 +149,8 @@ func nextStep(pe *proto.Error) string {
 			return "call show on the issue to list its open conflicts and their numbers"
 		case strings.HasPrefix(pe.Fix, proto.FixCheckTarget):
 			return "no session the target names is at work now: call who to see who is, or comment on the issue instead"
+		case strings.HasPrefix(pe.Fix, proto.FixSendTo):
+			return "nobody the role names is at work now: call who, and send to a session id instead; granting the role is a person's act"
 		}
 		return "find the id with list or ready"
 	case proto.CodeConflict:

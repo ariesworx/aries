@@ -6,6 +6,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/store"
 )
 
 // bob sends alice's agent a message with `aries send`; her agent hears
@@ -86,6 +87,38 @@ func TestMessageLong(t *testing.T) {
 	}
 }
 
+// A message to @coordinators reaches the live sessions of the project's
+// coordinators, from the send tool and from aries send; with none, the
+// tool tells the agent to send to a session id instead.
+func TestMessageCoordinators(t *testing.T) {
+	t.Parallel()
+	w := adminWorld(t)
+	w.member("bob", project, store.RoleMember)
+	w.member("carol", project, store.RoleMember)
+	dana, bob, carol := w.newUser("dana", ""), w.newUser("bob", ""), w.newUser("carol", "")
+	bob.env["CLAUDE_CODE_SESSION_ID"] = "cc-bob"
+	carol.env["CLAUDE_CODE_SESSION_ID"] = "cc-carol"
+	coordinator, worker := bob.mcp("v0.2.0"), carol.mcp("v0.2.0")
+	coordinator.ok("prime", nil)
+
+	out, isErr := worker.call("send", map[string]any{"to": "@coordinators", "text": "PR 12 is open"})
+	if !isErr || !strings.Contains(out, "send to a session id") {
+		t.Errorf("send to @coordinators with none = %s", out)
+	}
+
+	dana.ok("admin", "coordinator", "grant", "bob")
+	if got := decode[mcpserver.Sent](t, worker.ok("send", map[string]any{"to": "@coordinators", "text": "PR 12 is open"})); got.Recipients != 1 {
+		t.Errorf("send tool to @coordinators = %+v, want bob's session", got)
+	}
+	if got := decode[proto.SendResult](t, carol.ok("send", "@coordinators", "CI is green", "--json")); got.Recipients != 1 {
+		t.Errorf("aries send @coordinators = %+v, want bob's session", got)
+	}
+	box := decode[mcpserver.Inbox](t, coordinator.ok("inbox", nil))
+	if len(box.Items) != 2 || box.Items[0].Body != "CI is green" || box.Items[1].Body != "PR 12 is open" || box.Items[1].From != "carol" {
+		t.Errorf("the coordinator's inbox = %+v", box.Items)
+	}
+}
+
 // A refused message says why and what to do: the CLI prints the server's
 // fix, and the send tool words it as the agent's next call.
 func TestMessageRefused(t *testing.T) {
@@ -100,7 +133,7 @@ func TestMessageRefused(t *testing.T) {
 		t.Errorf("send to nobody = exit %d, %+v", r.code, e)
 	}
 	r = bob.run("v0.2.0", "send", "@humans", "hello")
-	if r.code != 1 || !strings.Contains(r.stderr, "fix: send to a session id, @admins") {
+	if r.code != 1 || !strings.Contains(r.stderr, "fix: send to a session id, @admins, @coordinators,") {
 		t.Errorf("send to no target = exit %d\n%s", r.code, r.stderr)
 	}
 

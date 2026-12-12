@@ -612,7 +612,7 @@ type Digest struct {
 // SendIn is the send tool's input: a target the server resolves to
 // sessions (docs/design/messages.md §3), and the text.
 type SendIn struct {
-	To   string `json:"to" jsonschema:"session id, @admins, @harness:NAME, issue:ID or epic:ID"`
+	To   string `json:"to" jsonschema:"session id, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID"`
 	Text string `json:"text"`
 }
 

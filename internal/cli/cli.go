@@ -180,7 +180,7 @@ func init() {
 		{"accept", "accept ID N... [--undo | --waive REASON]", "tick acceptance items; --undo unticks, --waive waives them for a reason", cmdAccept},
 		{"handoff", "handoff ID NOTE...|- [--state S] [--next TEXT] [--branch B] [--worktree DIR] [--to P] [--release] [--epoch N]", "leave a note for whoever continues; --release lets it go", cmdHandoff},
 		{"inbox", "inbox [--all] [-n N] [--ack ID]... [--ack-all]", "list your unread lost claims, handoffs, mentions, assignments and messages; --ack marks read", cmdInbox},
-		{"send", sendUsage, "message the sessions at work that TO names: a session id, @admins, @harness:NAME, issue:ID or epic:ID", cmdSend},
+		{"send", sendUsage, "message the sessions at work that TO names: a session id, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID", cmdSend},
 		{"watch", "watch [--events]", "print inbox items as they arrive, until interrupted", cmdWatch},
 		{"tui", "tui", "show a live board: ready, held and blocked issues and recent events, until q", cmdTUI},
 		{"away", "away DURATION", "extend all your claims, e.g. before going offline (1m to the server's away_max, 7d by default)", cmdAway},
