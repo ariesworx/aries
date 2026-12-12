@@ -27,7 +27,7 @@ func (s *Server) Route(ctx context.Context, actor store.Actor, op string, args j
 			"this server holds many projects, and the request names none")
 	}
 	if adminOp(op) {
-		return nil, oneProject()
+		return nil, oneProject(op)
 	}
 	return s.single.route(ctx, actor, op, args)
 }

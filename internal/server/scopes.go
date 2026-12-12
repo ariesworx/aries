@@ -70,6 +70,7 @@ var opScopes = sync.OnceValue(func() map[string][]string {
 		proto.OpTrustAdd: none, proto.OpTrustRules: none, proto.OpTrustShow: none, proto.OpTrustSet: none, proto.OpTrustRemove: none,
 		proto.OpMemoryGrant: none, proto.OpMemoryRevoke: none, proto.OpMemoryAudience: none,
 		proto.OpOrgAdminGrant: none, proto.OpOrgAdminRevoke: none, proto.OpOrgAdminList: none,
+		proto.OpCoordinatorGrant: none, proto.OpCoordinatorRevoke: none, proto.OpCoordinatorList: none,
 	}
 })
 

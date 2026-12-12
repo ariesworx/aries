@@ -3,6 +3,8 @@ event admin.check_failed
 event admin.unvouched
 event agent.harness_ignored
 event agent.register_failed
+event audit.coordinator.grant
+event audit.coordinator.revoke
 event audit.identity.bind
 event audit.identity.invite
 event audit.identity.remove

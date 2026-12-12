@@ -2,9 +2,9 @@
 
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
-over the op `send`, slice C, the roles `@admins` and
-`@harness:NAME` and the topics, and slice B, `aries send` and the MCP
-`send` tool, are built (As built, below); `@coordinators` is not.
+over the op `send`, slice C, the roles `@admins` and `@harness:NAME`
+and the topics, slice D, the role `@coordinators`, and slice B, `aries
+send` and the MCP `send` tool, are built (As built, below).
 
 ## 1. What a message is
 
@@ -79,8 +79,8 @@ push, not a subscription to an issue), so a topic reaches none.
 Session ids are the client's to name, so one id may be registered by
 more than one principal; each is a recipient. A target that names only
 the sender's own session is refused, and one that names nobody is
-`not_found`. Until slice D, `@coordinators` is refused with `invalid`,
-as is any other role not in the table.
+`not_found`. A role not in the table is refused with `invalid`;
+`@coordinators` with no coordinator, or none live, is `not_found`.
 
 ### 3.1 The role `@coordinators`
 
@@ -202,6 +202,36 @@ rows (the cap, the sender's own session, and one to tell the cap is
 passed), so a refusal past the cap says the target names more than the
 cap, not how many it names.
 
+**11 December 2026, slice D** (ar-4ozjyzzm). As §3.1, built beside
+slice C and merged after it, so `@coordinators` is no longer refused:
+it is a target kind of C's resolver. The table `coordinators` is
+keyed by (project, principal), with `granted_by` and `granted_at`, and
+its events' target is a membership's, `PROJECT/PRINCIPAL`, so the audit
+stream names the project and the subject as it does for a membership.
+`RemoveMember` deletes the grant first and records a
+`coordinator.revoke` before its `member.remove`, in the same write. A
+grantee of any kind may hold the role, an agent's principal included;
+a disabled one is refused, and one disabled after the grant keeps its
+row and stops counting until enabled, when it counts again. A row is
+inserted at rev 1 and deleted, never updated, so there is no
+compare-and-swap: as with `members`, whose delete takes no rev and
+whose rev moves only on a change of role, and `org_admins`, whose rev
+stays 1. `rev` is kept for a later field of the row, which would CAS on
+it, and so that every control table has one. The recipients are read
+as `@admins`' are, in SQL, `principal = ANY` the coordinators and seen
+within the window, under the same `LIMIT`, so a busy project's other
+sessions are never read (rule 18). A project's store is given the list, not a
+yes-or-no question: `Options.ListCoordinators` (the daemon's index,
+active members only) beside `Options.Coordinators` (the one-project
+config's `coordinators:`, which a server of many refuses); the issue's
+`Options.IsCoordinator` was not needed, since only `@coordinators`
+asks. Live is as for every role: seen within `who`'s default window,
+5 minutes. A target that reaches nobody, because the project has no
+coordinators or none of theirs is live, is refused `not_found` with the
+reason `no_coordinator`, whose fix names `aries admin coordinator
+grant`. `coordinator.list` is a project admin's or a server admin's,
+as `member.list` is. The new admin ops join protocol 14 (rule 10).
+
 **12 December 2026, slice B** (ar-ir75szjo). `aries send TO TEXT...|-`
 and the MCP tool `send` {to, text} over the op `send`, with no new op
 or field, so protocol 14 is unchanged. The CLI prints `sent #ID to N
@@ -210,7 +240,8 @@ sessions`, or `{id, recipients}` under `--json`; the tool answers
 first drops, since the message may have been delivered. Neither is
 queued offline (§6). Each refusal's fix opens with a `proto.Fix`
 phrase (`FixShorten`, `FixMessageSecret`, `FixSendTo`, `FixSendFewer`,
-`FixCheckTarget`, `FixSendLater`), which `aries mcp` rewords as the
+`FixCheckTarget`, `FixSendLater`; slice D's `no_coordinator` opens with
+`FixSendTo`), which `aries mcp` rewords as the
 agent's next call: `who` for a target that names nobody at work, a
 comment on the issue past `messages_per_hour`. The way to read a cut
 message whole (§4) is the `inbox` tool's `id`: the protocol has no read
@@ -221,7 +252,7 @@ plain text fits; one of mostly quotes or `<>&` is still cut, and `aries
 inbox` prints it whole. A list that cut an item says so in `whole`.
 `aries inbox` prints a message whole on one line, as before. The tool
 set's schema cost went from about 3,032 estimated tokens to 3,154, past
-the 3,100 budget; `TestTools` holds it to 3,200, pending the
-maintainer's decision (rule 12, decision 76). The help examples became
+the 3,100 budget; the maintainer raised the budget to 3,200 the same
+day (decision 76's As built), which `TestTools` holds. The help examples became
 an array rather than a map, as `commandTools` is, since `send`'s made
 the map grow past `TestInitAllocations`' bound.

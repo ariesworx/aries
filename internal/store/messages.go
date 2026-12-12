@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,8 +18,8 @@ import (
 // each session its target names, acked by that session as any item is,
 // pushed to its watch, capped by unread_per_principal and kept for
 // inbox_keep; nothing else holds it. A target is a session id, a role
-// (@admins, @harness:NAME) or a topic (issue:ID, epic:ID), resolved to
-// sessions when the message is sent; @coordinators waits for slice D.
+// (@admins, @coordinators, @harness:NAME) or a topic (issue:ID,
+// epic:ID), resolved to sessions when the message is sent.
 
 // Sent is what Send reports: the first inbox item it made, and how many
 // sessions the message reached.
@@ -30,9 +31,9 @@ type Sent struct {
 // MessageReason is why Send refused a message.
 type MessageReason string
 
-// Why a message is refused. Each but MessageNoSession, MessageNoIssue
-// and MessageBusy wraps ErrInvalid; the first two wrap ErrNotFound, and
-// MessageBusy ErrBusy.
+// Why a message is refused. Each but MessageNoSession,
+// MessageNoCoordinator, MessageNoIssue and MessageBusy wraps ErrInvalid;
+// the first three wrap ErrNotFound, and MessageBusy ErrBusy.
 const (
 	// MessageText: the text is empty, only whitespace, or holds control
 	// or bidirectional characters.
@@ -42,7 +43,7 @@ const (
 	// MessageSecret: the text looks like it holds a credential (Kind).
 	MessageSecret MessageReason = "secret"
 	// MessageTarget: the target is empty, unsafe or too long, a role
-	// that is not known (or @coordinators, until slice D), a harness or
+	// that is not known, a harness or
 	// issue id that cannot be one, or epic:ID of an issue that is not an
 	// epic.
 	MessageTarget MessageReason = "target"
@@ -51,6 +52,9 @@ const (
 	// MessageNoSession: no session of that id has connected, or the role
 	// or topic names no live session.
 	MessageNoSession MessageReason = "no_session"
+	// MessageNoCoordinator: the target is @coordinators, and the project
+	// has no coordinator, or none of their sessions is live.
+	MessageNoCoordinator MessageReason = "no_coordinator"
 	// MessageNoIssue: the topic's issue does not exist.
 	MessageNoIssue MessageReason = "no_issue"
 	// MessageRecipients: the target names more than
@@ -76,7 +80,7 @@ func (e *MessageError) Error() string { return fmt.Sprintf("%v: %s", e.Unwrap(),
 // the reason says.
 func (e *MessageError) Unwrap() error {
 	switch e.Reason {
-	case MessageNoSession, MessageNoIssue:
+	case MessageNoSession, MessageNoCoordinator, MessageNoIssue:
 		return ErrNotFound
 	case MessageBusy:
 		return ErrBusy
@@ -98,6 +102,8 @@ const maxTarget = maxName
 //   - a session id: every session of that id in the agents registry, of
 //     whichever principal;
 //   - @admins: the live sessions of the project's admins ([Store.IsAdmin]);
+//   - @coordinators: the live sessions of the project's coordinators
+//     (Options.Coordinators and Options.ListCoordinators, §3.1);
 //   - @harness:NAME: the live sessions whose client named harness NAME;
 //   - issue:ID: the session holding the issue's claim, or else its
 //     assignee's live sessions, and the live sessions of every principal
@@ -180,12 +186,28 @@ func checkMessage(text string, most int) error {
 	return nil
 }
 
+// RoleCoordinators is the target that names the live sessions of the
+// project's coordinators (docs/design/messages.md §3.1).
+const RoleCoordinators = "@coordinators"
+
+// coordinators is who holds the role @coordinators: Options.Coordinators
+// and then Options.ListCoordinators, each once.
+func (s *Store) coordinators() []string {
+	out := slices.Clone(s.opts.Coordinators)
+	if s.opts.ListCoordinators != nil {
+		out = append(out, s.opts.ListCoordinators()...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // targetKind is what a target names.
 type targetKind int
 
 const (
 	toSession targetKind = iota
 	toAdmins
+	toCoordinators
 	toHarness
 	toIssue
 	toEpic
@@ -202,7 +224,7 @@ type target struct {
 }
 
 // The roles and topics a target may name, as a refusal lists them.
-const knownTargets = "a session id, @admins, @harness:NAME, issue:ID or epic:ID"
+const knownTargets = "a session id, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID"
 
 // parseTarget reads to, refusing with MessageTarget one that is empty,
 // too long or unsafe, a role not known, or a harness or issue id that
@@ -221,8 +243,8 @@ func parseTarget(to string) (target, error) {
 		if t.name == "" || !ValidHarness(t.name) {
 			return target{}, refuse(MessageTarget, "%s: a harness name is 1-32 lowercase letters, digits or hyphens", to)
 		}
-	case to == "@coordinators":
-		return target{}, refuse(MessageTarget, "the role @coordinators is not built yet; a target is %s", knownTargets)
+	case to == RoleCoordinators:
+		t.kind = toCoordinators
 	case strings.HasPrefix(to, "@"):
 		return target{}, refuse(MessageTarget, "%s is not a role; a target is %s", to, knownTargets)
 	case strings.HasPrefix(to, "issue:"), strings.HasPrefix(to, "epic:"):
@@ -241,8 +263,9 @@ func parseTarget(to string) (target, error) {
 }
 
 // resolve is the sessions t names, each once, but the actor's own, in
-// principal and session order. None is MessageNoSession; only the
-// actor's own is MessageOwnSession. It reads at most
+// principal and session order. None is MessageNoSession, or
+// MessageNoCoordinator for @coordinators, also when the project has no
+// coordinator; only the actor's own is MessageOwnSession. It reads at most
 // Limits.MessageRecipients + 2 rows (rule 18): the cap, the actor's own
 // session, and one more to tell that the cap is passed, which Send
 // refuses; so past the cap the result is longer than the cap, not every
@@ -265,6 +288,12 @@ func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) 
 		} else {
 			q, args, filter = `SELECT principal, session FROM agents WHERE last_seen >= $1`, []any{live}, true
 		}
+	case toCoordinators:
+		who := s.coordinators()
+		if len(who) == 0 {
+			return nil, refuse(MessageNoCoordinator, "this project has no coordinators")
+		}
+		q, args = `SELECT principal, session FROM agents WHERE last_seen >= $1 AND principal = ANY($2)`, []any{live, who}
 	case toHarness:
 		q, args = `SELECT principal, session FROM agents WHERE harness = $1 AND last_seen >= $2`, []any{t.name, live}
 	case toIssue, toEpic:
@@ -329,6 +358,8 @@ UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal =
 		return nil, refuse(MessageOwnSession, "%s names only your own session; send to another", t.text)
 	case t.kind == toSession:
 		return nil, refuse(MessageNoSession, "no session %s has connected to this project", t.text)
+	case t.kind == toCoordinators:
+		return nil, refuse(MessageNoCoordinator, "no session of this project's coordinators has connected within %s", AgentActiveFor)
 	}
 	return nil, refuse(MessageNoSession, "%s names no live session", t.text)
 }
