@@ -4,6 +4,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // optSpec is a wrapper's options: those that take no value, those that
@@ -18,28 +19,31 @@ type optSpec struct {
 
 // wrappers are the programs that run the command after their options
 // (docs/design/guard.md §5). The shells, env, find, watch, flock and
-// xargs have rules of their own below.
-var wrappers = map[string]optSpec{
-	"command": {flags: []string{"-p"}},
-	"builtin": {},
-	"exec":    {flags: []string{"-c", "-l"}, values: []string{"-a"}},
-	"nohup":   {},
-	"noglob":  {},
-	"time":    {flags: []string{"-p", "-v", "--portability", "--verbose", "-a", "--append", "-q", "--quiet"}, values: []string{"-o", "-f", "--output", "--format"}},
-	"timeout": {flags: []string{"--preserve-status", "--foreground", "-v", "--verbose"}, values: []string{"-s", "--signal", "-k", "--kill-after"}, operands: 1},
-	"nice":    {values: []string{"-n", "--adjustment"}, numeric: true},
-	"stdbuf":  {values: []string{"-i", "-o", "-e", "--input", "--output", "--error"}},
-	"ionice":  {flags: []string{"-t", "--ignore"}, values: []string{"-c", "-n", "--class", "--classdata"}},
-	"setsid":  {flags: []string{"-c", "-f", "-w", "--ctty", "--fork", "--wait"}},
-	"xargs": {flags: []string{"-0", "-r", "-t", "-p", "-x", "-o", "--null", "--no-run-if-empty", "--verbose", "--interactive", "--exit", "--open-tty"},
-		values: []string{"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var", "--replace"}},
-	"flock": {flags: []string{"-s", "-x", "-u", "-n", "-o", "-F", "--shared", "--exclusive", "--unlock", "--nonblock", "--nb", "--close", "--verbose", "--no-fork"},
-		values: []string{"-w", "-E", "--timeout", "--wait", "--conflict-exit-code"}, operands: 1},
-	"watch": {flags: []string{"-d", "-t", "-b", "-e", "-g", "-c", "-x", "-p", "-r", "-w", "--differences", "--no-title", "--beep", "--errexit", "--chgexit", "--color", "--exec", "--precise", "--no-rerun", "--no-wrap"},
-		values: []string{"-n", "-q", "--interval", "--equexit"}},
-	"env": {flags: []string{"-i", "-", "-0", "-v", "--ignore-environment", "--null", "--debug"},
-		values: []string{"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}},
-}
+// xargs have rules of their own below. Built when the guard first reads a
+// command, not as every aries process starts (TestInitAllocations).
+var wrappers = sync.OnceValue(func() map[string]optSpec {
+	return map[string]optSpec{
+		"command": {flags: []string{"-p"}},
+		"builtin": {},
+		"exec":    {flags: []string{"-c", "-l"}, values: []string{"-a"}},
+		"nohup":   {},
+		"noglob":  {},
+		"time":    {flags: []string{"-p", "-v", "--portability", "--verbose", "-a", "--append", "-q", "--quiet"}, values: []string{"-o", "-f", "--output", "--format"}},
+		"timeout": {flags: []string{"--preserve-status", "--foreground", "-v", "--verbose"}, values: []string{"-s", "--signal", "-k", "--kill-after"}, operands: 1},
+		"nice":    {values: []string{"-n", "--adjustment"}, numeric: true},
+		"stdbuf":  {values: []string{"-i", "-o", "-e", "--input", "--output", "--error"}},
+		"ionice":  {flags: []string{"-t", "--ignore"}, values: []string{"-c", "-n", "--class", "--classdata"}},
+		"setsid":  {flags: []string{"-c", "-f", "-w", "--ctty", "--fork", "--wait"}},
+		"xargs": {flags: []string{"-0", "-r", "-t", "-p", "-x", "-o", "--null", "--no-run-if-empty", "--verbose", "--interactive", "--exit", "--open-tty"},
+			values: []string{"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var", "--replace"}},
+		"flock": {flags: []string{"-s", "-x", "-u", "-n", "-o", "-F", "--shared", "--exclusive", "--unlock", "--nonblock", "--nb", "--close", "--verbose", "--no-fork"},
+			values: []string{"-w", "-E", "--timeout", "--wait", "--conflict-exit-code"}, operands: 1},
+		"watch": {flags: []string{"-d", "-t", "-b", "-e", "-g", "-c", "-x", "-p", "-r", "-w", "--differences", "--no-title", "--beep", "--errexit", "--chgexit", "--color", "--exec", "--precise", "--no-rerun", "--no-wrap"},
+			values: []string{"-n", "-q", "--interval", "--equexit"}},
+		"env": {flags: []string{"-i", "-", "-0", "-v", "--ignore-environment", "--null", "--debug"},
+			values: []string{"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}},
+	}
+})
 
 // shells run the string after -c, or a script file.
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "ash": true}
@@ -138,7 +142,7 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 	if shells[name] {
 		return ch.shell(args, depth), true
 	}
-	spec, ok := wrappers[name]
+	spec, ok := wrappers()[name]
 	if !ok {
 		return false, false
 	}
@@ -220,7 +224,7 @@ func xargsReader(rest []Word) bool {
 		if reader(name) {
 			return true
 		}
-		spec, ok := wrappers[name]
+		spec, ok := wrappers()[name]
 		if !ok {
 			return false
 		}

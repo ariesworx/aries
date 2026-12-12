@@ -22,12 +22,26 @@ const (
 	maxInitBytes    = 1 << 20
 )
 
+// initRuns is how many times TestInitAllocations runs aries, holding the
+// least it allocated to the bounds.
+const initRuns = 5
+
 // TestInitAllocations runs the aries binary, built as a release is, with
 // the runtime's trace of package initialization, and holds what the
 // packages allocate to the bounds above. Allocations are counted, not
-// memory measured: they are the same on every run and every machine, and
-// they are what the change controls. cmd/ariesd's test of the same name
-// does this for ariesd.
+// memory measured: they are what the change controls, and nearly the
+// same on every run and every machine. Nearly: what a sync.Pool holds
+// (fmt's printer, for one) varies with the processor a goroutine runs on
+// and when the collector last ran, so the test runs aries initRuns times
+// and holds the least each total was to the bounds, as cmd/ariesd's test
+// of the same name does for ariesd (ar-tlezykip, ar-3qb6scmk).
+//
+// The bound has headroom on purpose: aries's own packages allocated
+// about 32,500 bytes against it, and a pull request that added a few
+// lines of help failed it. Since the largest tables were built on first
+// use instead (help's examples, the guard's wrappers), they allocate
+// about 20,500, so that the bound fails a regular expression or a table
+// added at initialization, not the next help example.
 func TestInitAllocations(t *testing.T) {
 	t.Parallel()
 	gobin, err := exec.LookPath("go")
@@ -42,25 +56,42 @@ func TestInitAllocations(t *testing.T) {
 	}
 	// --version reads no file and connects to nothing: what it allocates
 	// is initialization and a line of output.
-	run := exec.CommandContext(t.Context(), exe, "--version") //nolint:gosec // the binary just built
-	run.Env = []string{"GODEBUG=inittrace=1", "HOME=" + t.TempDir()}
-	var trace bytes.Buffer
-	run.Stderr = &trace
-	if err := run.Run(); err != nil {
-		t.Fatalf("aries --version: %v\n%s", err, trace.String())
-	}
+	home := t.TempDir()
+	var (
+		own       map[string]int // of the run whose own packages allocated least
+		ownTotal  = -1
+		all, pkgs = -1, 0
+		ownTotals []int
+	)
+	for range initRuns {
+		run := exec.CommandContext(t.Context(), exe, "--version") //nolint:gosec // the binary just built
+		run.Env = []string{"GODEBUG=inittrace=1", "HOME=" + home}
+		var trace bytes.Buffer
+		run.Stderr = &trace
+		if err := run.Run(); err != nil {
+			t.Fatalf("aries --version: %v\n%s", err, trace.String())
+		}
 
-	own, all, pkgs := initBytes(t, trace.String())
-	if pkgs == 0 {
-		t.Fatalf("aries printed no init trace lines:\n%s", trace.String())
+		o, a, n := initBytes(t, trace.String())
+		if n == 0 {
+			t.Fatalf("aries printed no init trace lines:\n%s", trace.String())
+		}
+		total := sum(o)
+		ownTotals = append(ownTotals, total)
+		if ownTotal < 0 || total < ownTotal {
+			own, ownTotal = o, total
+		}
+		if all < 0 || a < all {
+			all, pkgs = a, n
+		}
 	}
-	if total := sum(own); total > maxOwnInitBytes {
-		t.Errorf("aries's packages allocate %d bytes as aries initializes, want at most %d; by package: %v\n"+
-			"Compile a package-level regular expression on first use (internal/lazyregexp), and build tables when first needed",
-			total, maxOwnInitBytes, own)
+	if ownTotal > maxOwnInitBytes {
+		t.Errorf("aries's packages allocate at least %d bytes as aries initializes (%v over %d runs), want at most %d; by package: %v\n"+
+			"Compile a package-level regular expression on first use (internal/lazyregexp), build tables when first needed, and make no package variable with fmt",
+			ownTotal, ownTotals, initRuns, maxOwnInitBytes, own)
 	}
 	if all > maxInitBytes {
-		t.Errorf("aries's %d packages allocate %d bytes as it initializes, want at most %d: every command and hook pays them",
+		t.Errorf("aries's %d packages allocate at least %d bytes as it initializes, want at most %d: every command and hook pays them",
 			pkgs, all, maxInitBytes)
 	}
 }

@@ -150,7 +150,7 @@ func titleTokens(title string) []string {
 	for _, w := range strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
-		if len(w) < 2 || stopwords[w] {
+		if len(w) < 2 || stopwords()[w] {
 			continue
 		}
 		if w = stem(w); !slices.Contains(out, w) {
@@ -179,12 +179,15 @@ func stem(w string) string {
 }
 
 // stopwords are words too common in issue titles to say two are alike.
-var stopwords = map[string]bool{}
-
-func init() {
+// They are a set built the first time a title is read for them, not as
+// every ariesd process starts: sshd starts one for each connection
+// (TestInitAllocations).
+var stopwords = sync.OnceValue(func() map[string]bool {
+	set := map[string]bool{}
 	for w := range strings.FieldsSeq(`a an the and or but of to in on at by for from with without into onto via as is are be
 		been was were it its this that these those not no can should must when if then than so do does
 		fix fixes add adds added update updates remove make use support allow handle implement improve change new`) {
-		stopwords[w] = true
+		set[w] = true
 	}
-}
+	return set
+})

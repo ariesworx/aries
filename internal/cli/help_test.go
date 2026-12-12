@@ -143,17 +143,17 @@ func TestHelpExitCodes(t *testing.T) {
 func TestHelpExamples(t *testing.T) {
 	t.Parallel()
 	for _, c := range commands {
-		if n := len(examples[c.name]); n < 2 || n > 3 {
+		if n := len(examples()[c.name]); n < 2 || n > 3 {
 			t.Errorf("%s has %d examples; want two or three", c.name, n)
 		}
 	}
-	for name := range examples {
+	for name := range examples() {
 		if lookup(name) == nil {
 			t.Errorf("examples of %q, which is no command", name)
 		}
 	}
 	people := []string{"--to", "--assignee", "--by", "--approver", "--principal", "--owner"}
-	for name, exs := range examples {
+	for name, exs := range examples() {
 		for _, ex := range exs {
 			words := shellWords(t, ex.line)
 			if len(words) < 2 || words[0] != "aries" {
