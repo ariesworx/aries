@@ -48,7 +48,7 @@ allow:
   - run: [gh pr create, gh pr view, gh pr checks, gh pr list, gh pr ready, gh pr edit, gh run view]
   - run: [cd, ls, cat, head, tail, wc, grep, find, sed -n, mkdir, diff]
   # aries, but for what changes the guard, its hooks or the session's
-  # identity, or runs a command the guard does not read (deny 19-26).
+  # identity, or runs a command the guard does not read (deny 19-37).
   - run: [aries]
   # This policy governs Desktop sessions and dispatcher runs on a
   # person's machine as well as cloud workers, so these stay with what
@@ -118,3 +118,26 @@ deny:
     fix: "upgrading aries is a person's: say so in your handoff"
   - run: aries dispatch run
     fix: "dispatching workers is a person's or a coordinator's"
+  - run: aries dispatch stop
+    fix: "dispatching workers is a person's or a coordinator's"
+  - run: aries dispatch key
+    fix: "the dispatcher's key is a person's: say what is needed in your handoff"
+  - run: aries dispatch slot
+    fix: "dispatching workers is a person's or a coordinator's"
+  - run: aries gate pass
+    fix: "passing a gate is a person's: hand off and say which gate waits"
+  - run: aries gate waive
+    fix: "waiving a gate is a person's: hand off and say which gate waits"
+  - run: aries gate rearm
+    fix: "rearming a gate is a person's: hand off and say which gate waits"
+  - run: aries workflow set
+    fix: "the workflow is a person's: say what it needs in your handoff"
+  - run: aries start
+    flags: [--force]
+    fix: "start the issue without --force, or hand off and say who holds it"
+  - run: aries away
+    fix: "away is a person's: hand off instead"
+  - run: aries resolve
+    fix: "resolving a conflict is a person's: comment a proposal with the conflict tool"
+  - run: aries logout
+    fix: "the sign-in is a person's: leave it"

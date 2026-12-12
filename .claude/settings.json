@@ -190,7 +190,19 @@
       "Bash(aries pull-job *)",
       "Bash(aries admin *)",
       "Bash(aries upgrade *)",
-      "Bash(aries dispatch run *)"
+      "Bash(aries dispatch run *)",
+      "Bash(aries dispatch stop *)",
+      "Bash(aries dispatch key *)",
+      "Bash(aries dispatch slot *)",
+      "Bash(aries gate pass *)",
+      "Bash(aries gate waive *)",
+      "Bash(aries gate rearm *)",
+      "Bash(aries workflow set *)",
+      "Bash(aries start --force*)",
+      "Bash(aries start * --force*)",
+      "Bash(aries away *)",
+      "Bash(aries resolve *)",
+      "Bash(aries logout *)"
     ]
   }
 }
