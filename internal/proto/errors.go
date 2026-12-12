@@ -154,6 +154,11 @@ const (
 	// rewords a fix that opens with this so the agent tells the user
 	// and does not run the admin command itself.
 	FixOrgMemory = "an org admin records organization memory"
+	// FixArchived: forbidden, the project is archived and read-only
+	// (decision 103); a server admin activates it again. aries mcp
+	// rewords a fix that opens with this so the agent reads, writes
+	// nothing and tells the user, and never runs the admin command.
+	FixArchived = "read and export it as it is"
 	// FixShorten: invalid, a message is longer than message_bytes.
 	FixShorten = "shorten the message"
 	// FixMessageSecret: invalid, a message looks like it holds a secret.

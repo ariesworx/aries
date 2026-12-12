@@ -150,7 +150,9 @@ protocol bump rule 10 requires for a new op.
 ## Data lifecycle and operations
 
 **D1. Archive a project, export a whole project, and delete one
-behind safeguards.** Must. Not built.
+behind safeguards.** Must. Partly built: the read-only archive and
+the export landed in v0.12.0, not v0.11.0 (11 December 2026, decision
+103's As built); delete is not built.
 
 Amended 9 December 2026 by [decision 103](aries.md#14-decisions)
 (ar-z7ik3wum). v0.11.0 ships archive and a whole-project export, not

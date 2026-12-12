@@ -72,6 +72,37 @@ func TestUpgradeReportsMigrationsNotRun(t *testing.T) {
 	}
 }
 
+// An archived project's schema the restarted daemon could not migrate
+// does not fail the upgrade (the maintainer's decision, 12 Dec 2026):
+// its migrations are a warning line, and they run when its store next
+// opens.
+func TestUpgradeArchivedNotRunIsAWarning(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "v0.2.0", "v0.3.0", "systemd_unit: ariesd\n")
+	r.migratesAtStart(true)
+	active := r.d.schemas
+	r.d.schemas = func(ctx context.Context, env adminEnv, fl server.Settings, cfg string) ([]schemaAt, error) {
+		out, err := active(ctx, env, fl, cfg)
+		old := schemaRan("project old", "project_old", "0001_init", "0002_b")
+		old.archived = true
+		return append(out, old), err
+	}
+	out, err := r.run(t)
+	if err != nil {
+		t.Fatalf("err = %v, want the upgrade to stand with a warning", err)
+	}
+	want := "ariesd upgraded v0.2.0 -> v0.3.0 (ariesd restarted and healthy)\n" +
+		"migrations applied: 1, as the schemas record them; 1 in an archived project has not run yet, which is a warning\n" +
+		"  project " + upgradeProject + " (schema public): 0003_c\n" +
+		"  project old (schema project_old), archived: not run yet: 0003_c; they run when its store next opens, at a reader's connection or its activation, and do not fail the upgrade\n"
+	if !strings.HasSuffix(out, want) {
+		t.Errorf("stdout\n%s\nwant it to end\n%s", out, want)
+	}
+	if r.exeHolds(t) != "v0.3.0" || r.running != "v0.3.0" {
+		t.Errorf("exe %q, running %q: the upgrade stands", r.exeHolds(t), r.running)
+	}
+}
+
 func TestUpgradeReportsNoMigrations(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "v0.2.0", "v0.3.0", "systemd_unit: ariesd\n")
@@ -142,6 +173,11 @@ func TestUpgradeWithoutUnitNamesTheCheck(t *testing.T) {
 func TestAppliedSince(t *testing.T) {
 	t.Parallel()
 	web := func(names ...string) schemaAt { return schemaRan("project web", "project_web", names...) }
+	old := func(names ...string) schemaAt {
+		sc := schemaRan("project old", "project_old", names...)
+		sc.archived = true
+		return sc
+	}
 	ctl := func(names ...string) schemaAt {
 		sc := schemaRan("control store", "aries_control", names...)
 		sc.control = true
@@ -168,12 +204,22 @@ func TestAppliedSince(t *testing.T) {
 			"migrations applied: 1, as the schemas record them; 1 the release carries has not run\n" +
 				"  project web (schema project_web): 0002_b\n" +
 				"  project web (schema project_web): not run: 0003_c\n", 1},
-		{"a project archived since is not the upgrade's",
+		{"a project no longer served is not the upgrade's",
 			migrationPlan{pending: []pendingSchema{{schemaAt: web("0001_init"), names: []string{"0002_b"}}}},
 			[]schemaAt{web("0001_init")},
-			[]schemaAt{{label: "project web", schema: "project_web", skipped: "no longer active"}},
+			[]schemaAt{{label: "project web", schema: "project_web", skipped: "no longer served"}},
 			"migrations applied: none, as the schemas record them\n" +
-				"  project web (schema project_web): not read: no longer active\n", 0},
+				"  project web (schema project_web): not read: no longer served\n", 0},
+		{"an archived project's not run is a warning",
+			migrationPlan{pending: []pendingSchema{
+				{schemaAt: web("0001_init"), names: []string{"0002_b"}},
+				{schemaAt: old("0001_init"), names: []string{"0002_b"}},
+			}},
+			[]schemaAt{web("0001_init"), old("0001_init")},
+			[]schemaAt{web("0001_init", "0002_b"), old("0001_init")},
+			"migrations applied: 1, as the schemas record them; 1 in an archived project has not run yet, which is a warning\n" +
+				"  project web (schema project_web): 0002_b\n" +
+				"  project old (schema project_old), archived: not run yet: 0002_b; they run when its store next opens, at a reader's connection or its activation, and do not fail the upgrade\n", 0},
 		{"a project added since is not the upgrade's", migrationPlan{},
 			[]schemaAt{web("0001_init")},
 			[]schemaAt{web("0001_init"), schemaRan("project api", "project_api", "0001_init")},

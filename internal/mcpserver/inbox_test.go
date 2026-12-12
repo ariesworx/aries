@@ -141,6 +141,52 @@ func TestInboxTool(t *testing.T) {
 	}
 }
 
+// In an archived project the ack is refused (decision 103): the inbox
+// tool lists the items all the same and says why none was acked, so an
+// agent is not left calling it again; any other refusal of the ack still
+// fails the call.
+func TestInboxToolArchived(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	item := proto.InboxItem{ID: 7, Session: "s-test", Kind: "mention", Issue: "ar-a1b2", Body: "read me", From: "bob", At: at}
+	for _, tc := range []struct {
+		name    string
+		ackErr  error
+		wantErr bool
+	}{
+		{"archived", proto.Errf(proto.CodeForbidden, proto.FixArchived+", or have a server admin bring it back with `aries admin project activate acme`",
+			"project acme is archived, and read-only"), false},
+		{"other refusal", proto.Errf(proto.CodeForbidden, "ask an aries admin", "no"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeConn{reply: func(op string, _ any) (any, error) {
+				switch op {
+				case proto.OpAck:
+					return nil, tc.ackErr
+				case proto.OpInbox:
+					return proto.InboxResult{Items: []proto.InboxItem{item}, Unread: 1}, nil
+				}
+				return nil, fmt.Errorf("unexpected %s", op)
+			}}
+			cs, _ := connect(t, f)
+			res := callTool(t, cs, "inbox", map[string]any{"ack": []any{7}})
+			if res.IsError != tc.wantErr {
+				t.Fatalf("inbox with the ack refused: error %t, want %t: %s", res.IsError, tc.wantErr, text(t, res))
+			}
+			if tc.wantErr {
+				return
+			}
+			var got Inbox
+			if err := json.Unmarshal([]byte(text(t, res)), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Acked != 0 || got.Unread != 1 || len(got.Items) != 1 || got.NotAcked != archivedAck {
+				t.Errorf("inbox in an archived project = %+v; want the item listed, nothing acked, and why", got)
+			}
+		})
+	}
+}
+
 // A message may be 4000 bytes, and each of its quotes, backslashes and
 // <>& costs several bytes once marshaled, so one item alone could pass
 // MaxResultTokens. The inbox tool cuts a long body and says so; the

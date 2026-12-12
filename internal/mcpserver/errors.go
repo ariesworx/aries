@@ -119,6 +119,11 @@ func explain(err error) toolErr {
 // anyway is a person's act, and the agent has no force.
 const blockedStep = "this issue waits for the open blockers or the deferral named above, and work built on an unmerged blocker may have to be redone: do not start it or work around it; pick other work with ready, or tell the user it waits for them (a person may start it anyway from their own terminal)"
 
+// archivedStep is the agent's next step when a write is refused because
+// the project is archived, and so read-only (decision 103): bringing it
+// back is a server admin's, at their own terminal (rule 12).
+const archivedStep = "this project is archived and read-only: read it, write nothing to it, and tell the user; only a server admin brings it back, from their own terminal; never run aries admin yourself"
+
 // sendToStep is the agent's next step when send's target is no target,
 // or names only its own session.
 const sendToStep = "call send with to: another session's id from who, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID"
@@ -238,6 +243,9 @@ func nextStep(pe *proto.Error) string {
 		}
 		if strings.HasPrefix(pe.Fix, proto.FixGate) {
 			return "passing a gate is a person's act at their own terminal: tell the user it waits for the approvers named above; never run aries gate yourself"
+		}
+		if strings.HasPrefix(pe.Fix, proto.FixArchived) {
+			return archivedStep
 		}
 		// FixForce opens with FixAsk's "ask ", so it is read first.
 		if strings.HasPrefix(pe.Fix, proto.FixForce) {

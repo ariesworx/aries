@@ -406,10 +406,10 @@ func TestKeyMovedLeavesTheOutbox(t *testing.T) {
 // handshake, what that principal queued for it is refused as forbidden,
 // with the server's message and fix, and kept for a person (design
 // §18.3, "Who it runs as"): it is not left to go stale. A membership
-// ended and a principal disabled each prove it. A project archived
-// does not: it is refused as not served, which a project made active
-// again mends, so what waits for it goes on waiting. Access given back,
-// a person's retry sends the entry.
+// ended and a principal disabled each prove it. A project archived is
+// read-only (decision 103): what waits for it is refused as each entry
+// is sent, with the fix that names its activation. Access given back,
+// or the project activated, a person's retry sends the entry.
 func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, daemonOpts{many: true, admins: []string{"dana"}})
@@ -462,22 +462,31 @@ func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 		}
 	}
 
-	// A project archived is not the end of anyone's access.
+	// A project archived is read-only (decision 103): carol reads it, and
+	// what she queued for it is refused, with the fix that names its
+	// activation, and kept for her to retry once it is active again.
 	if _, err := w.ctl.ArchiveProject(ctx, dana, project); err != nil {
 		t.Fatal(err)
 	}
-	if r := carol.run("v0.2.0", "ready"); r.code != cli.ExitFailure || !strings.Contains(r.stderr, "is not served by this server") ||
-		strings.Contains(r.stderr, "outbox") {
-		t.Errorf("carol's command in an archived project = exit %d, stderr:\n%s\nwant it refused, and her outbox left alone", r.code, r.stderr)
+	if r := carol.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: refused 1 (see `aries outbox`)\n" {
+		t.Errorf("carol's command in an archived project = exit %d, stderr %q; want it answered, and her write refused", r.code, r.stderr)
 	}
-	if out := carol.ok("outbox"); !strings.HasPrefix(out, "carol's outbox: 1 waiting, 0 refused\n") {
-		t.Errorf("aries outbox as carol, the project archived:\n%s", out)
+	out := carol.ok("outbox")
+	for _, want := range []string{
+		"carol's outbox: 0 waiting, 1 refused\n",
+		"     forbidden: project first is archived, and read-only\n",
+		"`aries admin project activate first`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("aries outbox as carol, the project archived, lacks %q:\n%s", want, out)
+		}
 	}
 	if _, err := w.ctl.ActivateProject(ctx, dana, project); err != nil {
 		t.Fatal(err)
 	}
+	carol.ok("outbox", "retry", "1")
 	if r := carol.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: delivered 1\n" {
-		t.Errorf("carol's command, the project active again = exit %d, stderr %q; want her write delivered", r.code, r.stderr)
+		t.Errorf("carol's command after a retry, the project active again = exit %d, stderr %q; want her write delivered", r.code, r.stderr)
 	}
 
 	// alice is a member again: nothing goes by itself, and a retry sends.

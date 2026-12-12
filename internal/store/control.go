@@ -489,12 +489,14 @@ func (c *Control) KeyEnds() (ended []PrincipalKey, next time.Time) {
 // Access is what a principal may do in a project, as [Control.Access]
 // reads it from memory.
 type Access struct {
-	// Project is the project, when Active.
+	// Project is the project, when Active or Archived.
 	Project Project
 	// Active reports whether the project exists and is active. A project
-	// that is unknown, still being created or archived is served to no
-	// one.
+	// that is unknown or still being created is served to no one.
 	Active bool
+	// Archived reports whether the project exists and is archived: it is
+	// served read-only, to whoever an active one would be (decision 103).
+	Archived bool
 	// Role is what the principal is in the project: RoleAdmin for a
 	// server admin and for an active principal whose role there is
 	// admin, RoleMember for an active member, and empty for anyone else.
@@ -513,8 +515,13 @@ func (c *Control) Access(principal, project string) Access {
 	c.ix.mu.RLock()
 	defer c.ix.mu.RUnlock()
 	var a Access
-	if p, ok := c.ix.projects[project]; ok && p.State == ProjectActive {
-		a.Project, a.Active = p, true
+	if p, ok := c.ix.projects[project]; ok {
+		switch p.State {
+		case ProjectActive:
+			a.Project, a.Active = p, true
+		case ProjectArchived:
+			a.Project, a.Archived = p, true
+		}
 	}
 	switch {
 	case c.ix.disabled[principal]:

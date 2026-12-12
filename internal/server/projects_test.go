@@ -341,8 +341,9 @@ func TestMultiHandshake(t *testing.T) {
 		{"disabled member", "frank", projA, proto.CodeForbidden},
 		{"no principal row", "ivy", projA, proto.CodeForbidden},
 		{"unknown project", "alice", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", proto.CodeNotFound},
-		{"archived project, a member", "alice", projC, proto.CodeNotFound},
-		{"archived project, a server admin", "dana", projC, proto.CodeNotFound},
+		{"archived project, a member", "alice", projC, ""},
+		{"archived project, a server admin", "dana", projC, ""},
+		{"archived project, member elsewhere", "erin", projC, proto.CodeForbidden},
 		{"project still being created", "dana", creating, proto.CodeNotFound},
 		{"not a project id", "alice", "nonsense", proto.CodeNotFound},
 	}
@@ -387,8 +388,12 @@ func TestMultiHandshake(t *testing.T) {
 	if got := m.opened(projB); got != 1 {
 		t.Errorf("project b's store was opened %d times, want 1 (for dana alone)", got)
 	}
-	if got := m.opened(projC) + m.opened(creating); got != 0 {
-		t.Errorf("stores of projects not served were opened %d times, want 0", got)
+	if got := m.opened(creating); got != 0 {
+		t.Errorf("the store of a project still being created was opened %d times, want 0", got)
+	}
+	// An archived project is served, read-only (decision 103).
+	if got := m.opened(projC); got == 0 {
+		t.Error("the archived project's store was never opened for the members let into it")
 	}
 }
 
@@ -414,9 +419,16 @@ func TestMultiAccessEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustAsk[proto.ListResult](b, proto.OpList, proto.ListArgs{})
-	if w, _ := dialTo(t, m.Server, bob, projA); w.Err == nil || w.Err.Code != proto.CodeNotFound {
-		t.Errorf("bob's next handshake after the project was archived = %+v, want not found", w.Err)
+	// Archived, it is read-only, on the open connection and a new one
+	// alike (decision 103).
+	if _, perr := ask[proto.CreateResult](b, proto.OpCreate, proto.CreateArgs{Title: "after the archive"}); !archivedRefusal(perr, "proj-a") {
+		t.Errorf("bob's create on his open connection after the archive = %+v, want the archive's refusal", perr)
 	}
+	ro := mustDialTo(t, m.Server, bob, projA)
+	if l := mustAsk[proto.ListResult](ro, proto.OpList, proto.ListArgs{}); len(l.Issues) != 1 {
+		t.Errorf("the archived project lists %d issues to a new connection, want 1", len(l.Issues))
+	}
+	ro.hangUp()
 	// Activated again, it is served again, from the same database.
 	if _, err := m.ctl.ActivateProject(t.Context(), dana, projA); err != nil {
 		t.Fatal(err)

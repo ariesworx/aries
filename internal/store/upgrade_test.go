@@ -70,9 +70,10 @@ func TestMigrated(t *testing.T) {
 	}
 }
 
-// TestActiveProjects reads the projects of a control schema one
-// migration behind this binary, which OpenControl refuses read-only.
-func TestActiveProjects(t *testing.T) {
+// TestServedProjects reads the projects of a control schema one
+// migration behind this binary, which OpenControl refuses read-only:
+// the active and the archived, not one still being created.
+func TestServedProjects(t *testing.T) {
 	t.Parallel()
 	dsn := newDSN(t)
 	names, err := Migrations(true)
@@ -97,12 +98,13 @@ VALUES ($1, $2, $2, 'internal', $3, $4, 'dana', now(), now(), 1)`,
 			t.Fatal(err)
 		}
 	}
-	got, err := db.ActiveProjects(t.Context(), d.Schema)
+	got, err := db.ServedProjects(t.Context(), d.Schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Name != "api" || got[0].Schema != "project_api" || got[1].Name != "web" || got[1].State != ProjectActive {
-		t.Errorf("ActiveProjects = %+v, want api and web", got)
+	if len(got) != 3 || got[0].Name != "api" || got[0].Schema != "project_api" || got[0].State != ProjectActive ||
+		got[1].Name != "old" || got[1].State != ProjectArchived || got[2].Name != "web" || got[2].State != ProjectActive {
+		t.Errorf("ServedProjects = %+v, want api, old (archived) and web", got)
 	}
 
 	// A schema that is not a control store's.
@@ -112,7 +114,7 @@ VALUES ($1, $2, $2, 'internal', $3, $4, 'dana', now(), now(), 1)`,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testDB(t, other).ActiveProjects(t.Context(), od.Schema); err == nil || !strings.Contains(err.Error(), "control schema "+od.Schema) {
+	if _, err := testDB(t, other).ServedProjects(t.Context(), od.Schema); err == nil || !strings.Contains(err.Error(), "control schema "+od.Schema) {
 		t.Errorf("a project's schema: %v", err)
 	}
 }

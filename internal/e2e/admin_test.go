@@ -510,8 +510,9 @@ func TestAdminEndsAccess(t *testing.T) {
 	d.ok("admin", "principal", "enable", "carol")
 	carol.ok("list")
 
-	// A project archived: everyone in it is disconnected, and it is not
-	// served until it is activated again, with what it held.
+	// A project archived: everyone in it is disconnected, and it is
+	// read-only until it is activated again, with what it held
+	// (decision 103).
 	id := strings.TrimSpace(carol2.ok("create", "Kept through the archive"))
 	cw2, aw = carol2.watch(), alice.watch()
 	if got := d.ok("admin", "project", "archive", "second"); got != "project second ("+second+"): archived\n" {
@@ -519,8 +520,18 @@ func TestAdminEndsAccess(t *testing.T) {
 	}
 	cw2.closedByServer(t, "carol, in the archived project,")
 	aw.stillOpen(t, "alice, in another project,")
-	if e := carol2.refused(proto.CodeNotFound, "list"); !strings.Contains(e.Message, "is not served by this server") {
-		t.Errorf("a command in the archived project: %+v", e)
+	if out := carol2.ok("list"); !strings.Contains(out, id) {
+		t.Errorf("the archived project lists no %s:\n%s", id, out)
+	}
+	if e := carol2.refused(proto.CodeForbidden, "create", "After the archive"); e.Message != "project second is archived, and read-only" ||
+		!strings.Contains(e.Fix, "`aries admin project activate second`") {
+		t.Errorf("a write in the archived project: %+v", e)
+	}
+	if out := d.ok("admin", "project", "list"); strings.Contains(out, "second") {
+		t.Errorf("project list shows the archived project:\n%s", out)
+	}
+	if out := d.ok("admin", "project", "list", "--all"); !strings.Contains(out, "second") {
+		t.Errorf("project list --all leaves out the archived project:\n%s", out)
 	}
 	if got := decode[proto.ProjectResult](t, d.ok("admin", "project", "activate", second, "--json")); got.ID != second || got.State != "active" || got.Name != "second" {
 		t.Errorf("project activate --json: %+v", got)

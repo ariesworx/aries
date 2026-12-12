@@ -438,12 +438,13 @@ func (c *ctlReplay) lacks(principal, project, reason string, t time.Time) bool {
 
 // admitted reports whether a handshake of principal for project would be
 // let in once the log's events up to seq were applied: the project is
-// active, the principal is not disabled, and it is a server admin or an
-// active member. key, when set, is the fingerprint of the only key the
-// principal signs in with, which the store must then hold for it.
+// active, or archived and so read-only (decision 103), the principal is
+// not disabled, and it is a server admin or an active member. key, when
+// set, is the fingerprint of the only key the principal signs in with,
+// which the store must then hold for it.
 func (c *ctlReplay) admitted(principal, project, key string, seq int64) bool {
-	switch {
-	case c.projState[project].asOf(seq) != string(store.ProjectActive):
+	switch st := c.projState[project].asOf(seq); {
+	case st != string(store.ProjectActive) && st != string(store.ProjectArchived):
 		return false
 	case c.prinState[principal].asOf(seq) == string(store.PrincipalDisabled):
 		return false

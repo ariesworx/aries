@@ -61,7 +61,8 @@ reads first ([Who can authenticate](#who-can-authenticate)).
   Access that ends closes the connections it had let in: when
   a membership is removed, that principal's connections to the project;
   when a principal is disabled, all of its connections; when a project is
-  archived, every connection to it; when a key is removed, the
+  archived, every connection to it, after which its members may
+  connect again only to read it; when a key is removed, the
   connections that key signed in. The daemon closes them once the change
   is committed, and the control database then refuses the next
   handshake. The first three also end the claims the lost access held,
