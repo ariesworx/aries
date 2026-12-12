@@ -457,7 +457,9 @@ var gitPath = lazyregexp.New(`(^|[/=])\.git(/|$)`)
 // or under it: the repository's configuration, which can hold a token
 // (http.extraheader) and names its remotes.
 func gitDir(rel string) bool {
-	return rel == ".git" || strings.HasPrefix(rel, ".git/")
+	// In any case: macOS and Windows file systems ignore it, so .GIT is
+	// the same directory.
+	return strings.EqualFold(rel, ".git") || len(rel) > 4 && strings.EqualFold(rel[:5], ".git/")
 }
 
 // relTo is p's slash-separated path from top, when it is inside top.

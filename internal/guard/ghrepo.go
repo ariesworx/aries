@@ -82,7 +82,8 @@ const (
 	ghPR                     // a pull request: a number or a branch
 	ghNothing                // no positional argument at all
 	ghBool                   // an option that takes no value (=true or =false)
-	ghFile                   // a file read: - or a relative path inside the checkout
+	ghFile                   // a file read: - (standard input) alone
+	ghTemplate               // a pull request template's name, with no / or ..
 	ghDate                   // a date or a range of dates: >=2026-01-01
 	ghUnknown                // an option the guard does not know for the subcommand
 )
@@ -144,9 +145,11 @@ func ghOptKind(group, opt string) ghKind {
 	switch group {
 	case "pr create":
 		switch opt {
-		case "--title", "-t", "--body", "-b", "--template", "-T", "--label", "-l",
+		case "--title", "-t", "--body", "-b", "--label", "-l",
 			"--reviewer", "-r", "--assignee", "-a", "--milestone", "-m", "--project", "-p":
 			return ghFree
+		case "--template", "-T":
+			return ghTemplate
 		case "--body-file", "-F", "--recover":
 			return ghFile
 		case "--base", "-B", "--head", "-H":
@@ -262,8 +265,16 @@ func ghShape(k ghKind, v string, inside func(string) bool) bool {
 		return v == "true" || v == "false"
 	case ghFile:
 		// A body read from the key or gh's own configuration would go
-		// into a pull request on the origin, which may be public.
-		return v == "-" || ghAPIBodyFile(v, inside)
+		// into a pull request on the origin, which may be public, and a
+		// path checked here can become a link outside the checkout in
+		// the same command (git checkout, git apply) before gh reads it:
+		// standard input alone, which the command's own redirection
+		// gives (--body-file - < pr.md).
+		return v == "-"
+	case ghTemplate:
+		// gh pr create --template names one of the repository's
+		// templates; a name with no / or .. cannot leave their folder.
+		return ghShape(ghWorkflow, v, inside)
 	case ghDate:
 		return len(v) > 0 && len(v) <= 64 && strings.Trim(v, "0123456789-:<>=.*TZ+") == ""
 	case ghDigits:
@@ -407,6 +418,10 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			}
 			continue
 		case a.Text == "--":
+			if collecting() {
+				shape() // no subcommand to read the rest against
+				return
+			}
 			endOpts = true
 			continue
 		}
@@ -432,6 +447,12 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			}
 			i++
 			value = args[i]
+		case collecting() && !endOpts && !ghGlobalOpt(a.Text):
+			// cobra reads `gh pr --opt=V create` as `gh pr create
+			// --opt=V`: an option before the subcommand is known would
+			// be read against no table.
+			shape()
+			return
 		case strings.HasPrefix(a.Text, "--"):
 			name, v, attached := strings.Cut(a.Text, "=")
 			if strings.Contains(name, "repo") {
@@ -492,6 +513,16 @@ func (ch *checker) ghRepoFlag(args []Word) {
 	if ch.c.RepoOthers && !ownR {
 		ch.deny(denial(ch.p, ghRemotesRule, "gh in a checkout with a remote other than origin, or a gh-resolved default, and no `-R` naming the origin", false))
 	}
+}
+
+// ghGlobalOpt reports whether an option may come before gh's
+// subcommand: help and the version (-R and --repo are read before it).
+func ghGlobalOpt(t string) bool {
+	switch t {
+	case "--help", "-h", "--version":
+		return true
+	}
+	return false
 }
 
 // ghRemotesRule is the built-in rule of a gh command in a checkout whose

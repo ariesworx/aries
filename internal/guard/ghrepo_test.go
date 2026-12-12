@@ -75,7 +75,7 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh run view 1 --$X alice/aries", "example/aries", Deny, "builtin"},
 		{"gh run view 1 --re\"$X\" alice/aries", "example/aries", Deny, "builtin"},
 		{"gh pr create --title $T --body-file b.md", "example/aries", Deny, "builtin"},
-		{"gh pr create --title \"$T\" --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create --title \"$T\" --body-file - < b.md", "example/aries", Allow, ""},
 		{"gh run view \"$RUN\" --log-failed", "example/aries", Deny, "builtin"},
 
 		// A -- or a value option as a value option's value: pflag reads on.
@@ -88,7 +88,7 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr view 1 --json title -q -q \"$X\"", "example/aries", Deny, "builtin"},
 		{"gh pr view 1 --json -q -q \"$X\"", "example/aries", Allow, ""}, // --json's value is -q; then -q "$X"
 		{"gh pr create --title -Ralice/aries --body-file b.md", "example/aries", Deny, "builtin"},
-		{"gh pr create --title -- --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create --title -- --body-file -", "example/aries", Allow, ""},
 		{"gh run view -- -Ralice/aries", "example/aries", Deny, "builtin"}, // not a run's number
 
 		// Run, job and pull request ids hold digits alone: gh puts them in a path.
@@ -122,7 +122,7 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr list --head ../x", "example/aries", Deny, "builtin"},
 		{"gh pr create --title x --head alice:main --body-file b.md", "example/aries", Deny, "builtin"},
 		{"gh pr new --title x --base ../main --body-file b.md", "example/aries", Deny, "builtin"},
-		{"gh pr create --title x --base main --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create --title x --base main --body-file - < b.md", "example/aries", Allow, ""},
 		{"gh pr create stray --title x", "example/aries", Deny, "builtin"},
 
 		// Subcommands the guard does not know: options named for a
@@ -158,9 +158,28 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr create --title x --body-file .git/config", "example/aries", Deny, "builtin"},
 		{"gh pr create --title x --body-file \"$F\"", "example/aries", Deny, "builtin"},
 		{"gh pr edit 1 -F /etc/passwd", "example/aries", Deny, "builtin"},
-		{"gh pr create --title x --body-file b.md", "example/aries", Allow, ""},
-		{"gh pr create --title x --body-file docs/pr.md", "example/aries", Allow, ""},
+		{"gh pr create --title x --body-file b.md", "example/aries", Deny, "builtin"}, // could be a link by then
+		{"git apply s.patch && gh pr create --title x --body-file b.md", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --body-file docs/pr.md", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --recover r.json", "example/aries", Deny, "builtin"},
 		{"gh pr create --title x -F -", "example/aries", Allow, ""},
+		{"gh pr create --title x --body-file - < docs/pr.md", "example/aries", Allow, ""},
+		{"gh pr create --title x --template bug_report.md --body-file -", "example/aries", Allow, ""},
+		{"gh pr create --title x --template ../../x", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x -T sub/x.md", "example/aries", Deny, "builtin"},
+
+		// Options before the subcommand: cobra reads them as its own.
+		{"gh pr --body-file=/etc/passwd create --title x", "example/aries", Deny, "builtin"},
+		{"gh run --job=../../../../alice/x/actions/jobs/1 view --log", "example/aries", Deny, "builtin"},
+		{"gh pr --search=repo:alice/x list", "example/aries", Deny, "builtin"},
+		{"gh pr --head=alice:main create --title x", "example/aries", Deny, "builtin"},
+		{"gh pr --recover=/etc/passwd create --title x", "example/aries", Deny, "builtin"},
+		{"gh --web pr view 1", "example/aries", Deny, "builtin"},
+		{"gh pr -c view 1", "example/aries", Deny, "builtin"},
+		{"gh -- pr view 1", "example/aries", Deny, "builtin"},
+		{"gh pr --help", "example/aries", None, ""}, // not denied; the policy does not allow gh pr alone
+		{"gh -R example/aries pr view 1", "example/aries", Allow, ""},
+		{"gh pr -R example/aries view 1", "example/aries", Allow, ""},
 
 		// A value option of one subcommand is a boolean of another.
 		{"gh workflow run ci.yml --json \"$X\"", "example/aries", Deny, "builtin"},
@@ -188,7 +207,7 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh pr view feature/x", "example/aries", Allow, ""},
 		{"gh pr create --title x --body \"see https://github.com/alice/aries/pull/1 and alice/aries#2\"", "example/aries", Allow, ""},
 		{"gh pr view https://github.com/example/aries/pull/12", "", Deny, "builtin"},
-		{"gh pr create --title=\"$T\" --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create --title=\"$T\" --body-file -", "example/aries", Allow, ""},
 
 		// Still the rules' own denials first.
 		{"gh -R alice/aries pr merge 1", "example/aries", Deny, "deny 1"},

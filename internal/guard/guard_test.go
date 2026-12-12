@@ -71,7 +71,7 @@ func TestDecideAllows(t *testing.T) {
 		"git push -u origin HEAD",
 		"git push origin fix/x",
 		"git merge origin/main",
-		"gh pr create --title x --body-file b.md",
+		"gh pr create --title x --body-file - < b.md",
 		"gh pr view 12 && gh pr checks 12",
 		"cd internal/dispatch && go test ./...",
 		"go test ./... | tail -20",

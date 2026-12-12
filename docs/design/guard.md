@@ -322,7 +322,7 @@ issue, to the starting file:
 | `GOFLAGS=-mod=mod go test ./...` | deny: "drop GOFLAGS=…" |
 | `ARIES_REQUIRE_POSTGRES=1 scripts/leftovers.sh go test -race -shuffle=on ./...` | allow |
 | `scripts/gate.sh --quick --pgtest-lock`, `gofmt -l .`, `go vet ./...`, `golangci-lint run ./...` | allow |
-| `git push -u origin HEAD`, `gh pr create --title x --body-file b.md`, `git merge origin/main` | allow |
+| `git push -u origin HEAD`, `gh pr create --title x --body-file - < b.md`, `git merge origin/main` | allow |
 | `cd internal/dispatch && go test ./...`, `go test ./... \| tail -20` | allow |
 | `gh pr merge 1`, `FOO=bar gh pr merge 1`, `/usr/local/bin/gh pr merge 1`, `gh -R o/r pr merge 1` | deny: merges |
 | `scripts/leftovers.sh gh pr merge 1`, `env gh pr merge 1`, `command gh pr merge 1`, `timeout 5 gh api user`, `nohup gh pr merge 1 &` | deny |
@@ -953,10 +953,17 @@ runs, even `gh --version`), though the guard allowed them.
   (GitHub ORs a second `repo:` qualifier with gh's own); a lower-case
   word, a login, a hash or a workflow's name with no `/` where those go;
   free text only for a title, a body, a template, a jq filter and
-  `--json`; a file for `--body-file`, `-F` and `--recover` only as `-`
-  or a relative path inside the checkout, outside `.git` (a body read
-  from a key would be posted to the origin). A variable where the
-  shape is not free text is denied. Each of these subcommands has gh's
+  `--json`; a file for `--body-file`, `-F` and `--recover` only as `-`,
+  standard input, which the command's own `< pr.md` gives: a body read
+  from a key would be posted to the origin, and a path checked before
+  the command runs can be made a link outside the checkout by a `git
+  checkout` or `git apply` earlier in it (a sixth review found both);
+  `gh pr create --template` only as a template's name with no `/` or
+  `..`. Any option before the subcommand but `-R`, `--repo`, `--help`
+  and `--version` is denied, as is a `--` there: cobra reads `gh pr
+  --opt=V create` as `gh pr create --opt=V`, which no table would have
+  read. `.git` is matched in any case, for file systems that ignore
+  it. A variable where the shape is not free text is denied. Each of these subcommands has gh's
   whole option table (2.89), booleans included (`ghBool`, which takes
   `=true` or `=false`), and an option not in it is denied (`ghUnknown`)
   apart, after `=` or in a cluster: a fifth review found `gh pr list
