@@ -60,6 +60,13 @@
     ]
   },
   "permissions": {
+    "allow": [
+      "Bash(gh run view *)",
+      "Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",
+      "Bash(gh api 'repos/{owner}/{repo}/actions/jobs/*)",
+      "Bash(gh api 'repos/{owner}/{repo}/commits/*)",
+      "Bash(gh api 'repos/{owner}/{repo}/rules/branches/main')"
+    ],
     "deny": [
       "Read(//**/.ssh/**)",
       "Read(//proc/**/environ)",
