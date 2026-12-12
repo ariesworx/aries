@@ -4456,11 +4456,17 @@ is exported.
   `ci`) is kept by name, and so is a name with no principal's row: a
   server admin the config file names without one, or a bd import's
   author. A server of one project has no control store, and its log
-  keeps names. The names inside an event's states, and in other tables
-  (claims, comments, the inbox), are not rewritten yet.
+  keeps names. An event's before and after states keep the handle too,
+  wherever a field names one principal (an assignee, a creator, a
+  claim's holder, a handoff's recipient); the server reads them back as
+  names. Not yet rewritten: a list of principals in a state (a
+  workflow's approvers), the target of a control event, an idempotent
+  write's stored result, and the other tables that keep names (claims,
+  comments, the inbox).
 - **The upgrade to handles rewrites what the databases hold**, once,
-  as ariesd migrates each schema at its start (project migration 0008,
-  control migration 0011): each event's principal to its handle, and
+  as ariesd migrates each schema at its start (project migrations 0008
+  and 0009, control migrations 0011 and 0012): each event's principal
+  and the principals its states name to their handles, and
   the machine of every row that keeps one as `record_machine` says, so
   that the server keeps one value for a machine wherever it is. Its log line is
   `store.log_rewritten`, with how many events it rewrote and how many
