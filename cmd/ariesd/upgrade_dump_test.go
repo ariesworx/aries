@@ -337,7 +337,7 @@ func TestPgDumpRealDatabase(t *testing.T) {
 	}
 
 	file := filepath.Join(t.TempDir(), "before.dump")
-	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the test's own temporary file
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,8 +361,8 @@ func TestPgDumpRealDatabase(t *testing.T) {
 // it points to is left as it was.
 func TestUpgradeDumpRefusesALinkAtItsPath(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
+	dir := filepath.Join(t.TempDir(), "dumps")
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC)
@@ -386,7 +386,7 @@ func TestUpgradeDumpRefusesALinkAtItsPath(t *testing.T) {
 	if dumped {
 		t.Error("the dump ran with a link at its path")
 	}
-	if b, err := os.ReadFile(target); err != nil || string(b) != "keep" {
+	if b, err := os.ReadFile(target); err != nil || string(b) != "keep" { //nolint:gosec // the test's own temporary file
 		t.Errorf("the link's target holds %q (%v), want it untouched", b, err)
 	}
 }

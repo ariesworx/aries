@@ -142,9 +142,13 @@ func TestOpenProjectsMigratesArchived(t *testing.T) {
 
 // TestArchivedReadsWriteNothing holds readOps to its name: every op it
 // lets through to an archived project (decision 103) leaves the
-// project's event log as it was, whatever its arguments. The session's
-// presence note, which is bookkeeping and no event, is the one write a
-// reader's connection makes (docs/server.md, Managing access).
+// project's event log as it was, whatever its arguments, and so does a
+// watch, with and without events. The session's presence note, which is
+// bookkeeping and no event, is the one write a reader's connection makes
+// (docs/server.md, Managing access). Only the event log is checked: a
+// write that made history makes an event (rule 7, which writeOnce
+// enforces), and the quiet bookkeeping the daemon does is not a
+// reader's.
 func TestArchivedReadsWriteNothing(t *testing.T) {
 	t.Parallel()
 	m := adminWorld(t, Limits{})
@@ -176,7 +180,7 @@ func TestArchivedReadsWriteNothing(t *testing.T) {
 	before := last()
 	for op := range handlers {
 		if !readOps[op] || op == proto.OpWatch {
-			continue // watch pushes, and is TestArchivedReadOnly's
+			continue // watch pushes, and is asked below
 		}
 		for _, args := range []any{struct{}{}, map[string]any{"id": made.ID}} {
 			_, _ = ask[json.RawMessage](ro, op, args)
@@ -185,6 +189,15 @@ func TestArchivedReadsWriteNothing(t *testing.T) {
 				before = got
 			}
 		}
+	}
+	for _, args := range []proto.WatchArgs{{}, {Events: true}} {
+		w := mustDialTo(t, m.Server, carol, projA)
+		w.until(w.send(proto.OpWatch, args))
+		if got := last(); got != before {
+			t.Errorf("watch with %+v in the archived project wrote events %d to %d, want none", args, before+1, got)
+			before = got
+		}
+		w.hangUp()
 	}
 }
 

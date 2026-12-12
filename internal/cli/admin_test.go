@@ -180,3 +180,64 @@ func TestPrintAdminLists(t *testing.T) {
 		})
 	}
 }
+
+// keptProjects pages what `admin project list` keeps as the server
+// pages: archived projects interleaved with active ones are left out
+// unless all, across pages of the server's, and -n and --after count
+// only what is kept.
+func TestKeptProjectsPages(t *testing.T) {
+	t.Parallel()
+	server := []proto.Project{
+		{Name: "a", State: "active"}, {Name: "b", State: projectArchived}, {Name: "c", State: "active"},
+		{Name: "d", State: projectArchived}, {Name: "e", State: "active"}, {Name: "f", State: projectArchived},
+	}
+	// The server's pages here hold two projects each, whatever the
+	// limit asked, so that every list spans several.
+	fetch := func(t *testing.T) func(proto.AdminListArgs) (proto.ProjectsResult, error) {
+		return func(req proto.AdminListArgs) (proto.ProjectsResult, error) {
+			if req.Limit != proto.AdminListMax {
+				t.Errorf("a page asked for %d projects, want %d", req.Limit, proto.AdminListMax)
+			}
+			var rest []proto.Project
+			for _, p := range server {
+				if p.Name > req.After {
+					rest = append(rest, p)
+				}
+			}
+			n := min(len(rest), 2)
+			return proto.ProjectsResult{Projects: rest[:n], More: len(rest) - n}, nil
+		}
+	}
+	tests := []struct {
+		name string
+		in   proto.AdminListArgs
+		all  bool
+		want string
+		more int
+	}{
+		{"active", proto.AdminListArgs{}, false, "a c e", 0},
+		{"all", proto.AdminListArgs{}, true, "a b c d e f", 0},
+		{"-n 1", proto.AdminListArgs{Limit: 1}, false, "a", 2},
+		{"-n 1 --after a", proto.AdminListArgs{Limit: 1, After: "a"}, false, "c", 1},
+		{"-n 1 --after an archived one", proto.AdminListArgs{Limit: 1, After: "b"}, false, "c", 1},
+		{"-n 1 --after the last active", proto.AdminListArgs{Limit: 1, After: "e"}, false, "", 0},
+		{"-n 1 --after a, all", proto.AdminListArgs{Limit: 1, After: "a"}, true, "b", 4},
+		{"-n 2 --after c, all", proto.AdminListArgs{Limit: 2, After: "c"}, true, "d e", 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := keptProjects(tc.in, tc.all, fetch(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := []string{}
+			for _, p := range got.Projects {
+				names = append(names, p.Name)
+			}
+			if strings.Join(names, " ") != tc.want || got.More != tc.more {
+				t.Errorf("keptProjects(%+v, all %v) = %v, more %d; want [%s], more %d", tc.in, tc.all, names, got.More, tc.want, tc.more)
+			}
+		})
+	}
+}

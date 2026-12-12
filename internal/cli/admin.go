@@ -150,12 +150,22 @@ func listProjects(ctx context.Context, r *runner, usage string, in proto.AdminLi
 	if in.Limit < 0 || in.Limit > proto.AdminListMax {
 		return proto.ProjectsResult{}, usagef(usage, "give -n from 1 to %d", proto.AdminListMax)
 	}
+	return keptProjects(in, all, func(req proto.AdminListArgs) (proto.ProjectsResult, error) {
+		var page proto.ProjectsResult
+		err := r.call(ctx, proto.OpProjects, req, &page)
+		return page, err
+	})
+}
+
+// keptProjects is listProjects over fetch, which reads one page of the
+// op projects as the server sends it.
+func keptProjects(in proto.AdminListArgs, all bool, fetch func(proto.AdminListArgs) (proto.ProjectsResult, error)) (proto.ProjectsResult, error) {
 	limit := cmp.Or(in.Limit, proto.AdminListDefault)
 	kept := []proto.Project{}
 	req := proto.AdminListArgs{Limit: proto.AdminListMax, After: in.After}
 	for {
-		var page proto.ProjectsResult
-		if err := r.call(ctx, proto.OpProjects, req, &page); err != nil {
+		page, err := fetch(req)
+		if err != nil {
 			return proto.ProjectsResult{}, err
 		}
 		for _, p := range page.Projects {
