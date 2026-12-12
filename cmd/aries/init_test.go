@@ -29,19 +29,20 @@ const initRuns = 5
 // TestInitAllocations runs the aries binary, built as a release is, with
 // the runtime's trace of package initialization, and holds what the
 // packages allocate to the bounds above. Allocations are counted, not
-// memory measured: they are what the change controls, and nearly the
-// same on every run and every machine. Nearly: what a sync.Pool holds
-// (fmt's printer, for one) varies with the processor a goroutine runs on
-// and when the collector last ran, so the test runs aries initRuns times
-// and holds the least each total was to the bounds, as cmd/ariesd's test
-// of the same name does for ariesd (ar-tlezykip, ar-3qb6scmk).
+// memory measured: they are what the change controls. aries's total was
+// the same on each of 50 runs, but what a sync.Pool holds (fmt's
+// printer, for one) can vary with the processor a goroutine runs on and
+// when the collector last ran, as it did for ariesd (ar-tlezykip). As a
+// guard against that, not a fix for noise seen here, the test runs aries
+// initRuns times and holds the least each total was to the bounds, as
+// cmd/ariesd's test of the same name does for ariesd.
 //
 // The bound has headroom on purpose: aries's own packages allocated
 // about 32,500 bytes against it, and a pull request that added a few
-// lines of help failed it. Since the two largest tables left
-// initialization (help's examples became an array the linker lays out,
-// and the guard's wrappers are built on first use), they allocate about
-// 20,400, so that the bound fails a regular expression or a table
+// lines of help failed it (ar-3qb6scmk). Since the two largest tables
+// left initialization (help's examples became an array the linker lays
+// out, and the guard's wrappers are built on first use), aries's
+// packages allocate about 20,400, so that the bound fails a regular expression or a table
 // added at initialization, not the next help example.
 func TestInitAllocations(t *testing.T) {
 	t.Parallel()
