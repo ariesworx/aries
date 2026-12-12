@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -46,18 +47,21 @@ func exportCmd(ctx context.Context, env adminEnv, args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the operator names it
+	// Made here, and dumped into through this descriptor alone: O_EXCL
+	// refuses a file or a link already at the path, and nothing opens
+	// the path again.
+	f, err := os.OpenFile(out, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the operator names it
 	if errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("%s exists; fix: name a file that does not exist yet with -o, so that no dump is overwritten", out)
 	}
 	if err != nil {
 		return fmt.Errorf("create the export: %w; fix: choose a writable directory for -o", err)
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(out)
-		return fmt.Errorf("create the export: %w", err)
+	err = pgDumpTo(ctx, s, f, schema)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err := pgDumpSchema(ctx, s, out, schema); err != nil {
+	if err != nil {
 		_ = os.Remove(out)
 		return fmt.Errorf("export project %s: %w; fix: make pg_dump reach the database as ariesd does (docs/server.md, Upgrades), then run it again", name, err)
 	}
@@ -81,7 +85,9 @@ func exportTarget(ctx context.Context, s server.Settings, project string) (name,
 		if !store.ValidSchemaName(d.Schema) {
 			return "", "", fmt.Errorf("the DSN's schema %q is not one aries names; fix: export it with pg_dump by hand", d.Schema)
 		}
-		return s.Project, d.Schema, nil
+		// A server of one project has no name for it but its UUID, which
+		// the config file may leave out.
+		return cmp.Or(s.Project, "of this server"), d.Schema, nil
 	}
 	p, err := adminProject(ctx, s, project)
 	if err != nil {

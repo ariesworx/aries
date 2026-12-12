@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -136,6 +137,84 @@ func TestOpenProjectsMigratesArchived(t *testing.T) {
 	}
 	if bad := m.unopenedProjects(); len(bad) != 0 {
 		t.Errorf("OpenProjects could not open %+v", bad)
+	}
+}
+
+// TestArchivedReadsWriteNothing holds readOps to its name: every op it
+// lets through to an archived project (decision 103) leaves the
+// project's event log as it was, whatever its arguments. The session's
+// presence note, which is bookkeeping and no event, is the one write a
+// reader's connection makes (docs/server.md, Managing access).
+func TestArchivedReadsWriteNothing(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	a := mustDialTo(t, m.Server, alice, projA)
+	made := mustAsk[proto.CreateResult](a, proto.OpCreate, proto.CreateArgs{Title: "read, never written"})
+	a.hangUp()
+	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projA); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := m.ctl.ProjectNamed("proj-a")
+	dsn, err := store.SchemaDSN(m.dsn, p.Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	last := func() (seq int64) {
+		t.Helper()
+		if err := db.QueryRowContext(t.Context(), `SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&seq); err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+	ro := mustDialTo(t, m.Server, bob, projA)
+	mustAsk[proto.ListResult](ro, proto.OpList, proto.ListArgs{}) // the presence note is made
+	before := last()
+	for op := range handlers {
+		if !readOps[op] || op == proto.OpWatch {
+			continue // watch pushes, and is TestArchivedReadOnly's
+		}
+		for _, args := range []any{struct{}{}, map[string]any{"id": made.ID}} {
+			_, _ = ask[json.RawMessage](ro, op, args)
+			if got := last(); got != before {
+				t.Errorf("%s with %v in the archived project wrote events %d to %d, want none", op, args, before+1, got)
+				before = got
+			}
+		}
+	}
+}
+
+// TestActivateKeepsAReadersStore pins that an activation undoes the
+// archive's retirement of the store: a reader that held the archived
+// project's store open is still there when it is activated, and when it
+// leaves the store stays open as an active project's, to close when
+// idle, not at once as an archived one's.
+func TestActivateKeepsAReadersStore(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	d := mustDialTo(t, m.Server, dana, projB)
+	ro := mustDialTo(t, m.Server, bob, projA)
+	// Archived behind the server, and the store retired under the reader,
+	// as an archive leaves it when a reader connected while it ran.
+	if _, err := m.ctl.ArchiveProject(t.Context(), dana, projA); err != nil {
+		t.Fatal(err)
+	}
+	m.stores.retire(projA)
+	mustAsk[proto.ListResult](ro, proto.OpList, proto.ListArgs{})
+	if back := mustAsk[proto.ProjectResult](d, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"}); back.State != "active" {
+		t.Fatalf("project.activate = %+v", back)
+	}
+	ro.hangUp()
+	m.stores.closeWhere("test", func(*entry) bool { return false }) // waits for any closing
+	if !m.stores.has(projA) {
+		t.Error("the activated project's store closed as its reader left, want it kept until idle")
+	}
+	if strings.Contains(m.log.String(), "reason=archived") {
+		t.Errorf("the activated project's store was closed as archived:\n%s", m.log)
 	}
 }
 

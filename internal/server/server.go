@@ -1524,11 +1524,11 @@ func (s *Server) archivedWrite(sess *session, op string) *proto.Error {
 	return archivedErr(acc.Project.Name)
 }
 
-// archivedErr refuses a write to the archived project name. Its fix does
-// not begin with proto.FixAsk, which an agent reads as another's claim.
+// archivedErr refuses a write to the archived project name. Its fix
+// opens with proto.FixArchived, which aries mcp rewords for an agent.
 func archivedErr(name string) *proto.Error {
 	return proto.Errf(proto.CodeForbidden,
-		fmt.Sprintf("read and export it as it is, or have a server admin bring it back with `aries admin project activate %s`", name),
+		fmt.Sprintf("%s, or have a server admin bring it back with `aries admin project activate %s`", proto.FixArchived, name),
 		fmt.Sprintf("project %s is archived, and read-only", name))
 }
 

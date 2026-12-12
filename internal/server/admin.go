@@ -488,6 +488,7 @@ func projectActivate(ctx context.Context, s *Server, sess *session, in proto.Pro
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
+	s.stores.unretire(p.ID)
 	return wireProjectResult(p), nil
 }
 

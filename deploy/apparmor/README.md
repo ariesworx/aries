@@ -24,7 +24,7 @@ arguments.
 | `ariesd-stdio` | The binary's path, `/opt/aries/bin/ariesd`, which `/usr/local/bin/ariesd` links to: AppArmor resolves the link | `ariesd stdio`, the bridge sshd runs for every connection, and `ariesd status`. Installed only with SSH on |
 | `ariesd-default` | The binary's path, with SSH off, in the bridge's place | Whatever runs from the path with no profile asked for: `ariesd status` and the operator's commands run without `aa-exec`. It has the operator's rules, so those commands are confined either way. Installed only with SSH off |
 | `ariesd-serve` | The unit's `AppArmorProfile=ariesd-serve` | `ariesd serve`, the daemon |
-| `ariesd-admin` | The operator: `aa-exec -p ariesd-admin -- ariesd …` | `control init`, `import-bd`, `export-bd`, `upgrade`, `status --schema` |
+| `ariesd-admin` | The operator: `aa-exec -p ariesd-admin -- ariesd …` | `control init`, `import-bd`, `export-bd`, `export`, `upgrade`, `status --schema` |
 
 - **The path carries the smallest profile**, because sshd runs the
   bridge with no way to ask for another, and outside the systemd unit:

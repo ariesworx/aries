@@ -498,14 +498,38 @@ func checkDump(path string, now time.Time) error {
 // command line holds no password: a password the DSN holds goes in
 // PGPASSWORD. It then reads the dump's table of contents back with
 // pg_restore --list, so that a dump that cannot be restored is not taken
-// for one.
+// for one. file is opened once, and refused unless it is the regular
+// file its path names and not a link, and the dump goes through that
+// descriptor: pg_dump writes its standard output, and pg_restore reads
+// its standard input, so neither follows the path again.
 func pgDump(ctx context.Context, s server.Settings, file string) error {
-	return pgDumpSchema(ctx, s, file, "")
+	fi, err := os.Lstat(file)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", file)
+	}
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_TRUNC, 0) //nolint:gosec // upgrade made it, in a directory of its own
+	if err != nil {
+		return err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(fi, opened) {
+		_ = f.Close()
+		return fmt.Errorf("%s changed while it was opened", file)
+	}
+	err = pgDumpTo(ctx, s, f, "")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
-// pgDumpSchema is pgDump of the one schema it names, with what is in it
-// (pg_dump --schema), or of the whole database when schema is "".
-func pgDumpSchema(ctx context.Context, s server.Settings, file, schema string) error {
+// pgDumpTo dumps into f, an empty file opened to read and write, as
+// pgDump does: of the one schema it names, with what is in it (pg_dump
+// --schema), or of the whole database when schema is "". It then reads
+// the dump back from the start of f with pg_restore --list.
+func pgDumpTo(ctx context.Context, s server.Settings, f *os.File, schema string) error {
 	uri, password, err := store.DumpTarget(s.DSN)
 	if err != nil {
 		return err
@@ -525,12 +549,12 @@ func pgDumpSchema(ctx context.Context, s server.Settings, file, schema string) e
 	if password != "" {
 		env = append(env, "PGPASSWORD="+password)
 	}
-	run := func(name string, args ...string) error {
+	run := func(stdin io.Reader, stdout io.Writer, name string, args ...string) error {
 		bin := pgBin(name, major)
 		cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // a Postgres client program, with arguments of ours
 		cmd.Env = env
 		var errOut bytes.Buffer
-		cmd.Stdout, cmd.Stderr = io.Discard, &errOut
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &errOut
 		if err := cmd.Run(); err != nil {
 			msg := strings.TrimSpace(errOut.String())
 			if password != "" {
@@ -540,19 +564,22 @@ func pgDumpSchema(ctx context.Context, s server.Settings, file, schema string) e
 		}
 		return nil
 	}
-	args := []string{"--format=custom", "--file=" + file, "--dbname=" + uri}
+	args := []string{"--format=custom", "--dbname=" + uri}
 	if schema != "" {
 		// A schema's name is checked (store.ValidSchemaName) before a
 		// project is made, so it needs no quoting as a pattern.
 		args = append(args, "--schema="+schema)
 	}
-	if err := run("pg_dump", args...); err != nil {
+	if err := run(nil, f, "pg_dump", args...); err != nil {
 		return err
 	}
-	if err := os.Chmod(file, 0o600); err != nil {
+	if err := f.Sync(); err != nil {
 		return err
 	}
-	return run("pg_restore", "--list", file)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return run(f, io.Discard, "pg_restore", "--list")
 }
 
 // pgBin finds a Postgres client program: the one of the server's major

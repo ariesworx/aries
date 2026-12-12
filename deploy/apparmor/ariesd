@@ -199,7 +199,7 @@ profile ariesd-serve flags=(attach_disconnected) {
 }
 
 # The operator's commands, entered with aa-exec as the aries user:
-# control init, import-bd, export-bd, and upgrade with --check, --to and
+# control init, import-bd, export-bd, export, and upgrade with --check, --to and
 # --rollback. Its rules are abstractions/ariesd-admin's, which
 # ariesd-default shares: with SSH off that profile carries the binary's
 # path, and a command run without aa-exec gets the same rules.

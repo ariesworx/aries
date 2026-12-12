@@ -416,6 +416,8 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"forbidden: ar-x is held by bob (session s-b) until 2026-10-07T12:00:00Z; only the holder or an admin may change it\nfix: someone else holds this issue: do not change it; leave a comment, pick other work with start, or tell the user"},
 		{"forbidden, admins only", proto.Errf(proto.CodeForbidden, "tick or waive the open items with `aries accept ar-x N`, or ask an aries admin to run it", "close --force is for aries admins"),
 			"forbidden: close --force is for aries admins\nfix: this is for an aries admin: tell the user"},
+		{"forbidden, archived", proto.Errf(proto.CodeForbidden, "read and export it as it is, or have a server admin bring it back with `aries admin project activate acme`", "project acme is archived, and read-only"),
+			"forbidden: project acme is archived, and read-only\nfix: " + archivedStep},
 		{"update in_progress", proto.Errf(proto.CodeInvalid, "take it with `aries start ar-x`, which claims it", "status in_progress is set only by start"),
 			"invalid: status in_progress is set only by start\nfix: call start to take it; update cannot set in_progress"},
 		{"claimed fields", proto.Errf(proto.CodeInvalid, "finish it, or let it go with `aries handoff ar-x --release` first", "issue ar-x is claimed by bob/s-b"),

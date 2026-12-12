@@ -468,7 +468,7 @@ func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 	if _, err := w.ctl.ArchiveProject(ctx, dana, project); err != nil {
 		t.Fatal(err)
 	}
-	if r := carol.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: refused 1\n" {
+	if r := carol.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: refused 1 (see `aries outbox`)\n" {
 		t.Errorf("carol's command in an archived project = exit %d, stderr %q; want it answered, and her write refused", r.code, r.stderr)
 	}
 	out := carol.ok("outbox")

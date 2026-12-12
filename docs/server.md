@@ -2305,7 +2305,14 @@ person.
   inbox's `ack`, a lock, a gate's report. An outbox's entries are
   refused the same way as they are replayed, and kept on the refused
   list for a person to retry once the project is active again (`aries
-  outbox retry N`). The admin ops are the server's, not the project's,
+  outbox retry N`). Read-only is what clients may do: the daemon still
+  writes the schema's bookkeeping. It notes each session that connects
+  (the `who` list's presence, no event), migrates the schema at start,
+  and on opening the store ends a claim or lock left in it and prunes
+  what has aged out, as for any project; and a write that was in flight
+  as the archive committed may land after it. So an export taken later
+  can differ from the project as it was archived, in those rows alone.
+  The admin ops are the server's, not the project's,
   and still work on a connection to an archived project, `activate`
   among them. `aries admin project list` leaves archived projects out
   unless `--all`. The archive ends every claim in the project and
