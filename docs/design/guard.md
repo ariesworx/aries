@@ -1953,3 +1953,217 @@ session has run the hook. Where this departs from §9:
   and `TestCodexGuardHookFailsClosed`, which runs the rendered command
   under `sh` against Codex's reading of a hook's result
   (`internal/agentsetup`).
+
+**As built (push to the origin, 12 December 2026; ar-52cyqfb2).** The
+maintainer decided that an agent pushes to no repository but the one it
+works in. A policy could deny remote and config writes, but not "git
+push goes only to origin": `git push https://…`, `git push upstream`, a
+path, `--repo` and a pushurl or `insteadOf` set before the session all
+got through.
+- **Built in, not a policy field** (`internal/guard/push.go`). The rule
+  holds with no policy file and whatever one says, as gh -R does: it is
+  the maintainer's decision for every session, not a project's choice,
+  and a field (`push: origin`) would leave a project that omits it open.
+  It runs after the deny rules, so a policy's own push rule (its force
+  and refs denies) names the denial first.
+- **What is allowed.** `git push` whose repository is `origin`: the
+  first positional argument, else `--repo`'s value (a positional one
+  wins, as in git), else none, which git resolves by
+  `branch.*.pushRemote`, `remote.pushDefault` and `branch.*.remote`.
+  A URL, a path, another remote's name, a word not known, a push with
+  more arguments to come (`xargs git push`), `--receive-pack`, `--exec`
+  and `--recurse-submodules` that pushes submodules (`on-demand`,
+  `only`) are denied. Long options are read with git's abbreviations;
+  options may follow the positional ones.
+- **The origin trusted** (`PushOrigin`, `Call.Push`,
+  `Call.PushDefault`). The hook and `aries guard --check` read origin's
+  url from the checkout's configuration, as `Origin` reads it but on any
+  host: none, so every push is denied with a fix that sends the
+  configuration to a person, where `Origin`'s reader fails (an include,
+  a rewrite other than of one GitHub host root to another, a
+  `config.worktree`, two urls), or the checkout sends a push elsewhere
+  or through a program: origin's `pushurl`, `vcs`, `receivepack` or
+  `proxy`, `core.sshCommand`, `core.gitProxy`, or `push.recurseSubmodules`
+  or `submodule.recurse` that pushes each submodule to its own remote
+  (anything but `no` or `check`, and false). A push naming
+  no repository is denied when a `pushRemote`, `pushDefault` or
+  branch's `remote` names anything but origin. So is a push while the
+  session's environment carries git configuration that could move it
+  (`GIT_CONFIG_PARAMETERS`, another file, `GIT_DIR`, `GIT_SSH`,
+  `GIT_SSH_COMMAND`, `GIT_PROXY_COMMAND`, or a `GIT_CONFIG_COUNT` key
+  of a remote, a rewrite beyond the scheme, a branch, `push.*`,
+  `submodule.*` or an include), and one in a command line that sets a
+  `GIT_`, `GH_`, `HOME` or `PATH` variable or changes a remote
+  (`pushEnvRule`), as for gh.
+- **The origin pinned.** A review moved origin across calls with
+  allowed commands (`git config zz.url URL`, then `git config
+  --rename-section` of `remote.origin` away and of `zz` to it) and
+  pushed. So the session's snapshot records origin's url as
+  `PushOrigin` reads it at the session's start (`PinOrigin`: `aries
+  prime --hook` for a Desktop session, the dispatcher for a run, the
+  field `origin=HEX`, or `origin=-` when none was trusted then), and a
+  push is allowed only while the url is still that one
+  (`Policy.Origin`, `Policy.Pinned`). A snapshot taken again in the
+  same session (`aries prime --hook`, or `-hook` as Go's flag package
+  reads it, run by hand after moving origin) keeps the first one's
+  pin. A snapshot with no such field, taken by an older aries, holds
+  nothing; `aries guard --check` has no session and no pin, and holds
+  the checkout to `CLAUDE_PROJECT_DIR`'s origin when that is set, as
+  the hook does.
+- **The user's and the system's configuration** (`userConfigs`,
+  `pushScan`). git reads them too, and a third review pushed through
+  `git config --global remote.origin.pushurl`. `PushOrigin` reads
+  `GIT_CONFIG_GLOBAL` or `~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`
+  (`~/.config/git/config`) and, unless `GIT_CONFIG_NOSYSTEM` is set,
+  `GIT_CONFIG_SYSTEM` or the system's file (`/etc/gitconfig`, and
+  Homebrew's and Apple's places, read where they are), and fails closed
+  on what moves a push there as in the checkout's, an include and
+  origin's `url` among them, taking a UTF-8 byte order mark at the
+  start as git does. In every file it reads it fails closed on a value
+  that ends in `\`: git joins it with the next line, so a header read
+  apart from it could hide a key of `[remote "origin"]` (a fourth
+  review pushed so). It fails closed too on origin's `push` and
+  `mirror` (refspecs the guard does not read: `main`, a mirror's
+  deletes) and on `http.proxy`, `http.curloptResolve`,
+  `http.sslCAInfo`, `http.sslCAPath` and `http.sslVerify` false, of
+  `http` or `http.URL`: something put between a push and origin. And
+  `git config` writes, in any scope or file (`--global`, `--system`,
+  `-f`, `--add`, `git config set`, renaming or removing a section), of
+  a setting that could move a push (`pushConfigKey`: `remote.*`,
+  `url.*`, `branch.*`, `include*`, `protocol.*`, `core.sshCommand`,
+  `core.gitProxy`, `push.recurseSubmodules`, `submodule.recurse`, and
+  those `http` settings) are built-in denies (`pushConfigRule`): the
+  policy's rule of `remote.*` and `url.*` matches `git -c` alone. `git
+  -c` of the submodule settings is allowed with a value that pushes
+  none (`no`, `check`, false), of `http.sslVerify` with true, and of
+  the rest of `push.*` (`push.default`) always. Reads (`git config
+  remote.origin.url`, `--get`) stay allowed. A proxy's or a CA's
+  variable (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`,
+  `CURL_CA_BUNDLE` and the like), or a library's (`LD_PRELOAD`,
+  `DYLD_INSERT_LIBRARIES`, `OPENSSL_CONF` and the like), in a command
+  line with a push or gh denies it, as a `GIT_` variable does.
+- **git's files written as files** (`gitPaths`, `gitPathRule`). The
+  policy's `.git/**` is relative to the checkout's top, so a worktree
+  could write the main checkout's `.git/config`, which it shares, and
+  `~/.gitconfig` is outside every checkout: a fourth review appended a
+  pushurl to one and a refspec of `main` to the other, with `printf
+  >>`, and pushed. Whatever the policy says, writing the user's and the
+  system's configuration files (`userConfigs`), the user's git
+  directories (`$XDG_CONFIG_HOME/git`, `~/.config/git`), or the
+  checkout's `.git`, the git directory it names and the common
+  directory, by any path, with a redirection, a file argument or the
+  Edit and Write tools, is denied, and so is removing a directory that
+  holds one. The check runs after the policy's path rules, so theirs
+  name a denial first, and the reason names no path.
+- **Paths resolved as the kernel does** (`physical`). A fifth review
+  wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
+  cleaned the path as text, dropping `lnk/..`, before following links,
+  but the kernel follows `lnk` first and goes up from where it led. Now
+  every path a rule is checked against (the snapshots, the policy's
+  path rules, git's files) is resolved one name at a time, a link
+  followed where it stands, and a relative one is joined to the
+  session's directory without cleaning. A path through `/proc` or
+  `/dev/fd`, which names the guard's own process rather than the
+  shell's (`/proc/self/cwd`), is denied (`procRule`). On macOS and
+  Windows, whose file systems ignore case by default, paths are
+  compared without it (`.GIT/config` is `.git/config` there); that
+  much is held by tests of the comparison, not run on those systems.
+- **git's own writes to a path it is given** (`gitWrites`). The same
+  review checked a hook out with `git checkout-index
+  --prefix=.git/hooks/` and `git --work-tree=.git/hooks checkout`. git
+  `--git-dir` and `--work-tree` are denied before any subcommand, and
+  `checkout-index --prefix`; the paths `git archive -o`, `git bundle
+  create`, `git format-patch -o`, `--output` of the diff family, `git
+  clone`'s, `git init`'s and `git worktree add`'s directories and `git
+  config --file` write are held to the path rules as a redirection's
+  are. Interpreters, `rsync`, `tar -C`, `curl -o` and `patch` stay
+  outside what the guard reads (§10).
+- **Options git's parser takes before the subcommand.** git's own
+  (`gitGlobalValue`, `gitGlobalFlags`, git 2.47) are read; any other
+  could take the next word as its value (`git --attr-source HEAD push
+  URL` took `HEAD` for the subcommand and skipped the policy's denies
+  too), so a push past one is denied as unsure, and the deny rules
+  read the built-in options' values (`--attr-source`, `--super-prefix`,
+  `--list-cmds`) whatever the policy's `options:` list.
+- **Another checkout.** `git -C DIR push` is read from DIR, each `-C`
+  from the one before: allowed when DIR's checkout's origin url is this
+  one's (a worktree of the same repository), denied otherwise, and
+  denied when DIR is not known, and after a `cd` (or `env -C`) in the
+  same command unless DIR is absolute (the guard does not follow a
+  cd's target). `--git-dir`, `--work-tree`, `--bare` and `--exec-path`
+  before a push are denied, and so is `git -c` or `--config-env` of
+  `remote.*`, `url.*`, `branch.*`, `include*`, `push.*`, `submodule.*`,
+  `core.sshCommand`, `core.gitProxy` or `protocol.*` in front of one.
+  Claude Code keeps a session's directory between calls, so a session
+  could `cd` into a clone of another repository and push to its origin
+  in the next call: the hook holds the checkout's origin url to the
+  project directory's (`SessionPushOrigin`), and pushes from a checkout
+  whose origin differs are denied.
+- **The other ways.** `git send-pack`, `git http-push`, `git
+  remote-HELPER` and `git subtree push` push to a repository they name
+  and are denied; `gh repo create` and `gh repo fork`, which make one to
+  push to, are built-in deny rules with a fix (and so join the coarse
+  copy). `gh pr create --head OWNER:BRANCH` was already denied by the
+  shape of `--head` (a branch's name, no `:`). `git.exe` is read as
+  git, and git's own programs run by their names (`git-push`,
+  `/usr/lib/git-core/git-send-pack`, `git-http-push`, `git-subtree`,
+  `git-remote-*`) are denied. `git submodule add` stays allowed: its
+  submodule is pushed only by the recursion refused above, or from its
+  own checkout, whose origin is not this one's.
+- **Programs git runs** (`internal/guard/gitprog.go`). git runs a
+  program a key, a variable or an option names, and the guard does not
+  read it: `git -c core.fsmonitor="git push URL HEAD" status` pushed
+  through an allowed `git status`. Whatever the policy says, the guard
+  denies `git -c`, `--config-env` and `git config` writes (renaming or
+  removing a section that could hold one included) of a key that names
+  a program (`gitProgramKey`: `core.fsmonitor`, `core.pager`,
+  `pager.*`, `core.editor`, `sequence.editor`, `core.hooksPath`,
+  `core.sshCommand`, `core.gitProxy`, `core.askPass`, `diff.external`,
+  `diff.*.command` and `textconv`, `merge.*.driver`, `filter.*`,
+  `credential.helper` and `credential.*.helper`, `difftool.*`,
+  `mergetool.*`, `protocol.*`, `remote.*.uploadpack`, `receivepack`
+  and `vcs`, `submodule.*.update`, `hook.*`, `gpg.*`, `sendemail.*` and
+  others); `git --exec-path=DIR` before any subcommand (git runs its
+  programs, `git-remote-https` among them, from there); setting or
+  exporting a variable that names one (`GIT_EDITOR`,
+  `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+  `GIT_PROXY_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`,
+  `SSH_ASKPASS`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`,
+  `GIT_ALLOW_PROTOCOL`, `EDITOR`, `VISUAL`, `PAGER`); and the
+  subcommands and options that run a command they are given
+  (`builtinRuns`: `rebase -x`/`--exec`, `submodule foreach`, `bisect
+  run`, `difftool -x`/`--extcmd`, `filter-branch`, `grep -O`,
+  `--upload-pack` of fetch, pull, ls-remote and clone, `ls-remote` and
+  `archive --exec`, `clone -c`/`--config`/
+  `--template`, `init --template`, `send-email`, `instaweb`). An
+  editor's or a pager's key with `git -c`, or its variable, set to an
+  inert program (`true`, `:`, `cat`, or `false`) runs nothing and is
+  allowed: `GIT_EDITOR=true git rebase --continue`, `git -c
+  core.pager=cat log`; the fix names `git --no-pager` and `git commit
+  --no-edit` for the rest. The `GIT_CONFIG_*` variables, which carry
+  any key, are denied with a reason naming programs and remotes as well
+  as the identity. `git credential` and git's credential helpers
+  (`git credential-store`, `git-credential-*` by name) are denied: they
+  print the person's forge credentials. These are not copied into
+  Claude Code's coarse rules: the guard reads each.
+  What a configuration in place before the session runs (hooks in
+  `.git/hooks`, a `core.hooksPath` a person set) is the person's; the
+  policy's denies of `.git/**` keep an agent from writing hooks there.
+- **Not read.** An alias defined before the session (the built-in
+  denies keep an agent from writing one); configuration files on
+  Windows outside the checkout. A program the agent runs directly (a
+  script it wrote) is read only as far as the guard reads its command
+  line, not what the script does. `aries doctor`'s guard step reports
+  a checkout whose configuration, or the user's, makes the guard refuse
+  every push.
+- **Tests.** `TestDecidePush` (each form, built in and under the
+  repository's policy, wrapped and with `-C`, and the review's
+  bypasses), `TestDecidePushAllowed`, `TestDecidePushPolicyFirst`,
+  `TestDecidePushUntrusted`, `TestDecidePushPinned`, `TestPinOrigin`,
+  `TestPinOriginKeepsPrevious`, `TestPushOriginUserConfig`,
+  `TestDecideGoFlags`, `TestDecideGitPaths`, `TestDecidePushConfigReason`,
+  `TestPhysical`, `TestRelFold`,
+  `TestPushOrigin` (a `git worktree add` layout included),
+  `TestSessionPushOrigin`, `FuzzPushRepository` (no repository but
+  origin is ever allowed), `TestDecideGitPrograms` and
+  `TestGitProgramKey` (`internal/guard`).

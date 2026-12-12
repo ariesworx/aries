@@ -96,6 +96,12 @@ func stepGuard(ctx context.Context, st *state) Result {
 		}
 		policy, src = p, guard.File+" in "+branch
 	}
+	if url, _ := guard.PushOrigin(top, st.in.Getenv); origin && url == "" {
+		// The guard refuses every push then (docs/design/guard.md, As
+		// built: push to the origin).
+		found = append(found, "the git configuration, the checkout's or the user's, could send a push to origin somewhere else (a pushurl, a URL rewrite, an include, a worktree's own configuration, an ssh command, or submodules pushed with it), so the guard refuses git push")
+		fs = append(fs, person(Restart, "remove that setting from the git configuration, and start a new session"))
+	}
 	if session := client.SessionFromEnv(st.in.Getenv); session != "" && !st.hasCopy(session) {
 		found = append(found, "this session has no copy of the policy, which the SessionStart hook takes")
 		if origin {
@@ -135,7 +141,10 @@ func (st *state) hasCopy(session string) bool {
 func (st *state) guardNeed(p *guard.Policy, n need, top string) string {
 	var denied guard.Verdict
 	for _, c := range st.runnable(n) {
-		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: top, Top: top, Getenv: st.in.Getenv}, guard.Desktop)
+		// The policy's ways, with an origin the guard trusts: whether
+		// this checkout's is one is stepGuard's own finding.
+		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: top, Top: top, Getenv: st.in.Getenv,
+			Push: "origin", PushDefault: true}, guard.Desktop)
 		if v.Answer != guard.Deny {
 			return ""
 		}

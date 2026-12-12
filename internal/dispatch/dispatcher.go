@@ -407,7 +407,7 @@ func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch
 	if d.FindPostgres != nil {
 		pg = d.FindPostgres()
 	}
-	snap, pol, err := d.snapshot(ctx, session)
+	snap, pol, err := d.snapshot(ctx, session, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -437,13 +437,25 @@ func (d *Dispatcher) record(ctx context.Context, run *Run, p Process, text, temp
 		Branch: run.Branch, Brief: brief.Hash(text), Action: run.Rework})
 }
 
+// getenv reads a variable of Environ, the environment runs start from:
+// where the guard finds the user's git configuration.
+func (d *Dispatcher) getenv(name string) string {
+	for _, kv := range d.Environ {
+		if k, v, _ := strings.Cut(kv, "="); k == name {
+			return v
+		}
+	}
+	return ""
+}
+
 // snapshot takes the run's snapshot of the policy, from the remote
 // default branch as the worktree's fetch left it, marked headless, into
 // the run's log directory, outside its worktree, and returns its path
 // and the policy as the guard will read it (docs/design/guard.md §8). A
 // branch with no policy file, or one the guard cannot read, starts no
-// run (decision 4).
-func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *guard.Policy, error) {
+// run (decision 4). The origin's url is pinned in it, as the run's
+// worktree, dir, has it at launch.
+func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string, *guard.Policy, error) {
 	b, present, err := d.Git.Policy(ctx)
 	switch {
 	case err != nil:
@@ -451,7 +463,7 @@ func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *gua
 	case !present:
 		return "", nil, fmt.Errorf("the default branch has no %s, so no run starts; add one by pull request (docs/design/guard.md §4 has a starting one)", guard.File)
 	}
-	snap := guard.Snapshot(guard.Headless, b, true)
+	snap := guard.PinOrigin(guard.Snapshot(guard.Headless, b, true), guard.Top(dir), d.getenv, nil)
 	pol, _, err := guard.ReadSnapshot(snap)
 	if err != nil {
 		return "", nil, fmt.Errorf("the default branch's policy cannot be used: %w; correct it by pull request (aries guard --check)", err)

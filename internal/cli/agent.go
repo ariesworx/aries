@@ -290,7 +290,10 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 		b, present = nil, false
 		note = "aries guard:" + guardLine(" "+safetext.From("origin/"+base).Quote()+" not found, so only the built-in denies apply; fetch origin and start a new session") + "\n"
 	}
-	snap := guard.Snapshot(guard.Desktop, b, present)
+	// The session's earlier snapshot keeps its pin of the origin: a
+	// second prime --hook in the session pins no origin moved since.
+	previous, _ := os.ReadFile(path) //nolint:gosec // the session's own snapshot, in aries's data directory
+	snap := guard.PinOrigin(guard.Snapshot(guard.Desktop, b, present), top, r.env.Getenv, previous)
 	guard.PruneSnapshots(data, r.env.Now().Add(-guard.SnapshotAge))
 	if err := guard.WriteSnapshot(path, snap); err != nil {
 		return fail("the session's snapshot could not be written")

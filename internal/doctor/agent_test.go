@@ -280,6 +280,14 @@ func TestGuardStep(t *testing.T) {
 		})
 	}
 
+	// A pushurl makes the guard refuse every push: a person mends it.
+	pf := newFixture(t)
+	pf.repo = gitRepo(t, "")
+	pf.in.Dir, pf.in.Cwd = pf.repo, pf.repo
+	gitIn(t, pf.repo, "config", "remote.origin.pushurl", "https://example.com/alice/other.git")
+	pr, _, _ := pf.run()
+	check{status: Warn, found: []string{"could send a push to origin somewhere else"}, fixes: []string{"person restart"}}.test(t, pr, "guard")
+
 	f := newFixture(t)
 	f.repo = gitRepo(t, "")
 	f.in.Dir, f.in.Cwd = f.repo, f.repo

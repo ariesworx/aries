@@ -620,6 +620,63 @@ config` lets an agent move the origin in one command and name the new
 one in the next. To close that, deny `git remote add`, `set-url` and
 `rename`, and `git config` of `remote.*` and `url.*`, in the policy.
 
+**git push goes to origin alone.** An agent pushes to the repository
+it works in and to no other, so the guard, with or without a policy
+file, allows `git push` only to the remote `origin`, named or taken by
+default: `git push -u origin HEAD`. A URL, a path, another remote, or
+`--repo` naming one is denied, and so are `--receive-pack`, `--exec`
+and a `--recurse-submodules` that pushes submodules. A push from
+another checkout (`git -C DIR`, `--git-dir`, `--work-tree`, or after a
+`cd` in the same command) is allowed only when that checkout's origin
+is this one's, as a worktree's is; a session that went into a clone of
+another repository cannot push from it. `git -c` of a remote, a URL
+rewrite or a branch's remote in front of a push is denied, and so is a
+push in a command line that sets a `GIT_` variable or changes a
+remote. The git configuration, the checkout's and the user's and
+system's alike, must send a push to origin to origin's url: with a
+`pushurl`, a `url.*.insteadOf` beyond the scheme, an include, a
+`config.worktree`, a `core.sshCommand`, an `http.proxy`, another CA or
+`http.sslVerify` false, a refspec or mirror on origin, submodules
+pushed by `push.recurseSubmodules` or `submodule.recurse`, or a value
+continued onto the next line with `\`, every push is denied and a
+person mends the configuration (`aries doctor` reports it). That
+includes the person's own `~/.gitconfig`: an `[include]` or
+`[includeIf]` there, or a `core.sshCommand`, denies every agent push
+from that machine. With a `pushRemote`, `pushDefault` or branch remote
+naming another, name origin in the push. `git config` of any such
+setting, in any scope or file, is denied; reading one is not. Writing
+git's configuration files or a git directory as files (`~/.gitconfig`,
+a worktree's shared `.git/config` or hooks) is denied too, by any path
+(a `..` after a link is followed as the system follows it; a path
+through `/proc/self` or `/dev/fd` is denied), and so are git's own
+writes there (`git checkout-index --prefix`, `git --work-tree` and
+`--git-dir` anywhere, `git archive -o`, `--output`, a clone into one),
+and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
+`SSL_CERT_FILE`, `LD_PRELOAD`) in front of a push or gh. Origin's url is also recorded at
+the session's start, and a push is denied once it has changed. An option before
+git's subcommand that the guard does not know denies a push after it.
+`git send-pack`, `git http-push`, `git subtree push`, git's own
+`git-push` by that name, `gh repo create` and `gh repo fork` are denied.
+
+**Programs git runs.** git runs programs that configuration, variables
+and some options name, which the guard does not read. So, with or
+without a policy file, it denies `git -c`, `--config-env` and `git
+config` of a key that names a program (`core.pager`, `core.editor`,
+`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `pager.*`,
+`diff.*.command`, `filter.*`, `credential.helper`, `hook.*`,
+`submodule.*.update` and others), `git --exec-path=DIR`, setting or
+exporting `GIT_EDITOR`, `GIT_PAGER`, `GIT_SSH_COMMAND`,
+`GIT_ALLOW_PROTOCOL`, `EDITOR`, `VISUAL`, `PAGER` and the like, and `git
+rebase -x`, `git submodule foreach`, `git bisect run`, `git difftool
+-x`, `git filter-branch`, `git grep -O`, `--upload-pack`, `git clone -c`
+or `--template`, `git init --template` and `git send-email`. An editor
+or a pager set to `true`, `:`, `cat` or `false` runs nothing and is
+allowed: `GIT_EDITOR=true git rebase --continue`, `git -c
+core.pager=cat log`. Otherwise run the program as a command of its own;
+`git --no-pager` (`-P`) needs no pager and `git commit --no-edit` no
+editor. `git credential` and git's credential helpers are denied: they
+print the person's forge credentials.
+
 **Reading CI.** A session reads its own pull request's CI with these,
 which need no `gh pr` and so work where GitHub answers REST alone:
 
@@ -695,7 +752,8 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`, overrides of the git
+alias`, force pushes, pushes to `main`, pushes to anything but
+origin, `gh repo create` and `fork`, overrides of the git
 identity, and printing the session key or reading `~/.ssh`) and
 decides nothing else. When it cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
