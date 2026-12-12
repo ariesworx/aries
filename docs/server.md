@@ -4436,12 +4436,33 @@ is exported.
   key, in a domain of its own; with no key the server keeps `unknown`,
   as `off` does. Nothing resolves a machine's stand-in. `name` keeps
   the name as given.
-- **Every principal of a server of many projects has a handle**, `u:`
-  and 16 hex digits, which the control store gives it once and keeps in
-  its row, for the event log to name it by. It is not made with the
-  key, so deleting or replacing the key file leaves it resolvable, and
+- **The event log names a principal by its handle**, on a server of
+  many projects: `u:` and 16 hex digits, which the control store gives
+  each principal once and keeps in its row. Every project's log and the
+  control store's own keep it as each event's actor; `history`,
+  `digest`, `cost`, the audit stream and every other read give the name
+  back, so what people see is unchanged. It is not made with the key,
+  so deleting or replacing the key file leaves it resolvable, and
   `aries admin principal whois u:0123456789abcdef` resolves it for a
-  server admin from the row.
+  server admin from the row. A reserved principal (`import`, `cli`,
+  `ci`) is kept by name, and so is a name with no principal's row: a
+  server admin the config file names without one, or a bd import's
+  author. A server of one project has no control store, and its log
+  keeps names. The names inside an event's states, and in other tables
+  (claims, comments, the inbox), are not rewritten yet.
+- **The upgrade to handles rewrites what the databases hold**, once,
+  as ariesd migrates each schema at its start (project migration 0008,
+  control migration 0011): each event's principal to its handle, and
+  the machine of every row that keeps one as `record_machine` says, so
+  that a session's claims and locks still match it. Its log line is
+  `store.log_rewritten`, with how many events it rewrote and how many
+  kept a name with no row. Under `record_machine: hash` it needs the
+  key: with none, the migration refuses, changes nothing and says to
+  make the key available or set `record_machine: name` or `off`. ariesd
+  serve makes the key at its start; `ariesd import-bd`, `export-bd`,
+  `control init` and `control invite`, which can migrate a schema
+  beside it, read the key and never make it. The rows' earlier values
+  stay in any dump or backup taken before.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 
