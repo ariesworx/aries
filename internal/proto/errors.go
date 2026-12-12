@@ -154,4 +154,24 @@ const (
 	// rewords a fix that opens with this so the agent tells the user
 	// and does not run the admin command itself.
 	FixOrgMemory = "an org admin records organization memory"
+	// FixShorten: invalid, a message is longer than message_bytes.
+	FixShorten = "shorten the message"
+	// FixMessageSecret: invalid, a message looks like it holds a secret.
+	// It opens with FixSecret's words, so aries mcp reads it first.
+	FixMessageSecret = "remove the secret from the message"
+	// FixSendTo: invalid, a message's target is no target; not_found, the
+	// role @coordinators names no session at work.
+	FixSendTo = "send to a session id"
+	// FixSendOther: invalid, a message's target names only the sender's
+	// own session.
+	FixSendOther = "send to another session"
+	// FixSendFewer: invalid, a message's target names more sessions than
+	// one message may reach.
+	FixSendFewer = "send to fewer sessions"
+	// FixCheckTarget: not_found, a message's target names no session at
+	// work now.
+	FixCheckTarget = "check the target"
+	// FixSendLater: busy, the sender's principal sent as many messages
+	// as messages_per_hour allows.
+	FixSendLater = "send it later"
 )

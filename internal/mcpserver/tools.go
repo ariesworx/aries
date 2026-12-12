@@ -609,6 +609,20 @@ type Digest struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
+// SendIn is the send tool's input: a target the server resolves to
+// sessions (docs/design/messages.md §3), and the text.
+type SendIn struct {
+	To   string `json:"to" jsonschema:"session id, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID"`
+	Text string `json:"text"`
+}
+
+// Sent is a message sent: the first inbox item it made, and how many
+// sessions it reached.
+type Sent struct {
+	ID         int64 `json:"id"`
+	Recipients int   `json:"recipients"`
+}
+
 // Agent is one session in who. Seen is how long ago it was last seen.
 type Agent struct {
 	Principal string   `json:"principal"`
@@ -645,9 +659,18 @@ func (s *Server) register() {
 			}
 			return p, err
 		})
-	add(s, tool{name: "inbox", desc: "Yours: lost claims, handoffs, mentions, assignments; ack marks read.", ann: idem, retry: true,
+	add(s, tool{name: "inbox", desc: "Yours: lost claims, handoffs, mentions, assignments, messages; ack marks read.", ann: idem, retry: true,
 		showsInbox: true, read: proto.OpInbox},
 		func(ctx context.Context, c Conn, in InboxIn) (Inbox, error) { return inbox(ctx, c, in) })
+	// send is not retried, nor left to be sent later, once it went out: a
+	// message dropped with the connection may have reached its sessions,
+	// and sent again it would reach them twice.
+	add(s, tool{name: "send", desc: "Message sessions; they read it in their inbox.", ann: write, once: true},
+		func(ctx context.Context, c Conn, in SendIn) (Sent, error) {
+			var r proto.SendResult
+			err := c.Call(ctx, proto.OpSend, proto.SendArgs{To: in.To, Text: in.Text}, &r)
+			return Sent{ID: r.ID, Recipients: r.Recipients}, err
+		})
 	add(s, tool{name: "start", desc: "Take an issue (default: top ready).", ann: write},
 		func(ctx context.Context, c Conn, in StartIn) (Started, error) {
 			out, epoch, err := start(ctx, c, in)
