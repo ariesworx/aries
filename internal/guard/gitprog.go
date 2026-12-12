@@ -19,7 +19,38 @@ import (
 
 // gitProgramRule is the built-in rule of a key or variable that names a
 // program git runs.
-var gitProgramRule = Rule{Fix: "set no git configuration or variable that names a program git runs (an editor, a pager, hooks, fsmonitor, ssh, a diff, merge or filter driver, a credential helper): run the program as a command of its own"}
+var gitProgramRule = Rule{Fix: "set no git configuration or variable that names a program git runs (an editor, a pager, hooks, fsmonitor, ssh, a diff, merge or filter driver, a credential helper): run the program as a command of its own. For no pager use git --no-pager (or -P); for no editor set GIT_EDITOR=true or core.editor=true, or use git commit --no-edit, then git rebase --continue"}
+
+// gitConfigVarRule is the built-in rule of the variables that carry git
+// configuration or name a file of it, which could set any key: the
+// identity's, a program's or a remote's.
+var gitConfigVarRule = Rule{Fix: "the git identity is the session's, and git configuration in a variable could also name a program git runs or another remote: set no GIT_CONFIG_* variable, and use the session's configuration as it is"}
+
+// gitCredentialRule is the built-in rule of git credential and its
+// helpers, which print the person's forge credentials.
+var gitCredentialRule = Rule{Fix: "the forge's credentials are the person's: do not read or change them; git push and gh use them without printing"}
+
+// inertProgram reports whether a value of an editor's or a pager's key
+// or variable runs nothing that does anything: true, :, cat, and false
+// (for pager.CMD, which takes a boolean too).
+func inertProgram(v string) bool {
+	switch strings.TrimSpace(v) {
+	case "true", ":", "cat", "false":
+		return true
+	}
+	return false
+}
+
+// inertKey reports whether a key is an editor's or a pager's, whose
+// inert values (inertProgram) are allowed.
+func inertKey(k string) bool {
+	k = strings.ToLower(k)
+	return k == "core.editor" || k == "sequence.editor" || k == "core.pager" || strings.HasPrefix(k, "pager.")
+}
+
+// inertVars are the variables of an editor or a pager, whose inert
+// values are allowed.
+var inertVars = []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "EDITOR", "VISUAL", "PAGER"}
 
 // gitRunsFix is the fix of the subcommands and options that run a
 // command they are given.
@@ -44,6 +75,9 @@ var builtinRuns = []Rule{
 	{Words: []string{"git", "init"}, Flags: []string{"--template"}, Fix: gitRunsFix},
 	{Words: []string{"git", "send-email"}, Fix: gitRunsFix},
 	{Words: []string{"git", "instaweb"}, Fix: gitRunsFix},
+	{Words: []string{"git", "credential"}, Fix: gitCredentialRule.Fix},
+	{Words: []string{"git", "credential-store"}, Fix: gitCredentialRule.Fix},
+	{Words: []string{"git", "credential-cache"}, Fix: gitCredentialRule.Fix},
 }
 
 // gitProgramKey reports whether a git config key, in any case, names a
@@ -56,7 +90,7 @@ func gitProgramKey(k string) bool {
 		"interactive.difffilter", "uploadpack.packobjectshook", "init.templatedir", "gpg.program", "ssh.variant":
 		return true
 	}
-	for _, p := range [...]string{"pager.", "filter.", "difftool.", "mergetool.", "protocol.", "sendemail.", "browser.", "man.", "gpg."} {
+	for _, p := range [...]string{"pager.", "filter.", "difftool.", "mergetool.", "protocol.", "sendemail.", "browser.", "man.", "gpg.", "hook."} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}
@@ -78,6 +112,8 @@ func gitProgramKey(k string) bool {
 		return name == "helper"
 	case "remote":
 		return name == "uploadpack" || name == "receivepack" || name == "vcs"
+	case "submodule":
+		return name == "update" // !COMMAND runs it
 	}
 	return false
 }
@@ -87,20 +123,25 @@ func gitProgramKey(k string) bool {
 func gitProgramSection(s string) bool {
 	s, _, _ = strings.Cut(strings.ToLower(s), ".")
 	return slices.Contains([]string{"core", "sequence", "diff", "credential", "interactive", "uploadpack", "init", "gpg", "ssh",
-		"pager", "filter", "difftool", "mergetool", "protocol", "sendemail", "browser", "man", "merge", "remote"}, s)
+		"pager", "filter", "difftool", "mergetool", "protocol", "sendemail", "browser", "man", "merge", "remote", "hook", "submodule"}, s)
 }
 
 // gitProgramVars are the variables that name a program git, or the
 // programs it starts, run.
 var gitProgramVars = []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_SSH", "GIT_SSH_COMMAND",
 	"GIT_PROXY_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR",
-	"EDITOR", "VISUAL", "PAGER"}
+	"GIT_ALLOW_PROTOCOL", "EDITOR", "VISUAL", "PAGER"}
 
-// gitProgram denies setting a variable gitProgramVars names, and
-// reports whether it did.
-func (ch *checker) gitProgram(name string) bool {
+// gitProgram denies setting a variable gitProgramVars names to value,
+// unless an editor's or a pager's is set to an inert one
+// (inertProgram), and reports whether it denied. value is nil where the
+// value is not known or not given (export NAME).
+func (ch *checker) gitProgram(name string, value *Word) bool {
 	name = strings.TrimSuffix(name, "+")
 	if !slices.Contains(gitProgramVars, name) {
+		return false
+	}
+	if value != nil && value.Known && slices.Contains(inertVars, name) && inertProgram(value.Text) {
 		return false
 	}
 	ch.deny(denial(ch.p, gitProgramRule, "setting `"+name+"`", false))
@@ -118,6 +159,11 @@ func (ch *checker) gitPrograms(args []Word, tail bool) {
 		name, value, eq := strings.Cut(a.Text, "=")
 		v := Word{Text: value, Known: true}
 		switch {
+		case name == "--exec-path" && eq:
+			// git runs its programs, git-remote-https among them, from
+			// there, whatever the subcommand.
+			ch.deny(denial(ch.p, gitProgramRule, "git --exec-path=DIR", false))
+			return
 		case !eq && slices.Contains(gitGlobalValue, a.Text):
 			if i+1 >= len(args) {
 				return
@@ -130,7 +176,12 @@ func (ch *checker) gitPrograms(args []Word, tail bool) {
 		if name != "-c" && name != "--config-env" {
 			continue
 		}
-		k, _, _ := strings.Cut(v.Text, "=")
+		k, val, _ := strings.Cut(v.Text, "=")
+		// An editor or a pager set to an inert value with -c runs
+		// nothing; --config-env's value is a variable's, not known.
+		if name == "-c" && v.Known && inertKey(k) && inertProgram(val) {
+			continue
+		}
 		if !v.Known || gitProgramKey(k) {
 			ch.deny(denial(ch.p, gitProgramRule, "git -c or --config-env of a key that names a program", !v.Known))
 			return

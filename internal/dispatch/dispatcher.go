@@ -437,6 +437,17 @@ func (d *Dispatcher) record(ctx context.Context, run *Run, p Process, text, temp
 		Branch: run.Branch, Brief: brief.Hash(text), Action: run.Rework})
 }
 
+// getenv reads a variable of Environ, the environment runs start from:
+// where the guard finds the user's git configuration.
+func (d *Dispatcher) getenv(name string) string {
+	for _, kv := range d.Environ {
+		if k, v, _ := strings.Cut(kv, "="); k == name {
+			return v
+		}
+	}
+	return ""
+}
+
 // snapshot takes the run's snapshot of the policy, from the remote
 // default branch as the worktree's fetch left it, marked headless, into
 // the run's log directory, outside its worktree, and returns its path
@@ -452,7 +463,7 @@ func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string,
 	case !present:
 		return "", nil, fmt.Errorf("the default branch has no %s, so no run starts; add one by pull request (docs/design/guard.md §4 has a starting one)", guard.File)
 	}
-	snap := guard.PinOrigin(guard.Snapshot(guard.Headless, b, true), guard.Top(dir))
+	snap := guard.PinOrigin(guard.Snapshot(guard.Headless, b, true), guard.Top(dir), d.getenv, nil)
 	pol, _, err := guard.ReadSnapshot(snap)
 	if err != nil {
 		return "", nil, fmt.Errorf("the default branch's policy cannot be used: %w; correct it by pull request (aries guard --check)", err)

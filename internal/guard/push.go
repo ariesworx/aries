@@ -3,6 +3,8 @@ package guard
 import (
 	"bufio"
 	"bytes"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -34,24 +36,74 @@ const pushFix = "push only to the checkout's origin, from the checkout itself: g
 
 // pushOriginRule is the built-in rule of a push while the checkout's
 // configuration could send a push to origin somewhere else.
-var pushOriginRule = Rule{Fix: "the checkout's git configuration could send this push somewhere other than origin's url (a pushurl, an insteadOf or pushInsteadOf, an include, a worktree's own configuration, or a pushRemote, pushDefault or branch remote other than origin): do not push; say in your handoff that the configuration needs a person"}
+var pushOriginRule = Rule{Fix: "the git configuration, the checkout's or the user's, could send this push somewhere other than origin's url (a pushurl, an insteadOf or pushInsteadOf, an include, a worktree's own configuration, an ssh command, pushed submodules, or a pushRemote, pushDefault or branch remote other than origin), or origin's url changed since the session started: do not push; say in your handoff that the configuration needs a person"}
 
 // pushEnvRule is the built-in rule of a push in a command that sets a
 // variable or changes a remote that could move it.
 var pushEnvRule = Rule{Fix: "push in a command of its own, with no variable set in front of it and no git remote or git config beside it: git push -u origin HEAD"}
 
-// pushConfigKey reports whether a git config key, as git -c or
-// --config-env sets it, could send a push elsewhere: a remote's, a
-// rewrite of URLs, a branch's remote, an include, and the programs git
-// reaches a remote through.
+// pushConfigRule is the built-in rule of setting a key pushConfigKey
+// names, with git -c or --config-env before a push, or with git config
+// in any scope.
+var pushConfigRule = Rule{Fix: "change no git setting that could send a push elsewhere (a remote, a URL rewrite, a branch's remote, an include, ssh, or pushing submodules), in any scope or file: push to origin as it is, and say in your handoff if a setting needs changing"}
+
+// pushConfigKey reports whether a git config key could send a push
+// elsewhere whatever its value: a remote's, a rewrite of URLs, a
+// branch's remote, an include, a protocol's, the programs git reaches a
+// remote through, and the settings that push submodules to their own
+// remotes. Of the last, pushConfigSet allows the values that do not.
 func pushConfigKey(k string) bool {
 	k = strings.ToLower(k)
-	for _, p := range [...]string{"remote.", "url.", "branch.", "include", "core.sshcommand", "core.gitproxy", "protocol.", "push.", "submodule."} {
+	switch k {
+	case "push.recursesubmodules", "submodule.recurse", "core.sshcommand", "core.gitproxy":
+		return true
+	}
+	for _, p := range [...]string{"remote.", "url.", "branch.", "include", "protocol."} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}
 	}
 	return false
+}
+
+// pushConfigSet reports whether setting key k to v could send a push
+// elsewhere: a key pushConfigKey names, but submodules not pushed
+// (push.recurseSubmodules no or check, submodule.recurse false).
+func pushConfigSet(k, v string) bool {
+	switch strings.ToLower(k) {
+	case "push.recursesubmodules":
+		return !submodulesKept(v)
+	case "submodule.recurse":
+		return !gitFalse(v)
+	}
+	return pushConfigKey(k)
+}
+
+// submodulesKept reports whether a push.recurseSubmodules value pushes
+// no submodule.
+func submodulesKept(v string) bool {
+	return slices.Contains([]string{"no", "check", "false"}, strings.ToLower(v))
+}
+
+// pushConfigSection reports whether a section's name, renamed to or
+// removed, could hold a key pushConfigKey names.
+func pushConfigSection(s string) bool {
+	name, _, _ := strings.Cut(strings.ToLower(s), ".")
+	return slices.Contains([]string{"remote", "url", "branch", "push", "submodule", "protocol", "core"}, name) ||
+		strings.HasPrefix(name, "include")
+}
+
+// gitPushConfig denies git config writes, in any scope or file, of a
+// key pushConfigKey names: the user's configuration is read as the
+// checkout's is (PushOrigin), so that is where a push could be moved.
+func (ch *checker) gitPushConfig(args []Word, tail bool) {
+	m, rest := ch.matchWords("git", []string{"config"}, args, tail)
+	if m == matched {
+		m = configWriteFunc(pushConfigKey, pushConfigSection, rest, tail)
+	}
+	if m != noMatch {
+		ch.deny(denial(ch.p, pushConfigRule, "git config of a setting that could send a push, or gh, to another repository", m == unsure))
+	}
 }
 
 // gitGlobalValue are git's options before the subcommand that take the
@@ -103,10 +155,11 @@ func (ch *checker) gitPush(args []Word, tail bool) {
 		case "-C":
 			dirs = append(dirs, v)
 		case "-c", "--config-env":
-			k, _, _ := strings.Cut(v.Text, "=")
-			if !v.Known || pushConfigKey(k) {
+			// --config-env's value is a variable's, not known here.
+			k, val, _ := strings.Cut(v.Text, "=")
+			if !v.Known || name == "--config-env" && pushConfigKey(k) || name == "-c" && pushConfigSet(k, val) {
 				ch.pushCandidate(args[i+1:], func() {
-					ch.deny(denial(ch.p, pushRule, "git -c or --config-env of a remote, a URL rewrite or a branch's remote", !v.Known))
+					ch.deny(denial(ch.p, pushConfigRule, "git -c or --config-env of a setting that could send a push elsewhere", !v.Known))
 				})
 			}
 		case "--git-dir", "--work-tree", "--bare", "--exec-path":
@@ -153,7 +206,12 @@ func (ch *checker) gitPush(args []Word, tail bool) {
 	if ch.p.Pinned && url != ch.p.Origin {
 		// The origin moved since the session started (a git config of
 		// another section renamed to remote.origin, in an earlier call).
-		url, def = "", false
+		why := "`git push` after origin's url changed since the session started"
+		if ch.p.Origin == "" {
+			why = "`git push` in a session whose origin was not trusted when it started"
+		}
+		ch.deny(denial(ch.p, pushOriginRule, why, false))
+		return
 	}
 	if len(dirs) > 0 || ch.dirChanged {
 		u, d, ok := ch.pushFrom(dirs)
@@ -172,7 +230,7 @@ func (ch *checker) gitPush(args []Word, tail bool) {
 		def = def && d
 	}
 	if url == "" || !given && !def || pushConfigEnv(ch.c.Getenv) {
-		ch.deny(denial(ch.p, pushOriginRule, "`git push` while the checkout's configuration may send it elsewhere", false))
+		ch.deny(denial(ch.p, pushOriginRule, "`git push` while the git configuration may send it elsewhere", false))
 	}
 }
 
@@ -224,7 +282,7 @@ func (ch *checker) pushFrom(dirs []Word) (string, bool, bool) {
 	if top == "" {
 		return "", false, false
 	}
-	u, def := PushOrigin(top)
+	u, def := PushOrigin(top, ch.c.Getenv)
 	return u, def, true
 }
 
@@ -315,14 +373,16 @@ func pushRepo(rest []Word) (repo string, given bool, why string, unsure bool) {
 }
 
 // PushOrigin is the url a push to origin from the checkout whose top is
-// top goes to, "" where the checkout's configuration could send it
-// elsewhere: where Origin's reader finds none it trusts (an include, a
-// rewrite of a URL other than one GitHub host root to another, a
-// worktree's own configuration, a second or quoted url), or a pushurl
-// of origin. def says a push naming no repository goes to origin too:
-// no remote.pushDefault, branch.*.pushRemote or branch.*.remote names
+// top goes to, "" where the git configuration could send it elsewhere:
+// where Origin's reader finds none it trusts in the checkout's (an
+// include, a rewrite of a URL other than one GitHub host root to
+// another, a worktree's own configuration, a second or quoted url), or
+// where the checkout's, the user's or the system's sets what pushScan
+// names (userConfigs, from getenv; nil reads the checkout's alone). def
+// says a push naming no repository goes to origin too: no
+// remote.pushDefault, branch.*.pushRemote or branch.*.remote names
 // another. It reads the configuration's files and runs nothing.
-func PushOrigin(top string) (url string, def bool) {
+func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
 	b := gitConfig(top)
 	if b == nil {
 		return "", false
@@ -331,7 +391,37 @@ func PushOrigin(top string) (url string, def bool) {
 	if !ok || url == "" {
 		return "", false
 	}
-	def = true
+	bad, other := pushScan(b, false)
+	if bad {
+		return "", false
+	}
+	for _, path := range userConfigs(getenv) {
+		g, err := os.ReadFile(path) //nolint:gosec // git's own configuration files, read as git reads them
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", false
+		}
+		gbad, gother := pushScan(g, true)
+		if gbad {
+			return "", false
+		}
+		other = other || gother
+	}
+	return url, !other
+}
+
+// pushScan reads a git configuration file for what could send a push to
+// origin elsewhere (bad) or make a push that names no repository go to
+// another remote (other). bad: a header or line it does not read, an
+// include, origin's pushurl, vcs, receivepack or proxy (and, in the
+// user's or the system's file, its url, which git adds to the
+// checkout's), core.sshCommand or core.gitProxy, a rewrite of a URL
+// other than of one GitHub host root to another, and submodules pushed
+// to their own remotes. other: a remote.pushDefault, branch.*.pushRemote
+// or branch.*.remote naming anything but origin.
+func pushScan(b []byte, user bool) (bad, other bool) {
 	section := ""
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
@@ -340,36 +430,78 @@ func PushOrigin(top string) (url string, def bool) {
 			continue
 		}
 		if line[0] == '[' {
-			if section, ok = gitSectionHeader(line); !ok {
-				return "", false
+			var ok bool
+			if section, ok = gitSectionHeader(line); !ok || strings.HasPrefix(section, "include") {
+				return true, other
 			}
 			continue
 		}
 		key, value, ok := gitKeyLine(line)
 		if !ok {
-			return "", false
+			return true, other
 		}
+		base, isURL := strings.CutPrefix(section, "url\x00")
 		switch {
-		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy"):
+		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy" || user && key == "url"):
 			// Another URL, a remote helper, a program run on the other
 			// side, or a proxy in between.
-			return "", false
+			return true, other
 		case section == "core" && (key == "sshcommand" || key == "gitproxy"):
-			return "", false // a program that could connect anywhere
-		case section == "push" && key == "recursesubmodules" && !slices.Contains([]string{"no", "check", "false"}, strings.ToLower(value)),
+			return true, other // a program that could connect anywhere
+		case isURL && strings.HasSuffix(key, "insteadof") && (!ghHostRoot(base) || !ghHostRoot(value)):
+			return true, other
+		case section == "push" && key == "recursesubmodules" && !submodulesKept(value),
 			section == "submodule" && key == "recurse" && !gitFalse(value):
-			return "", false // a push of each submodule to its own remote
+			return true, other // a push of each submodule to its own remote
 		case section == "remote" && key == "pushdefault",
 			strings.HasPrefix(section, "branch\x00") && (key == "pushremote" || key == "remote"):
 			if value != "origin" {
-				def = false
+				other = true
 			}
 		}
 	}
-	if sc.Err() != nil {
-		return "", false
+	return sc.Err() != nil, other
+}
+
+// systemConfigs are where git builds keep their system configuration:
+// Linux's packages, Homebrew's and Apple's. Reading one git does not
+// read can only refuse a push.
+var systemConfigs = []string{"/etc/gitconfig", "/usr/local/etc/gitconfig", "/opt/homebrew/etc/gitconfig",
+	"/Library/Developer/CommandLineTools/usr/share/git-core/gitconfig",
+	"/Applications/Xcode.app/Contents/Developer/usr/share/git-core/gitconfig"}
+
+// userConfigs are the user's and the system's git configuration files,
+// as git finds them from the environment: GIT_CONFIG_GLOBAL or
+// ~/.gitconfig and $XDG_CONFIG_HOME/git/config (~/.config/git/config),
+// and, unless GIT_CONFIG_NOSYSTEM is set, GIT_CONFIG_SYSTEM or the
+// system's. None without an environment (getenv nil): a test's
+// checkout alone.
+func userConfigs(getenv func(string) string) []string {
+	if getenv == nil {
+		return nil
 	}
-	return url, def
+	var out []string
+	home := getenv("HOME")
+	switch g := getenv("GIT_CONFIG_GLOBAL"); {
+	case g != "":
+		out = append(out, g)
+	case home != "":
+		out = append(out, filepath.Join(home, ".gitconfig"))
+	}
+	switch xdg := getenv("XDG_CONFIG_HOME"); {
+	case xdg != "":
+		out = append(out, filepath.Join(xdg, "git", "config"))
+	case home != "":
+		out = append(out, filepath.Join(home, ".config", "git", "config"))
+	}
+	if getenv("GIT_CONFIG_NOSYSTEM") == "" {
+		if s := getenv("GIT_CONFIG_SYSTEM"); s != "" {
+			out = append(out, s)
+		} else {
+			out = append(out, systemConfigs...)
+		}
+	}
+	return out
 }
 
 // gitFalse reports whether a configuration value is one git reads as
@@ -387,12 +519,12 @@ func gitFalse(v string) bool {
 // is not the project's (a clone of another repository the session went
 // into) gets no url. project is the top of the harness's project
 // directory, "" when there is none.
-func SessionPushOrigin(top, project string) (string, bool) {
-	url, def := PushOrigin(top)
+func SessionPushOrigin(top, project string, getenv func(string) string) (string, bool) {
+	url, def := PushOrigin(top, getenv)
 	if url == "" || project == "" || project == top {
 		return url, def
 	}
-	if p, _ := PushOrigin(project); p != url {
+	if p, _ := PushOrigin(project, getenv); p != url {
 		return "", false
 	}
 	return url, def
@@ -421,7 +553,8 @@ func pushConfigEnv(getenv func(string) string) bool {
 	}
 	for i := range n {
 		key := getenv("GIT_CONFIG_KEY_" + strconv.Itoa(i))
-		if key == "" || pushConfigKey(key) && !pushHostRootRewrite(key, getenv("GIT_CONFIG_VALUE_"+strconv.Itoa(i))) {
+		value := getenv("GIT_CONFIG_VALUE_" + strconv.Itoa(i))
+		if key == "" || pushConfigSet(key, value) && !pushHostRootRewrite(key, value) {
 			return true
 		}
 	}

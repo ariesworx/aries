@@ -113,7 +113,7 @@ func TestGuardWithDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no snapshot from aries -C %s prime --hook in %s: %v", repo, elsewhere, err)
 	}
-	if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, []byte(policy), true), repo); !bytes.Equal(b, want) {
+	if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, []byte(policy), true), repo, nil, nil); !bytes.Equal(b, want) {
 		t.Errorf("snapshot =\n%s\nwant the checkout's policy\n%s", b, want)
 	}
 
@@ -175,7 +175,7 @@ func TestGuardWithDirInAnotherRepository(t *testing.T) {
 			if err != nil {
 				t.Fatalf("no snapshot after both hooks: %v", err)
 			}
-			if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, []byte(herePolicy), true), here); !bytes.Equal(b, want) {
+			if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, []byte(herePolicy), true), here, nil, nil); !bytes.Equal(b, want) {
 				t.Errorf("snapshot after hooks %v in %s =\n%s\nwant that repository's policy\n%s", order, here, b, want)
 			}
 			bash := func(cmd string) string {

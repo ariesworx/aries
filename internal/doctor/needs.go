@@ -96,7 +96,7 @@ func stepGuard(ctx context.Context, st *state) Result {
 		}
 		policy, src = p, guard.File+" in "+branch
 	}
-	if url, _ := guard.PushOrigin(top); origin && url == "" {
+	if url, _ := guard.PushOrigin(top, st.in.Getenv); origin && url == "" {
 		// The guard refuses every push then (docs/design/guard.md, As
 		// built: push to the origin).
 		found = append(found, "this checkout's git configuration could send a push to origin somewhere else (a pushurl, a URL rewrite, an include, a worktree's own configuration, an ssh command, or submodules pushed with it), so the guard refuses git push")

@@ -84,7 +84,7 @@ func TestCodexGuardSnapshot(t *testing.T) {
 	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 	writeFile(t, filepath.Join(repo, guard.File), "version: 1\n")
 	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
-	want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo)
+	want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo, nil, nil)
 
 	t.Run("prime", func(t *testing.T) {
 		in, _ := json.Marshal(map[string]string{"session_id": "019b0000-0000-7000-8000-000000000001", "cwd": repo,

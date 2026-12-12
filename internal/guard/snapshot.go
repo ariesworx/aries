@@ -79,14 +79,40 @@ func ReadSnapshot(b []byte) (*Policy, Mode, error) {
 // whatever the configuration later says (docs/design/guard.md, As
 // built: push to the origin). The url is hex-encoded: a snapshot's
 // first line is fields split at spaces.
-func PinOrigin(snap []byte, top string) []byte {
+//
+// previous is the session's snapshot as it was, or nil: when it pinned
+// an origin, that pin is kept, so that taking the snapshot again in the
+// same session (`aries prime --hook` run by hand) cannot pin an origin
+// moved since.
+func PinOrigin(snap []byte, top string, getenv func(string) string, previous []byte) []byte {
 	line, rest, _ := bytes.Cut(snap, []byte("\n"))
-	field := " origin=-"
-	if url, _ := PushOrigin(top); url != "" {
-		field = " origin=" + hex.EncodeToString([]byte(url))
+	field, kept := pinField(previous)
+	if !kept {
+		field = "origin=-"
+		if url, _ := PushOrigin(top, getenv); url != "" {
+			field = "origin=" + hex.EncodeToString([]byte(url))
+		}
 	}
-	out := append(append(append([]byte(nil), line...), field...), '\n')
+	out := append(append(append(append([]byte(nil), line...), ' '), field...), '\n')
 	return append(out, rest...)
+}
+
+// pinField is the origin field of a snapshot's first line, when it has
+// one ReadSnapshot reads.
+func pinField(snap []byte) (string, bool) {
+	line, _, _ := bytes.Cut(snap, []byte("\n"))
+	fields, ok := strings.CutPrefix(string(line), snapshotMagic)
+	if !ok {
+		return "", false
+	}
+	for _, f := range strings.Fields(fields) {
+		if h, ok := strings.CutPrefix(f, "origin="); ok {
+			if _, err := hex.DecodeString(h); h == "-" || err == nil && h != "" {
+				return f, true
+			}
+		}
+	}
+	return "", false
 }
 
 // SnapshotDir is where sessions' snapshots are kept, under aries's data

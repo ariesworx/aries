@@ -248,7 +248,7 @@ func (ch *checker) assign(a Assign) bool {
 	if ghRepoVar(a.Name) {
 		ch.ghEnv = true
 	}
-	if ch.identity(a.Name) {
+	if ch.identity(a.Name, &a.Value) {
 		return false
 	}
 	e, listed := ch.p.Env[a.Name]
@@ -346,16 +346,22 @@ func ghRepoVar(name string) bool {
 }
 
 // identity denies setting a variable that would override the git
-// identity (identityVar), built in whatever the policy says, and
-// reports whether it did.
-func (ch *checker) identity(name string) bool {
-	if ch.gitProgram(name) {
+// identity (identityVar), or that names a program git runs
+// (gitProgram), built in whatever the policy says, and reports whether
+// it did. value is what the variable is set to, nil where not known.
+func (ch *checker) identity(name string, value *Word) bool {
+	if ch.gitProgram(name, value) {
 		return true
 	}
-	if !identityVar(strings.TrimSuffix(name, "+")) {
+	n := strings.TrimSuffix(name, "+")
+	if !identityVar(n) {
 		return false
 	}
-	ch.deny(denial(ch.p, identityRule, "setting `"+strings.TrimSuffix(name, "+")+"`", false))
+	r := identityRule
+	if strings.HasPrefix(n, "GIT_CONFIG") {
+		r = gitConfigVarRule // configuration that could set any key
+	}
+	ch.deny(denial(ch.p, r, "setting `"+n+"`", false))
 	return true
 }
 
@@ -367,7 +373,7 @@ func (ch *checker) loops(names []string) {
 		if ghRepoVar(n) {
 			ch.ghEnv = true
 		}
-		ch.identity(n)
+		ch.identity(n, nil)
 	}
 }
 
@@ -537,7 +543,13 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 			// printf sets only the variable -v names; its other
 			// arguments are text.
 			if builtin != "printf" || strings.HasPrefix(a.Text, "-v") || i > 0 && args[i-1].Text == "-v" {
-				ch.identity(name)
+				// export NAME=VALUE gives its value; read, printf and the
+				// rest set one not known here.
+				var value *Word
+				if _, v, eq := strings.Cut(a.Text, "="); eq && a.Known && builtin != "read" && builtin != "printf" && builtin != "let" {
+					value = &Word{Text: v, Known: true}
+				}
+				ch.identity(name, value)
 			}
 		}
 	}
@@ -562,9 +574,12 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	case g == "git":
 		ch.gitPush(args, tail)
 		ch.gitPrograms(args, tail)
+		ch.gitPushConfig(args, tail)
 	case g == "git-push" || g == "git-send-pack" || g == "git-http-push" || g == "git-subtree" || strings.HasPrefix(g, "git-remote-"):
 		// git's own programs, run by their names (/usr/lib/git-core).
 		ch.deny(denial(ch.p, pushRule, "`"+g+"`, run by its own name,", false))
+	case strings.HasPrefix(g, "git-credential"):
+		ch.deny(denial(ch.p, gitCredentialRule, "`"+g+"`", false))
 	}
 	if name == "gh" {
 		ch.gh = true
@@ -831,6 +846,10 @@ func option(flags, values []string, t string) (hit, next bool) {
 func flagsMatch(r Rule, rest []Word, tail bool) match {
 	words := strings.Join(r.Words, " ")
 	push := words == "git push" && slices.Contains(r.Flags, "--force")
+	// aries parses its flags with Go's flag package, which takes a long
+	// flag after one dash as after two: -hook is --hook, -force=x
+	// --force=x.
+	goFlags := len(r.Words) > 0 && path.Base(r.Words[0]) == "aries"
 	m := noMatch
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
@@ -839,6 +858,9 @@ func flagsMatch(r Rule, rest []Word, tail bool) match {
 			continue
 		}
 		t := a.Text
+		if goFlags && len(t) > 2 && t[0] == '-' && t[1] != '-' {
+			t = "-" + t
+		}
 		if push && strings.HasPrefix(t, "+") {
 			return matched
 		}
