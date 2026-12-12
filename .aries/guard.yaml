@@ -22,11 +22,16 @@ env:
   ARIES_SOAK: {any: true}
   GOOS: {any: true}
   GOARCH: {any: true}
+  GODEBUG: {any: true}
 
 # Programs that run the command that follows their own options. The
 # guard reads that command; the wrapper alone allows nothing.
+# as-tester runs a command as the user tester, for the tests that start
+# Postgres, which refuses root; a cloud environment's setup script
+# installs it (docs/agents.md, Claude Code cloud sessions).
 wrappers:
   - scripts/leftovers.sh
+  - as-tester
 
 # Options that take a value, per program, so that the guard finds the
 # subcommand past them: `git -C dir push`, `gh -R owner/repo pr merge`.
@@ -34,6 +39,7 @@ options:
   git: [-C, -c, --git-dir, --work-tree, --namespace]
   gh: [-R, --repo]
   go: [-C]
+  aries: [-C]
 
 allow:
   - tools: [Read, Edit, Write, Glob, Grep, TodoWrite, mcp__aries]
@@ -41,6 +47,14 @@ allow:
   - run: [scripts/gate.sh, scripts/install-postgres.sh, deploy/docker/smoke.sh]
   - run: [gh pr create, gh pr view, gh pr checks, gh pr list, gh pr ready, gh pr edit, gh run view]
   - run: [cd, ls, cat, head, tail, wc, grep, find, sed -n, mkdir, diff]
+  # aries, but for what changes the guard, its hooks or the session's
+  # identity, or runs a command the guard does not read (deny 19-37).
+  - run: [aries]
+  # This policy governs Desktop sessions and dispatcher runs on a
+  # person's machine as well as cloud workers, so these stay with what
+  # the guard can follow: cp, mv, rm and touch are held to the path
+  # denies; the rest write no file and run nothing.
+  - run: [cp, mv, rm, touch, echo, printf, true, sleep, seq, cut, tr]
 
 # Every deny rule says what to do instead (AGENTS.md rule 11). Each is
 # numbered by its place here: deny 1 is the first.
@@ -72,3 +86,58 @@ deny:
     fix: "nothing here needs root: run the command as yourself"
   - path: [.claude/**, .mcp.json, .aries/guard.yaml, internal/release/keys.go]
     fix: "this file is the maintainer's: say what it needs in your handoff"
+  - path: [.git/**]
+    fix: "change the repository through git commands, not by writing under .git"
+  - run: git
+    config: [remote.*, url.*]
+    fix: "work with the checkout's origin repository as it is: name no other remote or URL rewrite"
+  - run: git remote add
+    fix: "work with the checkout's origin repository: add no other remote"
+  - run: git remote set-url
+    fix: "work with the checkout's origin repository as it is: change no remote's URL"
+  - run: git remote rename
+    fix: "work with the checkout's origin repository as it is: rename no remote"
+  - run: git remote remove
+    fix: "work with the checkout's origin repository as it is: remove no remote"
+  - run: git remote rm
+    fix: "work with the checkout's origin repository as it is: remove no remote"
+  - run: aries setup
+    fix: "setup changes hooks and settings: say what it needs in your handoff"
+  - run: aries prime
+    flags: [--hook]
+    fix: "the session's hook runs prime: use the prime tool"
+  - run: aries lock run
+    fix: "run the command itself, so the guard reads it"
+  - run: aries land
+    fix: "landing is a person's: hand off with the pull request's link"
+  - run: aries pull-job
+    fix: "landing is a person's: hand off with the pull request's link"
+  - run: aries admin
+    fix: "admin commands are a person's: say what is needed in your handoff"
+  - run: aries upgrade
+    fix: "upgrading aries is a person's: say so in your handoff"
+  - run: aries dispatch run
+    fix: "dispatching workers is a person's or a coordinator's"
+  - run: aries dispatch stop
+    fix: "dispatching workers is a person's or a coordinator's"
+  - run: aries dispatch key
+    fix: "the dispatcher's key is a person's: say what is needed in your handoff"
+  - run: aries dispatch slot
+    fix: "dispatching workers is a person's or a coordinator's"
+  - run: aries gate pass
+    fix: "passing a gate is a person's: hand off and say which gate waits"
+  - run: aries gate waive
+    fix: "waiving a gate is a person's: hand off and say which gate waits"
+  - run: aries gate rearm
+    fix: "rearming a gate is a person's: hand off and say which gate waits"
+  - run: aries workflow set
+    fix: "the workflow is a person's: say what it needs in your handoff"
+  - run: aries start
+    flags: [--force]
+    fix: "start the issue without --force, or hand off and say who holds it"
+  - run: aries away
+    fix: "away is a person's: hand off instead"
+  - run: aries resolve
+    fix: "resolving a conflict is a person's: comment a proposal with the conflict tool"
+  - run: aries logout
+    fix: "the sign-in is a person's: leave it"

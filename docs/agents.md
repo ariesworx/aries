@@ -1463,8 +1463,14 @@ so does a change to this section.
 - **Run Postgres's tests as another user.** In Aries's own repository,
   the tests that need Postgres start it through `internal/pgtest`, and
   Postgres refuses to run as root, as does `pgtest`. Have the setup
-  script create an ordinary user, and run those tests as it with one
-  plain command:
+  script create an ordinary user, `tester`, and install
+  `/usr/local/bin/as-tester`, which runs what follows it as that user
+  (`exec runuser -u tester -- env HOME=/home/tester … "$@"`). This
+  repository's guard policy reads `as-tester` as a wrapper and allows
+  it where it allows the command after it, so
+  `as-tester env ARIES_REQUIRE_POSTGRES=1 go test ./PKG/` runs without
+  a prompt. Without the wrapper, run those tests with one plain
+  command:
 
   ```sh
   runuser -u tester -- env HOME=/home/tester \
