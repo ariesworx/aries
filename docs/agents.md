@@ -646,9 +646,13 @@ from that machine. With a `pushRemote`, `pushDefault` or branch remote
 naming another, name origin in the push. `git config` of any such
 setting, in any scope or file, is denied; reading one is not. Writing
 git's configuration files or a git directory as files (`~/.gitconfig`,
-a worktree's shared `.git/config` or hooks) is denied too, and so is a
-proxy's or a CA's variable (`HTTPS_PROXY`, `SSL_CERT_FILE`) in front of
-a push. Origin's url is also recorded at
+a worktree's shared `.git/config` or hooks) is denied too, by any path
+(a `..` after a link is followed as the system follows it; a path
+through `/proc/self` or `/dev/fd` is denied), and so are git's own
+writes there (`git checkout-index --prefix`, `git --work-tree` and
+`--git-dir` anywhere, `git archive -o`, `--output`, a clone into one),
+and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
+`SSL_CERT_FILE`, `LD_PRELOAD`) in front of a push or gh. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own

@@ -2039,8 +2039,9 @@ got through.
   the rest of `push.*` (`push.default`) always. Reads (`git config
   remote.origin.url`, `--get`) stay allowed. A proxy's or a CA's
   variable (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`,
-  `CURL_CA_BUNDLE` and the like) in a command line with a push or gh
-  denies it, as a `GIT_` variable does.
+  `CURL_CA_BUNDLE` and the like), or a library's (`LD_PRELOAD`,
+  `DYLD_INSERT_LIBRARIES`, `OPENSSL_CONF` and the like), in a command
+  line with a push or gh denies it, as a `GIT_` variable does.
 - **git's files written as files** (`gitPaths`, `gitPathRule`). The
   policy's `.git/**` is relative to the checkout's top, so a worktree
   could write the main checkout's `.git/config`, which it shares, and
@@ -2054,6 +2055,29 @@ got through.
   Edit and Write tools, is denied, and so is removing a directory that
   holds one. The check runs after the policy's path rules, so theirs
   name a denial first, and the reason names no path.
+- **Paths resolved as the kernel does** (`physical`). A fifth review
+  wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
+  cleaned the path as text, dropping `lnk/..`, before following links,
+  but the kernel follows `lnk` first and goes up from where it led. Now
+  every path a rule is checked against (the snapshots, the policy's
+  path rules, git's files) is resolved one name at a time, a link
+  followed where it stands, and a relative one is joined to the
+  session's directory without cleaning. A path through `/proc` or
+  `/dev/fd`, which names the guard's own process rather than the
+  shell's (`/proc/self/cwd`), is denied (`procRule`). On macOS and
+  Windows, whose file systems ignore case by default, paths are
+  compared without it (`.GIT/config` is `.git/config` there); that
+  much is held by tests of the comparison, not run on those systems.
+- **git's own writes to a path it is given** (`gitWrites`). The same
+  review checked a hook out with `git checkout-index
+  --prefix=.git/hooks/` and `git --work-tree=.git/hooks checkout`. git
+  `--git-dir` and `--work-tree` are denied before any subcommand, and
+  `checkout-index --prefix`; the paths `git archive -o`, `git bundle
+  create`, `git format-patch -o`, `--output` of the diff family, `git
+  clone`'s, `git init`'s and `git worktree add`'s directories and `git
+  config --file` write are held to the path rules as a redirection's
+  are. Interpreters, `rsync`, `tar -C`, `curl -o` and `patch` stay
+  outside what the guard reads (§10).
 - **Options git's parser takes before the subcommand.** git's own
   (`gitGlobalValue`, `gitGlobalFlags`, git 2.47) are read; any other
   could take the next word as its value (`git --attr-source HEAD push
@@ -2138,6 +2162,7 @@ got through.
   `TestDecidePushUntrusted`, `TestDecidePushPinned`, `TestPinOrigin`,
   `TestPinOriginKeepsPrevious`, `TestPushOriginUserConfig`,
   `TestDecideGoFlags`, `TestDecideGitPaths`, `TestDecidePushConfigReason`,
+  `TestPhysical`, `TestRelFold`,
   `TestPushOrigin` (a `git worktree add` layout included),
   `TestSessionPushOrigin`, `FuzzPushRepository` (no repository but
   origin is ever allowed), `TestDecideGitPrograms` and
