@@ -159,7 +159,7 @@ func (h Hook) decide(in hookInput, err error) (Verdict, string) {
 	}
 	pol, mode, protected, perr := h.policy(in.SessionID, headless)
 	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
-		Cwd: in.Cwd, Top: top, Getenv: h.Getenv, Protected: protected}
+		Cwd: in.Cwd, Top: top, Repo: Origin(top), RepoOthers: OtherRemotes(top), Getenv: h.Getenv, Protected: protected}
 	if c.FilePath == "" {
 		c.FilePath = in.ToolInput.NotebookPath
 	}
@@ -207,7 +207,7 @@ func (h Hook) outside(in hookInput) (Verdict, string) {
 	}
 	pol, mode, protected, perr := h.policy(in.SessionID, h.Getenv(EnvPolicy) != "")
 	c := Call{Tool: in.ToolName, Command: in.ToolInput.Command, FilePath: in.ToolInput.FilePath,
-		Cwd: in.Cwd, Top: top, Getenv: h.Getenv, Protected: protected}
+		Cwd: in.Cwd, Top: top, Repo: Origin(top), RepoOthers: OtherRemotes(top), Getenv: h.Getenv, Protected: protected}
 	if c.FilePath == "" {
 		c.FilePath = in.ToolInput.NotebookPath
 	}

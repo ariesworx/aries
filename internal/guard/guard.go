@@ -63,6 +63,13 @@ type Call struct {
 	// Cwd is the session's directory, and Top the top of the repository
 	// it is in, both absolute, Top with its symlinks resolved.
 	Cwd, Top string
+	// Repo is the repository of Top's origin remote, OWNER/REPO (Origin),
+	// which gh's -R and --repo may name; "" when it is not known.
+	Repo string
+	// RepoOthers says the checkout has a remote other than origin or a
+	// gh-resolved key (OtherRemotes), so gh may act on another
+	// repository unless -R names the origin's.
+	RepoOthers bool
 	// Getenv reads the session's environment, for the env: rules.
 	Getenv func(string) string
 	// Protected are directories nothing may write to: the guard's
@@ -126,8 +133,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	switch {
 	case ch.denied != nil:
 		return *ch.denied
-	case ch.ghAPI && ch.ghEnv:
-		return denial(p, ghEnvRule, "`gh api` in a command that may change the repository it names (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
+	case (ch.ghAPI || ch.gh) && ch.ghEnv:
+		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -175,6 +182,9 @@ type checker struct {
 	// reads into a GH_ or GIT_ variable, which could name another
 	// repository or host for {owner}/{repo}.
 	ghAPI, ghEnv bool
+	// gh says the command runs gh, whose repository GH_REPO, GH_HOST and
+	// the remotes change as they change gh api's {owner}/{repo}.
+	gh bool
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
@@ -429,16 +439,6 @@ func (ch *checker) ghRepoCommand(name string, args []Word) {
 	}
 }
 
-// insideTop reports whether a relative path from the session's
-// directory names a file inside the repository, its links followed.
-func (ch *checker) insideTop(rel string) bool {
-	if ch.dirChanged {
-		return false
-	}
-	r, in := relTo(ch.c.Top, resolve(filepath.Join(ch.c.Cwd, rel), 0))
-	return in && !gitDir(r)
-}
-
 // gitPath finds a .git path segment anywhere in an argument, after an
 // = (dd of=) included: .git, x/.git, .git/config.
 var gitPath = lazyregexp.New(`(^|[/=])\.git(/|$)`)
@@ -447,7 +447,9 @@ var gitPath = lazyregexp.New(`(^|[/=])\.git(/|$)`)
 // or under it: the repository's configuration, which can hold a token
 // (http.extraheader) and names its remotes.
 func gitDir(rel string) bool {
-	return rel == ".git" || strings.HasPrefix(rel, ".git/")
+	// In any case: macOS and Windows file systems ignore it, so .GIT is
+	// the same directory.
+	return strings.EqualFold(rel, ".git") || len(rel) > 4 && strings.EqualFold(rel[:5], ".git/")
 }
 
 // relTo is p's slash-separated path from top, when it is inside top.
@@ -503,7 +505,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.unread("its program is named by a variable or a pattern")
 		return false
 	}
-	name := path.Base(filepath.ToSlash(prog.Text))
+	name := ghName(path.Base(filepath.ToSlash(prog.Text)))
 	args := ws[1:]
 	switch name {
 	case "eval", "source", ".":
@@ -535,12 +537,16 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	}
 	var api ghAPICall
 	if name == "gh" {
-		api = ghAPI(args, tail, ch.insideTop)
+		api = ghAPI(args, tail)
 		if api.ok() && ch.dirChanged {
 			api.why = "after the directory changed in the same command"
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	if name == "gh" {
+		ch.gh = true
+		ch.ghRepoFlag(args)
+	}
 	files := ch.fileArgsOK(name, args, tail)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {
 		return w
@@ -619,7 +625,8 @@ func (ch *checker) progMatches(rule, prog string, loose bool) bool {
 		return ok && rel == path.Clean(rule)
 	}
 	if loose {
-		return path.Base(filepath.ToSlash(prog)) == rule
+		// In any case: a file system that ignores it runs GH as gh.
+		return strings.EqualFold(path.Base(filepath.ToSlash(prog)), rule)
 	}
 	return prog == rule
 }
@@ -638,9 +645,13 @@ const (
 // their values) before each word that is not itself an option. It
 // returns the arguments after the words.
 func (ch *checker) matchWords(prog string, rule []string, args []Word, tail bool) (match, []Word) {
-	withValue := ch.p.Options[prog]
+	// Options are listed by the program's name in lower case: a file
+	// system that ignores case runs GIT as git, so `GIT -C . push -f` is
+	// read as git's push.
+	key := strings.ToLower(prog)
+	withValue := ch.p.Options[key]
 	if withValue == nil {
-		withValue = builtinOptions[prog]
+		withValue = builtinOptions[key]
 	}
 	i := 0
 	for _, rw := range rule {
@@ -679,7 +690,7 @@ func takesValue(withValue []string, opt string) bool {
 // read as a gh api call: one the guard reads as a porcelain command
 // passes a rule that denies gh api, and is checked as that command.
 func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall) {
-	name := path.Base(filepath.ToSlash(prog))
+	name := ghName(path.Base(filepath.ToSlash(prog)))
 	if api.ok() {
 		ch.ghAPI = true
 		ch.denyRules(prog, api.porcelain, false, ghAPICall{})

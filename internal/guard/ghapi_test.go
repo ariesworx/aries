@@ -51,10 +51,10 @@ func TestDecideGHAPI(t *testing.T) {
 
 		// Opening one's own pull request: fields make it a post.
 		{"gh api " + repoPulls + open, Allow, ""},
-		{"gh api " + repoPulls + open + " -F body=@pr.md", Allow, ""},
+		{"gh api " + repoPulls + open + " -F body=@pr.md", Deny, "standard input"},
 		{"gh api " + repoPulls + open + " -F draft=true -F maintainer_can_modify=false", Allow, ""},
 		{"gh api " + repoPulls + " --raw-field title=x --field 'head={branch}' --raw-field=base=main", Allow, ""},
-		{"gh api " + repoPulls + " -ftitle=x '-Fhead={branch}' --field=body=@docs/pr.md", Allow, ""},
+		{"gh api " + repoPulls + " -ftitle=x '-Fhead={branch}' --field=body=@-", Allow, ""},
 		{"gh api " + repoPulls + open + " --jq .html_url", Allow, ""},
 
 		// The method, however it is spelled.
@@ -77,7 +77,7 @@ func TestDecideGHAPI(t *testing.T) {
 		// Other options.
 		{"gh api 'repos/{owner}/{repo}/pulls/12' -H 'X-HTTP-Method-Override: PUT'", Deny, "option the guard does not read"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' --header=X:y", Deny, "option the guard does not read"},
-		{"gh api 'repos/{owner}/{repo}/pulls' --input body.json", Deny, "option the guard does not read"},
+		{"gh api 'repos/{owner}/{repo}/pulls' --input body.json", Deny, "--input"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' --hostname example.com", Deny, "option the guard does not read"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' -iX PUT", Deny, "option the guard does not read"},
 		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq", Deny, "no filter"},
@@ -202,17 +202,28 @@ func TestDecideGHAPI(t *testing.T) {
 		{"set -e; gh api 'repos/{owner}/{repo}/pulls/1'", None, ""},
 		{"for i in 1 2; do gh api 'repos/{owner}/{repo}/pulls/1'; done", Allow, ""},
 
-		// A body read from a file: a relative path inside the checkout.
-		{"gh api " + repoPulls + open + " -F body=@/etc/passwd", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@../x.md", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@docs/../../x.md", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F 'body=@~/x.md'", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@-", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@.git/config", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@./.git/config", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@docs/.git/config", Deny, "repository"}, // any .git segment
-		{"gh api " + repoPulls + open + " -F body=@", Deny, "inside the checkout"},
-		{"gh api " + repoPulls + open + " -F body=@out", Deny, "inside the checkout"}, // a link out, made below
+		// A body read from standard input alone: a path checked first
+		// could be made a link by a git checkout earlier in the command.
+		{"gh api " + repoPulls + open + " -F body=@/etc/passwd", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F body=@../x.md", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F 'body=@~/x.md'", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F body=@b.md", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " --field body=@x", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " --field=body=@x", Deny, "standard input"},
+		{"git apply s.patch && gh api " + repoPulls + open + " -F body=@pr.md", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F body=@.git/config", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F body=@", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F body=@out", Deny, "standard input"},
+		{"gh api " + repoPulls + open + " -F body=@-", Allow, ""},
+		{"gh api " + repoPulls + open + " -F body=@- < pr.md", Allow, ""},
+
+		// --input: a whole body, whose head the guard cannot read.
+		{"gh api " + repoPulls + " --input b.json", Deny, "--input"},
+		{"gh api " + repoPulls + " --input=b.json", Deny, "--input"},
+		{"gh api " + repoPulls + " --input", Deny, "--input"},
+		{"gh api " + repoPulls + " --input -", Deny, "--input"},
+		{"gh api " + repoPulls + " --input=- < pr.json", Deny, "--input"},
+		{"gh api 'repos/{owner}/{repo}/issues/1/comments' --input -", Deny, "--input"},
 
 		// A GH_ variable could point {owner}/{repo} elsewhere.
 		{"GH_REPO=example/other gh api 'repos/{owner}/{repo}/pulls/12'", Deny, "repository"},
@@ -290,7 +301,7 @@ func FuzzGHAPI(f *testing.F) {
 				continue
 			}
 			args := c.Words[1:]
-			api := ghAPI(args, false, func(string) bool { return true })
+			api := ghAPI(args, false)
 			if !api.ok() {
 				continue
 			}

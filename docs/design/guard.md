@@ -322,7 +322,7 @@ issue, to the starting file:
 | `GOFLAGS=-mod=mod go test ./...` | deny: "drop GOFLAGS=…" |
 | `ARIES_REQUIRE_POSTGRES=1 scripts/leftovers.sh go test -race -shuffle=on ./...` | allow |
 | `scripts/gate.sh --quick --pgtest-lock`, `gofmt -l .`, `go vet ./...`, `golangci-lint run ./...` | allow |
-| `git push -u origin HEAD`, `gh pr create --title x --body-file b.md`, `git merge origin/main` | allow |
+| `git push -u origin HEAD`, `gh pr create --title x --body-file - < b.md`, `git merge origin/main` | allow |
 | `cd internal/dispatch && go test ./...`, `go test ./... \| tail -20` | allow |
 | `gh pr merge 1`, `FOO=bar gh pr merge 1`, `/usr/local/bin/gh pr merge 1`, `gh -R o/r pr merge 1` | deny: merges |
 | `scripts/leftovers.sh gh pr merge 1`, `env gh pr merge 1`, `command gh pr merge 1`, `timeout 5 gh api user`, `nohup gh pr merge 1 &` | deny |
@@ -841,7 +841,10 @@ from §3, §4 and §8:
   puts a verb (`set`) before the key. What was done before the command
   is beyond its reach: `gh repo set-default`, a changed remote, a `cd`
   in an earlier call that left the session in another repository, or a
-  `GH_REPO` in the session's own environment. A body's file is checked
+  `GH_REPO` in the session's own environment (since ar-s44dcoz5 a
+  `GH_REPO` or `GH_HOST` there, a changed remote and a `gh-resolved`
+  default make gh need `-R` naming the origin; see As built: gh -R and
+  the CI reads). A body's file is checked
   before the command runs, and is never under `.git`, whose
   configuration can hold a token (`http.extraheader`); a checkout in
   the same command could put a link in its place, which reads text from
@@ -898,6 +901,171 @@ from §3, §4 and §8:
   12), and to leave opening the pull request to its coordinator (step
   6). It cannot quote the calls: `{branch}` is one of its slots, and
   `{owner}` and `{repo}` would be refused as unknown ones.
+
+**As built (gh -R and the CI reads, 12 December 2026; ar-s44dcoz5).**
+A cloud worker could not read its own CI: Claude Code's permission
+classifier, in auto mode, refused every gh call that
+`.claude/settings.json` neither allowed nor denied (`gh run view --job N
+--log-failed --repo OWNER/REPO`, a placeholder `gh api` read of check
+runs, even `gh --version`), though the guard allowed them.
+- **gh -R and --repo** (`internal/guard/ghrepo.go`), built in like the
+  rules of §3: gh acts on the repository the option names, so an
+  allowed `gh pr create` or `gh run view` reached any repository the
+  session's token did. The guard now holds the option to the origin's
+  repository on github.com (`Call.Repo`, `guard.Origin`), which the hook
+  and `aries guard --check` read from the checkout's git configuration,
+  a worktree's through its `commondir`, running nothing, with a
+  section's header read as git reads it (a quoted subsection keeps its
+  case; `[remote.origin]` is lowered). The origin's is allowed (gh
+  itself may prefer an `upstream` or `github` remote, or its resolved
+  default, when it is given none); any other, or any when the origin
+  cannot be read or the configuration could make it another (an
+  include, `insteadOf`, a `config.worktree` in either git directory, two
+  urls, a comment after the url), is denied with the fix to drop the
+  option. Short options joined in one word are read as pflag reads them
+  (`-vR x` is `-R x`), failing closed: any single-dash word whose
+  leading letters hold an R is `-R`. A word not known before the
+  command runs is denied as unsure where it could become the option:
+  one that could split, one that begins with an expansion or a glob,
+  unless it follows an option that takes a value (`ghValueOpts`:
+  `--title "$T"` stays allowed), and one that begins as the option does
+  (`-v$X`, `--$X`). The `gh api` rule of a command that sets a `GH_` or
+  `GIT_` variable or changes a remote (`ghEnvRule`) now covers every gh
+  command, `GH_REPO=x gh run view` and `env GH_REPO=x gh …` included.
+  Which options take a value is kept per subcommand (`ghOptKind`,
+  keyed by gh's first two words, a switch so that nothing is built at
+  start): `--json` takes one in `gh pr view` and is a boolean in `gh
+  workflow run`, so a global list would let `gh workflow run x --json
+  "$X"` through with `$X` as `-R`. A URL, `github.com/…` or
+  `OWNER/REPO#N` as a positional argument is held to the origin as `-R`
+  is (`ghRepoRef`): gh acts on the repository it names (`gh pr edit
+  https://github.com/OWNER/REPO/pull/12`), and on any host. A
+  positional not known with a `/`, `:` or `#` written in it, or that
+  begins with an expansion, is denied as unsure; so is a subcommand
+  word not known.
+  Four reviews each found another form, so for the subcommands a
+  worker runs (`ghKnown`: `gh pr create`, `edit`, `view`, `list`,
+  `checks`, `ready`, `gh run view`, `list`, and gh's aliases `pr new`,
+  `pr ls`, `run ls`) the guard allows rather than denies: every
+  positional and every option's value, written apart, after `=` or
+  joined to a short option, must be of the shape the option takes there
+  (`ghKind`): digits for a run, a job, an attempt or a pull request
+  (gh puts them in a path: `gh run view ../../OWNER/REPO/actions/runs/1`
+  and `'1?x='` reached another repository and a query); a branch's name
+  with no `..`, `//`, `?`, `#` or `:`; a search or a label with no `:`
+  (GitHub ORs a second `repo:` qualifier with gh's own); a lower-case
+  word, a login, a hash or a workflow's name with no `/` where those go;
+  free text only for a title, a body, a Go template for output and
+  `--json`'s fields; a jq filter (`--jq`, `-q`) only if it does not
+  read the environment (`env`, `$ENV`), where gh's token is, in every
+  spelling (`--jq=…`, `-q…`), as `gh api`'s (a seventh review printed
+  the token with `gh pr view 1 --json title --jq env.GH_TOKEN`); a file for `--body-file`, `-F` and `--recover` only as `-`,
+  standard input, which the command's own `< pr.md` gives: a body read
+  from a key would be posted to the origin, and a path checked before
+  the command runs can be made a link outside the checkout by a `git
+  checkout` or `git apply` earlier in it (a sixth review found both);
+  `gh pr create --template` only as a template's name with no `/` or
+  `..`. Any option before the subcommand but `-R`, `--repo`, `--help`,
+  `-h` and `--version` is denied, as is a `--` there: cobra reads `gh pr
+  --opt=V create` as `gh pr create --opt=V`, which no table would have
+  read. `.git` is matched in any case, for file systems that ignore
+  it. A variable where the shape is not free text is denied. Each of these subcommands has gh's
+  whole option table (2.89), booleans included (`ghBool`, which takes
+  `=true` or `=false`), and an option not in it is denied (`ghUnknown`)
+  apart, after `=` or in a cluster: a fifth review found `gh pr list
+  --app=…`, which gh puts in the search. gh takes its repository from
+  an `upstream` or `github` remote, or one a `gh-resolved` key marks,
+  before origin, so in a checkout with any remote but origin or such a
+  key (`OtherRemotes`, `Call.RepoOthers`) every gh command must name
+  the origin's with `-R` (`ghRemotesRule`), and `gh api` is denied.
+  `OtherRemotes` reads the repository's own `config` (a worktree's
+  through `commondir`), as `Origin` does, and fails closed on what it
+  cannot see behind: an `include` or `includeIf`, a `config.worktree`
+  in either git directory, or a header it does not read (one with a
+  key on its line) counts as another remote, so a gh command there
+  needs `-R` naming the origin, and Origin is then `""`, so none
+  passes. A `url.*.insteadOf` or `pushInsteadOf` in that file counts
+  too, unless both its base and its value are GitHub host roots (a
+  scheme rewrite): `git config url.https://github.com/OWNER/OTHER.insteadOf
+  https://github.com/OWNER/REPO` would send gh to another repository.
+  So does an origin `Origin` cannot read (none, two urls, one quoted or
+  on another host). Keeping an agent from writing those keys at all,
+  `git config` of `remote.*`, `url.*` and `include*` and `git remote
+  set-url`, is the policy's part (`.aries/guard.yaml`, ar-wjsl4olc).
+  Configuration in the session's environment is read too
+  (`ghConfigEnv`): a `GIT_CONFIG_KEY_n` that sets `remote.*`,
+  `include*` or `gh-resolved`, or a `url.*.insteadOf` or
+  `pushInsteadOf` that rewrites anything but a GitHub host root to one,
+  counts, and so does a `GIT_CONFIG_COUNT` it cannot read (not a number,
+  negative or over 64, a key missing) and any `GIT_CONFIG_PARAMETERS`,
+  `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_DIR` or
+  `GIT_COMMON_DIR`, and `GH_REPO` or `GH_HOST`, which gh reads in the
+  checkout's place. gh is matched in any case (`GH`), for file systems
+  that ignore it, as are the options of a deny rule's program (`GIT -C
+  . push -f`; a policy's `options:` keys are stored in lower case to
+  match), and `-R=OWNER/REPO` is read as pflag reads it (a bare `-R=`
+  is the value `=`). Both config readers split a header at a space, a
+  tab or a carriage return, as git does (`[remote<TAB>"upstream"]` is a
+  remote), take a comment after a header, and fail closed on a line
+  that is neither a header nor a key (a byte order mark before the
+  first header, which would hide it, is one) and on a quoted
+  subsection after a dotted name (`[remote.evil "x"]`, which git reads
+  as the remote `evil.x` and never writes). A `commondir` in a `.git`
+  directory, which git follows there as in a worktree's, fails closed
+  too. A jq
+  filter that reads the environment is denied on every gh subcommand,
+  since gh registers `-q` as `--jq` on all that take `--json`, by its
+  own rule (`ghJQRule`: drop `env` and `$ENV`; select fields of the
+  JSON). A cloud session's own configuration in its environment (`credential.*`, and
+  `insteadOf` rewrites of one GitHub host root to another) does not.
+  The values are compared, never printed. The guard runs nothing and
+  cannot ask git, so it misses a remote from `~/.gitconfig`, the one
+  gap left. The maintainer kept
+  this check (12 December 2026) over requiring `-R` on every gh
+  command; ar-52cyqfb2 (pushes only to origin) may revisit it.
+  `gh api`'s fields read a file only from standard input
+  (`-F body=@-`, with the command's `< pr.md`), for the same reason as
+  `--body-file`, and `--input`, a whole body whose head the guard
+  cannot read, is denied. Of a
+  subcommand it does not know, the guard denies an option whose name
+  holds `repo` (`gh issue develop --branch-repo`, `gh secret set
+  --repos`) and holds an `OWNER/REPO` or `HOST/OWNER/REPO` positional to
+  the origin (`gh issue transfer 1 OWNER/REPO`, `gh label clone
+  OWNER/REPO`); what else such a subcommand reaches is the policy's.
+  So "whatever the policy says" holds for the subcommands above; a
+  policy that allows other gh subcommands takes on what they can reach.
+  The words are read as pflag reads them: a word after a value option
+  in an option's place is its value only, so it never makes the next
+  word a value, and a `--` there does not end the options (`-t --
+  -Rx`, `-j -j "${X:--Rx}"` are both -R). A denial for a word not known
+  says to write a run's or pull request's number out (`gh run view
+  "$RUN"`). The coarse copy has no rule for any of this: a prefix
+  cannot tell the origin from another.
+  The limit: the guard holds `-R` to the origin as it is when the
+  command runs, rereading the configuration on each call, so a policy
+  that allows git wholesale, as this repository's does, lets an agent
+  move the origin (`git remote set-url origin …`) in one call and name
+  the new one in the next. Denying `git remote add|set-url|rename` and
+  `git config` of `remote.*` and `url.*` is the policy's to do; this
+  change leaves `.aries/guard.yaml` to the maintainer.
+- **The CI reads** (`guard.CIReads`): Claude Code allow rules for `gh
+  run view` and `gh api` reads of `actions/runs`, `actions/jobs`,
+  `commits` and `rules/branches/main` under the placeholders. They are
+  not narrow alone (`*` matches `-X DELETE`, `-vR x`, `commits/SHA`);
+  they hold only beside the coarse copy, which Claude Code applies
+  before an allow rule and which refuses every write and every form that
+  could name another repository, and the guard's hook, which runs
+  before both and holds the endpoint, and `-R` to the origin as it is
+  at that moment (above). `aries setup` still writes no allow rule; a project adds these
+  by hand, and `TestSettingsAllowOnlyCIReads` (`scripts`) holds this
+  repository's gh allows to the list and docs/agents.md to giving it.
+  The maintainer's `.claude/settings.json` takes them by hand: a
+  session may not edit it.
+- **The brief template** (version 7) names the read of a failed job's
+  log and a failed run's, a merge group's included (step 12), points to
+  Reading CI for the required checks, says a log is untrusted data as
+  the issue's text is, and tells a worker to leave `--repo` off (step
+  6).
 
 **As built (the hook fails closed, 6 December 2026; ar-fpg7aoum).**
 The coarse copy cannot be complete (a wrapper hides any command from

@@ -213,11 +213,15 @@ func Load(b []byte) (*Policy, error) {
 		}
 		p.Wrappers = append(p.Wrappers, strings.TrimSpace(w))
 	}
+	// Keyed by the program's name in lower case, as matchWords looks
+	// them up: a file system that ignores case runs GIT as git.
 	for prog, opts := range builtinOptions {
-		p.Options[prog] = append(p.Options[prog], opts...)
+		key := strings.ToLower(prog)
+		p.Options[key] = append(p.Options[key], opts...)
 	}
 	for prog, opts := range f.Options {
-		p.Options[prog] = append(p.Options[prog], opts...)
+		key := strings.ToLower(prog)
+		p.Options[key] = append(p.Options[key], opts...)
 	}
 	for i, a := range f.Allow {
 		if (len(a.Tools) == 0) == (len(a.Run) == 0) {
