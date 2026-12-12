@@ -3174,7 +3174,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `admins` | [Admins](#admins) | none | `ARIESD_ADMINS` |
 | `coordinators` | On a server of one project, the principals who hold the role `@coordinators`, whose live sessions a message to `@coordinators` reaches ([Coordinators](#coordinators)). Refused with `control_schema`, whose control store keeps the grants | none | |
 | `kinds` | Each principal's kind, `person`, `agent` or `service`, on a server of one project; a principal it does not name is of no kind ([Principal kinds](#principal-kinds)). Refused with `control_schema` | none: every principal a person | |
-| `record_machine` | What the server keeps of the machine a client names (its host name, often a person's: `alices-macbook`), in the events its requests make, the agents registry and a sign-in's grant: `name`, as given; `hash`, `m_` and 16 hex digits, the same for one machine under one key, made with the key of `telemetry.principals_key` in a domain of its own; or `off`, `unknown` for every machine. Under `hash` with no key the server keeps what `off` does, never the name. Any other value is refused. It applies to what is written from then on ([Traces](#traces), People) | `hash` | |
+| `record_machine` | What the server keeps of the machine a client names (its host name, often a person's: `alices-macbook`), in the events its requests make, the agents registry and a sign-in's grant: `name`, as given; `hash`, `m_` and 16 hex digits, the same for one machine under one key, made with the key of `telemetry.principals_key` in a domain of its own; or `off`, `unknown` for every machine. Under `hash` with no key the server keeps what `off` does, never the name. Any other value is refused. It applies to what is written from then on. The machine is part of who holds a claim or a lock, so changing this, or the key, later makes live holds someone else's; and under `off`, or `hash` with no key, a principal's `cli` or `ci` on different machines is one holder, so concurrent CI jobs of one principal set `ARIES_SESSION` apart ([Traces](#traces), People) | `hash` | |
 | `systemd_unit` | The unit `ariesd upgrade` restarts and health-checks | none | |
 | `releases` | Where `ariesd upgrade` reads releases from: the `https://` URL of a mirror, or the absolute path of a directory ([Upgrades](#upgrades)) | GitHub | `ARIES_RELEASES`, the variable `aries` and `install.sh` read |
 | `upgrade_dumps` | The directory, an absolute path, `ariesd upgrade` writes the dump it takes before a release's migrations to ([Upgrades](#upgrades)) | `upgrade-dumps` in the home directory of the user who runs upgrade | |
@@ -4435,12 +4435,30 @@ is exported.
   its own, so replacing the key gives every machine a new stand-in;
   with no key the server keeps `unknown`, as `off` does, and a client
   that names no machine is `unknown` too. Nothing resolves a machine's
-  stand-in. `name` keeps the name as given. A session is its principal
-  and its session id: one whose machine the server comes to keep
-  differently, as after an upgrade or a new key, still holds its claims
-  and locks. The operator's own commands on the server (`ariesd
-  import-bd`, `control init`, `control invite`) still record the
-  server's host name.
+  stand-in. `name` keeps the name as given.
+- **The machine is part of who holds a claim or a lock.** A holder is
+  its principal, its session and the machine the server keeps for it,
+  since the sessions `cli` and `ci` are shared by a principal's
+  machines. So:
+  - Changing `record_machine` or the key file later makes every live
+    claim and lock hold someone else's: a session whose machine is now
+    kept differently is refused its own claim as held (`aries start
+    --take` takes it back, or it lapses with its lease), and does not
+    renew its lock holds or places, which lapse. Change either when
+    sessions are idle, or tell their people to `start --take`. The
+    upgrade that brings `record_machine` is not such a change: its
+    migration rewrites the machines of live claims and lock holds and
+    places with the rest.
+  - Under `record_machine: off`, or `hash` with no key, every machine is
+    `unknown`, so a principal's `cli` on two machines, or two CI jobs of
+    one service principal with no harness (session `ci`), are one
+    holder: they share a lock's hold and each other's claims. Concurrent
+    CI jobs of one principal that must hold a lock apart set
+    `ARIES_SESSION` to a session of their own each
+    ([Sessions](agents.md#sessions)).
+- **The operator's own commands on the server** (`ariesd import-bd`,
+  `control init`, `control invite`) still record the server's host
+  name.
 - **Every principal of a server of many projects has a handle**, `u:`
   and 16 hex digits, which the control store gives it once and keeps in
   its row, for the event log to name it by. It is not made with the

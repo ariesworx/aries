@@ -136,16 +136,18 @@ type Actor struct {
 	TakeReason  string `json:"-"`
 }
 
-// same reports whether a and b are the same principal and session: the
-// holder of a claim, a lock's hold or a place in its queue, as the
-// agents registry keys a session. Kind is not part of that. The server
-// sets it on a request, and a row read back does not carry it, so
-// comparing with == would treat a person as someone else than the row
-// that recorded them. Nor is the machine: it is what the server keeps of
-// the name a client gives (record_machine, exit criterion I4), which
-// changes for the same session when record_machine, or its key, does.
+// same reports whether a and b are the same principal, session and
+// machine: the holder of a claim, a lock's hold or a place in its
+// queue. The machine is part of it because the sessions cli and ci are
+// shared by a principal's machines. It is what the server keeps of the
+// name a client gives (record_machine, exit criterion I4), so changing
+// record_machine or its key makes a holder someone else; the upgrade
+// that brought it rewrote the holders it found (docs/server.md). Kind is
+// not part of it. The server sets it on a request, and a row read back
+// does not carry it, so comparing with == would treat a person as
+// someone else than the row that recorded them.
 func (a Actor) same(b Actor) bool {
-	return a.Principal == b.Principal && a.Session == b.Session
+	return a.Principal == b.Principal && a.Session == b.Session && a.Machine == b.Machine
 }
 
 // validate refuses an actor whose principal, session or machine is

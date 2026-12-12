@@ -977,7 +977,6 @@ func TestSignInAtAnotherPublicURL(t *testing.T) {
 		second = strings.Replace(h.URLs[0], "127.0.0.1", "localhost", 1)
 		h.URLs = append(h.URLs, second)
 	}, nil)
-
 	a := newAttempt(t)
 	u, _ := url.Parse(w.authorizeURL(a))
 	q := u.Query()
