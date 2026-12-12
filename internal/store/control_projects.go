@@ -16,8 +16,8 @@ type ProjectState string
 
 // Project states. A project is added as creating, before its schema
 // exists; it is active once the schema is migrated; and an archived
-// project is kept, with its schema, and served to no one until it is
-// activated again.
+// project is kept, with its schema, and served to its members read-only
+// until it is activated again (decision 103).
 const (
 	ProjectCreating ProjectState = "creating"
 	ProjectActive   ProjectState = "active"

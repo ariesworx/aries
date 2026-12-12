@@ -147,8 +147,8 @@ func TestUpgradeDumpRefusals(t *testing.T) {
 		want string
 	}{
 		{"dump fails", func(_ *testing.T, r *upgradeRig) {
-			r.d.dump = func(_ context.Context, _ server.Settings, file string) error {
-				r.dumps = append(r.dumps, file)
+			r.d.dump = func(_ context.Context, _ server.Settings, f *os.File) error {
+				r.dumps = append(r.dumps, f.Name())
 				return errors.New("pg_dump: server version mismatch")
 			}
 		}, "server version mismatch"},
@@ -337,10 +337,15 @@ func TestPgDumpRealDatabase(t *testing.T) {
 	}
 
 	file := filepath.Join(t.TempDir(), "before.dump")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pgDump(t.Context(), server.Settings{DSN: dsn}, file); err != nil {
+	err = pgDump(t.Context(), server.Settings{DSN: dsn}, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := checkDump(file, time.Now()); err != nil {
@@ -348,5 +353,40 @@ func TestPgDumpRealDatabase(t *testing.T) {
 	}
 	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 || fi.Size() < 1000 {
 		t.Errorf("dump: %v, %v", fi, err)
+	}
+}
+
+// The dump upgrade takes is made with O_EXCL and written through that
+// descriptor alone: a link planted at its path is refused, and the file
+// it points to is left as it was.
+func TestUpgradeDumpRefusesALinkAtItsPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC)
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "ariesd-20261212T130000Z-v0.3.0-to-v0.4.0.dump")); err != nil {
+		t.Fatal(err)
+	}
+	dumped := false
+	d := upgradeDeps{now: func() time.Time { return now }, dump: func(context.Context, server.Settings, *os.File) error {
+		dumped = true
+		return nil
+	}}
+	_, err := dumpBeforeMigrations(t.Context(), adminEnv{getenv: func(string) string { return "" }}, d,
+		server.Settings{UpgradeDumps: dir}, "", "v0.3.0", "v0.4.0")
+	if err == nil || !strings.Contains(err.Error(), "create the dump") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Errorf("dumpBeforeMigrations with a link at the dump's path = %v, want create the dump refused", err)
+	}
+	if dumped {
+		t.Error("the dump ran with a link at its path")
+	}
+	if b, err := os.ReadFile(target); err != nil || string(b) != "keep" {
+		t.Errorf("the link's target holds %q (%v), want it untouched", b, err)
 	}
 }

@@ -425,7 +425,7 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 	out := wireProjectResult(p)
 	if was != store.ProjectActive {
 		// Never served, or archived before, when its claims ended.
-		s.stores.retire(p.ID)
+		s.retireArchived(p)
 		return out, nil
 	}
 	// Every claim in it ends now (decisions 21 and 24). A store that is
@@ -445,11 +445,24 @@ func projectArchive(ctx context.Context, s *Server, sess *session, in proto.Proj
 		s.cfg.Logger.ErrorContext(ctx, "open the store of an archived project to end its claims", "event", logs.ProjectOpenFailed, "project", p.ID, "schema", p.Schema, "err", err)
 	}
 	out.Released = s.release(rctx, sess.actor, p.ID, "", lostArchived)
-	s.stores.retire(p.ID)
+	s.retireArchived(p)
 	if err == nil {
 		s.stores.release(held)
 	}
 	return out, nil
+}
+
+// retireArchived retires p's store unless p was activated again since
+// it was archived: under s.archiving, which activate holds around its
+// write and unretire, so of an archive and an activate sent together
+// the store ends as the project's last state says.
+func (s *Server) retireArchived(p store.Project) {
+	s.archiving.Lock()
+	defer s.archiving.Unlock()
+	if q, ok := s.cfg.Control.ProjectNamed(p.Name); ok && q.ID == p.ID && q.State != store.ProjectArchived {
+		return
+	}
+	s.stores.retire(p.ID)
 }
 
 // named resolves the project a server admin's op must name.
@@ -484,11 +497,17 @@ func projectActivate(ctx context.Context, s *Server, sess *session, in proto.Pro
 	if perr := s.open(ctx, op, p); perr != nil {
 		return nil, perr
 	}
+	// The write and the unretire are one step against an archive's
+	// retire (retireArchived).
+	s.archiving.Lock()
 	p, err := s.cfg.Control.ActivateProject(ctx, sess.actor, p.ID)
+	if err == nil {
+		s.stores.unretire(p.ID)
+	}
+	s.archiving.Unlock()
 	if err != nil {
 		return nil, s.ctlErr(ctx, sess, op, err)
 	}
-	s.stores.unretire(p.ID)
 	return wireProjectResult(p), nil
 }
 
@@ -1020,10 +1039,13 @@ func keyRemove(ctx context.Context, s *Server, sess *session, in proto.KeyRemove
 // `ariesd upgrade` still watches, not each at its next connection.
 //
 // A project that cannot be opened does not stop the others, or the
-// server: it is logged, tried again by its next connection, and held
-// against the upgrade's health probe, which is refused until every such
-// project has opened or been archived. So a failed migration fails the
-// upgrade, and a restart with one broken database still serves the rest.
+// server: it is logged at error and tried again by its next connection.
+// An active one is also held against the upgrade's health probe, which
+// is refused until every such project has opened or been archived. So a
+// failed migration of an active project fails the upgrade, and a restart
+// with one broken database still serves the rest. An archived one is
+// not held against the probe (the maintainer's decision, 12 Dec 2026):
+// its readers are refused as unavailable until its store opens.
 // OpenProjects returns an error only when the projects cannot be read.
 // A server of one project has opened its store already.
 func (s *Server) OpenProjects(ctx context.Context) error {
@@ -1057,6 +1079,12 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 				return fmt.Errorf("open projects: %w", ctx.Err())
 			}
 			s.cfg.Logger.ErrorContext(ctx, "open project store at start", "event", logs.ProjectOpenFailed, "project", p.ID, "name", p.Name, "schema", p.Schema, "err", err)
+			if p.State == store.ProjectArchived {
+				// An archived project does not hold the upgrade back
+				// (the maintainer's decision, 12 Dec 2026): its readers
+				// are refused as unavailable, and the rest serve.
+				continue
+			}
 			s.mu.Lock()
 			s.unopened[p.ID] = p
 			s.mu.Unlock()
@@ -1069,8 +1097,9 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 // 24). A daemon runs it once, after OpenProjects and before it listens.
 // An archive ends its project's claims as it commits (projectArchive),
 // but a daemon that stopped between the control write and the release
-// left them in a project nobody may connect to, whose store therefore
-// never opens and is never swept. Each claim ends as the sweep ends one:
+// left them in a project whose store may not open again until a member
+// reads it, and so is not swept meanwhile; until then they would show as
+// held to every reader. Each claim ends as the sweep ends one:
 // a claim.release of the server's own for "project archived", the
 // holder's claim.lost, and the issue open again. The holds and places in
 // the project's locks end the same way, each with its lock.release or
@@ -1090,9 +1119,9 @@ func (s *Server) OpenProjects(ctx context.Context) error {
 // registry, so it must not run once the server accepts connections.
 //
 // A project that holds no claim costs one read through the control
-// store's connection ([store.Control.HeldClaims]) and opens no store, so
-// a server with hundreds of archived projects starts as fast as one with
-// none. A server of one project has nothing archived.
+// store's connection ([store.Control.HeldClaims]) and opens no store
+// here; OpenProjects has opened each archived store once already. A
+// server of one project has nothing archived.
 func (s *Server) ReleaseArchived(ctx context.Context, open func(context.Context, store.Project) (Store, error)) error {
 	if s.cfg.Control == nil {
 		return nil
@@ -1111,7 +1140,7 @@ func (s *Server) ReleaseArchived(ctx context.Context, open func(context.Context,
 		case ctx.Err() != nil:
 			return fmt.Errorf("release the claims of archived projects: %w", ctx.Err())
 		case errors.Is(err, store.ErrSchemaOld):
-			s.cfg.Logger.InfoContext(ctx, "archived project not opened at start: its schema awaits this ariesd's migrations, and any claim in it ends when the project is activated",
+			s.cfg.Logger.InfoContext(ctx, "archived project not opened at start: its schema awaits this ariesd's migrations, and any claim in it ends when its store next opens",
 				"event", logs.ProjectNotOpened, "project", p.ID, "name", p.Name, "schema", p.Schema)
 		default:
 			s.cfg.Logger.ErrorContext(ctx, "end the claims of an archived project at start", "event", logs.SweepFailed, "project", p.ID, "name", p.Name, "schema", p.Schema, "err", err)

@@ -193,9 +193,12 @@ type Server struct {
 	// archiving serializes `project archive` from its check that the
 	// project is not the last active one to its control write, so that
 	// two archives sent together cannot each see the other's project
-	// still active and leave the server with none.
+	// still active and leave the server with none. `project activate`
+	// holds it around its control write and its store's unretire, and
+	// an archive around its store's retire (retireArchived), so that the
+	// store ends as the project's last state says.
 	archiving sync.Mutex
-	// unopened holds the active and archived projects whose databases the last
+	// unopened holds the active projects whose databases the last
 	// OpenProjects could not open, by id, until one opens or is
 	// archived; guarded by mu. While it holds any, the upgrade's health
 	// probe is refused.

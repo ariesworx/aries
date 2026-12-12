@@ -4954,16 +4954,26 @@ served read-only, so it is migrated with the others), which applies
 the new version's migrations to each (a few milliseconds for a schema
 already current), and the check answers for all of them: it does not
 depend on the config file's `project` being active. `upgrade --check`
-and the dump's plan count the archived schemas too. If a project's
-schema cannot be opened, the check is refused and names the project,
-so upgrade puts the old binary back; the log says why. ariesd then
-opens each archived schema as it is, to end a claim left in it
-([Managing access](#managing-access)).
+and the dump's plan count the archived schemas too. If an active
+project's schema cannot be opened, the check is refused and names the
+project, so upgrade puts the old binary back; the log says why. An
+archived project's that cannot be opened does not hold the check back:
+it is logged at `error`, its readers are refused with `unavailable`,
+and the rest are served. ariesd then opens each archived schema as it
+is, to end a claim left in it ([Managing access](#managing-access)).
+
+The upgrade to v0.12.0 is run by v0.11.0's `ariesd upgrade`, which
+leaves archived schemas out of its check, its dump's plan and its
+report: it lists and reports only the active projects' migrations. Its
+dump is of the whole database, so it holds the archived schemas
+whenever it is taken, as v0.12.0's migration of every project's schema
+makes it; and the restarted daemon migrates them as above.
 
 The same happens at every start. A project whose schema cannot be
 opened does not stop the others from being served: it is logged at
 `error`, its connections are refused with `unavailable`, and each new
-connection tries it again. Fix its schema, or archive the project.
+connection tries it again. Fix its schema, or archive the project:
+only an active project's holds back an upgrade's health check.
 As on a server of one project, the old binary refuses a schema the new
 one has already migrated, since migrations only go forward. So after an
 upgrade that failed partway, the restored version may not serve the
@@ -5606,7 +5616,7 @@ outside it.
 | `aries: timed out after 15s waiting for … to open an ssh session`, `to start ariesd` or `to answer the hello` | The server accepted the key and then did not answer within the 15 seconds `aries` gives a connection: sshd, or something on the path to it, went quiet (the first two), or `ariesd stdio` or the daemon did not answer (the last) | Run it again. If it persists: `journalctl -u ssh` for the first two, and `ariesd status` and `journalctl -u ariesd` for the last |
 | `aries: HOST:PORT closed the connection before the ssh handshake (…)`, often for everyone behind one address at once; from an older `aries`, `ssh handshake with HOST:PORT failed: ssh: handshake failed: EOF` | The server accepted the TCP connection and hung up before the handshake. Usually sshd turned the address away for a while: on OpenSSH 9.8 and later, Ubuntu 26.04's among them, after failed logins or connections that ended before logging in from it, such as a removed key or a pin of an old host key retried ([step 6](#6-let-the-first-principal-in)). Also sshd past `MaxStartups`, or a firewall or proxy in front of it | Wait a minute and try once, not in a loop: each attempt can lengthen the penalty. Check that `aries whoami` signs in with the key the server knows. A penalty ends within 10 minutes. On the server, `journalctl -u ssh -g 'penalty|MaxStartups'` names the address and the cause; stop the client that fails, and list shared addresses in `PerSourcePenaltyExemptList`. Writes made meanwhile are queued, and `aries mcp` waits 30 seconds before it dials again |
 | `aries: open ssh session: the server closed the connection once it had accepted the key` | sshd took the key and hung up before a session was open: it was restarting, or something between the two machines cut the connection | Run it again. If it persists, `journalctl -u ssh` on the server |
-| `project "…" is not served by this server` | `.aries.yaml` and the config file name different projects; with `control_schema`, the project is unknown or archived | Make the two `project` values match |
+| `project "…" is not served by this server` | `.aries.yaml` and the config file name different projects; with `control_schema`, the project is unknown or still being created (an archived one is served read-only) | Make the two `project` values match; `aries admin project list --all` lists every project |
 | `… is not a member of project "…"` | With `control_schema`: the principal has no row in the control store, or is in other projects only | An admin runs `aries admin member add NAME` in the project's repository (`principal add NAME` for someone new) |
 | `… is disabled on this server` | With `control_schema`: the principal was disabled, whatever `admins:` says | An admin with reach over it runs `aries admin principal enable NAME` |
 | `aries: … accepted no key`, for a key added with `aries admin` | sshd is not reading ariesd's keys file, or the file has no line for the key | On the server: `sshd -T -C user=aries \| grep -i authorizedkeysfile` must name `.ssh/aries_keys`; `grep -c NAME /var/lib/aries/.ssh/aries_keys` shows whether the line is there; `journalctl -u ssh` says when sshd would not read the file for its owner or mode |
@@ -5629,7 +5639,7 @@ outside it.
 | `the control store … is served by another ariesd on this database` | ariesd does not start: another holds the control store's writer's lock | Stop the other ariesd, or give this one a `control_schema` of its own |
 | `… may not …: it is for …` | An `aries admin` command by someone who may not run it ([Managing access](#managing-access)) | Ask the admin the fix names |
 | `ariesd upgrade` restores or installs the binary, then `sudo -n systemctl restart …: fork/exec /usr/bin/sudo: permission denied` | On Ubuntu 26.04, AppArmor profiles from before 14 October 2026: `sudo` is sudo-rs there, at a path the old operator's profile does not name | Install this release's profiles ([Confine ariesd with AppArmor](#confine-ariesd-with-apparmor)), then `sudo systemctl restart ariesd` |
-| `ariesd could not open the database of an active project` from `ariesd upgrade` | A project's database is gone, not granted, or failed to migrate | `journalctl -u ariesd` names it and why; fix it or archive the project, then restart |
+| `ariesd could not open the schema of an active project` from `ariesd upgrade` | An active project's schema is gone, not granted, or failed to migrate. An archived project's does not stop the upgrade: it is logged at error (`project.open_failed`), and its readers are refused as unavailable | `journalctl -u ariesd` names it and why; fix it or archive the project, then restart |
 | `the control store … holds no active project` at start | `control_schema` is set and `control init` has not run | `sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd control init --name NAME'` |
 | ariesd does not start, and `systemctl status ariesd` shows `status=75/TEMPFAIL` under `not starting: the server's clock is behind its own history` | The clock is behind the latest event of the database named, by more than `clock_behind_tolerance`: the clock was reset or set back, the machine booted without its time, or the database was written by a clock that ran ahead | `timedatectl`; correct the clock and `systemctl start ariesd`. If the history is what is wrong, start once with the `--accept-clock-behind` the refusal prints, or set `clock_behind: warn` ([The server's clock](#the-servers-clock)). systemd does not retry this exit |
 | After a boot, ariesd and every timer wait for good; `systemctl list-jobs` shows `time-sync.target start waiting` | `systemd-time-wait-sync` is enabled with its shipped `TimeoutStartSec=infinity`, and no time server answers | Add the drop-in of [Start ariesd after the clock is set](#start-ariesd-after-the-clock-is-set), which bounds the wait at 90 seconds; `systemctl stop systemd-time-wait-sync` lets this boot go on |

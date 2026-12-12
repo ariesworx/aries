@@ -1027,6 +1027,27 @@ func TestOpenProjects(t *testing.T) {
 	if w := probe(); w.Err != nil {
 		t.Errorf("the probe after the broken project was archived = %v, want a welcome", w.Err)
 	}
+
+	// At the next start the archived project still cannot be opened: it
+	// is logged at error and does not hold the upgrade back (the
+	// maintainer's decision, 12 Dec 2026), while its readers are refused
+	// as unavailable.
+	logged := len(m.log.String())
+	if err := m.OpenProjects(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if bad := m.unopenedProjects(); len(bad) != 0 {
+		t.Errorf("OpenProjects counted %+v against the probe, want no archived project", bad)
+	}
+	if w := probe(); w.Err != nil {
+		t.Errorf("the probe with an archived project that cannot be opened = %v, want a welcome", w.Err)
+	}
+	if l := m.log.String()[logged:]; !strings.Contains(l, `level=ERROR msg="open project store at start" event=project.open_failed project=`+broken) {
+		t.Errorf("the log does not name the archived project that failed, at error:\n%s", l)
+	}
+	if w, _ := dialTo(t, m.Server, dana, broken); w.Err == nil || w.Err.Code != proto.CodeUnavailable {
+		t.Errorf("a reader of the archived project that cannot be opened = %+v, want unavailable", w.Err)
+	}
 }
 
 // A project whose database opens after all, at a later connection, no

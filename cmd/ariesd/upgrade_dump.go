@@ -431,14 +431,18 @@ func dumpBeforeMigrations(ctx context.Context, env adminEnv, d upgradeDeps, s se
 		return "", fmt.Errorf("%w; fix: nothing was changed; make %s a directory of the user who runs upgrade, mode 0700, or name another in upgrade_dumps", err, dir)
 	}
 	file := filepath.Join(dir, fmt.Sprintf("ariesd-%s-%s-to-%s.dump", d.now().UTC().Format("20060102T150405Z"), cur, tag))
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dir is the operator's
+	// Made here, and dumped into through this descriptor alone: O_EXCL
+	// refuses a file or a link already at the path, and nothing opens
+	// the path again.
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dir is the operator's
 	if err != nil {
 		return "", fmt.Errorf("create the dump: %w; fix: nothing was changed; check %s", err, dir)
 	}
-	if err := f.Close(); err != nil {
-		return "", fmt.Errorf("create the dump: %w; fix: nothing was changed; check %s", err, dir)
+	err = d.dump(ctx, s, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err := d.dump(ctx, s, file); err != nil {
+	if err != nil {
 		_ = os.Remove(file)
 		return "", fmt.Errorf("dump the database before its migrations: %w; fix: nothing was changed; make pg_dump reach the database as ariesd does (docs/server.md, Upgrades), or take a dump yourself and give it with --dump FILE", err)
 	}
@@ -492,43 +496,21 @@ func checkDump(path string, now time.Time) error {
 	return nil
 }
 
-// pgDump dumps the database s.DSN names to file, which exists, empty
-// and mode 0600, in pg_dump's custom format, as the role ariesd
-// connects as, which owns every schema in it. The URI on pg_dump's
-// command line holds no password: a password the DSN holds goes in
-// PGPASSWORD. It then reads the dump's table of contents back with
-// pg_restore --list, so that a dump that cannot be restored is not taken
-// for one. file is opened once, and refused unless it is the regular
-// file its path names and not a link, and the dump goes through that
-// descriptor: pg_dump writes its standard output, and pg_restore reads
-// its standard input, so neither follows the path again.
-func pgDump(ctx context.Context, s server.Settings, file string) error {
-	fi, err := os.Lstat(file)
-	if err != nil {
-		return err
-	}
-	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", file)
-	}
-	f, err := os.OpenFile(file, os.O_RDWR|os.O_TRUNC, 0) //nolint:gosec // upgrade made it, in a directory of its own
-	if err != nil {
-		return err
-	}
-	if opened, err := f.Stat(); err != nil || !os.SameFile(fi, opened) {
-		_ = f.Close()
-		return fmt.Errorf("%s changed while it was opened", file)
-	}
-	err = pgDumpTo(ctx, s, f, "")
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
+// pgDump dumps the whole database s.DSN names into f, as pgDumpTo does.
+func pgDump(ctx context.Context, s server.Settings, f *os.File) error {
+	return pgDumpTo(ctx, s, f, "")
 }
 
-// pgDumpTo dumps into f, an empty file opened to read and write, as
-// pgDump does: of the one schema it names, with what is in it (pg_dump
-// --schema), or of the whole database when schema is "". It then reads
-// the dump back from the start of f with pg_restore --list.
+// pgDumpTo dumps into f, an empty file opened to read and write, in
+// pg_dump's custom format, as the role ariesd connects as, which owns
+// every schema in the database: of the one schema it names, with what
+// is in it (pg_dump --schema), or of the whole database when schema is
+// "". The URI on pg_dump's command line holds no password: a password
+// the DSN holds goes in PGPASSWORD. The dump goes through f alone:
+// pg_dump writes its standard output, and pg_restore reads its standard
+// input, so neither opens a path. It then reads the dump's table of
+// contents back from the start of f with pg_restore --list, so that a
+// dump that cannot be restored is not taken for one.
 func pgDumpTo(ctx context.Context, s server.Settings, f *os.File, schema string) error {
 	uri, password, err := store.DumpTarget(s.DSN)
 	if err != nil {
