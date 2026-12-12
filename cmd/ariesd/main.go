@@ -546,7 +546,7 @@ func daemonOfOne(ctx context.Context, s server.Settings, db *store.DB, cfg serve
 	if err != nil {
 		return nil, err
 	}
-	opts.Prefix, opts.Admins = s.Prefix, s.Admins
+	opts.Prefix, opts.Admins, opts.Coordinators = s.Prefix, s.Admins, s.Coordinators
 	opts.Observer = server.StoreObserver(h.tel, opts.Logger, s.Project)
 	opts.Tracer = server.StoreTracer(h.tel, s.Project)
 	if h.https != nil {

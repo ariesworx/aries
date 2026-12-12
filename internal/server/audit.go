@@ -150,7 +150,7 @@ func (s *Server) auditLine(e store.Event) {
 		if state.Principal != "" {
 			attrs = append(attrs, logs.KeySubject, state.Principal)
 		}
-	case store.OpMemberSet, store.OpMemberRemove:
+	case store.OpMemberSet, store.OpMemberRemove, store.OpCoordinatorGrant, store.OpCoordinatorRevoke:
 		if project, principal, ok := strings.Cut(e.Target, "/"); ok {
 			attrs = append(attrs, logs.KeyProject, project, logs.KeySubject, principal)
 		}

@@ -37,42 +37,45 @@ type adminHandler func(ctx context.Context, s *Server, sess *session, args json.
 
 // adminHandlers maps each admin op to its handler.
 var adminHandlers = map[string]adminHandler{
-	proto.OpProjectAdd:       adminTyped(projectAdd),
-	proto.OpProjects:         adminTyped(projects),
-	proto.OpProjectArchive:   adminTyped(projectArchive),
-	proto.OpProjectActivate:  adminTyped(projectActivate),
-	proto.OpPrincipalAdd:     adminTyped(principalAdd),
-	proto.OpPrincipals:       adminTyped(principals),
-	proto.OpPrincipalDisable: adminTyped(principalDisable),
-	proto.OpPrincipalEnable:  adminTyped(principalEnable),
-	proto.OpPrincipalWhois:   adminTyped(principalWhois),
-	proto.OpMemberSet:        adminTyped(memberSet),
-	proto.OpMembers:          adminTyped(members),
-	proto.OpMemberRemove:     adminTyped(memberRemove),
-	proto.OpKeyAdd:           adminTyped(keyAdd),
-	proto.OpKeys:             adminTyped(keys),
-	proto.OpKeyRemove:        adminTyped(keyRemove),
-	proto.OpStatus:           adminTyped(status),
-	proto.OpPrincipalSet:     adminTyped(principalSet),
-	proto.OpPrincipalShow:    adminTyped(principalShow),
-	proto.OpInviteAdd:        adminTyped(inviteAdd),
-	proto.OpInvites:          adminTyped(invites),
-	proto.OpInviteRemove:     adminTyped(inviteRemove),
-	proto.OpIdentities:       adminTyped(identities),
-	proto.OpIdentityRemove:   adminTyped(identityRemove),
-	proto.OpSignIns:          adminTyped(signIns),
-	proto.OpSignInEnd:        adminTyped(signInEnd),
-	proto.OpTrustAdd:         adminTyped(trustAdd),
-	proto.OpTrustRules:       adminTyped(trustRules),
-	proto.OpTrustShow:        adminTyped(trustShow),
-	proto.OpTrustSet:         adminTyped(trustSet),
-	proto.OpTrustRemove:      adminTyped(trustRemove),
-	proto.OpMemoryGrant:      adminTyped(memoryGrant),
-	proto.OpMemoryRevoke:     adminTyped(memoryRevoke),
-	proto.OpMemoryAudience:   adminTyped(memoryAudience),
-	proto.OpOrgAdminGrant:    adminTyped(orgAdminGrant),
-	proto.OpOrgAdminRevoke:   adminTyped(orgAdminRevoke),
-	proto.OpOrgAdminList:     adminTyped(orgAdminList),
+	proto.OpProjectAdd:        adminTyped(projectAdd),
+	proto.OpProjects:          adminTyped(projects),
+	proto.OpProjectArchive:    adminTyped(projectArchive),
+	proto.OpProjectActivate:   adminTyped(projectActivate),
+	proto.OpPrincipalAdd:      adminTyped(principalAdd),
+	proto.OpPrincipals:        adminTyped(principals),
+	proto.OpPrincipalDisable:  adminTyped(principalDisable),
+	proto.OpPrincipalEnable:   adminTyped(principalEnable),
+	proto.OpPrincipalWhois:    adminTyped(principalWhois),
+	proto.OpMemberSet:         adminTyped(memberSet),
+	proto.OpMembers:           adminTyped(members),
+	proto.OpMemberRemove:      adminTyped(memberRemove),
+	proto.OpKeyAdd:            adminTyped(keyAdd),
+	proto.OpKeys:              adminTyped(keys),
+	proto.OpKeyRemove:         adminTyped(keyRemove),
+	proto.OpStatus:            adminTyped(status),
+	proto.OpPrincipalSet:      adminTyped(principalSet),
+	proto.OpPrincipalShow:     adminTyped(principalShow),
+	proto.OpInviteAdd:         adminTyped(inviteAdd),
+	proto.OpInvites:           adminTyped(invites),
+	proto.OpInviteRemove:      adminTyped(inviteRemove),
+	proto.OpIdentities:        adminTyped(identities),
+	proto.OpIdentityRemove:    adminTyped(identityRemove),
+	proto.OpSignIns:           adminTyped(signIns),
+	proto.OpSignInEnd:         adminTyped(signInEnd),
+	proto.OpTrustAdd:          adminTyped(trustAdd),
+	proto.OpTrustRules:        adminTyped(trustRules),
+	proto.OpTrustShow:         adminTyped(trustShow),
+	proto.OpTrustSet:          adminTyped(trustSet),
+	proto.OpTrustRemove:       adminTyped(trustRemove),
+	proto.OpMemoryGrant:       adminTyped(memoryGrant),
+	proto.OpMemoryRevoke:      adminTyped(memoryRevoke),
+	proto.OpMemoryAudience:    adminTyped(memoryAudience),
+	proto.OpOrgAdminGrant:     adminTyped(orgAdminGrant),
+	proto.OpOrgAdminRevoke:    adminTyped(orgAdminRevoke),
+	proto.OpOrgAdminList:      adminTyped(orgAdminList),
+	proto.OpCoordinatorGrant:  adminTyped(coordinatorGrant),
+	proto.OpCoordinatorRevoke: adminTyped(coordinatorRevoke),
+	proto.OpCoordinatorList:   adminTyped(coordinatorList),
 }
 
 // adminTyped decodes args strictly into A and calls fn.
@@ -101,9 +104,16 @@ func decodeArgs[A any](raw json.RawMessage) (A, *proto.Error) {
 	return args, nil
 }
 
-// oneProject refuses an admin op on a server of one project, which has
-// no control store to change.
-func oneProject() *proto.Error {
+// oneProject refuses the admin op op on a server of one project, which
+// has no control store to change. The role @coordinators is its
+// config's coordinators: list there.
+func oneProject(op string) *proto.Error {
+	switch op {
+	case proto.OpCoordinatorGrant, proto.OpCoordinatorRevoke, proto.OpCoordinatorList:
+		return proto.Errf(proto.CodeInvalid,
+			"the server's operator lists the coordinators under coordinators: in ariesd's config (docs/server.md, Coordinators); or opts in to many projects by setting control_schema (docs/server.md, Serving many projects, Opt in)",
+			"this server holds one project, so its coordinators are in its config, not granted here")
+	}
 	return proto.Errf(proto.CodeInvalid,
 		"the server's operator opts in by setting control_schema (docs/server.md, Serving many projects, Opt in); until then people are added as lines of authorized_keys",
 		"this server holds one project, so it has no projects, principals or members to manage")
@@ -112,7 +122,7 @@ func oneProject() *proto.Error {
 // admin runs one admin op for sess. The caller has checked adminOp(op).
 func (s *Server) admin(ctx context.Context, sess *session, op string, args json.RawMessage) (any, *proto.Error) {
 	if s.cfg.Control == nil {
-		return nil, oneProject()
+		return nil, oneProject(op)
 	}
 	return adminHandlers[op](ctx, s, sess, args)
 }

@@ -23,7 +23,7 @@ import (
 // The server decides who may run what.
 
 // adminGroups are the first words `aries admin` takes.
-var adminGroups = []string{"price", "plan", "project", "principal", "member", "key", "invite", "identity", "signin", "trust", "workflow", "memory", "org-admin", "status"}
+var adminGroups = []string{"price", "plan", "project", "principal", "member", "key", "invite", "identity", "signin", "trust", "workflow", "memory", "org-admin", "coordinator", "status"}
 
 // adminUsage is the usage of the access commands, for the command table.
 const adminUsage = "admin project add NAME [--prefix P] [--account A] | list [--all] | archive PROJECT | activate PROJECT" +
@@ -37,6 +37,7 @@ const adminUsage = "admin project add NAME [--prefix P] [--account A] | list [--
 	" | " + workflowUsage +
 	" | admin memory show [KEY] | set KEY --body TEXT [--tag T]... [--rev N] [--pin] | forget KEY [--rev N] | pin KEY | unpin KEY | grant PROJECT | revoke PROJECT | projects" +
 	" | admin org-admin grant NAME | revoke NAME | list" +
+	" | " + coordinatorUsage +
 	" | admin status [-n N] [--after NAME]" +
 	" | " + adminServerUsage
 

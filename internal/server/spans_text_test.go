@@ -59,6 +59,8 @@ var opArgs = map[string]any{
 	proto.OpTrustSet: proto.TrustSetArgs{}, proto.OpTrustRemove: proto.TrustArgs{},
 	proto.OpMemoryGrant: proto.AudienceArgs{}, proto.OpMemoryRevoke: proto.AudienceArgs{}, proto.OpMemoryAudience: proto.Empty{},
 	proto.OpOrgAdminGrant: proto.OrgAdminArgs{}, proto.OpOrgAdminRevoke: proto.OrgAdminArgs{}, proto.OpOrgAdminList: proto.Empty{},
+	proto.OpCoordinatorGrant: proto.CoordinatorArgs{}, proto.OpCoordinatorRevoke: proto.CoordinatorArgs{},
+	proto.OpCoordinatorList: proto.CoordinatorListArgs{},
 }
 
 // soaked returns a copy of args, a struct, with plantedText and the

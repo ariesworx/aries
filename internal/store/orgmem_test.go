@@ -69,7 +69,7 @@ func TestOrgMigrationListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(control); n < 2 || control[n-2] != "0007_agent_principals" || control[n-1] != "0008_organization_memory" {
+	if i := slices.Index(control, "0008_organization_memory"); i < 1 || control[i-1] != "0007_agent_principals" {
 		t.Fatalf("Migrations(true) = %q, want 0008_organization_memory after 0007_agent_principals", control)
 	}
 	project, err := Migrations(false)
@@ -94,8 +94,8 @@ func TestOrgMemoryMigration(t *testing.T) {
 		ran     int
 		project bool
 	}{
-		{"from v0.9.1", 7, 1, true},
-		{"from v0.9.0", 6, 2, false},
+		{"from v0.9.1", 7, 2, true},
+		{"from v0.9.0", 6, 3, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -108,8 +108,8 @@ func TestOrgMemoryMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := db.Migrated(ctx, d.Schema, true); err != nil || got != 8 {
-				t.Fatalf("Migrated(control) = %d, %v; want 8", got, err)
+			if got, err := db.Migrated(ctx, d.Schema, true); err != nil || got != 9 {
+				t.Fatalf("Migrated(control) = %d, %v; want 9", got, err)
 			}
 			var names []string
 			rows, err := c.s.r.QueryContext(ctx, `SELECT name FROM control_migrations WHERE version > $1 ORDER BY version`, tc.through)
@@ -127,9 +127,9 @@ func TestOrgMemoryMigration(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
-			wantRan := []string{"0008_organization_memory"}
+			wantRan := []string{"0008_organization_memory", "0009_coordinators"}
 			if tc.through == 6 {
-				wantRan = []string{"0007_agent_principals", "0008_organization_memory"}
+				wantRan = []string{"0007_agent_principals", "0008_organization_memory", "0009_coordinators"}
 			}
 			if !slices.Equal(names, wantRan) || len(names) != tc.ran {
 				t.Fatalf("migrations after %d = %q, want %q", tc.through, names, wantRan)

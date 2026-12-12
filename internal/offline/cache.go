@@ -203,7 +203,7 @@ func unkept(op string) string {
 		return "the project's accounts are not what a session was given"
 	case proto.OpProjects, proto.OpPrincipals, proto.OpPrincipalShow, proto.OpPrincipalWhois, proto.OpMembers, proto.OpKeys,
 		proto.OpInvites, proto.OpIdentities, proto.OpSignIns, proto.OpTrustRules, proto.OpTrustShow,
-		proto.OpMemoryAudience, proto.OpOrgAdminList:
+		proto.OpMemoryAudience, proto.OpOrgAdminList, proto.OpCoordinatorList:
 		// What the server holds of access stays off people's machines
 		// (§18.6, "What a cache means for access").
 		return "it is an admin's read of the server's access"

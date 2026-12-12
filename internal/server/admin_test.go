@@ -168,6 +168,9 @@ func adminRequests() []struct {
 		{proto.OpOrgAdminGrant, proto.OrgAdminArgs{Name: "alice"}},
 		{proto.OpOrgAdminRevoke, proto.OrgAdminArgs{Name: "alice"}},
 		{proto.OpOrgAdminList, proto.Empty{}},
+		{proto.OpCoordinatorGrant, proto.CoordinatorArgs{Name: "bob"}},
+		{proto.OpCoordinatorRevoke, proto.CoordinatorArgs{Name: "bob"}},
+		{proto.OpCoordinatorList, proto.CoordinatorListArgs{}},
 	}
 }
 
@@ -926,7 +929,8 @@ func TestAdminOpsClassified(t *testing.T) {
 		}
 		read := op == proto.OpProjects || op == proto.OpPrincipals || op == proto.OpMembers || op == proto.OpKeys || op == proto.OpStatus ||
 			op == proto.OpPrincipalWhois || op == proto.OpPrincipalShow || op == proto.OpInvites || op == proto.OpIdentities || op == proto.OpSignIns ||
-			op == proto.OpTrustRules || op == proto.OpTrustShow || op == proto.OpMemoryAudience || op == proto.OpOrgAdminList
+			op == proto.OpTrustRules || op == proto.OpTrustShow || op == proto.OpMemoryAudience || op == proto.OpOrgAdminList ||
+			op == proto.OpCoordinatorList
 		if readOps[op] != read || controlWrites[op] == read {
 			t.Errorf("%s: read op %t, control write %t; a list, a principal shown, the status and a stand-in's lookup are reads and everything else a control write", op, readOps[op], controlWrites[op])
 		}

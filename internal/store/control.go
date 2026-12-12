@@ -353,6 +353,10 @@ type index struct {
 	orgAdmins map[string]bool
 	// audience holds the project ids allowed to read organization memory.
 	audience map[string]bool
+	// coordinators holds who holds the role @coordinators in each
+	// project, disabled principals included. IsCoordinator also requires
+	// that the principal is active and still a member.
+	coordinators map[membership]bool
 	// identities holds every identity, for the status report's counts.
 	identities map[int64]indexedIdentity
 	// tokens holds the access tokens of the sign-ins not ended, by hash,
@@ -657,10 +661,14 @@ func (c *Control) load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load index: %w", err)
 	}
+	coordinators, err := loadCoordinators(ctx, q)
+	if err != nil {
+		return fmt.Errorf("load index: %w", err)
+	}
 	c.ix.mu.Lock()
 	c.ix.byFingerprint, c.ix.active, c.ix.disabled, c.ix.projects, c.ix.roles = keys, active, disabled, projects, roles
 	c.ix.identities, c.ix.tokens, c.ix.kinds = identities, tokens, kinds
-	c.ix.orgAdmins, c.ix.audience = orgAdmins, audience
+	c.ix.orgAdmins, c.ix.audience, c.ix.coordinators = orgAdmins, audience, coordinators
 	c.ix.mu.Unlock()
 	return nil
 }
