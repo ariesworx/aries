@@ -560,9 +560,18 @@ only in a shape it reads: a run's, a job's, an attempt's or a pull
 request's number in digits; a branch's name of letters, digits and `.
 _ / -` with no `..`; a search or a label with no `:`; a state, an event
 or a status as one lower-case word; a login; a commit's hash; a
-workflow's name with no `/`; and free text only for a title, a body, a
-template, a jq filter and `--json`'s fields. Anything else is denied,
-and so is a variable where a number or a name goes. Of other gh
+workflow's name with no `/`; a file for `--body-file` (`-F`) only as
+`-` or a relative path inside the checkout, outside `.git` (a body read
+from `~/.ssh` would go into a pull request); and free text only for a
+title, a body, a template, a jq filter and `--json`'s fields. Each of
+these subcommands has its whole option table, booleans included, and
+an option not in it is denied, written apart, with `=` or joined to
+another. Anything else is denied, and so is a variable where a number
+or a name goes. gh prefers an `upstream` or `github` remote, or the
+one `gh repo set-default` marked with `gh-resolved`, over origin: in a
+checkout that has any remote other than origin, or such a mark, every
+gh command must name the origin's repository with `-R`, and `gh api`,
+which takes no `-R`, is denied. Of other gh
 subcommands it denies an option named for a repository
 (`--branch-repo`, `--repos`) and holds an `OWNER/REPO` argument to the
 origin; what else they reach (`gh issue transfer`, `gh label clone`,

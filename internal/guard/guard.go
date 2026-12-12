@@ -66,6 +66,10 @@ type Call struct {
 	// Repo is the repository of Top's origin remote, OWNER/REPO (Origin),
 	// which gh's -R and --repo may name; "" when it is not known.
 	Repo string
+	// RepoOthers says the checkout has a remote other than origin or a
+	// gh-resolved key (OtherRemotes), so gh may act on another
+	// repository unless -R names the origin's.
+	RepoOthers bool
 	// Getenv reads the session's environment, for the env: rules.
 	Getenv func(string) string
 	// Protected are directories nothing may write to: the guard's

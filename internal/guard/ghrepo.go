@@ -81,6 +81,10 @@ const (
 	ghNoQual                 // text with no search qualifier (no :)
 	ghPR                     // a pull request: a number or a branch
 	ghNothing                // no positional argument at all
+	ghBool                   // an option that takes no value (=true or =false)
+	ghFile                   // a file read: - or a relative path inside the checkout
+	ghDate                   // a date or a range of dates: >=2026-01-01
+	ghUnknown                // an option the guard does not know for the subcommand
 )
 
 // ghCanon is a gh subcommand's canonical name, gh's own aliases read.
@@ -112,41 +116,69 @@ func ghKnown(group string) bool {
 }
 
 // ghOptKind is the shape of the value an option of a gh subcommand
-// takes, or ghNone for an option that takes none there. An option is
-// given a kind only for a subcommand where it takes a value: one given
-// one where it is a boolean would fail open (`gh workflow run`'s --json
-// is one), while one missing only makes the word after it read as an
-// argument. gh api's are its own (ghapi.go), all free text here. A
-// switch, so that nothing is built as aries starts (cmd/aries's
-// TestInitAllocations).
+// takes. Of a subcommand the guard knows (ghKnown), the table is gh's
+// whole (2.89), booleans as ghBool, and any other option is ghUnknown,
+// which is denied: an option missing from it could take a value no
+// shape holds (`gh pr list --app=…` goes into the search). Of another
+// subcommand, an option not listed is ghNone, read as taking no value.
+// An option is given a value kind only for a subcommand where it takes
+// one: one given one where it is a boolean would fail open (`gh
+// workflow run`'s --json is one). gh api's are its own (ghapi.go), all
+// free text here. A switch, so that nothing is built as aries starts
+// (cmd/aries's TestInitAllocations).
 func ghOptKind(group, opt string) ghKind {
-	switch opt {
-	case "--json", "--jq", "-q", "--template", "-t":
-		switch group {
-		case "pr view", "pr list", "pr checks", "run view", "run list", "api":
-			return ghFree
+	if !ghKnown(group) {
+		if group == "api" {
+			switch opt {
+			case "--json", "--jq", "-q", "--template", "-t", "-f", "--raw-field", "-F", "--field", "-H", "--header",
+				"-X", "--method", "--input", "--hostname", "--cache", "-p", "--preview":
+				return ghFree
+			}
 		}
+		return ghNone
+	}
+	switch opt {
+	case "--help", "-h":
+		return ghBool
 	}
 	switch group {
 	case "pr create":
 		switch opt {
-		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--template", "-T", "--label", "-l",
+		case "--title", "-t", "--body", "-b", "--template", "-T", "--label", "-l",
 			"--reviewer", "-r", "--assignee", "-a", "--milestone", "-m", "--project", "-p":
 			return ghFree
+		case "--body-file", "-F", "--recover":
+			return ghFile
 		case "--base", "-B", "--head", "-H":
 			return ghBranch
+		case "--draft", "-d", "--dry-run", "--editor", "-e", "--fill", "-f", "--fill-first", "--fill-verbose",
+			"--no-maintainer-edit", "--web", "-w":
+			return ghBool
 		}
 	case "pr edit":
 		switch opt {
-		case "--title", "-t", "--body", "-b", "--body-file", "-F", "--add-label", "--remove-label",
+		case "--title", "-t", "--body", "-b", "--add-label", "--remove-label",
 			"--add-reviewer", "--remove-reviewer", "--add-assignee", "--remove-assignee",
 			"--add-project", "--remove-project", "--milestone", "-m":
 			return ghFree
+		case "--body-file", "-F":
+			return ghFile
 		case "--base", "-B":
 			return ghBranch
+		case "--remove-milestone":
+			return ghBool
+		}
+	case "pr view":
+		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t":
+			return ghFree
+		case "--comments", "-c", "--web", "-w":
+			return ghBool
 		}
 	case "pr list":
 		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t":
+			return ghFree
 		case "--state", "-s":
 			return ghWord
 		case "--base", "-B", "--head", "-H":
@@ -155,21 +187,38 @@ func ghOptKind(group, opt string) ghKind {
 			return ghDigits
 		case "--label", "-l", "--search", "-S":
 			return ghNoQual
-		case "--author", "-A", "--assignee", "-a":
+		case "--author", "-A", "--assignee", "-a", "--app":
 			return ghLogin
+		case "--draft", "-d", "--web", "-w":
+			return ghBool
 		}
 	case "pr checks":
 		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t":
+			return ghFree
 		case "--interval", "-i":
 			return ghDigits
+		case "--fail-fast", "--required", "--watch", "--web", "-w":
+			return ghBool
+		}
+	case "pr ready":
+		switch opt {
+		case "--undo":
+			return ghBool
 		}
 	case "run view":
 		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t":
+			return ghFree
 		case "--job", "-j", "--attempt", "-a":
 			return ghDigits
+		case "--exit-status", "--log", "--log-failed", "--verbose", "-v", "--web", "-w":
+			return ghBool
 		}
 	case "run list":
 		switch opt {
+		case "--json", "--jq", "-q", "--template", "-t":
+			return ghFree
 		case "--limit", "-L":
 			return ghDigits
 		case "--workflow", "-w":
@@ -182,15 +231,13 @@ func ghOptKind(group, opt string) ghKind {
 			return ghHex
 		case "--user", "-u":
 			return ghLogin
-		}
-	case "api":
-		switch opt {
-		case "-f", "--raw-field", "-F", "--field", "-H", "--header", "-X", "--method", "--input",
-			"--hostname", "--cache", "-p", "--preview":
-			return ghFree
+		case "--created":
+			return ghDate
+		case "--all", "-a":
+			return ghBool
 		}
 	}
-	return ghNone
+	return ghUnknown
 }
 
 // ghPosKind is the shape of a positional argument of a gh subcommand
@@ -205,11 +252,20 @@ func ghPosKind(group string) ghKind {
 	return ghNothing
 }
 
-// ghShape reports whether v is of shape k.
-func ghShape(k ghKind, v string) bool {
+// ghShape reports whether v is of shape k; inside says whether a
+// relative path names a file inside the checkout, for ghFile.
+func ghShape(k ghKind, v string, inside func(string) bool) bool {
 	switch k {
 	case ghFree:
 		return true
+	case ghBool:
+		return v == "true" || v == "false"
+	case ghFile:
+		// A body read from the key or gh's own configuration would go
+		// into a pull request on the origin, which may be public.
+		return v == "-" || ghAPIBodyFile(v, inside)
+	case ghDate:
+		return len(v) > 0 && len(v) <= 64 && strings.Trim(v, "0123456789-:<>=.*TZ+") == ""
 	case ghDigits:
 		return len(v) > 0 && len(v) < 20 && strings.Trim(v, "0123456789") == ""
 	case ghBranch:
@@ -226,7 +282,7 @@ func ghShape(k ghKind, v string) bool {
 	case ghNoQual:
 		return !strings.Contains(v, ":")
 	case ghPR:
-		return ghShape(ghDigits, v) || ghBranchName(v)
+		return ghShape(ghDigits, v, inside) || ghBranchName(v)
 	}
 	return false
 }
@@ -283,7 +339,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 	collecting := func() bool { return len(cmd) == 0 || len(cmd) == 1 && cmd[0] != "api" }
 	group := func() string { return ghCanon(strings.Join(cmd, " ")) }
 	known := func() bool { return !collecting() && ghKnown(group()) }
-	valueKind, endOpts := ghNone, false
+	valueKind, endOpts, ownR := ghNone, false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		vk := valueKind
@@ -326,7 +382,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 		case isValue:
 			// A value, but still read for an R, failing closed.
 			if ghShortR(a.Text) < 0 && a.Text != "--repo" && !strings.HasPrefix(a.Text, "--repo=") {
-				if !ghShape(vk, a.Text) {
+				if !ghShape(vk, a.Text, ch.insideTop) {
 					shape()
 					return
 				}
@@ -345,7 +401,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			case isRef && known() && ghPosKind(group()) != ghPR:
 				shape()
 				return
-			case !isRef && known() && !ghShape(ghPosKind(group()), a.Text):
+			case !isRef && known() && !ghShape(ghPosKind(group()), a.Text, ch.insideTop):
 				shape()
 				return
 			}
@@ -384,24 +440,38 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			}
 			k := ghOptKind(group(), name)
 			switch {
-			case attached && k != ghNone && !ghShape(k, v):
+			case k == ghUnknown:
 				shape()
 				return
-			case !attached:
+			case attached && k != ghNone && !ghShape(k, v, ch.insideTop):
+				shape()
+				return
+			case !attached && k != ghBool:
 				valueKind = k
 			}
 			continue
 		default:
-			// Short options joined: the first that takes a value takes
-			// the rest of the word, or the next word.
-			for j := 1; j < len(a.Text) && asciiLetter(a.Text[j]); j++ {
+			// Short options joined: each a boolean until one takes a
+			// value, which takes the rest of the word, or the next word.
+			for j := 1; j < len(a.Text); j++ {
+				if !asciiLetter(a.Text[j]) {
+					if known() {
+						shape()
+						return
+					}
+					break
+				}
 				k := ghOptKind(group(), "-"+a.Text[j:j+1])
-				if k == ghNone {
+				if k == ghUnknown {
+					shape()
+					return
+				}
+				if k == ghNone || k == ghBool {
 					continue
 				}
 				if rest := a.Text[j+1:]; rest == "" {
 					valueKind = k
-				} else if !ghShape(k, rest) {
+				} else if !ghShape(k, rest, ch.insideTop) {
 					shape()
 					return
 				}
@@ -417,8 +487,17 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			ch.deny(denial(ch.p, ghRepoRule, "gh's `-R` or `--repo` naming a repository other than the origin's", false))
 			return
 		}
+		ownR = true
+	}
+	if ch.c.RepoOthers && !ownR {
+		ch.deny(denial(ch.p, ghRemotesRule, "gh in a checkout with a remote other than origin, or a gh-resolved default, and no `-R` naming the origin", false))
 	}
 }
+
+// ghRemotesRule is the built-in rule of a gh command in a checkout whose
+// remotes gh may read another repository from: gh prefers an upstream or
+// github remote, or the remote a gh-resolved key marks, over origin.
+var ghRemotesRule = Rule{Fix: "add -R OWNER/REPO naming the origin's repository (git remote get-url origin), since gh would otherwise pick another remote's; gh api takes no -R, so read with gh pr view or gh run view -R OWNER/REPO instead"}
 
 // ghShortR is the index of R in a word of joined short options (-R,
 // -vR, -vRx), and -1 for any other word: R among the letters that lead
@@ -554,29 +633,76 @@ func (ch *checker) ownRepo(v string) bool {
 // url, or a value the reader does not take (quoted, or continued). It
 // reads the configuration's files and runs nothing.
 func Origin(top string) string {
-	if top == "" {
+	b := gitConfig(top)
+	if b == nil {
 		return ""
+	}
+	url, ok := originURL(b)
+	if !ok {
+		return ""
+	}
+	return githubRepo(url)
+}
+
+// OtherRemotes reports whether the checkout whose top is top has a
+// remote other than origin, or a gh-resolved key, from either of which
+// gh may take its repository in origin's place: it prefers an upstream
+// or github remote, and the one gh repo set-default marked. A
+// configuration Origin does not read gives false: Origin gives "" for
+// it, and no -R is then allowed.
+func OtherRemotes(top string) bool {
+	b := gitConfig(top)
+	if b == nil {
+		return false
+	}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' || line[0] == ';' {
+			continue
+		}
+		if line[0] == '[' {
+			s, ok := gitSectionHeader(line)
+			if ok && strings.HasPrefix(s, "remote\x00") && s != "remote\x00origin" {
+				return true
+			}
+			continue
+		}
+		key, _, _ := strings.Cut(line, "=")
+		if strings.EqualFold(strings.TrimSpace(key), "gh-resolved") {
+			return true
+		}
+	}
+	return false
+}
+
+// gitConfig is the configuration file of the checkout whose top is top,
+// a worktree's through its commondir; nil where there is none, or where
+// a config.worktree could override it.
+func gitConfig(top string) []byte {
+	if top == "" {
+		return nil
 	}
 	dir := filepath.Join(top, ".git")
 	fi, err := os.Stat(dir)
 	if err != nil {
-		return ""
+		return nil
 	}
 	common := dir
 	if !fi.IsDir() {
 		b, err := os.ReadFile(dir) //nolint:gosec // the checkout's own .git file
 		if err != nil {
-			return ""
+			return nil
 		}
 		gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
 		if !ok {
-			return ""
+			return nil
 		}
 		if !filepath.IsAbs(gitdir) {
 			gitdir = filepath.Join(top, gitdir)
 		}
 		if worktreeConfig(gitdir) {
-			return ""
+			return nil
 		}
 		common = gitdir
 		if b, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil { //nolint:gosec // the worktree's own git directory
@@ -588,17 +714,13 @@ func Origin(top string) string {
 		}
 	}
 	if worktreeConfig(common) {
-		return ""
+		return nil
 	}
 	b, err := os.ReadFile(filepath.Join(common, "config")) //nolint:gosec // the checkout's own configuration
 	if err != nil {
-		return ""
+		return nil
 	}
-	url, ok := originURL(b)
-	if !ok {
-		return ""
-	}
-	return githubRepo(url)
+	return b
 }
 
 // worktreeConfig reports whether a git directory holds config.worktree,

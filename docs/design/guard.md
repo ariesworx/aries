@@ -953,7 +953,18 @@ runs, even `gh --version`), though the guard allowed them.
   (GitHub ORs a second `repo:` qualifier with gh's own); a lower-case
   word, a login, a hash or a workflow's name with no `/` where those go;
   free text only for a title, a body, a template, a jq filter and
-  `--json`. A variable where the shape is not free text is denied. Of a
+  `--json`; a file for `--body-file`, `-F` and `--recover` only as `-`
+  or a relative path inside the checkout, outside `.git` (a body read
+  from a key would be posted to the origin). A variable where the
+  shape is not free text is denied. Each of these subcommands has gh's
+  whole option table (2.89), booleans included (`ghBool`, which takes
+  `=true` or `=false`), and an option not in it is denied (`ghUnknown`)
+  apart, after `=` or in a cluster: a fifth review found `gh pr list
+  --app=…`, which gh puts in the search. gh takes its repository from
+  an `upstream` or `github` remote, or one a `gh-resolved` key marks,
+  before origin, so in a checkout with any remote but origin or such a
+  key (`OtherRemotes`, `Call.RepoOthers`) every gh command must name
+  the origin's with `-R` (`ghRemotesRule`), and `gh api` is denied. Of a
   subcommand it does not know, the guard denies an option whose name
   holds `repo` (`gh issue develop --branch-repo`, `gh secret set
   --repos`) and holds an `OWNER/REPO` or `HOST/OWNER/REPO` positional to

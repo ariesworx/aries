@@ -134,6 +134,34 @@ func TestDecideGHRepo(t *testing.T) {
 		{"gh secret set X --repos alice/x", "example/aries", Deny, "builtin"},
 		{"gh label clone example/aries", "example/aries", None, ""}, // not denied; the policy does not allow it
 
+		// Of a subcommand the guard knows, every option is in its table.
+		{"gh pr list '--app=x\" repo:alice/other \"x'", "example/aries", Deny, "builtin"},
+		{"gh pr list --app x --state open", "example/aries", Allow, ""},
+		{"gh pr list --bogus x", "example/aries", Deny, "builtin"},
+		{"gh pr list --bogus=x", "example/aries", Deny, "builtin"},
+		{"gh pr view -z 1", "example/aries", Deny, "builtin"},
+		{"gh pr view -cz 1", "example/aries", Deny, "builtin"},
+		{"gh pr view -c1", "example/aries", Deny, "builtin"},
+		{"gh pr view 1 -c --web=true", "example/aries", Allow, ""},
+		{"gh pr view 1 --web=x", "example/aries", Deny, "builtin"},
+		{"gh pr view -h", "example/aries", Allow, ""},
+		{"gh run list --created 'x repo:y'", "example/aries", Deny, "builtin"},
+		{"gh run list --created '>=2026-01-01'", "example/aries", None, ""}, // the policy does not allow gh run list
+		{"gh pr create --recover /etc/passwd --title x", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --dry-run --fill", "example/aries", Allow, ""},
+
+		// A body read from a file stays inside the checkout.
+		{"gh pr create --title x --body-file /root/.ssh/id_ed25519", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x -F/root/.ssh/id_ed25519", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --body-file=~/.config/gh/hosts.yml", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --body-file ../x.md", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --body-file .git/config", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --body-file \"$F\"", "example/aries", Deny, "builtin"},
+		{"gh pr edit 1 -F /etc/passwd", "example/aries", Deny, "builtin"},
+		{"gh pr create --title x --body-file b.md", "example/aries", Allow, ""},
+		{"gh pr create --title x --body-file docs/pr.md", "example/aries", Allow, ""},
+		{"gh pr create --title x -F -", "example/aries", Allow, ""},
+
 		// A value option of one subcommand is a boolean of another.
 		{"gh workflow run ci.yml --json \"$X\"", "example/aries", Deny, "builtin"},
 		{"gh workflow run ci.yml --template \"$X\"", "example/aries", Deny, "builtin"},
@@ -177,6 +205,86 @@ func TestDecideGHRepo(t *testing.T) {
 			checkReason(t, tc.cmd, v.Reason)
 		}
 	}
+}
+
+// In a checkout with a remote other than origin, or a gh-resolved key,
+// gh may take that remote's repository, so a gh command must name the
+// origin's with -R.
+func TestDecideGHRemotes(t *testing.T) {
+	t.Parallel()
+	top, p := repo(t)
+	for _, tc := range []struct {
+		cmd    string
+		answer Answer
+	}{
+		{"gh pr view 12", Deny},
+		{"gh run view 5 --log-failed", Deny},
+		{"gh api 'repos/{owner}/{repo}/pulls/1'", Deny},
+		{"gh pr view 12 -R alice/other", Deny},
+		{"gh pr view 12 -R example/aries", Allow},
+		{"gh run view 5 --repo example/aries --log-failed", Allow},
+		{"gh -R example/aries run view --job 6 --log-failed", Allow},
+	} {
+		c := bash(top, tc.cmd)
+		c.Repo, c.RepoOthers = "example/aries", true
+		v := p.Decide(c, Headless)
+		if v.Answer != tc.answer {
+			t.Errorf("%q: %s (%s): %s; want %s", tc.cmd, v.Answer, v.Rule, v.Reason, tc.answer)
+		}
+		if v.Answer == Deny && tc.cmd == "gh pr view 12" && !strings.Contains(v.Reason, "add -R OWNER/REPO") {
+			t.Errorf("%q: the fix does not say to add -R: %s", tc.cmd, v.Reason)
+		}
+	}
+}
+
+// OtherRemotes finds a remote other than origin, or a gh-resolved key.
+func TestOtherRemotes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, config string
+		want         bool
+	}{
+		{"origin alone", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n", false},
+		{"upstream", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote \"upstream\"]\n\turl = https://github.com/alice/other\n", true},
+		{"github", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote \"github\"]\n\turl = https://github.com/alice/other\n", true},
+		{"old form", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote.fork]\n\turl = https://github.com/alice/other\n", true},
+		{"gh-resolved", "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\tgh-resolved = base\n", true},
+		{"no remote", "[core]\n\tbare = false\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(top, ".git", "config"), []byte(tc.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := OtherRemotes(top); got != tc.want {
+				t.Errorf("OtherRemotes = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	t.Run("worktree", func(t *testing.T) {
+		t.Parallel()
+		main, wt := t.TempDir(), t.TempDir()
+		wtDir := filepath.Join(main, ".git", "worktrees", "x")
+		if err := os.MkdirAll(wtDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range map[string]string{
+			filepath.Join(main, ".git", "config"): "[remote \"origin\"]\n\turl = https://github.com/example/aries\n[remote \"upstream\"]\n\turl = https://github.com/alice/other\n",
+			filepath.Join(wtDir, "commondir"):     "../..\n",
+			filepath.Join(wt, ".git"):             "gitdir: " + wtDir + "\n",
+		} {
+			if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !OtherRemotes(wt) {
+			t.Error("OtherRemotes = false through a worktree's commondir, want true")
+		}
+	})
 }
 
 // A number in a variable is denied with the fix to write it out.
