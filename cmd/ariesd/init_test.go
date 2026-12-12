@@ -43,9 +43,9 @@ const initRuns = 5
 // The bound has headroom on purpose: ariesd's own packages allocated
 // about 31,300 bytes against it, and merge queue runs failed it by a few
 // dozen bytes. Since the store's stopwords were built on first use
-// instead, ariesd's packages allocate about 24,500, so that the bound fails a regular
-// expression or a table added at initialization, not the next small
-// change (ar-3qb6scmk).
+// instead, ariesd's packages allocate about 24,500, so that the bound
+// fails a regular expression or a table added at initialization, not the
+// next small change (ar-3qb6scmk).
 func TestInitAllocations(t *testing.T) {
 	t.Parallel()
 	gobin, err := exec.LookPath("go")
