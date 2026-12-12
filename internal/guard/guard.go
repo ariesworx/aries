@@ -439,16 +439,6 @@ func (ch *checker) ghRepoCommand(name string, args []Word) {
 	}
 }
 
-// insideTop reports whether a relative path from the session's
-// directory names a file inside the repository, its links followed.
-func (ch *checker) insideTop(rel string) bool {
-	if ch.dirChanged {
-		return false
-	}
-	r, in := relTo(ch.c.Top, resolve(filepath.Join(ch.c.Cwd, rel), 0))
-	return in && !gitDir(r)
-}
-
 // gitPath finds a .git path segment anywhere in an argument, after an
 // = (dd of=) included: .git, x/.git, .git/config.
 var gitPath = lazyregexp.New(`(^|[/=])\.git(/|$)`)
@@ -547,7 +537,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	}
 	var api ghAPICall
 	if name == "gh" {
-		api = ghAPI(args, tail, ch.insideTop)
+		api = ghAPI(args, tail)
 		if api.ok() && ch.dirChanged {
 			api.why = "after the directory changed in the same command"
 		}

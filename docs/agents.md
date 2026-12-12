@@ -506,7 +506,7 @@ gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'        # gh pr checks
 gh api 'repos/{owner}/{repo}/rules/branches/main'                # the required checks
 gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'               # gh run view
 gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \
-  -F 'head={branch}' -F body=@pr.md                              # gh pr create, the guard only
+  -F 'head={branch}' -F body=@- < pr.md                          # gh pr create, the guard only
 ```
 
 Reads may also name `pulls/N/commits`, `files`, `comments` and
@@ -515,9 +515,13 @@ Reads may also name `pulls/N/commits`, `files`, `comments` and
 commit is 7 to 40 hex digits or `{branch}`. Opening a pull request
 takes `title`, `body`, `head`, `base`, `draft` and
 `maintainer_can_modify`, each once, with `head` exactly `-F
-'head={branch}'`, the branch checked out, and a file read (`@FILE`) for
-`body` alone, from a relative path inside the checkout and outside its
-`.git`. A command that
+'head={branch}'`, the branch checked out, and a file read for `body`
+alone, from standard input (`-F body=@- < pr.md`): a path, checked
+before the command runs, could be made a link to a key by a `git
+checkout` or `git apply` earlier in the same command. `--input`, the
+request's whole body, is read only as `--input -`, with no field, and
+only to open a pull request; the guard does not read the fields of that
+body, its head among them. A command that
 could point `{owner}/{repo}` elsewhere is denied: one that changes its
 directory before `gh api` (`cd`, `env -C`); sets, exports or reads into
 a `GH_` or `GIT_` variable, `HOME`, `XDG_CONFIG_HOME` or `PATH`, or

@@ -33,7 +33,7 @@ var ghAPICommands = []string{
 	"gh api 'repos/{owner}/{repo}/actions/jobs/456/logs'",
 	"gh run view --job 456 --log-failed",
 	"gh run view 123 --log-failed",
-	"gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \\\n  -F 'head={branch}' -F body=@pr.md",
+	"gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \\\n  -F 'head={branch}' -F body=@- < pr.md",
 }
 
 // testTierCommands are the commands AGENTS.md's Test tiers and

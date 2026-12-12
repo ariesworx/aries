@@ -29,7 +29,11 @@ import (
 //     the fields alone say the method, and the one post is opening a
 //     pull request, whose head is -F head={branch}, the branch gh finds
 //     checked out;
-//   - of the options, only --jq (-q), --paginate, --slurp and --silent.
+//   - of the options, only --jq (-q), --paginate, --slurp and --silent,
+//     the fields, and --input - to open a pull request; a field or a
+//     body read from a file reads standard input alone (body=@-,
+//     --input -), since a path checked first could be made a link to a
+//     key in the same command.
 
 // ghAPICall is a gh api call as the guard reads it: the porcelain
 // command it stands for, or why it is not one the guard reads.
@@ -52,7 +56,7 @@ func (a ghAPICall) ok() bool { return a.api && a.why == "" && !a.unsure }
 // ghAPIFix is the fix of the built-in rule that denies gh api.
 const ghAPIFix = "gh api may only read a pull request, its checks and its runs, or open your own: " +
 	"gh api 'repos/{owner}/{repo}/pulls/N' to read one, " +
-	"gh api 'repos/{owner}/{repo}/pulls' -f title=T -f base=main -F 'head={branch}' -F body=@FILE to open one"
+	"gh api 'repos/{owner}/{repo}/pulls' -f title=T -f base=main -F 'head={branch}' -F body=@- < FILE to open one"
 
 // ghEnvRule denies a gh command, gh api or another, when the same
 // command sets a GH_ or GIT_ variable (GH_REPO, GH_HOST, GIT_DIR,
@@ -106,10 +110,7 @@ var (
 
 // ghAPI reads a gh command's arguments, those after the program, as a
 // gh api call. tail says unknown arguments follow (xargs).
-//
-// inside reports whether a relative path names a file inside the
-// checkout, for a body read from a file.
-func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
+func ghAPI(args []Word, tail bool) ghAPICall {
 	if len(args) == 0 || !args[0].Known || args[0].Text != "api" {
 		return ghAPICall{}
 	}
@@ -137,6 +138,7 @@ func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
 		typed      bool
 	}
 	var fields []field
+	input := false // --input -: the body from standard input
 	addField := func(w Word, typed bool) bool {
 		if !w.Known {
 			c.unsure = true
@@ -203,6 +205,27 @@ func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
 		case t == "-X" || t == "--method" || strings.HasPrefix(t, "-X") || name == "--method":
 			c.why = "with -X or --method (fields alone make it a post)"
 			return c
+		case t == "--input" || eq && name == "--input":
+			// The request's body, which makes it a post. Standard input
+			// alone: a path checked first could become a link to a key.
+			v := strings.TrimPrefix(t, "--input=")
+			if !eq {
+				i++
+				if i >= len(args) {
+					c.why = "with --input and no file"
+					return c
+				}
+				if !args[i].Known {
+					c.unsure = true
+					return c
+				}
+				v = args[i].Text
+			}
+			if v != "-" {
+				c.why = "with --input other than standard input (--input -)"
+				return c
+			}
+			input = true
 		case strings.HasPrefix(t, "-"):
 			c.why = "with an option the guard does not read"
 			return c
@@ -227,6 +250,22 @@ func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
 	}
 	if get == "" {
 		c.why = "on an endpoint other than a pull request's, its checks' or its runs'"
+		return c
+	}
+	if input {
+		// gh sends fields given with --input as a query, and the body's
+		// own fields, a pull request's head among them, are not read
+		// here: the post is opening a pull request, and no other.
+		switch {
+		case len(fields) > 0:
+			c.why = "with --input and fields"
+		case post == "":
+			c.why = "posting a body, other than to open a pull request"
+		case hasQuery:
+			c.why = "posting with a query"
+		default:
+			c.porcelain = ghWords(post)
+		}
 		return c
 	}
 	if len(fields) == 0 {
@@ -261,11 +300,11 @@ func ghAPI(args []Word, tail bool, inside func(string) bool) ghAPICall {
 		case f.typed && strings.HasPrefix(f.value, "@") && f.key != "body":
 			c.why = "opening a pull request with a field other than body read from a file"
 			return c
-		// The body's file is checked before the command runs: a git
-		// checkout earlier in the same command could put a link in its
-		// place, which only lets the body be text read from elsewhere.
-		case f.typed && strings.HasPrefix(f.value, "@") && !ghAPIBodyFile(f.value[1:], inside):
-			c.why = "reading the body from a file other than a relative path inside the checkout"
+		// A path would be checked before the command runs, and a git
+		// checkout or git apply earlier in the same command could make
+		// it a link to a key: standard input alone (-F body=@- < pr.md).
+		case f.typed && strings.HasPrefix(f.value, "@") && f.value != "@-":
+			c.why = "reading the body from a file rather than standard input (-F body=@-)"
 			return c
 		}
 		seen[f.key] = true
@@ -286,21 +325,6 @@ var ghAPIEnv = lazyregexp.New(`(^|[^A-Za-z0-9_])\$?(env|ENV)([^A-Za-z0-9_]|$)`)
 // ghAPIFilter reports whether a jq filter is one the guard lets run: one
 // that does not read the environment.
 func ghAPIFilter(f string) bool { return !ghAPIEnv.MatchString(f) }
-
-// ghAPIBodyFile reports whether a body's file is a relative path inside
-// the checkout: no leading / or ~, no .. segment, not standard input,
-// and inside once its links are followed.
-func ghAPIBodyFile(p string, inside func(string) bool) bool {
-	if p == "" || p == "-" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") || strings.Contains(p, "\\") {
-		return false
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return false
-		}
-	}
-	return inside(p)
-}
 
 // ghAPISegsMatch reports whether an endpoint's segments match a
 // pattern's.

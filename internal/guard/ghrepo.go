@@ -255,9 +255,8 @@ func ghPosKind(group string) ghKind {
 	return ghNothing
 }
 
-// ghShape reports whether v is of shape k; inside says whether a
-// relative path names a file inside the checkout, for ghFile.
-func ghShape(k ghKind, v string, inside func(string) bool) bool {
+// ghShape reports whether v is of shape k.
+func ghShape(k ghKind, v string) bool {
 	switch k {
 	case ghFree:
 		return true
@@ -274,7 +273,7 @@ func ghShape(k ghKind, v string, inside func(string) bool) bool {
 	case ghTemplate:
 		// gh pr create --template names one of the repository's
 		// templates; a name with no / or .. cannot leave their folder.
-		return ghShape(ghWorkflow, v, inside)
+		return ghShape(ghWorkflow, v)
 	case ghDate:
 		return len(v) > 0 && len(v) <= 64 && strings.Trim(v, "0123456789-:<>=.*TZ+") == ""
 	case ghDigits:
@@ -293,7 +292,7 @@ func ghShape(k ghKind, v string, inside func(string) bool) bool {
 	case ghNoQual:
 		return !strings.Contains(v, ":")
 	case ghPR:
-		return ghShape(ghDigits, v, inside) || ghBranchName(v)
+		return ghShape(ghDigits, v) || ghBranchName(v)
 	}
 	return false
 }
@@ -393,7 +392,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 		case isValue:
 			// A value, but still read for an R, failing closed.
 			if ghShortR(a.Text) < 0 && a.Text != "--repo" && !strings.HasPrefix(a.Text, "--repo=") {
-				if !ghShape(vk, a.Text, ch.insideTop) {
+				if !ghShape(vk, a.Text) {
 					shape()
 					return
 				}
@@ -412,7 +411,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			case isRef && known() && ghPosKind(group()) != ghPR:
 				shape()
 				return
-			case !isRef && known() && !ghShape(ghPosKind(group()), a.Text, ch.insideTop):
+			case !isRef && known() && !ghShape(ghPosKind(group()), a.Text):
 				shape()
 				return
 			}
@@ -464,7 +463,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 			case k == ghUnknown:
 				shape()
 				return
-			case attached && k != ghNone && !ghShape(k, v, ch.insideTop):
+			case attached && k != ghNone && !ghShape(k, v):
 				shape()
 				return
 			case !attached && k != ghBool:
@@ -492,7 +491,7 @@ func (ch *checker) ghRepoFlag(args []Word) {
 				}
 				if rest := a.Text[j+1:]; rest == "" {
 					valueKind = k
-				} else if !ghShape(k, rest, ch.insideTop) {
+				} else if !ghShape(k, rest) {
 					shape()
 					return
 				}
