@@ -75,6 +75,9 @@ func (r *Regexp) ReplaceAllStringFunc(s string, repl func(string) string) string
 	return r.compiled().ReplaceAllStringFunc(s, repl)
 }
 
+// FindSubmatch is [regexp.Regexp.FindSubmatch].
+func (r *Regexp) FindSubmatch(b []byte) [][]byte { return r.compiled().FindSubmatch(b) }
+
 // ReplaceAllFunc is [regexp.Regexp.ReplaceAllFunc].
 func (r *Regexp) ReplaceAllFunc(b []byte, repl func([]byte) []byte) []byte {
 	return r.compiled().ReplaceAllFunc(b, repl)

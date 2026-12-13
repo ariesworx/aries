@@ -113,6 +113,13 @@ func TestEventHandlesMigration(t *testing.T) {
   VALUES ('alice', 'sess-a', 'alices-macbook', '', $1, $1, 1), ('carol', 'sess-c', 'unknown', '', $1, $1, 1)`, before.now()); err != nil {
 		t.Fatal(err)
 	}
+	// Text that looks like a principal's key and name, which the
+	// migration leaves as written.
+	escaped := `see "to":"alice" and "assignee":"bob"`
+	texty, err := before.CreateIssue(ctx, laptop, NewIssue{Title: "text", Body: escaped})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A lock she holds, and her place in another's queue behind bob.
 	hold, err := before.AcquireLock(ctx, laptop, LockAcquire{Name: "train", Capacity: 1, Lease: time.Hour})
 	if err != nil || hold.Held == nil {
@@ -159,6 +166,13 @@ func TestEventHandlesMigration(t *testing.T) {
 		}
 	}
 
+	if got, err := s.GetIssue(ctx, texty.ID); err != nil || got.Body != escaped {
+		t.Errorf("the text issue's body = %q, %v", got.Body, err)
+	}
+	textState := strings.Join(rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE target = '`+string(texty.ID)+`'`), "")
+	if !strings.Contains(textState, `\"to\":\"alice\" and \"assignee\":\"bob\"`) {
+		t.Errorf("the migration changed text in a state: %s", textState)
+	}
 	hist, err := s.History(ctx, first.ID)
 	if err != nil || len(hist) == 0 || hist[0].Actor.Principal != "alice" || hist[0].Actor.Machine != stand ||
 		!strings.Contains(string(hist[0].After), `"created_by":"alice"`) {
@@ -192,6 +206,30 @@ func TestEventHandlesMigration(t *testing.T) {
 	}
 	if got := rawPrincipals(t, s, string(first.ID)); got[len(got)-1] != alices {
 		t.Errorf("an event after the migration keeps %q, want her handle", got[len(got)-1])
+	}
+}
+
+// The states are rewritten a batch at a time, every batch, with one
+// statement each and the store told of its progress after each, which
+// the daemon passes on to systemd.
+func TestStateHandlesMigrationBatches(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSNFrom(t, projectTemplate)
+	before := openStore(t, dsn, Options{Names: noNames{}})
+	if _, err := before.w.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, after_state)
+  SELECT g, $1, 'alice', 's', 'alices-macbook', 'issue.update', 'tst-batch', CAST('{"assignee":"alice"}' AS JSON)
+  FROM generate_series(1, 2500) g`, before.now()); err != nil {
+		t.Fatal(err)
+	}
+	rewindEventHandles(t, before)
+	var batches int
+	s := openStore(t, dsn, Options{RecordMachine: hashMachine, Progress: func() { batches++ }})
+	if got := rawColumn(t, s, `SELECT DISTINCT CAST(after_state AS TEXT) FROM events`); !slices.Equal(got, []string{`{"assignee":"` + handleOf(t, "alice") + `"}`}) {
+		t.Errorf("after the migration the states are %q, want every one alice's handle", got)
+	}
+	if batches < 3 {
+		t.Errorf("progress was told %d times for 2500 events, want once a batch of 1000", batches)
 	}
 }
 

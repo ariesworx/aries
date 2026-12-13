@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -107,6 +108,55 @@ func TestStatesKeepNoName(t *testing.T) {
 	hist, err := s.History(ctx, is.ID)
 	if err != nil || len(hist) != 2 || !strings.Contains(string(hist[1].After), `"assignee":"bob"`) || strings.Contains(string(hist[0].After), "u:") {
 		t.Errorf("History = %+v, %v; want the names back", hist, err)
+	}
+}
+
+// Text that is a handle, or that holds what looks like a principal's
+// key and name, is a person's text, not a principal: a state keeps it
+// as written and reads it back so, in history and in a conflict.
+func TestStatesLeaveTextAlone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newStore(t)
+	alices := handleOf(t, "alice")
+	escaped := `see "to":"alice" and "assignee":"bob"`
+	is := mustCreate(t, s, NewIssue{Title: alices, Body: escaped})
+	raw := strings.Join(rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE target = '`+string(is.ID)+`'`), "\n")
+	if !strings.Contains(raw, `"title":"`+alices+`"`) || !strings.Contains(raw, `\"to\":\"alice\"`) {
+		t.Errorf("the create keeps %s; want the title and the body as written", raw)
+	}
+	hist, err := s.History(ctx, is.ID)
+	if err != nil || len(hist) != 1 || !strings.Contains(string(hist[0].After), `"title":"`+alices+`"`) {
+		t.Errorf("History = %+v, %v; want the title, a handle, read back as written", hist, err)
+	}
+
+	// bob makes another issue's title alice's handle; alice's update
+	// from before parks a conflict whose theirs is that text.
+	other := mustCreate(t, s, NewIssue{Title: "plain"})
+	if _, err := s.UpdateIssue(ctx, bob, other.ID, other.Rev, IssuePatch{Title: new(alices)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MergeIssue(ctx, alice, other.ID, other.Rev, IssuePatch{Title: new("mine")}); err != nil {
+		t.Fatal(err)
+	}
+	cs, _, err := s.Conflicts(ctx, ConflictFilter{Issue: other.ID})
+	if err != nil || len(cs) != 1 || cs[0].Theirs != alices {
+		t.Errorf("Conflicts = %+v, %v; want one on the title, theirs the handle as written", cs, err)
+	}
+}
+
+// The migration's keys are its own, frozen when it was written: a key
+// added to stateKeys later changes what a new event keeps, never what
+// migration 0009 or 0012 does.
+func TestStateMigrationKeysAreFrozen(t *testing.T) {
+	t.Parallel()
+	for _, k := range stateKeysAtMigration {
+		if !slices.Contains(stateKeys, k) {
+			t.Errorf("stateKeys lost %q, which the migration rewrote: a key may be added, never removed, or what it wrote would not read back", k)
+		}
+	}
+	if &stateKeysAtMigration[0] == &stateKeys[0] {
+		t.Error("the migration shares stateKeys rather than a list of its own")
 	}
 }
 

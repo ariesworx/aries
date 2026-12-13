@@ -55,8 +55,10 @@ type migrateEnv struct {
 	// machine is what a machine name kept before record_machine becomes
 	// (Options.RecordMachine); nil keeps machines as they are.
 	machine func(name string) (string, error)
-	log     *slog.Logger
-	schema  string
+	// progress is Options.Progress, called a batch at a time.
+	progress func()
+	log      *slog.Logger
+	schema   string
 }
 
 var (

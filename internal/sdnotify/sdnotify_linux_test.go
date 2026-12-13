@@ -82,6 +82,12 @@ func TestNotify(t *testing.T) {
 			if got := next(t, sock, wait); got != want {
 				t.Errorf("after Watchdog the socket received %q, want %q", got, want)
 			}
+			if err := n.ExtendTimeout(90 * time.Second); err != nil {
+				t.Fatalf("ExtendTimeout() = %v", err)
+			}
+			if got := next(t, sock, 5*time.Second); got != "EXTEND_TIMEOUT_USEC=90000000" {
+				t.Errorf("after ExtendTimeout the socket received %q, want EXTEND_TIMEOUT_USEC=90000000", got)
+			}
 			if err := n.Stopping(); err != nil {
 				t.Fatalf("Stopping() = %v", err)
 			}

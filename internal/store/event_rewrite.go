@@ -96,8 +96,10 @@ func rewriteStates(control bool) step {
 		}
 		nm := nameMap{n: names}
 		made := map[string]string{}
-		rewrite := func(s string) (string, error) {
-			s = nm.storedState(s)
+		// machinesIn rewrites each "machine" of a state through
+		// env.machine; the principals are the migration's own keys',
+		// frozen as it was written (migrationState).
+		machinesIn := func(s string) (string, error) {
 			if env.machine == nil || s == "" {
 				return s, nil
 			}
@@ -122,7 +124,7 @@ func rewriteStates(control bool) step {
 			seq           int64
 			before, after sql.NullString
 		}
-		var after, changed int64
+		var after, handles, machines int64
 		for {
 			var batch []row
 			rows, err := tx.QueryContext(ctx, `SELECT seq, CAST(before_state AS TEXT), CAST(after_state AS TEXT) FROM events
@@ -144,28 +146,47 @@ func rewriteStates(control bool) step {
 			if len(batch) == 0 {
 				break
 			}
+			// One statement for the batch's changed rows: a large log
+			// is rewritten in a few thousand statements, not one a row.
+			var seqs []int64
+			var befores, afters []string
 			for _, r := range batch {
-				b, err := rewrite(r.before.String)
+				namedB := nm.storedStateBy(migrationState, r.before.String)
+				namedA := nm.storedStateBy(migrationState, r.after.String)
+				b, err := machinesIn(namedB)
 				if err != nil {
 					return err
 				}
-				a, err := rewrite(r.after.String)
+				a, err := machinesIn(namedA)
 				if err != nil {
 					return err
 				}
 				if b == r.before.String && a == r.after.String {
 					continue
 				}
-				if _, err := tx.ExecContext(ctx, `UPDATE events SET before_state = CAST(NULLIF($1, '') AS JSON), after_state = CAST(NULLIF($2, '') AS JSON) WHERE seq = $3`,
-					b, a, r.seq); err != nil {
+				if namedB != r.before.String || namedA != r.after.String {
+					handles++
+				} else {
+					machines++
+				}
+				seqs, befores, afters = append(seqs, r.seq), append(befores, b), append(afters, a)
+			}
+			if len(seqs) > 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE events e
+  SET before_state = CAST(NULLIF(u.b, '') AS JSON), after_state = CAST(NULLIF(u.a, '') AS JSON)
+  FROM unnest(CAST($1 AS BIGINT[]), CAST($2 AS TEXT[]), CAST($3 AS TEXT[])) AS u(seq, b, a)
+  WHERE e.seq = u.seq`, seqs, befores, afters); err != nil {
 					return fmt.Errorf("rewrite states: %w", err)
 				}
-				changed++
+			}
+			if env.progress != nil {
+				env.progress()
 			}
 			after = batch[len(batch)-1].seq
 		}
 		if env.log != nil {
-			env.log.InfoContext(ctx, "event states rewritten", "event", logs.StoreLogRewritten, "schema", env.schema, "handles", changed)
+			env.log.InfoContext(ctx, "event states rewritten", "event", logs.StoreLogRewritten, "schema", env.schema,
+				"handles", handles, "machines", machines)
 		}
 		return nil
 	}
@@ -193,7 +214,7 @@ func (s *Store) RewriteHandles(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	env := migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema}
+	env := migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema, progress: s.opts.Progress}
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("rewrite handles: %w", err)

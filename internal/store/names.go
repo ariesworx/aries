@@ -102,24 +102,51 @@ var stateKeys = []string{
 	"to", "from", "admin", "name",
 }
 
-// statePair is one "key":"value" of a compact state whose key is one of
-// stateKeys and whose value could be a principal's name.
-var statePair = lazyregexp.New(`"(` + strings.Join(stateKeys, "|") + `)":"([a-z][a-z0-9._-]{0,63})"`)
+// stateKeysAtMigration are the keys project migration 0009 and control
+// migration 0012 rewrite, frozen as those migrations were written (rule
+// 9): a key added to stateKeys later changes what a new event keeps,
+// never what an old migration does. stateKeys only ever gains keys, so
+// what a migration wrote always reads back.
+var stateKeysAtMigration = []string{
+	"principal", "by", "created_by", "updated_by", "owner", "author", "assignee",
+	"added_by", "set_by", "granted_by", "invited_by", "resolved_by", "theirs_by",
+	"to", "from", "admin", "name",
+}
 
-// stateHandle is one string of a state that is exactly a handle: none
-// can be anything else, so every one is read back as its name.
-var stateHandle = lazyregexp.New(`"(u:[0-9a-f]{16})"`)
+// stateRule is how a state keeps principals for one list of keys: pair
+// finds a "key":"value" whose value could be a principal's name, and
+// back a "key":"value" whose value is a handle, to read back.
+type stateRule struct{ pair, back *lazyregexp.Regexp }
+
+func newStateRule(keys []string) stateRule {
+	k := strings.Join(keys, "|")
+	return stateRule{
+		pair: lazyregexp.New(`"(` + k + `)":"([a-z][a-z0-9._-]{0,63})"`),
+		back: lazyregexp.New(`"(` + k + `)":"(u:[0-9a-f]{16})"`),
+	}
+}
+
+var (
+	// liveState is what a new event keeps, and how every state reads.
+	liveState = newStateRule(stateKeys)
+	// migrationState is what migrations 0009 and 0012 rewrite.
+	migrationState = newStateRule(stateKeysAtMigration)
+)
 
 // storedState is what an event keeps of a state s, compact JSON or "":
 // each principal's name under a key of stateKeys becomes its handle, as
 // stored does for the event's principal. The rest of s is kept byte for
-// byte.
-func (m nameMap) storedState(s string) string {
+// byte: a "key":"value" inside a string is escaped (\"), so text never
+// matches.
+func (m nameMap) storedState(s string) string { return m.storedStateBy(liveState, s) }
+
+// storedStateBy is storedState under rule r.
+func (m nameMap) storedStateBy(r stateRule, s string) string {
 	if m.n == nil || s == "" {
 		return s
 	}
-	return statePair.ReplaceAllStringFunc(s, func(pair string) string {
-		sub := statePair.FindStringSubmatch(pair)
+	return r.pair.ReplaceAllStringFunc(s, func(pair string) string {
+		sub := r.pair.FindStringSubmatch(pair)
 		if h := m.stored(sub[2]); h != sub[2] {
 			return `"` + sub[1] + `":"` + h + `"`
 		}
@@ -136,15 +163,18 @@ func (w *wtx) storedState(v any) any {
 	return v
 }
 
-// shownState is a stored state as it reads: each handle in it is its
-// principal's name again.
+// shownState is a stored state as it reads: each handle under a key of
+// stateKeys is its principal's name again. A handle anywhere else, such
+// as a title someone made of one, is text, and reads as written.
 func (m nameMap) shownState(b []byte) []byte {
 	if m.n == nil || len(b) == 0 {
 		return b
 	}
-	return stateHandle.ReplaceAllFunc(b, func(q []byte) []byte {
-		if name, ok := m.n.HandleName(string(q[1 : len(q)-1])); ok {
-			return []byte(`"` + name + `"`)
+	back := liveState.back
+	return back.ReplaceAllFunc(b, func(q []byte) []byte {
+		sub := back.FindSubmatch(q)
+		if name, ok := m.n.HandleName(string(sub[2])); ok {
+			return []byte(`"` + string(sub[1]) + `":"` + name + `"`)
 		}
 		return q
 	})
