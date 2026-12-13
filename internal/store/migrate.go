@@ -57,6 +57,9 @@ type migrateEnv struct {
 	machine func(name string) (string, error)
 	log     *slog.Logger
 	schema  string
+	// ran, when set, counts the steps that ran with names
+	// (Store.handlesAtOpen).
+	ran *int
 }
 
 var (
@@ -199,6 +202,9 @@ func applyMigration(ctx context.Context, db *sql.DB, now time.Time, sc schema, m
 	if m.step != nil {
 		if err := m.step(ctx, tx, sc.env); err != nil {
 			return errors.Join(fmt.Errorf("migration %s: %w", m.name, err), rollback(tx))
+		}
+		if sc.env.ran != nil && sc.env.names != nil {
+			*sc.env.ran++
 		}
 	}
 	record := `INSERT INTO ` + sc.table + ` (version, name, applied_at) VALUES ($1, $2, $3)` //nolint:gosec // sc.table is a constant

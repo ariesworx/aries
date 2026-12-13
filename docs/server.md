@@ -4500,8 +4500,14 @@ is exported.
   then: it has no control store, so its log names people as they are.
   `ariesd control init` rewrites the adopted project's log once its
   principals have rows, in one transaction, with the same rules and the
-  same need for the key; with ariesd stopped, as the opt-in says, and
-  safe to run again.
+  same need for the key, and records in the project's schema that it
+  did; a refusal comes before it writes anything to the control store.
+  If the running ariesd holds the project's schema, it adopts the
+  project all the same and says that the log still names its
+  principals: ariesd rewrites it the next time it opens the project
+  with `control_schema:` set, after the restart the opt-in ends with,
+  so no path leaves the names behind. Once the log is rewritten,
+  running `control init` again, beside ariesd or not, leaves it alone.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 

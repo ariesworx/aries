@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
@@ -244,6 +245,15 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 	}
 	defer func() { err = closeControl(err, ctl) }()
 
+	// Before the first write: the project's log, if its rewrite to
+	// handles is due, is opened now, so that a refusal changes nothing
+	// but the control store's migrations.
+	adopted, err := openAdoptedLog(ctx, s)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, adopted.close()) }()
+
 	actor := store.Actor{Principal: store.OperatorPrincipal, Session: "control-init-" + time.Now().UTC().Format("20060102T150405Z"), Machine: operatorMachine(s)}
 
 	p, err := ctl.AddProject(ctx, actor, store.NewProject{ID: s.Project, Name: name, Prefix: s.Prefix, Account: s.Account, Schema: dsn.Schema})
@@ -274,7 +284,7 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 	// The adopted project's log was kept by a server of one project, by
 	// name: now its principals have rows, it keeps their handles, and
 	// its machines as record_machine says (exit criterion I4).
-	if err := adoptLog(ctx, s, ctl); err != nil {
+	if err := adopted.rewrite(ctx, ctl, env.stdout); err != nil {
 		return err
 	}
 	keys := imp.keys
@@ -302,32 +312,91 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 	return nil
 }
 
-// adoptLog rewrites the adopted project's log to the handles ctl now
-// holds (decided by the maintainer, 13 Dec 2026): it opens the project's
-// store with ctl as its Names, which migrates a schema an older ariesd
-// left, the rewrite with it, and then runs the rewrite again for a
-// schema this ariesd already migrated with no Names, as a server of one
-// project does. Either way the log ends with handles; each part skips
-// what is a handle already. Under record_machine: hash with no key it
-// refuses, with the fix, and changes nothing.
-func adoptLog(ctx context.Context, s server.Settings, ctl *store.Control) error {
-	st, err := store.Open(ctx, s.DSN, store.Options{Prefix: s.Prefix, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits,
-		Names: ctl, RecordMachine: adminMachines(s)})
-	if se, ok := errors.AsType[*store.ServedError](err); ok {
-		return fmt.Errorf("rewrite the adopted project's log to handles: schema %s is being written by another process, most likely the running ariesd; "+
-			"fix: stop ariesd (sudo systemctl stop ariesd) and run control init again (it is safe to rerun)", se.Schema)
+// adoptedLog is the adopted project's log, as control init rewrites it
+// to the handles the control store holds (decided by the maintainer, 13
+// Dec 2026; exit criterion I4).
+type adoptedLog struct {
+	// st is the project's store, open to write, while the rewrite is due
+	// and control init holds the schema's lock; nil otherwise.
+	st *store.Store
+	// served says that the rewrite is due, but another process, most
+	// likely the running ariesd, holds the schema: ariesd rewrites it
+	// when it opens the project with a control store
+	// (store.Store.HandlesRewritten).
+	served bool
+}
+
+// openAdoptedLog is the first half of the log's rewrite, run before
+// control init's first write, so that a refusal changes nothing but the
+// control store's migrations. A log
+// already rewritten is left alone, its store not even opened to write,
+// so that control init runs again beside the daemon, as an installer's
+// rerun and --restore-removed-access do. Otherwise it opens the store,
+// taking the schema's lock and migrating with no Names, which rewrites
+// the machines and refuses, with the fix, under record_machine: hash
+// with no key. A schema another process holds is not a refusal: the
+// daemon rewrites it when it opens the project with a control store, so
+// nothing is left keeping names for good.
+func openAdoptedLog(ctx context.Context, s server.Settings) (adoptedLog, error) {
+	opts := store.Options{Prefix: s.Prefix, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits}
+	ro := opts
+	ro.ReadOnly = true
+	st, err := store.Open(ctx, s.DSN, ro)
+	switch {
+	case errors.Is(err, store.ErrSchemaOld):
+		// Migrations are pending, the rewrite's among them.
+	case err != nil:
+		return adoptedLog{}, fmt.Errorf("read the adopted project's log: %w; fix: check that dsn: names the database and schema this server already holds, "+
+			"and that Postgres is running, and run control init again", err)
+	default:
+		done, err := st.HandlesRewritten(ctx)
+		if err = errors.Join(err, st.Close()); err != nil {
+			return adoptedLog{}, fmt.Errorf("read the adopted project's log: %w; fix: check that Postgres is running and run control init again", err)
+		}
+		if done {
+			return adoptedLog{}, nil
+		}
+	}
+	opts.RecordMachine = adminMachines(s)
+	st, err = store.Open(ctx, s.DSN, opts)
+	if _, ok := errors.AsType[*store.ServedError](err); ok {
+		return adoptedLog{served: true}, nil
 	}
 	if err != nil {
-		return fmt.Errorf("rewrite the adopted project's log to handles: %w; fix: follow the fix above, or check that Postgres is running, and run control init again (it is safe to rerun)", err)
+		return adoptedLog{}, fmt.Errorf("open the adopted project's log: %w; fix: follow the fix above, or check that Postgres is running, and run control init again (it is safe to rerun)", err)
 	}
-	err = st.RewriteHandles(ctx)
-	if cerr := st.Close(); err == nil {
-		err = cerr
+	// The machines need nothing of the control store: rewritten now, a
+	// refusal here leaves it as it was.
+	if err := st.RewriteMachines(ctx); err != nil {
+		return adoptedLog{}, errors.Join(fmt.Errorf("rewrite the adopted project's log: %w; fix: follow the fix above, and run control init again (it is safe to rerun)", err), st.Close())
 	}
-	if err != nil {
-		return fmt.Errorf("rewrite the adopted project's log to handles: %w; run control init again once it is fixed (it is safe to rerun)", err)
+	return adoptedLog{st: st}, nil
+}
+
+// rewrite is the second half, once the principals are in ctl: it
+// rewrites the log to their handles and records that it did, in one
+// transaction; or says why it was left to ariesd.
+func (l adoptedLog) rewrite(ctx context.Context, ctl *store.Control, stdout io.Writer) error {
+	switch {
+	case l.served:
+		_, _ = fmt.Fprintln(stdout, "the project's log still names its principals: the running ariesd holds its schema, "+
+			"and rewrites it to handles when it opens the project with control_schema: set; to rewrite it now, stop ariesd and run control init again")
+		return nil
+	case l.st == nil:
+		return nil
+	}
+	if err := l.st.RewriteHandles(ctx, ctl); err != nil {
+		return fmt.Errorf("rewrite the adopted project's log to handles: %w; fix: run control init again once it is fixed (it is safe to rerun)", err)
 	}
 	return nil
+}
+
+// close closes the store, if open.
+func (l adoptedLog) close() error {
+	if l.st == nil {
+		return nil
+	}
+	return l.st.Close()
 }
 
 // fileReader says what still lets a key in by a line of file, the

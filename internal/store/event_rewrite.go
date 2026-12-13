@@ -74,41 +74,121 @@ func rewriteEventLog(control bool) step {
 	}
 }
 
+// logHandlesSetting is the settings row that records that a project's
+// log was rewritten to handles with a server's Names (exit criterion
+// I4): written in the rewrite's own transaction, so that its presence
+// says the whole log keeps handles. A server of one project, which
+// opens its store with no Names, never writes it.
+const logHandlesSetting = "log_handles"
+
+// HandlesRewritten reports whether the project's log was rewritten to
+// handles ([Store.RewriteHandles], or an open with Names). It reads
+// and takes no lock, so it answers beside the daemon that serves the
+// schema; `ariesd control init` asks it before it opens the store to
+// write.
+func (s *Store) HandlesRewritten(ctx context.Context) (bool, error) {
+	return handlesRewritten(ctx, s.r)
+}
+
+func handlesRewritten(ctx context.Context, q querier) (bool, error) {
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE name = $1`, logHandlesSetting).Scan(&n); err != nil {
+		return false, fmt.Errorf("read whether the log keeps handles: %w", err)
+	}
+	return n > 0, nil
+}
+
 // RewriteHandles runs again, in one transaction on the store's writer,
 // the steps of the project's migrations that rewrite what the log holds
-// (0008 and those after it), with the store's Names and RecordMachine:
-// for `ariesd control init`, which adopts a schema a server of one
-// project migrated with no Names, so that its log from before keeps
-// handles too (decided by the maintainer, 13 Dec 2026). Each step skips
-// what is a handle or a stand-in already, so running it after the
-// migration that did it changes nothing. Like a migration it records no
-// event: it changes how the log names people, not what happened. A
-// store with no Names, or one read only, is refused with ErrInvalid.
-func (s *Store) RewriteHandles(ctx context.Context) error {
-	if s.opts.Names == nil || s.opts.ReadOnly {
-		return fmt.Errorf("%w: rewriting the log's names needs a store opened to write, with Names", ErrInvalid)
+// (0008 and those after it), with names and the store's RecordMachine,
+// and records that it did ([Store.HandlesRewritten]) in the same
+// transaction: for `ariesd control init`, which adopts a schema a
+// server of one project migrated with no Names, so that its log from
+// before keeps handles too (decided by the maintainer, 13 Dec 2026).
+// Each step skips what is a handle or a stand-in already, so running it
+// after the migration that did it changes nothing. Like a migration it
+// records no event: it changes how the log names people, not what
+// happened. A store read only, or names nil, is refused with
+// ErrInvalid; a store that lost its schema's lock, with
+// [*ServedError].
+func (s *Store) RewriteHandles(ctx context.Context, names Names) error {
+	if names == nil || s.opts.ReadOnly {
+		return fmt.Errorf("%w: rewriting the log's names needs a store opened to write, and names", ErrInvalid)
 	}
+	return s.rewriteHandles(ctx, names, true, true)
+}
+
+// RewriteMachines runs the same steps with no names: it rewrites the
+// stored machines as the store's RecordMachine says, and leaves the
+// principals and the record of [Store.RewriteHandles] alone. `ariesd
+// control init` runs it before it writes anything, so that a refusal,
+// such as record_machine: hash with no key, changes nothing.
+func (s *Store) RewriteMachines(ctx context.Context) error {
+	if s.opts.ReadOnly {
+		return fmt.Errorf("%w: rewriting the log's machines needs a store opened to write", ErrInvalid)
+	}
+	return s.rewriteHandles(ctx, nil, true, false)
+}
+
+// rewriteHandles runs the rewrite's steps again when steps is set, and
+// records that the log keeps handles when mark is.
+func (s *Store) rewriteHandles(ctx context.Context, names Names, steps, mark bool) error {
 	sc := projectSchema
 	ms, err := loadMigrations(sc.fsys, sc.dir)
 	if err != nil {
 		return err
 	}
-	env := migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema}
+	env := migrateEnv{names: names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema}
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("rewrite handles: %w", err)
 	}
+	// As a write checks it (beginWrite, rule 5): another process may
+	// have taken the schema since the store opened.
+	if s.fenced {
+		if err := s.pool.fence.verify(ctx, tx, s.schema); err != nil {
+			return errors.Join(err, rollback(tx))
+		}
+	}
 	for _, m := range ms {
-		if st := sc.steps[m.name]; st != nil {
+		if st := sc.steps[m.name]; st != nil && steps {
 			if err := st(ctx, tx, env); err != nil {
 				return errors.Join(fmt.Errorf("rewrite handles (%s): %w", m.name, err), rollback(tx))
 			}
 		}
 	}
+	if !mark {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("rewrite machines: %w", err)
+		}
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO settings (name, value, source, updated_at, rev) VALUES ($1, 'true', 'rewrite_handles', $2, 1)
+  ON CONFLICT (name) DO NOTHING`, logHandlesSetting, s.now()); err != nil {
+		return errors.Join(fmt.Errorf("rewrite handles: record it: %w", err), rollback(tx))
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("rewrite handles: %w", err)
 	}
 	return nil
+}
+
+// handlesAtOpen makes the log of a project's store opened with Names
+// keep handles, if no rewrite has been recorded: a server of many
+// projects that opens a schema a server of one project migrated, or one
+// whose adopting `control init` could not take the schema's lock,
+// rewrites it then, so that no path leaves names behind. ran is how
+// many of the rewrite's steps this open's migrations ran with Names:
+// when it ran them all, it only records that.
+func (s *Store) handlesAtOpen(ctx context.Context, ran int) error {
+	if s.opts.Names == nil || s.opts.NoMigrate || !s.hasClaims {
+		return nil
+	}
+	done, err := handlesRewritten(ctx, s.w)
+	if err != nil || done {
+		return err
+	}
+	return s.rewriteHandles(ctx, s.opts.Names, ran < len(projectSchema.steps), true)
 }
 
 // handlesIn reads the control store's principals' handles in tx.

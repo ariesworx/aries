@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -259,5 +260,93 @@ func TestControlEventHandlesMigration(t *testing.T) {
 	evs, err := c.Events(ctx, 0, 10)
 	if err != nil || len(evs) != 3 || evs[1].Actor.Principal != "bob" {
 		t.Errorf("Events = %+v, %v; want bob by name", evs, err)
+	}
+}
+
+// A project's log records that it keeps handles (review of #490): an
+// open with Names records it, rewriting first a log a server of one
+// project kept by name, so that no path leaves names behind; an open
+// with none, and RewriteMachines, leave it unrecorded; RewriteHandles
+// records it.
+func TestHandlesRecorded(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	recorded := func(t *testing.T, s *Store) bool {
+		t.Helper()
+		done, err := s.HandlesRewritten(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done
+	}
+	t.Run("a new schema", func(t *testing.T) {
+		t.Parallel()
+		if s := openStore(t, newDSN(t), Options{}); !recorded(t, s) {
+			t.Error("a schema migrated with Names is not recorded as keeping handles")
+		}
+	})
+	t.Run("a one project's schema, opened with Names", func(t *testing.T) {
+		t.Parallel()
+		dsn := newDSNFrom(t, projectTemplate)
+		one := openStore(t, dsn, Options{Names: noNames{}})
+		mustCreate(t, one, NewIssue{})
+		if err := one.RewriteMachines(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if recorded(t, one) {
+			t.Fatal("a store with no Names recorded its log as keeping handles")
+		}
+		if err := one.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s := openStore(t, dsn, Options{})
+		if got, want := rawColumn(t, s, `SELECT DISTINCT principal FROM events`), []string{handleOf(t, "alice")}; !slices.Equal(got, want) {
+			t.Errorf("after an open with Names the log keeps %q, want %q", got, want)
+		}
+		if !recorded(t, s) {
+			t.Error("the open with Names did not record the rewrite")
+		}
+	})
+	t.Run("RewriteHandles", func(t *testing.T) {
+		t.Parallel()
+		s := openStore(t, newDSNFrom(t, projectTemplate), Options{Names: noNames{}})
+		mustCreate(t, s, NewIssue{})
+		if err := s.RewriteHandles(ctx, nil); !errors.Is(err, ErrInvalid) {
+			t.Errorf("RewriteHandles with no names = %v, want ErrInvalid", err)
+		}
+		if err := s.RewriteHandles(ctx, testNames); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := rawColumn(t, s, `SELECT DISTINCT principal FROM events`), []string{handleOf(t, "alice")}; !slices.Equal(got, want) {
+			t.Errorf("after RewriteHandles the log keeps %q, want %q", got, want)
+		}
+		if !recorded(t, s) {
+			t.Error("RewriteHandles did not record the rewrite")
+		}
+	})
+}
+
+func isServed(err error) bool {
+	_, ok := errors.AsType[*ServedError](err)
+	return ok
+}
+
+// RewriteHandles writes as a write does (rule 5): a store that lost its
+// schema's lock to another is refused, and changes nothing.
+func TestRewriteHandlesChecksTheLock(t *testing.T) {
+	t.Parallel()
+	dsn := newDSN(t)
+	first, second := openDB(t, dsn, DBOptions{}), openDB(t, dsn, DBOptions{})
+	makeSchema(t, dsn, "web")
+	s := openIn(t, first, "web", Options{})
+	killLockHolder(t, dsn, "web")
+	openIn(t, second, "web", Options{})
+	for name, rewrite := range map[string]func(context.Context) error{
+		"RewriteHandles":  func(ctx context.Context) error { return s.RewriteHandles(ctx, testNames) },
+		"RewriteMachines": s.RewriteMachines,
+	} {
+		if err := rewrite(t.Context()); !isServed(err) {
+			t.Errorf("%s after the store lost web's lock = %v, want a *ServedError", name, err)
+		}
 	}
 }
