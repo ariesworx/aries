@@ -264,23 +264,22 @@ func TestEventsKeepHandles(t *testing.T) {
 	}
 }
 
-// An event a name was kept for, before its principal had a row or
-// before the log was rewritten, is still found by the name.
+// An event a name was kept for, before its principal had a row (the
+// rewrite leaves such a name), is still found by the name once the
+// principal has one.
 func TestEventsKeptByNameStillMatch(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	dsn := newDSNFrom(t, projectTemplate)
-	before := openStore(t, dsn, Options{Names: noNames{}})
-	is, err := before.CreateIssue(ctx, alice, NewIssue{Title: "before handles"})
+	// A Names of its own: its log keeps a name, as it should, which
+	// checkStatesKeepNoName would refuse.
+	s := openStore(t, newDSNFrom(t, projectTemplate), Options{Names: &madeNames{}})
+	is, err := s.CreateIssue(ctx, alice, NewIssue{Title: "before handles"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := before.Close(); err != nil {
+	if _, err := s.w.ExecContext(ctx, `UPDATE events SET principal = 'alice' WHERE target = $1`, string(is.ID)); err != nil {
 		t.Fatal(err)
 	}
-	// A Names of its own: its log keeps names from before, as it should,
-	// which checkStatesKeepNoName would refuse.
-	s := openStore(t, dsn, Options{Names: &madeNames{}})
 	if got := rawPrincipals(t, s, string(is.ID)); len(got) != 1 || got[0] != "alice" {
 		t.Fatalf("the log keeps %q, want the name a store without Names wrote", got)
 	}

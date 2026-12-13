@@ -360,14 +360,18 @@ func (s *Store) prepare(ctx context.Context, d DSN, sc schema, create bool) erro
 		}
 	}
 	mctx, migrated := s.begin(ctx, StageMigrate, 0)
-	sc.env = migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema, progress: s.opts.Progress}
+	var ran int
+	sc.env = migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema, progress: s.opts.Progress, ran: &ran}
 	n, err := migrate(mctx, s.w, s.now(), sc, !s.opts.NoMigrate)
 	migrated(outcomeOf(err))
 	if err != nil {
 		return err
 	}
 	s.migrated = n
-	return s.initTime(ctx)
+	if err := s.initTime(ctx); err != nil {
+		return err
+	}
+	return s.handlesAtOpen(ctx, ran)
 }
 
 // Migrated returns how many migrations opening the store applied: zero
