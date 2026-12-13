@@ -103,10 +103,12 @@ func replay[T any](ctx context.Context, w *wtx, key, op string, args any, out *T
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("idempotency lookup: %w", err)
-	case w.now.Sub(at) > w.window, !prev.Valid:
+	case w.now.Sub(at) > w.window:
+		return false, &IdemError{Key: key, Expired: true, Used: at, Window: w.window}
+	case !prev.Valid:
 		// A key whose request pruneResults cleared was past the window
 		// then, whatever the window is now.
-		return false, &IdemError{Key: key, Expired: true, Used: at, Window: w.window}
+		return false, &IdemError{Key: key, Expired: true, Cleared: true, Used: at, Window: w.window}
 	case prev.String != hash || len(result) == 0:
 		return false, &IdemError{Key: key}
 	}

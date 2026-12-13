@@ -454,8 +454,10 @@ func TestPruneIdempotencyResults(t *testing.T) {
 	// A longer window does not make a cleared key look reused.
 	s = openStore(t, dsn, Options{Now: clk.now, IdemWindow: 30 * 24 * time.Hour})
 	var ie *IdemError
-	if _, err := s.AddComment(ctx, alice, id, "old", "k-old"); !errors.As(err, &ie) || !ie.Expired {
-		t.Errorf("the cleared key again = %v; want it refused as expired", err)
+	_, err = s.AddComment(ctx, alice, id, "old", "k-old")
+	if !errors.As(err, &ie) || !ie.Expired || !ie.Cleared || !strings.Contains(err.Error(), "was cleared") ||
+		strings.Contains(err.Error(), "longer ago") {
+		t.Errorf("the cleared key again = %v; want it refused as expired, saying its result was cleared, not that it is past the window now", err)
 	}
 	if again, err := s.AddComment(ctx, alice, id, "fresh", "k-new"); err != nil || !reflect.DeepEqual(again, fresh) {
 		t.Errorf("the key within the window = %+v, %v; want %+v again", again, err, fresh)
@@ -481,23 +483,38 @@ func TestPruneIdempotencyResultsBatch(t *testing.T) {
 }
 
 // The control store keeps idempotency keys too, for organization
-// memory's writes: PruneResults clears what is past its window.
+// memory's writes: PruneResults clears what is past its window, the
+// server's idem_window as ControlOptions.IdemWindow gives it, or the
+// default.
 func TestControlPruneResults(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	c := newControl(t)
-	old := c.Now().Add(-DefaultIdemWindow - time.Hour)
-	if _, err := c.s.w.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, idem_key, idem_args, idem_result)
-  VALUES (1000001, $1, 'dana', 's', 'm', 'org.remember', 'o', 'k-old', $2, CAST('{"id":1}' AS JSON)),
-         (1000002, $3, 'dana', 's', 'm', 'org.remember', 'o', 'k-new', $2, CAST('{"id":2}' AS JSON))`,
-		old, strings.Repeat("a", 64), c.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := c.PruneResults(ctx); err != nil || n != 1 {
-		t.Errorf("PruneResults = %d, %v; want the old key's result cleared", n, err)
-	}
-	got := rawColumn(t, c.s, `SELECT idem_key || ':' || COALESCE(CAST(idem_result AS TEXT), '-') FROM events WHERE idem_key IS NOT NULL`)
-	if !slices.Equal(got, []string{`k-new:{"id":2}`, "k-old:-"}) {
-		t.Errorf("the control log keeps %q; want k-new's result alone", got)
+	for _, tc := range []struct {
+		name   string
+		window time.Duration // 0 is the default
+		want   []string
+	}{
+		{"the default window", 0, []string{`k-mid:{"id":2}`, `k-new:{"id":3}`, "k-old:-"}},
+		{"a window of two days", 48 * time.Hour, []string{"k-mid:-", `k-new:{"id":3}`, "k-old:-"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			c := openControl(t, newDSNFrom(t, controlTemplate), ControlOptions{IdemWindow: tc.window})
+			now := c.Now()
+			if _, err := c.s.w.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, idem_key, idem_args, idem_result)
+  VALUES (1000001, $1, 'dana', 's', 'm', 'org.remember', 'o', 'k-old', $4, CAST('{"id":1}' AS JSON)),
+         (1000002, $2, 'dana', 's', 'm', 'org.remember', 'o', 'k-mid', $4, CAST('{"id":2}' AS JSON)),
+         (1000003, $3, 'dana', 's', 'm', 'org.remember', 'o', 'k-new', $4, CAST('{"id":3}' AS JSON))`,
+				now.Add(-8*24*time.Hour), now.Add(-3*24*time.Hour), now, strings.Repeat("a", 64)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.PruneResults(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := rawColumn(t, c.s, `SELECT idem_key || ':' || COALESCE(CAST(idem_result AS TEXT), '-') FROM events WHERE idem_key IS NOT NULL`)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the control log keeps %q; want %q", got, tc.want)
+			}
+		})
 	}
 }

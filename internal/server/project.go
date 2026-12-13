@@ -69,7 +69,8 @@ func (pr *served) reap(ctx context.Context) {
 }
 
 // prune deletes the project's registry rows and read inbox items older
-// than lim keeps them (S-6, S-7), and logs what it removed.
+// than lim keeps them (S-6, S-7), clears the stored results of
+// idempotency keys past their window, and logs what it removed.
 func (pr *served) prune(ctx context.Context, lim Limits) {
 	pctx, cancel := context.WithTimeout(ctx, pr.timeout)
 	defer cancel()
