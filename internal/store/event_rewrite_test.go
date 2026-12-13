@@ -366,6 +366,32 @@ func TestHandlesRecorded(t *testing.T) {
 			t.Error("the open with Names did not record the rewrite")
 		}
 	})
+	t.Run("back to one project, and to many again", func(t *testing.T) {
+		t.Parallel()
+		dsn := newDSN(t)
+		many := openStore(t, dsn, Options{})
+		if !recorded(t, many) {
+			t.Fatal("a schema migrated with Names is not recorded as keeping handles")
+		}
+		if err := many.Close(); err != nil {
+			t.Fatal(err)
+		}
+		one := openStore(t, dsn, Options{Names: noNames{}})
+		if recorded(t, one) {
+			t.Error("a store opened with no Names kept the record, though it writes names")
+		}
+		mustCreate(t, one, NewIssue{})
+		if err := one.Close(); err != nil {
+			t.Fatal(err)
+		}
+		again := openStore(t, dsn, Options{})
+		if got, want := rawColumn(t, again, `SELECT DISTINCT principal FROM events`), []string{handleOf(t, "alice")}; !slices.Equal(got, want) {
+			t.Errorf("back with Names the log keeps %q, want %q", got, want)
+		}
+		if !recorded(t, again) {
+			t.Error("the open with Names did not record the rewrite again")
+		}
+	})
 	t.Run("RewriteHandles", func(t *testing.T) {
 		t.Parallel()
 		s := openStore(t, newDSNFrom(t, projectTemplate), Options{Names: noNames{}})

@@ -1782,8 +1782,12 @@ and what was not.
 `control init` makes the control store's schema if it is not there,
 then records the schema `dsn` names (`public`, unless its `search_path`
 names another) as a project, with the config file's `project` UUID,
-`prefix` and `account` and the name you give, and changes nothing in
-that schema. Then, for each line of
+`prefix` and `account` and the name you give. In that schema it
+changes only how the log names people and machines: it rewrites the
+log to the principals' handles once they have rows, and records that
+it did, unless ariesd holds the schema, which then does it when it
+next opens the project (**People**, under [Traces](#traces)). Then,
+for each line of
 `/var/lib/aries/.ssh/authorized_keys` (or `--authorized-keys FILE`)
 whose forced command is `ariesd stdio --principal NAME`, it adds the
 principal if it is new, adds the key, and makes the principal a member
@@ -4520,6 +4524,9 @@ is exported.
   with `control_schema:` set, after the restart the opt-in ends with,
   so no path leaves the names behind. Once the log is rewritten,
   running `control init` again, beside ariesd or not, leaves it alone.
+  An ariesd started without `control_schema:` writes names again, and
+  forgets that record, so a later return to many projects rewrites the
+  log again.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 
