@@ -2,20 +2,20 @@
 # commit a push brings to main, so that an issue whose pull request
 # merged closes without a person's `aries land`. It is docs/ci.md's job,
 # "Landed from CI on every push", which scripts/cilanded_test.go holds
-# it to, with one line added: the job runs only once the repository
+# it to, with two lines changed: the job runs only once the repository
 # variable ARIES_YAML holds the project's .aries.yaml (this repository
-# commits none), and is skipped until then. The server's admin steps are
-# in that section of docs/ci.md. When this job is down, a project admin
-# runs `aries land` by hand (docs/agents.md).
+# commits none), and is skipped until then; and it installs aries with
+# the install.sh of the commit it checked out, not main's. It has no
+# concurrency group, which would cancel a waiting run and lose its
+# push's commits (docs/ci.md). The server's admin steps are in that
+# section of docs/ci.md. When this job is down, a project admin runs
+# `aries land` by hand (docs/agents.md).
 name: aries-landed
 on:
   push:
     branches: [main]
 permissions:
   contents: read
-concurrency:
-  group: aries-landed
-  cancel-in-progress: false # each push's commits, in the order pushed
 jobs:
   landed:
     if: vars.ARIES_YAML != ''
@@ -37,7 +37,7 @@ jobs:
         run: printf '%s\n' "$ARIES_YAML" > .aries.yaml
       - name: Sign in to aries
         run: |
-          curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --require-signature
+          sh ./install.sh --require-signature
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/aries" login --workload github-actions
       - name: Report landed

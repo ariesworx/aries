@@ -305,9 +305,6 @@ merged closes, landed, minutes after the merge, whoever is away.
        branches: [main]
    permissions:
      contents: read
-   concurrency:
-     group: aries-landed
-     cancel-in-progress: false # each push's commits, in the order pushed
    jobs:
      landed:
        runs-on: ubuntu-latest
@@ -348,7 +345,18 @@ merged closes, landed, minutes after the merge, whoever is away.
    job, so that it is skipped, not failed, where the variable is not
    set: on a fork, or before the server is ready. Aries's own
    repository runs the job so (`.github/workflows/aries-landed.yml`,
-   which a test holds to this one).
+   which a test holds to this one, but for that line and its install
+   step, which runs the `install.sh` of the commit it checked out,
+   `sh ./install.sh --require-signature`, rather than `main`'s). A job
+   that should not take whatever `main` holds can fetch `install.sh`
+   at a release's tag and pass `--version` instead.
+
+   The workflow has no `concurrency` group: GitHub keeps one run of a
+   group running and only one waiting, and cancels the waiting run when
+   a third arrives, so pushes in quick succession, as a merge queue
+   makes them, would lose the commits of the run it cancelled. Each
+   run reads only its own push's commits, and reports in any order
+   come to the same end, so the runs need not wait for each other.
 4. **The first push.** Once the variable is set and the rule applied,
    the next push to the default branch runs the job: its log shows
    `aries land` reporting each commit's issue, or skipping one that
@@ -360,7 +368,9 @@ What it does, and what it does not:
 - **Every commit of the push.** `aries land --from` the push's `before`
   reads the commits after it along the default branch's first parents,
   at most 500, and reports `landed` for the issue each names, as on a
-  person's machine; one that names none is skipped with a note. The
+  person's machine; one that names none is skipped with a note. A push
+  of more than 500 commits fails the run, which reports none of them:
+  run `aries land --from` a nearer commit by hand. The
   first push of the branch has no commit before it, which GitHub sends
   as forty zeros: `aries land` then reads HEAD alone.
 - **From the session `ci`.** Where `CI=true` and no agent harness names
