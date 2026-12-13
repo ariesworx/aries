@@ -18,6 +18,9 @@ func repo(t testing.TB) (string, *Policy) {
 	if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(top, ".git", "config"), []byte(originConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	b, err := os.ReadFile(filepath.Join("..", "..", File))
 	if err != nil {
 		t.Fatal(err)
@@ -35,8 +38,15 @@ func session(name string) string {
 	return map[string]string{"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}[name]
 }
 
+// originConfig is the git configuration of the tests' repositories: an
+// origin, as a clone has it.
+const originConfig = "[remote \"origin\"]\n\turl = https://github.com/example/aries\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
+
+// originURLForTests is originConfig's origin.
+const originURLForTests = "https://github.com/example/aries"
+
 func bash(top, cmd string) Call {
-	return Call{Tool: "Bash", Command: cmd, Cwd: top, Top: top, Getenv: session}
+	return Call{Tool: "Bash", Command: cmd, Cwd: top, Top: top, Getenv: session, Push: originURLForTests, PushDefault: true}
 }
 
 // Every command form the brief template and AGENTS.md's Commands and
