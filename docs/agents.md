@@ -1529,6 +1529,17 @@ so does a change to this section.
   workflow's `ci` names a CI service or the person, whose own machine
   lands each merge with `aries land` or a scheduled pull
   ([A server CI cannot reach](ci.md#a-server-ci-cannot-reach)).
+  Aries's own repository has a workflow report it on every push to
+  `main` (`.github/workflows/aries-landed.yml`,
+  [Landed from CI on every push](ci.md#landed-from-ci-on-every-push)).
+  When that job is down (skipped for want of the variable `ARIES_YAML`,
+  failed at the sign-in, or its server unreachable), merged issues stay
+  `awaiting landing` and a dependent issue never becomes ready: a
+  project admin re-runs the failed job, or runs `aries land` from their
+  own checkout after a pull of `main`. A coordinator that sees an
+  issue `awaiting landing` whose pull request merged says so to that
+  admin; it never runs `aries land` itself, which the guard denies an
+  agent.
 - **Run Postgres's tests as another user.** In Aries's own repository,
   the tests that need Postgres start it through `internal/pgtest`, and
   Postgres refuses to run as root, as does `pgtest`. Have the setup

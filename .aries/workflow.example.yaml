@@ -16,8 +16,10 @@
 # and anyone checks the server's against it with
 # `aries workflow check .aries/workflow.yaml`.
 version: 1
-# Who may report a required check. CI cannot reach this project's
-# server, so a project admin reports `landed` (§21.8).
+# Who may report a required check. A project admin reports `landed` by
+# hand (§21.8). Where the server runs .github/workflows/aries-landed.yml's
+# job (docs/ci.md, Landed from CI on every push), the admin's copy names
+# that job's service principal first: ci: [SERVICE, "@admins"].
 ci: ["@admins"]
 types:
   default:                  # every type not named below
