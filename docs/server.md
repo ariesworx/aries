@@ -2358,7 +2358,11 @@ person.
   never overwrites a file, and needs `pg_dump` of the server's major
   version, as upgrade does. Restore it with `pg_restore` into a
   database whose role may make the schema. It is not `export-bd`,
-  which writes a project's issues as bd's JSONL.
+  which writes a project's issues as bd's JSONL. Its event log names
+  principals by the handles of this server's control store
+  ([Traces](#traces), People), which the dump does not hold: restored
+  onto another server, history and digest show those `u:` handles as
+  they are, unless that server's principals have the same handles.
 - **Everything is on the record** in the control store's event log,
   under the principal who ran the command.
 
@@ -4480,15 +4484,24 @@ is exported.
   as ariesd migrates each schema at its start (project migration 0008,
   control migration 0011): each event's principal to its handle, and
   the machine of every row that keeps one as `record_machine` says, so
-  that the server keeps one value for a machine wherever it is. Its log line is
+  that a session's live claims and locks stay its own. Its log line is
   `store.log_rewritten`, with how many events it rewrote and how many
   kept a name with no row. Under `record_machine: hash` it needs the
   key: with none, the migration refuses, changes nothing and says to
   make the key available or set `record_machine: name` or `off`. ariesd
   serve makes the key at its start; `ariesd import-bd`, `export-bd`,
   `control init` and `control invite`, which can migrate a schema
-  beside it, read the key and never make it. The rows' earlier values
-  stay in any dump or backup taken before.
+  beside it, read the key and never make it. The machines of keys are
+  rewritten too, so `aries admin key list` shows a key's machine as its
+  stand-in. Every event is rewritten, so a `VACUUM` of each schema
+  afterwards gives back the space the old rows held. The rows' earlier
+  values stay in any dump or backup taken before.
+- **A server of one project that opts in to many** keeps names until
+  then: it has no control store, so its log names people as they are.
+  `ariesd control init` rewrites the adopted project's log once its
+  principals have rows, in one transaction, with the same rules and the
+  same need for the key; with ariesd stopped, as the opt-in says, and
+  safe to run again.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 

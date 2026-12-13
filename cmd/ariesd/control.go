@@ -271,6 +271,12 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 	for _, note := range imp.notes {
 		_, _ = fmt.Fprintf(env.stderr, "authorized_keys %s\n", note)
 	}
+	// The adopted project's log was kept by a server of one project, by
+	// name: now its principals have rows, it keeps their handles, and
+	// its machines as record_machine says (exit criterion I4).
+	if err := adoptLog(ctx, s, ctl); err != nil {
+		return err
+	}
 	keys := imp.keys
 	_, _ = fmt.Fprintf(env.stdout, "project %s (%s) adopted from schema %s: %s\n", p.Name, p.ID, p.Schema, p.State)
 	_, _ = fmt.Fprintf(env.stdout, "principals: %s; keys: %s; members: %s; %d lines skipped\n", imp.principals, keys, imp.members, imp.skipped)
@@ -292,6 +298,34 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 		_, _ = fmt.Fprintf(env.stdout, "1 key in the store is also a line of %s: %s, so `aries admin key remove` does not keep the key out until its line is deleted too\n", keysFile, reader)
 	case n > 1:
 		_, _ = fmt.Fprintf(env.stdout, "%d keys in the store are also lines of %s: %s, so `aries admin key remove` does not keep such a key out until its line is deleted too\n", n, keysFile, reader)
+	}
+	return nil
+}
+
+// adoptLog rewrites the adopted project's log to the handles ctl now
+// holds (decided by the maintainer, 13 Dec 2026): it opens the project's
+// store with ctl as its Names, which migrates a schema an older ariesd
+// left, the rewrite with it, and then runs the rewrite again for a
+// schema this ariesd already migrated with no Names, as a server of one
+// project does. Either way the log ends with handles; each part skips
+// what is a handle already. Under record_machine: hash with no key it
+// refuses, with the fix, and changes nothing.
+func adoptLog(ctx context.Context, s server.Settings, ctl *store.Control) error {
+	st, err := store.Open(ctx, s.DSN, store.Options{Prefix: s.Prefix, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits,
+		Names: ctl, RecordMachine: adminMachines(s)})
+	if se, ok := errors.AsType[*store.ServedError](err); ok {
+		return fmt.Errorf("rewrite the adopted project's log to handles: schema %s is being written by another process, most likely the running ariesd; "+
+			"fix: stop ariesd (sudo systemctl stop ariesd) and run control init again (it is safe to rerun)", se.Schema)
+	}
+	if err != nil {
+		return fmt.Errorf("rewrite the adopted project's log to handles: %w; fix: follow the fix above, or check that Postgres is running, and run control init again (it is safe to rerun)", err)
+	}
+	err = st.RewriteHandles(ctx)
+	if cerr := st.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("rewrite the adopted project's log to handles: %w; run control init again once it is fixed (it is safe to rerun)", err)
 	}
 	return nil
 }
