@@ -1,8 +1,12 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,9 +15,9 @@ import (
 )
 
 // madeNames stands in for a control store's index of handles in a
-// project store's tests: every principal has a row, and so a handle,
-// but carol, who stands for a name the log kept with no row behind it
-// (a bd import's author, a config file's admin). openStore gives it to
+// project store's tests: every principal of rowNames has a row, and so
+// a handle, and carol stands for a name the log kept with no row behind
+// it (a bd import's author, a config file's admin). openStore gives it to
 // every test that names no Names of its own, so the whole suite runs
 // with the log keeping handles.
 type madeNames struct{ byHandle sync.Map }
@@ -21,7 +25,9 @@ type madeNames struct{ byHandle sync.Map }
 var testNames = &madeNames{}
 
 func (f *madeNames) Handle(name string) (string, bool) {
-	if name == "carol" || name == "" {
+	if !rowNames[name] {
+		// carol, and any name that is not a principal's, such as an
+		// issue's id under a state's to.
 		return "", false
 	}
 	sum := sha256.Sum256([]byte(name))
@@ -36,6 +42,119 @@ func (f *madeNames) HandleName(h string) (string, bool) {
 		return "", false
 	}
 	return name.(string), true //nolint:forcetypeassert // only strings are stored
+}
+
+// rowNames are the principals of the store's tests that have a row in
+// testNames, and so a handle: no state may keep one of them by name.
+var rowNames = map[string]bool{
+	"alice": true, "bob": true, "dana": true, "erin": true, "frank": true, "hal": true, "ivy": true, "mallory": true,
+	"sam": true, "victor": true, "zed": true, "worker": true, "svc": true, "ci-example": true, "ci-other": true, "bot": true,
+	"importer": true,
+}
+
+// textKeys are the keys of states whose values are text a person or a
+// client wrote, which a principal's name may be the whole of by chance.
+var textKeys = map[string]bool{
+	"title": true, "body": true, "design": true, "acceptance": true, "notes": true, "note": true, "text": true,
+	"reason": true, "close_reason": true, "key": true, "label": true, "account": true, "harness": true, "model": true,
+	"session": true, "machine": true, "next": true, "branch": true,
+}
+
+// anyPair is one "key":"value" of a compact state.
+var anyPair = regexp.MustCompile(`"([a-z_]+)":"([a-z][a-z0-9._-]*)"`)
+
+// checkStatesKeepNoName is TestStatesKeepNoName, run at the end of every
+// test whose store keeps handles: it fails when an event's state keeps a
+// principal with a row by name under a key, which means the key is
+// missing from stateKeys.
+func checkStatesKeepNoName(t testing.TB, s *Store) {
+	t.Helper()
+	rows, err := s.r.QueryContext(context.WithoutCancel(t.Context()), `SELECT seq, op, COALESCE(CAST(before_state AS TEXT), ''), COALESCE(CAST(after_state AS TEXT), '') FROM events`)
+	if err != nil {
+		return // the test closed the store itself, or its database is gone
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var seq int64
+		var op, before, after string
+		if err := rows.Scan(&seq, &op, &before, &after); err != nil {
+			t.Errorf("read states: %v", err)
+			return
+		}
+		for _, m := range anyPair.FindAllStringSubmatch(before+after, -1) {
+			if rowNames[m[2]] && !textKeys[m[1]] {
+				t.Errorf("event %d (%s) keeps %s by name under %q: add the key to stateKeys, or to textKeys if it is text", seq, op, m[2], m[1])
+			}
+		}
+	}
+}
+
+// TestStatesKeepNoName: a state keeps a principal's handle under every
+// key that names one, and reads back as its name. checkStatesKeepNoName
+// runs the same check at the end of every store test.
+func TestStatesKeepNoName(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newStore(t)
+	is := mustCreate(t, s, NewIssue{Title: "states"})
+	if _, err := s.UpdateIssue(ctx, alice, is.ID, is.Rev, IssuePatch{Assignee: new("bob")}); err != nil {
+		t.Fatal(err)
+	}
+	raw := rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE target = '`+string(is.ID)+`' ORDER BY seq`)
+	joined := strings.Join(raw, "\n")
+	if !strings.Contains(joined, handleOf(t, "bob")) || strings.Contains(joined, `"bob"`) || strings.Contains(joined, `"alice"`) {
+		t.Errorf("the states keep %s; want bob's and alice's handles, never their names", joined)
+	}
+	hist, err := s.History(ctx, is.ID)
+	if err != nil || len(hist) != 2 || !strings.Contains(string(hist[1].After), `"assignee":"bob"`) || strings.Contains(string(hist[0].After), "u:") {
+		t.Errorf("History = %+v, %v; want the names back", hist, err)
+	}
+}
+
+// Text that is a handle, or that holds what looks like a principal's
+// key and name, is a person's text, not a principal: a state keeps it
+// as written and reads it back so, in history and in a conflict.
+func TestStatesLeaveTextAlone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newStore(t)
+	alices := handleOf(t, "alice")
+	escaped := `see "to":"alice" and "assignee":"bob"`
+	is := mustCreate(t, s, NewIssue{Title: alices, Body: escaped})
+	raw := strings.Join(rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE target = '`+string(is.ID)+`'`), "\n")
+	if !strings.Contains(raw, `"title":"`+alices+`"`) || !strings.Contains(raw, `\"to\":\"alice\"`) {
+		t.Errorf("the create keeps %s; want the title and the body as written", raw)
+	}
+	hist, err := s.History(ctx, is.ID)
+	if err != nil || len(hist) != 1 || !strings.Contains(string(hist[0].After), `"title":"`+alices+`"`) {
+		t.Errorf("History = %+v, %v; want the title, a handle, read back as written", hist, err)
+	}
+
+	// bob makes another issue's title alice's handle; alice's update
+	// from before parks a conflict whose theirs is that text.
+	other := mustCreate(t, s, NewIssue{Title: "plain"})
+	if _, err := s.UpdateIssue(ctx, bob, other.ID, other.Rev, IssuePatch{Title: new(alices)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MergeIssue(ctx, alice, other.ID, other.Rev, IssuePatch{Title: new("mine")}); err != nil {
+		t.Fatal(err)
+	}
+	cs, _, err := s.Conflicts(ctx, ConflictFilter{Issue: other.ID})
+	if err != nil || len(cs) != 1 || cs[0].Theirs != alices {
+		t.Errorf("Conflicts = %+v, %v; want one on the title, theirs the handle as written", cs, err)
+	}
+}
+
+// The migration's keys are its own, frozen when it was written: a key
+// added to stateKeys later changes what a new event keeps, never what
+// migration 0009 or 0012 does.
+func TestStateMigrationKeysAreFrozen(t *testing.T) {
+	t.Parallel()
+	for _, k := range stateKeysAtMigration {
+		if !slices.Contains(stateKeys, k) {
+			t.Errorf("stateKeys lost %q, which the migration rewrote: a key may be added, never removed, or what it wrote would not read back", k)
+		}
+	}
 }
 
 // noNames is a Names that knows nobody: a store with it keeps names, as
@@ -148,7 +267,9 @@ func TestEventsKeepHandles(t *testing.T) {
 func TestEventsKeptByNameStillMatch(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, newDSNFrom(t, projectTemplate), Options{Names: testNames})
+	// A Names of its own: its log keeps a name, as it should, which
+	// checkStatesKeepNoName would refuse.
+	s := openStore(t, newDSNFrom(t, projectTemplate), Options{Names: &madeNames{}})
 	is, err := s.CreateIssue(ctx, alice, NewIssue{Title: "before handles"})
 	if err != nil {
 		t.Fatal(err)

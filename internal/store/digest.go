@@ -193,7 +193,11 @@ const (
 	afterStatus = `(e.after_state->>'status')`
 	afterKind   = `(e.after_state->>'kind')`
 	afterType   = `(e.after_state->>'type')`
-	afterTo     = `(e.after_state->>'to')`
+	// afterTo is a dependency's to, an issue's id. A state keeps a
+	// principal's handle under to where the value is a principal's name
+	// (stateKeys), so were a principal named like an issue's id, the
+	// label filter below would not match that dependency.
+	afterTo = `(e.after_state->>'to')`
 )
 
 // run fills in d: Events, every section and Capped.
@@ -336,6 +340,7 @@ WHERE e.at >= $1 AND e.op = $2 `
 		seen[it.ID] = true
 		it.At = it.At.UTC()
 		it.By = q.names.shown(it.By)
+		after = q.names.shownState(after)
 		switch op {
 		case OpCommentAdd:
 			var c Comment

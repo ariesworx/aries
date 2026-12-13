@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"time"
 
@@ -43,6 +44,23 @@ func (w *world) names() store.Names {
 	return w.ctl
 }
 
+// stateHandle is a string of a state that is exactly a handle.
+var stateHandle = regexp.MustCompile(`"(u:[0-9a-f]{16})"`)
+
+// shownState is a state as the server reads it: each handle in it is
+// its principal's name again (exit criterion I4).
+func shownState(nm store.Names, b []byte) []byte {
+	if nm == nil || len(b) == 0 {
+		return b
+	}
+	return stateHandle.ReplaceAllFunc(b, func(q []byte) []byte {
+		if name, ok := nm.HandleName(string(q[1 : len(q)-1])); ok {
+			return []byte(`"` + name + `"`)
+		}
+		return q
+	})
+}
+
 // readEvents reads the events after seq.
 //
 // The log keeps a principal's handle (exit criterion I4); nm, the
@@ -63,7 +81,7 @@ func readEvents(ctx context.Context, q querier, nm store.Names, after int64) ([]
 				e.actor.principal = name
 			}
 		}
-		e.before, e.after = before, after
+		e.before, e.after = shownState(nm, before), shownState(nm, after)
 		out = append(out, e)
 		return nil
 	})

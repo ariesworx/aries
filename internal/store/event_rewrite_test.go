@@ -19,7 +19,9 @@ func TestEventHandlesMigrationListed(t *testing.T) {
 		sc          schema
 	}{
 		{false, "0008_event_handles", "0007_message_body", projectSchema},
+		{false, "0009_state_handles", "0008_event_handles", projectSchema},
 		{true, "0011_event_handles", "0010_principal_handles", controlSchema},
+		{true, "0012_state_handles", "0011_event_handles", controlSchema},
 	} {
 		names, err := Migrations(tc.control)
 		if err != nil {
@@ -66,11 +68,12 @@ func rawColumn(t *testing.T, s *Store, query string) []string {
 }
 
 // rewindEventHandles makes dsn's project schema as a binary before
-// migration 0008 left it, with what a store that keeps names wrote: 0008
-// has no statement, so its row is all that tells the two apart.
+// migrations 0008 and 0009 left it, with what a store that keeps names
+// wrote: neither has a statement, so their rows are all that tells the
+// two apart.
 func rewindEventHandles(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.w.ExecContext(t.Context(), `DELETE FROM schema_migrations WHERE name = '0008_event_handles'`); err != nil {
+	if _, err := s.w.ExecContext(t.Context(), `DELETE FROM schema_migrations WHERE name IN ('0008_event_handles', '0009_state_handles')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -111,6 +114,13 @@ func TestEventHandlesMigration(t *testing.T) {
   VALUES ('alice', 'sess-a', 'alices-macbook', '', $1, $1, 1), ('carol', 'sess-c', 'unknown', '', $1, $1, 1)`, before.now()); err != nil {
 		t.Fatal(err)
 	}
+	// Text that looks like a principal's key and name, which the
+	// migration leaves as written.
+	escaped := `see "to":"alice" and "assignee":"bob"`
+	texty, err := before.CreateIssue(ctx, laptop, NewIssue{Title: "text", Body: escaped})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A lock she holds, and her place in another's queue behind bob.
 	hold, err := before.AcquireLock(ctx, laptop, LockAcquire{Name: "train", Capacity: 1, Lease: time.Hour})
 	if err != nil || hold.Held == nil {
@@ -125,8 +135,16 @@ func TestEventHandlesMigration(t *testing.T) {
 	rewindEventHandles(t, before)
 
 	s := openStore(t, dsn, Options{RecordMachine: hashMachine})
-	if got := s.Migrated(); got != 1 {
-		t.Errorf("the open ran %d migrations, want 0008 alone", got)
+	if got := s.Migrated(); got != 2 {
+		t.Errorf("the open ran %d migrations, want 0008 and 0009", got)
+	}
+	// The states from before name their principals by handle too: the
+	// create's created_by and the start's assignee; carol, with no row,
+	// keeps her name.
+	states := strings.Join(rawColumn(t, s, `SELECT COALESCE(CAST(before_state AS TEXT), '') || CAST(after_state AS TEXT) FROM events WHERE after_state IS NOT NULL`), "\n")
+	if h := handleOf(t, "alice"); strings.Contains(states, `"alice"`) || !strings.Contains(states, `"created_by":"`+h+`"`) ||
+		!strings.Contains(states, `"assignee":"`+h+`"`) || !strings.Contains(states, `"created_by":"carol"`) || strings.Contains(states, "alices-macbook") {
+		t.Errorf("the states from before keep %s; want alice's handle and her machine's stand-in", states)
 	}
 	alices := handleOf(t, "alice")
 	wantPrincipals := []string{"carol", alices, handleOf(t, "bob")}
@@ -149,9 +167,17 @@ func TestEventHandlesMigration(t *testing.T) {
 		}
 	}
 
+	if got, err := s.GetIssue(ctx, texty.ID); err != nil || got.Body != escaped {
+		t.Errorf("the text issue's body = %q, %v", got.Body, err)
+	}
+	textState := strings.Join(rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE target = '`+string(texty.ID)+`'`), "")
+	if !strings.Contains(textState, `\"to\":\"alice\" and \"assignee\":\"bob\"`) {
+		t.Errorf("the migration changed text in a state: %s", textState)
+	}
 	hist, err := s.History(ctx, first.ID)
-	if err != nil || len(hist) == 0 || hist[0].Actor.Principal != "alice" || hist[0].Actor.Machine != stand {
-		t.Errorf("History = %+v, %v; want alice on %s", hist, err, stand)
+	if err != nil || len(hist) == 0 || hist[0].Actor.Principal != "alice" || hist[0].Actor.Machine != stand ||
+		!strings.Contains(string(hist[0].After), `"created_by":"alice"`) {
+		t.Errorf("History = %+v, %v; want alice on %s, and her name in the create's state", hist, err, stand)
 	}
 	hers := len(rawColumn(t, s, `SELECT CAST(seq AS TEXT) FROM events WHERE principal = '`+alices+`'`))
 	if d, err := s.Digest(ctx, DigestFilter{Window: time.Hour, By: "alice"}); err != nil || d.Events != hers {
@@ -184,6 +210,30 @@ func TestEventHandlesMigration(t *testing.T) {
 	}
 }
 
+// The states are rewritten a batch at a time, every batch, with one
+// statement each and the store told of its progress after each, which
+// the daemon passes on to systemd.
+func TestStateHandlesMigrationBatches(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSNFrom(t, projectTemplate)
+	before := openStore(t, dsn, Options{Names: noNames{}})
+	if _, err := before.w.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, after_state)
+  SELECT g, $1, 'alice', 's', 'alices-macbook', 'issue.update', 'tst-batch', CAST('{"assignee":"alice"}' AS JSON)
+  FROM generate_series(1, 2500) g`, before.now()); err != nil {
+		t.Fatal(err)
+	}
+	rewindEventHandles(t, before)
+	var batches int
+	s := openStore(t, dsn, Options{RecordMachine: hashMachine, Progress: func() { batches++ }})
+	if got := rawColumn(t, s, `SELECT DISTINCT CAST(after_state AS TEXT) FROM events`); !slices.Equal(got, []string{`{"assignee":"` + handleOf(t, "alice") + `"}`}) {
+		t.Errorf("after the migration the states are %q, want every one alice's handle", got)
+	}
+	if batches != 3 {
+		t.Errorf("progress was told %d times for 2500 events, want 3, once a batch of 1000", batches)
+	}
+}
+
 // record_machine: hash with no key refuses the migration, with its fix,
 // and leaves the schema as it was; with no names and no recorder, as on
 // a server of one project, the migration runs and changes nothing.
@@ -210,8 +260,8 @@ func TestEventHandlesMigrationRefusesAndKeeps(t *testing.T) {
 	}
 
 	s := openStore(t, dsn, Options{Names: noNames{}})
-	if got := s.Migrated(); got != 1 {
-		t.Errorf("the open after the refusal ran %d migrations, want 0008", got)
+	if got := s.Migrated(); got != 2 {
+		t.Errorf("the open after the refusal ran %d migrations, want 0008 and 0009", got)
 	}
 	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"alice"}) {
 		t.Errorf("with no names the log keeps %q, want alice's name", got)
@@ -236,10 +286,10 @@ func TestControlEventHandlesMigration(t *testing.T) {
   VALUES ('bob', 'active', 'dana', $1, $1, 1)`, at); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target)
-  VALUES (1, $1, 'dana', 's-d', 'danas-laptop', 'principal.add', 'bob'),
-         (2, $1, 'bob', 's-b', 'bobs-desktop', 'key.add', 'SHA256:x'),
-         (3, $1, 'import', 'control-init', 'unknown', 'project.add', 'p')`, at); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, after_state)
+  VALUES (1, $1, 'dana', 's-d', 'danas-laptop', 'principal.add', 'bob', '{"name":"bob","state":"active","created_by":"dana"}'),
+         (2, $1, 'bob', 's-b', 'bobs-desktop', 'key.add', 'SHA256:x', '{"principal":"bob","added_by":"bob","machine":"bobs-desktop"}'),
+         (3, $1, 'import', 'control-init', 'unknown', 'project.add', 'p', NULL)`, at); err != nil {
 		t.Fatal(err)
 	}
 	c := openControl(t, dsn, ControlOptions{RecordMachine: hashMachine})
@@ -257,9 +307,18 @@ func TestControlEventHandlesMigration(t *testing.T) {
 	if got := rawColumn(t, c.s, `SELECT machine FROM events`); !slices.Equal(got, want) {
 		t.Errorf("the control log keeps the machines %q, want %q", got, want)
 	}
+	states := rawColumn(t, c.s, `SELECT CAST(after_state AS TEXT) FROM events WHERE after_state IS NOT NULL`)
+	wantStates := []string{
+		`{"name":"` + bobs + `","state":"active","created_by":"dana"}`,
+		`{"principal":"` + bobs + `","added_by":"` + bobs + `","machine":"` + b + `"}`,
+	}
+	slices.Sort(wantStates)
+	if !slices.Equal(states, wantStates) {
+		t.Errorf("the control log's states = %q, want %q: bob's handle, dana's name and the machine's stand-in", states, wantStates)
+	}
 	evs, err := c.Events(ctx, 0, 10)
-	if err != nil || len(evs) != 3 || evs[1].Actor.Principal != "bob" {
-		t.Errorf("Events = %+v, %v; want bob by name", evs, err)
+	if err != nil || len(evs) != 3 || evs[1].Actor.Principal != "bob" || string(evs[0].After) != `{"name":"bob","state":"active","created_by":"dana"}` {
+		t.Errorf("Events = %+v, %v; want bob by name, in the actor and the states", evs, err)
 	}
 }
 

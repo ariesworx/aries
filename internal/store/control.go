@@ -38,6 +38,8 @@ type ControlOptions struct {
 	// RecordMachine is [Options.RecordMachine], for the machines the
 	// control store keeps: its event log's, keys' and sign-ins'.
 	RecordMachine func(name string) (string, error)
+	// Progress is [Options.Progress].
+	Progress func()
 	// Limits bound the rows the store holds. Zero fields take
 	// [DefaultControlLimits].
 	Limits ControlLimits
@@ -192,7 +194,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 	s, err := db.open(ctx, schema, Options{
 		Admins: opts.Admins, Now: opts.Now, Clock: opts.Clock, Logger: opts.Logger, AllowUnsafeAccount: opts.AllowUnsafeAccount,
 		MaxAttempts: opts.MaxAttempts, Readers: opts.Readers, Tracer: opts.Tracer, ReadOnly: opts.ReadOnly,
-		Limits: opts.MemoryLimits, RecordMachine: opts.RecordMachine,
+		Limits: opts.MemoryLimits, RecordMachine: opts.RecordMachine, Progress: opts.Progress,
 	}, controlSchema, opts.Operator)
 	if err != nil {
 		return nil, err
@@ -201,7 +203,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 		operator: opts.Operator}
 	// The control store's own log keeps handles too, from its index,
 	// which it holds before any write is made.
-	s.names = nameMap{c}
+	s.names = nameMap{n: c}
 	if err := c.load(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}

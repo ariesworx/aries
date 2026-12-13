@@ -55,8 +55,10 @@ type migrateEnv struct {
 	// machine is what a machine name kept before record_machine becomes
 	// (Options.RecordMachine); nil keeps machines as they are.
 	machine func(name string) (string, error)
-	log     *slog.Logger
-	schema  string
+	// progress is Options.Progress, called a batch at a time.
+	progress func()
+	log      *slog.Logger
+	schema   string
 	// ran, when set, counts the steps that ran with names
 	// (Store.handlesAtOpen).
 	ran *int
@@ -65,10 +67,10 @@ type migrateEnv struct {
 var (
 	projectSchema = schema{kind: "a project", fsys: migrationFiles, dir: "migrations",
 		table: "schema_migrations", foreign: "control_migrations",
-		steps: map[string]step{"0008_event_handles": rewriteEventLog(false)}}
+		steps: map[string]step{"0008_event_handles": rewriteEventLog(false), "0009_state_handles": rewriteStates(false)}}
 	controlSchema = schema{kind: "the control store", fsys: controlMigrationFiles, dir: "controlmigrations",
 		table: "control_migrations", foreign: "schema_migrations",
-		steps: map[string]step{"0011_event_handles": rewriteEventLog(true)}}
+		steps: map[string]step{"0011_event_handles": rewriteEventLog(true), "0012_state_handles": rewriteStates(true)}}
 )
 
 // migration is one NNNN_name.sql file of a schema: its version (NNNN),

@@ -326,6 +326,7 @@ func changedSince(ctx context.Context, q querier, nm nameMap, id IssueID, base R
 			return nil, false, fmt.Errorf("history of %s: %w", id, err)
 		}
 		by = nm.shown(by)
+		before, after = nm.shownState(before), nm.shownState(after)
 		if op == OpIssuePaths {
 			var p struct {
 				Source PathSource `json:"source"`

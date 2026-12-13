@@ -227,6 +227,7 @@ func (c *Control) AddNewPrincipal(ctx context.Context, actor Actor, in NewPrinci
 			return fmt.Errorf("add principal %s: %w", name, err)
 		}
 		w.mutated = true
+		w.madeHandle(name, out.Handle)
 		if err := w.event(ctx, OpPrincipalAdd, name, nil, out); err != nil {
 			return err
 		}

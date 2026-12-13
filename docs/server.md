@@ -3753,7 +3753,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
 | `after`, `oldest`, `connections`, `own`, `lines`, `per_minute` | Connections: how long one idled or how long before a retry, whether the one closed was the oldest waiting, how many were dropped and whether the admin's own was one, and how many refusal lines the cap left out of how many allowed |
 | `agents`, `inbox`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
-| `handles`, `names_kept`, `machines` | How many events a migration rewrote to their principal's handle, how many kept a name that has no principal's row, and how many rows' machines it rewrote as `record_machine` says |
+| `handles`, `names_kept`, `machines` | How many events a migration rewrote to hold handles (the event's principal, or for the states' line, a principal named in its states), how many kept a name that has no principal's row, and how many rows' machines it rewrote as `record_machine` says (for the states' line, events whose states changed only in a machine) |
 | `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. `check` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
 | `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. `lock` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)) |
 | `path`, `keys` | The keys file, or the stand-in key's file, and how many keys were written |
@@ -4482,11 +4482,17 @@ is exported.
   `ci`) is kept by name, and so is a name with no principal's row: a
   server admin the config file names without one, or a bd import's
   author. A server of one project has no control store, and its log
-  keeps names. The names inside an event's states, and in other tables
-  (claims, comments, the inbox), are not rewritten yet.
+  keeps names. An event's before and after states keep the handle too,
+  wherever a field names one principal (an assignee, a creator, a
+  claim's holder, a handoff's recipient); the server reads them back as
+  names. Not yet rewritten: a list of principals in a state (a
+  workflow's approvers), the target of a control event, an idempotent
+  write's stored result, and the other tables that keep names (claims,
+  comments, the inbox).
 - **The upgrade to handles rewrites what the databases hold**, once,
-  as ariesd migrates each schema at its start (project migration 0008,
-  control migration 0011): each event's principal to its handle, and
+  as ariesd migrates each schema at its start (project migrations 0008
+  and 0009, control migrations 0011 and 0012): each event's principal
+  and the principals its states name to their handles, and
   the machine of every row that keeps one as `record_machine` says, so
   that a session's live claims and locks stay its own. Its log line is
   `store.log_rewritten`, with how many events it rewrote and how many
@@ -4497,8 +4503,14 @@ is exported.
   `control init` and `control invite`, which can migrate a schema
   beside it, read the key and never make it. The machines of keys are
   rewritten too, so `aries admin key list` shows a key's machine as its
-  stand-in. Every event is rewritten, so a `VACUUM` of each schema
-  afterwards gives back the space the old rows held. The rows' earlier
+  stand-in. Every event is rewritten twice (0008, then its states in
+  0009), so a `VACUUM` of each schema afterwards gives back the space
+  the old rows held. The states are rewritten a thousand events to a
+  statement, and ariesd tells systemd as it goes that the start needs
+  longer (`EXTEND_TIMEOUT_USEC`), so a large log is not cut off at the
+  unit's `TimeoutStartSec`, and stops telling it once the daemon is
+  ready; how long it takes has not been measured on
+  a log of millions of events. The rows' earlier
   values stay in any dump or backup taken before.
 - **A server of one project that opts in to many** keeps names until
   then: it has no control store, so its log names people as they are.
