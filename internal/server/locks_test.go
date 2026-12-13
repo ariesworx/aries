@@ -171,3 +171,35 @@ func TestAccessEndsLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A refusal of a renewal or release says whose the hold is: the
+// caller's principal's elsewhere, or someone else's; and tells an admin
+// whose release found the hold already ended that nothing is left,
+// rather than to stop what the lock guards (rule 11).
+func TestLockEpochErrWording(t *testing.T) {
+	t.Parallel()
+	alices := &store.LockHold{Holder: store.Actor{Principal: "alice", Session: "s-a", Machine: "m"}, Epoch: 3}
+	for _, tc := range []struct {
+		name          string
+		e             store.LockEpochError
+		msg, fix, not string
+	}{
+		{"another principal's", store.LockEpochError{Name: "deploy", Epoch: 3, Elsewhere: alices},
+			"alice's in session s-a, not yours", "aries lock run deploy", "another session or machine"},
+		{"the caller's principal's", store.LockEpochError{Name: "deploy", Epoch: 3, Elsewhere: alices, SamePrincipal: true, Release: true},
+			"on another session or machine", "project admin may release", "not yours;"},
+		{"an admin's, already ended", store.LockEpochError{Name: "deploy", Epoch: 3, Release: true, Admin: true},
+			"no live hold at epoch 3", "nothing to release", "stop what the lock guards"},
+		{"the holder's, ended", store.LockEpochError{Name: "deploy", Epoch: 3, Release: true},
+			"no hold at epoch 3 is yours", "stop what the lock guards", "nothing to release"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			perr := lockEpochErr(&tc.e)
+			if perr.Code != proto.CodeConflict || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) ||
+				strings.Contains(perr.Message+perr.Fix, tc.not) {
+				t.Errorf("lockEpochErr(%+v) = %+v; want conflict naming %q, a fix holding %q, and no %q", tc.e, perr, tc.msg, tc.fix, tc.not)
+			}
+		})
+	}
+}

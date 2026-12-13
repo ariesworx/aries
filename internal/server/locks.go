@@ -175,9 +175,17 @@ func lockEpochErr(e *store.LockEpochError) *proto.Error {
 		if e.Release {
 			fix += fmt.Sprintf("; a project admin may release a stuck hold from their own terminal with `aries lock release %s %d`", e.Name, e.Epoch)
 		}
-		return proto.Errf(proto.CodeConflict, fix,
-			fmt.Sprintf("lock %s: the hold at epoch %d is %s's in session %s, on another session or machine than yours",
-				e.Name, e.Epoch, h.Holder.Principal, h.Holder.Session))
+		msg := fmt.Sprintf("lock %s: the hold at epoch %d is %s's in session %s, not yours", e.Name, e.Epoch, h.Holder.Principal, h.Holder.Session)
+		if e.SamePrincipal {
+			msg = fmt.Sprintf("lock %s: the hold at epoch %d is %s's in session %s, on another session or machine than yours",
+				e.Name, e.Epoch, h.Holder.Principal, h.Holder.Session)
+		}
+		return proto.Errf(proto.CodeConflict, fix, msg)
+	}
+	if e.Admin {
+		return proto.Errf(proto.CodeConflict,
+			fmt.Sprintf("nothing to release: the hold at epoch %d already ended or lapsed; `aries lock list %s` shows who holds the lock now", e.Epoch, e.Name),
+			fmt.Sprintf("lock %s: no live hold at epoch %d to release%s", e.Name, e.Epoch, held))
 	}
 	return proto.Errf(proto.CodeConflict,
 		fmt.Sprintf("stop what the lock guards: your hold ended, and a resource that checks %s refuses epoch %d; acquire it again if it is still needed",

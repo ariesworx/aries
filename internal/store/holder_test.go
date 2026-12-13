@@ -149,3 +149,47 @@ func TestLockHoldIsTheHolders(t *testing.T) {
 		t.Errorf("the runner's lock.lost items after its own release = %d; want still 1", len(got))
 	}
 }
+
+// An admin's release is a person's act, at their own terminal: an admin
+// principal that is an agent or a service is refused it even in the
+// session cli. It ends only the hold it names, so a lock of several
+// holders keeps the others. A hold that lapsed is no longer there to
+// release: the write that finds it lapsed ends it as the reaper would,
+// with lock.expire, and the admin is told nothing is left.
+func TestAdminLockRelease(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	clk := &clock{t: time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)}
+	s := openStore(t, newDSN(t), Options{Now: clk.now, Admins: []string{"dana"}})
+	runner := Actor{Principal: "svc", Session: proto.CISession, Machine: "m_00000000000000a1"}
+	danaCLI := Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d"}
+
+	h := mustAcquire(t, s, runner, LockAcquire{Name: "api", Capacity: 2, Lease: 10 * time.Minute})
+	other := mustAcquire(t, s, carol, LockAcquire{Name: "api", Capacity: 2, Lease: 10 * time.Minute})
+	for _, k := range []PrincipalKind{KindAgent, KindService} {
+		a := danaCLI
+		a.Kind = k
+		if err := s.ReleaseLock(ctx, a, "api", h.Held.Epoch); !errors.Is(err, ErrConflict) {
+			t.Errorf("ReleaseLock by admin dana of kind %s in the session cli = %v; want conflict", k, err)
+		}
+	}
+	person := danaCLI
+	person.Kind = KindPerson
+	if err := s.ReleaseLock(ctx, person, "api", h.Held.Epoch); err != nil {
+		t.Fatalf("ReleaseLock by admin dana, a person = %v; want the runner's hold released", err)
+	}
+	l := lockOf(t, s, "api")
+	if len(l.Holders) != 1 || l.Holders[0].Holder != carol || l.Holders[0].Epoch != other.Held.Epoch {
+		t.Errorf("holders of api after the admin's release = %+v; want carol's alone, at epoch %d", l.Holders, other.Held.Epoch)
+	}
+
+	lapsed := mustAcquire(t, s, runner, LockAcquire{Name: "deploy", Lease: time.Minute})
+	clk.add(2 * time.Minute)
+	err := s.ReleaseLock(ctx, danaCLI, "deploy", lapsed.Held.Epoch)
+	if e, ok := errors.AsType[*LockEpochError](err); !ok || !e.Admin || e.Elsewhere != nil {
+		t.Errorf("ReleaseLock by an admin of a lapsed hold = %v (%+v); want refused, as an admin's, with no live hold", err, e)
+	}
+	if got, want := lockOps(t, s, "deploy"), []Op{OpLockAcquire, OpLockExpire}; !slices.Equal(got, want) {
+		t.Errorf("deploy's events = %v; want %v, and no lock.release", got, want)
+	}
+}

@@ -160,23 +160,31 @@ func (e *LockBusyError) Unwrap() error { return ErrBusy }
 // Elsewhere is the hold at Epoch when it is live and someone else's: a
 // hold is its holder's, principal, session and machine, so another
 // session of the principal, or the shared session cli or ci on another
-// machine, is refused too. Release is set for a release, which a
-// project admin at their terminal may make of any hold.
+// machine, is refused too; SamePrincipal says it is the caller's
+// principal's. Release is set for a release, which a project admin at
+// their terminal may make of any live hold; Admin is set when the caller
+// was one, so that the hold at Epoch had already ended.
 type LockEpochError struct {
-	Name      string
-	Epoch     int64
-	Place     bool
-	Release   bool
-	Elsewhere *LockHold
-	Holders   []LockHold
+	Name          string
+	Epoch         int64
+	Place         bool
+	Release       bool
+	Admin         bool
+	Elsewhere     *LockHold
+	SamePrincipal bool
+	Holders       []LockHold
 }
 
 func (e *LockEpochError) Error() string {
-	if e.Place {
+	switch {
+	case e.Place:
 		return fmt.Sprintf("lock %s: no place in its queue is yours", e.Name)
-	}
-	if e.Elsewhere != nil {
-		return fmt.Sprintf("lock %s: the hold at epoch %d is another session's or machine's, not yours", e.Name, e.Epoch)
+	case e.Elsewhere != nil && e.SamePrincipal:
+		return fmt.Sprintf("lock %s: the hold at epoch %d is your principal's on another session or machine, not yours", e.Name, e.Epoch)
+	case e.Elsewhere != nil:
+		return fmt.Sprintf("lock %s: the hold at epoch %d is someone else's", e.Name, e.Epoch)
+	case e.Admin:
+		return fmt.Sprintf("lock %s: no live hold at epoch %d to release", e.Name, e.Epoch)
 	}
 	return fmt.Sprintf("lock %s: no hold at epoch %d is yours", e.Name, e.Epoch)
 }
@@ -265,12 +273,14 @@ func (v *lockView) holdAt(epoch int64) int {
 }
 
 // epochErr is the refusal of a renewal or release (release set) of the
-// hold at epoch, which is not the caller's, naming it when it is live.
-func (v *lockView) epochErr(name string, epoch int64, release bool) *LockEpochError {
-	e := &LockEpochError{Name: name, Epoch: epoch, Release: release, Holders: v.heldNow()}
+// hold at epoch, which is not caller's, naming it when it is live. admin
+// says caller may release any live hold, so that one refused found none.
+func (v *lockView) epochErr(name string, epoch int64, release bool, caller Actor, admin bool) *LockEpochError {
+	e := &LockEpochError{Name: name, Epoch: epoch, Release: release, Admin: admin, Holders: v.heldNow()}
 	if i := v.holdAt(epoch); epoch > 0 && i >= 0 {
 		h := v.holds[i].LockHold
 		e.Elsewhere = &h
+		e.SamePrincipal = h.Holder.Principal == caller.Principal
 	}
 	return e
 }
@@ -670,7 +680,7 @@ func (s *Store) RenewLock(ctx context.Context, actor Actor, name string, epoch i
 			i = v.heldBy(w.actor)
 		}
 		if i < 0 {
-			e := v.epochErr(name, epoch, false)
+			e := v.epochErr(name, epoch, false, w.actor, false)
 			e.Place = epoch == 0
 			refused = e
 			return nil
@@ -713,7 +723,8 @@ func (s *Store) ReleaseLock(ctx context.Context, actor Actor, name string, epoch
 		}
 		i := v.holdOf(w.actor, epoch)
 		reason := ""
-		if i < 0 && epoch > 0 && w.admin && w.humanPrincipal() && w.inPerson() {
+		admin := w.admin && w.humanPrincipal() && w.inPerson()
+		if i < 0 && epoch > 0 && admin {
 			// A project admin at their terminal releases a hold that is
 			// stuck, whoever holds it; the holder is told.
 			if i = v.holdAt(epoch); i >= 0 {
@@ -721,7 +732,7 @@ func (s *Store) ReleaseLock(ctx context.Context, actor Actor, name string, epoch
 			}
 		}
 		if epoch <= 0 || i < 0 {
-			refused = v.epochErr(name, epoch, true)
+			refused = v.epochErr(name, epoch, true, w.actor, admin)
 			return nil
 		}
 		if err := w.endHold(ctx, name, v.holds[i], OpLockRelease, reason); err != nil {
