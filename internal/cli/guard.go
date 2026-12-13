@@ -198,8 +198,13 @@ func (r *runner) guardCheck(policy string, headless bool, cmds []string) error {
 	var out []checked
 	refused := 0
 	repo, others := guard.Origin(top), guard.OtherRemotes(top)
+	// As the hook does: held to Claude Code's project directory's origin
+	// when the variable names one. The session's pinned origin is the
+	// hook's alone: --check has no session.
+	push, pushDefault := guard.SessionPushOrigin(top, guard.Top(r.env.Getenv(guard.EnvProjectDir)), r.env.Getenv)
 	for _, c := range cmds {
-		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: cwd, Top: top, Repo: repo, RepoOthers: others, Getenv: r.env.Getenv}, mode)
+		v := p.Decide(guard.Call{Tool: "Bash", Command: c, Cwd: cwd, Top: top, Repo: repo, RepoOthers: others,
+			Push: push, PushDefault: pushDefault, Getenv: r.env.Getenv}, mode)
 		answer := string(v.Answer)
 		if v.Answer == guard.None {
 			answer = "none"
