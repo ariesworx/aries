@@ -4504,7 +4504,8 @@ is exported.
   the old rows held. The states are rewritten a thousand events to a
   statement, and ariesd tells systemd as it goes that the start needs
   longer (`EXTEND_TIMEOUT_USEC`), so a large log is not cut off at the
-  unit's `TimeoutStartSec`; how long it takes has not been measured on
+  unit's `TimeoutStartSec`, and stops telling it once the daemon is
+  ready; how long it takes has not been measured on
   a log of millions of events. The rows' earlier
   values stay in any dump or backup taken before.
 - **A server of one project that opts in to many** keeps names until

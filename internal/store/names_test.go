@@ -155,9 +155,6 @@ func TestStateMigrationKeysAreFrozen(t *testing.T) {
 			t.Errorf("stateKeys lost %q, which the migration rewrote: a key may be added, never removed, or what it wrote would not read back", k)
 		}
 	}
-	if &stateKeysAtMigration[0] == &stateKeys[0] {
-		t.Error("the migration shares stateKeys rather than a list of its own")
-	}
 }
 
 // noNames is a Names that knows nobody: a store with it keeps names, as

@@ -115,7 +115,11 @@ var stateKeysAtMigration = []string{
 
 // stateRule is how a state keeps principals for one list of keys: pair
 // finds a "key":"value" whose value could be a principal's name, and
-// back a "key":"value" whose value is a handle, to read back.
+// back a "key":"value" whose value is a handle, to read back. back
+// matches "name" too, which a principal's own events keep it under;
+// that is accepted: what reads back is only a handle of a principal's
+// row, which no other value of "name" can be, a colon being in no
+// name.
 type stateRule struct{ pair, back *lazyregexp.Regexp }
 
 func newStateRule(keys []string) stateRule {

@@ -66,6 +66,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -378,11 +379,12 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 		return err
 	}
 	note := sdnotify.New(getenv, os.Getpid())
+	progress := &startProgress{note: note, log: log}
 	d, err := openDaemonWith(ctx, s, log, hooks{tel: tel, https: web, heartbeatEvery: note.WatchdogEvery(), heartbeat: func() {
 		if err := note.Watchdog(); err != nil {
 			log.Warn("could not feed systemd's watchdog", "event", logs.SystemdNotify, "err", err)
 		}
-	}, progress: startProgress(note, log)})
+	}, progress: progress.tick})
 	if err != nil {
 		if web != nil {
 			_ = web.Listener.Close()
@@ -407,6 +409,7 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	}
 	// The socket takes connections from here on, so a unit with
 	// Type=notify is started now, and told when the stop begins.
+	progress.started()
 	if err := note.Ready(); err != nil {
 		log.Warn("could not tell systemd the daemon is ready", "event", logs.SystemdNotify, "err", err)
 	}
@@ -453,17 +456,35 @@ func listenHTTPS(ctx context.Context, s server.Settings, log *slog.Logger, tel *
 // startProgress tells systemd, at most every 10 seconds, that the start
 // needs 5 minutes more from now, while a migration rewrites a large log
 // a batch at a time: TimeoutStartSec bounds a start that stalls, not
-// one that is still working.
-func startProgress(note *sdnotify.Notifier, log *slog.Logger) func() {
-	var last time.Time
-	return func() {
-		if now := time.Now(); now.Sub(last) >= 10*time.Second {
-			last = now
-			if err := note.ExtendTimeout(5 * time.Minute); err != nil {
-				log.Warn("could not tell systemd the start needs longer", "event", logs.SystemdNotify, "err", err)
-			}
+// one that is still working. Once the daemon is ready it says nothing:
+// a project's store the server opens later, on a connection's goroutine,
+// is past the start (review of #491). It is safe for concurrent use.
+type startProgress struct {
+	note *sdnotify.Notifier
+	log  *slog.Logger
+
+	mu    sync.Mutex
+	last  time.Time
+	ready bool
+}
+
+// tick is store.Options.Progress.
+func (p *startProgress) tick() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if now := time.Now(); !p.ready && now.Sub(p.last) >= 10*time.Second {
+		p.last = now
+		if err := p.note.ExtendTimeout(5 * time.Minute); err != nil {
+			p.log.Warn("could not tell systemd the start needs longer", "event", logs.SystemdNotify, "err", err)
 		}
 	}
+}
+
+// started ends the start: tick says nothing after it.
+func (p *startProgress) started() {
+	p.mu.Lock()
+	p.ready = true
+	p.mu.Unlock()
 }
 
 // hooks are what runDaemon adds to the daemon openDaemonWith builds.

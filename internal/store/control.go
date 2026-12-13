@@ -195,9 +195,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 		Admins: opts.Admins, Now: opts.Now, Clock: opts.Clock, Logger: opts.Logger, AllowUnsafeAccount: opts.AllowUnsafeAccount,
 		MaxAttempts: opts.MaxAttempts, Readers: opts.Readers, Tracer: opts.Tracer, ReadOnly: opts.ReadOnly,
 		Limits: opts.MemoryLimits, RecordMachine: opts.RecordMachine, Progress: opts.Progress,
-	},
-
-		controlSchema, opts.Operator)
+	}, controlSchema, opts.Operator)
 	if err != nil {
 		return nil, err
 	}

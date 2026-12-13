@@ -229,8 +229,8 @@ func TestStateHandlesMigrationBatches(t *testing.T) {
 	if got := rawColumn(t, s, `SELECT DISTINCT CAST(after_state AS TEXT) FROM events`); !slices.Equal(got, []string{`{"assignee":"` + handleOf(t, "alice") + `"}`}) {
 		t.Errorf("after the migration the states are %q, want every one alice's handle", got)
 	}
-	if batches < 3 {
-		t.Errorf("progress was told %d times for 2500 events, want once a batch of 1000", batches)
+	if batches != 3 {
+		t.Errorf("progress was told %d times for 2500 events, want 3, once a batch of 1000", batches)
 	}
 }
 
