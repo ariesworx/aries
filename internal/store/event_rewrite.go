@@ -180,9 +180,32 @@ func (s *Store) rewriteHandles(ctx context.Context, names Names, steps, mark boo
 // rewrites it then, so that no path leaves names behind. ran is how
 // many of the rewrite's steps this open's migrations ran with Names:
 // when it ran them all, it only records that.
+//
+// A store opened to write with no Names, as a server of one project
+// opens it, writes names from then on, so it forgets the record (review
+// of #490): a project that goes back to one project's server after
+// control init, and later to many again, is rewritten again.
 func (s *Store) handlesAtOpen(ctx context.Context, ran int) error {
-	if s.opts.Names == nil || s.opts.NoMigrate || !s.hasClaims {
+	if s.opts.NoMigrate || !s.hasClaims {
 		return nil
+	}
+	if s.opts.Names == nil {
+		if !s.fenced {
+			return nil
+		}
+		// Only a store that finds the record writes, so an open of one
+		// project's store writes nothing as a rule.
+		if done, err := handlesRewritten(ctx, s.w); err != nil || !done {
+			return err
+		}
+		// Bookkeeping, not history: it records no event.
+		return s.write(ctx, ReaperActor, func(w *wtx) error {
+			w.quiet = true
+			if _, err := w.exec(ctx, `DELETE FROM settings WHERE name = $1`, logHandlesSetting); err != nil {
+				return fmt.Errorf("forget the log's rewrite: %w", err)
+			}
+			return nil
+		})
 	}
 	done, err := handlesRewritten(ctx, s.w)
 	if err != nil || done {
