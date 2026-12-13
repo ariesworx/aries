@@ -301,6 +301,7 @@ type PrincipalAdmin interface {
 	EnablePrincipal(ctx context.Context, actor store.Actor, name string) (store.Principal, error)
 	Principal(ctx context.Context, name string) (store.Principal, error)
 	Principals(ctx context.Context) ([]store.Principal, error)
+	PrincipalByHandle(ctx context.Context, h string) (store.Principal, error)
 	PrincipalsCreatedBy(ctx context.Context, creator string) ([]store.Principal, error)
 	AddKey(ctx context.Context, actor store.Actor, principal, line string) (store.PrincipalKey, error)
 	AddKeyEnding(ctx context.Context, actor store.Actor, principal, line string, end store.KeyEnd) (store.PrincipalKey, error)

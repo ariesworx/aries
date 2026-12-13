@@ -46,6 +46,13 @@ type workloadWorld struct {
 // the provider's settings and the server's Workload before it starts.
 func newWorkloadWorld(t *testing.T, lim Limits, edit func(*oidc.WorkloadSettings, *Workload)) *workloadWorld {
 	t.Helper()
+	return newWorkloadWorldWith(t, lim, edit, nil)
+}
+
+// newWorkloadWorldWith is newWorkloadWorld with more of the server's
+// Config set by more.
+func newWorkloadWorldWith(t *testing.T, lim Limits, edit func(*oidc.WorkloadSettings, *Workload), more func(*Config)) *workloadWorld {
+	t.Helper()
 	iss := oidctest.New(t)
 	clk := newClock()
 	clk.advance(time.Hour)
@@ -64,6 +71,9 @@ func newWorkloadWorld(t *testing.T, lim Limits, edit func(*oidc.WorkloadSettings
 		}
 		wl.Providers = []*oidc.Workload{p}
 		cfg.Workload = &wl
+		if more != nil {
+			more(cfg)
+		}
 	}, dana.Principal)
 	serving(t, w.Server)
 	w.project(t, projA, "alice")
