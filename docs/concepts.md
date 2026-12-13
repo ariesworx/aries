@@ -276,7 +276,11 @@ no agent tool for them.
   before the server's reaper ends it.
 - **Epochs fence.** Every grant gets the project's next **epoch**, so a
   lock's epochs only rise. A renewal or a release names its epoch, and
-  one that no longer holds is refused. `aries lock run` gives the command
+  one that no longer holds is refused, as is one from any other holder:
+  another session of the principal, or the same shared session (`cli`,
+  `ci`) on another machine. A project admin may release a stuck hold,
+  whoever holds it, from their own terminal (the session `cli`), and
+  its holder is told. `aries lock run` gives the command
   `ARIES_LOCK_EPOCH`, so that a resource that remembers the highest
   epoch it has seen can refuse a holder that lost the lock without
   knowing it.
@@ -287,7 +291,8 @@ no agent tool for them.
   queue up. A release grants the lock to the next waiter at once, and
   the reaper does so within its 30-second tick when a hold's lease runs
   out. The waiter's session is told with a `lock.granted` inbox item.
-- **Losing a lock.** A hold ends when it is released, when its lease
+- **Losing a lock.** A hold ends when it is released (by its holder,
+  or by a project admin), when its lease
   runs out, or when its principal loses access to the project; the
   holder's session is told (`lock.lost`) unless it released the lock
   itself. Each grant, wait, release, expiry and leave is an event of

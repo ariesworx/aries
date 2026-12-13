@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,5 +77,75 @@ func TestRenewIsPerMachine(t *testing.T) {
 	clk.add(DefaultLease / 2)
 	if _, _, err := s.StartIssue(ctx, desktop, is.ID, DefaultLease, false); err != nil {
 		t.Errorf("start on the desktop after the laptop's lease lapsed = %v; want it taken", err)
+	}
+}
+
+// A lock's hold is renewed and released, by its epoch, only by its
+// holder: the principal, session and machine that took it. Another
+// session of the principal, or the same shared session on another
+// machine, is refused, told that the hold is someone else's. A project
+// admin at their own terminal (the session cli) may release any hold,
+// and its holder is told; an admin's agent, or a person who is not an
+// admin, may not (decided by the maintainer, 13 Dec 2026, ar-tk2ih66b).
+func TestLockHoldIsTheHolders(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openStore(t, newDSN(t), Options{Admins: []string{"dana"}})
+	runner := Actor{Principal: "svc", Session: proto.CISession, Machine: "m_00000000000000a1"}
+	otherRunner := Actor{Principal: "svc", Session: proto.CISession, Machine: "m_00000000000000b2"}
+	otherSession := Actor{Principal: "svc", Session: "ci-2", Machine: "m_00000000000000a1"}
+	danaCLI := Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d"}
+	danaAgent := Actor{Principal: "dana", Session: "sess-d", Machine: "laptop-d"}
+	carolCLI := Actor{Principal: "carol", Session: proto.CLISession, Machine: "laptop-c"}
+
+	h := mustAcquire(t, s, runner, LockAcquire{Name: "deploy", Lease: 10 * time.Minute})
+	epoch := h.Held.Epoch
+	for _, a := range []Actor{otherRunner, otherSession} {
+		_, err := s.RenewLock(ctx, a, "deploy", epoch, 0)
+		e, ok := errors.AsType[*LockEpochError](err)
+		if !ok || e.Elsewhere == nil || e.Elsewhere.Holder != runner || e.Release {
+			t.Errorf("RenewLock by %s/%s on %s = %v (%+v); want refused, naming the runner's hold", a.Principal, a.Session, a.Machine, err, e)
+		}
+		err = s.ReleaseLock(ctx, a, "deploy", epoch)
+		e, ok = errors.AsType[*LockEpochError](err)
+		if !ok || e.Elsewhere == nil || !e.Release {
+			t.Errorf("ReleaseLock by %s/%s on %s = %v (%+v); want refused, naming the runner's hold", a.Principal, a.Session, a.Machine, err, e)
+		}
+	}
+	for _, a := range []Actor{danaAgent, carolCLI} {
+		if err := s.ReleaseLock(ctx, a, "deploy", epoch); !errors.Is(err, ErrConflict) {
+			t.Errorf("ReleaseLock by %s/%s, not an admin at their terminal = %v; want conflict", a.Principal, a.Session, err)
+		}
+	}
+	if _, err := s.RenewLock(ctx, danaCLI, "deploy", epoch, 0); !errors.Is(err, ErrConflict) {
+		t.Errorf("RenewLock by an admin of another's hold = %v; want conflict: an admin releases, never renews", err)
+	}
+	if got, err := s.RenewLock(ctx, runner, "deploy", epoch, 0); err != nil || got.Held == nil {
+		t.Errorf("RenewLock by the holder = %+v, %v; want it renewed", got, err)
+	}
+
+	mustAcquire(t, s, carolCLI, LockAcquire{Name: "deploy", Wait: true})
+	if err := s.ReleaseLock(ctx, danaCLI, "deploy", epoch); err != nil {
+		t.Fatalf("ReleaseLock by an admin at their terminal = %v; want the runner's hold released", err)
+	}
+	if l := lockOf(t, s, "deploy"); !slices.Equal(holderPrincipals(l), []string{"carol"}) {
+		t.Errorf("holders after the admin's release = %v; want the waiter, carol", holderPrincipals(l))
+	}
+	lost := inboxOf(t, s, runner, InboxLockLost)
+	if len(lost) != 1 || !strings.Contains(lost[0].Body, "released by admin dana") {
+		t.Errorf("the runner's lock.lost items = %+v; want one saying admin dana released it", lost)
+	}
+	evs, err := s.events(ctx, `WHERE target = $1 AND op = $2 ORDER BY seq`, LockTarget("deploy"), OpLockRelease)
+	if err != nil || len(evs) != 1 || evs[0].Actor.Principal != "dana" || !strings.Contains(string(evs[0].Before), `"m_00000000000000a1"`) ||
+		!strings.Contains(string(evs[0].After), `"admin"`) {
+		t.Errorf("lock.release events = %+v, %v; want one by dana naming the runner's hold, with reason admin", evs, err)
+	}
+
+	mine := mustAcquire(t, s, runner, LockAcquire{Name: "build", Lease: 10 * time.Minute})
+	if err := s.ReleaseLock(ctx, runner, "build", mine.Held.Epoch); err != nil {
+		t.Errorf("ReleaseLock by the holder = %v; want released", err)
+	}
+	if got := inboxOf(t, s, runner, InboxLockLost); len(got) != 1 {
+		t.Errorf("the runner's lock.lost items after its own release = %d; want still 1", len(got))
 	}
 }

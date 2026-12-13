@@ -77,7 +77,11 @@ func TestLockRefusals(t *testing.T) {
 		{"a third lock", carol, proto.OpLockAcquire, proto.LockAcquireArgs{Name: "third"}, proto.CodeBusy, "locks", "aries lock list"},
 		{"a full queue", carol, proto.OpLockAcquire, proto.LockAcquireArgs{Name: "deploy", Wait: true}, proto.CodeBusy, "waiters_per_lock", "waiters_per_lock"},
 		{"a stale epoch", alice, proto.OpLockRelease, proto.LockReleaseArgs{Name: "deploy", Epoch: 9}, proto.CodeConflict, "epoch 9", "ARIES_LOCK_EPOCH"},
-		{"someone else's epoch", bob, proto.OpLockRenew, proto.LockRenewArgs{Name: "deploy", Epoch: 1}, proto.CodeConflict, "held by alice", "stop"},
+		{"someone else's epoch", bob, proto.OpLockRenew, proto.LockRenewArgs{Name: "deploy", Epoch: 1}, proto.CodeConflict, "alice's in session", "aries lock list deploy"},
+		{"another session's hold", store.Actor{Principal: "alice", Session: "other", Machine: alice.Machine}, proto.OpLockRenew,
+			proto.LockRenewArgs{Name: "deploy", Epoch: 1}, proto.CodeConflict, "another session or machine", "aries lock run deploy"},
+		{"another machine's hold", store.Actor{Principal: "alice", Session: alice.Session, Machine: "elsewhere"}, proto.OpLockRelease,
+			proto.LockReleaseArgs{Name: "deploy", Epoch: 1}, proto.CodeConflict, "another session or machine", "project admin may release"},
 		{"no place", carol, proto.OpLockRenew, proto.LockRenewArgs{Name: "deploy"}, proto.CodeConflict, "no place", "acquire"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -152,20 +152,31 @@ func (e *LockBusyError) Error() string {
 // Unwrap makes errors.Is(err, ErrBusy) hold.
 func (e *LockBusyError) Unwrap() error { return ErrBusy }
 
-// LockEpochError refuses a renewal or a release of a hold the caller's
-// principal does not have at Epoch, which ended or was never its, or,
+// LockEpochError refuses a renewal or a release of a hold the caller
+// does not have at Epoch, which ended or was never its, or,
 // with Place, a renewal of a place in the queue the caller does not
 // have. Holders hold the lock now. It wraps ErrConflict.
+//
+// Elsewhere is the hold at Epoch when it is live and someone else's: a
+// hold is its holder's, principal, session and machine, so another
+// session of the principal, or the shared session cli or ci on another
+// machine, is refused too. Release is set for a release, which a
+// project admin at their terminal may make of any hold.
 type LockEpochError struct {
-	Name    string
-	Epoch   int64
-	Place   bool
-	Holders []LockHold
+	Name      string
+	Epoch     int64
+	Place     bool
+	Release   bool
+	Elsewhere *LockHold
+	Holders   []LockHold
 }
 
 func (e *LockEpochError) Error() string {
 	if e.Place {
 		return fmt.Sprintf("lock %s: no place in its queue is yours", e.Name)
+	}
+	if e.Elsewhere != nil {
+		return fmt.Sprintf("lock %s: the hold at epoch %d is another session's or machine's, not yours", e.Name, e.Epoch)
 	}
 	return fmt.Sprintf("lock %s: no hold at epoch %d is yours", e.Name, e.Epoch)
 }
@@ -243,9 +254,25 @@ func (v *lockView) heldBy(a Actor) int {
 	return slices.IndexFunc(v.holds, func(h holdRow) bool { return h.Holder.same(a) })
 }
 
-// holdOf returns the hold of principal at epoch, or -1.
-func (v *lockView) holdOf(principal string, epoch int64) int {
-	return slices.IndexFunc(v.holds, func(h holdRow) bool { return h.Holder.Principal == principal && h.Epoch == epoch })
+// holdOf returns actor's hold at epoch, or -1.
+func (v *lockView) holdOf(a Actor, epoch int64) int {
+	return slices.IndexFunc(v.holds, func(h holdRow) bool { return h.Holder.same(a) && h.Epoch == epoch })
+}
+
+// holdAt returns the hold at epoch, whoever holds it, or -1.
+func (v *lockView) holdAt(epoch int64) int {
+	return slices.IndexFunc(v.holds, func(h holdRow) bool { return h.Epoch == epoch })
+}
+
+// epochErr is the refusal of a renewal or release (release set) of the
+// hold at epoch, which is not the caller's, naming it when it is live.
+func (v *lockView) epochErr(name string, epoch int64, release bool) *LockEpochError {
+	e := &LockEpochError{Name: name, Epoch: epoch, Release: release, Holders: v.heldNow()}
+	if i := v.holdAt(epoch); epoch > 0 && i >= 0 {
+		h := v.holds[i].LockHold
+		e.Elsewhere = &h
+	}
+	return e
 }
 
 // placeOf returns the place of actor in the queue, or -1.
@@ -353,6 +380,8 @@ func (w *wtx) endHold(ctx context.Context, name string, h holdRow, op Op, reason
 	case op == OpLockExpire:
 		change = LockExpired
 		reason = "lease expired"
+	case reason == ReasonAdmin:
+		reason = "released by admin " + w.actor.Principal
 	case reason != "":
 		reason += " by " + w.actor.Principal
 	}
@@ -604,9 +633,10 @@ func (s *Store) AcquireLock(ctx context.Context, actor Actor, in LockAcquire) (L
 // in the queue, for WaiterLease. Renewals are not events. A hold is never
 // shortened. A place that was granted meanwhile is renewed as the hold it
 // became, and returned as Held: that is how a waiter learns of its grant
-// without the push. A hold of another principal's, or one that ended or
-// lapsed, is refused with a [*LockEpochError]; so is a place actor does
-// not have (Place set).
+// without the push. A hold that is not actor's (its principal, session
+// and machine, as Actor.same has it), or one that ended or lapsed, is
+// refused with a [*LockEpochError]; so is a place actor does not have
+// (Place set).
 func (s *Store) RenewLock(ctx context.Context, actor Actor, name string, epoch int64, lease time.Duration) (LockState, error) {
 	if err := checkLockName(name); err != nil {
 		return LockState{}, err
@@ -628,7 +658,7 @@ func (s *Store) RenewLock(ctx context.Context, actor Actor, name string, epoch i
 			return err
 		}
 		w.quiet = true
-		i := v.holdOf(w.actor.Principal, epoch)
+		i := v.holdOf(w.actor, epoch)
 		if epoch == 0 {
 			if p := v.placeOf(w.actor); p >= 0 {
 				if err := w.extendPlace(ctx, v, p, w.now.Add(WaiterLease)); err != nil {
@@ -640,7 +670,9 @@ func (s *Store) RenewLock(ctx context.Context, actor Actor, name string, epoch i
 			i = v.heldBy(w.actor)
 		}
 		if i < 0 {
-			refused = &LockEpochError{Name: name, Epoch: epoch, Place: epoch == 0, Holders: v.heldNow()}
+			e := v.epochErr(name, epoch, false)
+			e.Place = epoch == 0
+			refused = e
 			return nil
 		}
 		if exp := w.now.Add(cmp.Or(lease, v.holds[i].lease)); exp.After(v.holds[i].ExpiresAt) {
@@ -661,10 +693,13 @@ func (s *Store) RenewLock(ctx context.Context, actor Actor, name string, epoch i
 	return out, nil
 }
 
-// ReleaseLock ends actor's principal's hold of lock name at epoch, and
-// grants the freed slot to the next live waiter in the same write. A
-// hold that is not that principal's, or that ended or lapsed, is refused
-// with a [*LockEpochError].
+// ReleaseLock ends actor's hold of lock name at epoch, and grants the
+// freed slot to the next live waiter in the same write. A hold that is
+// not actor's (its principal, session and machine), or that ended or
+// lapsed, is refused with a [*LockEpochError] (Release set), unless
+// actor is a project admin acting in person (a person's principal, in
+// the session cli): an admin releases any live hold, recording the
+// reason ReasonAdmin, and its holder is told (lock.lost).
 func (s *Store) ReleaseLock(ctx context.Context, actor Actor, name string, epoch int64) error {
 	if err := checkLockName(name); err != nil {
 		return err
@@ -676,12 +711,20 @@ func (s *Store) ReleaseLock(ctx context.Context, actor Actor, name string, epoch
 		if err != nil {
 			return err
 		}
-		i := v.holdOf(w.actor.Principal, epoch)
+		i := v.holdOf(w.actor, epoch)
+		reason := ""
+		if i < 0 && epoch > 0 && w.admin && w.humanPrincipal() && w.inPerson() {
+			// A project admin at their terminal releases a hold that is
+			// stuck, whoever holds it; the holder is told.
+			if i = v.holdAt(epoch); i >= 0 {
+				reason = ReasonAdmin
+			}
+		}
 		if epoch <= 0 || i < 0 {
-			refused = &LockEpochError{Name: name, Epoch: epoch, Holders: v.heldNow()}
+			refused = v.epochErr(name, epoch, true)
 			return nil
 		}
-		if err := w.endHold(ctx, name, v.holds[i], OpLockRelease, ""); err != nil {
+		if err := w.endHold(ctx, name, v.holds[i], OpLockRelease, reason); err != nil {
 			return err
 		}
 		v.holds = slices.Delete(v.holds, i, i+1)
@@ -898,6 +941,10 @@ func (s *Store) ReapLocks(ctx context.Context) ([]LockEnd, error) {
 	}
 	return out, nil
 }
+
+// ReasonAdmin is the reason in a lock.release's after state when a
+// project admin released a hold that was someone else's.
+const ReasonAdmin = "admin"
 
 // EndLocks ends the holds and places of the principals who lost their
 // access to the project (decision 21): why is asked for each principal
