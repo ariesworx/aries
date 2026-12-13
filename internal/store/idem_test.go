@@ -415,3 +415,89 @@ func TestIdempotencyRefusals(t *testing.T) {
 	}
 	assertGapless(t, s)
 }
+
+// Past the window a key's stored request and result are never read
+// again, so the reaper's Prune clears them (decided by the maintainer,
+// 13 Dec 2026): no result outlives its window with the names it may
+// hold. The key stays, so a repeat is still refused as expired, even
+// once the window is made longer; a key within the window still
+// replays.
+func TestPruneIdempotencyResults(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn, clk := newDSN(t), &clock{t: time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)}
+	opts := Options{Now: clk.now, IdemWindow: 48 * time.Hour}
+	s := openStore(t, dsn, opts)
+	id := queuedTarget(t, s)
+	if _, err := s.AddComment(ctx, alice, id, "old", "k-old"); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(49 * time.Hour)
+	fresh, err := s.AddComment(ctx, alice, id, "fresh", "k-new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Prune(ctx, time.Hour, time.Hour)
+	if err != nil || n.Results != 1 {
+		t.Fatalf("Prune = %+v, %v; want the old key's result cleared", n, err)
+	}
+	kept := rawColumn(t, s, `SELECT idem_key || ':' || COALESCE(idem_args, '-') || ':' || COALESCE(CAST(idem_result AS TEXT), '-') FROM events WHERE idem_key IS NOT NULL`)
+	if len(kept) != 2 || !strings.HasPrefix(kept[0], "k-new:") || strings.Contains(kept[0], ":-") || kept[1] != "k-old:-:-" {
+		t.Errorf("the keys keep %q; want k-new's request and result, and k-old with neither", kept)
+	}
+	if n, err := s.Prune(ctx, time.Hour, time.Hour); err != nil || n.Results != 0 {
+		t.Errorf("a second Prune = %+v, %v; want nothing left to clear", n, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A longer window does not make a cleared key look reused.
+	s = openStore(t, dsn, Options{Now: clk.now, IdemWindow: 30 * 24 * time.Hour})
+	var ie *IdemError
+	if _, err := s.AddComment(ctx, alice, id, "old", "k-old"); !errors.As(err, &ie) || !ie.Expired {
+		t.Errorf("the cleared key again = %v; want it refused as expired", err)
+	}
+	if again, err := s.AddComment(ctx, alice, id, "fresh", "k-new"); err != nil || !reflect.DeepEqual(again, fresh) {
+		t.Errorf("the key within the window = %+v, %v; want %+v again", again, err, fresh)
+	}
+}
+
+// One Prune clears at most pruneBatch results, the oldest first, so it
+// never holds the writer long; the next takes the rest.
+func TestPruneIdempotencyResultsBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newStore(t)
+	if _, err := s.w.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, idem_key, idem_args, idem_result)
+  SELECT g, $1, 'alice', 's', 'm', 'comment', 'tst-batch', 'k-' || g, repeat('a', 64), CAST('{"id":1}' AS JSON)
+  FROM generate_series(1, $2) g`, s.now().Add(-DefaultIdemWindow-time.Hour), pruneBatch+500); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{pruneBatch, 500, 0} {
+		if n, err := s.Prune(ctx, time.Hour, time.Hour); err != nil || n.Results != want {
+			t.Errorf("Prune = %+v, %v; want %d results cleared", n, err, want)
+		}
+	}
+}
+
+// The control store keeps idempotency keys too, for organization
+// memory's writes: PruneResults clears what is past its window.
+func TestControlPruneResults(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := newControl(t)
+	old := c.Now().Add(-DefaultIdemWindow - time.Hour)
+	if _, err := c.s.w.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, idem_key, idem_args, idem_result)
+  VALUES (1000001, $1, 'dana', 's', 'm', 'org.remember', 'o', 'k-old', $2, CAST('{"id":1}' AS JSON)),
+         (1000002, $3, 'dana', 's', 'm', 'org.remember', 'o', 'k-new', $2, CAST('{"id":2}' AS JSON))`,
+		old, strings.Repeat("a", 64), c.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := c.PruneResults(ctx); err != nil || n != 1 {
+		t.Errorf("PruneResults = %d, %v; want the old key's result cleared", n, err)
+	}
+	got := rawColumn(t, c.s, `SELECT idem_key || ':' || COALESCE(CAST(idem_result AS TEXT), '-') FROM events WHERE idem_key IS NOT NULL`)
+	if !slices.Equal(got, []string{`k-new:{"id":2}`, "k-old:-"}) {
+		t.Errorf("the control log keeps %q; want k-new's result alone", got)
+	}
+}

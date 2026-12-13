@@ -81,7 +81,7 @@ func (pr *served) prune(ctx context.Context, lim Limits) {
 		return
 	}
 	if n != (store.Pruned{}) {
-		pr.log.InfoContext(ctx, "pruned", "event", logs.ReaperPruned, "agents", n.Agents, "inbox", n.Inbox)
+		pr.log.InfoContext(ctx, "pruned", "event", logs.ReaperPruned, "agents", n.Agents, "inbox", n.Inbox, "results", n.Results)
 	}
 }
 

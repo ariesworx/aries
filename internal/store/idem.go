@@ -103,7 +103,9 @@ func replay[T any](ctx context.Context, w *wtx, key, op string, args any, out *T
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("idempotency lookup: %w", err)
-	case w.now.Sub(at) > w.window:
+	case w.now.Sub(at) > w.window, !prev.Valid:
+		// A key whose request pruneResults cleared was past the window
+		// then, whatever the window is now.
 		return false, &IdemError{Key: key, Expired: true, Used: at, Window: w.window}
 	case prev.String != hash || len(result) == 0:
 		return false, &IdemError{Key: key}
@@ -117,6 +119,23 @@ func replay[T any](ctx context.Context, w *wtx, key, op string, args any, out *T
 	}
 	*out = v
 	return true, nil
+}
+
+// pruneResults clears the stored request and result of at most
+// pruneBatch events whose key is past w's window, the oldest first, and
+// returns how many (decided by the maintainer, 13 Dec 2026): replay reads
+// neither past the window, and a result may name principals. The key
+// stays, so replay refuses a repeat as expired. It is bookkeeping, not
+// history: the caller's write is quiet (rule 7). events_idem_kept holds
+// only the events that keep a result, so a run reads none it cleared.
+func pruneResults(ctx context.Context, w *wtx) (int64, error) {
+	n, err := w.exec(ctx, `UPDATE events SET idem_args = NULL, idem_result = NULL WHERE seq IN (
+  SELECT seq FROM events WHERE idem_result IS NOT NULL AND at < $1 ORDER BY at LIMIT $2)`,
+		w.now.Add(-w.window), pruneBatch)
+	if err != nil {
+		return 0, fmt.Errorf("prune idempotency results: %w", err)
+	}
+	return n, nil
 }
 
 // settleChanged is settle for an operation that may change nothing: one

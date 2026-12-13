@@ -349,6 +349,7 @@ type ControlUpkeep interface {
 	ClockState() store.ClockState
 	SettleClock(ctx context.Context) error
 	PruneKeys(ctx context.Context) (int, error)
+	PruneResults(ctx context.Context) (int, error)
 }
 
 // Postgres is what the status report reads of the database server
