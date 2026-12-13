@@ -249,6 +249,28 @@ func (t *Telemetry) People() People {
 	return out
 }
 
+// ReadMachineNamer reads the key at path, which ariesd serve makes, for
+// a command beside the daemon that migrates a schema under
+// record_machine: hash (`ariesd import-bd`, `export-bd`): it returns
+// what makes a machine's stand-in with it, which reports false with no
+// key, and why there is none. It never makes the key.
+func ReadMachineNamer(path string) (hash func(string) (handle.Handle, bool), noKey func() string) {
+	key, prob := readKey(path)
+	why := "there is no key file at " + path + " yet: ariesd serve makes it at its start"
+	if prob != nil {
+		why = "the key at " + path + " is unavailable: " + prob.cause
+	}
+	return func(name string) (handle.Handle, bool) {
+			if key == nil {
+				return handle.Handle{}, false
+			}
+			h := handle.New(key, handle.Machine, name)
+			return h, !h.IsZero()
+		}, func() string {
+			return why
+		}
+}
+
 // readKey reads the key file at path: one line of 64 hex digits, in a
 // regular file that only its owner can read. It returns neither a key
 // nor a problem for a file that does not exist. A problem never repeats

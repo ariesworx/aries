@@ -1782,8 +1782,12 @@ and what was not.
 `control init` makes the control store's schema if it is not there,
 then records the schema `dsn` names (`public`, unless its `search_path`
 names another) as a project, with the config file's `project` UUID,
-`prefix` and `account` and the name you give, and changes nothing in
-that schema. Then, for each line of
+`prefix` and `account` and the name you give. In that schema it
+changes only how the log names people and machines: it rewrites the
+log to the principals' handles once they have rows, and records that
+it did, unless ariesd holds the schema, which then does it when it
+next opens the project (**People**, under [Traces](#traces)). Then,
+for each line of
 `/var/lib/aries/.ssh/authorized_keys` (or `--authorized-keys FILE`)
 whose forced command is `ariesd stdio --principal NAME`, it adds the
 principal if it is new, adds the key, and makes the principal a member
@@ -2358,7 +2362,11 @@ person.
   never overwrites a file, and needs `pg_dump` of the server's major
   version, as upgrade does. Restore it with `pg_restore` into a
   database whose role may make the schema. It is not `export-bd`,
-  which writes a project's issues as bd's JSONL.
+  which writes a project's issues as bd's JSONL. Its event log names
+  principals by the handles of this server's control store
+  ([Traces](#traces), People), which the dump does not hold: restored
+  onto another server, history and digest show those `u:` handles as
+  they are, unless that server's principals have the same handles.
 - **Everything is on the record** in the control store's event log,
   under the principal who ran the command.
 
@@ -3745,6 +3753,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
 | `after`, `oldest`, `connections`, `own`, `lines`, `per_minute` | Connections: how long one idled or how long before a retry, whether the one closed was the oldest waiting, how many were dropped and whether the admin's own was one, and how many refusal lines the cap left out of how many allowed |
 | `agents`, `inbox`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
+| `handles`, `names_kept`, `machines` | How many events a migration rewrote to their principal's handle, how many kept a name that has no principal's row, and how many rows' machines it rewrote as `record_machine` says |
 | `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. `check` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
 | `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. `lock` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)) |
 | `path`, `keys` | The keys file, or the stand-in key's file, and how many keys were written |
@@ -3790,6 +3799,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `project.close_failed` | error | Closing a project's store failed |
 | `store.schema_too_new` | error | A database was migrated by a newer ariesd |
 | `store.unsafe_account` | warn | `--allow-unsafe-account` let a database role with too many rights through, on a developer's machine |
+| `store.log_rewritten` | info | A schema's migration rewrote what it held from before handles: its event log's principals to their handles, and its machines as `record_machine` says ([Traces](#traces), People) |
 | `control.reload_failed` | error | The reaper could not reread the control store |
 | `control.index_stale` | error | A control write failed and the reread after it failed too: what ariesd holds in memory of keys and members may be stale until a restart |
 | `claim.expired` | info | A claim's lease ran out and the reaper ended it |
@@ -4457,15 +4467,54 @@ is exported.
     `ARIES_SESSION` to a session of their own each
     ([Sessions](agents.md#sessions)).
 - **The operator's own commands on the server** (`ariesd import-bd`,
-  `control init`, `control invite`) still record the server's host
-  name.
-- **Every principal of a server of many projects has a handle**, `u:`
-  and 16 hex digits, which the control store gives it once and keeps in
-  its row, for the event log to name it by. It is not made with the
-  key, so deleting or replacing the key file leaves it resolvable, and
+  `control init`, `control invite`) keep the server's host name the
+  same way, with the key the daemon made, and `unknown` when there is
+  none.
+- **The event log names a principal by its handle**, on a server of
+  many projects: `u:` and 16 hex digits, which the control store gives
+  each principal once and keeps in its row. Every project's log and the
+  control store's own keep it as each event's actor; `history`,
+  `digest`, `cost`, the audit stream and every other read give the name
+  back, so what people see is unchanged. It is not made with the key,
+  so deleting or replacing the key file leaves it resolvable, and
   `aries admin principal whois u:0123456789abcdef` resolves it for a
-  server admin from the row. A server admin the config file names
-  without a row has none, and keeps its name.
+  server admin from the row. A reserved principal (`import`, `cli`,
+  `ci`) is kept by name, and so is a name with no principal's row: a
+  server admin the config file names without one, or a bd import's
+  author. A server of one project has no control store, and its log
+  keeps names. The names inside an event's states, and in other tables
+  (claims, comments, the inbox), are not rewritten yet.
+- **The upgrade to handles rewrites what the databases hold**, once,
+  as ariesd migrates each schema at its start (project migration 0008,
+  control migration 0011): each event's principal to its handle, and
+  the machine of every row that keeps one as `record_machine` says, so
+  that a session's live claims and locks stay its own. Its log line is
+  `store.log_rewritten`, with how many events it rewrote and how many
+  kept a name with no row. Under `record_machine: hash` it needs the
+  key: with none, the migration refuses, changes nothing and says to
+  make the key available or set `record_machine: name` or `off`. ariesd
+  serve makes the key at its start; `ariesd import-bd`, `export-bd`,
+  `control init` and `control invite`, which can migrate a schema
+  beside it, read the key and never make it. The machines of keys are
+  rewritten too, so `aries admin key list` shows a key's machine as its
+  stand-in. Every event is rewritten, so a `VACUUM` of each schema
+  afterwards gives back the space the old rows held. The rows' earlier
+  values stay in any dump or backup taken before.
+- **A server of one project that opts in to many** keeps names until
+  then: it has no control store, so its log names people as they are.
+  `ariesd control init` rewrites the adopted project's log once its
+  principals have rows, in one transaction, with the same rules and the
+  same need for the key, and records in the project's schema that it
+  did; a refusal comes before it writes anything to the control store.
+  If the running ariesd holds the project's schema, it adopts the
+  project all the same and says that the log still names its
+  principals: ariesd rewrites it the next time it opens the project
+  with `control_schema:` set, after the restart the opt-in ends with,
+  so no path leaves the names behind. Once the log is rewritten,
+  running `control init` again, beside ariesd or not, leaves it alone.
+  An ariesd started without `control_schema:` writes names again, and
+  forgets that record, so a later return to many projects rewrites the
+  log again.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 

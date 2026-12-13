@@ -163,7 +163,7 @@ func (s *Store) Digest(ctx context.Context, f DigestFilter) (Digest, error) {
 		return Digest{}, fmt.Errorf("digest: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // read-only: nothing to keep
-	q := &digestQuery{tx: tx, f: f, now: now}
+	q := &digestQuery{tx: tx, f: f, now: now, names: s.names}
 	if err := q.run(ctx, &d); err != nil {
 		return Digest{}, fmt.Errorf("digest: %w", err)
 	}
@@ -173,7 +173,9 @@ func (s *Store) Digest(ctx context.Context, f DigestFilter) (Digest, error) {
 // digestQuery runs a digest's queries in one read-only transaction, as
 // of now. capped is set once a section reads more than digestRows rows.
 type digestQuery struct {
-	tx     *sql.Tx
+	tx *sql.Tx
+	// names is how the event log keeps principals (Options.Names).
+	names  nameMap
 	f      DigestFilter
 	now    time.Time
 	capped bool
@@ -181,6 +183,10 @@ type digestQuery struct {
 	// which stale reads.
 	waiting map[string]checkWaiting
 }
+
+// eventPrincipal is the column of an event's principal in the digest's
+// queries, which the --by filter matches by each form the log keeps.
+const eventPrincipal = "e.principal"
 
 // JSON fields of an event's after_state that digest sections test.
 const (
@@ -249,7 +255,18 @@ func (q *digestQuery) run(ctx context.Context, d *Digest) error {
 // columns, any of which may carry the label.
 func (q *digestQuery) filters(p *params, by string, labelOn ...string) string {
 	var b strings.Builder
-	if q.f.By != "" {
+	switch {
+	case q.f.By == "":
+	case by == eventPrincipal:
+		// The log keeps a principal's handle, or its name where it kept
+		// one before the principal had a row (names.go).
+		forms := q.names.forms(q.f.By)
+		ph := make([]string, len(forms))
+		for i, f := range forms {
+			ph[i] = p.add(f)
+		}
+		b.WriteString(" AND " + by + " IN (" + strings.Join(ph, ", ") + ")")
+	default:
 		b.WriteString(" AND " + by + " = " + p.add(q.f.By))
 	}
 	if q.f.Label != "" && len(labelOn) > 0 {
@@ -266,7 +283,7 @@ func (q *digestQuery) filters(p *params, by string, labelOn ...string) string {
 // events counts the events in the window that match the filter.
 func (q *digestQuery) events(ctx context.Context, d *Digest) error {
 	p := params{args: []any{q.f.Since}}
-	cond := q.filters(&p, "e.principal", "e.target")
+	cond := q.filters(&p, eventPrincipal, "e.target")
 	err := q.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM events e WHERE e.at >= $1`+cond, //nolint:gosec // constant clauses; values are placeholders
 		p.args...).Scan(&d.Events)
 	if err != nil {
@@ -283,7 +300,7 @@ func (q *digestQuery) windowed(ctx context.Context, op Op, cond string) ([]Diges
 		labelOn = append(labelOn, afterTo)
 	}
 	p := params{args: []any{q.f.Since, string(op)}}
-	fcond := q.filters(&p, "e.principal", labelOn...)
+	fcond := q.filters(&p, eventPrincipal, labelOn...)
 	// Only a handoff's note and a discovered issue's source come from the
 	// event's state. For the other sections it stays in the database: a
 	// create's is the whole issue, its long texts and all.
@@ -318,6 +335,7 @@ WHERE e.at >= $1 AND e.op = $2 `
 		}
 		seen[it.ID] = true
 		it.At = it.At.UTC()
+		it.By = q.names.shown(it.By)
 		switch op {
 		case OpCommentAdd:
 			var c Comment

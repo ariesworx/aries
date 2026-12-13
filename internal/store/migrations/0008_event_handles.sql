@@ -1,0 +1,7 @@
+-- The event log keeps each principal's handle and each machine as
+-- record_machine says (design §17.7, exit criterion I4, decided by the
+-- maintainer 12 Dec 2026). SQL alone cannot do it: the handles are the
+-- control store's, in another schema, and a machine's stand-in is made
+-- with telemetry's key. So this migration is its Go step,
+-- rewriteEventLog in event_rewrite.go, run in this migration's
+-- transaction and recorded with it; it has no statement of its own.

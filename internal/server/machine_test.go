@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/handle"
@@ -8,6 +9,31 @@ import (
 	"github.com/ariesworx/aries/internal/store"
 	"github.com/ariesworx/aries/internal/telemetry"
 )
+
+// The migration's recorder keeps, hashes or drops a stored machine as
+// the handshake does, but refuses, with a fix, to hash with no key.
+func TestMachineRecorder(t *testing.T) {
+	t.Parallel()
+	keyed, _ := spanned(t, telemetry.Config{})
+	stand, _ := keyed.MachineHandle("alices-macbook")
+	none := func(string) (handle.Handle, bool) { return handle.Handle{}, false }
+	for _, tc := range []struct {
+		mode string
+		hash func(string) (handle.Handle, bool)
+		want string
+		err  string
+	}{
+		{RecordMachineName, none, "alices-macbook", ""},
+		{RecordMachineOff, none, MachineUnrecorded, ""},
+		{RecordMachineHash, keyed.MachineHandle, stand.String(), ""},
+		{RecordMachineHash, none, "", "cannot be hashed: the key is gone; fix: "},
+	} {
+		got, err := MachineRecorder(tc.mode, tc.hash, func() string { return "the key is gone" })("alices-macbook")
+		if got != tc.want || (tc.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.err)) {
+			t.Errorf("%s: = %q, %v; want %q and an error containing %q", tc.mode, got, err, tc.want, tc.err)
+		}
+	}
+}
 
 // record_machine decides what the event log and the agents registry
 // keep of the machine a client names (design §17.7, exit criterion I4):

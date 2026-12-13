@@ -82,7 +82,7 @@ type outcome struct {
 // loadOutcomes reads how each of ids stood just before until. The close
 // and reopen events decide; an issue with none (imported closed) stands
 // as its row says.
-func loadOutcomes(ctx context.Context, q querier, ids []IssueID, until time.Time) (map[IssueID]*outcome, error) {
+func loadOutcomes(ctx context.Context, q querier, nm nameMap, ids []IssueID, until time.Time) (map[IssueID]*outcome, error) {
 	out := map[IssueID]*outcome{}
 	for chunk := range slices.Chunk(ids, 1000) {
 		args := make([]any, len(chunk))
@@ -116,7 +116,7 @@ func loadOutcomes(ctx context.Context, q querier, ids []IssueID, until time.Time
 		}
 		evArgs := append(slices.Clone(args), string(OpIssueClose), string(OpIssueReopen), until)
 		n := len(args)
-		evs, err := queryEvents(ctx, q, `WHERE target IN (`+placeholders(1, n)+`) AND op IN (`+placeholders(n+1, 2)+
+		evs, err := queryEvents(ctx, q, nm, `WHERE target IN (`+placeholders(1, n)+`) AND op IN (`+placeholders(n+1, 2)+
 			`) AND at < `+placeholder(n+3)+` ORDER BY seq`, evArgs...)
 		if err != nil {
 			return nil, err
@@ -218,7 +218,7 @@ func (o *outcomes) note(book priceBook, id IssueID, r usageRow, part Tokens, spl
 // finish adds the issues to their groups, as counts, rework and (for
 // landed ones) types, and returns the landed issues, dearest first, at
 // most limit of them.
-func (o *outcomes) finish(ctx context.Context, q querier, groups map[string]*costAcc, now time.Time, limit int) ([]LandedIssue, error) {
+func (o *outcomes) finish(ctx context.Context, q querier, nm nameMap, groups map[string]*costAcc, now time.Time, limit int) ([]LandedIssue, error) {
 	var landed []IssueID
 	for id, s := range o.issues {
 		a := groups[o.states[id].kind]
@@ -241,7 +241,7 @@ func (o *outcomes) finish(ctx context.Context, q querier, groups map[string]*cos
 		}
 	}
 	slices.Sort(landed)
-	holds, err := loadHolds(ctx, q, landed, now)
+	holds, err := loadHolds(ctx, q, nm, landed, now)
 	if err != nil {
 		return nil, err
 	}

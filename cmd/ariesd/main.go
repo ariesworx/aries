@@ -506,8 +506,12 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		Telemetry: h.tel, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
 		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine}
+	// What a schema's machine names from before record_machine become
+	// as it is migrated (exit criterion I4).
+	recordMachine := server.MachineRecorder(s.RecordMachine, h.tel.MachineHandle, h.tel.NoKey)
 	opts := store.Options{Logger: log, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits, Readers: s.Limits.DBConnsPerProject,
-		Clock: clk, ClientAhead: time.Duration(s.ClockClientTolerance), IdemWindow: time.Duration(s.Limits.IdemWindow), AwayMax: time.Duration(s.Limits.AwayMax)}
+		Clock: clk, ClientAhead: time.Duration(s.ClockClientTolerance), IdemWindow: time.Duration(s.Limits.IdemWindow), AwayMax: time.Duration(s.Limits.AwayMax),
+		RecordMachine: recordMachine}
 	if s.DSN == "" {
 		return nil, errors.New("no database DSN; fix: set $ARIESD_DSN or dsn: in the config file")
 	}
@@ -528,7 +532,7 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		return d, nil
 	}
 	ctl, err := openControl(ctx, s, db, store.ControlOptions{Logger: log, Clock: clk, Tracer: server.StoreTracer(h.tel, ""),
-		Readers: s.Limits.DBConnsPerProject})
+		Readers: s.Limits.DBConnsPerProject, RecordMachine: recordMachine})
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

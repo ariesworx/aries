@@ -101,6 +101,9 @@ func ProjectOpener(db *store.DB, ctl Index, opts store.Options, tel *telemetry.T
 		o.ListCoordinators = func() []string { return ctl.ProjectCoordinators(p.ID) }
 		o.IsMember = func(principal string) bool { return ctl.Access(principal, p.ID).Role != "" }
 		o.ServerFloor = serverFloorOf(ctl)
+		// The project's event log keeps each principal's handle, which
+		// the control store holds (exit criterion I4).
+		o.Names = ctl
 		o.Observer = StoreObserver(tel, o.Logger, p.ID)
 		o.Tracer = StoreTracer(tel, p.ID)
 		st, err := db.Open(ctx, p.Schema, o)

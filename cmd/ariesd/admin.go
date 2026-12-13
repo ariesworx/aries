@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/bdimport"
+	"github.com/ariesworx/aries/internal/handle"
 	"github.com/ariesworx/aries/internal/server"
 	"github.com/ariesworx/aries/internal/store"
+	"github.com/ariesworx/aries/internal/telemetry"
 )
 
 // exitError ends the program with a code after the command has already
@@ -64,7 +66,15 @@ func openAdminStore(ctx context.Context, env adminEnv, fl server.Settings, cfgPa
 	case project != "":
 		return nil, usageError("--project picks one project of a server of many; this server has no control_schema and holds the one in its DSN")
 	}
-	opts := store.Options{Prefix: prefix, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits, ReadOnly: readOnly}
+	opts := store.Options{Prefix: prefix, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits, ReadOnly: readOnly,
+		RecordMachine: adminMachines(s)}
+	if s.ControlSchema != "" {
+		// The project's event log keeps the control store's handles,
+		// as the daemon's store of it does (exit criterion I4).
+		if opts.Names, err = adminNames(ctx, s); err != nil {
+			return nil, err
+		}
+	}
 	st, err := store.Open(ctx, dsn, opts)
 	if readOnly && errors.Is(err, store.ErrSchemaOld) {
 		// A schema behind this binary is one no daemon of this version
@@ -85,6 +95,50 @@ func openAdminStore(ctx context.Context, env adminEnv, fl server.Settings, cfgPa
 		return nil, fmt.Errorf("open store: %w; fix: check the DSN and that Postgres is running", err)
 	}
 	return st, nil
+}
+
+// adminMachines is what a schema's machine names from before
+// record_machine become if an admin command migrates it, as the daemon's
+// open would: under hash, with the key the daemon made at
+// telemetry: principals_key:, which this command reads and never makes.
+func adminMachines(s server.Settings) func(string) (string, error) {
+	path, err := principalsKey(s)
+	if err != nil {
+		why := "no file is named for the key: " + err.Error()
+		return server.MachineRecorder(s.RecordMachine, func(string) (handle.Handle, bool) { return handle.Handle{}, false }, func() string { return why })
+	}
+	hash, noKey := telemetry.ReadMachineNamer(path)
+	return server.MachineRecorder(s.RecordMachine, hash, noKey)
+}
+
+// operatorMachine is what an operator's command on the server records
+// as its machine: the server's host name, kept as record_machine says,
+// as a client's is; with no key under hash, unknown, as a handshake
+// keeps, since the command's own write must not fail for want of it.
+func operatorMachine(s server.Settings) string {
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "server"
+	}
+	m, err := adminMachines(s)(host)
+	if err != nil {
+		return server.MachineUnrecorded
+	}
+	return m
+}
+
+// adminNames reads the principals' handles from the control store of a
+// server of many projects, for a project's store an admin command opens.
+func adminNames(ctx context.Context, s server.Settings) (store.Names, error) {
+	ctl, err := openControl(ctx, s, nil, store.ControlOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	ps, err := ctl.Principals(ctx)
+	if err = closeControl(err, ctl); err != nil {
+		return nil, fmt.Errorf("read principals: %w; fix: check that Postgres is running", err)
+	}
+	return store.NamesOf(ps), nil
 }
 
 // adminProject looks up, in the control store of a server of many
@@ -181,11 +235,11 @@ func importBD(ctx context.Context, env adminEnv, args []string) (err error) {
 		defer func() { _ = f.Close() }()
 		in = f
 	}
-	host, _ := os.Hostname()
-	if host == "" {
-		host = "server"
+	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
+	if err != nil {
+		return err
 	}
-	actor := store.Actor{Principal: principal, Session: "import-bd-" + time.Now().UTC().Format("20060102T150405Z"), Machine: host}
+	actor := store.Actor{Principal: principal, Session: "import-bd-" + time.Now().UTC().Format("20060102T150405Z"), Machine: operatorMachine(s)}
 
 	st, err := openAdminStore(ctx, env, fl, cfgPath, project, dryRun)
 	if err != nil {

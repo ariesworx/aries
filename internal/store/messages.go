@@ -133,8 +133,9 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 	err = s.write(ctx, actor, func(w *wtx) error {
 		out = Sent{}
 		var sent int
-		if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE op = $1 AND principal = $2 AND at > $3`,
-			string(OpMessageSend), actor.Principal, w.now.Add(-time.Hour)).Scan(&sent); err != nil {
+		forms := w.names.forms(actor.Principal)
+		if err := w.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE op = $1 AND principal IN ($2, $3) AND at > $4`,
+			string(OpMessageSend), forms[0], forms[len(forms)-1], w.now.Add(-time.Hour)).Scan(&sent); err != nil {
 			return fmt.Errorf("count messages: %w", err)
 		}
 		if sent >= w.lim.MessagesPerHour {

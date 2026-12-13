@@ -402,7 +402,7 @@ func (s *soak) snapshotControl() error {
 	c := s.ctl
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	evs, err := readEvents(ctx, tx, c.seq)
+	evs, err := readEvents(ctx, tx, s.w.names(), c.seq)
 	if err != nil {
 		return err
 	}

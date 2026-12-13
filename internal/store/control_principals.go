@@ -230,9 +230,11 @@ func (c *Control) AddNewPrincipal(ctx context.Context, actor Actor, in NewPrinci
 		if err := w.event(ctx, OpPrincipalAdd, name, nil, out); err != nil {
 			return err
 		}
+		h := out.Handle
 		w.indexed(func(ix *index) {
 			ix.active[name] = true
 			ix.setKind(name, kind)
+			ix.setHandle(name, h)
 		})
 		if project != "" {
 			if _, err := w.addMember(ctx, name, project, RoleMember); err != nil {

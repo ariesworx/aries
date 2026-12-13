@@ -296,7 +296,7 @@ type change struct {
 // base, from the event log, and whether its declared paths did. A base
 // older than the issue's first event that carries a rev cannot be
 // compared, and is ErrConflict, as a stale update is.
-func changedSince(ctx context.Context, q querier, id IssueID, base Rev) (map[string]change, bool, error) {
+func changedSince(ctx context.Context, q querier, nm nameMap, id IssueID, base Rev) (map[string]change, bool, error) {
 	var from int64
 	err := q.QueryRowContext(ctx, `SELECT seq FROM events WHERE target = $1 AND rev IS NOT NULL AND rev <= $2
   ORDER BY seq DESC LIMIT 1`, string(id), int64(base)).Scan(&from)
@@ -325,6 +325,7 @@ func changedSince(ctx context.Context, q querier, id IssueID, base Rev) (map[str
 		if err := rows.Scan(&by, &at, &op, &before, &after, &rev); err != nil {
 			return nil, false, fmt.Errorf("history of %s: %w", id, err)
 		}
+		by = nm.shown(by)
 		if op == OpIssuePaths {
 			var p struct {
 				Source PathSource `json:"source"`
@@ -414,7 +415,7 @@ func (s *Store) MergeIssue(ctx context.Context, actor Actor, id IssueID, base Re
 		case before.Rev < base:
 			return fmt.Errorf("issue %s at rev %d, not %d: %w", id, before.Rev, base, ErrConflict)
 		}
-		changed, paths, err := changedSince(ctx, w.tx, id, base)
+		changed, paths, err := changedSince(ctx, w.tx, w.names, id, base)
 		if err != nil {
 			return err
 		}
