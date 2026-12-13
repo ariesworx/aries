@@ -113,33 +113,85 @@ var stateKeysAtMigration = []string{
 	"to", "from", "admin", "name",
 }
 
-// stateRule is how a state keeps principals for one list of keys: pair
-// finds a "key":"value" whose value could be a principal's name, and
-// back a "key":"value" whose value is a handle, to read back. back
-// matches "name" too, which a principal's own events keep it under;
-// that is accepted: what reads back is only a handle of a principal's
-// row, which no other value of "name" can be, a colon being in no
-// name.
-type stateRule struct{ pair, back *lazyregexp.Regexp }
+// listKeys are the keys of an event's states whose value may be a list
+// of principals' names: a gate's approvers, a plan's principals, and the
+// workflow's ci list and each profile's approvers, wherever a state
+// holds a workflow. A string of such a list is kept as its principal's
+// handle when it is a principal's name with a row, and left as it is
+// otherwise (a role such as @admins, a name with no row).
+// TestStatesKeepNoName fails when a test's write leaves a principal's
+// name in a list under a key this does not list.
+var listKeys = []string{"approvers", "ci", "principals"}
 
-func newStateRule(keys []string) stateRule {
-	k := strings.Join(keys, "|")
-	return stateRule{
-		pair: lazyregexp.New(`"(` + k + `)":"([a-z][a-z0-9._-]{0,63})"`),
-		back: lazyregexp.New(`"(` + k + `)":"(u:[0-9a-f]{16})"`),
+// listKeysAtMigration are the keys project migration 0010 and control
+// migration 0013 rewrite, frozen as those migrations were written, as
+// stateKeysAtMigration is for 0009 and 0012.
+var listKeysAtMigration = []string{"approvers", "ci", "principals"}
+
+// stateRule is how a state keeps principals for its keys: pair finds a
+// "key":"value" whose value could be a principal's name, and back a
+// "key":"value" whose value is a handle, to read back; list finds a
+// "key":["value",...] of strings, either way. back matches "name" too,
+// which a principal's own events keep it under; that is accepted: what
+// reads back is only a handle of a principal's row, which no other
+// value of "name" can be, a colon being in no name. A rule with no keys
+// of a kind has nil for its expressions.
+type stateRule struct{ pair, back, list *lazyregexp.Regexp }
+
+func newStateRule(keys, lists []string) stateRule {
+	var r stateRule
+	if len(keys) > 0 {
+		k := strings.Join(keys, "|")
+		r.pair = lazyregexp.New(`"(` + k + `)":"([a-z][a-z0-9._-]{0,63})"`)
+		r.back = lazyregexp.New(`"(` + k + `)":"(u:[0-9a-f]{16})"`)
 	}
+	if len(lists) > 0 {
+		// Strings with no escape alone: a principal's name and a handle
+		// have none, and a list with any other string is no list of
+		// principals' names.
+		r.list = lazyregexp.New(`"(` + strings.Join(lists, "|") + `)":\[("[^"\\]*"(?:,"[^"\\]*")*)\]`)
+	}
+	return r
 }
+
+// listString is one string of a list a stateRule's list found.
+var listString = lazyregexp.New(`"([^"\\]*)"`)
 
 var (
 	// liveState is what a new event keeps, and how every state reads.
-	liveState = newStateRule(stateKeys)
+	liveState = newStateRule(stateKeys, listKeys)
 	// migrationState is what migrations 0009 and 0012 rewrite.
-	migrationState = newStateRule(stateKeysAtMigration)
+	migrationState = newStateRule(stateKeysAtMigration, nil)
+	// migrationLists is what migrations 0010 and 0013 rewrite.
+	migrationLists = newStateRule(nil, listKeysAtMigration)
 )
 
+// mapLists rewrites each string of each list r finds in s through f.
+func (r stateRule) mapLists(s []byte, f func(string) string) []byte {
+	if r.list == nil {
+		return s
+	}
+	return r.list.ReplaceAllFunc(s, func(l []byte) []byte {
+		sub := r.list.FindSubmatch(l)
+		elems := sub[2]
+		mapped := listString.ReplaceAllFunc(elems, func(q []byte) []byte {
+			v := string(q[1 : len(q)-1])
+			if to := f(v); to != v {
+				return []byte(`"` + to + `"`)
+			}
+			return q
+		})
+		if string(mapped) == string(elems) {
+			return l
+		}
+		return []byte(`"` + string(sub[1]) + `":[` + string(mapped) + `]`)
+	})
+}
+
 // storedState is what an event keeps of a state s, compact JSON or "":
-// each principal's name under a key of stateKeys becomes its handle, as
-// stored does for the event's principal. The rest of s is kept byte for
+// each principal's name under a key of stateKeys, or in a list under a
+// key of listKeys, becomes its handle, as stored does for the event's
+// principal. The rest of s is kept byte for
 // byte: a "key":"value" inside a string is escaped (\"), so text never
 // matches.
 func (m nameMap) storedState(s string) string { return m.storedStateBy(liveState, s) }
@@ -149,13 +201,19 @@ func (m nameMap) storedStateBy(r stateRule, s string) string {
 	if m.n == nil || s == "" {
 		return s
 	}
-	return r.pair.ReplaceAllStringFunc(s, func(pair string) string {
-		sub := r.pair.FindStringSubmatch(pair)
-		if h := m.stored(sub[2]); h != sub[2] {
-			return `"` + sub[1] + `":"` + h + `"`
-		}
-		return pair
-	})
+	if r.pair != nil {
+		s = r.pair.ReplaceAllStringFunc(s, func(pair string) string {
+			sub := r.pair.FindStringSubmatch(pair)
+			if h := m.stored(sub[2]); h != sub[2] {
+				return `"` + sub[1] + `":"` + h + `"`
+			}
+			return pair
+		})
+	}
+	if r.list == nil {
+		return s
+	}
+	return string(r.mapLists([]byte(s), m.stored))
 }
 
 // storedState is nameMap.storedState for a pending event's state, which
@@ -168,20 +226,22 @@ func (w *wtx) storedState(v any) any {
 }
 
 // shownState is a stored state as it reads: each handle under a key of
-// stateKeys is its principal's name again. A handle anywhere else, such
+// stateKeys, or in a list under a key of listKeys, is its principal's
+// name again. A handle anywhere else, such
 // as a title someone made of one, is text, and reads as written.
 func (m nameMap) shownState(b []byte) []byte {
 	if m.n == nil || len(b) == 0 {
 		return b
 	}
 	back := liveState.back
-	return back.ReplaceAllFunc(b, func(q []byte) []byte {
+	b = back.ReplaceAllFunc(b, func(q []byte) []byte {
 		sub := back.FindSubmatch(q)
 		if name, ok := m.n.HandleName(string(sub[2])); ok {
 			return []byte(`"` + string(sub[1]) + `":"` + name + `"`)
 		}
 		return q
 	})
+	return liveState.mapLists(b, m.shown)
 }
 
 // forms is every value an event may keep for principal: its handle and

@@ -125,6 +125,8 @@ var keys = map[string]Kind{
 	"lines": KindWord, "per_minute": KindWord,
 	// A project and its store.
 	"name": KindLocal, "schema": KindLocal, "resumed": KindWord, "agents": KindWord, "inbox": KindWord, "account": KindLocal, "problems": KindLocal,
+	// How many idempotency keys' stored results a prune cleared.
+	"results": KindWord,
 	// The rewrite of an event log: counts of events and of machine rows.
 	"handles": KindWord, "names_kept": KindWord, "machines": KindWord,
 	// The keys file.

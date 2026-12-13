@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/proto"
 )
 
 // TestEventHandlesMigrationListed: 0008 is the project set's next, and
@@ -22,6 +24,8 @@ func TestEventHandlesMigrationListed(t *testing.T) {
 		{false, "0009_state_handles", "0008_event_handles", projectSchema},
 		{true, "0011_event_handles", "0010_principal_handles", controlSchema},
 		{true, "0012_state_handles", "0011_event_handles", controlSchema},
+		{false, "0010_state_lists", "0009_state_handles", projectSchema},
+		{true, "0013_state_lists", "0012_state_handles", controlSchema},
 	} {
 		names, err := Migrations(tc.control)
 		if err != nil {
@@ -68,12 +72,16 @@ func rawColumn(t *testing.T, s *Store, query string) []string {
 }
 
 // rewindEventHandles makes dsn's project schema as a binary before
-// migrations 0008 and 0009 left it, with what a store that keeps names
-// wrote: neither has a statement, so their rows are all that tells the
-// two apart.
+// migrations 0008 to 0010 left it, with what a store that keeps names
+// wrote: none has a statement, so their rows are all that tells the
+// two apart. 0011 follows them, and its index goes with its row.
 func rewindEventHandles(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.w.ExecContext(t.Context(), `DELETE FROM schema_migrations WHERE name IN ('0008_event_handles', '0009_state_handles')`); err != nil {
+	if _, err := s.w.ExecContext(t.Context(), `DELETE FROM schema_migrations
+  WHERE name IN ('0008_event_handles', '0009_state_handles', '0010_state_lists', '0011_idem_results')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.w.ExecContext(t.Context(), `DROP INDEX events_idem_kept`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -135,8 +143,8 @@ func TestEventHandlesMigration(t *testing.T) {
 	rewindEventHandles(t, before)
 
 	s := openStore(t, dsn, Options{RecordMachine: hashMachine})
-	if got := s.Migrated(); got != 2 {
-		t.Errorf("the open ran %d migrations, want 0008 and 0009", got)
+	if got := s.Migrated(); got != 4 {
+		t.Errorf("the open ran %d migrations, want 0008 to 0011", got)
 	}
 	// The states from before name their principals by handle too: the
 	// create's created_by and the start's assignee; carol, with no row,
@@ -229,8 +237,8 @@ func TestStateHandlesMigrationBatches(t *testing.T) {
 	if got := rawColumn(t, s, `SELECT DISTINCT CAST(after_state AS TEXT) FROM events`); !slices.Equal(got, []string{`{"assignee":"` + handleOf(t, "alice") + `"}`}) {
 		t.Errorf("after the migration the states are %q, want every one alice's handle", got)
 	}
-	if batches != 3 {
-		t.Errorf("progress was told %d times for 2500 events, want 3, once a batch of 1000", batches)
+	if batches != 6 {
+		t.Errorf("progress was told %d times for 2500 events, want 6, once a batch of 1000 for each of 0009 and 0010", batches)
 	}
 }
 
@@ -260,8 +268,8 @@ func TestEventHandlesMigrationRefusesAndKeeps(t *testing.T) {
 	}
 
 	s := openStore(t, dsn, Options{Names: noNames{}})
-	if got := s.Migrated(); got != 2 {
-		t.Errorf("the open after the refusal ran %d migrations, want 0008 and 0009", got)
+	if got := s.Migrated(); got != 4 {
+		t.Errorf("the open after the refusal ran %d migrations, want 0008 to 0011", got)
 	}
 	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"alice"}) {
 		t.Errorf("with no names the log keeps %q, want alice's name", got)
@@ -319,6 +327,93 @@ func TestControlEventHandlesMigration(t *testing.T) {
 	evs, err := c.Events(ctx, 0, 10)
 	if err != nil || len(evs) != 3 || evs[1].Actor.Principal != "bob" || string(evs[0].After) != `{"name":"bob","state":"active","created_by":"dana"}` {
 		t.Errorf("Events = %+v, %v; want bob by name, in the actor and the states", evs, err)
+	}
+}
+
+// A project's migration 0010 rewrites the lists of principals in the
+// states from before it (decided by the maintainer, 13 Dec 2026): a
+// gate's approvers, a plan's principals and the workflow's ci list keep
+// each principal's handle, a role and a name with no row stay, and what
+// reads them gives the names back.
+func TestStateListsMigration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSNFrom(t, projectTemplate)
+	before := openStore(t, dsn, Options{Names: noNames{}})
+	w, err := proto.ParseWorkflow([]byte(`{"version": 1, "ci": ["ci-example", "carol"], "types": {
+  "default": {"acceptance": [{"text": "Merged", "check": "landed"}], "checks": ["landed"]}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := before.SetWorkflow(ctx, danaAdminCLI, w, 0); err != nil {
+		t.Fatal(err)
+	}
+	held, err := before.CreateIssue(ctx, alice, NewIssue{Title: "held"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := before.AddGate(ctx, alice, NewGate{Kind: GateHuman, Blocks: held.ID, Approvers: []string{"bob", proto.RoleAdmins}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := before.SetPlan(ctx, dana, NewPlan{Name: "team", From: month("2026-09"), Fee: 1, Seats: 2, Principals: []string{"alice", "carol"}}); err != nil {
+		t.Fatal(err)
+	}
+	rewindEventHandles(t, before)
+
+	s := openStore(t, dsn, Options{RecordMachine: hashMachine})
+	raw := strings.Join(rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE after_state IS NOT NULL`), "\n")
+	for _, want := range []string{
+		`"ci":["` + handleOf(t, "ci-example") + `","carol"]`,
+		`"approvers":["` + handleOf(t, "bob") + `","@admins"]`,
+		`"principals":["` + handleOf(t, "alice") + `","carol"]`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("after the migration the states keep\n%s\nwant %s", raw, want)
+		}
+	}
+	hist, err := s.History(ctx, g.ID)
+	if err != nil || len(hist) == 0 || !strings.Contains(string(hist[len(hist)-1].After), `"approvers":["bob","@admins"]`) {
+		t.Errorf("History of the gate = %+v, %v; want its approvers by name", hist, err)
+	}
+	is, err := s.CreateIssue(ctx, alice, NewIssue{Title: "governed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req, err := requiredChecks(ctx, s.r, s.names, is.ID); err != nil || len(req) != 1 || !slices.Equal(req[0].ci, []string{"ci-example", "carol"}) {
+		t.Errorf("requiredChecks = %+v, %v; want landed, reported by ci-example or carol by name", req, err)
+	}
+}
+
+// The control store's migration 0013 rewrites the lists in its states
+// as the project's 0010 does: the organization's workflow's ci list.
+func TestControlStateListsMigration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dsn := newDSN(t)
+	migrateControlPrefix(t, dsn, 10)
+	conn := rawConn(t, dsn)
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := conn.ExecContext(ctx, `INSERT INTO principals (name, state, created_by, created_at, updated_at, rev)
+  VALUES ('bob', 'active', 'dana', $1, $1, 1)`, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO events (seq, at, principal, session, machine, op, target, after_state)
+  VALUES (1, $1, 'import', 'control-init', 'unknown', 'workflow.set', 'workflow', '{"rev":1,"workflow":{"version":1,"ci":["bob","dana"]}}')`, at); err != nil {
+		t.Fatal(err)
+	}
+	c := openControl(t, dsn, ControlOptions{RecordMachine: hashMachine})
+	bobs, ok := c.Handle("bob")
+	if !ok {
+		t.Fatal("bob has no handle")
+	}
+	want := `{"rev":1,"workflow":{"version":1,"ci":["` + bobs + `","dana"]}}`
+	if got := rawColumn(t, c.s, `SELECT CAST(after_state AS TEXT) FROM events`); !slices.Equal(got, []string{want}) {
+		t.Errorf("the control log's states = %q, want %q: bob's handle and dana's name, who has no row", got, want)
+	}
+	evs, err := c.Events(ctx, 0, 10)
+	if err != nil || len(evs) != 1 || !strings.Contains(string(evs[0].After), `"ci":["bob","dana"]`) {
+		t.Errorf("Events = %+v, %v; want the ci list by name", evs, err)
 	}
 }
 

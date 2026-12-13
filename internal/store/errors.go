@@ -191,18 +191,27 @@ func (e *ParentWaitError) Unwrap() error { return ErrCycle }
 
 // IdemError refuses an idempotency key the principal already used for a
 // different request, or used longer ago than the store's window
-// (Expired): the request it was used for was applied then, at Used, and
-// its result is no longer given for it. It wraps ErrConflict.
+// (Expired), or whose stored result the prune cleared once it was past
+// the window then in force (Expired and Cleared): the request it was
+// used for was applied then, at Used, and its result is no longer given
+// for it. It wraps ErrConflict.
 type IdemError struct {
 	Key     string
 	Expired bool
+	// Cleared is an expired key's whose result was cleared, which may be
+	// within Window if the window was made longer since.
+	Cleared bool
 	// Used and Window are an expired key's: when its request was
-	// applied, and the window it is past.
+	// applied, and the window in force now.
 	Used   time.Time
 	Window time.Duration
 }
 
 func (e *IdemError) Error() string {
+	if e.Cleared {
+		return fmt.Sprintf("idempotency key %q was used at %s, and its result was cleared once it was past the window then in force: its request was applied then",
+			e.Key, e.Used.UTC().Format(time.RFC3339))
+	}
 	if e.Expired {
 		return fmt.Sprintf("idempotency key %q was used at %s, longer ago than the %s a key's result is kept: its request was applied then",
 			e.Key, e.Used.UTC().Format(time.RFC3339), proto.Span(e.Window))

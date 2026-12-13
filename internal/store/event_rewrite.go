@@ -120,75 +120,135 @@ func rewriteStates(control bool) step {
 			})
 			return out, err
 		}
-		type row struct {
-			seq           int64
-			before, after sql.NullString
-		}
-		var after, handles, machines int64
-		for {
-			var batch []row
-			rows, err := tx.QueryContext(ctx, `SELECT seq, CAST(before_state AS TEXT), CAST(after_state AS TEXT) FROM events
-  WHERE seq > $1 ORDER BY seq LIMIT 1000`, after)
+		var handles, machines int64
+		err := rewriteStateRows(ctx, tx, env, func(before, after string) (string, string, error) {
+			namedB := nm.storedStateBy(migrationState, before)
+			namedA := nm.storedStateBy(migrationState, after)
+			b, err := machinesIn(namedB)
 			if err != nil {
-				return fmt.Errorf("read states: %w", err)
+				return "", "", err
 			}
-			for rows.Next() {
-				var r row
-				if err := rows.Scan(&r.seq, &r.before, &r.after); err != nil {
-					_ = rows.Close()
-					return fmt.Errorf("read states: %w", err)
-				}
-				batch = append(batch, r)
+			a, err := machinesIn(namedA)
+			if err != nil {
+				return "", "", err
 			}
-			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-				return fmt.Errorf("read states: %w", err)
+			switch {
+			case b == before && a == after:
+			case namedB != before || namedA != after:
+				handles++
+			default:
+				machines++
 			}
-			if len(batch) == 0 {
-				break
-			}
-			// One statement for the batch's changed rows: a large log
-			// is rewritten in a few thousand statements, not one a row.
-			var seqs []int64
-			var befores, afters []string
-			for _, r := range batch {
-				namedB := nm.storedStateBy(migrationState, r.before.String)
-				namedA := nm.storedStateBy(migrationState, r.after.String)
-				b, err := machinesIn(namedB)
-				if err != nil {
-					return err
-				}
-				a, err := machinesIn(namedA)
-				if err != nil {
-					return err
-				}
-				if b == r.before.String && a == r.after.String {
-					continue
-				}
-				if namedB != r.before.String || namedA != r.after.String {
-					handles++
-				} else {
-					machines++
-				}
-				seqs, befores, afters = append(seqs, r.seq), append(befores, b), append(afters, a)
-			}
-			if len(seqs) > 0 {
-				if _, err := tx.ExecContext(ctx, `UPDATE events e
-  SET before_state = CAST(NULLIF(u.b, '') AS JSON), after_state = CAST(NULLIF(u.a, '') AS JSON)
-  FROM unnest(CAST($1 AS BIGINT[]), CAST($2 AS TEXT[]), CAST($3 AS TEXT[])) AS u(seq, b, a)
-  WHERE e.seq = u.seq`, seqs, befores, afters); err != nil {
-					return fmt.Errorf("rewrite states: %w", err)
-				}
-			}
-			if env.progress != nil {
-				env.progress()
-			}
-			after = batch[len(batch)-1].seq
+			return b, a, nil
+		})
+		if err != nil {
+			return err
 		}
 		if env.log != nil {
 			env.log.InfoContext(ctx, "event states rewritten", "event", logs.StoreLogRewritten, "schema", env.schema,
 				"handles", handles, "machines", machines)
 		}
 		return nil
+	}
+}
+
+// rewriteStateLists is the step of project migration 0010 and control
+// migration 0013 (decided by the maintainer, 13 Dec 2026): each
+// principal's name in a list of principals in a state, under a key of
+// listKeysAtMigration, becomes its handle, as rewriteStates did for a
+// principal under a single key. A role, a handle already and a name
+// with no row are left as they are. With no names, as on a server of
+// one project, it changes nothing.
+func rewriteStateLists(control bool) step {
+	return func(ctx context.Context, tx *sql.Tx, env migrateEnv) error {
+		names := env.names
+		if control {
+			ps, err := handlesIn(ctx, tx)
+			if err != nil {
+				return err
+			}
+			names = ps
+		}
+		if names == nil {
+			return nil
+		}
+		nm := nameMap{n: names}
+		var handles int64
+		err := rewriteStateRows(ctx, tx, env, func(before, after string) (string, string, error) {
+			b, a := nm.storedStateBy(migrationLists, before), nm.storedStateBy(migrationLists, after)
+			if b != before || a != after {
+				handles++
+			}
+			return b, a, nil
+		})
+		if err != nil {
+			return err
+		}
+		if env.log != nil {
+			env.log.InfoContext(ctx, "event states rewritten", "event", logs.StoreLogRewritten, "schema", env.schema,
+				"handles", handles, "machines", 0)
+		}
+		return nil
+	}
+}
+
+// rewriteStateRows reads the states of every event, a batch of 1,000 at a
+// time by seq, passes each event's before and after states ("" for
+// NULL) to f, and writes back those it changed, in one statement for each
+// batch, so a large log is rewritten in a few thousand statements, not
+// one a row. It tells env.progress after each batch, which the daemon
+// passes on to systemd.
+func rewriteStateRows(ctx context.Context, tx *sql.Tx, env migrateEnv, f func(before, after string) (string, string, error)) error {
+	type row struct {
+		seq           int64
+		before, after sql.NullString
+	}
+	var after int64
+	for {
+		var batch []row
+		rows, err := tx.QueryContext(ctx, `SELECT seq, CAST(before_state AS TEXT), CAST(after_state AS TEXT) FROM events
+  WHERE seq > $1 ORDER BY seq LIMIT 1000`, after)
+		if err != nil {
+			return fmt.Errorf("read states: %w", err)
+		}
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.seq, &r.before, &r.after); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("read states: %w", err)
+			}
+			batch = append(batch, r)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return fmt.Errorf("read states: %w", err)
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		var seqs []int64
+		var befores, afters []string
+		for _, r := range batch {
+			b, a, err := f(r.before.String, r.after.String)
+			if err != nil {
+				return err
+			}
+			if b == r.before.String && a == r.after.String {
+				continue
+			}
+			seqs, befores, afters = append(seqs, r.seq), append(befores, b), append(afters, a)
+		}
+		if len(seqs) > 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE events e
+  SET before_state = CAST(NULLIF(u.b, '') AS JSON), after_state = CAST(NULLIF(u.a, '') AS JSON)
+  FROM unnest(CAST($1 AS BIGINT[]), CAST($2 AS TEXT[]), CAST($3 AS TEXT[])) AS u(seq, b, a)
+  WHERE e.seq = u.seq`, seqs, befores, afters); err != nil {
+				return fmt.Errorf("rewrite states: %w", err)
+			}
+		}
+		if env.progress != nil {
+			env.progress()
+		}
+		after = batch[len(batch)-1].seq
 	}
 }
 

@@ -3250,7 +3250,7 @@ limits:
 | `acks_per_item` | 64 | Sessions that ack one inbox item each for itself. Sessions are the client's to name, so this, not `sessions_per_principal`, bounds the ack rows. The ack that reaches it marks the item read for every session, as of its first ack, and deletes its ack rows; nothing is refused. 1 makes every ack a read for every session |
 | `notices_per_minute` | 10 | Mentions, assignments and handoffs one principal can send another a minute; the rest are not delivered. Lost claims, locks granted or lost, and sign-ins always are |
 | `inbox_keep` | `30d` | How long an inbox item is kept after its first read: the earlier of the principal-wide read and the oldest session ack. A later ack does not extend it. Session ack rows are deleted with the item |
-| `idem_window` | `7d` | How long an idempotency key gives back its request's result: a write a client sends again with the same key within it, as an outbox does after an outage, applies once and gets the first answer. A key used longer ago is refused with `stale`, saying its request was applied then, and nothing is written; the same key with other arguments is `conflict`. It is how long a write can wait on a person's machine and still be delivered without them. From `1h` to `365d`. Keys are kept on the events they stamped whatever this is, so it bounds no table: a key is never applied twice, however late it comes back |
+| `idem_window` | `7d` | How long an idempotency key gives back its request's result: a write a client sends again with the same key within it, as an outbox does after an outage, applies once and gets the first answer. A key used longer ago is refused with `stale`, saying its request was applied then, and nothing is written; the same key with other arguments is `conflict`. It is how long a write can wait on a person's machine and still be delivered without them. From `1h` to `365d`. Keys are kept on the events they stamped whatever this is, so it bounds no table: a key is never applied twice, however late it comes back. A key's stored request and result are kept only for the window: the reaper's prune clears them once it is past, at most 1,000 every ten minutes for each project and the control store (about 144,000 a day each, so a large backlog after the upgrade takes days to clear), so that a result does not keep the names it may hold. The control store uses this window too, for organization memory's keys. A key whose result was cleared is refused with `stale`, even after the window is made longer |
 | `conns_per_server` | 1024 | Connections past the handshake, refused with `busy` beyond it. Twice this caps the sockets the daemon holds in all; at that cap a new connection is let in and the one that has waited longest without a hello is closed |
 | `conns_per_principal` | 64 | One principal's connections: one person's sessions on several machines, and a few unattended runs on their key. Agents that run unattended in numbers should have principals of their own, and meet `conns_per_server` instead. Each connection costs the server about 5 MiB, most of it the bridge and sshd outside ariesd ([What a server needs](#what-a-server-needs)): 64 connections about 320 MiB, and `conns_per_server`' 1,024 about 5 GiB (550 MiB and 8.6 GiB with transparent huge pages `always`). Past it, every new connection of the principal is refused with `busy`, `alice is at its connection limit (64)`, until one of its sessions closes: an `aries` command fails, saying to close some sessions or have this limit raised; an `aries mcp` session that is refused cannot reach the server at all, tells its agent so, and tries again at most every 5 seconds. Its claims lapse if it stays refused for their 15-minute lease, and its writes are not queued |
 | `handshakes_per_principal` | 16 | One principal's connections that sshd has let in and that have not yet sent their hello, on the whole server. A connection has 10 seconds to send it. Past the cap the next is refused with `busy` at once, so one key holder cannot use up the sockets everyone else connects through. The upgrade's health probe is not counted |
@@ -3752,7 +3752,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `issue`, `epoch`, `reason` | A claim's issue and number, and a few fixed words for why (`membership removed`, `principal disabled`, `project archived`, `key removed`, `idle`, `to make room`, `archived`, `connection limit`) |
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
 | `after`, `oldest`, `connections`, `own`, `lines`, `per_minute` | Connections: how long one idled or how long before a retry, whether the one closed was the oldest waiting, how many were dropped and whether the admin's own was one, and how many refusal lines the cap left out of how many allowed |
-| `agents`, `inbox`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
+| `agents`, `inbox`, `results`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed, and how many idempotency keys past their window it cleared the stored result of; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
 | `handles`, `names_kept`, `machines` | How many events a migration rewrote to hold handles (the event's principal, or for the states' line, a principal named in its states), how many kept a name that has no principal's row, and how many rows' machines it rewrote as `record_machine` says (for the states' line, events whose states changed only in a machine) |
 | `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. `check` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
 | `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. `lock` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)) |
@@ -3812,7 +3812,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `gate.waived` | info | An admin waived a gate |
 | `gate.rearmed` | info | A passed or waived gate was reopened |
 | `reaper.failed`, `reaper.prune_failed` | error | The reaper could not end expired claims, or prune, in a project |
-| `reaper.pruned` | info | The reaper removed old registry rows or read inbox items, or keys that ended over an hour before (`keys`) |
+| `reaper.pruned` | info | The reaper removed old registry rows or read inbox items, or keys that ended over an hour before (`keys`), or cleared the stored results of idempotency keys past `idem_window` (`results`) |
 | `access.sweep_failed` | error | The claims of holders without access could not be ended in a project |
 | `keys_file.written` | info | The keys file was written |
 | `keys_file.write_failed` | error | The keys file could not be written: sshd reads the old one. Every 30 seconds until a write succeeds. Alert on it |
@@ -4485,14 +4485,19 @@ is exported.
   keeps names. An event's before and after states keep the handle too,
   wherever a field names one principal (an assignee, a creator, a
   claim's holder, a handoff's recipient); the server reads them back as
-  names. Not yet rewritten: a list of principals in a state (a
-  workflow's approvers), the target of a control event, an idempotent
-  write's stored result, and the other tables that keep names (claims,
-  comments, the inbox).
+  names, and so does a list of principals in a state (a gate's
+  approvers, a plan's principals, the workflow's `ci` and approvers),
+  a role such as `@admins` kept as written. An idempotent write's stored
+  request and result are cleared once past `idem_window`
+  ([Limits](#limits)). Not rewritten: the target of a control event,
+  which names a principal the control store keeps by name, and the
+  other tables that keep names (claims, comments, the inbox and the
+  rest), which are current state its members see by name.
 - **The upgrade to handles rewrites what the databases hold**, once,
   as ariesd migrates each schema at its start (project migrations 0008
-  and 0009, control migrations 0011 and 0012): each event's principal
-  and the principals its states name to their handles, and
+  to 0010, control migrations 0011 to 0013): each event's principal
+  and the principals its states name, alone or in a list, to their
+  handles, and
   the machine of every row that keeps one as `record_machine` says, so
   that a session's live claims and locks stay its own. Its log line is
   `store.log_rewritten`, with how many events it rewrote and how many

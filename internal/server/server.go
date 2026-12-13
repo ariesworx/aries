@@ -779,12 +779,15 @@ func (s *Server) tick(ctx context.Context, prune bool) {
 }
 
 // Prune deletes registry rows and read inbox items older than the limits
-// keep them (S-6, S-7), in every open store, and the control store's
-// keys that ended more than store.KeyPruneAfter ago, and logs what it
+// keep them (S-6, S-7), and the stored results of idempotency keys past
+// their window, in every open store, and the control store's keys that
+// ended more than store.KeyPruneAfter ago and its results past their
+// window, and logs what it
 // removed; and lets go of the write buckets that have filled again.
 func (s *Server) Prune(ctx context.Context) {
 	s.each(func(pr *served) { pr.prune(ctx, s.cfg.Limits) })
 	s.pruneKeys(ctx)
+	s.pruneResults(ctx)
 	if s.auth != nil {
 		s.auth.prune(ctx)
 	}

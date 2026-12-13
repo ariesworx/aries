@@ -47,7 +47,7 @@ func checksOf(t *testing.T, s *Store, id IssueID) ([]requiredCheck, error) {
 		return nil, err
 	}
 	defer end()
-	return requiredChecks(t.Context(), tx, id)
+	return requiredChecks(t.Context(), tx, s.names, id)
 }
 
 func openFloorStore(t *testing.T, current func() (proto.Workflow, int64)) *Store {

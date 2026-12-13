@@ -40,6 +40,11 @@ type ControlOptions struct {
 	RecordMachine func(name string) (string, error)
 	// Progress is [Options.Progress].
 	Progress func()
+	// IdemWindow is [Options.IdemWindow], for organization memory's
+	// idempotency keys: how long one replays its request, and when
+	// PruneResults clears its stored result. Default
+	// [DefaultIdemWindow].
+	IdemWindow time.Duration
 	// Limits bound the rows the store holds. Zero fields take
 	// [DefaultControlLimits].
 	Limits ControlLimits
@@ -194,7 +199,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 	s, err := db.open(ctx, schema, Options{
 		Admins: opts.Admins, Now: opts.Now, Clock: opts.Clock, Logger: opts.Logger, AllowUnsafeAccount: opts.AllowUnsafeAccount,
 		MaxAttempts: opts.MaxAttempts, Readers: opts.Readers, Tracer: opts.Tracer, ReadOnly: opts.ReadOnly,
-		Limits: opts.MemoryLimits, RecordMachine: opts.RecordMachine, Progress: opts.Progress,
+		Limits: opts.MemoryLimits, RecordMachine: opts.RecordMachine, Progress: opts.Progress, IdemWindow: opts.IdemWindow,
 	}, controlSchema, opts.Operator)
 	if err != nil {
 		return nil, err

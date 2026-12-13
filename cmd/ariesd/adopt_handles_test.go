@@ -70,7 +70,13 @@ func TestControlInitRewritesTheAdoptedLog(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = db.Close() })
 			if tc.rewind {
-				if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name LIKE '%_handles'`); err != nil {
+				// Back to before 0008: the migrations after it go too, and
+				// 0011's index with its row, so that they all run again.
+				if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations
+  WHERE name LIKE '%_handles' OR name IN ('0010_state_lists', '0011_idem_results')`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.ExecContext(ctx, `DROP INDEX events_idem_kept`); err != nil {
 					t.Fatal(err)
 				}
 			}
