@@ -174,6 +174,43 @@ func rewriteStates(control bool) step {
 // stateMachine is one "machine":"value" of a compact state.
 var stateMachine = lazyregexp.New(`"machine":"([^"\\]{1,255})"`)
 
+// RewriteHandles runs again, in one transaction on the store's writer,
+// the steps of the project's migrations that rewrite what the log holds
+// (0008 and those after it), with the store's Names and RecordMachine:
+// for `ariesd control init`, which adopts a schema a server of one
+// project migrated with no Names, so that its log from before keeps
+// handles too (decided by the maintainer, 13 Dec 2026). Each step skips
+// what is a handle or a stand-in already, so running it after the
+// migration that did it changes nothing. Like a migration it records no
+// event: it changes how the log names people, not what happened. A
+// store with no Names, or one read only, is refused with ErrInvalid.
+func (s *Store) RewriteHandles(ctx context.Context) error {
+	if s.opts.Names == nil || s.opts.ReadOnly {
+		return fmt.Errorf("%w: rewriting the log's names needs a store opened to write, with Names", ErrInvalid)
+	}
+	sc := projectSchema
+	ms, err := loadMigrations(sc.fsys, sc.dir)
+	if err != nil {
+		return err
+	}
+	env := migrateEnv{names: s.opts.Names, machine: s.opts.RecordMachine, log: s.opts.Logger, schema: s.schema}
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("rewrite handles: %w", err)
+	}
+	for _, m := range ms {
+		if st := sc.steps[m.name]; st != nil {
+			if err := st(ctx, tx, env); err != nil {
+				return errors.Join(fmt.Errorf("rewrite handles (%s): %w", m.name, err), rollback(tx))
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("rewrite handles: %w", err)
+	}
+	return nil
+}
+
 // handlesIn reads the control store's principals' handles in tx.
 func handlesIn(ctx context.Context, tx *sql.Tx) (Names, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT name, handle FROM principals`)
