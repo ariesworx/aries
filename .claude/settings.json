@@ -60,6 +60,13 @@
     ]
   },
   "permissions": {
+    "allow": [
+      "Bash(gh run view *)",
+      "Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",
+      "Bash(gh api 'repos/{owner}/{repo}/actions/jobs/*)",
+      "Bash(gh api 'repos/{owner}/{repo}/commits/*)",
+      "Bash(gh api 'repos/{owner}/{repo}/rules/branches/main')"
+    ],
     "deny": [
       "Read(//**/.ssh/**)",
       "Read(//proc/**/environ)",
@@ -171,7 +178,43 @@
       "Bash(git commit --gpg-sign*)",
       "Bash(git commit * --gpg-sign*)",
       "Bash(git commit --no-gpg-sign*)",
-      "Bash(git commit * --no-gpg-sign*)"
+      "Bash(git commit * --no-gpg-sign*)",
+      "Bash(git send-pack *)",
+      "Bash(git http-push *)",
+      "Bash(git subtree push *)",
+      "Bash(gh repo create *)",
+      "Bash(gh repo fork *)",
+      "Edit(.git/**)",
+      "Bash(git -c remote.*)",
+      "Bash(git * -c remote.*)",
+      "Bash(git -c url.*)",
+      "Bash(git * -c url.*)",
+      "Bash(git remote add *)",
+      "Bash(git remote set-url *)",
+      "Bash(git remote rename *)",
+      "Bash(git remote remove *)",
+      "Bash(git remote rm *)",
+      "Bash(aries setup *)",
+      "Bash(aries prime --hook*)",
+      "Bash(aries prime * --hook*)",
+      "Bash(aries lock run *)",
+      "Bash(aries land *)",
+      "Bash(aries pull-job *)",
+      "Bash(aries admin *)",
+      "Bash(aries upgrade *)",
+      "Bash(aries dispatch run *)",
+      "Bash(aries dispatch stop *)",
+      "Bash(aries dispatch key *)",
+      "Bash(aries dispatch slot *)",
+      "Bash(aries gate pass *)",
+      "Bash(aries gate waive *)",
+      "Bash(aries gate rearm *)",
+      "Bash(aries workflow set *)",
+      "Bash(aries start --force*)",
+      "Bash(aries start * --force*)",
+      "Bash(aries away *)",
+      "Bash(aries resolve *)",
+      "Bash(aries logout *)"
     ]
   }
 }
