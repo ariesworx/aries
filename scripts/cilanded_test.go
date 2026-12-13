@@ -195,3 +195,59 @@ func TestCILandedExample(t *testing.T) {
 		t.Errorf("docs/ci.md pins actions/checkout at %v; want one commit throughout", pins)
 	}
 }
+
+// repoLandedGuard is the one line this repository's aries-landed.yml
+// adds to docs/ci.md's job: the repository commits no .aries.yaml, so
+// the job runs only once the repository variable ARIES_YAML holds one,
+// and is skipped, not failed, on a fork or before the server is set up.
+const repoLandedGuard = "    if: vars.ARIES_YAML != ''\n"
+
+// TestRepoLandedWorkflow holds the workflow that reports landed for this
+// repository, .github/workflows/aries-landed.yml, to the job docs/ci.md
+// gives, which TestCILandedExample holds to what Aries needs: the same
+// text, with only the job's guard on ARIES_YAML added, so that the guide
+// and the job this repository runs cannot drift apart. The workflow
+// names no host, principal or project (rule 1): the server and project
+// come from the variable, and the service from the server's trust rule.
+func TestRepoLandedWorkflow(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("../.github/workflows/aries-landed.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := string(b)
+	doc, err := os.ReadFile("../docs/ci.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, ok := strings.Cut(string(doc), "\n"+landedSection+"\n")
+	if !ok {
+		t.Fatalf("docs/ci.md has no section %q", landedSection)
+	}
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	var example string
+	for _, blk := range fencedBlocks(sec, "yaml") {
+		if strings.HasPrefix(blk, "name: aries-landed\n") {
+			example = blk
+		}
+	}
+	if example == "" {
+		t.Fatal("docs/ci.md's section has no workflow named aries-landed")
+	}
+
+	const job = "  landed:\n"
+	if strings.Count(repo, job+repoLandedGuard) != 1 {
+		t.Errorf("aries-landed.yml does not guard its job with %q right after %q", repoLandedGuard, job)
+	}
+	// Comment lines at the top say why the file is here; the rest is the
+	// guide's job.
+	lines := strings.SplitAfter(repo, "\n")
+	i := 0
+	for i < len(lines) && strings.HasPrefix(lines[i], "#") {
+		i++
+	}
+	got := strings.Replace(strings.Join(lines[i:], ""), job+repoLandedGuard, job, 1)
+	if got != example {
+		t.Errorf("aries-landed.yml, less its header comment and its guard, differs from docs/ci.md's job:\n--- repository\n%s\n--- docs/ci.md\n%s", got, example)
+	}
+}

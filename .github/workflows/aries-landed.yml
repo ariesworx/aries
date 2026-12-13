@@ -1,0 +1,50 @@
+# Reports the check `landed` to this project's Aries server for every
+# commit a push brings to main, so that an issue whose pull request
+# merged closes without a person's `aries land`. It is docs/ci.md's job,
+# "Landed from CI on every push", which scripts/cilanded_test.go holds
+# it to, with one line added: the job runs only once the repository
+# variable ARIES_YAML holds the project's .aries.yaml (this repository
+# commits none), and is skipped until then. The server's admin steps are
+# in that section of docs/ci.md. When this job is down, a project admin
+# runs `aries land` by hand (docs/agents.md).
+name: aries-landed
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: aries-landed
+  cancel-in-progress: false # each push's commits, in the order pushed
+jobs:
+  landed:
+    if: vars.ARIES_YAML != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the job's OIDC token, which aries exchanges
+    env:
+      ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the history back to the push's before
+      - name: Write .aries.yaml
+        if: vars.ARIES_YAML != ''
+        env:
+          ARIES_YAML: ${{ vars.ARIES_YAML }}
+        run: printf '%s\n' "$ARIES_YAML" > .aries.yaml
+      - name: Sign in to aries
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --require-signature
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/aries" login --workload github-actions
+      - name: Report landed
+        env:
+          BEFORE: ${{ github.event.before }}
+          BRANCH: ${{ github.ref_name }}
+        run: aries land --from "$BEFORE" --branch "$BRANCH"
+      - name: Sign out of aries
+        if: always()
+        run: aries logout

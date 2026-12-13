@@ -344,6 +344,16 @@ merged closes, landed, minutes after the merge, whoever is away.
    The job connects with the repository's committed `.aries.yaml`; a
    repository that commits none keeps its text, which holds no secret,
    in the repository variable `ARIES_YAML`, and the job writes it.
+   Such a repository can also put `if: vars.ARIES_YAML != ''` on the
+   job, so that it is skipped, not failed, where the variable is not
+   set: on a fork, or before the server is ready. Aries's own
+   repository runs the job so (`.github/workflows/aries-landed.yml`,
+   which a test holds to this one).
+4. **The first push.** Once the variable is set and the rule applied,
+   the next push to the default branch runs the job: its log shows
+   `aries land` reporting each commit's issue, or skipping one that
+   names none, and `aries gate list --all` shows the `landed` gates it
+   passed, by the service, whose issues close once nothing else waits.
 
 What it does, and what it does not:
 
