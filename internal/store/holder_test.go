@@ -42,3 +42,38 @@ func TestHolderIncludesTheMachine(t *testing.T) {
 		t.Errorf("start on the desktop of the laptop's claim = %v (%+v); want it refused as held", err, held)
 	}
 }
+
+// Renewal is per holder, machine included: a person's terminal on a
+// second machine, in the shared session cli, does not keep alive the
+// claim their first machine holds, so that claim lapses once the first
+// machine is gone. Renewals that bring paths, which take the writer,
+// and those that do not, which answer from a read, both hold to it.
+func TestRenewIsPerMachine(t *testing.T) {
+	t.Parallel()
+	s, clk := clockStore(t)
+	ctx := t.Context()
+	laptop := Actor{Principal: "alice", Session: proto.CLISession, Machine: "m_0000000000000c01"}
+	desktop := Actor{Principal: "alice", Session: proto.CLISession, Machine: "m_0000000000000d02"}
+	is := mustCreate(t, s, NewIssue{Title: "held on the laptop"})
+	if _, _, err := s.StartIssue(ctx, laptop, is.ID, DefaultLease, false); err != nil {
+		t.Fatal(err)
+	}
+	start := clk.now()
+
+	clk.add(DefaultLease * 3 / 4)
+	if got, err := s.RenewClaims(ctx, desktop, DefaultLease, false, nil); err != nil || len(got) != 0 {
+		t.Errorf("renew on the desktop = %+v, %v; want none of the laptop's claims", got, err)
+	}
+	paths := map[IssueID][]string{is.ID: {"README.md"}}
+	if got, err := s.RenewClaims(ctx, desktop, DefaultLease, false, paths); err != nil || len(got) != 0 {
+		t.Errorf("renew with paths on the desktop = %+v, %v; want none of the laptop's claims", got, err)
+	}
+	if c, err := s.ClaimOf(ctx, is.ID); err != nil || !c.ExpiresAt.Equal(start.Add(DefaultLease)) {
+		t.Errorf("laptop's claim after the desktop's renewals = %+v, %v; want it to expire at %s", c, err, start.Add(DefaultLease))
+	}
+
+	clk.add(DefaultLease / 2)
+	if _, _, err := s.StartIssue(ctx, desktop, is.ID, DefaultLease, false); err != nil {
+		t.Errorf("start on the desktop after the laptop's lease lapsed = %v; want it taken", err)
+	}
+}
