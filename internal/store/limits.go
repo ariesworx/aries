@@ -286,6 +286,9 @@ func (s *Store) Limits() Limits { return s.opts.Limits }
 type Pruned struct {
 	Agents int64
 	Inbox  int64
+	// Results counts the idempotency keys past their window whose
+	// stored request and result were cleared (pruneResults).
+	Results int64
 }
 
 // pruneBatch bounds the rows one Prune deletes from each table, so it
@@ -297,8 +300,10 @@ const pruneBatch = 1000
 // mentions), and inbox items read more than inboxKeep ago, at most 1,000
 // of each per call. Read is the earlier of the principal-wide read_at and
 // the oldest session ack: the first read starts the window, and a later
-// ack does not extend it. Ack rows are deleted with the item. Neither is
-// history, so it records no event. A window that is not positive is
+// ack does not extend it. Ack rows are deleted with the item. It also
+// clears the stored request and result of at most 1,000 idempotency keys
+// past the store's window (pruneResults). None of it is history, so it
+// records no event. A window that is not positive is
 // refused with ErrInvalid. The server's reaper runs it.
 func (s *Store) Prune(ctx context.Context, agentKeep, inboxKeep time.Duration) (Pruned, error) {
 	if agentKeep <= 0 || inboxKeep <= 0 {
@@ -348,7 +353,8 @@ func (s *Store) Prune(ctx context.Context, agentKeep, inboxKeep time.Duration) (
 			return fmt.Errorf("prune inbox: %w", err)
 		}
 		out.Inbox = n
-		return nil
+		out.Results, err = pruneResults(ctx, w)
+		return err
 	})
 	return out, err
 }

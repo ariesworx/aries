@@ -45,6 +45,9 @@ func controlCmd(ctx context.Context, env adminEnv, args []string) error {
 func openControl(ctx context.Context, s server.Settings, db *store.DB, opts store.ControlOptions) (*store.Control, error) {
 	opts.Admins, opts.Limits, opts.MemoryLimits, opts.AllowUnsafeAccount = s.Admins, s.Limits.Control, s.Limits.Limits, s.AllowUnsafeAccount
 	opts.InviteTTL = time.Duration(s.Login.InviteTTL)
+	// The same window as the project stores' (main.go): limits:
+	// idem_window is the server's, for organization memory's keys too.
+	opts.IdemWindow = time.Duration(s.Limits.IdemWindow)
 	if opts.RecordMachine == nil {
 		// A command that opens the control store to write may migrate it,
 		// as the daemon would, with the key the daemon made.

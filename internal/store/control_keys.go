@@ -473,6 +473,33 @@ func (c *Control) PruneKeys(ctx context.Context) (int, error) {
 	return n, err
 }
 
+// PruneResults clears the stored request and result of at most 1,000 of
+// the control store's idempotency keys past their window, the oldest
+// first, and returns how many, as a project's Prune does (decided by the
+// maintainer, 13 Dec 2026). It is pruning, not history (rule 7), and
+// records no event. The daemon's reaper runs it with the keys' prune.
+// When no result is past its window it writes nothing: the control
+// store keeps few keys, and the reaper's tick should take no writer for
+// none.
+func (c *Control) PruneResults(ctx context.Context) (int, error) {
+	var due bool
+	if err := c.s.r.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE idem_result IS NOT NULL AND at < $1)`,
+		c.Now().Add(-c.s.opts.IdemWindow)).Scan(&due); err != nil {
+		return 0, fmt.Errorf("prune idempotency results: %w", err)
+	}
+	if !due {
+		return 0, nil
+	}
+	var n int64
+	err := c.write(ctx, ReaperActor, func(w *cwtx) error {
+		w.quiet = true
+		var err error
+		n, err = pruneResults(ctx, w.wtx)
+		return err
+	})
+	return int(n), err
+}
+
 // prunable reports whether the index holds a key that ended before
 // before. A key another process added is not in it until a reload,
 // which the daemon does on each tick.

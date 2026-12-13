@@ -175,6 +175,7 @@ field push_headers
 field push_interval
 field reason
 field req
+field results
 field resumed
 field role
 field run

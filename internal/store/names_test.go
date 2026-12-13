@@ -63,6 +63,13 @@ var textKeys = map[string]bool{
 // anyPair is one "key":"value" of a compact state.
 var anyPair = regexp.MustCompile(`"([a-z_]+)":"([a-z][a-z0-9._-]*)"`)
 
+// anyList is one "key":["value",...] of strings of a compact state, and
+// listElem one of its strings.
+var (
+	anyList  = regexp.MustCompile(`"([a-z_]+)":\[("[^"\\]*"(?:,"[^"\\]*")*)\]`)
+	listElem = regexp.MustCompile(`"([^"\\]*)"`)
+)
+
 // checkStatesKeepNoName is TestStatesKeepNoName, run at the end of every
 // test whose store keeps handles: it fails when an event's state keeps a
 // principal with a row by name under a key, which means the key is
@@ -84,6 +91,13 @@ func checkStatesKeepNoName(t testing.TB, s *Store) {
 		for _, m := range anyPair.FindAllStringSubmatch(before+after, -1) {
 			if rowNames[m[2]] && !textKeys[m[1]] {
 				t.Errorf("event %d (%s) keeps %s by name under %q: add the key to stateKeys, or to textKeys if it is text", seq, op, m[2], m[1])
+			}
+		}
+		for _, m := range anyList.FindAllStringSubmatch(before+after, -1) {
+			for _, e := range listElem.FindAllStringSubmatch(m[2], -1) {
+				if rowNames[e[1]] {
+					t.Errorf("event %d (%s) keeps %s by name in the list %q: add the key to listKeys", seq, op, e[1], m[1])
+				}
 			}
 		}
 	}
@@ -108,6 +122,50 @@ func TestStatesKeepNoName(t *testing.T) {
 	hist, err := s.History(ctx, is.ID)
 	if err != nil || len(hist) != 2 || !strings.Contains(string(hist[1].After), `"assignee":"bob"`) || strings.Contains(string(hist[0].After), "u:") {
 		t.Errorf("History = %+v, %v; want the names back", hist, err)
+	}
+}
+
+// A list of principals in a state keeps each one's handle too: a gate's
+// approvers, a plan's principals and the workflow's ci and approvers. A
+// role, and a name with no row, stay as written. What reads the states
+// gives the names back: history, and the workflow's ci list, which says
+// who may report a required check.
+func TestStateListsKeepHandles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newStore(t)
+	w, err := proto.ParseWorkflow([]byte(`{"version": 1, "ci": ["ci-example", "carol"], "types": {
+  "default": {"acceptance": [{"text": "Merged", "check": "landed"}], "checks": ["landed"]},
+  "epic": {"approve": {"approvers": ["bob", "@admins"]}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSetWorkflow(t, s, w)
+	held := mustCreate(t, s, NewIssue{Title: "held"})
+	g, err := s.AddGate(ctx, alice, NewGate{Kind: GateHuman, Blocks: held.ID, Approvers: []string{"bob", proto.RoleAdmins}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSetPlan(t, s, NewPlan{Name: "team", From: month("2026-09"), Fee: 10_000_000, Seats: 2, Principals: []string{"alice", "carol"}})
+
+	raw := strings.Join(rawColumn(t, s, `SELECT CAST(after_state AS TEXT) FROM events WHERE after_state IS NOT NULL`), "\n")
+	for _, want := range []string{
+		`"ci":["` + handleOf(t, "ci-example") + `","carol"]`,
+		`"approvers":["` + handleOf(t, "bob") + `","@admins"]`,
+		`"principals":["` + handleOf(t, "alice") + `","carol"]`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the states keep\n%s\nwant %s", raw, want)
+		}
+	}
+	hist, err := s.History(ctx, g.ID)
+	if err != nil || len(hist) == 0 || !strings.Contains(string(hist[len(hist)-1].After), `"approvers":["bob","@admins"]`) {
+		t.Errorf("History of the gate = %+v, %v; want its approvers by name", hist, err)
+	}
+	is := mustCreate(t, s, NewIssue{Title: "governed"})
+	req, err := requiredChecks(ctx, s.r, s.names, is.ID)
+	if err != nil || len(req) != 1 || !slices.Equal(req[0].ci, []string{"ci-example", "carol"}) {
+		t.Errorf("requiredChecks = %+v, %v; want landed, reported by ci-example or carol by name", req, err)
 	}
 }
 
@@ -153,6 +211,11 @@ func TestStateMigrationKeysAreFrozen(t *testing.T) {
 	for _, k := range stateKeysAtMigration {
 		if !slices.Contains(stateKeys, k) {
 			t.Errorf("stateKeys lost %q, which the migration rewrote: a key may be added, never removed, or what it wrote would not read back", k)
+		}
+	}
+	for _, k := range listKeysAtMigration {
+		if !slices.Contains(listKeys, k) {
+			t.Errorf("listKeys lost %q, which the migration rewrote: a key may be added, never removed", k)
 		}
 	}
 }

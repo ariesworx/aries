@@ -201,7 +201,7 @@ WHERE i.status IN ('open', 'in_progress')`
 	}
 	var items []DigestItem
 	for _, it := range found {
-		waits, err := checkWaits(ctx, q.tx, it.ID)
+		waits, err := checkWaits(ctx, q.tx, q.names, it.ID)
 		if err != nil {
 			return fmt.Errorf("awaiting landing: %w", err)
 		}
@@ -329,7 +329,7 @@ WHERE i.type = 'epic' AND i.status <> 'closed'
 	}
 	var items []DigestItem
 	for _, it := range found {
-		lines, err := closeoutLines(ctx, q.tx, it.ID)
+		lines, err := closeoutLines(ctx, q.tx, q.names, it.ID)
 		if err != nil {
 			return fmt.Errorf("epic close-out: %w", err)
 		}
