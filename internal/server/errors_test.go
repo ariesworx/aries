@@ -8,6 +8,21 @@ import (
 	"github.com/ariesworx/aries/internal/store"
 )
 
+// command names the workflow's ops by the command's current name,
+// `aries workflow`; `aries admin workflow`, its older name, still works
+// through 1.x but is not what a fix line tells a person to type.
+func TestCommandWorkflow(t *testing.T) {
+	t.Parallel()
+	for op, want := range map[string]string{
+		proto.OpWorkflowSet: "workflow set",
+		proto.OpWorkflow:    "workflow show",
+	} {
+		if got := command(op); got != want {
+			t.Errorf("command(%q) = %q, want %q", op, got, want)
+		}
+	}
+}
+
 // A change that does not fit the issue's state (store.StateError) is
 // refused as invalid, with the store's message and a fix chosen by the
 // reason, each pinned whole.
