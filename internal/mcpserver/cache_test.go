@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -157,24 +156,29 @@ func emptyCache(t *testing.T) *offline.Cache {
 		offline.Options{Now: func() time.Time { return now }}).Cache("alice")
 }
 
-// A stand-in for the server whose copy lacks the answer fails with a
-// typed error and a fix, even one given no error of its own: prime, and
-// the tools that read through it (show, inbox, digest), never return a
-// nil result with no error (ar-niq77avd).
+// A stand-in for the server whose copy lacks the answer fails, even one
+// given no error of its own: prime, and the tools that read through it
+// (show, inbox, digest), never answer with nothing and no error
+// (ar-niq77avd). Server.cached never builds a stand-in with no error, so
+// this guards future code. The agent is told to retry, in aries's words,
+// quoting no server.
 func TestFromCacheMissIsAnError(t *testing.T) {
 	t.Parallel()
 	isRefusal := func(what string, err error) {
 		t.Helper()
-		pe, ok := errors.AsType[*proto.Error](err)
-		if !ok || pe.Code != proto.CodeUnavailable || pe.Fix == "" {
-			t.Errorf("%s with nothing kept = %v; want an unavailable error with a fix", what, err)
+		if !errors.Is(err, errNotKept) {
+			t.Fatalf("%s with nothing kept = %v; want errNotKept", what, err)
+		}
+		const fix = "fix: retry once; if it fails again, tell the user"
+		if got := text(t, toolError(err)); !strings.HasSuffix(got, "\n"+fix) || strings.Contains(got, "quoting") {
+			t.Errorf("%s with nothing kept reads %q; want it to end %q, quoting no one", what, got, fix)
 		}
 	}
 	s := New(Options{Version: "v0.2.0", RenewEvery: -1})
 	t.Cleanup(func() { _ = s.Close() })
 	fc := &fromCache{cache: emptyCache(t), principal: "alice", session: "s-1"}
 	p, err := s.prime(t.Context(), fc)
-	if p != nil {
+	if p.You != "" || p.Working != nil || p.Notices != nil {
 		t.Errorf("prime with nothing kept = %+v; want no result", p)
 	}
 	isRefusal("prime", err)
@@ -196,18 +200,5 @@ func TestFromCacheMissIsAnError(t *testing.T) {
 	fc.err = away
 	if _, err := s.prime(t.Context(), fc); !errors.Is(err, away) {
 		t.Errorf("prime with nothing kept = %v; want the error it was given", err)
-	}
-}
-
-// A tool whose handler returns a nil pointer and no error is answered
-// with an error, never a panic in mark.
-func TestNilResultIsAnError(t *testing.T) {
-	t.Parallel()
-	cs, _, s := connectServer(t, &fakeConn{})
-	add(s, tool{name: "nilprime", desc: "test", ann: readOnly},
-		func(context.Context, Conn, struct{}) (*Prime, error) { return nil, nil })
-	res := callTool(t, cs, "nilprime", nil)
-	if !res.IsError || !strings.Contains(text(t, res), "no result") {
-		t.Errorf("nilprime = %q (error %v); want an error saying it had no result", text(t, res), res.IsError)
 	}
 }

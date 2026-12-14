@@ -647,7 +647,7 @@ type Who struct {
 func (s *Server) register() {
 	add(s, tool{name: "prime", desc: "Start here: your work, inbox, top ready issues.", ann: readOnly, retry: true,
 		showsInbox: true, keptWhole: true},
-		func(ctx context.Context, c Conn, _ struct{}) (*Prime, error) { return s.prime(ctx, c) })
+		func(ctx context.Context, c Conn, _ struct{}) (Prime, error) { return s.prime(ctx, c) })
 	add(s, tool{name: "inbox", desc: "Yours: lost claims, handoffs, mentions, assignments, messages; ack marks read.", ann: idem, retry: true,
 		showsInbox: true, read: proto.OpInbox},
 		func(ctx context.Context, c Conn, in InboxIn) (Inbox, error) { return inbox(ctx, c, in) })

@@ -2,11 +2,11 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/offline"
-	"github.com/ariesworx/aries/internal/proto"
 )
 
 // keeper is a Conn that keeps each answer the cache keeps
@@ -60,15 +60,19 @@ func (f *fromCache) Call(_ context.Context, op string, args, result any) error {
 	return nil
 }
 
+// errNotKept is the error of a request this machine's copy does not
+// answer, for a stand-in given no error of its own. It is aries's, not
+// the server's, so the agent is told to retry, quoting no one.
+var errNotKept = errors.New("this machine's copy does not hold this answer")
+
 // miss is the error of a request the copy does not answer: err, or, for
-// a stand-in given none, one that says so, so that a tool run against it
-// never returns no answer and no error.
+// a stand-in given none, errNotKept, so that a tool run against it never
+// returns no answer and no error.
 func (f *fromCache) miss() error {
 	if f.err != nil {
 		return f.err
 	}
-	return proto.Errf(proto.CodeUnavailable, "carry on with the work you hold, and call again once the server answers",
-		"aries cannot reach its server, and this machine's copy does not hold this answer")
+	return errNotKept
 }
 
 func (f *fromCache) Err() error              { return nil }
