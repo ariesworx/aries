@@ -60,16 +60,25 @@ func TestConflictOps(t *testing.T) {
 		t.Errorf("the conflict after a proposal = %+v", got)
 	}
 
-	w := mustCall[proto.WriteResult](t, s, alice, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceAccept})
+	// Resolving is a person's, at their own terminal: an agent's session
+	// is refused, told to propose, and the conflict stays open.
+	if _, perr := call[proto.WriteResult](t, s, alice, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceAccept}); perr == nil ||
+		perr.Code != proto.CodeForbidden || !strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, "propose") {
+		t.Errorf("a resolve from an agent's session = %v, want forbidden: %q, naming propose", perr, proto.FixResolve)
+	}
+	if open := mustCall[proto.ConflictsResult](t, s, alice, proto.OpConflicts, proto.ConflictsArgs{Issue: is.ID}); len(open.Conflicts) != 1 {
+		t.Errorf("after a refused resolve the open conflicts are %+v, want the one", open)
+	}
+	w := mustCall[proto.WriteResult](t, s, aliceCLI, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceAccept})
 	after := mustCall[proto.ShowResult](t, s, alice, proto.OpShow, proto.ShowArgs{ID: is.ID})
 	if w.ID != is.ID || after.Issue.Title != "both titles" || after.Issue.Body != body || len(after.Conflicts) != 0 {
 		t.Errorf("after accepting = %+v, issue %+v; want the proposal applied and no conflict left", w, after.Issue)
 	}
-	if _, perr := call[proto.WriteResult](t, s, alice, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceMine}); perr == nil ||
+	if _, perr := call[proto.WriteResult](t, s, aliceCLI, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceMine}); perr == nil ||
 		perr.Code != proto.CodeInvalid || !strings.Contains(perr.Message, "already resolved") || !strings.Contains(perr.Fix, "`aries resolve -h`") {
 		t.Errorf("resolving it again = %v, want invalid, with a fix naming `aries resolve -h`", perr)
 	}
-	if _, perr := call[proto.WriteResult](t, s, alice, proto.OpResolve, proto.ResolveArgs{ID: 999, Choice: proto.ChoiceMine}); perr == nil ||
+	if _, perr := call[proto.WriteResult](t, s, aliceCLI, proto.OpResolve, proto.ResolveArgs{ID: 999, Choice: proto.ChoiceMine}); perr == nil ||
 		perr.Code != proto.CodeNotFound || !strings.Contains(perr.Fix, "aries conflicts") {
 		t.Errorf("resolving a conflict that is not there = %v, want not_found naming aries conflicts", perr)
 	}

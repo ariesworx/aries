@@ -507,6 +507,12 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"ask a person to start it anyway with `aries start ar-x --force` at their own terminal, outside an agent session; `aries ready` lists the work nothing holds",
 			"start --force is made from a person's own terminal (the session cli), and this request came from the session \"s-1\""),
 			"forbidden: start --force is made from a person's own terminal (the session cli), and this request came from the session \"s-1\"\nfix: " + blockedStep},
+		// FixResolve opens with FixAsk's "ask " too: an agent refused a
+		// resolve proposes, and a person decides.
+		{"a resolve by an agent", proto.Errf(proto.CodeForbidden,
+			"ask a person to resolve it with `aries resolve 3` at their own terminal, outside an agent session; an agent proposes a resolution instead (the comment tool with conflict and propose), and never resolves one",
+			"resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's"),
+			"forbidden: resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's\nfix: " + resolveStep},
 		{"type gate", proto.Errf(proto.CodeInvalid, "add a gate with `aries gate add --blocks ID`", "an issue becomes a gate only through gate add"),
 			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates"},
 		{"upgrade", proto.Errf(proto.CodeInvalid, "upgrade aries to match the server", `unknown operation "inbox"`),

@@ -149,6 +149,64 @@ func TestKindsAwayAndWorkflowSet(t *testing.T) {
 	}
 }
 
+// Resolving a conflict is a person's act (design §18.7): from the session
+// cli, an agent, a service and a principal of no kind on a server of one
+// project with kinds are refused forbidden, the last with a fix naming
+// kinds:, each told that an agent proposes; a person resolves it. An
+// agent's session is refused whatever the kind.
+func TestKindsResolve(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// kinds is the setting; dana, the test servers' admin, resolves.
+		kinds    map[string]store.PrincipalKind
+		msg, fix string // "" msg wants the resolve from cli allowed
+	}{
+		{"an agent", map[string]store.PrincipalKind{"dana": store.KindAgent}, "dana is an agent", "with their own key"},
+		{"a service", map[string]store.PrincipalKind{"dana": store.KindService}, "dana is a service", "with their own key"},
+		{"a principal kinds: does not name", map[string]store.PrincipalKind{"alice": store.KindPerson},
+			"dana is of no kind on this server", "under kinds: in ariesd's config"},
+		{"a person", map[string]store.PrincipalKind{"dana": store.KindPerson}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := newServerConfig(t, Config{Kinds: tc.kinds}, nil)
+			c := connectT(t, s, store.Actor{Principal: "dana", Session: proto.CLISession, Machine: "m"})
+			agentC := connectT(t, s, store.Actor{Principal: "dana", Session: "agent-d", Machine: "m"})
+			other := connectT(t, s, store.Actor{Principal: "alice", Session: "s-a", Machine: "m"})
+			is := mustAsk[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{Title: "base"})
+			theirs, mine := "alice's title", "dana's title"
+			mustAsk[proto.WriteResult](other, proto.OpUpdate, proto.UpdateArgs{ID: is.ID, Rev: is.Rev, Title: &theirs})
+			parked := mustAsk[proto.UpdateResult](c, proto.OpUpdate,
+				proto.UpdateArgs{ID: is.ID, Rev: is.Rev, Title: &mine, Park: true, Idem: "cli-park-1"})
+			if len(parked.Parked) != 1 {
+				t.Fatalf("replayed update = %+v, want the title parked", parked)
+			}
+			cid := parked.Parked[0].Conflict
+
+			// An agent's session is refused whatever the principal's kind.
+			if _, perr := ask[proto.WriteResult](agentC, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceMine}); perr == nil ||
+				perr.Code != proto.CodeForbidden || !strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, "propose") {
+				t.Errorf("resolve from an agent's session = %+v, want forbidden: %q, naming propose", perr, proto.FixResolve)
+			}
+			_, perr := ask[proto.WriteResult](c, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceMine})
+			if tc.msg == "" {
+				if perr != nil {
+					t.Errorf("resolve by a person from the session cli = %v", perr)
+				}
+				return
+			}
+			if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg) ||
+				!strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, tc.fix) || !strings.Contains(perr.Fix, "propose") {
+				t.Errorf("resolve from the session cli = %+v, want forbidden: %q, fix %q naming propose", perr, tc.msg, tc.fix)
+			}
+			if open := mustAsk[proto.ConflictsResult](c, proto.OpConflicts, proto.ConflictsArgs{Issue: is.ID}); len(open.Conflicts) != 1 {
+				t.Errorf("after the refusals the open conflicts are %+v, want the one", open)
+			}
+		})
+	}
+}
+
 // connectT connects a to s for test t, failing it on a refusal.
 func connectT(t *testing.T, s *Server, a store.Actor) *conn {
 	t.Helper()

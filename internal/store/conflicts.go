@@ -647,7 +647,17 @@ func markResolved(ctx context.Context, w *wtx, id int64, resolution string) erro
 // does not exist is ErrNotFound; one already resolved, accept with no
 // proposal, text given with a choice other than text, and text the field
 // does not take are ErrInvalid.
+//
+// Resolving is a person's act at their own terminal (design §18.7): an
+// agent proposes with [Store.ProposeResolution], and a person decides.
+// A principal whose kind is not a person's ([PersonKind]), whatever
+// session it names, since the session is the client's word, and any
+// session but cli (proto.CLISession), are refused with an
+// [*InPersonError] before anything is read.
 func (s *Store) ResolveConflict(ctx context.Context, actor Actor, id int64, choice Choice, text string) (Issue, error) {
+	if !PersonKind(actor.Kind) || actor.Session != proto.CLISession {
+		return Issue{}, &InPersonError{Action: "resolving a conflict", Actor: actor.Principal, Kind: actor.Kind}
+	}
 	switch choice {
 	case ChoiceMine, ChoiceTheirs, ChoiceAccept:
 		if text != "" {

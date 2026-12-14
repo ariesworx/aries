@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
@@ -41,10 +43,26 @@ func propose(ctx context.Context, pr *served, a store.Actor, in proto.ProposeArg
 
 func resolve(ctx context.Context, pr *served, a store.Actor, in proto.ResolveArgs) (any, *proto.Error) {
 	is, err := pr.store.ResolveConflict(ctx, a, in.ID, store.Choice(in.Choice), in.Text)
+	if person, ok := errors.AsType[*store.InPersonError](err); ok {
+		return nil, resolveErr(person, in.ID)
+	}
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpResolve, "", 0, err)
 	}
 	return proto.WriteResult{ID: string(is.ID), Rev: int64(is.Rev)}, nil
+}
+
+// resolveErr words a resolve refused because it is a person's act at
+// their own terminal (design §18.7): a person decides, and an agent
+// proposes.
+func resolveErr(e *store.InPersonError, id int64) *proto.Error {
+	where := "at their own terminal, outside an agent session"
+	if e.NotPerson() {
+		where = "at their own terminal, with their own key"
+	}
+	fix := fmt.Sprintf("%s with `aries resolve %d` %s; an agent proposes a resolution instead (the comment tool with conflict and propose), and never resolves one",
+		proto.FixResolve, id, where) + kindsFix(e.Kind, e.Actor)
+	return proto.Errf(proto.CodeForbidden, fix, e.Error())
 }
 
 // wireConflict is c on the wire; cut cuts each side, and a proposal's

@@ -114,6 +114,11 @@ func explain(err error) toolErr {
 	return e
 }
 
+// resolveStep is the agent's next step when a resolve of a conflict was
+// refused: a person decides a conflict, and an agent proposes (design
+// §18.7).
+const resolveStep = "resolving a conflict is a person's act at their own terminal: call comment with conflict: N, propose: mine, theirs or the new text, and body: why; then tell the user it waits for them to decide with `aries resolve N --accept`; never run aries resolve yourself"
+
 // blockedStep is the agent's next step when start refuses an issue an
 // open blocker or a deferral holds back, or a forced start: starting it
 // anyway is a person's act, and the agent has no force.
@@ -255,9 +260,13 @@ func nextStep(pe *proto.Error) string {
 		if strings.HasPrefix(pe.Fix, proto.FixArchived) {
 			return archivedStep
 		}
-		// FixForce opens with FixAsk's "ask ", so it is read first.
+		// FixForce and FixResolve open with FixAsk's "ask ", so they are
+		// read first.
 		if strings.HasPrefix(pe.Fix, proto.FixForce) {
 			return blockedStep
+		}
+		if strings.HasPrefix(pe.Fix, proto.FixResolve) {
+			return resolveStep
 		}
 		if strings.HasPrefix(pe.Fix, proto.FixAsk) {
 			return "someone else holds this issue: do not change it; leave a comment, pick other work with start, or tell the user"

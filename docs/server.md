@@ -1618,8 +1618,9 @@ kinds:
 With `kinds:` set, the server gives each request the kind its principal
 has there, as the control store does on a server of many projects: an
 agent is refused every human gate, `start --force`, `aries away`,
-`workflow set` and every ci-gate report; a service is refused a human
-gate, `start --force`, `aries away` and `workflow set`, and reports a ci
+`workflow set`, `aries resolve` and every ci-gate report; a service is
+refused a human gate, `start --force`, `aries away`, `workflow set` and
+`aries resolve`, and reports a ci
 gate from the session `ci`. A principal that `kinds:` does not name is
 of no kind and is refused all of those, a person's acts and a service's
 report alike, with a fix that names `kinds:`. So name every principal:
