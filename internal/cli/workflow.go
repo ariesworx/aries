@@ -157,7 +157,7 @@ func showWorkflow(ctx context.Context, r *runner) error {
 		return nil
 	}
 	if out.Workflow == nil {
-		_, _ = fmt.Fprintln(r.env.Stdout, "no workflow; a project admin applies one with `aries admin workflow set FILE`")
+		_, _ = fmt.Fprintln(r.env.Stdout, "no workflow; a project admin applies one with `aries workflow set FILE`")
 		return nil
 	}
 	_, _ = fmt.Fprintln(r.env.Stdout, esc(out.Summary()))
@@ -233,13 +233,13 @@ func diffWorkflow(ctx context.Context, r *runner, file string, check bool) error
 				_, _ = fmt.Fprintf(r.env.Stdout, "  %s\n", esc(c))
 			}
 			if !check {
-				_, _ = fmt.Fprintf(r.env.Stdout, "apply it with `aries admin workflow set %s --rev %d`\n", esc(file), cur.Rev)
+				_, _ = fmt.Fprintf(r.env.Stdout, "apply it with `aries workflow set %s --rev %d`\n", esc(file), cur.Rev)
 			}
 		}
 	}
 	if check && len(changes) > 0 {
 		if !r.json {
-			_, _ = fmt.Fprintf(r.env.Stderr, "aries: the workflow on the server is not %s; a project admin applies it with `aries admin workflow set %s`\n", esc(file), esc(file))
+			_, _ = fmt.Fprintf(r.env.Stderr, "aries: the workflow on the server is not %s; a project admin applies it with `aries workflow set %s`\n", esc(file), esc(file))
 		}
 		return exitError{ExitFailure}
 	}

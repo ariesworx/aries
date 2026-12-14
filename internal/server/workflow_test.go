@@ -9,7 +9,7 @@ import (
 	"github.com/ariesworx/aries/internal/store"
 )
 
-// testWorkflowDoc is a workflow as `aries admin workflow set` sends it.
+// testWorkflowDoc is a workflow as `aries workflow set` sends it.
 const testWorkflowDoc = `{"version": 1, "types": {
   "default": {"acceptance": ["PR opened", "Tests run", {"text": "Merged", "check": "landed"}], "checks": ["landed"]},
   "epic": {"approve": {"approvers": ["bob"]}}}}`
@@ -33,16 +33,21 @@ func TestWorkflowOps(t *testing.T) {
 		code proto.Code
 		says string // in the message or the fix
 	}{
-		{"a member", aliceCLI, workflowArgs(testWorkflowDoc, 0), proto.CodeForbidden, "ask a project admin"},
-		{"an admin's agent", dana, workflowArgs(testWorkflowDoc, 0), proto.CodeForbidden, "your own terminal"},
+		{"a member", aliceCLI, workflowArgs(testWorkflowDoc, 0), proto.CodeForbidden, "ask a project admin to apply it with `aries workflow set FILE`"},
+		{"an admin's agent", dana, workflowArgs(testWorkflowDoc, 0), proto.CodeForbidden, "run `aries workflow set FILE` yourself, in your own terminal"},
 		{"a typo", danaCLI, workflowArgs(`{"version": 1, "types": {"bug": {"acceptence": []}}}`, 0), proto.CodeInvalid, "types.bug.acceptence"},
 		{"not JSON", danaCLI, workflowArgs(`"x"`, 0), proto.CodeInvalid, "workflow: must be a mapping"},
-		{"the server's scope", danaCLI, proto.WorkflowSetArgs{Workflow: json.RawMessage(testWorkflowDoc), Scope: "server"}, proto.CodeInvalid, "not built yet"},
-		{"a stale rev", danaCLI, workflowArgs(testWorkflowDoc, 3), proto.CodeConflict, "--rev"},
+		{"the server's scope", danaCLI, proto.WorkflowSetArgs{Workflow: json.RawMessage(testWorkflowDoc), Scope: "server"}, proto.CodeInvalid, "with `aries workflow set FILE` in the project's repository"},
+		{"a stale rev", danaCLI, workflowArgs(testWorkflowDoc, 3), proto.CodeConflict, "read it again with `aries workflow show`, check the change with `aries workflow diff FILE`"},
 	} {
 		_, perr := call[proto.WorkflowSetResult](t, s, tc.by, proto.OpWorkflowSet, tc.args)
 		if perr == nil || perr.Code != tc.code || !strings.Contains(perr.Message+" "+perr.Fix, tc.says) {
 			t.Errorf("%s: workflow.set = %+v, want %s saying %q", tc.name, perr, tc.code, tc.says)
+		}
+		// The command's current name, not its older one, which still
+		// works through 1.x.
+		if perr != nil && strings.Contains(perr.Fix, "admin workflow") {
+			t.Errorf("%s: fix %q names `aries admin workflow`, want `aries workflow`", tc.name, perr.Fix)
 		}
 	}
 	if r := mustCall[proto.WorkflowResult](t, s, alice, proto.OpWorkflow, proto.WorkflowArgs{}); r.Rev != 0 || r.Workflow != nil {
