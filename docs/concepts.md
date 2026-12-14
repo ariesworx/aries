@@ -139,6 +139,18 @@ is a child of that issue. The two wait on each other in different ways:
   that closed some other way or again since (an import's close
   included), stays as it is.
 
+![A grandparent, a parent and two children, child A and child B,
+shown in three panels. While child B is in progress, the parent's
+close, finish and close --force are refused, and the closing pass of
+its own check leaves it open. Child B's close, the last, closes the
+parent as landed when its required checks all passed (none waived) and
+nothing else waits, and the parent's close closes the grandparent the
+same way. A failing report of child A's check then reopens it, the
+parent and the grandparent, with reason check failed, but not a parent
+closed by its own check, some other way or again since, nor one child
+A was moved under or closed again after it
+landed.](../assets/diagrams/concepts-parent-children-close.svg)
+
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child
 would be held behind its own parent, and neither would ever be ready.
