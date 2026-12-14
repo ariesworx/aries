@@ -189,9 +189,13 @@ func paths(cs []Change) []string {
 }
 
 func floorOf(r *Rules, c Context, p string) (string, bool) {
+	// The product's floor ignores case: a checkout on a case-insensitive
+	// file system (macOS) reads .Aries/Models.YAML as .aries/models.yaml,
+	// and holding more is the side that fails closed.
+	lower := strings.ToLower(p)
 	for _, a := range Floor {
 		for _, pat := range a.Paths {
-			if Match(pat, p) {
+			if Match(strings.ToLower(pat), lower) {
 				return a.Role, true
 			}
 		}

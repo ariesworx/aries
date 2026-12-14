@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -29,6 +30,9 @@ func TestParseFilter(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := ParseFilter(tc.models, tc.labels)
+			if err == nil {
+				err = got.Known(modellabels.Default())
+			}
 			if tc.err != "" {
 				var pe *proto.Error
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
@@ -46,6 +50,29 @@ func TestParseFilter(t *testing.T) {
 				t.Errorf("ParseFilter = %+v; want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// --models takes the names of the project's table, and its fix lists them.
+func TestParseFilterReadsTheTable(t *testing.T) {
+	t.Parallel()
+	tb, err := modellabels.Parse([]byte("version: 1\nlabels:\n  small: {harness: claude-code, model: example-small-1}\n  big: {harness: claude-code, model: example-big-2}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := ParseFilter("small", "")
+	if err != nil || f.Known(tb) != nil || strings.Join(f.Models, ",") != "small" {
+		t.Errorf("--models small = %+v, %v", f, err)
+	}
+	// The syntax is read without the table; the names are checked with it.
+	f, err = ParseFilter("haiku", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.Known(tb)
+	var pe *proto.Error
+	if !errors.As(err, &pe) || pe.Fix != "use one of big, small" {
+		t.Errorf("--models haiku, not in the table = %v", err)
 	}
 }
 
