@@ -377,8 +377,9 @@ read on 21 Oct 2026.
 **What is never exported.** No prompt, response, tool input or output,
 command, file text, error message or API body. Claude Code redacts them
 unless a variable asks: `OTEL_LOG_USER_PROMPTS`,
-`OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`,
-`OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_RAW_API_BODIES`, and the beta traces.
+`OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_SYSTEM_PROMPTS`,
+`OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
+`OTEL_LOG_RAW_API_BODIES`, and the beta traces.
 Aries sets none of them, and `internal/agenttel`'s tests fail if it
 does. Do not set them in your own environment either: a telemetry
 pipeline is copied and forwarded. The identity attributes of an account
@@ -412,9 +413,13 @@ run` starts. Each run then gets the same variables with
 No `OTEL_` variable of the shell `aries dispatch run` starts from
 reaches a run, nor any variable that adds content (`internal/agenttel`'s
 `ContentVars`, the beta tracing ones among them), with the endpoint set
-or not. A settings file's `env` still can, the block above in
-`~/.claude/settings.json` among them, since it outranks the run's
-environment ([design](design/dispatcher.md), As built; ar-i2fxody6).
+or not. Nor can a settings file's `env`, the block above in
+`~/.claude/settings.json` among them, set one: the run's `--settings`,
+which outranks user, project and local settings, pins every telemetry
+variable Claude Code reads (`agenttel.Vars`) to the value the run's
+environment has from `ARIES_AGENT_OTLP_ENDPOINT`, or empty, which turns
+the export off when the endpoint is not set
+([design](design/dispatcher.md), As built; ar-i2fxody6).
 
 **Joining a run to Aries.** Every metric and event carries Claude
 Code's `session.id`. For a dispatched run that is the session id Aries

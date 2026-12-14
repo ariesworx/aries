@@ -417,7 +417,8 @@ func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch
 		return nil, err
 	}
 	sp := Spec{Issue: id, Session: session, Model: model, Dir: dir, Branch: branch, Brief: text,
-		Env: append(d.runEnv(session, id, pg), guard.EnvPolicy+"="+snap), Log: filepath.Join(d.RunLogs, session+".log"),
+		Env:       append(d.runEnv(session, id, pg), guard.EnvPolicy+"="+snap),
+		Telemetry: agenttel.Env(d.AgentOTLP, agenttel.PathHeadless, id), Log: filepath.Join(d.RunLogs, session+".log"),
 		Lock: d.RunsLock, Capacity: d.Cfg.Capacity, Lease: d.Cfg.Lease, Policy: snap, Allowed: guard.Allowed(pol), Denied: guard.Coarse(pol),
 		Resume: resume}
 	p, err := d.Launcher.Launch(ctx, sp)
@@ -496,7 +497,9 @@ func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string,
 // No OTEL_ variable passes, nor any of agenttel.ContentVars (the beta
 // tracing ones among them, which send spans with content to an endpoint
 // of the shell's), so that a run exports nothing but what agenttel.Env
-// sets, and never content (ar-iy5q6555).
+// sets, and never content (ar-iy5q6555); the run's --settings pins every
+// one of agenttel.Vars to agenttel.Env's value or empty, so that no
+// settings file sets one either (ar-i2fxody6).
 // It has the run's session and the key, and the Go variables
 // the gate sets (AGENTS.md, Commands), so that no command needs them
 // written in front:

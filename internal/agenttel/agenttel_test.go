@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,94 @@ func TestEnvExportsWithoutContent(t *testing.T) {
 		}
 		if m["OTEL_METRICS_INCLUDE_SESSION_ID"] != "true" || m["OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES"] != "true" {
 			t.Errorf("%s: the session id and resource attributes must reach metrics: %v", path, m)
+		}
+	}
+}
+
+// claudeReads is each telemetry variable Claude Code 2.1.346 reads, from
+// the names in its binary: the switches, every OTEL_ name, and those that
+// add content (ar-i2fxody6). Kept by hand; do not derive it from Vars, or
+// the test checks nothing.
+var claudeReads = []string{
+	// The switches, and the beta traces.
+	"CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+	"ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT",
+	// The exporters.
+	"OTEL_METRICS_EXPORTER", "OTEL_LOGS_EXPORTER", "OTEL_TRACES_EXPORTER",
+	"OTEL_EXPORTER_PROMETHEUS_HOST", "OTEL_EXPORTER_PROMETHEUS_PORT",
+	// Where they send, and how.
+	"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_EXPORTER_OTLP_COMPRESSION", "OTEL_EXPORTER_OTLP_INSECURE",
+	"OTEL_EXPORTER_OTLP_CERTIFICATE", "OTEL_EXPORTER_OTLP_CLIENT_KEY", "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE",
+	"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_EXPORTER_OTLP_METRICS_HEADERS", "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_METRICS_TIMEOUT", "OTEL_EXPORTER_OTLP_METRICS_COMPRESSION", "OTEL_EXPORTER_OTLP_METRICS_INSECURE",
+	"OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", "OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY", "OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_LOGS_TIMEOUT", "OTEL_EXPORTER_OTLP_LOGS_COMPRESSION", "OTEL_EXPORTER_OTLP_LOGS_INSECURE",
+	"OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE", "OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY", "OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", "OTEL_EXPORTER_OTLP_TRACES_INSECURE",
+	"OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE", "OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY", "OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", "OTEL_EXPORTER_OTLP_PROFILES_HEADERS", "OTEL_EXPORTER_OTLP_PROFILES_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_PROFILES_INSECURE", "OTEL_EXPORTER_OTLP_PROFILES_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_PROFILES_CLIENT_KEY", "OTEL_EXPORTER_OTLP_PROFILES_CLIENT_CERTIFICATE",
+	// What is exported, and how often.
+	"OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_RESOURCE_INCLUDE_HOST",
+	"OTEL_METRICS_INCLUDE_SESSION_ID", "OTEL_METRICS_INCLUDE_ACCOUNT_UUID", "OTEL_METRICS_INCLUDE_VERSION",
+	"OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES", "OTEL_METRICS_INCLUDE_REPOSITORY", "OTEL_METRICS_INCLUDE_ENTRYPOINT",
+	"OTEL_METRIC_EXPORT_INTERVAL", "OTEL_LOGS_EXPORT_INTERVAL", "OTEL_TRACES_EXPORT_INTERVAL",
+	"OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG",
+	"OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", "OTEL_ATTRIBUTE_COUNT_LIMIT",
+	"OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT", "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "OTEL_SPAN_EVENT_COUNT_LIMIT",
+	"OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT", "OTEL_LOGRECORD_ATTRIBUTE_COUNT_LIMIT",
+	// Content.
+	"OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_SYSTEM_PROMPTS", "OTEL_LOG_TOOL_DETAILS",
+	"OTEL_LOG_TOOL_CONTENT", "OTEL_LOG_RAW_API_BODIES", "OTEL_LOG_MANAGED_SETTINGS",
+}
+
+// Vars names every telemetry variable Claude Code reads, so that a run's
+// --settings can pin each (ar-i2fxody6): every name Env sets, every one
+// of ContentVars, and every one of claudeReads.
+func TestVarsCoverWhatClaudeCodeReads(t *testing.T) {
+	t.Parallel()
+	want := append(slices.Clone(claudeReads), ContentVars...)
+	for k := range envMap(t, Env("http://127.0.0.1:4318", PathHeadless, "aries-abc")) {
+		want = append(want, k)
+	}
+	for _, k := range want {
+		if !slices.Contains(Vars, k) {
+			t.Errorf("Vars lacks %s", k)
+		}
+	}
+	for _, k := range claudeReads {
+		if strings.HasPrefix(k, "OTEL_LOG_") && !slices.Contains(ContentVars, k) {
+			t.Errorf("ContentVars lacks %s, which adds content", k)
+		}
+	}
+}
+
+// Pins is every one of Vars, at Env's value where Env sets it and empty
+// otherwise, so that a settings file can set none of them; without an
+// endpoint, every one is empty.
+func TestPins(t *testing.T) {
+	t.Parallel()
+	for _, endpoint := range []string{"", "http://127.0.0.1:4318"} {
+		env := Env(endpoint, PathHeadless, "aries-abc")
+		set := envMap(t, env)
+		pins := Pins(env)
+		if len(pins) != len(Vars) {
+			t.Errorf("%q: %d pins for %d variables", endpoint, len(pins), len(Vars))
+		}
+		for _, k := range Vars {
+			if v, ok := pins[k]; !ok || v != set[k] {
+				t.Errorf("%q: %s pinned to %q (%v); want %q", endpoint, k, v, ok, set[k])
+			}
+		}
+		for _, k := range ContentVars {
+			if pins[k] != "" {
+				t.Errorf("%q: %s pinned to %q; it adds content", endpoint, k, pins[k])
+			}
 		}
 	}
 }

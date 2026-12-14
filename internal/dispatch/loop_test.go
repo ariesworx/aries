@@ -1163,6 +1163,27 @@ func TestRunEnvDropsTelemetryVariables(t *testing.T) {
 	}
 }
 
+// A launched run's Spec carries agenttel.Env's settings for its issue,
+// which its --settings pins over any settings file's (ar-i2fxody6).
+func TestLaunchCarriesTelemetry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.tracker.add("ar-1", "feature", "model:opus")
+	d, l := w.dispatcher(DefaultConfig())
+	d.AgentOTLP = "http://127.0.0.1:4318"
+	if err := d.Wake(t.Context(), WakeStart); err != nil {
+		t.Fatal(err)
+	}
+	sessions := l.sessions()
+	if len(sessions) != 1 {
+		t.Fatalf("launched %d runs; want 1", len(sessions))
+	}
+	got := l.spec(sessions[0]).Telemetry
+	if want := agenttel.Env(d.AgentOTLP, agenttel.PathHeadless, "ar-1"); !slices.Equal(got, want) {
+		t.Errorf("Telemetry = %q; want %q", got, want)
+	}
+}
+
 // A run reads a snapshot of the remote default branch's policy, taken at
 // its launch and marked headless, which its environment names; its tool
 // lists are rendered from that policy, the coarse copy of its denies

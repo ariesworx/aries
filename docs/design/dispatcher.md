@@ -759,6 +759,38 @@ run with the key in its environment. This keeps a run's endpoint from
 being moved by a setting meant for interactive use, and does not make a
 hostile repository safe to dispatch.
 
+**As built: a run's settings pin its telemetry (14 December 2026,
+ar-i2fxody6).** The gap the ar-iy5q6555 note left is closed the way
+ar-6ybdukuk closed the provider's: the run's `--settings` env now also
+pins every variable that turns on, routes or shapes what Claude Code
+exports (`agenttel.Vars`: `CLAUDE_CODE_ENABLE_TELEMETRY`, the
+exporters, every `OTEL_EXPORTER_OTLP_*` endpoint, header, protocol and
+TLS variable, the resource and include settings, the intervals and
+limits, and every one of `agenttel.ContentVars`, which gains
+`OTEL_LOG_SYSTEM_PROMPTS`): the variables of that kind the Claude Code
+2.1.346 binary reads. Each is pinned to the value `agenttel.Env` gives
+the run, carried in `Spec.Telemetry` (`agenttel.Pins`), or empty, so a
+run's telemetry settings are `agenttel.Env`'s alone whatever a user,
+project or local settings file sets, and without
+`ARIES_AGENT_OTLP_ENDPOINT` a run exports nothing, even where the
+person's user settings turn the export on for their Desktop sessions.
+Checked against that binary with a loopback stand-in for the API and the
+collector, no real key and no request leaving the machine: a user
+settings file's `CLAUDE_CODE_ENABLE_TELEMETRY` with `OTEL_LOG_USER_PROMPTS`
+sent the run's prompt in its events, and its beta tracing variables
+sent spans; with those set and the pins empty, nothing was sent; with
+the pins at `agenttel.Env`'s values, metrics and events went to the
+pinned endpoint without the prompt. In that check a project's
+`.claude/settings.json` and `.claude/settings.local.json` did not set
+these variables at all, unlike the provider's in 2.1.337; they are
+pinned all the same. **Not pinned:** the settings key
+`otelHeadersHelper`, a command whose output becomes the export's
+headers, which routes and adds no content; and a variable a later
+Claude Code adds, until `agenttel.Vars` lists it. The endpoint and the
+issue's id now also appear in the run's argv, in `--settings`, beside
+the run's environment, which had them already; `agenttel.Env` sets no
+header or token, so no secret goes there (rule 2).
+
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and
 aries-x5zjzld7 in a Desktop session) waived the workflow's "CI green"
