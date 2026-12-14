@@ -2295,16 +2295,32 @@ has a `.git` in it is refused when the directory that `.git` is in is
 denied, or holds a denied path, by the call's own top's rules or the
 project's (`gitUnderRule`, after the other path rules, so their
 denials still name themselves). That covers the file tools, a
-redirect, `touch`, `cp` and `ln`, and `mkdir`, which the guard now
-reads for an operand with a `.git` in its path alone: any other `mkdir`
-is read no more than before. git's own routes check the `.git` they
-make (`madeGit`): `git init` with or without a directory (and with
-`--separate-git-dir`, which still makes a `.git` file), `git clone`
-into a directory or into the one its URL names, and `git worktree add`.
-Their relative paths are read from the directory `-C`'s values lead
-to, not the session's, which also corrects `git -C DIR clone URL .`,
-before read as the session's directory. After a `cd` the guard counts
-every directory the command may be in. A `.git` already there is not
+redirect, `touch`, `cp`, `mv` and `ln`, and `mkdir`, which the guard
+now reads for an operand with a `.git` in its path alone: any other
+known `mkdir` operand is read no more than before. A `mkdir` operand
+not known before the command runs that could name a `.git` (one the
+shell may split, a brace list, a glob or an unquoted expansion; one
+holding a command substitution; one whose text says `git`), and
+operands `xargs` gives, make the command one the guard cannot read,
+which a person is asked about; one that could not (`mkdir -p
+"$TMPDIR/x"`) is read no more than before. git's own routes check the
+`.git` they make (`madeGit`): `git init` with or without a directory
+(and with `--separate-git-dir`, which still makes a `.git` file), `git
+clone` and `git submodule add` into a directory or into the one the
+URL names, `git worktree add`, and `GIT_DIR` or `GIT_WORK_TREE` set in
+front of `git init` or `git clone` (`gitEnvDirs`), read as the
+directory git makes its repository in. `git submodule update --init`
+or `--recursive` clones into the paths `.gitmodules` names, which the
+guard does not read, and cannot be read. Relative paths are read from
+the directory `-C`'s values lead to, not the session's, which also
+corrects `git -C DIR clone URL .`, before read as the session's
+directory. After a `cd` the guard counts every directory the command
+may be in, the one it started in included, so a `git init` or `git
+clone` with no directory is refused if any of them is denied or holds
+a denied path. The guard's data directory holds its snapshots, so a
+`git init` with no directory in the home directory or any directory
+above the data directory is refused, with or without a `cd`, unless
+that directory already has a `.git`. A `.git` already there is not
 made: `git init` in an existing repository is allowed as before. The
 directory a repository is cloned into under a directory that only
 holds a denied path (`git -C .aries clone URL`, which makes
@@ -2317,3 +2333,8 @@ before.
   directory itself, into the project's path-denied directory, its
   directory that holds the policy file, the other repository's
   path-denied directory, and a directory of each that no rule denies.
+  `TestHookGitUnderUnread`: `mkdir` with a brace list, a glob, a
+  substitution, a backquote, `xargs` or a parameter before `.git`, and
+  `git submodule update --init` and `--recursive`, are not allowed;
+  `mkdir -p "$TMPDIR/x"` is. `TestHumanish`: the directory `git clone`
+  names for a URL, a host's without its port included.

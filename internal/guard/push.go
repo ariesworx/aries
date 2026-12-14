@@ -712,6 +712,40 @@ func (ch *checker) gitWrites(args []Word) {
 				repo(w)
 			}
 		}
+	case "submodule":
+		// git submodule [--quiet] add [options] URL [PATH] makes a
+		// repository at PATH, or with none at the one URL names, as
+		// clone does. update --init (or --recursive) clones into the
+		// paths .gitmodules names, which the guard does not read.
+		j := slices.IndexFunc(rest, func(w Word) bool { return !w.Known || !strings.HasPrefix(w.Text, "-") })
+		if j < 0 || !rest[j].Known {
+			break
+		}
+		switch rest[j].Text {
+		case "add":
+			ps, sure := dirArgs(rest[j+1:], submoduleAddFlags)
+			if sure && len(ps) >= 2 {
+				repo(ps[1])
+				break
+			}
+			for k, w := range ps {
+				if k > 0 {
+					repo(w)
+				}
+				if w.Known {
+					if n := humanish(w.Text); n != "" {
+						repo(Word{Text: n, Known: true})
+					}
+				}
+			}
+		case "update":
+			for _, w := range rest[j+1:] {
+				if !w.Known || w.Text == "--init" || w.Text == "--recursive" {
+					ch.unread("git submodule update --init makes repositories in paths .gitmodules names, which are not read")
+					break
+				}
+			}
+		}
 	case "config":
 		values(false, "-f", "--file")
 	case "apply", "am":
@@ -770,6 +804,10 @@ var (
 			"--separate-git-dir", "-j", "--jobs", "--filter", "--bundle-uri",
 			"--shallow-since", "--shallow-exclude", "--server-option", "--revision", "--ref-format"},
 	}
+	submoduleAddFlags = gitFlags{
+		bare:   []string{"-f", "--force", "-q", "--quiet", "--dissociate"},
+		valued: []string{"-b", "--branch", "--name", "--reference", "--depth"},
+	}
 )
 
 // dirArgs are a git init's or clone's words that are not options, with
@@ -806,6 +844,14 @@ func dirArgs(rest []Word, flags gitFlags) (out []Word, sure bool) {
 // /.git, .git or .bundle; "" where there is none.
 func humanish(u string) string {
 	u = strings.TrimRight(u, "/")
+	// A url with a host and no path: the host, without its port.
+	if _, rest, ok := strings.Cut(u, "://"); ok && !strings.Contains(rest, "/") {
+		if at := strings.LastIndex(rest, "@"); at >= 0 {
+			rest = rest[at+1:]
+		}
+		host, _, _ := strings.Cut(rest, ":")
+		return host
+	}
 	u = strings.TrimSuffix(u, "/.git")
 	u = strings.TrimRight(u, "/")
 	if k := strings.LastIndexAny(u, "/:"); k >= 0 {

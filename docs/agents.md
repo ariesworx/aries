@@ -486,10 +486,23 @@ another case on a file system that ignores case, are not read this way.
 **A new repository.** A `.git`, a directory or a file, made in a
 directory a path rule denies or that holds a denied path (`mkdir
 .claude/x/.git`, `git init .aries`) is denied, by the file tools, a
-redirection, the programs above, `mkdir` (read for an operand with a
-`.git` in its path, and no other), `git init`, `git clone` and `git
-worktree add`, from the session's repository or another. git's paths
-are read from the directory `-C` names.
+redirection, the programs above (`mv` and `cp` included), `mkdir`,
+`git init`, `git clone`, `git worktree add` and `git submodule add`,
+and `GIT_DIR` or `GIT_WORK_TREE` in front of `git init` or `git
+clone`, from the session's repository or another. git's paths are read
+from the directory `-C` names. `mkdir` is read for an operand with a
+`.git` in its path, and no other; one not known before it runs that
+could name a `.git` (a brace list, a glob, an unquoted expansion, a
+command substitution, a word that says `git`, or what `xargs` gives)
+makes the command one the guard cannot read, and so does `git
+submodule update --init` or `--recursive`, which clones into the
+paths `.gitmodules` names. A `git init` with no directory in a
+directory that holds the guard's data directory, which holds its
+snapshots (your home directory, or any directory above the data
+directory), is refused unless that directory already has a `.git`.
+After a `cd`, the guard counts both the directory the command started
+in and the one it went to, so a `git init` or `git clone` with no
+directory is refused if either would be.
 
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr

@@ -259,16 +259,36 @@ func fileTargets(name string, args []Word, tail bool) (ts []fileTarget, why stri
 		ts = append(ts, copyTargets(a, verbWrite, verbLink, false, a.has("-s", "--symbolic"))...)
 	case "mkdir":
 		// Only a directory with a .git in its path: a .git made where
-		// it is refused (gitUnderRule). Any other is not read, nor is
-		// a word not known, as before mkdir was read at all.
-		why = ""
+		// it is refused (gitUnderRule). Any other is not read. A word
+		// not known is not read either, as before mkdir was read at
+		// all, unless it could name a .git: one the shell may split (a
+		// brace list, a glob, an unquoted expansion), one holding a
+		// command substitution, or one that says git. Operands that come
+		// later (xargs) keep tail's reason.
+		if !tail {
+			why = ""
+		}
 		for _, w := range ops {
-			if w.Known && gitPath.MatchString(strings.ToLower(w.Text)) {
-				ts = append(ts, fileTarget{w: w, verb: verbWrite})
+			switch {
+			case w.Known:
+				if gitPath.MatchString(strings.ToLower(w.Text)) {
+					ts = append(ts, fileTarget{w: w, verb: verbWrite})
+				}
+			case mayNameGit(w):
+				why = "a directory it makes is not known before it runs, and could be a .git"
 			}
 		}
 	}
 	return ts, why
+}
+
+// mayNameGit reports whether a word not known before the command runs
+// could name a .git: the shell may split it (a brace list, a glob, an
+// unquoted expansion), it holds a command substitution, or its text
+// says git.
+func mayNameGit(w Word) bool {
+	return w.Split || w.subst ||
+		strings.Contains(strings.ToLower(w.Text), "git") || strings.Contains(strings.ToLower(w.pattern), "git")
 }
 
 // copyTargets are what cp, mv, install and ln change: the destination,

@@ -258,7 +258,26 @@ func (ch *checker) command(cmd Command) bool {
 			ok = false
 		}
 	}
+	ch.gitEnvDirs(cmd)
 	return ch.words(cmd.Words, false, 0) && ok
+}
+
+// gitEnvDirs checks the directories GIT_DIR and GIT_WORK_TREE, set in
+// front of a git init or clone, name: git makes its repository there,
+// as at a directory it is given (gitWrites).
+func (ch *checker) gitEnvDirs(cmd Command) {
+	if len(cmd.Assigns) == 0 || len(cmd.Words) == 0 || !cmd.Words[0].Known || path.Base(filepath.ToSlash(cmd.Words[0].Text)) != "git" {
+		return
+	}
+	_, sub := gitArgs(cmd.Words[1:])
+	if len(sub) == 0 || !sub[0].Known || sub[0].Text != "init" && sub[0].Text != "clone" {
+		return
+	}
+	for _, a := range cmd.Assigns {
+		if a.Name == "GIT_DIR" || a.Name == "GIT_WORK_TREE" {
+			ch.changes(fileTarget{w: a.Value, verb: verbWrite, holds: true})
+		}
+	}
 }
 
 // assign checks NAME=value against the policy's env: rules.

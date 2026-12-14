@@ -85,6 +85,13 @@ func TestHookGitUnderDenied(t *testing.T) {
 		{"git clone URL, from the directory", bash(func(string) string { return "git clone https://example.com/r.git" }), true, true},
 		{"git init -b BRANCH, from the directory", bash(func(string) string { return "git init -b main" }), true, false},
 		{"cd DIR, then git init", bash(func(d string) string { return "cd " + q(d) + " && git init" }), false, false},
+		{"git submodule add URL DIR", bash(func(d string) string { return "git submodule add https://example.com/r.git " + q(d) }), false, false},
+		{"git submodule add -b BRANCH --name N URL DIR", bash(func(d string) string {
+			return "git submodule add -b main --name n https://example.com/r.git " + q(d)
+		}), false, false},
+		{"git submodule add URL, from the directory", bash(func(string) string { return "git submodule add https://example.com/r.git" }), true, true},
+		{"GIT_DIR=DIR/.git git init", bash(func(d string) string { return "GIT_DIR=" + q(filepath.Join(d, ".git")) + " git init" }), false, false},
+		{"GIT_WORK_TREE=DIR git clone URL", bash(func(d string) string { return "GIT_WORK_TREE=" + q(d) + " git clone https://example.com/r.git /nowhere/r" }), false, false},
 	}
 	for _, w := range []where{inProject, inOther, inDir} {
 		for _, d := range dirs {
@@ -135,6 +142,69 @@ func TestHookGitUnderDenied(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// TestHookGitUnderUnread: a mkdir whose operand is not known before it
+// runs, and could name a .git (a brace list, a glob, a substitution, a
+// word that says git, or operands xargs gives), cannot be decided, and
+// is not allowed; one that could not is allowed as before. So is git
+// submodule update --init, which clones into the paths .gitmodules
+// names.
+func TestHookGitUnderUnread(t *testing.T) {
+	t.Parallel()
+	x := func(h *hookEnv) string { return quote(filepath.Join(h.top, ".claude", "x"), 0) }
+	for _, tc := range []struct {
+		name  string
+		cmd   func(h *hookEnv) string
+		allow bool
+	}{
+		{"a brace list", func(h *hookEnv) string { return "mkdir " + x(h) + "/.{git,y}" }, false},
+		{"a glob", func(h *hookEnv) string { return "mkdir " + x(h) + "/.gi?" }, false},
+		{"a command substitution", func(h *hookEnv) string { return "mkdir " + x(h) + "/.g$(echo it)" }, false},
+		{"a backquote", func(h *hookEnv) string { return "mkdir " + x(h) + "/.g`echo it`" }, false},
+		{"xargs", func(h *hookEnv) string { return "echo " + x(h) + "/.git | xargs mkdir" }, false},
+		{"a parameter, then .git", func(h *hookEnv) string { return "d=" + x(h) + "; mkdir \"$d/.git\"" }, false},
+		{"git submodule update --init", func(*hookEnv) string { return "git submodule update --init" }, false},
+		{"git submodule update --recursive", func(*hookEnv) string { return "git submodule --quiet update --recursive" }, false},
+		{"a parameter, quoted", func(*hookEnv) string { return `mkdir -p "$TMPDIR/x"` }, true},
+		{"a parameter, quoted, under HOME", func(*hookEnv) string { return `mkdir -p "$HOME/y"` }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			if err := os.MkdirAll(filepath.Join(h.top, ".claude", "x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			h.snapshot(t, "s", Desktop, h.policy, true)
+			h.project = true
+			h.env[EnvProjectDir] = h.top
+			in := h.input("s", "Bash", map[string]any{"command": tc.cmd(h)})
+			a, reason := decision(h.run(t, in))
+			if (a == "allow") != tc.allow {
+				t.Errorf("%s: %q (%s); want allowed %v", tc.cmd(h), a, reason, tc.allow)
+			}
+		})
+	}
+}
+
+// TestHumanish: the directory git clone makes for a url with none named.
+func TestHumanish(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{"https://example.com/owner/r.git", "r"},
+		{"https://example.com/owner/r/", "r"},
+		{"git@example.com:owner/r.git", "r"},
+		{"/srv/r/.git", "r"},
+		{"r.bundle", "r"},
+		{"ssh://example.com:22", "example.com"},
+		{"ssh://example.com:22/", "example.com"},
+		{"https://example.com", "example.com"},
+		{".", ""},
+	} {
+		if got := humanish(tc.in); got != tc.want {
+			t.Errorf("humanish(%q) = %q; want %q", tc.in, got, tc.want)
 		}
 	}
 }
