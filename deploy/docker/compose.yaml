@@ -103,7 +103,7 @@ services:
   nginx:
     profiles: [proxy]
     # Mainline 1.31.8, released 21 October 2026
-    image: nginx:1.31.9@sha256:84f7876d21d154885f99554d7ae325d8c2213f9169726ea7ab60642f2573a787
+    image: nginx:1.31.10@sha256:a786635fd3c7b9a57ea089ab1c0713e510f3b548b65fe699ce3d59e4a926b37e
     network_mode: service:aries
     # Healthy, not just started: the certificate is made by the entrypoint,
     # which with the identity profile first waits for Keycloak.
@@ -130,7 +130,7 @@ services:
   # reaches it, on the compose network.
   postgres:
     # Docker's official image (Debian trixie)
-    image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     entrypoint: ["bash", "/opt/aries/postgres.sh"]
     command: ["postgres"]
     volumes:
@@ -210,7 +210,7 @@ services:
   # image does by default; it is published on 127.0.0.1 alone.
   observe:
     profiles: [observe]
-    image: grafana/otel-lgtm:0.41.1@sha256:1b852b77d7bcadb7699bfe7c78a51d059dff85168de674728cf7abf4474645e5
+    image: grafana/otel-lgtm:0.41.2@sha256:79dbbe04d810bfe93fd0310610a1643ba4ed420e7432143a810e71e9cba2541e
     network_mode: service:aries
     depends_on:
       aries:
@@ -250,7 +250,7 @@ services:
     # 26.8.2. The rebuild tag 26.8.2-3 is this same image; the tag
     # moves by hand (.github/dependabot.yml). spike/identity ran
     # against 26.8.1.
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
     entrypoint: ["bash", "/opt/aries/identity.sh"]
     init: true
     environment:

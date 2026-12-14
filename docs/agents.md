@@ -409,6 +409,12 @@ are off too.
 run` starts. Each run then gets the same variables with
 `aries.path=headless` and `aries.issue=ISSUE` as resource attributes
 (`Dispatcher.runEnv`), so the dashboard splits cost by path and by issue.
+No `OTEL_` variable of the shell `aries dispatch run` starts from
+reaches a run, nor any variable that adds content (`internal/agenttel`'s
+`ContentVars`, the beta tracing ones among them), with the endpoint set
+or not. A settings file's `env` still can, the block above in
+`~/.claude/settings.json` among them, since it outranks the run's
+environment ([design](design/dispatcher.md), As built; ar-i2fxody6).
 
 **Joining a run to Aries.** Every metric and event carries Claude
 Code's `session.id`. For a dispatched run that is the session id Aries
@@ -1038,7 +1044,13 @@ window's in `digest`.
   instead, which settles those items in the handoff's own write, and
   CI's pass then closes the issue with nothing more from the agent. If
   an item is still open then, the pass says so in the agent's `inbox`,
-  after which `finish` with the items ticked closes it. `ticked` and
+  after which `finish` with the items ticked closes it; so does the
+  tick or waiver that leaves no item open, by a person's `aries accept`
+  or a `handoff` with state `done`, which closes it as landed in the
+  same write, whether or not anyone still holds it or handed it off.
+  Either close needs every required check passed, however many the
+  workflow requires: a check a person waived leaves the issue for
+  them to close, and the pass's inbox item says so. `ticked` and
   `waived` on `handoff` need state `done`; before protocol 9 (v0.5.0)
   only `finish` took them, so an agent that handed off without them left
   its issue open after landing. `prime` lists such issues as `awaiting landing`, with what

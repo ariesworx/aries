@@ -320,8 +320,11 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 	if err != nil || len(ws.Checks) > 0 {
 		return nil, err
 	}
+	_, waived, err := checkOutcomes(ctx, w.tx, w.names, is.ID)
+	if err != nil {
+		return nil, err
+	}
 	what := fmt.Sprintf("%s passed on %s%s (gate %s)", g.Check, is.ID, evidenceText(rep), g.ID)
-	var closeout []string
 	switch {
 	case len(ws.Reviews) > 0:
 		what += fmt.Sprintf("; waits for review %s, then finish it", reviewsText(ws.Reviews))
@@ -329,20 +332,42 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 		what += fmt.Sprintf("; still open: items %s, then finish it", joinInts(ws.Open))
 	case len(ws.Held) > 0:
 		what += fmt.Sprintf("; held by gate %s, then finish it", ws.Held[0].ID)
+	case len(waived) > 0:
+		// A waived check is a person's override: they close it.
+		what += fmt.Sprintf("; %s was waived, then close it", strings.Join(waived, ", "))
 	default:
-		w.closingPass = true
-		if _, err := closeTx(ctx, w, is, ReasonLanded, false); err != nil {
-			return nil, err
-		}
-		if err := w.landedAfter(ctx, is); err != nil {
-			return nil, err
-		}
-		what = fmt.Sprintf("%s closed: %s", is.ID, what)
-		// The session that did the work may be gone: the close-out goes
-		// where its people will read it (design §21.7).
-		if closeout, err = closeoutLines(ctx, w.tx, w.names, is.ID); err != nil {
-			return nil, err
-		}
+		return w.closeLanded(ctx, is, what)
+	}
+	to, err := landingPeople(ctx, w.tx, is)
+	if err != nil {
+		return nil, err
+	}
+	var out []InboxItem
+	for _, p := range to {
+		out = append(out, InboxItem{To: p, Kind: InboxGatePassed, Issue: is.ID, Body: what})
+	}
+	return out, nil
+}
+
+// closeLanded is the closing pass's close of is, read in w, once nothing
+// keeps it from closing: it closes is as landed, ending any claim, and
+// returns what to tell its people (landingPeople), what in the line
+// saying it closed and the close-out lines after it. The caller has
+// checked closeWaits.
+func (w *wtx) closeLanded(ctx context.Context, is Issue, what string) ([]InboxItem, error) {
+	w.closingPass = true
+	if _, err := closeTx(ctx, w, is, ReasonLanded, false); err != nil {
+		return nil, err
+	}
+	if err := w.landedAfter(ctx, is); err != nil {
+		return nil, err
+	}
+	what = fmt.Sprintf("%s closed: %s", is.ID, what)
+	// The session that did the work may be gone: the close-out goes
+	// where its people will read it (design §21.7).
+	closeout, err := closeoutLines(ctx, w.tx, w.names, is.ID)
+	if err != nil {
+		return nil, err
 	}
 	to, err := landingPeople(ctx, w.tx, is)
 	if err != nil {
@@ -357,6 +382,93 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 		}
 	}
 	return out, nil
+}
+
+// checkOutcomes returns, of the checks issue id requires, those whose
+// gate passed, each as "check (gate ID)", and the names of those whose
+// gate was waived; a check with no gate, or whose gate is open, is in
+// neither. The closing pass, in either order, closes an issue only when
+// it requires a check and every one passed: a waived check is a
+// person's override, and the issue is left for them to close.
+func checkOutcomes(ctx context.Context, q querier, nm nameMap, id IssueID) (passed, waived []string, err error) {
+	req, err := requiredChecks(ctx, q, nm, id)
+	if err != nil || len(req) == 0 {
+		return nil, nil, err
+	}
+	gates, err := loadGates(ctx, q, `WHERE g.kind = 'ci' AND g.subject = $1`, maxGateChecks, string(id))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range req {
+		i := slices.IndexFunc(gates, func(g gateRow) bool { return g.Check == r.check })
+		switch {
+		case i < 0:
+		case gates[i].Outcome == GatePassed:
+			passed = append(passed, fmt.Sprintf("%s (gate %s)", r.check, gates[i].ID))
+		case gates[i].Outcome == GateWaived:
+			waived = append(waived, r.check)
+		}
+	}
+	return passed, waived, nil
+}
+
+// settledItems reports whether w recorded a tick or a waiver of an
+// acceptance item from its pending event from on: what may close an
+// issue after its check passed (closeIfLanded). An untick, a no-op or
+// an admin.override alone does not.
+func (w *wtx) settledItems(from int) bool {
+	return slices.ContainsFunc(w.pending[from:], func(e pendingEvent) bool {
+		return e.op == OpAcceptTick || e.op == OpAcceptWaive
+	})
+}
+
+// closeIfLanded closes issue id as landed when a tick or waiver of its
+// items, just made in w by accept or a done handoff (settledItems), left
+// nothing keeping it from closing and every check it requires has
+// passed: the closing pass for the order in which the check passes
+// first and the last item is ticked or waived second (in the other
+// order the check's report closes it). As for that report, neither its
+// claim nor its last handoff matters. An issue that requires no check,
+// or one with a required check waived rather than passed (a person's
+// override), is left for a person to finish or close; so is one closed
+// already. It tells the issue's people as the check's report would, and
+// returns the issue as it left it, or nil when it closed nothing.
+func (w *wtx) closeIfLanded(ctx context.Context, id IssueID) (*Issue, error) {
+	is, err := loadIssue(ctx, w.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if is.Status == StatusClosed || is.Type == TypeGate {
+		return nil, nil
+	}
+	passed, waived, err := checkOutcomes(ctx, w.tx, w.names, id)
+	if err != nil || len(passed) == 0 || len(waived) > 0 {
+		return nil, err
+	}
+	// Nobody's act in person: it releases no gate. Its Checks are those
+	// neither passed nor waived.
+	ws, err := w.closeWaits(ctx, is, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(ws.Held) > 0 || len(ws.Open) > 0 || len(ws.Checks) > 0 || len(ws.Reviews) > 0 {
+		return nil, nil
+	}
+	what := fmt.Sprintf("%s passed and %s left no item open", strings.Join(passed, ", "), w.actor.Principal)
+	told, err := w.closeLanded(ctx, is, what)
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range told {
+		if err := w.notify(ctx, it); err != nil {
+			return nil, err
+		}
+	}
+	out, err := loadIssue(ctx, w.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // setBound sets the items of is bound to rc's check to state, ticked or

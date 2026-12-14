@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/agenttel"
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
@@ -1111,6 +1112,54 @@ func TestRunEnvDropsEndpointAndModelVariables(t *testing.T) {
 		if !slices.Contains(env, want) {
 			t.Errorf("the run's environment lacks %s: %q", want, env)
 		}
+	}
+}
+
+// A run exports no content (ar-iy5q6555): no variable of agenttel's
+// ContentVars, and no OTEL_ variable, from the dispatcher's environment
+// reaches it, so that its only telemetry settings are agenttel.Env's,
+// with an agent-metrics endpoint and without one.
+func TestRunEnvDropsTelemetryVariables(t *testing.T) {
+	t.Parallel()
+	inherited := slices.Clone(agenttel.ContentVars)
+	inherited = append(inherited,
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER",
+		"OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME", "OTEL_SOME_LATER_VARIABLE")
+	for _, tc := range []struct {
+		name, endpoint string
+	}{
+		{"no endpoint", ""},
+		{"endpoint", "http://127.0.0.1:4318"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d, _ := newWorld(t).dispatcher(DefaultConfig())
+			d.AgentOTLP = tc.endpoint
+			d.Environ = []string{"PATH=/usr/bin", "HOME=/home/alice"}
+			for _, k := range inherited {
+				d.Environ = append(d.Environ, k+"=from-the-shell")
+			}
+			want := agenttel.Env(tc.endpoint, agenttel.PathHeadless, "ar-1")
+			env := d.runEnv("s-1", "ar-1", "")
+			for _, kv := range env {
+				k, _, _ := strings.Cut(kv, "=")
+				if strings.Contains(kv, "from-the-shell") {
+					t.Errorf("the run's environment keeps %s from the dispatcher's", k)
+				}
+				if slices.Contains(agenttel.ContentVars, k) {
+					t.Errorf("the run's environment has %s, which exports content", k)
+				}
+				if strings.HasPrefix(k, "OTEL_") && !slices.Contains(want, kv) {
+					t.Errorf("the run's environment has %s, which is not agenttel.Env's", kv)
+				}
+			}
+			for _, kv := range want {
+				if !slices.Contains(env, kv) {
+					t.Errorf("the run's environment lacks %s: %q", kv, env)
+				}
+			}
+		})
 	}
 }
 
