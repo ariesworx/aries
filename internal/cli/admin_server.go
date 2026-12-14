@@ -129,6 +129,9 @@ func (r *runner) caFile(file string) (string, error) {
 // dial connects to the server: the one --server named, else the one
 // the repository's .aries.yaml names.
 func (r *runner) dial(ctx context.Context) (*mcpserver.RepoConn, error) {
+	if err := r.refuseCLI(); err != nil {
+		return nil, err
+	}
 	if r.server != nil {
 		return mcpserver.DialConfig(ctx, r.server, r.clientOptions())
 	}

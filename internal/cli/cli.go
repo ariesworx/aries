@@ -84,6 +84,11 @@ type Env struct {
 	// command may ask them something. Default: whether both are
 	// terminals.
 	Terminal func() bool
+	// Person reports whether a person runs this command: a terminal at
+	// Stdin or at Stderr, which an agent's shell tool gives neither.
+	// Under an agent harness, only a person may fall back to the session
+	// cli (client.CLIRefusal). Default: board.PersonAt.
+	Person func() bool
 	// Environ is the environment `lock run` gives the command it runs,
 	// with ARIES_LOCK_EPOCH added. Default os.Environ.
 	Environ func() []string
@@ -446,6 +451,10 @@ func (env Env) withDefaults() Env {
 		in, out := env.Stdin, env.Stdout
 		env.Terminal = func() bool { return board.IsTerminal(in, out) }
 	}
+	if env.Person == nil {
+		in, errw := env.Stdin, env.Stderr
+		env.Person = func() bool { return board.PersonAt(in, errw) }
+	}
 	if env.Environ == nil {
 		env.Environ = os.Environ
 	}
@@ -613,6 +622,24 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 		return nil, err
 	}
 	return r.conn, nil
+}
+
+// refuseCLI refuses to connect as the session cli, a person's, when an
+// agent harness runs this command and only the fallback gave cli
+// (client.CLIRefusal). A session the command chose for itself, as
+// `land` and `pull-job` choose cli and `prime --hook` the hook's, is
+// not the fallback. The refusal is not Unreachable, so the outbox
+// queues nothing in that session.
+func (r *runner) refuseCLI() error {
+	if r.session != "" {
+		return nil
+	}
+	home, _ := r.env.UserHomeDir()
+	id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{})
+	if e := client.CLIRefusal(id, r.env.Getenv, r.env.Person()); e != nil {
+		return e
+	}
+	return nil
 }
 
 // clientOptions describe this machine and session to the server. The

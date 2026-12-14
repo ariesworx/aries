@@ -41,9 +41,19 @@ func TestAgentMarkerIsNotAPerson(t *testing.T) {
 		delete(alice.env, marker.env)
 	}
 
-	// CLAUDECODE alone marks nothing: Claude Code's IDE extensions set it
-	// in the terminals a person types in.
+	// CLAUDECODE alone is no marker, since Claude Code's IDE extensions
+	// set it in the terminals a person types in, but with no terminal it
+	// is an agent's shell that cleared its session id, and aries refuses
+	// it the session cli before it connects (ar-dsy6ictw). The same
+	// person at their IDE's terminal keeps cli.
 	alice.env["CLAUDECODE"] = "1"
+	for _, args := range [][]string{{"start", held, "--force"}, {"gate", "pass", gate}} {
+		r := alice.run("v0.2.0", args...)
+		if r.code != cli.ExitFailure || !strings.Contains(r.stderr, "does not take a person's session cli") || !strings.Contains(r.stderr, "fix: ") {
+			t.Errorf("CLAUDECODE, no terminal: %s: exit %d\n%s%s", args[0], r.code, r.stdout, r.stderr)
+		}
+	}
+	alice.terminal = true
 	alice.ok("start", held, "--force")
 	alice.ok("gate", "pass", gate)
 	h := decode[proto.HistoryResult](t, alice.ok("history", gate, "--json"))

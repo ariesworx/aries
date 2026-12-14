@@ -1047,6 +1047,7 @@ func (u *user) runTo(ctx context.Context, stdout, stderr io.Writer, version stri
 		Version:     version,
 		Now:         u.now,
 		Terminal:    func() bool { return u.terminal },
+		Person:      func() bool { return u.terminal },
 		// What `aries lock run` gives the command it runs: a PATH to find it
 		// by, and nothing else of the test's environment.
 		Environ: func() []string { return []string{"PATH=" + os.Getenv("PATH")} },

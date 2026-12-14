@@ -1372,8 +1372,29 @@ marker, and Junie, JetBrains AI Assistant and Claude Desktop (which has
 no shell tool) have neither such a setting nor a marker. `aries setup
 AGENT` prints, for each harness, the session its shell commands take.
 
-A marker keeps an agent out of `cli`; it does not stop an agent that
-holds a person's key from unsetting it. Give the agent a key of its own,
+Under an agent harness, `aries` refuses to fall back to `cli`, before
+it connects: when rule 5 would give `cli` and `ARIES_HARNESS`, a
+marker, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_REMOTE` or
+a harness's session variable is set (the last to a value rule 2 passes
+over, such as `cli`), and no terminal is at its standard input or
+standard error, it fails with code `forbidden`:
+
+```
+aries: aries runs under an agent harness (CLAUDECODE is set) with no session id of its own, and does not take a person's session cli there
+fix: an agent uses the aries MCP tools, or runs aries with its harness's session id left as the harness set it; a person runs this in their own terminal
+```
+
+An agent's shell tool gives a command no terminal, so an agent that
+clears its session id (`env -u CLAUDE_CODE_SESSION_ID aries gate pass
+ID`) is refused. A person in an IDE's or a desktop app's integrated
+terminal, which may set `CLAUDECODE`, has one and keeps `cli`, piping
+the output or not. `ARIES_SESSION=cli`, set on purpose, is not the
+fallback and is not refused, nor are `aries land` and `aries pull-job`,
+which report from `cli` themselves.
+
+A marker and that refusal keep an agent out of `cli`; they do not stop
+an agent that holds a person's key from unsetting every variable (`env
+-i`) or setting `ARIES_SESSION=cli`. Give the agent a key of its own,
 a principal of kind `agent`, and the server refuses it a person's acts
 whatever session it sends ([Give an agent its own
 identity](#give-an-agent-its-own-identity)).

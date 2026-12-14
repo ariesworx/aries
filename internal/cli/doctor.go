@@ -68,6 +68,9 @@ func (r *runner) doctorInput(harness, cwd string) doctor.Input {
 // server's time from who, which HTTPS's Date header gives doctor
 // otherwise. Unlike connect, it sends nothing the outbox holds.
 func (r *runner) doctorConnect(ctx context.Context, cfg *client.Config) (doctor.Access, error) {
+	if err := r.refuseCLI(); err != nil {
+		return doctor.Access{}, err
+	}
 	c, err := mcpserver.DialConfig(ctx, cfg, r.clientOptions())
 	if err != nil {
 		return doctor.Access{}, err

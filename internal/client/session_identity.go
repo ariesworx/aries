@@ -229,3 +229,55 @@ func harnessFrom(getenv func(string) string) string {
 	}
 	return ""
 }
+
+// HarnessSignal names the variable that says an agent harness runs this
+// process, read where [Identity] found no session of a harness's own:
+// ARIES_HARNESS, an agent marker, a SessionEnv harness variable that is
+// set but is no usable session id (cli, ci, or not an id), Claude
+// Code's CLAUDECODE or CLAUDE_CODE_ENTRYPOINT, or CLAUDE_CODE_REMOTE,
+// its cloud session. "" when none is set. Claude Code's IDE extensions
+// set CLAUDECODE in a person's terminals too, so it is not a marker:
+// [CLIRefusal] tells that person apart by the terminal.
+func HarnessSignal(getenv func(string) string) string {
+	if getenv("ARIES_HARNESS") != "" {
+		return "ARIES_HARNESS"
+	}
+	for _, m := range AgentMarkers {
+		if getenv(m.Env) != "" {
+			return m.Env
+		}
+	}
+	for _, key := range SessionEnv[1:] {
+		if getenv(key) != "" {
+			return key
+		}
+	}
+	for _, key := range []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_REMOTE"} {
+		if getenv(key) != "" {
+			return key
+		}
+	}
+	return ""
+}
+
+// CLIRefusal refuses the session cli to a process an agent harness
+// runs, where id is that cli only because nothing else named a session
+// (Source cli): an agent that unsets its harness's session id, or sets
+// it to cli, must not act as the person whose key it holds. person says
+// a terminal is at the process's standard input or error, which an
+// agent's shell tool never has and a person's terminal, an IDE's or a
+// desktop app's integrated one included, has. ARIES_SESSION=cli, named
+// on purpose, is not the fallback and is not refused; nor is ci. The
+// message names the variable, never its value. nil when cli stands.
+func CLIRefusal(id Result, getenv func(string) string, person bool) *proto.Error {
+	if id.Source != "cli" || person || getenv == nil {
+		return nil
+	}
+	sig := HarnessSignal(getenv)
+	if sig == "" {
+		return nil
+	}
+	return proto.Errf(proto.CodeForbidden,
+		"an agent uses the aries MCP tools, or runs aries with its harness's session id left as the harness set it; a person runs this in their own terminal",
+		"aries runs under an agent harness ("+sig+" is set) with no session id of its own, and does not take a person's session cli there")
+}

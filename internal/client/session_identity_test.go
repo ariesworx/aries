@@ -255,3 +255,65 @@ func idEnv(kv ...string) func(string) string {
 	}
 	return func(k string) string { return m[k] }
 }
+
+// An agent harness's process that reaches the fallback cli, its own
+// session id unset or spoiled, is refused it; a person at a terminal,
+// and a process no harness runs, keep it (ar-dsy6ictw).
+func TestCLIRefusal(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		env    []string
+		person bool
+		signal string // "" when cli is allowed
+	}{
+		{name: "a person's shell", env: nil},
+		{name: "a person's script, no terminal", env: nil},
+		{name: "an unknown marker", env: []string{"WINDSURF_CASCADE_TERMINAL", "1"}},
+		{name: "CLAUDECODE at a person's terminal", env: []string{"CLAUDECODE", "1"}, person: true},
+		{name: "CLAUDECODE, session id unset", env: []string{"CLAUDECODE", "1"}, signal: "CLAUDECODE"},
+		{name: "Claude Code's entrypoint", env: []string{"CLAUDE_CODE_ENTRYPOINT", "cli"}, signal: "CLAUDE_CODE_ENTRYPOINT"},
+		{name: "a Claude Code cloud session", env: []string{"CLAUDE_CODE_REMOTE", "true"}, signal: "CLAUDE_CODE_REMOTE"},
+		{name: "a session id set to cli", env: []string{"CLAUDE_CODE_SESSION_ID", "cli"}, signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "a session id that is not one", env: []string{"CODEX_THREAD_ID", "has space"}, signal: "CODEX_THREAD_ID"},
+		{name: "Goose's session set to ci", env: []string{"AGENT_SESSION_ID", "ci"}, signal: "AGENT_SESSION_ID"},
+		{name: "a spoiled id at a person's terminal", env: []string{"CLAUDE_CODE_SESSION_ID", "cli"}, person: true},
+		{name: "ARIES_SESSION=cli is asked for", env: []string{"ARIES_SESSION", "cli", "CLAUDECODE", "1"}},
+		{name: "a CI job under CLAUDECODE", env: []string{"CI", "true", "CLAUDECODE", "1"}},
+		{name: "a harness id is not cli", env: []string{"CLAUDE_CODE_SESSION_ID", "cc-1", "CLAUDECODE", "1"}},
+		{name: "a marker is not cli", env: []string{"GEMINI_CLI", "1"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			getenv := idEnv(tc.env...)
+			err := CLIRefusal(Identity(Input{Getenv: getenv}), getenv, tc.person)
+			if tc.signal == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("cli was not refused")
+			}
+			if err.Code != proto.CodeForbidden {
+				t.Errorf("code %q, want forbidden", err.Code)
+			}
+			if !strings.Contains(err.Message, tc.signal) {
+				t.Errorf("message %q does not name %s", err.Message, tc.signal)
+			}
+			if !strings.Contains(err.Fix, "MCP tools") || !strings.Contains(err.Fix, "own terminal") {
+				t.Errorf("fix %q", err.Fix)
+			}
+			if strings.Contains(err.Fix, "ARIES_SESSION") {
+				t.Errorf("fix %q tells an agent how to name cli", err.Fix)
+			}
+			for i := 1; i < len(tc.env); i += 2 {
+				if v := tc.env[i]; len(v) > 4 && strings.Contains(err.Message, v) {
+					t.Errorf("message %q quotes the value %q", err.Message, v)
+				}
+			}
+		})
+	}
+}
