@@ -96,7 +96,9 @@ type stampedProfile struct {
 
 // stampedProfiles returns the profiles stamped on issue id's events, in
 // the order they were stamped; none for an issue no workflow governed.
-func stampedProfiles(ctx context.Context, q querier, id IssueID) ([]stampedProfile, error) {
+// The documents' lists of principals (ci, approvers) read as names
+// through nm, whatever the log keeps.
+func stampedProfiles(ctx context.Context, q querier, nm nameMap, id IssueID) ([]stampedProfile, error) {
 	rows, err := q.QueryContext(ctx, `SELECT CAST(after_state->'workflow' AS TEXT) FROM events
   WHERE target = $1 AND op IN ($2, $3) AND after_state->'workflow' IS NOT NULL ORDER BY seq`,
 		string(id), string(OpIssueCreate), string(OpIssueUpdate))
@@ -111,7 +113,7 @@ func stampedProfiles(ctx context.Context, q querier, id IssueID) ([]stampedProfi
 			return nil, fmt.Errorf("workflow of %s: %w", id, err)
 		}
 		var st WorkflowStamp
-		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		if err := json.Unmarshal(nm.shownState([]byte(raw)), &st); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("workflow of %s: %w", id, err)
 		}
@@ -131,7 +133,7 @@ func stampedProfiles(ctx context.Context, q querier, id IssueID) ([]stampedProfi
 		}
 		doc, ok := docs[st.Rev]
 		if !ok {
-			if doc, err = workflowAt(ctx, q, st.Rev); err != nil {
+			if doc, err = workflowAt(ctx, q, nm, st.Rev); err != nil {
 				return nil, err
 			}
 			docs[st.Rev] = doc
@@ -146,8 +148,8 @@ func stampedProfiles(ctx context.Context, q querier, id IssueID) ([]stampedProfi
 // requiredChecks returns the checks the profiles stamped on issue id's
 // events require, in the order the profiles name them; none for an issue
 // no workflow governed.
-func requiredChecks(ctx context.Context, q querier, id IssueID) ([]requiredCheck, error) {
-	profiles, err := stampedProfiles(ctx, q, id)
+func requiredChecks(ctx context.Context, q querier, nm nameMap, id IssueID) ([]requiredCheck, error) {
+	profiles, err := stampedProfiles(ctx, q, nm, id)
 	if err != nil {
 		return nil, err
 	}
@@ -173,8 +175,8 @@ func requiredChecks(ctx context.Context, q querier, id IssueID) ([]requiredCheck
 // closeoutLines returns the close-out lines (design §21.7) of the
 // profiles stamped on issue id, in the order they were stamped, each
 // once; none for an issue no workflow governed.
-func closeoutLines(ctx context.Context, q querier, id IssueID) ([]string, error) {
-	profiles, err := stampedProfiles(ctx, q, id)
+func closeoutLines(ctx context.Context, q querier, nm nameMap, id IssueID) ([]string, error) {
+	profiles, err := stampedProfiles(ctx, q, nm, id)
 	if err != nil {
 		return nil, err
 	}
@@ -199,12 +201,12 @@ func (s *Store) Closeout(ctx context.Context, id IssueID) ([]string, error) {
 		return nil, fmt.Errorf("closeout of %s: %w", id, err)
 	}
 	defer func() { _ = tx.Rollback() }() // read-only: nothing to keep
-	return closeoutLines(ctx, tx, id)
+	return closeoutLines(ctx, tx, s.names, id)
 }
 
 // workflowAt reads the workflow's document at rev from the workflow.set
 // event that made it; nil when there is none.
-func workflowAt(ctx context.Context, q querier, rev int64) (*proto.Workflow, error) {
+func workflowAt(ctx context.Context, q querier, nm nameMap, rev int64) (*proto.Workflow, error) {
 	var raw string
 	err := q.QueryRowContext(ctx, `SELECT CAST(after_state->'workflow' AS TEXT) FROM events
   WHERE target = $1 AND op = $2 AND after_state->>'rev' = $3 ORDER BY seq DESC LIMIT 1`,
@@ -216,7 +218,7 @@ func workflowAt(ctx context.Context, q querier, rev int64) (*proto.Workflow, err
 		return nil, fmt.Errorf("workflow rev %d: %w", rev, err)
 	}
 	var w proto.Workflow
-	if err := json.Unmarshal([]byte(raw), &w); err != nil {
+	if err := json.Unmarshal(nm.shownState([]byte(raw)), &w); err != nil {
 		return nil, fmt.Errorf("workflow rev %d: %w", rev, err)
 	}
 	return &w, nil
@@ -234,8 +236,8 @@ func findRequired(req []requiredCheck, c string) *requiredCheck {
 
 // checkWaits returns the checks issue id requires whose gate has not
 // passed and was not waived, in the order requiredChecks gives.
-func checkWaits(ctx context.Context, q querier, id IssueID) ([]CheckWait, error) {
-	req, err := requiredChecks(ctx, q, id)
+func checkWaits(ctx context.Context, q querier, nm nameMap, id IssueID) ([]CheckWait, error) {
+	req, err := requiredChecks(ctx, q, nm, id)
 	if err != nil || len(req) == 0 {
 		return nil, err
 	}
@@ -338,7 +340,7 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 		what = fmt.Sprintf("%s closed: %s", is.ID, what)
 		// The session that did the work may be gone: the close-out goes
 		// where its people will read it (design §21.7).
-		if closeout, err = closeoutLines(ctx, w.tx, is.ID); err != nil {
+		if closeout, err = closeoutLines(ctx, w.tx, w.names, is.ID); err != nil {
 			return nil, err
 		}
 	}

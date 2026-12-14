@@ -1,6 +1,8 @@
 package client
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -254,4 +256,123 @@ func idEnv(kv ...string) func(string) string {
 		m[kv[i]] = kv[i+1]
 	}
 	return func(k string) string { return m[k] }
+}
+
+// An agent harness's process is refused the session cli however it came
+// to it: its own session id unset or spoiled, ARIES_SESSION=cli, or a
+// command that chooses cli itself (land, pull-job). A terminal excuses
+// only a weak signal, one a person's IDE terminal may carry: an agent's
+// shell may run under a pseudo-terminal. A process no harness runs keeps
+// cli (ar-dsy6ictw).
+func TestCLIRefusal(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		env    []string
+		person bool
+		chosen string // the session the command chose; "" is Identity's
+		signal string // "" when cli is allowed
+	}{
+		{name: "a person's shell", env: nil},
+		{name: "a person's shell at a terminal", env: nil, person: true},
+		{name: "an unknown variable", env: []string{"SOME_EDITOR_TERMINAL", "1"}},
+		{name: "CLAUDECODE at a person's terminal", env: []string{"CLAUDECODE", "1"}, person: true},
+		{name: "CLAUDECODE, session id unset", env: []string{"CLAUDECODE", "1"}, signal: "CLAUDECODE"},
+		{name: "Claude Code's entrypoint", env: []string{"CLAUDE_CODE_ENTRYPOINT", "cli"}, signal: "CLAUDE_CODE_ENTRYPOINT"},
+		{name: "a Claude Code cloud session", env: []string{"CLAUDE_CODE_REMOTE", "true"}, signal: "CLAUDE_CODE_REMOTE"},
+		{name: "a session id set to cli", env: []string{"CLAUDE_CODE_SESSION_ID", "cli"}, signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "a session id that is not one", env: []string{"CODEX_THREAD_ID", "has space"}, signal: "CODEX_THREAD_ID"},
+		{name: "Goose's session set to ci", env: []string{"AGENT_SESSION_ID", "ci"}, signal: "AGENT_SESSION_ID"},
+		{name: "a spoiled id at a terminal", env: []string{"CLAUDE_CODE_SESSION_ID", "cli"}, person: true, signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "ARIES_SESSION=cli beside a harness id at a terminal", env: []string{"ARIES_SESSION", "cli", "CLAUDE_CODE_SESSION_ID", "cc-1"}, person: true, signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "ARIES_SESSION=cli under a marker at a terminal", env: []string{"ARIES_SESSION", "cli", "CURSOR_AGENT", "1"}, person: true, signal: "CURSOR_AGENT"},
+		{name: "ARIES_HARNESS at a terminal", env: []string{"ARIES_SESSION", "cli", "ARIES_HARNESS", "gemini"}, person: true, signal: "ARIES_HARNESS"},
+		{name: "a strong signal named before a weak one", env: []string{"CLAUDECODE", "1", "CODEX_SANDBOX", "seatbelt"}, person: true, signal: "CODEX_SANDBOX"},
+		{name: "a Claude Code cloud session at a terminal", env: []string{"CLAUDE_CODE_REMOTE", "true"}, person: true, signal: "CLAUDE_CODE_REMOTE"},
+		{name: "Claude Code's entrypoint at a terminal", env: []string{"CLAUDE_CODE_ENTRYPOINT", "claude-vscode"}, person: true},
+		{name: "Windsurf's Cascade", env: []string{"WINDSURF_CASCADE_TERMINAL", "1"}, signal: "WINDSURF_CASCADE_TERMINAL"},
+		{name: "Windsurf's Cascade at a terminal", env: []string{"WINDSURF_CASCADE_TERMINAL", "1"}, person: true, signal: "WINDSURF_CASCADE_TERMINAL"},
+		{name: "Junie", env: []string{"JUNIE_DATA", "/home/alice/.junie"}, person: true, signal: "JUNIE_DATA"},
+		{name: "Amp's thread", env: []string{"AMP_CURRENT_THREAD_ID", "T-1"}, person: true, signal: "AMP_CURRENT_THREAD_ID"},
+		{name: "AGENT=amp", env: []string{"AGENT", "amp"}, person: true, signal: "AGENT=amp"},
+		{name: "AGENT=Amp, any case", env: []string{"AGENT", "Amp"}, signal: "AGENT=amp"},
+		{name: "AGENT set to something else", env: []string{"AGENT", "smith"}},
+		{name: "Kiro's terminal, no terminal", env: []string{"TERM_PROGRAM", "kiro"}, signal: "TERM_PROGRAM=kiro"},
+		{name: "Kiro's terminal, a person", env: []string{"TERM_PROGRAM", "kiro"}, person: true},
+		{name: "another TERM_PROGRAM", env: []string{"TERM_PROGRAM", "vscode"}},
+		{name: "Amazon Q, no terminal", env: []string{"AWS_EXECUTION_ENV", "AmazonQ-For-CLI"}, signal: "AWS_EXECUTION_ENV"},
+		{name: "CloudShell, a person", env: []string{"AWS_EXECUTION_ENV", "CloudShell"}, person: true},
+		{name: "Codex's sandbox at a terminal", env: []string{"CODEX_SANDBOX", "seatbelt"}, person: true, signal: "CODEX_SANDBOX"},
+		{name: "ARIES_SESSION=cli under CLAUDECODE", env: []string{"ARIES_SESSION", "cli", "CLAUDECODE", "1"}, signal: "CLAUDECODE"},
+		{name: "ARIES_SESSION=cli beside a harness id", env: []string{"ARIES_SESSION", "cli", "CLAUDE_CODE_SESSION_ID", "cc-1"}, signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "ARIES_SESSION=cli at a person's terminal", env: []string{"ARIES_SESSION", "cli", "CLAUDECODE", "1"}, person: true},
+		{name: "ARIES_SESSION=cli with no harness", env: []string{"ARIES_SESSION", "cli"}},
+		{name: "ARIES_SESSION names a real session", env: []string{"ARIES_SESSION", "s-1", "CLAUDECODE", "1"}},
+		{name: "land under a harness", env: []string{"CLAUDE_CODE_SESSION_ID", "cc-1"}, chosen: "cli", signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "a scheduled pull job", env: []string{"HOME", "/home/alice"}, chosen: "cli"},
+		{name: "Codex's sandbox", env: []string{"CODEX_SANDBOX", "seatbelt"}, signal: "CODEX_SANDBOX"},
+		{name: "Codex's sandbox with no network", env: []string{"CODEX_SANDBOX_NETWORK_DISABLED", "1"}, signal: "CODEX_SANDBOX_NETWORK_DISABLED"},
+		{name: "a CI job under CLAUDECODE", env: []string{"CI", "true", "CLAUDECODE", "1"}},
+		{name: "a harness id is not cli", env: []string{"CLAUDE_CODE_SESSION_ID", "cc-1", "CLAUDECODE", "1"}},
+		{name: "a marker is not cli", env: []string{"GEMINI_CLI", "1"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			getenv := idEnv(tc.env...)
+			session := tc.chosen
+			if session == "" {
+				session = Identity(Input{Getenv: getenv}).Session
+			}
+			err := CLIRefusal(session, getenv, tc.person)
+			if tc.signal == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("cli was not refused")
+			}
+			pe := err.Refusal
+			if pe.Code != proto.CodeForbidden {
+				t.Errorf("code %q, want forbidden", pe.Code)
+			}
+			if !strings.Contains(pe.Message, "("+tc.signal+" is set)") {
+				t.Errorf("message %q does not name %s", pe.Message, tc.signal)
+			}
+			if !strings.Contains(pe.Fix, "MCP tools") || !strings.Contains(pe.Fix, "own terminal") {
+				t.Errorf("fix %q", pe.Fix)
+			}
+			if !strings.Contains(pe.Fix, "ARIES_SESSION=cli is refused under an agent harness") {
+				t.Errorf("fix %q does not say that ARIES_SESSION=cli is refused", pe.Fix)
+			}
+			for i := 1; i < len(tc.env); i += 2 {
+				if v := tc.env[i]; len(v) > 4 && strings.Contains(pe.Message, v) {
+					t.Errorf("message %q quotes the value %q", pe.Message, v)
+				}
+			}
+		})
+	}
+}
+
+// With no environment to read, aries cannot tell a person from an agent,
+// and refuses cli; the refusal is a CLIRefusedError and a *proto.Error.
+func TestCLIRefusalWithNoEnvironment(t *testing.T) {
+	t.Parallel()
+	err := CLIRefusal(CLISession, nil, true)
+	if err == nil {
+		t.Fatal("cli was not refused with no environment")
+	}
+	var pe *proto.Error
+	if !errors.As(error(err), &pe) || pe.Code != proto.CodeForbidden {
+		t.Errorf("refusal %v is not a forbidden *proto.Error", err)
+	}
+	var cr *CLIRefusedError
+	if !errors.As(fmt.Errorf("dial: %w", err), &cr) {
+		t.Errorf("a wrapped refusal is not a CLIRefusedError")
+	}
+	if CLIRefusal("s-1", nil, false) != nil {
+		t.Error("a session other than cli was refused")
+	}
 }

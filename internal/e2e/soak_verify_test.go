@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"time"
 
@@ -34,7 +35,38 @@ func scan(ctx context.Context, q querier, query string, args []any, row func(*sq
 	return rows.Err()
 }
 
-func readEvents(ctx context.Context, q querier, after int64) ([]sevent, error) {
+// names is the world's control store as the store.Names its projects'
+// logs are kept by, or nil in a world of one project.
+func (w *world) names() store.Names {
+	if w.ctl == nil {
+		return nil
+	}
+	return w.ctl
+}
+
+// stateHandle is a string of a state that is exactly a handle.
+var stateHandle = regexp.MustCompile(`"(u:[0-9a-f]{16})"`)
+
+// shownState is a state as the server reads it: each handle in it is
+// its principal's name again (exit criterion I4).
+func shownState(nm store.Names, b []byte) []byte {
+	if nm == nil || len(b) == 0 {
+		return b
+	}
+	return stateHandle.ReplaceAllFunc(b, func(q []byte) []byte {
+		if name, ok := nm.HandleName(string(q[1 : len(q)-1])); ok {
+			return []byte(`"` + name + `"`)
+		}
+		return q
+	})
+}
+
+// readEvents reads the events after seq.
+//
+// The log keeps a principal's handle (exit criterion I4); nm, the
+// world's control store, gives the name back, as the server does. A
+// world of one project, which keeps names, passes nil.
+func readEvents(ctx context.Context, q querier, nm store.Names, after int64) ([]sevent, error) {
 	var out []sevent
 	err := scan(ctx, q, `SELECT seq, at, principal, session, op, target, before_state, after_state, COALESCE(idem_key, '')
   FROM events WHERE seq > $1 ORDER BY seq`, []any{after}, func(rows *sql.Rows) error {
@@ -44,7 +76,12 @@ func readEvents(ctx context.Context, q querier, after int64) ([]sevent, error) {
 			return err
 		}
 		e.at = e.at.UTC()
-		e.before, e.after = before, after
+		if nm != nil && store.ValidHandle(e.actor.principal) {
+			if name, ok := nm.HandleName(e.actor.principal); ok {
+				e.actor.principal = name
+			}
+		}
+		e.before, e.after = shownState(nm, before), shownState(nm, after)
 		out = append(out, e)
 		return nil
 	})
@@ -191,7 +228,7 @@ func (s *soak) snapshotOf(p *sproj) error {
 	r := p.rep
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	evs, err := readEvents(ctx, tx, r.seq)
+	evs, err := readEvents(ctx, tx, s.w.names(), r.seq)
 	if err != nil {
 		return err
 	}

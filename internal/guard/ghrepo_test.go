@@ -63,7 +63,7 @@ func TestDecideGHRepo(t *testing.T) {
 		{"GH_REPO=alice/aries gh run view 1 --log", "example/aries", Deny, "builtin"},
 		{"env GH_REPO=alice/aries gh run view 1", "example/aries", Deny, "builtin"},
 		{"GH_HOST=example.com gh pr view 1", "example/aries", Deny, "builtin"},
-		{"git remote set-url origin https://github.com/alice/aries && gh run view 1", "example/aries", Deny, "builtin"},
+		{"git remote set-url origin https://github.com/alice/aries && gh run view 1", "example/aries", Deny, "deny 15"}, // the policy's own deny first
 
 		// What the guard cannot hold to the origin.
 		{"gh run view --repo example/aries", "", Deny, "builtin"},

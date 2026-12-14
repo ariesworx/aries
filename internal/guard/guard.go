@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -66,8 +67,10 @@ type Call struct {
 	// ProjectTop is the top of the session's project when the call is
 	// made from another repository and the project uses the guard; ""
 	// otherwise. The path rules and the policy file's rule deny a write
-	// to a file in it as one in Top, unless the file is in Top and Top is
-	// nearer it (a worktree under the project's top). It only adds
+	// to a file in it, or the removal of a directory holding one, as in
+	// Top, after Top's own test and never in its place; a path in Top
+	// when Top is a real linked worktree of the project under its top
+	// meets only the policy file's rule (projectExempt). It only adds
 	// denials: what the call is allowed is Top's.
 	ProjectTop string
 	// Repo is the repository of Top's origin remote, OWNER/REPO (Origin),
@@ -77,6 +80,11 @@ type Call struct {
 	// gh-resolved key (OtherRemotes), so gh may act on another
 	// repository unless -R names the origin's.
 	RepoOthers bool
+	// Push is the url a git push to origin from Top goes to, and ""
+	// when its configuration could send it elsewhere; PushDefault says
+	// a push naming no repository goes to origin (SessionPushOrigin).
+	Push        string
+	PushDefault bool
 	// Getenv reads the session's environment, for the env: rules.
 	Getenv func(string) string
 	// Protected are directories nothing may write to: the guard's
@@ -113,7 +121,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 		}
 		ch := &checker{p: p, c: c}
 		if r, pat, ok := ch.pathRule(c.FilePath); ok {
-			return denial(p, r, "writing a file that matches `"+pat+"`", false)
+			return denial(p, r, pathSubject("writing", pat), false)
 		}
 	}
 	return Verdict{}
@@ -126,7 +134,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
 	allowed := len(s.Commands) > 0
-	for _, cmd := range s.Commands {
+	for i, cmd := range s.Commands {
+		ch.later = i > 0
 		if !ch.command(cmd) {
 			allowed = false
 		}
@@ -140,8 +149,10 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	switch {
 	case ch.denied != nil:
 		return *ch.denied
+	case ch.push && ch.ghEnv:
+		return denial(p, pushEnvRule, "`git push` in a command that may change where it goes (a remote, set -a, or a GIT_, GH_, HOME, XDG_CONFIG_HOME, PATH, proxy, CA or library variable)", false)
 	case (ch.ghAPI || ch.gh) && ch.ghEnv:
-		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME or PATH variable)", false)
+		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME, PATH, proxy, CA or library variable)", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -192,6 +203,9 @@ type checker struct {
 	// gh says the command runs gh, whose repository GH_REPO, GH_HOST and
 	// the remotes change as they change gh api's {owner}/{repo}.
 	gh bool
+	// push says the command runs git push, whose remote GIT_ variables
+	// and a remote's change move as they move gh's (push.go).
+	push bool
 	// inSSH says a cd or pushd entered ~/.ssh, so a later relative
 	// read is a read of that directory.
 	inSSH bool
@@ -208,6 +222,13 @@ type checker struct {
 	// xargsReads that xargs runs a program that reads what it is given:
 	// together, xargs may read that path from its input.
 	sshWord, xargsReads bool
+	// later says the command being checked is not the first of its
+	// line: one before it may have changed the names its paths go
+	// through (laterDotDot).
+	later bool
+	// gitPathList are gitPaths, once gitPathsRead.
+	gitPathList  []string
+	gitPathsRead bool
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -245,7 +266,7 @@ func (ch *checker) assign(a Assign) bool {
 	if ghRepoVar(a.Name) {
 		ch.ghEnv = true
 	}
-	if ch.identity(a.Name) {
+	if ch.identity(a.Name, &a.Value) {
 		return false
 	}
 	e, listed := ch.p.Env[a.Name]
@@ -280,12 +301,15 @@ func (ch *checker) writes(target Word) bool {
 		ch.unread("it writes to a relative path after cd")
 		return false
 	}
+	if ch.laterDotDot(t) {
+		return false
+	}
 	abs := t
 	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(ch.c.Cwd, abs)
+		abs = joinRaw(ch.c.Cwd, abs)
 	}
 	if r, pat, ok := ch.pathRule(abs); ok {
-		ch.deny(denial(ch.p, r, "writing a file that matches `"+pat+"`", false))
+		ch.deny(denial(ch.p, r, pathSubject("writing", pat), false))
 		return false
 	}
 	rel, inside := relTo(ch.c.Top, resolve(abs, 0))
@@ -307,34 +331,157 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 	if abs == "" {
 		return Rule{}, "", false
 	}
-	file := resolve(filepath.Clean(abs), 0)
+	// Resolved as the kernel does, never cleaned as text first: lnk/..
+	// is wherever the link led, up one (physical).
+	file, known := ch.physicalPath(abs)
+	if !known {
+		return unknownPath(file)
+	}
 	for _, d := range ch.c.Protected {
 		d = resolve(filepath.Clean(d), 0)
-		if _, in := relTo(d, file); in || d == file {
+		if within(d, file) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}
-	rel, in := relTo(ch.c.Top, file)
-	if pt := ch.c.ProjectTop; pt != "" && pt != ch.c.Top {
-		// The nearer of the two tops holding the file is its repository.
-		if prel, pin := relTo(pt, file); pin && (!in || len(pt) > len(ch.c.Top)) {
-			rel, in = prel, true
+	if r, pat, ok := ch.topPathRule(ch.c.Top, file, true); ok {
+		return r, pat, true
+	}
+	// The project's, from another repository: its rules are tested too,
+	// never in place of Top's, except where the file is in a real linked
+	// worktree of the project (projectExempt), whose own files the
+	// project's anchored rules would otherwise all match. The policy file
+	// is the project's whatever the nearer top.
+	if pt := ch.projectTop(); pt != "" {
+		if r, pat, ok := ch.topPathRule(pt, file, !ch.projectExempt(file)); ok {
+			return r, pat, true
 		}
+	}
+	// Built in, inside the checkout or out: git's configuration and the
+	// git directories (push.go).
+	if ch.gitPathHit(file, false) {
+		return gitPathRule, gitPathLabel, true
+	}
+	return Rule{}, "", false
+}
+
+// topPathRule is pathRule's of the policy's path rules (when rules is
+// true) and the policy file, for a file in the repository whose top is
+// top, with the file's case ignored where the file system ignores it.
+func (ch *checker) topPathRule(top, file string, rules bool) (Rule, string, bool) {
+	rel, in := relTo(top, file)
+	if !in && foldCase {
+		rel = relFold(top, file)
+		in = rel != ""
 	}
 	if !in {
 		return Rule{}, "", false
 	}
-	for _, r := range ch.p.Deny {
-		for _, pat := range r.Paths {
-			if matchPath(pat, rel) {
-				return r, pat, true
+	if rules {
+		for _, r := range ch.p.Deny {
+			for _, pat := range r.Paths {
+				if matchPath(pat, rel) || foldCase && matchPath(strings.ToLower(pat), strings.ToLower(rel)) {
+					return r, pat, true
+				}
 			}
 		}
 	}
-	if rel == File {
+	if rel == File || foldCase && strings.EqualFold(rel, File) {
 		return policyRule, File, true
 	}
 	return Rule{}, "", false
+}
+
+// projectTop is the call's ProjectTop when it is another top than Top's.
+func (ch *checker) projectTop() string {
+	if pt := ch.c.ProjectTop; pt != "" && pt != ch.c.Top {
+		return pt
+	}
+	return ""
+}
+
+// projectExempt reports whether a path is the call's own repository's
+// alone and not also the project's: it is in Top, Top is in the
+// project's top, and Top is a real linked worktree of the project
+// (linkedWorktree). Any other nested .git, a directory or a file, is no
+// exemption: it is only a name a command could make.
+func (ch *checker) projectExempt(p string) bool {
+	pt := ch.projectTop()
+	return pt != "" && ch.c.Top != "" && within(ch.c.Top, p) && within(pt, ch.c.Top) && linkedWorktree(pt, ch.c.Top)
+}
+
+// linkedWorktree reports whether wt is a linked worktree of the
+// repository whose top is top, as `git worktree add` makes one: wt/.git
+// is a file whose gitdir is top's common git directory's
+// worktrees/NAME, and that entry's gitdir file names wt/.git back.
+// Paths are compared by the files they reach (os.SameFile), never by
+// their text, so links and case do not matter.
+func linkedWorktree(top, wt string) bool {
+	g, ok := pathIn(filepath.Join(wt, ".git"), "gitdir:")
+	if !ok {
+		return false
+	}
+	common, ok := commonDir(top)
+	if !ok || !sameFile(filepath.Dir(g), filepath.Join(common, "worktrees")) {
+		return false
+	}
+	back, ok := pathIn(filepath.Join(g, "gitdir"), "")
+	return ok && sameFile(back, filepath.Join(wt, ".git"))
+}
+
+// pathIn reads the path a git file holds after prefix ("gitdir:" for a
+// .git file, "" for a git directory's gitdir or commondir), relative to
+// the file's directory where it is not absolute; false when f is not a
+// regular file or does not start with prefix.
+func pathIn(f, prefix string) (string, bool) {
+	fi, err := os.Lstat(f)
+	if err != nil || !fi.Mode().IsRegular() {
+		return "", false
+	}
+	b, err := os.ReadFile(f) //nolint:gosec // a git file, read, never run
+	if err != nil {
+		return "", false
+	}
+	d, ok := strings.CutPrefix(strings.TrimSpace(string(b)), prefix)
+	d = strings.TrimSpace(d)
+	if !ok || d == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(d) {
+		d = filepath.Join(filepath.Dir(f), d)
+	}
+	return filepath.Clean(d), true
+}
+
+// commonDir is the common git directory of the repository whose top is
+// top: its .git directory, or for a linked worktree the directory its
+// git directory's commondir names.
+func commonDir(top string) (string, bool) {
+	dot := filepath.Join(top, ".git")
+	fi, err := os.Lstat(dot)
+	switch {
+	case err != nil:
+		return "", false
+	case fi.IsDir():
+		return dot, true
+	}
+	g, ok := pathIn(dot, "gitdir:")
+	if !ok {
+		return "", false
+	}
+	if c, ok := pathIn(filepath.Join(g, "commondir"), ""); ok {
+		return c, true
+	}
+	return g, true
+}
+
+// sameFile reports whether two paths reach the same file.
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a) //nolint:gosec // only compared, never opened
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b) //nolint:gosec // only compared, never opened
+	return err == nil && os.SameFile(fa, fb)
 }
 
 // ghRepoVar reports whether a variable's name could change the
@@ -342,20 +489,35 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 // those that move gh's and git's configuration or the programs found.
 func ghRepoVar(name string) bool {
 	switch name {
-	case "HOME", "XDG_CONFIG_HOME", "PATH":
+	case "HOME", "XDG_CONFIG_HOME", "PATH",
+		// A proxy or a CA between git or gh and the forge (push.go).
+		"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+		"SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE",
+		// A library loaded into git or gh, or OpenSSL's configuration.
+		"LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
+		"DYLD_FRAMEWORK_PATH", "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "GCONV_PATH":
 		return true
 	}
 	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")
 }
 
 // identity denies setting a variable that would override the git
-// identity (identityVar), built in whatever the policy says, and
-// reports whether it did.
-func (ch *checker) identity(name string) bool {
-	if !identityVar(strings.TrimSuffix(name, "+")) {
+// identity (identityVar), or that names a program git runs
+// (gitProgram), built in whatever the policy says, and reports whether
+// it did. value is what the variable is set to, nil where not known.
+func (ch *checker) identity(name string, value *Word) bool {
+	if ch.gitProgram(name, value) {
+		return true
+	}
+	n := strings.TrimSuffix(name, "+")
+	if !identityVar(n) {
 		return false
 	}
-	ch.deny(denial(ch.p, identityRule, "setting `"+strings.TrimSuffix(name, "+")+"`", false))
+	r := identityRule
+	if strings.HasPrefix(n, "GIT_CONFIG") {
+		r = gitConfigVarRule // configuration that could set any key
+	}
+	ch.deny(denial(ch.p, r, "setting `"+n+"`", false))
 	return true
 }
 
@@ -367,7 +529,7 @@ func (ch *checker) loops(names []string) {
 		if ghRepoVar(n) {
 			ch.ghEnv = true
 		}
-		ch.identity(n)
+		ch.identity(n, nil)
 	}
 }
 
@@ -480,6 +642,10 @@ func relTo(top, p string) (string, bool) {
 // resolve is p with its symlinks resolved, as far as the file system
 // holds them: a file not yet written is resolved through its directory.
 func resolve(p string, depth int) string {
+	if runtime.GOOS != "windows" && depth == 0 {
+		r, _ := physical(p)
+		return r
+	}
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r
 	}
@@ -499,6 +665,179 @@ func resolve(p string, depth int) string {
 		return p
 	}
 	return filepath.Join(resolve(dir, depth+1), filepath.Base(p))
+}
+
+// physical is the absolute path p as the kernel resolves it, one name
+// at a time: a symlink is followed where it stands, and a .. after it
+// goes up from where the link led, not from the link's own directory
+// (`lnk/..` is not `.`, so p is never cleaned as text first). A name
+// that does not exist is taken as it is written. known is false where
+// the path passes through /proc or /dev/fd, which name the guard's own
+// process rather than the shell's (/proc/self/cwd), where a .. follows
+// a name that does not exist yet (an earlier command in the line could
+// make it a link), or where it follows more than 40 links. Not used on
+// Windows, whose paths resolve applies filepath.EvalSymlinks to.
+func physical(p string) (string, bool) {
+	if !filepath.IsAbs(p) {
+		return filepath.Clean(p), true
+	}
+	rest := strings.Split(p, "/")
+	cur := "/"
+	links := 0
+	missing := false // a name before this one does not exist yet
+	for len(rest) > 0 {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			if missing {
+				// What the name will be when the command runs (a link
+				// an earlier command makes: ln -s /run q && cp x q/..)
+				// is not known, so neither is where .. goes.
+				return p, false
+			}
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, name)
+		if procPath(next) {
+			return filepath.Join(append([]string{next}, rest...)...), false
+		}
+		fi, err := os.Lstat(next)
+		if err != nil {
+			missing = true
+		}
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		if links++; links > 40 {
+			return p, false
+		}
+		t, err := os.Readlink(next)
+		if err != nil {
+			return p, false
+		}
+		if filepath.IsAbs(t) {
+			cur = "/"
+		}
+		rest = append(strings.Split(t, "/"), rest...)
+	}
+	return cur, true
+}
+
+// joinRaw joins a relative path to a directory without cleaning it:
+// filepath.Join would take `lnk/..` out as text, which the kernel does
+// not (physical).
+func joinRaw(dir, rel string) string {
+	return strings.TrimSuffix(dir, string(filepath.Separator)) + string(filepath.Separator) + rel
+}
+
+// pathSubject is what a denial of a path rule says was done: verb a
+// file that matches the rule's pattern, or, for the built-in rules of
+// git's files and /proc, what they protect.
+func pathSubject(verb, pat string) string {
+	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel {
+		return verb + " " + pat
+	}
+	return verb + " a file that matches `" + pat + "`"
+}
+
+// physicalPath is physical on Unix, and resolve's on Windows, where
+// every path is known.
+func (ch *checker) physicalPath(abs string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return resolve(filepath.Clean(abs), 1), true
+	}
+	return physical(abs)
+}
+
+// procRule is the built-in rule of a path written through /proc or
+// /dev/fd, which name the guard's process, not the command's.
+var procRule = Rule{Fix: "write to the file by its own path, not through /proc or /dev/fd"}
+
+// procLabel is what such a denial says was written.
+const procLabel = "a path through /proc or /dev/fd"
+
+// dotdotRule is the built-in rule of a path physical cannot follow: a
+// .. after a name that does not exist yet, which an earlier command in
+// the line could make a link to anywhere, or more than 40 links.
+var dotdotRule = Rule{Fix: "write the path without .. after a directory the command makes, or make the directory in a command of its own first"}
+
+// dotdotLabel is what such a denial says was written.
+const dotdotLabel = "a path with .. after a name that does not exist yet"
+
+// laterDotDot denies a written path with a .. after a name it gives
+// (d/.., not a leading ../) in a command that is not the first of its
+// line, and reports whether it did: an earlier command could have
+// made d a link since the guard looked (rm -r d && ln -s /run d && cp x
+// d/../…), so where the .. goes is not known.
+func (ch *checker) laterDotDot(p string) bool {
+	if !ch.later {
+		return false
+	}
+	named := false
+	for _, name := range strings.Split(filepath.ToSlash(p), "/") {
+		switch name {
+		case "", ".":
+		case "..":
+			if named {
+				ch.deny(denial(ch.p, dotdotRule, "writing "+dotdotLaterLabel, false))
+				return true
+			}
+		default:
+			named = true
+		}
+	}
+	return false
+}
+
+// dotdotLaterLabel is what laterDotDot's denial says was written.
+const dotdotLaterLabel = "a path with .. after a name, after another command in the same line"
+
+// unknownPath is the rule and label of a path physical reported as not
+// known, file being what it returned.
+func unknownPath(file string) (Rule, string, bool) {
+	if procPath(file) {
+		return procRule, procLabel, true
+	}
+	return dotdotRule, dotdotLabel, true
+}
+
+// foldCase says the file system ignores case, as macOS's and Windows's
+// do by default: .GIT/config is .git/config there.
+var foldCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// within reports whether file is base or under it, in any case where
+// the file system ignores it.
+func within(base, file string) bool {
+	if base == file {
+		return true
+	}
+	if _, in := relTo(base, file); in {
+		return true
+	}
+	return foldCase && relFold(base, file) != ""
+}
+
+// relFold is file's path from base compared without case, "" when it
+// is not under base: relTo for a file system that ignores case.
+func relFold(base, file string) string {
+	if base == "" {
+		return ""
+	}
+	b := strings.ToLower(filepath.Clean(base)) + string(filepath.Separator)
+	if !strings.HasPrefix(strings.ToLower(file), b) {
+		return ""
+	}
+	return filepath.ToSlash(file[len(b):])
+}
+
+// procPath reports whether an absolute path is /proc's or /dev/fd's.
+func procPath(p string) bool {
+	return p == "/proc" || strings.HasPrefix(p, "/proc/") || p == "/dev/fd" || strings.HasPrefix(p, "/dev/fd/")
 }
 
 // words checks a command's words, the program first: the deny rules,
@@ -537,7 +876,13 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 			// printf sets only the variable -v names; its other
 			// arguments are text.
 			if builtin != "printf" || strings.HasPrefix(a.Text, "-v") || i > 0 && args[i-1].Text == "-v" {
-				ch.identity(name)
+				// export NAME=VALUE gives its value; read, printf and the
+				// rest set one not known here.
+				var value *Word
+				if _, v, eq := strings.Cut(a.Text, "="); eq && a.Known && builtin != "read" && builtin != "printf" && builtin != "let" {
+					value = &Word{Text: v, Known: true}
+				}
+				ch.identity(name, value)
 			}
 		}
 	}
@@ -556,6 +901,20 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		}
 	}
 	ch.denyRules(prog.Text, args, tail, api)
+	// After the deny rules, so that a policy's own rule of a push (its
+	// force, its refs) is the one a denial names.
+	switch g := strings.TrimSuffix(strings.ToLower(name), ".exe"); {
+	case g == "git":
+		ch.gitPush(args, tail)
+		ch.gitPrograms(args, tail)
+		ch.gitPushConfig(args, tail)
+		ch.gitWrites(args)
+	case g == "git-push" || g == "git-send-pack" || g == "git-http-push" || g == "git-subtree" || strings.HasPrefix(g, "git-remote-"):
+		// git's own programs, run by their names (/usr/lib/git-core).
+		ch.deny(denial(ch.p, pushRule, "`"+g+"`, run by its own name,", false))
+	case strings.HasPrefix(g, "git-credential"):
+		ch.deny(denial(ch.p, gitCredentialRule, "`"+g+"`", false))
+	}
 	if name == "gh" {
 		ch.gh = true
 		ch.ghRepoFlag(args)
@@ -598,7 +957,10 @@ func (ch *checker) script(src Word, depth int) bool {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
-	for _, cmd := range s.Commands {
+	outer := ch.later
+	defer func() { ch.later = outer }()
+	for i, cmd := range s.Commands {
+		ch.later = outer || i > 0
 		ch.secretArgs(cmd)
 		for _, r := range cmd.Redirs {
 			if r.Write && !ch.writes(r.Target) {
@@ -670,7 +1032,9 @@ func (ch *checker) matchWords(prog string, rule []string, args []Word, tail bool
 	for _, rw := range rule {
 		if !strings.HasPrefix(rw, "-") {
 			for i < len(args) && args[i].Known && strings.HasPrefix(args[i].Text, "-") && args[i].Text != "-" {
-				if takesValue(withValue, args[i].Text) {
+				// The built-in options too: a policy's list may lack one
+				// (git --attr-source).
+				if takesValue(withValue, args[i].Text) || takesValue(builtinOptions[key], args[i].Text) {
 					i++
 				}
 				i++
@@ -708,7 +1072,7 @@ func (ch *checker) denyRules(prog string, args []Word, tail bool, api ghAPICall)
 		ch.ghAPI = true
 		ch.denyRules(prog, api.porcelain, false, ghAPICall{})
 	}
-	for _, rules := range [][]Rule{ch.p.Deny, builtinDeny} {
+	for _, rules := range [][]Rule{ch.p.Deny, builtinDeny, builtinRuns} {
 		for _, r := range rules {
 			if len(r.Words) == 0 || !ch.progMatches(r.Words[0], prog, true) {
 				continue
@@ -819,6 +1183,10 @@ func option(flags, values []string, t string) (hit, next bool) {
 func flagsMatch(r Rule, rest []Word, tail bool) match {
 	words := strings.Join(r.Words, " ")
 	push := words == "git push" && slices.Contains(r.Flags, "--force")
+	// aries parses its flags with Go's flag package, which takes a long
+	// flag after one dash as after two: -hook is --hook, -force=x
+	// --force=x.
+	goFlags := len(r.Words) > 0 && path.Base(r.Words[0]) == "aries"
 	m := noMatch
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
@@ -827,6 +1195,9 @@ func flagsMatch(r Rule, rest []Word, tail bool) match {
 			continue
 		}
 		t := a.Text
+		if goFlags && len(t) > 2 && t[0] == '-' && t[1] != '-' {
+			t = "-" + t
+		}
 		if push && strings.HasPrefix(t, "+") {
 			return matched
 		}
@@ -1043,6 +1414,13 @@ func configShort(t string) (kind string, next bool) {
 // editor writes is not known. An unknown word, or arguments xargs adds
 // (tail), where a key or a write could be, is unsure.
 func configWriteMatch(r Rule, rest []Word, tail bool) match {
+	return configWriteFunc(func(k string) bool { return configKey(r.Config, k) },
+		func(s string) bool { return configSection(r.Config, s) }, rest, tail)
+}
+
+// configWriteFunc is configWriteMatch with the keys and the sections
+// written to matched by isKey and isSection.
+func configWriteFunc(isKey, isSection func(string) bool, rest []Word, tail bool) match {
 	var keys []Word
 	read, write, section, unknown := false, false, false, tail
 	for i := 0; i < len(rest); i++ {
@@ -1113,7 +1491,7 @@ func configWriteMatch(r Rule, rest []Word, tail bool) match {
 			continue
 		}
 		key := strings.ToLower(k.Text)
-		if configKey(r.Config, key) || section && configSection(r.Config, key) {
+		if isKey(key) || section && isSection(key) {
 			return matched
 		}
 	}

@@ -138,6 +138,7 @@ func reapedHolder(ctx context.Context, w *wtx, c claimRow) (Actor, error) {
 	if err != nil {
 		return Actor{}, fmt.Errorf("last end of the claim on %s: %w", c.Issue, err)
 	}
+	before = w.names.shownState(before)
 	var b struct {
 		Holder Actor `json:"holder"`
 		Epoch  int64 `json:"epoch"`

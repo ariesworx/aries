@@ -230,7 +230,7 @@ func (s *Store) reportCheck(ctx context.Context, actor Actor, r Report, result C
 		if ge, ok := errors.AsType[*GateError](err); ok && ge.Reason == GateNoCheck {
 			// The first report of a check the subject's workflow
 			// requires makes its gate (landed.go).
-			req, rerr := requiredChecks(ctx, w.tx, r.Subject)
+			req, rerr := requiredChecks(ctx, w.tx, w.names, r.Subject)
 			if rerr != nil {
 				return rerr
 			}
@@ -326,7 +326,7 @@ func (w *wtx) report(ctx context.Context, before Issue, g *gateRow, r Report, re
 	}
 	var rc *requiredCheck
 	if g.Subject != "" {
-		req, err := requiredChecks(ctx, w.tx, g.Subject)
+		req, err := requiredChecks(ctx, w.tx, w.names, g.Subject)
 		if err != nil {
 			return Gate{}, err
 		}

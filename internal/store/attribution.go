@@ -148,11 +148,11 @@ func (s *Store) IssueUsage(ctx context.Context, id IssueID) (IssueUsage, error) 
 		return IssueUsage{}, err
 	}
 	defer end()
-	return issueUsage(ctx, q, id, s.now())
+	return issueUsage(ctx, q, s.names, id, s.now())
 }
 
 // issueUsage is IssueUsage on q, as of now.
-func issueUsage(ctx context.Context, q querier, id IssueID, now time.Time) (IssueUsage, error) {
+func issueUsage(ctx context.Context, q querier, nm nameMap, id IssueID, now time.Time) (IssueUsage, error) {
 	var out IssueUsage
 	var err error
 	if out.Account, out.AccountFrom, err = resolveAccount(ctx, q, id); err != nil {
@@ -161,7 +161,7 @@ func issueUsage(ctx context.Context, q querier, id IssueID, now time.Time) (Issu
 	if out.Logged, out.LoggedBy, err = issueHours(ctx, q, id); err != nil {
 		return IssueUsage{}, err
 	}
-	own, err := loadHolds(ctx, q, []IssueID{id}, now)
+	own, err := loadHolds(ctx, q, nm, []IssueID{id}, now)
 	if err != nil {
 		return IssueUsage{}, err
 	}
@@ -195,7 +195,7 @@ func issueUsage(ctx context.Context, q querier, id IssueID, now time.Time) (Issu
 	rows := ur.rows
 	out.Capped = ur.capped
 	// To split a record, every issue its session held matters.
-	holds, err := sessionHolds(ctx, q, rows, now)
+	holds, err := sessionHolds(ctx, q, nm, rows, now)
 	if err != nil {
 		return IssueUsage{}, err
 	}
@@ -231,11 +231,11 @@ var claimEventOps = []Op{OpClaimTake, OpClaimExpire, OpClaimRelease, OpIssueClos
 
 // loadHolds reconstructs the holds on issues from their claim events, as
 // of now, sorted by issue and then start.
-func loadHolds(ctx context.Context, q querier, issues []IssueID, now time.Time) ([]hold, error) {
+func loadHolds(ctx context.Context, q querier, nm nameMap, issues []IssueID, now time.Time) ([]hold, error) {
 	var out []hold
 	// Holds are per issue, so a long list is read in chunks.
 	for chunk := range slices.Chunk(issues, 1000) {
-		hs, err := loadHoldsOf(ctx, q, chunk, now)
+		hs, err := loadHoldsOf(ctx, q, nm, chunk, now)
 		if err != nil {
 			return nil, err
 		}
@@ -248,7 +248,7 @@ func loadHolds(ctx context.Context, q querier, issues []IssueID, now time.Time) 
 }
 
 // loadHoldsOf is loadHolds for at most a chunk of issues.
-func loadHoldsOf(ctx context.Context, q querier, issues []IssueID, now time.Time) ([]hold, error) {
+func loadHoldsOf(ctx context.Context, q querier, nm nameMap, issues []IssueID, now time.Time) ([]hold, error) {
 	ids := make([]any, len(issues))
 	for i, id := range issues {
 		ids[i] = string(id)
@@ -276,7 +276,7 @@ func loadHoldsOf(ctx context.Context, q querier, issues []IssueID, now time.Time
 		return nil, fmt.Errorf("claims: %w", err)
 	}
 
-	evs, err := queryEvents(ctx, q, `WHERE target IN (`+placeholders(1, len(ids))+`) AND op IN (`+
+	evs, err := queryEvents(ctx, q, nm, `WHERE target IN (`+placeholders(1, len(ids))+`) AND op IN (`+
 		placeholders(len(ids)+1, len(ops))+`) ORDER BY seq`, append(ids, ops...)...)
 	if err != nil {
 		return nil, err
@@ -352,7 +352,7 @@ func lapsedAt(at, expires time.Time) time.Time {
 // indexed by session. It reads a constant number of queries a chunk of
 // sessions or issues, and loads the claim history only of issues whose
 // history reaches a session's rows.
-func sessionHolds(ctx context.Context, q querier, rows []usageRow, now time.Time) (map[sessionKey]*holdIndex, error) {
+func sessionHolds(ctx context.Context, q querier, nm nameMap, rows []usageRow, now time.Time) (map[sessionKey]*holdIndex, error) {
 	spans := map[sessionKey]window{} // each session's rows, first to last
 	for _, r := range rows {
 		w, ok := spans[r.key]
@@ -372,7 +372,14 @@ func sessionHolds(ctx context.Context, q querier, rows []usageRow, now time.Time
 		var p params
 		op := p.add(string(OpClaimTake))
 		for i, k := range chunk {
-			terms[i] = `(principal = ` + p.add(k.principal) + ` AND session = ` + p.add(k.session) + ` AND at <= ` + p.add(spans[k].to) + `)`
+			// Usage rows keep the name; the log keeps the handle, or
+			// the name where it kept one (names.go).
+			forms := nm.forms(k.principal)
+			ph := make([]string, len(forms))
+			for j, f := range forms {
+				ph[j] = p.add(f)
+			}
+			terms[i] = `(principal IN (` + strings.Join(ph, ", ") + `) AND session = ` + p.add(k.session) + ` AND at <= ` + p.add(spans[k].to) + `)`
 		}
 		query := `SELECT DISTINCT target, principal, session FROM events WHERE op = ` + op + ` AND (` + strings.Join(terms, " OR ") + `)` //nolint:gosec // constant terms; values are arguments
 		err := scanAll(ctx, q, "issues taken", query, p.args, func(rs *sql.Rows) error {
@@ -381,6 +388,7 @@ func sessionHolds(ctx context.Context, q querier, rows []usageRow, now time.Time
 			if err := rs.Scan(&id, &k.principal, &k.session); err != nil {
 				return err
 			}
+			k.principal = nm.shown(k.principal)
 			if t, ok := from[id]; !ok || spans[k].from.Before(t) {
 				from[id] = spans[k].from
 			}
@@ -429,7 +437,7 @@ func sessionHolds(ctx context.Context, q querier, rows []usageRow, now time.Time
 			}
 		}
 	}
-	all, err := loadHolds(ctx, q, keep, now)
+	all, err := loadHolds(ctx, q, nm, keep, now)
 	if err != nil {
 		return nil, err
 	}
@@ -999,11 +1007,11 @@ func (q *digestQuery) usage(ctx context.Context, d *Digest) error {
 	if err != nil {
 		return err
 	}
-	inWindow, err := loadHolds(ctx, q.tx, issues, q.now)
+	inWindow, err := loadHolds(ctx, q.tx, q.names, issues, q.now)
 	if err != nil {
 		return err
 	}
-	bySession, err := sessionHolds(ctx, q.tx, rows, q.now)
+	bySession, err := sessionHolds(ctx, q.tx, q.names, rows, q.now)
 	if err != nil {
 		return err
 	}

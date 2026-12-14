@@ -111,6 +111,14 @@ func TestMigrateInboxKinds(t *testing.T) {
 	if _, err := s.w.ExecContext(ctx, `DROP INDEX events_op_principal_at`); err != nil {
 		t.Fatal(err)
 	}
+	// Migration 11 added an index on events; take it back too.
+	if _, err := s.w.ExecContext(ctx, `DROP INDEX events_idem_kept`); err != nil {
+		t.Fatal(err)
+	}
+	// Migration 12 added subscriptions; take the table back too.
+	if _, err := s.w.ExecContext(ctx, `DROP TABLE subscriptions`); err != nil {
+		t.Fatal(err)
+	}
 	before := []string{"assigned", "mention", "handoff", "conflict", "claim.lost", "lock.granted"}
 	for i, k := range before {
 		if _, err := s.w.ExecContext(ctx, `INSERT INTO inbox (id, to_principal, kind, body, from_principal, at)

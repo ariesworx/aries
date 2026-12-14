@@ -673,8 +673,21 @@ func principalWhois(ctx context.Context, s *Server, sess *session, in proto.Prin
 	if perr := s.serverOnly(sess, op, ""); perr != nil {
 		return nil, perr
 	}
+	if store.ValidHandle(in.StandIn) {
+		// The event log's handle is the control store's, kept in the
+		// principal's row: no key is needed to resolve it.
+		p, err := s.cfg.Control.PrincipalByHandle(ctx, in.StandIn)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, proto.Errf(proto.CodeNotFound, "check that the handle is from this server's event log",
+				fmt.Sprintf("%s is the handle of no principal of this server", in.StandIn))
+		}
+		if err != nil {
+			return nil, s.ctlErr(ctx, sess, op, err)
+		}
+		return proto.PrincipalWhoisResult{StandIn: in.StandIn, Name: p.Name, State: string(p.State), DisplayName: p.DisplayName}, nil
+	}
 	if !telemetry.ValidStandIn(in.StandIn) {
-		return nil, proto.Errf(proto.CodeInvalid, "copy the principal attribute of a span: p_ and 16 hex digits, such as p_0123456789abcdef",
+		return nil, proto.Errf(proto.CodeInvalid, "copy the principal attribute of a span (p_ and 16 hex digits, such as p_0123456789abcdef) or a handle of the event log (u: and 16 hex digits)",
 			"that is not a principal's stand-in")
 	}
 	tel := s.cfg.Telemetry

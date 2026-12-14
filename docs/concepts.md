@@ -276,7 +276,11 @@ no agent tool for them.
   before the server's reaper ends it.
 - **Epochs fence.** Every grant gets the project's next **epoch**, so a
   lock's epochs only rise. A renewal or a release names its epoch, and
-  one that no longer holds is refused. `aries lock run` gives the command
+  one that no longer holds is refused, as is one from any other holder:
+  another session of the principal, or the same shared session (`cli`,
+  `ci`) on another machine. A project admin may release a stuck hold,
+  whoever holds it, from their own terminal (the session `cli`), and
+  its holder is told. `aries lock run` gives the command
   `ARIES_LOCK_EPOCH`, so that a resource that remembers the highest
   epoch it has seen can refuse a holder that lost the lock without
   knowing it.
@@ -287,7 +291,8 @@ no agent tool for them.
   queue up. A release grants the lock to the next waiter at once, and
   the reaper does so within its 30-second tick when a hold's lease runs
   out. The waiter's session is told with a `lock.granted` inbox item.
-- **Losing a lock.** A hold ends when it is released, when its lease
+- **Losing a lock.** A hold ends when it is released (by its holder,
+  or by a project admin), when its lease
   runs out, or when its principal loses access to the project; the
   holder's session is told (`lock.lost`) unless it released the lock
   itself. Each grant, wait, release, expiry and leave is an event of
@@ -629,7 +634,8 @@ past its cap, and an item that `acks_per_item` sessions have acked (64
 by default) stay read for every session.
 `aries watch` prints items as they arrive. An agent's `aries mcp` asks
 the server to push new items, and adds `inbox: N new (call inbox)` to
-the agent's next tool result.
+the agent's next tool result, or `inbox: N new, M messages (call
+inbox)` when some are [messages](#messages).
 
 ### Messages
 
@@ -652,6 +658,30 @@ comment is. `aries inbox` prints it whole. An agent's `inbox` cuts one
 too long for its result (a message may be 4000 bytes), marks it `cut`,
 and says to call `inbox` with the item's id, which shows that item
 alone and whole.
+
+A session can also subscribe to a topic, `issue:ID` or `epic:ID`, with
+`aries subscribe TOPIC` or the `inbox` tool's `sub` (`--drop` and
+`unsub` stop). A message to `issue:ID` then reaches it as well as the
+sessions the topic names by itself, and one to `epic:ID` reaches the
+subscribers of the epic and of each of its children, so a coordinator
+can post one notice to an epic ("PR 464 merged; merge main if you touch
+internal/guard") and every session following it hears. A subscriber
+need not be at work at that moment. Subscribers never count toward
+`recipients_per_message`, so stale ones cannot block a send: a topic
+reaches every session it names by itself, and at most
+`recipients_per_message` subscribers besides, the most recently seen
+first, and the sender is told how many it skipped. A session holding an
+issue's claim hears its topic, and its epic's, without subscribing. A
+message to a topic names the topic's issue. A session holds at most
+`subscriptions_per_session` (20 by default), and its subscriptions end
+with it: when the server drops the session from its registry, which it
+does to a principal's sessions seen longest ago past
+`sessions_per_principal` and to those not seen within `agent_keep`
+(7 days), or when the principal loses access to the project. A session
+is seen when it connects, renews a claim or subscribes, so an agent
+whose session was dropped while it sat quiet is told to have `aries
+mcp` restarted, and to subscribe again. `prime` names the session's
+topics and counts its unread messages.
 
 ## Who is at work
 
@@ -915,6 +945,7 @@ changes this table too.
 | **Finish** | Close, handoff, ticks, waivers and discovered work in one write | `internal/store/work.go` `Finish` |
 | **Gate** | An issue of type `gate`, `human` or `ci`, that holds back the issues it blocks | `internal/proto/gates.go` `Gate` |
 | **Guard** | The hook that checks a harness's commands against `.aries/guard.yaml` before they run | `internal/guard/hook.go` `Hook` |
+| **Handle** | The opaque name the event log keeps for a principal, `u:` and 16 hex digits, made once by the control store and kept in the principal's row; `whois` resolves it. Not a stand-in | `internal/store/control_principals.go` `ValidHandle` |
 | **Handoff** | A note with a state (`done`, `partial`, `blocked`) left on an issue for whoever continues | `internal/store/handoffs.go` `Handoff` `HandoffDone` |
 | **Inbox item** | A notice to a principal: a claim lost, a handoff, a mention, an assignment, a conflict, a gate or lock change, a sign-in | `internal/store/inbox.go` `InboxItem` |
 | **Landed** | An issue landed when a close of it gave the reason `landed` (the closing pass's), or its `landed` check had passed by then: closed by hand after its change merged still counts. `aries cost --group-by outcome` and `aries outcome` both use this rule | `internal/proto/landed.go` `Landed` `CheckLanded` `ReasonLanded` |
@@ -936,6 +967,7 @@ changes this table too.
 | **Scope** | Who a memory reaches: `project`, `team` or `user` | `internal/store/memory.go` `Scope` |
 | **Session** | One run of an agent, or a person's terminal (`cli`) or a CI job (`ci`), named by `ARIES_SESSION` or the harness's id | `internal/client/session.go` `SessionFromEnv` `ARIES_SESSION` `internal/client/session_identity.go` `Identity` |
 | **Sign-in** | A grant from an identity provider, bound to a key, with an end | `internal/store/control_signin.go` `Grant` |
+| **Stand-in** | What the journal, the audit stream and spans write in place of a principal (`p_`), a session (`s_`) or, in what the server keeps, a machine (`m_`): 16 hex digits of an HMAC under telemetry's key, so it changes when the key does. The code's `handle` package makes them; the guides say stand-in, and keep handle for the event log's | `internal/handle/handle.go` `New` `Person` `Session` `Machine` |
 | **Trust rule** | The rule by which a service principal signs in with its platform's token | `internal/store/control_trust.go` `TrustRule` |
 | **Usage record** | The tokens a session spent, with the model and the time | `internal/store/usage.go` `UsageRecord` |
 | **Workflow** | A project's flow: default items by type, required checks and the review, applied from `.aries/workflow.yaml` | `internal/proto/workflow.go` `Workflow` |

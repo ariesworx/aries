@@ -51,8 +51,12 @@ const (
 	ProjectCloseFailed Event = "project.close_failed"
 	StoreSchemaTooNew  Event = "store.schema_too_new"
 	StoreUnsafeAccount Event = "store.unsafe_account"
-	ControlReload      Event = "control.reload_failed"
-	ControlIndexStale  Event = "control.index_stale"
+	// StoreLogRewritten: a migration rewrote a schema's event log to
+	// handles and its machines as record_machine says, with how many
+	// events kept a name that has no principal's row.
+	StoreLogRewritten Event = "store.log_rewritten"
+	ControlReload     Event = "control.reload_failed"
+	ControlIndexStale Event = "control.index_stale"
 
 	// Claims, the reaper and the access sweep.
 	ClaimExpired  Event = "claim.expired"
@@ -169,7 +173,7 @@ var events = []Event{
 	ConnDropped, ConnKeyLookup, HandshakeFailed, AgentHarness, AgentRegister,
 	RequestDone, RequestRefused, RequestFailed, RequestPart, RequestUnknown,
 	ProjectAdded, ProjectOpened, ProjectOpenFailed, ProjectNotOpened, ProjectClosed, ProjectCloseFailed,
-	StoreSchemaTooNew, StoreUnsafeAccount, ControlReload, ControlIndexStale,
+	StoreSchemaTooNew, StoreUnsafeAccount, StoreLogRewritten, ControlReload, ControlIndexStale,
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,

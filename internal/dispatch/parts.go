@@ -25,7 +25,8 @@ type Tracker interface {
 	// the dispatcher's own session (design §22): a session never briefs
 	// itself.
 	Brief(ctx context.Context, id string, rec brief.Record, text string) error
-	// OpusOutput is the Opus output tokens of the UTC day that holds day.
+	// OpusOutput is the output tokens of the capped models (Opus and the
+	// labels marked capped) of the UTC day that holds day.
 	OpusOutput(ctx context.Context, day time.Time) (int64, error)
 	// Paused reports whether anyone holds PauseLock.
 	Paused(ctx context.Context) (bool, error)

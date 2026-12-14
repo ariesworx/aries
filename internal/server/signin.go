@@ -609,6 +609,7 @@ func (a *authServer) grant(rw http.ResponseWriter, r *http.Request, ic *issuedCo
 	if !validActorPart(machine) || len(machine) > 255 {
 		machine = "unknown"
 	}
+	machine = a.s.recordMachine(machine)
 	flow := store.FlowLoopback
 	if f.Get("flow") == store.FlowURL {
 		flow = store.FlowURL

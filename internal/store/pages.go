@@ -135,7 +135,7 @@ func (s *Store) HistoryPage(ctx context.Context, id IssueID, before Cursor, limi
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE target = $1`, string(id)).Scan(&page.Total); err != nil {
 		return EventPage{}, fmt.Errorf("events: %w", err)
 	}
-	evs, err := queryEvents(ctx, tx, where+` ORDER BY seq DESC LIMIT `+p.add(limit+1), p.args...)
+	evs, err := queryEvents(ctx, tx, s.names, where+` ORDER BY seq DESC LIMIT `+p.add(limit+1), p.args...)
 	if err != nil {
 		return EventPage{}, err
 	}

@@ -305,8 +305,11 @@ func queryClaims(ctx context.Context, q querier, clause string, args ...any) ([]
 }
 
 // RenewClaims renews the actor's active claims and returns them all, with
-// their new expiry. Without allSessions it renews only the actor's own
-// session's, for up to MaxClaimLease: a claim with less than half of
+// their new expiry. Without allSessions it renews only those the actor
+// holds, as Actor.same tells a holder: its principal, session and
+// machine, so a shared session (cli, ci) on one machine does not keep
+// another machine's claims alive. It renews for up to MaxClaimLease: a
+// claim with less than half of
 // lease left is extended to now+lease, and one with more is not
 // rewritten, so an agent renewing every minute writes about every
 // lease/2. Such renewals record no event.
@@ -351,7 +354,8 @@ func (s *Store) RenewClaims(ctx context.Context, actor Actor, lease time.Duratio
 		if allSessions {
 			return s.claims(ctx, q, `principal = $1 AND expires_at > $2`, actor.Principal, now)
 		}
-		return s.claims(ctx, q, `principal = $1 AND session = $2 AND expires_at > $3`, actor.Principal, actor.Session, now)
+		return s.claims(ctx, q, `principal = $1 AND session = $2 AND machine = $3 AND expires_at > $4`,
+			actor.Principal, actor.Session, actor.Machine, now)
 	}
 	if len(paths) == 0 {
 		// Most renewals extend nothing. Such a one is decided from a read,
@@ -500,6 +504,8 @@ func (s *Store) ReapClaims(ctx context.Context) ([]Claim, error) {
 // in progress under the holder's principal back to open, unassigned, so
 // it is ready again. why runs inside the write, which may be retried, so
 // it must be fast, read no database and give the same answer again.
+// The same write ends the topic subscriptions of every principal why
+// gives a reason for (endSubscriptions), as bookkeeping.
 //
 // EndClaims is for the daemon, when the control store has ended an
 // access, not for clients: like the reaper it does not ask whether actor
@@ -510,6 +516,9 @@ func (s *Store) EndClaims(ctx context.Context, actor Actor, why func(principal s
 	var out []Claim
 	err := s.write(ctx, actor, func(w *wtx) error {
 		out = nil
+		if err := endSubscriptions(ctx, w, why); err != nil {
+			return err
+		}
 		held, err := s.claims(ctx, w.tx, `principal IS NOT NULL`)
 		if err != nil {
 			return err

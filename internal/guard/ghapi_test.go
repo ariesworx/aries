@@ -184,7 +184,7 @@ func TestDecideGHAPI(t *testing.T) {
 		{"ls .github && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 		{"gh alias set ap 'api -X PUT repos/{owner}/{repo}/pulls/1/merge' && gh ap", Deny, "`gh alias`"},
 		{"gh alias list", Deny, "`gh alias`"},
-		{"git config core.pager cat && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
+		{"git config color.ui auto && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 		{"git status && gh api 'repos/{owner}/{repo}/pulls/1'", Allow, ""},
 
 		// Variables that move gh's configuration, and ways of setting one

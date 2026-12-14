@@ -133,7 +133,9 @@ dispatcher itself.
 
 Today a model label picks the run's model: `model:haiku`, `model:sonnet`
 or `model:opus`, mapped in code to Claude's model ids
-(`internal/dispatch/select.go`, `models` and `modelIDs`), and the run is
+(`internal/dispatch/select.go`, `models` and `modelIDs`; since 14
+December 2026 the project's `.aries/models.yaml`, dispatcher.md §4, As
+built: model labels), and the run is
 always `claude -p` against Anthropic. Three things are missing: a label
 that names a model of another provider, the endpoint and credential that
 reach it, and what to do when that endpoint is down.

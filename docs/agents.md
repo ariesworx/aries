@@ -622,6 +622,66 @@ config` lets an agent move the origin in one command and name the new
 one in the next. To close that, deny `git remote add`, `set-url` and
 `rename`, and `git config` of `remote.*` and `url.*`, in the policy.
 
+**git push goes to origin alone.** An agent pushes to the repository
+it works in and to no other, so the guard, with or without a policy
+file, allows `git push` only to the remote `origin`, named or taken by
+default: `git push -u origin HEAD`. A URL, a path, another remote, or
+`--repo` naming one is denied, and so are `--receive-pack`, `--exec`
+and a `--recurse-submodules` that pushes submodules. A push from
+another checkout (`git -C DIR`, `--git-dir`, `--work-tree`, or after a
+`cd` in the same command) is allowed only when that checkout's origin
+is this one's, as a worktree's is; a session that went into a clone of
+another repository cannot push from it. `git -c` of a remote, a URL
+rewrite or a branch's remote in front of a push is denied, and so is a
+push in a command line that sets a `GIT_` variable or changes a
+remote. The git configuration, the checkout's and the user's and
+system's alike, must send a push to origin to origin's url: with a
+`pushurl`, a `url.*.insteadOf` beyond the scheme, an include, a
+`config.worktree`, a `core.sshCommand`, an `http.proxy`, another CA or
+`http.sslVerify` false, a refspec or mirror on origin, submodules
+pushed by `push.recurseSubmodules` or `submodule.recurse`, or a value
+continued onto the next line with `\`, every push is denied and a
+person mends the configuration (`aries doctor` reports it). That
+includes the person's own `~/.gitconfig`: an `[include]` or
+`[includeIf]` there, or a `core.sshCommand`, denies every agent push
+from that machine. With a `pushRemote`, `pushDefault` or branch remote
+naming another, name origin in the push. `git config` of any such
+setting, in any scope or file, is denied; reading one is not. Writing
+git's configuration files or a git directory as files (`~/.gitconfig`,
+a worktree's shared `.git/config` or hooks) is denied too, by any path
+(a `..` after a link is followed as the system follows it; a path
+through `/proc/self` or `/dev/fd`, or with a `..` after a directory
+that does not exist yet, is denied: write such a path plainly), and so
+are git's own writes there (`git checkout-index --prefix`, `git
+--work-tree` and `--git-dir` anywhere, `git archive -o`, `--output`, `git
+apply --directory`, a clone into one) and `git apply --unsafe-paths`,
+and `git maintenance register`, `start` and their undoing,
+and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
+`SSL_CERT_FILE`, `LD_PRELOAD`) in front of a push or gh. Origin's url is also recorded at
+the session's start, and a push is denied once it has changed. An option before
+git's subcommand that the guard does not know denies a push after it.
+`git send-pack`, `git http-push`, `git subtree push`, git's own
+`git-push` by that name, `gh repo create` and `gh repo fork` are denied.
+
+**Programs git runs.** git runs programs that configuration, variables
+and some options name, which the guard does not read. So, with or
+without a policy file, it denies `git -c`, `--config-env` and `git
+config` of a key that names a program (`core.pager`, `core.editor`,
+`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `pager.*`,
+`diff.*.command`, `filter.*`, `credential.helper`, `hook.*`,
+`submodule.*.update` and others), `git --exec-path=DIR`, setting or
+exporting `GIT_EDITOR`, `GIT_PAGER`, `GIT_SSH_COMMAND`,
+`GIT_ALLOW_PROTOCOL`, `EDITOR`, `VISUAL`, `PAGER` and the like, and `git
+rebase -x`, `git submodule foreach`, `git bisect run`, `git difftool
+-x`, `git filter-branch`, `git grep -O`, `--upload-pack`, `git clone -c`
+or `--template`, `git init --template` and `git send-email`. An editor
+or a pager set to `true`, `:`, `cat` or `false` runs nothing and is
+allowed: `GIT_EDITOR=true git rebase --continue`, `git -c
+core.pager=cat log`. Otherwise run the program as a command of its own;
+`git --no-pager` (`-P`) needs no pager and `git commit --no-edit` no
+editor. `git credential` and git's credential helpers are denied: they
+print the person's forge credentials.
+
 **Reading CI.** A session reads its own pull request's CI with these,
 which need no `gh pr` and so work where GitHub answers REST alone:
 
@@ -697,7 +757,8 @@ dispatch run` at each run's launch. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
-alias`, force pushes, pushes to `main`, overrides of the git
+alias`, force pushes, pushes to `main`, pushes to anything but
+origin, `gh repo create` and `fork`, overrides of the git
 identity, and printing the session key or reading `~/.ssh`) and
 decides nothing else. When it cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
@@ -721,8 +782,11 @@ whose directory is in another git repository (`git init /tmp/x` and a
 `cd` there) is that repository's, but when Claude Code's project
 directory is a repository that uses the guard, the policy's path
 denies and the policy file's rule still refuse a write to the
-project's files from there (`.mcp.json`, `.aries/guard.yaml`). A file
-in a worktree under the project's top is the worktree's alone.
+project's files from there (`.mcp.json`, `.aries/guard.yaml`), or
+removing a directory that holds them, in addition to that repository's
+own rules. A file in a real linked worktree of the project under its
+top (`git worktree add`) meets only the project's policy-file rule
+there; any other nested `.git` exempts nothing.
 
 **Installing it.** `aries setup claude-code --write` adds, to a
 project's `.claude/settings.json`, the PreToolUse hook
@@ -1218,6 +1282,21 @@ from the agent's environment. `aries mcp` takes:
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
 
+`cli` and `ci` are shared by a principal's machines, and the server
+tells their holders apart by the machine it keeps for each
+([`record_machine`](server.md#settings)). Renewal is per holder too: a
+claim, a lock's hold (`lock renew` and `lock release` name its epoch)
+and a place in a lock's queue are renewed only by the session, on the
+machine, that holds them, so `cli` on a second machine does not keep
+the first machine's claims alive, and they lapse once that machine is
+gone. `aries away` is the exception, renewing every claim the principal
+holds, in every session and on every machine; and a project admin may
+release any lock's hold from their own terminal. Where the server keeps `unknown` for
+every machine (`record_machine: off`, or `hash` with no key), they are
+one holder: two CI jobs of one service principal with no harness, on
+different runners, share a lock's hold. Give concurrent jobs that must
+hold a lock apart a session each, such as `ARIES_SESSION=ci-$RUN_ID`.
+
 An inbox acknowledgement is this session's. Another session of the same
 principal, including another harness on a shared worker, still sees an
 item until that session acks it. A session that starts later counts
@@ -1237,6 +1316,24 @@ instructions. `inbox` cuts a message too long for its result, marks it
 whole. A refused send is worded as the next call: `who` when the target
 names nobody at work now, a shorter text, a narrower target, or, past
 `messages_per_hour`, a comment on the issue instead.
+
+The line counts messages apart: `inbox: 3 new, 1 message (call
+inbox)`, and `inbox` and `prime` give `messages`, how many of the
+unread items are messages. An agent follows a topic with `inbox`'s
+`sub`, `{"sub": ["epic:ID"]}`, and stops with `unsub`; the result's
+`topics` are the session's after the change, and `prime` lists them.
+A message to `issue:ID` reaches the issue's subscribers, and one to
+`epic:ID` the subscribers of the epic and its children, as well as the
+sessions holding them: at most `recipients_per_message` subscribers,
+the most recently seen first, and `send` answers `skipped` with how
+many it left out. A subscription is the session's, at most
+`subscriptions_per_session` of them, and ends with the session.
+`topics` names at most 20 (`prime` 10), with `topic_count` the whole
+count when it cut some. The `unsub` and the `sub` are sent each on its
+own, so a refusal of one does not stop the other; when anything in the
+call applied, a refusal does not fail the call: `not_subscribed` lists
+each, its message opening `sub:` or `unsub:`, with the next step, and
+`topics` still names the session's topics.
 
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.
@@ -1284,15 +1381,18 @@ inside one harness process share the token: the hook's stored id is
 what tells them apart, and only when the hook ran in that same process.
 
 `CLAUDECODE=1` is not a marker: Claude Code's IDE extensions set it in
-the terminals a person types in too. Markers seen in use but not
-documented by their vendor are not read, and leave the session `cli`:
+the terminals a person types in too. Variables seen in use but not
+documented by their vendor are no markers either, and name no session:
 Windsurf's `WINDSURF_CASCADE_TERMINAL`, Kiro's `TERM_PROGRAM=kiro` (set
 in a person's terminal too), Junie's `JUNIE_DATA`, Amazon Q Developer
-CLI's `AWS_EXECUTION_ENV`, Amp's `AGENT=amp` and
-`AMP_CURRENT_THREAD_ID`. Aider, Zed's own agent and JetBrains AI
-Assistant mark nothing. In those, set `ARIES_AGENT` (or
-`ARIES_SESSION`) in the environment you start the harness with, for
-example `ARIES_AGENT=aider aider`.
+CLI's `AWS_EXECUTION_ENV` (which AWS also sets in CloudShell, Lambda and
+ECS), Amp's `AGENT=amp` and `AMP_CURRENT_THREAD_ID`, and Codex's
+`CODEX_SANDBOX` and `CODEX_SANDBOX_NETWORK_DISABLED`, which its sandbox
+sets. `aries` reads them only to refuse `cli` (below), which fails
+closed. Aider, Zed's own agent and JetBrains AI Assistant set nothing,
+and their commands stay at `cli`. In those, set `ARIES_AGENT` (or
+`ARIES_SESSION` to a session of its own) in the environment you start
+the harness with, for example `ARIES_AGENT=aider aider`.
 
 `aries setup codex` writes `ARIES_AGENT = "codex"` into the
 `[shell_environment_policy.set]` table of `.codex/config.toml`, which
@@ -1304,8 +1404,52 @@ marker, and Junie, JetBrains AI Assistant and Claude Desktop (which has
 no shell tool) have neither such a setting nor a marker. `aries setup
 AGENT` prints, for each harness, the session its shell commands take.
 
-A marker keeps an agent out of `cli`; it does not stop an agent that
-holds a person's key from unsetting it. Give the agent a key of its own,
+Under an agent harness, `aries` refuses the session `cli`, before it
+connects, however `cli` was chosen: rule 5, a harness's id cleared or
+set to `cli`, `ARIES_SESSION=cli`, or `aries land` and `aries
+pull-job`, which report from `cli` themselves. What says a harness runs
+it is one of two kinds of variable:
+
+- **Strong**, refused even with a terminal: `ARIES_HARNESS`, a marker,
+  a harness's session variable (rule 2's, whatever its value), Claude
+  Code's `CLAUDE_CODE_REMOTE` (a cloud session, which no person types
+  in), Codex's `CODEX_SANDBOX` and `CODEX_SANDBOX_NETWORK_DISABLED`,
+  Windsurf's `WINDSURF_CASCADE_TERMINAL`, Junie's `JUNIE_DATA`, Amp's
+  `AMP_CURRENT_THREAD_ID` and `AGENT=amp`.
+- **Weak**, refused only when no terminal is at standard input or
+  standard error: Claude Code's `CLAUDECODE` and
+  `CLAUDE_CODE_ENTRYPOINT`, which its IDE extensions set in a person's
+  terminals, `TERM_PROGRAM=kiro`, and `AWS_EXECUTION_ENV`.
+
+A terminal usually means a person, and most agents' shell tools give a
+command none; but Cursor, Gemini CLI, Copilot's agent mode and Codex can
+run an agent's shell under a pseudo-terminal, so a terminal excuses only
+a weak variable. The command fails with code `forbidden`:
+
+```
+aries: aries runs under an agent harness (CLAUDECODE is set) and does not take a person's session cli there
+fix: a person: run this in your own terminal; an agent: use the aries MCP tools and leave the harness's session id as it set it; ARIES_SESSION=cli is refused under an agent harness
+```
+
+So an agent that clears its session id (`env -u CLAUDE_CODE_SESSION_ID
+aries gate pass ID`) or names `cli` is refused, and so is `ARIES_SESSION=cli`
+beside a marker or a harness's id, at a terminal or not. A person in an
+IDE's or a desktop app's integrated terminal, which may set
+`CLAUDECODE`, keeps `cli`, piping the output or not; a person who runs
+`aries land` through Claude Code's `!` bash mode, which gives no
+terminal, is refused, and runs it in their own terminal. A pull job
+that launchd, systemd or Windows' Task Scheduler runs has no harness's
+variable, since `aries setup pull-job` writes only `PATH` into it, and
+keeps `cli`; the job also clears Claude Code's session ids. `ARIES_SESSION`
+set to any other session is unaffected, and `aries mcp`, which takes an
+`m-` id where it would be `cli`, never sends `cli`. A `SessionStart`
+hook refused this way says that nothing was dialed.
+
+A marker and that refusal keep an agent out of `cli`; they do not stop
+an agent that holds a person's key from unsetting every variable (`env
+-i`) and making a pseudo-terminal, which a check of the process's
+ancestors would catch (`ar-p4dnz5v4`), nor the session `ci`
+(`ar-uxpapn76`). Give the agent a key of its own,
 a principal of kind `agent`, and the server refuses it a person's acts
 whatever session it sends ([Give an agent its own
 identity](#give-an-agent-its-own-identity)).
@@ -1468,11 +1612,28 @@ so does a change to this section.
   workflow's `ci` names a CI service or the person, whose own machine
   lands each merge with `aries land` or a scheduled pull
   ([A server CI cannot reach](ci.md#a-server-ci-cannot-reach)).
+  Aries's own repository has a workflow report it on every push to
+  `main` (`.github/workflows/aries-landed.yml`,
+  [Landed from CI on every push](ci.md#landed-from-ci-on-every-push)).
+  When that job is down (skipped for want of the variable `ARIES_YAML`,
+  failed at the sign-in, or its server unreachable), merged issues stay
+  `awaiting landing` and a dependent issue never becomes ready: a
+  project admin re-runs the failed job, or runs `aries land` from their
+  own checkout after a pull of `main`. A coordinator that sees an
+  issue `awaiting landing` whose pull request merged says so to that
+  admin; it never runs `aries land` itself, which the guard denies an
+  agent.
 - **Run Postgres's tests as another user.** In Aries's own repository,
   the tests that need Postgres start it through `internal/pgtest`, and
   Postgres refuses to run as root, as does `pgtest`. Have the setup
-  script create an ordinary user, and run those tests as it with one
-  plain command:
+  script create an ordinary user, `tester`, and install
+  `/usr/local/bin/as-tester`, which runs what follows it as that user
+  (`exec runuser -u tester -- env HOME=/home/tester … "$@"`). This
+  repository's guard policy reads `as-tester` as a wrapper and allows
+  it where it allows the command after it, so
+  `as-tester env ARIES_REQUIRE_POSTGRES=1 go test ./PKG/` runs without
+  a prompt. Without the wrapper, run those tests with one plain
+  command:
 
   ```sh
   runuser -u tester -- env HOME=/home/tester \

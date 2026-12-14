@@ -16,6 +16,7 @@ import (
 	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -80,9 +81,9 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	fs.BoolVar(&cfg.DryRun, "dry-run", false, "say what it would start, skip and queue, and why; start nothing")
 	once := fs.Bool("once", false, "wake once, then exit; runs started keep running")
 	fs.IntVar(&cfg.Capacity, "capacity", cfg.Capacity, "the capacity of your principal's run-slot lock, "+dispatch.RunsLockPattern+": runs at once of all your dispatchers and sessions, not the project's")
-	fs.Int64Var(&cfg.OpusCap, "cap", cfg.OpusCap, "a UTC day's Opus output tokens past which it starts nothing")
+	fs.Int64Var(&cfg.OpusCap, "cap", cfg.OpusCap, "a UTC day's output tokens of Opus and the labels marked capped in "+modellabels.File+", together, past which it starts nothing")
 	budget := fs.String("max-budget-usd", "", "each run's --max-budget-usd")
-	models := fs.String("models", "", "start only issues whose model label is one of these (haiku,sonnet,opus)")
+	models := fs.String("models", "", "start only issues whose model label is one of these names, from "+modellabels.File+" (built in: haiku,sonnet,opus)")
 	labels := fs.String("labels", "", "start only issues carrying all of these labels")
 	clearStop := fs.Bool("clear", false, "clear the stop CI failures or an auth failure left, and the hold on issues its runs failed on")
 	pos, err := parse(fs, args, dispatchUsage)
@@ -99,12 +100,15 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	case cfg.OpusCap < 1:
 		return usagef(dispatchUsage, "--cap must be at least 1")
 	}
-	if cfg.Filter, err = dispatch.ParseFilter(*models, *labels); err != nil {
+	filterUsage := func(err error) error {
 		var pe *proto.Error
 		if errors.As(err, &pe) {
 			return usagef(dispatchUsage, "%s; fix: %s", pe.Message, pe.Fix)
 		}
 		return err
+	}
+	if cfg.Filter, err = dispatch.ParseFilter(*models, *labels); err != nil {
+		return filterUsage(err)
 	}
 	if err := r.refuseOffUnix(); err != nil {
 		return err
@@ -128,6 +132,16 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	if err != nil || base == "" {
 		return proto.Errf(proto.CodeInvalid, "fetch origin, so its default branch is known", "dispatch run: no default branch found")
 	}
+	table, err := loadModelLabels(ctx, top, "origin/"+base)
+	if err != nil {
+		return err
+	}
+	if err := cfg.Filter.Known(table); err != nil {
+		return filterUsage(err)
+	}
+	if table.Source == modellabels.SourceBuiltIn {
+		r.notef("model labels: the built-in %s (no %s at origin/%s)", "model:"+strings.Join(table.Names(), ", model:"), modellabels.File, esc(base))
+	}
 	aries, err := r.env.Executable()
 	if err != nil {
 		return err
@@ -139,7 +153,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		}
 	}
 	env := r.env.Environ()
-	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4)}
+	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4), Capped: table.CappedIDs()}
 	principal, lock, err := runsLockOf(ctx, tracker)
 	if err != nil {
 		return err
@@ -205,6 +219,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		Save:         save,
 		StopRequest:  func() string { return dispatch.ReadStop(paths.Stop) },
 		Template:     tmpl,
+		Models:       table,
 		Upstream:     "origin/" + base,
 	}
 	if cfg.DryRun {
@@ -217,6 +232,28 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		return d.Wake(ctx, dispatch.WakeStart)
 	}
 	return d.Loop(ctx)
+}
+
+// loadModelLabels reads the model labels as the default branch has them,
+// at rev, as the merge rule is read: what a run may start is what was
+// merged, never an edit in the checkout. No file there is the built-in
+// table.
+func loadModelLabels(ctx context.Context, top, rev string) (*modellabels.Table, error) {
+	b, present, err := gitx.ShowFile(ctx, top, rev, modellabels.File)
+	if err != nil {
+		return nil, proto.Errf(proto.CodeInvalid, "fetch origin, so its default branch is known",
+			"dispatch run: read "+modellabels.File+" at "+rev+": "+err.Error())
+	}
+	table, err := modellabels.Read(b, present)
+	if malformed, ok := errors.AsType[*modellabels.MalformedError](err); ok {
+		return nil, proto.Errf(proto.CodeInvalid, "correct it by pull request: docs/design/dispatcher.md §4 (As built: model labels) has its form",
+			"dispatch run: "+malformed.Error()+" (at "+rev+")")
+	}
+	if err != nil {
+		return nil, proto.Errf(proto.CodeInvalid, "make it at most 64 KiB by pull request, or remove it for the built-in labels",
+			"dispatch run: "+err.Error()+" (at "+rev+")")
+	}
+	return table, nil
 }
 
 // runsLockOf asks the server, through aries whoami, which principal t
@@ -468,7 +505,7 @@ func printDispatchStatus(w io.Writer, s *dispatch.State, running bool, stop stri
 		p("hold: %s: %s", esc(s.Hold), esc(s.HoldWhy))
 	}
 	if s.Budget.Day != "" {
-		p("budget: %d of %d Opus output tokens on %s (read %s)", s.Budget.Output, s.Budget.Cap, esc(s.Budget.Day), when(s.Budget.At))
+		p("budget: %d of %d capped output tokens (Opus and the labels marked capped) on %s (read %s)", s.Budget.Output, s.Budget.Cap, esc(s.Budget.Day), when(s.Budget.At))
 	}
 	p("CI failures in a row: %d", s.Failures)
 	if s.Stopped != "" {

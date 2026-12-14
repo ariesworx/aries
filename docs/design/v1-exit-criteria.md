@@ -93,7 +93,10 @@ text
 ([#397](https://github.com/ariesworx/aries/issues/397)). Machine
 names are I4.
 
-**I4. Handles in the event log, and machine names.** Must. Not built.
+**I4. Handles in the event log, and machine names.** Must. Built for
+v0.12.0, not v0.11.0, after D1 (`ar-dbg3klgz`, three pull requests;
+[§15.6, As built: handles and machines](aries.md#156-identity-beyond-one-key-at-a-time-investigation-12-oct-2026),
+[v0.12.0 notes](../releases/v0.12.0.md#handles-and-machines)).
 
 Decision 97: an opaque handle in every log before v1.0.0
 ([enterprise review, question 10](enterprise-review.md#open-questions-for-the-maintainer)).

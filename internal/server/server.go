@@ -49,6 +49,10 @@ type Config struct {
 	// store takes for a person. Ignored with Control, whose kinds are its
 	// own.
 	Kinds map[string]store.PrincipalKind
+	// RecordMachine is what the server stores for the machine a client
+	// names: RecordMachineName, RecordMachineHash or RecordMachineOff
+	// (machine.go, Settings.RecordMachine). Empty is RecordMachineName.
+	RecordMachine string
 	// Open opens the store of one of Control's projects; the server
 	// closes it. Required with Control. See [ProjectOpener].
 	Open func(context.Context, store.Project) (Store, error)
@@ -775,12 +779,15 @@ func (s *Server) tick(ctx context.Context, prune bool) {
 }
 
 // Prune deletes registry rows and read inbox items older than the limits
-// keep them (S-6, S-7), in every open store, and the control store's
-// keys that ended more than store.KeyPruneAfter ago, and logs what it
+// keep them (S-6, S-7), and the stored results of idempotency keys past
+// their window, in every open store, and the control store's keys that
+// ended more than store.KeyPruneAfter ago and its results past their
+// window, and logs what it
 // removed; and lets go of the write buckets that have filled again.
 func (s *Server) Prune(ctx context.Context) {
 	s.each(func(pr *served) { pr.prune(ctx, s.cfg.Limits) })
 	s.pruneKeys(ctx)
+	s.pruneResults(ctx)
 	if s.auth != nil {
 		s.auth.prune(ctx)
 	}
@@ -1362,6 +1369,7 @@ func (s *Server) handshake(ctx context.Context, c net.Conn, given *proto.Frame, 
 		return refuse(proto.Errf(proto.CodeInvalid, "set ARIES_SESSION to 1-255 printable characters",
 			"session and machine must be 1-255 printable characters, without control or bidirectional characters"))
 	}
+	sess.actor.Machine = s.recordMachine(sess.actor.Machine)
 	if e := mayTakeSession(sess.signedIn, sess.actor.Session); e != nil {
 		return refuse(e)
 	}

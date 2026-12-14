@@ -79,7 +79,9 @@ From `aries ready`, in its order, the first issue that passes every
 rule of the memory `dispatch`:
 
 - **Model label.** `model:haiku`, `model:sonnet` or `model:opus` picks
-  the run's model; an issue with none waits for a person (rule 1).
+  the run's model; an issue with none waits for a person (rule 1). Since
+  14 December 2026 the labels are the project's `.aries/models.yaml`
+  (As built, below).
 - **Exclusions** (rule 2): the label `human`; type `epic`; an issue
   whose last handoff is `done` (it waits on the maintainer or on
   landing); and anything touching release signing, judged by its text
@@ -96,6 +98,84 @@ rule of the memory `dispatch`:
   that fails releases the claim with a handoff saying why. The run's own
   `start`, from the same session, returns the claim it already has; the
   first slice confirms that with a test.
+
+**As built: model labels (14 December 2026, ar-fkyoepi2).** The three
+labels were fixed in code, each a Claude model, so a newer model had no
+label and no other vendor's could be named. The maintainer asked for
+labels that are vendor-neutral (27 October 2026) and decided the design
+below on 14 December 2026.
+
+- **The file.** A project's labels are `.aries/models.yaml`, committed
+  beside the brief template and read once when `dispatch run` starts,
+  as the default branch has it at `origin/BASE`, as the merge rule is
+  read (`gitx.ShowFile`; the maintainer's decision, 14 December 2026):
+  what a run may start is what was merged, never an edit in the
+  checkout. No file there is the built-in table; a checkout with no
+  `origin/BASE` is refused with the fix to fetch origin. It is read
+  (`internal/modellabels`) strictly: `version: 1`, then `labels:`,
+  each `NAME: {harness: H, model: ID}`, with `capped: true` where its
+  output counts toward the day's cap (below). `model:NAME` picks the run;
+  `harness` names the harness that runs it, and only `claude-code` is
+  accepted until a harness's slice adds its own (§10); `model` is the
+  full id the run is started with and its brief records. A name is
+  lowercase letters, digits, dots and dashes (32 at most); an id is
+  lowercase letters, digits, dots, dashes and underscores (64 at most,
+  never a leading dash), since it reaches the harness as one argument; at
+  most 64 labels. The file is one YAML document, its version a whole
+  number, and at most 64 KiB (read from the working tree, as the
+  routine reads it, a regular file too, not a symlink). An unknown key,
+  harness or malformed value refuses the run with the fix to correct the
+  file by pull request; a file too large, with the fix to shrink or
+  remove it. `--models` and
+  `--labels` are read as written before the checkout is found, so a
+  mistake in them is a usage error; their names are checked against the
+  table once it is read. It is a file, not
+  a server setting, so a change is a reviewed diff with no protocol
+  change, and the routine below can propose one.
+- **Without the file**, the built-in table is the three labels of
+  before, with the same ids, and `dispatch run` says it uses them. This
+  repository's file adds `model:fable`.
+- **An unknown label is refused.** An issue that carries a `model:`
+  label the table lacks is skipped by the rule `unknown-model`, whose
+  fix is to add the label to the file or relabel the issue (before, it
+  counted as no label). `--models` takes the table's names, and an
+  unknown one is a usage error listing them. The sweep (§8) reads the
+  same table.
+- **On the merge floor.** The file decides which model, at what cost, an
+  unattended run uses, so a change to it is held for a person whatever
+  `.aries/merges.yaml` allows ([merges.md](merges.md), the floor). The
+  product's floor now matches without regard to case, since a checkout
+  on macOS reads `.Aries/Models.YAML` as the file.
+- **The cap covers the labels marked capped.** A label may say
+  `capped: true` (default false). The day's cap (§6) sums the output of
+  every cost group whose model id contains `opus`, as before, and of the
+  model id of every label marked capped, or that id with a dated
+  snapshot's suffix (`-YYYYMMDD`) or a bracketed one (the maintainer's
+  decision, 14 December 2026: Opus and Fable). This repository's file
+  marks `opus` and `fable`, so `model:fable` is capped from its first
+  run; the built-in table marks `opus` alone. Haiku and Sonnet stay
+  uncapped, as before. The cap's value, 1.3M tokens, is unchanged, and
+  bounds the capped models together. A cap of its own for each label is
+  ar-rnrnmsoy.
+- **The routine.** `internal/tools/modelscan`, run by the workflow
+  `model-labels` (`workflow_dispatch` only; its `schedule:` is
+  commented out for the maintainer to enable), reads each vendor's
+  public page of model names (Anthropic, OpenAI, Google Gemini, xAI
+  Grok), finds the model ids by a pattern per vendor, and writes a
+  report of the ids no label names (to add), the labels whose ids their
+  vendor's page no longer names (to retire), and what it could not
+  check. What it could not check alone is no proposal: it is printed in
+  the run's log, and joins the report only beside something to add or
+  retire. The workflow opens one issue titled "Model labels: proposed
+  changes", or updates the open one, and closes it with a comment once a
+  run finds nothing to add or retire, with `issues: write` and
+  `contents: read` alone; it changes no file. The pages and their hosts
+  are fixed in the tool, never read from the repository, so an edited
+  file cannot make CI fetch anything else; it fetches HTTPS alone,
+  follows no redirect off those hosts, reads at most 2 MiB of a page
+  within 30 seconds, and quotes nothing of a page but the ids its
+  pattern matched, each also a valid model id. A person chooses a new
+  label's name and changes the file by pull request.
 
 ## 5. Concurrency
 
@@ -172,7 +252,9 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
 
 Checked before every start, never mid-run:
 
-- **The cap** (rule 3): a UTC day's Opus output tokens, from
+- **The cap** (rule 3): a UTC day's Opus output tokens (since 14
+  December 2026 with those of the labels marked `capped: true`, Fable
+  here, §4 As built: model labels), from
   `aries --json cost --since DAY --until NEXT --group-by model`, the only
   complete per-model source (aries-hkwmq25r). Past about 1.3M the
   dispatcher starts nothing more that day, lets running runs end, and
@@ -763,7 +845,7 @@ is from documentation and is verified by the slice that adds it.
 | `prime` hook | Yes (SessionStart fires under `-p`) | `aries setup codex` | `aries setup gemini` | Yes |
 | Usage to Aries | Yes, `aries usage --hook` | **No**: no usage hook | **No**: no usage hook | Yes |
 | Woken by its PR | No | No | No | **Yes, Auto-fix, the only one** |
-| Model labels | `model:*` map to full model ids for `--model` (As built, §7) | Need labels of their own | Need labels of their own | — |
+| Model labels | `model:*` map to full model ids for `--model`, from `.aries/models.yaml` (§4, As built: model labels) | A label naming `harness: codex`, once its slice adds the harness | A label naming its harness, once its slice adds it | — |
 
 So: Auto-fix exists only in the desktop app, and the sweep (§8) is what
 every headless run has instead. Codex and Gemini runs are invisible to

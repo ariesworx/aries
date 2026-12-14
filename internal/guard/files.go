@@ -396,12 +396,15 @@ func (ch *checker) changes(t fileTarget) bool {
 		ch.unread("it changes a relative path after cd")
 		return false
 	}
+	if ch.laterDotDot(p) {
+		return false
+	}
 	abs := p
 	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(ch.c.Cwd, abs)
+		abs = joinRaw(ch.c.Cwd, abs)
 	}
 	if r, pat, ok := ch.pathRule(abs); ok {
-		ch.deny(denial(ch.p, r, t.verb+" a file that matches `"+pat+"`", false))
+		ch.deny(denial(ch.p, r, pathSubject(t.verb, pat), false))
 		return false
 	}
 	if t.holds && (!t.intoDir || !filledDir(abs)) {
@@ -424,21 +427,48 @@ func (ch *checker) changes(t fileTarget) bool {
 // without a wildcard. A rule that is not anchored (`.mcp.json`) can
 // match under any directory, and is held to the path itself alone.
 func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
-	dir := resolve(filepath.Clean(abs), 0)
+	dir, known := ch.physicalPath(abs)
+	if !known {
+		return unknownPath(dir)
+	}
 	for _, d := range ch.c.Protected {
 		d = resolve(filepath.Clean(d), 0)
-		if _, in := relTo(dir, d); in {
+		if d != dir && within(dir, d) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}
-	if ch.c.Top == "" {
+	if r, pat, ok := ch.holdsPolicyRule(ch.c.Top, dir, true); ok {
+		return r, pat, true
+	}
+	// The project's too, from another repository, as pathRule tests
+	// them: not for a directory in a real linked worktree of the
+	// project, but for its policy file.
+	if pt := ch.projectTop(); pt != "" {
+		if r, pat, ok := ch.holdsPolicyRule(pt, dir, !ch.projectExempt(dir)); ok {
+			return r, pat, true
+		}
+	}
+	// Built in, after the policy's rules so that theirs name a denial
+	// first: git's configuration and the git directories (push.go).
+	if ch.gitPathHit(dir, true) {
+		return gitPathRule, gitPathLabel, true
+	}
+	return Rule{}, "", false
+}
+
+// holdsPolicyRule is holdsRule's of the policy's path rules and the
+// policy file, for a directory dir with its symlinks resolved, in the
+// repository whose top is top; the policy's path rules only when rules
+// is true.
+func (ch *checker) holdsPolicyRule(top, dir string, rules bool) (Rule, string, bool) {
+	if top == "" {
 		return Rule{}, "", false
 	}
-	rel, in := relTo(ch.c.Top, dir)
+	rel, in := relTo(top, dir)
 	if !in {
 		// The top itself, or a directory above it, holds every path.
-		if dir != ch.c.Top {
-			if _, above := relTo(dir, ch.c.Top); !above {
+		if dir != top {
+			if _, above := relTo(dir, top); !above {
 				return Rule{}, "", false
 			}
 		}
@@ -449,6 +479,9 @@ func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 		return ok && (rel == "" || pre == rel || strings.HasPrefix(pre, rel+"/"))
 	}
 	for _, r := range ch.p.Deny {
+		if !rules {
+			break
+		}
 		for _, pat := range r.Paths {
 			if under(pat) {
 				return r, pat, true

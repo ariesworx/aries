@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -47,6 +48,7 @@ const (
 	RuleClaimed        = "claimed"
 	RuleModels         = "models"
 	RuleNoModel        = "no-model"
+	RuleUnknownModel   = "unknown-model"
 	RuleOnlyModels     = "only-models"
 	RuleOnlyLabels     = "only-labels"
 	RuleFailedBefore   = "failed-before"
@@ -70,7 +72,8 @@ var why = map[string]string{
 	RuleSigning:        "it names release signing, which agents never touch (rule 3)",
 	RuleClaimed:        "another session holds its claim",
 	RuleModels:         "it has more than one model label; a person picks one",
-	RuleNoModel:        "it has no model label (model:haiku, model:sonnet or model:opus); a person labels it",
+	RuleNoModel:        "it has no model label (model:NAME, a name in " + modellabels.File + " or the built-in haiku, sonnet or opus); a person labels it",
+	RuleUnknownModel:   "it has a model label that is not in " + modellabels.File + " (or the built-in haiku, sonnet and opus without it); a person adds the label there by pull request, or relabels the issue",
 	RuleOnlyModels:     "its model is not one of --models",
 	RuleOnlyLabels:     "it lacks a label --labels requires",
 	RuleFailedBefore:   "a run of this dispatcher on it failed or was stopped; a person looks first",
@@ -81,29 +84,27 @@ var why = map[string]string{
 	RuleLaunch:         "the run could not be started",
 }
 
-// modelIDs maps a model alias to the full model id a run is started
-// with and its brief records, so that the record names what ran, not
-// what the alias meant that day (aries-pk72yzeh).
-var modelIDs = map[string]string{
-	"haiku":  "claude-haiku-5-5",
-	"sonnet": "claude-sonnet-5-5",
-	"opus":   "claude-opus-5-5",
-}
+// The model labels, their models and harnesses are the project's table,
+// .aries/models.yaml, or the built-in one (internal/modellabels; design
+// §4, As built: model labels). A Decision names the label's name; a run
+// is started with the table's full model id, which its brief records, so
+// that the record names what ran, not what a name meant that day
+// (aries-pk72yzeh).
 
-// ModelID is the full model id of a model alias; an alias it does not
-// know is returned as it is.
-func ModelID(alias string) string {
-	if id, ok := modelIDs[alias]; ok {
-		return id
+// labelModels sorts an issue's model labels: the names of those the
+// table has, each once, and whether any it does not have.
+func labelModels(labels []string, tb *modellabels.Table) (found []string, unknown bool) {
+	for _, l := range labels {
+		m, known, isModel := tb.Lookup(l)
+		switch {
+		case !isModel:
+		case !known:
+			unknown = true
+		case !slices.Contains(found, m.Name):
+			found = append(found, m.Name)
+		}
 	}
-	return alias
-}
-
-// models maps a model label to the harness's model alias.
-var models = map[string]string{
-	"model:haiku":  "haiku",
-	"model:sonnet": "sonnet",
-	"model:opus":   "opus",
+	return found, unknown
 }
 
 // signing are the words that tie an issue to release signing, which holds
@@ -115,10 +116,11 @@ var signing = []string{"internal/release", "release signing", "release workflow"
 
 // Judge applies the picking rules to one ready issue: the first rule that
 // fits skips it; an issue no rule skips is started with the model its
-// label names. running reports whether one of the dispatcher's runs works
-// an issue; pr is the pull request on its last handoff's branch, nil when
-// it has none or none was read. It reads nothing but its arguments.
-func Judge(sr proto.ShowResult, running func(id string) bool, pr *PR, now time.Time) Decision {
+// label names in tb (nil is the built-in table). running reports whether
+// one of the dispatcher's runs works an issue; pr is the pull request on
+// its last handoff's branch, nil when it has none or none was read. It
+// reads nothing but its arguments.
+func Judge(sr proto.ShowResult, tb *modellabels.Table, running func(id string) bool, pr *PR, now time.Time) Decision {
 	is := sr.Issue
 	skip := func(rule string) Decision {
 		return Decision{Action: ActSkip, Issue: is.ID, Rule: rule, Why: why[rule]}
@@ -145,16 +147,13 @@ func Judge(sr proto.ShowResult, running func(id string) bool, pr *PR, now time.T
 	case sr.Claim != nil && sr.Claim.ExpiresAt.After(now):
 		return skip(RuleClaimed)
 	}
-	var found []string
-	for _, l := range is.Labels {
-		if m, ok := models[l]; ok && !slices.Contains(found, m) {
-			found = append(found, m)
-		}
-	}
-	switch len(found) {
-	case 0:
+	found, unknown := labelModels(is.Labels, tb)
+	switch {
+	case unknown:
+		return skip(RuleUnknownModel)
+	case len(found) == 0:
 		return skip(RuleNoModel)
-	case 1:
+	case len(found) == 1:
 		return Decision{Action: ActStart, Issue: is.ID, Model: found[0]}
 	}
 	return skip(RuleModels)

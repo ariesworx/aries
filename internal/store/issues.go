@@ -914,7 +914,7 @@ func (w *wtx) closeWaits(ctx context.Context, is Issue, release bool) (closeWait
 		return closeWaitSet{}, err
 	}
 	out.Open = openItems(items)
-	if out.Checks, err = checkWaits(ctx, w.tx, is.ID); err != nil {
+	if out.Checks, err = checkWaits(ctx, w.tx, w.names, is.ID); err != nil {
 		return closeWaitSet{}, err
 	}
 	if out.Reviews, err = reviewWaits(ctx, w.tx, is.ID); err != nil {

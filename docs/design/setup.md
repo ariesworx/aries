@@ -780,7 +780,9 @@ above (decision 104), but for these:
   absent. The snapshot is the session's alone, and a session started in
   another guarded repository X runs X's own prime hook beside the
   user-scope one, in parallel: both take X's policy, so whichever writes
-  last, X's calls are decided by X's policy, never DIR's.
+  it, X's calls are decided by X's policy, never DIR's. A snapshot
+  already there is left as it is (guard.md, As built: one snapshot a
+  session).
 - `aries -C DIR guard --hook` takes DIR for the session's project
   (`guard.Hook.ProjectDir`) in place of `CLAUDE_PROJECT_DIR` only where
   the call is in no repository: a call outside any is decided by the
