@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/activity"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
@@ -102,6 +103,26 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 	if out := h.Run(); out != nil {
 		r.emit(json.RawMessage(out))
 	}
+	// After the decision, so a heartbeat that cannot be written never
+	// holds it up: Claude Code's session is at work (internal/activity).
+	if harness == "claude-code" && readErr == nil {
+		var in struct {
+			SessionID string `json:"session_id"`
+		}
+		if json.Unmarshal(b, &in) == nil {
+			r.touchHeartbeat(data, in.SessionID)
+		}
+	}
+}
+
+// touchHeartbeat records that the harness's session is at work, for
+// `aries mcp`'s idle window (docs/design/idle-claims.md). A failure is
+// ignored: a hook's answer never waits on it.
+func (r *runner) touchHeartbeat(data, session string) {
+	if data == "" || session == "" {
+		return
+	}
+	_ = activity.Touch(data, session, r.env.Now())
 }
 
 // errReader is a read that failed, so the hook reports it instead of

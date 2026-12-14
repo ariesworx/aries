@@ -195,6 +195,9 @@ func renew(ctx context.Context, pr *served, a store.Actor, in proto.RenewArgs) (
 	// client was recorded at the handshake; saying nothing keeps it.
 	pr.touch(ctx, pr.log.With("principal", a.Principal, "session", a.Session), a, store.Client{})
 	out := proto.ClaimsResult{Claims: []proto.Claim{}}
+	if pr.mcpIdle > 0 {
+		out.Idle = pr.mcpIdle.String() // aries mcp renews no longer than this for a session seen at no work
+	}
 	for _, c := range cs {
 		out.Claims = append(out.Claims, wireClaim(c))
 	}

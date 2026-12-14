@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ariesworx/aries/internal/activity"
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/doctor"
@@ -446,7 +447,21 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	}
 	cache := r.away()
 	cache.Session = opts.Session
-	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache,
+	// The session's heartbeat, which Claude Code's hooks touch, says
+	// whether it is still at work (docs/design/idle-claims.md). Without a
+	// data directory there is none, and claims renew as before.
+	var heartbeat func() (time.Time, bool)
+	if data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir); err == nil {
+		activity.Prune(data, r.env.Now().Add(-activity.Age))
+		heartbeat = func() (time.Time, bool) {
+			p := cur.Load()
+			if p == nil {
+				return time.Time{}, false
+			}
+			return activity.Last(data, p.session)
+		}
+	}
+	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache, Heartbeat: heartbeat,
 		Align: func(meta map[string]any) string { return choose(metaThread(meta)) },
 		Dial: func(ctx context.Context) (mcpserver.Conn, error) {
 			o := opts
