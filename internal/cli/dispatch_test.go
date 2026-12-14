@@ -188,7 +188,7 @@ func TestDispatchStatusAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, out, _ = e.run(t, "dispatch", "status")
-	for _, want := range []string{"hold: budget: past the cap", "budget: 1400000 of 1300000 capped output tokens (Opus and the labels' models) on 2026-10-20",
+	for _, want := range []string{"hold: budget: past the cap", "budget: 1400000 of 1300000 capped output tokens (Opus and the labels marked capped) on 2026-10-20",
 		"CI failures in a row: 1", "runs: 0 live, 2 ended", "ar-1  opus  ended unknown  session s-1  pid 7", "ar-2  sonnet  ended ok",
 		"https://example.com/pr/9  ci pass  cleaned"} {
 		if !strings.Contains(out, want) {

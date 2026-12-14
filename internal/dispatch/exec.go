@@ -37,7 +37,7 @@ type Exec struct {
 	// Session is the dispatcher's own session, for what it reads.
 	Session string
 	// Capped are the model ids whose output counts toward the day's cap
-	// beside Opus's: the labels table's (Table.IDs).
+	// beside Opus's: the labels the table marks capped (Table.CappedIDs).
 	Capped []string
 }
 
@@ -157,8 +157,9 @@ func (e *Exec) OpusOutput(ctx context.Context, day time.Time) (int64, error) {
 
 // opusOutput sums the output tokens of the capped models in a report by
 // model: every Opus model, as before the labels table, and every model
-// whose id is one of capped (the table's) or that id with a snapshot's
-// suffix, "-" or "[" and more. A model of neither is not counted.
+// whose id is one of capped (the labels marked capped) or that id with a
+// snapshot's suffix, a dated "-YYYYMMDD" or "[" and more. A model of
+// neither is not counted.
 func opusOutput(r proto.CostResult, capped []string) int64 {
 	var n int64
 	for _, g := range r.Groups {

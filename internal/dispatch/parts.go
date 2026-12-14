@@ -26,7 +26,7 @@ type Tracker interface {
 	// itself.
 	Brief(ctx context.Context, id string, rec brief.Record, text string) error
 	// OpusOutput is the output tokens of the capped models (Opus and the
-	// labels table's) of the UTC day that holds day.
+	// labels marked capped) of the UTC day that holds day.
 	OpusOutput(ctx context.Context, day time.Time) (int64, error)
 	// Paused reports whether anyone holds PauseLock.
 	Paused(ctx context.Context) (bool, error)

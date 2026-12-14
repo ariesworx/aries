@@ -42,7 +42,7 @@ func Hold(cfg Config, s *State, in Inputs) (rule, why string) {
 	case s.Failures >= cfg.MaxFailures:
 		return HoldFailures, fmt.Sprintf("%d CI failures in a row on PRs its runs opened; look at them, then run again with --clear", s.Failures)
 	case in.OpusOutput >= cfg.OpusCap:
-		return HoldBudget, fmt.Sprintf("today's output of Opus and the labels' models is %d tokens, at or past the cap of %d (UTC day)", in.OpusOutput, cfg.OpusCap)
+		return HoldBudget, fmt.Sprintf("today's capped output (Opus and the labels marked capped) is %d tokens, at or past the cap of %d (UTC day)", in.OpusOutput, cfg.OpusCap)
 	case in.Forge != "" && in.ForgeAuth:
 		return HoldForge, "the forge refused gh's sign-in (" + in.Forge + "); run `gh auth status` and sign gh in; not a CI failure or the model's key, and starts resume by themselves once gh is signed in"
 	case in.Forge != "":

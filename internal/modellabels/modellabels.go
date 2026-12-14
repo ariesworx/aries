@@ -55,11 +55,13 @@ var (
 	ModelRE = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 )
 
-// Label is one model label: model:Name runs Model in Harness.
+// Label is one model label: model:Name runs Model in Harness. Capped
+// says its output counts toward the dispatcher's daily cap.
 type Label struct {
 	Name    string
 	Harness string
 	Model   string
+	Capped  bool
 }
 
 // Table is a project's labels, sorted by name, and where they came from:
@@ -74,7 +76,7 @@ type Table struct {
 func Default() *Table {
 	return &Table{Source: SourceBuiltIn, Labels: []Label{
 		{Name: "haiku", Harness: HarnessClaudeCode, Model: "claude-haiku-5-5"},
-		{Name: "opus", Harness: HarnessClaudeCode, Model: "claude-opus-5-5"},
+		{Name: "opus", Harness: HarnessClaudeCode, Model: "claude-opus-5-5", Capped: true},
 		{Name: "sonnet", Harness: HarnessClaudeCode, Model: "claude-sonnet-5-5"},
 	}}
 }
@@ -100,6 +102,7 @@ func (e *MalformedError) Unwrap() error { return e.Err }
 type labelDoc struct {
 	Harness string `yaml:"harness"`
 	Model   string `yaml:"model"`
+	Capped  bool   `yaml:"capped"`
 }
 
 // Load reads the file at the repository's top. A missing file is the
@@ -149,11 +152,13 @@ func Read(b []byte, present bool) (*Table, error) {
 	return t, nil
 }
 
-// IDs are the labels' model ids, sorted, each once.
-func (t *Table) IDs() []string {
+// CappedIDs are the model ids of the labels marked capped, sorted, each
+// once: whose output counts toward the dispatcher's daily cap, beside
+// every Opus model's.
+func (t *Table) CappedIDs() []string {
 	var out []string
 	for _, l := range t.table().Labels {
-		if !slices.Contains(out, l.Model) {
+		if l.Capped && !slices.Contains(out, l.Model) {
 			out = append(out, l.Model)
 		}
 	}
@@ -190,7 +195,7 @@ func Parse(b []byte) (*Table, error) {
 	}
 	t := &Table{Source: File}
 	for name, d := range f.Labels {
-		l := Label{Name: name, Harness: d.Harness, Model: d.Model}
+		l := Label{Name: name, Harness: d.Harness, Model: d.Model, Capped: d.Capped}
 		if err := check(l); err != nil {
 			return nil, fmt.Errorf("label %q: %w", name, err)
 		}

@@ -113,7 +113,8 @@ below on 14 December 2026.
   checkout. No file there is the built-in table; a checkout with no
   `origin/BASE` is refused with the fix to fetch origin. It is read
   (`internal/modellabels`) strictly: `version: 1`, then `labels:`,
-  each `NAME: {harness: H, model: ID}`. `model:NAME` picks the run;
+  each `NAME: {harness: H, model: ID}`, with `capped: true` where its
+  output counts toward the day's cap (below). `model:NAME` picks the run;
   `harness` names the harness that runs it, and only `claude-code` is
   accepted until a harness's slice adds its own (§10); `model` is the
   full id the run is started with and its brief records. A name is
@@ -145,15 +146,17 @@ below on 14 December 2026.
   `.aries/merges.yaml` allows ([merges.md](merges.md), the floor). The
   product's floor now matches without regard to case, since a checkout
   on macOS reads `.Aries/Models.YAML` as the file.
-- **The cap covers the table.** The day's cap (§6) sums the output of
-  every cost group whose model id contains `opus`, as before, and of
-  every model id of the table, or that id with a dated snapshot's
-  suffix (`-YYYYMMDD`) or a bracketed one (the maintainer's decision, 14
-  December 2026), so that a label added to the file, `model:fable` here,
-  is capped from its first run. Its value, 1.3M tokens, is unchanged; it
-  now bounds those models together, so the table's Haiku and Sonnet
-  output counts toward it too. A model no label names and that is not
-  Opus is not counted. A cap of its own for each label is ar-rnrnmsoy.
+- **The cap covers the labels marked capped.** A label may say
+  `capped: true` (default false). The day's cap (§6) sums the output of
+  every cost group whose model id contains `opus`, as before, and of the
+  model id of every label marked capped, or that id with a dated
+  snapshot's suffix (`-YYYYMMDD`) or a bracketed one (the maintainer's
+  decision, 14 December 2026: Opus and Fable). This repository's file
+  marks `opus` and `fable`, so `model:fable` is capped from its first
+  run; the built-in table marks `opus` alone. Haiku and Sonnet stay
+  uncapped, as before. The cap's value, 1.3M tokens, is unchanged, and
+  bounds the capped models together. A cap of its own for each label is
+  ar-rnrnmsoy.
 - **The routine.** `internal/tools/modelscan`, run by the workflow
   `model-labels` (`workflow_dispatch` only; its `schedule:` is
   commented out for the maintainer to enable), reads each vendor's
@@ -250,8 +253,8 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
 Checked before every start, never mid-run:
 
 - **The cap** (rule 3): a UTC day's Opus output tokens (since 14
-  December 2026 with every model id of the labels table, §4 As built:
-  model labels), from
+  December 2026 with those of the labels marked `capped: true`, Fable
+  here, §4 As built: model labels), from
   `aries --json cost --since DAY --until NEXT --group-by model`, the only
   complete per-model source (aries-hkwmq25r). Past about 1.3M the
   dispatcher starts nothing more that day, lets running runs end, and

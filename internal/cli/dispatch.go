@@ -81,7 +81,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	fs.BoolVar(&cfg.DryRun, "dry-run", false, "say what it would start, skip and queue, and why; start nothing")
 	once := fs.Bool("once", false, "wake once, then exit; runs started keep running")
 	fs.IntVar(&cfg.Capacity, "capacity", cfg.Capacity, "the capacity of your principal's run-slot lock, "+dispatch.RunsLockPattern+": runs at once of all your dispatchers and sessions, not the project's")
-	fs.Int64Var(&cfg.OpusCap, "cap", cfg.OpusCap, "a UTC day's output tokens of Opus and the labels' models, together, past which it starts nothing")
+	fs.Int64Var(&cfg.OpusCap, "cap", cfg.OpusCap, "a UTC day's output tokens of Opus and the labels marked capped in "+modellabels.File+", together, past which it starts nothing")
 	budget := fs.String("max-budget-usd", "", "each run's --max-budget-usd")
 	models := fs.String("models", "", "start only issues whose model label is one of these names, from "+modellabels.File+" (built in: haiku,sonnet,opus)")
 	labels := fs.String("labels", "", "start only issues carrying all of these labels")
@@ -153,7 +153,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		}
 	}
 	env := r.env.Environ()
-	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4), Capped: table.IDs()}
+	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4), Capped: table.CappedIDs()}
 	principal, lock, err := runsLockOf(ctx, tracker)
 	if err != nil {
 		return err
@@ -505,7 +505,7 @@ func printDispatchStatus(w io.Writer, s *dispatch.State, running bool, stop stri
 		p("hold: %s: %s", esc(s.Hold), esc(s.HoldWhy))
 	}
 	if s.Budget.Day != "" {
-		p("budget: %d of %d capped output tokens (Opus and the labels' models) on %s (read %s)", s.Budget.Output, s.Budget.Cap, esc(s.Budget.Day), when(s.Budget.At))
+		p("budget: %d of %d capped output tokens (Opus and the labels marked capped) on %s (read %s)", s.Budget.Output, s.Budget.Cap, esc(s.Budget.Day), when(s.Budget.At))
 	}
 	p("CI failures in a row: %d", s.Failures)
 	if s.Stopped != "" {
