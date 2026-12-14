@@ -210,13 +210,44 @@ func (r *replay) landedClose(e sevent, tx []sevent) {
 	case a.CloseReason == "landed":
 		// The closing pass: a pass of its check, or once every check
 		// passed, the tick or waiver of its last item (accept or a done
-		// handoff), in the same transaction.
+		// handoff), or the close of its last open child, in the same
+		// transaction.
 		if !slices.ContainsFunc(tx, func(o sevent) bool { return o.op == "gate.pass" && l.gateOf[o.target][0] == e.target }) &&
-			!r.tickLanded(e) {
-			r.fail(e.target, "event %d closes %s as landed, with no pass of its check or tick of its items in the transaction", e.seq, e.target)
+			!r.tickLanded(e) && !r.childLanded(e) {
+			r.fail(e.target, "event %d closes %s as landed, with no pass of its check, tick of its items or close of a child in the transaction", e.seq, e.target)
 		}
 		l.landed++
 	}
+}
+
+// childLanded reports whether close event e, in the transaction being
+// applied, is the closing pass that a parent's last open child's close
+// runs on the parent (closeParent), whatever closed the child: a close
+// as landed of an issue that requires checks, after a close of a child
+// of it in the same transaction. Like a report's, its reason is the
+// server's, and it closes the parent whoever holds it.
+func (r *replay) childLanded(e sevent) bool {
+	if r.land == nil || len(r.land.required[e.target]) == 0 {
+		return false
+	}
+	var c struct {
+		CloseReason string `json:"close_reason"`
+	}
+	if json.Unmarshal(e.after, &c) != nil || c.CloseReason != "landed" {
+		return false
+	}
+	return slices.ContainsFunc(r.cur, func(o sevent) bool {
+		if o.seq >= e.seq || o.op != "issue.close" && o.op != "issue.import" {
+			return false
+		}
+		if is, ok := r.issues[o.target]; !ok || is.parent != e.target {
+			return false
+		}
+		var a struct {
+			Status string `json:"status"`
+		}
+		return json.Unmarshal(o.after, &a) == nil && a.Status == "closed"
+	})
 }
 
 // landedReopen checks a reopen for a failed check: a failure of a check

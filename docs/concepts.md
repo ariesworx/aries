@@ -114,8 +114,19 @@ is a child of that issue. The two wait on each other in different ways:
   ready, so `ready` and `start` never offer an epic beside its own
   work; `blocked` lists it with how many children are open. Its
   children are not held by that.
+- No close of a parent happens while a child is open: `close`, an
+  admin's `close --force`, `finish` and the closing pass of a required
+  check all wait for its children (templates aside). A close or finish
+  is refused, naming the open children; the closing pass ticks the
+  items bound to its check, leaves the parent open and tells its
+  people what it waits on.
 - Once its last child closes, the parent is ready again: what is left
-  is to check the whole and close it.
+  is to check the whole and close it. When the parent's required
+  checks have all passed (none waived) and nothing else waits, that
+  last child's close, by whatever route (`close`, `finish`, its own
+  closing pass, an import), closes the parent too, as `landed`, and
+  the parent's close does the same for its own parent. A child
+  reopened later leaves its closed parent closed.
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child

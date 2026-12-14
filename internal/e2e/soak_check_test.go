@@ -686,10 +686,10 @@ func (r *replay) close(e sevent) {
 	_ = json.Unmarshal(e.after, &s)
 	reason := deref(s.CloseReason)
 	c := r.claimAtChange(e.target)
-	// A gate's close, and the closing pass (of a report, or of the last
-	// tick once the checks passed), are the server's, with no session's
-	// marker.
-	if is.typ != "gate" && !r.reported(e.target) && !r.tickLanded(e) {
+	// A gate's close, and the closing pass (of a report, of the last
+	// tick once the checks passed, or of the last open child's close),
+	// are the server's, with no session's marker.
+	if is.typ != "gate" && !r.reported(e.target) && !r.tickLanded(e) && !r.childLanded(e) {
 		r.markers[reason]++
 		r.closedAt[reason] = atEpoch{issue: e.target, epoch: c.epoch, holder: c.holder, actor: e.actor, seq: e.seq}
 	}
@@ -974,6 +974,9 @@ func (r *replay) guard(e sevent, f txFacts) {
 	}
 	if r.reported(e.target) {
 		return // the closing pass, or a revert's reopen: landedClose checks it
+	}
+	if e.op == "issue.close" && r.childLanded(e) {
+		return // the closing pass of its last child's close: landedClose checks it
 	}
 	r.guards = append(r.guards, guardCheck{issue: e.target, epoch: c.epoch, at: e.at, actor: e.actor, op: e.op, seq: e.seq})
 }

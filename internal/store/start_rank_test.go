@@ -76,18 +76,20 @@ func TestReadyNowAgreesWithReady(t *testing.T) {
 	}
 	deferred := mk(NewIssue{Title: "deferred parent", DeferUntil: &future})
 	mk(NewIssue{Title: "child of deferred", ParentID: mk(NewIssue{Title: "middle", ParentID: deferred})})
+	// A parent closes only with no child open (closeWaits): the children
+	// of closed issues here are made after the close, as a child added
+	// later would be.
 	closedMiddle := mk(NewIssue{Title: "closed middle", ParentID: p.blocked["epic"]})
-	mk(NewIssue{Title: "under a closed middle", ParentID: closedMiddle})
 	if _, err := s.CloseIssue(ctx, alice, closedMiddle, 0, ""); err != nil {
 		t.Fatal(err)
 	}
+	mk(NewIssue{Title: "under a closed middle", ParentID: closedMiddle})
 	target := mk(NewIssue{Title: "conditional target"})
 	cond := mk(NewIssue{Title: "conditionally blocked"})
 	related := mk(NewIssue{Title: "related only"})
 	waits := mk(NewIssue{Title: "waits for"})
 	// A closed issue's blockers hold back nothing, not even its children.
 	closedBlocked := mk(NewIssue{Title: "closed, with an open blocker"})
-	mk(NewIssue{Title: "under a closed issue with an open blocker", ParentID: closedBlocked})
 	for _, e := range []struct {
 		from, to IssueID
 		typ      DepType
@@ -100,6 +102,7 @@ func TestReadyNowAgreesWithReady(t *testing.T) {
 	if _, err := s.CloseIssue(ctx, alice, closedBlocked, 0, ""); err != nil {
 		t.Fatal(err)
 	}
+	mk(NewIssue{Title: "under a closed issue with an open blocker", ParentID: closedBlocked})
 	ready, _, err := readyIDList(ctx, s.r, now, 500)
 	if err != nil {
 		t.Fatal(err)

@@ -57,7 +57,9 @@
 // issue is one row with a rev, changed only by compare-and-swap; only the
 // claim's holder or an admin changes a held issue (wtx.guard); a claim is
 // fenced by an epoch that only rises; an issue closes only when
-// closeWaits finds nothing waiting (items, gates, checks, review); ready
+// closeWaits finds nothing waiting (items, gates, checks, review, open
+// children), and the last child's close runs the closing pass on its
+// parent (closeParent); ready
 // and blocked are derived, never stored.
 //
 // Coordination is what the sessions of a project tell one another:
