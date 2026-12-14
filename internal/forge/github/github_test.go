@@ -337,12 +337,12 @@ func TestHost(t *testing.T) {
 	if err != nil {
 		t.Skip("no sh")
 	}
-	print := []string{"-c", `printf '%s' "${GH_HOST-unset}"`}
+	show := []string{"-c", `printf '%s' "${GH_HOST-unset}"`}
 	for host, want := range map[string]string{"git.example.com": "git.example.com", "": "unset"} {
 		if host == "" && os.Getenv("GH_HOST") != "" {
 			continue // the developer's own; the runner passes the process's environment
 		}
-		out, err := (&GitHub{Host: host}).runner()(t.Context(), t.TempDir(), sh, print...)
+		out, err := (&GitHub{Host: host}).runner()(t.Context(), t.TempDir(), sh, show...)
 		if err != nil || string(out) != want {
 			t.Errorf("Host %q: gh saw GH_HOST %q, %v; want %q", host, out, err, want)
 		}
