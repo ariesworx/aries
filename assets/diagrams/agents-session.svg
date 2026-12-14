@@ -1,0 +1,35 @@
+<svg width="960" height="440" viewBox="0 0 960 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" stroke="#D1D9E0"/>
+<rect x="32.75" y="120.75" width="118.5" height="86.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="70.9795" y="146.438">prime</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="49.3965" y="167.864">its work, inbox, </tspan><tspan x="54.752" y="182.864">ready issues, </tspan><tspan x="43.209" y="197.864">pinned memories</tspan></text>
+<rect x="176.75" y="120.75" width="122.5" height="86.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="204.367" y="146.438">start ID</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="192.736" y="167.864">claims the issue </tspan><tspan x="198.191" y="182.864">under a lease; </tspan><tspan x="189.467" y="197.864">names its branch</tspan></text>
+<rect x="324.75" y="120.75" width="122.5" height="86.5" rx="5.25" fill="#F1F1F6" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="369.184" y="146.438">work</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="357.775" y="167.864">comment, </tspan><tspan x="332.668" y="182.864">remember; commit </tspan><tspan x="359.873" y="197.864">and push</tspan></text>
+<rect x="472.75" y="120.75" width="194.5" height="86.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="485.918" y="146.438">handoff --state done</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="493.676" y="167.864">PR link; ticks the items met</tspan></text>
+<rect x="692.75" y="144.75" width="162.5" height="38.5" rx="19.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="706.734" y="169.438">awaiting landing</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="683.561" y="201.864">in progress until its checks pass</tspan></text>
+<rect x="714.75" y="340.75" width="118.5" height="38.5" rx="19.25" fill="white" stroke-width="1.5" stroke="#1A7F37"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="748.775" y="365.438">closed</tspan></text>
+<path d="M152 164V164.75H169.25V164V163.25H152V164ZM176 164L168.5 159.67V168.33L176 164Z" fill="#0E0E25"/>
+<path d="M300 164V164.75H317.25V164V163.25H300V164ZM324 164L316.5 159.67V168.33L324 164Z" fill="#0E0E25"/>
+<path d="M448 164V164.75H465.25V164V163.25H448V164ZM472 164L464.5 159.67V168.33L472 164Z" fill="#0E0E25"/>
+<path d="M668 164V164.75H685.25V164V163.25H668V164ZM692 164L684.5 159.67V168.33L692 164Z" fill="#0E0E25"/>
+<path d="M774 212H773.25V333.25H774H774.75V212H774ZM774 340L778.33 332.5H769.67L774 340Z" fill="#1A7F37"/>
+<text fill="#1A7F37" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="784" y="259.864">landed passes (aries land, </tspan><tspan x="784" y="274.864">by a person or CI); the </tspan><tspan x="784" y="289.864">closing pass closes it</tspan></text>
+<path d="M352 88V87.25H351.25V88H352ZM420 88H420.75V87.25H420V88ZM352 120H352.75V118H352H351.25V120H352ZM352 114H352.75V110H352H351.25V114H352ZM352 106H352.75V102H352H351.25V106H352ZM352 98H352.75V94H352H351.25V98H352ZM352 90H352.75V88H352H351.25V90H352ZM352 88V88.75H353.889V88V87.25H352V88ZM357.667 88V88.75H361.444V88V87.25H357.667V88ZM365.222 88V88.75H369V88V87.25H365.222V88ZM372.778 88V88.75H376.556V88V87.25H372.778V88ZM380.333 88V88.75H384.111V88V87.25H380.333V88ZM387.889 88V88.75H391.667V88V87.25H387.889V88ZM395.444 88V88.75H399.222V88V87.25H395.444V88ZM403 88V88.75H406.778V88V87.25H403V88ZM410.556 88V88.75H414.333V88V87.25H410.556V88ZM418.111 88V88.75H420V88V87.25H418.111V88ZM420 88H419.25V90.1042H420H420.75V88H420ZM420 94.3125H419.25V98.5208H420H420.75V94.3125H420ZM420 102.729H419.25V106.938H420H420.75V102.729H420ZM420 111.146H419.25V113.25H420H420.75V111.146H420ZM420 120L424.33 112.5H415.67L420 120Z" fill="#535460"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="239.463" y="59.8636">aries mcp renews the claim while the session works</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="271.145" y="75.8636">a lapsed lease returns the issue to ready</tspan></text>
+<rect x="286.75" y="300.75" width="198.5" height="78.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="360.775" y="326.438">finish</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="301.291" y="347.864">only where nothing waits on a </tspan><tspan x="308.041" y="362.864">check, a review or a person</tspan></text>
+<path d="M386 208H385.25V293.25H386H386.75V208H386ZM386 300L390.33 292.5H381.67L386 300Z" fill="#0E0E25"/>
+<path d="M486 360V360.75H707.25V360V359.25H486V360ZM714 360L706.5 355.67V364.33L714 360Z" fill="#0E0E25"/>
+</svg>

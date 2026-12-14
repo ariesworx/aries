@@ -50,31 +50,35 @@ both themes; on a dark page it shows as a light card.
 
 ## Palette
 
-The icon's colors ([assets/icon](../icon/README.md)), with the contrast
-of each on white:
+The project's palette, with the contrast of the text drawn on each:
 
 | Token | Hex | Use | Contrast |
 |---|---|---|---|
-| Ink | `#0B1D2E` | Text, box strokes, arrows | 17:1 |
-| Slate | `#4A5A6A` | Notes, secondary labels, dashed arrows | 7.1:1 |
-| Mist | `#E6EDF4` | Fill: the client side (people, agents, `aries`) | Ink on it, 14:1 |
+| Ink | `#0E0E25` | Text, box strokes, arrows | 19:1 on white |
+| Slate | `#535460` | Notes, secondary labels, dashed arrows | 7.5:1 on white, 6.7:1 on wash |
+| Wash | `#F1F1F6` | Fill: the client side (people, agents, `aries`) | Ink on it, 17:1 |
+| Cloud | `#F4F5F9` | Fill: storage (Postgres) | Ink on it, 17:1 |
+| Lilac | `#979AF4` | Fill: a highlighted state | Ink on it, 7.4:1 |
+| Indigo | `#2E3192` | A highlighted path: its arrows and label; accents | 10.7:1 on white |
 | Paper | `#FFFFFF` | Background; fill: the server side (`sshd`, `ariesd`) | |
-| Brass tint | `#FBF3D9` | Fill: storage (Postgres), and a highlighted state | Ink on it, 15:1 |
-| Brass deep | `#8A6D0B` | A highlighted path: its arrows and label | 4.9:1 |
-| Red | `#B42318` | A refusal, a revert | 6.6:1 |
-| Green | `#1A7F37` | A pass, landed | 5.1:1 |
+| Red | `#B42318` | A refusal, a revert | 6.6:1 on white |
+| Green | `#1A7F37` | A pass, landed | 5.1:1 on white |
 | Border | `#D1D9E0` | The card's border, a group's outline | |
 
-Brass itself, `#C9A227` (2.4:1 on white), is a fill only, never text or
-a thin line. Color never carries a meaning alone: a red arrow is also
-labeled "refused", a green one "passes".
+Text is only ever Ink, Slate, Indigo, Red or Green, on Paper, Wash,
+Cloud or Lilac: every such pair is at least 4.5:1. Lilac (2.6:1 on
+white) is a fill only, never text or a thin line. Wash and Cloud are
+barely apart from white (1.1:1), so a filled shape keeps its Ink stroke
+wherever its edge matters. Color never carries a meaning alone: a red
+arrow is also labeled "refused", a green one "passes".
 
 ## Type and sizes
 
 - Text stays text, never outlined, so that it can be searched, read by
-  a screen reader and kept small. Draw in Arial; the export sets each
-  font to a list that ends in a generic family (below), which the test
-  requires:
+  a screen reader and kept small. The type is Arial for prose and a
+  monospace face for code; whatever font the Figma file draws with,
+  the export sets each to a list that ends in a generic family (below),
+  which the test requires:
   - labels and notes: `Helvetica, Arial, sans-serif`;
   - names from the code (`aries`, `ariesd stdio`, `closeWaits`), ops
     and flags: `Menlo, Consolas, monospace`.
@@ -90,9 +94,9 @@ labeled "refused", a green one "passes".
 | Shape | Means |
 |---|---|
 | Rounded box, stroked | A program or process: `aries`, `ariesd serve`, `sshd` |
-| Rounded box in Mist, no stroke | An actor: a person, an agent |
+| Rounded box in Wash, no stroke | An actor: a person, an agent |
 | Cylinder | Postgres |
-| Pill (fully rounded) | An issue's status: `open`, `in_progress`, `closed` |
+| Pill (fully rounded) | An issue's status: `open`, `in_progress`, `closed`; in Lilac, the one highlighted |
 | Outline in Border, label at its top left | A group: the server, one machine |
 | Dashed outline | Optional: there when turned on |
 
@@ -111,10 +115,11 @@ labeled "refused", a green one "passes".
 1. In Figma, select the diagram's frame, then Export: format SVG, with
    *Include "id" attribute* off, *Outline text* off and *Simplify
    stroke* on.
-2. In the exported file, set each `font-family` to its list above:
-   `font-family="Arial"` becomes `font-family="Helvetica, Arial,
-   sans-serif"`, and the monospace text's `Menlo, Consolas, monospace`.
-   Change nothing else by hand.
+2. In the exported file, set each `font-family` to its list above: the
+   prose face's (such as `font-family="Inter"` or `"Arial"`) becomes
+   `font-family="Helvetica, Arial, sans-serif"`, and the monospace
+   face's (such as `"Roboto Mono"`) becomes `font-family="Menlo,
+   Consolas, monospace"`. Change nothing else by hand.
 3. Save it here as `PAGE-SUBJECT.svg`, show it on its page with alt
    text, and run `go test ./scripts/`.
 
@@ -141,4 +146,6 @@ Every SVG here:
   image here that is not one of them.
 
 A Figma export with the settings above keeps it with no change but the
-fonts.
+fonts. It draws a dashed stroke as a filled outline under a `<mask>`
+and clips with a `<clipPath>`, both referred to as `url(#id)` within
+the file, which the rule allows.
