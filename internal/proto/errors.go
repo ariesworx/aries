@@ -145,7 +145,9 @@ const (
 	// from a session other than cli: they run it in their own terminal,
 	// and an agent in that session proposes instead.
 	FixResolveYourself = "resolve it yourself"
-	// FixGateAdd: invalid, an issue is made a gate only by gate add.
+	// FixGateAdd: invalid, an issue is made a gate only by gate add, or
+	// a gate was given a parent, which it never has: the gate goes on the
+	// issue it should hold.
 	FixGateAdd = "add a gate with"
 	// FixLand: acceptance, a check the issue's workflow requires has not
 	// passed (design §21.5): the work is handed off done, and the
@@ -155,6 +157,10 @@ const (
 	// not passed (design §21.6): a person passes its gate at their own
 	// terminal, and then the issue can be finished.
 	FixReview = "ask a person to review"
+	// FixChildren: acceptance, a parent waits on its open children at
+	// every close, forced or not: they close first, and the last one's
+	// close runs the closing pass on the parent. The fix names them.
+	FixChildren = "close its open children first"
 	// FixSignIn: auth, the caller's sign-in ended, was ended, or does
 	// not check out: the person signs in again, at a terminal.
 	FixSignIn = "run `aries login`"

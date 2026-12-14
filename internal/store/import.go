@@ -263,6 +263,9 @@ func (s *Store) ImportIssue(ctx context.Context, actor Actor, in Issue) (ImportR
 			if in.ParentID == "" {
 				return nil
 			}
+			if in.Type == TypeGate {
+				return &GateError{ID: in.ID, Gate: in.ID, Reason: GateParent, Op: "import"}
+			}
 			if err := mustExist(ctx, w.tx, in.ParentID); err != nil {
 				return fmt.Errorf("parent: %w", err)
 			}
@@ -292,6 +295,12 @@ func (s *Store) ImportIssue(ctx context.Context, actor Actor, in Issue) (ImportR
 		default:
 			res.Outcome, add = planIssue(before, in)
 			if res.Outcome == ImportUpdated && !sameIssue(before, in) {
+				// A gate takes no parent (GateParent), whether the import
+				// gives a gate one or makes an issue under one a gate. A
+				// gate that had one before keeps it.
+				if in.Type == TypeGate && in.ParentID != "" && (before.Type != TypeGate || in.ParentID != before.ParentID) {
+					return &GateError{ID: in.ID, Gate: in.ID, Reason: GateParent, Op: "import"}
+				}
 				if in.ParentID != before.ParentID {
 					if err := checkParent(); err != nil {
 						return err
@@ -327,6 +336,14 @@ func (s *Store) ImportIssue(ctx context.Context, actor Actor, in Issue) (ImportR
 				w.closedChanged = true
 				if err := w.issueEvent(ctx, OpIssueImport, before, after, extra); err != nil {
 					return err
+				}
+				// A child the import closed may be its parent's last open
+				// one: the closing pass runs on the parent, as for any
+				// close.
+				if before.Status != StatusClosed && after.Status == StatusClosed {
+					if err := w.closeParent(ctx, after); err != nil {
+						return err
+					}
 				}
 			}
 		}

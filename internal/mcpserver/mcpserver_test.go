@@ -434,6 +434,9 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 		{"waits for a review", proto.Errf(proto.CodeAcceptance, proto.FixReview+" of ar-x: a named approver or an admin runs `aries gate pass ar-g` (carol) in their own terminal, then finish it",
 			"issue ar-x waits for review gate ar-g, passed by carol from their terminal"),
 			"acceptance: issue ar-x waits for review gate ar-g, passed by carol from their terminal\nfix: do not call finish again now: a review is a person's act at their own terminal; tell the user the issue waits for the approvers named above, hand off with state: done if you stop, and never run aries gate yourself"},
+		{"waits for its children", proto.Errf(proto.CodeAcceptance, proto.FixChildren+" (`aries list --parent ar-e` lists them)",
+			"issue ar-e waits on its open children: ar-c"),
+			"acceptance: issue ar-e waits on its open children: ar-c\nfix: do not call finish or close again now: the issue waits on its open children named above; finish them first, or hand off with state: done and say so in the note; the last child's close closes it once its check passed"},
 		{"busy writing", proto.Errf(proto.CodeBusy, "wait 3s and retry", "alice is over the write limit (10 a second, bursts of 100)"),
 			"busy: alice is over the write limit (10 a second, bursts of 100)\nfix: the server is limiting your requests: wait a few seconds, then retry once; if it is refused again, tell the user, quoting the server: \"wait 3s and retry\""},
 		{"nothing ready", proto.Errf(proto.CodeNotFound, "see what holds work back with `aries blocked`, or create an issue", "nothing is ready to start"),
@@ -518,7 +521,7 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's"),
 			"forbidden: resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's\nfix: " + resolveStep},
 		{"type gate", proto.Errf(proto.CodeInvalid, "add a gate with `aries gate add --blocks ID`", "an issue becomes a gate only through gate add"),
-			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates"},
+			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates, and a gate takes no parent: put the gate on the issue it holds, which holds that issue's children too"},
 		{"upgrade", proto.Errf(proto.CodeInvalid, "upgrade aries to match the server", `unknown operation "inbox"`),
 			"invalid: unknown operation \"inbox\"\nfix: tell the user, quoting the server: \"upgrade aries to match the server\""},
 	}

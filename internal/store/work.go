@@ -377,7 +377,7 @@ func (s *Store) finish(ctx context.Context, actor Actor, id IssueID, epoch int64
 				return err
 			}
 		}
-		closed, err := closeTx(ctx, w, before, f.Reason, false)
+		closed, err := closeTx(ctx, w, before, f.Reason, false, "")
 		if err != nil {
 			return err
 		}

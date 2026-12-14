@@ -114,8 +114,30 @@ is a child of that issue. The two wait on each other in different ways:
   ready, so `ready` and `start` never offer an epic beside its own
   work; `blocked` lists it with how many children are open. Its
   children are not held by that.
+- No close of a parent happens while a child is open: `close`, an
+  admin's `close --force`, `finish` and the closing pass of a required
+  check all wait for its children (templates aside). A close or finish
+  is refused, naming the open children; the closing pass ticks the
+  items bound to its check, leaves the parent open and tells its
+  people what it waits on.
 - Once its last child closes, the parent is ready again: what is left
-  is to check the whole and close it.
+  is to check the whole and close it. When the parent's required
+  checks have all passed (none waived) and nothing else waits, that
+  last child's close (by `close`, `finish`, its own closing pass, or an
+  import that closes it) closes the parent too, as `landed`, and the
+  parent's close does the same for its own parent. A last open child
+  that stops counting any other way (moved under another parent with
+  `update --parent`, or made a template by an import) closes nothing,
+  nor does an import that adds a child already closed: close or finish
+  the parent then. When a failing report of a child's check reopens
+  it later (a revert), a parent that a child's close landed reopens
+  with it, whichever child's close that was (every child closed then
+  was part of the landing), and so does that parent's own parent if
+  the same holds, each with reason `check failed`; the next landing
+  closes them again. A child reopened by a person, a child closed
+  again after the parent landed or moved under it since, or a parent
+  that closed some other way or again since (an import's close
+  included), stays as it is.
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child
@@ -149,6 +171,11 @@ for a person to approve before any of it starts.
   removing its edge to the gate, or moving it out from under a gated
   parent is refused too, unless you could pass the gate yourself. Setting
   a held issue's status back to `open` is allowed and undoes nothing.
+  A gate has no parent: `update --parent` of a gate, an import of one
+  with a parent, and an import that makes an issue under a parent a
+  gate are refused (under a parent, an open gate would
+  keep the parent from closing). Clearing one with `update --parent ""`
+  is allowed. To hold an epic's work, put the gate on the epic.
 - **Who passes it.** A person the gate names; when it names none, the
   project's admins, but not the one who made it (a person working
   alone names themselves). Only from your own terminal, and only a

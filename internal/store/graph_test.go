@@ -317,9 +317,11 @@ func TestParentWaitsOnChildren(t *testing.T) {
 			"subtask": {ready: true},
 		}},
 		{name: "closed parent", build: func() map[string]IssueID {
+			// A parent closes only with no child open (closeWaits): a
+			// is added under it after the close.
 			e := mustCreate(t, s, NewIssue{Title: "epic", Type: TypeEpic}).ID
-			a := mustCreate(t, s, NewIssue{Title: "a", ParentID: e}).ID
 			closeAll(e)
+			a := mustCreate(t, s, NewIssue{Title: "a", ParentID: e}).ID
 			return map[string]IssueID{"epic": e, "a": a}
 		}, want: map[string]want{
 			"a": {ready: true},

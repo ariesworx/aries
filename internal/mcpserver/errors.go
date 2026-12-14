@@ -236,7 +236,7 @@ func nextStep(pe *proto.Error) string {
 		case strings.HasPrefix(pe.Fix, proto.FixBlocked):
 			return blockedStep
 		case strings.HasPrefix(pe.Fix, proto.FixGateAdd):
-			return "call gate with action add to hold an issue back; create and update do not make gates"
+			return "call gate with action add to hold an issue back; create and update do not make gates, and a gate takes no parent: put the gate on the issue it holds, which holds that issue's children too"
 		}
 		return "correct the arguments and retry"
 	case proto.CodeAcceptance:
@@ -245,6 +245,9 @@ func nextStep(pe *proto.Error) string {
 		}
 		if strings.HasPrefix(pe.Fix, proto.FixReview) {
 			return "do not call finish again now: a review is a person's act at their own terminal; tell the user the issue waits for the approvers named above, hand off with state: done if you stop, and never run aries gate yourself"
+		}
+		if strings.HasPrefix(pe.Fix, proto.FixChildren) {
+			return "do not call finish or close again now: the issue waits on its open children named above; finish them first, or hand off with state: done and say so in the note; the last child's close closes it once its check passed"
 		}
 		if strings.HasPrefix(pe.Fix, proto.FixLand) {
 			return "do not call finish again now: call handoff with state: done, the pull request's link in the note and ticked: [the items you met] (waived: {number: reason} for the rest); the check's pass then closes the issue, or, if items are still open, your inbox says so and finish with them ticked closes it"

@@ -92,6 +92,7 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 	var lost *store.LostClaimError
 	var idem *store.IdemError
 	var unmet *store.AcceptanceError
+	var children *store.ChildrenError
 	var forbidden *store.ForbiddenError
 	var state *store.StateError
 	var batch *store.UsageBatchError
@@ -228,6 +229,11 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 
 	case errors.As(err, &unmet):
 		return unmetErr(op, unmet)
+
+	case errors.As(err, &children):
+		return proto.Errf(proto.CodeAcceptance,
+			fmt.Sprintf(proto.FixChildren+" (`aries list --parent %s` lists them); when its check passed, the last one's close closes %s too, and otherwise finish it then; --force does not override them",
+				children.ID, children.ID), text)
 
 	case errors.Is(err, store.ErrConflict):
 		return pr.conflict(ctx, id, rev)
