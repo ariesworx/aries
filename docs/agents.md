@@ -489,6 +489,34 @@ programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
 -i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
 another case on a file system that ignores case, are not read this way.
 
+**A new repository.** A `.git`, a directory or a file, made in a
+directory a path rule denies or that holds a denied path (`mkdir
+.claude/x/.git`, `git init .aries`) is denied, by the file tools, a
+redirection, the programs above (`mv` and `cp` included), `mkdir`,
+`git init`, `git clone`, `git worktree add` and `git submodule add`,
+and `GIT_DIR` or `GIT_WORK_TREE` set for `git init` or `git clone`, in
+front of it or through `env` or `command`, from the session's
+repository or another. git's paths are read from the directory `-C`
+names. `mkdir` is read for an operand with a `.git` in its path, and
+no other. One not known before it runs makes the command one the guard
+cannot read only where it could name a `.git`: a brace list with a
+`.git` among its words, a glob whose text says `git`, or an expansion
+joined to text in one part of the path that could make `.git`
+(`.g$(echo it)`, `.${E}git`, `"$d/.git"`); an expansion that is a
+whole part of the path (`$OUT/bin`, `build/$NAME`) is not read, nor
+is a brace list or a glob of other names. What `xargs` gives `mkdir`,
+`git submodule update --init` or `--recursive` (which clones into the
+paths `.gitmodules` names) and `git submodule--helper` cannot be read
+either, nor can a `git init` or `git clone` after an `export` of
+`GIT_DIR` or `GIT_WORK_TREE`, or an assignment of one with no command,
+earlier in the line. A `git init` with no directory in a
+directory that holds the guard's data directory, which holds its
+snapshots (your home directory, or any directory above the data
+directory), is refused unless that directory already has a `.git`.
+After a `cd`, the guard counts both the directory the command started
+in and the one it went to, so a `git init` or `git clone` with no
+directory is refused if either would be.
+
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr
 checks` and `gh run view` do, for a session where GitHub answers REST
