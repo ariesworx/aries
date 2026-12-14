@@ -118,6 +118,11 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("`%s` and pull it, then run aries land again", safetext.From(def).Command("git switch %s")),
 			fmt.Sprintf("aries land reports what the default branch (%s) holds, and this checkout is on %s", safetext.From(def), branchText(cur)))
 	}
+	// The report is a person's act: under an agent harness it is refused
+	// here, before anything is read or remembered (ar-dsy6ictw).
+	if err := r.refuseCLI(); err != nil {
+		return err
+	}
 	local, _, err := r.away().Local()
 	if err != nil {
 		return err

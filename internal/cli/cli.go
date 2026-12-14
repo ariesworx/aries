@@ -84,10 +84,11 @@ type Env struct {
 	// command may ask them something. Default: whether both are
 	// terminals.
 	Terminal func() bool
-	// Person reports whether a person runs this command: a terminal at
-	// Stdin or at Stderr, which an agent's shell tool gives neither.
-	// Under an agent harness, only a person may fall back to the session
-	// cli (client.CLIRefusal). Default: board.PersonAt.
+	// Person reports whether a terminal is at Stdin or at Stderr, which
+	// usually means a person runs this command: most agents' shell tools
+	// give neither, but some run under a pseudo-terminal. Under a weak
+	// harness signal it keeps the session cli; under a strong one it does
+	// not (client.CLIRefusal). Default: board.PersonAt.
 	Person func() bool
 	// Environ is the environment `lock run` gives the command it runs,
 	// with ARIES_LOCK_EPOCH added. Default os.Environ.
@@ -625,8 +626,9 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 }
 
 // refuseCLI refuses to connect as the session cli, a person's, when an
-// agent harness runs this command and no person is at its terminal
-// (client.CLIRefusal), however cli was chosen: the fallback,
+// agent harness runs this command: under a strong signal always, under
+// a weak one when no terminal is at it (client.CLIRefusal), however cli
+// was chosen: the fallback,
 // ARIES_SESSION, or the command itself, as `land` and `pull-job` choose
 // it. The refusal is not Unreachable, so the outbox queues nothing in
 // that session.

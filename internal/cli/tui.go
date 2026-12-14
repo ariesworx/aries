@@ -38,6 +38,11 @@ func cmdTUI(ctx context.Context, r *runner, args []string) error {
 		return proto.Errf(proto.CodeInvalid, notHere, "aries tui needs a terminal, and standard input or output is not one")
 	}
 	live := board.NewLive(func(ctx context.Context, onPush func(proto.Push)) (board.Conn, error) {
+		// A terminal does not excuse a strong harness signal: an agent's
+		// shell may run under a pseudo-terminal (ar-dsy6ictw).
+		if err := r.refuseCLI(); err != nil {
+			return nil, err
+		}
 		opts := r.clientOptions()
 		opts.OnPush = onPush
 		c, err := mcpserver.DialRepo(ctx, r.dir, opts)

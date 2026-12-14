@@ -1352,15 +1352,18 @@ inside one harness process share the token: the hook's stored id is
 what tells them apart, and only when the hook ran in that same process.
 
 `CLAUDECODE=1` is not a marker: Claude Code's IDE extensions set it in
-the terminals a person types in too. Markers seen in use but not
-documented by their vendor are not read, and leave the session `cli`:
+the terminals a person types in too. Variables seen in use but not
+documented by their vendor are no markers either, and name no session:
 Windsurf's `WINDSURF_CASCADE_TERMINAL`, Kiro's `TERM_PROGRAM=kiro` (set
 in a person's terminal too), Junie's `JUNIE_DATA`, Amazon Q Developer
-CLI's `AWS_EXECUTION_ENV`, Amp's `AGENT=amp` and
-`AMP_CURRENT_THREAD_ID`. Aider, Zed's own agent and JetBrains AI
-Assistant mark nothing. In those, set `ARIES_AGENT` (or
-`ARIES_SESSION`) in the environment you start the harness with, for
-example `ARIES_AGENT=aider aider`.
+CLI's `AWS_EXECUTION_ENV` (which AWS also sets in CloudShell, Lambda and
+ECS), Amp's `AGENT=amp` and `AMP_CURRENT_THREAD_ID`, and Codex's
+`CODEX_SANDBOX` and `CODEX_SANDBOX_NETWORK_DISABLED`, which its sandbox
+sets. `aries` reads them only to refuse `cli` (below), which fails
+closed. Aider, Zed's own agent and JetBrains AI Assistant set nothing,
+and their commands stay at `cli`. In those, set `ARIES_AGENT` (or
+`ARIES_SESSION` to a session of its own) in the environment you start
+the harness with, for example `ARIES_AGENT=aider aider`.
 
 `aries setup codex` writes `ARIES_AGENT = "codex"` into the
 `[shell_environment_policy.set]` table of `.codex/config.toml`, which
@@ -1375,33 +1378,49 @@ AGENT` prints, for each harness, the session its shell commands take.
 Under an agent harness, `aries` refuses the session `cli`, before it
 connects, however `cli` was chosen: rule 5, a harness's id cleared or
 set to `cli`, `ARIES_SESSION=cli`, or `aries land` and `aries
-pull-job`, which report from `cli` themselves. It does so when no
-terminal is at its standard input or standard error and one of these is
-set: `ARIES_HARNESS`, a marker, a harness's session variable (rule 2's),
-Claude Code's `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` or
-`CLAUDE_CODE_REMOTE`, or Codex's `CODEX_SANDBOX` or
-`CODEX_SANDBOX_NETWORK_DISABLED`. The last two are Codex's own, set for
-the commands its sandbox runs and not documented upstream, so they are
-read only for this refusal, which fails closed, and name no session.
-The command fails with code `forbidden`:
+pull-job`, which report from `cli` themselves. What says a harness runs
+it is one of two kinds of variable:
+
+- **Strong**, refused even with a terminal: `ARIES_HARNESS`, a marker,
+  a harness's session variable (rule 2's, whatever its value), Claude
+  Code's `CLAUDE_CODE_REMOTE` (a cloud session, which no person types
+  in), Codex's `CODEX_SANDBOX` and `CODEX_SANDBOX_NETWORK_DISABLED`,
+  Windsurf's `WINDSURF_CASCADE_TERMINAL`, Junie's `JUNIE_DATA`, Amp's
+  `AMP_CURRENT_THREAD_ID` and `AGENT=amp`.
+- **Weak**, refused only when no terminal is at standard input or
+  standard error: Claude Code's `CLAUDECODE` and
+  `CLAUDE_CODE_ENTRYPOINT`, which its IDE extensions set in a person's
+  terminals, `TERM_PROGRAM=kiro`, and `AWS_EXECUTION_ENV`.
+
+A terminal usually means a person, and most agents' shell tools give a
+command none; but Cursor, Gemini CLI, Copilot's agent mode and Codex can
+run an agent's shell under a pseudo-terminal, so a terminal excuses only
+a weak variable. The command fails with code `forbidden`:
 
 ```
 aries: aries runs under an agent harness (CLAUDECODE is set) and does not take a person's session cli there
-fix: an agent uses the aries MCP tools, or runs aries with its harness's session id left as the harness set it; a person runs this in their own terminal; ARIES_SESSION=cli is refused under an agent harness
+fix: a person: run this in your own terminal; an agent: use the aries MCP tools and leave the harness's session id as it set it; ARIES_SESSION=cli is refused under an agent harness
 ```
 
-An agent's shell tool gives a command no terminal, so an agent that
-clears its session id (`env -u CLAUDE_CODE_SESSION_ID aries gate pass
-ID`) or names `cli` is refused. A person in an IDE's or a desktop app's
-integrated terminal, which may set `CLAUDECODE`, has one and keeps
-`cli`, piping the output or not. A pull job that launchd or systemd
-runs has no harness's variable, and keeps `cli`. `ARIES_SESSION` set to
-any other session is unaffected, and `aries mcp`, which takes an `m-`
-id where it would be `cli`, never sends `cli`.
+So an agent that clears its session id (`env -u CLAUDE_CODE_SESSION_ID
+aries gate pass ID`) or names `cli` is refused, and so is `ARIES_SESSION=cli`
+beside a marker or a harness's id, at a terminal or not. A person in an
+IDE's or a desktop app's integrated terminal, which may set
+`CLAUDECODE`, keeps `cli`, piping the output or not; a person who runs
+`aries land` through Claude Code's `!` bash mode, which gives no
+terminal, is refused, and runs it in their own terminal. A pull job
+that launchd, systemd or Windows' Task Scheduler runs has no harness's
+variable, since `aries setup pull-job` writes only `PATH` into it, and
+keeps `cli`; the job also clears Claude Code's session ids. `ARIES_SESSION`
+set to any other session is unaffected, and `aries mcp`, which takes an
+`m-` id where it would be `cli`, never sends `cli`. A `SessionStart`
+hook refused this way says that nothing was dialed.
 
 A marker and that refusal keep an agent out of `cli`; they do not stop
 an agent that holds a person's key from unsetting every variable (`env
--i`) or running under a pseudo-terminal it made. Give the agent a key of its own,
+-i`) and making a pseudo-terminal, which a check of the process's
+ancestors would catch (`ar-p4dnz5v4`), nor the session `ci`
+(`ar-uxpapn76`). Give the agent a key of its own,
 a principal of kind `agent`, and the server refuses it a person's acts
 whatever session it sends ([Give an agent its own
 identity](#give-an-agent-its-own-identity)).

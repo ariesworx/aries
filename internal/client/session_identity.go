@@ -1,6 +1,10 @@
 package client
 
-import "github.com/ariesworx/aries/internal/proto"
+import (
+	"strings"
+
+	"github.com/ariesworx/aries/internal/proto"
+)
 
 // Input is everything the session rule may read. It does no I/O: the
 // caller supplies what it learned from the process, a file or a tool
@@ -230,65 +234,122 @@ func harnessFrom(getenv func(string) string) string {
 	return ""
 }
 
-// codexSandboxEnv are the variables Codex sets for the commands its
-// sandbox runs. Codex does not document them, so they are no markers
-// and name no session; they are read only to refuse cli, which fails
-// closed (Edward's decision, ar-dsy6ictw).
-var codexSandboxEnv = [...]string{"CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"}
+// harnessVar is a variable read only to refuse cli (CLIRefusal): one a
+// harness sets for its agent's commands that is no marker, since its
+// vendor does not document it or a person's terminal may have it too.
+// value, when set, is the one value that counts, matched without case;
+// "" counts any. A strong one refuses cli even at a terminal.
+type harnessVar struct {
+	env, value string
+	strong     bool
+}
+
+// harnessVars are those variables, the maintainer's decisions of 14 Dec
+// 2026 (ar-dsy6ictw). Strong: Claude Code's cloud session, which no
+// person types in; Codex's sandbox; Windsurf's Cascade terminal; Junie's
+// data directory; Amp's thread and AGENT=amp. Weak, kept by a person at
+// a terminal: CLAUDECODE and CLAUDE_CODE_ENTRYPOINT, which Claude Code's
+// IDE extensions set in a person's terminals; Kiro's TERM_PROGRAM,
+// which its terminals have whoever types; and AWS_EXECUTION_ENV, which
+// Amazon Q Developer CLI sets and AWS sets in CloudShell, Lambda and
+// ECS too. An array, not a slice or a map, so that it costs nothing at
+// init (cmd/aries TestInitAllocations).
+var harnessVars = [...]harnessVar{
+	{env: "CLAUDE_CODE_REMOTE", strong: true},
+	{env: "CODEX_SANDBOX", strong: true},
+	{env: "CODEX_SANDBOX_NETWORK_DISABLED", strong: true},
+	{env: "WINDSURF_CASCADE_TERMINAL", strong: true},
+	{env: "JUNIE_DATA", strong: true},
+	{env: "AMP_CURRENT_THREAD_ID", strong: true},
+	{env: "AGENT", value: "amp", strong: true},
+	{env: "CLAUDECODE"},
+	{env: "CLAUDE_CODE_ENTRYPOINT"},
+	{env: "TERM_PROGRAM", value: "kiro"},
+	{env: "AWS_EXECUTION_ENV"},
+}
 
 // HarnessSignal names the variable that says an agent harness runs this
-// process: ARIES_HARNESS, an agent marker, any SessionEnv harness
-// variable (ARIES_SESSION is not one), Claude Code's CLAUDECODE or
-// CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_REMOTE, its cloud session, or
-// Codex's sandbox variables. "" when none is set. Claude Code's IDE
-// extensions set CLAUDECODE in a person's terminals too, so it is not a
-// marker: [CLIRefusal] tells that person apart by the terminal.
-func HarnessSignal(getenv func(string) string) string {
+// process, and whether it is strong: a terminal does not tell a person
+// apart under it. Strong: ARIES_HARNESS, an agent marker, any SessionEnv
+// harness variable (ARIES_SESSION is not one) and the strong ones of
+// harnessVars. Weak: the rest of harnessVars. A strong one is named
+// before any weak one; "" when none is set. A variable that counts by
+// its value is named with it, as AGENT=amp.
+func HarnessSignal(getenv func(string) string) (name string, strong bool) {
 	if getenv("ARIES_HARNESS") != "" {
-		return "ARIES_HARNESS"
+		return "ARIES_HARNESS", true
 	}
 	for _, m := range AgentMarkers {
 		if getenv(m.Env) != "" {
-			return m.Env
+			return m.Env, true
 		}
 	}
 	for _, key := range SessionEnv[1:] {
 		if getenv(key) != "" {
-			return key
+			return key, true
 		}
 	}
-	for _, key := range [...]string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_REMOTE"} {
-		if getenv(key) != "" {
-			return key
+	weak := ""
+	for _, v := range harnessVars {
+		got := getenv(v.env)
+		if got == "" || (v.value != "" && !strings.EqualFold(got, v.value)) {
+			continue
+		}
+		name := v.env
+		if v.value != "" {
+			name += "=" + v.value
+		}
+		if v.strong {
+			return name, true
+		}
+		if weak == "" {
+			weak = name
 		}
 	}
-	for _, key := range codexSandboxEnv {
-		if getenv(key) != "" {
-			return key
-		}
-	}
-	return ""
+	return weak, false
 }
+
+// CLIRefusedError is the client's refusal of the session cli under an
+// agent harness (CLIRefusal). It wraps the *proto.Error the CLI prints,
+// which errors.As finds, and tells a caller that nothing was dialed.
+// Signal is the variable HarnessSignal named, "" with no environment.
+type CLIRefusedError struct {
+	Refusal *proto.Error
+	Signal  string
+}
+
+func (e *CLIRefusedError) Error() string { return e.Refusal.Error() }
+
+// Unwrap returns the refusal as a *proto.Error.
+func (e *CLIRefusedError) Unwrap() error { return e.Refusal }
+
+// cliRefusalFix is the refusal's fix: for a person, and for an agent.
+const cliRefusalFix = "a person: run this in your own terminal; an agent: use the aries MCP tools and leave the harness's session id as it set it; ARIES_SESSION=cli is refused under an agent harness"
 
 // CLIRefusal refuses the session cli to a process an agent harness
 // runs, however it came to be cli: Identity's fallback, when an agent
 // unsets its harness's session id or sets it to cli; ARIES_SESSION=cli;
 // or a command that chooses cli itself (`aries land`, `aries
 // pull-job`). An agent must not act as the person whose key it holds.
-// person says a terminal is at the process's standard input or error,
-// which an agent's shell tool never has and a person's terminal, an
-// IDE's or a desktop app's integrated one included, has. Any session
-// but cli, ci among them, is not refused. The message names the
-// variable, never its value. nil when cli stands.
-func CLIRefusal(session string, getenv func(string) string, person bool) *proto.Error {
-	if session != CLISession || person || getenv == nil {
+// person says a terminal is at the process's standard input or error.
+// That usually means a person, but Cursor, Gemini CLI, Copilot's agent
+// mode and Codex can run an agent's shell under a pseudo-terminal, so it
+// excuses only a weak signal (HarnessSignal), which a person's IDE
+// terminal may carry. getenv nil reads no environment at all, and fails
+// closed. Any session but cli, ci among them, is not refused. The
+// message names the variable, never its value. nil when cli stands.
+func CLIRefusal(session string, getenv func(string) string, person bool) *CLIRefusedError {
+	if session != CLISession {
 		return nil
 	}
-	sig := HarnessSignal(getenv)
-	if sig == "" {
+	if getenv == nil {
+		return &CLIRefusedError{Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
+			"aries has no environment to read, so cannot tell a person from an agent harness, and does not take a person's session cli")}
+	}
+	sig, strong := HarnessSignal(getenv)
+	if sig == "" || (person && !strong) {
 		return nil
 	}
-	return proto.Errf(proto.CodeForbidden,
-		"an agent uses the aries MCP tools, or runs aries with its harness's session id left as the harness set it; a person runs this in their own terminal; ARIES_SESSION=cli is refused under an agent harness",
-		"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there")
+	return &CLIRefusedError{Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
+		"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there"), Signal: sig}
 }
