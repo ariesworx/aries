@@ -704,7 +704,8 @@ in `agenttel.ContentVars`, so that a run's only telemetry settings are
 those `agenttel.Env` sets from `ARIES_AGENT_OTLP_ENDPOINT`, and none
 without it (docs/agents.md, Agent metrics). Like the `ANTHROPIC_` note
 above, this closes the shell's environment only: a settings file's
-`env` block can still set them, and `pinnedEnv` does not pin them.
+`env` block can still set them, and `pinnedEnv` does not pin them
+(ar-i2fxody6).
 
 **As built: a run's settings pin the provider's variables (7 December
 2026, ar-6ybdukuk).** Claude Code also takes environment variables from
