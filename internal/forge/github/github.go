@@ -17,9 +17,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/ariesworx/aries/internal/forge"
 )
@@ -38,6 +44,9 @@ type GitHub struct {
 	// attempts in a change's Detail, by name; empty counts every
 	// workflow a change runs.
 	Workflows []string
+	// Environ is the environment gh runs in, with Host set; nil is the
+	// process's. Tests replace it.
+	Environ func() []string
 	// Run runs gh and Fetch fetches a ref; tests replace them, and nil
 	// runs the real ones.
 	Run   forge.Run
@@ -64,16 +73,92 @@ func (g *GitHub) call(ctx context.Context, args ...string) ([]byte, error) {
 	return forge.Call(ctx, g.Policy, g.runner(), g.Dir, "gh", args...)
 }
 
-// runner is Run, or else the real command, with GH_HOST when Host is
-// set: Host was held to the checkout's origin (forge.Resolved).
+// runner is Run, or else the real command. With Host set (held to the
+// checkout's origin, forge.Resolved), gh is handed GH_HOST=Host; and
+// unless gh has signed in to that host (hostListed), the enterprise
+// tokens are left out of its environment, since gh sends either to any
+// host that is not github.com (docs/design/forge.md §3).
 func (g *GitHub) runner() forge.Run {
 	switch {
 	case g.Run != nil:
 		return g.Run
-	case g.Host != "":
-		return forge.CommandEnv("GH_HOST=" + g.Host)
+	case g.Host == "":
+		return forge.Command
 	}
-	return forge.Command
+	base := os.Environ()
+	if g.Environ != nil {
+		base = g.Environ()
+	}
+	getenv := func(k string) string {
+		for _, kv := range slices.Backward(base) {
+			if v, ok := strings.CutPrefix(kv, k+"="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	home, _ := os.UserHomeDir()
+	drop := []string{"GH_HOST"}
+	if !hostListed(configDir(getenv, home, runtime.GOOS), g.Host) {
+		drop = append(drop, enterpriseTokens...)
+	}
+	env := make([]string, 0, len(base)+1)
+	for _, kv := range base {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(drop, name) {
+			env = append(env, kv)
+		}
+	}
+	return forge.CommandIn(append(env, "GH_HOST="+g.Host))
+}
+
+// enterpriseTokens are the variables gh reads a token for a host other
+// than github.com from.
+var enterpriseTokens = []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+
+// configDir is gh's configuration directory, as gh finds it:
+// GH_CONFIG_DIR, else XDG_CONFIG_HOME's gh, else on Windows AppData's
+// "GitHub CLI", else ~/.config/gh.
+func configDir(getenv func(string) string, home, goos string) string {
+	switch {
+	case getenv("GH_CONFIG_DIR") != "":
+		return getenv("GH_CONFIG_DIR")
+	case getenv("XDG_CONFIG_HOME") != "":
+		return filepath.Join(getenv("XDG_CONFIG_HOME"), "gh")
+	case goos == "windows" && getenv("AppData") != "":
+		return filepath.Join(getenv("AppData"), "GitHub CLI")
+	}
+	return filepath.Join(home, ".config", "gh")
+}
+
+// maxHostsFile bounds what hostListed reads of hosts.yml.
+const maxHostsFile = 1 << 20
+
+// hostListed reports whether gh's hosts.yml in dir names host as one of
+// its top-level keys, the hosts gh has signed in to. It reads the keys
+// alone, never a value (a token may be stored there), and logs nothing;
+// a file it cannot read or parse lists no host.
+func hostListed(dir, host string) bool {
+	f, err := os.Open(filepath.Join(dir, "hosts.yml")) //nolint:gosec // gh's own configuration, by gh's rules
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxHostsFile))
+	if err != nil {
+		return false
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(b, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return false
+	}
+	keys := doc.Content[0].Content
+	for i := 0; i < len(keys); i += 2 {
+		if strings.EqualFold(keys[i].Value, host) {
+			return true
+		}
+	}
+	return false
 }
 
 // openFields are what Open reads of each pull request.

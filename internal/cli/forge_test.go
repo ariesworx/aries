@@ -2,11 +2,13 @@ package cli
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -72,6 +74,38 @@ func TestOpenForge(t *testing.T) {
 				t.Errorf("openForge = %+v; want GitHub in %s with host %q", f, dir, tc.host)
 			}
 		})
+	}
+}
+
+// A brief's forge is the setting's kind alone: with no forge: key and
+// no gh, the repository's template still renders its [github] lines;
+// kind none drops them.
+func TestBriefForge(t *testing.T) {
+	t.Parallel()
+	tmpl, err := os.ReadFile(filepath.Join("..", "..", ".aries", "brief.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tp, err := brief.Parse(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const base = "project: 0f6e5c1a-1111-4222-8333-444455556666\nserver:\n  url: https://aries.example.com\n"
+	for _, tc := range []struct {
+		name, forge string
+		lines       bool
+	}{
+		{name: "no key", lines: true},
+		{name: "github", forge: "forge:\n  kind: github\n", lines: true},
+		{name: "none", forge: "forge:\n  kind: none\n"},
+	} {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".aries.yaml"), base+tc.forge)
+		in := brief.Input{Harness: brief.Desktop, Forge: briefForge(dir), Issue: proto.Issue{ID: "ar-1"}}
+		text := tp.Render(in)
+		if got := strings.Contains(text, "gh pr checks --required") && strings.Contains(text, "turn on Auto-fix"); got != tc.lines {
+			t.Errorf("%s: the [github] lines rendered %v; want %v\n%s", tc.name, got, tc.lines, text)
+		}
 	}
 }
 

@@ -56,6 +56,27 @@ func TestSettingsResolve(t *testing.T) {
 	}
 }
 
+// A brief's forge is the setting's kind alone: no setting is GitHub,
+// with gh on PATH or not, so a brief's text and hash never depend on
+// the machine.
+func TestBriefKind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		s    *Settings
+		want Kind
+	}{
+		{nil, GitHub},
+		{&Settings{}, GitHub},
+		{&Settings{Kind: "github", URL: "https://git.example.com"}, GitHub},
+		{&Settings{Kind: "none"}, None},
+		{&Settings{Kind: "gitlab"}, "gitlab"},
+	} {
+		if got := tc.s.BriefKind(); got != tc.want {
+			t.Errorf("%+v.BriefKind() = %q; want %q", tc.s, got, tc.want)
+		}
+	}
+}
+
 // A url other than the kind's default must be the origin's host: an
 // agent can edit .aries.yaml, and the host gh is sent to is where gh's
 // sign-in for it goes.

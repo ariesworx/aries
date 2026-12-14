@@ -145,6 +145,18 @@ func (s *Settings) Resolve(ghFound bool) (Resolved, error) {
 	return Resolved{Kind: s.Kind, Host: host}, nil
 }
 
+// BriefKind is the forge a brief is rendered for: the setting's kind
+// alone, and GitHub with no setting, whether gh is on PATH or not
+// (docs/design/forge.md §5). A brief runs nothing, so it checks
+// nothing, and its text and hash never depend on the machine that
+// rendered it.
+func (s *Settings) BriefKind() Kind {
+	if s == nil || s.Kind == "" {
+		return GitHub
+	}
+	return s.Kind
+}
+
 // Tool is the command the kind's forge is read through: "gh".
 func (r Resolved) Tool() string {
 	ki, _ := info(r.Kind)

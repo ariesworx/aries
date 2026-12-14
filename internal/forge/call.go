@@ -146,12 +146,30 @@ func CommandEnv(env ...string) Run {
 	}
 }
 
+// CommandIn is Command with env, each NAME=value, as the whole of the
+// command's environment, in place of the process's: the GitHub forge
+// leaves variables out this way.
+func CommandIn(env []string) Run {
+	env = slices.Clone(env)
+	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		return runIn(ctx, waitDelay, env, dir, name, args...)
+	}
+}
+
 func command(ctx context.Context, wait time.Duration, env []string, dir, name string, args ...string) ([]byte, error) {
+	var all []string
+	if len(env) > 0 {
+		all = append(os.Environ(), env...)
+	}
+	return runIn(ctx, wait, all, dir, name, args...)
+}
+
+// runIn runs name with env as its whole environment, or the process's
+// when env is nil.
+func runIn(ctx context.Context, wait time.Duration, env []string, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // gh, with an explicit argv and no shell
 	cmd.Dir = dir
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
+	cmd.Env = env
 	cmd.WaitDelay = wait
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -351,5 +352,80 @@ func TestHost(t *testing.T) {
 	stub := func(context.Context, string, string, ...string) ([]byte, error) { return []byte("stub"), nil }
 	if out, _ := (&GitHub{Host: "git.example.com", Run: stub}).runner()(t.Context(), "", "gh"); string(out) != "stub" {
 		t.Error("a Run given is not the one used")
+	}
+}
+
+// gh sends GH_ENTERPRISE_TOKEN or GITHUB_ENTERPRISE_TOKEN to any host
+// that is not github.com: with a host gh has not signed in to (its
+// hosts.yml does not list it), the runner leaves both out, so a host
+// the setting names cannot collect them; with one it lists, they pass.
+func TestEnterpriseTokens(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	known := t.TempDir()
+	if err := os.WriteFile(filepath.Join(known, "hosts.yml"),
+		[]byte("git.example.com:\n    user: alice\n    git_protocol: https\ngithub.com:\n    user: alice\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	show := []string{"-c", `printf '%s|%s|%s|%s' "${GH_ENTERPRISE_TOKEN-none}" "${GITHUB_ENTERPRISE_TOKEN-none}" "$GH_HOST" "$KEEP"`}
+	for _, tc := range []struct {
+		name, host, config, want string
+	}{
+		{name: "a host gh knows", host: "git.example.com", config: known, want: "e1|e2|git.example.com|k"},
+		{name: "a host gh does not know", host: "other.example.com", config: known, want: "none|none|other.example.com|k"},
+		{name: "no hosts.yml", host: "git.example.com", config: t.TempDir(), want: "none|none|git.example.com|k"},
+	} {
+		env := []string{"GH_CONFIG_DIR=" + tc.config, "GH_ENTERPRISE_TOKEN=e1", "GITHUB_ENTERPRISE_TOKEN=e2", "GH_HOST=stale.example.com", "KEEP=k"}
+		g := &GitHub{Host: tc.host, Environ: func() []string { return env }}
+		out, err := g.runner()(t.Context(), t.TempDir(), sh, show...)
+		if err != nil || string(out) != tc.want {
+			t.Errorf("%s: gh saw %q, %v; want %q", tc.name, out, err, tc.want)
+		}
+	}
+}
+
+// gh's configuration directory, as gh finds it.
+func TestConfigDir(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		env  map[string]string
+		goos string
+		want string
+	}{
+		{map[string]string{"GH_CONFIG_DIR": "/cfg", "XDG_CONFIG_HOME": "/xdg"}, "linux", "/cfg"},
+		{map[string]string{"XDG_CONFIG_HOME": "/xdg"}, "linux", filepath.Join("/xdg", "gh")},
+		{map[string]string{"AppData": `C:\a`}, "windows", filepath.Join(`C:\a`, "GitHub CLI")},
+		{map[string]string{}, "darwin", filepath.Join("/home/alice", ".config", "gh")},
+	} {
+		got := configDir(func(k string) string { return tc.env[k] }, "/home/alice", tc.goos)
+		if got != tc.want {
+			t.Errorf("configDir(%v, %s) = %q; want %q", tc.env, tc.goos, got, tc.want)
+		}
+	}
+}
+
+// hostsListed reads hosts.yml's host names alone; a file it cannot
+// read or parse lists none.
+func TestHostsListed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(s string) {
+		if err := os.WriteFile(filepath.Join(dir, "hosts.yml"), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("Git.Example.com:\n    oauth_token: not-read\n")
+	if !hostListed(dir, "git.example.com") || hostListed(dir, "github.com") {
+		t.Error("hosts.yml's keys were not read as listed")
+	}
+	write("- not\n- a mapping\n")
+	if hostListed(dir, "git.example.com") {
+		t.Error("a hosts.yml that is not a mapping lists a host")
+	}
+	if hostListed(t.TempDir(), "git.example.com") {
+		t.Error("no hosts.yml lists a host")
 	}
 }

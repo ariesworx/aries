@@ -103,6 +103,19 @@ forge:
   github.com): the setting may only name the forge the checkout already
   pushes to. The default host needs no check, since gh then reads the
   checkout's own remote.
+- **The enterprise tokens go only to a host gh already knows.** gh
+  sends `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` to any host
+  that is not github.com, and the origin check is all that binds `url`:
+  an agent that can edit `.aries.yaml` may move the origin too. So with
+  a `url` set, aries leaves both variables out of gh's environment
+  unless gh's `hosts.yml` lists that host, that is, unless the person
+  signed gh in to it (decision 9). `hosts.yml` is read from gh's
+  configuration directory as gh finds it (`GH_CONFIG_DIR`, else
+  `XDG_CONFIG_HOME`'s `gh`, else on Windows `AppData`'s `GitHub CLI`,
+  else `~/.config/gh`); only its top-level keys, the host names, are
+  read, never a value, and nothing of it is logged (rule 2). A file that
+  cannot be read or parsed lists no host, so the tokens stay out. gh's
+  own sign-in for a host it lists is unchanged.
 - **It is read where a command needs the forge, not when the file is.**
   A kind a newer aries knows, or a URL this one refuses, does not stop a
   teammate's older aries reaching the server; the command that needs the
@@ -142,10 +155,14 @@ order, at most one of each (decision 5):
 Template version 8 tags the repository's gh lines: the sentences that
 name `gh` or Auto-fix moved to lines of their own, and the step around
 them stays untagged, so that another forge's brief keeps the step and
-adds its own commands. `aries dispatch brief` renders with the
-checkout's forge; the dispatcher's headless briefs with GitHub, the one
-forge it starts on. A brief rendered with no forge drops the tagged
-lines. Claude Code's Auto-fix is documented for GitHub alone, so on
+adds its own commands. **A brief's forge is the setting's kind alone**
+(decided 14 December 2026, finding 2 of #500's review): `aries dispatch
+brief` renders with `forge.kind`, and with no `forge:` key with GitHub,
+whether `gh` is on the coordinator's `PATH` or not. A brief runs
+nothing, so it checks nothing, and a missing `gh` never refuses a brief
+or changes its text or hash; the commands that run gh keep decision 2.
+The dispatcher's headless briefs render with GitHub, the one forge it
+starts on. `kind: none` drops the tagged lines. Claude Code's Auto-fix is documented for GitHub alone, so on
 another forge the memory `workflow`'s Auto-fix step (step 11 at its
 revision 7) reads "none".
 
@@ -219,6 +236,13 @@ December 2026, each as recommended:
    fix.
 7. **`cancelled`** stays apart from `fail` and `infra`; the
    dispatcher's rule is unchanged.
+
+Decided on #500's review, the same day:
+
+8. **A brief's forge** is the setting's kind alone, GitHub with no key;
+   no gh check (§5).
+9. **The enterprise tokens** are left out of gh's environment for a
+   `url` host gh's `hosts.yml` does not list (§3).
 
 The research behind the plan, the three forges compared on what Aries
 needs (their CLIs, drafts, labels, line counts, required checks, merge

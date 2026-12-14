@@ -371,12 +371,17 @@ forge:
 - `url` is `https://` and the host alone, with no path, port or user.
   When it is not github.com, it must be the host of the checkout's
   `origin`, and `gh` is handed it as `GH_HOST`; sign `gh` in to that
-  host (`gh auth login --hostname git.example.com`).
+  host (`gh auth login --hostname git.example.com`). Until gh lists that
+  host in its `hosts.yml`, aries leaves `GH_ENTERPRISE_TOKEN` and
+  `GITHUB_ENTERPRISE_TOKEN` out of gh's environment, since gh would send
+  them to whatever host the setting names.
 - The setting is read when one of those commands runs, so a kind this
   `aries` does not know stops that command with a fix, not every
   command; an older `aries` warns that `forge` is a key it does not know.
 - A brief's lines tagged `[github]` are kept only when the forge is
-  GitHub ([dispatcher.md §7](design/dispatcher.md#7-briefs)).
+  GitHub ([dispatcher.md §7](design/dispatcher.md#7-briefs)). A brief
+  takes the setting's kind alone, GitHub with no `forge:`, and needs no
+  `gh`.
 
 ## When something fails
 

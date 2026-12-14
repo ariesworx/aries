@@ -39,6 +39,18 @@ func (r *runner) openForge(ctx context.Context, top string) (*github.GitHub, err
 	return &github.GitHub{Dir: top, Host: res.Host}, nil
 }
 
+// briefForge is the forge a brief of the checkout at top is rendered
+// for: the forge: setting's kind alone, GitHub with none. It never
+// looks for gh or refuses, so a brief's text and hash do not depend on
+// the coordinator's PATH (docs/design/forge.md §5).
+func briefForge(top string) string {
+	var s *forge.Settings
+	if cfg, err := client.LoadConfig(top); err == nil {
+		s = cfg.Forge
+	}
+	return string(s.BriefKind())
+}
+
 // settingRefusal is a forge setting refused, with its fix.
 func settingRefusal(err error) error {
 	var se *forge.SettingError

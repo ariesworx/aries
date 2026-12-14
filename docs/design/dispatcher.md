@@ -274,10 +274,11 @@ the CLI and `aries outcome` share one statement of each.
   **Forge tags (14 December 2026, ar-2rkysguc, docs/design/forge.md
   §5):** a line beginning `[github] ` is kept only when the forge is
   GitHub, and a harness tag and a forge tag combine in either order, at
-  most one of each; any other bracketed first word is refused. `aries
-  dispatch brief` renders with the checkout's forge (`.aries.yaml`'s
-  `forge:`), the dispatcher with GitHub, the one forge it starts on, and
-  a brief with no forge drops the forge-tagged lines. Version 8 moves
+  most one of each; any other bracketed first word is refused, and one
+  after a known tag is the line's text. `aries dispatch brief` renders
+  with `.aries.yaml`'s `forge.kind` alone, GitHub with no `forge:` and
+  with or without `gh` on `PATH`, the dispatcher with GitHub, the one
+  forge it starts on, and `kind: none` drops the forge-tagged lines. Version 8 moves
   the sentences that name `gh` or Auto-fix to `[github]` lines of their
   own (4b, 6a, 7, 12a), so the steps around them stay for any forge.
 - **Where it is found.** Both commands read `.aries/brief.txt` at the
