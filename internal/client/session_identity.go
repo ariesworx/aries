@@ -230,14 +230,19 @@ func harnessFrom(getenv func(string) string) string {
 	return ""
 }
 
+// codexSandboxEnv are the variables Codex sets for the commands its
+// sandbox runs. Codex does not document them, so they are no markers
+// and name no session; they are read only to refuse cli, which fails
+// closed (Edward's decision, ar-dsy6ictw).
+var codexSandboxEnv = [...]string{"CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"}
+
 // HarnessSignal names the variable that says an agent harness runs this
-// process, read where [Identity] found no session of a harness's own:
-// ARIES_HARNESS, an agent marker, a SessionEnv harness variable that is
-// set but is no usable session id (cli, ci, or not an id), Claude
-// Code's CLAUDECODE or CLAUDE_CODE_ENTRYPOINT, or CLAUDE_CODE_REMOTE,
-// its cloud session. "" when none is set. Claude Code's IDE extensions
-// set CLAUDECODE in a person's terminals too, so it is not a marker:
-// [CLIRefusal] tells that person apart by the terminal.
+// process: ARIES_HARNESS, an agent marker, any SessionEnv harness
+// variable (ARIES_SESSION is not one), Claude Code's CLAUDECODE or
+// CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_REMOTE, its cloud session, or
+// Codex's sandbox variables. "" when none is set. Claude Code's IDE
+// extensions set CLAUDECODE in a person's terminals too, so it is not a
+// marker: [CLIRefusal] tells that person apart by the terminal.
 func HarnessSignal(getenv func(string) string) string {
 	if getenv("ARIES_HARNESS") != "" {
 		return "ARIES_HARNESS"
@@ -252,7 +257,12 @@ func HarnessSignal(getenv func(string) string) string {
 			return key
 		}
 	}
-	for _, key := range []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_REMOTE"} {
+	for _, key := range [...]string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_REMOTE"} {
+		if getenv(key) != "" {
+			return key
+		}
+	}
+	for _, key := range codexSandboxEnv {
 		if getenv(key) != "" {
 			return key
 		}
@@ -261,16 +271,17 @@ func HarnessSignal(getenv func(string) string) string {
 }
 
 // CLIRefusal refuses the session cli to a process an agent harness
-// runs, where id is that cli only because nothing else named a session
-// (Source cli): an agent that unsets its harness's session id, or sets
-// it to cli, must not act as the person whose key it holds. person says
-// a terminal is at the process's standard input or error, which an
-// agent's shell tool never has and a person's terminal, an IDE's or a
-// desktop app's integrated one included, has. ARIES_SESSION=cli, named
-// on purpose, is not the fallback and is not refused; nor is ci. The
-// message names the variable, never its value. nil when cli stands.
-func CLIRefusal(id Result, getenv func(string) string, person bool) *proto.Error {
-	if id.Source != "cli" || person || getenv == nil {
+// runs, however it came to be cli: Identity's fallback, when an agent
+// unsets its harness's session id or sets it to cli; ARIES_SESSION=cli;
+// or a command that chooses cli itself (`aries land`, `aries
+// pull-job`). An agent must not act as the person whose key it holds.
+// person says a terminal is at the process's standard input or error,
+// which an agent's shell tool never has and a person's terminal, an
+// IDE's or a desktop app's integrated one included, has. Any session
+// but cli, ci among them, is not refused. The message names the
+// variable, never its value. nil when cli stands.
+func CLIRefusal(session string, getenv func(string) string, person bool) *proto.Error {
+	if session != CLISession || person || getenv == nil {
 		return nil
 	}
 	sig := HarnessSignal(getenv)
@@ -278,6 +289,6 @@ func CLIRefusal(id Result, getenv func(string) string, person bool) *proto.Error
 		return nil
 	}
 	return proto.Errf(proto.CodeForbidden,
-		"an agent uses the aries MCP tools, or runs aries with its harness's session id left as the harness set it; a person runs this in their own terminal",
-		"aries runs under an agent harness ("+sig+" is set) with no session id of its own, and does not take a person's session cli there")
+		"an agent uses the aries MCP tools, or runs aries with its harness's session id left as the harness set it; a person runs this in their own terminal; ARIES_SESSION=cli is refused under an agent harness",
+		"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there")
 }

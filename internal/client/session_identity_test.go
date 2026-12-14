@@ -256,15 +256,17 @@ func idEnv(kv ...string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-// An agent harness's process that reaches the fallback cli, its own
-// session id unset or spoiled, is refused it; a person at a terminal,
-// and a process no harness runs, keep it (ar-dsy6ictw).
+// An agent harness's process is refused the session cli however it came
+// to it: its own session id unset or spoiled, ARIES_SESSION=cli, or a
+// command that chooses cli itself (land, pull-job). A person at a
+// terminal, and a process no harness runs, keep it (ar-dsy6ictw).
 func TestCLIRefusal(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
 		env    []string
 		person bool
+		chosen string // the session the command chose; "" is Identity's
 		signal string // "" when cli is allowed
 	}{
 		{name: "a person's shell", env: nil},
@@ -278,7 +280,15 @@ func TestCLIRefusal(t *testing.T) {
 		{name: "a session id that is not one", env: []string{"CODEX_THREAD_ID", "has space"}, signal: "CODEX_THREAD_ID"},
 		{name: "Goose's session set to ci", env: []string{"AGENT_SESSION_ID", "ci"}, signal: "AGENT_SESSION_ID"},
 		{name: "a spoiled id at a person's terminal", env: []string{"CLAUDE_CODE_SESSION_ID", "cli"}, person: true},
-		{name: "ARIES_SESSION=cli is asked for", env: []string{"ARIES_SESSION", "cli", "CLAUDECODE", "1"}},
+		{name: "ARIES_SESSION=cli under CLAUDECODE", env: []string{"ARIES_SESSION", "cli", "CLAUDECODE", "1"}, signal: "CLAUDECODE"},
+		{name: "ARIES_SESSION=cli beside a harness id", env: []string{"ARIES_SESSION", "cli", "CLAUDE_CODE_SESSION_ID", "cc-1"}, signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "ARIES_SESSION=cli at a person's terminal", env: []string{"ARIES_SESSION", "cli", "CLAUDECODE", "1"}, person: true},
+		{name: "ARIES_SESSION=cli with no harness", env: []string{"ARIES_SESSION", "cli"}},
+		{name: "ARIES_SESSION names a real session", env: []string{"ARIES_SESSION", "s-1", "CLAUDECODE", "1"}},
+		{name: "land under a harness", env: []string{"CLAUDE_CODE_SESSION_ID", "cc-1"}, chosen: "cli", signal: "CLAUDE_CODE_SESSION_ID"},
+		{name: "a scheduled pull job", env: []string{"HOME", "/home/alice"}, chosen: "cli"},
+		{name: "Codex's sandbox", env: []string{"CODEX_SANDBOX", "seatbelt"}, signal: "CODEX_SANDBOX"},
+		{name: "Codex's sandbox with no network", env: []string{"CODEX_SANDBOX_NETWORK_DISABLED", "1"}, signal: "CODEX_SANDBOX_NETWORK_DISABLED"},
 		{name: "a CI job under CLAUDECODE", env: []string{"CI", "true", "CLAUDECODE", "1"}},
 		{name: "a harness id is not cli", env: []string{"CLAUDE_CODE_SESSION_ID", "cc-1", "CLAUDECODE", "1"}},
 		{name: "a marker is not cli", env: []string{"GEMINI_CLI", "1"}},
@@ -287,7 +297,11 @@ func TestCLIRefusal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			getenv := idEnv(tc.env...)
-			err := CLIRefusal(Identity(Input{Getenv: getenv}), getenv, tc.person)
+			session := tc.chosen
+			if session == "" {
+				session = Identity(Input{Getenv: getenv}).Session
+			}
+			err := CLIRefusal(session, getenv, tc.person)
 			if tc.signal == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -306,8 +320,8 @@ func TestCLIRefusal(t *testing.T) {
 			if !strings.Contains(err.Fix, "MCP tools") || !strings.Contains(err.Fix, "own terminal") {
 				t.Errorf("fix %q", err.Fix)
 			}
-			if strings.Contains(err.Fix, "ARIES_SESSION") {
-				t.Errorf("fix %q tells an agent how to name cli", err.Fix)
+			if !strings.Contains(err.Fix, "ARIES_SESSION=cli is refused under an agent harness") {
+				t.Errorf("fix %q does not say that ARIES_SESSION=cli is refused", err.Fix)
 			}
 			for i := 1; i < len(tc.env); i += 2 {
 				if v := tc.env[i]; len(v) > 4 && strings.Contains(err.Message, v) {

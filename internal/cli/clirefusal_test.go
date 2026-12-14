@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// An agent that clears its harness's session id must not act as the
-// person whose key it holds: under an agent harness, with no terminal,
-// aries refuses the fallback session cli before it dials. A person's
+// An agent that clears its harness's session id, or names cli, must not
+// act as the person whose key it holds: under an agent harness, with no
+// terminal, aries refuses the session cli before it dials. A person's
 // shell, outside any harness or at a terminal inside one, keeps cli,
 // and gets as far as the connection (ar-dsy6ictw).
 func TestCLIFallbackRefusedUnderAHarness(t *testing.T) {
@@ -27,7 +27,9 @@ func TestCLIFallbackRefusedUnderAHarness(t *testing.T) {
 		{name: "a person in an IDE's terminal", env: map[string]string{"CLAUDECODE": "1"}, person: true},
 		{name: "a person's shell", env: map[string]string{}},
 		{name: "a person's script", env: map[string]string{}, person: false},
-		{name: "cli asked for by name", env: map[string]string{"ARIES_SESSION": "cli", "CLAUDECODE": "1"}},
+		{name: "cli asked for by name", env: map[string]string{"ARIES_SESSION": "cli", "CLAUDECODE": "1"}, refused: true},
+		{name: "cli asked for at a person's terminal", env: map[string]string{"ARIES_SESSION": "cli", "CLAUDECODE": "1"}, person: true},
+		{name: "Codex's sandbox", env: map[string]string{"CODEX_SANDBOX": "seatbelt"}, refused: true},
 	}
 	for _, tc := range tests {
 		for _, args := range [][]string{{"gate", "pass", "ar-x"}, {"start", "--force", "ar-x"}, {"show", "ar-x"}} {
@@ -55,5 +57,37 @@ func TestCLIFallbackRefusedUnderAHarness(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// land and pull-job choose cli themselves, and are held to the same
+// rule: refused under an agent harness with no terminal, kept by a
+// scheduled job, which runs with no harness's variable, and by a person
+// at a terminal (ar-dsy6ictw).
+func TestChosenCLIRefusedUnderAHarness(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	tests := []struct {
+		name    string
+		env     map[string]string
+		person  bool
+		refused bool
+	}{
+		{name: "a scheduled job", env: map[string]string{"HOME": home, "PATH": "/usr/bin"}},
+		{name: "an agent's git pull", env: map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "cc-1"}, refused: true},
+		{name: "a person's git pull in an IDE", env: map[string]string{"CLAUDECODE": "1"}, person: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := &runner{session: "cli", env: Env{
+				Getenv:      func(k string) string { return tc.env[k] },
+				UserHomeDir: func() (string, error) { return home, nil },
+				Person:      func() bool { return tc.person }}}
+			err := r.refuseCLI()
+			if (err != nil) != tc.refused {
+				t.Fatalf("refuseCLI() = %v, want refused %v", err, tc.refused)
+			}
+		})
 	}
 }

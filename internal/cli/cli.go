@@ -625,18 +625,18 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 }
 
 // refuseCLI refuses to connect as the session cli, a person's, when an
-// agent harness runs this command and only the fallback gave cli
-// (client.CLIRefusal). A session the command chose for itself, as
-// `land` and `pull-job` choose cli and `prime --hook` the hook's, is
-// not the fallback. The refusal is not Unreachable, so the outbox
-// queues nothing in that session.
+// agent harness runs this command and no person is at its terminal
+// (client.CLIRefusal), however cli was chosen: the fallback,
+// ARIES_SESSION, or the command itself, as `land` and `pull-job` choose
+// it. The refusal is not Unreachable, so the outbox queues nothing in
+// that session.
 func (r *runner) refuseCLI() error {
-	if r.session != "" {
-		return nil
+	session := r.session
+	if session == "" {
+		home, _ := r.env.UserHomeDir()
+		session = client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{}).Session
 	}
-	home, _ := r.env.UserHomeDir()
-	id := client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{})
-	if e := client.CLIRefusal(id, r.env.Getenv, r.env.Person()); e != nil {
+	if e := client.CLIRefusal(session, r.env.Getenv, r.env.Person()); e != nil {
 		return e
 	}
 	return nil
