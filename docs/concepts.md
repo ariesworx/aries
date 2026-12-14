@@ -129,11 +129,14 @@ is a child of that issue. The two wait on each other in different ways:
   that stops counting any other way (moved under another parent with
   `update --parent`, or made a template by an import) closes nothing,
   nor does an import that adds a child already closed: close or finish
-  the parent then. When a failing report of the child's check reopens
-  it later (a revert), the parents its close landed reopen with it,
-  each with reason `check failed`, and the next landing closes them
-  again. A child reopened by a person, or a parent that closed some
-  other way, stays as it is.
+  the parent then. When a failing report of a child's check reopens
+  it later (a revert), a parent that a child's close landed reopens
+  with it, whichever child's close that was (every child closed then
+  was part of the landing), and so does that parent's own parent if
+  the same holds, each with reason `check failed`; the next landing
+  closes them again. A child reopened by a person, a child closed
+  again after the parent landed, or a parent that closed some other
+  way or again since, stays as it is.
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child

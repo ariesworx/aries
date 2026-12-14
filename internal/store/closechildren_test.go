@@ -373,6 +373,10 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 		// own lands the parent by its own check after the child closed,
 		// rather than by the child's close.
 		own bool
+		// sibling gives the parent a second child, whose close, after the
+		// child's, lands the parent: the reverted child is then not the
+		// one the parent's close names.
+		sibling bool
 		// after runs once the child's close landed the parent (or the
 		// parent's own check did), before the revert.
 		after      func(t *testing.T, s *Store, clk *clock, p, c Issue)
@@ -380,6 +384,7 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 	}{
 		{name: "landed by the child", wantReopen: true},
 		{name: "landed by its own check", own: true},
+		{name: "landed by a sibling's close", sibling: true, wantReopen: true},
 		{name: "the parent closed again since", after: func(t *testing.T, s *Store, _ *clock, p, _ Issue) {
 			t.Helper()
 			if _, err := s.ReopenIssue(t.Context(), alice, p.ID, 0); err != nil {
@@ -429,6 +434,11 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 			if tc.own {
 				order = []IssueID{g.ID, c.ID, p.ID}
 			}
+			lander := c.ID // the child whose close lands the parent
+			if tc.sibling {
+				lander = landedParent(t, s, "sibling", p.ID).ID
+				order = append(order, lander)
+			}
 			for _, id := range order {
 				if _, err := s.PassCheck(ctx, ciJob, landed(id)); err != nil {
 					t.Fatal(err)
@@ -440,8 +450,8 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 				}
 			}
 			if !tc.own {
-				if got := lastAfter(t, s, p.ID, OpIssueClose)["child_closed"]; got != string(c.ID) {
-					t.Errorf("the parent's close records child_closed %v, want %s", got, c.ID)
+				if got := lastAfter(t, s, p.ID, OpIssueClose)["child_closed"]; got != string(lander) {
+					t.Errorf("the parent's close records child_closed %v, want %s", got, lander)
 				}
 			}
 			if tc.after != nil {

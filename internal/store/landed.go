@@ -473,15 +473,16 @@ func (w *wtx) closeParent(ctx context.Context, child Issue) error {
 
 // reopenParent undoes closeParent when a failed report of child's check
 // reopens child (landing): the parent, if it is still closed and its
-// last close was the closing pass of child's last close, is reopened
-// with reason check failed, and the same is done for its own parent.
-// That close names child as child_closed and follows child's close in
-// the log; child's last event that set it closed must come before it,
-// or child was closed again since (by a person, after a reopen), and
-// that close landed nothing. The log's order is compared, never the
-// events' times, which two writes may share. A parent closed any other
-// way, or since, is left closed, as a child reopened by a person
-// leaves it.
+// last close was the closing pass of a child's close (any child's, the
+// maintainer's decision: every child closed then was part of that
+// landing), is reopened with reason check failed, and the same is done
+// for its own parent. That close names the child whose close ran it as
+// child_closed. child's last event that set it closed must come before
+// it in the log, or child was closed again since (by a person, after a
+// reopen) and was not closed when the parent landed. The log's order is
+// compared, never the events' times, which two writes may share. A
+// parent closed any other way, or since, is left closed, as a child
+// reopened by a person leaves it.
 func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 	if child.ParentID == "" {
 		return nil
@@ -500,7 +501,7 @@ func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 	if err != nil {
 		return fmt.Errorf("last close of %s: %w", p.ID, err)
 	}
-	if !by.Valid || IssueID(by.String) != child.ID {
+	if !by.Valid || by.String == "" {
 		return nil
 	}
 	var childSeq int64
