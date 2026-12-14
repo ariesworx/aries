@@ -1,7 +1,7 @@
 # Design documents
 
 These documents say why Aries is built the way it is. The user guides in
-[docs/](../../README.md#documentation) say how to use it.
+[docs/](../README.md) say how to use it.
 
 | Document | Covers |
 |---|---|
@@ -45,7 +45,7 @@ These documents say why Aries is built the way it is. The user guides in
 - **The plan stays a plan.** Where the build departs from a design, the
   section gets a dated **As built** note instead of a rewrite, so the
   reasoning stays readable ([AGENTS.md](../../AGENTS.md#rules), rule 17).
-- **The status lives in the README.** The [roadmap](../../README.md#roadmap)
+- **The status lives in the roadmap.** The [roadmap](../roadmap.md)
   says which stage is in progress; `aries.md` §13 holds the plan behind
   it.
 - **Decisions are numbered.** `aries.md` §14 lists
