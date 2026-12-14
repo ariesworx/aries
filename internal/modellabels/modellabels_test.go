@@ -117,7 +117,7 @@ func TestLoad(t *testing.T) {
 	if err != nil || tb.Source != SourceBuiltIn {
 		t.Fatalf("Load without the file = %+v, %v; want the built-in table", tb, err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, ".aries"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".aries"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, File), []byte("version: 1\nlabels:\n  x: {harness: claude-code, model: example-x}\n"), 0o600); err != nil {

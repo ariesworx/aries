@@ -122,7 +122,7 @@ func Parse(b []byte) (*Table, error) {
 	case f.Version != Version:
 		return nil, fmt.Errorf("version %d: this aries reads version %d; upgrade aries", f.Version, Version)
 	case len(f.Labels) == 0:
-		return nil, errors.New("no labels: name at least one under labels:")
+		return nil, errors.New("no labels: name at least one under the key labels")
 	case len(f.Labels) > MaxLabels:
 		return nil, fmt.Errorf("%d labels: no more than %d", len(f.Labels), MaxLabels)
 	}
