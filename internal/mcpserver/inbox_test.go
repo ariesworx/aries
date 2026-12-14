@@ -132,7 +132,7 @@ func TestInboxToolSubscribes(t *testing.T) {
 		t.Errorf("first subscribe = %+v, want the drop", a)
 	}
 	// A refused topic fails the call, with the agent's next step.
-	f.reply = func(op string, _ any) (any, error) {
+	f.reply = func(string, any) (any, error) {
 		return nil, proto.Errf(proto.CodeInvalid, proto.FixSubscribe+", such as issue:ID or epic:ID, and subscribe again", "@admins is not a topic")
 	}
 	res = callTool(t, cs, "inbox", map[string]any{"sub": []any{"@admins"}})
