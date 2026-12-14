@@ -166,7 +166,7 @@ func nextStep(pe *proto.Error) string {
 		case strings.HasPrefix(pe.Fix, proto.FixSendTo):
 			return "nobody the role names is at work now: call who, and send to a session id instead; granting the role is a person's act"
 		case strings.HasPrefix(pe.Fix, proto.FixSubscribe):
-			return "no such issue: check the id with show, then call inbox with sub again"
+			return "no such issue: check the id with show, then call inbox again"
 		}
 		return "find the id with list or ready"
 	case proto.CodeConflict:
@@ -217,11 +217,11 @@ func nextStep(pe *proto.Error) string {
 		case strings.HasPrefix(pe.Fix, proto.FixSendTo), strings.HasPrefix(pe.Fix, proto.FixSendOther):
 			return sendToStep
 		case strings.HasPrefix(pe.Fix, proto.FixSubscribe):
-			return "a topic is issue:ID or epic:ID, epic: only for an epic: correct it and call inbox with sub again"
+			return "a topic is issue:ID or epic:ID, epic: only for an epic: correct it and call inbox again"
 		case strings.HasPrefix(pe.Fix, proto.FixUnsubscribe):
 			return "call inbox with unsub for topics you no longer need, then sub again"
 		case strings.HasPrefix(pe.Fix, proto.FixReconnect):
-			return "the server dropped this session after a long quiet spell, and its topics with it: tell the user to restart aries mcp, which registers it again, then call inbox with sub again"
+			return "the server dropped this session after a long quiet spell, and its topics with it: tell the user to restart aries mcp, which registers it again, then call inbox again"
 		case strings.HasPrefix(pe.Fix, proto.FixSecret):
 			return "never store a secret: remember the rest, naming where the secret is kept (a vault path or an environment variable) instead"
 		case strings.HasPrefix(pe.Fix, proto.FixForgetSome):

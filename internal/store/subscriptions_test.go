@@ -331,4 +331,28 @@ func TestSubscribeTouchesAndDropsUncapped(t *testing.T) {
 	if got, err := s.Subscribe(ctx, alice, []string{"issue:" + string(is), "issue:ar-zzzzzzzz"}, true); err != nil || len(got) != 0 {
 		t.Errorf("drop of two past a cap of one = %v, %v; want none left", got, err)
 	}
+	// The operator lowers the cap below what a session holds: a drop
+	// still goes through, though what remains is past the new cap.
+	dsn := newDSN(t)
+	wide := openStore(t, dsn, Options{Now: clk.now, Limits: Limits{Subscriptions: 3}})
+	if err := wide.TouchAgent(ctx, alice, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	var three []string
+	for _, title := range []string{"a", "b", "c"} {
+		three = append(three, "issue:"+string(mustCreate(t, wide, NewIssue{Title: title}).ID))
+	}
+	if _, err := wide.Subscribe(ctx, alice, three, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := wide.Close(); err != nil {
+		t.Fatal(err)
+	}
+	narrow := openStore(t, dsn, Options{Now: clk.now, Limits: Limits{Subscriptions: 1}})
+	if got, err := narrow.Subscribe(ctx, alice, three[:1], true); err != nil || len(got) != 2 {
+		t.Errorf("drop of one under a lowered cap = %v, %v; want two left", got, err)
+	}
+	if _, err := narrow.Subscribe(ctx, alice, three[:1], false); !isSubscribeReason(err, SubscribeTooMany) {
+		t.Errorf("an add past the lowered cap = %v, want too_many", err)
+	}
 }

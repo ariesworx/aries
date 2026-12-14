@@ -136,7 +136,7 @@ func TestInboxToolSubscribes(t *testing.T) {
 		return nil, proto.Errf(proto.CodeInvalid, proto.FixSubscribe+", such as issue:ID or epic:ID, and subscribe again", "@admins is not a topic")
 	}
 	res = callTool(t, cs, "inbox", map[string]any{"sub": []any{"@admins"}})
-	if !res.IsError || !strings.Contains(text(t, res), "call inbox with sub again") {
+	if !res.IsError || !strings.Contains(text(t, res), "correct it and call inbox again") {
 		t.Errorf("a refused topic = %s", text(t, res))
 	}
 }
@@ -172,8 +172,66 @@ func TestInboxToolSubscribePartly(t *testing.T) {
 	if err := json.Unmarshal([]byte(text(t, res)), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.NotSubscribed == nil || !strings.Contains(got.NotSubscribed.Fix, "unsub") || got.Topics == nil {
+	if len(got.NotSubscribed) != 1 || !strings.HasPrefix(got.NotSubscribed[0].Message, "sub: ") ||
+		!strings.Contains(got.NotSubscribed[0].Fix, "unsub") || got.Topics == nil {
 		t.Errorf("inbox = %+v, want the refused sub with its next step and the topics after the unsub", got)
+	}
+
+	// The ack applies, the unsub is refused, and the sub is still sent,
+	// since the two are independent: the result says which half was
+	// refused, and names the topics after the sub.
+	f.reply = func(op string, args any) (any, error) {
+		switch op {
+		case proto.OpAck:
+			return proto.AckResult{Acked: 1}, nil
+		case proto.OpSubscribe:
+			if args.(proto.SubscribeArgs).Drop {
+				return nil, proto.Errf(proto.CodeInvalid, proto.FixSubscribe+", such as issue:ID or epic:ID, and subscribe again", "@admins is not a topic")
+			}
+			return proto.SubscribeResult{Topics: []string{"issue:ar-y"}}, nil
+		case proto.OpInbox:
+			return proto.InboxResult{Items: []proto.InboxItem{}, Unread: 0}, nil
+		}
+		return nil, fmt.Errorf("unexpected %s", op)
+	}
+	res = callTool(t, cs, "inbox", map[string]any{"ack": []any{7}, "unsub": []any{"@admins"}, "sub": []any{"issue:ar-y"}})
+	if res.IsError {
+		t.Fatalf("an unsub refused after the ack applied failed the call: %s", text(t, res))
+	}
+	got = Inbox{}
+	if err := json.Unmarshal([]byte(text(t, res)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.NotSubscribed) != 1 || !strings.HasPrefix(got.NotSubscribed[0].Message, "unsub: ") ||
+		strings.Contains(got.NotSubscribed[0].Fix, "with sub") || got.Topics == nil || !slices.Equal(*got.Topics, []string{"issue:ar-y"}) || got.Acked != 1 {
+		t.Errorf("inbox = %+v, want the ack, the refused unsub and the sub's topics", got)
+	}
+	// Both halves refused after the ack: each is reported, and the topics
+	// are read with an empty subscribe.
+	f.reply = func(op string, args any) (any, error) {
+		switch op {
+		case proto.OpAck:
+			return proto.AckResult{Acked: 1}, nil
+		case proto.OpSubscribe:
+			if len(args.(proto.SubscribeArgs).Topics) == 0 {
+				return proto.SubscribeResult{Topics: []string{"issue:ar-z"}}, nil
+			}
+			return nil, proto.Errf(proto.CodeNotFound, proto.FixSubscribe+" whose issue exists, and subscribe again", "no issue ar-q")
+		case proto.OpInbox:
+			return proto.InboxResult{Items: []proto.InboxItem{}, Unread: 0}, nil
+		}
+		return nil, fmt.Errorf("unexpected %s", op)
+	}
+	got = Inbox{}
+	if err := json.Unmarshal([]byte(text(t, callTool(t, cs, "inbox", map[string]any{"ack": []any{7}, "unsub": []any{"issue:ar-q"}, "sub": []any{"issue:ar-q"}}))), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.NotSubscribed) != 2 || got.Topics == nil || !slices.Equal(*got.Topics, []string{"issue:ar-z"}) {
+		t.Errorf("inbox = %+v, want both refusals and the topics read", got)
+	}
+	// Nothing applied: a refusal fails the call, as before.
+	if res := callTool(t, cs, "inbox", map[string]any{"sub": []any{"issue:ar-q"}}); !res.IsError {
+		t.Errorf("a lone refused sub = %s, want an error", text(t, res))
 	}
 }
 

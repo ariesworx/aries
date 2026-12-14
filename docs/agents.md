@@ -1318,9 +1318,11 @@ the most recently seen first, and `send` answers `skipped` with how
 many it left out. A subscription is the session's, at most
 `subscriptions_per_session` of them, and ends with the session.
 `topics` names at most 20 (`prime` 10), with `topic_count` the whole
-count when it cut some. A `sub` the server refuses after the call's ack
-or `unsub` was applied does not fail the call: `not_subscribed` says
-why, with the next step.
+count when it cut some. The `unsub` and the `sub` are sent each on its
+own, so a refusal of one does not stop the other; when anything in the
+call applied, a refusal does not fail the call: `not_subscribed` lists
+each, its message opening `sub:` or `unsub:`, with the next step, and
+`topics` still names the session's topics.
 
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.

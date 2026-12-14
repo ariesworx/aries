@@ -290,8 +290,8 @@ the plan the same day: one op, no new MCP tool, no event, a cap of 20.
   (principal, session, issue_id, at), keyed by all three but `at`,
   `issue_id` referencing `issues`, and (principal, session) referencing
   the agents registry `ON DELETE CASCADE ON UPDATE CASCADE`, so a
-  subscription follows its principal when forgetting a principal
-  renames the registry's rows to its handle (ar-f47igkxi). A
+  subscription will follow its principal when forget renames the
+  registry's rows to its handle (ar-f47igkxi, not built yet). A
   subscription is to an
   issue, however it was written: `issue:ID` and `epic:ID` of one epic
   are one row, listed back as `epic:ID` for an epic and `issue:ID` for
@@ -313,8 +313,10 @@ the plan the same day: one op, no new MCP tool, no event, a cap of 20.
   event, as the maintainer decided. And when a principal loses access
   to the project, `EndClaims`, in the write that ends its claims, deletes
   its subscriptions through `wtx.touch`, so a removed member hears no
-  topic; archiving a project ends every claim, and every subscription
-  with it.
+  topic. Archiving a project ends every claim, and every subscription
+  with it, when it holds a claim; one archived with none keeps its
+  subscriptions, which is harmless, since nothing can send to an
+  archived project.
 - **Who a topic reaches.** `issue:ID` also reaches every session
   subscribed to the issue, and `epic:ID` every session subscribed to
   the epic or to one of its direct children, each session once. A
@@ -355,9 +357,13 @@ the plan the same day: one op, no new MCP tool, no event, a cap of 20.
 - **The MCP tools.** No new tool: the `inbox` tool takes `sub` and
   `unsub`, unsub first, and its result carries `topics` after a change
   (`[]` when none is left) and `messages`, the unread messages among
-  `unread`. A sub refused after the call's ack or unsub was applied does
-  not fail the call: `not_subscribed` says what was refused, with the
-  next step, and the items are listed. Since `subscriptions_per_session`
+  `unread`. The unsub and the sub are independent subscribes, so a
+  refusal of one does not stop the other. When anything in the call
+  applied (the ack or either half), a refusal does not fail the call:
+  `not_subscribed` lists each, labeled `unsub:` or `sub:`, with the next
+  step, `topics` is read with an empty subscribe if neither half went
+  through, and the items are listed. When nothing applied, the refusal
+  is the call's error. Since `subscriptions_per_session`
   may be raised to 1,000, which alone would pass the result's budget,
   `inbox` names at most 20 topics and `prime` 10, each with
   `topic_count`, the whole count, when it cut some; `prime` drops

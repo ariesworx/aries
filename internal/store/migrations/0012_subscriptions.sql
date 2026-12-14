@@ -4,8 +4,8 @@
 -- of its direct children. A subscription is the session's, and ends with
 -- its row in the agents registry: the prune and sessions_per_principal
 -- delete that row, and the delete takes its subscriptions with it. A
--- rename of the row's principal (forgetting a principal renames it to
--- its handle) carries them with it too.
+-- rename of the row's principal carries them with it too, for when
+-- forgetting a principal renames its rows to its handle (ar-f47igkxi).
 -- Valid on Postgres 16 and later; nothing here needs 18.
 CREATE TABLE subscriptions (
   principal VARCHAR(255) NOT NULL,

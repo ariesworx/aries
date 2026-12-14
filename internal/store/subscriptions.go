@@ -152,7 +152,9 @@ func (s *Store) Subscribe(ctx context.Context, actor Actor, topics []string, dro
 		if err != nil {
 			return err
 		}
-		if len(out) > w.lim.Subscriptions {
+		// A drop only shrinks what the session holds, even past a cap
+		// lowered since it subscribed.
+		if !drop && len(out) > w.lim.Subscriptions {
 			return refuseSub(SubscribeTooMany, "a session may hold %d subscriptions; drop one first", w.lim.Subscriptions)
 		}
 		return nil

@@ -169,9 +169,10 @@ type Inbox struct {
 	// with TopicCount the whole count when it cut some.
 	Topics     *[]string `json:"topics,omitempty"`
 	TopicCount int       `json:"topic_count,omitempty"`
-	// NotSubscribed is a sub or unsub the server refused after the ack or
-	// an unsub in the same call was applied, with the next step.
-	NotSubscribed *toolErr `json:"not_subscribed,omitempty"`
+	// NotSubscribed is each of the call's sub and unsub that the server
+	// refused while something else in the call applied, its message
+	// opening "sub: " or "unsub: ", with the next step.
+	NotSubscribed []toolErr `json:"not_subscribed,omitempty"`
 	// NotAcked says why the items asked to be acked were not: the
 	// project is archived, and read-only (decision 103).
 	NotAcked string `json:"not_acked,omitempty"`
@@ -203,6 +204,56 @@ func shown(topics []string, n int) ([]string, int) {
 // inboxLimit is how many items the inbox tool asks for.
 const inboxLimit = 20
 
+// subscribeTopics sends in.Unsub and then in.Sub, each its own
+// subscribe, and sets out.Topics to the session's topics after them. The
+// two are independent, so a refusal of one does not stop the other: each
+// refusal (invalid or not_found) is reported in out.NotSubscribed,
+// labeled with its half, and when neither half went through the topics
+// are read with an empty subscribe. Only when nothing in the call applied
+// (no ack, no half) is a refusal returned as the call's error; any other
+// error is returned as it is.
+func subscribeTopics(ctx context.Context, c Conn, in InboxIn, out *Inbox) error {
+	var refused []error
+	for _, ch := range []struct {
+		name   string
+		topics []string
+		drop   bool
+	}{{"unsub", in.Unsub, true}, {"sub", in.Sub, false}} {
+		if len(ch.topics) == 0 {
+			continue
+		}
+		var r proto.SubscribeResult
+		err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: ch.topics, Drop: ch.drop}, &r)
+		pe, _ := errors.AsType[*proto.Error](err)
+		switch {
+		case err == nil:
+			topics, total := shown(r.Topics, shownTopics)
+			out.Topics, out.TopicCount = &topics, total
+		case pe != nil && (pe.Code == proto.CodeInvalid || pe.Code == proto.CodeNotFound):
+			refused = append(refused, err)
+			e := explain(err)
+			e.Message = ch.name + ": " + e.Message
+			out.NotSubscribed = append(out.NotSubscribed, e)
+		default:
+			return err
+		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	if out.Acked == 0 && out.Topics == nil {
+		return refused[0] // nothing applied: the call changed nothing
+	}
+	if out.Topics == nil {
+		var r proto.SubscribeResult
+		if err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{}, &r); err == nil {
+			topics, total := shown(r.Topics, shownTopics)
+			out.Topics, out.TopicCount = &topics, total
+		}
+	}
+	return nil
+}
+
 // inbox is the inbox tool: it acks in.Ack, then lists the unread items,
 // dropping the oldest until the result fits MaxResultTokens; or, with
 // in.ID, shows that item alone. An ack refused because the project is
@@ -228,31 +279,8 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 			out.Acked = r.Acked
 		}
 	}
-	for _, ch := range []struct {
-		topics []string
-		drop   bool
-	}{{in.Unsub, true}, {in.Sub, false}} {
-		if len(ch.topics) == 0 {
-			continue
-		}
-		var r proto.SubscribeResult
-		err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: ch.topics, Drop: ch.drop}, &r)
-		pe, _ := errors.AsType[*proto.Error](err)
-		applied := out.Acked > 0 || out.Topics != nil
-		switch {
-		case err == nil:
-			topics, total := shown(r.Topics, shownTopics)
-			out.Topics, out.TopicCount = &topics, total
-		case applied && pe != nil && (pe.Code == proto.CodeInvalid || pe.Code == proto.CodeNotFound):
-			// What was applied stands: say what was refused, and list.
-			e := explain(err)
-			out.NotSubscribed = &e
-		default:
-			return Inbox{}, err
-		}
-		if out.NotSubscribed != nil {
-			break
-		}
+	if err := subscribeTopics(ctx, c, in, &out); err != nil {
+		return Inbox{}, err
 	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)
