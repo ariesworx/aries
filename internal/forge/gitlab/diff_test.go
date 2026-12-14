@@ -80,6 +80,9 @@ func TestFilesCut(t *testing.T) {
 		{name: "more counted than listed", mr: mrAt("2"), versions: versionsOut, version: version("abc", "collected", "2", one), err: `"2" changed files and listed 1`},
 		{name: "no count anywhere", mr: mrAt(""), versions: versionsOut, version: version("abc", "collected", "", one), err: `""`},
 		{name: "overflow", mr: mrAt("1"), versions: versionsOut, version: version("abc", "overflow", "1", one), err: `"overflow"`},
+		{name: "no state", mr: mrAt("1"), versions: versionsOut, version: version("abc", "", "1", one), err: `"", not collected`},
+		{name: "a signed count", mr: mrAt("1"), versions: versionsOut, version: version("abc", "collected", "+1", one), err: `"+1"`},
+		{name: "a negative zero", mr: mrAt("0"), versions: versionsOut, version: version("abc", "collected", "-0", "[]"), err: `"-0"`},
 		{name: "no version of the head yet", mr: mrAt("1"), versions: `[{"id":2,"head_commit_sha":"0ld"}]`, err: "no stored diff of its head"},
 		{name: "the version read is another head's", mr: mrAt("1"), versions: versionsOut, version: version("n3w", "collected", "1", one), err: "not of its head commit"},
 	} {

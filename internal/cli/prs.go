@@ -206,7 +206,7 @@ func (r *runner) printMerges(doc mergesDoc, rules *merges.Rules) {
 		_, _ = fmt.Fprintln(w, "the opener is unverified until briefs are stored, so no class that asks for it passes")
 	}
 	if doc.Capped {
-		_, _ = fmt.Fprintf(w, "read the oldest %d open pull requests, the most one list reads: newer ones were not read\n", forge.MaxOpen)
+		_, _ = fmt.Fprintf(w, "read the first %d open pull requests the forge listed, the most one list reads: the rest were not read\n", forge.MaxOpen)
 	}
 }
 

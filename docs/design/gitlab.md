@@ -379,10 +379,11 @@ floor's GitLab and Renovate paths, `openForge` returning a
   are one diff, whatever is pushed between the reads (the re-review of
   #521). Past its file and line limits GitLab stores only some of a
   diff's files, so it refuses (the merge rule holds) a version whose
-  `state` is other than `collected` or `empty`, or whose `real_size`
-  (else the merge request's `changes_count`) is not a plain number
-  equal to the files it holds (`1000+` is not), and a merge request
-  with no version of its head yet.
+  `state` is other than `collected` or `empty` (none given included),
+  or whose `real_size` (else the merge request's `changes_count`) is
+  not a plain number, ASCII digits alone, equal to the files it holds
+  (`1000+`, `+1` and `-0` are not), and a merge request with no version
+  of its head yet.
 - **The pipeline is a required check of its own** (`pipeline`), with
   "Pipelines must succeed" on: the head pipeline's status (`success`
   pass, `failed` fail, `canceled` cancelled, `skipped` skipped, else
@@ -397,12 +398,15 @@ floor's GitLab and Renovate paths, `openForge` returning a
 - **A merged-results or merge train pipeline counts as the head's only
   when it merged the head**: its commit is the merge GitLab made, so a
   head pipeline counts when its commit is the head, or when its ref is
-  `refs/merge-requests/IID/merge` or `/train` and that commit's
-  `parent_ids` (`repository/commits/SHA`) hold the head. After a push
-  `head_pipeline` can still be the last head's merge pipeline, green,
-  until GitLab makes a new one or for good where `rules: changes:`
-  filter every job (the re-review of #521); that one is pending. A
-  pipeline commit that is not a hex id is not read.
+  `refs/merge-requests/IID/merge` or `/train` and that commit has two
+  parents (`repository/commits/SHA`), the second the head: the first is
+  the target's tip, which a branch reset to it would match. After a
+  push `head_pipeline` can still be the last head's merge pipeline,
+  green, until GitLab makes a new one or for good where `rules:
+  changes:` filter every job (the re-review of #521); that one is
+  pending. A pipeline commit that is not a hex id is not read, and one
+  GitLab answers 404 for (its merge ref collected) is pending, not an
+  error that fails the whole merge request.
 - **A project setting GitLab did not give is on**:
   `only_allow_merge_if_pipeline_succeeds` missing reads as "Pipelines
   must succeed".
@@ -434,9 +438,10 @@ floor's GitLab and Renovate paths, `openForge` returning a
   self-managed host's tokens stay out where its file is not found,
   which fails closed.
 - **`aries prs merges` says when the list reached its cap**: a forge's
-  `Open` returns at most `forge.MaxOpen` (200) changes, the oldest
-  first, for GitHub and GitLab alike; a list that reaches it prints
-  that newer ones were not read, and `--json` gives `"capped": true`.
+  `Open` returns at most `forge.MaxOpen` (200) changes, the first its
+  list gives (GitHub's newest, GitLab's oldest); a list that reaches it
+  prints that the rest were not read, and `--json` gives
+  `"capped": true`.
 - **A url's refusal names the fix that applies**: `set forge.url to
   https://` and the origin's host, and "or leave it out" only where a
   url is set; with no origin on a host aries reads, to add one or set

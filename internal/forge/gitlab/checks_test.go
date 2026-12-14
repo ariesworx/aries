@@ -112,6 +112,32 @@ func TestRequired(t *testing.T) {
 			want: []forge.Check{pending},
 		},
 		{
+			name: "nor one whose first parent, the target's tip, is the head (a branch reset to the target)",
+			answers: merge(noJobs(mrJSON("e3e3e3e", "refs/merge-requests/8/merge", "success", "mergeable"), mustSucceed),
+				"e3e3e3e", `{"parent_ids":["abc","0ld"]}`),
+			want: []forge.Check{pending},
+		},
+		{
+			name: "nor one with the head as a parent among three",
+			answers: merge(noJobs(mrJSON("e3e3e3e", "refs/merge-requests/8/merge", "success", "mergeable"), mustSucceed),
+				"e3e3e3e", `{"parent_ids":["5ba5e","abc","0ld"]}`),
+			want: []forge.Check{pending},
+		},
+		{
+			name: "a merge commit GitLab no longer has is pending, not a failure",
+			answers: map[string]answer{mrPath: {out: mrJSON("e3e3e3e", "refs/merge-requests/8/merge", "success", "mergeable")},
+				projectPath: {out: mustSucceed}, statusPath: {out: "[]"},
+				"api projects/:id/repository/commits/e3e3e3e": {stderr: "glab: 404 Not Found (HTTP 404)"}},
+			want: []forge.Check{pending},
+		},
+		{
+			name: "reading the merge commit with GitLab down is unavailable",
+			answers: map[string]answer{mrPath: {out: mrJSON("e3e3e3e", "refs/merge-requests/8/merge", "success", "mergeable")},
+				projectPath: {out: mustSucceed},
+				"api projects/:id/repository/commits/e3e3e3e": {stderr: "glab: 502 Bad Gateway (HTTP 502)"}},
+			unavail: true,
+		},
+		{
 			name:    "another merge request's merge ref does not",
 			answers: noJobs(mrJSON("e3e3e3e", "refs/merge-requests/9/merge", "success", "mergeable"), mustSucceed),
 			want:    []forge.Check{pending},

@@ -38,8 +38,9 @@ type glVersion struct {
 // whose head is the merge request's head commit, so that what it checks
 // and the files it reads are one diff, whatever is pushed meanwhile.
 // Past its diff limits GitLab stores a cut list of files, so a version
-// in another state than collected, or whose count of files is not a
-// plain number equal to the files it holds ("1000+" is not), is
+// in another state than collected or empty (or giving none), or whose
+// count of files is not a plain number equal to the files it holds
+// ("1000+", "+1" and "-0" are not), is
 // refused: the merge rule holds it, since a path it must hold may be
 // missing. So is a merge request with no stored version of its head.
 func (g *GitLab) Files(ctx context.Context, n int) ([]forge.File, error) {
@@ -73,9 +74,9 @@ func (g *GitLab) Files(ctx context.Context, n int) ([]forge.File, error) {
 	switch count, err := strconv.Atoi(size); {
 	case v.Head != m.SHA:
 		return nil, fmt.Errorf("merge request %d: GitLab's diff version %d is not of its head commit", n, id)
-	case v.State != "" && v.State != "collected" && v.State != "empty":
+	case v.State != "collected" && v.State != "empty":
 		return nil, fmt.Errorf("merge request %d: GitLab's diff is %q, not collected: its files cannot all be read", n, v.State)
-	case err != nil || count != len(v.Diffs):
+	case !digits(size) || err != nil || count != len(v.Diffs):
 		return nil, fmt.Errorf("merge request %d: GitLab counts %q changed files and listed %d: its diff is cut, so its files cannot all be read", n, size, len(v.Diffs))
 	}
 	ds := v.Diffs
@@ -88,6 +89,20 @@ func (g *GitLab) Files(ctx context.Context, n int) ([]forge.File, error) {
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// digits reports whether s is a plain number: ASCII digits alone, no
+// sign, no "+" suffix.
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // file is d as a forge.File: its paths from GitLab's fields, and its

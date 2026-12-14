@@ -42,8 +42,9 @@ type Forge interface {
 	Detail(ctx context.Context, c Change) (Detail, error)
 }
 
-// MaxOpen is the most open changes one Open returns, the oldest first:
-// a list that reaches it may have left newer ones out.
+// MaxOpen is the most open changes one Open returns: a list that
+// reaches it may have left some out. Which ones depends on the forge's
+// order: GitHub's list gives the newest, GitLab's the oldest.
 const MaxOpen = 200
 
 // State is a change's state; "" is one the forge did not say or that

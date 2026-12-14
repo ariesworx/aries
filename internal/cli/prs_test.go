@@ -140,7 +140,7 @@ func TestPrintMerges(t *testing.T) {
 	}
 	out.Reset()
 	r.printMerges(mergesDoc{Capped: true}, nil)
-	if !strings.Contains(out.String(), "read the oldest 200 open pull requests") {
+	if !strings.Contains(out.String(), "read the first 200 open pull requests the forge listed") {
 		t.Errorf("a capped list printed %q; want it said", out.String())
 	}
 }

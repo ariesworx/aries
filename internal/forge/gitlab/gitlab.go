@@ -154,10 +154,13 @@ type glMR struct {
 
 // headPipeline reports whether m's head pipeline ran on its head: on
 // its head commit, or as a merged-results or merge train pipeline of
-// it, whose commit is the merge GitLab made with the head as a parent.
-// After a push, head_pipeline can still be the last head's merge
-// pipeline, so that merge's parents are read (repository/commits) and
-// must hold the head.
+// it, whose commit is the merge GitLab made of the target's tip and the
+// head: its first parent the target's, its second the head. After a
+// push, head_pipeline can still be the last head's merge pipeline, so
+// that merge's parents are read (repository/commits) and the second
+// must be the head; the first does not count, since a branch reset to
+// the target's tip would match it. A merge commit GitLab no longer has
+// (404) is not counted, and the check stays pending.
 func (g *GitLab) headPipeline(ctx context.Context, m glMR) (bool, error) {
 	p := m.HeadPipeline
 	switch {
@@ -173,10 +176,14 @@ func (g *GitLab) headPipeline(ctx context.Context, m glMR) (bool, error) {
 	var c struct {
 		Parents []string `json:"parent_ids"`
 	}
-	if err := g.api(ctx, &c, "projects/:id/repository/commits/"+p.SHA, false); err != nil {
+	err := g.api(ctx, &c, "projects/:id/repository/commits/"+p.SHA, false)
+	switch {
+	case err != nil && !forge.IsUnavailable(err) && strings.Contains(err.Error(), "HTTP 404"):
+		return false, nil
+	case err != nil:
 		return false, err
 	}
-	return slices.Contains(c.Parents, m.SHA), nil
+	return len(c.Parents) == 2 && c.Parents[1] == m.SHA, nil
 }
 
 // isSHA reports whether s is a commit's hex id, which alone goes into
