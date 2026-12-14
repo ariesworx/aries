@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/jose"
+	"github.com/ariesworx/aries/internal/lazyregexp"
 )
 
 // Workload providers (docs/design/identity.md §7, transport.md §7,
@@ -22,8 +23,10 @@ import (
 // platforms is which claims a trust rule must pin, which say which run
 // it was, and whether the audience can be bound to the job's key.
 
-// Kinds of workload provider (identity.md §7.2). Kubernetes, which the
-// design leaves optional and untested, is not built.
+// Kinds of workload provider (identity.md §7.2). Each but KindWorkloadOIDC is a
+// preset: the claims its rules pin and its launch claims are fixed.
+// Kubernetes, which the design leaves optional and untested, is not
+// built.
 const (
 	// KindGitHubActions is GitHub Actions' OIDC token, which a job asks
 	// for with the audience it chooses.
@@ -34,6 +37,14 @@ const (
 	// KindAzure is an Azure managed identity's token for the app
 	// registration that stands for the server: its audience is fixed.
 	KindAzure = "azure"
+	// KindGitLab is a GitLab CI job's ID token (`id_tokens:`), whose
+	// audience the pipeline's file fixes: it is bound to no key. Its
+	// issuer is the instance's, which the settings name.
+	KindGitLab = "gitlab"
+	// KindWorkloadOIDC is any other platform's OIDC token, bound to no
+	// key: the settings name the claims its rules pin and its launch
+	// claims. It is "oidc", as a login: provider's KindOIDC is.
+	KindWorkloadOIDC = "oidc"
 )
 
 // workloadKind is what Aries knows of a platform's tokens.
@@ -47,6 +58,16 @@ type workloadKind struct {
 	// bound says the job chooses the audience, so that it can be bound
 	// to the job's key: AUDIENCE/n/THUMBPRINT.
 	bound bool
+	// audience says the provider's settings must name its audience, as
+	// the platform fixes it; with neither this nor bound, the audience is
+	// the server's unless the settings name another.
+	audience bool
+	// configured says required and launch come from the settings, not
+	// from here.
+	configured bool
+	// single says a token must name one audience alone: one bound to no
+	// key and for another service too could be spent there as well.
+	single bool
 }
 
 var workloadKinds = map[string]workloadKind{
@@ -54,19 +75,61 @@ var workloadKinds = map[string]workloadKind{
 		launch: []string{"run_id", "run_attempt", "workflow_ref", "actor_id", "event_name", "ref"}, bound: true},
 	KindGoogle: {required: []string{"sub", "email"},
 		launch: []string{"google.compute_engine.project_id", "google.compute_engine.instance_id"}, bound: true},
-	KindAzure: {required: []string{"tid", "oid"}, launch: []string{"xms_mirid"}},
+	KindAzure: {required: []string{"tid", "oid"}, launch: []string{"xms_mirid"}, audience: true},
+	KindGitLab: {required: []string{"namespace_id", "project_id"},
+		launch: []string{"project_path", "pipeline_id", "job_id", "ref", "user_id"}, single: true},
+	KindWorkloadOIDC: {configured: true, single: true},
 }
 
 // WorkloadKinds are the kinds of workload provider, in order.
 func WorkloadKinds() []string { return slices.Sorted(maps.Keys(workloadKinds)) }
 
-// RequiredClaims are the claims a trust rule at a provider of kind must
-// pin, or nil for a kind that is not one.
-func RequiredClaims(kind string) []string { return slices.Clone(workloadKinds[kind].required) }
+// The bounds of a configured kind's claims.
+const (
+	maxRequiredClaims = 8
+	maxLaunchClaims   = 16
+)
 
-// LaunchClaims are the claims of kind's tokens that say which run of
-// which job it was.
-func LaunchClaims(kind string) []string { return slices.Clone(workloadKinds[kind].launch) }
+// claimNamePattern is a claim's name, as a trust rule names it: the
+// store's own pattern (store/control_trust.go).
+var claimNamePattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$`)
+
+// verifiedClaims are the claims the verifier checks of every token, which
+// a rule pinning would add nothing to but a value that changes each run.
+var verifiedClaims = []string{"iss", "aud", "azp", "exp", "nbf", "iat", "jti"}
+
+// checkClaims refuses a configured kind's required and launch claims
+// that a trust rule could not stand on.
+func checkClaims(required, launch []string) error {
+	switch {
+	case len(required) == 0:
+		return fmt.Errorf("required is required: the claims every trust rule must pin, the platform's immutable ids")
+	case len(required) > maxRequiredClaims:
+		return fmt.Errorf("required names %d claims, at most %d", len(required), maxRequiredClaims)
+	case len(launch) > maxLaunchClaims:
+		return fmt.Errorf("launch names %d claims, at most %d", len(launch), maxLaunchClaims)
+	case slices.Equal(required, []string{"sub"}):
+		return fmt.Errorf("required is sub alone, which a platform may reuse for another job; add an immutable id of the project or organization")
+	}
+	seen := map[string]bool{}
+	for _, n := range required {
+		switch {
+		case !claimNamePattern.MatchString(n):
+			return fmt.Errorf("required: %q is not a claim's name", n)
+		case slices.Contains(verifiedClaims, n):
+			return fmt.Errorf("required: %q is checked by the verifier; pin the platform's ids", n)
+		case seen[n]:
+			return fmt.Errorf("required names %q twice", n)
+		}
+		seen[n] = true
+	}
+	for _, n := range launch {
+		if !claimNamePattern.MatchString(n) {
+			return fmt.Errorf("launch: %q is not a claim's name", n)
+		}
+	}
+	return nil
+}
 
 // BoundAudience is audience bound to the key whose JWK thumbprint is
 // jkt: what a job of a platform that lets it choose asks for, so that
@@ -79,15 +142,22 @@ type WorkloadSettings struct {
 	// Name is how a trust rule names it, as a provider of login: is
 	// named.
 	Name string `yaml:"name"`
-	// Kind is KindGitHubActions, KindGoogle or KindAzure.
+	// Kind is one of WorkloadKinds.
 	Kind string `yaml:"kind"`
 	// Issuer is the exact iss of its tokens.
 	Issuer string `yaml:"issuer"`
 	// Audience is what its tokens are for. Required for azure, where it
 	// is the Application ID URI of the app registration that stands for
-	// the server; refused for the others, whose audience is the
-	// server's (workload: audience), bound to the job's key.
+	// the server; refused for github-actions and google, whose audience
+	// is the server's (workload: audience), bound to the job's key; and
+	// for gitlab and oidc, the server's unless set, as the platform or
+	// the pipeline fixes it.
 	Audience string `yaml:"audience"`
+	// Required are the claims every trust rule at the provider must pin,
+	// and Launch those its sign-in's event records: set for oidc alone,
+	// and refused for the presets, which fix them.
+	Required []string `yaml:"required"`
+	Launch   []string `yaml:"launch"`
 	// Discovery is DiscoveryFetch (the default), which reads the
 	// issuer's discovery document for its key set's URL, or
 	// DiscoveryStatic, with JWKSURL or JWKSFile.
@@ -135,13 +205,21 @@ func OpenWorkload(s WorkloadSettings, audience string, o Options) (*Workload, er
 	if err := secureURL(s.Issuer); err != nil {
 		return fail("issuer: %v", err)
 	}
+	if k.configured {
+		if err := checkClaims(s.Required, s.Launch); err != nil {
+			return fail("%v", err)
+		}
+		k.required, k.launch = slices.Clone(s.Required), slices.Clone(s.Launch)
+	} else if len(s.Required) > 0 || len(s.Launch) > 0 {
+		return fail("required and launch are fixed for %s; remove them, or use kind: %s to name a platform's claims", s.Kind, KindWorkloadOIDC)
+	}
 	w := &Workload{s: s, kind: k, audience: audience}
 	switch {
 	case k.bound && s.Audience != "":
 		return fail("audience is set, and a %s job asks for the server's own audience (workload: audience), bound to its key; remove it", s.Kind)
-	case !k.bound && s.Audience == "":
+	case k.audience && s.Audience == "":
 		return fail("audience is required for %s: the Application ID URI of the app registration that stands for the server", s.Kind)
-	case !k.bound:
+	case s.Audience != "":
 		w.audience = s.Audience
 	case audience == "":
 		return fail("the server has no workload audience")
@@ -187,6 +265,14 @@ func (w *Workload) Issuer() string { return w.s.Issuer }
 
 // Audience is what the provider's tokens are for, before any binding.
 func (w *Workload) Audience() string { return w.audience }
+
+// Required are the claims every trust rule at the provider must pin:
+// immutable ids of the platform's, never sub alone.
+func (w *Workload) Required() []string { return slices.Clone(w.kind.required) }
+
+// Launch are the claims of the provider's tokens that say which run of
+// which job it was, which the sign-in's event records.
+func (w *Workload) Launch() []string { return slices.Clone(w.kind.launch) }
 
 // Bound reports whether the provider's tokens are bound to the job's
 // key by their audience. A token that is not is spent once, and taken
@@ -247,7 +333,12 @@ func (w *Workload) Verify(ctx context.Context, raw, jkt string) (*Claims, error)
 	if w.kind.bound {
 		want.Audience = BoundAudience(w.audience, jkt)
 	}
-	return v.Verify(ctx, raw, want)
+	c, err := v.Verify(ctx, raw, want)
+	if err == nil && w.kind.single && len(c.Aud) != 1 {
+		return nil, fmt.Errorf("%w: the token names %d audiences, and one bound to no key must be for %q alone; have the job ask for a token of that audience alone",
+			ErrInvalidToken, len(c.Aud), w.audience)
+	}
+	return c, err
 }
 
 // Status reports the provider's keys, as a provider of login: does.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,36 @@ func FuzzVerify(f *testing.F) {
 		}
 		if c.Iss != cfg.Issuer || !slices.Contains(c.Aud, "aries") {
 			t.Fatalf("Verify(%q) accepted issuer %q and audience %v", token, c.Iss, c.Aud)
+		}
+	})
+}
+
+// FuzzWorkloadClaims feeds a configured kind's settings claim names of
+// every shape: what checkClaims accepts is a list a trust rule can pin
+// and the verifier does not already check, never sub alone, with each
+// name a claim's name.
+func FuzzWorkloadClaims(f *testing.F) {
+	f.Add("namespace_id\nproject_id", "pipeline_id")
+	f.Add("sub", "")
+	f.Add("aud\nx", "")
+	f.Add("a b", "c\x00")
+	f.Fuzz(func(t *testing.T, required, launch string) {
+		req, lau := strings.Split(required, "\n"), strings.Split(launch, "\n")
+		if err := checkClaims(req, lau); err != nil {
+			return
+		}
+		if len(req) == 0 || len(req) > maxRequiredClaims || len(lau) > maxLaunchClaims || slices.Equal(req, []string{"sub"}) {
+			t.Fatalf("checkClaims(%q, %q) accepted their number", req, lau)
+		}
+		for _, n := range append(slices.Clone(req), lau...) {
+			if !claimNamePattern.MatchString(n) {
+				t.Fatalf("checkClaims accepted the name %q", n)
+			}
+		}
+		for _, n := range req {
+			if slices.Contains(verifiedClaims, n) {
+				t.Fatalf("checkClaims accepted pinning %q", n)
+			}
 		}
 	})
 }

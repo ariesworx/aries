@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ariesworx/aries/internal/dpop"
+	"github.com/ariesworx/aries/internal/jose"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -31,10 +33,24 @@ const (
 	WorkloadGitHubActions = "github-actions"
 	WorkloadGoogle        = "google"
 	WorkloadAzure         = "azure"
+	// WorkloadGitLab and WorkloadOIDC are tokens the job is given, not
+	// ones aries asks for: the pipeline puts the job's ID token in
+	// WorkloadTokenEnv.
+	WorkloadGitLab = "gitlab"
+	WorkloadOIDC   = "oidc"
 )
 
-// WorkloadKinds are the kinds aries fetches a token for, in order.
-var WorkloadKinds = []string{WorkloadAzure, WorkloadGitHubActions, WorkloadGoogle}
+// WorkloadTokenEnv holds the job's own ID token, for the kinds whose
+// platform gives it to the job rather than at aries's asking.
+const WorkloadTokenEnv = "ARIES_WORKLOAD_TOKEN" //nolint:gosec // a variable's name, not a credential
+
+// WorkloadKinds are the kinds aries signs in with, in order.
+var WorkloadKinds = []string{WorkloadAzure, WorkloadGitHubActions, WorkloadGitLab, WorkloadGoogle, WorkloadOIDC}
+
+// EnvTokenKind reports whether kind's token is read from
+// WorkloadTokenEnv: given once to the job, bound to no key, and spent at
+// its first sign-in, so that nothing can sign in again with it.
+func EnvTokenKind(kind string) bool { return kind == WorkloadGitLab || kind == WorkloadOIDC }
 
 // WorkloadInfo is a workload provider of the server, as
 // /.well-known/aries names it.
@@ -150,7 +166,9 @@ func WorkloadLogin(ctx context.Context, cfg *Config, info *ServerInfo, kind, pro
 
 // PlatformToken asks kind's platform for a token for audience: GitHub
 // Actions' OIDC token endpoint, a Google Cloud metadata server's
-// identity, or an Azure managed identity's token.
+// identity, or an Azure managed identity's token; or, for gitlab and
+// oidc, reads the token the job was given, whose audience its pipeline
+// chose.
 func PlatformToken(ctx context.Context, kind, audience string, env WorkloadEnv) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
@@ -161,6 +179,8 @@ func PlatformToken(ctx context.Context, kind, audience string, env WorkloadEnv) 
 		return googleToken(ctx, audience, env)
 	case WorkloadAzure:
 		return azureToken(ctx, audience, env)
+	case WorkloadGitLab, WorkloadOIDC:
+		return envToken(kind, audience, env)
 	}
 	return "", proto.Errf(proto.CodeInvalid, "give --workload one of "+strings.Join(WorkloadKinds, ", "), fmt.Sprintf("%q is no workload kind aries knows", kind))
 }
@@ -224,6 +244,63 @@ func azureToken(ctx context.Context, audience string, env WorkloadEnv) (string, 
 		return "", err
 	}
 	return platformJWT(answer.AccessToken, "the Azure managed identity endpoint")
+}
+
+// envToken is the job's ID token in WorkloadTokenEnv, which its pipeline
+// asked for with the provider's audience (docs/ci.md, GitLab CI). A
+// token whose aud, read unverified, does not name audience is refused
+// before it is sent: it is not for the server server.url names.
+func envToken(kind, audience string, env WorkloadEnv) (string, error) {
+	tok := strings.TrimSpace(env.Getenv(WorkloadTokenEnv))
+	fix := "have the pipeline give the job an ID token for the server's audience in " + WorkloadTokenEnv + " (docs/ci.md)"
+	if kind == WorkloadGitLab {
+		fix = "give the job `id_tokens: " + WorkloadTokenEnv + ": aud: AUDIENCE` in .gitlab-ci.yml, AUDIENCE the server's (docs/ci.md, GitLab CI)"
+	}
+	if tok == "" {
+		return "", proto.Errf(proto.CodeInvalid, fix, fmt.Sprintf("%s is not set: the job has no ID token to sign in with", WorkloadTokenEnv))
+	}
+	if _, err := platformJWT(tok, WorkloadTokenEnv); err != nil {
+		return "", proto.Errf(proto.CodeInvalid, fix, fmt.Sprintf("%s holds no token aries reads: it is not a compact JWT", WorkloadTokenEnv))
+	}
+	auds, ok := tokenAudiences(tok)
+	if !ok {
+		// The token is never quoted.
+		return "", proto.Errf(proto.CodeInvalid, "have the platform give the job its OIDC ID token, signed RS256 or ES256, in "+WorkloadTokenEnv+" (docs/ci.md)",
+			fmt.Sprintf("the token in %s cannot be read as a signed JWT aries takes, so aries does not send it", WorkloadTokenEnv))
+	}
+	if audience == "" || !slices.Contains(auds, audience) {
+		// The audience is the server's, and quoted; the token never is.
+		return "", proto.Errf(proto.CodeInvalid, fix,
+			fmt.Sprintf("the token in %s is not for this server's audience, %s, so aries does not send it", WorkloadTokenEnv, safetext.From(audience).Cut(maxStatus).Quote()))
+	}
+	return tok, nil
+}
+
+// tokenAudiences reads tok's aud, a string or an array of them, without
+// verifying anything, and reports whether tok could be read as a JWS
+// with a JSON payload. A missing or null aud is no audience.
+func tokenAudiences(tok string) ([]string, bool) {
+	j, err := jose.Parse(tok)
+	if err != nil {
+		return nil, false
+	}
+	var c struct {
+		Aud json.RawMessage `json:"aud"`
+	}
+	if json.Unmarshal(j.Payload, &c) != nil {
+		return nil, false
+	}
+	var one string
+	var many []string
+	switch {
+	case len(c.Aud) == 0 || string(c.Aud) == "null":
+		return nil, true
+	case json.Unmarshal(c.Aud, &one) == nil:
+		return []string{one}, true
+	case json.Unmarshal(c.Aud, &many) == nil:
+		return many, true
+	}
+	return nil, true
 }
 
 // platformGet reads u, with header h, as JSON into out, or as a string

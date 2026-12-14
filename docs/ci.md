@@ -42,9 +42,16 @@ Read [What this costs](#what-this-costs) before you set it up.
    and a job no rule admits is refused with the claims of its own token
    a rule would pin.
 
-   A CI system with no workload identity, such as GitLab CI, or a
-   server that serves SSH alone, uses a key of the principal's own
-   instead, with an end:
+   A GitLab CI job signs in the same way with its ID token, by a rule at
+   a provider of kind `gitlab` that pins the project's
+   `namespace_id` and `project_id` ([GitLab CI](#gitlab-ci)); another
+   CI that gives a job an OIDC ID token (CircleCI, Bitbucket Pipelines,
+   Buildkite, Jenkins with an OIDC plugin) by one at a provider of kind
+   `oidc`, whose settings name the claims a rule must pin
+   ([Service principals](server.md#service-principals)).
+
+   A CI system with no workload identity, or a server that serves SSH
+   alone, uses a key of the principal's own instead, with an end:
 
    ```sh
    ssh-keygen -t ed25519 -N '' -C ci-example -f ci-example
@@ -247,9 +254,10 @@ queue's batch or a push of more than one commit does, needs the job
 below, which reports each.
 
 **With a stored key** (a server with SSH alone, or no workload provider
-for GitHub): give the job the key as the [GitLab example](#gitlab-ci)
-does, written under `umask 077` by the shell's own `printf` so that it
-is in no command line and no log, with only its path in `GITHUB_ENV`,
+for GitHub): give the job the key as the [GitLab section](#gitlab-ci)
+says for a server with no `gitlab` provider, written under `umask 077`
+by the shell's own `printf` so that it is in no command line and no
+log, with only its path in `GITHUB_ENV`,
 and removed in a step that always runs:
 
 ```yaml
@@ -403,13 +411,45 @@ What it does, and what it does not:
 
 ## GitLab CI
 
-In `.gitlab-ci.yml`, beside your build's jobs. GitLab's own ID tokens
-are not a workload kind Aries 1.0 takes, so the job signs in with a key
-of the principal's, best one that ends (`aries admin key add NAME FILE
---expires 90d`). Store it as a CI/CD variable named
-`ARIES_CI_PRIVATE_KEY` of type *File*: GitLab writes it to a file and
-puts the file's path in the variable, so the key is in no command line
-and no log.
+In `.gitlab-ci.yml`, beside your build's jobs. The job signs in with
+the ID token GitLab gives it, and nothing is stored anywhere. The
+server's operator adds the instance under `workload: providers`, with
+its URL as the issuer, which has no default:
+
+```yaml
+workload:
+  providers:
+    - name: gitlab
+      kind: gitlab
+      issuer: https://gitlab.example.com
+```
+
+A server admin adds the trust rule, pinning the project's group and
+the project by their ids, which GitLab never reuses (the project's
+page shows its id; `glab api projects/example%2Fapp` prints both as
+`namespace.id` and `id`):
+
+```sh
+aries admin trust add ci-example-gitlab --principal ci-example --provider gitlab \
+    --claim namespace_id=72 --claim project_id=1234
+```
+
+More claims narrow it: `--claim ref=main --claim ref_protected=true`
+for the `landed` job, `--claim pipeline_source=merge_request_event` for
+merge requests' jobs alone. The job asks for its token in `id_tokens:`,
+with the server's audience (`workload: audience`, by default the
+server's URL), in `ARIES_WORKLOAD_TOKEN`, and `aries login --workload
+gitlab` exchanges it. The token's audience is fixed by the file, not
+chosen at the job's key, so it is bound to no key: the server takes it
+once, only within `workload: fresh` (2 minutes) of its issue, and only
+if issued since the server last started. GitLab issues it as the job
+starts, so sign in first thing: use an image with `aries` in it, or
+install it before anything else, as below. The token must name the
+server's audience alone: give `aud:` one value, not a list. Keep the
+sign-in in the job's own directory with `ARIES_DATA_DIR`, which
+`aries login --workload gitlab` refuses to go without in a GitLab
+job: a shell or self-hosted runner's home outlives the job, and a
+job canceled or timed out runs no `after_script`.
 
 ```yaml
 stages: [test, report]
@@ -422,10 +462,16 @@ test:
 .aries:
   stage: report
   variables:
-    ARIES_KEY_FILE: $ARIES_CI_PRIVATE_KEY # a File variable: its value is a path
+    ARIES_DATA_DIR: $CI_PROJECT_DIR/.aries # cleaned at the next job's checkout
+  id_tokens:
+    ARIES_WORKLOAD_TOKEN:
+      aud: https://aries.example.com # the server's workload: audience
   before_script:
     - curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --require-signature
     - export PATH="$HOME/.local/bin:$PATH"
+    - aries login --workload gitlab
+  after_script:
+    - aries logout
 
 build passed:
   extends: .aries
@@ -453,10 +499,45 @@ landed:
 ```
 
 The image the report jobs run in needs `curl`, `git` and CA
-certificates. A variable that is *protected* reaches only pipelines of
-protected branches, and merge request pipelines of other branches then
-cannot report; leaving it unprotected is the cost the next section
-names.
+certificates. A rule that does not pin `ref` or `ref_protected` admits
+a merge request pipeline of any branch, which is what lets them
+report; that is the cost [What this costs](#what-this-costs) names.
+A merge request from a fork whose pipeline runs in the parent project
+carries the parent's `namespace_id` and `project_id` while running the
+fork's code, so a rule for anything beyond reporting a check, such as
+`landed`, should pin `ref_protected=true` too.
+
+A server that serves SSH alone, or one with no `gitlab` provider,
+takes a key of the principal's instead, best one that ends (`aries
+admin key add NAME FILE --expires 90d`): store it as a CI/CD variable
+`ARIES_CI_PRIVATE_KEY` of type *File*, which GitLab writes to a file
+whose path is the variable's value, and in `.aries` set
+`ARIES_KEY_FILE: $ARIES_CI_PRIVATE_KEY` under `variables:` in place of
+`id_tokens:`, `aries login` and `aries logout`.
+
+**Another CI with ID tokens.** A platform that gives a job an OIDC ID
+token is a provider of kind `oidc`, whose settings name the claims a
+rule must pin (`required`) and those that say which run it was
+(`launch`); the job puts its token in `ARIES_WORKLOAD_TOKEN` and runs
+`aries login --workload oidc` first thing, as above. CircleCI, whose
+token's audience is the organization's id:
+
+```yaml
+workload:
+  providers:
+    - name: circleci
+      kind: oidc
+      issuer: https://oidc.circleci.com/org/00000000-0000-4000-8000-000000000000
+      audience: 00000000-0000-4000-8000-000000000000
+      required: [oidc.circleci.com/org-id, oidc.circleci.com/project-id]
+      launch: [oidc.circleci.com/vcs-ref]
+```
+
+and in the job, `ARIES_WORKLOAD_TOKEN="$CIRCLE_OIDC_TOKEN_V2" aries
+login --workload oidc`. Bitbucket Pipelines' token is
+`BITBUCKET_STEP_OIDC_TOKEN` (`required: [workspaceUuid,
+repositoryUuid]`). None of these is bound to the job's key, and none
+has been run against the real platform.
 
 ## The deps check
 

@@ -231,13 +231,13 @@ func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *o
 	machine = a.s.recordMachine(machine)
 	claims := oidc.FlatClaims(c.All)
 	launch := map[string]string{}
-	for _, k := range oidc.LaunchClaims(p.Kind()) {
+	for _, k := range p.Launch() {
 		if v, ok := claims[k]; ok {
 			launch[k] = v
 		}
 	}
 	tok := rand.Text() + rand.Text() // 256 random bits and more, base32
-	g, rule, err := a.s.cfg.Control.WorkloadSignIn(r.Context(), store.WorkloadSignIn{Provider: p.Name(), Claims: claims, Launch: launch,
+	g, rule, err := a.s.cfg.Control.WorkloadSignIn(r.Context(), store.WorkloadSignIn{Provider: p.Name(), Claims: claims, Launch: launch, Required: p.Required(),
 		ClientID: ClientCLI, Scopes: []string{proto.ScopeCI}, JKT: jkt, Resource: resource, Machine: machine,
 		MaxLifetime: a.workload.MaxTokenLifetime, TokenHash: hashOf(tok)})
 	if err != nil {
@@ -273,9 +273,20 @@ func (a *authServer) workloadErr(ctx context.Context, p *oidc.Workload, claims m
 			return disabledErr(te.Principal)
 		case store.TrustNotService:
 			return proto.Errf(proto.CodeForbidden, "ask a server admin to make it a service, or to remove the rule", te.Error())
+		case store.TrustShort:
+			// VALUE, never the token's own: the token is the one the rule
+			// is short for, and may be anyone's.
+			var flags []string
+			for _, k := range te.Missing {
+				flags = append(flags, "--claim "+k+"=VALUE")
+			}
+			return proto.Errf(proto.CodeForbidden,
+				fmt.Sprintf("ask a server admin to pin it: `aries admin trust set %s %s` with the rule's other claims too, since set replaces them all, VALUE the platform's id (or remove the rule)",
+					te.Rules[0], strings.Join(flags, " ")),
+				te.Error())
 		}
 		var pins, flags []string
-		for _, k := range oidc.RequiredClaims(p.Kind()) {
+		for _, k := range p.Required() {
 			v := claims[k]
 			pins = append(pins, k+"="+v)
 			flags = append(flags, "--claim "+k+"="+v)

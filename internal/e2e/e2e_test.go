@@ -154,6 +154,12 @@ type world struct {
 	// platform is the stand-in CI platform whose tokens service
 	// principals sign in with, with daemonOpts.workload.
 	platform *oidctest.Issuer
+	// gitlab is the stand-in GitLab instance whose jobs' ID tokens
+	// service principals sign in with, at the provider gitlab, and
+	// audience the server's workload audience, both with
+	// daemonOpts.workload.
+	gitlab   *oidctest.Issuer
+	audience string
 	// web is the world's HTTPS front, when its users connect over HTTPS
 	// (https_test.go); nil otherwise.
 	web *front
@@ -207,9 +213,10 @@ type daemonOpts struct {
 	// stand-in issuer (world.issuer), to sign people in at: a server of
 	// many projects over HTTPS (transport.md §6).
 	signin bool
-	// workload gives the daemon a workload provider, github-actions,
-	// which is the world's stand-in platform (world.platform), whose
-	// tokens service principals sign in with (transport.md §7).
+	// workload gives the daemon the workload providers github-actions,
+	// which is the world's stand-in platform (world.platform), and
+	// gitlab (world.gitlab), whose tokens service principals sign in
+	// with (transport.md §7).
 	workload bool
 }
 

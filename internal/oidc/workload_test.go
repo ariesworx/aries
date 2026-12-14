@@ -48,8 +48,25 @@ func TestOpenWorkload(t *testing.T) {
 		{"github-actions", WorkloadSettings{Name: "github-actions", Kind: KindGitHubActions, Issuer: iss.URL}, ""},
 		{"azure", WorkloadSettings{Name: "azure", Kind: KindAzure, Issuer: iss.URL, Audience: "api://aries.example.com"}, ""},
 		{"a key set file", WorkloadSettings{Name: "gcp", Kind: KindGoogle, Issuer: iss.URL, Discovery: DiscoveryStatic, JWKSFile: file}, ""},
+		{"gitlab", WorkloadSettings{Name: "gitlab", Kind: KindGitLab, Issuer: iss.URL}, ""},
+		{"gitlab with an audience", WorkloadSettings{Name: "gitlab", Kind: KindGitLab, Issuer: iss.URL, Audience: "aries"}, ""},
+		{"oidc", WorkloadSettings{Name: "circleci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"oidc.circleci.com/org-id", "oidc.circleci.com/project-id"},
+			Launch: []string{"oidc.circleci.com/vcs-ref"}}, ""},
+		{"oidc nested", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Audience: "0000-org", Required: []string{"sub", "org.id"}}, ""},
+		{"oidc pins nothing", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL}, "required is required"},
+		{"oidc pins sub alone", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"sub"}}, "sub alone"},
+		{"oidc pins the audience", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"project_id", "aud"}}, `"aud" is checked by the verifier`},
+		{"oidc pins a time", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"project_id", "iat"}}, `"iat" is checked by the verifier`},
+		{"oidc pins a claim twice", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"project_id", "project_id"}}, "twice"},
+		{"oidc a claim's name", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"project id"}}, "not a claim's name"},
+		{"oidc a launch claim's name", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"project_id"}, Launch: []string{""}}, "not a claim's name"},
+		{"oidc pins too many", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}, "at most 8"},
+		{"oidc launches too many", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Required: []string{"a"},
+			Launch: strings.Split("a b c d e f g h i j k l m n o p q", " ")}, "at most 16"},
+		{"gitlab with required", WorkloadSettings{Name: "gitlab", Kind: KindGitLab, Issuer: iss.URL, Required: []string{"project_id"}}, "fixed for gitlab"},
+		{"github-actions with launch", WorkloadSettings{Name: "gha", Kind: KindGitHubActions, Issuer: iss.URL, Launch: []string{"run_id"}}, "fixed for github-actions"},
 		{"a name", WorkloadSettings{Name: "GitHub", Kind: KindGitHubActions, Issuer: iss.URL}, "lowercase letter"},
-		{"a kind", WorkloadSettings{Name: "k8s", Kind: "kubernetes", Issuer: iss.URL}, "azure, github-actions, google"},
+		{"a kind", WorkloadSettings{Name: "k8s", Kind: "kubernetes", Issuer: iss.URL}, "azure, github-actions, gitlab, google, oidc"},
 		{"no issuer", WorkloadSettings{Name: "gha", Kind: KindGitHubActions}, "issuer is required"},
 		{"plain http", WorkloadSettings{Name: "gha", Kind: KindGitHubActions, Issuer: "http://issuer.example.com"}, "not https"},
 		{"an audience of its own", WorkloadSettings{Name: "gha", Kind: KindGitHubActions, Issuer: iss.URL, Audience: "x"}, "bound to its key"},
@@ -128,6 +145,123 @@ func TestWorkloadVerify(t *testing.T) {
 	}
 }
 
+// TestWorkloadUnbound: gitlab's and oidc's tokens are bound to no key.
+// Their audience is the server's unless the provider names its own, and
+// is checked exactly; the claims a rule pins and those of a launch are
+// the preset's or the provider's settings.
+func TestWorkloadUnbound(t *testing.T) {
+	t.Parallel()
+	iss := oidctest.New(t)
+	clk := newClock()
+	o := options(clk)
+	o.MaxAge = 2 * time.Minute
+	gl, err := OpenWorkload(WorkloadSettings{Name: "gitlab", Kind: KindGitLab, Issuer: iss.URL, CAFile: iss.CAFile}, serverAudience, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gl.Bound() || gl.Audience() != serverAudience || gl.Kind() != KindGitLab {
+		t.Errorf("gitlab = bound %t, audience %q, kind %q", gl.Bound(), gl.Audience(), gl.Kind())
+	}
+	if want := []string{"namespace_id", "project_id"}; !slices.Equal(gl.Required(), want) {
+		t.Errorf("gitlab Required = %v, want %v", gl.Required(), want)
+	}
+	claims := map[string]any{"namespace_id": "72", "project_id": "1234", "project_path": "example/app", "pipeline_id": "5001",
+		"job_id": "9001", "ref": "main", "user_id": "42", "sub": "project_path:example/app:ref_type:branch:ref:main"}
+	c, err := gl.Verify(t.Context(), workloadToken(iss, serverAudience, clk.Now(), claims), jobKey)
+	if err != nil {
+		t.Fatalf("Verify(gitlab) = %v", err)
+	}
+	flat := FlatClaims(c.All)
+	for _, k := range gl.Launch() {
+		if flat[k] == "" {
+			t.Errorf("gitlab launch claim %s is missing from %v", k, flat)
+		}
+	}
+	for _, tc := range []struct{ name, tok string }{
+		{"bound to the job's key", workloadToken(iss, BoundAudience(serverAudience, jobKey), clk.Now(), claims)},
+		{"another audience", workloadToken(iss, "https://other.example.com", clk.Now(), claims)},
+		{"older than two minutes", workloadToken(iss, serverAudience, clk.Now().Add(-3*time.Minute), claims)},
+		// A token for another service too could be spent there as well
+		// as here: one bound to no key is for Aries alone.
+		{"for another service too", workloadToken(iss, "", clk.Now(), func() map[string]any {
+			c := maps.Clone(claims)
+			c["aud"] = []any{serverAudience, "https://vault.example.com"}
+			return c
+		}())},
+	} {
+		if _, err := gl.Verify(t.Context(), tc.tok, jobKey); !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("Verify(gitlab, %s) = %v, want ErrInvalidToken", tc.name, err)
+		}
+	}
+
+	ci, err := OpenWorkload(WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Issuer: iss.URL, Audience: "0000-org", Discovery: DiscoveryStatic,
+		JWKSFile: keyFile(t, iss), Required: []string{"org.id", "project_id"}, Launch: []string{"org.run", "job"}}, serverAudience, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ci.Bound() || ci.Audience() != "0000-org" || !slices.Equal(ci.Required(), []string{"org.id", "project_id"}) ||
+		!slices.Equal(ci.Launch(), []string{"org.run", "job"}) {
+		t.Errorf("oidc = bound %t, audience %q, required %v, launch %v", ci.Bound(), ci.Audience(), ci.Required(), ci.Launch())
+	}
+	c, err = ci.Verify(t.Context(), workloadToken(iss, "0000-org", clk.Now(), map[string]any{"org": map[string]any{"id": "7", "run": "8"}, "project_id": "9", "job": "1"}), jobKey)
+	if err != nil {
+		t.Fatalf("Verify(oidc) = %v", err)
+	}
+	if flat := FlatClaims(c.All); flat["org.id"] != "7" || flat["org.run"] != "8" {
+		t.Errorf("FlatClaims(oidc) = %v", flat)
+	}
+	if _, err := ci.Verify(t.Context(), workloadToken(iss, serverAudience, clk.Now(), nil), jobKey); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("Verify(oidc, the server's audience) = %v, want ErrInvalidToken", err)
+	}
+	// The provider's lists are its own: changing what is returned
+	// changes nothing.
+	ci.Required()[0] = "sub"
+	if ci.Required()[0] != "org.id" {
+		t.Error("Required returns the provider's own slice")
+	}
+}
+
+// TestWorkloadAudienceLists: a token bound to no key of kind gitlab or
+// oidc must name one audience alone, while azure's, bound by its fixed
+// audience, and github-actions', bound to the job's key, still take a
+// list that holds theirs.
+func TestWorkloadAudienceLists(t *testing.T) {
+	t.Parallel()
+	iss := oidctest.New(t)
+	clk := newClock()
+	o := options(clk)
+	o.MaxAge = 2 * time.Minute
+	file := keyFile(t, iss)
+	const other = "https://vault.example.com"
+	for _, tc := range []struct {
+		name string
+		s    WorkloadSettings
+		aud  string // the provider's own, or bound
+		ok   bool
+	}{
+		{"oidc", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Required: []string{"project_id"}}, serverAudience, false},
+		{"gitlab", WorkloadSettings{Name: "gitlab", Kind: KindGitLab}, serverAudience, false},
+		{"azure", WorkloadSettings{Name: "azure", Kind: KindAzure, Audience: "api://aries.example.com"}, "api://aries.example.com", true},
+		{"github-actions", WorkloadSettings{Name: "gha", Kind: KindGitHubActions}, BoundAudience(serverAudience, jobKey), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.s.Issuer, tc.s.Discovery, tc.s.JWKSFile = iss.URL, DiscoveryStatic, file
+			w, err := OpenWorkload(tc.s, serverAudience, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Verify(t.Context(), workloadToken(iss, tc.aud, clk.Now(), nil), jobKey); err != nil {
+				t.Errorf("Verify(%s, its audience alone) = %v", tc.name, err)
+			}
+			_, err = w.Verify(t.Context(), workloadToken(iss, "", clk.Now(), map[string]any{"aud": []any{tc.aud, other}}), jobKey)
+			if tc.ok && err != nil || !tc.ok && !errors.Is(err, ErrInvalidToken) {
+				t.Errorf("Verify(%s, a list with another service) = %v, want accepted %t", tc.name, err, tc.ok)
+			}
+		})
+	}
+}
+
 // TestWorkloadLandedJob: the token GitHub Actions gives the job that
 // reports landed on every push to the default branch (docs/ci.md) comes
 // out of Verify with every claim its trust rule pins as the string a
@@ -163,7 +297,7 @@ func TestWorkloadLandedJob(t *testing.T) {
 	if _, ok := flat["run_number"]; ok {
 		t.Error("a number is a claim a rule could pin; FlatClaims keeps strings alone")
 	}
-	for _, k := range LaunchClaims(KindGitHubActions) {
+	for _, k := range gha.Launch() {
 		if flat[k] == "" {
 			t.Errorf("launch claim %s is missing from %v", k, flat)
 		}
@@ -192,25 +326,35 @@ func TestWorkloadUnreachable(t *testing.T) {
 
 func TestWorkloadKinds(t *testing.T) {
 	t.Parallel()
-	for kind, want := range map[string][]string{
+	want := map[string][]string{
 		KindGitHubActions: {"repository_owner_id", "repository_id"},
 		KindGoogle:        {"sub", "email"},
 		KindAzure:         {"tid", "oid"},
-	} {
-		if got := RequiredClaims(kind); !slices.Equal(got, want) {
-			t.Errorf("RequiredClaims(%s) = %v, want %v", kind, got, want)
-		}
-		if len(LaunchClaims(kind)) == 0 {
-			t.Errorf("LaunchClaims(%s) is empty", kind)
-		}
-		for _, c := range RequiredClaims(kind) {
-			if c == "sub" && len(RequiredClaims(kind)) == 1 {
-				t.Errorf("%s requires sub alone", kind)
-			}
-		}
+		KindGitLab:        {"namespace_id", "project_id"},
 	}
-	if RequiredClaims("kubernetes") != nil {
-		t.Error("RequiredClaims(a kind that is not built) is not nil")
+	if got := WorkloadKinds(); !slices.Equal(got, []string{KindAzure, KindGitHubActions, KindGitLab, KindGoogle, KindWorkloadOIDC}) {
+		t.Errorf("WorkloadKinds = %v", got)
+	}
+	for kind, k := range workloadKinds {
+		if kind == KindWorkloadOIDC {
+			if k.required != nil || k.launch != nil || k.bound || !k.configured {
+				t.Errorf("oidc's preset = %+v, want nothing fixed", k)
+			}
+			continue
+		}
+		if k.configured {
+			t.Errorf("%s is configured; a preset fixes its claims", kind)
+		}
+		if !slices.Equal(k.required, want[kind]) {
+			t.Errorf("%s requires %v, want %v", kind, k.required, want[kind])
+		}
+		// Each preset holds to the rules a configured kind is held to.
+		if err := checkClaims(k.required, k.launch); err != nil {
+			t.Errorf("%s's preset: %v", kind, err)
+		}
+		if len(k.launch) == 0 {
+			t.Errorf("%s has no launch claims", kind)
+		}
 	}
 }
 
