@@ -817,9 +817,9 @@ and GitLab's `.gitlab-ci.yml`, `.gitlab/**`, `CODEOWNERS` and
 dependency files (`go.mod` and `go.sum` anywhere, `deps.allow`,
 `.github/dependabot.yml`, and Renovate's `renovate.json`,
 `renovate.json5`, `.renovaterc`, `.renovaterc.json`,
-`.renovaterc.json5`, the two `renovate.json` forms in `.github/`,
-`.gitlab/`, `.gitea/` and `.forgejo/`, and the root `package.json`,
-whose `renovate` key it reads), what agents may run (`.aries/guard.yaml`,
+`.renovaterc.json5`, and the two `renovate.json` forms in `.github/`,
+`.gitlab/`, `.gitea/` and `.forgejo/`; not `package.json`'s `renovate`
+key), what agents may run (`.aries/guard.yaml`,
 `.aries/brief.txt`, `.aries/models.yaml`, `.claude/settings*.json`, `.codex/config.toml`,
 `.gemini/settings.json`), and the rule's own file, `.aries/merges.yaml`
 or the `--rules` file in the repository.

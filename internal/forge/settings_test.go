@@ -174,10 +174,15 @@ func TestKindPaths(t *testing.T) {
 	// use it: they are held whatever the kind.
 	for _, want := range []string{"renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5",
 		".github/renovate.json", ".github/renovate.json5", ".gitlab/renovate.json", ".gitlab/renovate.json5",
-		".gitea/renovate.json", ".gitea/renovate.json5", ".forgejo/renovate.json", ".forgejo/renovate.json5", "package.json"} {
+		".gitea/renovate.json", ".gitea/renovate.json5", ".forgejo/renovate.json", ".forgejo/renovate.json5"} {
 		if !slices.Contains(deps, want) {
 			t.Errorf("DependencyPaths() = %v; want Renovate's %q in it", deps, want)
 		}
+	}
+	// package.json's renovate key is not held: the maintainer decided not
+	// to hold every package.json change (14 Dec 2026).
+	if slices.Contains(deps, "package.json") {
+		t.Errorf("DependencyPaths() = %v; want package.json left out", deps)
 	}
 }
 

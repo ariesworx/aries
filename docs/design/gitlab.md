@@ -422,9 +422,9 @@ floor's GitLab and Renovate paths, `openForge` returning a
   whichever way GitLab answers: a count not a plain number equal to the
   files listed holds, and an empty diff holds whatever the flags say.
 - **Renovate's files** include `.gitea/` and `.forgejo/` `renovate.json`
-  and `renovate.json5`, and the root `package.json`, whose `renovate`
-  key Renovate reads: a change to `package.json` is held on every
-  forge, as `go.mod` is.
+  and `renovate.json5`. Renovate's `renovate` key in `package.json` is
+  not on the floor, so that a `package.json` change is not held on
+  every forge (decided by the maintainer, 14 December 2026).
 - **`dispatch run` on GitLab** refuses with its own message, that it
   works with GitHub alone and the kind is `gitlab`, read from the
   setting before glab is looked for.

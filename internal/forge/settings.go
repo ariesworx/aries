@@ -58,10 +58,11 @@ var kinds = []kindInfo{{
 	ci:      []string{".gitlab-ci.yml", ".gitlab/**", "CODEOWNERS", "docs/CODEOWNERS"},
 }}
 
-// renovatePaths are Renovate's configuration files, in every place it
-// reads one, package.json's renovate key among them: no forge's own,
-// and used on every forge, so the floor holds them whatever the kind
-// (docs/design/gitlab.md §5).
+// renovatePaths are Renovate's own configuration files, in every place
+// it reads one: no forge's own, and used on every forge, so the floor
+// holds them whatever the kind (docs/design/gitlab.md §5). package.json,
+// whose renovate key Renovate also reads, is not among them: the
+// maintainer decided not to hold every package.json change.
 var renovatePaths = []string{
 	"renovate.json", "renovate.json5",
 	".renovaterc", ".renovaterc.json", ".renovaterc.json5",
@@ -69,7 +70,6 @@ var renovatePaths = []string{
 	".gitlab/renovate.json", ".gitlab/renovate.json5",
 	".gitea/renovate.json", ".gitea/renovate.json5",
 	".forgejo/renovate.json", ".forgejo/renovate.json5",
-	"package.json",
 }
 
 func info(k Kind) (kindInfo, bool) {
