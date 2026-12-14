@@ -187,6 +187,7 @@ func TestState(t *testing.T) {
 	}{
 		{"OPEN", false, forge.Open}, {"MERGED", true, forge.Merged}, {"MERGED", false, forge.Merged},
 		{"CLOSED", false, forge.Closed}, {"CLOSED", true, forge.Merged},
+		{"open", false, forge.Open}, {"", false, ""}, {"LOCKED", false, ""},
 	} {
 		if got := state(tc.s, tc.merged); got != tc.want {
 			t.Errorf("state(%q, %v) = %q; want %q", tc.s, tc.merged, got, tc.want)

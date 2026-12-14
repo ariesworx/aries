@@ -223,9 +223,10 @@ func TestExecGitReworkWorktree(t *testing.T) {
 	}
 }
 
-// A forge that cannot be reached fails ForgeOf's reads as unavailable,
-// a required check's read included, rather than reading as no checks;
-// a branch with no change is no PR.
+// ForgeOf passes an unreachable forge on as *forge.Unavailable: from
+// Open when the list or one PR's required checks could not be read, and
+// from PR. A branch with no change is no PR and no error, and a
+// branch's change becomes a PR with its checks summed up.
 func TestForgeOfOutage(t *testing.T) {
 	t.Parallel()
 	open := []forge.Change{{Number: 8, URL: "https://example.com/pr/8", Branch: "fix/ar-2-y", Head: "bbb", Mergeable: forge.MergeClean}}

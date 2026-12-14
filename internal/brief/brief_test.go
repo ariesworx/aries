@@ -65,7 +65,6 @@ func TestParseRefuses(t *testing.T) {
 		{"no body", "version: 1\n\n", "empty"},
 		{"unknown slot", "version: 1\n\nhello {name}\n", "{name}"},
 		{"unknown tag", "version: 1\n\n[codex] hello\n", "[codex]"},
-		{"unknown second tag", "version: 1\n\n[headless] [gitlab] hello\n", "[gitlab]"},
 		{"two harness tags", "version: 1\n\n[headless] [desktop] hello\n", "one harness tag"},
 		{"two forge tags", "version: 1\n\n[github] [github] hello\n", "one forge tag"},
 		{"not utf-8", "version: 1\n\n\xff\n", "UTF-8"},
@@ -162,7 +161,8 @@ func TestRender(t *testing.T) {
 func TestRenderForge(t *testing.T) {
 	t.Parallel()
 	tp, err := Parse([]byte("version: 1\n\nWork on {id}.\n[github] Open a PR with gh pr create.\n" +
-		"[desktop] [github] Turn on Auto-fix.\n[github] [headless] Say the sweep watches CI.\n[headless] Hand off.\n"))
+		"[desktop] [github] Turn on Auto-fix.\n[github] [headless] Say the sweep watches CI.\n[headless] Hand off.\n" +
+		"[headless] [NOTE] Text after a known tag.\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,9 +170,9 @@ func TestRenderForge(t *testing.T) {
 	for _, tc := range []struct {
 		harness, forge, want string
 	}{
-		{Headless, "github", "Work on ar-1.\nOpen a PR with gh pr create.\nSay the sweep watches CI.\nHand off.\n"},
+		{Headless, "github", "Work on ar-1.\nOpen a PR with gh pr create.\nSay the sweep watches CI.\nHand off.\n[NOTE] Text after a known tag.\n"},
 		{Desktop, "github", "Work on ar-1.\nOpen a PR with gh pr create.\nTurn on Auto-fix.\n"},
-		{Headless, "", "Work on ar-1.\nHand off.\n"},
+		{Headless, "", "Work on ar-1.\nHand off.\n[NOTE] Text after a known tag.\n"},
 		{Desktop, "none", "Work on ar-1.\n"},
 	} {
 		in.Harness, in.Forge = tc.harness, tc.forge

@@ -68,8 +68,8 @@ type Env struct {
 	// os.Executable.
 	GOOS       string
 	Executable func() (string, error)
-	// LookPath finds a program on PATH, for `doctor`. Default
-	// exec.LookPath.
+	// LookPath finds a program on PATH: for `doctor`, and gh for the
+	// forge (openForge). Default exec.LookPath.
 	LookPath func(string) (string, error)
 	// Version is this binary's build version.
 	Version string

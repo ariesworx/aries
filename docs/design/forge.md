@@ -146,7 +146,8 @@ adds its own commands. `aries dispatch brief` renders with the
 checkout's forge; the dispatcher's headless briefs with GitHub, the one
 forge it starts on. A brief rendered with no forge drops the tagged
 lines. Claude Code's Auto-fix is documented for GitHub alone, so on
-another forge the workflow's step 11 reads "none".
+another forge the memory `workflow`'s Auto-fix step (step 11 at its
+revision 7) reads "none".
 
 ## 6. The dispatcher
 
@@ -185,6 +186,17 @@ merges` names a held check's conclusion in the neutral words (`lint
 skipped`, `lint cancelled`, `lint infra`) where it gave gh's bucket
 (`skipping`, `cancel`), and its refusal without a forge names the
 setting; `aries outcome`'s note without a forge says why.
+
+One fix came with the move. The diff parser `internal/merges` had ended
+a hunk at its first added line that held no test skip, so a removed
+line or a `t.Skip` after it went uncounted, and an added line whose
+text began `++ ` was read as the next file's header and renamed the
+file. `forge.ParseDiff` reads each hunk to its end, so `aries prs
+merges`' tests condition now holds test files that lose a line after an
+added one, which it passed before (merges.md, As built). And a pull
+request state gh leaves empty, or one it adds, is no state rather than
+open, so the dispatcher never takes an unreadable state for a PR
+awaiting review.
 
 ## 9. Decisions
 

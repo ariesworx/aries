@@ -729,8 +729,9 @@ without a person, and for one it holds, the condition that failed
 ([design](design/merges.md)). It is read only: it queues, merges and
 writes nothing. It reads the forge `.aries.yaml`'s `forge:` names, by
 default GitHub through the `gh` on PATH, signed
-in as you, in this repository (`gh pr list`, `gh pr checks --required`
-and `gh pr diff`, never `gh api`; [The forge](setup.md#the-forge)),
+in as you, in this repository (`gh pr list`, `gh pr checks --required`,
+`gh pr diff`, and `gh run view --job` for a cancelled check's job,
+never `gh api`; [The forge](setup.md#the-forge)),
 and refuses with no forge, and each pull request's issue,
 named by its branch, from the server. Each gh call has a timeout and a
 bounded retry; a forge still not reached after them stops the command
@@ -764,7 +765,7 @@ each:
 
 | Condition | Passes when |
 |---|---|
-| `checks: green` | Every required check passed on the head commit. A failed, pending, skipped or cancelled check holds, and so does a pull request with no required check reported |
+| `checks: green` | Every required check passed on the head commit. A failed, pending, skipped or cancelled check holds, and so does one the forge never ran (`infra`), and so does a pull request with no required check reported |
 | `epic: approved` | The issue, or an epic above it, has a human gate blocking it that passed (the workflow's approval), and no open gate holds the issue. A waived gate is no approval |
 | `paths:` | Every changed path, both sides of a rename, matches `allow` and not `except`, and none matches `deny`. Patterns are read from the repository's top; `**` is any number of directories |
 | `tests: no-deletions` | No test file (`*_test.go`) loses a line or gains a `t.Skip` |

@@ -145,15 +145,18 @@ func mergeable(s string) forge.Merge {
 }
 
 // state maps a pull request's state to the forge's; a PR closed is
-// Closed only when it was not merged.
+// Closed only when it was not merged. A state gh left empty or one it
+// adds is "", which no reader takes for open.
 func state(s string, merged bool) forge.State {
 	switch {
 	case strings.EqualFold(s, "MERGED") || merged:
 		return forge.Merged
 	case strings.EqualFold(s, "CLOSED"):
 		return forge.Closed
+	case strings.EqualFold(s, "OPEN"):
+		return forge.Open
 	}
-	return forge.Open
+	return ""
 }
 
 // Required reads pull request n's required checks on its head commit.

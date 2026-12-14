@@ -232,7 +232,8 @@ Built from the issue, never written by a model:
    in them.
 2. Dispatch rule 5: follow the memory `workflow`; at PR time hand off
    with state `done`, never finish; never merge.
-3. The harness's step 5 of `workflow`: on Claude Desktop, turn Auto-fix
+3. The harness's Auto-fix step of `workflow` (step 5 when this was
+   written, step 11 at the memory's revision 7): on Claude Desktop, turn Auto-fix
    on; headless, there is none, so the brief says to hand off with the
    PR's link and leave the PR to the dispatcher's sweep, which resumes
    the run (§8).

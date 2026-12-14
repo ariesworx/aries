@@ -42,7 +42,8 @@ type Forge interface {
 	Detail(ctx context.Context, c Change) (Detail, error)
 }
 
-// State is a change's state.
+// State is a change's state; "" is one the forge did not say or that
+// this aries does not know, which is none of the three.
 type State string
 
 // A change is open, merged, or closed without a merge.
@@ -114,10 +115,10 @@ const (
 // Check is one check on a change's head commit. Name is as the forge
 // shows it; Link, when set, is the forge's page of it.
 type Check struct {
-	Name       string     `json:"name"`
-	Required   bool       `json:"required,omitempty"`
-	Conclusion Conclusion `json:"conclusion"`
-	Link       string     `json:"link,omitempty"`
+	Name       string
+	Required   bool
+	Conclusion Conclusion
+	Link       string
 }
 
 // File is one changed path of a change. Old is the path it had before a
