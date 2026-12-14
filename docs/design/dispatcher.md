@@ -690,9 +690,21 @@ were already dropped by the `CLAUDE_CODE_` prefix. A later slice's routes
 set these from the project's model labels only.
 
 This closes the person's shell environment and no more; the settings
-files are the next note's. **Still open:** `runEnv` still passes the
-variables that make Claude Code export content in its telemetry
-(ar-iy5q6555).
+files are the next note's.
+
+**As built: the run's environment drops the shell's telemetry variables
+(14 December 2026, ar-iy5q6555).** `runEnv` still passed the variables
+that make Claude Code export content in its telemetry:
+`ENABLE_BETA_TRACING_DETAILED` and `BETA_TRACING_ENDPOINT`, which send
+spans with content to an endpoint of the shell's, `OTEL_LOG_*`,
+`OTEL_TRACES_EXPORTER` and `OTEL_EXPORTER_OTLP_*`; only
+`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` went, by the `CLAUDE_CODE_`
+prefix. It now drops every variable that begins `OTEL_` and every name
+in `agenttel.ContentVars`, so that a run's only telemetry settings are
+those `agenttel.Env` sets from `ARIES_AGENT_OTLP_ENDPOINT`, and none
+without it (docs/agents.md, Agent metrics). Like the `ANTHROPIC_` note
+above, this closes the shell's environment only: a settings file's
+`env` block can still set them, and `pinnedEnv` does not pin them.
 
 **As built: a run's settings pin the provider's variables (7 December
 2026, ar-6ybdukuk).** Claude Code also takes environment variables from

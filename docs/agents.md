@@ -409,6 +409,10 @@ are off too.
 run` starts. Each run then gets the same variables with
 `aries.path=headless` and `aries.issue=ISSUE` as resource attributes
 (`Dispatcher.runEnv`), so the dashboard splits cost by path and by issue.
+A run's telemetry settings are these alone: no `OTEL_` variable of the
+shell `aries dispatch run` starts from reaches a run, nor any variable
+that adds content (`internal/agenttel`'s `ContentVars`, the beta tracing
+ones among them), with the endpoint set or not.
 
 **Joining a run to Aries.** Every metric and event carries Claude
 Code's `session.id`. For a dispatched run that is the session id Aries
