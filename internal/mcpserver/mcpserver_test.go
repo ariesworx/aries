@@ -895,7 +895,11 @@ func TestPrimeEmptyAnswerThenClosed(t *testing.T) {
 				t.Fatal("BuildPrime returned no prime and no error")
 			}
 			// workflow is the last read: its answer completes prime.
-			if op != proto.OpWorkflow && !errors.Is(err, errLost) {
+			if op == proto.OpWorkflow {
+				if p == nil || err != nil {
+					t.Errorf("BuildPrime: %v, %v; want a prime and no error", p, err)
+				}
+			} else if !errors.Is(err, errLost) {
 				t.Errorf("BuildPrime: %v, want the lost connection", err)
 			}
 		})

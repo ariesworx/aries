@@ -243,9 +243,10 @@ const (
 // BuildPrime reads the caller's in-progress issues, the top ready ones,
 // the unread inbox and the memories the server ranks for the session.
 // Long text is cut, then items dropped from the end until it fits
-// MaxPrimeTokens (see fit). An inbox or memory read that fails while the
-// connection holds leaves it out, since an older server has none; any
-// other failure is an error. notices follow the connection's own: the
+// MaxPrimeTokens (see fit). Each optional read (inbox, subscribe,
+// memories, dates, workflow) that fails while the connection holds
+// leaves its part out, since an older server may not have it; any other
+// failure is an error ([optional]). notices follow the connection's own: the
 // one line that says what waits in this machine's outbox, or was
 // refused from it (offline.Client.Notice), when anything does.
 func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...string) (*Prime, error) {
