@@ -52,15 +52,17 @@ jobs:
           cache: false
       - name: Go at go.mod's toolchain line
         uses: ./.github/actions/go-toolchain
+      # pandoc from Ubuntu 24.04's archive (3.1.3). The site's anchors are
+      # the heading ids this version writes, so a runner image with
+      # another pandoc may change them; the build then fails on any that
+      # no longer resolve.
       - name: Install pandoc
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pandoc
           pandoc --version
-      - name: Test the site's builder
-        env:
-          GOFLAGS: -mod=readonly
-        run: go test ./internal/tools/docsite/
+      # The builder's own tests run in ci.yml's suite; this is the build
+      # of this repository's site, with every link checked.
       - name: Build the site
         env:
           GOFLAGS: -mod=readonly

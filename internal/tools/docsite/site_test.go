@@ -89,8 +89,13 @@ func TestRewriteURL(t *testing.T) {
 		"docs/releases/v0.1.0.md":     "",
 		"deploy/observability/x.yaml": "",
 	})
+	repo, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
 	s := &site{
-		root:    root,
+		repo:    repo,
 		repoURL: "https://github.com/example/repo",
 		commit:  "abc123",
 		pages:   map[string]bool{"README.md": true, "docs/cli.md": true, "docs/design/aries.md": true, "docs/releases/README.md": true, "docs/releases/v0.1.0.md": true},

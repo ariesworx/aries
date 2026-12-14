@@ -9,6 +9,7 @@ import (
 	"html"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -62,9 +63,12 @@ var rootPages = []string{"README.md", "SECURITY.md", "CHANGELOG.md"}
 
 // site is what rewriting a page's links needs.
 type site struct {
-	root, repoURL, commit string
-	pages                 map[string]bool // the Markdown that becomes pages, by repository path
-	assets                map[string]bool // files a page shows, copied into the site
+	// repo is the repository's root. Every read goes through it, so a
+	// symbolic link out of the repository is refused, not followed.
+	repo            *os.Root
+	repoURL, commit string
+	pages           map[string]bool // the Markdown that becomes pages, by repository path
+	assets          map[string]bool // files a page shows, copied into the site
 }
 
 // build renders the site into memory, checks every link on it, and only
@@ -73,7 +77,12 @@ func build(ctx context.Context, o options) error {
 	if err := checkOut(o.out); err != nil {
 		return err
 	}
-	s := &site{root: o.root, repoURL: strings.TrimSuffix(o.repoURL, "/"), commit: o.commit, pages: map[string]bool{}, assets: map[string]bool{}}
+	repo, err := os.OpenRoot(o.root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = repo.Close() }()
+	s := &site{repo: repo, repoURL: strings.TrimSuffix(o.repoURL, "/"), commit: o.commit, pages: map[string]bool{}, assets: map[string]bool{}}
 	pages, err := s.findPages()
 	if err != nil {
 		return err
@@ -85,9 +94,9 @@ func build(ctx context.Context, o options) error {
 
 	sources := make(map[string][]byte, len(pages))
 	for _, p := range pages {
-		b, err := os.ReadFile(filepath.Join(o.root, filepath.FromSlash(p))) //nolint:gosec // a page of the repository
+		b, err := repo.ReadFile(p)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: %w", p, err)
 		}
 		sources[p] = b
 	}
@@ -122,9 +131,9 @@ func build(ctx context.Context, o options) error {
 		files[outPath(p)] = b
 	}
 	for a := range s.assets {
-		b, err := os.ReadFile(filepath.Join(o.root, filepath.FromSlash(a))) //nolint:gosec // a file of the repository a page shows
+		b, err := repo.ReadFile(a)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: %w", a, err)
 		}
 		files[a] = b
 	}
@@ -158,17 +167,16 @@ func checkOut(out string) error {
 func (s *site) findPages() ([]string, error) {
 	var pages []string
 	for _, p := range rootPages {
-		if _, err := os.Stat(filepath.Join(s.root, p)); err == nil {
+		if _, err := s.repo.Lstat(p); err == nil {
 			pages = append(pages, p)
 		}
 	}
 	if len(pages) == 0 || pages[0] != "README.md" {
-		return nil, fmt.Errorf("%s has no README.md; fix: name the repository's root with --root", s.root)
+		return nil, fmt.Errorf("%s has no README.md; fix: name the repository's root with --root", s.repo.Name())
 	}
-	docs := filepath.Join(s.root, "docs")
-	err := filepath.WalkDir(docs, func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(s.repo.FS(), "docs", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) && p == docs {
+			if errors.Is(err, fs.ErrNotExist) && p == "docs" {
 				return nil
 			}
 			return err
@@ -176,11 +184,7 @@ func (s *site) findPages() ([]string, error) {
 		if d.IsDir() || !strings.HasSuffix(p, ".md") {
 			return nil
 		}
-		r, err := filepath.Rel(s.root, p)
-		if err != nil {
-			return err
-		}
-		pages = append(pages, filepath.ToSlash(r))
+		pages = append(pages, p)
 		return nil
 	})
 	if err != nil {
@@ -358,26 +362,22 @@ func relURL(from, to string) string {
 	return filepath.ToSlash(r)
 }
 
-// attrPattern is a link's or an image's URL in the HTML pandoc writes,
-// and in raw HTML a page carries, which is written with double quotes in
-// this repository.
-var attrPattern = regexp.MustCompile(`\b(href|src)="([^"]*)"`)
-
-// rewrite rewrites every URL of the page's body, and fails naming every
-// one that does not resolve.
+// rewrite rewrites every href and src of the page's tags (eachAttr, so
+// never text in code), and fails naming every one that does not resolve.
 func (s *site) rewrite(page string, body []byte) ([]byte, error) {
 	var errs []error
-	out := attrPattern.ReplaceAllFunc(body, func(m []byte) []byte {
-		sub := attrPattern.FindSubmatch(m)
-		attr, u := string(sub[1]), html.UnescapeString(string(sub[2]))
-		r, err := s.rewriteURL(page, attr, u)
+	out, err := eachAttr(body, func(name, u string) (string, bool, error) {
+		if name != "href" && name != "src" {
+			return "", false, nil
+		}
+		r, err := s.rewriteURL(page, name, u)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %s: %w", page, u, err))
-			return m
+			return "", false, nil
 		}
-		return []byte(attr + `="` + html.EscapeString(r) + `"`)
+		return r, true, nil
 	})
-	return out, errors.Join(errs...)
+	return out, errors.Join(append(errs, err)...)
 }
 
 // schemePattern is a URL with a scheme, which goes out of the site as it is.
@@ -401,9 +401,9 @@ func (s *site) rewriteURL(page, attr, u string) (string, error) {
 	if target == ".." || strings.HasPrefix(target, "../") {
 		return "", errors.New("leaves the repository")
 	}
-	info, err := os.Stat(filepath.Join(s.root, filepath.FromSlash(target)))
+	info, err := s.repo.Stat(target)
 	if err != nil {
-		return "", errors.New("does not resolve")
+		return "", fmt.Errorf("does not resolve: %w", err)
 	}
 	if info.IsDir() {
 		if readme := path.Join(target, "README.md"); s.pages[readme] {
@@ -440,34 +440,45 @@ func latestRelease(changelog []byte) release {
 	return release{Tag: string(m[1]), Date: string(m[2]), Notes: "docs/releases/" + string(m[1]) + ".md"}
 }
 
-var (
-	idPattern     = regexp.MustCompile(`\bid="([^"]*)"`)
-	anchorPattern = regexp.MustCompile(`\bhref="([^"]*)"`)
-)
+// pageLinks is what checkLinks reads of one page's tags: its ids, and
+// the URLs of its links and images.
+func pageLinks(b []byte) (ids map[string]bool, urls []string, err error) {
+	ids = map[string]bool{}
+	_, err = eachAttr(b, func(name, v string) (string, bool, error) {
+		switch name {
+		case "id":
+			ids[v] = true
+		case "href", "src":
+			urls = append(urls, v)
+		}
+		return "", false, nil
+	})
+	return ids, urls, err
+}
 
-// checkLinks fails naming every relative link of the site that does not
-// reach a file of it, or an anchor that is not an id on its page.
+// checkLinks fails naming every relative link or image of the site that
+// does not reach a file of it, or an anchor that is not an id on its
+// page. An anchor is compared percent-decoded, as a browser does.
 func checkLinks(files map[string][]byte) error {
 	ids := map[string]map[string]bool{}
+	urls := map[string][]string{}
+	var errs []error
 	for name, b := range files {
 		if !strings.HasSuffix(name, ".html") {
 			continue
 		}
-		set := map[string]bool{}
-		for _, m := range idPattern.FindAllSubmatch(b, -1) {
-			set[html.UnescapeString(string(m[1]))] = true
+		var err error
+		if ids[name], urls[name], err = pageLinks(b); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
-		ids[name] = set
 	}
-	var errs []error
 	names := make([]string, 0, len(ids))
 	for name := range ids {
 		names = append(names, name)
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		for _, m := range anchorPattern.FindAllSubmatch(files[name], -1) {
-			u := html.UnescapeString(string(m[1]))
+		for _, u := range urls[name] {
 			if u == "" || strings.HasPrefix(u, "//") || schemePattern.MatchString(u) {
 				continue
 			}
@@ -479,6 +490,9 @@ func checkLinks(files map[string][]byte) error {
 			if _, ok := files[target]; !ok {
 				errs = append(errs, fmt.Errorf("%s: %s: no such file on the site", name, u))
 				continue
+			}
+			if d, err := url.PathUnescape(frag); err == nil {
+				frag = d
 			}
 			if frag != "" && ids[target] != nil && !ids[target][frag] {
 				errs = append(errs, fmt.Errorf("%s: %s: no id #%s on %s", name, u, frag, target))
