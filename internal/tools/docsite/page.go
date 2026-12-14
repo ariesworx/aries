@@ -86,7 +86,42 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{with .Title}}{{.}} · {{end}}Aries</title>
 <style>
-:root{--bg:#fff;--fg:#0e0e25;--muted:#535460;--line:#d1d9e0;--code:#f4f5f9;--link:#2e3192;--note:#f1f1f6;--accent:#2e3192;--head:#161628;--head-fg:#fff;--head-link:#979af4}
+` + stylesheet + `</style>
+</head>
+<body>
+<header>
+<a class="name" href="{{.Home}}">Aries</a>
+{{with .Map}}<a href="{{.}}">Documentation map</a>{{end}}
+</header>
+<div class="banner">These pages follow the main branch, so they may describe work not yet released.
+{{- if .Release.Tag}} The latest release is {{if .Notes}}<a href="{{.Notes}}">{{.Release.Tag}}</a>{{else}}{{.Release.Tag}}{{end}} ({{.Release.Date}}).{{end}}</div>
+<div class="wrap">
+<nav aria-label="Documentation">
+{{range .Nav}}<details{{if .Open}} open{{end}}>
+<summary>{{.Title}}</summary>
+<ul>
+{{range .Items}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{end}}</ul>
+</details>
+{{end}}</nav>
+<main>
+{{.Body}}
+<footer><a href="{{.Source}}">This page's source</a></footer>
+</main>
+</div>
+</body>
+</html>
+`))
+
+// stylesheet is every page's style, inline, so the site fetches nothing.
+// Its colors are the palette of assets/diagrams/README.md, and its type
+// the diagrams': Helvetica, Arial, sans-serif for prose, and Menlo,
+// Consolas, monospace for code. Dark mode keeps the palette's Navy and
+// Ink as grounds, with one tint, #a9aac0, for muted text, which no
+// color of the palette is legible as on Navy. TestStylesheet holds it to
+// those colors and families, nothing fetched, and every text pair at
+// 4.5:1 or more.
+const stylesheet = `:root{--bg:#fff;--fg:#0e0e25;--muted:#535460;--line:#d1d9e0;--code:#f4f5f9;--link:#2e3192;--note:#f1f1f6;--accent:#2e3192;--head:#161628;--head-fg:#fff;--head-link:#979af4}
 @media (prefers-color-scheme:dark){:root{--bg:#161628;--fg:#f4f5f9;--muted:#a9aac0;--line:#535460;--code:#0e0e25;--link:#979af4;--note:#0e0e25;--accent:#979af4;--head:#0e0e25;--head-fg:#fff;--head-link:#979af4}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.6}
@@ -116,29 +151,4 @@ h1,h2,h3{line-height:1.25}
 h1,h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 footer{color:var(--muted);font-size:.85rem;margin-top:3rem}
 @media (max-width:48rem){.wrap{flex-direction:column;gap:0}nav{flex:none}}
-</style>
-</head>
-<body>
-<header>
-<a class="name" href="{{.Home}}">Aries</a>
-{{with .Map}}<a href="{{.}}">Documentation map</a>{{end}}
-</header>
-<div class="banner">These pages follow the main branch, so they may describe work not yet released.
-{{- if .Release.Tag}} The latest release is {{if .Notes}}<a href="{{.Notes}}">{{.Release.Tag}}</a>{{else}}{{.Release.Tag}}{{end}} ({{.Release.Date}}).{{end}}</div>
-<div class="wrap">
-<nav aria-label="Documentation">
-{{range .Nav}}<details{{if .Open}} open{{end}}>
-<summary>{{.Title}}</summary>
-<ul>
-{{range .Items}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
-{{end}}</ul>
-</details>
-{{end}}</nav>
-<main>
-{{.Body}}
-<footer><a href="{{.Source}}">This page's source</a></footer>
-</main>
-</div>
-</body>
-</html>
-`))
+`
