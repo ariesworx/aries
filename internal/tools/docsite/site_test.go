@@ -162,7 +162,7 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"index.html", "SECURITY.html", "docs/index.html", "docs/cli.html", "docs/releases/v0.10.0.html", "docs/design/b.html", "assets/icon/a.png", ".nojekyll"} {
+	for _, f := range []string{"index.html", "SECURITY.html", "docs/index.html", "docs/cli.html", "docs/releases/v0.10.0.html", "docs/design/b.html", "assets/icon/a.png"} {
 		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err != nil {
 			t.Errorf("missing %s: %v", f, err)
 		}

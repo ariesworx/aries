@@ -113,7 +113,7 @@ func build(ctx context.Context, o options) error {
 	}
 
 	rel := latestRelease(sources["CHANGELOG.md"])
-	files := make(map[string][]byte, len(pages)+len(s.assets)+1)
+	files := make(map[string][]byte, len(pages)+len(s.assets))
 	for _, p := range pages {
 		b, err := s.page(p, titles, bodies[p], nav, rel)
 		if err != nil {
@@ -128,8 +128,6 @@ func build(ctx context.Context, o options) error {
 		}
 		files[a] = b
 	}
-	// GitHub Pages serves the files as they are, with no Jekyll.
-	files[".nojekyll"] = nil
 	if err := checkLinks(files); err != nil {
 		return err
 	}
