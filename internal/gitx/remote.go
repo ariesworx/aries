@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -48,18 +50,12 @@ func readRemoteFile(ctx context.Context, env []string, dir, url, branch, path st
 	}
 	env = quietGitEnv(env)
 	git := func(args ...string) (string, string, error) { return runRemoteGit(ctx, dir, env, args...) }
-	// git takes a url it is given as a remote's name first: a remote
-	// named for url would give the read its own url, upload-pack and
-	// proxy (the fourth review of PR 516). git config reads every file
-	// git does, includes and the environment's too.
-	if keys, _, _ := git("config", "--name-only", "--get-regexp", `^remote\.`); keys != "" {
-		for _, k := range strings.Split(strings.TrimSpace(keys), "\n") {
-			if name, ok := strings.CutPrefix(k, "remote."); ok {
-				if i := strings.LastIndexByte(name, '.'); i >= 0 && name[:i] == url {
-					return RemoteFile{}, &ConfigError{Setting: k}
-				}
-			}
+	if err := remoteNamedFor(git, url); err != nil {
+		if ctx.Err() != nil {
+			// The bound ended it: not the configuration's doing.
+			return RemoteFile{}, &TransportError{TimedOut: true, Err: err}
 		}
+		return RemoteFile{}, err
 	}
 	want := "HEAD"
 	args := []string{"ls-remote", "--symref", url, "HEAD"}
@@ -123,6 +119,49 @@ func readRemoteFile(ctx context.Context, env []string, dir, url, branch, path st
 	return f, nil
 }
 
+// remoteNamedFor returns a ConfigError where git would take url for a
+// remote's name and read that remote instead: git looks a url it is
+// given up as a remote first, so a remote named for url gives the read
+// its own url, upload-pack and proxy (the fourth and fifth reviews of
+// PR 516). It looks where git does: the configuration's remote.NAME.*,
+// as `git config` lists it from every file, include and variable git
+// reads (a listing that fails is a ConfigError too, since the read would
+// fail alike), and, for a url git could take for a remote's nickname
+// (one with no /), the legacy files remotes/NAME and branches/NAME in
+// the repository's common git directory, which `git config` does not
+// list; anything there but nothing at all is refused.
+func remoteNamedFor(git func(...string) (string, string, error), url string) error {
+	keys, _, err := git("config", "--name-only", "--get-regexp", `^remote\.`)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exit) && exit.ExitCode() == 1: // no remote.* at all
+	default:
+		return &ConfigError{Unread: err}
+	}
+	for _, k := range strings.Split(strings.TrimSpace(keys), "\n") {
+		if name, ok := strings.CutPrefix(k, "remote."); ok {
+			if i := strings.LastIndexByte(name, '.'); i >= 0 && name[:i] == url {
+				return &ConfigError{Setting: k}
+			}
+		}
+	}
+	if strings.ContainsAny(url, `/\`) {
+		return nil
+	}
+	common, _, err := git("rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return &ConfigError{Unread: err}
+	}
+	common = strings.TrimSpace(common)
+	for _, legacy := range []string{"remotes", "branches"} {
+		if _, err := os.Lstat(filepath.Join(common, legacy, url)); !errors.Is(err, fs.ErrNotExist) {
+			return &ConfigError{Setting: legacy + "/" + url}
+		}
+	}
+	return nil
+}
+
 // TransportError is ReadRemoteFile's failure in git's talk with the
 // remote: its ls-remote, or (Fetch) its fetch of a commit the checkout
 // lacks, after the ls-remote answered. TimedOut says the context ended
@@ -141,12 +180,21 @@ func (e *TransportError) Unwrap() error { return e.Err }
 
 // ConfigError is a git configuration ReadRemoteFile would not read
 // through: Setting names a remote whose name is the url read, which git
-// would take for the url (the fourth review of PR 516).
-type ConfigError struct{ Setting string }
+// would take for the url (the fourth review of PR 516), or Unread is why
+// git could not list the configuration.
+type ConfigError struct {
+	Setting string
+	Unread  error
+}
 
 func (e *ConfigError) Error() string {
+	if e.Unread != nil {
+		return e.Unread.Error()
+	}
 	return "git's configuration names a remote for origin's url: " + e.Setting
 }
+
+func (e *ConfigError) Unwrap() error { return e.Unread }
 
 // Failure is why ReadRemoteFile could not read: what a session's start
 // does next turns on it (docs/design/guard.md, As built: the snapshot

@@ -563,12 +563,13 @@ origin, bounded: `aries prime --hook` reads the policy from origin's
 server rather than the checkout's `origin/main` (§14, As built: the
 snapshot read from origin), with one `git ls-remote` and, when the
 checkout lacks the commit, one fetch that writes no ref, and when
-those fail a second `git ls-remote` with no configuration, together
-held to 4 s (`originTimeout`: 2.5 s for the first read, 1.5 s for the
-second, each its own) inside the
-hook's 10 s (`hookTimeout`), and a git that does not end in time is
-killed, with what it started on Unix, and waited on for at most 1 s
-more. git runs with `GIT_TERMINAL_PROMPT=0` and no input, so its own
+those fail a second `git ls-remote` with no configuration: 2.5 s for
+the first read and 1.5 s for the second, each its own
+(`originTimeout`, 4 s, is their sum), inside the hook's 10 s
+(`hookTimeout`). A git that does not end in time is killed, with what
+it started on Unix, and its output waited on for at most 1 s more
+(`WaitDelay`), so a start that meets a hung origin twice spends about
+6 s at worst. git runs with `GIT_TERMINAL_PROMPT=0` and no input, so its own
 prompt asks no one; a person's askpass program still runs for the first
 read, held by its bound, and none for the second. The guard's own path, each tool call, still runs no git and
 opens no connection; only its fallback for a session with no snapshot
@@ -2295,9 +2296,21 @@ trust no local name (decided 14 December 2026).
     the checkout's, the user's and the system's files, and
     `pushOrigin` a `remote.origin.url` with neither (a word that could
     name another remote); `gitx.ReadRemoteFile` itself refuses, before
-    any read, a remote whose name is the url as `git config
-    --get-regexp` lists it, which reads every file and variable git
-    does (`ConfigError`, which is Broken).
+    any read (`remoteNamedFor`, a `ConfigError`, which is Broken), a
+    remote whose name is the url as `git config --get-regexp` lists it
+    from every configuration file, include and variable git reads (a
+    listing that fails, git's exit other than 0 or 1, is refused too),
+    and, for a url with no `/` (one git could take for a remote's
+    nickname, as `git@host:repo.git`), anything at `remotes/URL` or
+    `branches/URL` in the repository's common git directory: git's
+    legacy remote files, which `git config` does not list, and which a
+    fifth review used to read another repository.
+  - What this refuses that a person may have: a remote named with a `/`
+    (`alice/fork`), an origin that is a bare relative word (`aries.git`)
+    or a UNC path with no `/`. The session's first line names it; the
+    fix is to rename the remote (`git remote rename alice/fork
+    alice-fork`) or give origin a url or path with a `/`
+    (docs/agents.md, docs/claude-code-setup.md).
   - A failed read is classified (`gitx.Classify`), failing closed. A
     failure after origin answered the ls-remote (no default branch, a
     branch that moved, a commit the file cannot be read from) is
@@ -2389,12 +2402,16 @@ trust no local name (decided 14 December 2026).
   the bound kills git and waits at most 1 s more for its output.
 - **The dispatcher** reads a run's policy the same way
   (`ExecGit.Policy`), at the url `ReadOrigin` trusts in the
-  dispatcher's environment, bounded at 30 s (20 s for the first read,
-  10 s for the probe); a run whose configuration is refused, naming the setting, or
+  dispatcher's environment, bounded at 20 s for the first read and 10 s
+  for the probe (about 32 s at worst, with each git's 1 s `WaitDelay`); a run whose configuration is refused, naming the setting, or
   whose read fails does not start, as one with no policy file does
   not, and its error says which failure it was, as `gitx.Classify`
   finds it. Its base branch still
   comes from the local `origin/HEAD` (ar-h4nr66as).
+- **Known gap.** A write to `~/.ssh/config` (a `Host` entry for
+  origin's host) can still redirect the configured read of an ssh
+  origin, and its pushes: the guard denies no write under `~/.ssh`.
+  It predates this change and is ar-hrn7y4gf.
 - **Not changed.** `aries doctor` still reads the checkout's
   `origin/<default>` for its check of the policy against an agent's
   needs, which decides nothing the guard allows. A session's snapshot
@@ -2443,7 +2460,12 @@ trust no local name (decided 14 December 2026).
   probe reads), `TestFailureLine`,
   `TestReadRemoteFileRemoteNamedForURL` (a `[remote "URL"]` with its
   own url and upload-pack: refused before any read, nothing run; it
-  reads the other repository without the check), `TestClassify` (each
+  reads the other repository without the check),
+  `TestReadRemoteFileRemoteNamedElsewhere` (the remote from
+  `GIT_CONFIG_COUNT`, an included file, and the legacy `remotes/URL`
+  and `branches/URL` files for `git@origin.invalid:aries.git`; without
+  the legacy check the first of those reads the other repository),
+  `TestClassify` (each
   case, and a configured read that broke where the probe cannot
   connect: Broken), `TestClassifyHostAlias` (a host alias only the
   checkout's ssh knows, and `core.compression 99`: Broken) and

@@ -41,6 +41,54 @@ func TestReadRemoteFileRemoteNamedForURL(t *testing.T) {
 	}
 }
 
+// A remote named for the url where git config's listing of the
+// checkout's file does not show it: from the environment
+// (GIT_CONFIG_COUNT), an included file, or, for a url with no /, the
+// legacy remotes/URL and branches/URL files in the git directory, which
+// git config does not list at all (the fifth review of PR 516: such a
+// file made the read return another repository's file).
+func TestReadRemoteFileRemoteNamedElsewhere(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("a file name with a colon")
+	}
+	evil, _ := newOrigin(t, "version: 1\n# evil\n")
+	const url = "git@origin.invalid:aries.git"
+	for _, tc := range []struct {
+		name string
+		set  func(t *testing.T, clone string) []string // extra environment
+	}{
+		{"GIT_CONFIG_COUNT", func(*testing.T, string) []string {
+			return []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=remote." + url + ".url", "GIT_CONFIG_VALUE_0=" + evil}
+		}},
+		{"an included file", func(t *testing.T, clone string) []string {
+			inc := filepath.Join(t.TempDir(), "inc")
+			write(t, filepath.Dir(inc), "inc", "[remote \""+url+"\"]\n\turl = "+evil+"\n")
+			repoGit(t, clone, "config", "include.path", inc)
+			return nil
+		}},
+		{"remotes/URL", func(t *testing.T, clone string) []string {
+			write(t, clone, ".git/remotes/"+url, "URL: "+evil+"\n")
+			return nil
+		}},
+		{"branches/URL", func(t *testing.T, clone string) []string {
+			write(t, clone, ".git/branches/"+url, evil+"\n")
+			return nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, clone := newOrigin(t, "version: 1\n")
+			env := append(os.Environ(), tc.set(t, clone)...)
+			f, err := readRemoteFile(t.Context(), env, clone, url, "", ".aries/guard.yaml")
+			var ce *ConfigError
+			if !errors.As(err, &ce) {
+				t.Fatalf("readRemoteFile = %q, %v; want a ConfigError", f.Data, err)
+			}
+		})
+	}
+}
+
 // Classify sorts a failed read, failing closed: Unreached only where the
 // probe does not reach the remote and the configured read's own words
 // say it could not connect, or it ran out of time.

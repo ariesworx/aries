@@ -318,14 +318,16 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	return note
 }
 
-// originTimeout bounds what a session's start spends asking origin for
+// originTimeout is the time a session's start gives asking origin for
 // its policy, well inside hookTimeout (docs/design/guard.md §11, As
 // built: the snapshot read from origin): the read through the
 // checkout's configuration has originReadTimeout, and the read with
 // none (gitx.Classify's probe), when the first fails, a time of its own,
 // originProbeTimeout, room for a connection and TLS to a forge, taken
 // from the hook's context and not from what the first left, which a
-// git's WaitDelay could have spent.
+// git's WaitDelay could have spent. Each git killed at its bound has up
+// to a further second (gitx's WaitDelay) to give up its output, so the
+// start spends about 6 s at worst.
 const (
 	originTimeout      = originReadTimeout + originProbeTimeout
 	originReadTimeout  = 2500 * time.Millisecond

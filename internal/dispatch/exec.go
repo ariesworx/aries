@@ -519,14 +519,28 @@ func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	said := safetext.From(err.Error())
 	switch gitx.Classify(pctx, url, err) {
 	case gitx.Broken:
-		return nil, false, fmt.Errorf("the checkout's git configuration broke the read of origin (%s); a person must repair it", said)
+		return nil, false, wrapQuoted(fmt.Sprintf("the checkout's git configuration broke the read of origin (%s); a person must repair it", said), err)
 	case gitx.Slow:
-		return nil, false, errors.New("origin answered too slowly to read the policy; try again")
+		return nil, false, wrapQuoted("origin answered too slowly to read the policy; try again", err)
 	case gitx.Unusable:
-		return nil, false, fmt.Errorf("origin's answer could not be used (%s)", said)
+		return nil, false, wrapQuoted(fmt.Sprintf("origin's answer could not be used (%s)", said), err)
 	}
-	return nil, false, fmt.Errorf("origin could not be reached (%s)", said)
+	return nil, false, wrapQuoted(fmt.Sprintf("origin could not be reached (%s)", said), err)
 }
+
+// quotedError is an error whose message quotes its cause's escaped
+// (safetext), and which still unwraps to the cause, as %w would, without
+// printing the cause's words bare.
+type quotedError struct {
+	msg string
+	err error
+}
+
+func wrapQuoted(msg string, err error) error { return &quotedError{msg: msg, err: err} }
+
+func (e *quotedError) Error() string { return e.msg }
+
+func (e *quotedError) Unwrap() error { return e.err }
 
 // policyReadTimeout bounds Policy's read of origin through the
 // checkout's configuration, and policyProbeTimeout its read with none.

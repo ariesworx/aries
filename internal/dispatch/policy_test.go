@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ariesworx/aries/internal/clienttest"
+	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
 )
 
@@ -80,7 +82,13 @@ func TestExecGitPolicyFromOrigin(t *testing.T) {
 
 	// An origin that cannot be reached starts no run: no local ref stands in.
 	gitIn(top, "remote", "set-url", "origin", "http://"+clienttest.DeadPort(t)+"/origin.git")
-	if b, _, err := g.Policy(t.Context()); err == nil || !strings.Contains(err.Error(), "origin could not be reached") {
+	b, _, err = g.Policy(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "origin could not be reached") {
 		t.Errorf("Policy with origin away = %q, %v; want origin named unreachable", b, err)
+	}
+	// The cause still unwraps, though its words print quoted.
+	var te *gitx.TransportError
+	if !errors.As(err, &te) {
+		t.Errorf("Policy's error %v does not unwrap to git's", err)
 	}
 }

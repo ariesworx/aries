@@ -770,7 +770,11 @@ or timed out, TLS or ssh that fails), origin answered, and the
 checkout's or your git configuration broke the read; so it did too
 when the configuration has a setting that could send origin elsewhere
 (a `pushurl`, a proxy, a rewrite, a value ending in `\`), or no
-`remote.origin.url` at all. Then, and when origin answers too slowly or
+`remote.origin.url` at all. It refuses too a remote named with a `/` or
+a `:` (`alice/fork`: git could take it for origin's url; rename it,
+`git remote rename alice/fork alice-fork`), and an origin with neither
+(a bare relative path such as `aries.git`, or a UNC path written with
+`\`: give origin a url or a path with a `/`). Then, and when origin answers too slowly or
 with what cannot be used, the session takes no copy: its writes to
 files in the checkout (by the file tools, a redirect, `cp`, `mv`, `rm`
 or `touch`) and its pushes are denied, and its first line, beginning
