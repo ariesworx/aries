@@ -14,6 +14,7 @@ import (
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/forge/github"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
@@ -131,15 +132,22 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	}
 	// The dispatcher reads its runs' PRs and the sweep's from the forge,
 	// which GitHub alone answers for so far (docs/design/forge.md).
+	// The setting's kind is read first, so that a kind the dispatcher
+	// does not run on is refused as that, before its command is looked
+	// for.
+	kind, err := briefForge(top)
+	if err != nil {
+		return err
+	}
+	if kind != string(forge.GitHub) && kind != string(forge.None) {
+		return proto.Errf(proto.CodeInvalid, "run the dispatcher on a GitHub project; start sessions on this one by hand",
+			"dispatch run works with GitHub alone, and forge.kind is "+kind)
+	}
 	f, err := r.openForge(ctx, top, nil)
 	if err != nil {
 		return err
 	}
 	host, _ := f.(*github.GitHub)
-	if f != nil && host == nil {
-		return proto.Errf(proto.CodeInvalid, "run the dispatcher on a GitHub project; start sessions on this one by hand",
-			"dispatch run works with GitHub alone, and forge.kind is "+f.Name())
-	}
 	if host == nil {
 		return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`), and leave .aries.yaml's forge.kind github or unset",
 			"dispatch run reads its runs' pull requests from the forge, and has none: gh is not on PATH, or forge.kind is none; the dispatcher works with GitHub alone")

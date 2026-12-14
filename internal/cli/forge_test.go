@@ -33,7 +33,9 @@ func TestOpenForge(t *testing.T) {
 		host   string // the GH_HOST or GITLAB_HOST handed to the command; "-" for no forge
 		refuse string
 	}{
-		{name: "gitlab", forge: "forge:\n  kind: gitlab\n", glab: true, kind: "gitlab"},
+		{name: "gitlab", forge: "forge:\n  kind: gitlab\n", origin: "git@gitlab.com:acme/app.git", glab: true, kind: "gitlab"},
+		{name: "gitlab with an origin elsewhere", forge: "forge:\n  kind: gitlab\n", origin: "https://gitlab.example.com/acme/app.git",
+			glab: true, refuse: "not the host of the checkout's origin"},
 		{name: "gitlab, no glab", forge: "forge:\n  kind: gitlab\n", gh: true, refuse: "glab is not on PATH"},
 		{name: "gitlab self-managed at the origin's host", forge: "forge:\n  kind: gitlab\n  url: https://gitlab.example.com\n",
 			origin: "git@gitlab.example.com:acme/sub/app.git", glab: true, kind: "gitlab", host: "gitlab.example.com"},

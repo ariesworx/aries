@@ -413,6 +413,14 @@ where a later stage builds the full version:
   diff's, so a path either names is classified. The floor's CI and
   dependency areas hold every known forge's paths, whatever the forge
   setting (forge.md §4).
+- **GitLab** (14 December 2026, ar-eqcpc64n, [gitlab.md](gitlab.md)):
+  `internal/forge/gitlab` answers the same three over `glab api`. Its
+  required checks are the head pipeline (`pipeline`) and its jobs not
+  allowed to fail when the project's "Pipelines must succeed" is on,
+  its external status checks, and `merge status` while GitLab says the
+  change waits on its CI; its files come from the MR's diffs, and a
+  diff GitLab cut, or a file whose diff it left empty, holds. GitLab's
+  CI paths and Renovate's files are in the floor on every forge.
 - **Before the forge layer** the host was `merges.GH`, the same three
   `gh` calls in this package.
 - **Fixed with the forge layer: the diff's hunks are read to their

@@ -117,6 +117,13 @@ func TestResolvedOrigin(t *testing.T) {
 		{def, "https://github.com/acme/widgets", true},
 		{def, "", true}, // gh reads the checkout's own remote
 		{Resolved{Kind: None}, "", true},
+		// GitLab's default host is held to the origin too: aries names it
+		// to glab, and glab's tokens go there.
+		{Resolved{Kind: GitLab}, "git@gitlab.com:acme/sub/app.git", true},
+		{Resolved{Kind: GitLab}, "https://gitlab.example.com/acme/app.git", false},
+		{Resolved{Kind: GitLab}, "", false},
+		{Resolved{Kind: GitLab, Host: "gitlab.example.com"}, "https://gitlab.example.com/acme/app.git", true},
+		{Resolved{Kind: GitLab, Host: "gitlab.example.com"}, "git@gitlab.com:acme/app.git", false},
 	} {
 		err := tc.r.CheckOrigin(tc.origin)
 		if (err == nil) != tc.ok {
@@ -166,7 +173,8 @@ func TestKindPaths(t *testing.T) {
 	// Renovate's files are no forge's own, and every forge's projects
 	// use it: they are held whatever the kind.
 	for _, want := range []string{"renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5",
-		".github/renovate.json", ".github/renovate.json5", ".gitlab/renovate.json", ".gitlab/renovate.json5"} {
+		".github/renovate.json", ".github/renovate.json5", ".gitlab/renovate.json", ".gitlab/renovate.json5",
+		".gitea/renovate.json", ".gitea/renovate.json5", ".forgejo/renovate.json", ".forgejo/renovate.json5", "package.json"} {
 		if !slices.Contains(deps, want) {
 			t.Errorf("DependencyPaths() = %v; want Renovate's %q in it", deps, want)
 		}

@@ -396,8 +396,15 @@ func TestDispatchDryRun(t *testing.T) {
 	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(out+errb, "forge.kind is none") {
 		t.Errorf("forge none: exit %d, %q %q", code, out, errb)
 	}
-	// GitLab is a forge, and not one the dispatcher reads yet.
+	// GitLab is a forge, and not one the dispatcher reads yet: refused
+	// as that, with glab on PATH or not.
+	e.noGH = true
 	writeFile(t, cfg, string(plain)+"forge:\n  kind: gitlab\n")
+	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(out+errb, "GitHub alone, and forge.kind is gitlab") {
+		t.Errorf("forge gitlab, no glab: exit %d, %q %q", code, out, errb)
+	}
+	e.noGH = false
 	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
 		!strings.Contains(out+errb, "GitHub alone, and forge.kind is gitlab") || !strings.Contains(out+errb, "fix: ") {
 		t.Errorf("forge gitlab: exit %d, %q %q", code, out, errb)

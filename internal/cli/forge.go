@@ -34,7 +34,7 @@ func (r *runner) openForge(ctx context.Context, top string, workflows []string) 
 	if res.Kind == forge.None {
 		return nil, nil
 	}
-	if res.Host != "" {
+	if res.Host != "" || res.Kind == forge.GitLab {
 		origin, _ := gitx.RemoteURL(ctx, top, "origin")
 		if err := res.CheckOrigin(origin); err != nil {
 			return nil, settingRefusal(err)

@@ -131,7 +131,7 @@ second read, unlike GitHub's `gh run view --job`:
 |---|---|
 | `success` | pass |
 | `failed`, `failure_reason` `script_failure`, `job_execution_timeout`, or any not below | fail |
-| `failed`, `failure_reason` `runner_system_failure`, `stuck_or_timeout_failure`, `scheduler_failure`, `api_failure`, `runner_unsupported`, `unmet_prerequisites`, `data_integrity_failure`, `stale_schedule`, `archived_failure` | infra |
+| `failed`, `failure_reason` `runner_system_failure`, `stuck_or_timeout_failure`, `scheduler_failure`, `api_failure`, `runner_unsupported`, `unmet_prerequisites`, `data_integrity_failure`, `stale_schedule`, `archived_failure`, `no_matching_runner` | infra |
 | `canceled` with `started_at` set | cancelled |
 | `canceled` with no `started_at` | infra (never ran, as GitHub's job with no step) |
 | `skipped` | skipped |
@@ -148,10 +148,11 @@ forge's. `job_execution_timeout` is the job's own timeout: the work's.
 no `diff --git` header. The package writes each entry's header and
 hunks into a unified diff and hands it to `forge.ParseDiff`, so the
 counts and test skips are read by the one parser. A file GitLab cut
-(`too_large`, `collapsed`, or an empty `diff` for a file that changed
-and is not binary) is marked `Binary`: its counts cannot be trusted,
-and the merge rule holds a test file so marked, as it does a binary
-one. Fail closed.
+(an empty `diff`, which is how the REST entity shows a diff blanked
+past its size limit; `too_large` and `collapsed` where an instance
+sends them) is marked `Binary`: its counts cannot be trusted, and the
+merge rule holds a test file so marked, as it does a binary one. Fail
+closed. (Built: every empty diff, the review of #521; As built.)
 
 ### 3.4 Detail
 
@@ -350,7 +351,8 @@ floor's GitLab and Renovate paths, `openForge` returning a
   each change's files in full through `Files`, and only the dispatcher,
   which refuses GitLab, reads the messages. Two calls per open merge
   request saved; slice 2 or the dispatcher's issue adds the messages
-  when a reader needs them.
+  when a reader needs them. It reads pages of 100 by `page=`, never
+  `--paginate`, and stops at `MaxOpen`, the oldest first.
 - **`Settings.Resolve` takes `found func(tool string) bool`**, and a
   kind whose own command is not on `PATH` is refused naming that
   command and its install page.
@@ -362,14 +364,67 @@ floor's GitLab and Renovate paths, `openForge` returning a
   `aries outcome` on a GitLab project says it does not read an outcome
   from GitLab yet and records the change, CI and reviews as missing,
   until slice 2.
-- **A diff entry GitLab left empty** with no rename or mode change to
-  explain it is marked `Binary` (an empty file added or deleted among
-  them): fail closed. An entry whose text is not hunks, or that
-  `ParseDiff` reads as more than one file, is `Binary` too.
-- **glab's configuration directory** is read as `GLAB_CONFIG_DIR`, else
-  `XDG_CONFIG_HOME`'s `glab-cli`, else `~/.config/glab-cli`, on every
-  system; where a glab keeps it elsewhere, the host is not found and the
-  tokens stay out. `GL_HOST` and `GITLAB_URI` are left out of glab's
-  environment beside the `GITLAB_HOST` aries sets.
+- **Every diff entry GitLab left empty is `Binary`**, a rename, a
+  deletion, an added file or a mode change alike: GitLab blanks a diff
+  past its size limit and gives the missing side mode `0`, so none of
+  them can be told from a cut diff (the review of #521). An empty test
+  file added or a test file renamed unchanged is held: fail closed. An
+  entry whose text is not hunks, or that `ParseDiff` reads as more
+  than one file, is `Binary` too.
+- **A cut list of files is refused.** Past its file and line limits
+  GitLab stores only some of a diff's files, and `/diffs` lists only
+  those. `Files` reads the merge request first and refuses (the merge
+  rule holds) unless its `changes_count` is a plain number equal to the
+  files listed (`1000+` is not), and unless its stored diff's
+  `diff_refs.head_sha` is its head commit.
+- **The pipeline is a required check of its own** (`pipeline`), with
+  "Pipelines must succeed" on: the head pipeline's status (`success`
+  pass, `failed` fail, `canceled` cancelled, `skipped` skipped, else
+  pending), beside its jobs. It holds a pipeline that failed with no
+  jobs (a broken `.gitlab-ci.yml`), one whose jobs are all allowed to
+  fail and still run, and a bridge without `strategy: depend`. And
+  `merge status`, pending, is required while GitLab's detailed merge
+  status is `ci_must_pass`, `ci_still_running` or
+  `status_checks_must_pass`, a backstop for what the reads missed.
+- **A merged-results or merge train pipeline counts as the head's**:
+  its commit is the merge GitLab made, so a head pipeline counts when
+  its commit is the head or its ref is `refs/merge-requests/IID/merge`
+  or `/train` (`head_pipeline` names only one that matches the head).
+- **A project setting GitLab did not give is on**:
+  `only_allow_merge_if_pipeline_succeeds` missing reads as "Pipelines
+  must succeed".
+- **The detailed merge statuses known to merge cleanly** are listed,
+  and any other, one GitLab adds among them, is unknown.
+- **glab is always handed its host** in `GITLAB_HOST`, a bare host as
+  glab's documentation gives it, `gitlab.com` with no `url`; `GL_HOST`
+  and `GITLAB_URI` are left out, so that neither the environment nor a
+  remote sends it elsewhere (glab errors when no remote matches the
+  host); and with no `url` the origin is held to gitlab.com too
+  (`CheckOrigin`). `GLAB_ENABLE_CI_AUTOLOGIN` is always left out: with
+  it, glab signs in to the CI job's own server whatever `GITLAB_HOST`
+  says, so in a GitLab job glab needs a token of its own
+  (`GITLAB_TOKEN`). The tokens are kept for gitlab.com, the host they
+  are for when no `url` is set; for another host `GITLAB_TOKEN`,
+  `GITLAB_ACCESS_TOKEN`, `OAUTH_TOKEN` and `CI_JOB_TOKEN` are left out
+  unless glab's `config.yml` lists it.
+- **glab's configuration directory** is found in glab's order:
+  `GLAB_CONFIG_DIR`; `~/.config/glab-cli` where its `config.yml` is
+  (glab's legacy place, read first); `XDG_CONFIG_HOME`'s `glab-cli`;
+  then `~/Library/Application Support/glab-cli` on macOS,
+  `LOCALAPPDATA`'s `glab-cli` on Windows, `~/.config/glab-cli`
+  elsewhere. The system-wide `XDG_CONFIG_DIRS` is not read: where glab
+  finds its file elsewhere, the host is not found and the tokens stay
+  out.
+- **Not confirmed against GitLab's API reference** (docs.gitlab.com
+  could not be reached from where this was built): that
+  `changes_count` is a string that reads `1000+` past the limits, and
+  whether `/diffs` sends `too_large` or `collapsed`. Both fail closed
+  whichever way GitLab answers: a count not a plain number equal to the
+  files listed holds, and an empty diff holds whatever the flags say.
+- **Renovate's files** include `.gitea/` and `.forgejo/` `renovate.json`
+  and `renovate.json5`, and the root `package.json`, whose `renovate`
+  key Renovate reads: a change to `package.json` is held on every
+  forge, as `go.mod` is.
 - **`dispatch run` on GitLab** refuses with its own message, that it
-  works with GitHub alone and the kind is `gitlab`.
+  works with GitHub alone and the kind is `gitlab`, read from the
+  setting before glab is looked for.

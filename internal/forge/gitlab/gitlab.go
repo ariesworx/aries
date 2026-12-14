@@ -53,8 +53,12 @@ type GitLab struct {
 
 var _ forge.Forge = (*GitLab)(nil)
 
-// MaxOpen is the most open merge requests one list reads.
+// MaxOpen is the most open merge requests one list reads, the oldest
+// first: Open reads at most MaxOpen/perPage pages.
 const MaxOpen = 200
+
+// perPage is the page size of a list Open reads.
+const perPage = 100
 
 // ErrNotBuilt is a read this aries does not make of GitLab yet: aries
 // outcome's (docs/design/gitlab.md §8, slice 2).
@@ -138,9 +142,29 @@ type glMR struct {
 	HasConflicts    bool     `json:"has_conflicts"`
 	MergeStatus     string   `json:"detailed_merge_status"`
 	HeadPipeline    *struct {
-		ID  int64  `json:"id"`
-		SHA string `json:"sha"`
+		ID     int64  `json:"id"`
+		SHA    string `json:"sha"`
+		Ref    string `json:"ref"`
+		Status string `json:"status"`
 	} `json:"head_pipeline"`
+	// ChangesCount is how many files GitLab stored of the diff, as a
+	// string: "1000+" past its limits, when it stored a cut list.
+	ChangesCount string `json:"changes_count"`
+	DiffRefs     *struct {
+		HeadSHA string `json:"head_sha"`
+	} `json:"diff_refs"`
+}
+
+// headPipeline reports whether m's head pipeline ran on its head: on
+// its head commit, or as a merged-results or merge train pipeline,
+// whose commit is the merge GitLab made of it.
+func (m glMR) headPipeline() bool {
+	p := m.HeadPipeline
+	if p == nil {
+		return false
+	}
+	pre := "refs/merge-requests/" + strconv.Itoa(m.IID) + "/"
+	return p.SHA == m.SHA || p.Ref == pre+"merge" || p.Ref == pre+"train"
 }
 
 func (m glMR) change() forge.Change {
@@ -165,18 +189,26 @@ func state(s string) forge.State {
 	return ""
 }
 
+// cleanStatuses are the detailed merge statuses that say the change
+// merges without a conflict: mergeable, or a gate aries reads elsewhere
+// (approval, a pipeline, a draft, discussions) or that is a person's.
+var cleanStatuses = []string{
+	"mergeable", "not_approved", "ci_must_pass", "ci_still_running", "discussions_not_resolved",
+	"draft_status", "not_open", "need_rebase", "blocked_status", "status_checks_must_pass",
+	"requested_changes", "jira_association_missing", "merge_request_blocked",
+}
+
 // mergeable maps GitLab's conflicts and detailed merge status to the
-// forge's: a status not yet computed is unknown, conflicts are
-// conflicting, and any other status (not approved, a pipeline to pass, a
-// draft) is a gate read elsewhere, not a conflict.
+// forge's: conflicts are conflicting, a status of cleanStatuses is
+// clean, and any other (not yet computed, or one GitLab adds) unknown.
 func mergeable(conflicts bool, status string) forge.Merge {
 	switch {
 	case conflicts || status == "conflict":
 		return forge.MergeConflicting
-	case status == "", status == "unchecked", status == "checking", status == "preparing", status == "approvals_syncing":
-		return forge.MergeUnknown
+	case slices.Contains(cleanStatuses, status):
+		return forge.MergeClean
 	}
-	return forge.MergeClean
+	return forge.MergeUnknown
 }
 
 // Open lists the open merge requests, oldest first, at most MaxOpen:
@@ -185,8 +217,16 @@ func mergeable(conflicts bool, status string) forge.Merge {
 // which refuses GitLab, reads its commits' messages.
 func (g *GitLab) Open(ctx context.Context) ([]forge.Change, error) {
 	var mrs []glMR
-	if err := g.api(ctx, &mrs, "projects/:id/merge_requests?state=opened&order_by=created_at&sort=asc&per_page=100", true); err != nil {
-		return nil, err
+	for page := 1; page <= MaxOpen/perPage; page++ {
+		var got []glMR
+		path := "projects/:id/merge_requests?state=opened&order_by=created_at&sort=asc&per_page=" + strconv.Itoa(perPage) + "&page=" + strconv.Itoa(page)
+		if err := g.api(ctx, &got, path, false); err != nil {
+			return nil, err
+		}
+		mrs = append(mrs, got...)
+		if len(got) < perPage {
+			break
+		}
 	}
 	out := make([]forge.Change, 0, len(mrs))
 	for _, m := range mrs {
@@ -223,7 +263,7 @@ func (g *GitLab) Change(ctx context.Context, branch string) (*forge.Change, erro
 		return nil, err
 	}
 	c := m.change()
-	if m.HeadPipeline == nil || m.HeadPipeline.SHA != m.SHA {
+	if !m.headPipeline() {
 		return &c, nil
 	}
 	jobs, err := g.jobs(ctx, m.HeadPipeline.ID)
@@ -236,10 +276,15 @@ func (g *GitLab) Change(ctx context.Context, branch string) (*forge.Change, erro
 	return &c, nil
 }
 
-// glProject is what aries reads of the project's settings.
+// glProject is what aries reads of the project's settings. A setting
+// GitLab did not give is nil, and read as on: fail closed.
 type glProject struct {
-	PipelineMustSucceed bool `json:"only_allow_merge_if_pipeline_succeeds"`
+	PipelineMustSucceed *bool `json:"only_allow_merge_if_pipeline_succeeds"`
 }
+
+// mustSucceed reports whether the project requires a merge request's
+// pipeline to succeed; not given is yes.
+func (p glProject) mustSucceed() bool { return p.PipelineMustSucceed == nil || *p.PipelineMustSucceed }
 
 // settings reads the project's settings, once.
 func (g *GitLab) settings(ctx context.Context) (glProject, error) {
@@ -254,17 +299,42 @@ func (g *GitLab) settings(ctx context.Context) (glProject, error) {
 	return p, nil
 }
 
-// PipelineCheck is the name of the one required check of a merge
-// request whose head commit has no pipeline yet, when the project
-// requires one to pass.
+// PipelineCheck is the name of the required check that stands for the
+// head pipeline as a whole, when the project requires it to succeed:
+// pending while the head commit has none.
 const PipelineCheck = "pipeline"
+
+// MergeStatusCheck is the name of the required check, pending, of a
+// merge request GitLab itself says waits on its pipeline or its status
+// checks: a backstop for what the jobs did not show.
+const MergeStatusCheck = "merge status"
+
+// waitStatuses are the detailed merge statuses that say GitLab would
+// not merge the change for its CI.
+var waitStatuses = []string{"ci_must_pass", "ci_still_running", "status_checks_must_pass"}
+
+// pipelineConclusion maps a pipeline's status to the forge's.
+func pipelineConclusion(status string) forge.Conclusion {
+	switch status {
+	case "success":
+		return forge.Pass
+	case "failed":
+		return forge.Fail
+	case "canceled", "canceling":
+		return forge.Cancelled
+	case "skipped":
+		return forge.Skipped
+	}
+	return forge.Pending
+}
 
 // Required reads merge request n's required checks on its head commit
 // (docs/design/gitlab.md §3.1). With the project's "Pipelines must
-// succeed" on, each job and bridge of the head pipeline not allowed to
-// fail is required, and with no pipeline on the head commit yet, one
-// pending check, PipelineCheck; with it off, none is. Each external
-// status check is required too, where the instance has them.
+// succeed" on, the head pipeline is one, PipelineCheck (pending with no
+// pipeline on the head yet), and each of its jobs and bridges not
+// allowed to fail is one; with it off, none is. Each external status
+// check is required too, where the instance has them; and where GitLab
+// says the change waits on its CI, MergeStatusCheck, pending.
 func (g *GitLab) Required(ctx context.Context, n int) ([]forge.Check, error) {
 	m, err := g.mr(ctx, n)
 	if err != nil {
@@ -275,10 +345,11 @@ func (g *GitLab) Required(ctx context.Context, n int) ([]forge.Check, error) {
 		return nil, err
 	}
 	res := []forge.Check{}
-	if p.PipelineMustSucceed {
-		if m.HeadPipeline == nil || m.HeadPipeline.SHA != m.SHA {
+	if p.mustSucceed() {
+		if !m.headPipeline() {
 			res = append(res, forge.Check{Name: PipelineCheck, Required: true, Conclusion: forge.Pending})
 		} else {
+			res = append(res, forge.Check{Name: PipelineCheck, Required: true, Conclusion: pipelineConclusion(m.HeadPipeline.Status)})
 			jobs, err := g.jobs(ctx, m.HeadPipeline.ID)
 			if err != nil {
 				return nil, err
@@ -294,7 +365,11 @@ func (g *GitLab) Required(ctx context.Context, n int) ([]forge.Check, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(res, sc...), nil
+	res = append(res, sc...)
+	if slices.Contains(waitStatuses, m.MergeStatus) {
+		res = append(res, forge.Check{Name: MergeStatusCheck, Required: true, Conclusion: forge.Pending})
+	}
+	return res, nil
 }
 
 // glJob is a job or a bridge (a trigger job) of a pipeline.

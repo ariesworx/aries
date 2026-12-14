@@ -14,8 +14,6 @@ import (
 type glDiff struct {
 	OldPath     string `json:"old_path"`
 	NewPath     string `json:"new_path"`
-	AMode       string `json:"a_mode"`
-	BMode       string `json:"b_mode"`
 	NewFile     bool   `json:"new_file"`
 	RenamedFile bool   `json:"renamed_file"`
 	DeletedFile bool   `json:"deleted_file"`
@@ -25,11 +23,26 @@ type glDiff struct {
 }
 
 // Files reads merge request n's changed files against its target
-// branch (docs/design/gitlab.md §3.3).
+// branch (docs/design/gitlab.md §3.3). Past its diff limits GitLab
+// stores a cut list of files, and its diffs list only those, so a
+// change whose count GitLab gives as more than it stored ("1000+"), or
+// as other than the files listed, or whose stored diff is not of its
+// head commit, is refused: the merge rule holds it, since a path it
+// must hold may be missing.
 func (g *GitLab) Files(ctx context.Context, n int) ([]forge.File, error) {
+	m, err := g.mr(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	if m.DiffRefs == nil || m.DiffRefs.HeadSHA != m.SHA {
+		return nil, fmt.Errorf("merge request %d: GitLab's stored diff is not of its head commit yet; read it again", n)
+	}
 	var ds []glDiff
 	if err := g.api(ctx, &ds, "projects/:id/merge_requests/"+strconv.Itoa(n)+"/diffs?per_page=100", true); err != nil {
 		return nil, err
+	}
+	if count, err := strconv.Atoi(m.ChangesCount); err != nil || count != len(ds) {
+		return nil, fmt.Errorf("merge request %d: GitLab counts %q changed files and listed %d: its diff is cut, so its files cannot all be read", n, m.ChangesCount, len(ds))
 	}
 	out := make([]forge.File, 0, len(ds))
 	for _, d := range ds {
@@ -43,10 +56,12 @@ func (g *GitLab) Files(ctx context.Context, n int) ([]forge.File, error) {
 }
 
 // file is d as a forge.File: its paths from GitLab's fields, and its
-// counts read by forge.ParseDiff from its hunks. A file whose diff
-// GitLab cut (too large, collapsed), or left empty with no rename or
-// mode change to explain it, is Binary: its counts cannot be trusted,
-// and the merge rule holds a test file so marked.
+// counts read by forge.ParseDiff from its hunks. A file whose diff is
+// empty is Binary, whatever else its entry says: GitLab blanks a diff
+// past its size limit, a binary file's among others, and a rename or a
+// mode change alone cannot be told from it, so its counts cannot be
+// trusted, and the merge rule holds a test file so marked. too_large
+// and collapsed, where an instance sends them, say the same.
 func (d glDiff) file() (forge.File, error) {
 	f := forge.File{Path: d.NewPath}
 	if d.RenamedFile && d.OldPath != d.NewPath {
@@ -55,12 +70,8 @@ func (d glDiff) file() (forge.File, error) {
 	if d.DeletedFile && f.Path == "" {
 		f.Path = d.OldPath
 	}
-	switch {
-	case d.TooLarge || d.Collapsed:
+	if d.TooLarge || d.Collapsed || d.Diff == "" {
 		f.Binary = true
-		return f, nil
-	case d.Diff == "":
-		f.Binary = !d.RenamedFile && d.AMode == d.BMode
 		return f, nil
 	}
 	parsed, err := forge.ParseDiff([]byte("diff --git a/f b/f\n" + d.Diff))

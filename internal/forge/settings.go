@@ -59,13 +59,17 @@ var kinds = []kindInfo{{
 }}
 
 // renovatePaths are Renovate's configuration files, in every place it
-// reads one: no forge's own, and used on every forge, so the floor
-// holds them whatever the kind (docs/design/gitlab.md §5).
+// reads one, package.json's renovate key among them: no forge's own,
+// and used on every forge, so the floor holds them whatever the kind
+// (docs/design/gitlab.md §5).
 var renovatePaths = []string{
 	"renovate.json", "renovate.json5",
 	".renovaterc", ".renovaterc.json", ".renovaterc.json5",
 	".github/renovate.json", ".github/renovate.json5",
 	".gitlab/renovate.json", ".gitlab/renovate.json5",
+	".gitea/renovate.json", ".gitea/renovate.json5",
+	".forgejo/renovate.json", ".forgejo/renovate.json5",
+	"package.json",
 }
 
 func info(k Kind) (kindInfo, bool) {
@@ -236,13 +240,26 @@ func settingHost(raw string) (string, error) {
 // file an agent can edit, so the setting may only name the forge the
 // checkout already pushes to. The default host needs no check: gh reads
 // the checkout's own remote.
+//
+// GitLab's default host is checked too: aries always names the host to
+// glab (gitlab.com with no url), so that its tokens go nowhere else,
+// and a checkout whose origin is elsewhere needs the url set.
 func (r Resolved) CheckOrigin(originURL string) error {
-	if r.Host == "" {
-		return nil
+	host := r.Host
+	if host == "" {
+		if r.Kind != GitLab {
+			return nil
+		}
+		ki, _ := info(r.Kind)
+		host, _ = settingHost(ki.url)
 	}
-	if RemoteHost(originURL) != r.Host {
+	if RemoteHost(originURL) != host {
+		what := "forge.url names " + host
+		if r.Host == "" {
+			what = "forge.kind " + string(r.Kind) + " with no url reads " + host
+		}
 		return &SettingError{
-			Msg: "forge.url names " + r.Host + ", which is not the host of the checkout's origin",
+			Msg: what + ", which is not the host of the checkout's origin",
 			Fix: "set forge.url to the host origin's URL names, or leave it out for the kind's own"}
 	}
 	return nil
