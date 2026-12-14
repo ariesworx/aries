@@ -93,6 +93,46 @@ func TestKindsOnOneProject(t *testing.T) {
 	})
 }
 
+// `aries away` (renew with all) and workflow set are a person's acts:
+// from the session cli an admin who is an agent, or of no kind on a
+// server of one project with kinds, is refused forbidden, the latter
+// with a fix naming kinds:; a person is not.
+func TestKindsAwayAndWorkflowSet(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// kinds is the setting; dana, the test servers' admin, is the actor.
+		kinds    map[string]store.PrincipalKind
+		msg, fix string // "" msg wants both acts allowed
+	}{
+		{"an agent", map[string]store.PrincipalKind{"dana": store.KindAgent}, "dana is an agent", "outside an agent session"},
+		{"a principal kinds: does not name", map[string]store.PrincipalKind{"alice": store.KindPerson},
+			"dana is of no kind on this server", "under kinds: in ariesd's config"},
+		{"a person", map[string]store.PrincipalKind{"dana": store.KindPerson}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := newServerConfig(t, Config{Kinds: tc.kinds}, nil)
+			c := connectT(t, s, store.Actor{Principal: "dana", Session: proto.CLISession, Machine: "m"})
+			is := mustAsk[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{Title: "work"})
+			mustAsk[proto.StartResult](c, proto.OpStart, proto.StartArgs{ID: is.ID})
+			_, awayErr := ask[proto.ClaimsResult](c, proto.OpRenew, proto.RenewArgs{Lease: "2d", All: true})
+			_, setErr := ask[proto.WorkflowSetResult](c, proto.OpWorkflowSet, workflowArgs(testWorkflowDoc, 0))
+			for act, perr := range map[string]*proto.Error{"away": awayErr, "workflow set": setErr} {
+				if tc.msg == "" {
+					if perr != nil {
+						t.Errorf("%s by a person from the session cli = %v", act, perr)
+					}
+					continue
+				}
+				if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
+					t.Errorf("%s from the session cli = %+v, want forbidden: %q, fix %q", act, perr, tc.msg, tc.fix)
+				}
+			}
+		})
+	}
+}
+
 // connectT connects a to s for test t, failing it on a refusal.
 func connectT(t *testing.T, s *Server, a store.Actor) *conn {
 	t.Helper()

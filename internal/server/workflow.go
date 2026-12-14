@@ -109,9 +109,12 @@ func (pr *served) workflowErr(ctx context.Context, err error) *proto.Error {
 	text := strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": ")
 	switch {
 	case errors.As(err, &person):
-		return proto.Errf(proto.CodeForbidden,
-			"run `aries admin workflow set FILE` yourself, in your own terminal; an agent never changes the workflow it works under",
-			person.Error())
+		fix := "run `aries admin workflow set FILE` yourself, in your own terminal; an agent never changes the workflow it works under"
+		if person.NotPerson() {
+			fix = "ask a project admin who is a person to run `aries admin workflow set FILE` at their own terminal, outside an agent session, with their own key; an agent never changes the workflow it works under" +
+				kindsFix(person.Kind, person.Actor)
+		}
+		return proto.Errf(proto.CodeForbidden, fix, person.Error())
 	case errors.As(err, &forbidden):
 		return proto.Errf(proto.CodeForbidden,
 			"ask a project admin to apply it with `aries admin workflow set FILE`; `aries workflow check FILE` says whether it differs",

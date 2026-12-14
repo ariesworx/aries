@@ -166,8 +166,14 @@ func renew(ctx context.Context, pr *served, a store.Actor, in proto.RenewArgs) (
 	var perr *proto.Error
 	if in.All {
 		// Renewing every session's claims is a person's call before going
-		// away (`aries away`), not an agent's: only their own terminal's
-		// session may ask (S-12).
+		// away (`aries away`), not an agent's: only a person ([store.PersonKind])
+		// at their own terminal's session may ask (S-12). The session is
+		// the client's word, so the principal's kind is checked first.
+		if !store.PersonKind(a.Kind) {
+			return nil, proto.Errf(proto.CodeForbidden,
+				"a person runs `aries away` at their own terminal, outside an agent session, with their own key; an agent renews only its own claims"+kindsFix(a.Kind, a.Principal),
+				fmt.Sprintf("renewing every session's claims is a person's; %s is %s", a.Principal, gateKindPhrase(a.Kind)))
+		}
 		if a.Session != proto.CLISession {
 			return nil, proto.Errf(proto.CodeInvalid,
 				"run `aries away` from your own terminal, outside an agent session; an agent renews only its own claims",

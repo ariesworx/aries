@@ -53,7 +53,7 @@ const (
 // before the role. An empty kind is a person. A server admin may grant
 // the role; an org admin may not.
 func DecideOrg(d OrgDecision, act OrgAction) OrgDenial {
-	if d.Kind != "" && d.Kind != KindPerson {
+	if !PersonKind(d.Kind) {
 		return OrgDenialPerson
 	}
 	if d.Disabled {
