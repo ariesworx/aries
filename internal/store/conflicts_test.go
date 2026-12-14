@@ -391,7 +391,7 @@ func TestResolveConflict(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			is, err := s.ResolveConflict(t.Context(), bob, cid, tc.choice, tc.text)
+			is, err := s.ResolveConflict(t.Context(), bobCLI, cid, tc.choice, tc.text)
 			if err != nil {
 				t.Fatalf("ResolveConflict(%d, %s) = %v", cid, tc.choice, err)
 			}
@@ -408,7 +408,7 @@ func TestResolveConflict(t *testing.T) {
 			if n := len(eventsOf(t, s, id, OpConflictResolve)); n != 1 {
 				t.Errorf("conflict.resolve events = %d, want 1", n)
 			}
-			if _, err := s.ResolveConflict(t.Context(), bob, cid, ChoiceMine, ""); !errors.Is(err, ErrInvalid) {
+			if _, err := s.ResolveConflict(t.Context(), bobCLI, cid, ChoiceMine, ""); !errors.Is(err, ErrInvalid) {
 				t.Errorf("resolving it again = %v, want ErrInvalid", err)
 			}
 		})
@@ -416,14 +416,14 @@ func TestResolveConflict(t *testing.T) {
 
 	t.Run("accept with no proposal", func(t *testing.T) {
 		_, cid := park(t)
-		if _, err := s.ResolveConflict(t.Context(), bob, cid, ChoiceAccept, ""); !errors.Is(err, ErrInvalid) {
+		if _, err := s.ResolveConflict(t.Context(), bobCLI, cid, ChoiceAccept, ""); !errors.Is(err, ErrInvalid) {
 			t.Errorf("accept with no proposal = %v, want ErrInvalid", err)
 		}
 	})
 
 	t.Run("text that the field does not take", func(t *testing.T) {
 		_, cid := park(t)
-		if _, err := s.ResolveConflict(t.Context(), bob, cid, ChoiceText, "  "); !errors.Is(err, ErrInvalid) {
+		if _, err := s.ResolveConflict(t.Context(), bobCLI, cid, ChoiceText, "  "); !errors.Is(err, ErrInvalid) {
 			t.Errorf("a blank title = %v, want ErrInvalid", err)
 		}
 	})
@@ -433,7 +433,7 @@ func TestResolveConflict(t *testing.T) {
 		if _, _, err := s.StartIssue(t.Context(), alice, id, time.Hour, false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.ResolveConflict(t.Context(), bob, cid, ChoiceTheirs, ""); err == nil {
+		if _, err := s.ResolveConflict(t.Context(), bobCLI, cid, ChoiceTheirs, ""); err == nil {
 			t.Error("bob resolved a conflict on an issue alice holds")
 		} else if _, ok := errors.AsType[*ForbiddenError](err); !ok {
 			t.Errorf("bob's resolve = %v, want *ForbiddenError", err)
@@ -441,11 +441,66 @@ func TestResolveConflict(t *testing.T) {
 		if _, err := s.ProposeResolution(t.Context(), bob, cid, ChoiceTheirs, "", ""); err == nil {
 			t.Error("bob proposed on an issue alice holds")
 		}
-		dana := Actor{Principal: "dana", Session: "s-d", Machine: "m"}
+		dana := Actor{Principal: "dana", Session: proto.CLISession, Machine: "m"}
 		if _, err := s.ResolveConflict(t.Context(), dana, cid, ChoiceTheirs, ""); err != nil {
 			t.Errorf("an admin's resolve = %v, want it allowed", err)
 		}
 	})
+}
+
+// TestResolveConflictIsAPersons: resolving a conflict is a person's act
+// at their own terminal (design §18.7). Another session is refused, and
+// so, from the session cli, is a principal whose kind is not a person's,
+// since the session is the client's word; the refusal is an
+// InPersonError naming the principal and its kind, and leaves the
+// conflict open. A person, or a principal of the empty kind, resolves it.
+func TestResolveConflictIsAPersons(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	cliAs := func(k PrincipalKind) Actor {
+		return Actor{Principal: "bob", Session: proto.CLISession, Machine: "laptop-b", Kind: k}
+	}
+	tests := []struct {
+		name      string
+		by        Actor
+		notPerson bool // the refusal is for the kind, not the session
+		refused   bool // false wants it allowed
+	}{
+		{"an agent's session", bob, false, true},
+		{"a CI job", Actor{Principal: "bob", Session: proto.CISession, Machine: "runner"}, false, true},
+		{"an agent from the session cli", cliAs(KindAgent), true, true},
+		{"a service from the session cli", cliAs(KindService), true, true},
+		{"a principal of no kind from the session cli", cliAs(KindUnset), true, true},
+		{"a person from the session cli", cliAs(KindPerson), false, false},
+		{"a principal of the empty kind from the session cli", cliAs(""), false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			is := mustCreate(t, s, NewIssue{Title: "base"})
+			mustUpdate(t, s, alice, is.ID, IssuePatch{Title: ptr("theirs")})
+			cid := merge(t, s, bob, is.ID, is.Rev, IssuePatch{Title: ptr("mine")}).Parked[0].Conflict
+			_, err := s.ResolveConflict(t.Context(), tc.by, cid, ChoiceMine, "")
+			if !tc.refused {
+				if err != nil {
+					t.Fatalf("ResolveConflict = %v, want it allowed", err)
+				}
+				return
+			}
+			var person *InPersonError
+			if !errors.Is(err, ErrForbidden) || !errors.As(err, &person) {
+				t.Fatalf("ResolveConflict = %v, want an InPersonError wrapping ErrForbidden", err)
+			}
+			if person.Actor != "bob" || person.Kind != tc.by.Kind || person.NotPerson() != tc.notPerson {
+				t.Errorf("refusal = %+v (NotPerson %v), want bob, kind %q, NotPerson %v", person, person.NotPerson(), tc.by.Kind, tc.notPerson)
+			}
+			if c, err := s.GetConflict(t.Context(), cid); err != nil || c.ResolvedAt != nil {
+				t.Errorf("after the refusal the conflict is %+v, %v; want it open", c, err)
+			}
+			if n := len(eventsOf(t, s, is.ID, OpConflictResolve)); n != 0 {
+				t.Errorf("after the refusal conflict.resolve events = %d, want none", n)
+			}
+		})
+	}
 }
 
 // TestProposeResolution: a proposal is kept with its conflict, a later
@@ -816,7 +871,7 @@ func TestDigestListsOldConflicts(t *testing.T) {
 	}
 	old, _ := parkTitle("old")
 	_, resolved := parkTitle("resolved")
-	if _, err := s.ResolveConflict(t.Context(), bob, resolved, ChoiceTheirs, ""); err != nil {
+	if _, err := s.ResolveConflict(t.Context(), bobCLI, resolved, ChoiceTheirs, ""); err != nil {
 		t.Fatal(err)
 	}
 	clk.add(30 * time.Hour)

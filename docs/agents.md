@@ -1109,7 +1109,9 @@ The agent may propose a resolution with `comment`, giving `conflict`
 the `body` says why. It is kept with the conflict, replacing any earlier
 proposal, and changes nothing. There is no resolve tool: a person
 accepts the proposal with `aries resolve N --accept`, or resolves another
-way (decision 42 of [the design](design/aries.md#14-decisions)).
+way (decision 42 of [the design](design/aries.md#14-decisions)). The
+server refuses `aries resolve` from an agent's session, and from an
+agent principal in any session, with a fix that says to propose.
 Proposing is guarded as a change to the issue is, so it is refused on
 an issue another principal holds. Proposing rides `comment` rather than
 a tool of its own to keep the tools' schemas within their budget.
@@ -1366,7 +1368,7 @@ shell has it. The list below says which variable that is.
 
 The session `cli` is a person's own terminal, and the server takes a
 person's acts, `aries start --force`, `aries away`, `aries workflow
-set` and `aries gate pass`, `waive` and `rearm`, only from it. So `aries` run by an agent's shell commands must
+set`, `aries resolve` and `aries gate pass`, `waive` and `rearm`, only from it. So `aries` run by an agent's shell commands must
 never be `cli`. It takes, in order:
 
 1. `ARIES_SESSION`, if set and it is a session id: one line of at most
