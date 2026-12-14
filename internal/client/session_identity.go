@@ -314,11 +314,14 @@ func HarnessSignal(getenv func(string) string) (name string, strong bool) {
 // under an agent harness (SessionRefusal). It wraps the *proto.Error
 // the CLI prints, which errors.As finds, and tells a caller that nothing
 // was dialed. Session is the session refused, cli or ci; Signal is the
-// variable HarnessSignal named, "" with no environment.
+// variable HarnessSignal named, "" with no environment. Ancestor is the
+// harness HarnessAncestor found among the process's ancestors, when it,
+// and no variable, refused cli.
 type SessionRefusedError struct {
-	Refusal *proto.Error
-	Session string
-	Signal  string
+	Refusal  *proto.Error
+	Session  string
+	Signal   string
+	Ancestor string
 }
 
 func (e *SessionRefusedError) Error() string { return e.Refusal.Error() }
@@ -350,6 +353,13 @@ const ciRefusalFix = "an agent: use the aries MCP tools and leave the harness's 
 // under a pseudo-terminal, so it excuses only a weak signal
 // (HarnessSignal), which a person's IDE terminal may carry.
 //
+// ancestor is the CLI harness among the process's ancestors
+// ([HarnessAncestor]), "" when none was found or none was looked for.
+// A harness there refuses cli whatever the environment and the terminal
+// say: `env -i` leaves no variable, and a pseudo-terminal the agent
+// made looks like a person (ar-p4dnz5v4). A variable that refuses is
+// named before it. It does not bear on ci.
+//
 // ci is refused under a strong signal, at a terminal or not, unless
 // CI=true, as a CI job's runner sets it: claude-code-action runs Claude
 // Code with CI=true and keeps ci. A weak signal does not refuse it. The
@@ -359,7 +369,7 @@ const ciRefusalFix = "an agent: use the aries MCP tools and leave the harness's 
 //
 // getenv nil reads no environment at all, and fails closed for both.
 // The message names the variable, never its value.
-func SessionRefusal(session string, getenv func(string) string, person bool) *SessionRefusedError {
+func SessionRefusal(session string, getenv func(string) string, person bool, ancestor string) *SessionRefusedError {
 	switch session {
 	case CLISession:
 		if getenv == nil {
@@ -367,11 +377,15 @@ func SessionRefusal(session string, getenv func(string) string, person bool) *Se
 				"aries has no environment to read, so cannot tell a person from an agent harness, and does not take a person's session cli")}
 		}
 		sig, strong := HarnessSignal(getenv)
-		if sig == "" || (person && !strong) {
+		if sig != "" && (!person || strong) {
+			return &SessionRefusedError{Session: session, Signal: sig, Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
+				"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there")}
+		}
+		if ancestor == "" {
 			return nil
 		}
-		return &SessionRefusedError{Session: session, Signal: sig, Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
-			"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there")}
+		return &SessionRefusedError{Session: session, Ancestor: ancestor, Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
+			"aries runs under an agent harness (an ancestor process is "+ancestor+") and does not take a person's session cli there")}
 	case proto.CISession:
 		if getenv == nil {
 			return &SessionRefusedError{Session: session, Refusal: proto.Errf(proto.CodeForbidden, ciRefusalFix,

@@ -118,18 +118,25 @@ func TestNotConnected(t *testing.T) {
 		// The client refused the session cli under an agent harness: it
 		// dialed nothing, and says so (ar-dsy6ictw).
 		{"the session cli refused under a harness", func(*fixture) {},
-			client.SessionRefusal(client.CLISession, func(k string) string { return map[string]string{"CODEX_SANDBOX_NETWORK_DISABLED": "1"}[k] }, false),
+			client.SessionRefusal(client.CLISession, func(k string) string { return map[string]string{"CODEX_SANDBOX_NETWORK_DISABLED": "1"}[k] }, false, ""),
 			[]string{`aries: not connected: access: session cli refused under an agent harness (CODEX_SANDBOX_NETWORK_DISABLED is set); nothing dialed.`,
 				` A person runs this in their own terminal.`, stop},
 			[]string{"could not connect", "reach:"}, ""},
+		// And by a harness among the process's ancestors, with no
+		// variable to name (ar-p4dnz5v4).
+		{"the session cli refused under a harness process", func(*fixture) {},
+			client.SessionRefusal(client.CLISession, func(string) string { return "" }, true, "claude-code"),
+			[]string{`aries: not connected: access: session cli refused under an agent harness (an ancestor process is claude-code); nothing dialed.`,
+				` A person runs this in their own terminal.`, stop},
+			[]string{"could not connect", "reach:", "is set"}, ""},
 		// And the session ci outside a CI job (ar-uxpapn76).
 		{"the session ci refused under a harness", func(*fixture) {},
-			client.SessionRefusal(proto.CISession, func(k string) string { return map[string]string{"CODEX_SANDBOX_NETWORK_DISABLED": "1"}[k] }, false),
+			client.SessionRefusal(proto.CISession, func(k string) string { return map[string]string{"CODEX_SANDBOX_NETWORK_DISABLED": "1"}[k] }, false, ""),
 			[]string{`aries: not connected: access: session ci refused under an agent harness (CODEX_SANDBOX_NETWORK_DISABLED is set) outside CI; nothing dialed.`,
 				` Only a CI job reports as ci.`, stop},
 			[]string{"could not connect", "reach:", "person"}, ""},
 		{"the session ci refused with no environment", func(*fixture) {},
-			client.SessionRefusal(proto.CISession, nil, false),
+			client.SessionRefusal(proto.CISession, nil, false, ""),
 			[]string{`aries: not connected: access: session ci refused with no environment to read; nothing dialed.`,
 				` Only a CI job reports as ci.`, stop},
 			[]string{"could not connect", "reach:", "outside CI"}, ""},

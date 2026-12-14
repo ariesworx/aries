@@ -1579,16 +1579,82 @@ with `kinds:`, the server refuses a principal of kind `person` a ci
 gate's report from the session `ci`, so an agent holding a person's
 key has no `ci` gate to pass there.
 
-A marker and that refusal keep an agent out of `cli`; they do not stop
-an agent that holds a person's key from unsetting every variable (`env
--i`) and making a pseudo-terminal, which a check of the process's
-ancestors would catch (`ar-p4dnz5v4`). On a server of many projects,
-or one with `kinds:`, the server refuses a person's principal a ci
-gate's report from the session `ci` whatever the environment says
-(`ar-76dxjnsz`). Give the agent a key of its own,
-a principal of kind `agent`, and the server refuses it a person's acts
-whatever session it sends ([Give an agent its own
-identity](#give-an-agent-its-own-identity)).
+An agent can unset every variable (`env -i`, `env -`) and run `aries`
+under a pseudo-terminal it makes itself (`script -q`), which looks like
+a person. So `aries` also walks its process's ancestors when the
+session would be `cli`, and refuses `cli` when one of them is a CLI
+harness, whatever the environment and the terminal say:
+
+```
+aries: aries runs under an agent harness (an ancestor process is claude-code) and does not take a person's session cli there
+```
+
+The harnesses it knows are those that run an agent's shell commands as
+their own children: Claude Code (`claude`, or node running
+`@anthropic-ai/claude-code`, also when its VS Code or JetBrains
+extension starts it), Codex (`codex`), Gemini CLI (`gemini`, or node
+running `@google/gemini-cli`), Cursor's `cursor-agent`, GitHub Copilot
+CLI (`copilot`), OpenCode, Goose, Amp and Aider. A process is matched by
+its name, by the program it was started as, and, for node, bun, deno or
+python, by the script it runs. A person's terminal has none of them
+among its ancestors, an IDE's integrated terminal included: its shell
+is the child of the IDE's pty host, not of an agent the IDE's extension
+host started. A person who types in a subshell of a harness, as in
+Claude Code's `!` bash mode or Aider's `/run`, is refused like its
+agent, and runs `aries` in their own terminal.
+
+The names are matched exactly, so another program of the same name
+counts too: AWS's `copilot` CLI, the `goose` database migration tool,
+the `amp` editor, or a person's own `node claude.js`. Under one of
+those, `aries` refuses `cli` as it would under the harness; run it
+from a terminal that program did not start.
+
+What ancestry cannot see:
+
+- **An agent inside an IDE that runs its commands in the IDE's own
+  terminal**: Cursor's IDE agent, VS Code's Copilot agent mode, Cline,
+  Roo Code, Windsurf's Cascade and Kiro. Its shell has the same
+  ancestors as a person's in that IDE, so only its variables (above)
+  say it, and `env -i` there is not caught (`ar-wm62sivq`). Give such
+  an agent a key of its own.
+- **A command the agent reparented away from itself**: a tmux or
+  screen server it starts (`env -i tmux new -d 'aries …'`), which
+  daemonizes to init or a subreaper and gives the command a terminal of
+  its own, `setsid -f`, `nohup … & disown`, or `systemd-run --user`.
+  The harness is no longer among that command's ancestors. This is not
+  closed either; a key of the agent's own is the fix.
+- **A process the system will not show**: one in another PID namespace
+  (a sandbox or a container whose harness is outside it), or one
+  `hidepid` hides on Linux. The walk stops there and decides nothing,
+  rather than refuse a person whose system hides their parents. It also
+  gives up after 32 ancestors or half a second, though one read that
+  blocks, such as Linux's of the command line of a process in
+  uninterruptible sleep, can take longer.
+- **Another user's process** is read as far as the system allows: on
+  Linux without `hidepid`, its name and command line are readable and
+  matched as any other; on macOS its name is matched, and its
+  arguments, which `kern.procargs2` refuses, are not; on Windows its
+  image name is matched, and its command line and creation time may be
+  refused (below).
+- **Windows**: it reads each process's image name and parent from one
+  toolhelp snapshot, its creation time with `GetProcessTimes`, and its
+  command line through `NtQueryInformationProcess`, which an elevated
+  process refuses. A parent's id may be stale, left to another process
+  once the parent exits, so a parent counts only when it was created
+  before its child; where it was not, or either time cannot be read,
+  the walk stops there and decides nothing.
+
+Linux reads `/proc` (`comm`, `stat`, `cmdline`), macOS `sysctl`
+(`kern.proc.pid` and `kern.procargs2`), and Windows the toolhelp
+snapshot. Elsewhere there is no walk.
+
+None of this is a wall: an agent that holds a person's key is that
+person to the server. On a server of many projects, or one with
+`kinds:`, the server refuses a person's principal a ci gate's report
+from the session `ci` whatever the environment says (`ar-76dxjnsz`).
+Give the agent a key of its own, a principal of kind `agent`, and the
+server refuses it a person's acts whatever session it sends ([Give an
+agent its own identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
 MCP entry. Failing that, it is the harness of the session id above, or

@@ -324,7 +324,7 @@ func TestSessionRefusalCLI(t *testing.T) {
 			if session == "" {
 				session = Identity(Input{Getenv: getenv}).Session
 			}
-			err := SessionRefusal(session, getenv, tc.person)
+			err := SessionRefusal(session, getenv, tc.person, "")
 			if tc.signal == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -361,10 +361,10 @@ func TestSessionRefusalCLI(t *testing.T) {
 // *proto.Error.
 func TestSessionRefusalWithNoEnvironment(t *testing.T) {
 	t.Parallel()
-	if err := SessionRefusal(proto.CISession, nil, true); err == nil || err.Session != proto.CISession {
+	if err := SessionRefusal(proto.CISession, nil, true, ""); err == nil || err.Session != proto.CISession {
 		t.Errorf("ci with no environment = %v, want refused", err)
 	}
-	err := SessionRefusal(CLISession, nil, true)
+	err := SessionRefusal(CLISession, nil, true, "")
 	if err == nil {
 		t.Fatal("cli was not refused with no environment")
 	}
@@ -376,7 +376,7 @@ func TestSessionRefusalWithNoEnvironment(t *testing.T) {
 	if !errors.As(fmt.Errorf("dial: %w", err), &cr) {
 		t.Errorf("a wrapped refusal is not a SessionRefusedError")
 	}
-	if SessionRefusal("s-1", nil, false) != nil {
+	if SessionRefusal("s-1", nil, false, "") != nil {
 		t.Error("a session other than cli or ci was refused")
 	}
 }
@@ -453,7 +453,7 @@ func TestSessionRefusalCI(t *testing.T) {
 			t.Parallel()
 			getenv := idEnv(tc.env...)
 			session := Identity(Input{Getenv: getenv}).Session
-			err := SessionRefusal(session, getenv, tc.person)
+			err := SessionRefusal(session, getenv, tc.person, "")
 			if tc.signal == "" {
 				if err != nil {
 					t.Fatalf("session %q refused: %v", session, err)

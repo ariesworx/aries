@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"github.com/ariesworx/aries/internal/cli"
+	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/version"
 )
 
@@ -29,6 +30,7 @@ func main() {
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 		Getenv: os.Getenv, LookupEnv: os.LookupEnv, Hostname: os.Hostname, Version: version.Version,
 		OpenBrowser: cli.OpenBrowser(runtime.GOOS), RunProgram: cli.RunProgram,
+		Ancestry: client.HarnessAncestor,
 	})
 	stop() // not deferred: os.Exit skips deferred calls
 	os.Exit(code)

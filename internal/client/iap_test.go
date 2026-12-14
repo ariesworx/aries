@@ -27,6 +27,7 @@ import (
 
 func TestMain(m *testing.M) {
 	iaptest.Main()
+	ancestryHelper()
 	// No test here reads the real ~/.ssh or ssh-agent, and the git the
 	// tests start does not read the user's git configuration.
 	restore := clienttest.Isolate()

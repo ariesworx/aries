@@ -232,3 +232,63 @@ func TestLandCIRefusedUnderAHarness(t *testing.T) {
 		})
 	}
 }
+
+// An agent that runs `env -i aries gate pass ID`, at a pseudo-terminal
+// it made or not, leaves no variable to read and may look like a
+// person; a CLI harness among the process's ancestors (Env.Ancestry)
+// refuses it cli all the same. A person's terminal, an IDE's included,
+// has none, and keeps cli; and with no Ancestry, as in a test, nothing
+// is walked (ar-p4dnz5v4).
+func TestCLIRefusedUnderAHarnessAncestor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		env      map[string]string
+		ancestor string
+		nilWalk  bool
+		person   bool
+		refused  bool
+	}{
+		{name: "env -i under Claude Code", env: map[string]string{}, ancestor: "claude-code", refused: true},
+		{name: "env -i at a pty under Codex", env: map[string]string{}, ancestor: "codex", person: true, refused: true},
+		{name: "CLAUDECODE at a pty under Claude Code", env: map[string]string{"CLAUDECODE": "1"}, ancestor: "claude-code", person: true, refused: true},
+		{name: "ARIES_SESSION=cli under Gemini CLI", env: map[string]string{"ARIES_SESSION": "cli"}, ancestor: "gemini", person: true, refused: true},
+		{name: "a person's terminal", env: map[string]string{}, person: true},
+		{name: "a person in an IDE's terminal", env: map[string]string{"CLAUDECODE": "1"}, person: true},
+		{name: "no walk", env: map[string]string{}, nilWalk: true},
+		{name: "a harness's own session", env: map[string]string{"ARIES_SESSION": "cc-1"}, ancestor: "claude-code"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := t.TempDir()
+			if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte("project: x\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			home := t.TempDir()
+			walked := 0
+			env := Env{Stdout: new(bytes.Buffer), Stderr: new(bytes.Buffer), Version: "v0.3.0",
+				Getenv:      func(k string) string { return tc.env[k] },
+				UserHomeDir: func() (string, error) { return home, nil },
+				Person:      func() bool { return tc.person },
+				Ancestry:    func() string { walked++; return tc.ancestor }}
+			if tc.nilWalk {
+				env.Ancestry = nil
+			}
+			code := Run(t.Context(), []string{"-C", repo, "--no-queue", "gate", "pass", "ar-x"}, env)
+			errb := env.Stderr.(*bytes.Buffer).String()
+			if code != ExitFailure {
+				t.Fatalf("exit %d, want %d; stderr %q", code, ExitFailure, errb)
+			}
+			if got := strings.Contains(errb, refusedCLI); got != tc.refused {
+				t.Fatalf("refused = %v, want %v; stderr %q", got, tc.refused, errb)
+			}
+			if tc.refused && tc.env["CLAUDECODE"] == "" && !strings.Contains(errb, "(an ancestor process is "+tc.ancestor+")") {
+				t.Errorf("refusal does not name the harness: %q", errb)
+			}
+			if tc.env["ARIES_SESSION"] == "cc-1" && walked != 0 {
+				t.Errorf("walked %d times for a session that is not cli", walked)
+			}
+		})
+	}
+}
