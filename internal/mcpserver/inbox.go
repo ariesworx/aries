@@ -19,8 +19,9 @@ import (
 
 // pushed counts what the server pushed since the agent was last told.
 type pushed struct {
-	mu     sync.Mutex // guards n and resync
+	mu     sync.Mutex // guards n, msgs and resync
 	n      int
+	msgs   int // messages among n
 	resync bool
 }
 
@@ -33,6 +34,9 @@ func (s *Server) Push(p proto.Push) {
 	switch p.Op {
 	case proto.EvInbox:
 		s.pushed.n++
+		if p.Item != nil && p.Item.Kind == messageKind {
+			s.pushed.msgs++
+		}
 	case proto.EvResync:
 		// Pushes stopped: some items were not counted, and the next
 		// call watches again.
@@ -46,15 +50,28 @@ func (s *Server) Push(p proto.Push) {
 func (s *Server) notice() string {
 	s.pushed.mu.Lock()
 	defer s.pushed.mu.Unlock()
-	n, resync := s.pushed.n, s.pushed.resync
-	s.pushed.n, s.pushed.resync = 0, false
+	n, msgs, resync := s.pushed.n, s.pushed.msgs, s.pushed.resync
+	s.pushed.n, s.pushed.msgs, s.pushed.resync = 0, 0, false
 	switch {
 	case resync:
 		return "inbox: new items (call inbox)"
+	case n > 0 && msgs > 0:
+		return fmt.Sprintf("inbox: %d new, %d %s (call inbox)", n, msgs, plural(msgs, "message", "messages"))
 	case n > 0:
 		return fmt.Sprintf("inbox: %d new (call inbox)", n)
 	}
 	return ""
+}
+
+// messageKind is the kind of an inbox item that is a message.
+const messageKind = "message"
+
+// plural is one for n == 1, and many otherwise.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // watch asks c's server to push this session's inbox. A server without
@@ -69,6 +86,10 @@ func watch(ctx context.Context, c Conn) {
 type InboxIn struct {
 	Ack []int64 `json:"ack,omitempty"` // ids to mark read first
 	ID  int64   `json:"id,omitempty" jsonschema:"one item, whole"`
+	// Sub and Unsub change this session's topics, issue:ID or epic:ID,
+	// whose messages it then gets (docs/design/messages.md, slice E).
+	Sub   []string `json:"sub,omitempty"`
+	Unsub []string `json:"unsub,omitempty"`
 }
 
 // InboxItem is one inbox item, compact. At is in UTC, to the minute.
@@ -139,8 +160,12 @@ type Inbox struct {
 	untrusted
 	Items  []InboxItem `json:"items"`
 	Unread int         `json:"unread"`
-	Acked  int         `json:"acked,omitempty"`
-	More   bool        `json:"more,omitempty"`
+	// Messages counts the unread messages among Unread.
+	Messages int  `json:"messages,omitempty"`
+	Acked    int  `json:"acked,omitempty"`
+	More     bool `json:"more,omitempty"`
+	// Topics is this session's topics after a sub or unsub.
+	Topics []string `json:"topics,omitempty"`
 	// NotAcked says why the items asked to be acked were not: the
 	// project is archived, and read-only (decision 103).
 	NotAcked string `json:"not_acked,omitempty"`
@@ -180,6 +205,19 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 			out.Acked = r.Acked
 		}
 	}
+	for _, ch := range []struct {
+		topics []string
+		drop   bool
+	}{{in.Unsub, true}, {in.Sub, false}} {
+		if len(ch.topics) == 0 {
+			continue
+		}
+		var r proto.SubscribeResult
+		if err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: ch.topics, Drop: ch.drop}, &r); err != nil {
+			return Inbox{}, err
+		}
+		out.Topics = r.Topics
+	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)
 	}
@@ -187,7 +225,7 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 	if err := c.Call(ctx, proto.OpInbox, proto.InboxArgs{Limit: inboxLimit}, &r); err != nil {
 		return Inbox{}, err
 	}
-	out.Items, out.Unread = compactItems(r.Items), r.Unread
+	out.Items, out.Unread, out.Messages = compactItems(r.Items), r.Unread, r.Messages
 	out.More = len(out.Items) < r.Unread
 	out.fit()
 	for _, it := range out.Items {
@@ -211,7 +249,7 @@ func inboxOne(ctx context.Context, c Conn, id int64, out Inbox) (Inbox, error) {
 		if it.ID == id {
 			body, cut := cutMarshaled(it.Body, inboxOneJSON)
 			out.Items = []InboxItem{{ID: it.ID, Kind: it.Kind, Issue: it.Issue, From: it.From, At: stamp(it.At), Body: body, Cut: cut}}
-			out.Unread = r.Unread
+			out.Unread, out.Messages = r.Unread, r.Messages
 			return out, nil
 		}
 	}

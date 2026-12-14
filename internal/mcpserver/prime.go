@@ -39,9 +39,14 @@ type Prime struct {
 	// Lost are issues whose claim this session lost, lapsed or taken
 	// over, from its unread claim.lost inbox items: stop work on them.
 	Lost []string `json:"lost,omitempty"`
-	// Unread counts your unread inbox items; Inbox is the newest few.
-	Unread int         `json:"unread,omitempty"`
-	Inbox  []InboxItem `json:"inbox,omitempty"`
+	// Unread counts your unread inbox items, Messages the messages among
+	// them; Inbox is the newest few.
+	Unread   int         `json:"unread,omitempty"`
+	Messages int         `json:"messages,omitempty"`
+	Inbox    []InboxItem `json:"inbox,omitempty"`
+	// Topics are this session's subscriptions, whose messages reach it
+	// (docs/design/messages.md, slice E).
+	Topics []string `json:"topics,omitempty"`
 	// Conflicts counts the open conflicts your replayed updates parked,
 	// or on issues assigned to you: a person resolves them, and show
 	// lists an issue's for you to propose for (design §18.7).
@@ -247,13 +252,22 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 	var in proto.InboxResult
 	switch err := c.Call(ctx, proto.OpInbox, proto.InboxArgs{Limit: primeLostFrom}, &in); {
 	case err == nil:
-		p.Unread, p.Conflicts = in.Unread, in.Conflicts
+		p.Unread, p.Messages, p.Conflicts = in.Unread, in.Messages, in.Conflicts
 		for _, it := range in.Items {
 			if it.Kind == "claim.lost" && it.Issue != "" && !slices.Contains(p.Lost, it.Issue) {
 				p.Lost = append(p.Lost, it.Issue)
 			}
 		}
 		p.Inbox = compactItems(in.Items[:min(len(in.Items), primeInbox)])
+	case c.Err() != nil:
+		return nil, err
+	}
+	// The session's topics; a server older than subscriptions has no
+	// subscribe op, and its prime goes without them.
+	var subs proto.SubscribeResult
+	switch err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{}, &subs); {
+	case err == nil:
+		p.Topics = subs.Topics
 	case c.Err() != nil:
 		return nil, err
 	}
@@ -383,8 +397,14 @@ func (p *Prime) Text() string {
 	if p.Workflow != "" {
 		fmt.Fprintf(&b, "%s\n", esc(p.Workflow))
 	}
-	if p.Unread > 0 {
+	switch {
+	case p.Unread > 0 && p.Messages > 0:
+		fmt.Fprintf(&b, "inbox: %d unread, %d %s (call inbox)\n", p.Unread, p.Messages, plural(p.Messages, "message", "messages"))
+	case p.Unread > 0:
 		fmt.Fprintf(&b, "inbox: %d unread (call inbox)\n", p.Unread)
+	}
+	if len(p.Topics) > 0 {
+		fmt.Fprintf(&b, "topics: %s\n", esc(strings.Join(p.Topics, " ")))
 	}
 	if p.Conflicts > 0 {
 		fmt.Fprintf(&b, "conflicts: %d open on your work; a person resolves them (`aries conflicts`), and show lists an issue's for propose\n", p.Conflicts)

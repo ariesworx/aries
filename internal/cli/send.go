@@ -78,3 +78,39 @@ func (r *runner) sendFailed(c interface{ Err() error }, err error) error {
 		"its sessions' answers come to `aries inbox`"
 	return &e
 }
+
+const subscribeUsage = "subscribe [--drop] [TOPIC...]"
+
+// cmdSubscribe adds topics, issue:ID or epic:ID, to this session's
+// subscriptions, or with --drop removes them, and prints the session's
+// topics after; with none it prints them (docs/design/messages.md,
+// slice E). A message sent to a topic reaches its subscribers. A
+// subscription is the session's, and ends with it. It is never queued
+// while the server cannot be reached.
+func cmdSubscribe(ctx context.Context, r *runner, args []string) error {
+	fs := r.newFlags("subscribe")
+	drop := fs.Bool("drop", false, "remove the topics")
+	pos, err := parse(fs, args, subscribeUsage)
+	if err != nil {
+		return err
+	}
+	if *drop && len(pos) == 0 {
+		return usagef(subscribeUsage, "subscribe --drop needs the topics to remove")
+	}
+	var out proto.SubscribeResult
+	if err := r.call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: pos, Drop: *drop}, &out); err != nil {
+		return err
+	}
+	if r.json {
+		r.emit(out)
+		return nil
+	}
+	if len(out.Topics) == 0 {
+		_, _ = fmt.Fprintln(r.env.Stdout, "no topics")
+		return nil
+	}
+	for _, t := range out.Topics {
+		_, _ = fmt.Fprintln(r.env.Stdout, esc(t))
+	}
+	return nil
+}

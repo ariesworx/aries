@@ -71,6 +71,76 @@ func TestInboxLine(t *testing.T) {
 	}
 }
 
+// The line counts the messages among the new items apart.
+func TestInboxLineCountsMessages(t *testing.T) {
+	t.Parallel()
+	f := &fakeConn{reply: func(string, any) (any, error) { return proto.ListResult{Issues: []proto.Summary{}}, nil }}
+	cs, _, s := connectServer(t, f)
+	message := func(id int64) proto.Push {
+		return proto.Push{Op: proto.EvInbox, Item: &proto.InboxItem{ID: id, Kind: "message", Issue: "ar-x"}}
+	}
+	for _, tc := range []struct {
+		pushes []proto.Push
+		want   string
+	}{
+		{[]proto.Push{mention(1), message(2)}, "inbox: 2 new, 1 message (call inbox)"},
+		{[]proto.Push{message(3), message(4), mention(5)}, "inbox: 3 new, 2 messages (call inbox)"},
+		{[]proto.Push{mention(6)}, "inbox: 1 new (call inbox)"},
+	} {
+		for _, p := range tc.pushes {
+			s.Push(p)
+		}
+		if got := lines(callTool(t, cs, "ready", nil)); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("lines = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// inbox's sub and unsub change the session's topics before it lists the
+// items, unsub first, and the result names the topics after them.
+func TestInboxToolSubscribes(t *testing.T) {
+	t.Parallel()
+	f := &fakeConn{reply: func(op string, args any) (any, error) {
+		switch op {
+		case proto.OpSubscribe:
+			a := args.(proto.SubscribeArgs)
+			if a.Drop {
+				return proto.SubscribeResult{Topics: []string{}}, nil
+			}
+			return proto.SubscribeResult{Topics: a.Topics}, nil
+		case proto.OpInbox:
+			return proto.InboxResult{Items: []proto.InboxItem{}, Unread: 2, Messages: 1}, nil
+		}
+		return nil, fmt.Errorf("unexpected %s", op)
+	}}
+	cs, _ := connect(t, f)
+	res := callTool(t, cs, "inbox", map[string]any{"sub": []any{"epic:ar-e"}, "unsub": []any{"issue:ar-x"}})
+	if res.IsError {
+		t.Fatal(text(t, res))
+	}
+	var got Inbox
+	if err := json.Unmarshal([]byte(text(t, res)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Topics, []string{"epic:ar-e"}) || got.Messages != 1 || got.Unread != 2 {
+		t.Errorf("inbox = %+v, want the topic and one message", got)
+	}
+	if ops := f.ops(); !slices.Equal(ops, []string{"subscribe", "subscribe", "inbox"}) {
+		t.Fatalf("ops = %v", ops)
+	}
+	if a := f.calls[0].args.(proto.SubscribeArgs); !a.Drop || !slices.Equal(a.Topics, []string{"issue:ar-x"}) {
+		t.Errorf("first subscribe = %+v, want the drop", a)
+	}
+	// A refused topic fails the call, with the agent's next step.
+	f.reply = func(op string, _ any) (any, error) {
+		return nil, proto.Errf(proto.CodeInvalid, proto.FixSubscribe+", such as issue:ID or epic:ID, and subscribe again", "@admins is not a topic")
+	}
+	res = callTool(t, cs, "inbox", map[string]any{"sub": []any{"@admins"}})
+	if !res.IsError || !strings.Contains(text(t, res), "call inbox with sub again") {
+		t.Errorf("a refused topic = %s", text(t, res))
+	}
+}
+
 // aries mcp watches on each new connection, and again after a resync.
 func TestWatchOnEachConnection(t *testing.T) {
 	t.Parallel()

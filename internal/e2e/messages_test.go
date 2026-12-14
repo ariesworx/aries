@@ -32,14 +32,14 @@ func TestMessages(t *testing.T) {
 
 	waitFor(t, "the pushes", func() bool {
 		got := ag.content("who", nil)
-		return len(got) == 2 && got[1] == "inbox: 2 new (call inbox)"
+		return len(got) == 2 && got[1] == "inbox: 2 new, 2 messages (call inbox)"
 	})
 	text := ag.ok("inbox", nil)
 	if !strings.Contains(text, `"untrusted"`) {
 		t.Errorf("the inbox lacks the untrusted framing: %s", text)
 	}
 	box := decode[mcpserver.Inbox](t, text)
-	if box.Unread != 2 || len(box.Items) != 2 {
+	if box.Unread != 2 || box.Messages != 2 || len(box.Items) != 2 {
 		t.Fatalf("inbox = %+v", box)
 	}
 	if m := box.Items[1]; m.ID != sent.ID || m.Kind != "message" || m.From != "bob" || m.Body != "rebase on main" || m.Cut {
@@ -56,6 +56,58 @@ func TestMessages(t *testing.T) {
 	}
 	if line := bob.ok("inbox"); !strings.Contains(line, "message from alice") || !strings.Contains(line, "done; PR 12 is open") {
 		t.Errorf("bob's inbox prints %q", line)
+	}
+}
+
+// An agent subscribes to an epic with the inbox tool's sub; a
+// coordinator's one notice to the epic's topic reaches it, naming the
+// epic, and its next tool result counts the message. prime names its
+// topics. aries subscribe lists, adds and drops a session's topics.
+func TestSubscriptions(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, daemonOpts{})
+	alice, bob := w.newUser("alice", ""), w.newUser("bob", "")
+	alice.env["CLAUDE_CODE_SESSION_ID"] = "cc-alice"
+	bob.env["CLAUDE_CODE_SESSION_ID"] = "cc-bob"
+	epic := strings.TrimSpace(bob.ok("create", "Release v1.0.0", "-t", "epic"))
+	child := strings.TrimSpace(bob.ok("create", "Write the notes", "--parent", epic))
+	ag := alice.mcp("v0.2.0")
+	ag.ok("prime", nil)
+
+	box := decode[mcpserver.Inbox](t, ag.ok("inbox", map[string]any{"sub": []any{"epic:" + epic}}))
+	if len(box.Topics) != 1 || box.Topics[0] != "epic:"+epic {
+		t.Fatalf("inbox sub = %+v, want the epic's topic", box)
+	}
+	sent := decode[proto.SendResult](t, bob.ok("send", "epic:"+epic, "PR 464 merged; merge main if you touch internal/guard", "--json"))
+	if sent.Recipients != 1 {
+		t.Fatalf("send to the epic = %+v, want alice's session", sent)
+	}
+	waitFor(t, "the push", func() bool {
+		got := ag.content("who", nil)
+		return len(got) == 2 && got[1] == "inbox: 1 new, 1 message (call inbox)"
+	})
+	box = decode[mcpserver.Inbox](t, ag.ok("inbox", nil))
+	if box.Messages != 1 || len(box.Items) != 1 || box.Items[0].Issue != epic || box.Items[0].From != "bob" {
+		t.Fatalf("inbox = %+v, want bob's notice on %s", box, epic)
+	}
+	if p := decode[mcpserver.Prime](t, ag.ok("prime", nil)); p.Messages != 1 || len(p.Topics) != 1 || p.Topics[0] != "epic:"+epic {
+		t.Errorf("prime = %+v, want one message and the epic's topic", p)
+	}
+
+	if got := bob.ok("subscribe"); got != "no topics\n" {
+		t.Errorf("subscribe with none = %q", got)
+	}
+	if got := bob.ok("subscribe", "issue:"+child); got != "issue:"+child+"\n" {
+		t.Errorf("subscribe = %q", got)
+	}
+	if got := decode[proto.SubscribeResult](t, bob.ok("subscribe", "--json")); len(got.Topics) != 1 {
+		t.Errorf("subscribe --json = %+v", got)
+	}
+	if got := bob.ok("subscribe", "--drop", "issue:"+child); got != "no topics\n" {
+		t.Errorf("subscribe --drop = %q", got)
+	}
+	if e := bob.refused(proto.CodeInvalid, "subscribe", "@admins"); !strings.HasPrefix(e.Fix, proto.FixSubscribe) {
+		t.Errorf("subscribe to a role = %+v, want the fix", e)
 	}
 }
 
