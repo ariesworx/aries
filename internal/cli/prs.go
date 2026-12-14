@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -77,13 +76,18 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 		return err
 	}
 	var host merges.Forge
-	switch _, lerr := exec.LookPath("gh"); {
-	case r.env.MergesForge != nil:
+	if r.env.MergesForge != nil {
 		host = r.env.MergesForge(top)
-	case lerr == nil:
-		host = &merges.GH{Dir: top}
-	default:
-		return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`)", "gh is not on PATH: the pull requests cannot be read")
+	} else {
+		f, err := r.openForge(ctx, top)
+		switch {
+		case err != nil:
+			return err
+		case f == nil:
+			return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`), or set .aries.yaml's forge: (docs/setup.md, The forge)",
+				"no forge to read: gh is not on PATH, or forge.kind is none, so the pull requests cannot be read")
+		}
+		host = f
 	}
 	doc := mergesDoc{Rule: rule}
 	doc.PRs, err = mergeVerdicts(ctx, host, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
@@ -154,11 +158,11 @@ func mergeVerdicts(ctx context.Context, f merges.Forge, st merges.Store, rules *
 		return nil, err
 	}
 	out := []merges.Verdict{}
-	for _, pr := range open {
-		if len(want) > 0 && !slices.Contains(want, pr.Number) {
+	for _, ch := range open {
+		if len(want) > 0 && !slices.Contains(want, ch.Number) {
 			continue
 		}
-		pr, err = merges.Read(ctx, f, pr)
+		pr, err := merges.Read(ctx, f, merges.FromChange(ch))
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +172,7 @@ func mergeVerdicts(ctx context.Context, f merges.Forge, st merges.Store, rules *
 		out = append(out, merges.Classify(rules, c, pr))
 	}
 	for _, n := range want {
-		if !slices.ContainsFunc(open, func(p merges.PR) bool { return p.Number == n }) {
+		if !slices.ContainsFunc(open, func(ch forge.Change) bool { return ch.Number == n }) {
 			out = append(out, merges.Classify(rules, c, merges.PR{Number: n, Err: "not an open pull request"}))
 		}
 	}

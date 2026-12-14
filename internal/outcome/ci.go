@@ -3,6 +3,8 @@ package outcome
 import (
 	"slices"
 	"time"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
 // CI is a record's ci field (docs/design/outcome-record.md §5): the
@@ -44,7 +46,7 @@ type attempt struct {
 	sha         string
 	n           int
 	queue       bool
-	conclusion  string
+	conclusion  forge.Conclusion
 	start, end  time.Time
 	failedRun   string
 	failedJobs  []string
@@ -112,7 +114,7 @@ func attempts(runs []Run, commits []Commit, until time.Time) []attempt {
 }
 
 // rank orders conclusions: an attempt takes its worst run's.
-func rank(c string) int {
+func rank(c forge.Conclusion) int {
 	switch c {
 	case Pass:
 		return 0

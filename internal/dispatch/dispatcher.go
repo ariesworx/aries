@@ -693,7 +693,7 @@ func (d *Dispatcher) cleanup(ctx context.Context, r *Run, pr *PR) {
 	if pr == nil {
 		pr = d.pr(ctx, r)
 	}
-	safe := pr != nil && pr.State == "MERGED"
+	safe := pr != nil && pr.State == forge.Merged
 	if !safe {
 		safe, _ = d.Git.OnRemote(ctx, r.Branch)
 	}

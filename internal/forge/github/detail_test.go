@@ -1,4 +1,4 @@
-package outcome
+package github
 
 import (
 	"context"
@@ -9,18 +9,20 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
-// fakeGH answers gh's commands from recorded output, by argv; a command
-// it has no answer for fails the test. Nothing reaches GitHub.
-type fakeGH struct {
+// recordedGH answers gh's commands from recorded output, by argv; a
+// command it has no answer for fails the test. Nothing reaches GitHub.
+type recordedGH struct {
 	t       *testing.T
 	answers map[string]string
 	mu      sync.Mutex
 	calls   []string
 }
 
-func (f *fakeGH) exec(_ context.Context, dir, name string, args ...string) ([]byte, error) {
+func (f *recordedGH) exec(_ context.Context, dir, name string, args ...string) ([]byte, error) {
 	key := strings.Join(args, " ")
 	f.mu.Lock()
 	f.calls = append(f.calls, key)
@@ -38,8 +40,8 @@ func (f *fakeGH) exec(_ context.Context, dir, name string, args ...string) ([]by
 
 const prList = "pr list --state all --limit 500 --json number,url,baseRefName,headRefName,state,createdAt,mergedAt,closedAt"
 
-func ghFixture(t *testing.T) (*GitHub, *fakeGH) {
-	f := &fakeGH{t: t, answers: map[string]string{
+func ghFixture(t *testing.T) (*GitHub, *recordedGH) {
+	f := &recordedGH{t: t, answers: map[string]string{
 		prList: `[
  {"number":272,"url":"https://example.com/acme/widgets/pull/272","baseRefName":"main","headRefName":"fix/ar-c3d4-other","state":"CLOSED","createdAt":"2026-10-19T13:00:00Z","mergedAt":null,"closedAt":"2026-10-19T15:00:00Z"},
  {"number":271,"url":"https://example.com/acme/widgets/pull/271","baseRefName":"main","headRefName":"feature/ar-a1b2-x","state":"MERGED","createdAt":"2026-10-19T12:19:00Z","mergedAt":"2026-10-19T13:40:00Z","closedAt":"2026-10-19T13:40:00Z"},
@@ -67,7 +69,7 @@ func ghFixture(t *testing.T) (*GitHub, *fakeGH) {
 [{"id":3}]`,
 		"api --paginate repos/{owner}/{repo}/issues/271/timeline": `[{"event":"committed"},{"event":"reviewed"}]`,
 	}}
-	g := &GitHub{Dir: "/repo", Exec: f.exec, Fetch: func(_ context.Context, dir, remote, ref string) error {
+	g := &GitHub{Dir: "/repo", Run: f.exec, Fetch: func(_ context.Context, dir, remote, ref string) error {
 		if dir != "/repo" || remote != "origin" || ref != "refs/pull/271/head" {
 			return fmt.Errorf("fetched %s %s in %s", remote, ref, dir)
 		}
@@ -93,16 +95,17 @@ func TestGitHubChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Change{
-		{ID: "270", URL: "https://example.com/acme/widgets/pull/270", Base: "main", Branch: "docs/handed-off-name", Opened: utc("2026-10-19T11:00:00Z")},
-		{ID: "271", URL: "https://example.com/acme/widgets/pull/271", Base: "main", Branch: "feature/ar-a1b2-x",
+	want := []forge.Change{
+		{Number: 270, URL: "https://example.com/acme/widgets/pull/270", Base: "main", Branch: "docs/handed-off-name", State: forge.Open,
+			Opened: utc("2026-10-19T11:00:00Z")},
+		{Number: 271, URL: "https://example.com/acme/widgets/pull/271", Base: "main", Branch: "feature/ar-a1b2-x", State: forge.Merged,
 			Opened: utc("2026-10-19T12:19:00Z"), Merged: utc("2026-10-19T13:40:00Z"), Closed: utc("2026-10-19T13:40:00Z")},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Changes =\n%+v\nwant\n%+v", got, want)
 	}
 	closed, err := g.Closed(t.Context(), utc("2026-10-19T00:00:00Z"))
-	if err != nil || len(closed) != 1 || closed[0].ID != "272" || !closed[0].Unmerge {
+	if err != nil || len(closed) != 1 || closed[0].Number != 272 || closed[0].State != forge.Closed {
 		t.Errorf("Closed = %+v, %v", closed, err)
 	}
 	if len(f.calls) != 1 {
@@ -116,18 +119,21 @@ func TestGitHubChanges(t *testing.T) {
 func TestGitHubDetail(t *testing.T) {
 	t.Parallel()
 	g, _ := ghFixture(t)
-	ch := Change{ID: "271", Branch: "feature/ar-a1b2-x"}
+	ch := forge.Change{Number: 271, Branch: "feature/ar-a1b2-x"}
 	d, err := g.Detail(t.Context(), ch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Detail{
-		Commits: []Commit{
+	const (
+		Pass, Fail, Pending, Infra = forge.Pass, forge.Fail, forge.Pending, forge.Infra
+	)
+	want := forge.Detail{
+		Commits: []forge.Commit{
 			{SHA: "c1", Parents: []string{"b0"}, At: utc("2026-10-19T12:20:00Z")},
 			{SHA: "c2", Parents: []string{"c1"}, At: utc("2026-10-19T12:30:00Z")},
 			{SHA: "c3", Parents: []string{"c2", "m1"}, At: utc("2026-10-19T13:00:00Z")},
 		},
-		Runs: []Run{
+		Runs: []forge.CIRun{
 			{ID: "11", Workflow: "ci", Attempt: 1, SHA: "c1", Conclusion: Fail, Started: utc("2026-10-19T12:21:00Z"),
 				Finished: utc("2026-10-19T12:24:00Z"), FailedJobs: []string{"test"}},
 			{ID: "11", Workflow: "ci", Attempt: 2, SHA: "c1", Conclusion: Pass, Started: utc("2026-10-19T12:25:00Z"), Finished: utc("2026-10-19T12:28:00Z")},
@@ -139,11 +145,6 @@ func TestGitHubDetail(t *testing.T) {
 	}
 	if !reflect.DeepEqual(d, want) {
 		t.Errorf("Detail =\n%+v\nwant\n%+v", d, want)
-	}
-	ci := ciOf(g.Name(), d.Runs, d.Commits, utc("2026-10-19T13:40:00Z"))
-	if ci.Attempts != 2 || ci.QueueAttempts != 1 || len(ci.Failures) != 2 ||
-		ci.Failures[0].Cause != CauseFlake || ci.Failures[1].Cause != CauseInfra {
-		t.Errorf("ci = %+v", ci)
 	}
 
 	g.Workflows = []string{"cla"}
@@ -161,12 +162,12 @@ func TestGitHubDetailRewritten(t *testing.T) {
 	g, f := ghFixture(t)
 	f.answers["api --paginate repos/{owner}/{repo}/issues/271/timeline"] = `[{"event":"head_ref_force_pushed"}]`
 	g.Fetch = func(context.Context, string, string, string) error { return errors.New("no such ref") }
-	d, err := g.Detail(t.Context(), Change{ID: "271", Branch: "feature/ar-a1b2-x"})
+	d, err := g.Detail(t.Context(), forge.Change{Number: 271, Branch: "feature/ar-a1b2-x"})
 	if err != nil || !d.Rewritten || d.Fetched || d.FetchErr == nil {
 		t.Errorf("Detail = rewritten %v fetched %v fetch error %v; %v", d.Rewritten, d.Fetched, d.FetchErr, err)
 	}
 
-	g2 := &GitHub{Dir: "/repo", Exec: func(context.Context, string, string, ...string) ([]byte, error) {
+	g2 := &GitHub{Dir: "/repo", Run: func(context.Context, string, string, ...string) ([]byte, error) {
 		return nil, errors.New("exit status 4: gh auth login")
 	}}
 	if _, err := g2.Changes(t.Context(), "ar-a1b2", nil); err == nil || !strings.Contains(err.Error(), "gh auth login") {
@@ -176,11 +177,14 @@ func TestGitHubDetailRewritten(t *testing.T) {
 
 func TestConclusion(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ status, concl, want string }{
-		{"completed", "success", Pass}, {"completed", "skipped", Pass}, {"completed", "neutral", Pass},
-		{"completed", "failure", Fail}, {"completed", "cancelled", Cancelled},
-		{"completed", "timed_out", Infra}, {"completed", "startup_failure", Infra},
-		{"in_progress", "", Pending}, {"queued", "", Pending}, {"completed", "", Pending},
+	for _, tc := range []struct {
+		status, concl string
+		want          forge.Conclusion
+	}{
+		{"completed", "success", forge.Pass}, {"completed", "skipped", forge.Pass}, {"completed", "neutral", forge.Pass},
+		{"completed", "failure", forge.Fail}, {"completed", "cancelled", forge.Cancelled},
+		{"completed", "timed_out", forge.Infra}, {"completed", "startup_failure", forge.Infra},
+		{"in_progress", "", forge.Pending}, {"queued", "", forge.Pending}, {"completed", "", forge.Pending},
 	} {
 		if got := conclusion(tc.status, tc.concl); got != tc.want {
 			t.Errorf("conclusion(%q, %q) = %q, want %q", tc.status, tc.concl, got, tc.want)

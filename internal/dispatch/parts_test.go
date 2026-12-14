@@ -364,135 +364,40 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-// Links of canceled checks for fakeJobs: a job canceled in the queue,
-// with no step; one canceled after its steps began; one whose run the
-// forge cannot be reached to read; and a check of another app.
-const (
-	queuedJob  = "https://example.com/o/r/actions/runs/1/job/10"
-	startedJob = "https://example.com/o/r/actions/runs/1/job/20"
-	downJob    = "https://example.com/o/r/actions/runs/2/job/30"
-	otherApp   = "https://ci.example.com/build/7"
-)
-
-// fakeJobs is a jobRan over the links above.
-func fakeJobs(link string) (ran, ok bool, err error) {
-	switch link {
-	case queuedJob:
-		return false, true, nil
-	case startedJob:
-		return true, true, nil
-	case downJob:
-		return false, true, &forge.Unavailable{Op: "gh run view", Err: errors.New("HTTP 503")}
-	}
-	return false, false, nil
-}
-
-// A PR's checks summed up as gh reports them.
-func TestRollup(t *testing.T) {
+// A PR's checks summed up from the forge's conclusions (the GitHub
+// forge's tests map gh's words to them): a failure, or a cancel the
+// forge did not take as its own, is the work's; a check not finished
+// waits, since a rerun may still pass; one the forge never ran is
+// infra; skipped passes.
+func TestSummary(t *testing.T) {
 	t.Parallel()
-	run := func(status, conclusion string) ghCheck { return ghCheck{Status: status, Conclusion: conclusion} }
-	canceled := func(link string) ghCheck {
-		return ghCheck{Status: "COMPLETED", Conclusion: "CANCELLED", DetailsURL: link}
+	c := func(cs ...forge.Conclusion) []forge.Check {
+		var out []forge.Check
+		for _, x := range cs {
+			out = append(out, forge.Check{Name: "x", Conclusion: x})
+		}
+		return out
 	}
 	tests := []struct {
 		name   string
-		checks []ghCheck
+		checks []forge.Check
 		want   string
-		down   bool
 	}{
 		{name: "none", want: ""},
-		{name: "all passed", checks: []ghCheck{run("COMPLETED", "SUCCESS"), run("COMPLETED", "SKIPPED"), {State: "SUCCESS"}}, want: ChecksPass},
-		{name: "one failed", checks: []ghCheck{run("COMPLETED", "SUCCESS"), run("COMPLETED", "FAILURE")}, want: ChecksFail},
-		{name: "a failure beats pending", checks: []ghCheck{run("IN_PROGRESS", ""), run("COMPLETED", "TIMED_OUT")}, want: ChecksFail},
-		{name: "one running", checks: []ghCheck{run("COMPLETED", "SUCCESS"), run("IN_PROGRESS", "")}, want: ChecksPending},
-		{name: "a status pending", checks: []ghCheck{{State: "PENDING"}}, want: ChecksPending},
-		{name: "a status error", checks: []ghCheck{{State: "ERROR"}}, want: ChecksFail},
-		{name: "timed out is the work's", checks: []ghCheck{run("COMPLETED", "TIMED_OUT")}, want: ChecksFail},
-		{name: "action required is the work's", checks: []ghCheck{run("COMPLETED", "ACTION_REQUIRED")}, want: ChecksFail},
-		{name: "neutral passes", checks: []ghCheck{run("COMPLETED", "NEUTRAL")}, want: ChecksPass},
-		// A cancel is the forge's only when its job ran no step.
-		{name: "canceled in the queue", checks: []ghCheck{canceled(queuedJob)}, want: ChecksInfra},
-		{name: "canceled after its steps began", checks: []ghCheck{canceled(startedJob)}, want: ChecksFail},
-		{name: "canceled, another app's check", checks: []ghCheck{canceled(otherApp)}, want: ChecksFail},
-		{name: "canceled, no link", checks: []ghCheck{run("COMPLETED", "CANCELLED")}, want: ChecksFail},
-		{name: "canceled, the forge down", checks: []ghCheck{canceled(downJob)}, down: true},
-		{name: "startup failure", checks: []ghCheck{run("COMPLETED", "SUCCESS"), run("COMPLETED", "STARTUP_FAILURE")}, want: ChecksInfra},
-		{name: "stale", checks: []ghCheck{run("COMPLETED", "STALE")}, want: ChecksInfra},
-		{name: "a failure beats infra", checks: []ghCheck{canceled(queuedJob), run("COMPLETED", "FAILURE")}, want: ChecksFail},
-		{name: "pending beats infra", checks: []ghCheck{canceled(queuedJob), run("QUEUED", "")}, want: ChecksPending},
+		{name: "all passed", checks: c(forge.Pass, forge.Skipped, forge.Pass), want: ChecksPass},
+		{name: "one failed", checks: c(forge.Pass, forge.Fail), want: ChecksFail},
+		{name: "a failure beats pending", checks: c(forge.Pending, forge.Fail), want: ChecksFail},
+		{name: "one running", checks: c(forge.Pass, forge.Pending), want: ChecksPending},
+		{name: "a check with no conclusion waits", checks: c(""), want: ChecksPending},
+		{name: "cancelled after its steps began is the work's", checks: c(forge.Cancelled), want: ChecksFail},
+		{name: "never ran", checks: c(forge.Pass, forge.Infra), want: ChecksInfra},
+		{name: "a failure beats infra", checks: c(forge.Infra, forge.Fail), want: ChecksFail},
+		{name: "pending beats infra", checks: c(forge.Infra, forge.Pending), want: ChecksPending},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := rollup(tc.checks, fakeJobs)
-			if forge.IsUnavailable(err) != tc.down {
-				t.Fatalf("rollup err = %v; want unavailable %v", err, tc.down)
-			}
-			if got != tc.want {
-				t.Errorf("rollup = %q; want %q", got, tc.want)
-			}
-		})
-	}
-	pr, err := parsePR([]byte(`{"number":7,"url":"https://example.com/pr/7","state":"OPEN","headRefOid":"abc","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"CANCELLED","detailsUrl":"`+queuedJob+`"}]}`), fakeJobs)
-	if err != nil || pr.Number != 7 || pr.State != "OPEN" || pr.Head != "abc" || pr.Checks != ChecksInfra {
-		t.Errorf("parsePR = %+v, %v", pr, err)
-	}
-}
-
-func TestActionsJob(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		link, run, job string
-		ok             bool
-	}{
-		{"https://example.com/o/r/actions/runs/144383947351/job/412345678901", "144383947351", "412345678901", true},
-		{"https://example.com/o/r/actions/runs/1/job/2?pr=400", "1", "2", true},
-		{"https://example.com/o/r/actions/runs/1", "", "", false},
-		{"https://example.com/o/r/actions/runs/x/job/2", "", "", false},
-		{"https://ci.example.com/build/7", "", "", false},
-		{"", "", "", false},
-	}
-	for _, tc := range tests {
-		run, job, ok := actionsJob(tc.link)
-		if run != tc.run || job != tc.job || ok != tc.ok {
-			t.Errorf("actionsJob(%q) = %q, %q, %v; want %q, %q, %v", tc.link, run, job, ok, tc.run, tc.job, tc.ok)
+		if got := Summary(tc.checks); got != tc.want {
+			t.Errorf("%s: Summary = %q; want %q", tc.name, got, tc.want)
 		}
-	}
-}
-
-// jobRanSteps reads gh's jobs in the shape GitHub gives: a job canceled
-// in the queue has no step, while its check run's start is its creation
-// and its end seconds later, so only the steps tell.
-func TestJobRanSteps(t *testing.T) {
-	t.Parallel()
-	const jobs = `{"jobs":[
- {"databaseId":10,"status":"completed","conclusion":"cancelled","startedAt":"2026-12-06T10:00:00Z","completedAt":"2026-12-06T10:00:07Z","steps":[]},
- {"databaseId":20,"status":"completed","conclusion":"cancelled","startedAt":"2026-12-06T10:00:00Z","completedAt":"2026-12-06T10:30:00Z","steps":[
-   {"name":"Set up job","status":"completed","conclusion":"success","number":1},
-   {"name":"Test","status":"completed","conclusion":"cancelled","number":2},
-   {"name":"Post","status":"completed","conclusion":"skipped","number":3}]},
- {"databaseId":30,"status":"completed","conclusion":"cancelled","steps":[
-   {"name":"Test","status":"completed","conclusion":"skipped","number":1}]},
- {"databaseId":40,"status":"in_progress","conclusion":"","steps":[
-   {"name":"Test","status":"in_progress","conclusion":"","number":1}]}]}`
-	tests := []struct {
-		job  string
-		want bool
-	}{
-		{"10", false}, // canceled in the queue
-		{"20", true},  // canceled at its timeout
-		{"30", false}, // every step skipped
-		{"40", true},
-		{"99", true}, // not listed: the change's
-	}
-	for _, tc := range tests {
-		got, err := jobRanSteps([]byte(jobs), tc.job)
-		if err != nil || got != tc.want {
-			t.Errorf("jobRanSteps(job %s) = %v, %v; want %v", tc.job, got, err, tc.want)
-		}
-	}
-	if ran, err := jobRanSteps([]byte("not json"), "10"); err == nil || !ran {
-		t.Errorf("jobRanSteps of what is not JSON = %v, %v; want ran and an error", ran, err)
 	}
 }
 
@@ -604,6 +509,8 @@ func TestBrief(t *testing.T) {
 		"no Auto-fix", "Start no background work", "scripts/gate.sh --quick --pgtest-lock",
 		"/repo/.aries-dispatch/worktrees/ar-1", "feature/ar-1-export-to-csv", "memory `lessons`", "Aries: ar-1",
 		"never write `VAR=value` in front of one", "retry it in its allowed form before you give up",
+		// The [github] lines: the dispatcher's forge is GitHub.
+		"4b. Pass PR text with `gh pr create --body-file - < FILE`", "12a. Read the required checks with `gh pr checks --required`",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the brief lacks %q:\n%s", want, b)

@@ -55,6 +55,52 @@ func tags(tag string) string {
 	return ""
 }
 
+// forgeTags is the forge kind that keeps a line of tag, or "" for no
+// forge tag: the forge: setting's kind (docs/design/forge.md §5). A
+// function, as tags is. GitLab and Bitbucket add theirs here.
+func forgeTags(tag string) string {
+	if tag == "[github]" {
+		return "github"
+	}
+	return ""
+}
+
+// lineTags reads a line's leading tags, each a bracketed word and a
+// space: at most one harness tag and one forge tag, in either order. It
+// returns them, what follows, and the first tag it does not take (an
+// unknown first word, an unknown lowercase word after a known tag, or a
+// second of a kind) with why. After a known tag, a bracketed word not
+// of lowercase letters alone ends the tags and is text.
+func lineTags(l string) (harness, forge, rest, bad, why string) {
+	rest = l
+	for range 3 {
+		tag, after, ok := strings.Cut(rest, " ")
+		if !ok || !strings.HasPrefix(tag, "[") || !strings.HasSuffix(tag, "]") {
+			return harness, forge, rest, "", ""
+		}
+		switch {
+		case tags(tag) != "" && harness != "":
+			return "", "", "", tag, "a line takes one harness tag"
+		case tags(tag) != "":
+			harness = tags(tag)
+		case forgeTags(tag) != "" && forge != "":
+			return "", "", "", tag, "a line takes one forge tag"
+		case forgeTags(tag) != "":
+			forge = forgeTags(tag)
+		case (harness != "" || forge != "") && !isWord(tag[1:len(tag)-1]):
+			// After a known tag, a bracketed word that is not lowercase
+			// letters alone is the line's text, as in `[headless] [NOTE]
+			// …`, which version 7 rendered; a lowercase one is a tag, so
+			// a misspelled or newer forge's is refused, not rendered.
+			return harness, forge, rest, "", ""
+		default:
+			return "", "", "", tag, "use [headless] or [desktop], and [github]"
+		}
+		rest = after
+	}
+	return harness, forge, rest, "", ""
+}
+
 // slots are the names a template may fill.
 var slots = []string{"id", "session", "worktree", "branch", "issue", "handwritten"}
 
@@ -125,8 +171,8 @@ func Parse(data []byte) (*Template, error) {
 		return nil, proto.Errf(proto.CodeInvalid, fix, "the template's body is empty")
 	}
 	for _, l := range body {
-		if tag, _, ok := strings.Cut(l, " "); ok && strings.HasPrefix(tag, "[") && strings.HasSuffix(tag, "]") && tags(tag) == "" {
-			return nil, proto.Errf(proto.CodeInvalid, fix, "unknown tag "+tag+"; use [headless] or [desktop]")
+		if _, _, _, tag, why := lineTags(l); tag != "" {
+			return nil, proto.Errf(proto.CodeInvalid, fix, "tag "+tag+" is refused: "+why)
 		}
 		for _, name := range slotNames(l) {
 			if !slices.Contains(slots, name) {
@@ -174,7 +220,10 @@ func isWord(s string) bool {
 // Input is what a brief is rendered from: the issue as start or show
 // returned it, the harness, and what the starter knows of the session.
 type Input struct {
-	Harness  string
+	Harness string
+	// Forge is the forge's kind ("github"), which keeps the lines tagged
+	// for it; "" drops every forge-tagged line.
+	Forge    string
 	Issue    proto.Issue
 	Items    []proto.AcceptanceItem
 	Handoff  *proto.Handoff
@@ -198,12 +247,11 @@ func (t *Template) Render(in Input) string {
 	}
 	var out []string
 	for _, l := range t.lines {
-		if tag, rest, ok := strings.Cut(l, " "); ok && tags(tag) != "" {
-			if tags(tag) != in.Harness {
-				continue
-			}
-			l = rest
+		harness, forge, rest, _, _ := lineTags(l)
+		if harness != "" && harness != in.Harness || forge != "" && forge != in.Forge {
+			continue
 		}
+		l = rest
 		if name, ok := strings.CutPrefix(l, "{"); ok && strings.HasSuffix(name, "}") && vals[strings.TrimSuffix(name, "}")] == "" && isWord(strings.TrimSuffix(name, "}")) {
 			continue
 		}

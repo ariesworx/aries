@@ -314,7 +314,8 @@ Built from the issue, never written by a model:
    in them.
 2. Dispatch rule 5: follow the memory `workflow`; at PR time hand off
    with state `done`, never finish; never merge.
-3. The harness's step 5 of `workflow`: on Claude Desktop, turn Auto-fix
+3. The harness's Auto-fix step of `workflow` (step 5 when this was
+   written, step 11 at the memory's revision 7): on Claude Desktop, turn Auto-fix
    on; headless, there is none, so the brief says to hand off with the
    PR's link and leave the PR to the dispatcher's sweep, which resumes
    the run (§8).
@@ -352,6 +353,16 @@ the CLI and `aries outcome` share one statement of each.
   hand; where the harnesses differ, the file has a line of each tag
   under one number. No conditionals, loops or escapes: what a reader
   sees in the file is what a worker reads, less the tags and comments.
+  **Forge tags (14 December 2026, ar-2rkysguc, docs/design/forge.md
+  §5):** a line beginning `[github] ` is kept only when the forge is
+  GitHub, and a harness tag and a forge tag combine in either order, at
+  most one of each; any other bracketed first word is refused, and one
+  after a known tag is the line's text. `aries dispatch brief` renders
+  with `.aries.yaml`'s `forge.kind` alone, GitHub with no `forge:` and
+  with or without `gh` on `PATH`, the dispatcher with GitHub, the one
+  forge it starts on, and `kind: none` drops the forge-tagged lines. Version 8 moves
+  the sentences that name `gh` or Auto-fix to `[github]` lines of their
+  own (4b, 6a, 7, 12a), so the steps around them stay for any forge.
 - **Where it is found.** Both commands read `.aries/brief.txt` at the
   top of the main checkout of the repository they run in (the parent of
   `git rev-parse --git-common-dir`, where the dispatcher already keeps

@@ -128,6 +128,16 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	if err := checkPolicy(top); err != nil {
 		return err
 	}
+	// The dispatcher reads its runs' PRs and the sweep's from the forge,
+	// which GitHub alone answers for so far (docs/design/forge.md).
+	host, err := r.openForge(ctx, top)
+	if err != nil {
+		return err
+	}
+	if host == nil {
+		return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`), and leave .aries.yaml's forge.kind github or unset",
+			"dispatch run reads its runs' pull requests from the forge, and has none: gh is not on PATH, or forge.kind is none; the dispatcher works with GitHub alone")
+	}
 	base, err := gitx.DefaultBranch(ctx, top)
 	if err != nil || base == "" {
 		return proto.Errf(proto.CodeInvalid, "fetch origin, so its default branch is known", "dispatch run: no default branch found")
@@ -204,7 +214,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		Tracker:      tracker,
 		Launcher:     &dispatch.Claude{Aries: aries, MaxBudgetUSD: *budget},
 		Git:          &dispatch.ExecGit{Top: top, Remote: "origin", Base: base},
-		Forge:        &dispatch.GH{Dir: top},
+		Forge:        dispatch.ForgeOf{F: host},
 		Out:          r.env.Stdout,
 		Log:          logf,
 		Now:          r.env.Now,
@@ -690,6 +700,9 @@ func briefText(ctx context.Context, r *runner, id, given, name string, in brief.
 	if given != "" {
 		text, err := r.text(given)
 		return text, tmpl.Name(), err
+	}
+	if in.Forge, err = briefForge(top); err != nil {
+		return "", "", err
 	}
 	var show proto.ShowResult
 	if err := r.call(ctx, proto.OpShow, proto.ShowArgs{ID: id, Full: true}, &show); err != nil {

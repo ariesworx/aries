@@ -11,6 +11,7 @@ import (
 	"time"
 
 	briefpkg "github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -114,8 +115,8 @@ func known() (*fakeStore, *fakeHost) {
 		usage: []usage{{at(15), 100}, {at(35), 200}, {at(45), 50}, {at(78), 400}, {at(105), 25}},
 	}
 	h := &fakeHost{
-		changes: []Change{{ID: "271", URL: "https://example.com/acme/widgets/pull/271", Base: "main",
-			Branch: "feature/ar-a1b2-x", Opened: at(19), Merged: at(100), Closed: at(100)}},
+		changes: []Change{{Number: 271, URL: "https://example.com/acme/widgets/pull/271", Base: "main",
+			Branch: "feature/ar-a1b2-x", State: forge.Merged, Opened: at(19), Merged: at(100), Closed: at(100)}},
 		detail: Detail{
 			Commits: []Commit{
 				{SHA: "c1", Parents: []string{"b0"}, At: at(20)},
@@ -292,7 +293,7 @@ func TestCapturePRClosed(t *testing.T) {
 	s, h := known()
 	s.show.Issue.Status, s.show.Checks = "in_progress", nil
 	s.events = s.events[:4]
-	h.changes[0].Merged, h.changes[0].Unmerge, h.changes[0].Closed = time.Time{}, true, at(50)
+	h.changes[0].Merged, h.changes[0].State, h.changes[0].Closed = time.Time{}, forge.Closed, at(50)
 	r := mustOne(t, capture(s, h))
 	if r.Outcome != PRClosed || r.Times.OutcomeAt != at(50) || r.Times.Merged != nil {
 		t.Errorf("pr-closed: %+v", r)
@@ -302,7 +303,7 @@ func TestCapturePRClosed(t *testing.T) {
 		t.Errorf("pr-closed rework %+v, ci %+v", r.Rework, r.CI)
 	}
 
-	h.changes[0].Closed, h.changes[0].Unmerge = time.Time{}, false
+	h.changes[0].Closed, h.changes[0].State = time.Time{}, forge.Open
 	got, err := capture(s, h).Issue(t.Context(), "ar-a1b2")
 	if err != nil || len(got.Records) != 0 {
 		t.Errorf("an open issue: %d records, %v", len(got.Records), err)

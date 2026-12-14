@@ -17,7 +17,8 @@
 // (aries-2qx4mlm2), so it is reported as unverified and never satisfies
 // a condition (§6, decision 5).
 //
-// The pull request is read through [Forge]; [GH] reads GitHub with the
-// `gh` on PATH, through `gh pr list`, `gh pr checks` and `gh pr diff`,
-// never `gh api`.
+// The pull request is read through [Forge], in the forge's neutral types
+// (docs/design/forge.md); forge/github reads GitHub with the `gh` on
+// PATH, through `gh pr list`, `gh pr checks` and `gh pr diff`, and `gh
+// run view` for a cancelled check's job, never `gh api`.
 package merges

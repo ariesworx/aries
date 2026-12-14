@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	briefpkg "github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -125,7 +127,7 @@ func outcomes(show proto.ShowResult, events []proto.Event, changes []Change) []o
 	}
 	for i := range changes {
 		ch := &changes[i]
-		if ch.Unmerge && !ch.Closed.IsZero() && !closedAt(events, ch.Closed) {
+		if ch.State == forge.Closed && !ch.Closed.IsZero() && !closedAt(events, ch.Closed) {
 			out = append(out, outcomeAt{kind: PRClosed, at: ch.Closed, change: ch})
 		}
 	}
@@ -460,7 +462,7 @@ func (c *Capture) record(ctx context.Context, show proto.ShowResult, events []pr
 	case ch == nil:
 		// Closed with no change: the host answered, and there is none.
 	default:
-		r.Change = &ChangeRef{Host: c.Host.Name(), ID: ch.ID, URL: ch.URL, Base: ch.Base}
+		r.Change = &ChangeRef{Host: c.Host.Name(), ID: strconv.Itoa(ch.Number), URL: ch.URL, Base: ch.Base}
 		r.Times.ChangeOpened = ptr(ch.Opened.UTC())
 		if !ch.Merged.IsZero() {
 			r.Times.Merged = ptr(ch.Merged.UTC())

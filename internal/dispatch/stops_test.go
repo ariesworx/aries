@@ -155,7 +155,7 @@ func TestReconcileCountsPRsNotRuns(t *testing.T) {
 				// Each run ends, then is read with the PR as it stood then.
 				d.State.Runs = append(d.State.Runs, &Run{Issue: "ar-1", Session: "s1", Branch: "fix/ar-1",
 					Started: w.now, Ended: w.now, Outcome: OutcomeFailed, Worktree: "/elsewhere"})
-				w.forge.set("fix/ar-1", PR{Number: 7, URL: "https://example.com/pr/7", State: "OPEN", Checks: ChecksFail, Head: head})
+				w.forge.set("fix/ar-1", PR{Number: 7, URL: "https://example.com/pr/7", State: "open", Checks: ChecksFail, Head: head})
 				d.reconcile(t.Context())
 				if last := d.State.Runs[len(d.State.Runs)-1]; last.CI != ChecksFail {
 					t.Fatalf("CI %q; want %q", last.CI, ChecksFail)
@@ -229,12 +229,12 @@ func TestJudgeReadsHandoffPR(t *testing.T) {
 	w.tracker.set("ar-1", func(sr *proto.ShowResult) {
 		sr.Handoff = &proto.Handoff{HandoffFields: proto.HandoffFields{State: "partial", Branch: "fix/ar-1"}}
 	})
-	w.forge.set("fix/ar-1", PR{Number: 7, State: "OPEN"})
+	w.forge.set("fix/ar-1", PR{Number: 7, State: "open"})
 	d, _ := w.dispatcher(DefaultConfig())
 	if dec := d.judge(t.Context(), "ar-1", w.now); dec.Rule != RuleAwaitingReview {
 		t.Fatalf("open PR: %+v", dec)
 	}
-	w.forge.set("fix/ar-1", PR{Number: 7, State: "MERGED"})
+	w.forge.set("fix/ar-1", PR{Number: 7, State: "merged"})
 	if dec := d.judge(t.Context(), "ar-1", w.now); dec.Action != ActStart {
 		t.Errorf("merged PR: %+v", dec)
 	}

@@ -16,8 +16,8 @@ type e2eHost struct{ opened, merged time.Time }
 
 func (h e2eHost) Name() string { return "github" }
 func (h e2eHost) Changes(_ context.Context, issue string, _ []string) ([]outcomerec.Change, error) {
-	return []outcomerec.Change{{ID: "7", URL: "https://example.com/acme/widgets/pull/7", Base: "main",
-		Branch: "feature/" + issue + "-x", Opened: h.opened, Merged: h.merged, Closed: h.merged}}, nil
+	return []outcomerec.Change{{Number: 7, URL: "https://example.com/acme/widgets/pull/7", Base: "main",
+		Branch: "feature/" + issue + "-x", State: "merged", Opened: h.opened, Merged: h.merged, Closed: h.merged}}, nil
 }
 func (h e2eHost) Closed(context.Context, time.Time) ([]outcomerec.Change, error) { return nil, nil }
 func (h e2eHost) Detail(context.Context, outcomerec.Change) (outcomerec.Detail, error) {

@@ -1,4 +1,4 @@
-package outcome
+package github
 
 import (
 	"bytes"
@@ -16,32 +16,9 @@ import (
 	"github.com/ariesworx/aries/internal/gitx"
 )
 
-// Exec runs a command in dir and returns its standard output.
-type Exec = forge.Run
-
-// GitHub is the host GitHub, read through `gh` with whatever account gh
-// is signed in to, in the repository Dir (decision 67: the client reads
-// the host, never ariesd). It is the only GitHub-specific part of the
-// capture; another host implements Host the same way.
-type GitHub struct {
-	Dir string
-	// Remote is the git remote the change's ref is fetched from;
-	// "origin" when empty.
-	Remote string
-	// Workflows, when set, are the only workflows whose runs count as
-	// attempts, by name; empty counts every workflow a change runs.
-	Workflows []string
-	// Exec runs gh; Fetch fetches a ref. Tests replace them; nil runs the
-	// real ones.
-	Exec  Exec
-	Fetch func(ctx context.Context, dir, remote, refspec string) error
-	// Policy is each gh call's timeout and retries; the zero value is
-	// forge.Default.
-	Policy forge.Policy
-
-	prs   []ghPR
-	queue []ghRun
-}
+// What aries outcome reads (docs/design/outcome-record.md §5): an
+// issue's pull requests, those closed unmerged over a window, and one's
+// commits, runs, reviews and force pushes.
 
 // maxPRs is the most pull requests one capture lists; maxRuns the most
 // runs it lists for a branch or the merge queue.
@@ -49,9 +26,6 @@ const (
 	maxPRs  = 500
 	maxRuns = 500
 )
-
-// Name is the host's name in a record.
-func (g *GitHub) Name() string { return "github" }
 
 type ghPR struct {
 	Number      int        `json:"number"`
@@ -79,8 +53,9 @@ type ghRun struct {
 
 const runFields = "databaseId,attempt,conclusion,status,headSha,headBranch,event,createdAt,updatedAt,workflowName"
 
+// gh runs gh and decodes what it printed into out.
 func (g *GitHub) gh(ctx context.Context, out any, args ...string) error {
-	b, err := forge.Call(ctx, g.Policy, g.Exec, g.Dir, "gh", args...)
+	b, err := g.call(ctx, args...)
 	if err != nil {
 		return fmt.Errorf("gh %s: %w", strings.Join(args[:min(2, len(args))], " "), err)
 	}
@@ -139,26 +114,26 @@ func (g *GitHub) list(ctx context.Context) ([]ghPR, error) {
 	return g.prs, nil
 }
 
-func change(p ghPR) Change {
-	c := Change{ID: strconv.Itoa(p.Number), URL: p.URL, Base: p.BaseRefName, Branch: p.HeadRefName, Opened: p.CreatedAt}
+func change(p ghPR) forge.Change {
+	c := forge.Change{Number: p.Number, URL: p.URL, Base: p.BaseRefName, Branch: p.HeadRefName, Opened: p.CreatedAt,
+		State: state(p.State, p.MergedAt != nil)}
 	if p.MergedAt != nil {
 		c.Merged = *p.MergedAt
 	}
 	if p.ClosedAt != nil {
 		c.Closed = *p.ClosedAt
 	}
-	c.Unmerge = p.State == "CLOSED" && p.MergedAt == nil
 	return c
 }
 
 // Changes returns the pull requests whose head branch is the issue's by
 // name or one of branches, among the repository's latest maxPRs.
-func (g *GitHub) Changes(ctx context.Context, issue string, branches []string) ([]Change, error) {
+func (g *GitHub) Changes(ctx context.Context, issue string, branches []string) ([]forge.Change, error) {
 	prs, err := g.list(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []Change
+	var out []forge.Change
 	for _, p := range prs {
 		if gitx.BranchFor(p.HeadRefName, issue) || slices.Contains(branches, p.HeadRefName) {
 			out = append(out, change(p))
@@ -168,45 +143,46 @@ func (g *GitHub) Changes(ctx context.Context, issue string, branches []string) (
 }
 
 // Closed returns the pull requests closed unmerged since then.
-func (g *GitHub) Closed(ctx context.Context, since time.Time) ([]Change, error) {
+func (g *GitHub) Closed(ctx context.Context, since time.Time) ([]forge.Change, error) {
 	prs, err := g.list(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []Change
+	var out []forge.Change
 	for _, p := range prs {
-		if c := change(p); c.Unmerge && !c.Closed.Before(since) {
+		if c := change(p); c.State == forge.Closed && !c.Closed.Before(since) {
 			out = append(out, c)
 		}
 	}
 	return out, nil
 }
 
-// conclusion maps a run's status and conclusion to a Run's.
-func conclusion(status, concl string) string {
+// conclusion maps a run's status and conclusion to a CIRun's: a run
+// skipped is Pass.
+func conclusion(status, concl string) forge.Conclusion {
 	if status != "" && status != "completed" {
-		return Pending
+		return forge.Pending
 	}
 	switch concl {
 	case "success", "skipped", "neutral":
-		return Pass
+		return forge.Pass
 	case "failure":
-		return Fail
+		return forge.Fail
 	case "cancelled":
-		return Cancelled
+		return forge.Cancelled
 	case "":
-		return Pending
+		return forge.Pending
 	default: // timed_out, startup_failure, action_required, stale
-		return Infra
+		return forge.Infra
 	}
 }
 
 // Detail reads the pull request's commits, runs (each earlier attempt of
 // a rerun, and the merge queue's for it), reviews, review comments and
 // force pushes, and fetches its head ref, which outlives its branch.
-func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
-	var d Detail
-	n := c.ID
+func (g *GitHub) Detail(ctx context.Context, c forge.Change) (forge.Detail, error) {
+	var d forge.Detail
+	n := strconv.Itoa(c.Number)
 	var commits []struct {
 		SHA     string `json:"sha"`
 		Parents []struct {
@@ -219,10 +195,10 @@ func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
 		} `json:"commit"`
 	}
 	if err := g.gh(ctx, &commits, "api", "--paginate", "repos/{owner}/{repo}/pulls/"+n+"/commits"); err != nil {
-		return Detail{}, err
+		return forge.Detail{}, err
 	}
 	for _, cm := range commits {
-		x := Commit{SHA: cm.SHA, At: cm.Commit.Committer.Date}
+		x := forge.Commit{SHA: cm.SHA, At: cm.Commit.Committer.Date}
 		for _, p := range cm.Parents {
 			x.Parents = append(x.Parents, p.SHA)
 		}
@@ -231,12 +207,12 @@ func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
 
 	var runs []ghRun
 	if err := g.gh(ctx, &runs, "run", "list", "--branch", c.Branch, "--limit", strconv.Itoa(maxRuns), "--json", runFields); err != nil {
-		return Detail{}, err
+		return forge.Detail{}, err
 	}
 	if g.queue == nil {
 		var q []ghRun
 		if err := g.gh(ctx, &q, "run", "list", "--event", "merge_group", "--limit", strconv.Itoa(maxRuns), "--json", runFields); err != nil {
-			return Detail{}, err
+			return forge.Detail{}, err
 		}
 		g.queue = append([]ghRun{}, q...)
 	}
@@ -263,17 +239,17 @@ func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
 				Updated    time.Time `json:"updated_at"`
 			}
 			if err := g.gh(ctx, &a, "api", "repos/{owner}/{repo}/actions/runs/"+id+"/attempts/"+strconv.Itoa(k)); err != nil {
-				return Detail{}, err
+				return forge.Detail{}, err
 			}
-			d.Runs = append(d.Runs, Run{ID: id, Workflow: r.WorkflowName, Attempt: k, SHA: r.HeadSha, Queue: queue,
+			d.Runs = append(d.Runs, forge.CIRun{ID: id, Workflow: r.WorkflowName, Attempt: k, SHA: r.HeadSha, Queue: queue,
 				Conclusion: conclusion(a.Status, a.Conclusion), Started: a.Started, Finished: a.Updated})
 		}
-		d.Runs = append(d.Runs, Run{ID: id, Workflow: r.WorkflowName, Attempt: max(r.Attempt, 1), SHA: r.HeadSha, Queue: queue,
+		d.Runs = append(d.Runs, forge.CIRun{ID: id, Workflow: r.WorkflowName, Attempt: max(r.Attempt, 1), SHA: r.HeadSha, Queue: queue,
 			Conclusion: conclusion(r.Status, r.Conclusion), Started: r.CreatedAt, Finished: r.UpdatedAt})
 	}
 	for i := range d.Runs {
 		r := &d.Runs[i]
-		if r.Conclusion != Fail {
+		if r.Conclusion != forge.Fail {
 			continue
 		}
 		var v struct {
@@ -283,7 +259,7 @@ func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
 			} `json:"jobs"`
 		}
 		if err := g.gh(ctx, &v, "run", "view", r.ID, "--attempt", strconv.Itoa(r.Attempt), "--json", "jobs"); err != nil {
-			return Detail{}, err
+			return forge.Detail{}, err
 		}
 		for _, j := range v.Jobs {
 			if j.Conclusion == "failure" || j.Conclusion == "timed_out" {
@@ -296,7 +272,7 @@ func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
 		State string `json:"state"`
 	}
 	if err := g.gh(ctx, &reviews, "api", "--paginate", "repos/{owner}/{repo}/pulls/"+n+"/reviews"); err != nil {
-		return Detail{}, err
+		return forge.Detail{}, err
 	}
 	for _, r := range reviews {
 		if r.State == "CHANGES_REQUESTED" {
@@ -305,14 +281,14 @@ func (g *GitHub) Detail(ctx context.Context, c Change) (Detail, error) {
 	}
 	var comments []json.RawMessage
 	if err := g.gh(ctx, &comments, "api", "--paginate", "repos/{owner}/{repo}/pulls/"+n+"/comments"); err != nil {
-		return Detail{}, err
+		return forge.Detail{}, err
 	}
 	d.Comments = len(comments)
 	var timeline []struct {
 		Event string `json:"event"`
 	}
 	if err := g.gh(ctx, &timeline, "api", "--paginate", "repos/{owner}/{repo}/issues/"+n+"/timeline"); err != nil {
-		return Detail{}, err
+		return forge.Detail{}, err
 	}
 	d.Rewritten = slices.ContainsFunc(timeline, func(e struct {
 		Event string `json:"event"`

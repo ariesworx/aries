@@ -57,6 +57,7 @@ type dispatchEnv struct {
 	goos      string
 	aries     string
 	environ   []string
+	noGH      bool
 }
 
 func newDispatchEnv(t *testing.T) *dispatchEnv {
@@ -79,6 +80,17 @@ func (e *dispatchEnv) run(t *testing.T, args ...string) (int, string, string) {
 		Terminal:    func() bool { return e.terminal },
 		GOOS:        e.goos,
 		Credentials: func(context.Context) (credential.Store, error) { return e.store, nil },
+	}
+	// gh is on PATH unless the test says it is not, whatever this
+	// machine has: the dispatcher reads the forge through it.
+	env.LookPath = func(name string) (string, error) {
+		if name == "gh" {
+			if e.noGH {
+				return "", exec.ErrNotFound
+			}
+			return "/usr/bin/gh", nil
+		}
+		return exec.LookPath(name)
 	}
 	if e.aries != "" {
 		env.Executable = func() (string, error) { return e.aries, nil }
@@ -368,6 +380,23 @@ func TestDispatchDryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(e.dir, ".aries", "guard.yaml"), string(pol))
+	// With no forge it refuses: it reads its runs' PRs from GitHub alone.
+	e.noGH = true
+	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(out+errb, "has none: gh is not on PATH") || !strings.Contains(out+errb, "fix: install gh") {
+		t.Errorf("no gh: exit %d, %q %q", code, out, errb)
+	}
+	e.noGH = false
+	cfg := filepath.Join(e.dir, ".aries.yaml")
+	plain, err := os.ReadFile(cfg) //nolint:gosec // the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, cfg, string(plain)+"forge:\n  kind: none\n")
+	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(out+errb, "forge.kind is none") {
+		t.Errorf("forge none: exit %d, %q %q", code, out, errb)
+	}
+	writeFile(t, cfg, string(plain))
 	bin := t.TempDir()
 	e.aries = filepath.Join(bin, "aries")
 	if err := exectest.WriteFile(e.aries, []byte(standinAries), 0o700); err != nil {
