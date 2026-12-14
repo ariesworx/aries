@@ -557,6 +557,21 @@ for each, and parallel tool calls start one each. The budget:
   `TestInitAllocations`-style checks, as `cmd/ariesd` has, can hold it.
   A benchmark in the code session's PR records the number.
 
+**As built (the network at a session's start, 14 December 2026;
+ar-inxsd2uk).** The maintainer decided that a session's start may reach
+origin, bounded: `aries prime --hook` reads the policy from origin's
+server rather than the checkout's `origin/main` (§14, As built: the
+snapshot read from origin), with one `git ls-remote` and, when the
+checkout lacks the commit, one fetch that writes no ref, together held
+to 4 s (`originTimeout`) inside the hook's 10 s (`hookTimeout`), and a
+git that does not end in time is killed and waited on for at most 1 s
+more. git runs with `GIT_TERMINAL_PROMPT=0` and no input, so it never
+prompts. The guard's own path, each tool call, still runs no git and
+opens no connection; only its fallback for a session with no snapshot
+(`ensureSnapshot`: a Cursor cloud agent, Gemini CLI under `-p`, an
+untrusted Codex hook) takes the snapshot, and so reaches origin, once in
+the session.
+
 ## 12. Decisions (maintainer, 21 October 2026)
 
 The maintainer accepted the ten recommendations of the questions this
@@ -2215,6 +2230,7 @@ with `git update-ref`, and piped its session's id to `aries prime
   checkout. Fetching at each start would put the network in the hook's
   path (§11). This repository's policy denies `aries prime --hook`
   (PR 486) and the built-in rule of §4 denies writes to the snapshot.
+  (Built since: As built: the snapshot read from origin, below.)
 - **Tests.** `TestPrimeHookKeepsSnapshot` (a snapshot there, even one
   that does not load, is left unchanged and named at the start),
   `TestPrimeHookMovedOriginKeepsPolicy` (the review's steps, after which
@@ -2223,6 +2239,73 @@ with `git update-ref`, and piped its session's id to `aries prime
   it is and named) and `TestPrimeHookKeptSnapshotOutlivesPrune` (a
   kept snapshot older than `SnapshotAge`, primed again, outlives
   another session's prune), in `internal/cli`.
+
+**As built (the snapshot read from origin, 14 December 2026;
+ar-inxsd2uk).** The review of PR 495: a new session (a person's
+`/clear`, a Codex fork, another worktree of the checkout, which shares
+its refs) took its snapshot from `origin/main` as the checkout had it,
+and git commands a policy allows move or shadow every local name of
+it: `git update-ref`, `git fetch . +HEAD:refs/remotes/origin/main`, a
+branch or a tag named `origin/main` (both resolve before
+`refs/remotes`), `origin/HEAD` pointed at another branch with `git
+symbolic-ref` or `git remote set-head` (which named the default
+branch), and `git replace` of the commit itself. Denying each was
+judged a list a review would always lengthen; the maintainer chose to
+trust no local name (decided 14 December 2026).
+
+- **The rule.** A snapshot's policy file is origin's as origin's
+  server has it at the session's start, read by commit
+  (`gitx.ReadRemoteFile`): `git ls-remote --symref URL HEAD` names the
+  default branch and its commit; a commit the checkout lacks is
+  fetched from the URL with a refspec that has no destination and
+  `--no-write-fetch-head`, so git writes objects and no ref; the file
+  is read by the commit's hash with replace refs off
+  (`--no-replace-objects`, `GIT_NO_REPLACE_OBJECTS=1`). An agent can
+  write objects, but not change what a hash names. git runs with
+  `protocol.ext.allow=never`, no prompt and no input. URL is origin's
+  url as `PushOrigin` trusts it, the one the snapshot pins for pushes
+  (As built: push to the origin); a url that begins with `-` is
+  refused.
+- **When origin is not reached.** Not reached in 4 s, refused, or not
+  trusted (`PushOrigin` names none, as for a proxy in the
+  configuration, which an agent could set): the session never falls
+  back to the local ref, since an agent that can break origin could
+  then pick the policy. It takes the copy last read from origin for
+  the checkout, kept as `guard/origin/HASH.yaml` under the data
+  directory (`guard.Verified`, `guard.VerifiedPath`: HASH names the
+  repository's common git directory, so every worktree of a checkout
+  shares it), which the built-in rule of §4 denies writes to as it
+  does the snapshots, and its first line says so, with when the copy
+  was read and why origin was not. With none, only the built-in denies
+  apply, and the line says that. Each successful read replaces the
+  copy. A copy is not pruned: there is one for each checkout.
+- **The dispatcher** reads a run's policy the same way
+  (`ExecGit.Policy`), at the url `PushOrigin` trusts in the
+  dispatcher's environment, bounded at 30 s; a run whose origin cannot
+  be read does not start, as one with no policy file does not.
+- **Not changed.** `aries doctor` still reads the checkout's
+  `origin/<default>` for its check of the policy against an agent's
+  needs, which decides nothing the guard allows. A session's snapshot
+  is still taken once (As built: one snapshot a session), and the
+  network is only at its start (§11, As built: the network at a
+  session's start).
+- **Tests.** `TestReadRemoteFile` (`internal/gitx`: every local route
+  above moved at once, a branch named, a branch and a file origin
+  lacks), `TestReadRemoteFileFetches` (a commit the checkout lacks is
+  fetched and no ref, `FETCH_HEAD` included, changes),
+  `TestReadRemoteFileUnreachable` (a missing origin, a url that is an
+  option, `ext::`, and an origin that accepts and never answers, bounded
+  by the context); `TestPrimeHookNewSessionReadsOrigin` (`internal/cli`:
+  the review's steps, a permissive policy committed and each route
+  taken, then a new session id, and the guard still denies) and
+  `TestPrimeHookOriginUnreachable` (origin gone with a copy, shared by a
+  worktree, and without, an origin the configuration makes untrusted,
+  and a hung one, which the start waits for no longer than the bound);
+  `TestVerified`, `TestVerifiedPath` and `TestHookOutsideRepository`'s
+  writes to a verified copy, denied (`internal/guard`);
+  `TestExecGitPolicyFromOrigin` (`internal/dispatch`). The tests of
+  the snapshot that faked origin with `git update-ref` now push to a
+  bare repository that is the checkout's origin (`publishOrigin`).
 
 **As built (the project's path denies from another repository, 14 December
 2026; ar-z4nyvf64).** A call whose directory is in another git

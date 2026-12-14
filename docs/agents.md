@@ -750,10 +750,17 @@ commit with `-F FILE`.
 
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch
-as origin has it, taken once at the session's start: by `aries prime
---hook` for a Desktop session, kept as `guard/SESSION.yaml` in aries's
-data directory (pruned 30 days after it was last taken), and by `aries
-dispatch run` at each run's launch. A change reaches sessions only once
+as origin's server has it, taken once at the session's start: by `aries
+prime --hook` for a Desktop session, kept as `guard/SESSION.yaml` in
+aries's data directory (pruned 30 days after it was last taken), and by
+`aries dispatch run` at each run's launch. The start asks origin for its
+default branch's commit (`git ls-remote`, at most 4 seconds; 30 for a
+run) and reads the file from that commit, fetching it without writing a
+ref when the checkout lacks it, so no local `origin/main`, which an
+agent can move, is trusted. When origin cannot be reached, a Desktop
+session takes the copy last read from origin for that checkout, and
+says when it was read; with none, only the built-in denies apply, and
+the session's first line says so. A run does not start. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh

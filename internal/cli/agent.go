@@ -248,8 +248,9 @@ func sameDir(a, b string) bool {
 // --hook` finds it. Outside a git repository, or with no session id, it
 // takes none. It returns a line for the session's context when the guard
 // cannot apply what it took, or "": the guard says the same on each call
-// (§6). A repository whose origin has no default branch gets the
-// built-in denies, as one with no policy file does. The repository is
+// (§6). The file is read from origin's server, never a local ref, and
+// where origin cannot be reached the checkout's verified copy or the
+// built-in denies stand in, with a line saying so (originPolicy). The repository is
 // the hook input's directory's, and -C's only when that directory is in
 // none: the snapshot is the session's alone, and a session started in
 // another repository runs that repository's own prime hook beside the
@@ -305,16 +306,7 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fail("the session's snapshot cannot be read")
 	}
-	base, _ := gitx.DefaultBranch(ctx, top)
-	if base == "" {
-		base = "main"
-	}
-	b, present, err := gitx.ShowFile(ctx, top, "origin/"+base, guard.File)
-	note := ""
-	if err != nil {
-		b, present = nil, false
-		note = "aries guard:" + guardLine(" "+safetext.From("origin/"+base).Quote()+" not found, so only the built-in denies apply; fetch origin and start a new session") + "\n"
-	}
+	b, present, note := r.originPolicy(ctx, data, top)
 	snap := guard.PinOrigin(guard.Snapshot(guard.Desktop, b, present), top, r.env.Getenv)
 	guard.PruneSnapshots(data, r.env.Now().Add(-guard.SnapshotAge))
 	if err := guard.WriteSnapshot(path, snap); err != nil {
@@ -324,6 +316,50 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 		return fail(err.Error())
 	}
 	return note
+}
+
+// originTimeout bounds what a session's start spends asking origin for
+// its policy, well inside hookTimeout (docs/design/guard.md §11, As
+// built: the snapshot read from origin).
+const originTimeout = 4 * time.Second
+
+// originPolicy is the policy file a new session's snapshot holds, and the
+// line for the session's context when it is not origin's as origin's
+// server has it now. It trusts no local name of origin/main or
+// origin/HEAD, which an agent can move or shadow with git commands a
+// policy allows: it asks the server, at the url PushOrigin trusts, for
+// its default branch's commit and reads the file by that commit
+// (gitx.ReadRemoteFile), and keeps what it read as the checkout's
+// verified copy. Where origin cannot be reached in originTimeout, or the
+// configuration sends it somewhere the guard does not trust, it takes
+// that verified copy and says when it was read, or, with none, only the
+// built-in denies, and says so: never the local ref, since an agent
+// that can break origin could then choose the policy.
+func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bool, string) {
+	verified, haveVerified := guard.VerifiedPath(data, top)
+	why := "the checkout's configuration of origin is not one the guard trusts"
+	if url, _ := guard.PushOrigin(top, r.env.Getenv); url != "" {
+		octx, cancel := context.WithTimeout(ctx, originTimeout)
+		f, err := gitx.ReadRemoteFile(octx, top, url, "", guard.File)
+		cancel()
+		if err == nil {
+			if haveVerified {
+				_ = guard.WriteSnapshot(verified, guard.Verified(r.env.Now(), f.Commit, f.Data, f.Present))
+			}
+			return f.Data, f.Present, ""
+		}
+		why = err.Error()
+	}
+	why = "; start a new session once it can be: " + safetext.From(why).Quote()
+	if haveVerified {
+		if kept, err := os.ReadFile(verified); err == nil { //nolint:gosec // aries's own data directory, which no call may write
+			if b, present, at, err := guard.ReadVerified(kept); err == nil {
+				return b, present, "aries guard:" + guardLine(" origin not reached, so the policy verified from it at "+
+					at.UTC().Format("2006-01-02 15:04 UTC")+" applies"+why) + "\n"
+			}
+		}
+	}
+	return nil, false, "aries guard:" + guardLine(" origin not reached and no policy verified from it here, so only the built-in denies apply"+why) + "\n"
 }
 
 // maxGuardNote is the most bytes of the guard's line on a policy it

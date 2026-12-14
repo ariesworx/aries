@@ -283,6 +283,9 @@ func firstLine(s string) string {
 // worktree's top is Top, its remote Remote and default branch Base.
 type ExecGit struct {
 	Top, Remote, Base string
+	// Getenv finds the user's git configuration for Policy's PushOrigin;
+	// nil reads the checkout's alone.
+	Getenv func(string) string
 }
 
 func (g *ExecGit) git(ctx context.Context, args ...string) (string, error) {
@@ -486,11 +489,26 @@ func (g *ExecGit) RemoteHead(ctx context.Context) (string, error) {
 	return head, nil
 }
 
-// Policy is the remote default branch's .aries/guard.yaml, as the last
-// fetch (AddWorktree's) left it.
+// Policy is origin's default branch's .aries/guard.yaml as origin's
+// server has it now, read by the commit the server names and never by
+// a local name of origin/main or origin/HEAD, which a run before this
+// one could have moved (gitx.ReadRemoteFile; docs/design/guard.md, As
+// built: the snapshot read from origin). Origin is read at the url
+// PushOrigin trusts, the one the run's snapshot pins; with none, or
+// none reached in policyTimeout, it fails, and no run starts.
 func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
-	return gitx.ShowFile(ctx, g.Top, g.Remote+"/"+g.Base, guard.File)
+	url, _ := guard.PushOrigin(g.Top, g.Getenv)
+	if url == "" {
+		return nil, false, errors.New("the checkout's configuration of origin is not one the guard trusts")
+	}
+	ctx, cancel := context.WithTimeout(ctx, policyTimeout)
+	defer cancel()
+	f, err := gitx.ReadRemoteFile(ctx, g.Top, url, "", guard.File)
+	return f.Data, f.Present, err
 }
+
+// policyTimeout bounds Policy's read of origin.
+const policyTimeout = 30 * time.Second
 
 // RepoTop returns the top of the main worktree of the repository holding
 // dir, from any of its linked worktrees: the parent of git's common

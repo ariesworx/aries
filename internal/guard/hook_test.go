@@ -288,6 +288,14 @@ func TestHookOutsideRepository(t *testing.T) {
 			return map[string]any{"file_path": filepath.Join(h.top, ".mcp.json")}
 		}, "deny"},
 		{"the session's snapshot", guardDesktop, "Write", write(snap), "deny"},
+		// The copy last verified from origin, which a start that cannot
+		// reach origin takes (VerifiedPath).
+		{"a verified copy", guardDesktop, "Write", write(func(h *hookEnv) string {
+			return filepath.Join(SnapshotDir(h.data), "origin", "0123456789abcdef0123456789abcdef.yaml")
+		}), "deny"},
+		{"a verified copy, by a redirect", guardDesktop, "Bash", bash(func(h *hookEnv) string {
+			return "echo x > " + quote(filepath.Join(SnapshotDir(h.data), "origin", "x.yaml"), 0)
+		}), "deny"},
 		{"the snapshot, by a redirect", guardDesktop, "Bash", bash(func(h *hookEnv) string {
 			return "echo x > " + quote(snap(h), 0)
 		}), "deny"},

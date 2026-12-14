@@ -213,7 +213,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		RunsLock:     lock,
 		Tracker:      tracker,
 		Launcher:     &dispatch.Claude{Aries: aries, MaxBudgetUSD: *budget},
-		Git:          &dispatch.ExecGit{Top: top, Remote: "origin", Base: base},
+		Git:          &dispatch.ExecGit{Top: top, Remote: "origin", Base: base, Getenv: func(k string) string { return envValue(env, k) }},
 		Forge:        dispatch.ForgeOf{F: host},
 		Out:          r.env.Stdout,
 		Log:          logf,
