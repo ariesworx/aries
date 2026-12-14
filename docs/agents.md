@@ -1485,14 +1485,16 @@ unrefused, since no MCP tool reports a gate.
 
 This is a speed bump: an agent can set `CI=true` too, as
 [CI gates](ci.md) says of the session `ci`. Give CI a service
-principal, never a person's key, so that an agent holding a person's
-key has no `ci` gate to pass.
+principal, never a person's key: the server refuses a principal of
+kind `person` a ci gate's report from the session `ci`, so an agent
+holding a person's key has no `ci` gate to pass there.
 
 A marker and that refusal keep an agent out of `cli`; they do not stop
 an agent that holds a person's key from unsetting every variable (`env
 -i`) and making a pseudo-terminal, which a check of the process's
-ancestors would catch (`ar-p4dnz5v4`), nor the session `ci`
-(`ar-uxpapn76`). Give the agent a key of its own,
+ancestors would catch (`ar-p4dnz5v4`). The server refuses a person's
+principal a ci gate's report from the session `ci` whatever the
+environment says (`ar-76dxjnsz`). Give the agent a key of its own,
 a principal of kind `agent`, and the server refuses it a person's acts
 whatever session it sends ([Give an agent its own
 identity](#give-an-agent-its-own-identity)).

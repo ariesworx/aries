@@ -130,8 +130,14 @@ GitLab CI set it, unless an agent harness names its own session. Under
 an agent harness, `ARIES_SESSION=ci` is refused without `CI=true`
 ([Sessions](agents.md#sessions)): a CI system that does not set it
 (Jenkins; Azure Pipelines, which sets `TF_BUILD`) and runs a harness
-sets `CI=true` in the job. Nobody
-else passes or fails a ci gate, an admin included: an admin waives one
+sets `CI=true` in the job. From the session `ci` the report is a
+service principal's, by its key or a workload sign-in: a principal of
+kind `person` is refused there with `forbidden`, whatever the client's
+environment says, since an agent holding a person's key could take that
+session. The person reports from their own terminal instead. On a
+server of one project without `kinds:`, where no principal has a kind,
+this does not apply ([Principal kinds](server.md#principal-kinds)).
+Nobody else passes or fails a ci gate, an admin included: an admin waives one
 (`aries gate waive GATE --reason TEXT`), as any gate. Human gates are
 unchanged: only their approvers, from their own terminals; the session
 `ci` does not pass one.
@@ -701,8 +707,10 @@ put it:
   inside the job, which is another credential in the job.
 - **The session `ci` is not a credential.** Anyone holding the key or
   the sign-in can set `CI=true`. Refusing an agent's session is a speed
-  bump against an agent that signs in as CI, not a wall. An agent
-  principal cannot report a ci gate at all, and neither an agent nor a
+  bump against an agent that signs in as CI, not a wall. The wall is
+  the principal's kind, which the server reads from the key or the
+  sign-in: an agent principal cannot report a ci gate at all, a person's
+  reports none from the session `ci`, and neither an agent nor a
   service can decide a human gate, whatever session it sends.
 - **Evidence is text others read.** It is shown to every member and to
   agents, as data. Do not put secrets in a reason or a URL; the server

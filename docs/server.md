@@ -1621,7 +1621,8 @@ agent is refused every human gate, `start --force`, `aries away`,
 `workflow set`, `aries resolve` and every ci-gate report; a service is
 refused a human gate, `start --force`, `aries away`, `workflow set` and
 `aries resolve`, and reports a ci
-gate from the session `ci`. A principal that `kinds:` does not name is
+gate from the session `ci`; a person reports one from their own
+terminal, never from the session `ci`. A principal that `kinds:` does not name is
 of no kind and is refused all of those, a person's acts and a service's
 report alike, with a fix that names `kinds:`. So name every principal:
 each person, the admins under `admins:` among them (an admin of no kind
@@ -1631,7 +1632,9 @@ starts. A server of many projects refuses it, since its control store
 keeps the kinds (`aries admin principal set NAME --kind KIND`).
 
 Without `kinds:`, every principal is a person, as before, and the
-session `cli` is all that tells a person's act from an agent's. An
+session `cli` is all that tells a person's act from an agent's; any
+principal a ci gate names reports it from the session `ci`, since none
+is a service. An
 existing server is unchanged by an upgrade: it has no `kinds:` until
 its operator adds one, and no migration runs.
 
