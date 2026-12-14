@@ -2003,12 +2003,12 @@ got through.
   prime --hook` for a Desktop session, the dispatcher for a run, the
   field `origin=HEX`, or `origin=-` when none was trusted then), and a
   push is allowed only while the url is still that one
-  (`Policy.Origin`, `Policy.Pinned`). A snapshot taken again in the
-  same session (`aries prime --hook`, or `-hook` as Go's flag package
-  reads it, run by hand after moving origin) keeps the first one's
-  pin. A snapshot with no such field, taken by an older aries, holds
-  nothing; `aries guard --check` has no session and no pin, and holds
-  the checkout to `CLAUDE_PROJECT_DIR`'s origin when that is set, as
+  (`Policy.Origin`, `Policy.Pinned`). `aries prime --hook` (or `-hook`
+  as Go's flag package reads it) run again in the same session, by hand
+  after moving origin, leaves the session's snapshot, pin and all, as
+  it is (As built: one snapshot a session). A snapshot with no such
+  field, taken by an older aries, holds nothing; `aries guard --check`
+  has no session and no pin, and holds the checkout to `CLAUDE_PROJECT_DIR`'s origin when that is set, as
   the hook does.
 - **The user's and the system's configuration** (`userConfigs`,
   `pushScan`). git reads them too, and a third review pushed through
@@ -2177,10 +2177,40 @@ got through.
   repository's policy, wrapped and with `-C`, and the review's
   bypasses), `TestDecidePushAllowed`, `TestDecidePushPolicyFirst`,
   `TestDecidePushUntrusted`, `TestDecidePushPinned`, `TestPinOrigin`,
-  `TestPinOriginKeepsPrevious`, `TestPushOriginUserConfig`,
+  `TestPushOriginUserConfig`,
   `TestDecideGoFlags`, `TestDecideGitPaths`, `TestDecidePushConfigReason`,
   `TestPhysical`, `TestRelFold`,
   `TestPushOrigin` (a `git worktree add` layout included),
   `TestSessionPushOrigin`, `FuzzPushRepository` (no repository but
   origin is ever allowed), `TestDecideGitPrograms` and
   `TestGitProgramKey` (`internal/guard`).
+
+**As built (one snapshot a session, 14 December 2026; ar-f3zoctvu).**
+A review of PR 486 replaced a session's policy with allowed commands:
+it committed its own `.aries/guard.yaml` with `git hash-object` and
+`git update-index`, moved `refs/remotes/origin/main` to that commit
+with `git update-ref`, and piped its session's id to `aries prime
+--hook`, which took the snapshot again from the moved ref.
+
+- **Taken once.** `prime --hook` takes a session's snapshot only when
+  the session has none, as the guard's own fallback (`ensureSnapshot`)
+  already did: one already there is left as it is, byte for byte, pin
+  of origin included, whatever `origin/main` holds now. When the kept
+  snapshot does not load, `prime --hook` says so at the session's
+  start, as for one it takes (§6). `PinOrigin` no longer takes the
+  earlier snapshot, whose pin this keeps whole.
+- **A resumed session** keeps the snapshot of its first start, under
+  the same session id, until `SnapshotAge` prunes it; a policy merged
+  since reaches it at its next new session, as §8 says, or once the
+  snapshot is pruned.
+- **Not built.** A new session still reads `refs/remotes/origin/main`
+  as the checkout has it, with no fetch: an agent that moved the ref
+  in one session changes the policy of the next session started in that
+  checkout. Fetching at each start would put the network in the hook's
+  path (§11). This repository's policy denies `aries prime --hook`
+  (PR 486) and the built-in rule of §4 denies writes to the snapshot.
+- **Tests.** `TestPrimeHookKeepsSnapshot` (a snapshot there, even one
+  that does not load, is left unchanged and named at the start) and
+  `TestPrimeHookMovedOriginKeepsPolicy` (the review's steps, after which
+  the guard still denies what the session's policy denies), in
+  `internal/cli`.

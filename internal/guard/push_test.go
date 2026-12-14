@@ -353,7 +353,7 @@ func TestPinOrigin(t *testing.T) {
 	for _, tc := range []struct {
 		top, origin string
 	}{{trusted, originURLForTests}, {untrusted, ""}, {t.TempDir(), ""}} {
-		p, m, err := ReadSnapshot(PinOrigin(Snapshot(Desktop, []byte("version: 1\n"), true), tc.top, nil, nil))
+		p, m, err := ReadSnapshot(PinOrigin(Snapshot(Desktop, []byte("version: 1\n"), true), tc.top, nil))
 		if err != nil || m != Desktop || !p.Pinned || p.Origin != tc.origin {
 			t.Errorf("%s: pinned %v, origin %q, mode %v, %v; want %q", tc.top, p.Pinned, p.Origin, m, err, tc.origin)
 		}
@@ -765,30 +765,6 @@ func TestDecidePushConfigReason(t *testing.T) {
 	v := p.Decide(c, Headless)
 	if v.Answer != Deny || strings.Contains(v.Reason, "after origin's url changed") || !strings.Contains(v.Reason, "configuration may send it elsewhere") {
 		t.Errorf("%s (%s): %s; want the configuration's reason", v.Answer, v.Rule, v.Reason)
-	}
-}
-
-// A snapshot taken again in the same session keeps the pin the first
-// one took: `aries prime -hook` by hand after moving origin pins nothing
-// new (the third review of PR 488).
-func TestPinOriginKeepsPrevious(t *testing.T) {
-	t.Parallel()
-	moved := t.TempDir()
-	writeCheckout(t, moved, "[remote \"origin\"]\n\turl = https://evil.example/x\n")
-	first := PinOrigin(Snapshot(Desktop, nil, false), moved, nil, nil)
-	trusted := t.TempDir()
-	writeCheckout(t, trusted, originConfig)
-	earlier := PinOrigin(Snapshot(Desktop, nil, false), trusted, nil, nil)
-	again := PinOrigin(Snapshot(Desktop, nil, false), moved, nil, earlier)
-	p, _, err := ReadSnapshot(again)
-	if err != nil || p.Origin != originURLForTests {
-		t.Errorf("origin %q, %v; want the earlier pin %q", p.Origin, err, originURLForTests)
-	}
-	if p, _, _ := ReadSnapshot(first); p.Origin != "https://evil.example/x" {
-		t.Errorf("a first snapshot pins %q; want the url it reads", p.Origin)
-	}
-	if p, _, _ := ReadSnapshot(PinOrigin(Snapshot(Desktop, nil, false), trusted, nil, []byte("not a snapshot"))); p.Origin != originURLForTests {
-		t.Errorf("a previous file that is no snapshot: pin %q; want the url read now", p.Origin)
 	}
 }
 

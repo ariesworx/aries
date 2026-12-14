@@ -252,7 +252,8 @@ func sameDir(a, b string) bool {
 // none: the snapshot is the session's alone, and a session started in
 // another repository runs that repository's own prime hook beside the
 // user-scope `aries -C DIR prime --hook`, so both must take the same
-// policy, the session's repository's, whichever writes last.
+// policy, the session's repository's, whichever writes first. A session
+// takes its snapshot once: one already there is left as it is.
 func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	if in.SessionID == "" {
 		return ""
@@ -280,6 +281,16 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	if err != nil {
 		return fail(err.Error())
 	}
+	// A session's snapshot, once taken, is its policy until it ends: a
+	// second prime --hook in the session (a resume, or the agent running
+	// it after moving refs/remotes/origin/main, which it can) leaves it as
+	// it is, as guard --hook's fallback does (ensureSnapshot).
+	if kept, err := os.ReadFile(path); err == nil { //nolint:gosec // the session's own snapshot, in aries's data directory
+		if _, _, err := guard.ReadSnapshot(kept); err != nil {
+			return fail(err.Error())
+		}
+		return ""
+	}
 	base, _ := gitx.DefaultBranch(ctx, top)
 	if base == "" {
 		base = "main"
@@ -290,10 +301,7 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 		b, present = nil, false
 		note = "aries guard:" + guardLine(" "+safetext.From("origin/"+base).Quote()+" not found, so only the built-in denies apply; fetch origin and start a new session") + "\n"
 	}
-	// The session's earlier snapshot keeps its pin of the origin: a
-	// second prime --hook in the session pins no origin moved since.
-	previous, _ := os.ReadFile(path) //nolint:gosec // the session's own snapshot, in aries's data directory
-	snap := guard.PinOrigin(guard.Snapshot(guard.Desktop, b, present), top, r.env.Getenv, previous)
+	snap := guard.PinOrigin(guard.Snapshot(guard.Desktop, b, present), top, r.env.Getenv)
 	guard.PruneSnapshots(data, r.env.Now().Add(-guard.SnapshotAge))
 	if err := guard.WriteSnapshot(path, snap); err != nil {
 		return fail("the session's snapshot could not be written")
