@@ -443,6 +443,9 @@ func TestHookOtherRepository(t *testing.T) {
 		nestedGitDir   // the call is in the project's .aries, which has a .git directory
 		forgedGitFile  // the call is in the project's .claude/x, which has a forged .git file
 		projectNested  // the project is a repository under the call's
+		builtinOther   // as guardDesktop, with a snapshot of no policy file: no .git/** rule
+		builtinNested  // the call in a repository under the project's top that is no worktree, with no .git/** rule
+		inProject      // the call in the project itself
 	)
 	file := func(tool string, rel ...string) func(h *hookEnv, other string) (string, map[string]any) {
 		return func(h *hookEnv, _ string) (string, map[string]any) {
@@ -529,6 +532,33 @@ func TestHookOtherRepository(t *testing.T) {
 		{"forged .git file: its own file under the project's denied path", forgedGitFile, own("Edit", "a.go"), "deny"},
 		{"project nested in the call's repository: the repository's path deny", projectNested, file("Edit", ".claude", "worktrees", "w", "internal", "a.go"), "deny"},
 		{"project nested in the call's repository: the project's path deny", projectNested, file("Edit", ".claude", "worktrees", "w", ".mcp.json"), "deny"},
+		// The project's git directory is built in, whatever the policy
+		// lists: it is what a linked worktree of the project is made of.
+		{"no .git/** rule: the project's git config", builtinOther, file("Write", ".git", "config"), "deny"},
+		{"no .git/** rule: a worktree entry of the project", builtinOther, file("Write", ".git", "worktrees", "n", "gitdir"), "deny"},
+		{"no .git/** rule: the project's hook, by a redirect", builtinOther, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, ".git", "hooks", "pre-commit"), 0)
+		}), "deny"},
+		{"no .git/** rule, nested: the project's git config", builtinNested, file("Write", ".git", "config"), "deny"},
+		{"no .git/** rule, nested: a worktree entry of the project", builtinNested, file("Write", ".git", "worktrees", "n", "gitdir"), "deny"},
+		// A forged worktree of the project: each step that would make
+		// one writes the project's git directory.
+		{"forged worktree: git init --separate-git-dir into the project's", builtinOther, bash(func(h *hookEnv, _ string) string {
+			return "git -C " + quote(filepath.Join(h.top, ".claude"), 0) + " init --separate-git-dir=" + quote(filepath.Join(h.top, ".git", "worktrees", "n"), 0)
+		}), "deny"},
+		{"forged worktree: its back-pointer", builtinOther, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, ".git", "worktrees", "n", "gitdir"), 0)
+		}), "deny"},
+		// git worktree add's path, behind an option's value.
+		{"worktree add -b into a denied path", inProject, bash(func(*hookEnv, string) string {
+			return "git worktree add -b z .claude/x"
+		}), "deny"},
+		{"worktree add --reason into a denied path", inProject, bash(func(*hookEnv, string) string {
+			return "git worktree add --lock --reason x .claude/x"
+		}), "deny"},
+		{"worktree add --orphan into a denied path", inProject, bash(func(*hookEnv, string) string {
+			return "git worktree add --orphan .claude/x"
+		}), "deny"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -560,10 +590,19 @@ func TestHookOtherRepository(t *testing.T) {
 			case projectNested:
 				other, project = h.top, filepath.Join(h.top, ".claude", "worktrees", "w")
 				mkdir(filepath.Join(project, ".git"))
+			case builtinNested:
+				other = filepath.Join(h.top, "sub")
+				mkdir(filepath.Join(other, ".git"))
+			case inProject:
+				other = h.top
 			default:
 				mkdir(filepath.Join(other, ".git"))
 			}
-			if tc.env != guardDesktopNoSnapshot {
+			switch tc.env {
+			case guardDesktopNoSnapshot:
+			case builtinOther, builtinNested:
+				h.snapshot(t, "s", Desktop, nil, false)
+			default:
 				h.snapshot(t, "s", Desktop, h.policy, true)
 			}
 			h.project = tc.env != notGuard

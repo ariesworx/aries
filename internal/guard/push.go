@@ -515,6 +515,10 @@ func (ch *checker) gitPaths() []string {
 		}
 	}
 	out = append(out, gitDirs(ch.c.Top)...)
+	// The project's too, from another repository (Call.ProjectTop): its
+	// git directory is what makes a linked worktree of it real
+	// (projectExempt), and its configuration moves its pushes.
+	out = append(out, gitDirs(ch.projectTop())...)
 	for i, p := range out {
 		out[i] = resolve(filepath.Clean(p), 0)
 	}
@@ -635,8 +639,14 @@ func (ch *checker) gitWrites(args []Word) {
 		}
 		values(true, "--separate-git-dir")
 	case "worktree":
+		// Every word after add that is not an option: the path is one,
+		// and the value of -b, -B or --reason, given apart, would
+		// otherwise stand in its place (add -b z DIR). A branch or a
+		// commit checked as a path only checks one path more.
 		if ps := positionals(); len(ps) >= 2 && ps[0].Known && ps[0].Text == "add" {
-			write(ps[1], true)
+			for _, w := range ps[1:] {
+				write(w, true)
+			}
 		}
 	case "config":
 		values(false, "-f", "--file")

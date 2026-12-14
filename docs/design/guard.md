@@ -2254,8 +2254,19 @@ or a file argument.
   the project's `.claude/**` would otherwise refuse every write in a
   worktree under `.claude/worktrees`. Any other nested `.git`, a
   directory or a forged file, exempts nothing: `mkdir .aries/.git` and
-  a `cd` there still meet the project's rules. A `.git` made under a
-  path-denied directory is not itself refused as a write of that path.
+  a `cd` there still meet the project's rules. A linked worktree is
+  made of the project's git directory, so that directory is built in
+  for the call too (`gitPaths`): the project's `.git`, the git
+  directory a `.git` file names and the common directory, whatever the
+  policy lists. A write there (`.git/config`, a hook, a
+  `worktrees/NAME/gitdir`), a `git init --separate-git-dir` into it and
+  a `git worktree add` into a denied path are refused, so a worktree of
+  the project cannot be forged or added where its rules deny; `git
+  worktree add` checks every word after `add` that is not an option, so
+  the value of `-b`, `-B` or `--reason` cannot stand in for the path.
+  A `.git` made under a path-denied directory (`git -C DIR init`, or
+  `init` with no path) is not itself refused as a write of that path
+  (ar-62hcgmxu); with the above it makes no exemption.
 - **The policy file is the project's** whatever the nearer top.
 - **The policy is the session's.** The path patterns are the session's
   snapshot's, as for a call outside any repository; with `--global
@@ -2269,4 +2280,8 @@ or a file argument.
   a headless run, no snapshot, a project that does not use the guard,
   the project named by `-C DIR`, a real linked worktree under the
   project's top, a nested `.git` directory and a forged `.git` file,
-  and a project nested in the call's repository.
+  a project nested in the call's repository; with a policy that lists
+  no `.git/**`, writes to the project's git directory from another
+  repository and from a nested repository that is no worktree, and the
+  steps of a forged worktree; and `git worktree add -b`, `--reason` and
+  `--orphan` into a denied path.
