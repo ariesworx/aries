@@ -554,6 +554,7 @@ var gitPrefixRule = Rule{Fix: "check files out into the worktree, with no --pref
 // --work-tree before any subcommand, and checkout-index --prefix.
 func (ch *checker) gitWrites(args []Word) {
 	i := 0
+	var cdirs []Word // -C's values, one after another
 	for ; i < len(args); i++ {
 		a := args[i]
 		if !a.Known || !strings.HasPrefix(a.Text, "-") {
@@ -565,6 +566,9 @@ func (ch *checker) gitWrites(args []Word) {
 			return
 		}
 		if !eq && slices.Contains(gitGlobalValue, a.Text) {
+			if a.Text == "-C" && i+1 < len(args) {
+				cdirs = append(cdirs, args[i+1])
+			}
 			i++
 		}
 	}
@@ -572,8 +576,46 @@ func (ch *checker) gitWrites(args []Word) {
 		return
 	}
 	sub, rest := args[i].Text, args[i+1:]
+	// at is a path git is given, from the directory -C's values lead to:
+	// a relative one is relative to it, not to the session's directory.
+	at := func(w Word) Word {
+		if !w.Known || filepath.IsAbs(w.Text) {
+			return w
+		}
+		dir := ""
+		for _, d := range cdirs {
+			switch {
+			case !d.Known || d.Text == "":
+				return Word{}
+			case filepath.IsAbs(d.Text) || dir == "":
+				dir = d.Text
+			default:
+				dir = joinRaw(dir, d.Text)
+			}
+		}
+		if dir == "" {
+			return w
+		}
+		return Word{Text: joinRaw(dir, w.Text), Known: true}
+	}
 	write := func(w Word, holds bool) {
-		ch.changes(fileTarget{w: w, verb: verbWrite, holds: holds})
+		ch.changes(fileTarget{w: at(w), verb: verbWrite, holds: holds})
+	}
+	// made checks the .git git makes in a directory (madeGit): one in a
+	// directory a path rule denies, or that holds a denied path, is
+	// refused (gitUnderRule).
+	made := func(w Word) {
+		if w = at(w); w.Known {
+			ch.madeGit(w.Text)
+		} else {
+			ch.unread("it makes a repository in a directory that is not known before it runs")
+		}
+	}
+	// repo writes a directory git makes a repository of, as a directory
+	// that may hold a protected path, and checks the .git it makes.
+	repo := func(w Word) {
+		write(w, true)
+		made(w)
 	}
 	// values writes the value of each option opts names: apart, after
 	// =, or joined to a short one (-oFILE).
@@ -627,15 +669,37 @@ func (ch *checker) gitWrites(args []Word) {
 			write(ps[1], false)
 		}
 	case "clone":
-		if ps := positionals(); len(ps) >= 2 {
-			for _, w := range ps[1:] {
-				write(w, true)
+		// git clone [options] URL [DIR]; with no DIR, the repository
+		// is made in the directory git runs in, named for the URL. An
+		// option's value given apart may stand where URL or DIR is, so
+		// unless the words are sure, every one is checked as either.
+		ps, sure := dirArgs(rest, cloneFlags)
+		if sure && len(ps) >= 2 {
+			repo(ps[1])
+		} else {
+			for j, w := range ps {
+				if j > 0 {
+					repo(w)
+				}
+				if !w.Known {
+					continue
+				}
+				if n := humanish(w.Text); n != "" {
+					repo(Word{Text: n, Known: true})
+				}
 			}
 		}
 		values(true, "--separate-git-dir")
 	case "init":
-		for _, w := range positionals() {
-			write(w, true)
+		// git init [options] [DIR]; with no DIR, the directory git runs
+		// in. An option's value given apart (-b main) may stand where
+		// DIR is, so unless the words are sure, that directory too.
+		ps, sure := dirArgs(rest, initFlags)
+		for _, w := range ps {
+			repo(w)
+		}
+		if !sure || len(ps) == 0 {
+			made(Word{Text: ".", Known: true})
 		}
 		values(true, "--separate-git-dir")
 	case "worktree":
@@ -645,7 +709,7 @@ func (ch *checker) gitWrites(args []Word) {
 		// commit checked as a path only checks one path more.
 		if ps := positionals(); len(ps) >= 2 && ps[0].Known && ps[0].Text == "add" {
 			for _, w := range ps[1:] {
-				write(w, true)
+				repo(w)
 			}
 		}
 	case "config":
@@ -678,6 +742,123 @@ func (ch *checker) gitWrites(args []Word) {
 				}
 				write(w, true)
 			}
+		}
+	}
+}
+
+// gitFlags are a git command's options: those that take no value, and
+// those that take one given apart (-b main). dirArgs reads any other
+// option's next word as maybe its value. Slices, not maps, so that they
+// cost nothing as aries starts (cmd/aries's TestInitAllocations).
+type gitFlags struct{ bare, valued []string }
+
+var (
+	initFlags = gitFlags{
+		bare:   []string{"-q", "--quiet", "--bare", "--shared", "--no-template"},
+		valued: []string{"-b", "--initial-branch", "--template", "--separate-git-dir", "--object-format", "--ref-format"},
+	}
+	cloneFlags = gitFlags{
+		bare: []string{"-l", "--local", "--no-local", "--no-hardlinks", "-s", "--shared",
+			"-q", "--quiet", "-v", "--verbose", "--progress", "--no-progress",
+			"-n", "--no-checkout", "--bare", "--mirror", "--dissociate",
+			"--recurse-submodules", "--recursive", "--single-branch", "--no-single-branch",
+			"--tags", "--no-tags", "--shallow-submodules", "--no-shallow-submodules",
+			"--remote-submodules", "--no-remote-submodules", "--sparse",
+			"--reject-shallow", "--no-reject-shallow", "--also-filter-submodules"},
+		valued: []string{"-b", "--branch", "-o", "--origin", "--depth", "-c", "--config",
+			"--reference", "--reference-if-able", "-u", "--upload-pack", "--template",
+			"--separate-git-dir", "-j", "--jobs", "--filter", "--bundle-uri",
+			"--shallow-since", "--shallow-exclude", "--server-option", "--revision", "--ref-format"},
+	}
+)
+
+// dirArgs are a git init's or clone's words that are not options, with
+// flags its options (initFlags): an option's value given apart is left
+// out where flags says it takes one, and kept where the option is not
+// in flags, since it may be a value or a word of the command's. sure
+// says no word kept may be an option's value.
+func dirArgs(rest []Word, flags gitFlags) (out []Word, sure bool) {
+	sure = true
+	for j := 0; j < len(rest); j++ {
+		a := rest[j]
+		if !a.Known || !strings.HasPrefix(a.Text, "-") || a.Text == "-" {
+			out = append(out, a)
+			continue
+		}
+		if a.Text == "--" {
+			return append(out, rest[j+1:]...), sure
+		}
+		if strings.Contains(a.Text, "=") {
+			continue
+		}
+		switch {
+		case slices.Contains(flags.valued, a.Text):
+			j++
+		case !slices.Contains(flags.bare, a.Text):
+			sure = false
+		}
+	}
+	return out, sure
+}
+
+// humanish is the directory git clone makes for a repository with no
+// directory named: the url's or path's last part, without a trailing
+// /.git, .git or .bundle; "" where there is none.
+func humanish(u string) string {
+	u = strings.TrimRight(u, "/")
+	u = strings.TrimSuffix(u, "/.git")
+	u = strings.TrimRight(u, "/")
+	if k := strings.LastIndexAny(u, "/:"); k >= 0 {
+		u = u[k+1:]
+	}
+	u = strings.TrimSuffix(strings.TrimSuffix(u, ".git"), ".bundle")
+	if u == "" || u == "." || u == ".." {
+		return ""
+	}
+	return u
+}
+
+// madeGit checks the .git git makes in dir: refused where its path is
+// (pathRule, which tests the directory it is in). A relative dir after
+// a cd is tested from each directory the command may be in (ch.dirs),
+// and is not read where one of those is not known.
+func (ch *checker) madeGit(dir string) {
+	var bases []string
+	switch {
+	case filepath.IsAbs(dir):
+		bases = []string{""}
+	case !ch.dirChanged:
+		bases = []string{ch.c.Cwd}
+	default:
+		bases = ch.dirs
+	}
+	for _, b := range bases {
+		d := dir
+		if b != "" {
+			if strings.HasPrefix(b, "~") {
+				home := ""
+				if ch.c.Getenv != nil {
+					home = ch.c.Getenv("HOME")
+				}
+				if home == "" {
+					ch.unread("it makes a repository in a directory that is not known before it runs")
+					return
+				}
+				b = home + b[1:]
+			}
+			d = joinRaw(b, dir)
+		}
+		if !filepath.IsAbs(d) {
+			ch.unread("it makes a repository in a directory that is not known before it runs")
+			return
+		}
+		d = joinRaw(strings.TrimSuffix(d, string(filepath.Separator)+"."), ".git")
+		if _, err := os.Lstat(d); err == nil {
+			continue // there already: git init there makes none
+		}
+		if r, pat, ok := ch.pathRule(d); ok {
+			ch.deny(denial(ch.p, r, pathSubject("making", pat), false))
+			return
 		}
 	}
 }

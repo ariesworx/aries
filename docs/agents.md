@@ -483,6 +483,14 @@ programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
 -i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
 another case on a file system that ignores case, are not read this way.
 
+**A new repository.** A `.git`, a directory or a file, made in a
+directory a path rule denies or that holds a denied path (`mkdir
+.claude/x/.git`, `git init .aries`) is denied, by the file tools, a
+redirection, the programs above, `mkdir` (read for an operand with a
+`.git` in its path, and no other), `git init`, `git clone` and `git
+worktree add`, from the session's repository or another. git's paths
+are read from the directory `-C` names.
+
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr
 checks` and `gh run view` do, for a session where GitHub answers REST

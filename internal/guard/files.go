@@ -55,6 +55,7 @@ var filePrograms = [...]struct {
 	{"chown", fileSpec{long: []string{"--reference", "--from"}}},
 	{"chgrp", fileSpec{long: []string{"--reference"}}},
 	{"sed", fileSpec{short: "efl", long: []string{"--expression", "--file", "--line-length"}, attached: "iI"}},
+	{"mkdir", fileSpec{short: "m", long: []string{"--mode"}}},
 }
 
 // fileProgram is name's entry in filePrograms.
@@ -256,6 +257,16 @@ func fileTargets(name string, args []Word, tail bool) (ts []fileTarget, why stri
 		ts = append(ts, copyTargets(a, verbMove, verbMove, true, false)...)
 	case "ln":
 		ts = append(ts, copyTargets(a, verbWrite, verbLink, false, a.has("-s", "--symbolic"))...)
+	case "mkdir":
+		// Only a directory with a .git in its path: a .git made where
+		// it is refused (gitUnderRule). Any other is not read, nor is
+		// a word not known, as before mkdir was read at all.
+		why = ""
+		for _, w := range ops {
+			if w.Known && gitPath.MatchString(strings.ToLower(w.Text)) {
+				ts = append(ts, fileTarget{w: w, verb: verbWrite})
+			}
+		}
 	}
 	return ts, why
 }

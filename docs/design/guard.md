@@ -2264,9 +2264,8 @@ or a file argument.
   the project cannot be forged or added where its rules deny; `git
   worktree add` checks every word after `add` that is not an option, so
   the value of `-b`, `-B` or `--reason` cannot stand in for the path.
-  A `.git` made under a path-denied directory (`git -C DIR init`, or
-  `init` with no path) is not itself refused as a write of that path
-  (ar-62hcgmxu); with the above it makes no exemption.
+  A `.git` made under a path-denied directory is refused where it is
+  made: below.
 - **The policy file is the project's** whatever the nearer top.
 - **The policy is the session's.** The path patterns are the session's
   snapshot's, as for a call outside any repository; with `--global
@@ -2285,3 +2284,36 @@ or a file argument.
   repository and from a nested repository that is no worktree, and the
   steps of a forged worktree; and `git worktree add -b`, `--reason` and
   `--orphan` into a denied path.
+
+**As built (a `.git` made under a denied path, 14 December 2026;
+ar-62hcgmxu).** A directory with a `.git` is a top of its own, so a
+`.git` made in a directory the session's rules deny, or in one that
+holds a denied path (`$PROJECT/.aries`, which holds the policy file),
+moved the nearer top there. The project's rules still applied from it
+(above), but the `.git` itself was not refused. Now a write whose path
+has a `.git` in it is refused when the directory that `.git` is in is
+denied, or holds a denied path, by the call's own top's rules or the
+project's (`gitUnderRule`, after the other path rules, so their
+denials still name themselves). That covers the file tools, a
+redirect, `touch`, `cp` and `ln`, and `mkdir`, which the guard now
+reads for an operand with a `.git` in its path alone: any other `mkdir`
+is read no more than before. git's own routes check the `.git` they
+make (`madeGit`): `git init` with or without a directory (and with
+`--separate-git-dir`, which still makes a `.git` file), `git clone`
+into a directory or into the one its URL names, and `git worktree add`.
+Their relative paths are read from the directory `-C`'s values lead
+to, not the session's, which also corrects `git -C DIR clone URL .`,
+before read as the session's directory. After a `cd` the guard counts
+every directory the command may be in. A `.git` already there is not
+made: `git init` in an existing repository is allowed as before. The
+directory a repository is cloned into under a directory that only
+holds a denied path (`git -C .aries clone URL`, which makes
+`.aries/r`) holds none, and is allowed. A write to another repository's
+denied path from the project is not the project's to refuse, as
+before.
+
+- **Tests.** `TestHookGitUnderDenied` (`internal/guard`): every route
+  above, from the project, from another repository and from the
+  directory itself, into the project's path-denied directory, its
+  directory that holds the policy file, the other repository's
+  path-denied directory, and a directory of each that no rule denies.

@@ -361,7 +361,37 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 	if ch.gitPathHit(file, false) {
 		return gitPathRule, gitPathLabel, true
 	}
-	return Rule{}, "", false
+	return ch.gitUnderRule(file)
+}
+
+// gitUnderLabel names, in a denial, a .git made where it is refused.
+const gitUnderLabel = "a .git in a directory that is, or holds, a denied path"
+
+// gitUnderRule finds the rule, if any, that refuses a .git, a directory
+// or a file, at or above file (its symlinks resolved): one whose
+// directory a path rule denies or holds a denied path (holdsRule). A
+// directory with a .git is a top of its own (Top), so a .git made in
+// one would let a call from it be decided against that top; the
+// project's rules still apply there (pathRule), but it is refused where
+// it is made, whichever repository the call is in (ar-62hcgmxu).
+func (ch *checker) gitUnderRule(file string) (Rule, string, bool) {
+	for p := file; ; {
+		d := filepath.Dir(p)
+		if d == p {
+			return Rule{}, "", false
+		}
+		if strings.EqualFold(filepath.Base(p), ".git") {
+			r, _, ok := ch.pathRule(d)
+			if !ok {
+				r, _, ok = ch.holdsRule(d)
+			}
+			if ok {
+				r.Fix = "make a repository only where its files may be written; " + r.Fix
+				return r, gitUnderLabel, true
+			}
+		}
+		p = d
+	}
 }
 
 // topPathRule is pathRule's of the policy's path rules (when rules is
@@ -739,7 +769,7 @@ func joinRaw(dir, rel string) string {
 // file that matches the rule's pattern, or, for the built-in rules of
 // git's files and /proc, what they protect.
 func pathSubject(verb, pat string) string {
-	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel {
+	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel || pat == gitUnderLabel {
 		return verb + " " + pat
 	}
 	return verb + " a file that matches `" + pat + "`"
