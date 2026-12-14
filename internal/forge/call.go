@@ -25,7 +25,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -133,35 +132,18 @@ const waitDelay = 5 * time.Second
 // Command runs name in dir once, with no timeout or retry of its own:
 // Call adds those. A failure is an *ExitError.
 func Command(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	return command(ctx, waitDelay, nil, dir, name, args...)
-}
-
-// CommandEnv is Command with env, each NAME=value, added to the
-// process's environment: the GitHub forge hands gh a host this way
-// (GH_HOST).
-func CommandEnv(env ...string) Run {
-	env = slices.Clone(env)
-	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		return command(ctx, waitDelay, env, dir, name, args...)
-	}
+	return runIn(ctx, waitDelay, nil, dir, name, args...)
 }
 
 // CommandIn is Command with env, each NAME=value, as the whole of the
 // command's environment, in place of the process's: the GitHub forge
-// leaves variables out this way.
+// hands gh a host (GH_HOST) and leaves the enterprise tokens out this
+// way.
 func CommandIn(env []string) Run {
 	env = slices.Clone(env)
 	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		return runIn(ctx, waitDelay, env, dir, name, args...)
 	}
-}
-
-func command(ctx context.Context, wait time.Duration, env []string, dir, name string, args ...string) ([]byte, error) {
-	var all []string
-	if len(env) > 0 {
-		all = append(os.Environ(), env...)
-	}
-	return runIn(ctx, wait, all, dir, name, args...)
 }
 
 // runIn runs name with env as its whole environment, or the process's

@@ -397,7 +397,8 @@ func TestConfigDir(t *testing.T) {
 	}{
 		{map[string]string{"GH_CONFIG_DIR": "/cfg", "XDG_CONFIG_HOME": "/xdg"}, "linux", "/cfg"},
 		{map[string]string{"XDG_CONFIG_HOME": "/xdg"}, "linux", filepath.Join("/xdg", "gh")},
-		{map[string]string{"AppData": `C:\a`}, "windows", filepath.Join(`C:\a`, "GitHub CLI")},
+		{map[string]string{"APPDATA": `C:\a`}, "windows", filepath.Join(`C:\a`, "GitHub CLI")},
+		{map[string]string{"APPDATA": `C:\a`}, "linux", filepath.Join("/home/alice", ".config", "gh")},
 		{map[string]string{}, "darwin", filepath.Join("/home/alice", ".config", "gh")},
 	} {
 		got := configDir(func(k string) string { return tc.env[k] }, "/home/alice", tc.goos)
@@ -407,8 +408,48 @@ func TestConfigDir(t *testing.T) {
 	}
 }
 
-// hostsListed reads hosts.yml's host names alone; a file it cannot
-// read or parse lists none.
+// On Windows a variable's name matches without regard to case, as the
+// system has it: AppData is found as APPDATA, and a lower-case
+// gh_enterprise_token is left out. A relative GH_CONFIG_DIR is the
+// repository's, as gh resolves it there.
+func TestHostEnvNames(t *testing.T) {
+	t.Parallel()
+	appData := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(appData, "GitHub CLI"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"AppData=" + appData, "gh_enterprise_token=e1", "Gh_Host=stale.example.com", "KEEP=k"}
+	g := &GitHub{Host: "git.example.com", Environ: func() []string { return env }}
+	got := strings.Join(g.hostEnv("windows"), " ")
+	if want := "AppData=" + appData + " KEEP=k GH_HOST=git.example.com"; got != want {
+		t.Errorf("windows env = %q; want %q", got, want)
+	}
+	// Listed in APPDATA's hosts.yml, the token passes.
+	if err := os.WriteFile(filepath.Join(appData, "GitHub CLI", "hosts.yml"), []byte("git.example.com:\n    user: alice\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(g.hostEnv("windows"), " "); !strings.Contains(got, "gh_enterprise_token=e1") {
+		t.Errorf("a host listed under APPDATA: env %q lacks the token", got)
+	}
+
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "ghcfg"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "ghcfg", "hosts.yml"), []byte("git.example.com:\n    user: alice\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rel := &GitHub{Dir: repo, Host: "git.example.com", Environ: func() []string {
+		return []string{"GH_CONFIG_DIR=ghcfg", "GH_ENTERPRISE_TOKEN=e1"}
+	}}
+	if got := strings.Join(rel.hostEnv("linux"), " "); !strings.Contains(got, "GH_ENTERPRISE_TOKEN=e1") {
+		t.Errorf("a relative GH_CONFIG_DIR was not read from the repository: env %q", got)
+	}
+}
+
+// hostListed reads hosts.yml's host names alone; a file it cannot
+// read or parse, or one that is not a regular file, lists none; a key
+// with a port or a trailing dot is not the host.
 func TestHostsListed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -420,6 +461,10 @@ func TestHostsListed(t *testing.T) {
 	write("Git.Example.com:\n    oauth_token: not-read\n")
 	if !hostListed(dir, "git.example.com") || hostListed(dir, "github.com") {
 		t.Error("hosts.yml's keys were not read as listed")
+	}
+	write("git.example.com:443:\n    user: alice\ngit.example.com.:\n    user: alice\n")
+	if hostListed(dir, "git.example.com") {
+		t.Error("a key with a port or a trailing dot lists the host")
 	}
 	write("- not\n- a mapping\n")
 	if hostListed(dir, "git.example.com") {

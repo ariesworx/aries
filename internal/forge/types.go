@@ -131,6 +131,10 @@ type File struct {
 	Added   int
 	Removed int
 	Skips   int
+	// Binary says the diff gave the file as binary (Binary files …
+	// differ, or a GIT binary patch): its lines and skips were not
+	// counted, so none of the counts above can be trusted.
+	Binary bool
 }
 
 // Detail is what a forge says of one change.

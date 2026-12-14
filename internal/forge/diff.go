@@ -59,6 +59,8 @@ func ParseDiff(b []byte) ([]File, error) {
 		switch {
 		case strings.HasPrefix(line, "@@"):
 			inHunk = true
+		case strings.HasPrefix(line, "Binary files ") && strings.HasSuffix(line, " differ"), line == "GIT binary patch":
+			cur.Binary = true
 		case strings.HasPrefix(line, "rename from "), strings.HasPrefix(line, "copy from "):
 			_, p, _ := strings.Cut(line, " from ")
 			cur.Old = unquote(p)

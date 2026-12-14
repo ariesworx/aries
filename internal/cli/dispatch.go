@@ -664,7 +664,9 @@ func briefText(ctx context.Context, r *runner, id, given, name string, in brief.
 		text, err := r.text(given)
 		return text, tmpl.Name(), err
 	}
-	in.Forge = briefForge(top)
+	if in.Forge, err = briefForge(top); err != nil {
+		return "", "", err
+	}
 	var show proto.ShowResult
 	if err := r.call(ctx, proto.OpShow, proto.ShowArgs{ID: id, Full: true}, &show); err != nil {
 		return "", "", err

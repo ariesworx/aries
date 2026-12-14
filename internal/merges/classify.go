@@ -289,6 +289,8 @@ func testsFail(cs []Change) (string, bool) {
 		}
 		name := cmpOr(c.Path, c.Old)
 		switch {
+		case c.Binary:
+			bad = append(bad, name+" changed as binary: its lines cannot be counted")
 		case c.Removed > 0:
 			bad = append(bad, fmt.Sprintf("%s loses %d lines", name, c.Removed))
 		case c.Skips > 0:

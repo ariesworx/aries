@@ -94,14 +94,28 @@ func TestBriefForge(t *testing.T) {
 	for _, tc := range []struct {
 		name, forge string
 		lines       bool
+		refuse      string
 	}{
 		{name: "no key", lines: true},
 		{name: "github", forge: "forge:\n  kind: github\n", lines: true},
 		{name: "none", forge: "forge:\n  kind: none\n"},
+		{name: "a kind written wrong", forge: "forge:\n  kind: GitHub\n", refuse: "not a forge this aries knows"},
+		{name: "a url with no kind", forge: "forge:\n  url: https://git.example.com\n", refuse: "forge.kind is not set"},
 	} {
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, ".aries.yaml"), base+tc.forge)
-		in := brief.Input{Harness: brief.Desktop, Forge: briefForge(dir), Issue: proto.Issue{ID: "ar-1"}}
+		kind, err := briefForge(dir)
+		if tc.refuse != "" {
+			var pe *proto.Error
+			if !errors.As(err, &pe) || pe.Fix == "" || !strings.Contains(pe.Message, tc.refuse) {
+				t.Errorf("%s: briefForge = %q, %v; want a refusal naming %q", tc.name, kind, err, tc.refuse)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		in := brief.Input{Harness: brief.Desktop, Forge: kind, Issue: proto.Issue{ID: "ar-1"}}
 		text := tp.Render(in)
 		if got := strings.Contains(text, "gh pr checks --required") && strings.Contains(text, "turn on Auto-fix"); got != tc.lines {
 			t.Errorf("%s: the [github] lines rendered %v; want %v\n%s", tc.name, got, tc.lines, text)

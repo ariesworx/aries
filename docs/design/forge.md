@@ -110,12 +110,21 @@ forge:
   a `url` set, aries leaves both variables out of gh's environment
   unless gh's `hosts.yml` lists that host, that is, unless the person
   signed gh in to it (decision 9). `hosts.yml` is read from gh's
-  configuration directory as gh finds it (`GH_CONFIG_DIR`, else
-  `XDG_CONFIG_HOME`'s `gh`, else on Windows `AppData`'s `GitHub CLI`,
-  else `~/.config/gh`); only its top-level keys, the host names, are
-  read, never a value, and nothing of it is logged (rule 2). A file that
-  cannot be read or parsed lists no host, so the tokens stay out. gh's
-  own sign-in for a host it lists is unchanged.
+  configuration directory as gh finds it (`GH_CONFIG_DIR`, a relative
+  one from the repository, else `XDG_CONFIG_HOME`'s `gh`, else on
+  Windows `APPDATA`'s `GitHub CLI`, else `~/.config/gh`; on Windows a
+  variable's name matches without regard to case, for the lookup and
+  for the tokens left out); only its top-level keys, the host names, are
+  read, never a value, and nothing of it is logged (rule 2). A key must
+  equal the host: one with a port or a trailing dot does not. A file
+  that is not a regular file, or cannot be read or parsed, lists no
+  host, so the tokens stay out. gh's own sign-in for a host it lists is
+  unchanged. **`hosts.yml` is a trust root its user can write**, and so
+  can an agent that runs as that user: an agent that writes the host
+  into it gets the tokens sent there. This check is defense in depth
+  against a moved `url`, not a boundary; and the dispatcher's runs
+  receive the dispatcher's environment, its `GH_*` and `GITHUB_*` tokens
+  included (#500's review, finding 1, which the maintainer decides).
 - **It is read where a command needs the forge, not when the file is.**
   A kind a newer aries knows, or a URL this one refuses, does not stop a
   teammate's older aries reaching the server; the command that needs the
@@ -159,8 +168,17 @@ adds its own commands. **A brief's forge is the setting's kind alone**
 (decided 14 December 2026, finding 2 of #500's review): `aries dispatch
 brief` renders with `forge.kind`, and with no `forge:` key with GitHub,
 whether `gh` is on the coordinator's `PATH` or not. A brief runs
-nothing, so it checks nothing, and a missing `gh` never refuses a brief
-or changes its text or hash; the commands that run gh keep decision 2.
+nothing, so it looks for no command, and a missing `gh` never refuses
+a brief or changes its text or hash; the commands that run gh keep
+decision 2. A setting written wrong (a kind this aries does not know,
+`GitHub` among them, or a `url` with no kind) is refused with its fix,
+as the commands refuse it, since that depends on the file alone.
+
+A tag is a bracketed word of lowercase letters: after a known tag, an
+unknown one (`[gihtub]`, a newer aries's `[gitlab]`) is refused as a
+first one is, so a misspelled or unknown tag never renders into a
+brief; a bracketed word of another shape (`[NOTE]`) is the line's text,
+as version 7 rendered it.
 The dispatcher's headless briefs render with GitHub, the one forge it
 starts on. `kind: none` drops the tagged lines. Claude Code's Auto-fix is documented for GitHub alone, so on
 another forge the memory `workflow`'s Auto-fix step (step 11 at its
@@ -210,10 +228,14 @@ line or a `t.Skip` after it went uncounted, and an added line whose
 text began `++ ` was read as the next file's header and renamed the
 file. `forge.ParseDiff` reads each hunk to its end, so `aries prs
 merges`' tests condition now holds test files that lose a line after an
-added one, which it passed before (merges.md, As built). And a pull
+added one, which it passed before (merges.md, As built); and a file
+the diff gives as binary (`Binary files … differ`, `GIT binary patch`)
+is marked so (`File.Binary`), and a test file changed as binary holds
+the tests condition, since what it loses cannot be counted. A pull
 request state gh leaves empty, or one it adds, is no state rather than
-open, so the dispatcher never takes an unreadable state for a PR
-awaiting review.
+open: the merge rule never takes it for open, and the dispatcher skips
+an issue whose handed-off branch has such a PR (`pr-state`: it may
+still be open; upgrade aries) rather than start a run beside it.
 
 ## 9. Decisions
 

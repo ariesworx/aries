@@ -62,17 +62,21 @@ func TestSettingsResolve(t *testing.T) {
 func TestBriefKind(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		s    *Settings
-		want Kind
+		s      *Settings
+		want   Kind
+		refuse bool
 	}{
-		{nil, GitHub},
-		{&Settings{}, GitHub},
-		{&Settings{Kind: "github", URL: "https://git.example.com"}, GitHub},
-		{&Settings{Kind: "none"}, None},
-		{&Settings{Kind: "gitlab"}, "gitlab"},
+		{s: nil, want: GitHub},
+		{s: &Settings{}, want: GitHub},
+		{s: &Settings{Kind: "github", URL: "https://git.example.com"}, want: GitHub},
+		{s: &Settings{Kind: "none"}, want: None},
+		{s: &Settings{Kind: "GitHub"}, refuse: true},
+		{s: &Settings{Kind: "gitlab"}, refuse: true},
+		{s: &Settings{URL: "https://git.example.com"}, refuse: true},
 	} {
-		if got := tc.s.BriefKind(); got != tc.want {
-			t.Errorf("%+v.BriefKind() = %q; want %q", tc.s, got, tc.want)
+		got, err := tc.s.BriefKind()
+		if (err != nil) != tc.refuse || got != tc.want {
+			t.Errorf("%+v.BriefKind() = %q, %v; want %q (refused %v)", tc.s, got, err, tc.want, tc.refuse)
 		}
 	}
 }

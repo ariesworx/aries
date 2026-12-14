@@ -85,31 +85,50 @@ func (g *GitHub) runner() forge.Run {
 	case g.Host == "":
 		return forge.Command
 	}
+	return forge.CommandIn(g.hostEnv(runtime.GOOS))
+}
+
+// hostEnv is gh's environment for Host on goos: the process's (or
+// Environ's), with GH_HOST set to Host, and the enterprise tokens left
+// out unless gh's hosts.yml lists Host. Names are matched as goos
+// matches them: on Windows without regard to case (APPDATA,
+// gh_enterprise_token).
+func (g *GitHub) hostEnv(goos string) []string {
 	base := os.Environ()
 	if g.Environ != nil {
 		base = g.Environ()
 	}
+	same := func(a, b string) bool {
+		if goos == "windows" {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
 	getenv := func(k string) string {
 		for _, kv := range slices.Backward(base) {
-			if v, ok := strings.CutPrefix(kv, k+"="); ok {
+			if name, v, ok := strings.Cut(kv, "="); ok && same(name, k) {
 				return v
 			}
 		}
 		return ""
 	}
 	home, _ := os.UserHomeDir()
+	dir := configDir(getenv, home, goos)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(g.Dir, dir) // gh resolves it from where it runs
+	}
 	drop := []string{"GH_HOST"}
-	if !hostListed(configDir(getenv, home, runtime.GOOS), g.Host) {
+	if !hostListed(dir, g.Host) {
 		drop = append(drop, enterpriseTokens...)
 	}
 	env := make([]string, 0, len(base)+1)
 	for _, kv := range base {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(drop, name) {
+		if !slices.ContainsFunc(drop, func(d string) bool { return same(name, d) }) {
 			env = append(env, kv)
 		}
 	}
-	return forge.CommandIn(append(env, "GH_HOST="+g.Host))
+	return append(env, "GH_HOST="+g.Host)
 }
 
 // enterpriseTokens are the variables gh reads a token for a host other
@@ -117,16 +136,17 @@ func (g *GitHub) runner() forge.Run {
 var enterpriseTokens = []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
 
 // configDir is gh's configuration directory, as gh finds it:
-// GH_CONFIG_DIR, else XDG_CONFIG_HOME's gh, else on Windows AppData's
-// "GitHub CLI", else ~/.config/gh.
+// GH_CONFIG_DIR, else XDG_CONFIG_HOME's gh, else on Windows APPDATA's
+// "GitHub CLI", else ~/.config/gh. getenv matches names as the system
+// does.
 func configDir(getenv func(string) string, home, goos string) string {
 	switch {
 	case getenv("GH_CONFIG_DIR") != "":
 		return getenv("GH_CONFIG_DIR")
 	case getenv("XDG_CONFIG_HOME") != "":
 		return filepath.Join(getenv("XDG_CONFIG_HOME"), "gh")
-	case goos == "windows" && getenv("AppData") != "":
-		return filepath.Join(getenv("AppData"), "GitHub CLI")
+	case goos == "windows" && getenv("APPDATA") != "":
+		return filepath.Join(getenv("APPDATA"), "GitHub CLI")
 	}
 	return filepath.Join(home, ".config", "gh")
 }
@@ -137,9 +157,15 @@ const maxHostsFile = 1 << 20
 // hostListed reports whether gh's hosts.yml in dir names host as one of
 // its top-level keys, the hosts gh has signed in to. It reads the keys
 // alone, never a value (a token may be stored there), and logs nothing;
-// a file it cannot read or parse lists no host.
+// a file it cannot read or parse, or one that is not a regular file (a
+// FIFO would block the read), lists no host. A key must equal host:
+// one with a port or a trailing dot does not.
 func hostListed(dir, host string) bool {
-	f, err := os.Open(filepath.Join(dir, "hosts.yml")) //nolint:gosec // gh's own configuration, by gh's rules
+	path := filepath.Join(dir, "hosts.yml")
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.Open(path) //nolint:gosec // gh's own configuration, by gh's rules
 	if err != nil {
 		return false
 	}

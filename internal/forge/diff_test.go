@@ -85,7 +85,7 @@ func TestParseDiffHunkOrder(t *testing.T) {
 	t.Parallel()
 	const diff = "diff --git a/internal/x/x_test.go b/internal/x/x_test.go\n" +
 		"--- a/internal/x/x_test.go\n+++ b/internal/x/x_test.go\n" +
-		"@@ -1,4 +1,4 @@\n" +
+		"@@ -1,4 +1,5 @@\n" +
 		" package x\n" +
 		"+// new\n" +
 		"-// old\n" +
@@ -118,7 +118,23 @@ var sampleFiles = []File{
 	{Path: "internal/cli/x_test.go", Added: 2, Skips: 1},
 	{Path: "internal/cli/gone_test.go", Removed: 2},
 	{Path: "docs/new.md", Added: 1},
-	{Path: "img/logo.png"},
+	{Path: "img/logo.png", Binary: true},
 	{Path: "docs/café.md", Added: 1, Removed: 1},
-	{Path: `"\"a/odd\" \"b/odd\""`},
+	{Path: `"\"a/odd\" \"b/odd\""`, Binary: true},
+}
+
+// A file the diff gives as binary, by git's summary line or a binary
+// patch, is marked so: its lines were not counted.
+func TestParseDiffBinary(t *testing.T) {
+	t.Parallel()
+	const diff = "diff --git a/internal/x/x_test.go b/internal/x/x_test.go\n" +
+		"index 1111111..2222222 100644\n" +
+		"GIT binary patch\nliteral 12\nzcmV;\n\nliteral 0\nHcmV?d00001\n\n" +
+		"diff --git a/internal/y/y_test.go b/internal/y/y_test.go\n" +
+		"Binary files a/internal/y/y_test.go and b/internal/y/y_test.go differ\n"
+	got, err := ParseDiff([]byte(diff))
+	want := []File{{Path: "internal/x/x_test.go", Binary: true}, {Path: "internal/y/y_test.go", Binary: true}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseDiff = %+v, %v; want %+v", got, err, want)
+	}
 }

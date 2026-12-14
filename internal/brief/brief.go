@@ -68,8 +68,9 @@ func forgeTags(tag string) string {
 // lineTags reads a line's leading tags, each a bracketed word and a
 // space: at most one harness tag and one forge tag, in either order. It
 // returns them, what follows, and the first tag it does not take (an
-// unknown first word, or a second of a kind) with why. An unknown
-// bracketed word after a known tag ends the tags and is text.
+// unknown first word, an unknown lowercase word after a known tag, or a
+// second of a kind) with why. After a known tag, a bracketed word not
+// of lowercase letters alone ends the tags and is text.
 func lineTags(l string) (harness, forge, rest, bad, why string) {
 	rest = l
 	for range 3 {
@@ -86,9 +87,11 @@ func lineTags(l string) (harness, forge, rest, bad, why string) {
 			return "", "", "", tag, "a line takes one forge tag"
 		case forgeTags(tag) != "":
 			forge = forgeTags(tag)
-		case harness != "" || forge != "":
-			// After a known tag, a bracketed word is the line's text, as
-			// in `[headless] [NOTE] …`, which version 7 rendered.
+		case (harness != "" || forge != "") && !isWord(tag[1:len(tag)-1]):
+			// After a known tag, a bracketed word that is not lowercase
+			// letters alone is the line's text, as in `[headless] [NOTE]
+			// …`, which version 7 rendered; a lowercase one is a tag, so
+			// a misspelled or newer forge's is refused, not rendered.
 			return harness, forge, rest, "", ""
 		default:
 			return "", "", "", tag, "use [headless] or [desktop], and [github]"

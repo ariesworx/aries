@@ -225,6 +225,18 @@ func TestTestsCountsRemovalAfterAddition(t *testing.T) {
 	}
 }
 
+// A test file changed as binary holds the tests condition: what it
+// loses cannot be counted.
+func TestTestsHoldsBinaryTestFile(t *testing.T) {
+	t.Parallel()
+	pr := good()
+	pr.Files = []Change{{Path: "internal/cli/x_test.go", Binary: true}}
+	v := Classify(load(t, testRules), Context{Base: "main"}, pr)
+	if v.Queue || !strings.Contains(v.String(), "x_test.go changed as binary") {
+		t.Errorf("a binary test file: %s", v)
+	}
+}
+
 // The floor holds every known forge's CI and dependency paths, whatever
 // the forge setting: a repository may carry another forge's files.
 func TestFloorHoldsEveryForge(t *testing.T) {

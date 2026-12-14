@@ -624,7 +624,8 @@ and open PRs with your own `git` and `gh`.
 `waiting:maintainer`; an epic; an issue whose last handoff is `done`; one whose last handoff
 is `partial` or `blocked` and whose handoff branch has an open PR
 (`awaiting-review`: it waits on review, and a merged or closed PR
-releases it); one whose last handoff is `blocked` and whose row has not
+releases it), or a PR whose state the forge gave and this `aries` does
+not know (`pr-state`: it may still be open; upgrade `aries`); one whose last handoff is `blocked` and whose row has not
 changed since (`blocked`: a reopen, a label change or an edit releases
 it); one whose text names release signing (`internal/release`, "release signing",
 the release workflow); one another session holds; with `--models` or `--labels`, one whose model is not listed (`only-models`) or that lacks a label (`only-labels`), after every rule above; and one a run of its

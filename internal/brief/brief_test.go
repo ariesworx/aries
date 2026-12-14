@@ -65,6 +65,8 @@ func TestParseRefuses(t *testing.T) {
 		{"no body", "version: 1\n\n", "empty"},
 		{"unknown slot", "version: 1\n\nhello {name}\n", "{name}"},
 		{"unknown tag", "version: 1\n\n[codex] hello\n", "[codex]"},
+		{"unknown second tag", "version: 1\n\n[headless] [gitlab] hello\n", "[gitlab]"},
+		{"misspelled second tag", "version: 1\n\n[desktop] [gihtub] hello\n", "[gihtub]"},
 		{"two harness tags", "version: 1\n\n[headless] [desktop] hello\n", "one harness tag"},
 		{"two forge tags", "version: 1\n\n[github] [github] hello\n", "one forge tag"},
 		{"not utf-8", "version: 1\n\n\xff\n", "UTF-8"},

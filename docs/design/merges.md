@@ -412,7 +412,9 @@ where a later stage builds the full version:
   and an added line whose text began `++ ` (`+++ ` in the diff) was read
   as the next header and renamed the file. The tests condition now
   holds pull requests whose test files lose lines after an added one,
-  which it passed before (`forge.ParseDiff`).
+  which it passed before (`forge.ParseDiff`). A test file the diff gives
+  as binary holds it too (`… changed as binary: its lines cannot be
+  counted`).
 - **The rule's file.** This repository's `.aries/merges.yaml` holds the
   two memories as the classes `docs-and-tests` (rule 4, with its
   exceptions as `except` and `deny`) and `approved-epic` (the memory

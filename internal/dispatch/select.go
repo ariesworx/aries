@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -43,6 +44,7 @@ const (
 	RuleWaiting        = "waiting:maintainer"
 	RuleHandedOff      = "handed-off"
 	RuleAwaitingReview = "awaiting-review"
+	RulePRState        = "pr-state"
 	RuleBlocked        = "blocked"
 	RuleSigning        = "release-signing"
 	RuleClaimed        = "claimed"
@@ -67,6 +69,7 @@ var why = map[string]string{
 	RuleWaiting:        "labeled waiting:maintainer: it waits on the maintainer's answers",
 	RuleHandedOff:      "its last handoff is done: it waits on review or landing",
 	RuleAwaitingReview: "its last handoff left a PR open on its branch: it waits on review",
+	RulePRState:        "the forge gave its branch's PR no state this aries knows; upgrade aries",
 	RuleBlocked:        "its last handoff is blocked and nothing has changed on the issue since",
 	RuleSigning:        "it names release signing, which agents never touch (rule 3)",
 	RuleClaimed:        "another session holds its claim",
@@ -139,6 +142,11 @@ func Judge(sr proto.ShowResult, running func(id string) bool, pr *PR, now time.T
 		return skip(RuleHandedOff)
 	case sr.Handoff != nil && waitsOnReview(sr.Handoff, pr):
 		return skip(RuleAwaitingReview)
+	case sr.Handoff != nil && handedOver(sr.Handoff) && pr != nil && pr.State == "":
+		// The PR may still be open: never start a run beside it.
+		d := skip(RulePRState)
+		d.Why = fmt.Sprintf("the forge gave PR %d no state this aries knows; upgrade aries", pr.Number)
+		return d
 	case sr.Handoff != nil && sr.Handoff.State == "blocked" && !is.UpdatedAt.After(sr.Handoff.CreatedAt):
 		return skip(RuleBlocked)
 	case namesSigning(is):
@@ -177,5 +185,9 @@ func namesSigning(is proto.Issue) bool {
 // session would only repeat it. A merged or closed PR releases the issue.
 // The handoff's text is never read.
 func waitsOnReview(h *proto.Handoff, pr *PR) bool {
-	return (h.State == "partial" || h.State == "blocked") && pr != nil && pr.State == forge.Open
+	return handedOver(h) && pr != nil && pr.State == forge.Open
 }
+
+// handedOver reports whether a handoff is partial or blocked: the ones
+// whose branch's PR is read.
+func handedOver(h *proto.Handoff) bool { return h.State == "partial" || h.State == "blocked" }

@@ -249,7 +249,7 @@ func TestCommandWaitDelay(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	// The background sleep keeps stdout open after sh is killed.
-	_, err = command(ctx, 200*time.Millisecond, nil, dir, sh, "-c", `sleep 30 & echo $! > "$1"; wait`, "sh", pidFile)
+	_, err = runIn(ctx, 200*time.Millisecond, nil, dir, sh, "-c", `sleep 30 & echo $! > "$1"; wait`, "sh", pidFile)
 	took := time.Since(start)
 	if err == nil {
 		t.Error("a command killed at its timeout did not fail")
@@ -333,17 +333,18 @@ func TestCommand(t *testing.T) {
 	}
 }
 
-// TestCommandEnv runs a program with variables added to the process's
-// environment: how the GitHub forge hands gh a host (GH_HOST).
-func TestCommandEnv(t *testing.T) {
+// TestCommandIn runs a program with exactly the environment it is
+// given: how the GitHub forge hands gh a host (GH_HOST) and leaves the
+// enterprise tokens out.
+func TestCommandIn(t *testing.T) {
 	t.Parallel()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
 	}
-	run := CommandEnv("ARIES_FORGE_TEST=git.example.com")
-	out, err := run(t.Context(), t.TempDir(), sh, "-c", `printf '%s %s' "$ARIES_FORGE_TEST" "${PATH:+path}"`)
-	if err != nil || string(out) != "git.example.com path" {
-		t.Errorf("CommandEnv's run = %q, %v; want the variable and the process's own", out, err)
+	run := CommandIn([]string{"ARIES_FORGE_TEST=git.example.com"})
+	out, err := run(t.Context(), t.TempDir(), sh, "-c", `printf '%s|%s' "$ARIES_FORGE_TEST" "${HOME-unset}"`)
+	if err != nil || string(out) != "git.example.com|unset" {
+		t.Errorf("CommandIn's run = %q, %v; want the variable and nothing of the process's", out, err)
 	}
 }
