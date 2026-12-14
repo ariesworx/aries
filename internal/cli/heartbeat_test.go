@@ -5,44 +5,131 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/ariesworx/aries/internal/activity"
 )
 
-// Claude Code's hooks that aries installs touch the session's heartbeat
-// (docs/design/idle-claims.md): the guard's PreToolUse before each call
-// it decides, and the usage hook at the end of a turn or a subagent's.
-// SessionEnd, and another harness's guard hook, do not.
+// ariesTop is a repository with a .aries.yaml, as the hooks see one.
+func ariesTop(t *testing.T) string {
+	t.Helper()
+	top := t.TempDir()
+	if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, ".aries.yaml"), []byte("server:\n  url: https://aries.example.com\nproject: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return top
+}
+
+// dataDir is a data directory that is the user's alone, as aries makes
+// one: t.TempDir is open to others under a usual umask.
+func dataDir(t *testing.T) string {
+	t.Helper()
+	d := t.TempDir()
+	if err := os.Chmod(d, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
+		t.Fatal(err)
+	}
+	return d
+}
+
+// runHook runs one hook with session sess-1 in cwd, at at, with data as
+// the data directory.
+func runHook(t *testing.T, args []string, event, cwd, data string, at time.Time) string {
+	t.Helper()
+	in, _ := json.Marshal(map[string]any{"session_id": "sess-1", "cwd": cwd, "hook_event_name": event,
+		"tool_name": "Bash", "tool_input": map[string]string{"command": "go test ./..."}})
+	var out, errb bytes.Buffer
+	Run(t.Context(), args, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb,
+		Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] },
+		Now:    func() time.Time { return at }})
+	return errb.String()
+}
+
+// Claude Code's hooks that aries installs keep the session's heartbeat
+// (docs/design/idle-claims.md), in an aries project only: the guard's
+// PreToolUse creates and touches it; the usage hook at the end of a turn
+// or a subagent's touches one the guard made and creates none, so a
+// session without the guard (setup --global) renews as before.
+// SessionEnd, and another harness's guard hook, touch nothing.
 func TestHooksTouchHeartbeat(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	guard, usage := []string{"guard", "--hook"}, []string{"usage", "--hook"}
 	for _, tc := range []struct {
-		name  string
+		name    string
+		project bool
+		// first, if set, runs before the hook under test, an hour earlier.
+		first []string
 		args  []string
 		event string
 		want  bool
 	}{
-		{"guard", []string{"guard", "--hook"}, "PreToolUse", true},
-		{"guard for cursor", []string{"guard", "--hook=cursor"}, "preToolUse", false},
-		{"usage on Stop", []string{"usage", "--hook"}, "Stop", true},
-		{"usage on SubagentStop", []string{"usage", "--hook"}, "SubagentStop", true},
-		{"usage on SessionEnd", []string{"usage", "--hook"}, "SessionEnd", false},
+		{"guard", true, nil, guard, "PreToolUse", true},
+		{"guard outside an aries project", false, nil, guard, "PreToolUse", false},
+		{"guard for cursor", true, nil, []string{"guard", "--hook=cursor"}, "preToolUse", false},
+		{"usage on Stop makes none", true, nil, usage, "Stop", false},
+		{"usage on Stop after the guard", true, guard, usage, "Stop", true},
+		{"usage on SubagentStop after the guard", true, guard, usage, "SubagentStop", true},
+		{"usage on SessionEnd", true, guard, usage, "SessionEnd", false},
+		{"usage on Stop outside an aries project", false, guard, usage, "Stop", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			top := t.TempDir() // no .aries.yaml: the hooks have nothing else to do
-			data := t.TempDir()
-			in, _ := json.Marshal(map[string]any{"session_id": "sess-1", "cwd": top, "hook_event_name": tc.event,
-				"tool_name": "Bash", "tool_input": map[string]string{"command": "go test ./..."}})
-			var out, errb bytes.Buffer
-			Run(t.Context(), tc.args, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb,
-				Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] },
-				Now:    func() time.Time { return at }})
-			got, seen := activity.Last(data, "sess-1")
-			if seen != tc.want || (seen && !got.Equal(at)) {
-				t.Errorf("heartbeat = %v, %v; want touched %v at %v (stderr %q)", got, seen, tc.want, at, errb.String())
+			top := t.TempDir()
+			if tc.project {
+				top = ariesTop(t)
+			}
+			data := dataDir(t)
+			if tc.first != nil {
+				runHook(t, tc.first, "PreToolUse", top, data, at.Add(-time.Hour))
+			}
+			errb := runHook(t, tc.args, tc.event, top, data, at)
+			got, seen := activity.Last(data, "sess-1", at)
+			if (seen && got.Equal(at)) != tc.want {
+				t.Errorf("heartbeat = %v, %v; want touched at %v: %v (stderr %q)", got, seen, at, tc.want, errb)
+			}
+		})
+	}
+}
+
+// A data directory, or a directory of heartbeats, that others may read
+// or write is not touched.
+func TestHooksHeartbeatPrivate(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix modes on Windows")
+	}
+	at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		open func(data string) error
+	}{
+		{"data directory", func(data string) error { return os.Chmod(data, 0o755) }},                      //nolint:gosec // the mode aries must refuse
+		{"heartbeats' directory", func(data string) error { return os.Mkdir(activity.Dir(data), 0o777) }}, //nolint:gosec // the mode aries must refuse
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			top, data := ariesTop(t), dataDir(t)
+			if err := tc.open(data); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(activity.Dir(data), 0o777); err != nil && !os.IsNotExist(err) { //nolint:gosec // the mode aries must refuse
+				t.Fatal(err) // Mkdir is under the umask
+			}
+			runHook(t, []string{"guard", "--hook"}, "PreToolUse", top, data, at)
+			if _, seen := activity.Last(data, "sess-1", at); seen {
+				t.Error("the guard touched a heartbeat in a directory others may use")
+			}
+			if heartbeat := (&runner{env: Env{GOOS: runtime.GOOS, Now: func() time.Time { return at },
+				Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }}}).
+				mcpHeartbeat(func() string { return "sess-1" }); heartbeat != nil {
+				if _, seen := heartbeat(); seen {
+					t.Error("aries mcp read a heartbeat in a directory others may use")
+				}
 			}
 		})
 	}
@@ -52,8 +139,8 @@ func TestHooksTouchHeartbeat(t *testing.T) {
 // decides the call.
 func TestGuardHookHeartbeatSymlink(t *testing.T) {
 	t.Parallel()
-	top := t.TempDir()
-	data := t.TempDir()
+	top := ariesTop(t)
+	data := dataDir(t)
 	target := filepath.Join(t.TempDir(), "elsewhere")
 	if err := os.WriteFile(target, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -74,10 +161,43 @@ func TestGuardHookHeartbeatSymlink(t *testing.T) {
 	var out, errb bytes.Buffer
 	code := Run(t.Context(), []string{"guard", "--hook"}, Env{Stdin: bytes.NewReader(in), Stdout: &out, Stderr: &errb,
 		Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }})
-	if code != ExitOK || errb.Len() > 0 {
-		t.Errorf("guard --hook: %d, stderr %q", code, errb.String())
+	if code != ExitOK || errb.Len() > 0 || out.Len() == 0 {
+		t.Errorf("guard --hook: %d, %q, stderr %q", code, out.String(), errb.String())
 	}
 	if fi, _ := os.Stat(target); !fi.ModTime().Equal(old) {
 		t.Errorf("the hook touched the link's target: %v", fi.ModTime())
+	}
+}
+
+// aries mcp reads the heartbeat of the session it runs as, in the data
+// directory: a stale one is idle, so mcpserver renews nothing
+// (TestRenewStopsWhenIdle); another session's, or none, is not seen.
+func TestMCPHeartbeat(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	data := dataDir(t)
+	stale := now.Add(-2 * time.Hour)
+	if err := activity.Touch(data, "sess-x", stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := activity.Touch(data, "gone", now.Add(-activity.Age-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	r := &runner{env: Env{GOOS: runtime.GOOS, Now: func() time.Time { return now },
+		Getenv: func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }}}
+	session := "sess-x"
+	heartbeat := r.mcpHeartbeat(func() string { return session })
+	if heartbeat == nil {
+		t.Fatal("no heartbeat with a data directory")
+	}
+	if got, seen := heartbeat(); !seen || !got.Equal(stale) {
+		t.Errorf("heartbeat of sess-x = %v, %v; want %v, true", got, seen, stale)
+	}
+	session = "sess-y"
+	if _, seen := heartbeat(); seen {
+		t.Error("a session with no heartbeat was seen")
+	}
+	if _, seen := activity.Last(data, "gone", now); seen {
+		t.Error("aries mcp did not prune a heartbeat older than activity.Age")
 	}
 }

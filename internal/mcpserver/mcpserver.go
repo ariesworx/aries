@@ -84,16 +84,6 @@ type Options struct {
 	Heartbeat func() (time.Time, bool)
 }
 
-// DefaultIdle is how long a session seen at no work keeps renewing its
-// claims when the server names no mcp_idle: an older server's. MinIdle
-// and MaxIdle bound what a server may name; a value outside them, or one
-// that does not parse, is taken as no value.
-const (
-	DefaultIdle = proto.DefaultMCPIdle
-	MinIdle     = proto.MinMCPIdle
-	MaxIdle     = proto.MaxMCPIdle
-)
-
 // Lease is how long a claim taken by an agent's start lasts. Serve renews
 // the session's claims every RenewEvery, so a session that ends lets its
 // issues go within one lease.
@@ -160,21 +150,25 @@ func (s *Server) atWork(now time.Time) bool {
 			last = t
 		}
 	}
+	if last.After(now) {
+		last = now // a clock stepped back: never later than now
+	}
 	window := time.Duration(s.idle.Load())
 	if window == 0 {
-		window = DefaultIdle
+		window = proto.DefaultMCPIdle
 	}
 	return now.Sub(last) < window
 }
 
 // learnIdle keeps the server's mcp_idle from a renewal's result, if it
-// names one within the bounds; otherwise it keeps what it had.
+// names one within proto's bounds; otherwise it keeps what it had, and
+// before any value proto.DefaultMCPIdle holds.
 func (s *Server) learnIdle(v string) {
 	if v == "" {
 		return
 	}
 	d, err := proto.ParseDuration(v)
-	if err != nil || d < MinIdle || d > MaxIdle {
+	if err != nil || d < proto.MinMCPIdle || d > proto.MaxMCPIdle {
 		return
 	}
 	s.idle.Store(int64(d))
@@ -353,9 +347,31 @@ func (s *Server) Renew(ctx context.Context) {
 	// run out and the server returns their issues to open, telling the
 	// session (claim.lost). It also drops out of the registry, as a
 	// stalled session should. Work again renews again at the next tick.
-	if !s.atWork(now) {
+	// What its outbox holds is still delivered: a connection opened for
+	// it sends that first, and renews nothing.
+	var err error
+	if s.atWork(now) {
+		err = s.renewHeld(ctx, now)
+	} else if s.waiting.Load() {
+		err = s.link.with(ctx, true, func(Conn) error { return nil })
+	} else {
 		return
 	}
+	// What waits after a replay that found another process replaying,
+	// or that sent nothing within its budget, is not sent again on this
+	// connection by itself: each renewal tries a round on it.
+	if err == nil && s.opts.Offline != nil && s.waiting.Load() && s.link.drain(ctx, func(c Conn) bool { return s.replay(ctx, c) }) {
+		select {
+		case s.drain <- struct{}{}:
+		default: // drainLoop already knows
+		}
+	}
+}
+
+// renewHeld sends the renewal: the session's claims, with the paths that
+// are due, and keeps what the server says it still holds and its
+// mcp_idle.
+func (s *Server) renewHeld(ctx context.Context, now time.Time) error {
 	due := s.claims.due(now, s.opts.PathsEvery)
 	due = due[:min(len(due), proto.MaxPathIssues)]
 	var paths map[string][]string
@@ -377,15 +393,7 @@ func (s *Server) Renew(ctx context.Context) {
 		s.claims.sentAt(due, now)
 		s.learnIdle(r.Idle)
 	}
-	// What waits after a replay that found another process replaying,
-	// or that sent nothing within its budget, is not sent again on this
-	// connection by itself: each renewal tries a round on it.
-	if err == nil && s.opts.Offline != nil && s.waiting.Load() && s.link.drain(ctx, func(c Conn) bool { return s.replay(ctx, c) }) {
-		select {
-		case s.drain <- struct{}{}:
-		default: // drainLoop already knows
-		}
-	}
+	return err
 }
 
 // link holds the session's one connection, redialing after a loss. Each

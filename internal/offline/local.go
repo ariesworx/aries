@@ -293,6 +293,11 @@ func private(dirs ...string) error {
 	return nil
 }
 
+// Private is the check of private for directories outside the outbox:
+// the session heartbeats' (internal/activity), which aries touches and
+// reads only in a data directory that is the user's alone.
+func Private(dirs ...string) error { return private(dirs...) }
+
 // ready checks the directories of this server and project, and with
 // outboxOf that principal's outbox too, and makes the ones that are not
 // there when create is set.

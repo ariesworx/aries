@@ -450,17 +450,12 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	// The session's heartbeat, which Claude Code's hooks touch, says
 	// whether it is still at work (docs/design/idle-claims.md). Without a
 	// data directory there is none, and claims renew as before.
-	var heartbeat func() (time.Time, bool)
-	if data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir); err == nil {
-		activity.Prune(data, r.env.Now().Add(-activity.Age))
-		heartbeat = func() (time.Time, bool) {
-			p := cur.Load()
-			if p == nil {
-				return time.Time{}, false
-			}
-			return activity.Last(data, p.session)
+	heartbeat := r.mcpHeartbeat(func() string {
+		if p := cur.Load(); p != nil {
+			return p.session
 		}
-	}
+		return ""
+	})
 	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache, Heartbeat: heartbeat,
 		Align: func(meta map[string]any) string { return choose(metaThread(meta)) },
 		Dial: func(ctx context.Context) (mcpserver.Conn, error) {
@@ -474,6 +469,27 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 			return mcpserver.DialRepo(ctx, r.dir, o)
 		}})
 	return srv.Serve(ctx, io.NopCloser(r.env.Stdin), nopWriteCloser{r.mcpOut()})
+}
+
+// mcpHeartbeat is `aries mcp`'s reading of its session's heartbeat
+// (mcpserver.Options.Heartbeat): the heartbeat of the session session
+// names now, in the data directory, read only while that directory and
+// the heartbeats' are the user's alone. It prunes old heartbeats once.
+// Without a data directory it is nil, and claims renew as before.
+func (r *runner) mcpHeartbeat(session func() string) func() (time.Time, bool) {
+	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
+	if err != nil {
+		return nil
+	}
+	if offline.Private(data, activity.Dir(data)) == nil {
+		activity.Prune(data, r.env.Now().Add(-activity.Age))
+	}
+	return func() (time.Time, bool) {
+		if offline.Private(data, activity.Dir(data)) != nil {
+			return time.Time{}, false
+		}
+		return activity.Last(data, session(), r.env.Now())
+	}
 }
 
 // mcpPick is the session and harness the next dial should use.

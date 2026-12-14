@@ -21,6 +21,8 @@ func TestRenewSendsMCPIdle(t *testing.T) {
 	}{
 		{"default", 0, 30 * time.Minute},
 		{"set", 2 * time.Hour, 2 * time.Hour},
+		{"not whole hours", 90 * time.Minute, 90 * time.Minute},
+		{"a day", 24 * time.Hour, 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -36,5 +38,18 @@ func TestRenewSendsMCPIdle(t *testing.T) {
 				t.Errorf("renew's claims = %+v, want the one taken", r.Claims)
 			}
 		})
+	}
+}
+
+// The form a renewal sends is the config's, whole.
+func TestCompactDuration(t *testing.T) {
+	t.Parallel()
+	for d, want := range map[time.Duration]string{
+		15 * time.Minute: "15m", 30 * time.Minute: "30m", 90 * time.Minute: "1h30m",
+		2 * time.Hour: "2h", 24 * time.Hour: "1d", 23*time.Hour + 59*time.Minute: "23h59m",
+	} {
+		if got := compactDuration(d); got != want {
+			t.Errorf("compactDuration(%v) = %q, want %q", d, got, want)
+		}
 	}
 }

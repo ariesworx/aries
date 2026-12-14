@@ -20,7 +20,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/ariesworx/aries/internal/activity"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
@@ -633,8 +632,9 @@ func TestOutboxOfAnotherPrincipal(t *testing.T) {
 }
 
 // The hooks do as they always did: nothing is queued, nothing is noted
-// on the disk but the session's heartbeat (internal/activity), and
-// nothing new is said (CLAUDE.md, AGENTS.md).
+// on the disk (the end of a turn sets a heartbeat only where the guard
+// made one, internal/activity), and nothing new is said (CLAUDE.md,
+// AGENTS.md).
 func TestHooksQueueNothing(t *testing.T) {
 	t.Parallel()
 	a := newAway(t)
@@ -649,13 +649,7 @@ func TestHooksQueueNothing(t *testing.T) {
 	if code, out, errb := a.run(t, "usage", "--hook"); code != ExitOK || out != "" || strings.Contains(errb, "queue") {
 		t.Errorf("usage --hook = exit %d, %q, %q; want silence", code, out, errb)
 	}
-	after := snapshot(t, a.data)
-	beat, _ := activity.Path(a.data, "cc-1")
-	if _, ok := after[beat]; !ok {
-		t.Errorf("usage --hook on Stop left no heartbeat at %s", beat)
-	}
-	delete(after, beat)
-	if !maps.Equal(after, before) {
+	if after := snapshot(t, a.data); !maps.Equal(after, before) {
 		t.Errorf("the hooks changed the data directory:\n%s\nwas\n%s", after, before)
 	}
 }

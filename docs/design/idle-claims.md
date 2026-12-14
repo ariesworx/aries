@@ -36,6 +36,11 @@ handoff. A session that has stalled cannot do that.
 - **Presence goes too.** A session renewing nothing also drops out of
   `who` once its registry row is no longer touched, which is right for
   a session that has stopped.
+- **Its outbox is still delivered.** When the session is idle and its
+  outbox holds writes made while the server was away, the renewal tick
+  still opens a connection. The new connection sends those writes first
+  and renews nothing, so a stalled session's queued handoff still
+  arrives once the server is back.
 
 Nothing new is stored on the server and no event is added. The lapse is
 the existing lease running out, with its existing history
@@ -56,9 +61,18 @@ The decision was A of these:
 directory, `activity/SESSION`. Its modification time is the last time
 the session was seen at work (`internal/activity`). The file:
 
-- is created 0600 in a 0700 directory, and nothing is written into it;
-- is refused if it is a symbolic link or anything but a regular file:
-  it is neither touched nor read;
+- is created only by the guard's hook, 0600 in a 0700 directory, with
+  nothing written into it. The usage hook at the end of a turn sets the
+  time of a heartbeat that is already there and creates none;
+- is touched only in an aries project, one with a `.aries.yaml`, since
+  those are the sessions `aries mcp` renews for;
+- is touched and read only while the data directory and `activity/` are
+  the user's alone (owned by them, with no access for group or others),
+  by the same check as the outbox's. A heartbeat that is a symbolic
+  link, is anything but a regular file, or that others may write is
+  neither touched nor read;
+- is read as now when it is dated after now, from a clock stepped back
+  or a file set ahead: never later;
 - is touched by the guard's hook after the hook has printed its
   decision, and the hook ignores any failure, so a heartbeat never slows
   or changes a decision. The guard package itself is unchanged and
@@ -68,12 +82,30 @@ the session was seen at work (`internal/activity`). The file:
 - is removed by `aries mcp` when it starts, once it has gone untouched
   for 7 days.
 
-**Until a session's heartbeat has been seen, it renews as before.** A
-harness without these hooks (Codex, Gemini CLI, Cursor), a Claude Code
-project where setup was not run, and a session named by `ARIES_SESSION`
-(whose id is not the hook payload's) are all unchanged: their claims
-renew while the process lives. Only a session whose hooks have proven
-they report its work is held to the window.
+**Only the guard creates the heartbeat.** The guard sees every shell
+command and file edit, so a session with the guard is marked at work by
+each of them, the start of a long foreground command included. Without
+the guard, only the end of a turn would mark the session. Then a turn
+that ran commands for longer than the window, with no aries call, would
+lose its claim mid-work. `aries setup claude-code --global` installs the
+usage hooks but not the guard. A session set up that way never gets a
+heartbeat, and renews as before.
+
+**Until a session's heartbeat has been seen, it renews as before.** That
+covers a harness without these hooks (Codex, Gemini CLI, Cursor), a
+Claude Code project where setup was not run or ran with `--global`, and
+a session named by `ARIES_SESSION`, whose id is not the hook payload's.
+Their claims renew while the process lives. Only a session whose guard
+has proven it reports its work is held to the window.
+
+**After `/clear`.** Claude Code starts a new session id when the
+conversation is cleared, and its hooks then report that id. `aries mcp`
+keeps the process's id, or picks up the new one where it reads a
+recorded id. This was not tried in a cloud session. Where it keeps the
+old id, the old heartbeat goes stale, but the process's own tool calls
+still count as work. A cleared conversation that makes no aries call for
+the window lets the old claims lapse, which is right: it no longer knows
+it holds them.
 
 **The heartbeat is the agent's to write.** It lives in the user's data
 directory, and an agent with a shell can touch it. That lets an agent
@@ -84,11 +116,15 @@ well-behaved sessions, not a security boundary.
 
 ## A long foreground command
 
-A command the agent waits on makes no tool call while it runs. Claude
-Code caps a foreground Bash call at 10 minutes, and the guard's
-PreToolUse touches the heartbeat when the call starts. The least window
-a server may set is 15 minutes, and the lease adds 15 more after the
-last renewal, so a foreground command never costs a claim.
+A command the agent waits on makes no tool call while it runs. By
+default, Claude Code caps a foreground Bash call at 10 minutes, and the
+guard's PreToolUse touches the heartbeat when the call starts. The least
+window a server may set is 15 minutes, and the lease adds 15 more after
+the last renewal, so with that default a foreground command never costs
+a claim. `BASH_MAX_TIMEOUT_MS` can raise the cap. A command allowed to
+run longer than the window plus the lease, 45 minutes by default, can
+lose the claim. The server's operator can raise `mcp_idle` for such
+work.
 
 A session that ends its turn to wait on a background task, with no tool
 call, for longer than the window loses its claim. It is told
@@ -127,11 +163,22 @@ who sees issues held by stalled sessions would have nothing to set.
   result field, so no protocol bump). The bounds and default are
   `proto.DefaultMCPIdle`, `MinMCPIdle` and `MaxMCPIdle`, shared by the
   server's validation and the client.
-- Activity: option A. The heartbeat is `internal/activity`, touched by
-  `aries guard --hook` (Claude Code's form only) and by
-  `aries usage --hook` on Stop and SubagentStop, and read by `aries mcp`
-  through `mcpserver.Options.Heartbeat`. Without a heartbeat, the
+- Activity: option A. The heartbeat is `internal/activity`. It is
+  created and touched by `aries guard --hook` (Claude Code's form only),
+  touched when it is already there by `aries usage --hook` on Stop and
+  SubagentStop, in an aries project only, and read by `aries mcp`
+  through `mcpserver.Options.Heartbeat` (`cli`'s `mcpHeartbeat`). Both
+  check the directories with `offline.Private`. Without a heartbeat, the
   session renews as before.
+- Review changes on the PR, the same day:
+  - Only the guard creates the heartbeat (`activity.Touch` against
+    `Mark`), for `--global`.
+  - An idle session still dials for its outbox (`Renew`).
+  - The directories' owner and mode are checked, and a heartbeat dated
+    after now is read as now.
+  - The hooks touch it only in an aries project.
+  - Windows device names are refused as session ids.
+  - The server sends `mcp_idle` whole (`30m`, `1h30m`, `1d`).
 - Setting: `limits: mcp_idle`, default `30m`, from `15m` to `1d`.
 - Claims from the CLI: unchanged.
 - Wording: the reaper's `claim.lost` and `prime`'s "lost claim" line

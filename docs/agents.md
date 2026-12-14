@@ -971,18 +971,20 @@ window's in `digest`.
   People declare files with `aries create --paths` or `aries update --paths`.
 - **A stalled session's claims lapse.** `aries mcp` renews the claims its
   session took only while the session is at work: an aries tool call, or
-  what Claude Code's hooks that `aries setup claude-code` installs
-  report (the guard before each shell command or file edit, the usage
-  hook at the end of each turn), within the server's `mcp_idle`, 30
-  minutes by default. A session that stopped mid-turn, on an API error,
-  a usage limit or a person away, lets its issues go 15 minutes after
-  that, and they return to open. On resuming, it finds `claim.lost` in
-  its inbox and the issue under "lost claim" in `prime`: `start` it
-  again before writing to it, unless another session holds it now. A
-  foreground command, which Claude Code stops after 10 minutes, never
-  costs the claim. Waiting on a background task without a tool call for
-  longer than `mcp_idle` does, so wait in the foreground. A session
-  whose hooks were never seen (another harness, or no setup) renews
+  what Claude Code's hooks that `aries setup claude-code` installs in
+  the project report (the guard before each shell command or file edit,
+  the usage hook at the end of each turn), within the server's
+  `mcp_idle`, 30 minutes by default. A session that stopped mid-turn, on
+  an API error, a usage limit or a person away, lets its issues go 15
+  minutes after that, and they return to open. On resuming, it finds
+  `claim.lost` in its inbox and the issue under "lost claim" in `prime`:
+  `start` it again before writing to it, unless another session holds
+  it now. A foreground command, which Claude Code stops after 10 minutes
+  unless `BASH_MAX_TIMEOUT_MS` raises that, never costs the claim at
+  the default cap. Waiting on a background task without a tool call for
+  longer than `mcp_idle` does, so wait in the foreground. Only the guard
+  starts the clock. A session without it (another harness, no setup, or
+  `aries setup claude-code --global`, which installs no guard) renews
   while its process lives ([Idle claims](design/idle-claims.md)).
 - **A parent waits on its children.** An issue with a child that is not
   closed, an epic most often, is left out of `ready` and `start`, and

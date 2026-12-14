@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -97,12 +98,12 @@ func TestRenewStopsWhenIdle(t *testing.T) {
 		idle string // the server's mcp_idle; "" an older server
 		want time.Duration
 	}{
-		{"default", "", DefaultIdle},
+		{"default", "", proto.DefaultMCPIdle},
 		{"server's", "1h", time.Hour},
 		{"server's least", "15m", 15 * time.Minute},
-		{"below the bounds", "1m", DefaultIdle},
-		{"above the bounds", "48h", DefaultIdle},
-		{"unreadable", "soon", DefaultIdle},
+		{"below the bounds", "1m", proto.DefaultMCPIdle},
+		{"above the bounds", "48h", proto.DefaultMCPIdle},
+		{"unreadable", "soon", proto.DefaultMCPIdle},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -136,9 +137,9 @@ func TestRenewToolCallIsWork(t *testing.T) {
 	hb := &heartbeat{}
 	cs, s, f, clk := idleServer(t, "", hb)
 	hb.touch(clk.now())
-	clk.add(DefaultIdle - time.Minute)
+	clk.add(proto.DefaultMCPIdle - time.Minute)
 	callTool(t, cs, "comment", map[string]any{"id": "ar-a1b2", "body": "still at it"})
-	if !renewAt(t, s, f, clk, DefaultIdle-time.Minute) {
+	if !renewAt(t, s, f, clk, proto.DefaultMCPIdle-time.Minute) {
 		t.Fatal("no renewal within the idle window of a tool call")
 	}
 	if renewAt(t, s, f, clk, time.Minute) {
@@ -167,5 +168,39 @@ func TestRenewWithoutHeartbeat(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A session idle past the window still delivers what its outbox holds:
+// the renewal tick dials for it, and the new connection sends it, but no
+// renew goes out (docs/design/idle-claims.md).
+func TestIdleSessionSendsWhatWaits(t *testing.T) {
+	t.Parallel()
+	second := &fakeConn{reply: okReply}
+	a := newAway(t, &fakeConn{reply: okReply}, second)
+	clk := &clock{t: time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)}
+	hb := &heartbeat{}
+	hb.touch(clk.now())
+	a.srv.now = clk.now
+	a.srv.opts.Heartbeat = hb.last
+	callTool(t, a.cs, "ready", nil)
+	drop(a.net.conns[0])
+	a.net.set(true)
+	callTool(t, a.cs, "handoff", map[string]any{"id": "ar-1", "note": "half done"})
+	if len(a.list(t).Pending) != 1 {
+		t.Fatal("the handoff did not wait in the outbox while the server was away")
+	}
+	clk.add(2 * proto.DefaultMCPIdle)
+	a.net.set(false)
+	a.srv.Renew(t.Context())
+	got := second.ops()
+	if len(got) == 0 || got[0] != proto.OpHandoff {
+		t.Errorf("an idle session's renewal tick carried %v, want the handoff", got)
+	}
+	if slices.Contains(got, proto.OpRenew) {
+		t.Errorf("an idle session renewed: %v", got)
+	}
+	if n := len(a.list(t).Pending); n != 0 {
+		t.Errorf("%d entries still wait after the tick", n)
 	}
 }

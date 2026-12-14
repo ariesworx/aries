@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,24 +106,40 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 	}
 	// After the decision, so a heartbeat that cannot be written never
 	// holds it up: Claude Code's session is at work (internal/activity).
+	// The guard alone creates the heartbeat: a session it sees has every
+	// shell command and file edit mark it at work.
 	if harness == "claude-code" && readErr == nil {
 		var in struct {
 			SessionID string `json:"session_id"`
+			Cwd       string `json:"cwd"`
 		}
 		if json.Unmarshal(b, &in) == nil {
-			r.touchHeartbeat(data, in.SessionID)
+			r.touchHeartbeat(data, in.SessionID, cmp.Or(in.Cwd, r.dir), true)
 		}
 	}
 }
 
 // touchHeartbeat records that the harness's session is at work, for
-// `aries mcp`'s idle window (docs/design/idle-claims.md). A failure is
-// ignored: a hook's answer never waits on it.
-func (r *runner) touchHeartbeat(data, session string) {
-	if data == "" || session == "" {
+// `aries mcp`'s idle window (docs/design/idle-claims.md): only in an
+// aries project, whose sessions are the ones `aries mcp` renews for,
+// and only in a data directory that is the user's alone. create makes
+// a heartbeat that is not there; otherwise only one there is set. A
+// failure is ignored: a hook's answer never waits on it.
+func (r *runner) touchHeartbeat(data, session, dir string, create bool) {
+	if data == "" || session == "" || dir == "" {
 		return
 	}
-	_ = activity.Touch(data, session, r.env.Now())
+	if _, err := client.LoadConfig(dir); errors.Is(err, client.ErrNoConfig) {
+		return
+	}
+	if offline.Private(data, activity.Dir(data)) != nil {
+		return
+	}
+	if create {
+		_ = activity.Touch(data, session, r.env.Now())
+	} else {
+		_ = activity.Mark(data, session, r.env.Now())
+	}
 }
 
 // errReader is a read that failed, so the hook reports it instead of
