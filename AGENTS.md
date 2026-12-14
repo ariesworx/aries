@@ -428,14 +428,17 @@ and what a test that passes there does not do.
    transaction. `writeOnce` refuses a transaction that changed rows but
    recorded no event. Only bookkeeping that is not history skips the
    event, by setting `wtx.quiet`: lease renewals, registry touches, inbox
-   acks, pruning, and a sign-in's announcement in a project's inbox,
-   whose history is the control store's `signin.grant`. Within a write that also makes history, a
+   acks, pruning, a session's topic subscriptions (and the cascade that
+   ends them with the session's registry row), and a sign-in's
+   announcement in a project's inbox, whose history is the control
+   store's `signin.grant`. Within a write that also makes history, a
    statement that is bookkeeping runs through `wtx.touch` instead, which
    exempts only that statement: refreshing the time of an issue's paths
    already recorded (a client resends what git shows every few minutes;
    only a new path is history, and it records an `issue.paths` event),
-   and deleting a principal's oldest forgotten memories to make room for
-   a new one under `memories_per_scope`. The
+   deleting a principal's oldest forgotten memories to make room for
+   a new one under `memories_per_scope`, and ending the subscriptions
+   of a principal whose access ended, in `EndClaims`. The
    event log is the truth; ready, blocked and digest are derived from it
    and never stored. The event of a write that changes an issue's row is
    recorded with `wtx.issueEvent` (or `wtx.revEvent` for a create), which

@@ -1313,8 +1313,14 @@ unread items are messages. An agent follows a topic with `inbox`'s
 `topics` are the session's after the change, and `prime` lists them.
 A message to `issue:ID` reaches the issue's subscribers, and one to
 `epic:ID` the subscribers of the epic and its children, as well as the
-sessions holding them. A subscription is the session's, at most
+sessions holding them: at most `recipients_per_message` subscribers,
+the most recently seen first, and `send` answers `skipped` with how
+many it left out. A subscription is the session's, at most
 `subscriptions_per_session` of them, and ends with the session.
+`topics` names at most 20 (`prime` 10), with `topic_count` the whole
+count when it cut some. A `sub` the server refuses after the call's ack
+or `unsub` was applied does not fail the call: `not_subscribed` says
+why, with the next step.
 
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.

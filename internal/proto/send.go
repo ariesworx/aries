@@ -33,8 +33,12 @@ type SendArgs struct {
 }
 
 // SendResult names the first inbox item the message made and how many
-// sessions it reached.
+// sessions it reached. Skipped counts the sessions subscribed to a
+// topic that it did not reach: a topic reaches at most
+// recipients_per_message subscribers, the most recently seen first,
+// besides the sessions it names by itself.
 type SendResult struct {
 	ID         int64 `json:"id"`
 	Recipients int   `json:"recipients"`
+	Skipped    int   `json:"skipped,omitempty"`
 }

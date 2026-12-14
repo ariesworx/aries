@@ -16,7 +16,7 @@ func send(ctx context.Context, pr *served, a store.Actor, in proto.SendArgs) (an
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpSend, "", 0, err)
 	}
-	return proto.SendResult{ID: sent.ID, Recipients: sent.Recipients}, nil
+	return proto.SendResult{ID: sent.ID, Recipients: sent.Recipients, Skipped: sent.Skipped}, nil
 }
 
 // subscribe changes the session's subscriptions, or with no topics
@@ -48,7 +48,7 @@ func subscribeErr(se *store.SubscribeError) *proto.Error {
 	case store.SubscribeTooMany:
 		fix = proto.FixUnsubscribe + " no longer wanted first (`aries subscribe` lists them), or ask the server admin to raise subscriptions_per_session under limits: in ariesd's config"
 	case store.SubscribeNoSession:
-		fix = "reconnect, which registers this session, and subscribe again"
+		fix = proto.FixReconnect + ", which registers this session again (it was dropped after a long quiet spell, and its subscriptions with it), and subscribe again"
 	}
 	return proto.Errf(code, fix, msg)
 }

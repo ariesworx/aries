@@ -666,12 +666,22 @@ sessions the topic names by itself, and one to `epic:ID` reaches the
 subscribers of the epic and of each of its children, so a coordinator
 can post one notice to an epic ("PR 464 merged; merge main if you touch
 internal/guard") and every session following it hears. A subscriber
-need not be at work at that moment. A session holding an issue's claim
-hears its topic, and its epic's, without subscribing. A message to a
-topic names the topic's issue. A session holds at most
+need not be at work at that moment. Subscribers never count toward
+`recipients_per_message`, so stale ones cannot block a send: a topic
+reaches every session it names by itself, and at most
+`recipients_per_message` subscribers besides, the most recently seen
+first, and the sender is told how many it skipped. A session holding an
+issue's claim hears its topic, and its epic's, without subscribing. A
+message to a topic names the topic's issue. A session holds at most
 `subscriptions_per_session` (20 by default), and its subscriptions end
-with it, when the server drops the session from its registry. `prime`
-names the session's topics and counts its unread messages.
+with it: when the server drops the session from its registry, which it
+does to a principal's sessions seen longest ago past
+`sessions_per_principal` and to those not seen within `agent_keep`
+(7 days), or when the principal loses access to the project. A session
+is seen when it connects, renews a claim or subscribes, so an agent
+whose session was dropped while it sat quiet is told to have `aries
+mcp` restarted, and to subscribe again. `prime` names the session's
+topics and counts its unread messages.
 
 ## Who is at work
 

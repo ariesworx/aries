@@ -127,8 +127,30 @@ func TestRouteSubscribe(t *testing.T) {
 			t.Errorf("%s: subscribe = %+v, want code %s with a fix opening %q", tc.name, e, tc.code, tc.phrase)
 		}
 	}
+	// A session not in the registry is told to reconnect.
+	gone := store.Actor{Principal: "carol", Session: "sess-gone", Machine: "laptop"}
+	if _, e := call[proto.SubscribeResult](t, s, gone, proto.OpSubscribe, proto.SubscribeArgs{Topics: []string{topic}}); e == nil ||
+		e.Code != proto.CodeInvalid || !hasPhrase(e.Fix, proto.FixReconnect) {
+		t.Errorf("subscribe from a session not registered = %+v, want invalid opening %q", e, proto.FixReconnect)
+	}
 	got = mustCall[proto.SubscribeResult](t, s, alice, proto.OpSubscribe, proto.SubscribeArgs{Topics: []string{topic}, Drop: true})
 	if len(got.Topics) != 0 {
 		t.Fatalf("drop = %+v, want none", got)
+	}
+}
+
+// A topic's subscribers past recipients_per_message are skipped, not
+// refused, and the result counts them.
+func TestRouteSendSkipsSubscribers(t *testing.T) {
+	t.Parallel()
+	s := newServerWith(t, Limits{Limits: store.Limits{MessageRecipients: 1}})
+	is := mustCall[proto.CreateResult](t, s, bob, proto.OpCreate, proto.CreateArgs{Title: "the topic"})
+	for _, a := range []store.Actor{alice, {Principal: "carol", Session: "sess-c", Machine: "laptop"}} {
+		present(t, s, a)
+		mustCall[proto.SubscribeResult](t, s, a, proto.OpSubscribe, proto.SubscribeArgs{Topics: []string{"issue:" + is.ID}})
+	}
+	got := mustCall[proto.SendResult](t, s, bob, proto.OpSend, proto.SendArgs{To: "issue:" + is.ID, Text: "PR 464 merged"})
+	if got.Recipients != 1 || got.Skipped != 1 {
+		t.Errorf("send = %+v, want one reached and one skipped", got)
 	}
 }

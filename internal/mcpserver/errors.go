@@ -220,6 +220,8 @@ func nextStep(pe *proto.Error) string {
 			return "a topic is issue:ID or epic:ID, epic: only for an epic: correct it and call inbox with sub again"
 		case strings.HasPrefix(pe.Fix, proto.FixUnsubscribe):
 			return "call inbox with unsub for topics you no longer need, then sub again"
+		case strings.HasPrefix(pe.Fix, proto.FixReconnect):
+			return "the server dropped this session after a long quiet spell, and its topics with it: tell the user to restart aries mcp, which registers it again, then call inbox with sub again"
 		case strings.HasPrefix(pe.Fix, proto.FixSecret):
 			return "never store a secret: remember the rest, naming where the secret is kept (a vault path or an environment variable) instead"
 		case strings.HasPrefix(pe.Fix, proto.FixForgetSome):

@@ -53,6 +53,9 @@ func cmdSend(ctx context.Context, r *runner, args []string) error {
 		sessions = "session"
 	}
 	_, _ = fmt.Fprintf(r.env.Stdout, "sent #%d to %d %s\n", out.ID, out.Recipients, sessions)
+	if out.Skipped > 0 {
+		_, _ = fmt.Fprintf(r.env.Stdout, "skipped %d subscribed sessions seen longest ago, past recipients_per_message\n", out.Skipped)
+	}
 	return nil
 }
 

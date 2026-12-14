@@ -122,7 +122,7 @@ func Unqueued(op string) (why string, ok bool) {
 	// A subscription is the session's on the server, whose row ends
 	// with the session; one replayed later may outlive what it was for.
 	case proto.OpSubscribe:
-		return "it changes this session's subscriptions, which the server keeps with the session", true
+		return "it reads or changes this session's subscriptions, which only the server keeps", true
 	}
 	return "", false
 }

@@ -83,14 +83,20 @@ func parseTopic(topic string) (IssueID, bool, error) {
 // its issue does not exist, or it is epic:ID of an issue that is not an
 // epic; more topics than Limits.Subscriptions, or a change that leaves
 // the session more than that, is refused whole. Dropping a topic the
-// session does not hold changes nothing. The session must be in the
-// agents registry.
+// session does not hold changes nothing, and a drop is never refused for
+// the cap. The session must be in the agents registry, and subscribing
+// touches its row there.
 func (s *Store) Subscribe(ctx context.Context, actor Actor, topics []string, drop bool) ([]string, error) {
 	if err := actor.validate(); err != nil {
 		return nil, err
 	}
+	// A drop only shrinks what the session holds, so only the request's
+	// own size bounds it (rule 18); an add past the cap is refused here.
 	most := s.opts.Limits.Subscriptions
-	if len(topics) > most {
+	switch {
+	case len(topics) > maxSubscriptions:
+		return nil, refuseSub(SubscribeTooMany, "one subscribe takes at most %d topics, and %d were given", maxSubscriptions, len(topics))
+	case !drop && len(topics) > most:
 		return nil, refuseSub(SubscribeTooMany, "a session may hold %d subscriptions, and %d topics were given", most, len(topics))
 	}
 	type topic struct {
@@ -108,12 +114,15 @@ func (s *Store) Subscribe(ctx context.Context, actor Actor, topics []string, dro
 	var out []string
 	err := s.write(ctx, actor, func(w *wtx) error {
 		w.quiet = true
-		var known bool
-		if err := w.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE principal = $1 AND session = $2)`,
-			actor.Principal, actor.Session).Scan(&known); err != nil {
+		// Touch the session's row: a session that subscribes is at work,
+		// and is not the first that sessions_per_principal or the prune
+		// drops, which would end its subscriptions under it.
+		n, err := w.exec(ctx, `UPDATE agents SET last_seen = $1, rev = rev + 1 WHERE principal = $2 AND session = $3`,
+			w.now, actor.Principal, actor.Session)
+		if err != nil {
 			return fmt.Errorf("subscribe: %w", err)
 		}
-		if !known {
+		if n == 0 {
 			return refuseSub(SubscribeNoSession, "session %s has not connected to this project", actor.Session)
 		}
 		for _, t := range parsed {
@@ -139,7 +148,6 @@ func (s *Store) Subscribe(ctx context.Context, actor Actor, topics []string, dro
 				return fmt.Errorf("subscribe %s: %w", t.id, err)
 			}
 		}
-		var err error
 		out, err = subscriptions(ctx, w.tx, actor)
 		if err != nil {
 			return err
@@ -189,4 +197,37 @@ func subscriptions(ctx context.Context, q querier, actor Actor) ([]string, error
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// endSubscriptions ends the subscriptions of every principal why gives a
+// reason for, in EndClaims's write: a principal who lost access to the
+// project hears none of its topics. Deleting them is bookkeeping
+// (wtx.touch), as the cascade from the registry is; the claims EndClaims
+// ends are the history.
+func endSubscriptions(ctx context.Context, w *wtx, why func(principal string) string) error {
+	rows, err := w.tx.QueryContext(ctx, `SELECT DISTINCT principal FROM subscriptions`)
+	if err != nil {
+		return fmt.Errorf("subscribed principals: %w", err)
+	}
+	var lost []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("subscribed principals: %w", err)
+		}
+		if why(p) != "" {
+			lost = append(lost, p)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("subscribed principals: %w", err)
+	}
+	if len(lost) == 0 {
+		return nil
+	}
+	if err := w.touch(ctx, `DELETE FROM subscriptions WHERE principal = ANY($1)`, lost); err != nil {
+		return fmt.Errorf("end subscriptions: %w", err)
+	}
+	return nil
 }

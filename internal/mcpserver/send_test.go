@@ -210,3 +210,28 @@ func TestExplainSendRefusals(t *testing.T) {
 		}
 	}
 }
+
+// Each refusal of a subscription is worded as the agent's next call, by
+// the phrase its fix opens with (internal/server's subscribeErr, held
+// there by TestRouteSubscribe).
+func TestExplainSubscribeRefusals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		err  *proto.Error
+		want string
+	}{
+		{"not a topic", proto.Errf(proto.CodeInvalid, proto.FixSubscribe+", such as issue:ID or epic:ID, and subscribe again", "@admins is not a topic"),
+			"a topic is issue:ID or epic:ID, epic: only for an epic: correct it and call inbox with sub again"},
+		{"no issue", proto.Errf(proto.CodeNotFound, proto.FixSubscribe+" whose issue exists (`aries show ID`), and subscribe again", "no issue ar-x"),
+			"no such issue: check the id with show, then call inbox with sub again"},
+		{"past the cap", proto.Errf(proto.CodeInvalid, proto.FixUnsubscribe+" no longer wanted first", "a session may hold 20 subscriptions"),
+			"call inbox with unsub for topics you no longer need, then sub again"},
+		{"no session", proto.Errf(proto.CodeInvalid, proto.FixReconnect+", which registers this session again", "session s-1 has not connected to this project"),
+			"the server dropped this session after a long quiet spell, and its topics with it: tell the user to restart aries mcp, which registers it again, then call inbox with sub again"},
+	} {
+		if got := explain(tc.err).Fix; got != tc.want {
+			t.Errorf("%s: fix = %q\nwant        %q", tc.name, got, tc.want)
+		}
+	}
+}

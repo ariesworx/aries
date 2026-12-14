@@ -207,3 +207,128 @@ func TestInboxCountsMessages(t *testing.T) {
 		t.Fatalf("Inbox = unread %d, messages %d, %v; want %d and 2", page.Unread, page.Messages, err, before.Unread+3)
 	}
 }
+
+// Subscribers do not count toward recipients_per_message: a topic's
+// message reaches its holders whole, and at most that many subscribers,
+// the most recently seen first, and says how many it skipped. Stale
+// subscribed sessions cannot block a send to the topic.
+func TestSendCapsSubscribers(t *testing.T) {
+	t.Parallel()
+	clk := &clock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	s := openStore(t, newDSN(t), Options{Now: clk.now, Limits: Limits{MessageRecipients: 3}})
+	ctx := t.Context()
+	is := mustCreate(t, s, NewIssue{Title: "topic"}).ID
+	var subs []Actor
+	for i := range 4 { // the cap and one more, each seen a minute after the last
+		a := Actor{Principal: "frank", Session: "sess-f" + string(rune('0'+i)), Machine: "m"}
+		if err := s.TouchAgent(ctx, a, "claude-code"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Subscribe(ctx, a, []string{"issue:" + string(is)}, false); err != nil {
+			t.Fatal(err)
+		}
+		subs = append(subs, a)
+		clk.add(time.Minute)
+	}
+	// They all go quiet; carol takes the issue and bob sends.
+	clk.add(AgentActiveFor + time.Minute)
+	for _, a := range []Actor{bob, carol} {
+		if err := s.TouchAgent(ctx, a, "claude-code"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.StartIssue(ctx, carol, is, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := s.Send(ctx, bob, "issue:"+string(is), "PR 464 merged")
+	if err != nil || sent.Recipients != 4 || sent.Skipped != 1 {
+		t.Fatalf("Send = %+v, %v; want carol and 3 subscribers, 1 skipped", sent, err)
+	}
+	if p, err := s.Inbox(ctx, carol, false, 0); err != nil || p.Messages != 1 {
+		t.Fatalf("the holder's inbox = %+v, %v; want the message", p, err)
+	}
+	// The one seen longest ago is the one skipped.
+	if p, err := s.Inbox(ctx, subs[0], false, 0); err != nil || p.Messages != 0 {
+		t.Errorf("the oldest subscriber's inbox = %+v, %v; want nothing", p, err)
+	}
+	if p, err := s.Inbox(ctx, subs[3], false, 0); err != nil || p.Messages != 1 {
+		t.Errorf("the newest subscriber's inbox = %+v, %v; want the message", p, err)
+	}
+	// Subscribers alone, past the cap, still reach the cap.
+	if _, err := s.HandoffIssue(ctx, carol, is, 0, HandoffNote{Note: "done"}, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.Send(ctx, bob, "issue:"+string(is), "again"); err != nil || sent.Recipients < 3 || sent.Skipped < 1 {
+		t.Errorf("Send to subscribers alone = %+v, %v; want the cap reached and the rest skipped", sent, err)
+	}
+}
+
+// A subscription follows its session's principal when the registry's
+// row is renamed, as forgetting a principal renames it to a handle.
+func TestSubscriptionFollowsRename(t *testing.T) {
+	t.Parallel()
+	w := newTargetWorld(t, Limits{})
+	ctx := t.Context()
+	if _, err := w.s.Subscribe(ctx, erin, []string{"issue:" + string(w.held)}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.s.w.ExecContext(ctx, `UPDATE agents SET principal = 'h-erin' WHERE principal = 'erin'`); err != nil {
+		t.Fatalf("rename a subscribed principal: %v", err)
+	}
+	renamed := Actor{Principal: "h-erin", Session: erin.Session, Machine: erin.Machine}
+	if got, err := w.s.Subscriptions(ctx, renamed); err != nil || len(got) != 1 {
+		t.Fatalf("the renamed session's subscriptions = %v, %v; want the one", got, err)
+	}
+}
+
+// When a principal loses access, its claims end, and its sessions'
+// subscriptions end with them; other principals' stay.
+func TestEndClaimsEndsSubscriptions(t *testing.T) {
+	t.Parallel()
+	w := newTargetWorld(t, Limits{})
+	ctx := t.Context()
+	topic := []string{"issue:" + string(w.empty)}
+	for _, a := range []Actor{erin, dana} {
+		if _, err := w.s.Subscribe(ctx, a, topic, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.s.EndClaims(ctx, ReaperActor, func(p string) string {
+		if p == "erin" {
+			return "access ended"
+		}
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := w.s.Subscriptions(ctx, erin); len(got) != 0 {
+		t.Errorf("erin's subscriptions after her access ended = %v", got)
+	}
+	if got, _ := w.s.Subscriptions(ctx, dana); len(got) != 1 {
+		t.Errorf("dana's subscriptions = %v, want hers kept", got)
+	}
+}
+
+// Subscribing touches the session's row, so that a session that
+// subscribes is not the first sessions_per_principal or the prune drops.
+// A drop is not capped: it only ever shrinks what the session holds.
+func TestSubscribeTouchesAndDropsUncapped(t *testing.T) {
+	t.Parallel()
+	clk := &clock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	s := openStore(t, newDSN(t), Options{Now: clk.now, Limits: Limits{Subscriptions: 1}})
+	ctx := t.Context()
+	if err := s.TouchAgent(ctx, alice, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	is := mustCreate(t, s, NewIssue{Title: "one"}).ID
+	clk.add(time.Hour)
+	if _, err := s.Subscribe(ctx, alice, []string{"issue:" + string(is)}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, seen := agentRow(t, s, alice); !seen.Equal(clk.now()) {
+		t.Errorf("last_seen after subscribe = %v, want %v", seen, clk.now())
+	}
+	if got, err := s.Subscribe(ctx, alice, []string{"issue:" + string(is), "issue:ar-zzzzzzzz"}, true); err != nil || len(got) != 0 {
+		t.Errorf("drop of two past a cap of one = %v, %v; want none left", got, err)
+	}
+}

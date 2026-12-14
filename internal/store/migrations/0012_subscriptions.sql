@@ -3,7 +3,9 @@
 -- issue, and one sent to epic:ID those subscribed to the epic or to any
 -- of its direct children. A subscription is the session's, and ends with
 -- its row in the agents registry: the prune and sessions_per_principal
--- delete that row, and the delete takes its subscriptions with it.
+-- delete that row, and the delete takes its subscriptions with it. A
+-- rename of the row's principal (forgetting a principal renames it to
+-- its handle) carries them with it too.
 -- Valid on Postgres 16 and later; nothing here needs 18.
 CREATE TABLE subscriptions (
   principal VARCHAR(255) NOT NULL,
@@ -11,6 +13,6 @@ CREATE TABLE subscriptions (
   issue_id  VARCHAR(64)  NOT NULL REFERENCES issues (id),
   at        TIMESTAMP(6) NOT NULL,
   PRIMARY KEY (principal, session, issue_id),
-  FOREIGN KEY (principal, session) REFERENCES agents (principal, session) ON DELETE CASCADE
+  FOREIGN KEY (principal, session) REFERENCES agents (principal, session) ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX subscriptions_issue ON subscriptions (issue_id);

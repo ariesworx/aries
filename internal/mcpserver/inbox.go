@@ -164,8 +164,14 @@ type Inbox struct {
 	Messages int  `json:"messages,omitempty"`
 	Acked    int  `json:"acked,omitempty"`
 	More     bool `json:"more,omitempty"`
-	// Topics is this session's topics after a sub or unsub.
-	Topics []string `json:"topics,omitempty"`
+	// Topics is this session's topics after a sub or unsub, [] when none
+	// is left, and absent when neither was asked; at most shownTopics,
+	// with TopicCount the whole count when it cut some.
+	Topics     *[]string `json:"topics,omitempty"`
+	TopicCount int       `json:"topic_count,omitempty"`
+	// NotSubscribed is a sub or unsub the server refused after the ack or
+	// an unsub in the same call was applied, with the next step.
+	NotSubscribed *toolErr `json:"not_subscribed,omitempty"`
 	// NotAcked says why the items asked to be acked were not: the
 	// project is archived, and read-only (decision 103).
 	NotAcked string `json:"not_acked,omitempty"`
@@ -176,6 +182,23 @@ type Inbox struct {
 // archivedAck is Inbox.NotAcked when the project is archived: an agent
 // asked to ack reads its items all the same, and is told to stop asking.
 const archivedAck = "the project is archived and read-only, so nothing can be acked: read the items, do not ack them again, and tell the user"
+
+// shownTopics is how many topics an inbox result names, and shownTopics
+// / 2 how many prime does: subscriptions_per_session may be raised to
+// 1,000, which would pass MaxResultTokens alone.
+const shownTopics = 20
+
+// shown returns at most n of topics, and the whole count when it cut
+// some, or 0.
+func shown(topics []string, n int) ([]string, int) {
+	if topics == nil {
+		topics = []string{}
+	}
+	if len(topics) <= n {
+		return topics, 0
+	}
+	return topics[:n], len(topics)
+}
 
 // inboxLimit is how many items the inbox tool asks for.
 const inboxLimit = 20
@@ -213,10 +236,23 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 			continue
 		}
 		var r proto.SubscribeResult
-		if err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: ch.topics, Drop: ch.drop}, &r); err != nil {
+		err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: ch.topics, Drop: ch.drop}, &r)
+		pe, _ := errors.AsType[*proto.Error](err)
+		applied := out.Acked > 0 || out.Topics != nil
+		switch {
+		case err == nil:
+			topics, total := shown(r.Topics, shownTopics)
+			out.Topics, out.TopicCount = &topics, total
+		case applied && pe != nil && (pe.Code == proto.CodeInvalid || pe.Code == proto.CodeNotFound):
+			// What was applied stands: say what was refused, and list.
+			e := explain(err)
+			out.NotSubscribed = &e
+		default:
 			return Inbox{}, err
 		}
-		out.Topics = r.Topics
+		if out.NotSubscribed != nil {
+			break
+		}
 	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)

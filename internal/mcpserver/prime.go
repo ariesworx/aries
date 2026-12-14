@@ -45,8 +45,10 @@ type Prime struct {
 	Messages int         `json:"messages,omitempty"`
 	Inbox    []InboxItem `json:"inbox,omitempty"`
 	// Topics are this session's subscriptions, whose messages reach it
-	// (docs/design/messages.md, slice E).
-	Topics []string `json:"topics,omitempty"`
+	// (docs/design/messages.md, slice E): at most shownTopics / 2, with
+	// TopicCount the whole count when some were left out.
+	Topics     []string `json:"topics,omitempty"`
+	TopicCount int      `json:"topic_count,omitempty"`
 	// Conflicts counts the open conflicts your replayed updates parked,
 	// or on issues assigned to you: a person resolves them, and show
 	// lists an issue's for you to propose for (design §18.7).
@@ -266,8 +268,9 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 	// subscribe op, and its prime goes without them.
 	var subs proto.SubscribeResult
 	switch err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{}, &subs); {
-	case err == nil:
-		p.Topics = subs.Topics
+	case err == nil && len(subs.Topics) > 0:
+		p.Topics, p.TopicCount = shown(subs.Topics, shownTopics/2)
+		p.More = p.More || p.TopicCount > 0
 	case c.Err() != nil:
 		return nil, err
 	}
@@ -307,7 +310,7 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 
 // fit holds p under MaxPrimeTokens, counting the larger of its JSON and
 // its Text, since the SessionStart hook delivers the text. It drops from
-// the end, in this order: unpinned memories, inbox items, ready issues,
+// the end, in this order: unpinned memories, inbox items, topics, ready issues,
 // pinned memories, in-progress issues and notices. Pinned memories go
 // late because a person pinned them for every session.
 func (p *Prime) fit() {
@@ -332,6 +335,9 @@ func (p *Prime) fit() {
 			p.Memories = slices.Delete(p.Memories, loose, loose+1)
 		case len(p.Inbox) > 0:
 			p.Inbox = p.Inbox[:len(p.Inbox)-1]
+		case len(p.Topics) > 0:
+			p.TopicCount = max(p.TopicCount, len(p.Topics))
+			p.Topics = p.Topics[:len(p.Topics)-1]
 		case len(p.Landing) > 0:
 			p.Landing = p.Landing[:len(p.Landing)-1]
 		case len(p.ReadyByDate) > 0:
@@ -403,7 +409,10 @@ func (p *Prime) Text() string {
 	case p.Unread > 0:
 		fmt.Fprintf(&b, "inbox: %d unread (call inbox)\n", p.Unread)
 	}
-	if len(p.Topics) > 0 {
+	switch {
+	case p.TopicCount > len(p.Topics):
+		fmt.Fprintf(&b, "topics: %s (%d of %d)\n", esc(strings.Join(p.Topics, " ")), len(p.Topics), p.TopicCount)
+	case len(p.Topics) > 0:
 		fmt.Fprintf(&b, "topics: %s\n", esc(strings.Join(p.Topics, " ")))
 	}
 	if p.Conflicts > 0 {

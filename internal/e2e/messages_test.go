@@ -75,7 +75,7 @@ func TestSubscriptions(t *testing.T) {
 	ag.ok("prime", nil)
 
 	box := decode[mcpserver.Inbox](t, ag.ok("inbox", map[string]any{"sub": []any{"epic:" + epic}}))
-	if len(box.Topics) != 1 || box.Topics[0] != "epic:"+epic {
+	if box.Topics == nil || len(*box.Topics) != 1 || (*box.Topics)[0] != "epic:"+epic {
 		t.Fatalf("inbox sub = %+v, want the epic's topic", box)
 	}
 	sent := decode[proto.SendResult](t, bob.ok("send", "epic:"+epic, "PR 464 merged; merge main if you touch internal/guard", "--json"))
