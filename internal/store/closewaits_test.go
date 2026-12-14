@@ -35,7 +35,10 @@ func closeVerdict(err error) string {
 		return "held by a gate"
 	}
 	if ce, ok := errors.AsType[*ChildrenError](err); ok {
-		return fmt.Sprintf("%d open children", len(ce.Open)+ce.More)
+		if n := len(ce.Open) + ce.More; n != 1 {
+			return fmt.Sprintf("%d open children", n)
+		}
+		return "an open child"
 	}
 	ae, ok := errors.AsType[*AcceptanceError](err)
 	if !ok {
@@ -118,7 +121,7 @@ func TestCloseWaits(t *testing.T) {
 			t.Helper()
 			tickFirst(t, s, is)
 			mustCreate(t, s, NewIssue{Title: "child", Type: TypeChore, ParentID: is.ID})
-		}, closer: alice, want: "1 open children"},
+		}, closer: alice, want: "an open child"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

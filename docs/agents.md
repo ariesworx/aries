@@ -1072,7 +1072,10 @@ window's in `digest`.
 - **A parent waits on its children.** An issue with a child that is not
   closed, an epic most often, is left out of `ready` and `start`, and
   `blocked` gives it `children`, how many are open; it is ready again
-  once they close. Plan an epic as children made with `parent`, ordered
+  once they close. `close` and `finish` of it are refused while a child
+  is open, naming the children: finish them first, or hand it off
+  `done`; when its required checks passed, the last child's close closes
+  it too. Plan an epic as children made with `parent`, ordered
   among themselves with `dep`; no `dep` from the epic to its children is
   needed, and one is refused ([Parents and their children](concepts.md#parents-and-their-children)).
 - **A blocked issue is not started.** `start` with an `id` refuses an

@@ -123,10 +123,14 @@ is a child of that issue. The two wait on each other in different ways:
 - Once its last child closes, the parent is ready again: what is left
   is to check the whole and close it. When the parent's required
   checks have all passed (none waived) and nothing else waits, that
-  last child's close, by whatever route (`close`, `finish`, its own
-  closing pass, an import), closes the parent too, as `landed`, and
-  the parent's close does the same for its own parent. A child
-  reopened later leaves its closed parent closed.
+  last child's close (by `close`, `finish`, its own closing pass, or an
+  import that closes it) closes the parent too, as `landed`, and the
+  parent's close does the same for its own parent. A last open child
+  that stops counting any other way (moved under another parent with
+  `update --parent`, or made a template by an import) closes nothing,
+  nor does an import that adds a child already closed: close or finish
+  the parent then. A child reopened later leaves its closed
+  parent closed.
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child

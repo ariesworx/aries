@@ -247,3 +247,115 @@ func TestLastChildClosesParent(t *testing.T) {
 		})
 	}
 }
+
+// The last child's close lands only a parent whose required checks all
+// passed: one that requires no check, or whose check was waived, is left
+// open for a person to close, as after the last tick.
+func TestLastChildLeavesParentAPersonCloses(t *testing.T) {
+	t.Parallel()
+	closeChild := func(t *testing.T, s *Store, p Issue) {
+		t.Helper()
+		c := mustCreate(t, s, NewIssue{Title: "child", Type: TypeChore, ParentID: p.ID})
+		if _, _, err := s.FinishIssue(t.Context(), bob, c.ID, 0, Finish{Accept: Acceptance{Tick: []int{1}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name   string
+		parent func(t *testing.T, s *Store) Issue
+	}{
+		{name: "a parent that requires no check", parent: func(t *testing.T, s *Store) Issue {
+			t.Helper()
+			p := mustCreate(t, s, NewIssue{Title: "chore parent", Type: TypeChore})
+			if _, err := s.Accept(t.Context(), alice, p.ID, Acceptance{Tick: []int{1}}); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}},
+		{name: "a parent whose check was waived", parent: func(t *testing.T, s *Store) Issue {
+			t.Helper()
+			p := mustCreate(t, s, NewIssue{Title: "waived parent"})
+			if _, err := s.Accept(t.Context(), alice, p.ID, Acceptance{Tick: []int{1, 2}}); err != nil {
+				t.Fatal(err)
+			}
+			g, err := s.FailCheck(t.Context(), ciJob, landed(p.ID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.WaiveGate(t.Context(), danaCLI, g.ID, "landed by hand"); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := openStore(t, newDSNFrom(t, projectTemplate), Options{Admins: []string{"dana"}})
+			mustSetWorkflow(t, s, landedWorkflow(t))
+			p := tc.parent(t, s)
+			closeChild(t, s, p)
+			if got := mustShow(t, s, p.ID).Status; got == StatusClosed {
+				t.Fatalf("parent %s closed with its last child; want it left for a person", p.ID)
+			}
+			if _, err := s.CloseIssue(t.Context(), danaCLI, p.ID, 0, "done"); err != nil {
+				t.Errorf("CloseIssue(%s) by a person once no child is open = %v; want it closed", p.ID, err)
+			}
+		})
+	}
+}
+
+// The closing pass of the last child's close closes the parent whoever
+// holds it: the holder's claim ends and its session is told, as for the
+// check's report. The store's observer counts the child's close by a
+// person as other and the parent's as landed.
+func TestLastChildClosesAHeldParent(t *testing.T) {
+	t.Parallel()
+	obs := &seen{}
+	s := openStore(t, newDSNFrom(t, projectTemplate), Options{Observer: obs})
+	ctx := t.Context()
+	mustSetWorkflow(t, s, landedWorkflow(t))
+	p := landedParent(t, s, "held parent", "") // alice holds it
+	c := mustCreate(t, s, NewIssue{Title: "child", Type: TypeChore, ParentID: p.ID})
+	if _, err := s.PassCheck(ctx, ciJob, landed(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	obs.takeOutcomes()
+	if _, _, err := s.FinishIssue(ctx, bob, c.ID, 0, Finish{Accept: Acceptance{Tick: []int{1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustShow(t, s, p.ID); got.Status != StatusClosed || got.CloseReason != ReasonLanded {
+		t.Fatalf("parent %s held by alice = %s %q; want closed as landed by bob's close of its child", p.ID, got.Status, got.CloseReason)
+	}
+	if cl, err := s.ClaimOf(ctx, p.ID); err != nil || cl != nil {
+		t.Errorf("claim on %s = %+v, %v; want it ended", p.ID, cl, err)
+	}
+	if got := inboxOf(t, s, alice, InboxClaimLost); !slices.ContainsFunc(got, func(it InboxItem) bool { return it.Issue == p.ID }) {
+		t.Errorf("alice's claim.lost = %+v; want one for %s", got, p.ID)
+	}
+	want := []string{"closed chore other", "closed task landed"}
+	if got := obs.takeOutcomes(); !slices.Equal(got, want) {
+		t.Errorf("outcomes = %v, want %v", got, want)
+	}
+}
+
+// A refusal names at most maxNamedChildren open children, in id order,
+// and counts the rest.
+func TestChildrenErrorCountsTheRest(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	p := mustCreate(t, s, NewIssue{Title: "parent"})
+	var ids []IssueID
+	for range maxNamedChildren + 2 {
+		ids = append(ids, mustCreate(t, s, NewIssue{Title: "child", ParentID: p.ID}).ID)
+	}
+	slices.Sort(ids)
+	_, err := s.CloseIssue(t.Context(), alice, p.ID, 0, "done")
+	ce, ok := errors.AsType[*ChildrenError](err)
+	if !ok || !slices.Equal(ce.Open, ids[:maxNamedChildren]) || ce.More != 2 {
+		t.Fatalf("CloseIssue(%s) = %v; want the first %d children by id and 2 more", p.ID, err, maxNamedChildren)
+	}
+	if !strings.HasSuffix(err.Error(), " and 2 more") {
+		t.Errorf("the refusal %q does not count the rest", err)
+	}
+}
