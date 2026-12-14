@@ -1,0 +1,68 @@
+<svg width="960" height="464" viewBox="0 0 960 464" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="463" rx="7.5" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="463" rx="7.5" stroke="#D1D9E0"/>
+<rect x="24.5" y="24.5" width="295" height="415" rx="5.5" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="40" y="53.5909">1  While a child is open, the parent&#39;s </tspan><tspan x="40" y="70.5909">close waits</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="40" y="118.591">grandparent</tspan></text>
+<rect x="140.75" y="98.75" width="62.5" height="30.5" rx="15.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="157.586" y="118.661">open</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="60" y="166.591">parent</tspan></text>
+<rect x="140.75" y="146.75" width="62.5" height="30.5" rx="15.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="157.586" y="166.661">open</tspan></text>
+<path d="M46 124V162H56" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="80" y="214.591">child A</tspan></text>
+<rect x="140.75" y="194.75" width="70.5" height="30.5" rx="15.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="154.379" y="214.661">closed</tspan></text>
+<path d="M66 172V210H76" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="80" y="262.591">child B</tspan></text>
+<rect x="140.75" y="242.75" width="98.5" height="30.5" rx="15.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="150.361" y="262.661">in_progress</tspan></text>
+<path d="M66 172V258H76" stroke="#D1D9E0"/>
+<path d="M248 162H248.75V161.25H248V162ZM248 258V258.75H248.75V258H248ZM204 162V162.75H248V162V161.25H204V162ZM248 162H247.25V258H248H248.75V162H248ZM248 258V257.25H242V258V258.75H248V258ZM242 258L249.5 262.33V253.67L242 258Z" fill="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="256" y="213.864">waits on</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="40" y="309.864">The parent&#39;s close, finish and close --force </tspan><tspan x="40" y="324.864">are refused, naming child B; the closing pass </tspan><tspan x="40" y="339.864">of its own check ticks the items bound to it </tspan><tspan x="40" y="354.864">and leaves it open. ready leaves the parent </tspan><tspan x="40" y="369.864">out; blocked lists it with how many children </tspan><tspan x="40" y="384.864">are open.</tspan></text>
+<rect x="332.5" y="24.5" width="295" height="415" rx="5.5" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="348" y="53.5909">2  The last child&#39;s close lands, and the </tspan><tspan x="348" y="70.5909">closing pass closes the parent</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="348" y="118.591">grandparent</tspan></text>
+<rect x="448.75" y="98.75" width="70.5" height="30.5" rx="15.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="462.379" y="118.661">closed</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="368" y="166.591">parent</tspan></text>
+<rect x="448.75" y="146.75" width="70.5" height="30.5" rx="15.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="462.379" y="166.661">closed</tspan></text>
+<path d="M354 124V162H364" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="388" y="214.591">child A</tspan></text>
+<rect x="448.75" y="194.75" width="70.5" height="30.5" rx="15.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="462.379" y="214.661">closed</tspan></text>
+<path d="M374 172V210H384" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="388" y="262.591">child B</tspan></text>
+<rect x="448.75" y="242.75" width="70.5" height="30.5" rx="15.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="462.379" y="262.661">closed</tspan></text>
+<path d="M374 172V258H384" stroke="#D1D9E0"/>
+<path d="M556 258V258.75H556.75V258H556ZM556 168H556.75V167.25H556V168ZM520 258V258.75H556V258V257.25H520V258ZM556 258H556.75V168H556H555.25V258H556ZM556 168V167.25H528.75V168V168.75H556V168ZM522 168L529.5 172.33V163.67L522 168Z" fill="#1A7F37"/>
+<text fill="#1A7F37" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="564" y="213.864">closes</tspan></text>
+<path d="M556 156V156.75H556.75V156H556ZM556 114H556.75V113.25H556V114ZM520 156V156.75H556V156V155.25H520V156ZM556 156H556.75V114H556H555.25V156H556ZM556 114V113.25H528.75V114V114.75H556V114ZM522 114L529.5 118.33V109.67L522 114Z" fill="#1A7F37"/>
+<text fill="#1A7F37" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="564" y="141.864">closes</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="348" y="309.864">Child B&#39;s close (close, finish, its own closing </tspan><tspan x="348" y="324.864">pass or an import) closes the parent as </tspan><tspan x="348" y="339.864">landed, if the parent&#39;s required checks have all </tspan><tspan x="348" y="354.864">passed, none waived, and nothing else waits </tspan><tspan x="348" y="369.864">(closeWaits). The parent&#39;s close does the </tspan><tspan x="348" y="384.864">same for the grandparent.</tspan></text>
+<rect x="640.5" y="24.5" width="295" height="415" rx="5.5" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="656" y="53.5909">3  A failed check on a child the landing </tspan><tspan x="656" y="70.5909">closed reopens the parent</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="656" y="118.591">grandparent</tspan></text>
+<rect x="756.75" y="98.75" width="62.5" height="30.5" rx="15.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="773.586" y="118.661">open</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="676" y="166.591">parent</tspan></text>
+<rect x="756.75" y="146.75" width="62.5" height="30.5" rx="15.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="773.586" y="166.661">open</tspan></text>
+<path d="M662 124V162H672" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="696" y="214.591">child A</tspan></text>
+<rect x="756.75" y="194.75" width="62.5" height="30.5" rx="15.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="773.586" y="214.661">open</tspan></text>
+<path d="M682 172V210H692" stroke="#D1D9E0"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="696" y="262.591">child B</tspan></text>
+<rect x="756.75" y="242.75" width="70.5" height="30.5" rx="15.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="770.379" y="262.661">closed</tspan></text>
+<path d="M682 172V258H692" stroke="#D1D9E0"/>
+<path d="M864 210V210.75H864.75V210H864ZM864 168H864.75V167.25H864V168ZM820 210V210.75H821.833V210V209.25H820V210ZM825.5 210V210.75H829.167V210V209.25H825.5V210ZM832.833 210V210.75H836.5V210V209.25H832.833V210ZM840.167 210V210.75H843.833V210V209.25H840.167V210ZM847.5 210V210.75H851.167V210V209.25H847.5V210ZM854.833 210V210.75H858.5V210V209.25H854.833V210ZM862.167 210V210.75H864V210V209.25H862.167V210ZM864 210H864.75V207.9H864H863.25V210H864ZM864 203.7H864.75V199.5H864H863.25V203.7H864ZM864 195.3H864.75V191.1H864H863.25V195.3H864ZM864 186.9H864.75V182.7H864H863.25V186.9H864ZM864 178.5H864.75V174.3H864H863.25V178.5H864ZM864 170.1H864.75V168H864H863.25V170.1H864ZM864 168V167.25H861.797V168V168.75H864V168ZM857.391 168V167.25H852.984V168V168.75H857.391V168ZM848.578 168V167.25H844.172V168V168.75H848.578V168ZM839.766 168V167.25H835.359V168V168.75H839.766V168ZM830.953 168V167.25H828.75V168V168.75H830.953V168ZM822 168L829.5 172.33V163.67L822 168Z" fill="#B42318"/>
+<text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="872" y="189.864">reopens</tspan></text>
+<path d="M864 156V156.75H864.75V156H864ZM864 114H864.75V113.25H864V114ZM820 156V156.75H821.833V156V155.25H820V156ZM825.5 156V156.75H829.167V156V155.25H825.5V156ZM832.833 156V156.75H836.5V156V155.25H832.833V156ZM840.167 156V156.75H843.833V156V155.25H840.167V156ZM847.5 156V156.75H851.167V156V155.25H847.5V156ZM854.833 156V156.75H858.5V156V155.25H854.833V156ZM862.167 156V156.75H864V156V155.25H862.167V156ZM864 156H864.75V153.9H864H863.25V156H864ZM864 149.7H864.75V145.5H864H863.25V149.7H864ZM864 141.3H864.75V137.1H864H863.25V141.3H864ZM864 132.9H864.75V128.7H864H863.25V132.9H864ZM864 124.5H864.75V120.3H864H863.25V124.5H864ZM864 116.1H864.75V114H864H863.25V116.1H864ZM864 114V113.25H861.797V114V114.75H864V114ZM857.391 114V113.25H852.984V114V114.75H857.391V114ZM848.578 114V113.25H844.172V114V114.75H848.578V114ZM839.766 114V113.25H835.359V114V114.75H839.766V114ZM830.953 114V113.25H828.75V114V114.75H830.953V114ZM822 114L829.5 118.33V109.67L822 114Z" fill="#B42318"/>
+<text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="872" y="141.864">reopens</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="656" y="309.864">A failing report of child A&#39;s check reopens it (a </tspan><tspan x="656" y="324.864">revert), and the parent that landed with it </tspan><tspan x="656" y="339.864">reopens with reason check failed, whichever </tspan><tspan x="656" y="354.864">child&#39;s close ran the landing; the grandparent </tspan><tspan x="656" y="369.864">too. Not a parent closed by its own check, </tspan><tspan x="656" y="384.864">some other way or again since, nor one child </tspan><tspan x="656" y="399.864">A was moved under or closed again after it </tspan><tspan x="656" y="414.864">landed.</tspan></text>
+</svg>
