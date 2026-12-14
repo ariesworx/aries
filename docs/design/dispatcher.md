@@ -79,7 +79,9 @@ From `aries ready`, in its order, the first issue that passes every
 rule of the memory `dispatch`:
 
 - **Model label.** `model:haiku`, `model:sonnet` or `model:opus` picks
-  the run's model; an issue with none waits for a person (rule 1).
+  the run's model; an issue with none waits for a person (rule 1). Since
+  14 December 2026 the labels are the project's `.aries/models.yaml`
+  (As built, below).
 - **Exclusions** (rule 2): the label `human`; type `epic`; an issue
   whose last handoff is `done` (it waits on the maintainer or on
   landing); and anything touching release signing, judged by its text
@@ -96,6 +98,57 @@ rule of the memory `dispatch`:
   that fails releases the claim with a handoff saying why. The run's own
   `start`, from the same session, returns the claim it already has; the
   first slice confirms that with a test.
+
+**As built: model labels (14 December 2026, ar-fkyoepi2).** The three
+labels were fixed in code, each a Claude model, so a newer model had no
+label and no other vendor's could be named. The maintainer asked for
+labels that are vendor-neutral (27 October 2026) and decided the design
+below on 14 December 2026.
+
+- **The file.** A project's labels are `.aries/models.yaml`, committed
+  beside the brief template and read once when `dispatch run` starts
+  (`internal/modellabels`), strictly: `version: 1`, then `labels:`,
+  each `NAME: {harness: H, model: ID}`. `model:NAME` picks the run;
+  `harness` names the harness that runs it, and only `claude-code` is
+  accepted until a harness's slice adds its own (§10); `model` is the
+  full id the run is started with and its brief records. A name is
+  lowercase letters, digits, dots and dashes (32 at most); an id is
+  lowercase letters, digits, dots, dashes and underscores (64 at most,
+  never a leading dash), since it reaches the harness as one argument; at
+  most 64 labels. An unknown key, harness or malformed value refuses the
+  run with the fix to correct the file by pull request. It is a file, not
+  a server setting, so a change is a reviewed diff with no protocol
+  change, and the routine below can propose one.
+- **Without the file**, the built-in table is the three labels of
+  before, with the same ids, and `dispatch run` says it uses them. This
+  repository's file adds `model:fable`.
+- **An unknown label is refused.** An issue that carries a `model:`
+  label the table lacks is skipped by the rule `unknown-model`, whose
+  fix is to add the label to the file or relabel the issue (before, it
+  counted as no label). `--models` takes the table's names, and an
+  unknown one is a usage error listing them. The sweep (§8) reads the
+  same table.
+- **On the merge floor.** The file decides which model, at what cost, an
+  unattended run uses, so a change to it is held for a person whatever
+  `.aries/merges.yaml` allows ([merges.md](merges.md), the floor).
+- **The cap is unchanged.** The day's cap (§6) still sums the cost
+  groups whose model id contains `opus`; a cap per label is a follow-up.
+- **The routine.** `internal/tools/modelscan`, run by the workflow
+  `model-labels` (`workflow_dispatch` only; its `schedule:` is
+  commented out for the maintainer to enable), reads each vendor's
+  public page of model names (Anthropic, OpenAI, Google Gemini, xAI
+  Grok), finds the model ids by a pattern per vendor, and writes a
+  report of the ids no label names (to add), the labels whose ids their
+  vendor's page no longer names (to retire), and what it could not
+  check. The workflow opens one issue titled "Model labels: proposed
+  changes", or updates the open one, with `issues: write` and
+  `contents: read` alone; it changes no file. The pages and their hosts
+  are fixed in the tool, never read from the repository, so an edited
+  file cannot make CI fetch anything else; it fetches HTTPS alone,
+  follows no redirect off those hosts, reads at most 2 MiB of a page
+  within 30 seconds, and quotes nothing of a page but the ids its
+  pattern matched, each also a valid model id. A person chooses a new
+  label's name and changes the file by pull request.
 
 ## 5. Concurrency
 
@@ -763,7 +816,7 @@ is from documentation and is verified by the slice that adds it.
 | `prime` hook | Yes (SessionStart fires under `-p`) | `aries setup codex` | `aries setup gemini` | Yes |
 | Usage to Aries | Yes, `aries usage --hook` | **No**: no usage hook | **No**: no usage hook | Yes |
 | Woken by its PR | No | No | No | **Yes, Auto-fix, the only one** |
-| Model labels | `model:*` map to full model ids for `--model` (As built, §7) | Need labels of their own | Need labels of their own | — |
+| Model labels | `model:*` map to full model ids for `--model`, from `.aries/models.yaml` (§4, As built: model labels) | A label naming `harness: codex`, once its slice adds the harness | A label naming its harness, once its slice adds it | — |
 
 So: Auto-fix exists only in the desktop app, and the sweep (§8) is what
 every headless run has instead. Codex and Gemini runs are invisible to

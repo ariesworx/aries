@@ -1,0 +1,62 @@
+# The model labels routine (internal/tools/modelscan; docs/design/
+# dispatcher.md §4, As built: model labels).
+#
+# It reads the vendors' public model pages (Claude, OpenAI, Gemini, Grok),
+# compares the model ids on them with .aries/models.yaml, and opens one
+# issue, or updates the open one, proposing labels to add or retire. It
+# changes no file and opens no pull request: a person decides, and
+# changes the file by pull request, which the merge floor holds for them.
+# What it fetches is fixed in the tool, never read from the repository.
+#
+# It runs only when started by hand (Actions, model-labels, Run
+# workflow). To run it on a schedule, the maintainer uncomments the
+# schedule below.
+name: model-labels
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+permissions: {}
+concurrency:
+  group: model-labels
+  cancel-in-progress: false
+jobs:
+  propose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Go at go.mod's toolchain line
+        uses: ./.github/actions/go-toolchain
+      - name: Read the vendors' model pages
+        env:
+          GOFLAGS: -mod=readonly
+        run: go run ./internal/tools/modelscan -out "$RUNNER_TEMP/model-labels.md"
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: "Model labels: proposed changes"
+        run: |
+          report="$RUNNER_TEMP/model-labels.md"
+          if [ ! -s "$report" ]; then
+            echo "nothing to propose"
+            exit 0
+          fi
+          number=$(gh api -X GET "repos/$REPO/issues" -f state=open -f creator='github-actions[bot]' -f per_page=100 \
+            --jq "map(select(.title == env.TITLE and (.pull_request | not))) | first | .number // empty")
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$number" -F "body=@$report" --silent
+            echo "updated issue $number"
+          else
+            gh api -X POST "repos/$REPO/issues" -f "title=$TITLE" -F "body=@$report" --jq '"opened issue \(.number)"'
+          fi
