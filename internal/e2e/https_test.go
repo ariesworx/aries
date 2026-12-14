@@ -41,8 +41,11 @@ import (
 // (daemonOpts.ssh).
 const EnvTransport = "ARIES_E2E_TRANSPORT"
 
-// suiteTransport is the transport of this run's worlds.
-var suiteTransport = cmp.Or(os.Getenv(EnvTransport), "ssh")
+// suiteTransport is the transport of this run's worlds. It reads the
+// variable each time, in the test that asks, so that go test records it
+// and keys its cache on it: a read at package initialization is not
+// recorded (TestNoEnvAtInit).
+func suiteTransport() string { return cmp.Or(os.Getenv(EnvTransport), "ssh") }
 
 // runsOnce holds the top-level tests that called pinnedOnce, and
 // unpinned those that made a world that does not pin its transport.
@@ -60,8 +63,8 @@ func pinnedOnce(t *testing.T) {
 	if err := markOnce(t.Name()); err != nil {
 		t.Fatal(err)
 	}
-	if suiteTransport != "ssh" {
-		t.Skipf("its worlds pin their transport, so the run over SSH ran it the same (%s=%s)", EnvTransport, suiteTransport)
+	if tr := suiteTransport(); tr != "ssh" {
+		t.Skipf("its worlds pin their transport, so the run over SSH ran it the same (%s=%s)", EnvTransport, tr)
 	}
 }
 
@@ -95,7 +98,7 @@ func pinnedWorld(test string, o daemonOpts) error {
 }
 
 // overHTTPS reports whether the world's users connect over HTTPS.
-func (w *world) overHTTPS() bool { return w.opts.https || suiteTransport == "https" && !w.opts.ssh }
+func (w *world) overHTTPS() bool { return w.opts.https || suiteTransport() == "https" && !w.opts.ssh }
 
 // front is the world's HTTPS front, as startSSH's server is its sshd: a
 // proxy of the operator's that terminates the client's TLS and relays
@@ -379,14 +382,15 @@ func TestSuiteTransport(t *testing.T) {
 			URL       string `json:"url"`
 		} `json:"server"`
 	}](t, alice.ok("whoami", "--json"))
-	if me.Server.Transport != suiteTransport {
-		t.Fatalf("aries whoami says %q, want this run's transport, %s", me.Server.Transport, suiteTransport)
+	tr := suiteTransport()
+	if me.Server.Transport != tr {
+		t.Fatalf("aries whoami says %q, want this run's transport, %s", me.Server.Transport, tr)
 	}
 	out := alice.ok("whoami")
-	if suiteTransport == "https" && (me.Server.URL != w.web.url || !strings.Contains(out, w.web.url+", over HTTPS")) {
+	if tr == "https" && (me.Server.URL != w.web.url || !strings.Contains(out, w.web.url+", over HTTPS")) {
 		t.Errorf("aries whoami over HTTPS = %q\n%s\nwant the front's URL, %s", me.Server.URL, out, w.web.url)
 	}
-	if suiteTransport == "ssh" && !strings.Contains(out, "aries@127.0.0.1:") {
+	if tr == "ssh" && !strings.Contains(out, "aries@127.0.0.1:") {
 		t.Errorf("aries whoami over SSH:\n%s\nwant the sshd's address", out)
 	}
 }
