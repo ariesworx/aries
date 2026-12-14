@@ -193,8 +193,19 @@ func TestWorkloadExchange(t *testing.T) {
 	if wel.Err != nil || wel.Principal != "ci-example" {
 		t.Fatalf("the welcome = %+v, %v; want ci-example's", wel, wel.Err)
 	}
-	if f := wsCall(t, c, 1, proto.OpCreate, proto.CreateArgs{Title: "from CI"}); f.Err != nil {
-		t.Errorf("create, as a CI job = %v", f.Err)
+	created := wsCall(t, c, 1, proto.OpCreate, proto.CreateArgs{Title: "from CI"})
+	var cr proto.CreateResult
+	if created.Err != nil || json.Unmarshal(created.OK, &cr) != nil {
+		t.Fatalf("create, as a CI job = %+v", created)
+	}
+	// A workload sign-in, a service principal's, reports a ci gate that
+	// names it from the session ci (ar-76dxjnsz).
+	if f := wsCall(t, c, 3, proto.OpGateAdd, proto.GateAddArgs{Kind: proto.GateCI, Check: "build", Subject: cr.ID,
+		Approvers: []string{"ci-example"}}); f.Err != nil {
+		t.Fatalf("gate.add, as a CI job = %v", f.Err)
+	}
+	if f := wsCall(t, c, 4, proto.OpGatePass, proto.GateArgs{Check: "build", Subject: cr.ID}); f.Err != nil {
+		t.Errorf("gate.pass of its ci gate, as a CI job's workload sign-in = %v", f.Err)
 	}
 	if f := wsCall(t, c, 2, proto.OpPrincipals, proto.AdminListArgs{}); f.Err == nil || f.Err.Code != proto.CodeForbidden {
 		t.Errorf("principals, as a CI job = %+v, want forbidden: the scope ci is a member's", f.Err)

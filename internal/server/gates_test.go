@@ -215,3 +215,78 @@ func TestAgentPrincipalCannotPassHumanGate(t *testing.T) {
 		t.Errorf("gate.pass by the sponsoring person from cli = %+v, want passed by alice", got)
 	}
 }
+
+// A ci gate's report from the session ci is a service principal's
+// (ar-76dxjnsz): a person's principal, which an agent holding the
+// person's key could send it as, is refused forbidden with a fix naming
+// a service principal and a workload sign-in, for a pass, a failure and
+// a rearm; the person still reports from their own terminal, and the
+// service from ci. An agent is refused from either session, as before.
+func TestCIReportFromSessionCIByKind(t *testing.T) {
+	t.Parallel()
+	m := newMulti(t, Limits{}, nil)
+	p := m.project(t, projA, "alice=admin")
+	ctx := t.Context()
+	for _, np := range []store.NewPrincipal{
+		{Name: "worker", Project: p.ID, Kind: store.KindAgent, Owner: "alice"},
+		{Name: "ci-bot", Project: p.ID, Kind: store.KindService, Owner: "alice"},
+	} {
+		if _, err := m.ctl.AddNewPrincipal(ctx, dana, np); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin := mustDialTo(t, m.Server, store.Actor{Principal: "alice", Session: proto.CLISession, Machine: "laptop-a"}, p.ID)
+	for _, tc := range []struct {
+		name, principal, session string
+		msg, fix                 string // "" msg wants the reports taken
+	}{
+		{"a person from the session ci", "alice", proto.CISession, "alice is a person",
+			"as a service principal the gate names, by its key or a workload sign-in"},
+		{"a person from the session ci, told how CI's principal becomes a service", "alice", proto.CISession, "alice is a person",
+			"`aries admin principal set alice --kind service --owner PERSON`"},
+		{"a person from a terminal", "alice", proto.CLISession, "", ""},
+		{"a service from the session ci", "ci-bot", proto.CISession, "", ""},
+		{"an agent from the session ci", "worker", proto.CISession, "worker is an agent", "service principal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			is := mustAsk[proto.WriteResult](admin, proto.OpCreate, proto.CreateArgs{Title: tc.name})
+			g := mustAsk[proto.Gate](admin, proto.OpGateAdd, proto.GateAddArgs{Kind: proto.GateCI, Check: "build", Subject: is.ID,
+				Approvers: []string{"alice", "ci-bot", "worker"}})
+			c := mustDialTo(t, m.Server, store.Actor{Principal: tc.principal, Session: tc.session, Machine: "runner"}, p.ID)
+			// outcome and result are what a taken act leaves: the gate's
+			// outcome ("" open) and its last report's result, by the actor.
+			acts := []struct {
+				op              string
+				args            proto.GateArgs
+				outcome, result string
+			}{
+				{proto.OpGateFail, proto.GateArgs{Check: "build", Subject: is.ID}, "", "failed"},
+				{proto.OpGatePass, proto.GateArgs{Check: "build", Subject: is.ID}, "passed", "passed"},
+				{proto.OpGatePass, proto.GateArgs{ID: g.ID}, "passed", "passed"},
+				{proto.OpGateRearm, proto.GateArgs{ID: g.ID, Reason: "rerun"}, "", ""},
+			}
+			for _, a := range acts {
+				got, perr := ask[proto.Gate](c, a.op, a.args)
+				if tc.msg == "" {
+					switch {
+					case perr != nil:
+						t.Errorf("%s %+v = %v, want it taken", a.op, a.args, perr)
+					case got.Outcome != a.outcome:
+						t.Errorf("%s %+v left the gate %q, want %q", a.op, a.args, got.Outcome, a.outcome)
+					case a.result != "" && (got.Report == nil || got.Report.Result != a.result || got.Report.By != tc.principal):
+						t.Errorf("%s %+v reported %+v, want %s by %s", a.op, a.args, got.Report, a.result, tc.principal)
+					}
+					continue
+				}
+				if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg) || !strings.Contains(perr.Fix, tc.fix) {
+					t.Errorf("%s %+v = %+v, want forbidden: %q, fix %q", a.op, a.args, perr, tc.msg, tc.fix)
+				}
+				if a.op == proto.OpGatePass && a.args.ID == "" {
+					// Pass it from the terminal, so the rearm below has a
+					// closed gate to refuse.
+					mustAsk[proto.Gate](admin, proto.OpGatePass, proto.GateArgs{ID: g.ID})
+				}
+			}
+		})
+	}
+}

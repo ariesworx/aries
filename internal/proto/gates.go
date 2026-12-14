@@ -57,8 +57,8 @@ type GateAddArgs struct {
 // (GitHub Actions' run_number, GitLab CI's pipeline IID): the server takes
 // no report of a lower run than the gate's last, but a failure of the
 // commit that last passed (protocol 8, before v0.5.0; decision 78). The
-// server takes a report from a principal the gate names, in CISession or
-// CLISession.
+// server takes a report from a principal the gate names, in CISession (a
+// service principal's, never a person's) or CLISession.
 type GateArgs struct {
 	ID      string `json:"id,omitempty"`
 	Reason  string `json:"reason,omitempty"`

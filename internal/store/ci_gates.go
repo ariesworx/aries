@@ -24,7 +24,8 @@ import (
 //
 // Who reports: only a principal the gate names, from the session of a CI
 // job (proto.CISession) or a person's terminal (proto.CLISession), never
-// from an agent's. An admin it does not name waives it instead, as a
+// from an agent's; from a CI job's only as a service principal, never a
+// person's ([GateNotService]). An admin it does not name waives it instead, as a
 // human gate is waived. A pass closes the gate, as a human gate's pass
 // does, and a pass of a closed gate changes nothing, so a rerun is
 // harmless. A failure records its evidence, leaves the gate open, and

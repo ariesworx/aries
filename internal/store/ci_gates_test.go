@@ -109,6 +109,12 @@ func TestCIGateWho(t *testing.T) {
 		{"the named CI principal from its job", ciJob, ""},
 		{"the named CI principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop"}, ""},
 		{"a service principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop", Kind: KindService}, ""},
+		{"a service principal from the session ci", Actor{Principal: "ci-example", Session: proto.CISession, Machine: "runner", Kind: KindService}, ""},
+		{"a person's principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop", Kind: KindPerson}, ""},
+		// A person's key in a CI job, or an agent holding it that says it
+		// is one: the session ci is a service principal's.
+		{"a person's principal from the session ci", Actor{Principal: "ci-example", Session: proto.CISession, Machine: "runner", Kind: KindPerson}, GateNotService},
+		{"a principal of no kind under kinds: from the session ci", Actor{Principal: "ci-example", Session: proto.CISession, Machine: "runner", Kind: KindUnset}, GateNotCI},
 		{"an agent principal from the session ci", Actor{Principal: "ci-example", Session: proto.CISession, Machine: "runner", Kind: KindAgent}, GateNotCI},
 		{"an agent principal from a terminal", Actor{Principal: "ci-example", Session: proto.CLISession, Machine: "laptop", Kind: KindAgent}, GateNotCI},
 		{"the named CI principal from an agent's session", Actor{Principal: "ci-example", Session: "s1", Machine: "m"}, GateNotCI},
@@ -154,6 +160,20 @@ func TestCIGateWho(t *testing.T) {
 		g := ciGate(t, s, is.ID, "", "test")
 		if out, err := s.PassGate(ctx, ciJob, g.ID, "rerun by hand"); err != nil || out.Outcome != GatePassed || out.Report == nil {
 			t.Errorf("PassGate(ci gate) by ci-example = %+v, %v, want it passed with a report", out, err)
+		}
+	})
+	t.Run("a person's principal from the session ci passes or rearms by id", func(t *testing.T) {
+		is := mustCreate(t, s, NewIssue{Title: "person in ci"})
+		g := ciGate(t, s, is.ID, "", "build")
+		person := Actor{Principal: "ci-example", Session: proto.CISession, Machine: "runner", Kind: KindPerson}
+		if _, err := s.PassGate(ctx, person, g.ID, ""); !gateErr(err, GateNotService) || !errors.Is(err, ErrForbidden) {
+			t.Errorf("PassGate(ci gate) by a person from ci = %v, want a GateError (%s) wrapping ErrForbidden", err, GateNotService)
+		}
+		if _, err := s.PassCheck(ctx, ciJob, Report{Gate: g.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.RearmGate(ctx, person, g.ID, "rerun"); !gateErr(err, GateNotService) {
+			t.Errorf("RearmGate(ci gate) by a person from ci = %v, want a GateError (%s)", err, GateNotService)
 		}
 	})
 	t.Run("an admin waives a ci gate", func(t *testing.T) {
