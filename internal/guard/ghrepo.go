@@ -907,7 +907,13 @@ func worktreeConfig(gitDir string) bool {
 // originURL finds remote.origin.url in a git configuration file, and
 // reports false where the file could make the origin another.
 func originURL(b []byte) (string, bool) {
-	var url string
+	url, why := originURLWhy(b)
+	return url, why == ""
+}
+
+// originURLWhy is originURL with what made it find none: "" when it
+// found the url, else the setting or line, named for a person to repair.
+func originURLWhy(b []byte) (url, why string) {
 	n := 0
 	section := ""
 	sc := bufio.NewScanner(bytes.NewReader(b))
@@ -919,32 +925,51 @@ func originURL(b []byte) (string, bool) {
 		if line[0] == '[' {
 			var ok bool
 			if section, ok = gitSectionHeader(line); !ok {
-				return "", false
+				return "", "a section header the guard does not read"
 			}
 			if strings.HasPrefix(section, "include") {
-				return "", false
+				return "", "an include of another file"
 			}
 			continue
 		}
 		key, value, ok := gitKeyLine(line)
-		if !ok || strings.HasSuffix(value, "\\") {
-			return "", false
+		if !ok {
+			return "", "a line the guard does not read in " + sectionName(section)
+		}
+		if strings.HasSuffix(value, "\\") {
+			return "", sectionName(section) + "." + key + ", whose value ends in \\"
 		}
 		// A rewrite of one GitHub host root to another changes only the
 		// scheme; any other could make the origin another repository.
 		if base, isURL := strings.CutPrefix(section, "url\x00"); strings.HasSuffix(key, "insteadof") &&
 			(!isURL || !ghHostRoot(base) || !ghHostRoot(value)) {
-			return "", false
+			return "", sectionName(section) + "." + key
 		}
 		if section == "remote\x00origin" && key == "url" {
 			url = value
 			n++
 		}
 	}
-	if sc.Err() != nil || n != 1 || strings.ContainsAny(url, "\"#;") {
-		return "", false
+	switch {
+	case sc.Err() != nil:
+		return "", "a line too long to read"
+	case n == 0:
+		return "", "no remote.origin.url"
+	case n > 1:
+		return "", "more than one remote.origin.url"
+	case strings.ContainsAny(url, "\"#;"):
+		return "", "remote.origin.url, which holds a quote, # or ;"
 	}
-	return url, true
+	return url, ""
+}
+
+// sectionName is a section as git's configuration names it: "remote.origin"
+// for the parsed "remote\x00origin".
+func sectionName(section string) string {
+	if section == "" {
+		return "no section"
+	}
+	return strings.ReplaceAll(section, "\x00", ".")
 }
 
 // gitSectionHeader reads a section's header as git does: its name in

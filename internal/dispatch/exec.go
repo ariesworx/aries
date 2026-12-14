@@ -18,6 +18,7 @@ import (
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // Exec is the Tracker over the aries binary: each call runs
@@ -494,12 +495,13 @@ func (g *ExecGit) RemoteHead(ctx context.Context) (string, error) {
 // a local name of origin/main or origin/HEAD, which a run before this
 // one could have moved (gitx.ReadRemoteFile; docs/design/guard.md, As
 // built: the snapshot read from origin). Origin is read at the url
-// PushOrigin trusts, the one the run's snapshot pins; with none, or
-// none reached in policyTimeout, it fails, and no run starts.
+// guard.ReadOrigin trusts, the one the run's snapshot pins; where it
+// refuses the configuration, naming the setting, or origin is not
+// reached in policyTimeout, it fails, and no run starts.
 func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
-	url, _ := guard.PushOrigin(g.Top, g.Getenv)
+	url, why := guard.ReadOrigin(g.Top, g.Getenv)
 	if url == "" {
-		return nil, false, errors.New("the checkout's configuration of origin is not one the guard trusts")
+		return nil, false, fmt.Errorf("origin's git configuration is not one the guard trusts (%s); a person must repair it", safetext.From(why))
 	}
 	ctx, cancel := context.WithTimeout(ctx, policyTimeout)
 	defer cancel()

@@ -2263,26 +2263,61 @@ trust no local name (decided 14 December 2026).
   (`--no-replace-objects`, `GIT_NO_REPLACE_OBJECTS=1`). An agent can
   write objects, but not change what a hash names. git runs with
   `protocol.ext.allow=never`, no prompt and no input. URL is origin's
-  url as `PushOrigin` trusts it, the one the snapshot pins for pushes
-  (As built: push to the origin); a url that begins with `-` is
+  url as `ReadOrigin` trusts it (below), the one the snapshot pins for
+  pushes (As built: push to the origin); a url that begins with `-` is
   refused.
-- **When origin is not reached.** Not reached in 4 s, refused, or not
-  trusted (`PushOrigin` names none, as for a proxy in the
-  configuration, which an agent could set): the session never falls
-  back to the local ref, since an agent that can break origin could
-  then pick the policy. It takes the copy last read from origin for
-  the checkout, kept as `guard/origin/HASH.yaml` under the data
-  directory (`guard.Verified`, `guard.VerifiedPath`: HASH names the
-  repository's common git directory, so every worktree of a checkout
-  shares it), which the built-in rule of §4 denies writes to as it
-  does the snapshots, and its first line says so, with when the copy
-  was read and why origin was not. With none, only the built-in denies
-  apply, and the line says that. Each successful read replaces the
-  copy. A copy is not pruned: there is one for each checkout.
+- **When the configuration is refused** (the review of PR 516; the
+  maintainer decided to refuse, 14 December 2026). One `git config` an
+  agent may run sent every later session to the copy below, an older
+  policy, as if origin were away: a value that ends in `\` (`git config
+  x.y 'a\'`), which `PushOrigin` refuses, or a setting that makes the
+  read fail (`http.lowSpeedLimit 100000000`, `http.sslCipherList
+  NONE`). `guard.ReadOrigin` is `PushOrigin` with what it refuses named
+  (the file and the setting, through `originURLWhy` and `pushScan`), and
+  with the settings that can make the read fail or stall whatever
+  origin answers refused too (`transportKey`, in the checkout's, the
+  user's and the system's files): `http.lowSpeedLimit` and
+  `lowSpeedTime`, `http.sslCipherList`, `sslVersion`, `sslBackend`,
+  `sslCert`, `sslKey`, `sslCertPasswordProtected` and `pinnedPubkey`,
+  `http.extraHeader` and `cookieFile`, `http.followRedirects` false (in
+  `[http]` or `[http "URL"]`), `protocol.allow` and
+  `protocol.NAME.allow` but `always`, and `protocol.version`. A forge
+  needs none of them; `http.postBuffer` (a push's alone) and
+  `http.version` (a protocol the forge speaks) are left out, and
+  `PushOrigin`, and so the guard's push rule, does not refuse them:
+  they can fail a push, not move it. Where `ReadOrigin` refuses, the
+  session takes no copy: its snapshot is `guard.RefusedPolicy`, which
+  over the built-in denies denies every write to a file in the
+  checkout (`path: ["**"]`: the file tools, a redirect, `cp`, `mv`,
+  `rm`, `touch`) and every `git push`, and its first line names the
+  setting for a person to repair before a new session. Reading,
+  building, testing and local commits stay as the built-in rules leave
+  them. A checkout with no `remote.origin.url` is refused the same way.
+- **When origin is not reached.** Not reached in 4 s, or the read
+  refused by the server: the session never falls back to the local
+  ref, since an agent that can break origin could then pick the policy.
+  It takes the copy last read from origin for the checkout, kept as
+  `guard/origin/HASH.yaml` under the data directory (`guard.Verified`,
+  `guard.VerifiedPath`: HASH names the repository's common git
+  directory, so every worktree of a checkout shares it), which the
+  built-in rule of §4 denies writes to as it does the snapshots, and its
+  first line says so, with when the copy was read and why origin was
+  not, git's words quoted (`safetext.Outside`). The copy records the
+  url it was read from, and one read from another url is not taken
+  (`ReadVerified`). With none, only the built-in denies apply, and the
+  line says that. Each successful read replaces the copy, a policy
+  removed upstream included. A copy is not pruned: there is one for
+  each checkout.
+- **Bounded.** On Unix each git the read runs starts in a process group
+  of its own, which the bound's end kills whole (`ownGroup`), so an
+  ssh or `git-remote-https` it started does not outlive it; elsewhere
+  the bound kills git and waits at most 1 s more for its output.
 - **The dispatcher** reads a run's policy the same way
-  (`ExecGit.Policy`), at the url `PushOrigin` trusts in the
-  dispatcher's environment, bounded at 30 s; a run whose origin cannot
-  be read does not start, as one with no policy file does not.
+  (`ExecGit.Policy`), at the url `ReadOrigin` trusts in the
+  dispatcher's environment, bounded at 30 s; a run whose configuration
+  is refused, naming the setting, or whose origin cannot be read does
+  not start, as one with no policy file does not. Its base branch still
+  comes from the local `origin/HEAD` (a follow-up).
 - **Not changed.** `aries doctor` still reads the checkout's
   `origin/<default>` for its check of the policy against an agent's
   needs, which decides nothing the guard allows. A session's snapshot
@@ -2299,10 +2334,17 @@ trust no local name (decided 14 December 2026).
   the review's steps, a permissive policy committed and each route
   taken, then a new session id, and the guard still denies) and
   `TestPrimeHookOriginUnreachable` (origin gone with a copy, shared by a
-  worktree, and without, an origin the configuration makes untrusted,
-  and a hung one, which the start waits for no longer than the bound);
-  `TestVerified`, `TestVerifiedPath` and `TestHookOutsideRepository`'s
-  writes to a verified copy, denied (`internal/guard`);
+  worktree, and without, and a hung one, which the start waits for no
+  longer than the bound), `TestPrimeHookRefusedConfiguration` (each of
+  the review's three commands, then a new session: no copy, the line
+  names the setting, and writes by Edit, Write and a redirect and a push
+  are denied) and `TestPrimeHookVerifiedCopyReplaced` (a policy changed
+  upstream, then removed, is what the next start without origin takes);
+  `TestReadOrigin` (each setting refused, named, and what `PushOrigin`
+  still trusts), `TestVerified` (a copy for another url refused),
+  `TestVerifiedPath`, `TestRefusedPolicy` and
+  `TestHookOutsideRepository`'s writes to a verified copy, denied
+  (`internal/guard`);
   `TestExecGitPolicyFromOrigin` (`internal/dispatch`). The tests of
   the snapshot that faked origin with `git update-ref` now push to a
   bare repository that is the checkout's origin (`publishOrigin`).

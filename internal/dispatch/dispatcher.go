@@ -452,8 +452,8 @@ func (d *Dispatcher) getenv(name string) string {
 	return ""
 }
 
-// snapshot takes the run's snapshot of the policy, from the remote
-// default branch as the worktree's fetch left it, marked headless, into
+// snapshot takes the run's snapshot of the policy, from origin's default
+// branch as origin's server has it now (ExecGit.Policy), marked headless, into
 // the run's log directory, outside its worktree, and returns its path
 // and the policy as the guard will read it (docs/design/guard.md §8). A
 // branch with no policy file, or one the guard cannot read, starts no

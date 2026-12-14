@@ -121,13 +121,15 @@ const remoteWait = time.Second
 
 // remoteGit runs git in dir as ReadRemoteFile does: replace refs off, no
 // prompt for credentials, no ext:: transport whatever the configuration
-// says, standard input empty, and its output read for no longer than
-// ctx and remoteWait allow.
+// says, standard input empty, on Unix in a process group of its own that
+// ctx's end kills whole (ownGroup), and its output read for no longer
+// than ctx and remoteWait allow.
 func remoteGit(ctx context.Context, dir string, args ...string) (string, error) {
 	argv := append([]string{"-C", dir, "--no-replace-objects", "-c", "protocol.ext.allow=never"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...) //nolint:gosec // fixed binary, explicit argv, no shell
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
 	cmd.WaitDelay = remoteWait
+	ownGroup(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {

@@ -198,23 +198,6 @@ func TestPrimeHookOriginUnreachable(t *testing.T) {
 		}
 	})
 
-	// The configuration sends origin somewhere the guard does not trust
-	// (a proxy here, which an agent could set): no read, the verified copy.
-	t.Run("an origin not trusted", func(t *testing.T) {
-		t.Parallel()
-		repo := guardedRepo(t, strictPolicy)
-		s := originSession{t: t, repo: repo, data: t.TempDir()}
-		s.prime("cc-1")
-		gitTest(t, repo, "config", "http.proxy", "http://proxy.example.com:3128")
-		ctx := s.prime("cc-2")
-		if !strings.Contains(ctx, "origin not reached") {
-			t.Errorf("context %q; want the note", ctx)
-		}
-		if !s.denied("cc-2") {
-			t.Errorf("terraform apply with origin not trusted: allowed, want the verified policy's deny")
-		}
-	})
-
 	// An origin that never answers holds the start no longer than the
 	// bound, well inside the hook's own timeout.
 	t.Run("hung", func(t *testing.T) {
@@ -231,6 +214,100 @@ func TestPrimeHookOriginUnreachable(t *testing.T) {
 			t.Errorf("context %q; want the note", ctx)
 		}
 	})
+}
+
+// The review of PR 516: one git config command an agent may run made
+// the guard trust no origin (a value ending in \, which the guard cannot
+// read apart from the next line) or made the read of origin fail (an
+// abort on a slow transfer, a TLS cipher list no server takes), and the
+// next session took its verified copy, an older policy, as if origin
+// were away. A configuration the guard refuses now gets no copy: the
+// built-in denies with every write to a file in the checkout and every
+// push denied, and a line naming the setting for a person to repair.
+func TestPrimeHookRefusedConfiguration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		set  []string
+		key  string
+	}{
+		{"a value ending in a backslash", []string{"x.y", `a\`}, `x.y, whose value ends in \\`},
+		{"an abort on a slow transfer", []string{"http.lowSpeedLimit", "100000000"}, "http.lowspeedlimit"},
+		{"a cipher list", []string{"http.sslCipherList", "NONE"}, "http.sslcipherlist"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := guardedRepo(t, strictPolicy)
+			s := originSession{t: t, repo: repo, data: t.TempDir()}
+			s.prime("cc-1") // a verified copy, of the strict policy
+			gitTest(t, repo, append([]string{"config"}, tc.set...)...)
+
+			ctx := s.prime("cc-2")
+			if !strings.Contains(ctx, "aries guard: origin's git configuration is not one the guard trusts:") ||
+				!strings.Contains(ctx, tc.key) || !strings.Contains(ctx, "writes and pushes are denied") {
+				t.Errorf("context %q; want the line naming %q", ctx, tc.key)
+			}
+			checkNote(t, ctx)
+			if got := s.snapshot("cc-2"); got != string(guard.RefusedPolicy()) {
+				t.Errorf("snapshot =\n%s\nwant the refused policy, not the verified copy", got)
+			}
+			for _, call := range []map[string]any{
+				{"tool_name": "Edit", "tool_input": map[string]string{"file_path": filepath.Join(repo, "main.go"), "old_string": "a", "new_string": "b"}},
+				{"tool_name": "Write", "tool_input": map[string]string{"file_path": filepath.Join(repo, "new.go"), "content": "x"}},
+				{"tool_name": "Bash", "tool_input": map[string]string{"command": "echo x > main.go"}},
+				{"tool_name": "Bash", "tool_input": map[string]string{"command": "git push -u origin HEAD"}},
+			} {
+				call["session_id"], call["hook_event_name"] = "cc-2", "PreToolUse"
+				var out, errb bytes.Buffer
+				Run(t.Context(), []string{"guard", "--hook"}, Env{Stdin: strings.NewReader(hookIn(t, repo, call)), Stdout: &out, Stderr: &errb, Getenv: s.getenv})
+				if !strings.Contains(out.String(), `"permissionDecision":"deny"`) {
+					t.Errorf("%v with the configuration refused = %q; want deny", call["tool_input"], out.String())
+				}
+			}
+		})
+	}
+}
+
+// A later read of origin replaces the verified copy: a policy changed
+// upstream, and one removed, are what the next start without origin
+// takes.
+func TestPrimeHookVerifiedCopyReplaced(t *testing.T) {
+	t.Parallel()
+	const newer = "version: 1\ndeny:\n  - run: make release\n    fix: releases are the maintainer's\n"
+	repo := guardedRepo(t, strictPolicy)
+	origin := gitTest(t, repo, "remote", "get-url", "origin")
+	s := originSession{t: t, repo: repo, data: t.TempDir()}
+	s.prime("cc-1")
+
+	writeFile(t, filepath.Join(repo, guard.File), newer)
+	gitTest(t, repo, "commit", "-q", "-am", "a newer policy")
+	gitTest(t, repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+	s.prime("cc-2")
+	if err := os.Rename(origin, origin+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	s.prime("cc-3")
+	if got := s.snapshot("cc-3"); got != newer {
+		t.Errorf("snapshot with origin away =\n%s\nwant the newer policy\n%s", got, newer)
+	}
+	if err := os.Rename(origin+".gone", origin); err != nil {
+		t.Fatal(err)
+	}
+
+	gitTest(t, repo, "rm", "-q", guard.File)
+	gitTest(t, repo, "commit", "-q", "-m", "no policy")
+	gitTest(t, repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+	s.prime("cc-4")
+	if err := os.Rename(origin, origin+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := s.prime("cc-5")
+	if got := s.snapshot("cc-5"); got != "" {
+		t.Errorf("snapshot with origin away after the policy was removed =\n%s\nwant none", got)
+	}
+	if !strings.Contains(ctx, "origin not reached, so the policy verified from it at ") {
+		t.Errorf("context %q; want the note on the verified copy", ctx)
+	}
 }
 
 // checkNote holds the guard's line to one line of safe text, capped.

@@ -393,17 +393,42 @@ func pushRepo(rest []Word) (repo string, given bool, why string, unsure bool) {
 // remote.pushDefault, branch.*.pushRemote or branch.*.remote names
 // another. It reads the configuration's files and runs nothing.
 func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
-	b := gitConfig(top)
-	if b == nil {
-		return "", false
+	url, def, _ = pushOrigin(top, getenv, false)
+	return url, def
+}
+
+// ReadOrigin is the url a session's start reads origin's policy from
+// (gitx.ReadRemoteFile), or "" and why not, named for a person to
+// repair: what PushOrigin refuses, and also a setting that can make that
+// read fail or stall whatever origin answers (transportKey), so that a
+// command an agent may run cannot pass a broken configuration off as
+// an origin that is away (docs/design/guard.md, As built: the snapshot
+// read from origin).
+func ReadOrigin(top string, getenv func(string) string) (url, why string) {
+	url, _, why = pushOrigin(top, getenv, true)
+	return url, why
+}
+
+// pushOrigin is PushOrigin, with why it found no url, and with
+// transport the settings transportKey names refused too.
+func pushOrigin(top string, getenv func(string) string, transport bool) (url string, def bool, why string) {
+	b, worktree := gitConfigFile(top)
+	switch {
+	case worktree:
+		return "", false, "a worktree's own configuration (config.worktree or commondir)"
+	case b == nil:
+		return "", false, "the checkout's configuration, which cannot be read"
 	}
-	url, ok := originURL(b)
-	if !ok || url == "" {
-		return "", false
+	url, why = originURLWhy(b)
+	if why == "" && url == "" {
+		why = "remote.origin.url, which is empty"
 	}
-	bad, other := pushScan(b, false)
-	if bad {
-		return "", false
+	if why != "" {
+		return "", false, "the checkout's configuration: " + why
+	}
+	bad, other := pushScan(b, false, transport)
+	if bad != "" {
+		return "", false, "the checkout's configuration: " + bad
 	}
 	for _, path := range userConfigs(getenv) {
 		g, err := os.ReadFile(path) //nolint:gosec // git's own configuration files, read as git reads them
@@ -411,15 +436,15 @@ func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
 			continue
 		}
 		if err != nil {
-			return "", false
+			return "", false, path + ", which cannot be read"
 		}
-		gbad, gother := pushScan(g, true)
-		if gbad {
-			return "", false
+		gbad, gother := pushScan(g, true, transport)
+		if gbad != "" {
+			return "", false, path + ": " + gbad
 		}
 		other = other || gother
 	}
-	return url, !other
+	return url, !other, ""
 }
 
 // pushScan reads a git configuration file for what could send a push to
@@ -430,8 +455,10 @@ func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
 // checkout's), core.sshCommand or core.gitProxy, a rewrite of a URL
 // other than of one GitHub host root to another, and submodules pushed
 // to their own remotes. other: a remote.pushDefault, branch.*.pushRemote
-// or branch.*.remote naming anything but origin.
-func pushScan(b []byte, user bool) (bad, other bool) {
+// or branch.*.remote naming anything but origin. bad names what it
+// refused, "" for none. With transport it refuses what transportKey
+// names too.
+func pushScan(b []byte, user, transport bool) (bad string, other bool) {
 	section := ""
 	if user {
 		// git takes a UTF-8 byte order mark at the start of a file
@@ -446,35 +473,45 @@ func pushScan(b []byte, user bool) (bad, other bool) {
 		}
 		if line[0] == '[' {
 			var ok bool
-			if section, ok = gitSectionHeader(line); !ok || strings.HasPrefix(section, "include") {
-				return true, other
+			if section, ok = gitSectionHeader(line); !ok {
+				return "a section header the guard does not read", other
+			}
+			if strings.HasPrefix(section, "include") {
+				return "an include of another file", other
 			}
 			continue
 		}
 		key, value, ok := gitKeyLine(line)
-		if !ok || strings.HasSuffix(value, "\\") {
+		if !ok {
+			return "a line the guard does not read in " + sectionName(section), other
+		}
+		name := sectionName(section) + "." + key
+		if strings.HasSuffix(value, "\\") {
 			// A value that ends in \ goes on in the next line, which
 			// git reads as part of it: a line read apart from it could
 			// hide a key in this section under another header.
-			return true, other
+			return name + ", whose value ends in \\", other
 		}
 		base, isURL := strings.CutPrefix(section, "url\x00")
+		isHTTP := section == "http" || strings.HasPrefix(section, "http\x00")
 		switch {
 		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy" ||
 			key == "push" || key == "mirror" || user && key == "url"):
 			// Another URL, a remote helper, a program run on the other
 			// side, a proxy in between, or refspecs a push takes
 			// without the guard reading them (main, a mirror's deletes).
-			return true, other
-		case (section == "http" || strings.HasPrefix(section, "http\x00")) && httpPushKey(key, value):
-			return true, other // a proxy, a resolver or a CA in between
+			return name, other
+		case isHTTP && httpPushKey(key, value):
+			return name, other // a proxy, a resolver or a CA in between
 		case section == "core" && (key == "sshcommand" || key == "gitproxy"):
-			return true, other // a program that could connect anywhere
+			return name, other // a program that could connect anywhere
 		case isURL && strings.HasSuffix(key, "insteadof") && (!ghHostRoot(base) || !ghHostRoot(value)):
-			return true, other
+			return name, other
 		case section == "push" && key == "recursesubmodules" && !submodulesKept(value),
 			section == "submodule" && key == "recurse" && !gitFalse(value):
-			return true, other // a push of each submodule to its own remote
+			return name, other // a push of each submodule to its own remote
+		case transport && transportKey(section, isHTTP, key, value):
+			return name, other // a read of origin made to fail or stall
 		case section == "remote" && key == "pushdefault",
 			strings.HasPrefix(section, "branch\x00") && (key == "pushremote" || key == "remote"):
 			if value != "origin" {
@@ -482,7 +519,43 @@ func pushScan(b []byte, user bool) (bad, other bool) {
 			}
 		}
 	}
-	return sc.Err() != nil, other
+	if sc.Err() != nil {
+		return "a line too long to read", other
+	}
+	return "", other
+}
+
+// transportKey reports whether a setting can make ReadOrigin's read of
+// origin (an ls-remote and a fetch over HTTPS, SSH or a local path) fail
+// or stall whatever origin answers, so that a session would take its
+// verified copy as if origin were away. A command an agent may run sets
+// any of them (git config, or a write to the user's file). They are:
+// http's abort on a slow transfer (lowSpeedLimit, lowSpeedTime), the
+// TLS session's parameters a forge does not need set (sslCipherList,
+// sslVersion, sslBackend, a client certificate or key, a pinned public
+// key), headers and cookies sent with each request (extraHeader,
+// cookieFile), redirects turned off, and the protocol of a transport
+// turned off (protocol.allow, protocol.NAME.allow other than always)
+// or pinned (protocol.version). Not in it: what a push alone uses
+// (postBuffer) and http.version, which picks between protocols a forge
+// speaks. A person who needs one sets it for the session's start to
+// read origin, and is told which (originPolicy's note).
+func transportKey(section string, isHTTP bool, key, value string) bool {
+	switch {
+	case isHTTP:
+		switch key {
+		case "lowspeedlimit", "lowspeedtime", "sslcipherlist", "sslversion", "sslbackend", "sslcert", "sslkey",
+			"sslcertpasswordprotected", "pinnedpubkey", "extraheader", "cookiefile":
+			return true
+		case "followredirects":
+			return gitFalse(value)
+		}
+	case section == "protocol":
+		return key == "allow" && !strings.EqualFold(value, "always") || key == "version"
+	case strings.HasPrefix(section, "protocol\x00"):
+		return key == "allow" && !strings.EqualFold(value, "always")
+	}
+	return false
 }
 
 // gitPathRule is the built-in rule of a write to a git configuration

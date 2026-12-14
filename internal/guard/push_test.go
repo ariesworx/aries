@@ -482,6 +482,71 @@ func TestPushOrigin(t *testing.T) {
 	})
 }
 
+// ReadOrigin refuses what PushOrigin refuses, and also what can make a
+// read of origin fail or stall, naming the setting; PushOrigin leaves a
+// push as it was for the latter (the review of PR 516).
+func TestReadOrigin(t *testing.T) {
+	t.Parallel()
+	const (
+		origin = "[remote \"origin\"]\n\turl = https://github.com/example/aries\n"
+		url    = "https://github.com/example/aries"
+	)
+	for _, tc := range []struct {
+		name, config, why string
+		push              bool // PushOrigin still trusts the url
+	}{
+		{"plain", origin, "", true},
+		{"a value ending in a backslash", origin + "[x]\n\ty = a\\\\\n", `x.y, whose value ends in \`, false},
+		{"a pushurl", origin + "\tpushurl = x\n", "remote.origin.pushurl", false},
+		{"no origin", "[core]\n\tbare = false\n", "no remote.origin.url", false},
+		{"an abort on a slow transfer", origin + "[http]\n\tlowSpeedLimit = 100000000\n", "http.lowspeedlimit", true},
+		{"its time", origin + "[http]\n\tlowSpeedTime = 1\n", "http.lowspeedtime", true},
+		{"a cipher list", origin + "[http]\n\tsslCipherList = NONE\n", "http.sslcipherlist", true},
+		{"a TLS version, for one url", origin + "[http \"https://github.com/\"]\n\tsslVersion = tlsv1.0\n", "http.https://github.com/.sslversion", true},
+		{"a client certificate", origin + "[http]\n\tsslCert = /x\n", "http.sslcert", true},
+		{"a pinned key", origin + "[http]\n\tpinnedPubkey = sha256//x\n", "http.pinnedpubkey", true},
+		{"a header", origin + "[http]\n\textraHeader = Authorization: x\n", "http.extraheader", true},
+		{"redirects off", origin + "[http]\n\tfollowRedirects = false\n", "http.followredirects", true},
+		{"redirects on", origin + "[http]\n\tfollowRedirects = true\n", "", true},
+		{"https not allowed", origin + "[protocol \"https\"]\n\tallow = never\n", "protocol.https.allow", true},
+		{"https always allowed", origin + "[protocol \"https\"]\n\tallow = always\n", "", true},
+		{"no protocol allowed", origin + "[protocol]\n\tallow = never\n", "protocol.allow", true},
+		{"a protocol version", origin + "[protocol]\n\tversion = 0\n", "protocol.version", true},
+		{"a push's buffer", origin + "[http]\n\tpostBuffer = 524288000\n", "", true},
+		{"an HTTP version", origin + "[http]\n\tversion = HTTP/1.1\n", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			writeCheckout(t, top, tc.config)
+			got, why := ReadOrigin(top, nil)
+			if tc.why == "" && (got != url || why != "") {
+				t.Errorf("ReadOrigin = %q, %q; want %q", got, why, url)
+			}
+			if tc.why != "" && (got != "" || !strings.Contains(why, tc.why)) {
+				t.Errorf("ReadOrigin = %q, %q; want none, naming %q", got, why, tc.why)
+			}
+			if p, _ := PushOrigin(top, nil); (p == url) != tc.push {
+				t.Errorf("PushOrigin = %q; want the url trusted: %v", p, tc.push)
+			}
+		})
+	}
+	t.Run("the user's file", func(t *testing.T) {
+		t.Parallel()
+		top, home := t.TempDir(), t.TempDir()
+		writeCheckout(t, top, origin)
+		if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[http]\n\tlowSpeedLimit = 100000000\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		getenv := func(k string) string {
+			return map[string]string{"HOME": home, "GIT_CONFIG_NOSYSTEM": "1"}[k]
+		}
+		if got, why := ReadOrigin(top, getenv); got != "" || !strings.Contains(why, ".gitconfig: http.lowspeedlimit") {
+			t.Errorf("ReadOrigin = %q, %q; want none, naming the user's file and the setting", got, why)
+		}
+	})
+}
+
 // The user's and the system's git configuration count as the
 // checkout's: git reads them too (the third review of PR 488 pushed
 // through a global pushurl).

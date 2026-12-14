@@ -327,33 +327,42 @@ const originTimeout = 4 * time.Second
 // line for the session's context when it is not origin's as origin's
 // server has it now. It trusts no local name of origin/main or
 // origin/HEAD, which an agent can move or shadow with git commands a
-// policy allows: it asks the server, at the url PushOrigin trusts, for
+// policy allows: it asks the server, at the url ReadOrigin trusts, for
 // its default branch's commit and reads the file by that commit
 // (gitx.ReadRemoteFile), and keeps what it read as the checkout's
-// verified copy. Where origin cannot be reached in originTimeout, or the
-// configuration sends it somewhere the guard does not trust, it takes
-// that verified copy and says when it was read, or, with none, only the
-// built-in denies, and says so: never the local ref, since an agent
-// that can break origin could then choose the policy.
+// verified copy, tied to that url.
+//
+// Where ReadOrigin refuses the configuration (a setting that could send
+// origin elsewhere, or make the read fail or stall), the session gets
+// guard.RefusedPolicy, which denies writes and pushes, and a line naming
+// the setting for a person to repair: a command an agent may run sets
+// any of them, so the verified copy, which an older policy may be, is
+// not taken. Only where origin itself cannot be reached in
+// originTimeout does it take that copy, if read from the same url, and
+// say when it was read, or, with none, only the built-in denies, and say
+// so. Never the local ref, since an agent that can break origin could
+// then choose the policy.
 func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bool, string) {
-	verified, haveVerified := guard.VerifiedPath(data, top)
-	why := "the checkout's configuration of origin is not one the guard trusts"
-	if url, _ := guard.PushOrigin(top, r.env.Getenv); url != "" {
-		octx, cancel := context.WithTimeout(ctx, originTimeout)
-		f, err := gitx.ReadRemoteFile(octx, top, url, "", guard.File)
-		cancel()
-		if err == nil {
-			if haveVerified {
-				_ = guard.WriteSnapshot(verified, guard.Verified(r.env.Now(), f.Commit, f.Data, f.Present))
-			}
-			return f.Data, f.Present, ""
-		}
-		why = err.Error()
+	url, bad := guard.ReadOrigin(top, r.env.Getenv)
+	if url == "" {
+		return guard.RefusedPolicy(), true, "aries guard:" + guardLine(" origin's git configuration is not one the guard trusts: "+
+			safetext.From(bad).Quote()+"; writes and pushes are denied until a person repairs it and starts a new session") + "\n"
 	}
-	why = "; start a new session once it can be: " + safetext.From(why).Quote()
+	verified, haveVerified := guard.VerifiedPath(data, top)
+	octx, cancel := context.WithTimeout(ctx, originTimeout)
+	f, err := gitx.ReadRemoteFile(octx, top, url, "", guard.File)
+	cancel()
+	if err == nil {
+		if haveVerified {
+			_ = guard.WriteSnapshot(verified, guard.Verified(r.env.Now(), url, f.Commit, f.Data, f.Present))
+		}
+		return f.Data, f.Present, ""
+	}
+	// git's own words, quoted and escaped onto the line (safetext.Outside).
+	why := "; start a new session once it can be: " + safetext.From(err.Error()).Quote()
 	if haveVerified {
 		if kept, err := os.ReadFile(verified); err == nil { //nolint:gosec // aries's own data directory, which no call may write
-			if b, present, at, err := guard.ReadVerified(kept); err == nil {
+			if b, present, at, err := guard.ReadVerified(kept, url); err == nil {
 				return b, present, "aries guard:" + guardLine(" origin not reached, so the policy verified from it at "+
 					at.UTC().Format("2006-01-02 15:04 UTC")+" applies"+why) + "\n"
 			}
