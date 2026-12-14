@@ -470,8 +470,8 @@ type WorkloadSignIn struct {
 	// (identity.md §7.5), for the signin.grant event alone.
 	Launch map[string]string
 	// Required are the claims the provider requires every rule to pin,
-	// now: a rule that does not pin each, written before the provider
-	// required it, is passed over (TrustShort).
+	// now, at least one: a rule that does not pin each, written before
+	// the provider required it, is passed over (TrustShort).
 	Required []string
 	// ClientID, Scopes, JKT, Resource and Machine are as a person's
 	// sign-in has them.
@@ -489,6 +489,11 @@ type WorkloadSignIn struct {
 }
 
 func (in WorkloadSignIn) validate() error {
+	if len(in.Required) == 0 {
+		// Nothing required would match any rule, failing open: every
+		// provider requires at least one claim.
+		return fmt.Errorf("%w: a workload sign-in names no claim its provider requires", ErrInvalid)
+	}
 	si := SignIn{Provider: in.Provider, Issuer: "workload", Subject: "workload", ClientID: in.ClientID, Scopes: in.Scopes, JKT: in.JKT,
 		Resource: in.Resource, Flow: FlowWorkload, Machine: in.Machine, Lifetime: in.MaxLifetime, TokenHash: in.TokenHash}
 	return si.validate()

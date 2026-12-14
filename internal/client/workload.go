@@ -262,7 +262,13 @@ func envToken(kind, audience string, env WorkloadEnv) (string, error) {
 	if _, err := platformJWT(tok, WorkloadTokenEnv); err != nil {
 		return "", proto.Errf(proto.CodeInvalid, fix, fmt.Sprintf("%s holds no token aries reads: it is not a compact JWT", WorkloadTokenEnv))
 	}
-	if !tokenFor(tok, audience) {
+	auds, ok := tokenAudiences(tok)
+	if !ok {
+		// The token is never quoted.
+		return "", proto.Errf(proto.CodeInvalid, "have the platform give the job its OIDC ID token, signed RS256 or ES256, in "+WorkloadTokenEnv+" (docs/ci.md)",
+			fmt.Sprintf("the token in %s cannot be read as a signed JWT aries takes, so aries does not send it", WorkloadTokenEnv))
+	}
+	if audience == "" || !slices.Contains(auds, audience) {
 		// The audience is the server's, and quoted; the token never is.
 		return "", proto.Errf(proto.CodeInvalid, fix,
 			fmt.Sprintf("the token in %s is not for this server's audience, %s, so aries does not send it", WorkloadTokenEnv, safetext.From(audience).Cut(maxStatus).Quote()))
@@ -270,25 +276,31 @@ func envToken(kind, audience string, env WorkloadEnv) (string, error) {
 	return tok, nil
 }
 
-// tokenFor reports whether tok, read and not verified, names audience
-// among its aud.
-func tokenFor(tok, audience string) bool {
+// tokenAudiences reads tok's aud, a string or an array of them, without
+// verifying anything, and reports whether tok could be read as a JWS
+// with a JSON payload. A missing or null aud is no audience.
+func tokenAudiences(tok string) ([]string, bool) {
 	j, err := jose.Parse(tok)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	var c struct {
 		Aud json.RawMessage `json:"aud"`
 	}
 	if json.Unmarshal(j.Payload, &c) != nil {
-		return false
+		return nil, false
 	}
 	var one string
-	if json.Unmarshal(c.Aud, &one) == nil {
-		return one == audience
-	}
 	var many []string
-	return json.Unmarshal(c.Aud, &many) == nil && slices.Contains(many, audience)
+	switch {
+	case len(c.Aud) == 0 || string(c.Aud) == "null":
+		return nil, true
+	case json.Unmarshal(c.Aud, &one) == nil:
+		return []string{one}, true
+	case json.Unmarshal(c.Aud, &many) == nil:
+		return many, true
+	}
+	return nil, true
 }
 
 // platformGet reads u, with header h, as JSON into out, or as a string

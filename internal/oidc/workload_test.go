@@ -221,6 +221,47 @@ func TestWorkloadUnbound(t *testing.T) {
 	}
 }
 
+// TestWorkloadAudienceLists: a token bound to no key of kind gitlab or
+// oidc must name one audience alone, while azure's, bound by its fixed
+// audience, and github-actions', bound to the job's key, still take a
+// list that holds theirs.
+func TestWorkloadAudienceLists(t *testing.T) {
+	t.Parallel()
+	iss := oidctest.New(t)
+	clk := newClock()
+	o := options(clk)
+	o.MaxAge = 2 * time.Minute
+	file := keyFile(t, iss)
+	const other = "https://vault.example.com"
+	for _, tc := range []struct {
+		name string
+		s    WorkloadSettings
+		aud  string // the provider's own, or bound
+		ok   bool
+	}{
+		{"oidc", WorkloadSettings{Name: "ci", Kind: KindWorkloadOIDC, Required: []string{"project_id"}}, serverAudience, false},
+		{"gitlab", WorkloadSettings{Name: "gitlab", Kind: KindGitLab}, serverAudience, false},
+		{"azure", WorkloadSettings{Name: "azure", Kind: KindAzure, Audience: "api://aries.example.com"}, "api://aries.example.com", true},
+		{"github-actions", WorkloadSettings{Name: "gha", Kind: KindGitHubActions}, BoundAudience(serverAudience, jobKey), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.s.Issuer, tc.s.Discovery, tc.s.JWKSFile = iss.URL, DiscoveryStatic, file
+			w, err := OpenWorkload(tc.s, serverAudience, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Verify(t.Context(), workloadToken(iss, tc.aud, clk.Now(), nil), jobKey); err != nil {
+				t.Errorf("Verify(%s, its audience alone) = %v", tc.name, err)
+			}
+			_, err = w.Verify(t.Context(), workloadToken(iss, "", clk.Now(), map[string]any{"aud": []any{tc.aud, other}}), jobKey)
+			if tc.ok && err != nil || !tc.ok && !errors.Is(err, ErrInvalidToken) {
+				t.Errorf("Verify(%s, a list with another service) = %v, want accepted %t", tc.name, err, tc.ok)
+			}
+		})
+	}
+}
+
 // TestWorkloadLandedJob: the token GitHub Actions gives the job that
 // reports landed on every push to the default branch (docs/ci.md) comes
 // out of Verify with every claim its trust rule pins as the string a

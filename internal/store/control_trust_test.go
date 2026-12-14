@@ -40,6 +40,7 @@ func mustTrust(t *testing.T, c *Control, r TrustRule) TrustRule {
 // job's token tok.
 func workloadIn(tok string, claims map[string]string) WorkloadSignIn {
 	return WorkloadSignIn{Provider: "github-actions", Claims: claims, Launch: map[string]string{"run_id": "8123", "event_name": "push"},
+		Required: []string{"repository_owner_id", "repository_id"},
 		ClientID: "aries-cli", Scopes: []string{"ci"}, JKT: "thumbprint-of-the-jobs-key-0000000000000000", Resource: "https://aries.example.com",
 		Machine: "runner-1", MaxLifetime: 6 * time.Hour, TokenHash: tokenHash(tok)}
 }
@@ -305,9 +306,12 @@ func TestWorkloadSignInShortRule(t *testing.T) {
 		!errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "ci-short") {
 		t.Fatalf("WorkloadSignIn(only a short rule matches) = %v, want refused naming it and repository_owner_id", err)
 	}
-	// Without Required, as before, the same rule matches.
-	if _, r, err := c.WorkloadSignIn(ctx, workloadIn("job-2", map[string]string{"repository_id": "123456789"})); err != nil || r.Name != "ci-short" {
-		t.Errorf("WorkloadSignIn(nothing required) = %+v, %v", r, err)
+	// Nothing required is a caller's mistake, which would match any rule:
+	// refused, failing closed.
+	none := workloadIn("job-2", map[string]string{"repository_id": "123456789"})
+	none.Required = nil
+	if _, r, err := c.WorkloadSignIn(ctx, none); !errors.Is(err, ErrInvalid) {
+		t.Errorf("WorkloadSignIn(nothing required) = %+v, %v; want ErrInvalid", r, err)
 	}
 	// A rule that pins them is taken, and the short rule of another
 	// principal makes nothing ambiguous.

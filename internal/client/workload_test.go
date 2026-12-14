@@ -120,6 +120,20 @@ func TestPlatformTokenEnv(t *testing.T) {
 				t.Errorf("PlatformToken(%s, aud %v) = %v, want invalid naming the audience wanted, never quoting the token", kind, a, err)
 			}
 		}
+		// A token that cannot be read is told apart from one for another
+		// audience.
+		hs := "eyJhbGciOiJIUzI1NiJ9." + strings.Split(jwt(aud), ".")[1] + ".c2ln"
+		if _, err := PlatformToken(t.Context(), kind, aud, WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: hs})}); err == nil ||
+			!strings.Contains(err.Error(), "cannot be read") || strings.Contains(err.Error(), "audience") {
+			t.Errorf("PlatformToken(%s, an HS256 token) = %v, want refused as unreadable, not for its audience", kind, err)
+		}
+		// No audience to match never matches a token with none.
+		if _, err := PlatformToken(t.Context(), kind, "", WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: jwt(nil)})}); err == nil {
+			t.Errorf("PlatformToken(%s, no audience either side) = nil, want refused", kind)
+		}
+		if _, err := PlatformToken(t.Context(), kind, "", WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: jwt("")})}); err == nil {
+			t.Errorf("PlatformToken(%s, an empty audience either side) = nil, want refused", kind)
+		}
 		_, err := PlatformToken(t.Context(), kind, "a", WorkloadEnv{Getenv: envOf(nil)})
 		if pe, ok := err.(*proto.Error); !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Fix, WorkloadTokenEnv) {
 			t.Errorf("PlatformToken(%s, none) = %v, want invalid with a fix naming %s", kind, err, WorkloadTokenEnv)
