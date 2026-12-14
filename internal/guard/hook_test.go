@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -419,6 +420,235 @@ func TestHookProjectDir(t *testing.T) {
 				t.Errorf("with ProjectDir %s: %q (%s); want %q", h.top, a, reason, tc.want)
 			}
 		})
+	}
+}
+
+// A call made from another git repository than the session's project
+// (CLAUDE_PROJECT_DIR) is that repository's, and the project's path
+// denies and its policy file still stand against the project's top when
+// the project uses the guard, beside the call's own repository's: only
+// their denials, never an allow. A file in a real linked worktree of the
+// project under its top meets only the project's policy-file rule;
+// another nested .git exempts nothing.
+func TestHookOtherRepository(t *testing.T) {
+	t.Parallel()
+	type env int
+	const (
+		guardDesktop env = iota
+		guardDesktopNoSnapshot
+		guardHeadless
+		notGuard
+		projectDirFlag // the project named by -C DIR, with no CLAUDE_PROJECT_DIR
+		worktree       // the call's repository is a real linked worktree under the project's top
+		nestedGitDir   // the call is in the project's .aries, which has a .git directory
+		forgedGitFile  // the call is in the project's .claude/x, which has a forged .git file
+		projectNested  // the project is a repository under the call's
+		builtinOther   // as guardDesktop, with a snapshot of no policy file: no .git/** rule
+		builtinNested  // the call in a repository under the project's top that is no worktree, with no .git/** rule
+		inProject      // the call in the project itself
+	)
+	file := func(tool string, rel ...string) func(h *hookEnv, other string) (string, map[string]any) {
+		return func(h *hookEnv, _ string) (string, map[string]any) {
+			return tool, map[string]any{"file_path": filepath.Join(append([]string{h.top}, rel...)...), "content": "x"}
+		}
+	}
+	own := func(tool string, rel ...string) func(h *hookEnv, other string) (string, map[string]any) {
+		return func(_ *hookEnv, other string) (string, map[string]any) {
+			return tool, map[string]any{"file_path": filepath.Join(append([]string{other}, rel...)...), "content": "x"}
+		}
+	}
+	bash := func(cmd func(h *hookEnv, other string) string) func(h *hookEnv, other string) (string, map[string]any) {
+		return func(h *hookEnv, other string) (string, map[string]any) {
+			return "Bash", map[string]any{"command": cmd(h, other)}
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		env   env
+		input func(h *hookEnv, other string) (string, map[string]any)
+		want  string
+	}{
+		{"the project's path deny", guardDesktop, file("Edit", ".mcp.json"), "deny"},
+		{"the project's path deny, by Write", guardDesktop, file("Write", ".claude", "settings.json"), "deny"},
+		{"the project's policy file", guardDesktop, file("Write", File), "deny"},
+		{"the project's path deny, by a redirect", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, ".mcp.json"), 0)
+		}), "deny"},
+		{"the project's policy file, by rm", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "rm -f " + quote(filepath.Join(h.top, File), 0)
+		}), "deny"},
+		{"another file of the project", guardDesktop, file("Edit", "internal", "x", "a.go"), ""},
+		{"a write to the project is not allowed", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, "internal", "x", "a"), 0)
+		}), ""},
+		{"the call's own repository's path deny", guardDesktop, own("Edit", ".mcp.json"), "deny"},
+		{"the call's own repository's allow", guardDesktop, bash(func(*hookEnv, string) string { return "go test ./..." }), "allow"},
+		{"the session's snapshot", guardDesktop, func(h *hookEnv, _ string) (string, map[string]any) {
+			return "Write", map[string]any{"file_path": filepath.Join(SnapshotDir(h.data), "s.yaml"), "content": "x"}
+		}, "deny"},
+		{"no snapshot: the project's policy file", guardDesktopNoSnapshot, file("Edit", File), "deny"},
+		{"no snapshot: another file of the project", guardDesktopNoSnapshot, file("Edit", ".mcp.json"), ""},
+		{"headless: the project's path deny", guardHeadless, file("Edit", ".mcp.json"), "deny"},
+		{"headless: the project's policy file, by a redirect", guardHeadless, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, File), 0)
+		}), "deny"},
+		{"project not using the guard", notGuard, file("Edit", ".mcp.json"), ""},
+		{"rm -rf of a directory holding the project's policy file", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "rm -rf " + quote(filepath.Join(h.top, ".aries"), 0)
+		}), "deny"},
+		{"rm -rf of the project's top", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "rm -rf " + quote(h.top, 0)
+		}), "deny"},
+		{"rm -rf of a directory above the project's top", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "rm -rf " + quote(filepath.Dir(h.top), 0)
+		}), "deny"},
+		{"mv of a directory holding the project's path deny", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "mv " + quote(filepath.Join(h.top, ".claude"), 0) + " x"
+		}), "deny"},
+		{"rm -rf of another directory of the project", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "rm -rf " + quote(filepath.Join(h.top, "docs"), 0)
+		}), ""},
+		{"the project's path deny, in another case", guardDesktop, file("Edit", ".MCP.json"), map[bool]string{true: "deny", false: ""}[foldCase]},
+		{"-C DIR: the project's path deny", projectDirFlag, file("Edit", ".mcp.json"), "deny"},
+		{"-C DIR: rm -rf of the project's top", projectDirFlag, bash(func(h *hookEnv, _ string) string {
+			return "rm -rf " + quote(h.top, 0)
+		}), "deny"},
+		{"worktree: the project's path deny", worktree, file("Edit", ".mcp.json"), "deny"},
+		{"worktree: the project's policy file", worktree, file("Edit", File), "deny"},
+		{"worktree: its own file under the project's denied path", worktree, own("Edit", "internal", "a.go"), ""},
+		{"worktree: its own path deny", worktree, own("Edit", ".mcp.json"), "deny"},
+		{"worktree: its own policy file", worktree, own("Edit", File), "deny"},
+		{"worktree: rm -rf of its own directory", worktree, bash(func(_ *hookEnv, other string) string {
+			return "rm -rf " + quote(filepath.Join(other, "docs"), 0)
+		}), "allow"},
+		{"worktree: rm -rf of the project's top", worktree, bash(func(h *hookEnv, _ string) string {
+			return "rm -rf " + quote(h.top, 0)
+		}), "deny"},
+		{"nested .git directory: the project's policy file", nestedGitDir, file("Edit", File), "deny"},
+		{"nested .git directory: by a relative redirect", nestedGitDir, bash(func(*hookEnv, string) string {
+			return "echo x > guard.yaml"
+		}), "deny"},
+		{"forged .git file: the project's path deny", forgedGitFile, file("Write", ".claude", "settings.json"), "deny"},
+		{"forged .git file: its own file under the project's denied path", forgedGitFile, own("Edit", "a.go"), "deny"},
+		{"project nested in the call's repository: the repository's path deny", projectNested, file("Edit", ".claude", "worktrees", "w", "internal", "a.go"), "deny"},
+		{"project nested in the call's repository: the project's path deny", projectNested, file("Edit", ".claude", "worktrees", "w", ".mcp.json"), "deny"},
+		// The project's git directory is built in, whatever the policy
+		// lists: it is what a linked worktree of the project is made of.
+		{"no .git/** rule: the project's git config", builtinOther, file("Write", ".git", "config"), "deny"},
+		{"no .git/** rule: a worktree entry of the project", builtinOther, file("Write", ".git", "worktrees", "n", "gitdir"), "deny"},
+		{"no .git/** rule: the project's hook, by a redirect", builtinOther, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, ".git", "hooks", "pre-commit"), 0)
+		}), "deny"},
+		{"no .git/** rule, nested: the project's git config", builtinNested, file("Write", ".git", "config"), "deny"},
+		{"no .git/** rule, nested: a worktree entry of the project", builtinNested, file("Write", ".git", "worktrees", "n", "gitdir"), "deny"},
+		// A forged worktree of the project: each step that would make
+		// one writes the project's git directory.
+		{"forged worktree: git init --separate-git-dir into the project's", builtinOther, bash(func(h *hookEnv, _ string) string {
+			return "git -C " + quote(filepath.Join(h.top, ".claude"), 0) + " init --separate-git-dir=" + quote(filepath.Join(h.top, ".git", "worktrees", "n"), 0)
+		}), "deny"},
+		{"forged worktree: its back-pointer", builtinOther, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, ".git", "worktrees", "n", "gitdir"), 0)
+		}), "deny"},
+		// git worktree add's path, behind an option's value.
+		{"worktree add -b into a denied path", inProject, bash(func(*hookEnv, string) string {
+			return "git worktree add -b z .claude/x"
+		}), "deny"},
+		{"worktree add --reason into a denied path", inProject, bash(func(*hookEnv, string) string {
+			return "git worktree add --lock --reason x .claude/x"
+		}), "deny"},
+		{"worktree add --orphan into a denied path", inProject, bash(func(*hookEnv, string) string {
+			return "git worktree add --orphan .claude/x"
+		}), "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			other, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			mkdir := func(d string) {
+				t.Helper()
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			project := h.top
+			switch tc.env {
+			case worktree:
+				other = filepath.Join(h.top, ".claude", "worktrees", "w")
+				linkWorktree(t, h.top, other)
+			case nestedGitDir:
+				other = filepath.Join(h.top, ".aries")
+				mkdir(filepath.Join(other, ".git"))
+			case forgedGitFile:
+				other = filepath.Join(h.top, ".claude", "x")
+				mkdir(other)
+				if err := os.WriteFile(filepath.Join(other, ".git"), []byte("gitdir: x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case projectNested:
+				other, project = h.top, filepath.Join(h.top, ".claude", "worktrees", "w")
+				mkdir(filepath.Join(project, ".git"))
+			case builtinNested:
+				other = filepath.Join(h.top, "sub")
+				mkdir(filepath.Join(other, ".git"))
+			case inProject:
+				other = h.top
+			default:
+				mkdir(filepath.Join(other, ".git"))
+			}
+			switch tc.env {
+			case guardDesktopNoSnapshot:
+			case builtinOther, builtinNested:
+				h.snapshot(t, "s", Desktop, nil, false)
+			default:
+				h.snapshot(t, "s", Desktop, h.policy, true)
+			}
+			h.project = tc.env != notGuard
+			if tc.env == projectDirFlag {
+				h.projectDir = project
+			} else {
+				h.env[EnvProjectDir] = project
+			}
+			if tc.env == guardHeadless {
+				p := filepath.Join(h.data, "run.yaml")
+				if err := WriteSnapshot(p, Snapshot(Headless, h.policy, true)); err != nil {
+					t.Fatal(err)
+				}
+				h.env[EnvPolicy] = p
+			}
+			tool, ti := tc.input(h, other)
+			in := h.input("s", tool, ti)
+			in["cwd"] = other
+			if a, reason := decision(h.run(t, in)); a != tc.want {
+				t.Errorf("%s %v from %s: %q (%s); want %q", tool, ti, other, a, reason, tc.want)
+			}
+		})
+	}
+}
+
+// linkWorktree makes top a git repository with one commit and adds wt
+// as a linked worktree of it, as `git worktree add` does; it skips the
+// test without git. top's .git, an empty stand-in, is replaced.
+func linkWorktree(t *testing.T, top, wt string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	if err := os.RemoveAll(filepath.Join(top, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"-c", "user.name=alice", "-c", "user.email=alice@example.com", "commit", "-q", "--allow-empty", "-m", "x"},
+		{"worktree", "add", "-q", "-b", "w", wt},
+	} {
+		cmd := exec.Command("git", args...) //nolint:gosec // the test's own arguments, in its temporary repository
+		cmd.Dir = top
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
 	}
 }
 

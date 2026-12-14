@@ -64,6 +64,15 @@ type Call struct {
 	// Cwd is the session's directory, and Top the top of the repository
 	// it is in, both absolute, Top with its symlinks resolved.
 	Cwd, Top string
+	// ProjectTop is the top of the session's project when the call is
+	// made from another repository and the project uses the guard; ""
+	// otherwise. The path rules and the policy file's rule deny a write
+	// to a file in it, or the removal of a directory holding one, as in
+	// Top, after Top's own test and never in its place; a path in Top
+	// when Top is a real linked worktree of the project under its top
+	// meets only the policy file's rule (projectExempt). It only adds
+	// denials: what the call is allowed is Top's.
+	ProjectTop string
 	// Repo is the repository of Top's origin remote, OWNER/REPO (Origin),
 	// which gh's -R and --repo may name; "" when it is not known.
 	Repo string
@@ -334,19 +343,17 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}
-	if rel, in := relTo(ch.c.Top, file); in || foldCase && relFold(ch.c.Top, file) != "" {
-		if !in {
-			rel = relFold(ch.c.Top, file)
-		}
-		for _, r := range ch.p.Deny {
-			for _, pat := range r.Paths {
-				if matchPath(pat, rel) || foldCase && matchPath(strings.ToLower(pat), strings.ToLower(rel)) {
-					return r, pat, true
-				}
-			}
-		}
-		if rel == File || foldCase && strings.EqualFold(rel, File) {
-			return policyRule, File, true
+	if r, pat, ok := ch.topPathRule(ch.c.Top, file, true); ok {
+		return r, pat, true
+	}
+	// The project's, from another repository: its rules are tested too,
+	// never in place of Top's, except where the file is in a real linked
+	// worktree of the project (projectExempt), whose own files the
+	// project's anchored rules would otherwise all match. The policy file
+	// is the project's whatever the nearer top.
+	if pt := ch.projectTop(); pt != "" {
+		if r, pat, ok := ch.topPathRule(pt, file, !ch.projectExempt(file)); ok {
+			return r, pat, true
 		}
 	}
 	// Built in, inside the checkout or out: git's configuration and the
@@ -355,6 +362,126 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 		return gitPathRule, gitPathLabel, true
 	}
 	return Rule{}, "", false
+}
+
+// topPathRule is pathRule's of the policy's path rules (when rules is
+// true) and the policy file, for a file in the repository whose top is
+// top, with the file's case ignored where the file system ignores it.
+func (ch *checker) topPathRule(top, file string, rules bool) (Rule, string, bool) {
+	rel, in := relTo(top, file)
+	if !in && foldCase {
+		rel = relFold(top, file)
+		in = rel != ""
+	}
+	if !in {
+		return Rule{}, "", false
+	}
+	if rules {
+		for _, r := range ch.p.Deny {
+			for _, pat := range r.Paths {
+				if matchPath(pat, rel) || foldCase && matchPath(strings.ToLower(pat), strings.ToLower(rel)) {
+					return r, pat, true
+				}
+			}
+		}
+	}
+	if rel == File || foldCase && strings.EqualFold(rel, File) {
+		return policyRule, File, true
+	}
+	return Rule{}, "", false
+}
+
+// projectTop is the call's ProjectTop when it is another top than Top's.
+func (ch *checker) projectTop() string {
+	if pt := ch.c.ProjectTop; pt != "" && pt != ch.c.Top {
+		return pt
+	}
+	return ""
+}
+
+// projectExempt reports whether a path is the call's own repository's
+// alone and not also the project's: it is in Top, Top is in the
+// project's top, and Top is a real linked worktree of the project
+// (linkedWorktree). Any other nested .git, a directory or a file, is no
+// exemption: it is only a name a command could make.
+func (ch *checker) projectExempt(p string) bool {
+	pt := ch.projectTop()
+	return pt != "" && ch.c.Top != "" && within(ch.c.Top, p) && within(pt, ch.c.Top) && linkedWorktree(pt, ch.c.Top)
+}
+
+// linkedWorktree reports whether wt is a linked worktree of the
+// repository whose top is top, as `git worktree add` makes one: wt/.git
+// is a file whose gitdir is top's common git directory's
+// worktrees/NAME, and that entry's gitdir file names wt/.git back.
+// Paths are compared by the files they reach (os.SameFile), never by
+// their text, so links and case do not matter.
+func linkedWorktree(top, wt string) bool {
+	g, ok := pathIn(filepath.Join(wt, ".git"), "gitdir:")
+	if !ok {
+		return false
+	}
+	common, ok := commonDir(top)
+	if !ok || !sameFile(filepath.Dir(g), filepath.Join(common, "worktrees")) {
+		return false
+	}
+	back, ok := pathIn(filepath.Join(g, "gitdir"), "")
+	return ok && sameFile(back, filepath.Join(wt, ".git"))
+}
+
+// pathIn reads the path a git file holds after prefix ("gitdir:" for a
+// .git file, "" for a git directory's gitdir or commondir), relative to
+// the file's directory where it is not absolute; false when f is not a
+// regular file or does not start with prefix.
+func pathIn(f, prefix string) (string, bool) {
+	fi, err := os.Lstat(f)
+	if err != nil || !fi.Mode().IsRegular() {
+		return "", false
+	}
+	b, err := os.ReadFile(f) //nolint:gosec // a git file, read, never run
+	if err != nil {
+		return "", false
+	}
+	d, ok := strings.CutPrefix(strings.TrimSpace(string(b)), prefix)
+	d = strings.TrimSpace(d)
+	if !ok || d == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(d) {
+		d = filepath.Join(filepath.Dir(f), d)
+	}
+	return filepath.Clean(d), true
+}
+
+// commonDir is the common git directory of the repository whose top is
+// top: its .git directory, or for a linked worktree the directory its
+// git directory's commondir names.
+func commonDir(top string) (string, bool) {
+	dot := filepath.Join(top, ".git")
+	fi, err := os.Lstat(dot)
+	switch {
+	case err != nil:
+		return "", false
+	case fi.IsDir():
+		return dot, true
+	}
+	g, ok := pathIn(dot, "gitdir:")
+	if !ok {
+		return "", false
+	}
+	if c, ok := pathIn(filepath.Join(g, "commondir"), ""); ok {
+		return c, true
+	}
+	return g, true
+}
+
+// sameFile reports whether two paths reach the same file.
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a) //nolint:gosec // only compared, never opened
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b) //nolint:gosec // only compared, never opened
+	return err == nil && os.SameFile(fa, fb)
 }
 
 // ghRepoVar reports whether a variable's name could change the

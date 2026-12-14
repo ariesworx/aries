@@ -1147,8 +1147,9 @@ stays as a second layer, which no longer has to be complete:
   headless run's denies every call. Each denial is counted like any
   other. Two gaps older than this change are left to issues of their
   own: a call from another git repository is decided against that
-  repository's top, and `cp` or `rm` into the snapshot directory is not
-  checked by path (checked since ar-uj6dllra, file arguments below).
+  repository's top (the project's path denies apply there too since
+  ar-z4nyvf64, below), and `cp` or `rm` into the snapshot directory is
+  not checked by path (checked since ar-uj6dllra, file arguments below).
 - **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
   guard --hook) && case "$out" in` as its own, whatever fallback
   follows, so `--write` replaces a person's fallback and `--remove`
@@ -2222,3 +2223,65 @@ with `git update-ref`, and piped its session's id to `aries prime
   it is and named) and `TestPrimeHookKeptSnapshotOutlivesPrune` (a
   kept snapshot older than `SnapshotAge`, primed again, outlives
   another session's prune), in `internal/cli`.
+
+**As built (the project's path denies from another repository, 14 December
+2026; ar-z4nyvf64).** A call whose directory is in another git
+repository than the session's project (`git init /tmp/x` and a `cd`
+there) was decided against that repository's top alone, so a write to
+the project's `.mcp.json` or `.aries/guard.yaml` from it met no path
+rule, though the same write from outside any repository is denied
+(above). Now, when the project's top (the hook's `-C DIR`, else
+`CLAUDE_PROJECT_DIR`, as for a call outside any repository) differs
+from the call's and the project uses the guard, the call carries it
+(`Call.ProjectTop`). A write to a file, or the removal or move of a
+directory that holds one (the project's top or a directory above it
+included), is tested against the call's own top as before and then
+against the project's, with the same physical paths and, where the
+file system ignores case, the same folding: the session's path denies
+and the policy file's rule deny there, by the file tools, a redirect
+or a file argument.
+
+- **Added to the call's own rules, never in their place.** The test
+  against the call's top always runs, so a project nested in the call's
+  repository (`CLAUDE_PROJECT_DIR` a worktree under it) loses none of
+  the repository's denials. The project's rules add only denials: what
+  the call is allowed, and its other asks, are its own repository's.
+- **A real linked worktree of the project.** A path in the call's top,
+  when that top is in the project's and is a linked worktree of it as
+  `git worktree add` makes one (its `.git` file names the project's
+  common git directory's `worktrees/NAME`, whose `gitdir` names the
+  worktree back), is tested against the project's policy file alone:
+  the project's `.claude/**` would otherwise refuse every write in a
+  worktree under `.claude/worktrees`. Any other nested `.git`, a
+  directory or a forged file, exempts nothing: `mkdir .aries/.git` and
+  a `cd` there still meet the project's rules. A linked worktree is
+  made of the project's git directory, so that directory is built in
+  for the call too (`gitPaths`): the project's `.git`, the git
+  directory a `.git` file names and the common directory, whatever the
+  policy lists. A write there (`.git/config`, a hook, a
+  `worktrees/NAME/gitdir`), a `git init --separate-git-dir` into it and
+  a `git worktree add` into a denied path are refused, so a worktree of
+  the project cannot be forged or added where its rules deny; `git
+  worktree add` checks every word after `add` that is not an option, so
+  the value of `-b`, `-B` or `--reason` cannot stand in for the path.
+  A `.git` made under a path-denied directory (`git -C DIR init`, or
+  `init` with no path) is not itself refused as a write of that path
+  (ar-62hcgmxu); with the above it makes no exemption.
+- **The policy file is the project's** whatever the nearer top.
+- **The policy is the session's.** The path patterns are the session's
+  snapshot's, as for a call outside any repository; with `--global
+  --dir`, a session started in another guarded repository has that
+  repository's snapshot, whose patterns then apply to DIR too. They
+  only add denials there; the policy file's rule is built in.
+- **Tests.** `TestHookOtherRepository` (`internal/guard`): from a
+  second repository, the project's path denies and its policy file by
+  the file tools, a redirect and `rm`, `rm -rf` of a directory holding
+  them and of the project's top, a path in another case, the snapshot,
+  a headless run, no snapshot, a project that does not use the guard,
+  the project named by `-C DIR`, a real linked worktree under the
+  project's top, a nested `.git` directory and a forged `.git` file,
+  a project nested in the call's repository; with a policy that lists
+  no `.git/**`, writes to the project's git directory from another
+  repository and from a nested repository that is no worktree, and the
+  steps of a forged worktree; and `git worktree add -b`, `--reason` and
+  `--orphan` into a denied path.

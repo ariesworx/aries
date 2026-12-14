@@ -437,8 +437,16 @@ func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 			return snapshotRule, "the guard's snapshots", true
 		}
 	}
-	if r, pat, ok := ch.holdsPolicyRule(dir); ok {
+	if r, pat, ok := ch.holdsPolicyRule(ch.c.Top, dir, true); ok {
 		return r, pat, true
+	}
+	// The project's too, from another repository, as pathRule tests
+	// them: not for a directory in a real linked worktree of the
+	// project, but for its policy file.
+	if pt := ch.projectTop(); pt != "" {
+		if r, pat, ok := ch.holdsPolicyRule(pt, dir, !ch.projectExempt(dir)); ok {
+			return r, pat, true
+		}
 	}
 	// Built in, after the policy's rules so that theirs name a denial
 	// first: git's configuration and the git directories (push.go).
@@ -449,16 +457,18 @@ func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 }
 
 // holdsPolicyRule is holdsRule's of the policy's path rules and the
-// policy file, for a directory dir with its symlinks resolved.
-func (ch *checker) holdsPolicyRule(dir string) (Rule, string, bool) {
-	if ch.c.Top == "" {
+// policy file, for a directory dir with its symlinks resolved, in the
+// repository whose top is top; the policy's path rules only when rules
+// is true.
+func (ch *checker) holdsPolicyRule(top, dir string, rules bool) (Rule, string, bool) {
+	if top == "" {
 		return Rule{}, "", false
 	}
-	rel, in := relTo(ch.c.Top, dir)
+	rel, in := relTo(top, dir)
 	if !in {
 		// The top itself, or a directory above it, holds every path.
-		if dir != ch.c.Top {
-			if _, above := relTo(dir, ch.c.Top); !above {
+		if dir != top {
+			if _, above := relTo(dir, top); !above {
 				return Rule{}, "", false
 			}
 		}
@@ -469,6 +479,9 @@ func (ch *checker) holdsPolicyRule(dir string) (Rule, string, bool) {
 		return ok && (rel == "" || pre == rel || strings.HasPrefix(pre, rel+"/"))
 	}
 	for _, r := range ch.p.Deny {
+		if !rules {
+			break
+		}
 		for _, pat := range r.Paths {
 			if under(pat) {
 				return r, pat, true

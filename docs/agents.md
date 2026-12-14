@@ -134,8 +134,10 @@ at its main worktree's top. It writes, in your home directory:
   repository the session starts in, and from DIR's only when the
   session starts outside any repository, so a session in another
   guarded repository keeps that repository's policy. A call outside any
-  repository is decided as one in DIR; a call in a repository never by
-  DIR. No permission `allow` rule is written.
+  repository is decided as one in DIR; a call in another repository is
+  that repository's, but for a write to DIR's files, which the
+  session's path denies and the policy file's rule refuse as in DIR.
+  No permission `allow` rule is written.
 
 `--check` takes the same `--dir` and reads the same entries; `--command`
 still names the program. `--remove` takes out the MCP entry, the pointer
@@ -775,7 +777,16 @@ to the session's snapshot are refused (`gh pr merge 1 -R owner/repo`
 from `/tmp` among them). A command the guard cannot read is asked in a
 Desktop session and denied in a headless run, as inside the
 repository, since a write it cannot follow could reach the snapshot.
-The policy's allows and its other asks do not apply there.
+The policy's allows and its other asks do not apply there. A call
+whose directory is in another git repository (`git init /tmp/x` and a
+`cd` there) is that repository's, but when Claude Code's project
+directory is a repository that uses the guard, the policy's path
+denies and the policy file's rule still refuse a write to the
+project's files from there (`.mcp.json`, `.aries/guard.yaml`), or
+removing a directory that holds them, in addition to that repository's
+own rules. A file in a real linked worktree of the project under its
+top (`git worktree add`) meets only the project's policy-file rule
+there; any other nested `.git` exempts nothing.
 
 **Installing it.** `aries setup claude-code --write` adds, to a
 project's `.claude/settings.json`, the PreToolUse hook
