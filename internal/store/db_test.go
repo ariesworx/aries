@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -62,9 +63,31 @@ func makeSchema(t testing.TB, dsn, schema string) {
 	}
 }
 
-// backends counts the connections to dsn's database other than the
-// asker's own.
-func backends(t testing.TB, dsn string) int {
+// testPool is the application_name of the pool's connections of a DB
+// opened on poolDSN's dsn: poolBackends counts them by it. It has no
+// space, which the URL's query would carry as a "+" that pgx keeps.
+const testPool = "aries-store-test-pool"
+
+// poolDSN returns dsn with its connections named testPool, for a DB
+// whose connections poolBackends counts. The DB's writers' locks'
+// connection keeps its own name, FenceApplication.
+func poolDSN(t testing.TB, dsn string) string {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("application_name", testPool)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// poolBackends counts the connections to dsn's database of a DB opened on
+// poolDSN(dsn): its pool's and its writers' locks'. Any other backend
+// there is not the DB's: an autovacuum worker, or a helper's connection
+// that Postgres still lists until its backend has exited.
+func poolBackends(t testing.TB, dsn string) int {
 	t.Helper()
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -73,17 +96,49 @@ func backends(t testing.TB, dsn string) int {
 	defer func() { _ = db.Close() }()
 	var n int
 	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM pg_stat_activity
-  WHERE datname = current_database() AND pid <> pg_backend_pid()`).Scan(&n); err != nil {
+  WHERE datname = current_database() AND application_name IN ($1, $2)`, testPool, FenceApplication).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// The count of a DB's connections leaves out every other backend in its
+// database: Postgres lists an autovacuum worker there while it works on
+// the database's tables, and a helper's connection until its backend has
+// exited, and neither is the DB's.
+func TestPoolBackendsCountsOnlyTheDBs(t *testing.T) {
+	t.Parallel()
+	dsn := newDSN(t)
+	db := openDB(t, poolDSN(t, dsn), DBOptions{Conns: 1})
+	makeSchema(t, dsn, "web")
+	openIn(t, db, "web", Options{})
+	// Another backend in the database, held open while the DB's are
+	// counted.
+	other, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	held, err := other.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	if err := held.PingContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The pool's one connection, which opening the store used, and the
+	// writers' locks'.
+	if n := poolBackends(t, dsn); n != 2 {
+		t.Errorf("poolBackends = %d with another backend in the database, want the DB's 2", n)
+	}
 }
 
 func TestStoresShareOnePool(t *testing.T) {
 	t.Parallel()
 	dsn := newDSN(t)
 	const projects, conns = 6, 2
-	db := openDB(t, dsn, DBOptions{Conns: conns})
+	db := openDB(t, poolDSN(t, dsn), DBOptions{Conns: conns})
 	stores := make([]*Store, projects)
 	for i := range stores {
 		schema := fmt.Sprintf("p%d", i)
@@ -127,7 +182,7 @@ func TestStoresShareOnePool(t *testing.T) {
 	}
 	// The pool's connections, and the one that holds the writers'
 	// locks: no more however many stores are open.
-	if n := backends(t, dsn); n > conns+1 {
+	if n := poolBackends(t, dsn); n > conns+1 {
 		t.Errorf("%d stores hold %d connections, want at most %d (the pool and the lock holder)", projects, n, conns+1)
 	}
 }
