@@ -234,7 +234,8 @@ func harnessFrom(getenv func(string) string) string {
 	return ""
 }
 
-// harnessVar is a variable read only to refuse cli (CLIRefusal): one a
+// harnessVar is a variable read only to refuse cli and ci
+// (SessionRefusal): one a
 // harness sets for its agent's commands that is no marker, since its
 // vendor does not document it or a person's terminal may have it too.
 // value, when set, is the one value that counts, matched without case;
@@ -309,47 +310,79 @@ func HarnessSignal(getenv func(string) string) (name string, strong bool) {
 	return weak, false
 }
 
-// CLIRefusedError is the client's refusal of the session cli under an
-// agent harness (CLIRefusal). It wraps the *proto.Error the CLI prints,
-// which errors.As finds, and tells a caller that nothing was dialed.
-// Signal is the variable HarnessSignal named, "" with no environment.
-type CLIRefusedError struct {
+// SessionRefusedError is the client's refusal of the session cli or ci
+// under an agent harness (SessionRefusal). It wraps the *proto.Error
+// the CLI prints, which errors.As finds, and tells a caller that nothing
+// was dialed. Session is the session refused, cli or ci; Signal is the
+// variable HarnessSignal named, "" with no environment.
+type SessionRefusedError struct {
 	Refusal *proto.Error
+	Session string
 	Signal  string
 }
 
-func (e *CLIRefusedError) Error() string { return e.Refusal.Error() }
+func (e *SessionRefusedError) Error() string { return e.Refusal.Error() }
 
 // Unwrap returns the refusal as a *proto.Error.
-func (e *CLIRefusedError) Unwrap() error { return e.Refusal }
+func (e *SessionRefusedError) Unwrap() error { return e.Refusal }
 
-// cliRefusalFix is the refusal's fix: for a person, and for an agent.
+// cliRefusalFix is the refusal of cli's fix: for a person, and for an
+// agent.
 const cliRefusalFix = "a person: run this in your own terminal; an agent: use the aries MCP tools and leave the harness's session id as it set it; ARIES_SESSION=cli is refused under an agent harness"
 
-// CLIRefusal refuses the session cli to a process an agent harness
-// runs, however it came to be cli: Identity's fallback, when an agent
-// unsets its harness's session id or sets it to cli; ARIES_SESSION=cli;
-// or a command that chooses cli itself (`aries land`, `aries
-// pull-job`). An agent must not act as the person whose key it holds.
-// person says a terminal is at the process's standard input or error.
-// That usually means a person, but Cursor, Gemini CLI, Copilot's agent
-// mode and Codex can run an agent's shell under a pseudo-terminal, so it
-// excuses only a weak signal (HarnessSignal), which a person's IDE
-// terminal may carry. getenv nil reads no environment at all, and fails
-// closed. Any session but cli, ci among them, is not refused. The
-// message names the variable, never its value. nil when cli stands.
-func CLIRefusal(session string, getenv func(string) string, person bool) *CLIRefusedError {
-	if session != CLISession {
-		return nil
+// ciRefusalFix is the refusal of ci's fix. It names no way past the
+// refusal: a CI job's report belongs in its workflow, not an agent's
+// shell.
+const ciRefusalFix = "an agent: use the aries MCP tools and leave the harness's session id as it set it; a CI job reports from its workflow, not an agent's shell; ARIES_SESSION=ci is refused under an agent harness outside a CI job"
+
+// SessionRefusal refuses a process an agent harness runs the two
+// sessions an agent must not take: a person's, cli, and a CI job's, ci,
+// outside a CI job. Any other session is not refused; nil when the
+// session stands.
+//
+// cli is refused however the process came to it: Identity's fallback,
+// when an agent unsets its harness's session id or sets it to cli;
+// ARIES_SESSION=cli; or a command that chooses cli itself (`aries land`,
+// `aries pull-job`). An agent must not act as the person whose key it
+// holds (ar-dsy6ictw). person says a terminal is at the process's
+// standard input or error. That usually means a person, but Cursor,
+// Gemini CLI, Copilot's agent mode and Codex can run an agent's shell
+// under a pseudo-terminal, so it excuses only a weak signal
+// (HarnessSignal), which a person's IDE terminal may carry.
+//
+// ci is refused under a strong signal, at a terminal or not, unless
+// CI=true, as a CI job's runner sets it: claude-code-action runs Claude
+// Code with CI=true and keeps ci. A weak signal does not refuse it. The
+// ci `aries land` chooses has CI=true already ([DefaultSession]), so
+// only ARIES_SESSION=ci is refused. This is a speed bump: an agent can
+// set CI=true too (ar-uxpapn76); the store's rule is the wall.
+//
+// getenv nil reads no environment at all, and fails closed for both.
+// The message names the variable, never its value.
+func SessionRefusal(session string, getenv func(string) string, person bool) *SessionRefusedError {
+	switch session {
+	case CLISession:
+		if getenv == nil {
+			return &SessionRefusedError{Session: session, Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
+				"aries has no environment to read, so cannot tell a person from an agent harness, and does not take a person's session cli")}
+		}
+		sig, strong := HarnessSignal(getenv)
+		if sig == "" || (person && !strong) {
+			return nil
+		}
+		return &SessionRefusedError{Session: session, Signal: sig, Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
+			"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there")}
+	case proto.CISession:
+		if getenv == nil {
+			return &SessionRefusedError{Session: session, Refusal: proto.Errf(proto.CodeForbidden, ciRefusalFix,
+				"aries has no environment to read, so cannot tell a CI job from an agent harness, and does not take the session ci")}
+		}
+		sig, strong := HarnessSignal(getenv)
+		if !strong || getenv("CI") == "true" {
+			return nil
+		}
+		return &SessionRefusedError{Session: session, Signal: sig, Refusal: proto.Errf(proto.CodeForbidden, ciRefusalFix,
+			"aries runs under an agent harness ("+sig+" is set) outside a CI job, and does not take a CI job's session ci there")}
 	}
-	if getenv == nil {
-		return &CLIRefusedError{Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
-			"aries has no environment to read, so cannot tell a person from an agent harness, and does not take a person's session cli")}
-	}
-	sig, strong := HarnessSignal(getenv)
-	if sig == "" || (person && !strong) {
-		return nil
-	}
-	return &CLIRefusedError{Refusal: proto.Errf(proto.CodeForbidden, cliRefusalFix,
-		"aries runs under an agent harness ("+sig+" is set) and does not take a person's session cli there"), Signal: sig}
+	return nil
 }

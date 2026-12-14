@@ -129,13 +129,16 @@ func (st *state) fromDial(err error) string {
 	if client.FromServer(err) {
 		return fromServer(err, msg, fix, code)
 	}
-	if r, ok := errors.AsType[*client.CLIRefusedError](err); ok {
-		// The client's own refusal, before any dial (ar-dsy6ictw). Its
-		// words are aries's and the variable's name one of its list, so
-		// nothing is quoted.
+	if r, ok := errors.AsType[*client.SessionRefusedError](err); ok {
+		// The client's own refusal, before any dial (ar-dsy6ictw,
+		// ar-uxpapn76). Its words are aries's and the variable's name one
+		// of its list, so nothing is quoted.
 		why := "with no environment to read"
 		if r.Signal != "" {
 			why = "under an agent harness (" + r.Signal + " is set)"
+		}
+		if r.Session == proto.CISession {
+			return notConnected + "access: session ci refused " + why + " outside CI; nothing dialed. Only a CI job reports as ci." + tail(Stop)
 		}
 		return notConnected + "access: session cli refused " + why + "; nothing dialed. A person runs this in their own terminal." + tail(Stop)
 	}

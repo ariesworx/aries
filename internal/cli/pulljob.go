@@ -89,7 +89,7 @@ func (r *runner) pullJob(ctx context.Context, branch, remote string) (string, er
 	// The job is a person's: under an agent harness it is refused before
 	// it pulls (ar-dsy6ictw). A job a scheduler runs has no harness's
 	// variable.
-	if err := r.refuseCLI(); err != nil {
+	if err := r.refuseSession(); err != nil {
 		return "", err
 	}
 	cur, err := gitx.CurrentBranch(ctx, r.dir)

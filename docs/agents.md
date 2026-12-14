@@ -1452,6 +1452,24 @@ set to any other session is unaffected, and `aries mcp`, which takes an
 `m-` id where it would be `cli`, never sends `cli`. A `SessionStart`
 hook refused this way says that nothing was dialed.
 
+The session `ci`, a CI job's, is refused the same way outside CI: under
+a strong variable, at a terminal or not, `ARIES_SESSION=ci` fails with
+`forbidden` before `aries` connects unless `CI` is `true`. A weak
+variable alone does not refuse it, and neither does no harness.
+claude-code-action, which runs Claude Code with `CI=true`, keeps `ci`,
+and so does `aries land` in a CI job, which takes `ci` only where
+`CI=true`:
+
+```
+aries: aries runs under an agent harness (CLAUDE_CODE_SESSION_ID is set) outside a CI job, and does not take a CI job's session ci there
+fix: an agent: use the aries MCP tools and leave the harness's session id as it set it; a CI job reports from its workflow, not an agent's shell; ARIES_SESSION=ci is refused under an agent harness outside a CI job
+```
+
+This is a speed bump: an agent can set `CI=true` too, as
+[CI gates](ci.md) says of the session `ci`. Give CI a service
+principal, never a person's key, so that an agent holding a person's
+key has no `ci` gate to pass.
+
 A marker and that refusal keep an agent out of `cli`; they do not stop
 an agent that holds a person's key from unsetting every variable (`env
 -i`) and making a pseudo-terminal, which a check of the process's
