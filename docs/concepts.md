@@ -634,7 +634,8 @@ past its cap, and an item that `acks_per_item` sessions have acked (64
 by default) stay read for every session.
 `aries watch` prints items as they arrive. An agent's `aries mcp` asks
 the server to push new items, and adds `inbox: N new (call inbox)` to
-the agent's next tool result.
+the agent's next tool result, or `inbox: N new, M messages (call
+inbox)` when some are [messages](#messages).
 
 ### Messages
 
@@ -657,6 +658,20 @@ comment is. `aries inbox` prints it whole. An agent's `inbox` cuts one
 too long for its result (a message may be 4000 bytes), marks it `cut`,
 and says to call `inbox` with the item's id, which shows that item
 alone and whole.
+
+A session can also subscribe to a topic, `issue:ID` or `epic:ID`, with
+`aries subscribe TOPIC` or the `inbox` tool's `sub` (`--drop` and
+`unsub` stop). A message to `issue:ID` then reaches it as well as the
+sessions the topic names by itself, and one to `epic:ID` reaches the
+subscribers of the epic and of each of its children, so a coordinator
+can post one notice to an epic ("PR 464 merged; merge main if you touch
+internal/guard") and every session following it hears. A subscriber
+need not be at work at that moment. A session holding an issue's claim
+hears its topic, and its epic's, without subscribing. A message to a
+topic names the topic's issue. A session holds at most
+`subscriptions_per_session` (20 by default), and its subscriptions end
+with it, when the server drops the session from its registry. `prime`
+names the session's topics and counts its unread messages.
 
 ## Who is at work
 

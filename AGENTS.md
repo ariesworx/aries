@@ -468,7 +468,7 @@ and what a test that passes there does not do.
     release raises `Proto` and `ProtoMax`, and later changes before that
     release ships join it, with `ProtoMin` at the last released version.
     Protocol 14 is the next release's (`Proto = ProtoMax = 14`,
-    `ProtoMin = 13`): the op `send`, and the admin ops
+    `ProtoMin = 13`): the ops `send` and `subscribe`, and the admin ops
     `coordinator.grant`, `coordinator.revoke` and `coordinator.list`.
     Protocol 13 was v0.11.0's: `start`
     takes `force`. Protocol 12 was v0.10.0's:
