@@ -303,8 +303,8 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 				map[string]any{"reason": ReasonCheckFailed}); err != nil {
 				return nil, err
 			}
-			// A parent that is's close landed (closeParent) reopens with
-			// it.
+			// A parent that the subject's close, or a sibling's, landed
+			// (closeParent) reopens with it.
 			if err := w.reopenParent(ctx, is); err != nil {
 				return nil, err
 			}
@@ -477,12 +477,15 @@ func (w *wtx) closeParent(ctx context.Context, child Issue) error {
 // maintainer's decision: every child closed then was part of that
 // landing), is reopened with reason check failed, and the same is done
 // for its own parent. That close names the child whose close ran it as
-// child_closed. child's last event that set it closed must come before
-// it in the log, or child was closed again since (by a person, after a
-// reopen) and was not closed when the parent landed. The log's order is
-// compared, never the events' times, which two writes may share. A
-// parent closed any other way, or since, is left closed, as a child
-// reopened by a person leaves it.
+// child_closed. The parent's last event that set it closed must be that
+// close, not an import's or a person's since. child's last event that set
+// it closed must come before it in the log, or child was closed again
+// since (by a person, after a reopen) and was not closed when the parent
+// landed; and so must child's last change of parent, or child was not
+// the parent's child then. The log's order is compared, never the
+// events' times, which two writes may share. A parent closed any other
+// way, or since, is left closed, as a child reopened by a person leaves
+// it.
 func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 	if child.ParentID == "" {
 		return nil
@@ -491,17 +494,29 @@ func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 	if err != nil || p.Status != StatusClosed {
 		return err
 	}
+	var op string
 	var by sql.NullString
 	var closedSeq int64
-	err = w.tx.QueryRowContext(ctx, `SELECT after_state->>'child_closed', seq FROM events
-  WHERE target = $1 AND op = $2 ORDER BY seq DESC LIMIT 1`, string(p.ID), string(OpIssueClose)).Scan(&by, &closedSeq)
+	err = w.tx.QueryRowContext(ctx, `SELECT op, after_state->>'child_closed', seq FROM events
+  WHERE target = $1 AND after_state->>'status' = $2 ORDER BY seq DESC LIMIT 1`, string(p.ID), string(StatusClosed)).Scan(&op, &by, &closedSeq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("last close of %s: %w", p.ID, err)
 	}
-	if !by.Valid || by.String == "" {
+	if Op(op) != OpIssueClose || !by.Valid || by.String == "" {
+		return nil
+	}
+	// An event's states are diffs, so parent_id is in one only where the
+	// parent was set or changed.
+	var movedSeq sql.NullInt64
+	err = w.tx.QueryRowContext(ctx, `SELECT max(seq) FROM events
+  WHERE target = $1 AND after_state->'parent_id' IS NOT NULL`, string(child.ID)).Scan(&movedSeq)
+	if err != nil {
+		return fmt.Errorf("parent of %s: %w", child.ID, err)
+	}
+	if movedSeq.Valid && movedSeq.Int64 > closedSeq {
 		return nil
 	}
 	var childSeq int64

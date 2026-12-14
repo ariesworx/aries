@@ -135,8 +135,9 @@ is a child of that issue. The two wait on each other in different ways:
   was part of the landing), and so does that parent's own parent if
   the same holds, each with reason `check failed`; the next landing
   closes them again. A child reopened by a person, a child closed
-  again after the parent landed, or a parent that closed some other
-  way or again since, stays as it is.
+  again after the parent landed or moved under it since, or a parent
+  that closed some other way or again since (an import's close
+  included), stays as it is.
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child

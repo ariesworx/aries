@@ -377,6 +377,10 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 		// child's, lands the parent: the reverted child is then not the
 		// one the parent's close names.
 		sibling bool
+		// stray reverts, instead of the child, an issue closed before the
+		// parent landed and moved under it after: it was not the parent's
+		// child at the landing.
+		stray bool
 		// after runs once the child's close landed the parent (or the
 		// parent's own check did), before the revert.
 		after      func(t *testing.T, s *Store, clk *clock, p, c Issue)
@@ -403,6 +407,24 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{name: "the parent closed again by an import", after: func(t *testing.T, s *Store, clk *clock, p, _ Issue) {
+			t.Helper()
+			if _, err := s.ReopenIssue(t.Context(), alice, p.ID, 0); err != nil {
+				t.Fatal(err)
+			}
+			cur := mustShow(t, s, p.ID)
+			in := importedIssue(p.ID, func(is *Issue) {
+				is.Title, is.Type, is.ParentID, is.Labels = cur.Title, cur.Type, cur.ParentID, nil
+				is.Body, is.Design, is.Acceptance, is.Assignee, is.Owner = "", "", "", "", ""
+				is.Status, is.CloseReason = StatusClosed, "imported"
+				is.UpdatedAt = clk.now().Add(time.Hour)
+				is.ClosedAt = &is.UpdatedAt
+			})
+			if res, err := s.ImportIssue(t.Context(), importer, in); err != nil || res.Outcome != ImportUpdated {
+				t.Fatalf("ImportIssue(%s closed) = %+v, %v; want it updated", p.ID, res, err)
+			}
+		}},
+		{name: "a closed issue moved under the parent after it landed", stray: true},
 		{name: "the child re-imported, still closed", after: func(t *testing.T, s *Store, clk *clock, p, c Issue) {
 			t.Helper()
 			clk.add(time.Minute) // the re-import's time is not the close's
@@ -439,6 +461,11 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 				lander = landedParent(t, s, "sibling", p.ID).ID
 				order = append(order, lander)
 			}
+			reverted := c
+			if tc.stray {
+				reverted = landedParent(t, s, "stray", "")
+				order = append([]IssueID{reverted.ID}, order...)
+			}
 			for _, id := range order {
 				if _, err := s.PassCheck(ctx, ciJob, landed(id)); err != nil {
 					t.Fatal(err)
@@ -457,13 +484,19 @@ func TestRevertReopensTheParentItLanded(t *testing.T) {
 			if tc.after != nil {
 				tc.after(t, s, clk, p, c)
 			}
+			if tc.stray {
+				rev := mustShow(t, s, reverted.ID).Rev
+				if _, err := s.UpdateIssue(ctx, alice, reverted.ID, rev, IssuePatch{ParentID: &p.ID}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			obs.takeOutcomes()
 
-			if _, err := s.FailCheck(ctx, ciJob, landed(c.ID)); err != nil {
+			if _, err := s.FailCheck(ctx, ciJob, landed(reverted.ID)); err != nil {
 				t.Fatal(err)
 			}
-			if got := mustShow(t, s, c.ID).Status; got == StatusClosed {
-				t.Errorf("child %s after its revert = %s; want reopened", c.ID, got)
+			if got := mustShow(t, s, reverted.ID).Status; got == StatusClosed {
+				t.Errorf("%s after its revert = %s; want reopened", reverted.ID, got)
 			}
 			for _, id := range []IssueID{p.ID, g.ID} {
 				reopened := mustShow(t, s, id).Status != StatusClosed
