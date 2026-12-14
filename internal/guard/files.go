@@ -283,12 +283,102 @@ func fileTargets(name string, args []Word, tail bool) (ts []fileTarget, why stri
 }
 
 // mayNameGit reports whether a word not known before the command runs
-// could name a .git: the shell may split it (a brace list, a glob, an
-// unquoted expansion), it holds a command substitution, or its text
-// says git.
+// could name a .git, by its path components after brace expansion: a
+// component that is .git; a glob whose text says git (a glob matches
+// names that exist, or stays as written); or an expansion fused with
+// text in one component that could make .git (.g$(echo it), .${E}git).
+// A component that is an expansion alone ($OUT/bin, build/$NAME) is not
+// read, as a quoted parameter is not: its whole value is not known.
 func mayNameGit(w Word) bool {
-	return w.Split || w.subst ||
-		strings.Contains(strings.ToLower(w.Text), "git") || strings.Contains(strings.ToLower(w.pattern), "git")
+	s := w.pattern
+	if s == "" {
+		s = w.Text
+	}
+	alts := braceAlts(strings.ToLower(s), 64)
+	if alts == nil {
+		return true // too many to read
+	}
+	for _, a := range alts {
+		for _, c := range strings.Split(filepath.ToSlash(a), "/") {
+			if componentMayBeGit(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// componentMayBeGit reports whether one lowercase path component, with
+// a NUL where each expansion is, could be .git (mayNameGit).
+func componentMayBeGit(c string) bool {
+	switch {
+	case c == "":
+		return false
+	case strings.Trim(c, "\x00") == "":
+		return false // an expansion alone
+	case strings.IndexByte(c, 0) >= 0:
+		var b strings.Builder
+		for i := 0; i < len(c); i++ {
+			switch c[i] {
+			case 0:
+				b.WriteByte('*')
+			case '*', '?', '[', '\\':
+				b.WriteByte('\\')
+				b.WriteByte(c[i])
+			default:
+				b.WriteByte(c[i])
+			}
+		}
+		ok, err := path.Match(b.String(), ".git")
+		return ok || err != nil
+	case strings.ContainsAny(c, "*?["):
+		return strings.Contains(c, "git")
+	}
+	return c == ".git"
+}
+
+// braceAlts is s with its brace lists expanded ({a,b}), at most limit
+// words; nil when there would be more. A brace with no comma at its top
+// level is text.
+func braceAlts(s string, limit int) []string {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '{' {
+			continue
+		}
+		depth, commas := 0, []int(nil)
+		for j := i; j < len(s); j++ {
+			switch s[j] {
+			case '{':
+				depth++
+			case ',':
+				if depth == 1 {
+					commas = append(commas, j)
+				}
+			case '}':
+				depth--
+			}
+			if depth == 0 {
+				if len(commas) > 0 {
+					var out []string
+					parts := append(append([]int{i}, commas...), j)
+					for k := 0; k+1 < len(parts); k++ {
+						alt := s[:i] + s[parts[k]+1:parts[k+1]] + s[j+1:]
+						more := braceAlts(alt, limit-len(out))
+						if more == nil {
+							return nil
+						}
+						out = append(out, more...)
+						if len(out) > limit {
+							return nil
+						}
+					}
+					return out
+				}
+				break
+			}
+		}
+	}
+	return []string{s}
 }
 
 // copyTargets are what cp, mv, install and ln change: the destination,

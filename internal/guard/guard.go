@@ -229,6 +229,19 @@ type checker struct {
 	// gitPathList are gitPaths, once gitPathsRead.
 	gitPathList  []string
 	gitPathsRead bool
+	// gitEnvDirs are the values of GIT_DIR and GIT_WORK_TREE set for the
+	// command being checked, in front of it or by env, which a git init
+	// or clone makes its repository in; gitEnvSet says an earlier command
+	// in the line exported or set one, whose value the guard does not
+	// follow (gitWrites).
+	gitEnvDirs []Word
+	gitEnvSet  bool
+}
+
+// gitEnvVar reports whether name is one of the variables that move
+// where git init and clone make a repository.
+func gitEnvVar(name string) bool {
+	return name == "GIT_DIR" || name == "GIT_WORK_TREE"
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -258,26 +271,20 @@ func (ch *checker) command(cmd Command) bool {
 			ok = false
 		}
 	}
-	ch.gitEnvDirs(cmd)
-	return ch.words(cmd.Words, false, 0) && ok
-}
-
-// gitEnvDirs checks the directories GIT_DIR and GIT_WORK_TREE, set in
-// front of a git init or clone, name: git makes its repository there,
-// as at a directory it is given (gitWrites).
-func (ch *checker) gitEnvDirs(cmd Command) {
-	if len(cmd.Assigns) == 0 || len(cmd.Words) == 0 || !cmd.Words[0].Known || path.Base(filepath.ToSlash(cmd.Words[0].Text)) != "git" {
-		return
-	}
-	_, sub := gitArgs(cmd.Words[1:])
-	if len(sub) == 0 || !sub[0].Known || sub[0].Text != "init" && sub[0].Text != "clone" {
-		return
-	}
+	// GIT_DIR or GIT_WORK_TREE in front of a command is the command's
+	// (gitWrites reads it, through wrappers); with no command, it is the
+	// shell's for the rest of the line.
+	saved := ch.gitEnvDirs
+	defer func() { ch.gitEnvDirs = saved }()
 	for _, a := range cmd.Assigns {
-		if a.Name == "GIT_DIR" || a.Name == "GIT_WORK_TREE" {
-			ch.changes(fileTarget{w: a.Value, verb: verbWrite, holds: true})
+		if gitEnvVar(a.Name) {
+			if len(cmd.Words) == 0 {
+				ch.gitEnvSet = true
+			}
+			ch.gitEnvDirs = append(slices.Clip(ch.gitEnvDirs), a.Value)
 		}
 	}
+	return ch.words(cmd.Words, false, 0) && ok
 }
 
 // assign checks NAME=value against the policy's env: rules.
@@ -925,6 +932,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 			// printf sets only the variable -v names; its other
 			// arguments are text.
 			if builtin != "printf" || strings.HasPrefix(a.Text, "-v") || i > 0 && args[i-1].Text == "-v" {
+				if !a.Known || gitEnvVar(name) {
+					ch.gitEnvSet = true // a later git init or clone may make its repository there
+				}
 				// export NAME=VALUE gives its value; read, printf and the
 				// rest set one not known here.
 				var value *Word

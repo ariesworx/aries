@@ -2298,20 +2298,30 @@ denials still name themselves). That covers the file tools, a
 redirect, `touch`, `cp`, `mv` and `ln`, and `mkdir`, which the guard
 now reads for an operand with a `.git` in its path alone: any other
 known `mkdir` operand is read no more than before. A `mkdir` operand
-not known before the command runs that could name a `.git` (one the
-shell may split, a brace list, a glob or an unquoted expansion; one
-holding a command substitution; one whose text says `git`), and
-operands `xargs` gives, make the command one the guard cannot read,
-which a person is asked about; one that could not (`mkdir -p
-"$TMPDIR/x"`) is read no more than before. git's own routes check the
-`.git` they make (`madeGit`): `git init` with or without a directory
-(and with `--separate-git-dir`, which still makes a `.git` file), `git
-clone` and `git submodule add` into a directory or into the one the
-URL names, `git worktree add`, and `GIT_DIR` or `GIT_WORK_TREE` set in
-front of `git init` or `git clone` (`gitEnvDirs`), read as the
-directory git makes its repository in. `git submodule update --init`
-or `--recursive` clones into the paths `.gitmodules` names, which the
-guard does not read, and cannot be read. Relative paths are read from
+not known before the command runs is read by its path's parts after
+brace expansion (`mayNameGit`): it makes the command one the guard
+cannot read, which a person is asked about, where a part could be
+`.git`: a brace list with `.git` among its words, a glob whose text
+says `git`, or an expansion joined to text in one part that could
+make `.git` (`.g$(echo it)`, `.${E}git`, `"$d/.git"`). An expansion
+that is a whole part (`$OUT/bin`, `build/$NAME`, `$(go env
+GOCACHE)/x`), a brace list or a glob of other names (`build/{a,b}`,
+`build/*`) is not read, so ordinary `mkdir` asks no one: a parameter
+whose whole value is a `.git` path is the residual, as for a quoted
+one. More than 64 words from brace lists cannot be read. Operands
+`xargs` gives keep that reason. git's own routes check the `.git` they
+make (`madeGit`): `git init` with or without a directory (and with
+`--separate-git-dir`, which still makes a `.git` file), `git clone`
+and `git submodule add` into a directory or into the one the URL
+names, `git worktree add`, and `GIT_DIR` or `GIT_WORK_TREE` set for a
+`git init` or `git clone` in front of it, through `env` or through a
+wrapper such as `command` (`checker.gitEnvDirs`), read as the
+directory git makes its repository in. One exported or set with no
+command earlier in the line is not followed, and the `git init` or
+`git clone` after it cannot be read. Nor can `git submodule update
+--init` or `--recursive`, which clones into the paths `.gitmodules`
+names, or `git submodule--helper`, which the guard does not read.
+Relative paths are read from
 the directory `-C`'s values lead to, not the session's, which also
 corrects `git -C DIR clone URL .`, before read as the session's
 directory. After a `cd` the guard counts every directory the command
@@ -2333,8 +2343,14 @@ before.
   directory itself, into the project's path-denied directory, its
   directory that holds the policy file, the other repository's
   path-denied directory, and a directory of each that no rule denies.
-  `TestHookGitUnderUnread`: `mkdir` with a brace list, a glob, a
-  substitution, a backquote, `xargs` or a parameter before `.git`, and
-  `git submodule update --init` and `--recursive`, are not allowed;
-  `mkdir -p "$TMPDIR/x"` is. `TestHumanish`: the directory `git clone`
-  names for a URL, a host's without its port included.
+  `TestHookGitUnderUnread`: `mkdir` with a brace list of `.git`, a
+  glob that says `git`, a substitution, a backquote or a parameter
+  joined to `.git`, `xargs`, `git submodule update --init` and
+  `--recursive`, `git submodule--helper`, and a `git init` or `git
+  clone` after an `export` or a lone assignment of `GIT_DIR` or
+  `GIT_WORK_TREE`, are not allowed; `mkdir -p` of a quoted or unquoted
+  parameter or substitution that is a whole part of the path, a brace
+  list and a glob of other names are. `TestMayNameGit`: the reading of
+  such an operand, nested brace lists and the cap included.
+  `TestHumanish`: the directory `git clone` names for a URL, a host's
+  without its port included.

@@ -3,6 +3,7 @@ package guard
 import (
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -262,8 +263,15 @@ func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 		if !ok2 || strings.HasSuffix(name, "+") {
 			break
 		}
-		if !ch.assign(Assign{Name: name, Value: Word{Text: rest[0].Text[len(name)+1:], Known: true}}) {
+		value := Word{Text: rest[0].Text[len(name)+1:], Known: true}
+		if !ch.assign(Assign{Name: name, Value: value}) {
 			ok = false
+		}
+		if gitEnvVar(name) {
+			// The command env runs makes its repository there (gitWrites).
+			saved := ch.gitEnvDirs
+			defer func() { ch.gitEnvDirs = saved }()
+			ch.gitEnvDirs = append(slices.Clip(ch.gitEnvDirs), value)
 		}
 		rest = rest[1:]
 	}

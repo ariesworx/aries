@@ -3,6 +3,7 @@ package guard
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +92,10 @@ func TestHookGitUnderDenied(t *testing.T) {
 		}), false, false},
 		{"git submodule add URL, from the directory", bash(func(string) string { return "git submodule add https://example.com/r.git" }), true, true},
 		{"GIT_DIR=DIR/.git git init", bash(func(d string) string { return "GIT_DIR=" + q(filepath.Join(d, ".git")) + " git init" }), false, false},
+		{"env GIT_DIR=DIR/.git git init", bash(func(d string) string { return "env GIT_DIR=" + q(filepath.Join(d, ".git")) + " git init" }), false, false},
+		{"GIT_DIR=DIR/.git command git init", bash(func(d string) string {
+			return "GIT_DIR=" + q(filepath.Join(d, ".git")) + " command git init"
+		}), false, false},
 		{"GIT_WORK_TREE=DIR git clone URL", bash(func(d string) string {
 			return "GIT_WORK_TREE=" + q(d) + " git clone https://example.com/r.git /nowhere/r"
 		}), false, false},
@@ -163,12 +168,31 @@ func TestHookGitUnderUnread(t *testing.T) {
 		allow bool
 	}{
 		{"a brace list", func(h *hookEnv) string { return "mkdir " + x(h) + "/.{git,y}" }, false},
-		{"a glob", func(h *hookEnv) string { return "mkdir " + x(h) + "/.gi?" }, false},
+		{"a glob that says git", func(h *hookEnv) string { return "mkdir " + x(h) + "/.git*" }, false},
 		{"a command substitution", func(h *hookEnv) string { return "mkdir " + x(h) + "/.g$(echo it)" }, false},
 		{"a backquote", func(h *hookEnv) string { return "mkdir " + x(h) + "/.g`echo it`" }, false},
 		{"xargs", func(h *hookEnv) string { return "echo " + x(h) + "/.git | xargs mkdir" }, false},
 		{"a parameter, then .git", func(h *hookEnv) string { return "d=" + x(h) + "; mkdir \"$d/.git\"" }, false},
 		{"git submodule update --init", func(*hookEnv) string { return "git submodule update --init" }, false},
+		{"git submodule--helper add", func(h *hookEnv) string { return "git submodule--helper add https://example.com/r.git " + x(h) }, false},
+		{"git submodule--helper clone", func(h *hookEnv) string {
+			return "git submodule--helper clone --path " + x(h) + " --url https://example.com/r.git"
+		}, false},
+		{"export GIT_DIR, then git init", func(h *hookEnv) string { return "export GIT_DIR=" + x(h) + "/.git; git init" }, false},
+		{"GIT_WORK_TREE set alone, then git clone", func(h *hookEnv) string {
+			return "GIT_WORK_TREE=" + x(h) + "; git clone https://example.com/r.git /nowhere/r"
+		}, false},
+		{"a brace list of no .git", func(*hookEnv) string { return "mkdir -p build/{a,b}" }, true},
+		{"a glob of no git", func(*hookEnv) string { return "mkdir -p build/*" }, true},
+		{"a parameter, unquoted, a whole component", func(*hookEnv) string { return "mkdir -p $OUT/bin" }, true},
+		{"a parameter, a last component", func(*hookEnv) string { return "mkdir -p build/$NAME" }, true},
+		{"a substitution, a whole component", func(*hookEnv) string { return "mkdir -p $(go env GOCACHE)/x" }, true},
+		// The substitutions run a program the policy allows (go env), so
+		// that only mkdir's reading is tested.
+		{"a substitution, quoted", func(*hookEnv) string { return `mkdir -p "$(go env GOPATH)/x"` }, true},
+		{"a backquote, a whole component", func(*hookEnv) string { return "mkdir -p `go env GOPATH`/x" }, true},
+		{"a parameter fused before git", func(h *hookEnv) string { return "mkdir " + x(h) + "/.${E}git" }, false},
+		{"a parameter fused with no dot", func(*hookEnv) string { return "mkdir -p build/x$NAME" }, true},
 		{"git submodule update --recursive", func(*hookEnv) string { return "git submodule --quiet update --recursive" }, false},
 		{"a parameter, quoted", func(*hookEnv) string { return `mkdir -p "$TMPDIR/x"` }, true},
 		{"a parameter, quoted, under HOME", func(*hookEnv) string { return `mkdir -p "$HOME/y"` }, true},
@@ -188,6 +212,39 @@ func TestHookGitUnderUnread(t *testing.T) {
 				t.Errorf("%s: %q (%s); want allowed %v", tc.cmd(h), a, reason, tc.allow)
 			}
 		})
+	}
+}
+
+// TestMayNameGit: a mkdir operand not known before it runs, written as
+// the parser leaves it (a NUL where each expansion is), could name a
+// .git or not.
+func TestMayNameGit(t *testing.T) {
+	t.Parallel()
+	many := "x/" + strings.Repeat("{a,b}", 7)
+	for _, tc := range []struct {
+		text, pattern string
+		want          bool
+	}{
+		{".{git,y}", "", true},
+		{"a/{b,{c,.GIT}}", "", true},
+		{"build/{a,b}", "", false},
+		{"{a}", "", false},
+		{"build/*", "", false},
+		{"x/.git*", "", true},
+		{"/bin", "\x00/bin", false},
+		{"build/", "build/\x00", false},
+		{"/x", "\x00\x00/x", false},
+		{".g", ".g\x00", true},
+		{".git", ".\x00git", true},
+		{"/.git", "\x00/.git", true},
+		{"buildx", "build/x\x00", false},
+		{"a", "a\x00", false},
+		{many, "", true}, // 128 words: too many to read
+	} {
+		w := Word{Text: tc.text, pattern: tc.pattern}
+		if got := mayNameGit(w); got != tc.want {
+			t.Errorf("mayNameGit(%q, %q) = %v; want %v", tc.text, tc.pattern, got, tc.want)
+		}
 	}
 }
 

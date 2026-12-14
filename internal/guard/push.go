@@ -649,7 +649,21 @@ func (ch *checker) gitWrites(args []Word) {
 		}
 		return out
 	}
+	// GIT_DIR and GIT_WORK_TREE move where init and clone make the
+	// repository: the values set for this command are checked as the
+	// directories it writes, and one an earlier command exported or set
+	// is not followed, so the command is not read.
+	if sub == "init" || sub == "clone" {
+		for _, w := range ch.gitEnvDirs {
+			ch.changes(fileTarget{w: w, verb: verbWrite, holds: true})
+		}
+		if ch.gitEnvSet {
+			ch.unread("GIT_DIR or GIT_WORK_TREE is set earlier in the line, where git " + sub + " makes its repository")
+		}
+	}
 	switch sub {
+	case "submodule--helper":
+		ch.unread("git submodule--helper makes repositories at paths the guard does not read")
 	case "checkout-index":
 		for _, a := range rest {
 			if !a.Known || strings.HasPrefix(a.Text, "--prefix") {
