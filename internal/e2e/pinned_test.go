@@ -1,6 +1,10 @@
 package e2e
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -62,6 +66,46 @@ func TestMarkOnce(t *testing.T) {
 		}
 		if err != nil && !strings.Contains(err.Error(), "pinnedOnce") {
 			t.Errorf("markOnce(%q): %v does not name pinnedOnce", tc.name, err)
+		}
+	}
+}
+
+// go test keys its cache of a package's result on the environment
+// variables the tests read while they run, and a read at package
+// initialization is not recorded: a package-level variable set from
+// the environment (ARIES_E2E_TRANSPORT's, once) lets a run with one
+// value answer from the cache for a run with another. Read the
+// environment in the tests (suiteTransport).
+func TestNoEnvAtInit(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no Go files in the package's directory")
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.VAR {
+				continue
+			}
+			ast.Inspect(g, func(n ast.Node) bool {
+				s, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if x, ok := s.X.(*ast.Ident); ok && x.Name == "os" && (s.Sel.Name == "Getenv" || s.Sel.Name == "LookupEnv" || s.Sel.Name == "Environ") {
+					t.Errorf("%s: a package-level variable reads os.%s at initialization, which go test's cache does not record: read it in the tests", fset.Position(s.Pos()), s.Sel.Name)
+				}
+				return true
+			})
 		}
 	}
 }
