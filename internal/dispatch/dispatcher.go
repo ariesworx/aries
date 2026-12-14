@@ -15,6 +15,7 @@ import (
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -66,6 +67,9 @@ type Dispatcher struct {
 	// (brief.Load), so that every run of one dispatcher follows one
 	// version.
 	Template *brief.Template
+	// Models is the project's model labels, read once at start
+	// (modellabels.Load); nil is the built-in table.
+	Models *modellabels.Table
 
 	procs map[string]Process
 	// forgeDown is why the forge could not be reached in this wake, or
@@ -299,7 +303,7 @@ func (d *Dispatcher) judge(ctx context.Context, id string, now time.Time) Decisi
 			return Decision{Action: ActSkip, Issue: id, Rule: RuleUnreadable, Why: why[RuleUnreadable] + ": " + errText(err)}
 		}
 	}
-	return d.Cfg.Filter.Apply(sr, Judge(sr, d.running, pr, now))
+	return d.Cfg.Filter.Apply(sr, Judge(sr, d.Models, d.running, pr, now))
 }
 
 // decided says and logs a decision.
@@ -374,7 +378,7 @@ func (d *Dispatcher) start(ctx context.Context, dec Decision) Decision {
 		found = strings.TrimSpace(found + "\n" + NoPostgresNote)
 	}
 	text := Brief(d.Template, st, session, dir, found)
-	model := ModelID(dec.Model)
+	model := d.Models.ModelID(dec.Model)
 	p, err := d.launch(ctx, id, session, model, dir, st.Branch, text, false)
 	if err != nil {
 		_ = d.Git.RemoveWorktree(ctx, dir) // made for this run alone, and empty

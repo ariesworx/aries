@@ -106,7 +106,7 @@ func TestDispatchUsage(t *testing.T) {
 	t.Parallel()
 	e := newDispatchEnv(t)
 	for _, args := range [][]string{
-		{"dispatch"}, {"dispatch", "go"}, {"dispatch", "run", "--json"}, {"dispatch", "run", "--capacity", "0"}, {"dispatch", "run", "--models", "gpt"}, {"dispatch", "run", "--labels", "a,,b"},
+		{"dispatch"}, {"dispatch", "go"}, {"dispatch", "run", "--json"}, {"dispatch", "run", "--capacity", "0"},
 		{"dispatch", "run", "extra"}, {"dispatch", "key"}, {"dispatch", "key", "show"},
 		{"dispatch", "brief"}, {"dispatch", "brief", "ar-1", "ar-2"}, {"dispatch", "brief", "ar-1", "--harness", "codex"},
 		{"dispatch", "brief", "ar-1", "--harness", "claude-code", "--note", "x"}, {"dispatch", "brief", "ar-1", "--record"},
@@ -389,6 +389,31 @@ func TestDispatchDryRun(t *testing.T) {
 	code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "gpt")
 	if code != ExitUsage || !strings.Contains(errb+out, "unknown model") || !strings.Contains(errb+out, "fix: use one of haiku, opus, sonnet") {
 		t.Errorf("--models gpt: exit %d, %q %q", code, out, errb)
+	}
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--labels", "a,,b"); code != ExitUsage || !strings.Contains(errb+out, "empty label") {
+		t.Errorf("--labels a,,b: exit %d, %q %q", code, out, errb)
+	}
+	// Without .aries/models.yaml it says it takes the built-in labels.
+	if _, _, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); !strings.Contains(errb, "model labels: the built-in model:haiku, model:opus, model:sonnet (no .aries/models.yaml)") {
+		t.Errorf("stderr does not name the built-in labels:\n%s", errb)
+	}
+	// With one, its labels are the ones picked and --models takes.
+	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  opus: {harness: claude-code, model: example-opus-1}\n  big: {harness: claude-code, model: example-big-2}\n")
+	code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "big")
+	if code != ExitOK || !strings.Contains(out, "only models big") || strings.Contains(errb, "built-in") {
+		t.Errorf("--models big: exit %d\nstdout %s\nstderr %s", code, out, errb)
+	}
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "haiku"); code != ExitUsage || !strings.Contains(errb+out, "fix: use one of big, opus") {
+		t.Errorf("--models haiku, not in the file: exit %d, %q %q", code, out, errb)
+	}
+	// A malformed file refuses the run, naming the file.
+	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  big: {harness: other, model: example-big-2}\n")
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(errb+out, ".aries/models.yaml") || !strings.Contains(errb+out, `harness "other"`) || !strings.Contains(errb+out, "fix: correct it by pull request") {
+		t.Errorf("a malformed models file: exit %d, %q %q", code, out, errb)
+	}
+	if err := os.Remove(filepath.Join(e.dir, ".aries", "models.yaml")); err != nil {
+		t.Fatal(err)
 	}
 	b, err := os.ReadFile(record) //nolint:gosec // the stand-in's record, in the test's directory
 	if err != nil {

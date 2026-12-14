@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -17,14 +18,11 @@ type Filter struct {
 }
 
 // ParseFilter reads the comma-separated values of --models and --labels.
-// A model must be one the dispatcher drives.
-func ParseFilter(modelList, labelList string) (Filter, error) {
+// A model must be a name of the project's table, tb (nil is the built-in
+// one).
+func ParseFilter(modelList, labelList string, tb *modellabels.Table) (Filter, error) {
 	var f Filter
-	known := make([]string, 0, len(models))
-	for _, m := range models {
-		known = append(known, m)
-	}
-	slices.Sort(known)
+	known := tb.Names()
 	if modelList != "" {
 		for _, m := range strings.Split(modelList, ",") {
 			m = strings.ToLower(strings.TrimSpace(m))

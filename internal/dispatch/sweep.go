@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -232,11 +233,11 @@ func (d *Dispatcher) sweepOne(ctx context.Context, pr OpenPR, kind, main string,
 		model = run.Model
 	}
 	if !resume {
-		if model = labelModel(sr.Issue.Labels); model == "" {
+		if model = labelModel(sr.Issue.Labels, d.Models); model == "" {
 			d.name(pr, kind, main, now, SweepNoModel, why[RuleNoModel])
 			return
 		}
-		model = ModelID(model)
+		model = d.Models.ModelID(model)
 	}
 	verb := map[bool]string{true: "resume", false: "start a run on"}[resume]
 	if rule := d.may(ctx, g, now); rule != "" {
@@ -410,15 +411,11 @@ func (s *Sweep) put(rw *Rework) {
 	s.Reworks = append(s.Reworks, rw)
 }
 
-// labelModel is the model alias of an issue's one model label, or "".
-func labelModel(labels []string) string {
-	var found []string
-	for _, l := range labels {
-		if m, ok := models[l]; ok && !slices.Contains(found, m) {
-			found = append(found, m)
-		}
-	}
-	if len(found) != 1 {
+// labelModel is the name of an issue's one model label in tb, or "" when
+// it has none, more than one, or one tb does not have.
+func labelModel(labels []string, tb *modellabels.Table) string {
+	found, unknown := labelModels(labels, tb)
+	if unknown || len(found) != 1 {
 		return ""
 	}
 	return found[0]

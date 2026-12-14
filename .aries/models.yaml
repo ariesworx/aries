@@ -1,0 +1,24 @@
+# The model labels (docs/design/dispatcher.md §4, As built: model labels):
+# an issue labeled model:NAME is run by `aries dispatch run` with NAME's
+# model, in NAME's harness. A label not listed here is refused (the rule
+# unknown-model), and `--models` takes these names. The merge floor holds
+# a change to this file for a person: it decides which model, at what
+# cost, an unattended run uses. The model-labels workflow proposes labels
+# to add or retire from the vendors' public model pages, as an issue.
+#
+# harness: the one the dispatcher drives today is claude-code.
+# model: the full model id the harness is started with and the brief records.
+version: 1
+labels:
+  haiku:
+    harness: claude-code
+    model: claude-haiku-5-5
+  sonnet:
+    harness: claude-code
+    model: claude-sonnet-5-5
+  opus:
+    harness: claude-code
+    model: claude-opus-5-5
+  fable:
+    harness: claude-code
+    model: claude-fable-5-2

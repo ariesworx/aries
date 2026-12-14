@@ -777,7 +777,7 @@ floor is built into `aries`, and no file lifts it: releases and signing
 (`.github/workflows/**`, `.github/actions/**`, `.github/CODEOWNERS`),
 dependency files (`go.mod` and `go.sum` anywhere, `deps.allow`,
 `.github/dependabot.yml`), what agents may run (`.aries/guard.yaml`,
-`.aries/brief.txt`, `.claude/settings*.json`, `.codex/config.toml`,
+`.aries/brief.txt`, `.aries/models.yaml`, `.claude/settings*.json`, `.codex/config.toml`,
 `.gemini/settings.json`), and the rule's own file, `.aries/merges.yaml`
 or the `--rules` file in the repository.
 

@@ -238,8 +238,11 @@ shorten it:
 - **Dependency files**: `go.mod`, `go.sum` and `deps.allow` (rule 4: an
   agent never adds a dependency).
 - **What agents may run**: the guard policy (`.aries/guard.yaml`), the
-  brief template (`.aries/brief.txt`) and the harnesses' settings
-  (`.claude/settings*.json` and their kin for other harnesses).
+  brief template (`.aries/brief.txt`), the model labels
+  (`.aries/models.yaml`, which decide which model, at what cost, an
+  unattended run uses; added 14 December 2026, ar-fkyoepi2) and the
+  harnesses' settings (`.claude/settings*.json` and their kin for other
+  harnesses).
 - **The merge rule's own file** (`.aries/merges.yaml`). A rule that
   could queue its own loosening would be no rule; it also keeps the
   file and the server's copy from drifting by an unreviewed merge.
