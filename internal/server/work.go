@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -195,10 +196,30 @@ func renew(ctx context.Context, pr *served, a store.Actor, in proto.RenewArgs) (
 	// client was recorded at the handshake; saying nothing keeps it.
 	pr.touch(ctx, pr.log.With("principal", a.Principal, "session", a.Session), a, store.Client{})
 	out := proto.ClaimsResult{Claims: []proto.Claim{}}
+	if pr.mcpIdle > 0 {
+		out.Idle = compactDuration(pr.mcpIdle) // aries mcp renews no longer than this for a session seen at no work
+	}
 	for _, c := range cs {
 		out.Claims = append(out.Claims, wireClaim(c))
 	}
 	return out, nil
+}
+
+// compactDuration writes d as the config does and proto.ParseDuration
+// reads it, whole: 30m, 2h, 1h30m, 1d. proto.Span is shorter but cuts
+// (90m is 1h there), which a setting sent to clients must not.
+func compactDuration(d time.Duration) string {
+	if d > 0 && d%(24*time.Hour) == 0 {
+		return strconv.FormatInt(int64(d/(24*time.Hour)), 10) + "d"
+	}
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // claims lists every live claim, for a board of who holds what.

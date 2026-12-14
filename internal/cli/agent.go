@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ariesworx/aries/internal/activity"
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/doctor"
@@ -446,7 +447,16 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 	}
 	cache := r.away()
 	cache.Session = opts.Session
-	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache,
+	// The session's heartbeat, which Claude Code's hooks touch, says
+	// whether it is still at work (docs/design/idle-claims.md). Without a
+	// data directory there is none, and claims renew as before.
+	heartbeat := r.mcpHeartbeat(func() string {
+		if p := cur.Load(); p != nil {
+			return p.session
+		}
+		return ""
+	})
+	srv = mcpserver.New(mcpserver.Options{Version: r.env.Version, Dir: r.dir, Offline: off, Cache: cache, Heartbeat: heartbeat,
 		Align: func(meta map[string]any) string { return choose(metaThread(meta)) },
 		Dial: func(ctx context.Context) (mcpserver.Conn, error) {
 			o := opts
@@ -459,6 +469,53 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 			return mcpserver.DialRepo(ctx, r.dir, o)
 		}})
 	return srv.Serve(ctx, io.NopCloser(r.env.Stdin), nopWriteCloser{r.mcpOut()})
+}
+
+// mcpHeartbeat is `aries mcp`'s reading of its session's heartbeat
+// (mcpserver.Options.Heartbeat): the heartbeat of the session session
+// names now, in the data directory, read only while that directory and
+// the heartbeats' are the user's alone. It prunes old heartbeats once.
+// Without a data directory it is nil, and claims renew as before.
+func (r *runner) mcpHeartbeat(session func() string) func() (time.Time, bool) {
+	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
+	if err != nil {
+		return nil
+	}
+	if offline.Private(data, activity.Dir(data)) == nil {
+		activity.Prune(data, r.env.Now().Add(-activity.Age))
+	}
+	var ahead futureBeat
+	return func() (time.Time, bool) {
+		if offline.Private(data, activity.Dir(data)) != nil {
+			return time.Time{}, false
+		}
+		t, ok := activity.Last(data, session())
+		if !ok {
+			return time.Time{}, false
+		}
+		return ahead.at(t, r.env.Now()), true
+	}
+}
+
+// futureBeat reads a heartbeat dated after now (a clock stepped back, a
+// file set ahead) as touched when this process first saw that date: a
+// stall then costs at most one window from there, rather than lasting
+// until the clock passes the date. A touch since gives a new date.
+type futureBeat struct {
+	mu          sync.Mutex
+	mod, seenAt time.Time // guarded by mu
+}
+
+func (f *futureBeat) at(mod, now time.Time) time.Time {
+	if !mod.After(now) {
+		return mod
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !mod.Equal(f.mod) {
+		f.mod, f.seenAt = mod, now
+	}
+	return f.seenAt
 }
 
 // mcpPick is the session and harness the next dial should use.

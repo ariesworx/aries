@@ -37,7 +37,8 @@ type Prime struct {
 	// machine's outbox or was refused from it.
 	Notices []string `json:"notices,omitempty"`
 	// Lost are issues whose claim this session lost, lapsed or taken
-	// over, from its unread claim.lost inbox items: stop work on them.
+	// over, from its unread claim.lost inbox items: start each again
+	// before writing to it, and stop work on one another holds.
 	Lost []string `json:"lost,omitempty"`
 	// Unread counts your unread inbox items, Messages the messages among
 	// them; Inbox is the newest few.
@@ -398,7 +399,7 @@ func (p *Prime) Text() string {
 		fmt.Fprintf(&b, "notice: %s\n", esc(n))
 	}
 	if len(p.Lost) > 0 {
-		fmt.Fprintf(&b, "lost claim (stop work on it): %s\n", esc(strings.Join(p.Lost, " ")))
+		fmt.Fprintf(&b, "lost claim (start it again before writing to it; stop if another holds it): %s\n", esc(strings.Join(p.Lost, " ")))
 	}
 	if p.Workflow != "" {
 		fmt.Fprintf(&b, "%s\n", esc(p.Workflow))

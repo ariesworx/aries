@@ -647,7 +647,23 @@ type ClaimsResult struct {
 	Claims []Claim   `json:"claims"`
 	Now    time.Time `json:"now,omitzero"`
 	More   int       `json:"more,omitempty"`
+	// Idle is the server's mcp_idle, on a renewal (docs/design/idle-claims.md):
+	// how long `aries mcp` keeps renewing the claims of a session seen at
+	// no work. An older server sends none, and a client takes its default.
+	Idle string `json:"idle,omitempty"`
 }
+
+// The server's mcp_idle (ClaimsResult.Idle): its default, which a client
+// also takes from a server that names none, and its bounds, outside which
+// the server refuses the setting and a client ignores the value.
+// Fifteen minutes is past the ten a harness lets a foreground command run
+// without a tool call; past a day, a stalled session holds its issues
+// longer than anyone would wait for it.
+const (
+	DefaultMCPIdle = 30 * time.Minute
+	MinMCPIdle     = 15 * time.Minute
+	MaxMCPIdle     = 24 * time.Hour
+)
 
 // Discovered is work found while doing an issue, filed by finish. Zero
 // values take the server's defaults.

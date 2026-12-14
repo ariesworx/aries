@@ -43,7 +43,8 @@
 //
 // The SDK may handle tool calls concurrently, but calls to ariesd go out
 // one at a time on the session's connection. [Server.Serve] renews the
-// session's claims on a goroutine of its own, and the connection's reader
+// session's claims on a goroutine of its own, while the session is at work
+// ([Options.Heartbeat], docs/design/idle-claims.md), and the connection's reader
 // goroutine hands pushed events to [Server.Push], which only counts them
 // for the next tool result.
 package mcpserver

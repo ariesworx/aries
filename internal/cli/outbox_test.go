@@ -632,7 +632,9 @@ func TestOutboxOfAnotherPrincipal(t *testing.T) {
 }
 
 // The hooks do as they always did: nothing is queued, nothing is noted
-// on the disk, and nothing new is said (CLAUDE.md, AGENTS.md).
+// on the disk (the end of a turn sets a heartbeat only where the guard
+// made one, internal/activity), and nothing new is said (CLAUDE.md,
+// AGENTS.md).
 func TestHooksQueueNothing(t *testing.T) {
 	t.Parallel()
 	a := newAway(t)

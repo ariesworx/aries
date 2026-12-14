@@ -31,6 +31,9 @@ type served struct {
 	// timeout bounds each reap, prune and presence update
 	// (Config.RequestTimeout).
 	timeout time.Duration
+	// mcpIdle is the server's mcp_idle (Limits.MCPIdle), which renew
+	// sends; zero sends none.
+	mcpIdle time.Duration
 	// used is when the project last answered a request, or was opened if
 	// it has answered none, in Unix nanoseconds on the server's clock:
 	// what `aries admin status` shows as last used.
