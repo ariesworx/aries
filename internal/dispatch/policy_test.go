@@ -64,11 +64,18 @@ func TestExecGitPolicyFromOrigin(t *testing.T) {
 		t.Errorf("Policy = %q, %v, %v; want origin's %q", b, present, err, strict)
 	}
 
+	// A configuration that breaks the read starts no run, and says so.
+	gitIn(top, "config", "core.compression", "99")
+	if _, _, err := g.Policy(t.Context()); err == nil || !strings.Contains(err.Error(), "the checkout's git configuration broke the read of origin") {
+		t.Errorf("Policy with core.compression 99 = %v; want the configuration named", err)
+	}
+	gitIn(root, "-C", top, "config", "--unset", "core.compression")
+
 	// An origin that cannot be reached starts no run: no local ref stands in.
 	if err := os.Rename(origin, origin+".gone"); err != nil {
 		t.Fatal(err)
 	}
-	if b, _, err := g.Policy(t.Context()); err == nil {
-		t.Errorf("Policy with origin away = %q; want an error", b)
+	if b, _, err := g.Policy(t.Context()); err == nil || !strings.Contains(err.Error(), "origin could not be reached") {
+		t.Errorf("Policy with origin away = %q, %v; want origin named unreachable", b, err)
 	}
 }

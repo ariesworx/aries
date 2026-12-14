@@ -496,8 +496,10 @@ func (g *ExecGit) RemoteHead(ctx context.Context) (string, error) {
 // one could have moved (gitx.ReadRemoteFile; docs/design/guard.md, As
 // built: the snapshot read from origin). Origin is read at the url
 // guard.ReadOrigin trusts, the one the run's snapshot pins; where it
-// refuses the configuration, naming the setting, or origin is not
-// reached in policyTimeout, it fails, and no run starts.
+// refuses the configuration, naming the setting, or the read fails, it
+// fails, and no run starts, saying whether the configuration broke the
+// read (origin answers one with none, gitx.ReachesRemote) or origin
+// could not be reached.
 func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	url, why := guard.ReadOrigin(g.Top, g.Getenv)
 	if url == "" {
@@ -505,12 +507,27 @@ func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, policyTimeout)
 	defer cancel()
-	f, err := gitx.ReadRemoteFile(ctx, g.Top, url, "", guard.File)
-	return f.Data, f.Present, err
+	rctx, rcancel := context.WithTimeout(ctx, policyReadTimeout)
+	f, err := gitx.ReadRemoteFile(rctx, g.Top, url, "", guard.File)
+	rcancel()
+	if err == nil {
+		return f.Data, f.Present, nil
+	}
+	// As a session's start does: a read that fails while origin answers
+	// one with no configuration was broken by the configuration.
+	if gitx.ReachesRemote(ctx, url) {
+		return nil, false, fmt.Errorf("the checkout's git configuration broke the read of origin, which answers without it (%s); a person must repair it", safetext.From(err.Error()))
+	}
+	return nil, false, fmt.Errorf("origin could not be reached: %w", err)
 }
 
-// policyTimeout bounds Policy's read of origin.
-const policyTimeout = 30 * time.Second
+// policyTimeout bounds Policy's read of origin, of which the read through
+// the checkout's configuration has at most policyReadTimeout and the
+// read with none (gitx.ReachesRemote) the rest.
+const (
+	policyTimeout     = 30 * time.Second
+	policyReadTimeout = 20 * time.Second
+)
 
 // RepoTop returns the top of the main worktree of the repository holding
 // dir, from any of its linked worktrees: the parent of git's common

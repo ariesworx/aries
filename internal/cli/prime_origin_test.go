@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,36 +218,50 @@ func TestPrimeHookOriginUnreachable(t *testing.T) {
 	})
 }
 
-// The review of PR 516: one git config command an agent may run made
+// advanceOrigin pushes a new commit to origin's main from a clone of its
+// own, so that the checkout lacks it and the next read of origin fetches.
+func advanceOrigin(t *testing.T, origin string) {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other")
+	gitTest(t, filepath.Dir(other), "clone", "-q", origin, other)
+	gitTest(t, other, "commit", "-q", "--allow-empty", "-m", "upstream")
+	gitTest(t, other, "push", "-q", "origin", "HEAD:refs/heads/main")
+}
+
+// The reviews of PR 516: one git config command an agent may run made
 // the guard trust no origin (a value ending in \, which the guard cannot
-// read apart from the next line) or made the read of origin fail (an
-// abort on a slow transfer, a TLS cipher list no server takes), and the
-// next session took its verified copy, an older policy, as if origin
-// were away. A configuration the guard refuses now gets no copy: the
-// built-in denies with every write to a file in the checkout and every
-// push denied, and a line naming the setting for a person to repair.
+// read apart from the next line) or made the read of origin fail (no
+// list of such settings can be whole: fetch.output, core.compression,
+// core.repositoryformatversion), and the next session took its verified
+// copy, an older policy, as if origin were away. Now a setting the guard
+// refuses, or a read that fails while origin answers a read with no
+// configuration, gets no copy: the built-in denies with every write to
+// a file in the checkout and every push denied, and a line naming the
+// setting or quoting git, for a person to repair.
 func TestPrimeHookRefusedConfiguration(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		set  []string
-		key  string
+		says string // in the session's line
 	}{
 		{"a value ending in a backslash", []string{"x.y", `a\`}, `x.y, whose value ends in \\`},
-		{"an abort on a slow transfer", []string{"http.lowSpeedLimit", "100000000"}, "http.lowspeedlimit"},
-		{"a cipher list", []string{"http.sslCipherList", "NONE"}, "http.sslcipherlist"},
+		{"fetch.output", []string{"fetch.output", "x"}, "it broke the read of origin, which answers without it"},
+		{"core.compression", []string{"core.compression", "99"}, "it broke the read of origin, which answers without it"},
+		{"core.repositoryformatversion", []string{"core.repositoryformatversion", "99"}, "it broke the read of origin, which answers without it"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			repo := guardedRepo(t, strictPolicy)
 			s := originSession{t: t, repo: repo, data: t.TempDir()}
 			s.prime("cc-1") // a verified copy, of the strict policy
+			advanceOrigin(t, gitTest(t, repo, "remote", "get-url", "origin"))
 			gitTest(t, repo, append([]string{"config"}, tc.set...)...)
 
 			ctx := s.prime("cc-2")
-			if !strings.Contains(ctx, "aries guard: origin's git configuration is not one the guard trusts:") ||
-				!strings.Contains(ctx, tc.key) || !strings.Contains(ctx, "writes and pushes are denied") {
-				t.Errorf("context %q; want the line naming %q", ctx, tc.key)
+			if !strings.Contains(ctx, "aries guard: writes and pushes are denied until a person repairs the checkout's git configuration") ||
+				!strings.Contains(ctx, tc.says) {
+				t.Errorf("context %q; want the line saying %q", ctx, tc.says)
 			}
 			checkNote(t, ctx)
 			if got := s.snapshot("cc-2"); got != string(guard.RefusedPolicy()) {
@@ -265,6 +281,46 @@ func TestPrimeHookRefusedConfiguration(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// What a CI checkout sets (actions/checkout's extraHeader for its host,
+// a protocol version) is not refused by itself: with an origin that
+// answers, the session takes origin's policy, and says nothing.
+func TestPrimeHookCheckoutSettingsAllowed(t *testing.T) {
+	t.Parallel()
+	repo := guardedRepo(t, strictPolicy)
+	gitTest(t, repo, "config", "http.https://github.com/.extraheader", "AUTHORIZATION: basic eA==")
+	gitTest(t, repo, "config", "protocol.version", "2")
+	advanceOrigin(t, gitTest(t, repo, "remote", "get-url", "origin"))
+	s := originSession{t: t, repo: repo, data: t.TempDir()}
+	if ctx := s.prime("cc-1"); strings.Contains(ctx, "aries guard") {
+		t.Errorf("context %q; want no line", ctx)
+	}
+	if got := s.snapshot("cc-1"); got != strictPolicy {
+		t.Errorf("snapshot =\n%s\nwant origin's policy", got)
+	}
+}
+
+// An origin that answers by refusing credentials was reached: the read
+// failing there is not an origin that is away, and takes no copy.
+func TestPrimeHookCredentialsRefused(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="example"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	repo := guardedRepo(t, strictPolicy)
+	s := originSession{t: t, repo: repo, data: t.TempDir()}
+	s.prime("cc-1") // a verified copy, of the strict policy, from the path
+	gitTest(t, repo, "remote", "set-url", "origin", srv.URL+"/example/example.git")
+	ctx := s.prime("cc-2")
+	if !strings.Contains(ctx, "it broke the read of origin, which answers without it") {
+		t.Errorf("context %q; want the refusal", ctx)
+	}
+	if got := s.snapshot("cc-2"); got != string(guard.RefusedPolicy()) {
+		t.Errorf("snapshot =\n%s\nwant the refused policy", got)
 	}
 }
 

@@ -125,25 +125,104 @@ const remoteWait = time.Second
 // ctx's end kills whole (ownGroup), and its output read for no longer
 // than ctx and remoteWait allow.
 func remoteGit(ctx context.Context, dir string, args ...string) (string, error) {
+	out, _, err := runRemoteGit(ctx, dir, append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1"), args...)
+	return out, err
+}
+
+// runRemoteGit is remoteGit with the environment given, returning git's
+// whole standard error beside the error, whose message is the line of it
+// that says what failed.
+func runRemoteGit(ctx context.Context, dir string, env []string, args ...string) (stdout, stderr string, err error) {
 	argv := append([]string{"-C", dir, "--no-replace-objects", "-c", "protocol.ext.allow=never"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...) //nolint:gosec // fixed binary, explicit argv, no shell
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
+	cmd.Env = env
 	cmd.WaitDelay = remoteWait
 	ownGroup(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(errb.String())
-		if ctx.Err() != nil || msg == "" {
+		msg := failureLine(errb.String())
+		switch {
+		case ctx.Err() != nil:
+			msg = "no answer in time"
+		case msg == "":
 			msg = err.Error()
-			if ctx.Err() != nil {
-				msg = "no answer in time"
-			}
 		}
-		if i := strings.IndexByte(msg, '\n'); i >= 0 {
-			msg = msg[:i]
-		}
-		return "", &gitError{msg: fmt.Sprintf("git %s: %s", subcommand(args), msg), err: err}
+		return "", errb.String(), &gitError{msg: fmt.Sprintf("git %s: %s", subcommand(args), msg), err: err}
 	}
-	return out.String(), nil
+	return out.String(), errb.String(), nil
+}
+
+// failureLine is the line of git's standard error that says what failed:
+// the first "fatal:" or "error:" line, else the first line.
+func failureLine(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for _, l := range lines {
+		if strings.HasPrefix(l, "fatal:") || strings.HasPrefix(l, "error:") {
+			return strings.TrimSpace(l)
+		}
+	}
+	return strings.TrimSpace(lines[0])
+}
+
+// ReachesRemote reports whether the repository at url answers a `git
+// ls-remote` run with no git configuration at all: none of the system's
+// or the user's (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL set to the null
+// device), no GIT_CONFIG_* or repository variable from the environment,
+// and in an empty repository made for it in a temporary directory and
+// removed after, so no checkout's either. An answer is the refs, or a
+// refusal of credentials (an HTTP 401 or 403, "Authentication failed",
+// "could not read Username" with prompts off, ssh's "Permission
+// denied"): the server was reached. Not reached is anything else, a
+// name that does not resolve, a connection refused or timed out, TLS
+// that fails. A session's start runs it when the read through the
+// checkout's configuration failed, to tell a configuration that broke
+// the read from an origin that is away (docs/design/guard.md, As built:
+// the snapshot read from origin).
+func ReachesRemote(ctx context.Context, url string) bool {
+	if url == "" || strings.HasPrefix(url, "-") {
+		return false
+	}
+	dir, err := os.MkdirTemp("", "aries-probe-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	env := cleanGitEnv(os.Environ())
+	if _, _, err := runRemoteGit(ctx, dir, env, "init", "-q"); err != nil {
+		return false
+	}
+	_, stderr, err := runRemoteGit(ctx, dir, env, "ls-remote", "--symref", url, "HEAD")
+	return err == nil || ctx.Err() == nil && credentialsRefused(stderr)
+}
+
+// credentialsRefused reports whether git's standard error says the
+// server answered by refusing the credentials sent, or asked for some.
+func credentialsRefused(stderr string) bool {
+	for _, s := range []string{"Authentication failed", "could not read Username", "could not read Password",
+		"The requested URL returned error: 401", "The requested URL returned error: 403", "Permission denied ("} {
+		if strings.Contains(stderr, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// cleanGitEnv is env without what makes git read a configuration or a
+// repository other than its own (GIT_CONFIG_*, GIT_DIR and the like),
+// with the system's and the user's configuration off, no prompt and
+// replace refs off.
+func cleanGitEnv(env []string) []string {
+	out := make([]string, 0, len(env)+4)
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		switch {
+		case strings.HasPrefix(k, "GIT_CONFIG"), k == "GIT_DIR", k == "GIT_WORK_TREE", k == "GIT_COMMON_DIR",
+			k == "GIT_INDEX_FILE", k == "GIT_OBJECT_DIRECTORY", k == "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+			k == "GIT_NAMESPACE", k == "GIT_CEILING_DIRECTORIES", k == "GIT_DISCOVERY_ACROSS_FILESYSTEM":
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
 }

@@ -320,8 +320,14 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 
 // originTimeout bounds what a session's start spends asking origin for
 // its policy, well inside hookTimeout (docs/design/guard.md §11, As
-// built: the snapshot read from origin).
-const originTimeout = 4 * time.Second
+// built: the snapshot read from origin). Of it the read through the
+// checkout's configuration has at most originReadTimeout, so that the
+// read with none (gitx.ReachesRemote), when the first fails, has at
+// least the rest: 1.5 s, room for a connection and TLS to a forge.
+const (
+	originTimeout     = 4 * time.Second
+	originReadTimeout = 2500 * time.Millisecond
+)
 
 // originPolicy is the policy file a new session's snapshot holds, and the
 // line for the session's context when it is not origin's as origin's
@@ -333,25 +339,33 @@ const originTimeout = 4 * time.Second
 // verified copy, tied to that url.
 //
 // Where ReadOrigin refuses the configuration (a setting that could send
-// origin elsewhere, or make the read fail or stall), the session gets
+// origin elsewhere), or the read fails and origin answers a read with no
+// configuration at all (gitx.ReachesRemote: the refs, or a refusal of
+// credentials), the configuration is at fault: the session gets
 // guard.RefusedPolicy, which denies writes and pushes, and a line naming
-// the setting for a person to repair: a command an agent may run sets
-// any of them, so the verified copy, which an older policy may be, is
-// not taken. Only where origin itself cannot be reached in
-// originTimeout does it take that copy, if read from the same url, and
-// say when it was read, or, with none, only the built-in denies, and say
-// so. Never the local ref, since an agent that can break origin could
-// then choose the policy.
+// the setting, or quoting git's failure, for a person to repair. A
+// command an agent may run sets any of them, so the verified copy, which
+// an older policy may be, is not taken. Only where origin cannot be
+// reached with no configuration either does it take that copy, if read
+// from the same url, and say when it was read, or, with none, only the
+// built-in denies, and say so. Never the local ref, since an agent that
+// can break origin could then choose the policy.
 func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bool, string) {
+	// What is denied comes first: the cap on the line cuts at its end.
+	refused := func(why string) ([]byte, bool, string) {
+		return guard.RefusedPolicy(), true, "aries guard:" + guardLine(" writes and pushes are denied until a person repairs "+
+			"the checkout's git configuration and starts a new session: "+why) + "\n"
+	}
 	url, bad := guard.ReadOrigin(top, r.env.Getenv)
 	if url == "" {
-		return guard.RefusedPolicy(), true, "aries guard:" + guardLine(" origin's git configuration is not one the guard trusts: "+
-			safetext.From(bad).Quote()+"; writes and pushes are denied until a person repairs it and starts a new session") + "\n"
+		return refused("the guard does not trust " + safetext.From(bad).Quote())
 	}
 	verified, haveVerified := guard.VerifiedPath(data, top)
 	octx, cancel := context.WithTimeout(ctx, originTimeout)
-	f, err := gitx.ReadRemoteFile(octx, top, url, "", guard.File)
-	cancel()
+	defer cancel()
+	rctx, rcancel := context.WithTimeout(octx, originReadTimeout)
+	f, err := gitx.ReadRemoteFile(rctx, top, url, "", guard.File)
+	rcancel()
 	if err == nil {
 		if haveVerified {
 			_ = guard.WriteSnapshot(verified, guard.Verified(r.env.Now(), url, f.Commit, f.Data, f.Present))
@@ -359,7 +373,11 @@ func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bo
 		return f.Data, f.Present, ""
 	}
 	// git's own words, quoted and escaped onto the line (safetext.Outside).
-	why := "; start a new session once it can be: " + safetext.From(err.Error()).Quote()
+	gitSaid := safetext.From(err.Error()).Quote()
+	if gitx.ReachesRemote(octx, url) {
+		return refused("it broke the read of origin, which answers without it: " + gitSaid)
+	}
+	why := "; start a new session once it can be: " + gitSaid
 	if haveVerified {
 		if kept, err := os.ReadFile(verified); err == nil { //nolint:gosec // aries's own data directory, which no call may write
 			if b, present, at, err := guard.ReadVerified(kept, url); err == nil {

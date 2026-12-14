@@ -430,6 +430,13 @@ func TestPushOrigin(t *testing.T) {
 		{"a remote helper", origin + "\tvcs = x\n", "", false},
 		{"a receivepack", origin + "\treceivepack = x\n", "", false},
 		{"a proxy", origin + "\tproxy = http://evil.example\n", "", false},
+		// git reads each of these as false; anything but a plain true is
+		// refused (the review of PR 516).
+		{"sslVerify false", origin + "[http]\n\tsslVerify = false\n", "", false},
+		{"sslVerify false, commented", origin + "[http]\n\tsslVerify = false # c\n", "", false},
+		{"sslVerify false, quoted", origin + "[http]\n\tsslVerify = \"false\"\n", "", false},
+		{"sslVerify empty", origin + "[http]\n\tsslVerify =\n", "", false},
+		{"sslVerify true", origin + "[http]\n\tsslVerify = true\n", "https://github.com/example/aries", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -482,9 +489,10 @@ func TestPushOrigin(t *testing.T) {
 	})
 }
 
-// ReadOrigin refuses what PushOrigin refuses, and also what can make a
-// read of origin fail or stall, naming the setting; PushOrigin leaves a
-// push as it was for the latter (the review of PR 516).
+// ReadOrigin refuses what PushOrigin refuses, naming the file and the
+// setting; a setting that only breaks the read of origin is left to the
+// session's start, which reads origin again with no configuration to
+// tell it from an origin that is away (the review of PR 516).
 func TestReadOrigin(t *testing.T) {
 	t.Parallel()
 	const (
@@ -493,27 +501,17 @@ func TestReadOrigin(t *testing.T) {
 	)
 	for _, tc := range []struct {
 		name, config, why string
-		push              bool // PushOrigin still trusts the url
+		push              bool // PushOrigin trusts the url
 	}{
 		{"plain", origin, "", true},
 		{"a value ending in a backslash", origin + "[x]\n\ty = a\\\\\n", `x.y, whose value ends in \`, false},
 		{"a pushurl", origin + "\tpushurl = x\n", "remote.origin.pushurl", false},
+		{"a proxy, for one url", origin + "[http \"https://github.com/\"]\n\tproxy = http://proxy.example.com\n", "http.https://github.com/.proxy", false},
 		{"no origin", "[core]\n\tbare = false\n", "no remote.origin.url", false},
-		{"an abort on a slow transfer", origin + "[http]\n\tlowSpeedLimit = 100000000\n", "http.lowspeedlimit", true},
-		{"its time", origin + "[http]\n\tlowSpeedTime = 1\n", "http.lowspeedtime", true},
-		{"a cipher list", origin + "[http]\n\tsslCipherList = NONE\n", "http.sslcipherlist", true},
-		{"a TLS version, for one url", origin + "[http \"https://github.com/\"]\n\tsslVersion = tlsv1.0\n", "http.https://github.com/.sslversion", true},
-		{"a client certificate", origin + "[http]\n\tsslCert = /x\n", "http.sslcert", true},
-		{"a pinned key", origin + "[http]\n\tpinnedPubkey = sha256//x\n", "http.pinnedpubkey", true},
-		{"a header", origin + "[http]\n\textraHeader = Authorization: x\n", "http.extraheader", true},
-		{"redirects off", origin + "[http]\n\tfollowRedirects = false\n", "http.followredirects", true},
-		{"redirects on", origin + "[http]\n\tfollowRedirects = true\n", "", true},
-		{"https not allowed", origin + "[protocol \"https\"]\n\tallow = never\n", "protocol.https.allow", true},
-		{"https always allowed", origin + "[protocol \"https\"]\n\tallow = always\n", "", true},
-		{"no protocol allowed", origin + "[protocol]\n\tallow = never\n", "protocol.allow", true},
-		{"a protocol version", origin + "[protocol]\n\tversion = 0\n", "protocol.version", true},
-		{"a push's buffer", origin + "[http]\n\tpostBuffer = 524288000\n", "", true},
-		{"an HTTP version", origin + "[http]\n\tversion = HTTP/1.1\n", "", true},
+		// actions/checkout's header, and a protocol version: no refusal.
+		{"a header for one url", origin + "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic x\n", "", true},
+		{"a protocol version", origin + "[protocol]\n\tversion = 2\n", "", true},
+		{"an abort on a slow transfer", origin + "[http]\n\tlowSpeedLimit = 100000000\n", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -535,13 +533,13 @@ func TestReadOrigin(t *testing.T) {
 		t.Parallel()
 		top, home := t.TempDir(), t.TempDir()
 		writeCheckout(t, top, origin)
-		if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[http]\n\tlowSpeedLimit = 100000000\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[http]\n\tsslVerify = false # c\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		getenv := func(k string) string {
 			return map[string]string{"HOME": home, "GIT_CONFIG_NOSYSTEM": "1"}[k]
 		}
-		if got, why := ReadOrigin(top, getenv); got != "" || !strings.Contains(why, ".gitconfig: http.lowspeedlimit") {
+		if got, why := ReadOrigin(top, getenv); got != "" || !strings.Contains(why, ".gitconfig: http.sslverify") {
 			t.Errorf("ReadOrigin = %q, %q; want none, naming the user's file and the setting", got, why)
 		}
 	})

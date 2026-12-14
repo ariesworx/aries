@@ -82,7 +82,10 @@ timeout 5 seconds, `"onFailure": "block"`, and the coarse
 JSON only when aries exits 0 and the output is empty or one JSON
 object. Otherwise it denies in a repository that has the policy or a
 `.aries.yaml`. A Claude Code deny rule still wins over a hook allow.
-The policy and the fixes are in [The
+A session's policy is read from origin's server at its start; a
+checkout with no `remote.origin.url`, or a git configuration that
+breaks that read, gets its file writes and pushes denied until a
+person repairs it (Troubleshooting, below). The policy and the fixes are in [The
 guard](agents.md#the-guard-claude-code).
 
 ## Troubleshooting
@@ -93,3 +96,4 @@ guard](agents.md#the-guard-claude-code).
 | `prime` names a person | `ARIES_KEY_FILE` is unset for the MCP server or the hooks | Start the harness with the variable set |
 | `who` shows the hook and the tools as two sessions | `ARIES_SESSION` was set for one of them | Leave it unset. `CLAUDE_CODE_SESSION_ID` names both |
 | Every edit is denied | `aries guard --hook` exited non-zero | `version` and `guard` still run when a cloud key is refused. Read the last line of `~/.cache/aries/cloud-key.log` |
+| Every edit and push is denied, and the session's first line says "writes and pushes are denied until a person repairs the checkout's git configuration" | The checkout has no `remote.origin.url`, or its or your git configuration has a setting the guard does not trust, or one that broke the read of origin while origin answers without it ([The guard](agents.md#the-guard-claude-code)) | Add the origin, or remove the setting the line names, then start a new session |
