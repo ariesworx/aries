@@ -17,7 +17,7 @@ import (
 // what `aries admin trust` asks. The control store decides who may write
 // (a server admin, never for their own principal); the server checks
 // what only it knows: that the provider is one of its workload: providers,
-// and that the rule pins the claims the provider's kind requires. The
+// and that the rule pins the claims the provider requires. The
 // reads are a server admin's, and a service's owner's for its rules.
 // Changing a rule's claims, disabling or removing it ends the sign-ins
 // it gave, and closes their connections once the write has committed.
@@ -62,13 +62,13 @@ func (s *Server) workloadProvider(name string) (*oidc.Workload, *proto.Error) {
 		fmt.Sprintf("this server has no workload provider %s", name))
 }
 
-// requiredClaims refuses claims that leave out one the kind of provider
-// p requires.
+// requiredClaims refuses claims that leave out one provider p requires:
+// its kind's, or for kind oidc its settings'.
 func requiredClaims(p *oidc.Workload, claims map[string]string) *proto.Error {
-	for _, k := range oidc.RequiredClaims(p.Kind()) {
+	for _, k := range p.Required() {
 		if _, ok := claims[k]; !ok {
 			return proto.Errf(proto.CodeInvalid,
-				fmt.Sprintf("add --claim %s=VALUE, the value from the platform's token; a %s rule pins %s", k, p.Kind(), strings.Join(oidc.RequiredClaims(p.Kind()), " and ")),
+				fmt.Sprintf("add --claim %s=VALUE, the value from the platform's token; a rule at %s pins %s", k, p.Name(), strings.Join(p.Required(), " and ")),
 				fmt.Sprintf("a rule at %s must pin %s, an immutable id of the platform's", p.Name(), k))
 		}
 	}
@@ -117,7 +117,7 @@ func trustAdd(ctx context.Context, s *Server, sess *session, in proto.TrustAddAr
 		return nil, s.trustErr(ctx, sess, op, in.Name, err)
 	}
 	s.Audit(ctx)
-	return proto.TrustResult{TrustRule: wireTrust(r), Change: "added", Required: oidc.RequiredClaims(p.Kind())}, nil
+	return proto.TrustResult{TrustRule: wireTrust(r), Change: "added", Required: p.Required()}, nil
 }
 
 // trustSet changes a trust rule's claims, lifetime or state, and closes
@@ -260,7 +260,7 @@ func trustShow(ctx context.Context, s *Server, sess *session, in proto.TrustArgs
 	}
 	out := proto.TrustResult{TrustRule: wireTrust(r)}
 	if p, perr := s.workloadProvider(r.Provider); perr == nil {
-		out.Required = oidc.RequiredClaims(p.Kind())
+		out.Required = p.Required()
 	}
 	return out, nil
 }

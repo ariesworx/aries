@@ -231,7 +231,7 @@ func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *o
 	machine = a.s.recordMachine(machine)
 	claims := oidc.FlatClaims(c.All)
 	launch := map[string]string{}
-	for _, k := range oidc.LaunchClaims(p.Kind()) {
+	for _, k := range p.Launch() {
 		if v, ok := claims[k]; ok {
 			launch[k] = v
 		}
@@ -275,7 +275,7 @@ func (a *authServer) workloadErr(ctx context.Context, p *oidc.Workload, claims m
 			return proto.Errf(proto.CodeForbidden, "ask a server admin to make it a service, or to remove the rule", te.Error())
 		}
 		var pins, flags []string
-		for _, k := range oidc.RequiredClaims(p.Kind()) {
+		for _, k := range p.Required() {
 			v := claims[k]
 			pins = append(pins, k+"="+v)
 			flags = append(flags, "--claim "+k+"="+v)

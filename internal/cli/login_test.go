@@ -72,7 +72,7 @@ func TestLoginWorkloadUsage(t *testing.T) {
 		want string
 	}{
 		{"with --url", []string{"login", "--workload", "github-actions", "--url"}, nil, ExitUsage, "--url is a person's sign-in"},
-		{"an unknown kind", []string{"login", "--workload", "kubernetes"}, nil, ExitUsage, "azure, github-actions, google"},
+		{"an unknown kind", []string{"login", "--workload", "kubernetes"}, nil, ExitUsage, "azure, github-actions, gitlab, google, oidc"},
 		{"an unknown kind from the environment", []string{"login"}, map[string]string{"ARIES_WORKLOAD": "jenkins"}, ExitUsage, `not "jenkins"`},
 		{"a runner with no data directory", []string{"login", "--workload", "github-actions"}, map[string]string{"RUNNER_TEMP": "/tmp/runner"},
 			ExitFailure, "ARIES_DATA_DIR: ${{ runner.temp }}/aries"},

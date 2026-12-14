@@ -91,6 +91,33 @@ func TestPlatformTokenAzure(t *testing.T) {
 	}
 }
 
+// TestPlatformTokenEnv: gitlab's and oidc's tokens are the job's own,
+// which the pipeline puts in ARIES_WORKLOAD_TOKEN; aries reads it there,
+// and refuses it missing or not a JWT, never quoting it.
+func TestPlatformTokenEnv(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{WorkloadGitLab, WorkloadOIDC} {
+		tok, err := PlatformToken(t.Context(), kind, "https://aries.example.com", WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: " " + aJWT + "\n"})})
+		if err != nil || tok != aJWT {
+			t.Errorf("PlatformToken(%s) = %q, %v", kind, tok, err)
+		}
+		_, err = PlatformToken(t.Context(), kind, "a", WorkloadEnv{Getenv: envOf(nil)})
+		if pe, ok := err.(*proto.Error); !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Fix, WorkloadTokenEnv) {
+			t.Errorf("PlatformToken(%s, none) = %v, want invalid with a fix naming %s", kind, err, WorkloadTokenEnv)
+		}
+		_, err = PlatformToken(t.Context(), kind, "a", WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: "not-a-secret-token"})})
+		if pe, ok := err.(*proto.Error); !ok || pe.Code != proto.CodeInvalid || pe.Fix == "" || strings.Contains(pe.Message, "not-a-secret") {
+			t.Errorf("PlatformToken(%s, not a JWT) = %v, want invalid, with a fix, not quoting it", kind, err)
+		}
+	}
+	if !strings.Contains(strings.Join(WorkloadKinds, " "), "gitlab") || !strings.Contains(strings.Join(WorkloadKinds, " "), "oidc") {
+		t.Errorf("WorkloadKinds = %v", WorkloadKinds)
+	}
+	if EnvTokenKind(WorkloadGitHubActions) || !EnvTokenKind(WorkloadGitLab) || !EnvTokenKind(WorkloadOIDC) {
+		t.Error("EnvTokenKind is wrong")
+	}
+}
+
 func TestPlatformTokenRefusals(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

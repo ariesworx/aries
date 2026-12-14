@@ -1120,6 +1120,15 @@ workload:
       kind: azure
       issuer: https://login.microsoftonline.com/00000000-0000-4000-8000-000000000000/v2.0
       audience: api://aries.example.com   # the Application ID URI of the app registration that stands for the server
+    - name: gitlab
+      kind: gitlab
+      issuer: https://gitlab.example.com  # the instance's URL; required, with no default
+    - name: circleci
+      kind: oidc                  # any other platform that gives a job an OIDC ID token
+      issuer: https://oidc.circleci.com/org/00000000-0000-4000-8000-000000000000
+      audience: 00000000-0000-4000-8000-000000000000   # as the platform fixes it; default workload: audience
+      required: [oidc.circleci.com/org-id, oidc.circleci.com/project-id]   # what every rule pins
+      launch: [oidc.circleci.com/vcs-ref, oidc.circleci.com/context-ids]  # what the sign-in's event records
     - name: gha-offline
       kind: github-actions
       issuer: https://ghes.example.com/_services/token
@@ -1146,7 +1155,9 @@ since a token goes to the provider its issuer names.
   A rule must pin the platform's immutable ids, which `trust add`
   checks by the provider's kind: `repository_owner_id` and
   `repository_id` for `github-actions`; `sub` (the account's numeric
-  id) and `email` for `google`; `tid` and `oid` for `azure`. A value is
+  id) and `email` for `google`; `tid` and `oid` for `azure`;
+  `namespace_id` and `project_id` for `gitlab`; and for `oidc` the
+  provider's `required`. A value is
   matched exactly, as a string: no pattern, no empty value, never `sub`
   alone. More claims narrow it (`ref`, `event_name`, `environment`,
   `workflow_ref`, `job_workflow_ref`; Google's nested
@@ -1170,8 +1181,9 @@ since a token goes to the provider its issuer names.
   by a hash of its claims, for as long as it could be taken (`fresh` and
   the skew), and taken once (`workload_tokens_per_server`); one refused
   for the server's sake (`busy`, `unavailable`) may be sent again.
-  Azure's, which no key binds, is also refused unless issued, past the
-  skew, after the server started, since a restart forgot what was spent.
+  A token no key binds (Azure's, GitLab's, any `oidc` provider's) is
+  also refused unless issued, past the skew, after the server started,
+  since a restart forgot what was spent.
 - **The sign-in** is of scope `ci` ([Scopes](#scopes)): a member's ops
   and a ci gate's report from the session `ci`, never an admin op, a
   waive or a person's gate. It lasts the rule's lifetime, at most
@@ -1192,7 +1204,23 @@ since a token goes to the provider its issuer names.
   the rule and the claims that say which run it was: for GitHub
   `run_id`, `run_attempt`, `workflow_ref`, `actor_id`, `event_name` and
   `ref`; for Google the project and the instance; for Azure the
-  resource id. A workload's sign-in is not announced in an inbox.
+  resource id; for GitLab `project_path`, `pipeline_id`, `job_id`,
+  `ref` and `user_id`; for `oidc` the provider's `launch`. A
+  workload's sign-in is not announced in an inbox.
+- **GitLab, and any platform of kind `oidc`,** gives the job its ID
+  token, with an audience the pipeline's file fixes, so it is bound to
+  no key: `aries login --workload gitlab` (or `oidc`) reads it from
+  `ARIES_WORKLOAD_TOKEN` and exchanges it once. Its `audience` is
+  `workload: audience` unless the provider sets one, as a platform
+  that fixes its own does (CircleCI's is the organization's id). Since
+  the token is minted as the job starts, sign in first thing in the
+  job, within `fresh` ([CI gates](ci.md#gitlab-ci)). An `oidc`
+  provider's `required` names 1 to 8 claims that every rule must pin,
+  the platform's immutable ids: never `sub` alone, nor a claim the
+  verifier checks (`iss`, `aud`, `azp`, `exp`, `nbf`, `iat`, `jti`);
+  `launch` names up to 16. The other kinds fix both, and refuse them.
+  Sextant signs in with neither, since it signs in again and a job's
+  token is spent once.
 - **Azure** needs an app registration that stands for the server: its
   Application ID URI is the provider's `audience`, for which the
   workload's managed identity asks its token. The issuer is the
@@ -1207,7 +1235,7 @@ since a token goes to the provider its issuer names.
   instance: give a new issuer a provider of a new name. A `login:`
   provider and a `workload:` provider may not share a name.
 - **Not tested against the real platforms.** GitHub Actions, Google
-  Cloud and Azure are from their documentation; the tests run against a
+  Cloud, Azure, GitLab and CircleCI are from their documentation; the tests run against a
   stand-in issuer. Kubernetes service account tokens are not a kind of
   1.0.
 

@@ -448,6 +448,61 @@ func TestWorkloadUnbound(t *testing.T) {
 	}
 }
 
+// TestWorkloadConfigured: a provider of kind oidc, bound to no key, pins
+// and records the claims its settings name: trust.add refuses a rule
+// without them, the refusal of a job no rule admits names them, and the
+// sign-in's event records its launch claims.
+func TestWorkloadConfigured(t *testing.T) {
+	t.Parallel()
+	const aud = "0000-org"
+	w := newWorkloadWorld(t, Limits{}, func(ws *oidc.WorkloadSettings, _ *Workload) {
+		ws.Name, ws.Kind, ws.Audience = "ci", oidc.KindWorkloadOIDC, aud
+		ws.Required, ws.Launch = []string{"org.id", "project_id"}, []string{"pipeline_id", "org.run"}
+	})
+	admin := mustDialTo(t, w.Server, dana, projA)
+	if _, perr := ask[proto.TrustResult](admin, proto.OpTrustAdd, proto.TrustAddArgs{Name: "r", Principal: "ci-example", Provider: "ci",
+		Claims: map[string]string{"project_id": "9"}}); perr == nil || perr.Code != proto.CodeInvalid || !strings.Contains(perr.Fix, "--claim org.id=VALUE") ||
+		!strings.Contains(perr.Fix, "a rule at ci pins org.id and project_id") {
+		t.Errorf("trust.add without org.id = %v, want invalid naming it", perr)
+	}
+	added := mustAsk[proto.TrustResult](admin, proto.OpTrustAdd, proto.TrustAddArgs{Name: "ci-example-oidc", Principal: "ci-example", Provider: "ci",
+		Claims: map[string]string{"org.id": "7", "project_id": "9"}})
+	if strings.Join(added.Required, " ") != "org.id project_id" {
+		t.Errorf("trust.add's required = %v", added.Required)
+	}
+	w.clk.advance(31 * time.Second) // past the start: the token is bound to no key
+	token := func(project string) string {
+		now := w.clk.now()
+		return w.iss.Sign(map[string]any{"iss": w.iss.URL, "aud": aud, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
+			"org": map[string]any{"id": "7", "run": "r-1"}, "project_id": project, "pipeline_id": "5001", "sub": "project:" + project})
+	}
+	j := newJob(t)
+	ans := w.post(t, j, exchangeForm(token("9")), "")
+	if ans.Status != http.StatusOK || ans.Principal != "ci-example" {
+		t.Fatalf("exchange = %+v, want ci-example signed in", ans)
+	}
+	if g, _ := w.ctl.TokenGrant(hashOf(ans.AccessToken)); g.TrustRule != "ci-example-oidc" {
+		t.Errorf("the grant's rule = %q", g.TrustRule)
+	}
+	evs, err := w.ctl.Events(t.Context(), 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := evs[len(evs)-1]
+	if last.Op != store.OpSignInGrant || !strings.Contains(string(last.After), `"pipeline_id":"5001"`) || !strings.Contains(string(last.After), `"org.run":"r-1"`) {
+		t.Errorf("the last event = %s %s, want signin.grant with the launch claims", last.Op, last.After)
+	}
+	if ans := w.post(t, newJob(t), exchangeForm(token("10")), ""); ans.Status != http.StatusForbidden ||
+		!strings.Contains(ans.Fix, "--provider ci --claim org.id=7 --claim project_id=10") {
+		t.Errorf("a project no rule admits = %+v, want forbidden with the rule's command", ans)
+	}
+	var wk WellKnown
+	getJSON(t, w.client, w.url+"/.well-known/aries", &wk)
+	if len(wk.Workloads) != 1 || wk.Workloads[0] != (WellWorkload{Name: "ci", Kind: oidc.KindWorkloadOIDC, Audience: aud}) {
+		t.Errorf("/.well-known/aries's workloads = %+v", wk.Workloads)
+	}
+}
+
 // TestWorkloadLimits: a rule gives at most grants_per_trust_rule live
 // sign-ins, and the server remembers at most workload_tokens_per_server
 // tokens; each refusal is busy, with a fix.

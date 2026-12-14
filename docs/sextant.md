@@ -114,7 +114,7 @@ the end; never a key, a token or what the server holds.
 |---|---|---|---|
 | `server` | required | as `.aries.yaml`'s | The server; `ARIES_TRANSPORT=ssh` in Sextant's environment pins SSH, as for `aries` |
 | `key` | | a file | The key Sextant signs in with, absolute or relative to the config's directory. One of `key` and `workload` |
-| `workload.kind`, `.provider` | | `azure`, `github-actions`, `google` | A service principal's sign-in, over HTTPS |
+| `workload.kind`, `.provider` | | `azure`, `github-actions`, `google` | A service principal's sign-in, over HTTPS; not `gitlab` or `oidc`, whose job's token signs in once, and Sextant signs in again |
 | `data_dir` | | required with `workload` | Where the sign-in is kept, 0700 |
 | `projects` | required | 1 to `limits.projects`, each once | The projects read, one after another |
 | `interval` | 60s | 10s or more | How often every project is read |

@@ -822,7 +822,7 @@ changes the credential and nothing else:
   the server offers.
 - The key variable is a bridge for environments with no workload token
   to exchange. Where a platform issues one (GitHub Actions, Google
-  Cloud, Azure today), the recipe is `aries login --workload KIND` and
+  Cloud, Azure, GitLab CI and any CI with OIDC ID tokens today), the recipe is `aries login --workload KIND` and
   no key. When a cloud agent environment issues one, its recipe
   becomes the same, and the key variable stays only for servers that
   still take keys. A server setting that turns key sign-in off is not
