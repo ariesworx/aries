@@ -71,7 +71,7 @@ func TestGeminiGuardSnapshot(t *testing.T) {
 	writeFile(t, filepath.Join(repo, guard.File), string(pol))
 	gitTest(t, repo, "add", guard.File)
 	gitTest(t, repo, "commit", "-q", "-m", "first")
-	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	publishOrigin(t, repo)
 	writeFile(t, filepath.Join(repo, guard.File), "version: 1\n")
 	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
 	want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo, nil)

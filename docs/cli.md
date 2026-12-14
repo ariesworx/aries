@@ -732,7 +732,9 @@ dontAsk`, so a command outside its allow list is denied, not asked. Its
 permissions come from the repository's `.aries/guard.yaml`
 ([The guard](agents.md#the-guard-claude-code)): at each launch the
 dispatcher takes a snapshot of the file on the remote default branch,
-as the worktree's fetch left it, into the run's log directory (never the
+read from the commit origin's server names for it (never a local
+`origin/main`; a run whose origin cannot be reached does not start),
+into the run's log directory (never the
 worktree, which the run can edit), names it in the run's environment as
 `ARIES_GUARD_POLICY`, and gives the run `aries guard --hook` as a
 PreToolUse hook through `--settings`, with `"onFailure": "block"`, so

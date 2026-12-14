@@ -18,6 +18,7 @@ import (
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // Exec is the Tracker over the aries binary: each call runs
@@ -283,6 +284,9 @@ func firstLine(s string) string {
 // worktree's top is Top, its remote Remote and default branch Base.
 type ExecGit struct {
 	Top, Remote, Base string
+	// Getenv finds the user's git configuration for Policy's PushOrigin;
+	// nil reads the checkout's alone.
+	Getenv func(string) string
 }
 
 func (g *ExecGit) git(ctx context.Context, args ...string) (string, error) {
@@ -486,11 +490,64 @@ func (g *ExecGit) RemoteHead(ctx context.Context) (string, error) {
 	return head, nil
 }
 
-// Policy is the remote default branch's .aries/guard.yaml, as the last
-// fetch (AddWorktree's) left it.
+// Policy is origin's default branch's .aries/guard.yaml as origin's
+// server has it now, read by the commit the server names and never by
+// a local name of origin/main or origin/HEAD, which a run before this
+// one could have moved (gitx.ReadRemoteFile; docs/design/guard.md, As
+// built: the snapshot read from origin). Origin is read at the url
+// guard.ReadOrigin trusts, the one the run's snapshot pins; where it
+// refuses the configuration, naming the setting, or the read fails, it
+// fails, and no run starts, saying why as gitx.Classify finds it: the
+// configuration broke the read (origin answers one with none), origin
+// was too slow with the fetch, origin's answer could not be used, or
+// origin could not be reached.
 func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
-	return gitx.ShowFile(ctx, g.Top, g.Remote+"/"+g.Base, guard.File)
+	url, why := guard.ReadOrigin(g.Top, g.Getenv)
+	if url == "" {
+		return nil, false, fmt.Errorf("origin's git configuration is not one the guard trusts (%s); a person must repair it", safetext.From(why))
+	}
+	rctx, rcancel := context.WithTimeout(ctx, policyReadTimeout)
+	f, err := gitx.ReadRemoteFile(rctx, g.Top, url, "", guard.File)
+	rcancel()
+	if err == nil {
+		return f.Data, f.Present, nil
+	}
+	// As a session's start does (gitx.Classify), the probe with a time of
+	// its own; every case starts no run. git's words are quoted.
+	pctx, pcancel := context.WithTimeout(ctx, policyProbeTimeout)
+	defer pcancel()
+	said := safetext.From(err.Error())
+	switch gitx.Classify(pctx, url, err) {
+	case gitx.Broken:
+		return nil, false, wrapQuoted(fmt.Sprintf("the checkout's git configuration broke the read of origin (%s); a person must repair it", said), err)
+	case gitx.Slow:
+		return nil, false, wrapQuoted("origin answered too slowly to read the policy; try again", err)
+	case gitx.Unusable:
+		return nil, false, wrapQuoted(fmt.Sprintf("origin's answer could not be used (%s)", said), err)
+	}
+	return nil, false, wrapQuoted(fmt.Sprintf("origin could not be reached (%s)", said), err)
 }
+
+// quotedError is an error whose message quotes its cause's escaped
+// (safetext), and which still unwraps to the cause, as %w would, without
+// printing the cause's words bare.
+type quotedError struct {
+	msg string
+	err error
+}
+
+func wrapQuoted(msg string, err error) error { return &quotedError{msg: msg, err: err} }
+
+func (e *quotedError) Error() string { return e.msg }
+
+func (e *quotedError) Unwrap() error { return e.err }
+
+// policyReadTimeout bounds Policy's read of origin through the
+// checkout's configuration, and policyProbeTimeout its read with none.
+const (
+	policyReadTimeout  = 20 * time.Second
+	policyProbeTimeout = 10 * time.Second
+)
 
 // RepoTop returns the top of the main worktree of the repository holding
 // dir, from any of its linked worktrees: the parent of git's common

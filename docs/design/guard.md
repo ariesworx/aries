@@ -557,6 +557,26 @@ for each, and parallel tool calls start one each. The budget:
   `TestInitAllocations`-style checks, as `cmd/ariesd` has, can hold it.
   A benchmark in the code session's PR records the number.
 
+**As built (the network at a session's start, 14 December 2026;
+ar-inxsd2uk).** The maintainer decided that a session's start may reach
+origin, bounded: `aries prime --hook` reads the policy from origin's
+server rather than the checkout's `origin/main` (§14, As built: the
+snapshot read from origin), with one `git ls-remote` and, when the
+checkout lacks the commit, one fetch that writes no ref, and when
+those fail a second `git ls-remote` with no configuration: 2.5 s for
+the first read and 1.5 s for the second, each its own
+(`originTimeout`, 4 s, is their sum), inside the hook's 10 s
+(`hookTimeout`). A git that does not end in time is killed, with what
+it started on Unix, and its output waited on for at most 1 s more
+(`WaitDelay`), so a start that meets a hung origin twice spends about
+6 s at worst. git runs with `GIT_TERMINAL_PROMPT=0` and no input, so its own
+prompt asks no one; a person's askpass program still runs for the first
+read, held by its bound, and none for the second. The guard's own path, each tool call, still runs no git and
+opens no connection; only its fallback for a session with no snapshot
+(`ensureSnapshot`: a Cursor cloud agent, Gemini CLI under `-p`, an
+untrusted Codex hook) takes the snapshot, and so reaches origin, once in
+the session.
+
 ## 12. Decisions (maintainer, 21 October 2026)
 
 The maintainer accepted the ten recommendations of the questions this
@@ -2215,6 +2235,7 @@ with `git update-ref`, and piped its session's id to `aries prime
   checkout. Fetching at each start would put the network in the hook's
   path (§11). This repository's policy denies `aries prime --hook`
   (PR 486) and the built-in rule of §4 denies writes to the snapshot.
+  (Built since: As built: the snapshot read from origin, below.)
 - **Tests.** `TestPrimeHookKeepsSnapshot` (a snapshot there, even one
   that does not load, is left unchanged and named at the start),
   `TestPrimeHookMovedOriginKeepsPolicy` (the review's steps, after which
@@ -2223,6 +2244,246 @@ with `git update-ref`, and piped its session's id to `aries prime
   it is and named) and `TestPrimeHookKeptSnapshotOutlivesPrune` (a
   kept snapshot older than `SnapshotAge`, primed again, outlives
   another session's prune), in `internal/cli`.
+
+**As built (the snapshot read from origin, 14 December 2026;
+ar-inxsd2uk).** The review of PR 495: a new session (a person's
+`/clear`, a Codex fork, another worktree of the checkout, which shares
+its refs) took its snapshot from `origin/main` as the checkout had it,
+and git commands a policy allows move or shadow every local name of
+it: `git update-ref`, `git fetch . +HEAD:refs/remotes/origin/main`, a
+branch or a tag named `origin/main` (both resolve before
+`refs/remotes`), `origin/HEAD` pointed at another branch with `git
+symbolic-ref` or `git remote set-head` (which named the default
+branch), and `git replace` of the commit itself. Denying each was
+judged a list a review would always lengthen; the maintainer chose to
+trust no local name (decided 14 December 2026).
+
+- **The rule.** A snapshot's policy file is origin's as origin's
+  server has it at the session's start, read by commit
+  (`gitx.ReadRemoteFile`): `git ls-remote --symref URL HEAD` names the
+  default branch and its commit; a commit the checkout lacks is
+  fetched from the URL with a refspec that has no destination and
+  `--no-write-fetch-head`, so git writes objects and no ref; the file
+  is read by the commit's hash with replace refs off
+  (`--no-replace-objects`, `GIT_NO_REPLACE_OBJECTS=1`). An agent can
+  write objects, but not change what a hash names. git runs with
+  `protocol.ext.allow=never`, no prompt and no input. URL is origin's
+  url as `ReadOrigin` trusts it (below), the one the snapshot pins for
+  pushes (As built: push to the origin); a url that begins with `-` is
+  refused.
+- **When the configuration is refused** (the review of PR 516; the
+  maintainer decided to refuse, 14 December 2026). One `git config` an
+  agent may run sent every later session to the copy below, an older
+  policy, as if origin were away: a value that ends in `\` (`git config
+  x.y 'a\'`), which `PushOrigin` refuses, or a setting that makes the
+  read fail (`http.lowSpeedLimit 100000000`, `http.sslCipherList
+  NONE`). A first fix refused a list of such settings; a second review
+  found many more the guard allows that kill the read at once
+  (`fetch.output`, `fetch.negotiationAlgorithm`, `core.compression`,
+  `core.repositoryformatversion` and others), so no list can be whole.
+  The maintainer decided to classify the failure instead (14 December
+  2026):
+  - `guard.ReadOrigin` is `PushOrigin` with what it refuses named (the
+    file and the setting, through `originURLWhy` and `pushScan`): what
+    could send origin elsewhere or hide a setting from the guard's
+    reader. It refuses nothing only because it could break the read.
+  - A remote named for origin's url. git takes a url it is given as a
+    remote's name first, so `[remote "URL"]` gives a read of URL its
+    own url (a redirect), `uploadpack` (a command run) and proxy: a
+    fourth review read another repository's HEAD and ran `touch
+    PWNED` that way, with `ReadOrigin` trusting the url. `pushScan`
+    refuses every `remote.NAME.*` whose NAME holds a `/` or a `:`, in
+    the checkout's, the user's and the system's files, and
+    `pushOrigin` a `remote.origin.url` with neither (a word that could
+    name another remote); `gitx.ReadRemoteFile` itself refuses, before
+    any read (`remoteNamedFor`, a `ConfigError`, which is Broken), a
+    remote whose name is the url as `git config --get-regexp` lists it
+    from every configuration file, include and variable git reads (a
+    listing that fails, git's exit other than 0 or 1, is refused too),
+    and, for a url with no `/` (one git could take for a remote's
+    nickname, as `git@host:repo.git`), anything at `remotes/URL` or
+    `branches/URL` in the repository's common git directory: git's
+    legacy remote files, which `git config` does not list, and which a
+    fifth review used to read another repository.
+  - What this refuses that a person may have: a remote named with a `/`
+    (`alice/fork`), an origin that is a bare relative word (`aries.git`)
+    or a UNC path with no `/`. The session's first line names it; the
+    fix is to rename the remote (`git remote rename alice/fork
+    alice-fork`) or give origin a url or path with a `/`
+    (docs/agents.md, docs/claude-code-setup.md).
+  - A failed read is classified (`gitx.Classify`), failing closed. A
+    failure after origin answered the ls-remote (no default branch, a
+    branch that moved, a commit the file cannot be read from) is
+    Unusable. A fetch that ran out of time after the ls-remote answered
+    is Slow: a configuration could slow it on purpose, so it takes no
+    copy, but the line does not blame the configuration. Any other
+    failure of the ls-remote or the fetch is read again with no
+    configuration at all (`gitx.ReachesRemote`): a `git ls-remote` of
+    the same url, from an empty repository made with no template
+    (`--template=`) in a temporary directory and removed after, with
+    `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` the null device, no
+    `GIT_CONFIG_*`, repository, `GIT_TEMPLATE_DIR`, `GIT_SSH*` or
+    `GIT_PROXY_COMMAND` variable, and ssh as `ssh -F /dev/null -o
+    BatchMode=yes -o StrictHostKeyChecking=no -o
+    UserKnownHostsFile=/dev/null`, so that a host that answers is
+    reached whoever it is (the null file is written `/dev/null` on
+    every system: Git for Windows's ssh is MSYS's, which reads that
+    name, and could read `NUL` as a file). That read reaches origin
+    unless the context ends it or git says it could not connect (a name
+    or a proxy that does not resolve, a connection refused, reset,
+    closed or timed out, a proxy's CONNECT that fails, a TLS or ssh
+    handshake that fails: `unreachedLines`); anything else, refs, a
+    refusal of credentials, a 404, "repository not found", a path that
+    is no repository, is an answer, and the configuration broke the
+    read (Broken). Where it does not reach origin, origin is away
+    (Unreached) only if the configured read also ran out of time or its
+    own words say it could not connect; otherwise it is Broken. The
+    probe cannot reach what the checkout's own ssh can (a `Host` alias,
+    ssh on port 443, a `ProxyJump`), and without that second test any
+    setting that broke the configured read of such an origin would pass
+    for an origin that is away (the fourth review of PR 516). Only
+    Unreached takes the copy below.
+  - Both reads run with `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, with no
+    `LANG`, `LANGUAGE` or `LC_MESSAGES`, so that the words read are
+    git's English ones (`quietGitEnv`). The configured read keeps a
+    person's askpass program (`GIT_ASKPASS`, `SSH_ASKPASS`,
+    `core.askPass`), through which an editor's terminal gives a private
+    origin's credentials; it is held by its bound. The probe drops
+    `GIT_ASKPASS` and `SSH_ASKPASS` and sets
+    `SSH_ASKPASS_REQUIRE=never`, since `GIT_TERMINAL_PROMPT=0` does not
+    stop them, and one that waits on a window held the probe past its
+    bound (the third review of PR 516).
+  - The configured read has 2.5 s (`originReadTimeout`), and the probe
+    a time of its own, 1.5 s (`originProbeTimeout`), from the hook's
+    context, not what the first read left, which its git's 1 s
+    `WaitDelay` could have spent (the fourth review).
+  - So what a CI checkout sets (actions/checkout's
+    `http.https://github.com/.extraheader`, `protocol.version 2`) or a
+    person needs (`sslCert`, `cookieFile`) is refused only when it does
+    break the read. `PushOrigin`'s own refusals stand; of them,
+    `http.sslVerify` is now refused unless plainly true, since git reads
+    an empty value, a quoted false and `false # comment` as false.
+
+  Where `ReadOrigin` refuses, or the read is Broken, Slow or Unusable,
+  the session takes no copy: its snapshot is `guard.RefusedPolicy`,
+  which over the built-in denies denies every write to a file in the
+  checkout (`path: ["**"]`: the file tools, a redirect, `cp`, `mv`,
+  `rm`, `touch`) and every `git push`, and its first line says so and
+  why: the setting not trusted, git's failure quoted (ssh's
+  "Permission denied (publickey)." over git's line that names no
+  cause), origin too slow, or its answer, for a person to repair
+  before a new session. The fixed text is short and git's words are cut
+  to fit the line's 240 bytes before they are quoted (`fitQuote`), so
+  the quote is never dropped. Reading, building, testing and git commands
+  that change tracked files (`git apply`, `git checkout -- FILE`, `git
+  restore`, local commits) stay as the built-in rules leave them: the
+  path rule holds the file tools and the commands the guard follows,
+  not git's own writes. A guarded checkout with no `remote.origin.url`
+  is refused the same way (the maintainer kept this, 14 December 2026),
+  where before it had the built-in denies alone.
+- **When origin is not reached** with no configuration either: the
+  session never falls back to the local
+  ref, since an agent that can break origin could then pick the policy.
+  It takes the copy last read from origin for the checkout, kept as
+  `guard/origin/HASH.yaml` under the data directory (`guard.Verified`,
+  `guard.VerifiedPath`: HASH names the repository's common git
+  directory, so every worktree of a checkout shares it), which the
+  built-in rule of §4 denies writes to as it does the snapshots, and its
+  first line says so, with when the copy was read and why origin was
+  not, git's words quoted (`safetext.Outside`). The copy records the
+  url it was read from, and one read from another url is not taken
+  (`ReadVerified`). With none, only the built-in denies apply, and the
+  line says that. Each successful read replaces the copy, a policy
+  removed upstream included. A copy is not pruned: there is one for
+  each checkout.
+- **Bounded.** On Unix each git the read runs starts in a process group
+  of its own, which the bound's end kills whole (`ownGroup`), so an
+  ssh or `git-remote-https` it started does not outlive it; elsewhere
+  the bound kills git and waits at most 1 s more for its output.
+- **The dispatcher** reads a run's policy the same way
+  (`ExecGit.Policy`), at the url `ReadOrigin` trusts in the
+  dispatcher's environment, bounded at 20 s for the first read and 10 s
+  for the probe (about 32 s at worst, with each git's 1 s `WaitDelay`); a run whose configuration is refused, naming the setting, or
+  whose read fails does not start, as one with no policy file does
+  not, and its error says which failure it was, as `gitx.Classify`
+  finds it. Its base branch still
+  comes from the local `origin/HEAD` (ar-h4nr66as).
+- **Known gap.** A write to `~/.ssh/config` (a `Host` entry for
+  origin's host) can still redirect the configured read of an ssh
+  origin, and its pushes: the guard denies no write under `~/.ssh`.
+  It predates this change and is ar-hrn7y4gf.
+- **Not changed.** `aries doctor` still reads the checkout's
+  `origin/<default>` for its check of the policy against an agent's
+  needs, which decides nothing the guard allows. A session's snapshot
+  is still taken once (As built: one snapshot a session), and the
+  network is only at its start (§11, As built: the network at a
+  session's start).
+- **Tests.** `TestReadRemoteFile` (`internal/gitx`: every local route
+  above moved at once, a branch named, a branch and a file origin
+  lacks), `TestReadRemoteFileFetches` (a commit the checkout lacks is
+  fetched and no ref, `FETCH_HEAD` included, changes),
+  `TestReadRemoteFileUnreachable` (a missing origin, a url that is an
+  option, `ext::`, and an origin that accepts and never answers, bounded
+  by the context); `TestPrimeHookNewSessionReadsOrigin` (`internal/cli`:
+  the review's steps, a permissive policy committed and each route
+  taken, then a new session id, and the guard still denies) and
+  `TestPrimeHookOriginUnreachable` (an origin served by `git
+  http-backend` that then resets every connection, with a copy, shared
+  by a worktree; a refused port without one; and a hung one, which the
+  start waits for no longer than the bound),
+  `TestPrimeHookRefusedConfiguration` (`x.y 'a\'`, `fetch.output`,
+  `core.compression` and `core.repositoryformatversion`, set after a
+  session that kept a copy, then a new session: no copy, the line names
+  the setting or quotes git, `compression` among its words, and writes
+  by Edit, Write and a redirect and a push are denied),
+  `TestPrimeHookCheckoutSettingsAllowed` (actions/checkout's
+  extraHeader and `protocol.version 2` with an origin that answers: its
+  policy, no line), `TestPrimeHookCredentialsRefused` (an origin that
+  answers 401: refused, no copy), `TestPrimeHookSlowFetch` (the
+  ls-remote answered, the fetch held past the bound: refused, the
+  configuration not blamed), `TestPrimeHookUnusableAnswer` (origin's
+  HEAD names no branch: refused, saying so),
+  `TestPrimeHookConfiguredReadTimesOut` (the checkout's `core.askPass`
+  waits against a 401 until the first read's bound: the probe, with
+  its own time, finds origin, and the configuration is blamed),
+  `TestFitQuote` (hostile escapes, invalid UTF-8, a multibyte rune at
+  the cut, quotes: one safe line, the quote whole) and
+  `TestPrimeHookVerifiedCopyReplaced` (a policy changed upstream, then
+  removed, is what the next start without origin takes);
+  `TestReachesRemote` (an origin that answers, one that refuses
+  credentials with 401 or 403, a 404, a path that is no repository, a
+  port that resets and one that never answers),
+  `TestReachesRemoteEnvironment` (an askpass that waits, with a 401;
+  German; and a rewrite of the url in `GIT_CONFIG_GLOBAL`, `HOME`,
+  `XDG_CONFIG_HOME`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_PARAMETERS` and `GIT_TEMPLATE_DIR`, none of which the
+  probe reads), `TestFailureLine`,
+  `TestReadRemoteFileRemoteNamedForURL` (a `[remote "URL"]` with its
+  own url and upload-pack: refused before any read, nothing run; it
+  reads the other repository without the check),
+  `TestReadRemoteFileRemoteNamedElsewhere` (the remote from
+  `GIT_CONFIG_COUNT`, an included file, and the legacy `remotes/URL`
+  and `branches/URL` files for `git@origin.invalid:aries.git`; without
+  the legacy check the first of those reads the other repository),
+  `TestClassify` (each
+  case, and a configured read that broke where the probe cannot
+  connect: Broken), `TestClassifyHostAlias` (a host alias only the
+  checkout's ssh knows, and `core.compression 99`: Broken) and
+  `TestReadRemoteFileKillsTransport` (an ssh that never answers, the
+  checkout's `core.sshCommand`, is gone once the read returns; it
+  fails without `ownGroup`), in `internal/gitx`; `TestReadOrigin`
+  (what is refused, named, what is not, and the user's file), the
+  `sslVerify` cases of `TestPushOrigin`, `TestVerified` (a copy for
+  another url refused),
+  `TestVerifiedPath`, `TestRefusedPolicy` and
+  `TestHookOutsideRepository`'s writes to a verified copy, denied
+  (`internal/guard`);
+  `TestExecGitPolicyFromOrigin` (`internal/dispatch`: shadowed refs,
+  a configuration that breaks the read, an answer that cannot be used
+  and an origin away, each named).
+  The tests of
+  the snapshot that faked origin with `git update-ref` now push to a
+  bare repository that is the checkout's origin (`publishOrigin`).
 
 **As built (the project's path denies from another repository, 14 December
 2026; ar-z4nyvf64).** A call whose directory is in another git

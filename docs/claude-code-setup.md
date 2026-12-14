@@ -82,7 +82,10 @@ timeout 5 seconds, `"onFailure": "block"`, and the coarse
 JSON only when aries exits 0 and the output is empty or one JSON
 object. Otherwise it denies in a repository that has the policy or a
 `.aries.yaml`. A Claude Code deny rule still wins over a hook allow.
-The policy and the fixes are in [The
+A session's policy is read from origin's server at its start; a
+checkout with no `remote.origin.url`, or a git configuration that
+breaks that read, gets its file writes and pushes denied until a
+person repairs it (Troubleshooting, below). The policy and the fixes are in [The
 guard](agents.md#the-guard-claude-code).
 
 ## Troubleshooting
@@ -93,3 +96,5 @@ guard](agents.md#the-guard-claude-code).
 | `prime` names a person | `ARIES_KEY_FILE` is unset for the MCP server or the hooks | Start the harness with the variable set |
 | `who` shows the hook and the tools as two sessions | `ARIES_SESSION` was set for one of them | Leave it unset. `CLAUDE_CODE_SESSION_ID` names both |
 | Every edit is denied | `aries guard --hook` exited non-zero | `version` and `guard` still run when a cloud key is refused. Read the last line of `~/.cache/aries/cloud-key.log` |
+| Every edit and push is denied, and the session's first line begins "aries guard: writes and pushes denied" | The checkout has no `remote.origin.url`; its or your git configuration has a setting the guard does not trust, or one that broke the read of origin while origin answers without it; or origin was too slow or answered with what cannot be used ([The guard](agents.md#the-guard-claude-code)) | Add the origin, or remove the setting the line names or that git's quoted words point to, then start a new session |
+| The same, naming a remote such as `remote.alice/fork.url`, or saying origin's url "has no / or :" | A remote whose name holds a `/` or a `:`, which git could take for origin's url; or an origin that is a bare relative path (`aries.git`) or a UNC path written with `\` | Rename the remote (`git remote rename alice/fork alice-fork`), or give origin a url or path with a `/`, then start a new session |

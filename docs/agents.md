@@ -795,10 +795,36 @@ commit with `-F FILE`.
 
 The guard never reads the policy in the agent's worktree, which the
 agent could edit. It reads a snapshot of the file on the default branch
-as origin has it, taken once at the session's start: by `aries prime
---hook` for a Desktop session, kept as `guard/SESSION.yaml` in aries's
-data directory (pruned 30 days after it was last taken), and by `aries
-dispatch run` at each run's launch. A change reaches sessions only once
+as origin's server has it, taken once at the session's start: by `aries
+prime --hook` for a Desktop session, kept as `guard/SESSION.yaml` in
+aries's data directory (pruned 30 days after it was last taken), and by
+`aries dispatch run` at each run's launch. The start asks origin for its
+default branch's commit (`git ls-remote`, at most 4 seconds; 30 for a
+run) and reads the file from that commit, fetching it without writing a
+ref when the checkout lacks it, so no local `origin/main`, which an
+agent can move, is trusted. When that read fails, the start reads
+origin again with no git configuration at all. Unless git says it could
+not connect (a name that does not resolve, a connection refused, reset
+or timed out, TLS or ssh that fails), origin answered, and the
+checkout's or your git configuration broke the read; so it did too
+when the configuration has a setting that could send origin elsewhere
+(a `pushurl`, a proxy, a rewrite, a value ending in `\`), or no
+`remote.origin.url` at all. It refuses too a remote named with a `/` or
+a `:` (`alice/fork`: git could take it for origin's url; rename it,
+`git remote rename alice/fork alice-fork`), and an origin with neither
+(a bare relative path such as `aries.git`, or a UNC path written with
+`\`: give origin a url or a path with a `/`). Then, and when origin answers too slowly or
+with what cannot be used, the session takes no copy: its writes to
+files in the checkout (by the file tools, a redirect, `cp`, `mv`, `rm`
+or `touch`) and its pushes are denied, and its first line, beginning
+"aries guard: writes and pushes denied", says why, naming the setting
+or quoting git, for a person to repair before a new session. git
+commands that change tracked files (`git apply`, `git checkout --
+FILE`, `git restore`, a commit) are not denied by this. Only when origin
+cannot be reached either way does a Desktop session take the copy last
+read from origin for that checkout, and say when it was read; with
+none, only the built-in denies apply, and the first line says so. A run
+does not start in any of these cases, and says which. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh

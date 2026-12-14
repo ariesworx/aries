@@ -393,17 +393,46 @@ func pushRepo(rest []Word) (repo string, given bool, why string, unsure bool) {
 // remote.pushDefault, branch.*.pushRemote or branch.*.remote names
 // another. It reads the configuration's files and runs nothing.
 func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
-	b := gitConfig(top)
-	if b == nil {
-		return "", false
+	url, def, _ = pushOrigin(top, getenv)
+	return url, def
+}
+
+// ReadOrigin is the url a session's start reads origin's policy from
+// (gitx.ReadRemoteFile), the one PushOrigin trusts, or "" and why not,
+// naming the file and the setting for a person to repair. A setting
+// that only breaks the read is not judged here: the start tells it from
+// an origin that is away by reading again with no configuration
+// (gitx.ReachesRemote; docs/design/guard.md, As built: the snapshot read
+// from origin).
+func ReadOrigin(top string, getenv func(string) string) (url, why string) {
+	url, _, why = pushOrigin(top, getenv)
+	return url, why
+}
+
+// pushOrigin is PushOrigin, with why it found no url.
+func pushOrigin(top string, getenv func(string) string) (url string, def bool, why string) {
+	b, worktree := gitConfigFile(top)
+	switch {
+	case worktree:
+		return "", false, "a worktree's own configuration (config.worktree or commondir)"
+	case b == nil:
+		return "", false, "the checkout's configuration, which cannot be read"
 	}
-	url, ok := originURL(b)
-	if !ok || url == "" {
-		return "", false
+	url, why = originURLWhy(b)
+	switch {
+	case why == "" && url == "":
+		why = "remote.origin.url, which is empty"
+	case why == "" && !strings.ContainsAny(url, "/:"):
+		// A url with neither is a word git could take as a remote's name,
+		// which pushScan could not tell from one named for it.
+		why = "remote.origin.url, which has no / or : and could name another remote"
+	}
+	if why != "" {
+		return "", false, "the checkout's configuration: " + why
 	}
 	bad, other := pushScan(b, false)
-	if bad {
-		return "", false
+	if bad != "" {
+		return "", false, "the checkout's configuration: " + bad
 	}
 	for _, path := range userConfigs(getenv) {
 		g, err := os.ReadFile(path) //nolint:gosec // git's own configuration files, read as git reads them
@@ -411,15 +440,15 @@ func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
 			continue
 		}
 		if err != nil {
-			return "", false
+			return "", false, path + ", which cannot be read"
 		}
 		gbad, gother := pushScan(g, true)
-		if gbad {
-			return "", false
+		if gbad != "" {
+			return "", false, path + ": " + gbad
 		}
 		other = other || gother
 	}
-	return url, !other
+	return url, !other, ""
 }
 
 // pushScan reads a git configuration file for what could send a push to
@@ -430,8 +459,9 @@ func PushOrigin(top string, getenv func(string) string) (url string, def bool) {
 // checkout's), core.sshCommand or core.gitProxy, a rewrite of a URL
 // other than of one GitHub host root to another, and submodules pushed
 // to their own remotes. other: a remote.pushDefault, branch.*.pushRemote
-// or branch.*.remote naming anything but origin.
-func pushScan(b []byte, user bool) (bad, other bool) {
+// or branch.*.remote naming anything but origin. bad names what it
+// refused, "" for none.
+func pushScan(b []byte, user bool) (bad string, other bool) {
 	section := ""
 	if user {
 		// git takes a UTF-8 byte order mark at the start of a file
@@ -446,35 +476,50 @@ func pushScan(b []byte, user bool) (bad, other bool) {
 		}
 		if line[0] == '[' {
 			var ok bool
-			if section, ok = gitSectionHeader(line); !ok || strings.HasPrefix(section, "include") {
-				return true, other
+			if section, ok = gitSectionHeader(line); !ok {
+				return "a section header the guard does not read", other
+			}
+			if strings.HasPrefix(section, "include") {
+				return "an include of another file", other
 			}
 			continue
 		}
 		key, value, ok := gitKeyLine(line)
-		if !ok || strings.HasSuffix(value, "\\") {
+		if !ok {
+			return "a line the guard does not read in " + sectionName(section), other
+		}
+		name := sectionName(section) + "." + key
+		if strings.HasSuffix(value, "\\") {
 			// A value that ends in \ goes on in the next line, which
 			// git reads as part of it: a line read apart from it could
 			// hide a key in this section under another header.
-			return true, other
+			return name + ", whose value ends in \\", other
 		}
 		base, isURL := strings.CutPrefix(section, "url\x00")
+		remote, isRemote := strings.CutPrefix(section, "remote\x00")
 		switch {
+		case isRemote && strings.ContainsAny(remote, "/:"):
+			// git takes a url it is given as a remote's name first: a
+			// remote named for origin's url gives a read or push of that
+			// url its own url, upload-pack, receive-pack and proxy (the
+			// fourth review of PR 516). Every url has a / or a :
+			// (pushOrigin refuses one that has neither).
+			return name, other
 		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy" ||
 			key == "push" || key == "mirror" || user && key == "url"):
 			// Another URL, a remote helper, a program run on the other
 			// side, a proxy in between, or refspecs a push takes
 			// without the guard reading them (main, a mirror's deletes).
-			return true, other
+			return name, other
 		case (section == "http" || strings.HasPrefix(section, "http\x00")) && httpPushKey(key, value):
-			return true, other // a proxy, a resolver or a CA in between
+			return name, other // a proxy, a resolver or a CA in between
 		case section == "core" && (key == "sshcommand" || key == "gitproxy"):
-			return true, other // a program that could connect anywhere
+			return name, other // a program that could connect anywhere
 		case isURL && strings.HasSuffix(key, "insteadof") && (!ghHostRoot(base) || !ghHostRoot(value)):
-			return true, other
+			return name, other
 		case section == "push" && key == "recursesubmodules" && !submodulesKept(value),
 			section == "submodule" && key == "recurse" && !gitFalse(value):
-			return true, other // a push of each submodule to its own remote
+			return name, other // a push of each submodule to its own remote
 		case section == "remote" && key == "pushdefault",
 			strings.HasPrefix(section, "branch\x00") && (key == "pushremote" || key == "remote"):
 			if value != "origin" {
@@ -482,7 +527,10 @@ func pushScan(b []byte, user bool) (bad, other bool) {
 			}
 		}
 	}
-	return sc.Err() != nil, other
+	if sc.Err() != nil {
+		return "a line too long to read", other
+	}
+	return "", other
 }
 
 // gitPathRule is the built-in rule of a write to a git configuration
@@ -975,7 +1023,23 @@ func httpPushKey(key, value string) bool {
 	case "proxy", "curloptresolve", "sslcainfo", "sslcapath":
 		return true
 	case "sslverify":
-		return gitFalse(value)
+		// Anything but a plain true is refused: git reads an empty
+		// value, a quoted false and "false # comment" as false, which the
+		// guard's reader, keeping the value as written, would not
+		// (the review of PR 516).
+		return !gitTrue(value)
+	}
+	return false
+}
+
+// gitTrue reports whether a configuration value, as gitKeyLine keeps it,
+// is plainly one git reads as true: true, yes, on or 1, unquoted, with
+// no comment after it. A key with no value (empty here) is not, since
+// "key =" is false to git and gitKeyLine does not tell the two apart.
+func gitTrue(v string) bool {
+	switch strings.ToLower(v) {
+	case "true", "yes", "on", "1":
+		return true
 	}
 	return false
 }

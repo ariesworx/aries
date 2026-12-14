@@ -97,7 +97,7 @@ func TestGuardWithDir(t *testing.T) {
 	writeFile(t, filepath.Join(repo, guard.File), policy)
 	gitTest(t, repo, "add", ".aries.yaml", guard.File)
 	gitTest(t, repo, "commit", "-q", "-m", "first")
-	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	publishOrigin(t, repo)
 	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
 	run := func(stdin string, args ...string) string {
 		var out, errb bytes.Buffer
@@ -136,7 +136,7 @@ func guardedRepo(t *testing.T, policy string) string {
 	writeFile(t, filepath.Join(repo, guard.File), policy)
 	gitTest(t, repo, "add", ".aries.yaml", guard.File)
 	gitTest(t, repo, "commit", "-q", "-m", "first")
-	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	publishOrigin(t, repo)
 	return repo
 }
 

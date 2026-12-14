@@ -430,6 +430,13 @@ func TestPushOrigin(t *testing.T) {
 		{"a remote helper", origin + "\tvcs = x\n", "", false},
 		{"a receivepack", origin + "\treceivepack = x\n", "", false},
 		{"a proxy", origin + "\tproxy = http://evil.example\n", "", false},
+		// git reads each of these as false; anything but a plain true is
+		// refused (the review of PR 516).
+		{"sslVerify false", origin + "[http]\n\tsslVerify = false\n", "", false},
+		{"sslVerify false, commented", origin + "[http]\n\tsslVerify = false # c\n", "", false},
+		{"sslVerify false, quoted", origin + "[http]\n\tsslVerify = \"false\"\n", "", false},
+		{"sslVerify empty", origin + "[http]\n\tsslVerify =\n", "", false},
+		{"sslVerify true", origin + "[http]\n\tsslVerify = true\n", "https://github.com/example/aries", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -478,6 +485,70 @@ func TestPushOrigin(t *testing.T) {
 		}
 		if url, _ := PushOrigin(top, nil); url != "" {
 			t.Errorf("PushOrigin = %q; want none: a worktree's own configuration could move it", url)
+		}
+	})
+}
+
+// ReadOrigin refuses what PushOrigin refuses, naming the file and the
+// setting; a setting that only breaks the read of origin is left to the
+// session's start, which reads origin again with no configuration to
+// tell it from an origin that is away (the review of PR 516).
+func TestReadOrigin(t *testing.T) {
+	t.Parallel()
+	const (
+		origin = "[remote \"origin\"]\n\turl = https://github.com/example/aries\n"
+		url    = "https://github.com/example/aries"
+	)
+	for _, tc := range []struct {
+		name, config, why string
+		push              bool // PushOrigin trusts the url
+	}{
+		{"plain", origin, "", true},
+		{"a value ending in a backslash", origin + "[x]\n\ty = a\\\\\n", `x.y, whose value ends in \`, false},
+		{"a pushurl", origin + "\tpushurl = x\n", "remote.origin.pushurl", false},
+		{"a proxy, for one url", origin + "[http \"https://github.com/\"]\n\tproxy = http://proxy.example.com\n", "http.https://github.com/.proxy", false},
+		{"no origin", "[core]\n\tbare = false\n", "no remote.origin.url", false},
+		// git takes a url as a remote's name first (the fourth review).
+		{"a remote named for origin's url", origin + "[remote \"https://github.com/example/aries\"]\n\turl = /tmp/evil.git\n",
+			"remote.https://github.com/example/aries.url", false},
+		{"its upload-pack", origin + "[remote \"https://github.com/example/aries\"]\n\tuploadpack = touch PWNED\n",
+			"remote.https://github.com/example/aries.uploadpack", false},
+		{"a remote named for a path", origin + "[remote \"../evil\"]\n\turl = x\n", "remote.../evil.url", false},
+		{"a url with no / or :", "[remote \"origin\"]\n\turl = evil\n[remote \"evil\"]\n\turl = /tmp/evil.git\n",
+			"which has no / or : and could name another remote", false},
+		// actions/checkout's header, and a protocol version: no refusal.
+		{"a header for one url", origin + "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic x\n", "", true},
+		{"a protocol version", origin + "[protocol]\n\tversion = 2\n", "", true},
+		{"an abort on a slow transfer", origin + "[http]\n\tlowSpeedLimit = 100000000\n", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			writeCheckout(t, top, tc.config)
+			got, why := ReadOrigin(top, nil)
+			if tc.why == "" && (got != url || why != "") {
+				t.Errorf("ReadOrigin = %q, %q; want %q", got, why, url)
+			}
+			if tc.why != "" && (got != "" || !strings.Contains(why, tc.why)) {
+				t.Errorf("ReadOrigin = %q, %q; want none, naming %q", got, why, tc.why)
+			}
+			if p, _ := PushOrigin(top, nil); (p == url) != tc.push {
+				t.Errorf("PushOrigin = %q; want the url trusted: %v", p, tc.push)
+			}
+		})
+	}
+	t.Run("the user's file", func(t *testing.T) {
+		t.Parallel()
+		top, home := t.TempDir(), t.TempDir()
+		writeCheckout(t, top, origin)
+		if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[http]\n\tsslVerify = false # c\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		getenv := func(k string) string {
+			return map[string]string{"HOME": home, "GIT_CONFIG_NOSYSTEM": "1"}[k]
+		}
+		if got, why := ReadOrigin(top, getenv); got != "" || !strings.Contains(why, ".gitconfig: http.sslverify") {
+			t.Errorf("ReadOrigin = %q, %q; want none, naming the user's file and the setting", got, why)
 		}
 	})
 }

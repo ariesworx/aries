@@ -248,8 +248,9 @@ func sameDir(a, b string) bool {
 // --hook` finds it. Outside a git repository, or with no session id, it
 // takes none. It returns a line for the session's context when the guard
 // cannot apply what it took, or "": the guard says the same on each call
-// (§6). A repository whose origin has no default branch gets the
-// built-in denies, as one with no policy file does. The repository is
+// (§6). The file is read from origin's server, never a local ref, and
+// where origin cannot be reached the checkout's verified copy or the
+// built-in denies stand in, with a line saying so (originPolicy). The repository is
 // the hook input's directory's, and -C's only when that directory is in
 // none: the snapshot is the session's alone, and a session started in
 // another repository runs that repository's own prime hook beside the
@@ -305,16 +306,7 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fail("the session's snapshot cannot be read")
 	}
-	base, _ := gitx.DefaultBranch(ctx, top)
-	if base == "" {
-		base = "main"
-	}
-	b, present, err := gitx.ShowFile(ctx, top, "origin/"+base, guard.File)
-	note := ""
-	if err != nil {
-		b, present = nil, false
-		note = "aries guard:" + guardLine(" "+safetext.From("origin/"+base).Quote()+" not found, so only the built-in denies apply; fetch origin and start a new session") + "\n"
-	}
+	b, present, note := r.originPolicy(ctx, data, top)
 	snap := guard.PinOrigin(guard.Snapshot(guard.Desktop, b, present), top, r.env.Getenv)
 	guard.PruneSnapshots(data, r.env.Now().Add(-guard.SnapshotAge))
 	if err := guard.WriteSnapshot(path, snap); err != nil {
@@ -324,6 +316,101 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 		return fail(err.Error())
 	}
 	return note
+}
+
+// originTimeout is the time a session's start gives asking origin for
+// its policy, well inside hookTimeout (docs/design/guard.md §11, As
+// built: the snapshot read from origin): the read through the
+// checkout's configuration has originReadTimeout, and the read with
+// none (gitx.Classify's probe), when the first fails, a time of its own,
+// originProbeTimeout, room for a connection and TLS to a forge, taken
+// from the hook's context and not from what the first left, which a
+// git's WaitDelay could have spent. Each git killed at its bound has up
+// to a further second (gitx's WaitDelay) to give up its output, so the
+// start spends about 6 s at worst.
+const (
+	originTimeout      = originReadTimeout + originProbeTimeout
+	originReadTimeout  = 2500 * time.Millisecond
+	originProbeTimeout = 1500 * time.Millisecond
+)
+
+// originPolicy is the policy file a new session's snapshot holds, and the
+// line for the session's context when it is not origin's as origin's
+// server has it now. It trusts no local name of origin/main or
+// origin/HEAD, which an agent can move or shadow with git commands a
+// policy allows: it asks the server, at the url ReadOrigin trusts, for
+// its default branch's commit and reads the file by that commit
+// (gitx.ReadRemoteFile), and keeps what it read as the checkout's
+// verified copy, tied to that url.
+//
+// Every other failure takes no copy: the session gets
+// guard.RefusedPolicy, which denies writes and pushes, and a line saying
+// why (gitx.Classify). ReadOrigin refused the configuration (a setting
+// that could send origin elsewhere), naming it; or the read failed and
+// origin answers a read with no configuration at all (Broken), so the
+// configuration broke it, and git is quoted; or origin answered the
+// ls-remote and the fetch ran out of time (Slow), which a configuration
+// could cause on purpose, though the line does not blame it; or origin
+// answered what cannot be used (Unusable). A command an agent may run
+// causes any of them, so the verified copy, which an older policy may
+// be, is not taken. Only where origin cannot be reached with no
+// configuration either (Unreached) does the session take that copy, if
+// read from the same url, and say when it was read, or, with none, only
+// the built-in denies, and say so. Never the local ref, since an agent
+// that can break origin could then choose the policy.
+func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bool, string) {
+	// What is denied comes first: the cap on the line cuts at its end,
+	// and fitQuote cuts git's words to fit before quoting them.
+	const fix = " writes and pushes denied until git's configuration is fixed and a new session starts; "
+	refused := func(line string) ([]byte, bool, string) {
+		return guard.RefusedPolicy(), true, "aries guard:" + guardLine(line) + "\n"
+	}
+	url, bad := guard.ReadOrigin(top, r.env.Getenv)
+	if url == "" {
+		return refused(fitQuote(fix+"not trusted: ", bad))
+	}
+	verified, haveVerified := guard.VerifiedPath(data, top)
+	rctx, rcancel := context.WithTimeout(ctx, originReadTimeout)
+	f, err := gitx.ReadRemoteFile(rctx, top, url, "", guard.File)
+	rcancel()
+	if err == nil {
+		if haveVerified {
+			_ = guard.WriteSnapshot(verified, guard.Verified(r.env.Now(), url, f.Commit, f.Data, f.Present))
+		}
+		return f.Data, f.Present, ""
+	}
+	pctx, pcancel := context.WithTimeout(ctx, originProbeTimeout)
+	defer pcancel()
+	switch gitx.Classify(pctx, url, err) {
+	case gitx.Broken:
+		return refused(fitQuote(fix+"it broke the read of origin: ", err.Error()))
+	case gitx.Slow:
+		return refused(" writes and pushes denied: origin answered too slowly to read the policy; start a new session")
+	case gitx.Unusable:
+		return refused(fitQuote(" writes and pushes denied: origin's answer could not be used; start a new session: ", err.Error()))
+	}
+	if haveVerified {
+		if kept, rerr := os.ReadFile(verified); rerr == nil { //nolint:gosec // aries's own data directory, which no call may write
+			if b, present, at, verr := guard.ReadVerified(kept, url); verr == nil {
+				return b, present, "aries guard:" + guardLine(fitQuote(" origin not reached, so the policy verified from it at "+
+					at.UTC().Format("2006-01-02 15:04 UTC")+" applies; start a new session once it can be: ", err.Error())) + "\n"
+			}
+		}
+	}
+	return nil, false, "aries guard:" + guardLine(fitQuote(" origin not reached and no policy verified from it here, so only the built-in denies apply; start a new session once it can be: ", err.Error())) + "\n"
+}
+
+// fitQuote is prefix and s, quoted and escaped (safetext.Outside), with
+// s cut first so that the whole is at most maxGuardNote bytes, which
+// guardLine would otherwise meet by dropping the quote whole.
+func fitQuote(prefix, s string) string {
+	room := maxGuardNote - len(prefix)
+	for n := room; n > 0; n -= 8 {
+		if q := safetext.From(s).Cut(n).Quote(); len(prefix)+len(q) <= maxGuardNote {
+			return prefix + q
+		}
+	}
+	return strings.TrimSuffix(prefix, ": ")
 }
 
 // maxGuardNote is the most bytes of the guard's line on a policy it
