@@ -65,6 +65,9 @@ type workloadKind struct {
 	// configured says required and launch come from the settings, not
 	// from here.
 	configured bool
+	// single says a token must name one audience alone: one bound to no
+	// key and for another service too could be spent there as well.
+	single bool
 }
 
 var workloadKinds = map[string]workloadKind{
@@ -74,8 +77,8 @@ var workloadKinds = map[string]workloadKind{
 		launch: []string{"google.compute_engine.project_id", "google.compute_engine.instance_id"}, bound: true},
 	KindAzure: {required: []string{"tid", "oid"}, launch: []string{"xms_mirid"}, audience: true},
 	KindGitLab: {required: []string{"namespace_id", "project_id"},
-		launch: []string{"project_path", "pipeline_id", "job_id", "ref", "user_id"}},
-	KindWorkloadOIDC: {configured: true},
+		launch: []string{"project_path", "pipeline_id", "job_id", "ref", "user_id"}, single: true},
+	KindWorkloadOIDC: {configured: true, single: true},
 }
 
 // WorkloadKinds are the kinds of workload provider, in order.
@@ -330,7 +333,12 @@ func (w *Workload) Verify(ctx context.Context, raw, jkt string) (*Claims, error)
 	if w.kind.bound {
 		want.Audience = BoundAudience(w.audience, jkt)
 	}
-	return v.Verify(ctx, raw, want)
+	c, err := v.Verify(ctx, raw, want)
+	if err == nil && w.kind.single && len(c.Aud) != 1 {
+		return nil, fmt.Errorf("%w: the token names %d audiences, and one bound to no key must be for %q alone; have the job ask for a token of that audience alone",
+			ErrInvalidToken, len(c.Aud), w.audience)
+	}
+	return c, err
 }
 
 // Status reports the provider's keys, as a provider of login: does.

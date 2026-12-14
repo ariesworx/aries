@@ -440,7 +440,12 @@ chosen at the job's key, so it is bound to no key: the server takes it
 once, only within `workload: fresh` (2 minutes) of its issue, and only
 if issued since the server last started. GitLab issues it as the job
 starts, so sign in first thing: use an image with `aries` in it, or
-install it before anything else, as below.
+install it before anything else, as below. The token must name the
+server's audience alone: give `aud:` one value, not a list. Keep the
+sign-in in the job's own directory with `ARIES_DATA_DIR`, which
+`aries login --workload gitlab` refuses to go without in a GitLab
+job: a shell or self-hosted runner's home outlives the job, and a
+job canceled or timed out runs no `after_script`.
 
 ```yaml
 stages: [test, report]
@@ -452,6 +457,8 @@ test:
 
 .aries:
   stage: report
+  variables:
+    ARIES_DATA_DIR: $CI_PROJECT_DIR/.aries # cleaned at the next job's checkout
   id_tokens:
     ARIES_WORKLOAD_TOKEN:
       aud: https://aries.example.com # the server's workload: audience
@@ -491,13 +498,17 @@ The image the report jobs run in needs `curl`, `git` and CA
 certificates. A rule that does not pin `ref` or `ref_protected` admits
 a merge request pipeline of any branch, which is what lets them
 report; that is the cost [What this costs](#what-this-costs) names.
+A merge request from a fork whose pipeline runs in the parent project
+carries the parent's `namespace_id` and `project_id` while running the
+fork's code, so a rule for anything beyond reporting a check, such as
+`landed`, should pin `ref_protected=true` too.
 
 A server that serves SSH alone, or one with no `gitlab` provider,
 takes a key of the principal's instead, best one that ends (`aries
 admin key add NAME FILE --expires 90d`): store it as a CI/CD variable
 `ARIES_CI_PRIVATE_KEY` of type *File*, which GitLab writes to a file
 whose path is the variable's value, and in `.aries` set
-`variables: {ARIES_KEY_FILE: $ARIES_CI_PRIVATE_KEY}` in place of
+`ARIES_KEY_FILE: $ARIES_CI_PRIVATE_KEY` under `variables:` in place of
 `id_tokens:`, `aries login` and `aries logout`.
 
 **Another CI with ID tokens.** A platform that gives a job an OIDC ID

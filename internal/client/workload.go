@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ariesworx/aries/internal/dpop"
+	"github.com/ariesworx/aries/internal/jose"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -178,7 +180,7 @@ func PlatformToken(ctx context.Context, kind, audience string, env WorkloadEnv) 
 	case WorkloadAzure:
 		return azureToken(ctx, audience, env)
 	case WorkloadGitLab, WorkloadOIDC:
-		return envToken(kind, env)
+		return envToken(kind, audience, env)
 	}
 	return "", proto.Errf(proto.CodeInvalid, "give --workload one of "+strings.Join(WorkloadKinds, ", "), fmt.Sprintf("%q is no workload kind aries knows", kind))
 }
@@ -245,8 +247,10 @@ func azureToken(ctx context.Context, audience string, env WorkloadEnv) (string, 
 }
 
 // envToken is the job's ID token in WorkloadTokenEnv, which its pipeline
-// asked for with the provider's audience (docs/ci.md, GitLab CI).
-func envToken(kind string, env WorkloadEnv) (string, error) {
+// asked for with the provider's audience (docs/ci.md, GitLab CI). A
+// token whose aud, read unverified, does not name audience is refused
+// before it is sent: it is not for the server server.url names.
+func envToken(kind, audience string, env WorkloadEnv) (string, error) {
 	tok := strings.TrimSpace(env.Getenv(WorkloadTokenEnv))
 	fix := "have the pipeline give the job an ID token for the server's audience in " + WorkloadTokenEnv + " (docs/ci.md)"
 	if kind == WorkloadGitLab {
@@ -258,7 +262,33 @@ func envToken(kind string, env WorkloadEnv) (string, error) {
 	if _, err := platformJWT(tok, WorkloadTokenEnv); err != nil {
 		return "", proto.Errf(proto.CodeInvalid, fix, fmt.Sprintf("%s holds no token aries reads: it is not a compact JWT", WorkloadTokenEnv))
 	}
+	if !tokenFor(tok, audience) {
+		// The audience is the server's, and quoted; the token never is.
+		return "", proto.Errf(proto.CodeInvalid, fix,
+			fmt.Sprintf("the token in %s is not for this server's audience, %s, so aries does not send it", WorkloadTokenEnv, safetext.From(audience).Cut(maxStatus).Quote()))
+	}
 	return tok, nil
+}
+
+// tokenFor reports whether tok, read and not verified, names audience
+// among its aud.
+func tokenFor(tok, audience string) bool {
+	j, err := jose.Parse(tok)
+	if err != nil {
+		return false
+	}
+	var c struct {
+		Aud json.RawMessage `json:"aud"`
+	}
+	if json.Unmarshal(j.Payload, &c) != nil {
+		return false
+	}
+	var one string
+	if json.Unmarshal(c.Aud, &one) == nil {
+		return one == audience
+	}
+	var many []string
+	return json.Unmarshal(c.Aud, &many) == nil && slices.Contains(many, audience)
 }
 
 // platformGet reads u, with header h, as JSON into out, or as a string

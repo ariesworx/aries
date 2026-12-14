@@ -281,6 +281,43 @@ func TestTrustRuleLimits(t *testing.T) {
 	}
 }
 
+// TestWorkloadSignInShortRule: a rule that does not pin every claim the
+// provider requires now, written before the provider required it, is
+// skipped at the match, failing closed: alone it is refused naming the
+// rule and what it lacks, and it neither signs in beside a rule that
+// pins them nor makes the match ambiguous.
+func TestWorkloadSignInShortRule(t *testing.T) {
+	t.Parallel()
+	c, _ := clockControl(t, ControlOptions{})
+	ctx := t.Context()
+	mustService(t, c, "ci-example")
+	mustService(t, c, "deploy-example")
+	mustTrust(t, c, ghaRule("ci-short", "ci-example", map[string]string{"repository_id": "123456789"}))
+	required := []string{"repository_owner_id", "repository_id"}
+	in := func(hash string, claims map[string]string) WorkloadSignIn {
+		w := workloadIn(hash, claims)
+		w.Required = required
+		return w
+	}
+	_, _, err := c.WorkloadSignIn(ctx, in("job-1", map[string]string{"repository_owner_id": "666", "repository_id": "123456789"}))
+	te, ok := errors.AsType[*TrustError](err)
+	if !ok || te.Reason != TrustShort || strings.Join(te.Rules, " ") != "ci-short" || strings.Join(te.Missing, " ") != "repository_owner_id" ||
+		!errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "ci-short") {
+		t.Fatalf("WorkloadSignIn(only a short rule matches) = %v, want refused naming it and repository_owner_id", err)
+	}
+	// Without Required, as before, the same rule matches.
+	if _, r, err := c.WorkloadSignIn(ctx, workloadIn("job-2", map[string]string{"repository_id": "123456789"})); err != nil || r.Name != "ci-short" {
+		t.Errorf("WorkloadSignIn(nothing required) = %+v, %v", r, err)
+	}
+	// A rule that pins them is taken, and the short rule of another
+	// principal makes nothing ambiguous.
+	mustTrust(t, c, ghaRule("deploy-short", "deploy-example", map[string]string{"repository_id": "123456789"}))
+	mustTrust(t, c, ghaRule("ci-full", "ci-example", ghaClaims))
+	if _, r, err := c.WorkloadSignIn(ctx, in("job-3", ghaClaims)); err != nil || r.Name != "ci-full" {
+		t.Errorf("WorkloadSignIn(a full rule beside short ones) = %+v, %v; want ci-full", r, err)
+	}
+}
+
 func TestWorkloadSignIn(t *testing.T) {
 	t.Parallel()
 	c, clk := clockControl(t, ControlOptions{})

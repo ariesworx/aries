@@ -496,6 +496,25 @@ func TestWorkloadConfigured(t *testing.T) {
 		!strings.Contains(ans.Fix, "--provider ci --claim org.id=7 --claim project_id=10") {
 		t.Errorf("a project no rule admits = %+v, want forbidden with the rule's command", ans)
 	}
+	// A rule written before the provider required org.id (here put
+	// straight in the store, as one from then would be) pins project_id
+	// alone: it signs no token in, whatever organization the token names,
+	// and the refusal names the rule and the claim to add.
+	if _, err := w.ctl.AddTrustRule(t.Context(), dana, store.TrustRule{Name: "ci-old", Principal: "ci-example", Provider: "ci",
+		Claims: map[string]string{"project_id": "11"}, TokenLifetime: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	attacker := func() string {
+		now := w.clk.now()
+		return w.iss.Sign(map[string]any{"iss": w.iss.URL, "aud": aud, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
+			"org": map[string]any{"id": "ATTACKER-ORG"}, "project_id": "11", "jti": "short-rule"})
+	}()
+	if ans := w.post(t, newJob(t), exchangeForm(attacker), ""); ans.Status != http.StatusForbidden || ans.AccessToken != "" ||
+		!strings.Contains(ans.Description, "ci-old") || !strings.Contains(ans.Description, "org.id") ||
+		!strings.Contains(ans.Fix, "aries admin trust set ci-old") || !strings.Contains(ans.Fix, "--claim org.id=VALUE") || strings.Contains(ans.Fix, "ATTACKER") {
+		t.Errorf("a token only a rule short of org.id matches = %+v, want forbidden naming the rule and org.id, never the token's value", ans)
+	}
+
 	var wk WellKnown
 	getJSON(t, w.client, w.url+"/.well-known/aries", &wk)
 	if len(wk.Workloads) != 1 || wk.Workloads[0] != (WellWorkload{Name: "ci", Kind: oidc.KindWorkloadOIDC, Audience: aud}) {

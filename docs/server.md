@@ -1128,7 +1128,7 @@ workload:
       issuer: https://oidc.circleci.com/org/00000000-0000-4000-8000-000000000000
       audience: 00000000-0000-4000-8000-000000000000   # as the platform fixes it; default workload: audience
       required: [oidc.circleci.com/org-id, oidc.circleci.com/project-id]   # what every rule pins
-      launch: [oidc.circleci.com/vcs-ref, oidc.circleci.com/context-ids]  # what the sign-in's event records
+      launch: [oidc.circleci.com/vcs-ref]  # what the sign-in's event records
     - name: gha-offline
       kind: github-actions
       issuer: https://ghes.example.com/_services/token
@@ -1218,9 +1218,21 @@ since a token goes to the provider its issuer names.
   provider's `required` names 1 to 8 claims that every rule must pin,
   the platform's immutable ids: never `sub` alone, nor a claim the
   verifier checks (`iss`, `aud`, `azp`, `exp`, `nbf`, `iat`, `jti`);
-  `launch` names up to 16. The other kinds fix both, and refuse them.
-  Sextant signs in with neither, since it signs in again and a job's
-  token is spent once.
+  `launch` names up to 16. Each must be a string in the platform's
+  token: a claim of another type never matches, so a rule that pins
+  one signs nothing in. The other kinds fix both, and refuse them.
+  The token must name one audience, the provider's, alone: one for
+  another service too is refused, and `aries` refuses before it sends
+  one whose `aud` does not name the server's. Sextant signs in with
+  neither kind, since it signs in again and a job's token is spent
+  once.
+- **A rule is held to its provider's required claims when it is used.**
+  Raising an `oidc` provider's `required`, or giving a provider's name
+  another kind, leaves the rules written before it pinning less: such
+  a rule signs nothing in, and a token only it matches is refused
+  naming the rule and the claim it lacks, to be added with `aries admin
+  trust set NAME`, which replaces every claim, so give the rule's
+  others too.
 - **Azure** needs an app registration that stands for the server: its
   Application ID URI is the provider's `audience`, for which the
   workload's managed identity asks its token. The issuer is the

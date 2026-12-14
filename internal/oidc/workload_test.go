@@ -181,6 +181,13 @@ func TestWorkloadUnbound(t *testing.T) {
 		{"bound to the job's key", workloadToken(iss, BoundAudience(serverAudience, jobKey), clk.Now(), claims)},
 		{"another audience", workloadToken(iss, "https://other.example.com", clk.Now(), claims)},
 		{"older than two minutes", workloadToken(iss, serverAudience, clk.Now().Add(-3*time.Minute), claims)},
+		// A token for another service too could be spent there as well
+		// as here: one bound to no key is for Aries alone.
+		{"for another service too", workloadToken(iss, "", clk.Now(), func() map[string]any {
+			c := maps.Clone(claims)
+			c["aud"] = []any{serverAudience, "https://vault.example.com"}
+			return c
+		}())},
 	} {
 		if _, err := gl.Verify(t.Context(), tc.tok, jobKey); !errors.Is(err, ErrInvalidToken) {
 			t.Errorf("Verify(gitlab, %s) = %v, want ErrInvalidToken", tc.name, err)

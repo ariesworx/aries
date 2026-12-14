@@ -1,6 +1,7 @@
 package client
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -96,12 +97,30 @@ func TestPlatformTokenAzure(t *testing.T) {
 // and refuses it missing or not a JWT, never quoting it.
 func TestPlatformTokenEnv(t *testing.T) {
 	t.Parallel()
+	const aud = "https://aries.example.com"
+	jwt := func(aud any) string {
+		b, _ := json.Marshal(map[string]any{"iss": "https://gitlab.example.com", "aud": aud})
+		return "eyJhbGciOiJFUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(b) + ".c2ln"
+	}
 	for _, kind := range []string{WorkloadGitLab, WorkloadOIDC} {
-		tok, err := PlatformToken(t.Context(), kind, "https://aries.example.com", WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: " " + aJWT + "\n"})})
-		if err != nil || tok != aJWT {
-			t.Errorf("PlatformToken(%s) = %q, %v", kind, tok, err)
+		for _, a := range []any{aud, []string{aud}} {
+			want := jwt(a)
+			tok, err := PlatformToken(t.Context(), kind, aud, WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: " " + want + "\n"})})
+			if err != nil || tok != want {
+				t.Errorf("PlatformToken(%s, aud %v) = %q, %v", kind, a, tok, err)
+			}
 		}
-		_, err = PlatformToken(t.Context(), kind, "a", WorkloadEnv{Getenv: envOf(nil)})
+		// A token for another audience is refused before it is sent: the
+		// server named by server.url is not the one the pipeline asked
+		// for.
+		for _, a := range []any{"https://other.example.com", []string{"https://other.example.com"}, nil} {
+			_, err := PlatformToken(t.Context(), kind, aud, WorkloadEnv{Getenv: envOf(map[string]string{WorkloadTokenEnv: jwt(a)})})
+			if pe, ok := err.(*proto.Error); !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Message, aud) ||
+				strings.Contains(pe.Message, "eyJ") || strings.Contains(pe.Fix, "eyJ") {
+				t.Errorf("PlatformToken(%s, aud %v) = %v, want invalid naming the audience wanted, never quoting the token", kind, a, err)
+			}
+		}
+		_, err := PlatformToken(t.Context(), kind, "a", WorkloadEnv{Getenv: envOf(nil)})
 		if pe, ok := err.(*proto.Error); !ok || pe.Code != proto.CodeInvalid || !strings.Contains(pe.Fix, WorkloadTokenEnv) {
 			t.Errorf("PlatformToken(%s, none) = %v, want invalid with a fix naming %s", kind, err, WorkloadTokenEnv)
 		}
