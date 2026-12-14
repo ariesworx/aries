@@ -117,6 +117,27 @@ func TestCall(t *testing.T) {
 			wantCalls: 1, unavailable: true, auth: true,
 		},
 		{
+			name:      "glab signed out: unavailable, not retried",
+			steps:     []step{{err: errExit, stderr: "glab: 401 Unauthorized (HTTP 401)"}},
+			wantCalls: 1, unavailable: true, auth: true,
+		},
+		{
+			name:      "glab with no host signed in: unavailable, not retried",
+			steps:     []step{{err: errExit, stderr: "none of the git remotes configured for this repository point to a known GitLab host. Please use `glab auth login` to authenticate and configure a new host for glab."}},
+			wantCalls: 1, unavailable: true, auth: true,
+		},
+		{
+			name:      "glab's 502, then ok",
+			steps:     []step{{err: errExit, stderr: "glab: 502 Bad Gateway (HTTP 502)"}, {out: "ok"}},
+			wantOut:   "ok",
+			wantCalls: 2, wantWaits: []time.Duration{2 * time.Second},
+		},
+		{
+			name:      "glab's 404 is an answer",
+			steps:     []step{{err: errExit, stderr: "glab: 404 Not Found (HTTP 404)"}},
+			wantCalls: 1, errHas: "404",
+		},
+		{
 			name:      "an answer is not retried, and its output kept",
 			steps:     []step{{out: `[{"name":"test","bucket":"fail"}]`, err: errExit, stderr: "some checks were not successful"}},
 			wantOut:   `[{"name":"test","bucket":"fail"}]`,
@@ -298,6 +319,16 @@ func TestUnavailableText(t *testing.T) {
 	}
 	if !strings.Contains(Fix, "gh auth status") {
 		t.Errorf("Fix = %q: want it to name gh auth status", Fix)
+	}
+	if f := FixFor("glab"); !strings.Contains(f, "glab auth status") || strings.Contains(f, "gh ") {
+		t.Errorf("FixFor(glab) = %q: want it to name glab auth status alone", f)
+	}
+	if FixFor("gh") != Fix {
+		t.Errorf("FixFor(gh) = %q; want Fix", FixFor("gh"))
+	}
+	auth := &Unavailable{Op: "glab api projects/:id/merge_requests", Auth: true, Err: errors.New("HTTP 401")}
+	if got := auth.Error(); !strings.Contains(got, "refused glab's sign-in") {
+		t.Errorf("Error() = %q; want it to name glab's sign-in", got)
 	}
 	wrapped := fmt.Errorf("gh pr view: %w", err)
 	if !IsUnavailable(wrapped) {

@@ -813,9 +813,15 @@ default branch, a path it cannot classify, or a path of the floor. The
 floor is built into `aries`, and no file lifts it: releases and signing
 (`internal/release/**`, the release tools, `RELEASING.md`,
 `CHANGELOG.md`, `docs/releases/**`, `install*.sh`), CI workflows
-(`.github/workflows/**`, `.github/actions/**`, `.github/CODEOWNERS`),
+(`.github/workflows/**`, `.github/actions/**`, `.github/CODEOWNERS`,
+and GitLab's `.gitlab-ci.yml`, `.gitlab/**`, `CODEOWNERS` and
+`docs/CODEOWNERS`, whatever the forge),
 dependency files (`go.mod` and `go.sum` anywhere, `deps.allow`,
-`.github/dependabot.yml`), what agents may run (`.aries/guard.yaml`,
+`.github/dependabot.yml`, and Renovate's `renovate.json`,
+`renovate.json5`, `.renovaterc`, `.renovaterc.json`,
+`.renovaterc.json5`, and the two `renovate.json` forms in `.github/`,
+`.gitlab/`, `.gitea/` and `.forgejo/`; not `package.json`'s `renovate`
+key), what agents may run (`.aries/guard.yaml`,
 `.aries/brief.txt`, `.aries/models.yaml`, `.claude/settings*.json`, `.codex/config.toml`,
 `.gemini/settings.json`), and the rule's own file, `.aries/merges.yaml`
 or the `--rules` file in the repository.
@@ -824,7 +830,9 @@ It fails closed. A pull request whose checks, diff or issue cannot be
 read is held, with the reason: an unknown key or value in the file is
 refused, a diff `gh` cannot give (one too large, say) holds, and an
 issue the server cannot be reached for holds every class that asks for
-the epic.
+the epic. It reads 200 open pull requests at most, the first the forge
+lists (GitHub's newest, GitLab's oldest), and says so when the list
+reached that (`"capped": true` with `--json`).
 
 ### See what is happening
 

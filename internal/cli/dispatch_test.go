@@ -84,11 +84,11 @@ func (e *dispatchEnv) run(t *testing.T, args ...string) (int, string, string) {
 	// gh is on PATH unless the test says it is not, whatever this
 	// machine has: the dispatcher reads the forge through it.
 	env.LookPath = func(name string) (string, error) {
-		if name == "gh" {
+		if name == "gh" || name == "glab" {
 			if e.noGH {
 				return "", exec.ErrNotFound
 			}
-			return "/usr/bin/gh", nil
+			return "/usr/bin/" + name, nil
 		}
 		return exec.LookPath(name)
 	}
@@ -412,6 +412,19 @@ func TestDispatchDryRun(t *testing.T) {
 	writeFile(t, cfg, string(plain)+"forge:\n  kind: none\n")
 	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(out+errb, "forge.kind is none") {
 		t.Errorf("forge none: exit %d, %q %q", code, out, errb)
+	}
+	// GitLab is a forge, and not one the dispatcher reads yet: refused
+	// as that, with glab on PATH or not.
+	e.noGH = true
+	writeFile(t, cfg, string(plain)+"forge:\n  kind: gitlab\n")
+	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(out+errb, "GitHub alone, and forge.kind is gitlab") {
+		t.Errorf("forge gitlab, no glab: exit %d, %q %q", code, out, errb)
+	}
+	e.noGH = false
+	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(out+errb, "GitHub alone, and forge.kind is gitlab") || !strings.Contains(out+errb, "fix: ") {
+		t.Errorf("forge gitlab: exit %d, %q %q", code, out, errb)
 	}
 	writeFile(t, cfg, string(plain))
 	bin := t.TempDir()

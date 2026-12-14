@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/outcome"
 	"github.com/ariesworx/aries/internal/proto"
@@ -76,12 +77,16 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 	if r.env.OutcomeHost != nil {
 		host = r.env.OutcomeHost(r.dir)
 	} else {
-		f, err := r.openForge(ctx, r.dir)
+		f, err := r.openForge(ctx, r.dir, workflows)
 		switch {
 		case err != nil:
 			return err
+		case f != nil && f.Name() == string(forge.GitLab):
+			// GitLab's outcome reads are slice 2 of docs/design/gitlab.md §8
+			if !r.json {
+				r.notef("aries does not read an outcome from GitLab yet: the change, CI, merges and reviews are recorded as missing")
+			}
 		case f != nil:
-			f.Workflows = workflows
 			host = f
 		case !r.json:
 			r.notef("no forge (gh is not on PATH, or forge.kind is none): the change, CI, merges and reviews are recorded as missing")

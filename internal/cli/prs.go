@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +23,9 @@ type mergesDoc struct {
 	// Rule is the rule the verdicts come from; nil with none.
 	Rule *mergesRule      `json:"rule"`
 	PRs  []merges.Verdict `json:"prs"`
+	// Capped says the forge's list reached forge.MaxOpen, so that newer
+	// open pull requests were not read.
+	Capped bool `json:"capped,omitempty"`
 }
 
 type mergesRule struct {
@@ -76,10 +80,11 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 		return err
 	}
 	var host merges.Forge
+	tool := "gh"
 	if r.env.MergesForge != nil {
 		host = r.env.MergesForge(top)
 	} else {
-		f, err := r.openForge(ctx, top)
+		f, err := r.openForge(ctx, top, nil)
 		switch {
 		case err != nil:
 			return err
@@ -87,14 +92,16 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 			return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`), or set .aries.yaml's forge: (docs/setup.md, The forge)",
 				"no forge to read: gh is not on PATH, or forge.kind is none, so the pull requests cannot be read")
 		}
-		host = f
+		host, tool = f, forgeTool(f)
 	}
 	doc := mergesDoc{Rule: rule}
-	doc.PRs, err = mergeVerdicts(ctx, host, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
+	counted := &countOpen{Forge: host}
+	doc.PRs, err = mergeVerdicts(ctx, counted, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
 		merges.Context{Base: base, RulesPath: rulesPath}, want)
 	if err != nil {
-		return forgeRefusal(err, "check that `gh auth status` passes here", "read the open pull requests")
+		return forgeRefusal(err, "check that `"+tool+" auth status` passes here", "read the open pull requests")
 	}
+	doc.Capped = counted.n >= forge.MaxOpen
 	if r.json {
 		r.emit(doc)
 		return nil
@@ -146,8 +153,10 @@ func loadMergeRules(ctx context.Context, r *runner, top, base, file string) (*me
 // what: one that did not reach the forge says so, with forge.Fix; any
 // other has fix.
 func forgeRefusal(err error, fix, what string) error {
-	if forge.IsUnavailable(err) {
-		return proto.Errf(proto.CodeUnavailable, forge.Fix, what+": "+err.Error())
+	var u *forge.Unavailable
+	if errors.As(err, &u) {
+		tool, _, _ := strings.Cut(u.Op, " ")
+		return proto.Errf(proto.CodeUnavailable, forge.FixFor(tool), what+": "+err.Error())
 	}
 	return proto.Errf(proto.CodeInvalid, fix, what+": "+err.Error())
 }
@@ -196,4 +205,20 @@ func (r *runner) printMerges(doc mergesDoc, rules *merges.Rules) {
 	if rules != nil && slices.ContainsFunc(rules.Classes, func(c merges.Class) bool { return c.Opener != nil }) {
 		_, _ = fmt.Fprintln(w, "the opener is unverified until briefs are stored, so no class that asks for it passes")
 	}
+	if doc.Capped {
+		_, _ = fmt.Fprintf(w, "read the first %d open pull requests the forge listed, the most one list reads: the rest were not read\n", forge.MaxOpen)
+	}
+}
+
+// countOpen is a forge that counts what its Open returned, so that a
+// list that reached forge.MaxOpen is said to have.
+type countOpen struct {
+	merges.Forge
+	n int
+}
+
+func (c *countOpen) Open(ctx context.Context) ([]forge.Change, error) {
+	cs, err := c.Forge.Open(ctx)
+	c.n = len(cs)
+	return cs, err
 }
