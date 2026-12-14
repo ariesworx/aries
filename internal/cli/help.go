@@ -54,6 +54,7 @@ var helpGroups = []helpGroup{
 		{"lock", "take, renew, release or list a lock; run a command under one"},
 		{"inbox", "list your unread claims lost, handoffs, mentions, messages"},
 		{"send", "message a session, a role or an issue's sessions"},
+		{"subscribe", "follow an issue's or an epic's messages in this session"},
 		{"watch", "print inbox items and, with --events, issue events"},
 		{"who", "list the agents at work and the issues each holds"},
 		{"digest", "summarize what closed, started, stalled and was handed off"},
@@ -260,6 +261,10 @@ var examples = [...]struct {
 		{"Tell a session its pull request has a review", `aries send 2c9e7f41-8b3a-4d6e-9f10-5a7b3c2d1e0f "PR 12 has a review"`},
 		{"Ask everyone at work on an issue", `aries send issue:ar-a1b2c3d4 "Who holds the migration?"`},
 		{"The project's admins, the text from stdin", "aries send @admins -"},
+	}},
+	{"subscribe", []example{
+		{"Follow an epic's notices in this session", "aries subscribe epic:ar-a1b2c3d4"},
+		{"Stop following an issue", "aries subscribe --drop issue:ar-e5f6a7b8"},
 	}},
 	{"away", []example{
 		{"Keep your claims for a long weekend", "aries away 3d"},

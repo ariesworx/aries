@@ -90,6 +90,8 @@ type Work interface {
 	Inbox(ctx context.Context, actor store.Actor, all bool, limit int) (store.InboxPage, error)
 	AckInbox(ctx context.Context, actor store.Actor, ids []int64, all bool) (int, error)
 	Send(ctx context.Context, actor store.Actor, to, text string) (store.Sent, error)
+	Subscribe(ctx context.Context, actor store.Actor, topics []string, drop bool) ([]string, error)
+	Subscriptions(ctx context.Context, actor store.Actor) ([]string, error)
 	Watch(principal, session string) *store.Watch
 	WatchEvents(principal, session string) *store.Watch
 }

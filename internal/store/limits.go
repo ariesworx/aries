@@ -141,6 +141,10 @@ type Limits struct {
 	// MessageRecipients caps the sessions one message may reach; a target
 	// that expands to more is refused whole. At most 1,000.
 	MessageRecipients int `yaml:"recipients_per_message"`
+	// Subscriptions caps the topics one session may subscribe to
+	// (docs/design/messages.md, slice E); past it a subscribe is refused
+	// whole. At most 1,000.
+	Subscriptions int `yaml:"subscriptions_per_session"`
 }
 
 // DefaultLimits are the limits a zero field takes.
@@ -151,7 +155,8 @@ var DefaultLimits = Limits{Labels: 50, AcceptanceItems: 200, Deps: 200, Sessions
 	ConflictsPerIssue: 20, ConflictsPerPrincipal: 100, GateApprovers: 10, OpenGates: 1000,
 	GateChecks: 20, GateEvidence: 1024, Locks: 200, LockCapacity: 64, LockWaiters: 100, LockWaits: 20,
 	WorkflowBytes: 16384, WorkflowItems: 20, WorkflowChecks: 5, WorkflowCloseout: 20,
-	BriefBytes: 32768, MessageBytes: 4000, MessagesPerHour: 120, MessageRecipients: 50}
+	BriefBytes: 32768, MessageBytes: 4000, MessagesPerHour: 120, MessageRecipients: 50,
+	Subscriptions: 20}
 
 // maxLocks and maxLockQueue bound the lock limits: a list of locks reads
 // every lock in use, with its holds and its queue.
@@ -182,6 +187,10 @@ const (
 	maxMessage           = 4000
 	maxMessageRecipients = 1000
 )
+
+// maxSubscriptions bounds the subscriptions_per_session limit: a
+// subscribe reads the session's subscriptions whole.
+const maxSubscriptions = 1000
 
 // maxPlans and maxPlanPrincipals bound the plans_per_project and principals_per_plan limits: every cost
 // report reads every plan and its principals into memory, so their
@@ -215,7 +224,7 @@ func (l Limits) withDefaults() Limits {
 		{&l.WorkflowChecks, &DefaultLimits.WorkflowChecks}, {&l.WorkflowCloseout, &DefaultLimits.WorkflowCloseout},
 		{&l.BriefBytes, &DefaultLimits.BriefBytes},
 		{&l.MessageBytes, &DefaultLimits.MessageBytes}, {&l.MessagesPerHour, &DefaultLimits.MessagesPerHour},
-		{&l.MessageRecipients, &DefaultLimits.MessageRecipients},
+		{&l.MessageRecipients, &DefaultLimits.MessageRecipients}, {&l.Subscriptions, &DefaultLimits.Subscriptions},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -245,6 +254,7 @@ func (l Limits) Validate() error {
 		{"workflow_checks_per_type", l.WorkflowChecks}, {"workflow_closeout_per_type", l.WorkflowCloseout},
 		{"brief_bytes", l.BriefBytes},
 		{"message_bytes", l.MessageBytes}, {"messages_per_hour", l.MessagesPerHour}, {"recipients_per_message", l.MessageRecipients},
+		{"subscriptions_per_session", l.Subscriptions},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%w: limit %s is %d; give a positive number, or leave it out for the default", ErrInvalid, f.name, f.v)
@@ -266,6 +276,7 @@ func (l Limits) Validate() error {
 		{"workflow_closeout_per_type", l.WorkflowCloseout, maxWorkflowCloseout},
 		{"brief_bytes", l.BriefBytes, maxBrief},
 		{"message_bytes", l.MessageBytes, maxMessage}, {"recipients_per_message", l.MessageRecipients, maxMessageRecipients},
+		{"subscriptions_per_session", l.Subscriptions, maxSubscriptions},
 	} {
 		if f.v > f.most {
 			return fmt.Errorf("%w: limit %s is %d; it can be at most %d", ErrInvalid, f.name, f.v, f.most)

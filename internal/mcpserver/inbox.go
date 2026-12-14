@@ -19,8 +19,9 @@ import (
 
 // pushed counts what the server pushed since the agent was last told.
 type pushed struct {
-	mu     sync.Mutex // guards n and resync
+	mu     sync.Mutex // guards n, msgs and resync
 	n      int
+	msgs   int // messages among n
 	resync bool
 }
 
@@ -33,6 +34,9 @@ func (s *Server) Push(p proto.Push) {
 	switch p.Op {
 	case proto.EvInbox:
 		s.pushed.n++
+		if p.Item != nil && p.Item.Kind == messageKind {
+			s.pushed.msgs++
+		}
 	case proto.EvResync:
 		// Pushes stopped: some items were not counted, and the next
 		// call watches again.
@@ -46,15 +50,28 @@ func (s *Server) Push(p proto.Push) {
 func (s *Server) notice() string {
 	s.pushed.mu.Lock()
 	defer s.pushed.mu.Unlock()
-	n, resync := s.pushed.n, s.pushed.resync
-	s.pushed.n, s.pushed.resync = 0, false
+	n, msgs, resync := s.pushed.n, s.pushed.msgs, s.pushed.resync
+	s.pushed.n, s.pushed.msgs, s.pushed.resync = 0, 0, false
 	switch {
 	case resync:
 		return "inbox: new items (call inbox)"
+	case n > 0 && msgs > 0:
+		return fmt.Sprintf("inbox: %d new, %d %s (call inbox)", n, msgs, plural(msgs, "message", "messages"))
 	case n > 0:
 		return fmt.Sprintf("inbox: %d new (call inbox)", n)
 	}
 	return ""
+}
+
+// messageKind is the kind of an inbox item that is a message.
+const messageKind = "message"
+
+// plural is one for n == 1, and many otherwise.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // watch asks c's server to push this session's inbox. A server without
@@ -69,6 +86,10 @@ func watch(ctx context.Context, c Conn) {
 type InboxIn struct {
 	Ack []int64 `json:"ack,omitempty"` // ids to mark read first
 	ID  int64   `json:"id,omitempty" jsonschema:"one item, whole"`
+	// Sub and Unsub change this session's topics, issue:ID or epic:ID,
+	// whose messages it then gets (docs/design/messages.md, slice E).
+	Sub   []string `json:"sub,omitempty"`
+	Unsub []string `json:"unsub,omitempty"`
 }
 
 // InboxItem is one inbox item, compact. At is in UTC, to the minute.
@@ -139,8 +160,19 @@ type Inbox struct {
 	untrusted
 	Items  []InboxItem `json:"items"`
 	Unread int         `json:"unread"`
-	Acked  int         `json:"acked,omitempty"`
-	More   bool        `json:"more,omitempty"`
+	// Messages counts the unread messages among Unread.
+	Messages int  `json:"messages,omitempty"`
+	Acked    int  `json:"acked,omitempty"`
+	More     bool `json:"more,omitempty"`
+	// Topics is this session's topics after a sub or unsub, [] when none
+	// is left, and absent when neither was asked; at most shownTopics,
+	// with TopicCount the whole count when it cut some.
+	Topics     *[]string `json:"topics,omitempty"`
+	TopicCount int       `json:"topic_count,omitempty"`
+	// NotSubscribed is each of the call's sub and unsub that the server
+	// refused while something else in the call applied, its message
+	// opening "sub: " or "unsub: ", with the next step.
+	NotSubscribed []toolErr `json:"not_subscribed,omitempty"`
 	// NotAcked says why the items asked to be acked were not: the
 	// project is archived, and read-only (decision 103).
 	NotAcked string `json:"not_acked,omitempty"`
@@ -152,8 +184,75 @@ type Inbox struct {
 // asked to ack reads its items all the same, and is told to stop asking.
 const archivedAck = "the project is archived and read-only, so nothing can be acked: read the items, do not ack them again, and tell the user"
 
+// shownTopics is how many topics an inbox result names, and shownTopics
+// / 2 how many prime does: subscriptions_per_session may be raised to
+// 1,000, which would pass MaxResultTokens alone.
+const shownTopics = 20
+
+// shown returns at most n of topics, and the whole count when it cut
+// some, or 0.
+func shown(topics []string, n int) ([]string, int) {
+	if topics == nil {
+		topics = []string{}
+	}
+	if len(topics) <= n {
+		return topics, 0
+	}
+	return topics[:n], len(topics)
+}
+
 // inboxLimit is how many items the inbox tool asks for.
 const inboxLimit = 20
+
+// subscribeTopics sends in.Unsub and then in.Sub, each its own
+// subscribe, and sets out.Topics to the session's topics after them. The
+// two are independent, so a refusal of one does not stop the other: each
+// refusal (invalid or not_found) is reported in out.NotSubscribed,
+// labeled with its half, and when neither half went through the topics
+// are read with an empty subscribe. Only when nothing in the call applied
+// (no ack, no half) is a refusal returned as the call's error; any other
+// error is returned as it is.
+func subscribeTopics(ctx context.Context, c Conn, in InboxIn, out *Inbox) error {
+	var refused []error
+	for _, ch := range []struct {
+		name   string
+		topics []string
+		drop   bool
+	}{{"unsub", in.Unsub, true}, {"sub", in.Sub, false}} {
+		if len(ch.topics) == 0 {
+			continue
+		}
+		var r proto.SubscribeResult
+		err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{Topics: ch.topics, Drop: ch.drop}, &r)
+		pe, _ := errors.AsType[*proto.Error](err)
+		switch {
+		case err == nil:
+			topics, total := shown(r.Topics, shownTopics)
+			out.Topics, out.TopicCount = &topics, total
+		case pe != nil && (pe.Code == proto.CodeInvalid || pe.Code == proto.CodeNotFound):
+			refused = append(refused, err)
+			e := explain(err)
+			e.Message = ch.name + ": " + e.Message
+			out.NotSubscribed = append(out.NotSubscribed, e)
+		default:
+			return err
+		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	if out.Acked == 0 && out.Topics == nil {
+		return refused[0] // nothing applied: the call changed nothing
+	}
+	if out.Topics == nil {
+		var r proto.SubscribeResult
+		if err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{}, &r); err == nil {
+			topics, total := shown(r.Topics, shownTopics)
+			out.Topics, out.TopicCount = &topics, total
+		}
+	}
+	return nil
+}
 
 // inbox is the inbox tool: it acks in.Ack, then lists the unread items,
 // dropping the oldest until the result fits MaxResultTokens; or, with
@@ -180,6 +279,9 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 			out.Acked = r.Acked
 		}
 	}
+	if err := subscribeTopics(ctx, c, in, &out); err != nil {
+		return Inbox{}, err
+	}
 	if in.ID > 0 {
 		return inboxOne(ctx, c, in.ID, out)
 	}
@@ -187,7 +289,7 @@ func inbox(ctx context.Context, c Conn, in InboxIn) (Inbox, error) {
 	if err := c.Call(ctx, proto.OpInbox, proto.InboxArgs{Limit: inboxLimit}, &r); err != nil {
 		return Inbox{}, err
 	}
-	out.Items, out.Unread = compactItems(r.Items), r.Unread
+	out.Items, out.Unread, out.Messages = compactItems(r.Items), r.Unread, r.Messages
 	out.More = len(out.Items) < r.Unread
 	out.fit()
 	for _, it := range out.Items {
@@ -211,7 +313,7 @@ func inboxOne(ctx context.Context, c Conn, id int64, out Inbox) (Inbox, error) {
 		if it.ID == id {
 			body, cut := cutMarshaled(it.Body, inboxOneJSON)
 			out.Items = []InboxItem{{ID: it.ID, Kind: it.Kind, Issue: it.Issue, From: it.From, At: stamp(it.At), Body: body, Cut: cut}}
-			out.Unread = r.Unread
+			out.Unread, out.Messages = r.Unread, r.Messages
 			return out, nil
 		}
 	}

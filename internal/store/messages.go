@@ -21,11 +21,13 @@ import (
 // (@admins, @coordinators, @harness:NAME) or a topic (issue:ID,
 // epic:ID), resolved to sessions when the message is sent.
 
-// Sent is what Send reports: the first inbox item it made, and how many
-// sessions the message reached.
+// Sent is what Send reports: the first inbox item it made, how many
+// sessions the message reached, and how many sessions subscribed to its
+// topic it skipped past Limits.MessageRecipients.
 type Sent struct {
 	ID         int64
 	Recipients int
+	Skipped    int
 }
 
 // MessageReason is why Send refused a message.
@@ -110,6 +112,10 @@ const maxTarget = maxName
 //     who commented on it;
 //   - epic:ID: the same over the epic and its direct children.
 //
+// A topic also reaches every session subscribed to one of its issues
+// ([Store.Subscribe]), live or not, and its items name the topic's
+// issue.
+//
 // A session is live when the registry saw it within AgentActiveFor,
 // who's window. The text's runs of whitespace are
 // collapsed to single spaces and its ends trimmed, as every item's are,
@@ -141,25 +147,29 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 		if sent >= w.lim.MessagesPerHour {
 			return refuse(MessageBusy, "%s may send %d messages an hour", actor.Principal, w.lim.MessagesPerHour)
 		}
-		recipients, err := s.resolve(ctx, w, tg)
+		r, err := s.resolve(ctx, w, tg)
 		if err != nil {
 			return err
 		}
-		if len(recipients) > w.lim.MessageRecipients {
-			return refuse(MessageRecipients, "%s names more than %d sessions, and a message may reach at most %d", to, w.lim.MessageRecipients, w.lim.MessageRecipients)
+		recipients := append(r.direct, r.subscribers...)
+		var issue IssueID // a topic's message names its issue
+		if tg.kind == toIssue || tg.kind == toEpic {
+			issue = tg.issue
 		}
 		for _, r := range recipients {
-			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Body: body}); err != nil {
+			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Issue: issue, Body: body}); err != nil {
 				return err
 			}
 			if out.ID == 0 {
 				out.ID = w.inbox[len(w.inbox)-1].ID
 			}
 		}
-		out.Recipients = len(recipients)
-		return w.event(ctx, OpMessageSend, fmt.Sprintf("inbox:%d", out.ID), nil, map[string]any{
-			"to": to, "recipients": out.Recipients, "bytes": len(text),
-		})
+		out.Recipients, out.Skipped = len(recipients), r.skipped
+		after := map[string]any{"to": to, "recipients": out.Recipients, "bytes": len(text)}
+		if r.skipped > 0 {
+			after["skipped"] = r.skipped
+		}
+		return w.event(ctx, OpMessageSend, fmt.Sprintf("inbox:%d", out.ID), nil, after)
 	})
 	if err != nil {
 		return Sent{}, err
@@ -263,15 +273,25 @@ func parseTarget(to string) (target, error) {
 	return t, nil
 }
 
-// resolve is the sessions t names, each once, but the actor's own, in
-// principal and session order. None is MessageNoSession, or
+// recipients are the sessions a target names: direct, those it names by
+// itself, and, for a topic, subscribers, those subscribed to its issues
+// and not already direct, with skipped the subscribers left out past the
+// cap.
+type recipients struct {
+	direct, subscribers []Actor
+	skipped             int
+}
+
+// resolve is the sessions t names, each once, but the actor's own: the
+// direct ones in principal and session order, then a topic's
+// subscribers (subscribers). None is MessageNoSession, or
 // MessageNoCoordinator for @coordinators, also when the project has no
-// coordinator; only the actor's own is MessageOwnSession. It reads at most
-// Limits.MessageRecipients + 2 rows (rule 18): the cap, the actor's own
-// session, and one more to tell that the cap is passed, which Send
-// refuses; so past the cap the result is longer than the cap, not every
-// session the target names.
-func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) {
+// coordinator; only the actor's own is MessageOwnSession. More direct
+// sessions than Limits.MessageRecipients is MessageRecipients, refused
+// whole; subscribers never count toward it. It reads at most
+// Limits.MessageRecipients + 2 direct rows (rule 18): the cap, the
+// actor's own session, and one more to tell that the cap is passed.
+func (s *Store) resolve(ctx context.Context, w *wtx, t target) (recipients, error) {
 	live := w.now.Add(-AgentActiveFor)
 	var (
 		q    string
@@ -292,19 +312,20 @@ func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) 
 	case toCoordinators:
 		who := s.coordinators()
 		if len(who) == 0 {
-			return nil, refuse(MessageNoCoordinator, "this project has no coordinators")
+			return recipients{}, refuse(MessageNoCoordinator, "this project has no coordinators")
 		}
 		q, args = `SELECT principal, session FROM agents WHERE last_seen >= $1 AND principal = ANY($2)`, []any{live, who}
 	case toHarness:
 		q, args = `SELECT principal, session FROM agents WHERE harness = $1 AND last_seen >= $2`, []any{t.name, live}
 	case toIssue, toEpic:
 		if err := topicIssue(ctx, w, t); err != nil {
-			return nil, err
+			return recipients{}, err
 		}
 		// The topic's issues: the issue, and for an epic its direct
 		// children. Each one's active claim's session, or, where none
 		// holds it, its assignee's live sessions; and the live sessions
-		// of everyone who commented on any of them.
+		// of everyone who commented on any of them. Their subscribers
+		// are read after, by subscribers.
 		q = `WITH ids AS (SELECT CAST($1 AS VARCHAR(64)) AS id UNION SELECT id FROM issues WHERE $2 AND parent_id = $1),
 held AS (SELECT c.issue_id, c.principal, c.session FROM claims c JOIN ids ON c.issue_id = ids.id
   WHERE COALESCE(c.principal, '') <> '' AND c.expires_at > $3),
@@ -322,7 +343,7 @@ UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal =
 	}
 	rows, err := w.tx.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("message recipients: %w", err)
+		return recipients{}, fmt.Errorf("message recipients: %w", err)
 	}
 	// Each query returns distinct rows: (principal, session) is the
 	// agents table's key, and a topic's is a UNION.
@@ -332,7 +353,7 @@ UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal =
 		var a Actor
 		if err := rows.Scan(&a.Principal, &a.Session); err != nil {
 			_ = rows.Close()
-			return nil, fmt.Errorf("message recipients: %w", err)
+			return recipients{}, fmt.Errorf("message recipients: %w", err)
 		}
 		switch {
 		case filter && !s.IsAdmin(a.Principal):
@@ -348,21 +369,87 @@ UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal =
 		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, fmt.Errorf("message recipients: %w", err)
+		return recipients{}, fmt.Errorf("message recipients: %w", err)
+	}
+	if len(out) > w.lim.MessageRecipients {
+		return recipients{}, refuse(MessageRecipients, "%s names more than %d sessions, and a message may reach at most %d",
+			t.text, w.lim.MessageRecipients, w.lim.MessageRecipients)
+	}
+	r := recipients{direct: out}
+	if t.kind == toIssue || t.kind == toEpic {
+		ownSub, err := subscribers(ctx, w, t, &r)
+		if err != nil {
+			return recipients{}, err
+		}
+		own = own || ownSub
 	}
 	switch {
-	case len(out) > 0:
-		return out, nil
+	case len(r.direct)+len(r.subscribers) > 0:
+		return r, nil
 	case own && t.kind == toSession:
-		return nil, refuse(MessageOwnSession, "%s is your own session; send to another", t.text)
+		return recipients{}, refuse(MessageOwnSession, "%s is your own session; send to another", t.text)
 	case own:
-		return nil, refuse(MessageOwnSession, "%s names only your own session; send to another", t.text)
+		return recipients{}, refuse(MessageOwnSession, "%s names only your own session; send to another", t.text)
 	case t.kind == toSession:
-		return nil, refuse(MessageNoSession, "no session %s has connected to this project", t.text)
+		return recipients{}, refuse(MessageNoSession, "no session %s has connected to this project", t.text)
 	case t.kind == toCoordinators:
-		return nil, refuse(MessageNoCoordinator, "no session of this project's coordinators has connected within %s", AgentActiveFor)
+		return recipients{}, refuse(MessageNoCoordinator, "no session of this project's coordinators has connected within %s", AgentActiveFor)
 	}
-	return nil, refuse(MessageNoSession, "%s names no live session", t.text)
+	return recipients{}, refuse(MessageNoSession, "%s names no live session", t.text)
+}
+
+// subscribers adds to r the sessions subscribed to t's issues (the
+// issue, and for an epic its direct children) that are not already
+// direct and not the actor's own, each once: at most
+// Limits.MessageRecipients of them, the most recently seen first, with
+// the rest counted in r.skipped (the count is read with the rows, in one
+// query). A subscriber need not be live, so that
+// one waiting quietly still hears its topic; the cap and its order keep
+// stale subscribed sessions from blocking a send or taking the places
+// of live ones. It reports whether the actor's own session is
+// subscribed.
+func subscribers(ctx context.Context, w *wtx, t target, r *recipients) (bool, error) {
+	ps, ss := make([]string, 0, len(r.direct)), make([]string, 0, len(r.direct))
+	for _, a := range r.direct {
+		ps, ss = append(ps, a.Principal), append(ss, a.Session)
+	}
+	most := w.lim.MessageRecipients
+	rows, err := w.tx.QueryContext(ctx, `SELECT s.principal, s.session, COUNT(*) OVER () FROM subscriptions s
+  JOIN agents a ON a.principal = s.principal AND a.session = s.session
+  WHERE (s.issue_id = $1 OR ($2 AND s.issue_id IN (SELECT id FROM issues WHERE parent_id = $1)))
+    AND NOT EXISTS (SELECT 1 FROM unnest(CAST($3 AS TEXT[]), CAST($4 AS TEXT[])) AS d(p, s) WHERE d.p = s.principal AND d.s = s.session)
+    AND NOT (s.principal = $5 AND s.session = $6)
+  GROUP BY s.principal, s.session, a.last_seen
+  ORDER BY a.last_seen DESC, s.principal, s.session LIMIT $7`,
+		string(t.issue), t.kind == toEpic, ps, ss, w.actor.Principal, w.actor.Session, most)
+	if err != nil {
+		return false, fmt.Errorf("message subscribers: %w", err)
+	}
+	total := 0
+	for rows.Next() {
+		var a Actor
+		if err := rows.Scan(&a.Principal, &a.Session, &total); err != nil {
+			_ = rows.Close()
+			return false, fmt.Errorf("message subscribers: %w", err)
+		}
+		r.subscribers = append(r.subscribers, a)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return false, fmt.Errorf("message subscribers: %w", err)
+	}
+	r.skipped = total - len(r.subscribers)
+	if len(r.direct)+len(r.subscribers) > 0 {
+		return false, nil
+	}
+	// Nobody else: say whether the actor's own session is the one.
+	var own bool
+	err = w.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM subscriptions WHERE principal = $3 AND session = $4
+  AND (issue_id = $1 OR ($2 AND issue_id IN (SELECT id FROM issues WHERE parent_id = $1))))`,
+		string(t.issue), t.kind == toEpic, w.actor.Principal, w.actor.Session).Scan(&own)
+	if err != nil {
+		return false, fmt.Errorf("message subscribers: %w", err)
+	}
+	return own, nil
 }
 
 // topicIssue refuses a topic whose issue does not exist

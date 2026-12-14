@@ -504,6 +504,8 @@ func (s *Store) ReapClaims(ctx context.Context) ([]Claim, error) {
 // in progress under the holder's principal back to open, unassigned, so
 // it is ready again. why runs inside the write, which may be retried, so
 // it must be fast, read no database and give the same answer again.
+// The same write ends the topic subscriptions of every principal why
+// gives a reason for (endSubscriptions), as bookkeeping.
 //
 // EndClaims is for the daemon, when the control store has ended an
 // access, not for clients: like the reaper it does not ask whether actor
@@ -514,6 +516,9 @@ func (s *Store) EndClaims(ctx context.Context, actor Actor, why func(principal s
 	var out []Claim
 	err := s.write(ctx, actor, func(w *wtx) error {
 		out = nil
+		if err := endSubscriptions(ctx, w, why); err != nil {
+			return err
+		}
 		held, err := s.claims(ctx, w.tx, `principal IS NOT NULL`)
 		if err != nil {
 			return err

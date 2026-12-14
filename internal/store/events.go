@@ -58,9 +58,11 @@ const (
 
 // OpMessageSend records a message sent (Send). Its target is the id of
 // the first inbox item it made, and its after state names the target as
-// the sender wrote it, how many sessions it reached and its length in
-// bytes, never its text: the items hold that, and are pruned as items
-// are.
+// the sender wrote it (to), how many sessions it reached (recipients),
+// its length in bytes (bytes) and, only when some were, how many of a
+// topic's subscribed sessions it skipped past recipients_per_message
+// (skipped); never its text: the items hold that, and are pruned as
+// items are.
 const OpMessageSend Op = "message.send"
 
 // OpBriefBind records a brief joined to the claim a start took. Its

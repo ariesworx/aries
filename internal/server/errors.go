@@ -105,6 +105,7 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 	var controlCap *store.ControlLimitError
 	var lastAdmin *store.LastAdminError
 	var message *store.MessageError
+	var subscription *store.SubscribeError
 	var conflictCap *store.ConflictLimitError
 	var gate *store.GateError
 	var parentWait *store.ParentWaitError
@@ -186,6 +187,9 @@ func (pr *served) mapErr(ctx context.Context, op, id string, rev int64, err erro
 
 	case errors.As(err, &message):
 		return sendErr(message)
+
+	case errors.As(err, &subscription):
+		return subscribeErr(subscription)
 
 	case errors.Is(err, store.ErrNotFound):
 		return proto.Errf(proto.CodeNotFound, "find the id with `aries list`",

@@ -1306,6 +1306,24 @@ whole. A refused send is worded as the next call: `who` when the target
 names nobody at work now, a shorter text, a narrower target, or, past
 `messages_per_hour`, a comment on the issue instead.
 
+The line counts messages apart: `inbox: 3 new, 1 message (call
+inbox)`, and `inbox` and `prime` give `messages`, how many of the
+unread items are messages. An agent follows a topic with `inbox`'s
+`sub`, `{"sub": ["epic:ID"]}`, and stops with `unsub`; the result's
+`topics` are the session's after the change, and `prime` lists them.
+A message to `issue:ID` reaches the issue's subscribers, and one to
+`epic:ID` the subscribers of the epic and its children, as well as the
+sessions holding them: at most `recipients_per_message` subscribers,
+the most recently seen first, and `send` answers `skipped` with how
+many it left out. A subscription is the session's, at most
+`subscriptions_per_session` of them, and ends with the session.
+`topics` names at most 20 (`prime` 10), with `topic_count` the whole
+count when it cut some. The `unsub` and the `sub` are sent each on its
+own, so a refusal of one does not stop the other; when anything in the
+call applied, a refusal does not fail the call: `not_subscribed` lists
+each, its message opening `sub:` or `unsub:`, with the next step, and
+`topics` still names the session's topics.
+
 `aries` run by the agent's shell commands takes the same id when the
 shell has it. The list below says which variable that is.
 
