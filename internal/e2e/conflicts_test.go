@@ -111,6 +111,52 @@ func TestConflictParkedAndResolved(t *testing.T) {
 	}
 }
 
+// TestAgentWriteHoldsConflict: an agent's update of a field with an open
+// conflict does not decide it. The field keeps the server's value, the
+// agent's value becomes the conflict's proposal, and the update says so;
+// a person's update at their terminal then decides it.
+func TestAgentWriteHoldsConflict(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, daemonOpts{})
+	alice := w.newUser("alice", "")
+	id := strings.TrimSpace(alice.ok("create", "Original title"))
+	rev := decode[proto.ShowResult](t, alice.ok("show", id, "--json")).Issue.Rev
+	alice.ok("update", id, "--title", "Theirs")
+
+	w.stop()
+	alice.ok("update", id, "--rev", strconv.FormatInt(rev, 10), "--title", "Mine")
+	w.start()
+	alice.run("v0.2.0", "ready")
+	s := decode[proto.ShowResult](t, alice.ok("show", id, "--json"))
+	if len(s.Conflicts) != 1 {
+		t.Fatalf("conflicts after the replay = %+v, want one", s.Conflicts)
+	}
+	cid := s.Conflicts[0].ID
+
+	alice.env["CLAUDE_CODE_SESSION_ID"] = "cc-agent"
+	ag := alice.mcp("v0.2.0")
+	delete(alice.env, "CLAUDE_CODE_SESSION_ID")
+	out := ag.ok("update", map[string]any{"id": id, "title": "The agent's pick"})
+	if want := "title held: conflict " + strconv.FormatInt(cid, 10) + " is open"; !strings.Contains(out, want) {
+		t.Errorf("the agent's update = %s; want it to say %q", out, want)
+	}
+	s = decode[proto.ShowResult](t, alice.ok("show", id, "--json"))
+	if s.Issue.Title != "Theirs" || len(s.Conflicts) != 1 {
+		t.Fatalf("after the agent's update the issue is %q with conflicts %+v; want the title held and the conflict open",
+			s.Issue.Title, s.Conflicts)
+	}
+	if one := alice.ok("conflicts", strconv.FormatInt(cid, 10)); !strings.Contains(one, "proposed by alice: text: The agent's pick") {
+		t.Errorf("aries conflicts N lacks the agent's value as the proposal:\n%s", one)
+	}
+
+	alice.ok("update", id, "--title", "A person's pick")
+	s = decode[proto.ShowResult](t, alice.ok("show", id, "--json"))
+	if s.Issue.Title != "A person's pick" || len(s.Conflicts) != 0 {
+		t.Errorf("after alice's update the issue is %q with conflicts %+v; want her title and the conflict superseded",
+			s.Issue.Title, s.Conflicts)
+	}
+}
+
 func hasKind(items []proto.InboxItem, kind string) bool {
 	for _, it := range items {
 		if it.Kind == kind {

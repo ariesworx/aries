@@ -1289,7 +1289,14 @@ and who made each side; it is never applied by itself. An agent may
 **propose** a resolution, kept with the conflict, a later one
 replacing it ([agent guide](agents.md#conflicts)); only `aries resolve`
 decides, `--accept` taking the proposal. A later change to the same
-field, by anyone, closes the conflict, noted in the issue's history.
+field by a person at their own terminal (session `cli`), or by
+`ariesd import-bd`, closes the conflict as superseded, noted in the
+issue's history. Anyone else's update of that field, an agent's or one
+from the session `ci`, does not decide it: the field keeps its value,
+the update's value becomes the conflict's proposal, replacing any
+earlier one, the rest of the update applies, and `update` prints
+`title held: conflict 3 is open, your value kept as its proposal; a
+person resolves it (aries resolve 3)`.
 `digest` lists conflicts open longer than the server's `conflict_age`
 (a day by default). The server caps the open conflicts on one issue
 and those one principal parked ([limits](server.md#limits)); an update

@@ -292,26 +292,38 @@ func update(ctx context.Context, pr *served, a store.Actor, in proto.UpdateArgs)
 		}
 	}
 	if !in.Park {
-		is, err := pr.store.UpdateIssue(ctx, a, store.IssueID(in.ID), store.Rev(in.Rev), p)
+		// An update holds a field with an open conflict unless a person
+		// makes it at their own terminal, and names it in parked
+		// (design §18.7).
+		m, err := pr.store.UpdateIssueParked(ctx, a, store.IssueID(in.ID), store.Rev(in.Rev), p)
 		if err != nil {
 			return nil, pr.mapErr(ctx, proto.OpUpdate, in.ID, in.Rev, err)
 		}
-		if in.Parent != nil {
-			return proto.UpdateResult{WriteResult: proto.WriteResult{ID: string(is.ID), Rev: int64(is.Rev)},
-				Held: pr.gatesHolding(ctx, is.ID)}, nil
+		if in.Parent == nil && len(m.Parked) == 0 {
+			return proto.WriteResult{ID: string(m.ID), Rev: int64(m.Rev)}, nil
 		}
-		return proto.WriteResult{ID: string(is.ID), Rev: int64(is.Rev)}, nil
+		out := proto.UpdateResult{WriteResult: proto.WriteResult{ID: string(m.ID), Rev: int64(m.Rev)},
+			Parked: wireParked(m.Parked)}
+		if in.Parent != nil {
+			out.Held = pr.gatesHolding(ctx, m.ID)
+		}
+		return out, nil
 	}
 	m, err := pr.store.MergeIssue(ctx, a, store.IssueID(in.ID), store.Rev(in.Rev), p)
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpUpdate, in.ID, in.Rev, err)
 	}
-	out := proto.UpdateResult{WriteResult: proto.WriteResult{ID: string(m.ID), Rev: int64(m.Rev)},
-		Dropped: m.Dropped, Comment: m.Comment}
-	for _, pk := range m.Parked {
-		out.Parked = append(out.Parked, proto.ParkedField{Field: pk.Field, Conflict: pk.Conflict})
+	return proto.UpdateResult{WriteResult: proto.WriteResult{ID: string(m.ID), Rev: int64(m.Rev)},
+		Dropped: m.Dropped, Comment: m.Comment, Parked: wireParked(m.Parked)}, nil
+}
+
+// wireParked is parked on the wire.
+func wireParked(parked []store.Parked) []proto.ParkedField {
+	var out []proto.ParkedField
+	for _, pk := range parked {
+		out = append(out, proto.ParkedField{Field: pk.Field, Conflict: pk.Conflict})
 	}
-	return out, nil
+	return out
 }
 
 func closeIssue(ctx context.Context, pr *served, a store.Actor, in proto.CloseArgs) (any, *proto.Error) {

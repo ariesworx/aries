@@ -1114,6 +1114,14 @@ Proposing is guarded as a change to the issue is, so it is refused on
 an issue another principal holds. Proposing rides `comment` rather than
 a tool of its own to keep the tools' schemas within their budget.
 
+An agent's `update` of a field with an open conflict does not decide it
+either. The field keeps its value, the agent's value becomes the
+conflict's proposal, replacing any earlier one, and the rest of the
+update applies. The result's `parked` says so for each field held
+(`title held: conflict 3 is open, your value kept as its proposal; a
+person resolves it`). Only a person's update at their own terminal, or
+an import, closes the conflict as superseded.
+
 ### Gates
 
 A gate holds issues back until a person passes it

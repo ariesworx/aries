@@ -674,7 +674,31 @@ func cmdUpdate(ctx context.Context, r *runner, args []string) error {
 		in.Rev = cur.Issue.Rev
 	}
 	in.Idem = proto.NewIdem("cli")
-	return r.write(ctx, proto.OpUpdate, in)
+	var out proto.UpdateResult
+	kept, err := r.send(ctx, proto.OpUpdate, in, &out)
+	if err != nil {
+		return err
+	}
+	if kept != nil {
+		r.queued(kept)
+		return nil
+	}
+	if r.json {
+		r.emit(out)
+		return nil
+	}
+	_, _ = fmt.Fprintf(r.env.Stdout, "%s rev %d\n", esc(out.ID), out.Rev)
+	for _, p := range out.Parked {
+		_, _ = fmt.Fprintln(r.env.Stdout, parkedLine(p))
+	}
+	return nil
+}
+
+// parkedLine says that an update held a field with an open conflict,
+// which a person decides at their own terminal (design §18.7).
+func parkedLine(p proto.ParkedField) string {
+	return fmt.Sprintf("%s held: conflict %d is open, your value kept as its proposal; a person resolves it (aries resolve %d)",
+		esc(p.Field), p.Conflict, p.Conflict)
 }
 
 // needsRev adds, to the fix of an update without --rev whose read of the
