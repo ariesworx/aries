@@ -84,6 +84,28 @@ func TestToolDates(t *testing.T) {
 	}
 }
 
+// update says, for a field the server held because it has an open
+// conflict, that the value became the conflict's proposal and a person
+// decides.
+func TestUpdateSaysParked(t *testing.T) {
+	t.Parallel()
+	f := &fakeConn{reply: func(string, any) (any, error) {
+		return proto.UpdateResult{WriteResult: proto.WriteResult{ID: "ar-a1", Rev: 3},
+			Parked: []proto.ParkedField{{Field: "title", Conflict: 7}}}, nil
+	}}
+	cs, _, _ := connectServer(t, f)
+	res := callTool(t, cs, "update", map[string]any{"id": "ar-a1", "rev": 3, "title": "my pick"})
+	if res.IsError {
+		t.Fatalf("update = %s", text(t, res))
+	}
+	got := text(t, res)
+	for _, want := range []string{"title held: conflict 7 is open", "kept as its proposal", "a person resolves it"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("update = %s; want it to say %q", got, want)
+		}
+	}
+}
+
 // prime lists what is overdue, due soon and newly ready by its date.
 func TestPrimeDates(t *testing.T) {
 	t.Parallel()

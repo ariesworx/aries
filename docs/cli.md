@@ -1144,6 +1144,22 @@ stderr says so:
 aries: outbox: delivered 3, refused 1 (see `aries outbox`)
 ```
 
+The server judges a write by the session of the connection that sends
+it, so each entry is sent only by a session of the kind that queued it:
+what you queued at your own terminal (session `cli`) by your next
+command there, and what an agent queued (in its session, or with
+`aries` in its shell) by an agent's session. The rest waits in its
+place, counted among what still waits (`2 still waiting (2 of them
+queued in another kind of session, which alone sends them)`);
+`aries outbox` lists each entry with its session, and `prime`'s notice
+says how many wait for the other kind and who sends them. Otherwise an
+agent's queued update of a field with an open [conflict](#conflicts),
+sent by your next command, would decide it as yours. Order still holds
+for each issue: an entry of one kind waits behind an earlier entry of
+the other kind about the same issue, so that an acceptance you queued
+and then the agent's `finish` of that issue reach the server in that
+order, whichever session connects first.
+
 An answer from the server settles an entry. Applied, it is gone.
 Refused, it moves to the refused list with the server's code, message
 and fix, and is never sent again by itself. If the server still cannot be
@@ -1291,8 +1307,14 @@ and who made each side; it is never applied by itself. An agent may
 **propose** a resolution, kept with the conflict, a later one
 replacing it ([agent guide](agents.md#conflicts)); only `aries resolve`
 decides, `--accept` taking the proposal, and only a person runs it, at
-their own terminal. A later change to the same
-field, by anyone, closes the conflict, noted in the issue's history.
+their own terminal. A later change to the same field by a person at their own terminal (session `cli`), or by
+`ariesd import-bd`, closes the conflict as superseded, noted in the
+issue's history. Anyone else's update of that field, an agent's or one
+from the session `ci`, does not decide it: the field keeps its value,
+the update's value becomes the conflict's proposal, replacing any
+earlier one, the rest of the update applies, and `update` prints
+`title held: conflict 3 is open, your value kept as its proposal; a
+person resolves it (aries resolve 3)`.
 `digest` lists conflicts open longer than the server's `conflict_age`
 (a day by default). The server caps the open conflicts on one issue
 and those one principal parked ([limits](server.md#limits)); an update

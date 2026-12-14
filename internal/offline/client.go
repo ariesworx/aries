@@ -263,18 +263,71 @@ func (c *Client) Keep(principal, op string, args any, reach error) (Kept, error)
 	return l.Keep(principal, outbox.Entry{Op: op, Args: b, Session: c.Session, Machine: c.Machine}, reach)
 }
 
-// Replay sends what waits for conn's principal on conn ([Local.Replay]).
+// Replay sends what waits for conn's principal on conn ([Local.Replay]),
+// of the entries made in a session of the same kind as c's ([SameKind]):
+// the server judges a replayed write by the session of the connection
+// that sends it, and a person's terminal (the session cli) decides what
+// an agent's session only proposes (design §18.7). So a person's command
+// sends only what was queued at a person's terminal, and `aries mcp`
+// only what was queued elsewhere; the rest waits for its own kind, and
+// the report counts it in Elsewhere ([OwnKind]).
 func (c *Client) Replay(ctx context.Context, conn Conn) (outbox.Report, error) {
 	l, _, err := c.Local()
 	if err != nil {
 		return outbox.Report{}, err
 	}
-	return l.Replay(ctx, conn)
+	return l.ReplayFor(ctx, conn, OwnKind(c.Session))
+}
+
+// OwnKind is the replay filter of a client in session: it takes the
+// entries queued in a session of the same kind ([SameKind]), in order,
+// except one about an issue (or a memory) that an entry of the other
+// kind queued before it is also about. That entry waits for the other
+// kind, and the later ones wait behind it, so that the writes on one
+// issue reach the server in the order they were made: a person's
+// acceptance queued at the terminal before an agent's finish is sent
+// before it, rather than the finish arriving first and being refused.
+// An entry that names nothing, a create, waits for nothing. The filter
+// keeps what it has passed over across a replay's rounds: an entry it
+// held back stays pending, and so holds the later ones in every round.
+func OwnKind(session string) func(outbox.Entry) bool {
+	behind := map[string]bool{}
+	return func(e outbox.Entry) bool {
+		about := targetKey(e)
+		if !SameKind(e.Session, session) {
+			if about != "" {
+				behind[about] = true
+			}
+			return false
+		}
+		return about == "" || !behind[about]
+	}
+}
+
+// targetKey is what e is about, as a key that tells an issue's id from
+// a memory's key, or "" when it names neither.
+func targetKey(e outbox.Entry) string {
+	t := Target(e)
+	switch {
+	case t == "":
+		return ""
+	case e.Op == proto.OpRemember:
+		return "memory " + t
+	}
+	return "issue " + t
+}
+
+// SameKind reports whether sessions a and b are of one kind for a
+// replay: both a person's terminal (proto.CLISession), or neither.
+func SameKind(a, b string) bool {
+	return (a == proto.CLISession) == (b == proto.CLISession)
 }
 
 // Notice is the one line a session's start says of the outbox of conn's
 // principal, or "" when nothing waits in it: how many writes wait for
-// the server, and how many it refused, which only a person settles.
+// the server, and how many it refused, which only a person settles; and
+// how many wait for the other kind of session, which this one does not
+// send ([Client.Replay]).
 func (c *Client) Notice(conn Conn) string {
 	return c.NoticeFor(conn.Principal())
 }
@@ -286,11 +339,11 @@ func (c *Client) NoticeFor(principal string) string {
 	if err != nil {
 		return ""
 	}
-	n, err := l.Waiting(principal)
+	n, err := l.WaitingFor(principal, c.Session)
 	if err != nil {
 		return ""
 	}
-	return notice(n)
+	return notice(n, c.Session == proto.CLISession)
 }
 
 // Rekeyed is the line a session's start says of what this machine keeps
@@ -324,20 +377,39 @@ func (c *Client) Rekeyed() string {
 	return fmt.Sprintf("outbox: %s queued under the server's old host key %s: tell the user to run `aries outbox`", writes(total), itself)
 }
 
-func notice(n Count) string {
+// notice is the line of n, said to a session at a person's terminal
+// (terminal) or to another: Pending are the writes it sends itself, and
+// Other those that wait for the other kind of session, which it says
+// who sends.
+func notice(n Count, terminal bool) string {
 	const made = " made while the server was away "
+	var line string
 	switch {
 	case n.Refused > 0 && n.Pending > 0:
-		return fmt.Sprintf("outbox: %s%s%s refused and %d wait to be sent: tell the user to run `aries outbox`",
+		line = fmt.Sprintf("outbox: %s%s%s refused and %d wait to be sent: tell the user to run `aries outbox`",
 			writes(n.Refused), made, was(n.Refused), n.Pending)
 	case n.Refused > 0:
-		return fmt.Sprintf("outbox: %s%s%s refused: tell the user to run `aries outbox`", writes(n.Refused), made, was(n.Refused))
+		line = fmt.Sprintf("outbox: %s%s%s refused: tell the user to run `aries outbox`", writes(n.Refused), made, was(n.Refused))
 	case n.Pending == 1:
-		return "outbox: 1 write" + made + "waits to be sent, which aries does by itself"
+		line = "outbox: 1 write" + made + "waits to be sent, which aries does by itself"
 	case n.Pending > 0:
-		return fmt.Sprintf("outbox: %d writes%swait to be sent, which aries does by itself", n.Pending, made)
+		line = fmt.Sprintf("outbox: %d writes%swait to be sent, which aries does by itself", n.Pending, made)
 	}
-	return ""
+	if n.Other == 0 {
+		return line
+	}
+	wait, them := "wait", "them"
+	if n.Other == 1 {
+		wait, them = "waits", "it"
+	}
+	where, who := "at the user's terminal", wait+" for a command there: tell the user to run any aries command"
+	if terminal {
+		where, who = "in an agent's session", wait+" for an agent's session of yours, which sends "+them+" by itself"
+	}
+	if line == "" {
+		return fmt.Sprintf("outbox: %s queued %s while the server was away %s", writes(n.Other), where, who)
+	}
+	return fmt.Sprintf("%s; %d more, queued %s, %s", line, n.Other, where, who)
 }
 
 func writes(n int) string {

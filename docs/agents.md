@@ -1156,6 +1156,14 @@ Proposing is guarded as a change to the issue is, so it is refused on
 an issue another principal holds. Proposing rides `comment` rather than
 a tool of its own to keep the tools' schemas within their budget.
 
+An agent's `update` of a field with an open conflict does not decide it
+either. The field keeps its value, the agent's value becomes the
+conflict's proposal, replacing any earlier one, and the rest of the
+update applies. The result's `parked` says so for each field held
+(`title held: conflict 3 is open, your value kept as its proposal; a
+person resolves it`). Only a person's update at their own terminal, or
+an import, closes the conflict as superseded.
+
 ### Gates
 
 A gate holds issues back until a person passes it
@@ -1280,7 +1288,11 @@ renewal on a connection it has sends what an earlier round left, as
 when another session of the principal on the machine was sending the
 same outbox then. What a
 session has not sent when it ends stays in the outbox, and the next
-`aries` command or session of the same principal on that machine sends it.
+agent session of the same principal on that machine sends it, or
+`aries` run in an agent's shell. A person's command at their own
+terminal (session `cli`) sends only what was queued there, and an
+agent's session never sends that: the server judges a write by the
+session of the connection that sends it ([Delivery](cli.md#when-the-server-cannot-be-reached)).
 
 There is no tool for the outbox, and the agent is never asked to manage
 it. When the server refuses the principal the project as `forbidden`,

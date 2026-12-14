@@ -483,14 +483,14 @@ func TestDisabledServerAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdateIssue(ctx, dana, cur.ID, cur.Rev, store.IssuePatch{Title: &title}); !errors.Is(err, store.ErrForbidden) {
+	if _, err := st.UpdateIssueParked(ctx, dana, cur.ID, cur.Rev, store.IssuePatch{Title: &title}); !errors.Is(err, store.ErrForbidden) {
 		t.Errorf("a disabled server admin changing an issue bob holds = %v, want ErrForbidden", err)
 	}
 
 	mustAsk[proto.PrincipalResult](s, proto.OpPrincipalEnable, proto.PrincipalArgs{Name: "dana"})
 	admins(map[string]bool{"dana": true})
 	d = mustDialTo(t, m.Server, dana, projA)
-	if _, err := st.UpdateIssue(ctx, dana, cur.ID, cur.Rev, store.IssuePatch{Title: &title}); err != nil {
+	if _, err := st.UpdateIssueParked(ctx, dana, cur.ID, cur.Rev, store.IssuePatch{Title: &title}); err != nil {
 		t.Errorf("an enabled server admin changes an issue bob holds: %v", err)
 	}
 

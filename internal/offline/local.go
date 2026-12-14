@@ -535,8 +535,9 @@ func (l *Local) Existing(principal string) (*outbox.Outbox, bool, error) {
 }
 
 // Count is how many entries wait in an outbox: for the server, and for
-// a person.
-type Count struct{ Pending, Refused int }
+// a person; and, from [Local.WaitingFor], for the other kind of session
+// (Other), which Pending then leaves out.
+type Count struct{ Pending, Refused, Other int }
 
 // Waiting counts what waits in principal's outbox.
 func (l *Local) Waiting(principal string) (Count, error) {
@@ -546,6 +547,26 @@ func (l *Local) Waiting(principal string) (Count, error) {
 	}
 	list, err := ob.List()
 	return Count{Pending: len(list.Pending), Refused: len(list.Refused)}, err
+}
+
+// WaitingFor is [Local.Waiting] as a session in session sees it: Pending
+// counts only the entries it sends itself ([SameKind]), and Other those
+// that wait for the other kind of session.
+func (l *Local) WaitingFor(principal, session string) (Count, error) {
+	ob, ok, err := l.Existing(principal)
+	if err != nil || !ok {
+		return Count{}, err
+	}
+	list, err := ob.List()
+	n := Count{Refused: len(list.Refused)}
+	for _, e := range list.Pending {
+		if SameKind(e.Session, session) {
+			n.Pending++
+		} else {
+			n.Other++
+		}
+	}
+	return n, err
 }
 
 // ErrNotQueued matches, with errors.Is, every refusal of [Local.Keep]:
@@ -681,11 +702,17 @@ type Conn interface {
 // A replay that runs out of time closes c, as a canceled call does:
 // the caller checks c.Err and connects again for its own request.
 func (l *Local) Replay(ctx context.Context, c Conn) (outbox.Report, error) {
+	return l.ReplayFor(ctx, c, nil)
+}
+
+// ReplayFor is [Local.Replay] of the entries want takes, nil taking every
+// one; the rest wait for another replay ([outbox.Outbox.ReplayIf]).
+func (l *Local) ReplayFor(ctx context.Context, c Conn, want func(outbox.Entry) bool) (outbox.Report, error) {
 	ob, ok, err := l.Existing(c.Principal())
 	if err != nil || !ok {
 		return outbox.Report{}, err
 	}
-	return ob.Replay(ctx, func(ctx context.Context, e outbox.Entry) (outbox.Outcome, error) {
+	return ob.ReplayIf(ctx, want, func(ctx context.Context, e outbox.Entry) (outbox.Outcome, error) {
 		var merged proto.UpdateResult
 		var late proto.HandoffResult // a finish's comment decodes into it too
 		var out any

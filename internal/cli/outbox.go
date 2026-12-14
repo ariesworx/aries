@@ -133,6 +133,9 @@ func replayLine(rep outbox.Report) string {
 	if rep.Pending > 0 {
 		line += fmt.Sprintf(", %d still waiting", rep.Pending)
 	}
+	if rep.Elsewhere > 0 {
+		line += fmt.Sprintf(" (%d of them queued in another kind of session, which alone sends them)", rep.Elsewhere)
+	}
 	if rep.Refused+rep.Stale+rep.Pending > 0 {
 		line += " (see `aries outbox`)"
 	}

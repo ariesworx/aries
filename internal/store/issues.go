@@ -484,22 +484,37 @@ func insertIssue(ctx context.Context, w *wtx, id IssueID, in NewIssue, meta any,
 // returns the first update's result and writes nothing, whatever the
 // issue's rev has become, and the key reused for another request is
 // refused with an [*IdemError].
+//
+// A field with an open conflict is decided only by a person at their own
+// terminal: anyone else's write to it is held, and kept as the
+// conflict's proposal (design §18.7). UpdateIssue returns the issue
+// alone; [Store.UpdateIssueParked] also names the fields held.
 func (s *Store) UpdateIssue(ctx context.Context, actor Actor, id IssueID, expected Rev, patch IssuePatch) (Issue, error) {
+	m, err := s.UpdateIssueParked(ctx, actor, id, expected, patch)
+	return m.Issue, err
+}
+
+// UpdateIssueParked is [Store.UpdateIssue], returning with the issue the
+// fields it held because each has an open conflict and the actor is not
+// a person at their own terminal (holdConflicted), each with its
+// conflict, whose proposal the write's value became.
+func (s *Store) UpdateIssueParked(ctx context.Context, actor Actor, id IssueID, expected Rev, patch IssuePatch) (Merged, error) {
 	if err := id.Validate(); err != nil {
-		return Issue{}, err
+		return Merged{}, err
 	}
 	if expected < 1 {
-		return Issue{}, fmt.Errorf("%w: expected rev is required", ErrInvalid)
+		return Merged{}, fmt.Errorf("%w: expected rev is required", ErrInvalid)
 	}
 	if err := validIdem(patch.IdempotencyKey); err != nil {
-		return Issue{}, err
+		return Merged{}, err
 	}
 	pp, err := s.preparePatch(patch)
 	if err != nil {
-		return Issue{}, err
+		return Merged{}, err
 	}
-	var out Issue
+	var out Merged
 	err = s.write(ctx, actor, func(w *wtx) error {
+		out = Merged{}
 		if done, err := replay(ctx, w, patch.IdempotencyKey, "update", updateRequest{id, expected, patch}, &out); done || err != nil {
 			return err
 		}
@@ -510,13 +525,13 @@ func (s *Store) UpdateIssue(ctx context.Context, actor Actor, id IssueID, expect
 		if before.Rev != expected {
 			return fmt.Errorf("issue %s at rev %d, not %d: %w", id, before.Rev, expected, ErrConflict)
 		}
-		if out, err = applyPatch(ctx, w, before, pp); err != nil {
+		if out.Issue, out.Parked, err = applyPatch(ctx, w, before, pp); err != nil {
 			return err
 		}
 		return w.settleChanged(out)
 	})
 	if err != nil {
-		return Issue{}, err
+		return Merged{}, err
 	}
 	return out, nil
 }
@@ -560,71 +575,79 @@ func (s *Store) preparePatch(patch IssuePatch) (prepared, error) {
 }
 
 // applyPatch writes pp to before, the issue as w read it, as UpdateIssue
-// describes, and returns the new state; a patch that sets nothing
-// returns before.
-func applyPatch(ctx context.Context, w *wtx, before Issue, pp prepared) (Issue, error) {
+// describes, and returns the new state and the fields it held, each with
+// an open conflict that only a person at their own terminal decides
+// (holdConflicted); a patch that sets nothing returns before.
+func applyPatch(ctx context.Context, w *wtx, before Issue, pp prepared) (Issue, []Parked, error) {
 	id, patch := before.ID, pp.patch
 	if patch.Status != nil && before.Status == StatusClosed {
-		return Issue{}, &StateError{ID: id, Reason: StateClosed}
+		return Issue{}, nil, &StateError{ID: id, Reason: StateClosed}
 	}
 	if len(pp.sets) == 0 && patch.Paths == nil {
-		return before, nil
+		return before, nil, nil
 	}
 	switch {
 	case before.Type == TypeGate && (patch.Status != nil || patch.Type != nil && *patch.Type != TypeGate):
-		return Issue{}, isGateError(ctx, w.tx, id, "update")
+		return Issue{}, nil, isGateError(ctx, w.tx, id, "update")
 	case before.Type != TypeGate && patch.Type != nil && *patch.Type == TypeGate:
-		return Issue{}, &GateError{ID: id, Reason: GateIsGate, Op: "update"}
-	}
-	var holds []IssueID
-	if patch.ParentID != nil && *patch.ParentID != before.ParentID {
-		var err error
-		if holds, err = holdingGates(ctx, w.tx, id); err != nil {
-			return Issue{}, err
-		}
+		return Issue{}, nil, &GateError{ID: id, Reason: GateIsGate, Op: "update"}
 	}
 	c, err := loadClaim(ctx, w.tx, id)
 	if err != nil {
-		return Issue{}, err
+		return Issue{}, nil, err
 	}
 	if err := w.guard(ctx, c, "update"); err != nil {
-		return Issue{}, err
+		return Issue{}, nil, err
+	}
+	pp, held, err := holdConflicted(ctx, w, before, pp)
+	if err != nil {
+		return Issue{}, nil, err
+	}
+	patch = pp.patch
+	if len(pp.sets) == 0 && patch.Paths == nil {
+		return before, held, nil
+	}
+	var holds []IssueID
+	if patch.ParentID != nil && *patch.ParentID != before.ParentID {
+		if holds, err = holdingGates(ctx, w.tx, id); err != nil {
+			return Issue{}, nil, err
+		}
 	}
 	if patch.Status != nil && *patch.Status != before.Status ||
 		patch.Assignee != nil && *patch.Assignee != before.Assignee {
 		if c.active(w.now) {
-			return Issue{}, &StateError{ID: id, Reason: StateClaimed, Holder: c.Holder}
+			return Issue{}, nil, &StateError{ID: id, Reason: StateClaimed, Holder: c.Holder}
 		}
 		// A lapsed claim the reaper has not reached ends here, ahead
 		// of the change, so the log says the hold ended at its lease.
 		if err := w.ended(ctx, c, "updated"); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 		if err := endClaim(ctx, w, c); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 	}
 	if patch.ParentID != nil && *patch.ParentID != "" {
 		if err := mustExist(ctx, w.tx, *patch.ParentID); err != nil {
-			return Issue{}, fmt.Errorf("parent: %w", err)
+			return Issue{}, nil, fmt.Errorf("parent: %w", err)
 		}
 		if err := checkParent(ctx, w.tx, id, *patch.ParentID); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 	}
 	if patch.Acceptance != nil {
 		if err := checkDropped(ctx, w.tx, before, *patch.Acceptance); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 	}
 	sets, args, extra, err := w.typeDefaults(ctx, before, pp)
 	if err != nil {
-		return Issue{}, err
+		return Issue{}, nil, err
 	}
 	pathsChanged := false
 	if patch.Paths != nil {
 		if pathsChanged, err = setDeclaredPaths(ctx, w, id, pp.declared); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 	}
 	out := before
@@ -634,23 +657,23 @@ func applyPatch(ctx context.Context, w *wtx, before Issue, pp prepared) (Issue, 
 		// write the same cells and conflict, rather than both
 		// committing and leaving their union.
 		if out, err = casUpdate(ctx, w, before, sets, args); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 	}
 	if err := w.checkHolds(ctx, id, holds, "move"); err != nil {
-		return Issue{}, err
+		return Issue{}, nil, err
 	}
 	if len(sets) > 0 {
 		if err := w.issueEvent(ctx, OpIssueUpdate, before, out, extra); err != nil {
-			return Issue{}, err
+			return Issue{}, nil, err
 		}
 		if out.Assignee != before.Assignee {
 			if err := w.notifyAssigned(ctx, out); err != nil {
-				return Issue{}, err
+				return Issue{}, nil, err
 			}
 		}
 	}
-	return out, nil
+	return out, held, nil
 }
 
 // errClaimedFields ends the text of a [StateClaimed] refusal, of a status

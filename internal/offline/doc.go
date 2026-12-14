@@ -129,6 +129,17 @@
 // another principal, what the first queued with it stays where it is:
 // [Client.Connected] says so once, and `aries outbox` lists it.
 //
+// Within a principal's outbox, an entry is sent only by a session of the
+// kind that queued it ([Client.Replay], [SameKind]): a person's terminal
+// (the session cli) sends what was queued at one, and any other session
+// the rest. The server judges a replayed write by the session of the
+// connection that sends it, and a person's terminal decides a conflict
+// that an agent's session only proposes for (design §18.7); so an
+// agent's queued write sent by a person's command would act as the
+// person's. The others wait in their place for their own kind, and hold
+// back the later entries of the replaying kind about the same issue or
+// memory ([OwnKind]), so that each issue's writes keep their order.
+//
 // # When access ends
 //
 // A handshake the server refuses as forbidden, naming the principal it

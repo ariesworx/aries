@@ -545,8 +545,9 @@ func TestProposeResolution(t *testing.T) {
 	}
 }
 
-// TestLaterChangeClosesConflict: a change to a field with an open
-// conflict closes it, with a note in the issue's history.
+// TestLaterChangeClosesConflict: a person's change, at their own
+// terminal, to a field with an open conflict closes it, with a note in
+// the issue's history.
 func TestLaterChangeClosesConflict(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -554,11 +555,12 @@ func TestLaterChangeClosesConflict(t *testing.T) {
 	mustUpdate(t, s, bob, is.ID, IssuePatch{Title: ptr("theirs")})
 	cid := merge(t, s, alice, is.ID, is.Rev, IssuePatch{Title: ptr("mine"), Body: ptr("b")}).Parked[0].Conflict
 
-	mustUpdate(t, s, bob, is.ID, IssuePatch{Body: ptr("another field")})
+	bobCLI := Actor{Principal: "bob", Session: proto.CLISession, Machine: "m"}
+	mustUpdate(t, s, bobCLI, is.ID, IssuePatch{Body: ptr("another field")})
 	if cs := openConflicts(t, s, is.ID); len(cs) != 1 {
 		t.Fatalf("a change to another field closed the conflict: %+v", cs)
 	}
-	mustUpdate(t, s, bob, is.ID, IssuePatch{Title: ptr("later")})
+	mustUpdate(t, s, bobCLI, is.ID, IssuePatch{Title: ptr("later")})
 	if cs := openConflicts(t, s, is.ID); len(cs) != 0 {
 		t.Errorf("open conflicts after a later change of the field = %+v", cs)
 	}
@@ -570,6 +572,225 @@ func TestLaterChangeClosesConflict(t *testing.T) {
 	if len(evs) != 1 || !strings.Contains(string(evs[0].After), `"superseded"`) {
 		t.Errorf("conflict.resolve events = %+v; want one that says superseded", evs)
 	}
+}
+
+// TestWriteToConflictedField: a write to a field with an open conflict
+// decides it only when a person makes it at their own terminal, or an
+// import does. Anyone else's write holds the field, keeps the value as
+// the conflict's proposal, and applies the rest of the patch.
+func TestWriteToConflictedField(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	// parked makes an issue whose title has an open conflict: theirs is
+	// bob's, mine alice's replayed update.
+	parked := func(t *testing.T) (Issue, int64) {
+		t.Helper()
+		is := mustCreate(t, s, NewIssue{Title: "base"})
+		mustUpdate(t, s, bob, is.ID, IssuePatch{Title: ptr("theirs")})
+		cid := merge(t, s, alice, is.ID, is.Rev, IssuePatch{Title: ptr("mine")}).Parked[0].Conflict
+		cur, err := s.GetIssue(t.Context(), is.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cur, cid
+	}
+	person := Actor{Principal: "bob", Session: proto.CLISession, Machine: "m", Kind: KindPerson}
+	tests := []struct {
+		name   string
+		writer Actor
+		title  string
+		replay bool // a replayed update (MergeIssue) rather than an update
+		held   bool
+		choice Choice
+	}{
+		{"an agent's session", Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindPerson}, "agent pick", false, true, ChoiceText},
+		{"a session of no kind's", bob, "agent pick", false, true, ChoiceText},
+		{"the session ci", Actor{Principal: "bob", Session: proto.CISession, Machine: "m", Kind: KindPerson}, "agent pick", false, true, ChoiceText},
+		{"an agent at cli", Actor{Principal: "bob", Session: proto.CLISession, Machine: "m", Kind: KindAgent}, "agent pick", false, true, ChoiceText},
+		{"a service at cli", Actor{Principal: "bob", Session: proto.CLISession, Machine: "m", Kind: KindService}, "agent pick", false, true, ChoiceText},
+		{"one of no kind under kinds: at cli", Actor{Principal: "bob", Session: proto.CLISession, Machine: "m", Kind: KindUnset}, "agent pick", false, true, ChoiceText},
+		{"an agent picking mine", Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindAgent}, "mine", false, true, ChoiceMine},
+		{"an agent's replayed update", Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindAgent}, "agent pick", true, true, ChoiceText},
+		{"a person at cli", person, "person pick", false, false, ""},
+		{"a person's replayed update at cli", person, "person pick", true, false, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			before, cid := parked(t)
+			patch := IssuePatch{Title: ptr(tc.title), Body: ptr("another field")}
+			var got Merged
+			var err error
+			if tc.replay {
+				got, err = s.MergeIssue(t.Context(), tc.writer, before.ID, before.Rev, patch)
+			} else {
+				got, err = s.UpdateIssueParked(t.Context(), tc.writer, before.ID, before.Rev, patch)
+			}
+			if err != nil {
+				t.Fatalf("write = %v", err)
+			}
+			if got.Body != "another field" {
+				t.Errorf("body = %q; want the rest of the patch applied", got.Body)
+			}
+			c, err := s.GetConflict(t.Context(), cid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.held {
+				if got.Title != tc.title || c.Resolution != ResolvedSuperseded || len(got.Parked) != 0 {
+					t.Errorf("title %q, conflict %+v, parked %+v; want %q applied and the conflict superseded",
+						got.Title, c, got.Parked, tc.title)
+				}
+				return
+			}
+			if got.Title != "theirs" {
+				t.Errorf("title = %q; want it held at theirs", got.Title)
+			}
+			if c.ResolvedAt != nil {
+				t.Errorf("conflict resolved as %q; want it open for a person", c.Resolution)
+			}
+			if want := []Parked{{Field: "title", Conflict: cid}}; !slices.Equal(got.Parked, want) {
+				t.Errorf("parked = %+v, want %+v", got.Parked, want)
+			}
+			wantText := tc.title
+			if tc.choice != ChoiceText {
+				wantText = ""
+			}
+			if p := c.Proposal; p == nil || p.Choice != tc.choice || p.Text != wantText || p.By != "bob" {
+				t.Errorf("proposal = %+v; want bob's %s %q", c.Proposal, tc.choice, wantText)
+			}
+			evs := eventsOf(t, s, before.ID, OpConflictPropose)
+			if len(evs) != 1 || !strings.Contains(string(evs[0].After), `"by_update":true`) {
+				t.Errorf("conflict.propose events = %+v; want one by_update", evs)
+			}
+			if n := len(eventsOf(t, s, before.ID, OpConflictResolve)); n != 0 {
+				t.Errorf("conflict.resolve events = %d, want 0", n)
+			}
+		})
+	}
+
+	t.Run("the held field alone", func(t *testing.T) {
+		before, cid := parked(t)
+		agent := Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindAgent}
+		got, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, IssuePatch{Title: ptr("agent pick")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Rev != before.Rev || got.Title != "theirs" || len(got.Parked) != 1 {
+			t.Errorf("result = %+v; want the issue unchanged at rev %d and the title parked", got, before.Rev)
+		}
+		if c, _ := s.GetConflict(t.Context(), cid); c.Proposal == nil || c.Proposal.Text != "agent pick" {
+			t.Errorf("proposal = %+v; want the agent's write", c.Proposal)
+		}
+	})
+
+	t.Run("a replay from an older rev parks one field and holds another", func(t *testing.T) {
+		before, cid := parked(t)
+		mustUpdate(t, s, bob, before.ID, IssuePatch{Body: ptr("bob's body")})
+		agent := Actor{Principal: "carol", Session: "sess-c", Machine: "m", Kind: KindAgent}
+		got := merge(t, s, agent, before.ID, before.Rev, IssuePatch{Title: ptr("agent pick"), Body: ptr("agent's body")})
+		if got.Title != "theirs" || got.Body != "bob's body" {
+			t.Errorf("issue = %q, %q; want the title held and the body parked", got.Title, got.Body)
+		}
+		if len(got.Parked) != 2 || got.Parked[0] != (Parked{Field: "title", Conflict: cid}) || got.Parked[1].Field != "body" {
+			t.Fatalf("parked = %+v; want the title held on conflict %d and the body parked anew", got.Parked, cid)
+		}
+		if c, _ := s.GetConflict(t.Context(), cid); c.Proposal == nil || c.Proposal.Text != "agent pick" {
+			t.Errorf("title's proposal = %+v; want the agent's value", c.Proposal)
+		}
+		page, err := s.Inbox(t.Context(), agent, false, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var told []string
+		for _, it := range page.Items {
+			if it.Kind == InboxConflict && it.Issue == before.ID {
+				told = append(told, it.Body)
+			}
+		}
+		if len(told) != 1 || !strings.Contains(told[0], "parked body:") {
+			t.Errorf("carol's conflict items = %q; want one, of the body alone", told)
+		}
+	})
+
+	t.Run("a held write repeated with its key", func(t *testing.T) {
+		// A store of its own, whose clock moves between the two writes,
+		// so that a second proposal would carry another time.
+		s, clk := clockStore(t)
+		is := mustCreate(t, s, NewIssue{Title: "base"})
+		mustUpdate(t, s, bob, is.ID, IssuePatch{Title: ptr("theirs")})
+		cid := merge(t, s, alice, is.ID, is.Rev, IssuePatch{Title: ptr("mine")}).Parked[0].Conflict
+		before, err := s.GetIssue(t.Context(), is.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent := Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindAgent}
+		patch := IssuePatch{Title: ptr("agent pick"), IdempotencyKey: proto.NewIdem("test")}
+		first, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c1, _ := s.GetConflict(t.Context(), cid)
+		clk.add(time.Minute)
+		again, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.Rev != first.Rev || !slices.Equal(again.Parked, first.Parked) || len(again.Parked) != 1 {
+			t.Errorf("repeat = rev %d, parked %+v; want the first's, rev %d, parked %+v", again.Rev, again.Parked, first.Rev, first.Parked)
+		}
+		c2, _ := s.GetConflict(t.Context(), cid)
+		if c1.Proposal == nil || c2.Proposal == nil || !c2.Proposal.At.Equal(c1.Proposal.At) {
+			t.Errorf("proposal %+v, then %+v; want it written once", c1.Proposal, c2.Proposal)
+		}
+		if n := len(eventsOf(t, s, before.ID, OpConflictPropose)); n != 1 {
+			t.Errorf("conflict.propose events = %d, want 1", n)
+		}
+	})
+
+	t.Run("the same value as the field's", func(t *testing.T) {
+		before, cid := parked(t)
+		got, err := s.UpdateIssueParked(t.Context(), bob, before.ID, before.Rev, IssuePatch{Title: ptr("theirs")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Parked) != 0 {
+			t.Errorf("parked = %+v; a write that changes nothing parks nothing", got.Parked)
+		}
+		if c, _ := s.GetConflict(t.Context(), cid); c.Proposal != nil || c.ResolvedAt != nil {
+			t.Errorf("conflict = %+v; want it open with no proposal", c)
+		}
+	})
+
+	t.Run("guarded by the claim first", func(t *testing.T) {
+		before, cid := parked(t)
+		if _, _, err := s.StartIssue(t.Context(), alice, before.ID, time.Hour, false); err != nil {
+			t.Fatal(err)
+		}
+		cur, _ := s.GetIssue(t.Context(), before.ID)
+		if _, err := s.UpdateIssueParked(t.Context(), bob, cur.ID, cur.Rev, IssuePatch{Title: ptr("x")}); !errors.Is(err, ErrForbidden) {
+			t.Errorf("bob's write on alice's issue = %v, want ErrForbidden", err)
+		}
+		if c, _ := s.GetConflict(t.Context(), cid); c.Proposal != nil {
+			t.Errorf("proposal = %+v; a refused write proposes nothing", c.Proposal)
+		}
+	})
+
+	t.Run("an import", func(t *testing.T) {
+		in := importedIssue("bd-cf1", func(is *Issue) { is.Assignee = "" })
+		if _, err := s.ImportIssue(t.Context(), importer, in); err != nil {
+			t.Fatal(err)
+		}
+		is, _ := s.GetIssue(t.Context(), in.ID)
+		mustUpdate(t, s, bob, is.ID, IssuePatch{Title: ptr("theirs")})
+		cid := merge(t, s, alice, is.ID, is.Rev, IssuePatch{Title: ptr("mine")}).Parked[0].Conflict
+		in.Title, in.UpdatedAt = "from bd", time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+		if res, err := s.ImportIssue(t.Context(), importer, in); err != nil || res.Outcome != ImportUpdated {
+			t.Fatalf("re-import = %+v, %v", res, err)
+		}
+		if c, _ := s.GetConflict(t.Context(), cid); c.Resolution != ResolvedSuperseded {
+			t.Errorf("conflict after an import = %+v; want it superseded", c)
+		}
+	})
 }
 
 // TestConflictCaps: open conflicts for each issue and for each
