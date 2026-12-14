@@ -1346,8 +1346,8 @@ each, its message opening `sub:` or `unsub:`, with the next step, and
 shell has it. The list below says which variable that is.
 
 The session `cli` is a person's own terminal, and the server takes a
-person's acts, `aries start --force` and `aries gate pass`, `waive` and
-`rearm`, only from it. So `aries` run by an agent's shell commands must
+person's acts, `aries start --force`, `aries away`, `aries workflow
+set` and `aries gate pass`, `waive` and `rearm`, only from it. So `aries` run by an agent's shell commands must
 never be `cli`. It takes, in order:
 
 1. `ARIES_SESSION`, if set and it is a session id: one line of at most

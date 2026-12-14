@@ -483,10 +483,11 @@ with no key at all ([Sign-in and tokens](#sign-in-and-tokens)).
   the principal the key authenticated, and the client cannot set it. A
   ci gate's principals report its check from the session `ci`, a CI
   job's, or `cli` ([CI gates](ci.md#who-may-report)); an agent reports
-  none. `aries start --force` is refused the same way: a person's, from
-  `cli`. On a server of one project the kinds are its config's `kinds:`
-  setting, and a principal it does not name is of no kind and refused
-  both; without `kinds:` every principal is taken for a person
+  none. `aries start --force`, `aries away` and `aries workflow set`
+  are refused the same way: a person's, from `cli`. On a server of one
+  project the kinds are its config's `kinds:` setting, and a principal
+  it does not name is of no kind and refused all of these, with a fix
+  that names `kinds:`; without `kinds:` every principal is taken for a person
   ([Principal kinds](server.md#principal-kinds)). A session is the
   client's word, not a credential. `aries` keeps an agent's shell
   commands out of `cli` where the harness gives them a session id or a

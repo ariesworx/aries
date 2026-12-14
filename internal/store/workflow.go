@@ -75,11 +75,24 @@ const workflowLine = maxTitle
 
 // InPersonError refuses an act that is a person's at their own terminal
 // (the session cli) when it comes from any other session: an agent's,
-// which works under its person's key, or a CI job's. It wraps
-// ErrForbidden.
-type InPersonError struct{ Action string }
+// which works under its person's key, or a CI job's; or from a principal
+// whose kind is not a person's ([PersonKind]), whatever session it
+// names, since the session is the client's word. Actor and Kind name
+// that principal. It wraps ErrForbidden.
+type InPersonError struct {
+	Action string
+	Actor  string
+	Kind   PrincipalKind
+}
+
+// NotPerson reports whether the refusal was for the principal's kind,
+// not its session.
+func (e *InPersonError) NotPerson() bool { return !PersonKind(e.Kind) }
 
 func (e *InPersonError) Error() string {
+	if e.NotPerson() {
+		return fmt.Sprintf("%s is a person's act; %s is %s", e.Action, e.Actor, kindPhrase(e.Kind))
+	}
 	return e.Action + " is a person's act at their own terminal, not an agent's or a CI job's"
 }
 
@@ -135,9 +148,10 @@ func readWorkflow(ctx context.Context, q querier) (*proto.Workflow, int64, error
 // nothing. expected, when not 0, is the rev the caller read, and a set
 // over another is refused with ErrConflict (rule 6).
 //
-// Only an admin ([Store.IsAdmin]) sets it, and only from the session cli
-// (proto.CLISession): anyone else is refused with a [*ForbiddenError],
-// and an admin's agent, or a CI job, with an [*InPersonError]. A
+// Only an admin ([Store.IsAdmin]) sets it, and only a person
+// ([PersonKind]) from the session cli (proto.CLISession): anyone else is
+// refused with a [*ForbiddenError], and an admin's agent, an admin whose
+// kind is not a person's, or a CI job, with an [*InPersonError]. A
 // document [proto.ParseWorkflow] would refuse, a line that is not one
 // line of safe text, an item that would not read back as itself, a line
 // that looks like a secret, a principal that is not a name, is reserved
@@ -147,8 +161,8 @@ func (s *Store) SetWorkflow(ctx context.Context, actor Actor, w proto.Workflow, 
 	if !s.IsAdmin(actor.Principal) {
 		return 0, false, &ForbiddenError{Action: "workflow set"}
 	}
-	if actor.Session != proto.CLISession {
-		return 0, false, &InPersonError{Action: "setting the workflow"}
+	if !PersonKind(actor.Kind) || actor.Session != proto.CLISession {
+		return 0, false, &InPersonError{Action: "setting the workflow", Actor: actor.Principal, Kind: actor.Kind}
 	}
 	if expected < 0 {
 		return 0, false, fmt.Errorf("%w: expected rev %d", ErrInvalid, expected)

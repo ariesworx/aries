@@ -1617,12 +1617,14 @@ kinds:
 
 With `kinds:` set, the server gives each request the kind its principal
 has there, as the control store does on a server of many projects: an
-agent is refused every human gate, `start --force` and every ci-gate
-report; a service is refused a human gate and `start --force`, and
-reports a ci gate from the session `ci`. A principal that `kinds:` does
-not name is of no kind and is refused all of those, a person's acts and
-a service's report alike, with a fix that names `kinds:`. So name every
-principal: each person, the admins under `admins:` among them, and each
+agent is refused every human gate, `start --force`, `aries away`,
+`workflow set` and every ci-gate report; a service is refused a human
+gate, `start --force`, `aries away` and `workflow set`, and reports a ci
+gate from the session `ci`. A principal that `kinds:` does not name is
+of no kind and is refused all of those, a person's acts and a service's
+report alike, with a fix that names `kinds:`. So name every principal:
+each person, the admins under `admins:` among them (an admin of no kind
+cannot set the workflow), and each
 CI job's principal as a service. `serve` reads the setting when it
 starts. A server of many projects refuses it, since its control store
 keeps the kinds (`aries admin principal set NAME --kind KIND`).

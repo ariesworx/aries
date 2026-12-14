@@ -402,14 +402,18 @@ func (w *wtx) roleApproves(g *gateRow) bool {
 // kind, which [wtx.humanPrincipal] reads.
 func (w *wtx) inPerson() bool { return w.actor.Session == proto.CLISession }
 
-// humanPrincipal reports whether w's actor may act as a person. Empty
-// kind is a person: a server of one project without kinds has none, and
-// a store caller that names none is naming a person, as every principal
-// was before agents had a kind. An agent, a service, a principal of
-// [KindUnset] on a server of one project with kinds, or any other kind
-// is not.
-func (w *wtx) humanPrincipal() bool {
-	switch w.actor.Kind {
+// humanPrincipal reports whether w's actor may act as a person
+// ([PersonKind]).
+func (w *wtx) humanPrincipal() bool { return PersonKind(w.actor.Kind) }
+
+// PersonKind reports whether a principal of kind k may act as a person.
+// Empty kind is a person: a server of one project without kinds has
+// none, and a store caller that names none is naming a person, as every
+// principal was before agents had a kind. An agent, a service, a
+// principal of [KindUnset] on a server of one project with kinds, or any
+// other kind is not.
+func PersonKind(k PrincipalKind) bool {
+	switch k {
 	case "", KindPerson:
 		return true
 	default:

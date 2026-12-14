@@ -112,7 +112,7 @@ type ForceError struct {
 
 // NotPerson reports whether the principal's kind, not its session, was
 // refused.
-func (e *ForceError) NotPerson() bool { return e.Kind != "" && e.Kind != KindPerson }
+func (e *ForceError) NotPerson() bool { return !PersonKind(e.Kind) }
 
 func (e *ForceError) Error() string {
 	if e.NotPerson() {

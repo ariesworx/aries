@@ -156,6 +156,10 @@ func TestSetWorkflowWho(t *testing.T) {
 		{"a member from an agent's session", alice},
 		{"an admin from an agent's session", Actor{Principal: "dana", Session: "sess-d", Machine: "laptop-d"}},
 		{"an admin from a CI job", Actor{Principal: "dana", Session: proto.CISession, Machine: "runner"}},
+		// The session is the client's word; the kind is the server's.
+		{"an admin agent from the session cli", Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d", Kind: KindAgent}},
+		{"an admin service from the session cli", Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d", Kind: KindService}},
+		{"an admin of no kind from the session cli", Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d", Kind: KindUnset}},
 	} {
 		if _, _, err := s.SetWorkflow(ctx, tc.by, w, 0); !errors.Is(err, ErrForbidden) {
 			t.Errorf("%s: SetWorkflow = %v, want ErrForbidden", tc.name, err)
@@ -163,6 +167,15 @@ func TestSetWorkflowWho(t *testing.T) {
 	}
 	if got, _ := s.Workflow(ctx); got.Rev != 0 {
 		t.Errorf("after the refusals the workflow is at rev %d, want none", got.Rev)
+	}
+	var person *InPersonError
+	_, _, err := s.SetWorkflow(ctx, Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d", Kind: KindUnset}, w, 0)
+	if !errors.As(err, &person) || person.Actor != "dana" || person.Kind != KindUnset || !person.NotPerson() {
+		t.Errorf("SetWorkflow by an admin of no kind = %v, want an InPersonError naming dana and her kind", err)
+	}
+	byPerson := Actor{Principal: "dana", Session: proto.CLISession, Machine: "laptop-d", Kind: KindPerson}
+	if _, _, err := s.SetWorkflow(ctx, byPerson, w, 0); err != nil {
+		t.Errorf("SetWorkflow by an admin person from the session cli = %v", err)
 	}
 }
 
