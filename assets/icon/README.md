@@ -16,7 +16,12 @@ reference. The PNGs and icons are exports of them.
 
 Never indigo on Navy (under 2:1), never white on a light ground, and keep
 the clear space the artboard has: scale the whole artboard, never crop
-it to the mark.
+it to the mark. The one exception is the icons at 48 px and under, and
+`favicon.svg`, which a browser draws at those sizes: with the clear
+space the ram is about 10 px tall at 16 px and its horn blurs, so they
+crop it (the maintainer's call). They are drawn from a square around
+the path's bounds, `viewBox="56.1 56.1 887.7 887.7"`, which leaves 2/16
+of the side as padding (2 px at 16 px).
 
 ## Files
 
@@ -24,8 +29,9 @@ it to the mark.
 |---|---|
 | `aries.svg` | Source, indigo (the brand's `ariesworx-ram-indigo.svg`) |
 | `aries-dark.svg` | Source, white (the brand's `ariesworx-ram-white.svg`) |
-| `aries-{16,32,48,64,128,256,512,1024}.png` | Indigo, transparent, rendered from `aries.svg` |
-| `favicon.svg` | Browser favicon: `aries.svg` with a style that turns it white when the browser prefers a dark scheme |
+| `aries-{16,32,48}.png` | Indigo, transparent, rendered from `aries.svg` cropped to the square around the mark |
+| `aries-{64,128,256,512,1024}.png` | Indigo, transparent, rendered from `aries.svg`, the whole artboard |
+| `favicon.svg` | Browser favicon: `aries.svg` cropped to the square around the mark, with a style that turns it white when the browser prefers a dark scheme |
 | `favicon.ico` | Browser favicon: the 16, 32 and 48 px PNGs |
 | `apple-touch-icon.png` | 180 px touch icon, indigo on opaque white (iOS fills transparency with black) |
 | `aries.ico` | Windows multi-size icon: the 16, 32, 48 and 256 px PNGs |
@@ -35,7 +41,9 @@ it to the mark.
 
 The PNGs were rendered from the SVGs by the Chromium that Playwright
 drives, at a device scale of 1, the artboard scaled whole to each size
-(to 640 px, centered, for the social previews). The `.ico` files hold
+(to 640 px, centered, for the social previews), or for 48 px and under
+the cropped square. The square's bounds are the path's `getBBox()` in
+Chromium. The `.ico` files hold
 those PNGs as they are, packed by a short program on Go's standard
 library. Neither tool is in the repository: rerender with any SVG
 renderer (Inkscape, `rsvg-convert`) when the source changes.
