@@ -56,6 +56,7 @@ var genericFonts = []string{
 }
 
 var (
+	cssURL        = regexp.MustCompile(`(?i)url\(`)
 	cssFragment   = regexp.MustCompile(`^\s*['"]?#`)
 	cssFontFamily = regexp.MustCompile(`(?i)font-family\s*:\s*([^;}]+)`)
 	cssFont       = regexp.MustCompile(`(?i)(?:^|[;{\s])font\s*:`)
@@ -69,7 +70,8 @@ var (
 // attributes only in no namespace but xml:space, xlink:href and
 // namespace declarations; no on* attribute; href and xlink:href only to
 // a fragment; in every attribute's value, url() only to a fragment, and
-// no image-set(), src(), @import, CSS escape or font shorthand; and
+// no image-set(), src(), @import, CSS escape, CSS comment or font
+// shorthand; and
 // every font-family ending in a generic family. It returns every
 // violation it finds.
 func checkSVG(b []byte) []error {
@@ -167,16 +169,16 @@ func checkCSS(where, css string) []error {
 	if strings.Contains(lower, "@import") {
 		errs = append(errs, fmt.Errorf("has an @import in %s", where))
 	}
-	for i := strings.Index(lower, "url("); i >= 0; {
-		rest := css[i+len("url("):]
+	if strings.Contains(css, "/*") {
+		errs = append(errs, fmt.Errorf("has a CSS comment in %s", where))
+	}
+	// Matched on css itself, never on lower: lower-casing changes the
+	// length of some runes, which would shift every offset after them.
+	for _, m := range cssURL.FindAllStringIndex(css, -1) {
+		rest := css[m[1]:]
 		if !cssFragment.MatchString(rest) {
 			errs = append(errs, fmt.Errorf("has url(%s in %s, which is not a #fragment of the file", snippet(rest), where))
 		}
-		j := strings.Index(lower[i+1:], "url(")
-		if j < 0 {
-			break
-		}
-		i += 1 + j
 	}
 	if strings.Contains(lower, "image-set(") {
 		errs = append(errs, fmt.Errorf("has an image-set() in %s", where))
@@ -195,8 +197,8 @@ func checkCSS(where, css string) []error {
 
 // snippet is the start of s, for an error.
 func snippet(s string) string {
-	if len(s) > 40 {
-		return s[:40] + "…"
+	if r := []rune(s); len(r) > 40 {
+		return string(r[:40]) + "…"
 	}
 	return s
 }
@@ -295,6 +297,14 @@ func TestCheckSVG(t *testing.T) {
 		{name: "font in a style attribute", svg: head + `<text style="font-family: 'Helvetica Neue'">x</text></svg>`, want: []string{`font-family "'Helvetica Neue'"`}},
 		{name: "font shorthand", svg: head + `<text style="font: 12px Inter">x</text></svg>`, want: []string{"font shorthand"}},
 		{name: "font shorthand after another", svg: head + `<text style="fill:red;font:12px Inter">x</text></svg>`, want: []string{"font shorthand"}},
+		{name: "comment before a font shorthand", svg: head + `<text style="fill:red;/**/font:12px Inter">x</text></svg>`, want: []string{"CSS comment"}},
+		{name: "comment in font-family", svg: head + `<text style="font-family/**/:Inter">x</text></svg>`, want: []string{"CSS comment"}},
+
+		// Runes whose lower case is longer or shorter in UTF-8 must not
+		// shift where url( is read.
+		{name: "url after runes that grow in lower case", svg: head + `<rect style="--a:` + strings.Repeat("Ⱥ", 29) + `;background:url(//example.com/a.png#x)"/></svg>`, want: []string{"url(//example.com/a.png#x) in <rect style>, which is not a #fragment"}},
+		{name: "url after runes that shrink in lower case", svg: head + `<rect style="--a:` + strings.Repeat("İ", 20) + `;fill:#000;background:url(https://example.com/b.png)"/></svg>`, want: []string{"url(https://example.com/b.png) in <rect style>, which is not a #fragment"}},
+		{name: "url at the end after runes that grow", svg: head + `<rect style="--a:` + strings.Repeat("Ⱥ", 10) + `;b:url("/></svg>`, want: []string{"not a #fragment"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

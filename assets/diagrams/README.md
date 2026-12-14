@@ -147,8 +147,8 @@ Every SVG here:
 - refers to nothing outside itself: `href` and `xlink:href` only to a
   `#fragment`; in every attribute, `url(` only before a `#fragment`
   (in any case, closed or not), and no `image-set()`, `src()`,
-  `@import` or CSS escape; so no font, image, stylesheet or link is
-  fetched;
+  `@import`, CSS escape or CSS comment; so no font, image, stylesheet
+  or link is fetched;
 - ends every `font-family` in a generic family (`sans-serif`,
   `monospace`, …), and never uses the `font` shorthand, which would
   name a family past that check;

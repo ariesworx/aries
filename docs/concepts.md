@@ -609,8 +609,9 @@ released claim or a lapsed lease returns it to open. A done handoff
 leaves it in progress, awaiting landing, until its landed check passes
 and nothing else waits, when the closing pass closes it, from open too
 once the claim is released. finish and close close it only when
-nothing waits, and an admin's close --force closes past all but a
-holding gate; a failing check reopens
+nothing waits; an admin's close --force closes past open items,
+checks and reviews, and a holding gate gives way only to one who may
+pass it. A failing check reopens
 it.](../assets/diagrams/concepts-issue-lifecycle.svg)
 
 `prime` gives the workflow in one line, such as `workflow rev 4: bug,
