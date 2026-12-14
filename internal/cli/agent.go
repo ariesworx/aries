@@ -320,13 +320,16 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 
 // originTimeout bounds what a session's start spends asking origin for
 // its policy, well inside hookTimeout (docs/design/guard.md §11, As
-// built: the snapshot read from origin). Of it the read through the
-// checkout's configuration has at most originReadTimeout, so that the
-// read with none (gitx.ReachesRemote), when the first fails, has at
-// least the rest: 1.5 s, room for a connection and TLS to a forge.
+// built: the snapshot read from origin): the read through the
+// checkout's configuration has originReadTimeout, and the read with
+// none (gitx.Classify's probe), when the first fails, a time of its own,
+// originProbeTimeout, room for a connection and TLS to a forge, taken
+// from the hook's context and not from what the first left, which a
+// git's WaitDelay could have spent.
 const (
-	originTimeout     = 4 * time.Second
-	originReadTimeout = 2500 * time.Millisecond
+	originTimeout      = originReadTimeout + originProbeTimeout
+	originReadTimeout  = 2500 * time.Millisecond
+	originProbeTimeout = 1500 * time.Millisecond
 )
 
 // originPolicy is the policy file a new session's snapshot holds, and the
@@ -365,9 +368,7 @@ func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bo
 		return refused(fitQuote(fix+"not trusted: ", bad))
 	}
 	verified, haveVerified := guard.VerifiedPath(data, top)
-	octx, cancel := context.WithTimeout(ctx, originTimeout)
-	defer cancel()
-	rctx, rcancel := context.WithTimeout(octx, originReadTimeout)
+	rctx, rcancel := context.WithTimeout(ctx, originReadTimeout)
 	f, err := gitx.ReadRemoteFile(rctx, top, url, "", guard.File)
 	rcancel()
 	if err == nil {
@@ -376,7 +377,9 @@ func (r *runner) originPolicy(ctx context.Context, data, top string) ([]byte, bo
 		}
 		return f.Data, f.Present, ""
 	}
-	switch gitx.Classify(octx, url, err) {
+	pctx, pcancel := context.WithTimeout(ctx, originProbeTimeout)
+	defer pcancel()
+	switch gitx.Classify(pctx, url, err) {
 	case gitx.Broken:
 		return refused(fitQuote(fix+"it broke the read of origin: ", err.Error()))
 	case gitx.Slow:

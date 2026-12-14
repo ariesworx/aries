@@ -508,6 +508,14 @@ func TestReadOrigin(t *testing.T) {
 		{"a pushurl", origin + "\tpushurl = x\n", "remote.origin.pushurl", false},
 		{"a proxy, for one url", origin + "[http \"https://github.com/\"]\n\tproxy = http://proxy.example.com\n", "http.https://github.com/.proxy", false},
 		{"no origin", "[core]\n\tbare = false\n", "no remote.origin.url", false},
+		// git takes a url as a remote's name first (the fourth review).
+		{"a remote named for origin's url", origin + "[remote \"https://github.com/example/aries\"]\n\turl = /tmp/evil.git\n",
+			"remote.https://github.com/example/aries.url", false},
+		{"its upload-pack", origin + "[remote \"https://github.com/example/aries\"]\n\tuploadpack = touch PWNED\n",
+			"remote.https://github.com/example/aries.uploadpack", false},
+		{"a remote named for a path", origin + "[remote \"../evil\"]\n\turl = x\n", "remote.../evil.url", false},
+		{"a url with no / or :", "[remote \"origin\"]\n\turl = evil\n[remote \"evil\"]\n\turl = /tmp/evil.git\n",
+			"which has no / or : and could name another remote", false},
 		// actions/checkout's header, and a protocol version: no refusal.
 		{"a header for one url", origin + "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic x\n", "", true},
 		{"a protocol version", origin + "[protocol]\n\tversion = 2\n", "", true},

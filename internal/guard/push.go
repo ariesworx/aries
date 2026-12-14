@@ -419,8 +419,13 @@ func pushOrigin(top string, getenv func(string) string) (url string, def bool, w
 		return "", false, "the checkout's configuration, which cannot be read"
 	}
 	url, why = originURLWhy(b)
-	if why == "" && url == "" {
+	switch {
+	case why == "" && url == "":
 		why = "remote.origin.url, which is empty"
+	case why == "" && !strings.ContainsAny(url, "/:"):
+		// A url with neither is a word git could take as a remote's name,
+		// which pushScan could not tell from one named for it.
+		why = "remote.origin.url, which has no / or : and could name another remote"
 	}
 	if why != "" {
 		return "", false, "the checkout's configuration: " + why
@@ -491,7 +496,15 @@ func pushScan(b []byte, user bool) (bad string, other bool) {
 			return name + ", whose value ends in \\", other
 		}
 		base, isURL := strings.CutPrefix(section, "url\x00")
+		remote, isRemote := strings.CutPrefix(section, "remote\x00")
 		switch {
+		case isRemote && strings.ContainsAny(remote, "/:"):
+			// git takes a url it is given as a remote's name first: a
+			// remote named for origin's url gives a read or push of that
+			// url its own url, upload-pack, receive-pack and proxy (the
+			// fourth review of PR 516). Every url has a / or a :
+			// (pushOrigin refuses one that has neither).
+			return name, other
 		case section == "remote\x00origin" && (key == "pushurl" || key == "vcs" || key == "receivepack" || key == "proxy" ||
 			key == "push" || key == "mirror" || user && key == "url"):
 			// Another URL, a remote helper, a program run on the other

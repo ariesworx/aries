@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -92,6 +93,9 @@ func TestFailureLine(t *testing.T) {
 // file or variable git reads one from (the third review of PR 516).
 func TestReachesRemoteEnvironment(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the askpass stand-in is a shell script")
+	}
 	dir := t.TempDir()
 	sleeper := filepath.Join(dir, "askpass")
 	if err := exectest.WriteFile(sleeper, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {

@@ -564,11 +564,13 @@ server rather than the checkout's `origin/main` (§14, As built: the
 snapshot read from origin), with one `git ls-remote` and, when the
 checkout lacks the commit, one fetch that writes no ref, and when
 those fail a second `git ls-remote` with no configuration, together
-held to 4 s (`originTimeout`; the first read at most 2.5 s) inside the
+held to 4 s (`originTimeout`: 2.5 s for the first read, 1.5 s for the
+second, each its own) inside the
 hook's 10 s (`hookTimeout`), and a git that does not end in time is
 killed, with what it started on Unix, and waited on for at most 1 s
-more. git runs with `GIT_TERMINAL_PROMPT=0` and no input, so it never
-prompts. The guard's own path, each tool call, still runs no git and
+more. git runs with `GIT_TERMINAL_PROMPT=0` and no input, so its own
+prompt asks no one; a person's askpass program still runs for the first
+read, held by its bound, and none for the second. The guard's own path, each tool call, still runs no git and
 opens no connection; only its fallback for a session with no snapshot
 (`ensureSnapshot`: a Cursor cloud agent, Gemini CLI under `-p`, an
 untrusted Codex hook) takes the snapshot, and so reaches origin, once in
@@ -2284,6 +2286,18 @@ trust no local name (decided 14 December 2026).
     file and the setting, through `originURLWhy` and `pushScan`): what
     could send origin elsewhere or hide a setting from the guard's
     reader. It refuses nothing only because it could break the read.
+  - A remote named for origin's url. git takes a url it is given as a
+    remote's name first, so `[remote "URL"]` gives a read of URL its
+    own url (a redirect), `uploadpack` (a command run) and proxy: a
+    fourth review read another repository's HEAD and ran `touch
+    PWNED` that way, with `ReadOrigin` trusting the url. `pushScan`
+    refuses every `remote.NAME.*` whose NAME holds a `/` or a `:`, in
+    the checkout's, the user's and the system's files, and
+    `pushOrigin` a `remote.origin.url` with neither (a word that could
+    name another remote); `gitx.ReadRemoteFile` itself refuses, before
+    any read, a remote whose name is the url as `git config
+    --get-regexp` lists it, which reads every file and variable git
+    does (`ConfigError`, which is Broken).
   - A failed read is classified (`gitx.Classify`), failing closed. A
     failure after origin answered the ls-remote (no default branch, a
     branch that moved, a commit the file cannot be read from) is
@@ -2299,23 +2313,37 @@ trust no local name (decided 14 December 2026).
     `GIT_PROXY_COMMAND` variable, and ssh as `ssh -F /dev/null -o
     BatchMode=yes -o StrictHostKeyChecking=no -o
     UserKnownHostsFile=/dev/null`, so that a host that answers is
-    reached whoever it is. Origin is not reached only when the context
-    ends that read or git says it could not connect (a name that does
-    not resolve, a connection refused, reset, closed or timed out, a
-    TLS or ssh handshake that fails: `unreachedLines`); anything else,
-    refs, a refusal of credentials, a 404, "repository not found", a
-    path that is no repository, is an answer, and the configuration
-    broke the read (Broken). Only an origin not reached (Unreached)
-    takes the copy below.
-  - Every git the start runs, both reads, has `GIT_TERMINAL_PROMPT=0`,
-    no `GIT_ASKPASS` or `SSH_ASKPASS` (an editor's terminal sets one to
-    a program that waits on a window, which held the second read past
-    its bound, the third review of PR 516) and
-    `SSH_ASKPASS_REQUIRE=never`, and `LC_ALL=C` with no `LANG` or
-    `LANGUAGE`, so that the words it reads are git's English ones
-    (`quietGitEnv`).
-  - The 4 s are split: the configured read has at most 2.5 s
-    (`originReadTimeout`), the second read the rest.
+    reached whoever it is (the null file is written `/dev/null` on
+    every system: Git for Windows's ssh is MSYS's, which reads that
+    name, and could read `NUL` as a file). That read reaches origin
+    unless the context ends it or git says it could not connect (a name
+    or a proxy that does not resolve, a connection refused, reset,
+    closed or timed out, a proxy's CONNECT that fails, a TLS or ssh
+    handshake that fails: `unreachedLines`); anything else, refs, a
+    refusal of credentials, a 404, "repository not found", a path that
+    is no repository, is an answer, and the configuration broke the
+    read (Broken). Where it does not reach origin, origin is away
+    (Unreached) only if the configured read also ran out of time or its
+    own words say it could not connect; otherwise it is Broken. The
+    probe cannot reach what the checkout's own ssh can (a `Host` alias,
+    ssh on port 443, a `ProxyJump`), and without that second test any
+    setting that broke the configured read of such an origin would pass
+    for an origin that is away (the fourth review of PR 516). Only
+    Unreached takes the copy below.
+  - Both reads run with `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, with no
+    `LANG`, `LANGUAGE` or `LC_MESSAGES`, so that the words read are
+    git's English ones (`quietGitEnv`). The configured read keeps a
+    person's askpass program (`GIT_ASKPASS`, `SSH_ASKPASS`,
+    `core.askPass`), through which an editor's terminal gives a private
+    origin's credentials; it is held by its bound. The probe drops
+    `GIT_ASKPASS` and `SSH_ASKPASS` and sets
+    `SSH_ASKPASS_REQUIRE=never`, since `GIT_TERMINAL_PROMPT=0` does not
+    stop them, and one that waits on a window held the probe past its
+    bound (the third review of PR 516).
+  - The configured read has 2.5 s (`originReadTimeout`), and the probe
+    a time of its own, 1.5 s (`originProbeTimeout`), from the hook's
+    context, not what the first read left, which its git's 1 s
+    `WaitDelay` could have spent (the fourth review).
   - So what a CI checkout sets (actions/checkout's
     `http.https://github.com/.extraheader`, `protocol.version 2`) or a
     person needs (`sslCert`, `cookieFile`) is refused only when it does
@@ -2361,8 +2389,8 @@ trust no local name (decided 14 December 2026).
   the bound kills git and waits at most 1 s more for its output.
 - **The dispatcher** reads a run's policy the same way
   (`ExecGit.Policy`), at the url `ReadOrigin` trusts in the
-  dispatcher's environment, bounded at 30 s (the first read at most
-  20 s); a run whose configuration is refused, naming the setting, or
+  dispatcher's environment, bounded at 30 s (20 s for the first read,
+  10 s for the probe); a run whose configuration is refused, naming the setting, or
   whose read fails does not start, as one with no policy file does
   not, and its error says which failure it was, as `gitx.Classify`
   finds it. Its base branch still
@@ -2397,7 +2425,12 @@ trust no local name (decided 14 December 2026).
   answers 401: refused, no copy), `TestPrimeHookSlowFetch` (the
   ls-remote answered, the fetch held past the bound: refused, the
   configuration not blamed), `TestPrimeHookUnusableAnswer` (origin's
-  HEAD names no branch: refused, saying so) and
+  HEAD names no branch: refused, saying so),
+  `TestPrimeHookConfiguredReadTimesOut` (the checkout's `core.askPass`
+  waits against a 401 until the first read's bound: the probe, with
+  its own time, finds origin, and the configuration is blamed),
+  `TestFitQuote` (hostile escapes, invalid UTF-8, a multibyte rune at
+  the cut, quotes: one safe line, the quote whole) and
   `TestPrimeHookVerifiedCopyReplaced` (a policy changed upstream, then
   removed, is what the next start without origin takes);
   `TestReachesRemote` (an origin that answers, one that refuses
@@ -2407,7 +2440,13 @@ trust no local name (decided 14 December 2026).
   German; and a rewrite of the url in `GIT_CONFIG_GLOBAL`, `HOME`,
   `XDG_CONFIG_HOME`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_COUNT`,
   `GIT_CONFIG_PARAMETERS` and `GIT_TEMPLATE_DIR`, none of which the
-  probe reads), `TestFailureLine` and
+  probe reads), `TestFailureLine`,
+  `TestReadRemoteFileRemoteNamedForURL` (a `[remote "URL"]` with its
+  own url and upload-pack: refused before any read, nothing run; it
+  reads the other repository without the check), `TestClassify` (each
+  case, and a configured read that broke where the probe cannot
+  connect: Broken), `TestClassifyHostAlias` (a host alias only the
+  checkout's ssh knows, and `core.compression 99`: Broken) and
   `TestReadRemoteFileKillsTransport` (an ssh that never answers, the
   checkout's `core.sshCommand`, is gone once the read returns; it
   fails without `ownGroup`), in `internal/gitx`; `TestReadOrigin`

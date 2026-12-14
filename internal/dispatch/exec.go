@@ -506,32 +506,33 @@ func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	if url == "" {
 		return nil, false, fmt.Errorf("origin's git configuration is not one the guard trusts (%s); a person must repair it", safetext.From(why))
 	}
-	ctx, cancel := context.WithTimeout(ctx, policyTimeout)
-	defer cancel()
 	rctx, rcancel := context.WithTimeout(ctx, policyReadTimeout)
 	f, err := gitx.ReadRemoteFile(rctx, g.Top, url, "", guard.File)
 	rcancel()
 	if err == nil {
 		return f.Data, f.Present, nil
 	}
-	// As a session's start does (gitx.Classify); every case starts no run.
-	switch gitx.Classify(ctx, url, err) {
+	// As a session's start does (gitx.Classify), the probe with a time of
+	// its own; every case starts no run. git's words are quoted.
+	pctx, pcancel := context.WithTimeout(ctx, policyProbeTimeout)
+	defer pcancel()
+	said := safetext.From(err.Error())
+	switch gitx.Classify(pctx, url, err) {
 	case gitx.Broken:
-		return nil, false, fmt.Errorf("the checkout's git configuration broke the read of origin, which answers without it (%s); a person must repair it", safetext.From(err.Error()))
+		return nil, false, fmt.Errorf("the checkout's git configuration broke the read of origin (%s); a person must repair it", said)
 	case gitx.Slow:
 		return nil, false, errors.New("origin answered too slowly to read the policy; try again")
 	case gitx.Unusable:
-		return nil, false, fmt.Errorf("origin's answer could not be used (%s)", safetext.From(err.Error()))
+		return nil, false, fmt.Errorf("origin's answer could not be used (%s)", said)
 	}
-	return nil, false, fmt.Errorf("origin could not be reached: %w", err)
+	return nil, false, fmt.Errorf("origin could not be reached (%s)", said)
 }
 
-// policyTimeout bounds Policy's read of origin, of which the read through
-// the checkout's configuration has at most policyReadTimeout and the
-// read with none (gitx.ReachesRemote) the rest.
+// policyReadTimeout bounds Policy's read of origin through the
+// checkout's configuration, and policyProbeTimeout its read with none.
 const (
-	policyTimeout     = 30 * time.Second
-	policyReadTimeout = 20 * time.Second
+	policyReadTimeout  = 20 * time.Second
+	policyProbeTimeout = 10 * time.Second
 )
 
 // RepoTop returns the top of the main worktree of the repository holding
