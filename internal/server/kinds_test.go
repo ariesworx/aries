@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -184,10 +185,20 @@ func TestKindsResolve(t *testing.T) {
 			}
 			cid := parked.Parked[0].Conflict
 
-			// An agent's session is refused whatever the principal's kind.
+			// Each fix names a command that runs: resolve takes a choice.
+			command := fmt.Sprintf("`aries resolve %d --mine|--theirs|--text TEXT|--accept`", cid)
+
+			// An agent's session is refused whatever the principal's kind:
+			// a person, whose session may only have leaked, is told to run
+			// it themselves; any other kind, to ask a person.
+			sessionFix := proto.FixResolve
+			if tc.msg == "" {
+				sessionFix = proto.FixResolveYourself
+			}
 			if _, perr := ask[proto.WriteResult](agentC, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceMine}); perr == nil ||
-				perr.Code != proto.CodeForbidden || !strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, "propose") {
-				t.Errorf("resolve from an agent's session = %+v, want forbidden: %q, naming propose", perr, proto.FixResolve)
+				perr.Code != proto.CodeForbidden || !strings.HasPrefix(perr.Fix, sessionFix) || !strings.Contains(perr.Fix, command) ||
+				!strings.Contains(perr.Fix, "propose") {
+				t.Errorf("resolve from an agent's session = %+v, want forbidden: %q, naming %s and propose", perr, sessionFix, command)
 			}
 			_, perr := ask[proto.WriteResult](c, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceMine})
 			if tc.msg == "" {
@@ -197,8 +208,9 @@ func TestKindsResolve(t *testing.T) {
 				return
 			}
 			if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Message, tc.msg) ||
-				!strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, tc.fix) || !strings.Contains(perr.Fix, "propose") {
-				t.Errorf("resolve from the session cli = %+v, want forbidden: %q, fix %q naming propose", perr, tc.msg, tc.fix)
+				!strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, tc.fix) ||
+				!strings.Contains(perr.Fix, command) || !strings.Contains(perr.Fix, "propose") {
+				t.Errorf("resolve from the session cli = %+v, want forbidden: %q, fix %q naming %s and propose", perr, tc.msg, tc.fix, command)
 			}
 			if open := mustAsk[proto.ConflictsResult](c, proto.OpConflicts, proto.ConflictsArgs{Issue: is.ID}); len(open.Conflicts) != 1 {
 				t.Errorf("after the refusals the open conflicts are %+v, want the one", open)

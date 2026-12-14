@@ -655,8 +655,8 @@ func markResolved(ctx context.Context, w *wtx, id int64, resolution string) erro
 // session but cli (proto.CLISession), are refused with an
 // [*InPersonError] before anything is read.
 func (s *Store) ResolveConflict(ctx context.Context, actor Actor, id int64, choice Choice, text string) (Issue, error) {
-	if !PersonKind(actor.Kind) || actor.Session != proto.CLISession {
-		return Issue{}, &InPersonError{Action: "resolving a conflict", Actor: actor.Principal, Kind: actor.Kind}
+	if err := personAtTerminal(actor, "resolving a conflict"); err != nil {
+		return Issue{}, err
 	}
 	switch choice {
 	case ChoiceMine, ChoiceTheirs, ChoiceAccept:

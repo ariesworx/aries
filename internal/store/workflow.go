@@ -99,6 +99,15 @@ func (e *InPersonError) Error() string {
 // Unwrap makes errors.Is(err, ErrForbidden) hold.
 func (e *InPersonError) Unwrap() error { return ErrForbidden }
 
+// personAtTerminal refuses action, with an [*InPersonError], unless a is
+// a person ([PersonKind]) at their own terminal (proto.CLISession).
+func personAtTerminal(a Actor, action string) error {
+	if !PersonKind(a.Kind) || a.Session != proto.CLISession {
+		return &InPersonError{Action: action, Actor: a.Principal, Kind: a.Kind}
+	}
+	return nil
+}
+
 // Workflow reads the project's workflow.
 func (s *Store) Workflow(ctx context.Context) (WorkflowSetting, error) {
 	tx, end, err := s.beginRead(ctx)
@@ -161,8 +170,8 @@ func (s *Store) SetWorkflow(ctx context.Context, actor Actor, w proto.Workflow, 
 	if !s.IsAdmin(actor.Principal) {
 		return 0, false, &ForbiddenError{Action: "workflow set"}
 	}
-	if !PersonKind(actor.Kind) || actor.Session != proto.CLISession {
-		return 0, false, &InPersonError{Action: "setting the workflow", Actor: actor.Principal, Kind: actor.Kind}
+	if err := personAtTerminal(actor, "setting the workflow"); err != nil {
+		return 0, false, err
 	}
 	if expected < 0 {
 		return 0, false, fmt.Errorf("%w: expected rev %d", ErrInvalid, expected)

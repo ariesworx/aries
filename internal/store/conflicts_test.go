@@ -496,6 +496,9 @@ func TestResolveConflictIsAPersons(t *testing.T) {
 			if c, err := s.GetConflict(t.Context(), cid); err != nil || c.ResolvedAt != nil {
 				t.Errorf("after the refusal the conflict is %+v, %v; want it open", c, err)
 			}
+			if n := len(eventsOf(t, s, is.ID, OpConflictResolve)); n != 0 {
+				t.Errorf("after the refusal conflict.resolve events = %d, want none", n)
+			}
 		})
 	}
 }

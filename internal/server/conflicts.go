@@ -54,14 +54,16 @@ func resolve(ctx context.Context, pr *served, a store.Actor, in proto.ResolveArg
 
 // resolveErr words a resolve refused because it is a person's act at
 // their own terminal (design §18.7): a person decides, and an agent
-// proposes.
+// proposes. A person refused for the session alone, which may only have
+// leaked into their shell, is told to run it themselves, as workflowErr
+// tells an admin.
 func resolveErr(e *store.InPersonError, id int64) *proto.Error {
-	where := "at their own terminal, outside an agent session"
+	command := fmt.Sprintf("`aries resolve %d --mine|--theirs|--text TEXT|--accept`", id)
+	const propose = "; an agent proposes a resolution instead (the comment tool with id, conflict and propose), and never resolves one"
+	fix := fmt.Sprintf("%s with %s, in your own terminal", proto.FixResolveYourself, command) + propose
 	if e.NotPerson() {
-		where = "at their own terminal, with their own key"
+		fix = fmt.Sprintf("%s with %s at their own terminal, with their own key", proto.FixResolve, command) + propose + kindsFix(e.Kind, e.Actor)
 	}
-	fix := fmt.Sprintf("%s with `aries resolve %d` %s; an agent proposes a resolution instead (the comment tool with conflict and propose), and never resolves one",
-		proto.FixResolve, id, where) + kindsFix(e.Kind, e.Actor)
 	return proto.Errf(proto.CodeForbidden, fix, e.Error())
 }
 

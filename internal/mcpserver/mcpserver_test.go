@@ -509,14 +509,21 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"forbidden: start --force is made from a person's own terminal (the session cli), and this request came from the session \"s-1\"\nfix: " + blockedStep},
 		// FixResolve opens with FixAsk's "ask " too: an agent refused a
 		// resolve proposes, and a person decides.
-		{"a resolve by an agent", proto.Errf(proto.CodeForbidden,
-			"ask a person to resolve it with `aries resolve 3` at their own terminal, outside an agent session; an agent proposes a resolution instead (the comment tool with conflict and propose), and never resolves one",
+		{"a resolve by an agent principal", proto.Errf(proto.CodeForbidden,
+			"ask a person to resolve it with `aries resolve 3 --mine|--theirs|--text TEXT|--accept` at their own terminal, with their own key; an agent proposes a resolution instead (the comment tool with id, conflict and propose), and never resolves one",
+			"resolving a conflict is a person's act; worker is an agent"),
+			"forbidden: resolving a conflict is a person's act; worker is an agent\nfix: " + resolveStep},
+		{"a resolve from an agent's session", proto.Errf(proto.CodeForbidden,
+			"resolve it yourself with `aries resolve 3 --mine|--theirs|--text TEXT|--accept`, in your own terminal; an agent proposes a resolution instead (the comment tool with id, conflict and propose), and never resolves one",
 			"resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's"),
 			"forbidden: resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's\nfix: " + resolveStep},
 		{"type gate", proto.Errf(proto.CodeInvalid, "add a gate with `aries gate add --blocks ID`", "an issue becomes a gate only through gate add"),
 			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates"},
 		{"upgrade", proto.Errf(proto.CodeInvalid, "upgrade aries to match the server", `unknown operation "inbox"`),
 			"invalid: unknown operation \"inbox\"\nfix: tell the user, quoting the server: \"upgrade aries to match the server\""},
+	}
+	if !strings.Contains(resolveStep, "call comment with id, conflict: N, propose:") {
+		t.Errorf("resolveStep = %q, want it to name every argument comment takes for a proposal", resolveStep)
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

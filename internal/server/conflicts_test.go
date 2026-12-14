@@ -61,10 +61,12 @@ func TestConflictOps(t *testing.T) {
 	}
 
 	// Resolving is a person's, at their own terminal: an agent's session
-	// is refused, told to propose, and the conflict stays open.
+	// is refused, told to run it in their own terminal or to propose, and
+	// the conflict stays open.
 	if _, perr := call[proto.WriteResult](t, s, alice, proto.OpResolve, proto.ResolveArgs{ID: cid, Choice: proto.ChoiceAccept}); perr == nil ||
-		perr.Code != proto.CodeForbidden || !strings.HasPrefix(perr.Fix, proto.FixResolve) || !strings.Contains(perr.Fix, "propose") {
-		t.Errorf("a resolve from an agent's session = %v, want forbidden: %q, naming propose", perr, proto.FixResolve)
+		perr.Code != proto.CodeForbidden || !strings.HasPrefix(perr.Fix, proto.FixResolveYourself) ||
+		!strings.Contains(perr.Fix, "--accept`") || !strings.Contains(perr.Fix, "propose") {
+		t.Errorf("a resolve from an agent's session = %v, want forbidden: %q, naming --accept and propose", perr, proto.FixResolveYourself)
 	}
 	if open := mustCall[proto.ConflictsResult](t, s, alice, proto.OpConflicts, proto.ConflictsArgs{Issue: is.ID}); len(open.Conflicts) != 1 {
 		t.Errorf("after a refused resolve the open conflicts are %+v, want the one", open)
