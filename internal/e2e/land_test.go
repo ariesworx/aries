@@ -40,9 +40,10 @@ func TestLand(t *testing.T) {
 	}
 	w := newWorld(t, daemonOpts{admins: []string{"dana"}})
 	alice, maint := w.newUser("alice", ""), w.newUser("maint", "")
-	// Run from a coordinating agent's shell: the report is the person's
-	// act, from the session cli, whatever the environment says.
-	maint.env["CLAUDE_CODE_SESSION_ID"] = "claude-maint"
+	// The report is the person's act, from the session cli; but under an
+	// agent harness aries refuses cli (ar-dsy6ictw), so the runs after
+	// the first are a person's in an IDE's terminal, which sets
+	// CLAUDECODE, a weak signal a terminal excuses.
 	create := func(title string, gate bool) string {
 		id := strings.TrimSpace(alice.ok("create", title))
 		if gate {
@@ -60,9 +61,24 @@ func TestLand(t *testing.T) {
 	base := commitIn(t, repo, "init")
 	first := commitIn(t, repo, "first change", "Aries: "+a)
 
+	// From an agent's shell, with Claude Code's session id, land is
+	// refused the session cli, even under a pseudo-terminal, and reports
+	// nothing.
+	maint.env["CLAUDE_CODE_SESSION_ID"] = "claude-maint"
+	maint.terminal = true
+	r := maint.run("v0.2.0", "land")
+	if r.code != cli.ExitFailure || !strings.Contains(r.stderr, "does not take a person's session cli") {
+		t.Fatalf("aries land from an agent's shell = exit %d\n%s%s\nwant the session cli refused", r.code, r.stdout, r.stderr)
+	}
+	if landed(a) {
+		t.Fatalf("an agent's refused land reported %s", a)
+	}
+	delete(maint.env, "CLAUDE_CODE_SESSION_ID")
+	maint.env["CLAUDECODE"] = "1"
+
 	// With nothing reported yet, only HEAD is read: a first run in a
 	// long history does not report all of it.
-	r := maint.run("v0.2.0", "land")
+	r = maint.run("v0.2.0", "land")
 	if r.code != cli.ExitOK || !strings.Contains(r.stdout, first[:12]+" "+a) || !strings.Contains(r.stderr, "--from") {
 		t.Fatalf("aries land, first = exit %d\n%s%s\nwant %s reported, and a note on --from", r.code, r.stdout, r.stderr, a)
 	}

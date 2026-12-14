@@ -129,6 +129,16 @@ func (st *state) fromDial(err error) string {
 	if client.FromServer(err) {
 		return fromServer(err, msg, fix, code)
 	}
+	if r, ok := errors.AsType[*client.CLIRefusedError](err); ok {
+		// The client's own refusal, before any dial (ar-dsy6ictw). Its
+		// words are aries's and the variable's name one of its list, so
+		// nothing is quoted.
+		why := "with no environment to read"
+		if r.Signal != "" {
+			why = "under an agent harness (" + r.Signal + " is set)"
+		}
+		return notConnected + "access: session cli refused " + why + "; nothing dialed. A person runs this in their own terminal." + tail(Stop)
+	}
 	step, cause, note := "access", "aries could not connect", ""
 	switch {
 	case client.NotReached(err) && code == proto.CodeAuth:
