@@ -19,22 +19,73 @@ import (
 )
 
 // workload is the daemon's sign-in of service principals, with
-// daemonOpts.workload: the provider github-actions, which is the world's
-// stand-in platform, made at the first start, for the server's first
-// URL. now is the control store's clock.
+// daemonOpts.workload: the providers github-actions and gitlab, which
+// are the world's stand-in platforms, made at the first start, for the
+// server's first URL. now is the control store's clock.
 func (w *world) workload(now func() time.Time, web *server.HTTPS) (*server.Workload, error) {
 	if !w.opts.workload || web == nil {
 		return nil, nil
 	}
 	if w.platform == nil {
-		w.platform = oidctest.New(w.t)
+		w.platform, w.gitlab = oidctest.New(w.t), oidctest.New(w.t)
 	}
-	p, err := oidc.OpenWorkload(oidc.WorkloadSettings{Name: "github-actions", Kind: oidc.KindGitHubActions, Issuer: w.platform.URL,
-		CAFile: w.platform.CAFile}, web.URLs[0], oidc.Options{Now: now, Skew: 30 * time.Second, MaxAge: 2 * time.Minute, Refetch: time.Minute})
-	if err != nil {
-		return nil, err
+	w.audience = web.URLs[0]
+	o := oidc.Options{Now: now, Skew: 30 * time.Second, MaxAge: 2 * time.Minute, Refetch: time.Minute}
+	var ps []*oidc.Workload
+	for _, s := range []oidc.WorkloadSettings{
+		{Name: "github-actions", Kind: oidc.KindGitHubActions, Issuer: w.platform.URL, CAFile: w.platform.CAFile},
+		{Name: "gitlab", Kind: oidc.KindGitLab, Issuer: w.gitlab.URL, CAFile: w.gitlab.CAFile},
+	} {
+		p, err := oidc.OpenWorkload(s, web.URLs[0], o)
+		if err != nil {
+			return nil, err
+		}
+		ps = append(ps, p)
 	}
-	return &server.Workload{Providers: []*oidc.Workload{p}, TokenLifetime: time.Hour, MaxTokenLifetime: 6 * time.Hour, Fresh: 2 * time.Minute}, nil
+	return &server.Workload{Providers: ps, TokenLifetime: time.Hour, MaxTokenLifetime: 6 * time.Hour, Fresh: 2 * time.Minute}, nil
+}
+
+// TestWorkloadGitLab: a GitLab CI job signs in as its service principal
+// with the ID token its pipeline gives it in ARIES_WORKLOAD_TOKEN
+// (`aries login --workload gitlab`), bound to no key: a rule must pin
+// the project's namespace and id, the token signs in once, and a job
+// with no token is told how to give it one.
+func TestWorkloadGitLab(t *testing.T) {
+	t.Parallel()
+	pinnedOnce(t)
+	w := newWorld(t, daemonOpts{many: true, keys: true, https: true, workload: true, admins: []string{"dana"}})
+	dana := w.newUser("dana", "")
+	dana.ok("admin", "principal", "add", "alice")
+	dana.ok("admin", "principal", "add", "ci-example", "--kind", "service", "--owner", "alice")
+	if r := dana.run("v0.2.0", "admin", "trust", "add", "r", "--principal", "ci-example", "--provider", "gitlab", "--claim", "project_id=1234"); r.code == 0 ||
+		!strings.Contains(r.stderr, "--claim namespace_id=VALUE") {
+		t.Errorf("aries admin trust add without namespace_id = exit %d\n%s%s\nwant refused, naming it", r.code, r.stdout, r.stderr)
+	}
+	dana.ok("admin", "trust", "add", "ci-example-gitlab", "--principal", "ci-example", "--provider", "gitlab",
+		"--claim", "namespace_id=72", "--claim", "project_id=1234", "--claim", "ref=main")
+
+	ci := w.newUser("", "")
+	ci.env["CI"] = "true"
+	if r := ci.run("v0.2.0", "login", "--workload", "gitlab"); r.code == 0 || !strings.Contains(r.stderr, "id_tokens: ARIES_WORKLOAD_TOKEN") {
+		t.Errorf("aries login --workload gitlab with no token = exit %d\n%s%s\nwant a fix naming id_tokens", r.code, r.stdout, r.stderr)
+	}
+	// Issued after the daemon started, as a token bound to no key must
+	// be: its iat is whole seconds.
+	now := time.Now().Add(time.Second)
+	ci.env["ARIES_WORKLOAD_TOKEN"] = w.gitlab.Sign(map[string]any{"iss": w.gitlab.URL, "aud": w.audience, "iat": now.Unix(), "nbf": now.Unix(),
+		"exp": now.Add(5 * time.Minute).Unix(), "jti": "00000000-0000-4000-8000-000000000072", "sub": "project_path:example/parser:ref_type:branch:ref:main",
+		"namespace_id": "72", "project_id": "1234", "project_path": "example/parser", "pipeline_id": "5001", "job_id": "9001", "ref": "main", "user_id": "42"})
+	out := ci.ok("login", "--workload", "gitlab")
+	if !strings.HasPrefix(out, "signed in as ci-example by trust rule ci-example-gitlab at gitlab, until ") {
+		t.Fatalf("aries login --workload gitlab = %q, want ci-example by its rule", out)
+	}
+	if out := ci.ok("whoami"); !strings.Contains(out, "principal  ci-example") {
+		t.Errorf("whoami as the job =\n%s", out)
+	}
+	ci.ok("logout")
+	if r := ci.run("v0.2.0", "login", "--workload", "gitlab"); r.code == 0 || !strings.Contains(r.stderr, "exchanged already") {
+		t.Errorf("aries login --workload gitlab with a spent token = exit %d\n%s%s\nwant refused", r.code, r.stdout, r.stderr)
+	}
 }
 
 // actions is a stand-in for GitHub Actions' OIDC token endpoint, on

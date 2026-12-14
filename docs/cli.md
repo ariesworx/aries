@@ -150,11 +150,13 @@ signed out of https://aries.example.com (sign-in g-7f3a2c9d1e4b5a60)
   is told to ask you to run `aries login`, and never to run it itself.
 - **A CI job or a cloud workload** signs in as its service principal
   with `aries login --workload KIND` (or `ARIES_WORKLOAD=KIND`), where
-  KIND is `github-actions`, `google` or `azure`, and the server has a
-  workload provider of that kind ([Service
+  KIND is `github-actions`, `google`, `azure`, `gitlab` or `oidc`, and
+  the server has a workload provider of that kind ([Service
   principals](server.md#service-principals)): `aries` makes a key, asks
   the platform for the workload's token for the server's audience,
-  bound to that key where the platform allows, and exchanges it for a
+  bound to that key where the platform allows (for `gitlab` and `oidc`
+  it reads the job's own ID token from `ARIES_WORKLOAD_TOKEN`, bound to
+  no key, which signs in once), and exchanges it for a
   sign-in of scope `ci` as the service a trust rule names, kept as
   yours would be. `--provider NAME` chooses among providers of one
   kind. GitHub Actions needs the job's `permissions: id-token: write`,
@@ -832,7 +834,7 @@ the epic.
 | `watch` | Print inbox items as they arrive, until ctrl-c (exit 0). With `--json`, one object per line: `{"op":"inbox","item":{…}}`, or `{"op":"resync"}` when it missed items (`aries inbox` lists them). `--events` also prints every event committed on an issue, your own included (an inbox item is never made for your own act), as `{"op":"event","event":{…}}`; after a `resync` the watch resumes with events still on, and a program that follows events rereads what it needs. It is the protocol's `watch` with `events`, as `aries tui` uses it, and needs no newer server |
 | `tui` | Show the [live board](#the-live-board) until `q` |
 | `whoami` | Say who the server takes you for: your principal, the project and server, the session id, and your sign-in (its provider, its end and its id) or the fingerprint of the key that signed in, with whether it came from a key file or from ssh-agent. `--json` gives the same as one document, never a token. Run it when a command acts as someone you did not expect |
-| `login` | Sign in at the server's identity provider, for the day ([Sign in](#sign-in)). `--provider NAME` where the server has several; `--url` prints the URL to open in any browser and takes back the address it lands on. `--workload KIND` (or `ARIES_WORKLOAD`) signs a CI job or a cloud workload in as its service principal with the platform's token: `github-actions`, `google` or `azure`. `--json` prints the principal, provider, server, end, sign-in id and scopes, and a workload's trust rule |
+| `login` | Sign in at the server's identity provider, for the day ([Sign in](#sign-in)). `--provider NAME` where the server has several; `--url` prints the URL to open in any browser and takes back the address it lands on. `--workload KIND` (or `ARIES_WORKLOAD`) signs a CI job or a cloud workload in as its service principal with the platform's token: `github-actions`, `google`, `azure`, or `gitlab` and `oidc`, whose token is the job's own in `ARIES_WORKLOAD_TOKEN`. `--json` prints the principal, provider, server, end, sign-in id and scopes, and a workload's trust rule |
 | `logout` | End your sign-in at the server, closing its connections, and remove it from this machine. Says so when there is none |
 | `who` | List the sessions seen in the last 5 minutes (`--since 2h`, up to 7d) and the issues each holds; at most 100 (`-n N`, up to 500), then a count of the rest |
 | `digest` | Summarize a window: `--since 24h` (default), `7d`, a date or a time; filter with `--by PRINCIPAL` or `--label L`. Its sections include the issues that became ready in the window because their `defer_until` came (`ready since its date`), those due within the server's `due_soon` (`due soon`) and those past their due date (`overdue`) ([Dates](concepts.md#dates)). Under its header it prints the time issues were held (saying when some tokens were split by time), their cost at list price, the hours logged on the days the window overlaps, the tokens reported by model, and those no issue was held for |

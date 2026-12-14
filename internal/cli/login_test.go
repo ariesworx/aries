@@ -72,10 +72,14 @@ func TestLoginWorkloadUsage(t *testing.T) {
 		want string
 	}{
 		{"with --url", []string{"login", "--workload", "github-actions", "--url"}, nil, ExitUsage, "--url is a person's sign-in"},
-		{"an unknown kind", []string{"login", "--workload", "kubernetes"}, nil, ExitUsage, "azure, github-actions, google"},
+		{"an unknown kind", []string{"login", "--workload", "kubernetes"}, nil, ExitUsage, "azure, github-actions, gitlab, google, oidc"},
 		{"an unknown kind from the environment", []string{"login"}, map[string]string{"ARIES_WORKLOAD": "jenkins"}, ExitUsage, `not "jenkins"`},
 		{"a runner with no data directory", []string{"login", "--workload", "github-actions"}, map[string]string{"RUNNER_TEMP": "/tmp/runner"},
 			ExitFailure, "ARIES_DATA_DIR: ${{ runner.temp }}/aries"},
+		{"a GitLab job with no data directory", []string{"login", "--workload", "gitlab"}, map[string]string{"GITLAB_CI": "true"},
+			ExitFailure, "ARIES_DATA_DIR: $CI_PROJECT_DIR/.aries"},
+		{"a GitLab job's data directory set: on to the config", []string{"login", "--workload", "gitlab"},
+			map[string]string{"GITLAB_CI": "true", "ARIES_DATA_DIR": "/builds/example/app/.aries"}, ExitFailure, ".aries.yaml not found"},
 		{"a data directory set: on to the config", []string{"login", "--workload", "github-actions"},
 			map[string]string{"RUNNER_TEMP": "/tmp/runner", "ARIES_DATA_DIR": "/tmp/runner/aries"}, ExitFailure, ".aries.yaml not found"},
 	} {

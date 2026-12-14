@@ -213,10 +213,19 @@ func (c *Config) checkSignIn() error {
 		return refuse("both key: and workload: are set", "keep one: key: signs in by key, workload: as a service principal")
 	case c.Workload != nil && c.DataDir == "":
 		return refuse("workload: is set and data_dir: is not set", "set data_dir: to a directory of Sextant's own, mode 0700, where its sign-in is kept")
-	case c.Workload != nil && !slices.Contains(client.WorkloadKinds, c.Workload.Kind):
-		return refuse("workload.kind %q is not one of %s", "set workload.kind to the platform Sextant runs on", c.Workload.Kind, strings.Join(client.WorkloadKinds, ", "))
+	case c.Workload != nil && client.EnvTokenKind(c.Workload.Kind):
+		return refuse("workload.kind %q signs in once, with the token a job is given, and Sextant signs in again as each sign-in nears its end",
+			"run Sextant where the platform hands out tokens (one of "+strings.Join(sextantKinds(), ", ")+"), or sign in with key:", c.Workload.Kind)
+	case c.Workload != nil && !slices.Contains(sextantKinds(), c.Workload.Kind):
+		return refuse("workload.kind %q is not one of %s", "set workload.kind to the platform Sextant runs on", c.Workload.Kind, strings.Join(sextantKinds(), ", "))
 	}
 	return nil
+}
+
+// sextantKinds are the workload kinds Sextant signs in with: those whose
+// platform gives a new token whenever asked.
+func sextantKinds() []string {
+	return slices.DeleteFunc(slices.Clone(client.WorkloadKinds), client.EnvTokenKind)
 }
 
 // client makes project's .aries.yaml from server:, which client.Config

@@ -70,6 +70,13 @@ func cmdLogin(ctx context.Context, r *runner, args []string) error {
 		return proto.Errf(proto.CodeInvalid, "set ARIES_DATA_DIR: ${{ runner.temp }}/aries in the job's env, so that every step finds the sign-in and none outlives the job (docs/ci.md)",
 			"ARIES_DATA_DIR is not set, and a runner's home may outlive the job")
 	}
+	if *workload == client.WorkloadGitLab && r.env.Getenv("ARIES_DATA_DIR") == "" && r.env.Getenv("GITLAB_CI") != "" {
+		// A shell or self-hosted runner keeps its home from job to job,
+		// and a canceled or timed-out job runs no after_script; the
+		// project's directory is cleaned at the next job's checkout.
+		return proto.Errf(proto.CodeInvalid, "set ARIES_DATA_DIR: $CI_PROJECT_DIR/.aries in the job's variables, so that the sign-in stays with the job (docs/ci.md, GitLab CI)",
+			"ARIES_DATA_DIR is not set, and a runner's home may outlive the job")
+	}
 	cfg, err := client.LoadConfig(r.dir)
 	if err != nil {
 		return err
