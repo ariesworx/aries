@@ -84,8 +84,11 @@ questions 1 and 2): draw it, commission a designer (with the rights
 assigned to the copyright holder, so it can be licensed with the
 project), or hold the installers until there is one.
 
-Rule 1 applies to the artwork: the SVG names no organization, person
-or host, and carries no wordmark. Its license is a question (§8, 2):
+Rule 1 applies to the artwork: the SVG names no person or host, and
+carries no wordmark. The mark itself is the copyright holder's, the
+Ariesworx ram (decision 105 in [aries.md](aries.md)), which rule 1
+admits as the project's mark; its files name no other organization.
+Its license is a question (§8, 2):
 under AGPL-3.0-only with the rest, or kept out of the code's license as
 a trademark is, so that a fork can be told to use its own.
 

@@ -328,7 +328,7 @@ and what a test that passes there does not do.
    names one: nothing a new user copies, applies or installs (a workflow,
    a config, a setup's output, an installer's or a workflow's defaults)
    may name a real principal or account; a repository variable or an
-   untracked file holds those. The one exception is the copyright
+   untracked file holds those. The exceptions are the copyright
    holder, Ariesworx LLC, where the project's legal standing is the
    subject: the README's license notice, `CLA.md` and `CLA-1.0.md` (its
    earlier version, kept for the record), the CLA's paragraph in
@@ -336,6 +336,11 @@ and what a test that passes there does not do.
    license and the CLA (decisions 82, 84 and 102, with the CLA's
    governing law) and the publisher of record a design names; and the repository's
    address, `github.com/ariesworx/aries`, which is also the module path.
+   And the project's mark, the Ariesworx ram (decision 105): its files in
+   `assets/icon`, the page that describes them, and where the mark is
+   shown, at the top of the README and in the documentation site's
+   header and favicon. The mark is used as the brand's rules say: indigo
+   on light grounds and white on dark ones.
    Commit authorship is not content and is left as it is.
 2. **No secret in argv, logs, output or the repository.** `ariesd` refuses
    a DSN password on the command line, and a config file holding one must be

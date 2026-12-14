@@ -1,7 +1,10 @@
 # Aries
 
 <p align="center">
-  <img src="assets/icon/aries-128.png" alt="Aries" width="96" height="96">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icon/aries-dark.svg">
+    <img src="assets/icon/aries.svg" alt="Aries" width="96" height="96">
+  </picture>
 </p>
 
 <p align="center">

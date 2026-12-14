@@ -136,6 +136,46 @@ func TestRewriteURL(t *testing.T) {
 	}
 }
 
+func TestRewriteSrcset(t *testing.T) {
+	t.Parallel()
+	root := testTree(t, map[string]string{
+		"assets/icon/a.png": "",
+		"assets/icon/b.png": "",
+		"docs/cli.md":       "",
+	})
+	repo, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	s := &site{repo: repo, repoURL: "https://github.com/example/repo", commit: "abc123", pages: map[string]bool{"docs/cli.md": true}, assets: map[string]bool{}}
+	for _, tc := range []struct{ page, in, want string }{
+		{"docs/cli.md", "../assets/icon/a.png", "../assets/icon/a.png"},
+		{"README.md", "assets/icon/a.png", "assets/icon/a.png"},
+		{"README.md", " assets/icon/a.png 1x,\n assets/icon/b.png 2x ", "assets/icon/a.png 1x, assets/icon/b.png 2x"},
+		{"docs/cli.md", "../assets/icon/b.png 128w, https://example.com/c.png 256w", "../assets/icon/b.png 128w, https://example.com/c.png 256w"},
+	} {
+		got, err := s.rewriteSrcset(tc.page, tc.in)
+		if err != nil {
+			t.Errorf("rewriteSrcset(%q, %q): %v", tc.page, tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("rewriteSrcset(%q, %q) = %q, want %q", tc.page, tc.in, got, tc.want)
+		}
+	}
+	for _, a := range []string{"assets/icon/a.png", "assets/icon/b.png"} {
+		if !s.assets[a] {
+			t.Errorf("srcset's %s was not recorded as an asset: %v", a, s.assets)
+		}
+	}
+	for _, bad := range []string{"assets/icon/missing.png", "assets/icon/a.png, ../../etc/passwd 2x", ""} {
+		if _, err := s.rewriteSrcset("README.md", bad); err == nil {
+			t.Errorf("rewriteSrcset(%q) did not fail", bad)
+		}
+	}
+}
+
 // identity is a renderer for tests: the pages of a test tree are
 // written as HTML already.
 func identity(_ context.Context, md []byte) ([]byte, error) { return md, nil }
@@ -143,11 +183,12 @@ func identity(_ context.Context, md []byte) ([]byte, error) { return md, nil }
 func TestBuild(t *testing.T) {
 	t.Parallel()
 	root := testTree(t, map[string]string{
-		"README.md":                `<h1 id="aries">Aries</h1><p><img src="assets/icon/a.png"> <a href="docs/README.md">docs</a> <a href="LICENSE">license</a></p>`,
+		"README.md":                `<h1 id="aries">Aries</h1><p><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icon/d.png"><img src="assets/icon/a.png"></picture> <a href="docs/README.md">docs</a> <a href="LICENSE">license</a></p>`,
 		"LICENSE":                  "",
 		"SECURITY.md":              `<h1 id="security">Security</h1>`,
 		"CHANGELOG.md":             "<h1 id=\"changelog\">Changelog</h1>\n## v0.2.0 (2026-02-01)\n## v0.1.0 (2026-01-01)\n",
 		"assets/icon/a.png":        "png",
+		"assets/icon/d.png":        "png",
 		"docs/README.md":           `<h1 id="docs">Documentation</h1><p><a href="cli.md#commands">commands</a></p>`,
 		"docs/cli.md":              `<h1 id="using">Using <code>aries</code></h1><h2 id="commands">Commands</h2><h2 id="exit-codes">Exit codes</h2>`,
 		"docs/releases/v0.1.0.md":  `<h1 id="v010">v0.1.0</h1>`,
@@ -167,7 +208,7 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"index.html", "SECURITY.html", "docs/index.html", "docs/cli.html", "docs/releases/v0.10.0.html", "docs/design/b.html", "assets/icon/a.png"} {
+	for _, f := range []string{"index.html", "SECURITY.html", "docs/index.html", "docs/cli.html", "docs/releases/v0.10.0.html", "docs/design/b.html", "assets/icon/a.png", "assets/icon/d.png"} {
 		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err != nil {
 			t.Errorf("missing %s: %v", f, err)
 		}
@@ -214,6 +255,32 @@ func TestBuildRefusesBrokenAnchor(t *testing.T) {
 		nav: []section{{Title: "Using", Pages: []string{"docs/cli.md"}}}, log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "#nowhere") {
 		t.Fatalf("build = %v, want a broken anchor named", err)
+	}
+}
+
+func TestBuildRefusesBrokenSrcset(t *testing.T) {
+	t.Parallel()
+	root := testTree(t, map[string]string{
+		"README.md":   `<h1 id="aries">Aries</h1><picture><source srcset="assets/icon/gone.png"><img src="docs/a.png"></picture>`,
+		"docs/a.png":  "png",
+		"docs/cli.md": `<h1 id="cli">CLI</h1>`,
+	})
+	err := build(t.Context(), options{root: root, out: filepath.Join(t.TempDir(), "site"), repoURL: "https://github.com/example/repo", commit: "main", render: identity,
+		nav: []section{{Title: "Using", Pages: []string{"docs/cli.md"}}}, log: &bytes.Buffer{}})
+	if err == nil || !strings.Contains(err.Error(), "assets/icon/gone.png") {
+		t.Fatalf("build = %v, want the srcset's missing file named", err)
+	}
+}
+
+func TestCheckLinksReadsSrcset(t *testing.T) {
+	t.Parallel()
+	err := checkLinks(map[string][]byte{
+		"index.html":      []byte(`<picture><source srcset="assets/a.png 1x, assets/b.png 2x"><img src="assets/a.png"></picture>`),
+		"assets/a.png":    nil,
+		"docs/index.html": []byte(`<img srcset="../assets/a.png">`),
+	})
+	if err == nil || !strings.Contains(err.Error(), "assets/b.png") || strings.Contains(err.Error(), "docs/index.html") {
+		t.Fatalf("checkLinks = %v, want only index.html's assets/b.png named", err)
 	}
 }
 

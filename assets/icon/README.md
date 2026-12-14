@@ -1,32 +1,44 @@
 # Aries icon
 
-Source mark for packaging, the README, favicons and the future site.
-The mark is **Celestial Fix — Airy**, on the theme of celestial navigation
-(the family of names in the product: Aries, Bearings, Sextant), not
-astrology: an open triangle with stars at its vertices and a brass fix at
-its center. SVGs are the source; the PNGs and icons are exports of them.
+The project's mark is the Ariesworx ram (design decision 105), used for
+packaging, the README, favicons and the documentation site. The two
+SVGs are the source, copied byte for byte from the brand's transparent
+marks: 1000×1000 artboards with the clear space built in (a quarter of
+the mark's height on every side), a single path each, no external
+reference. The PNGs and icons are exports of them.
 
-## Palette
+## Brand rules
 
-| Token | Hex | Use |
+| Mark | Hex | Use |
 |---|---|---|
-| Ink | `#0B1D2E` | Strokes and stars, on light grounds |
-| Brass | `#C9A227` | The fix |
-| Star | `#F4F7FA` | The fix's center |
-| Mist | `#E6EDF4` | Strokes and stars, on dark grounds (`aries-dark.svg`) |
+| Indigo | `#2E3192` | On light grounds |
+| White | `#FFFFFF` | On dark grounds, Navy `#161628` among them |
+
+Never indigo on Navy (under 2:1), never white on a light ground, and keep
+the clear space the artboard has: scale the whole artboard, never crop
+it to the mark.
 
 ## Files
 
 | File | Use |
 |---|---|
-| `aries.svg` | Source (light grounds) |
-| `aries-dark.svg` | Dark grounds |
-| `aries-favicon.svg` | Heavier cut used to rasterize 16–48 px |
-| `aries-{16,32,48,64,128,256,512,1024}.png` | Raster sizes from the source (16–48 optically tuned) |
-| `favicon.svg` / `favicon.ico` | Browser favicon |
-| `apple-touch-icon.png` | 180 px touch icon |
-| `aries.ico` | Windows multi-size icon |
-| `social.png` / `social-dark.png` | GitHub / Open Graph social preview (1280×640) |
+| `aries.svg` | Source, indigo (the brand's `ariesworx-ram-indigo.svg`) |
+| `aries-dark.svg` | Source, white (the brand's `ariesworx-ram-white.svg`) |
+| `aries-{16,32,48,64,128,256,512,1024}.png` | Indigo, transparent, rendered from `aries.svg` |
+| `favicon.svg` | Browser favicon: `aries.svg` with a style that turns it white when the browser prefers a dark scheme |
+| `favicon.ico` | Browser favicon: the 16, 32 and 48 px PNGs |
+| `apple-touch-icon.png` | 180 px touch icon, indigo on opaque white (iOS fills transparency with black) |
+| `aries.ico` | Windows multi-size icon: the 16, 32, 48 and 256 px PNGs |
+| `social.png` / `social-dark.png` | GitHub / Open Graph social preview (1280×640): indigo on white, white on Navy, the mark only |
+
+## How they were made
+
+The PNGs were rendered from the SVGs by the Chromium that Playwright
+drives, at a device scale of 1, the artboard scaled whole to each size
+(to 640 px, centered, for the social previews). The `.ico` files hold
+those PNGs as they are, packed by a short program on Go's standard
+library. Neither tool is in the repository: rerender with any SVG
+renderer (Inkscape, `rsvg-convert`) when the source changes.
 
 ## GitHub social preview
 
@@ -34,6 +46,9 @@ In the repository settings → General → Social preview, upload
 `social.png` (or `social-dark.png`).
 
 ## Site head
+
+The documentation site (`internal/tools/docsite`) links these, with
+paths relative to each page:
 
 ```html
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
