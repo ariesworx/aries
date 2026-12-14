@@ -118,6 +118,7 @@ func TestFixPhrases(t *testing.T) {
 		{"behind a gate", s, bob, proto.OpStart, proto.StartArgs{ID: gated.ID}, proto.CodeInvalid, proto.FixGate},
 		{"behind an open blocker", s, bob, proto.OpStart, proto.StartArgs{ID: waiting.ID}, proto.CodeInvalid, proto.FixBlocked},
 		{"forced from an agent's session", s, bob, proto.OpStart, proto.StartArgs{ID: waiting.ID, Force: true}, proto.CodeForbidden, proto.FixForce},
+		{"a resolve from an agent's session", s, bob, proto.OpResolve, proto.ResolveArgs{ID: 1, Choice: proto.ChoiceMine}, proto.CodeForbidden, proto.FixResolveYourself},
 		{"a gate closed", s, bob, proto.OpClose, proto.CloseArgs{ID: gate.ID}, proto.CodeInvalid, proto.FixGate},
 		{"a gate passed by someone else", s, bob, proto.OpGatePass, proto.GateArgs{ID: gate.ID}, proto.CodeForbidden, proto.FixGate},
 		{"an issue made a gate", s, bob, proto.OpCreate, proto.CreateArgs{Title: "x", Type: "gate"}, proto.CodeInvalid, proto.FixGateAdd},

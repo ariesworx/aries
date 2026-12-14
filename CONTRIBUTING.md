@@ -276,7 +276,7 @@ up in a Linux VM you can throw away.
 | A release's entry in the changelog | [CHANGELOG.md](CHANGELOG.md), written at the cut ([RELEASING.md](RELEASING.md#cutting-a-release)), never by an ordinary pull request |
 | A tool's version | [Changing the Postgres pin](RELEASING.md#changing-the-postgres-pin) for Postgres; `ci.yml` and `mise.toml` for golangci-lint; `go.mod` and `mise.toml` for Go. Tests in `internal/version` fail until they agree |
 | The layout of the code, a rule, or how agents should work | [AGENTS.md](AGENTS.md); the three [agent specifications](AGENTS.md#agent-specifications) together |
-| The stage a feature is at | The status line and roadmap in [README.md](README.md) |
+| The stage a feature is at | The status line in [README.md](README.md) and the [roadmap](docs/roadmap.md) |
 | Something that departs from a design | A dated **As built** note in [docs/design](docs/design/README.md) |
 
 ### What to run before a pull request

@@ -14,10 +14,12 @@ client (a CLI for people and an MCP server for agents); `ariesd` is the
 server daemon and the sshd forced-command bridge. Bearings, the orchestrator,
 is developed separately.
 
-Read [README.md](README.md) for the overview, the roadmap and the map of
-the guides in `docs/`, and [docs/design/aries.md](docs/design/aries.md)
-for the principles and architecture. The README's status line says which
-stage is in progress. The glossary in
+Read [README.md](README.md) for the overview,
+[docs/roadmap.md](docs/roadmap.md) for the roadmap,
+[docs/README.md](docs/README.md) for the map of the guides in `docs/`,
+and [docs/design/aries.md](docs/design/aries.md) for the principles and
+architecture. The README's status line names the current release, and
+the roadmap says which stage is in progress. The glossary in
 [docs/concepts.md](docs/concepts.md#glossary) gives each word of the
 domain one meaning; use it in code, docs and issues, and change it with
 the code (a test in `scripts/` holds it there).

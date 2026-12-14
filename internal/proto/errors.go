@@ -136,6 +136,15 @@ const (
 	// FixForce: forbidden, a forced start from a session other than
 	// cli, or by a principal whose kind is not a person's.
 	FixForce = "ask a person to start it"
+	// FixResolve: forbidden, a resolve of a conflict by a principal whose
+	// kind is not a person's: a person decides, and an agent proposes
+	// (design §18.7). It opens with FixAsk's "ask ", so aries mcp reads
+	// it first.
+	FixResolve = "ask a person to resolve it"
+	// FixResolveYourself: forbidden, a resolve of a conflict by a person
+	// from a session other than cli: they run it in their own terminal,
+	// and an agent in that session proposes instead.
+	FixResolveYourself = "resolve it yourself"
 	// FixGateAdd: invalid, an issue is made a gate only by gate add.
 	FixGateAdd = "add a gate with"
 	// FixLand: acceptance, a check the issue's workflow requires has not
