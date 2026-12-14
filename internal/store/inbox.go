@@ -285,10 +285,11 @@ func brief(s string) string {
 }
 
 // InboxPage is one read of an inbox: items newest first, and how many
-// are unread in all.
+// are unread in all, and how many of those are messages.
 type InboxPage struct {
-	Items  []InboxItem
-	Unread int
+	Items    []InboxItem
+	Unread   int
+	Messages int
 }
 
 // inboxVisible selects the items actor may read: its principal's, and
@@ -355,7 +356,8 @@ func (s *Store) Inbox(ctx context.Context, actor Actor, all bool, limit int) (In
 	// that start after it. read_at hides it from every session.
 	from := ` FROM inbox i LEFT JOIN inbox_acks a ON a.inbox_id = i.id AND a.session = ` + sess + ` WHERE ` + visible
 	unread := from + ` AND i.read_at IS NULL AND a.inbox_id IS NULL AND ` + earlier + ` IS NULL`
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+unread, p.args...).Scan(&page.Unread); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE i.kind = '`+string(InboxMessage)+`')`+unread,
+		p.args...).Scan(&page.Unread, &page.Messages); err != nil {
 		return InboxPage{}, fmt.Errorf("inbox: %w", err)
 	}
 	cols := `SELECT i.id, i.to_principal, i.to_session, i.kind, i.issue_id, i.body, i.from_principal, i.at, COALESCE(a.read_at, i.read_at, ` + earlier + `)`

@@ -74,15 +74,18 @@ func rawColumn(t *testing.T, s *Store, query string) []string {
 // rewindEventHandles makes dsn's project schema as a binary before
 // migrations 0008 to 0010 left it, with what a store that keeps names
 // wrote: none has a statement, so their rows are all that tells the
-// two apart. 0011 follows them, and its index goes with its row.
+// two apart. 0011 and 0012 follow them, and their index and table go
+// with their rows.
 func rewindEventHandles(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.w.ExecContext(t.Context(), `DELETE FROM schema_migrations
-  WHERE name IN ('0008_event_handles', '0009_state_handles', '0010_state_lists', '0011_idem_results')`); err != nil {
+  WHERE name IN ('0008_event_handles', '0009_state_handles', '0010_state_lists', '0011_idem_results', '0012_subscriptions')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.w.ExecContext(t.Context(), `DROP INDEX events_idem_kept`); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{`DROP INDEX events_idem_kept`, `DROP TABLE subscriptions`} {
+		if _, err := s.w.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -143,8 +146,8 @@ func TestEventHandlesMigration(t *testing.T) {
 	rewindEventHandles(t, before)
 
 	s := openStore(t, dsn, Options{RecordMachine: hashMachine})
-	if got := s.Migrated(); got != 4 {
-		t.Errorf("the open ran %d migrations, want 0008 to 0011", got)
+	if got := s.Migrated(); got != 5 {
+		t.Errorf("the open ran %d migrations, want 0008 to 0012", got)
 	}
 	// The states from before name their principals by handle too: the
 	// create's created_by and the start's assignee; carol, with no row,
@@ -268,8 +271,8 @@ func TestEventHandlesMigrationRefusesAndKeeps(t *testing.T) {
 	}
 
 	s := openStore(t, dsn, Options{Names: noNames{}})
-	if got := s.Migrated(); got != 4 {
-		t.Errorf("the open after the refusal ran %d migrations, want 0008 to 0011", got)
+	if got := s.Migrated(); got != 5 {
+		t.Errorf("the open after the refusal ran %d migrations, want 0008 to 0012", got)
 	}
 	if got := rawColumn(t, s, `SELECT DISTINCT principal FROM events`); !slices.Equal(got, []string{"alice"}) {
 		t.Errorf("with no names the log keeps %q, want alice's name", got)

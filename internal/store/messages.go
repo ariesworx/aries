@@ -110,6 +110,10 @@ const maxTarget = maxName
 //     who commented on it;
 //   - epic:ID: the same over the epic and its direct children.
 //
+// A topic also reaches every session subscribed to one of its issues
+// ([Store.Subscribe]), live or not, and its items name the topic's
+// issue.
+//
 // A session is live when the registry saw it within AgentActiveFor,
 // who's window. The text's runs of whitespace are
 // collapsed to single spaces and its ends trimmed, as every item's are,
@@ -148,8 +152,12 @@ func (s *Store) Send(ctx context.Context, actor Actor, to, text string) (Sent, e
 		if len(recipients) > w.lim.MessageRecipients {
 			return refuse(MessageRecipients, "%s names more than %d sessions, and a message may reach at most %d", to, w.lim.MessageRecipients, w.lim.MessageRecipients)
 		}
+		var issue IssueID // a topic's message names its issue
+		if tg.kind == toIssue || tg.kind == toEpic {
+			issue = tg.issue
+		}
 		for _, r := range recipients {
-			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Body: body}); err != nil {
+			if err := w.notify(ctx, InboxItem{To: r.Principal, Session: r.Session, Kind: InboxMessage, Issue: issue, Body: body}); err != nil {
 				return err
 			}
 			if out.ID == 0 {
@@ -303,8 +311,10 @@ func (s *Store) resolve(ctx context.Context, w *wtx, t target) ([]Actor, error) 
 		}
 		// The topic's issues: the issue, and for an epic its direct
 		// children. Each one's active claim's session, or, where none
-		// holds it, its assignee's live sessions; and the live sessions
-		// of everyone who commented on any of them.
+		// holds it, its assignee's live sessions; the live sessions of
+		// everyone who commented on any of them; and every session
+		// subscribed to any of them, live or not, since a subscription
+		// ends with its session.
 		q = `WITH ids AS (SELECT CAST($1 AS VARCHAR(64)) AS id UNION SELECT id FROM issues WHERE $2 AND parent_id = $1),
 held AS (SELECT c.issue_id, c.principal, c.session FROM claims c JOIN ids ON c.issue_id = ids.id
   WHERE COALESCE(c.principal, '') <> '' AND c.expires_at > $3),
@@ -313,7 +323,8 @@ people AS (
     WHERE COALESCE(i.assignee, '') <> '' AND NOT EXISTS (SELECT 1 FROM held h WHERE h.issue_id = i.id)
   UNION SELECT cm.author FROM comments cm JOIN ids ON cm.issue_id = ids.id)
 SELECT principal, session FROM held
-UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal = p.principal WHERE a.last_seen >= $4`
+UNION SELECT a.principal, a.session FROM agents a JOIN people p ON a.principal = p.principal WHERE a.last_seen >= $4
+UNION SELECT s.principal, s.session FROM subscriptions s JOIN ids ON s.issue_id = ids.id`
 		args = []any{string(t.issue), t.kind == toEpic, w.now, live}
 	}
 	q += ` ORDER BY 1, 2`
