@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -198,7 +199,7 @@ func TestSweepNewRunOnAPRNoOneHolds(t *testing.T) {
 				t.Fatalf("launched %d runs; want 1: %q", len(ss), w.calls.all())
 			}
 			sp := l.spec(ss[0])
-			if sp.Resume || sp.Branch != "fix/ar-2-bug" || sp.Model != ModelID("haiku") {
+			if sp.Resume || sp.Branch != "fix/ar-2-bug" || sp.Model != modellabels.Default().ModelID("haiku") {
 				t.Errorf("the new run's spec = %+v", sp)
 			}
 			start, wt, launch := w.calls.index("start ar-2 "+ss[0]), w.calls.index("worktree rework "), w.calls.index("launch ar-2")

@@ -38,6 +38,7 @@ var Floor = []Area{
 	{"what agents may run", []string{
 		".aries/guard.yaml",
 		".aries/brief.txt",
+		".aries/models.yaml",
 		".claude/settings*.json",
 		".codex/config.toml",
 		".gemini/settings.json",

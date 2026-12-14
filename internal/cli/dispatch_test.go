@@ -17,6 +17,7 @@ import (
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/exectest"
+	"github.com/ariesworx/aries/internal/modellabels"
 )
 
 // memStore is a credential store in memory.
@@ -118,7 +119,7 @@ func TestDispatchUsage(t *testing.T) {
 	t.Parallel()
 	e := newDispatchEnv(t)
 	for _, args := range [][]string{
-		{"dispatch"}, {"dispatch", "go"}, {"dispatch", "run", "--json"}, {"dispatch", "run", "--capacity", "0"}, {"dispatch", "run", "--models", "gpt"}, {"dispatch", "run", "--labels", "a,,b"},
+		{"dispatch"}, {"dispatch", "go"}, {"dispatch", "run", "--json"}, {"dispatch", "run", "--capacity", "0"}, {"dispatch", "run", "--models", "haiku,"}, {"dispatch", "run", "--labels", "a,,b"},
 		{"dispatch", "run", "extra"}, {"dispatch", "key"}, {"dispatch", "key", "show"},
 		{"dispatch", "brief"}, {"dispatch", "brief", "ar-1", "ar-2"}, {"dispatch", "brief", "ar-1", "--harness", "codex"},
 		{"dispatch", "brief", "ar-1", "--harness", "claude-code", "--note", "x"}, {"dispatch", "brief", "ar-1", "--record"},
@@ -199,7 +200,7 @@ func TestDispatchStatusAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, out, _ = e.run(t, "dispatch", "status")
-	for _, want := range []string{"hold: budget: past the cap", "budget: 1400000 of 1300000 Opus output tokens on 2026-10-20",
+	for _, want := range []string{"hold: budget: past the cap", "budget: 1400000 of 1300000 capped output tokens (Opus and the labels marked capped) on 2026-10-20",
 		"CI failures in a row: 1", "runs: 0 live, 2 ended", "ar-1  opus  ended unknown  session s-1  pid 7", "ar-2  sonnet  ended ok",
 		"https://example.com/pr/9  ci pass  cleaned"} {
 		if !strings.Contains(out, want) {
@@ -339,12 +340,22 @@ func TestDispatchDryRun(t *testing.T) {
 		t.Skip("no git")
 	}
 	e := newDispatchEnv(t)
-	for _, args := range [][]string{{"init", "--quiet", "--initial-branch=main"},
-		{"-c", "user.name=alice", "-c", "user.email=alice@example.com", "commit", "--quiet", "--allow-empty", "-m", "first"}} {
+	git := func(args ...string) {
+		t.Helper()
 		if out, err := exec.Command("git", append([]string{"-C", e.dir}, args...)...).CombinedOutput(); err != nil { //nolint:gosec // git, with the test's arguments
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	// publish commits the model labels and makes that commit origin/main,
+	// which is where dispatch run reads them.
+	publish := func(msg string) {
+		t.Helper()
+		git("add", "--all")
+		git("-c", "user.name=alice", "-c", "user.email=alice@example.com", "commit", "--quiet", "--allow-empty", "-m", msg)
+		git("update-ref", "refs/remotes/origin/main", "HEAD")
+	}
+	git("init", "--quiet", "--initial-branch=main")
+	publish("first")
 	// Without the brief template it refuses before it reads anything.
 	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(out+errb, ".aries/brief.txt is missing") {
 		t.Errorf("no template: exit %d, %q %q", code, out, errb)
@@ -419,6 +430,53 @@ func TestDispatchDryRun(t *testing.T) {
 	if code != ExitUsage || !strings.Contains(errb+out, "unknown model") || !strings.Contains(errb+out, "fix: use one of haiku, opus, sonnet") {
 		t.Errorf("--models gpt: exit %d, %q %q", code, out, errb)
 	}
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--labels", "a,,b"); code != ExitUsage || !strings.Contains(errb+out, "empty label") {
+		t.Errorf("--labels a,,b: exit %d, %q %q", code, out, errb)
+	}
+	// Without .aries/models.yaml at origin/main it says it takes the
+	// built-in labels, whatever the checkout holds.
+	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  big: {harness: claude-code, model: example-big-2}\n")
+	if _, _, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); !strings.Contains(errb, "model labels: the built-in model:haiku, model:opus, model:sonnet (no .aries/models.yaml at origin/main)") {
+		t.Errorf("stderr does not name the built-in labels:\n%s", errb)
+	}
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "big"); code != ExitUsage {
+		t.Errorf("--models big, in the checkout alone: exit %d, %q %q", code, out, errb)
+	}
+	// Merged to origin/main, its labels are the ones picked and --models takes.
+	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  opus: {harness: claude-code, model: example-opus-1}\n  big: {harness: claude-code, model: example-big-2}\n")
+	publish("labels")
+	code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "big")
+	if code != ExitOK || !strings.Contains(out, "only models big") || strings.Contains(errb, "built-in") {
+		t.Errorf("--models big: exit %d\nstdout %s\nstderr %s", code, out, errb)
+	}
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "haiku"); code != ExitUsage || !strings.Contains(errb+out, "fix: use one of big, opus") {
+		t.Errorf("--models haiku, not in the file: exit %d, %q %q", code, out, errb)
+	}
+	// A malformed file at origin/main refuses the run, naming the file.
+	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  big: {harness: other, model: example-big-2}\n")
+	publish("bad labels")
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(errb+out, modellabels.File) || !strings.Contains(errb+out, `harness "other"`) || !strings.Contains(errb+out, "(at origin/main)") ||
+		!strings.Contains(errb+out, "fix: correct it by pull request") {
+		t.Errorf("a malformed models file: exit %d, %q %q", code, out, errb)
+	}
+	// One too large is refused with a fix of its own.
+	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\n"+strings.Repeat("#\n", modellabels.MaxBytes))
+	publish("large labels")
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(errb+out, "larger than") || strings.Contains(errb+out, "correct it by pull request") || !strings.Contains(errb+out, "fix: make it at most 64 KiB") {
+		t.Errorf("a large models file: exit %d, %q %q", code, out, errb)
+	}
+	if err := os.Remove(filepath.Join(e.dir, ".aries", "models.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	publish("no labels")
+	// Without origin/main it cannot know what was merged, and says so.
+	git("update-ref", "-d", "refs/remotes/origin/main")
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(errb+out, "fix: fetch origin") {
+		t.Errorf("no origin/main: exit %d, %q %q", code, out, errb)
+	}
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
 	b, err := os.ReadFile(record) //nolint:gosec // the stand-in's record, in the test's directory
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ariesworx/aries/internal/forge"
+	"github.com/ariesworx/aries/internal/modellabels"
 )
 
 // testRules is the shape of this repository's file: rule 4's class and
@@ -174,9 +175,24 @@ func TestFloorHoldsWhateverTheFile(t *testing.T) {
 			}
 		}
 	}
+	// The model labels decide which model, at what cost, an unattended run
+	// uses: a change to them is a person's.
+	pr := good()
+	pr.Files = []Change{{Path: modellabels.File}}
+	if got, want := Classify(open, Context{Base: "main"}, pr).String(), "hold floor: "+modellabels.File+" (what agents may run)"; got != want {
+		t.Errorf("model labels: got %s, want %s", got, want)
+	}
+	// A checkout on a case-insensitive file system (macOS) reads the file
+	// by another spelling, so the product's floor ignores case.
+	for _, rel := range []string{".Aries/Models.YAML", ".aries/GUARD.yaml", "releasing.md"} {
+		pr.Files = []Change{{Path: rel}}
+		if got := Classify(open, Context{Base: "main"}, pr).String(); !strings.HasPrefix(got, "hold floor: "+rel+" (") {
+			t.Errorf("%s: got %s, want held by the floor", rel, got)
+		}
+	}
 	// With the file's own floor and the rule's own path.
 	r := load(t, "version: 1\nfloor: [\"internal/keyproof/**\"]\nclasses:\n  all:\n    checks: green\n    paths:\n      allow: [\"**\"]\n")
-	pr := good()
+	pr = good()
 	pr.Files = []Change{{Path: "internal/keyproof/proof.go"}}
 	if got, want := Classify(r, Context{Base: "main"}, pr).String(), "hold floor: internal/keyproof/proof.go (the rule's floor)"; got != want {
 		t.Errorf("file floor: got %s, want %s", got, want)
@@ -249,6 +265,13 @@ func TestFloorHoldsEveryForge(t *testing.T) {
 		if !slices.Contains(all, p) {
 			t.Errorf("the floor lacks the forge's %s", p)
 		}
+	}
+	// And matches them without regard to case, as every floor path.
+	open := load(t, "version: 1\nclasses:\n  all:\n    checks: green\n    paths:\n      allow: [\"**\"]\n")
+	pr := good()
+	pr.Files = []Change{{Path: ".GitHub/Workflows/ci.yml"}}
+	if v := Classify(open, Context{Base: "main"}, pr); v.Queue || !strings.Contains(v.String(), "CI workflows") {
+		t.Errorf("a forge's CI path in another case: %s", v)
 	}
 }
 

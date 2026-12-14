@@ -238,11 +238,20 @@ shorten it:
 - **Dependency files**: `go.mod`, `go.sum` and `deps.allow` (rule 4: an
   agent never adds a dependency).
 - **What agents may run**: the guard policy (`.aries/guard.yaml`), the
-  brief template (`.aries/brief.txt`) and the harnesses' settings
-  (`.claude/settings*.json` and their kin for other harnesses).
+  brief template (`.aries/brief.txt`), the model labels
+  (`.aries/models.yaml`, which decide which model, at what cost, an
+  unattended run uses; added 14 December 2026, ar-fkyoepi2) and the
+  harnesses' settings (`.claude/settings*.json` and their kin for other
+  harnesses).
 - **The merge rule's own file** (`.aries/merges.yaml`). A rule that
   could queue its own loosening would be no rule; it also keeps the
   file and the server's copy from drifting by an unreviewed merge.
+
+Since 14 December 2026 (ar-fkyoepi2) the product's floor matches a path
+without regard to case: a checkout on a case-insensitive file system
+(macOS) reads `.Aries/Models.YAML` as `.aries/models.yaml`, and holding
+more is the side that fails closed. A rule's own `floor:` patterns
+match as written.
 
 The product names these by role, and a project whose files sit
 elsewhere names its paths in its setting; for this repository the

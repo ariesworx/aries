@@ -16,6 +16,7 @@ import (
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/version"
 )
@@ -255,6 +256,30 @@ func TestFindPostgres(t *testing.T) {
 	}
 	if got := FindPostgres(env); got != bin {
 		t.Errorf("FindPostgres = %q; want %q", got, bin)
+	}
+}
+
+// A run is started with the model id the project's table gives its
+// label, not the built-in table's (design §4, As built: model labels).
+func TestStartUsesTheTablesModel(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.tracker.add("ar-1", "feature", "model:big")
+	d, l := w.dispatcher(DefaultConfig())
+	tb, err := modellabels.Parse([]byte("version: 1\nlabels:\n  big: {harness: claude-code, model: example-big-2}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Models = tb
+	if err := d.Wake(t.Context(), WakeStart); err != nil {
+		t.Fatal(err)
+	}
+	ss := l.sessions()
+	if len(ss) != 1 {
+		t.Fatalf("launched %d runs; want 1: %q\n%s", len(ss), w.calls.all(), w.out.String())
+	}
+	if sp := l.spec(ss[0]); sp.Model != "example-big-2" {
+		t.Errorf("spec model = %q; want the table's id", sp.Model)
 	}
 }
 

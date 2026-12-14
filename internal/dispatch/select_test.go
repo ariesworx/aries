@@ -1,9 +1,11 @@
 package dispatch
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -40,7 +42,9 @@ func TestJudge(t *testing.T) {
 		{name: "sonnet among other labels", sr: issue("bug", "ui", "model:sonnet"), action: ActStart, model: "sonnet"},
 		{name: "haiku", sr: issue("task", "model:haiku"), action: ActStart, model: "haiku"},
 		{name: "no model label waits for a person", sr: issue("bug", "ui"), action: ActSkip, rule: RuleNoModel},
-		{name: "an unknown model label is none", sr: issue("bug", "model:gpt"), action: ActSkip, rule: RuleNoModel},
+		{name: "an unknown model label is refused", sr: issue("bug", "model:other"), action: ActSkip, rule: RuleUnknownModel},
+		{name: "an unknown model label beside a known one is refused", sr: issue("bug", "model:opus", "model:other"), action: ActSkip, rule: RuleUnknownModel},
+		{name: "a bare model: is unknown", sr: issue("bug", "model:"), action: ActSkip, rule: RuleUnknownModel},
 		{name: "two model labels are a person's to settle", sr: issue("bug", "model:opus", "model:haiku"), action: ActSkip, rule: RuleModels},
 		{name: "the same model twice is one", sr: issue("bug", "model:opus", "model:opus"), action: ActStart, model: "opus"},
 		{name: "human", sr: issue("bug", "model:opus", "human"), action: ActSkip, rule: RuleHuman},
@@ -118,7 +122,7 @@ func TestJudge(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			d := Judge(tc.sr, func(string) bool { return tc.running }, tc.pr, now)
+			d := Judge(tc.sr, modellabels.Default(), func(string) bool { return tc.running }, tc.pr, now)
 			if d.Action != tc.action || d.Rule != tc.rule || d.Model != tc.model {
 				t.Fatalf("Judge = %+v; want action %s rule %q model %q", d, tc.action, tc.rule, tc.model)
 			}
@@ -132,11 +136,40 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+// The labels come from the project's table: a label it adds is picked,
+// and one of the built-in table that it leaves out is unknown.
+func TestJudgeReadsTheTable(t *testing.T) {
+	t.Parallel()
+	tb, err := modellabels.Parse([]byte("version: 1\nlabels:\n  small: {harness: claude-code, model: example-small-1}\n  big: {harness: claude-code, model: example-big-2}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	judge := func(labels ...string) Decision {
+		sr := proto.ShowResult{Issue: proto.Issue{ID: "ar-a1", Title: "t", Type: "task", Status: "open", Labels: labels}}
+		return Judge(sr, tb, func(string) bool { return false }, nil, now)
+	}
+	if d := judge("model:big"); d.Action != ActStart || d.Model != "big" {
+		t.Errorf("model:big = %+v", d)
+	}
+	if d := judge("model:opus"); d.Rule != RuleUnknownModel || !strings.Contains(d.Why, modellabels.File) {
+		t.Errorf("model:opus, not in the table = %+v", d)
+	}
+	if d := judge("model:small", "model:big"); d.Rule != RuleModels {
+		t.Errorf("two known labels = %+v", d)
+	}
+	// A nil table is the built-in one.
+	sr := proto.ShowResult{Issue: proto.Issue{ID: "ar-a1", Title: "t", Type: "task", Status: "open", Labels: []string{"model:opus"}}}
+	if d := Judge(sr, nil, func(string) bool { return false }, nil, now); d.Action != ActStart || d.Model != "opus" {
+		t.Errorf("a nil table = %+v", d)
+	}
+}
+
 // Every rule says why in words of its own, never the issue's text.
 func TestRulesSayWhy(t *testing.T) {
 	t.Parallel()
 	for _, rule := range []string{RuleRunning, RuleNotOpen, RuleEpic, RuleHuman, RuleWaiting, RuleHandedOff, RuleAwaitingReview, RuleBlocked,
-		RuleSigning, RuleClaimed, RuleModels, RuleNoModel, RuleFailedBefore, RuleUnreadable, RuleHeld, RuleSlots, RuleLaunch} {
+		RuleSigning, RuleClaimed, RuleModels, RuleNoModel, RuleUnknownModel, RuleFailedBefore, RuleUnreadable, RuleHeld, RuleSlots, RuleLaunch} {
 		if why[rule] == "" {
 			t.Errorf("rule %s has no why", rule)
 		}
