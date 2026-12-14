@@ -681,11 +681,17 @@ type Conn interface {
 // A replay that runs out of time closes c, as a canceled call does:
 // the caller checks c.Err and connects again for its own request.
 func (l *Local) Replay(ctx context.Context, c Conn) (outbox.Report, error) {
+	return l.ReplayFor(ctx, c, nil)
+}
+
+// ReplayFor is [Local.Replay] of the entries want takes, nil taking every
+// one; the rest wait for another replay ([outbox.Outbox.ReplayIf]).
+func (l *Local) ReplayFor(ctx context.Context, c Conn, want func(outbox.Entry) bool) (outbox.Report, error) {
 	ob, ok, err := l.Existing(c.Principal())
 	if err != nil || !ok {
 		return outbox.Report{}, err
 	}
-	return ob.Replay(ctx, func(ctx context.Context, e outbox.Entry) (outbox.Outcome, error) {
+	return ob.ReplayIf(ctx, want, func(ctx context.Context, e outbox.Entry) (outbox.Outcome, error) {
 		var merged proto.UpdateResult
 		var late proto.HandoffResult // a finish's comment decodes into it too
 		var out any

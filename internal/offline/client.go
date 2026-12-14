@@ -263,13 +263,26 @@ func (c *Client) Keep(principal, op string, args any, reach error) (Kept, error)
 	return l.Keep(principal, outbox.Entry{Op: op, Args: b, Session: c.Session, Machine: c.Machine}, reach)
 }
 
-// Replay sends what waits for conn's principal on conn ([Local.Replay]).
+// Replay sends what waits for conn's principal on conn ([Local.Replay]),
+// of the entries made in a session of the same kind as c's ([SameKind]):
+// the server judges a replayed write by the session of the connection
+// that sends it, and a person's terminal (the session cli) decides what
+// an agent's session only proposes (design §18.7). So a person's command
+// sends only what was queued at a person's terminal, and `aries mcp`
+// only what was queued elsewhere; the rest waits for its own kind, and
+// the report counts it in Elsewhere.
 func (c *Client) Replay(ctx context.Context, conn Conn) (outbox.Report, error) {
 	l, _, err := c.Local()
 	if err != nil {
 		return outbox.Report{}, err
 	}
-	return l.Replay(ctx, conn)
+	return l.ReplayFor(ctx, conn, func(e outbox.Entry) bool { return SameKind(e.Session, c.Session) })
+}
+
+// SameKind reports whether sessions a and b are of one kind for a
+// replay: both a person's terminal (proto.CLISession), or neither.
+func SameKind(a, b string) bool {
+	return (a == proto.CLISession) == (b == proto.CLISession)
 }
 
 // Notice is the one line a session's start says of the outbox of conn's

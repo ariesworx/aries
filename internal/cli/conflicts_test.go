@@ -101,6 +101,29 @@ func TestReplayLineParked(t *testing.T) {
 	}
 }
 
+// What waits for another kind of session is counted among what still
+// waits, and said to be that session's to send.
+func TestReplayLineElsewhere(t *testing.T) {
+	t.Parallel()
+	got := replayLine(outbox.Report{Delivered: 1, Pending: 2, Elsewhere: 2})
+	if want := "outbox: delivered 1, 2 still waiting (2 of them queued in another kind of session, which alone sends them) (see `aries outbox`)"; got != want {
+		t.Errorf("replayLine = %q, want %q", got, want)
+	}
+}
+
+// An update that held a field with an open conflict says so, naming the
+// conflict and the person's command.
+func TestParkedLine(t *testing.T) {
+	t.Parallel()
+	got := parkedLine(proto.ParkedField{Field: "title", Conflict: 7})
+	if want := "title held: conflict 7 is open, your value kept as its proposal; a person resolves it (aries resolve 7)"; got != want {
+		t.Errorf("parkedLine = %q, want %q", got, want)
+	}
+	if got := parkedLine(proto.ParkedField{Field: "ti\x1btle", Conflict: 1}); strings.ContainsRune(got, '\x1b') {
+		t.Errorf("parkedLine printed a control character: %q", got)
+	}
+}
+
 // A write kept as a comment, because the issue moved on while it waited,
 // is delivered, and the line says so and where to read why.
 func TestReplayLineKept(t *testing.T) {

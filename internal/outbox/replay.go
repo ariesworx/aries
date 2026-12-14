@@ -52,6 +52,9 @@ type Report struct {
 	Parked, Kept int
 	// Pending counts the entries still waiting to be sent.
 	Pending int
+	// Elsewhere counts the pending entries this replay left for another
+	// replayer ([Outbox.ReplayIf]'s want); Pending counts them too.
+	Elsewhere int
 	// Stopped is why replay ended with entries still pending: the error
 	// send returned, or the context's. It is nil when nothing was left.
 	Stopped error
@@ -82,6 +85,16 @@ type Report struct {
 // as the replay got. An unreachable server is Report.Stopped, not an
 // error.
 func (o *Outbox) Replay(ctx context.Context, send func(context.Context, Entry) (Outcome, error)) (Report, error) {
+	return o.ReplayIf(ctx, nil, send)
+}
+
+// ReplayIf is [Outbox.Replay] of the pending entries want takes, in
+// order; nil takes every one. An entry want leaves is not sent, not
+// checked for its age, and stays pending, in its place, for a replayer
+// that takes it, and the replay goes on past it; Report.Elsewhere counts
+// them. Whose replay an entry is for is the caller's rule: the outbox
+// knows nothing of sessions.
+func (o *Outbox) ReplayIf(ctx context.Context, want func(Entry) bool, send func(context.Context, Entry) (Outcome, error)) (Report, error) {
 	// No lease: the kernel frees the lock when its holder dies, and a
 	// lease that can be taken over is what lets two replayers run at
 	// once (spike/outbox/RESULTS.md, sections 1 and 4).
@@ -100,6 +113,7 @@ func (o *Outbox) Replay(ctx context.Context, send func(context.Context, Entry) (
 	var (
 		rep    Report
 		counts []func(*Stats)
+		left   = map[uint64]bool{} // the entries want left, once each
 	)
 	// Each round takes the entries pending now, so what other sessions
 	// queue while this one replays goes out in the same call.
@@ -112,6 +126,10 @@ rounds:
 		sent := 0
 		for _, e := range v.entries {
 			if !v.pending(e.Seq) {
+				continue
+			}
+			if want != nil && !want(e) {
+				left[e.Seq] = true
 				continue
 			}
 			if err := ctx.Err(); err != nil {
@@ -175,6 +193,7 @@ rounds:
 	if err != nil {
 		return rep, fmt.Errorf("replay outbox: %w", err)
 	}
+	rep.Elsewhere = len(left)
 	return rep, nil
 }
 

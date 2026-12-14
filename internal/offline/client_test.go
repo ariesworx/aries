@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,67 @@ func TestConnectedSaysWhenAKeyMoved(t *testing.T) {
 	}
 	if n, err := l.Waiting("alice"); err != nil || n.Pending != 1 {
 		t.Errorf("Waiting(alice) = %+v, %v; want her entry left where it was", n, err)
+	}
+}
+
+// TestClientReplaysItsOwnKind: the server judges a replayed write by the
+// session of the connection that sends it, so a person's terminal sends
+// only what was queued at a person's terminal, and an agent's session
+// only what was queued in a session that is not; the rest waits, in its
+// place, for its own kind.
+func TestClientReplaysItsOwnKind(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	person := r.newClient(t, nil) // the session cli
+	person.Connected(&keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine})
+	agent := &Client{}
+	*agent = *person
+	agent.Session = "cc-agent"
+	keep := func(c *Client, id string) {
+		t.Helper()
+		if _, err := c.Keep("", proto.OpComment, proto.CommentArgs{ID: id, Body: "a note", Idem: proto.NewIdem("x")}, errReach); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(agent, "ar-agent1")
+	keep(person, "ar-person")
+	keep(agent, "ar-agent2")
+
+	term := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	rep, err := person.Replay(t.Context(), term)
+	if err != nil || rep.Delivered != 1 || rep.Elsewhere != 2 || rep.Pending != 2 {
+		t.Errorf("the terminal's replay = %+v, %v; want its one entry sent and the agent's 2 left", rep, err)
+	}
+	if want := []string{"comment ar-person"}; !slices.Equal(term.calls, want) {
+		t.Errorf("the terminal sent %q, want %q", term.calls, want)
+	}
+	mcp := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	rep, err = agent.Replay(t.Context(), mcp)
+	if err != nil || rep.Delivered != 2 || rep.Elsewhere != 0 || rep.Pending != 0 {
+		t.Errorf("the agent's replay = %+v, %v; want its 2 entries sent", rep, err)
+	}
+	if want := []string{"comment ar-agent1", "comment ar-agent2"}; !slices.Equal(mcp.calls, want) {
+		t.Errorf("the agent's session sent %q, want %q, in order", mcp.calls, want)
+	}
+}
+
+func TestSameKind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{proto.CLISession, proto.CLISession, true},
+		{"cc-1", "cc-2", true},
+		{proto.CISession, "cc-1", true},
+		{"", "cc-1", true},
+		{proto.CLISession, "cc-1", false},
+		{proto.CISession, proto.CLISession, false},
+		{"", proto.CLISession, false},
+	} {
+		if got := SameKind(tc.a, tc.b); got != tc.want {
+			t.Errorf("SameKind(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
 	}
 }
 

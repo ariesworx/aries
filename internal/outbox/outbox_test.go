@@ -149,6 +149,41 @@ func TestQueueable(t *testing.T) {
 	}
 }
 
+// TestReplayIf: an entry want leaves is not sent, not aged out, and
+// stays pending in its place, and the replay goes on past it; a later
+// replay that takes it sends it.
+func TestReplayIf(t *testing.T) {
+	t.Parallel()
+	o, _ := open(t, outbox.Options{}, nil)
+	var all []outbox.Entry
+	for i, session := range []string{"agent", "cli", "agent"} {
+		e := handoff(i)
+		e.Session = session
+		all = append(all, mustAppend(t, o, e))
+	}
+	s := &server{}
+	rep, err := o.ReplayIf(t.Context(), func(e outbox.Entry) bool { return e.Session == "agent" }, s.send)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uint64{all[0].Seq, all[2].Seq}; !slices.Equal(s.sent, want) {
+		t.Errorf("sent %v, want %v", s.sent, want)
+	}
+	if rep.Delivered != 2 || rep.Pending != 1 || rep.Elsewhere != 1 || rep.Stopped != nil {
+		t.Errorf("report = %+v; want 2 delivered and 1 left elsewhere", rep)
+	}
+	if got := seqs(mustList(t, o).Pending); !slices.Equal(got, []uint64{all[1].Seq}) {
+		t.Errorf("pending = %v, want the entry left", got)
+	}
+	s = &server{}
+	if rep := mustReplay(t, o, s); rep.Delivered != 1 || rep.Pending != 0 || rep.Elsewhere != 0 {
+		t.Errorf("a replay that takes it = %+v; want it sent", rep)
+	}
+	if want := []uint64{all[1].Seq}; !slices.Equal(s.sent, want) {
+		t.Errorf("sent %v, want %v", s.sent, want)
+	}
+}
+
 func TestAppendRefuses(t *testing.T) {
 	t.Parallel()
 	const secret = "hunter2-Xq9-zebra" //nolint:gosec // invented, for the lint to find

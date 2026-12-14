@@ -216,7 +216,9 @@ func (s *Server) connected(ctx context.Context, c Conn) {
 // the link.
 func (s *Server) replay(ctx context.Context, c Conn) (more bool) {
 	rep, _ := s.opts.Offline.Replay(ctx, c) // a failure of the local files leaves the entries where they are
-	s.waiting.Store(rep.Pending > 0 || rep.Busy)
+	// What waits for a person's terminal (Elsewhere) is not this
+	// session's to send, and is no reason to dial.
+	s.waiting.Store(rep.Pending > rep.Elsewhere || rep.Busy)
 	return rep.Pending > 0 && rep.Delivered+rep.Refused+rep.Stale > 0 &&
 		errors.Is(rep.Stopped, context.DeadlineExceeded) && ctx.Err() == nil
 }

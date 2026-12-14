@@ -683,6 +683,60 @@ func TestWriteToConflictedField(t *testing.T) {
 		}
 	})
 
+	t.Run("a replay from an older rev parks one field and holds another", func(t *testing.T) {
+		before, cid := parked(t)
+		mustUpdate(t, s, bob, before.ID, IssuePatch{Body: ptr("bob's body")})
+		agent := Actor{Principal: "carol", Session: "sess-c", Machine: "m", Kind: KindAgent}
+		got := merge(t, s, agent, before.ID, before.Rev, IssuePatch{Title: ptr("agent pick"), Body: ptr("agent's body")})
+		if got.Title != "theirs" || got.Body != "bob's body" {
+			t.Errorf("issue = %q, %q; want the title held and the body parked", got.Title, got.Body)
+		}
+		if len(got.Parked) != 2 || got.Parked[0] != (Parked{Field: "title", Conflict: cid}) || got.Parked[1].Field != "body" {
+			t.Fatalf("parked = %+v; want the title held on conflict %d and the body parked anew", got.Parked, cid)
+		}
+		if c, _ := s.GetConflict(t.Context(), cid); c.Proposal == nil || c.Proposal.Text != "agent pick" {
+			t.Errorf("title's proposal = %+v; want the agent's value", c.Proposal)
+		}
+		page, err := s.Inbox(t.Context(), agent, false, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var told []string
+		for _, it := range page.Items {
+			if it.Kind == InboxConflict && it.Issue == before.ID {
+				told = append(told, it.Body)
+			}
+		}
+		if len(told) != 1 || !strings.Contains(told[0], "parked body:") {
+			t.Errorf("carol's conflict items = %q; want one, of the body alone", told)
+		}
+	})
+
+	t.Run("a held write repeated with its key", func(t *testing.T) {
+		before, cid := parked(t)
+		agent := Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindAgent}
+		patch := IssuePatch{Title: ptr("agent pick"), IdempotencyKey: proto.NewIdem("test")}
+		first, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c1, _ := s.GetConflict(t.Context(), cid)
+		again, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.Rev != first.Rev || !slices.Equal(again.Parked, first.Parked) || len(again.Parked) != 1 {
+			t.Errorf("repeat = rev %d, parked %+v; want the first's, rev %d, parked %+v", again.Rev, again.Parked, first.Rev, first.Parked)
+		}
+		c2, _ := s.GetConflict(t.Context(), cid)
+		if c1.Proposal == nil || c2.Proposal == nil || !c2.Proposal.At.Equal(c1.Proposal.At) {
+			t.Errorf("proposal %+v, then %+v; want it written once", c1.Proposal, c2.Proposal)
+		}
+		if n := len(eventsOf(t, s, before.ID, OpConflictPropose)); n != 1 {
+			t.Errorf("conflict.propose events = %d, want 1", n)
+		}
+	})
+
 	t.Run("the same value as the field's", func(t *testing.T) {
 		before, cid := parked(t)
 		got, err := s.UpdateIssueParked(t.Context(), bob, before.ID, before.Rev, IssuePatch{Title: ptr("theirs")})

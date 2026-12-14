@@ -1248,7 +1248,11 @@ renewal on a connection it has sends what an earlier round left, as
 when another session of the principal on the machine was sending the
 same outbox then. What a
 session has not sent when it ends stays in the outbox, and the next
-`aries` command or session of the same principal on that machine sends it.
+agent session of the same principal on that machine sends it, or
+`aries` run in an agent's shell. A person's command at their own
+terminal (session `cli`) sends only what was queued there, and an
+agent's session never sends that: the server judges a write by the
+session of the connection that sends it ([Delivery](cli.md#when-the-server-cannot-be-reached)).
 
 There is no tool for the outbox, and the agent is never asked to manage
 it. When the server refuses the principal the project as `forbidden`,

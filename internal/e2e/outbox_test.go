@@ -300,9 +300,10 @@ func TestRefusedEntries(t *testing.T) {
 }
 
 // What one session queued is sent by whichever connection of the same
-// principal comes next, and the server records that connection's session
-// on it: the protocol carries no other. Another principal's connection
-// sends none of it.
+// principal, and of the same kind of session, comes next, and the server
+// records that connection's session on it: the protocol carries no
+// other. A person's terminal does not send an agent session's entries,
+// and another principal's connection sends none of them.
 func TestAnotherSessionDeliversTheOutbox(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, daemonOpts{})
@@ -325,13 +326,19 @@ func TestAnotherSessionDeliversTheOutbox(t *testing.T) {
 	if s := decode[proto.ShowResult](t, bob.ok("show", id, "--json")); s.Issue.Status != "in_progress" {
 		t.Errorf("after bob's command the issue is %s, want it still in progress", s.Issue.Status)
 	}
-	// alice's own CLI, another session of hers, delivers it.
+	// alice's terminal does not send what an agent's session queued: the
+	// server would take it as a person's write.
 	delete(alice.env, "CLAUDE_CODE_SESSION_ID")
-	if r := alice.run("v0.2.0", "ready"); r.stderr != "aries: outbox: delivered 1\n" {
-		t.Fatalf("alice's command said %q, want the finish delivered", r.stderr)
+	if r := alice.run("v0.2.0", "ready"); strings.Contains(r.stderr, "delivered") {
+		t.Fatalf("alice's command at her terminal said %q; the agent's finish is not hers to send", r.stderr)
+	}
+	// Another agent session of hers delivers it.
+	alice.env["CLAUDE_CODE_SESSION_ID"] = "cc-other"
+	if r := alice.run("v0.2.0", "ready"); !strings.HasPrefix(r.stderr, "aries: outbox: delivered 1\n") {
+		t.Fatalf("alice's command in another agent session said %q, want the finish delivered", r.stderr)
 	}
 	ops, sessions := alice.history(id)
-	if tally(ops, "issue.close") != 1 || sessions[len(sessions)-1] != "cli" {
+	if tally(ops, "issue.close") != 1 || sessions[len(sessions)-1] != "cc-other" {
 		t.Errorf("history = %v by sessions %v; want one close, recorded under the session that delivered it", ops, sessions)
 	}
 	// To the server, then, another session of alice's closed the issue
@@ -339,12 +346,12 @@ func TestAnotherSessionDeliversTheOutbox(t *testing.T) {
 	alice.env["CLAUDE_CODE_SESSION_ID"] = "cc-e2e"
 	lost := false
 	for _, it := range decode[proto.InboxResult](t, alice.ok("inbox", "--all", "--json")).Items {
-		if it.Kind == "claim.lost" && it.Issue == id && strings.Contains(it.Body, "closed by alice/cli") {
+		if it.Kind == "claim.lost" && it.Issue == id && strings.Contains(it.Body, "closed by alice/cc-other") {
 			lost = true
 		}
 	}
 	if !lost {
-		t.Errorf("the session that made the finish has no claim.lost item for %s saying alice/cli closed it", id)
+		t.Errorf("the session that made the finish has no claim.lost item for %s saying alice/cc-other closed it", id)
 	}
 }
 

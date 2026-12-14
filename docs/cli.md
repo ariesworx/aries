@@ -1142,6 +1142,18 @@ stderr says so:
 aries: outbox: delivered 3, refused 1 (see `aries outbox`)
 ```
 
+The server judges a write by the session of the connection that sends
+it, so each entry is sent only by a session of the kind that queued it:
+what you queued at your own terminal (session `cli`) by your next
+command there, and what an agent queued (in its session, or with
+`aries` in its shell) by an agent's session. The rest waits in its
+place, counted among what still waits (`2 still waiting (2 of them
+queued in another kind of session, which alone sends them)`);
+`aries outbox` lists each entry with its session, and `prime` counts
+it with the writes that wait. Otherwise an agent's queued update of a
+field with an open [conflict](#conflicts), sent by your next command,
+would decide it as yours.
+
 An answer from the server settles an entry. Applied, it is gone.
 Refused, it moves to the refused list with the server's code, message
 and fix, and is never sent again by itself. If the server still cannot be
