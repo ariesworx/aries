@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/agenttel"
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
@@ -247,6 +248,82 @@ func TestClaudeSettingsPinProviderVariables(t *testing.T) {
 	// (rule 2), so a settings file's ANTHROPIC_API_KEY is not pinned here.
 	if _, ok := settings.Env["ANTHROPIC_API_KEY"]; ok {
 		t.Error("--settings names ANTHROPIC_API_KEY")
+	}
+}
+
+// A settings file's env cannot change what a run exports (ar-i2fxody6):
+// the run's --settings, which outranks user, project and local settings,
+// pins the telemetry variables read from Claude Code (agenttel.Vars) to
+// agenttel.Env's value for the run, or empty, under which Claude Code
+// takes its default (off, for a switch). Claude Code 2.1.346 was checked
+// against a loopback collector: a user settings file's
+// OTEL_LOG_USER_PROMPTS, and its beta tracing variables, sent a run's
+// prompt and its spans there, and under these pins nothing went, or, with
+// the pins at agenttel.Env's values, metrics and events without the
+// prompt.
+func TestClaudeSettingsPinTelemetry(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		telemetry []string
+	}{
+		{"no endpoint", nil},
+		{"endpoint", agenttel.Env("http://127.0.0.1:4318", agenttel.PathHeadless, "ar-1")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Claude{Aries: "aries"}
+			argv := c.Argv(Spec{Session: "s-1", Model: "opus", Dir: "/repo/wt", Lock: "dispatch/runs/alice",
+				Capacity: 1, Lease: time.Minute, Telemetry: tc.telemetry})
+			i := slices.Index(argv, "--settings")
+			if i < 0 || i+1 >= len(argv) {
+				t.Fatalf("argv has no --settings: %q", argv)
+			}
+			var settings struct {
+				Env map[string]string `json:"env"`
+			}
+			if err := json.Unmarshal([]byte(argv[i+1]), &settings); err != nil {
+				t.Fatalf("--settings %s: %v", argv[i+1], err)
+			}
+			want := map[string]string{}
+			for _, kv := range tc.telemetry {
+				k, v, _ := strings.Cut(kv, "=")
+				want[k] = v
+			}
+			// Kept by hand, as Claude Code reads them; agenttel's tests hold
+			// its Vars to the full list.
+			for _, k := range []string{
+				"CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+				"ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT",
+				"OTEL_METRICS_EXPORTER", "OTEL_LOGS_EXPORTER", "OTEL_TRACES_EXPORTER",
+				"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_PROTOCOL",
+				"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+				"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+				"OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_METRICS_INCLUDE_ACCOUNT_UUID",
+				"OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_SYSTEM_PROMPTS",
+				"OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT", "OTEL_LOG_RAW_API_BODIES",
+			} {
+				if v, ok := settings.Env[k]; !ok || v != want[k] {
+					t.Errorf("--settings pins %s to %q (%v); want %q", k, v, ok, want[k])
+				}
+			}
+			for k, v := range settings.Env {
+				if v != "" && want[k] != v {
+					t.Errorf("--settings sets %s=%q, which is not agenttel.Env's", k, v)
+				}
+			}
+		})
+	}
+}
+
+// The provider's pins and the telemetry's are apart: a name in both would
+// be pinned empty over agenttel.Env's value, or the other way round.
+func TestPinnedEnvAndTelemetryDisjoint(t *testing.T) {
+	t.Parallel()
+	for _, k := range pinnedEnv {
+		if slices.Contains(agenttel.Vars, k) {
+			t.Errorf("%s is in both pinnedEnv and agenttel.Vars", k)
+		}
 	}
 }
 

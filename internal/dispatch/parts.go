@@ -71,6 +71,9 @@ type Spec struct {
 	Brief string
 	// Env is its whole environment, with ARIES_SESSION and the key.
 	Env []string
+	// Telemetry is agenttel.Env's settings for the run, also in Env,
+	// which its harness's settings pin over any settings file's.
+	Telemetry []string
 	// Log is the file its output goes to.
 	Log string
 	// Lock is the run-slot lock it runs under, its principal's

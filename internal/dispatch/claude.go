@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ariesworx/aries/internal/agenttel"
 )
 
 // KillGrace is how long `aries lock run` gives the harness after the
@@ -33,8 +35,9 @@ const KillGrace = 40 * time.Second
 // The brief is the run's stdin; its output goes to the run's log file.
 // Each run is a process group of its own, which outlives the dispatcher.
 // The tool lists are the run's own, rendered from its snapshot of the
-// policy (Spec.Allowed, Spec.Denied), and SETTINGS pins pinnedEnv empty
-// and adds `aries guard --hook` as a PreToolUse hook that blocks the call
+// policy (Spec.Allowed, Spec.Denied), and SETTINGS pins pinnedEnv empty,
+// pins the telemetry variables to Spec.Telemetry (agenttel.Pins), and
+// adds `aries guard --hook` as a PreToolUse hook that blocks the call
 // when the guard fails (docs/design/guard.md §6, §8).
 type Claude struct {
 	// Aries is the aries binary, which takes the lock and is the guard;
@@ -92,10 +95,13 @@ var pinnedEnv = []string{
 	"ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION", "CLAUDE_CODE_SUBAGENT_MODEL",
 }
 
-// runSettings is the --settings of a run: pinnedEnv, each empty, and the
-// guard as a PreToolUse hook, run by the aries binary at aries, which
-// fails closed.
-func runSettings(aries string) string {
+// runSettings is the --settings of a run: pinnedEnv, each empty; the
+// telemetry variables of agenttel.Vars, each at its value in telemetry
+// (agenttel.Env's for the run) or empty (agenttel.Pins, ar-i2fxody6), so
+// that a settings file can neither turn the export on, route it, nor add
+// content to it; and the guard as a PreToolUse hook, run by the aries
+// binary at aries, which fails closed.
+func runSettings(aries string, telemetry []string) string {
 	type hook struct {
 		Type      string `json:"type"`
 		Command   string `json:"command"`
@@ -106,7 +112,7 @@ func runSettings(aries string) string {
 		Matcher string `json:"matcher"`
 		Hooks   []hook `json:"hooks"`
 	}
-	env := make(map[string]string, len(pinnedEnv))
+	env := agenttel.Pins(telemetry)
 	for _, k := range pinnedEnv {
 		env[k] = ""
 	}
@@ -145,7 +151,7 @@ func (c *Claude) Argv(sp Spec) []string {
 	if c.MaxBudgetUSD != "" {
 		argv = append(argv, "--max-budget-usd", c.MaxBudgetUSD)
 	}
-	argv = append(argv, "--settings", runSettings(c.Aries))
+	argv = append(argv, "--settings", runSettings(c.Aries, sp.Telemetry))
 	argv = append(append(argv, "--allowedTools"), sp.Allowed...)
 	return append(append(argv, "--disallowedTools"), sp.Denied...)
 }

@@ -114,6 +114,23 @@ func TestDispatchRefusesOnWindows(t *testing.T) {
 	}
 }
 
+// An agent-metrics endpoint with a user name or password is refused before
+// anything starts, without quoting it: a run's argv carries the endpoint,
+// and other users of the machine can read argv (rule 2, ar-i2fxody6).
+func TestDispatchRefusesEndpointWithCredentials(t *testing.T) {
+	t.Parallel()
+	e := newDispatchEnv(t)
+	e.environ = []string{"PATH=" + os.Getenv("PATH"), "ARIES_AGENT_OTLP_ENDPOINT=https://alice:s3cret@collector.example.com"}
+	code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once")
+	if code != ExitFailure || !strings.Contains(errb, "ARIES_AGENT_OTLP_ENDPOINT") || !strings.Contains(errb, "fix: ") ||
+		!strings.Contains(errb, "otelHeadersHelper") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+	if strings.Contains(out+errb, "s3cret") {
+		t.Errorf("the refusal quotes the password: %q %q", out, errb)
+	}
+}
+
 // Mistakes on the command line are usage errors.
 func TestDispatchUsage(t *testing.T) {
 	t.Parallel()
