@@ -359,3 +359,98 @@ func TestChildrenErrorCountsTheRest(t *testing.T) {
 		t.Errorf("the refusal %q does not count the rest", err)
 	}
 }
+
+// A failed report of a child's check after it passed (a revert) reopens
+// the child, and the parent and grandparent the child's close landed,
+// each with reason check failed. A parent that closed by its own check's
+// report, after its child had closed, stays closed.
+func TestRevertReopensTheParentItLanded(t *testing.T) {
+	t.Parallel()
+	t.Run("landed by the child", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := newStore(t)
+		mustSetWorkflow(t, s, landedWorkflow(t))
+		g := landedParent(t, s, "grandparent", "")
+		p := landedParent(t, s, "parent", g.ID)
+		c := landedParent(t, s, "child", p.ID)
+		for _, id := range []IssueID{g.ID, p.ID, c.ID} {
+			if _, err := s.PassCheck(ctx, ciJob, landed(id)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, id := range []IssueID{c.ID, p.ID, g.ID} {
+			if got := mustShow(t, s, id).Status; got != StatusClosed {
+				t.Fatalf("%s after its child landed = %s; want closed", id, got)
+			}
+		}
+		if _, err := s.FailCheck(ctx, ciJob, landed(c.ID)); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []IssueID{c.ID, p.ID, g.ID} {
+			if got := mustShow(t, s, id).Status; got == StatusClosed {
+				t.Errorf("%s after the child's revert = %s; want reopened", id, got)
+				continue
+			}
+			if got := lastAfter(t, s, id, OpIssueReopen)["reason"]; got != ReasonCheckFailed {
+				t.Errorf("%s reopened with reason %v, want %q", id, got, ReasonCheckFailed)
+			}
+		}
+		if got := lastAfter(t, s, p.ID, OpIssueClose)["child_closed"]; got != string(c.ID) {
+			t.Errorf("the parent's close records child_closed %v, want %s", got, c.ID)
+		}
+	})
+	t.Run("landed by its own check", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := newStore(t)
+		mustSetWorkflow(t, s, landedWorkflow(t))
+		p := landedParent(t, s, "parent", "")
+		c := landedParent(t, s, "child", p.ID)
+		if _, err := s.PassCheck(ctx, ciJob, landed(c.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if got := mustShow(t, s, p.ID).Status; got == StatusClosed {
+			t.Fatalf("parent %s closed before its check passed", p.ID)
+		}
+		if _, err := s.PassCheck(ctx, ciJob, landed(p.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.FailCheck(ctx, ciJob, landed(c.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if got := mustShow(t, s, c.ID).Status; got == StatusClosed {
+			t.Errorf("child %s after its revert = %s; want reopened", c.ID, got)
+		}
+		if got := mustShow(t, s, p.ID).Status; got != StatusClosed {
+			t.Errorf("parent %s, closed by its own check, after its child's revert = %s; want closed", p.ID, got)
+		}
+	})
+}
+
+// A gate takes no parent: an update or an import that gives one is
+// refused with a GateError (GateParent); clearing one is allowed.
+func TestGateTakesNoParent(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	p := mustCreate(t, s, NewIssue{Title: "parent"})
+	held := mustCreate(t, s, NewIssue{Title: "held"})
+	g := mustGate(t, s, alice, NewGate{Blocks: held.ID, Title: "approve", Approvers: []string{"carol"}})
+	isParentErr := func(err error) bool {
+		ge, ok := errors.AsType[*GateError](err)
+		return ok && ge.Reason == GateParent && errors.Is(err, ErrInvalid)
+	}
+	rev := mustShow(t, s, g.ID).Rev
+	if _, err := s.UpdateIssue(ctx, alice, g.ID, rev, IssuePatch{ParentID: &p.ID}); !isParentErr(err) {
+		t.Errorf("UpdateIssue(gate %s, parent %s) = %v; want a GateError of reason parent", g.ID, p.ID, err)
+	}
+	none := IssueID("")
+	if _, err := s.UpdateIssue(ctx, alice, g.ID, rev, IssuePatch{ParentID: &none}); err != nil {
+		t.Errorf("UpdateIssue(gate %s, no parent) = %v; want it allowed", g.ID, err)
+	}
+	in := importedIssue("bd-gate1", func(is *Issue) { is.Type, is.ParentID, is.Labels = TypeGate, p.ID, nil })
+	if _, err := s.ImportIssue(ctx, importer, in); !isParentErr(err) {
+		t.Errorf("ImportIssue(gate with parent %s) = %v; want a GateError of reason parent", p.ID, err)
+	}
+}

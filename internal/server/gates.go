@@ -248,6 +248,10 @@ func gateErr(e *store.GateError) *proto.Error {
 		return proto.Errf(proto.CodeInvalid,
 			fmt.Sprintf(proto.FixGate+" %s to pass it (`aries gate pass %s`); a gate is opened and closed only by the gate commands", who, e.Gate),
 			fmt.Sprintf("%s is a gate; %s may pass it", e.Gate, who))
+	case store.GateParent:
+		return proto.Errf(proto.CodeInvalid,
+			fmt.Sprintf(proto.FixGateAdd+" `aries gate add --blocks ID` on the issue %s should hold, which holds its children too; leave %s without a parent", e.Gate, e.Gate),
+			fmt.Sprintf("%s is a gate, and a gate has no parent: under one it would keep the parent from closing until passed", e.Gate))
 	case store.GateNotPerson:
 		return proto.Errf(proto.CodeForbidden,
 			fmt.Sprintf(proto.FixGate+" a person to run `aries gate %s %s` at their own terminal, outside an agent session", e.Op, e.Gate),

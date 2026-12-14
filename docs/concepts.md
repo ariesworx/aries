@@ -129,8 +129,11 @@ is a child of that issue. The two wait on each other in different ways:
   that stops counting any other way (moved under another parent with
   `update --parent`, or made a template by an import) closes nothing,
   nor does an import that adds a child already closed: close or finish
-  the parent then. A child reopened later leaves its closed
-  parent closed.
+  the parent then. When a failing report of the child's check reopens
+  it later (a revert), the parents its close landed reopen with it,
+  each with reason `check failed`, and the next landing closes them
+  again. A child reopened by a person, or a parent that closed some
+  other way, stays as it is.
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child
@@ -164,6 +167,10 @@ for a person to approve before any of it starts.
   removing its edge to the gate, or moving it out from under a gated
   parent is refused too, unless you could pass the gate yourself. Setting
   a held issue's status back to `open` is allowed and undoes nothing.
+  A gate has no parent: `update --parent` of a gate, or an import of
+  one with a parent, is refused (under a parent, an open gate would
+  keep the parent from closing). Clearing one with `update --parent ""`
+  is allowed. To hold an epic's work, put the gate on the epic.
 - **Who passes it.** A person the gate names; when it names none, the
   project's admins, but not the one who made it (a person working
   alone names themselves). Only from your own terminal, and only a

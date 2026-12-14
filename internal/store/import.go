@@ -263,6 +263,9 @@ func (s *Store) ImportIssue(ctx context.Context, actor Actor, in Issue) (ImportR
 			if in.ParentID == "" {
 				return nil
 			}
+			if in.Type == TypeGate {
+				return &GateError{ID: in.ID, Gate: in.ID, Reason: GateParent, Op: "import"}
+			}
 			if err := mustExist(ctx, w.tx, in.ParentID); err != nil {
 				return fmt.Errorf("parent: %w", err)
 			}

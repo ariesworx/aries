@@ -153,6 +153,10 @@ const (
 	GateNotService GateReason = "not service"
 	// GateNoCheck: the subject has no ci gate for the check named.
 	GateNoCheck GateReason = "no check"
+	// GateParent: a gate given a parent, by an update or an import. A
+	// gate holds what it blocks; under a parent it would also keep the
+	// parent from closing (closeWaits) until passed.
+	GateParent GateReason = "parent"
 )
 
 // GateError refuses a change a gate does not allow. ID is the issue the
@@ -227,6 +231,8 @@ func (e *GateError) Error() string {
 		return fmt.Sprintf("gate %s is reported from the session ci by a service principal, and %s is a person", e.Gate, e.Actor)
 	case GateNoCheck:
 		return fmt.Sprintf("%v: issue %s has no ci gate for check %s", ErrNotFound, e.ID, e.Check)
+	case GateParent:
+		return fmt.Sprintf("%v: %s is a gate, and a gate has no parent", ErrInvalid, e.Gate)
 	}
 	return fmt.Sprintf("only %s may %s gate %s", e.ApproverText(), e.Op, e.Gate)
 }
@@ -235,7 +241,7 @@ func (e *GateError) Error() string {
 // ErrForbidden.
 func (e *GateError) Unwrap() error {
 	switch e.Reason {
-	case GateHeld, GateIsGate:
+	case GateHeld, GateIsGate, GateParent:
 		return ErrInvalid
 	case GateNoCheck:
 		return ErrNotFound

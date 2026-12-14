@@ -260,8 +260,15 @@ func (r *replay) landedReopen(e sevent, tx []sevent) {
 		return
 	}
 	l := r.landingState()
-	if !slices.ContainsFunc(tx, func(o sevent) bool { return o.op == "gate.fail" && l.gateOf[o.target][0] == e.target }) {
-		r.fail(e.target, "event %d reopens %s for a failed check, with no failure in the transaction", e.seq, e.target)
+	// A failure of its own check, or the reopen of a child of it before
+	// it in the transaction: a revert reopens the parents the child's
+	// close landed (reopenParent).
+	if !slices.ContainsFunc(tx, func(o sevent) bool { return o.op == "gate.fail" && l.gateOf[o.target][0] == e.target }) &&
+		!slices.ContainsFunc(tx, func(o sevent) bool {
+			is, ok := r.issues[o.target]
+			return o.op == "issue.reopen" && o.seq < e.seq && ok && is.parent == e.target
+		}) {
+		r.fail(e.target, "event %d reopens %s for a failed check, with no failure or child's reopen in the transaction", e.seq, e.target)
 	}
 	l.reopened++
 }

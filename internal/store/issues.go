@@ -591,6 +591,10 @@ func applyPatch(ctx context.Context, w *wtx, before Issue, pp prepared) (Issue, 
 		return Issue{}, nil, isGateError(ctx, w.tx, id, "update")
 	case before.Type != TypeGate && patch.Type != nil && *patch.Type == TypeGate:
 		return Issue{}, nil, &GateError{ID: id, Reason: GateIsGate, Op: "update"}
+	case before.Type == TypeGate && patch.ParentID != nil && *patch.ParentID != "":
+		// Clearing a gate's parent stays allowed: it repairs one given a
+		// parent before this was refused.
+		return Issue{}, nil, &GateError{ID: id, Gate: id, Reason: GateParent, Op: "update"}
 	}
 	c, err := loadClaim(ctx, w.tx, id)
 	if err != nil {
@@ -884,7 +888,7 @@ func (s *Store) setClosed(ctx context.Context, actor Actor, id IssueID, expected
 			return err
 		}
 		if closing {
-			out, err = closeTx(ctx, w, before, reason, force)
+			out, err = closeTx(ctx, w, before, reason, force, "")
 			return err
 		}
 		if before.Status != StatusClosed {
@@ -994,9 +998,11 @@ func (ws closeWaitSet) waits() bool {
 // closeTx closes before, read in w, ends any claim on it and records the
 // event. What closeWaits returns refuses it: a holding gate and open
 // children always, and open items, checks and reviews unless force,
-// which records them in the event. When before has a parent, the
-// closing pass then runs on the parent (closeParent).
-func closeTx(ctx context.Context, w *wtx, before Issue, reason string, force bool) (Issue, error) {
+// which records them in the event. child, when set, is the child whose
+// close runs this one (closeParent), recorded in the event as
+// child_closed so that the child's revert reopens it (reopenParent).
+// When before has a parent, the closing pass then runs on the parent.
+func closeTx(ctx context.Context, w *wtx, before Issue, reason string, force bool, child IssueID) (Issue, error) {
 	if before.Status == StatusClosed {
 		return Issue{}, &StateError{ID: before.ID, Reason: StateAlreadyClosed}
 	}
@@ -1068,6 +1074,12 @@ func closeTx(ctx context.Context, w *wtx, before Issue, reason string, force boo
 	}
 	if err := endClaim(ctx, w, c); err != nil {
 		return Issue{}, err
+	}
+	if child != "" {
+		if extra == nil {
+			extra = map[string]any{}
+		}
+		extra["child_closed"] = child
 	}
 	out, err := setStatus(ctx, w, before, OpIssueClose, []any{string(StatusClosed), w.now, nullStr(reason)}, extra)
 	if err != nil {

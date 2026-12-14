@@ -89,6 +89,7 @@ func TestFixPhrases(t *testing.T) {
 	parent := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "parent"})
 	mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "child", Parent: parent.ID})
 	mustCall[proto.StartResult](t, s, alice, proto.OpStart, proto.StartArgs{ID: parent.ID})
+	gateRev := mustCall[proto.ShowResult](t, s, alice, proto.OpShow, proto.ShowArgs{ID: gate.ID}).Issue.Rev
 
 	alice2 := store.Actor{Principal: alice.Principal, Session: "s-a2", Machine: alice.Machine}
 	blocked, inProgress, fewer := "blocked", "in_progress", "- [ ] one"
@@ -134,6 +135,7 @@ func TestFixPhrases(t *testing.T) {
 		{"closed before a required check", landing, alice, proto.OpClose, proto.CloseArgs{ID: waits.ID}, proto.CodeAcceptance, proto.FixLand},
 		{"closed with a child open", s, alice, proto.OpClose, proto.CloseArgs{ID: parent.ID}, proto.CodeAcceptance, proto.FixChildren},
 		{"finished with a child open", s, alice, proto.OpFinish, proto.FinishArgs{ID: parent.ID}, proto.CodeAcceptance, proto.FixChildren},
+		{"a gate given a parent", s, alice, proto.OpUpdate, proto.UpdateArgs{ID: gate.ID, Rev: gateRev, Parent: &parent.ID}, proto.CodeInvalid, proto.FixGateAdd},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

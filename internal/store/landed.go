@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -303,6 +304,10 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 				map[string]any{"reason": ReasonCheckFailed}); err != nil {
 				return nil, err
 			}
+			// A parent the closing pass closed with is reopens with it.
+			if err := w.reopenParent(ctx, is); err != nil {
+				return nil, err
+			}
 			if is, err = loadIssue(ctx, w.tx, g.Subject); err != nil {
 				return nil, err
 			}
@@ -340,7 +345,7 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 		// A waived check is a person's override: they close it.
 		what += fmt.Sprintf("; %s was waived, then close it", strings.Join(waived, ", "))
 	default:
-		return w.closeLanded(ctx, is, what)
+		return w.closeLanded(ctx, is, what, "")
 	}
 	to, err := landingPeople(ctx, w.tx, is)
 	if err != nil {
@@ -358,13 +363,13 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 // returns what to tell its people (landingPeople), what in the line
 // saying it closed and the close-out lines after it. The caller has
 // checked closeWaits.
-func (w *wtx) closeLanded(ctx context.Context, is Issue, what string) ([]InboxItem, error) {
+func (w *wtx) closeLanded(ctx context.Context, is Issue, what string, child IssueID) ([]InboxItem, error) {
 	// Set while the close is noted (noteOutcome), and back as it was for
 	// what the write closes after: a child's close by a person runs the
 	// closing pass on its parent (closeParent), within closeTx.
 	prev := w.closingPass
 	w.closingPass = true
-	_, err := closeTx(ctx, w, is, ReasonLanded, false)
+	_, err := closeTx(ctx, w, is, ReasonLanded, false, child)
 	w.closingPass = prev
 	if err != nil {
 		return nil, err
@@ -444,7 +449,7 @@ func (w *wtx) settledItems(from int) bool {
 // already. It tells the issue's people as the check's report would, and
 // returns the issue as it left it, or nil when it closed nothing.
 func (w *wtx) closeIfLanded(ctx context.Context, id IssueID) (*Issue, error) {
-	return w.landIfDone(ctx, id, func(passed string) string {
+	return w.landIfDone(ctx, id, "", func(passed string) string {
 		return fmt.Sprintf("%s passed and %s left no item open", passed, w.actor.Principal)
 	})
 }
@@ -460,15 +465,65 @@ func (w *wtx) closeParent(ctx context.Context, child Issue) error {
 	if child.ParentID == "" {
 		return nil
 	}
-	_, err := w.landIfDone(ctx, child.ParentID, func(passed string) string {
+	_, err := w.landIfDone(ctx, child.ParentID, child.ID, func(passed string) string {
 		return fmt.Sprintf("%s passed and its last open child %s closed", passed, child.ID)
 	})
 	return err
 }
 
+// reopenParent undoes closeParent when a failed report of child's check
+// reopens child (landing): the parent's close, if it is still closed and
+// its last close was the closing pass of child's last close, is
+// reopened with reason check failed, and the same is done for its own
+// parent. That close names child as child_closed, and was recorded in
+// the same write as child's, so at the same time. A parent closed any
+// other way, or since, is left closed, as a child reopened by a person
+// leaves it.
+func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
+	if child.ParentID == "" {
+		return nil
+	}
+	p, err := loadIssue(ctx, w.tx, child.ParentID)
+	if err != nil || p.Status != StatusClosed {
+		return err
+	}
+	var by sql.NullString
+	var closedAt time.Time
+	err = w.tx.QueryRowContext(ctx, `SELECT after_state->>'child_closed', at FROM events
+  WHERE target = $1 AND op = $2 ORDER BY seq DESC LIMIT 1`, string(p.ID), string(OpIssueClose)).Scan(&by, &closedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("last close of %s: %w", p.ID, err)
+	}
+	if !by.Valid || IssueID(by.String) != child.ID {
+		return nil
+	}
+	var childAt time.Time
+	err = w.tx.QueryRowContext(ctx, `SELECT at FROM events
+  WHERE target = $1 AND op IN ($2, $3) ORDER BY seq DESC LIMIT 1`, string(child.ID), string(OpIssueClose), string(OpIssueImport)).Scan(&childAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("last close of %s: %w", child.ID, err)
+	}
+	if !childAt.Equal(closedAt) {
+		return nil
+	}
+	reopened, err := setStatus(ctx, w, p, OpIssueReopen, []any{string(StatusOpen), nil, nil},
+		map[string]any{"reason": ReasonCheckFailed, "child_reopened": child.ID})
+	if err != nil {
+		return err
+	}
+	return w.reopenParent(ctx, reopened)
+}
+
 // landIfDone is closeIfLanded's and closeParent's closing pass on issue
-// id: what says why it closes, given the checks that passed.
-func (w *wtx) landIfDone(ctx context.Context, id IssueID, what func(passed string) string) (*Issue, error) {
+// id: what says why it closes, given the checks that passed, and child
+// is the child whose close runs it, or empty (closeTx).
+func (w *wtx) landIfDone(ctx context.Context, id, child IssueID, what func(passed string) string) (*Issue, error) {
 	is, err := loadIssue(ctx, w.tx, id)
 	if err != nil {
 		return nil, err
@@ -486,7 +541,7 @@ func (w *wtx) landIfDone(ctx context.Context, id IssueID, what func(passed strin
 	if err != nil || ws.waits() {
 		return nil, err
 	}
-	told, err := w.closeLanded(ctx, is, what(strings.Join(passed, ", ")))
+	told, err := w.closeLanded(ctx, is, what(strings.Join(passed, ", ")), child)
 	if err != nil {
 		return nil, err
 	}
