@@ -179,4 +179,14 @@ const (
 	// FixSendLater: busy, the sender's principal sent as many messages
 	// as messages_per_hour allows.
 	FixSendLater = "send it later"
+	// FixSubscribe: invalid, a topic is not issue:ID or epic:ID;
+	// not_found, the topic's issue does not exist.
+	FixSubscribe = "name a topic"
+	// FixUnsubscribe: invalid, the session would hold more subscriptions
+	// than subscriptions_per_session.
+	FixUnsubscribe = "drop topics"
+	// FixReconnect: invalid, the session is not in the project's agents
+	// registry (dropped after a long quiet spell), which only a new
+	// connection's hello puts it back in.
+	FixReconnect = "reconnect"
 )

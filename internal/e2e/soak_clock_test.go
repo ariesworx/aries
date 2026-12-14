@@ -147,7 +147,7 @@ func (s *soak) stepForward(ctx context.Context, rng *rand.Rand) {
 	// Several reaps later, on any machine.
 	pause(ctx, 400*time.Millisecond)
 	for p, b := range held {
-		evs, err := readEvents(context.WithoutCancel(ctx), p.db, b.seq)
+		evs, err := readEvents(context.WithoutCancel(ctx), p.db, s.w.names(), b.seq)
 		if err != nil {
 			s.mon.fail("", "read the claims reaped after the clock jumped: %v", err)
 			continue

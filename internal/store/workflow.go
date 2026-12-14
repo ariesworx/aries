@@ -118,6 +118,7 @@ func (s *Store) Workflow(ctx context.Context) (WorkflowSetting, error) {
 		return WorkflowSetting{}, fmt.Errorf("workflow: %w", err)
 	}
 	out.SetAt = out.SetAt.UTC()
+	out.SetBy = s.names.shown(out.SetBy)
 	return out, nil
 }
 

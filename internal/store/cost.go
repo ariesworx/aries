@@ -371,7 +371,7 @@ func (s *Store) CostReport(ctx context.Context, f CostFilter) (CostReport, error
 	out.Total = total.group("", "")
 	out.Unpriced = slices.Sorted(maps.Keys(total.cost.unpriced))
 
-	groups, titles, landed, err := costGroups(ctx, q, f, ur.rows, hours, book, z, now, until, limit)
+	groups, titles, landed, err := costGroups(ctx, q, s.names, f, ur.rows, hours, book, z, now, until, limit)
 	if err != nil {
 		return CostReport{}, err
 	}
@@ -402,7 +402,7 @@ func (s *Store) CostReport(ctx context.Context, f CostFilter) (CostReport, error
 
 // costGroups accumulates rows and hours by f.By, with the titles of
 // issue and epic groups, and splits z's plan months across the groups.
-func costGroups(ctx context.Context, q querier, f CostFilter, rows []usageRow, hours []hoursSum, book priceBook,
+func costGroups(ctx context.Context, q querier, nm nameMap, f CostFilter, rows []usageRow, hours []hoursSum, book priceBook,
 	z *amortizer, now, until time.Time, limit int) (map[string]*costAcc, map[string]string, []LandedIssue, error) {
 	groups := map[string]*costAcc{}
 	acc := func(key string) *costAcc {
@@ -433,7 +433,7 @@ func costGroups(ctx context.Context, q querier, f CostFilter, rows []usageRow, h
 		z.split(groups, acc)
 		return groups, nil, nil, nil
 	}
-	holds, err := sessionHolds(ctx, q, rows, now)
+	holds, err := sessionHolds(ctx, q, nm, rows, now)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -462,7 +462,7 @@ func costGroups(ctx context.Context, q querier, f CostFilter, rows []usageRow, h
 	titles := map[string]string{}
 	var oc *outcomes
 	if f.By == CostByOutcome {
-		states, err := loadOutcomes(ctx, q, slices.Sorted(maps.Keys(seen)), until)
+		states, err := loadOutcomes(ctx, q, nm, slices.Sorted(maps.Keys(seen)), until)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -518,7 +518,7 @@ func costGroups(ctx context.Context, q querier, f CostFilter, rows []usageRow, h
 			acc(k) // so an issue's group exists
 		}
 		var err error
-		if landed, err = oc.finish(ctx, q, groups, now, limit); err != nil {
+		if landed, err = oc.finish(ctx, q, nm, groups, now, limit); err != nil {
 			return nil, nil, nil, err
 		}
 		for k, a := range groups { // a group no one is in is not listed

@@ -83,8 +83,10 @@ func cmdLand(ctx context.Context, r *runner, args []string) error {
 // landSession is the session `aries land` reports from: a CI job's
 // (proto.CISession) where the environment names one, as
 // [client.DefaultSession] reads it (CI=true, and no agent harness's
-// session); else the session cli, a person's terminal, even under an
-// agent harness, whose session would be refused. The server decides
+// session); else the session cli, a person's terminal, whatever session
+// an agent harness names, whose session would be refused. Under an
+// agent harness with no terminal, the client refuses that cli before it
+// connects (runner.refuseCLI, ar-dsy6ictw). The server decides
 // who may report from each (internal/store, gates.go): the principals a gate
 // names from either, and the role @admins from the session cli alone.
 func landSession(getenv func(string) string) string {
@@ -115,6 +117,11 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 	case cur != def:
 		return proto.Errf(proto.CodeInvalid, fmt.Sprintf("`%s` and pull it, then run aries land again", safetext.From(def).Command("git switch %s")),
 			fmt.Sprintf("aries land reports what the default branch (%s) holds, and this checkout is on %s", safetext.From(def), branchText(cur)))
+	}
+	// The report is a person's act: under an agent harness it is refused
+	// here, before anything is read or remembered (ar-dsy6ictw).
+	if err := r.refuseCLI(); err != nil {
+		return err
 	}
 	local, _, err := r.away().Local()
 	if err != nil {

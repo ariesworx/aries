@@ -15,6 +15,7 @@ import (
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/guard"
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -66,6 +67,9 @@ type Dispatcher struct {
 	// (brief.Load), so that every run of one dispatcher follows one
 	// version.
 	Template *brief.Template
+	// Models is the project's model labels, read once at start
+	// (modellabels.Load); nil is the built-in table.
+	Models *modellabels.Table
 
 	procs map[string]Process
 	// forgeDown is why the forge could not be reached in this wake, or
@@ -299,7 +303,7 @@ func (d *Dispatcher) judge(ctx context.Context, id string, now time.Time) Decisi
 			return Decision{Action: ActSkip, Issue: id, Rule: RuleUnreadable, Why: why[RuleUnreadable] + ": " + errText(err)}
 		}
 	}
-	return d.Cfg.Filter.Apply(sr, Judge(sr, d.running, pr, now))
+	return d.Cfg.Filter.Apply(sr, Judge(sr, d.Models, d.running, pr, now))
 }
 
 // decided says and logs a decision.
@@ -374,7 +378,7 @@ func (d *Dispatcher) start(ctx context.Context, dec Decision) Decision {
 		found = strings.TrimSpace(found + "\n" + NoPostgresNote)
 	}
 	text := Brief(d.Template, st, session, dir, found)
-	model := ModelID(dec.Model)
+	model := d.Models.ModelID(dec.Model)
 	p, err := d.launch(ctx, id, session, model, dir, st.Branch, text, false)
 	if err != nil {
 		_ = d.Git.RemoveWorktree(ctx, dir) // made for this run alone, and empty
@@ -407,7 +411,7 @@ func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch
 	if d.FindPostgres != nil {
 		pg = d.FindPostgres()
 	}
-	snap, pol, err := d.snapshot(ctx, session)
+	snap, pol, err := d.snapshot(ctx, session, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -437,13 +441,25 @@ func (d *Dispatcher) record(ctx context.Context, run *Run, p Process, text, temp
 		Branch: run.Branch, Brief: brief.Hash(text), Action: run.Rework})
 }
 
+// getenv reads a variable of Environ, the environment runs start from:
+// where the guard finds the user's git configuration.
+func (d *Dispatcher) getenv(name string) string {
+	for _, kv := range d.Environ {
+		if k, v, _ := strings.Cut(kv, "="); k == name {
+			return v
+		}
+	}
+	return ""
+}
+
 // snapshot takes the run's snapshot of the policy, from the remote
 // default branch as the worktree's fetch left it, marked headless, into
 // the run's log directory, outside its worktree, and returns its path
 // and the policy as the guard will read it (docs/design/guard.md §8). A
 // branch with no policy file, or one the guard cannot read, starts no
-// run (decision 4).
-func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *guard.Policy, error) {
+// run (decision 4). The origin's url is pinned in it, as the run's
+// worktree, dir, has it at launch.
+func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string, *guard.Policy, error) {
 	b, present, err := d.Git.Policy(ctx)
 	switch {
 	case err != nil:
@@ -451,7 +467,7 @@ func (d *Dispatcher) snapshot(ctx context.Context, session string) (string, *gua
 	case !present:
 		return "", nil, fmt.Errorf("the default branch has no %s, so no run starts; add one by pull request (docs/design/guard.md §4 has a starting one)", guard.File)
 	}
-	snap := guard.Snapshot(guard.Headless, b, true)
+	snap := guard.PinOrigin(guard.Snapshot(guard.Headless, b, true), guard.Top(dir), d.getenv)
 	pol, _, err := guard.ReadSnapshot(snap)
 	if err != nil {
 		return "", nil, fmt.Errorf("the default branch's policy cannot be used: %w; correct it by pull request (aries guard --check)", err)

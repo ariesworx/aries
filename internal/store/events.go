@@ -58,9 +58,11 @@ const (
 
 // OpMessageSend records a message sent (Send). Its target is the id of
 // the first inbox item it made, and its after state names the target as
-// the sender wrote it, how many sessions it reached and its length in
-// bytes, never its text: the items hold that, and are pruned as items
-// are.
+// the sender wrote it (to), how many sessions it reached (recipients),
+// its length in bytes (bytes) and, only when some were, how many of a
+// topic's subscribed sessions it skipped past recipients_per_message
+// (skipped); never its text: the items hold that, and are pruned as
+// items are.
 const OpMessageSend Op = "message.send"
 
 // OpBriefBind records a brief joined to the claim a start took. Its
@@ -273,12 +275,13 @@ const eventSelect = `SELECT seq, at, principal, session, machine, op, target,
   before_state, after_state, idem_key FROM events `
 
 func (s *Store) events(ctx context.Context, where string, args ...any) ([]Event, error) {
-	return queryEvents(ctx, s.r, where, args...)
+	return queryEvents(ctx, s.r, s.names, where, args...)
 }
 
 // queryEvents reads the events that where, a constant clause with
-// placeholders for args, selects.
-func queryEvents(ctx context.Context, qr querier, where string, args ...any) ([]Event, error) {
+// placeholders for args, selects, each principal as the name nm gives
+// for what the log keeps.
+func queryEvents(ctx context.Context, qr querier, nm nameMap, where string, args ...any) ([]Event, error) {
 	q := eventSelect + where //nolint:gosec // where is a constant from the callers
 	rows, err := qr.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -295,13 +298,14 @@ func queryEvents(ctx context.Context, qr querier, where string, args ...any) ([]
 			return nil, fmt.Errorf("events: %w", err)
 		}
 		if len(before) > 0 {
-			e.Before = before
+			e.Before = nm.shownState(before)
 		}
 		if len(after) > 0 {
-			e.After = after
+			e.After = nm.shownState(after)
 		}
 		e.IdemKey = idem.String
 		e.At = e.At.UTC()
+		e.Actor.Principal = nm.shown(e.Actor.Principal)
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {

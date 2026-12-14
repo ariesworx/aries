@@ -69,7 +69,8 @@ func (pr *served) reap(ctx context.Context) {
 }
 
 // prune deletes the project's registry rows and read inbox items older
-// than lim keeps them (S-6, S-7), and logs what it removed.
+// than lim keeps them (S-6, S-7), clears the stored results of
+// idempotency keys past their window, and logs what it removed.
 func (pr *served) prune(ctx context.Context, lim Limits) {
 	pctx, cancel := context.WithTimeout(ctx, pr.timeout)
 	defer cancel()
@@ -81,7 +82,7 @@ func (pr *served) prune(ctx context.Context, lim Limits) {
 		return
 	}
 	if n != (store.Pruned{}) {
-		pr.log.InfoContext(ctx, "pruned", "event", logs.ReaperPruned, "agents", n.Agents, "inbox", n.Inbox)
+		pr.log.InfoContext(ctx, "pruned", "event", logs.ReaperPruned, "agents", n.Agents, "inbox", n.Inbox, "results", n.Results)
 	}
 }
 
@@ -101,6 +102,9 @@ func ProjectOpener(db *store.DB, ctl Index, opts store.Options, tel *telemetry.T
 		o.ListCoordinators = func() []string { return ctl.ProjectCoordinators(p.ID) }
 		o.IsMember = func(principal string) bool { return ctl.Access(principal, p.ID).Role != "" }
 		o.ServerFloor = serverFloorOf(ctl)
+		// The project's event log keeps each principal's handle, which
+		// the control store holds (exit criterion I4).
+		o.Names = ctl
 		o.Observer = StoreObserver(tel, o.Logger, p.ID)
 		o.Tracer = StoreTracer(tel, p.ID)
 		st, err := db.Open(ctx, p.Schema, o)

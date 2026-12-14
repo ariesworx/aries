@@ -621,6 +621,9 @@ type SendIn struct {
 type Sent struct {
 	ID         int64 `json:"id"`
 	Recipients int   `json:"recipients"`
+	// Skipped counts the topic's subscribed sessions it did not reach,
+	// past the cap.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // Agent is one session in who. Seen is how long ago it was last seen.
@@ -669,7 +672,7 @@ func (s *Server) register() {
 		func(ctx context.Context, c Conn, in SendIn) (Sent, error) {
 			var r proto.SendResult
 			err := c.Call(ctx, proto.OpSend, proto.SendArgs{To: in.To, Text: in.Text}, &r)
-			return Sent{ID: r.ID, Recipients: r.Recipients}, err
+			return Sent{ID: r.ID, Recipients: r.Recipients, Skipped: r.Skipped}, err
 		})
 	add(s, tool{name: "start", desc: "Take an issue (default: top ready).", ann: write},
 		func(ctx context.Context, c Conn, in StartIn) (Started, error) {

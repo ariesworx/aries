@@ -228,6 +228,7 @@ func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *o
 	if !validActorPart(machine) || len(machine) > 255 {
 		machine = "unknown"
 	}
+	machine = a.s.recordMachine(machine)
 	claims := oidc.FlatClaims(c.All)
 	launch := map[string]string{}
 	for _, k := range oidc.LaunchClaims(p.Kind()) {

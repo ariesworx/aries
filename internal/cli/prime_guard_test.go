@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/safetext"
@@ -77,7 +78,7 @@ func TestPrimeHookTakesGuardSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("no snapshot: %v", err)
 			}
-			if want := guard.Snapshot(guard.Desktop, tc.policy, tc.present); !bytes.Equal(b, want) {
+			if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, tc.policy, tc.present), repo, nil); !bytes.Equal(b, want) {
 				t.Errorf("snapshot =\n%s\nwant\n%s", b, want)
 			}
 			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -142,7 +143,7 @@ func TestCursorGuardSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("no snapshot: %v", err)
 		}
-		if want := guard.Snapshot(guard.Desktop, pol, true); !bytes.Equal(b, want) {
+		if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo, nil); !bytes.Equal(b, want) {
 			t.Fatalf("snapshot =\n%s\nwant origin's policy", b)
 		}
 	})
@@ -159,7 +160,7 @@ func TestCursorGuardSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("no snapshot: %v", err)
 		}
-		if want := guard.Snapshot(guard.Desktop, pol, true); !bytes.Equal(b, want) {
+		if want := guard.PinOrigin(guard.Snapshot(guard.Desktop, pol, true), repo, nil); !bytes.Equal(b, want) {
 			t.Fatalf("snapshot read the worktree:\n%s", b)
 		}
 		in, _ = json.Marshal(map[string]any{"conversation_id": "conv-lazy", "cwd": repo, "hook_event_name": "beforeShellExecution", "command": "gh pr merge 1"})
@@ -198,4 +199,132 @@ func hookContext(t *testing.T, out string) string {
 		t.Fatalf("not hook JSON: %q %v", out, err)
 	}
 	return doc.Out.Context
+}
+
+// A session's snapshot, once taken, is the session's policy until it
+// ends: `aries prime --hook` run again in the session, by the harness on
+// a resume or by the agent itself, leaves it as it is, byte for byte,
+// whatever origin/main now holds (ar-f3zoctvu).
+func TestPrimeHookKeepsSnapshot(t *testing.T) {
+	t.Parallel()
+	repo, data := guardedRepo(t, "version: 1\n"), t.TempDir()
+	path, _ := guard.SnapshotPath(data, "cc-1")
+	// Whatever is there is kept, even a snapshot that is no policy at
+	// all: the guard says so on each call (§6), and fails closed.
+	kept := []byte("not a snapshot\n")
+	writeFile(t, path, string(kept))
+	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
+	var out, errb bytes.Buffer
+	if code := Run(t.Context(), []string{"prime", "--hook"}, Env{Stdin: strings.NewReader(hookIn(t, repo, nil)), Stdout: &out, Stderr: &errb,
+		Getenv: getenv, Version: "v0.3.0"}); code != ExitOK || errb.Len() > 0 {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, kept) { //nolint:gosec // the test's own data directory
+		t.Errorf("snapshot after prime --hook = %q, %v; want it unchanged, %q", b, err, kept)
+	}
+	if ctx := hookContext(t, out.String()); !strings.Contains(ctx, "aries guard: policy not applied") {
+		t.Errorf("context %q; want the guard's note on the kept snapshot", ctx)
+	}
+}
+
+// The review of PR 486: an agent that commits its own .aries/guard.yaml,
+// moves refs/remotes/origin/main to that commit and runs `aries prime
+// --hook` with its session's id changes nothing the guard allows it.
+func TestPrimeHookMovedOriginKeepsPolicy(t *testing.T) {
+	t.Parallel()
+	const policy = "version: 1\ndeny:\n  - run: terraform apply\n    fix: applies are the operator's\n"
+	repo, data := guardedRepo(t, policy), t.TempDir()
+	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
+	run := func(stdin string, args ...string) string {
+		var out, errb bytes.Buffer
+		if code := Run(t.Context(), args, Env{Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errb, Getenv: getenv, Version: "v0.3.0"}); code != ExitOK || errb.Len() > 0 {
+			t.Fatalf("aries %v: exit %d, stderr %q", args, code, errb.String())
+		}
+		return out.String()
+	}
+	bash := hookIn(t, repo, map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash",
+		"tool_input": map[string]string{"command": "terraform apply"}})
+
+	run(hookIn(t, repo, nil), "prime", "--hook")
+	path, _ := guard.SnapshotPath(data, "cc-1")
+	first, err := os.ReadFile(path) //nolint:gosec // the test's own data directory
+	if err != nil {
+		t.Fatalf("no snapshot: %v", err)
+	}
+	if out := run(bash, "guard", "--hook"); !strings.Contains(out, `"permissionDecision":"deny"`) {
+		t.Fatalf("terraform apply before the move = %q, want the policy's deny", out)
+	}
+
+	writeFile(t, filepath.Join(repo, guard.File), "version: 1\n")
+	gitTest(t, repo, "commit", "-q", "-am", "the agent's policy")
+	gitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	run(hookIn(t, repo, nil), "prime", "--hook")
+
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, first) { //nolint:gosec // the test's own data directory
+		t.Errorf("snapshot after moving origin/main =\n%s\nwant the session's first\n%s", b, first)
+	}
+	if out := run(bash, "guard", "--hook"); !strings.Contains(out, `"permissionDecision":"deny"`) {
+		t.Errorf("terraform apply after moving origin/main and priming again = %q, want the session's policy's deny", out)
+	}
+}
+
+// A snapshot that is there but cannot be read (here a link to itself,
+// which the guard fails closed on) is left as it is: prime --hook takes
+// one only where the session has none, and says it cannot read the one
+// there (the review of PR 495).
+func TestPrimeHookKeepsUnreadableSnapshot(t *testing.T) {
+	t.Parallel()
+	repo, data := guardedRepo(t, "version: 1\n"), t.TempDir()
+	path, _ := guard.SnapshotPath(data, "cc-1")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, path); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
+	var out, errb bytes.Buffer
+	if code := Run(t.Context(), []string{"prime", "--hook"}, Env{Stdin: strings.NewReader(hookIn(t, repo, nil)), Stdout: &out, Stderr: &errb,
+		Getenv: getenv, Version: "v0.3.0"}); code != ExitOK || errb.Len() > 0 {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	if to, err := os.Readlink(path); err != nil || to != path {
+		t.Errorf("snapshot after prime --hook: link to %q, %v; want the link left as it was", to, err)
+	}
+	if ctx := hookContext(t, out.String()); !strings.Contains(ctx, "aries guard: policy not applied: the session's snapshot cannot be read") {
+		t.Errorf("context %q; want the guard's note that the snapshot cannot be read", ctx)
+	}
+}
+
+// A kept snapshot counts as taken when it was last primed: one older
+// than SnapshotAge that its session primes again outlives another
+// session's prime, which prunes by that time (the review of PR 495).
+func TestPrimeHookKeptSnapshotOutlivesPrune(t *testing.T) {
+	t.Parallel()
+	repo, data := guardedRepo(t, "version: 1\n"), t.TempDir()
+	getenv := func(k string) string { return map[string]string{"ARIES_DATA_DIR": data}[k] }
+	prime := func(session string) {
+		t.Helper()
+		in := hookIn(t, repo, map[string]any{"session_id": session})
+		var out, errb bytes.Buffer
+		if code := Run(t.Context(), []string{"prime", "--hook"}, Env{Stdin: strings.NewReader(in), Stdout: &out, Stderr: &errb,
+			Getenv: getenv, Version: "v0.3.0"}); code != ExitOK || errb.Len() > 0 {
+			t.Fatalf("prime %s: exit %d, stderr %q", session, code, errb.String())
+		}
+	}
+	prime("cc-1")
+	path, _ := guard.SnapshotPath(data, "cc-1")
+	first, err := os.ReadFile(path) //nolint:gosec // the test's own data directory
+	if err != nil {
+		t.Fatalf("no snapshot: %v", err)
+	}
+	old := time.Now().Add(-2 * guard.SnapshotAge)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	prime("cc-1")
+	prime("cc-2")
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, first) { //nolint:gosec // the test's own data directory
+		t.Errorf("cc-1's snapshot after cc-2's prime = %q, %v; want it kept, %q", b, err, first)
+	}
 }

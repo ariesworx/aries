@@ -1782,8 +1782,12 @@ and what was not.
 `control init` makes the control store's schema if it is not there,
 then records the schema `dsn` names (`public`, unless its `search_path`
 names another) as a project, with the config file's `project` UUID,
-`prefix` and `account` and the name you give, and changes nothing in
-that schema. Then, for each line of
+`prefix` and `account` and the name you give. In that schema it
+changes only how the log names people and machines: it rewrites the
+log to the principals' handles once they have rows, and records that
+it did, unless ariesd holds the schema, which then does it when it
+next opens the project (**People**, under [Traces](#traces)). Then,
+for each line of
 `/var/lib/aries/.ssh/authorized_keys` (or `--authorized-keys FILE`)
 whose forced command is `ariesd stdio --principal NAME`, it adds the
 principal if it is new, adds the key, and makes the principal a member
@@ -2358,7 +2362,11 @@ person.
   never overwrites a file, and needs `pg_dump` of the server's major
   version, as upgrade does. Restore it with `pg_restore` into a
   database whose role may make the schema. It is not `export-bd`,
-  which writes a project's issues as bd's JSONL.
+  which writes a project's issues as bd's JSONL. Its event log names
+  principals by the handles of this server's control store
+  ([Traces](#traces), People), which the dump does not hold: restored
+  onto another server, history and digest show those `u:` handles as
+  they are, unless that server's principals have the same handles.
 - **Everything is on the record** in the control store's event log,
   under the principal who ran the command.
 
@@ -3174,6 +3182,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `admins` | [Admins](#admins) | none | `ARIESD_ADMINS` |
 | `coordinators` | On a server of one project, the principals who hold the role `@coordinators`, whose live sessions a message to `@coordinators` reaches ([Coordinators](#coordinators)). Refused with `control_schema`, whose control store keeps the grants | none | |
 | `kinds` | Each principal's kind, `person`, `agent` or `service`, on a server of one project; a principal it does not name is of no kind ([Principal kinds](#principal-kinds)). Refused with `control_schema` | none: every principal a person | |
+| `record_machine` | What the server keeps of the machine a client names (its host name, often a person's: `alices-macbook`), in the events its requests make, the agents registry and a sign-in's grant: `name`, as given; `hash`, `m_` and 16 hex digits, the same for one machine under one key, made with the key of `telemetry.principals_key` in a domain of its own; or `off`, `unknown` for every machine. Under `hash` with no key the server keeps what `off` does, never the name. Any other value is refused. It applies to what is written from then on. The machine is part of who holds a claim or a lock, so changing this, or the key, later makes live holds someone else's; and under `off`, or `hash` with no key, a principal's `cli` or `ci` on different machines is one holder, so concurrent CI jobs of one principal set `ARIES_SESSION` apart ([Traces](#traces), People) | `hash` | |
 | `systemd_unit` | The unit `ariesd upgrade` restarts and health-checks | none | |
 | `releases` | Where `ariesd upgrade` reads releases from: the `https://` URL of a mirror, or the absolute path of a directory ([Upgrades](#upgrades)) | GitHub | `ARIES_RELEASES`, the variable `aries` and `install.sh` read |
 | `upgrade_dumps` | The directory, an absolute path, `ariesd upgrade` writes the dump it takes before a release's migrations to ([Upgrades](#upgrades)) | `upgrade-dumps` in the home directory of the user who runs upgrade | |
@@ -3241,7 +3250,7 @@ limits:
 | `acks_per_item` | 64 | Sessions that ack one inbox item each for itself. Sessions are the client's to name, so this, not `sessions_per_principal`, bounds the ack rows. The ack that reaches it marks the item read for every session, as of its first ack, and deletes its ack rows; nothing is refused. 1 makes every ack a read for every session |
 | `notices_per_minute` | 10 | Mentions, assignments and handoffs one principal can send another a minute; the rest are not delivered. Lost claims, locks granted or lost, and sign-ins always are |
 | `inbox_keep` | `30d` | How long an inbox item is kept after its first read: the earlier of the principal-wide read and the oldest session ack. A later ack does not extend it. Session ack rows are deleted with the item |
-| `idem_window` | `7d` | How long an idempotency key gives back its request's result: a write a client sends again with the same key within it, as an outbox does after an outage, applies once and gets the first answer. A key used longer ago is refused with `stale`, saying its request was applied then, and nothing is written; the same key with other arguments is `conflict`. It is how long a write can wait on a person's machine and still be delivered without them. From `1h` to `365d`. Keys are kept on the events they stamped whatever this is, so it bounds no table: a key is never applied twice, however late it comes back |
+| `idem_window` | `7d` | How long an idempotency key gives back its request's result: a write a client sends again with the same key within it, as an outbox does after an outage, applies once and gets the first answer. A key used longer ago is refused with `stale`, saying its request was applied then, and nothing is written; the same key with other arguments is `conflict`. It is how long a write can wait on a person's machine and still be delivered without them. From `1h` to `365d`. Keys are kept on the events they stamped whatever this is, so it bounds no table: a key is never applied twice, however late it comes back. A key's stored request and result are kept only for the window: the reaper's prune clears them once it is past, at most 1,000 every ten minutes for each project and the control store (about 144,000 a day each, so a large backlog after the upgrade takes days to clear), so that a result does not keep the names it may hold. The control store uses this window too, for organization memory's keys. A key whose result was cleared is refused with `stale`, even after the window is made longer |
 | `conns_per_server` | 1024 | Connections past the handshake, refused with `busy` beyond it. Twice this caps the sockets the daemon holds in all; at that cap a new connection is let in and the one that has waited longest without a hello is closed |
 | `conns_per_principal` | 64 | One principal's connections: one person's sessions on several machines, and a few unattended runs on their key. Agents that run unattended in numbers should have principals of their own, and meet `conns_per_server` instead. Each connection costs the server about 5 MiB, most of it the bridge and sshd outside ariesd ([What a server needs](#what-a-server-needs)): 64 connections about 320 MiB, and `conns_per_server`' 1,024 about 5 GiB (550 MiB and 8.6 GiB with transparent huge pages `always`). Past it, every new connection of the principal is refused with `busy`, `alice is at its connection limit (64)`, until one of its sessions closes: an `aries` command fails, saying to close some sessions or have this limit raised; an `aries mcp` session that is refused cannot reach the server at all, tells its agent so, and tries again at most every 5 seconds. Its claims lapse if it stays refused for their 15-minute lease, and its writes are not queued |
 | `handshakes_per_principal` | 16 | One principal's connections that sshd has let in and that have not yet sent their hello, on the whole server. A connection has 10 seconds to send it. Past the cap the next is refused with `busy` at once, so one key holder cannot use up the sockets everyone else connects through. The upgrade's health probe is not counted |
@@ -3283,7 +3292,8 @@ limits:
 | `brief_bytes` | 32768 | Bytes of one brief's text, as `aries dispatch brief --record` records it ([Briefs](design/aries.md#22-briefs-stored-on-the-issue-they-start); at most 64000). A longer one is refused with `invalid`, its fix naming the cap |
 | `message_bytes` | 4000 | Bytes of one message's text, as `send` takes it ([Messages](design/messages.md); at most 4000, which an inbox item's body holds). A longer one is refused with `invalid`, its fix naming the cap |
 | `messages_per_hour` | 120 | Messages one principal may send in an hour, from every session, whatever each reached. Past it a send is refused with `busy` and delivers nothing, its fix naming the cap. `notices_per_minute` never drops a message |
-| `recipients_per_message` | 50 | Sessions one message may reach (at most 1000). A target that names more is refused whole with `invalid`, and nothing is delivered |
+| `recipients_per_message` | 50 | Sessions one message may reach (at most 1000). A target that names more is refused whole with `invalid`, and nothing is delivered. A topic's subscribers do not count toward it: a topic reaches at most this many of them besides, the most recently seen first, and the send reports how many it skipped, so one message makes at most twice this many items |
+| `subscriptions_per_session` | 20 | Topics (`issue:ID`, `epic:ID`) one session may subscribe to with `aries subscribe` or the `inbox` tool's `sub` ([Messages](design/messages.md); at most 1000). A subscribe that would leave more is refused whole with `invalid`, its fix saying to drop one. A drop is never refused for it. A subscription ends with its session's row in the registry (`agent_keep`, `sessions_per_principal`), or when its principal loses access |
 | `away_max` | `7d` | The longest `aries away` may extend a person's claims, in every session, ahead of an absence; asking for longer is refused with `invalid`, its fix naming the cap. A claim so extended holds its issue against everyone else until then, so this bounds how long work can be held by someone who is not doing it. From `1h` to `30d` |
 | `open_stores_per_server` | 64 | With `control_schema`: project stores open at once. An open store holds no connection to Postgres of its own, only its writer's lock, and takes connections from the pool while it answers ([One writer for each project](#one-writer-for-each-project)). At the cap, a connection to another project closes the store that has been without connections longest; when every open store has one, it is refused with `busy` |
 | `store_idle` | `10m` | With `control_schema`: how long a project's store stays open with no connection. Closing it gives up its writer's lock and what ariesd holds of it in memory |
@@ -3743,7 +3753,8 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `issue`, `epoch`, `reason` | A claim's issue and number, and a few fixed words for why (`membership removed`, `principal disabled`, `project archived`, `key removed`, `idle`, `to make room`, `archived`, `connection limit`) |
 | `name`, `schema`, `account`, `problems`, `resumed` | A project's name and schema; the database role and what is unsafe about it; whether a `project add` resumed one begun before |
 | `after`, `oldest`, `connections`, `own`, `lines`, `per_minute` | Connections: how long one idled or how long before a retry, whether the one closed was the oldest waiting, how many were dropped and whether the admin's own was one, and how many refusal lines the cap left out of how many allowed |
-| `agents`, `inbox`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
+| `agents`, `inbox`, `results`, `claims`, `locks`, `extended` | How many registry rows and inbox items a prune removed, and how many idempotency keys past their window it cleared the stored result of; how many claims' leases, and locks' holds and places, a clock step extended, and by how much |
+| `handles`, `names_kept`, `machines` | How many events a migration rewrote to hold handles (the event's principal, or for the states' line, a principal named in its states), how many kept a name that has no principal's row, and how many rows' machines it rewrote as `record_machine` says (for the states' line, events whose states changed only in a machine) |
 | `gate`, `kind`, `check`, `run` | A [gate](concepts.md#gates)'s id and kind (`human` or `ci`), a ci gate's check and the number of the CI run whose report changed it. `check` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)); `issue` is a ci gate's subject |
 | `lock`, `waiting` | A [lock](concepts.md#locks)'s name, and whether what ended was a place in its queue rather than a hold. `lock` is raw text a person chose (`KindLocal`): the journal does not rewrite it to a handle, and it is never exported ([Logs over OTLP](#logs-over-otlp)) |
 | `path`, `keys` | The keys file, or the stand-in key's file, and how many keys were written |
@@ -3789,6 +3800,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `project.close_failed` | error | Closing a project's store failed |
 | `store.schema_too_new` | error | A database was migrated by a newer ariesd |
 | `store.unsafe_account` | warn | `--allow-unsafe-account` let a database role with too many rights through, on a developer's machine |
+| `store.log_rewritten` | info | A schema's migration rewrote what it held from before handles: its event log's principals to their handles, and its machines as `record_machine` says ([Traces](#traces), People) |
 | `control.reload_failed` | error | The reaper could not reread the control store |
 | `control.index_stale` | error | A control write failed and the reread after it failed too: what ariesd holds in memory of keys and members may be stale until a restart |
 | `claim.expired` | info | A claim's lease ran out and the reaper ended it |
@@ -3801,7 +3813,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `gate.waived` | info | An admin waived a gate |
 | `gate.rearmed` | info | A passed or waived gate was reopened |
 | `reaper.failed`, `reaper.prune_failed` | error | The reaper could not end expired claims, or prune, in a project |
-| `reaper.pruned` | info | The reaper removed old registry rows or read inbox items, or keys that ended over an hour before (`keys`) |
+| `reaper.pruned` | info | The reaper removed old registry rows or read inbox items, or keys that ended over an hour before (`keys`), or cleared the stored results of idempotency keys past `idem_window` (`results`) |
 | `access.sweep_failed` | error | The claims of holders without access could not be ended in a project |
 | `keys_file.written` | info | The keys file was written |
 | `keys_file.write_failed` | error | The keys file could not be written: sshd reads the old one. Every 30 seconds until a write succeeds. Alert on it |
@@ -4423,8 +4435,104 @@ is exported.
   for a server admin, who may list principals, and prints the display
   name when the principal has one. A session's stand-in cannot be
   resolved. Whoever can read the journal can read the databases; the
-  handle is what a copy of the journal shows. A machine name is what
-  the client called its machine, and can still contain a person's name.
+  handle is what a copy of the journal shows.
+- **A machine is kept as `record_machine` says.** A client names its
+  machine, and the name often holds a person's. By default
+  (`record_machine: hash`) the server keeps `m_` and 16 hex digits in
+  its place, in the events a client's requests make, the agents
+  registry and a sign-in's grant, so `who` and `history` show the
+  stand-in: one machine's events still go together under one key, and
+  the name is not written. It is made with the same key, in a domain of
+  its own, so replacing the key gives every machine a new stand-in;
+  with no key the server keeps `unknown`, as `off` does, and a client
+  that names no machine is `unknown` too. Nothing resolves a machine's
+  stand-in. `name` keeps the name as given.
+- **The machine is part of who holds a claim or a lock.** A holder is
+  its principal, its session and the machine the server keeps for it,
+  since the sessions `cli` and `ci` are shared by a principal's
+  machines. So:
+  - Changing `record_machine` or the key file later makes every live
+    claim and lock hold someone else's: a session whose machine is now
+    kept differently is refused its own claim as held (`aries start
+    --take` takes it back, or it lapses with its lease), and does not
+    renew its lock holds or places, which lapse. Change either when
+    sessions are idle, or tell their people to `start --take`. The
+    upgrade that brings `record_machine` is not such a change: its
+    migration rewrites the machines of live claims and lock holds and
+    places with the rest.
+  - Under `record_machine: off`, or `hash` with no key, every machine is
+    `unknown`, so a principal's `cli` on two machines, or two CI jobs of
+    one service principal with no harness (session `ci`), are one
+    holder: they share a lock's hold and each other's claims. Concurrent
+    CI jobs of one principal that must hold a lock apart set
+    `ARIES_SESSION` to a session of their own each
+    ([Sessions](agents.md#sessions)).
+- **The operator's own commands on the server** (`ariesd import-bd`,
+  `control init`, `control invite`) keep the server's host name the
+  same way, with the key the daemon made, and `unknown` when there is
+  none.
+- **The event log names a principal by its handle**, on a server of
+  many projects: `u:` and 16 hex digits, which the control store gives
+  each principal once and keeps in its row. Every project's log and the
+  control store's own keep it as each event's actor; `history`,
+  `digest`, `cost`, the audit stream and every other read give the name
+  back, so what people see is unchanged. It is not made with the key,
+  so deleting or replacing the key file leaves it resolvable, and
+  `aries admin principal whois u:0123456789abcdef` resolves it for a
+  server admin from the row. A reserved principal (`import`, `cli`,
+  `ci`) is kept by name, and so is a name with no principal's row: a
+  server admin the config file names without one, or a bd import's
+  author. A server of one project has no control store, and its log
+  keeps names. An event's before and after states keep the handle too,
+  wherever a field names one principal (an assignee, a creator, a
+  claim's holder, a handoff's recipient); the server reads them back as
+  names, and so does a list of principals in a state (a gate's
+  approvers, a plan's principals, the workflow's `ci` and approvers),
+  a role such as `@admins` kept as written. An idempotent write's stored
+  request and result are cleared once past `idem_window`
+  ([Limits](#limits)). Not rewritten: the target of a control event,
+  which names a principal the control store keeps by name, and the
+  other tables that keep names (claims, comments, the inbox and the
+  rest), which are current state its members see by name.
+- **The upgrade to handles rewrites what the databases hold**, once,
+  as ariesd migrates each schema at its start (project migrations 0008
+  to 0010, control migrations 0011 to 0013): each event's principal
+  and the principals its states name, alone or in a list, to their
+  handles, and
+  the machine of every row that keeps one as `record_machine` says, so
+  that a session's live claims and locks stay its own. Its log line is
+  `store.log_rewritten`, with how many events it rewrote and how many
+  kept a name with no row. Under `record_machine: hash` it needs the
+  key: with none, the migration refuses, changes nothing and says to
+  make the key available or set `record_machine: name` or `off`. ariesd
+  serve makes the key at its start; `ariesd import-bd`, `export-bd`,
+  `control init` and `control invite`, which can migrate a schema
+  beside it, read the key and never make it. The machines of keys are
+  rewritten too, so `aries admin key list` shows a key's machine as its
+  stand-in. Every event is rewritten twice (0008, then its states in
+  0009), so a `VACUUM` of each schema afterwards gives back the space
+  the old rows held. The states are rewritten a thousand events to a
+  statement, and ariesd tells systemd as it goes that the start needs
+  longer (`EXTEND_TIMEOUT_USEC`), so a large log is not cut off at the
+  unit's `TimeoutStartSec`, and stops telling it once the daemon is
+  ready; how long it takes has not been measured on
+  a log of millions of events. The rows' earlier
+  values stay in any dump or backup taken before.
+- **A server of one project that opts in to many** keeps names until
+  then: it has no control store, so its log names people as they are.
+  `ariesd control init` rewrites the adopted project's log once its
+  principals have rows, in one transaction, with the same rules and the
+  same need for the key, and records in the project's schema that it
+  did; a refusal comes before it writes anything to the control store.
+  If the running ariesd holds the project's schema, it adopts the
+  project all the same and says that the log still names its
+  principals: ariesd rewrites it the next time it opens the project
+  with `control_schema:` set, after the restart the opt-in ends with,
+  so no path leaves the names behind. Once the log is rewritten,
+  running `control init` again, beside ariesd or not, leaves it alone.
+  An ariesd started without `control_schema:` writes names again, and
+  forgets that record, so a later return to many projects rewrites the
+  log again.
 
 **Sampling** is the OpenTelemetry SDK's, set by `OTEL_TRACES_SAMPLER`:
 

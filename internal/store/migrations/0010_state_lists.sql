@@ -1,0 +1,7 @@
+-- The event log's states keep each principal's handle in a list of
+-- principals too (a gate's approvers, a plan's principals, the
+-- workflow's ci and approvers lists), as 0009 did for a principal under
+-- a single key (design §17.7, exit criterion I4, decided by the
+-- maintainer 13 Dec 2026). Its Go step, rewriteStateLists in
+-- event_rewrite.go, runs in this migration's transaction and is
+-- recorded with it; it has no statement of its own.

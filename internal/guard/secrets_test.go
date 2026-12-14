@@ -169,7 +169,7 @@ func TestDecideAllowsOrdinaryBesideSessionKey(t *testing.T) {
 		// are not the session key.
 		{"env -i PATH=/usr/bin:/bin go test ./...", false},
 		{"env FOO=1 go test ./...", false},
-		{"git push ssh://git@example.com/owner/repo.git HEAD:feature/x", true},
+		{"git fetch ssh://git@example.com/owner/repo.git feature/x", true},
 		{`mkdir -p "$HOME/.ssh"`, true},
 		{"cd internal && cat x.go", true},
 		{"cd /tmp && cat id_ed25519", true},

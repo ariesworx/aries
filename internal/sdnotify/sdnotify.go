@@ -10,7 +10,10 @@
 // environment variable itself: the main package hands it the lookup.
 package sdnotify
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // The variables systemd sets for a service.
 const (
@@ -36,6 +39,14 @@ type Notifier struct {
 // Ready tells systemd the daemon has started: a unit with Type=notify is
 // then active, and what is ordered after it starts.
 func (n *Notifier) Ready() error { return n.notify("READY=1") }
+
+// ExtendTimeout tells systemd that the start (or stop) under way needs d
+// more from now: a start that migrates a large database says so as it
+// goes, rather than being killed at TimeoutStartSec. It does nothing
+// with no notify socket.
+func (n *Notifier) ExtendTimeout(d time.Duration) error {
+	return n.notify("EXTEND_TIMEOUT_USEC=" + strconv.FormatInt(d.Microseconds(), 10))
+}
 
 // Stopping tells systemd the daemon is shutting down.
 func (n *Notifier) Stopping() error { return n.notify("STOPPING=1") }

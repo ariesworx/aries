@@ -4,8 +4,48 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
+
+// The day's cap counts Opus, as before, and the model ids of the labels
+// the table marks capped (a snapshot's suffix included); a label not
+// marked, and a model no label names, are not counted.
+func TestCappedOutput(t *testing.T) {
+	t.Parallel()
+	out := func(n int64) *int64 { return &n }
+	r := proto.CostResult{Groups: []proto.CostGroup{
+		{Key: "claude-opus-5-5", Output: out(1000)},
+		{Key: "claude-opus-4-1", Output: out(20)},
+		{Key: "example-fable-5-2", Output: out(300)},
+		{Key: "example-fable-5-2-20261201", Output: out(4)},
+		{Key: "example-fable-5-2[1m]", Output: out(2)},
+		{Key: "example-fable-5-20", Output: out(50000)},
+		{Key: "example-small-1", Output: out(60000)},
+		{Key: "example-mid-1-20261201", Output: out(65000)},
+		{Key: "example-other-1", Output: out(70000)},
+		{Key: "example-none-1", Output: nil},
+	}}
+	if got := opusOutput(r, nil); got != 1020 {
+		t.Errorf("no table: %d; want Opus alone, 1020", got)
+	}
+	tb, err := modellabels.Parse([]byte("version: 1\nlabels:\n" +
+		"  opus: {harness: claude-code, model: claude-opus-5-5, capped: true}\n" +
+		"  fable: {harness: claude-code, model: example-fable-5-2, capped: true}\n" +
+		"  small: {harness: claude-code, model: example-small-1}\n" +
+		"  mid: {harness: claude-code, model: example-mid-1, capped: false}\n" +
+		"  none: {harness: claude-code, model: example-none-1, capped: true}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := opusOutput(r, tb.CappedIDs()); got != 1326 {
+		t.Errorf("with the table: %d; want Opus and the capped fable alone, 1326", got)
+	}
+	// The built-in table caps Opus alone, as before the labels.
+	if got := opusOutput(r, modellabels.Default().CappedIDs()); got != 1020 {
+		t.Errorf("the built-in table: %d; want 1020", got)
+	}
+}
 
 // Before every start (design §6, §12): a stop asked for, a run that failed
 // for auth, two CI failures in a row, the day's Opus output past the cap,

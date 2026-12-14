@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext/quotetest"
 )
@@ -114,6 +115,13 @@ func TestNotConnected(t *testing.T) {
 			proto.Errf(proto.CodeUnavailable, "retry", "ssh handshake failed: ssh: disconnect, reason 2: "+hostile),
 			[]string{`aries: not connected: access: the server did not serve aries: "ssh handshake failed: `, `". The user must: retry.`, stop},
 			[]string{"reach:"}, hostile},
+		// The client refused the session cli under an agent harness: it
+		// dialed nothing, and says so (ar-dsy6ictw).
+		{"the session cli refused under a harness", func(*fixture) {},
+			client.CLIRefusal(client.CLISession, func(k string) string { return map[string]string{"CODEX_SANDBOX_NETWORK_DISABLED": "1"}[k] }, false),
+			[]string{`aries: not connected: access: session cli refused under an agent harness (CODEX_SANDBOX_NETWORK_DISABLED is set); nothing dialed.`,
+				` A person runs this in their own terminal.`, stop},
+			[]string{"could not connect", "reach:"}, ""},
 		{"an error that is no refusal", func(*fixture) {}, errors.New("ssh stdin: " + hostile),
 			[]string{`aries: not connected: access: aries could not connect: "ssh stdin: `, `". The user must: tell the user what aries said.`, stop},
 			[]string{"reach:"}, hostile},

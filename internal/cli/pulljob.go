@@ -86,6 +86,12 @@ func cmdPullJob(ctx context.Context, r *runner, args []string) error {
 
 // pullJob does one run and returns the line that says what it did.
 func (r *runner) pullJob(ctx context.Context, branch, remote string) (string, error) {
+	// The job is a person's: under an agent harness it is refused before
+	// it pulls (ar-dsy6ictw). A job a scheduler runs has no harness's
+	// variable.
+	if err := r.refuseCLI(); err != nil {
+		return "", err
+	}
 	cur, err := gitx.CurrentBranch(ctx, r.dir)
 	if err != nil {
 		return "", proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %s", gitText(err)))

@@ -90,6 +90,8 @@ type Work interface {
 	Inbox(ctx context.Context, actor store.Actor, all bool, limit int) (store.InboxPage, error)
 	AckInbox(ctx context.Context, actor store.Actor, ids []int64, all bool) (int, error)
 	Send(ctx context.Context, actor store.Actor, to, text string) (store.Sent, error)
+	Subscribe(ctx context.Context, actor store.Actor, topics []string, drop bool) ([]string, error)
+	Subscriptions(ctx context.Context, actor store.Actor) ([]string, error)
 	Watch(principal, session string) *store.Watch
 	WatchEvents(principal, session string) *store.Watch
 }
@@ -259,6 +261,10 @@ type Index interface {
 	// row. A human gate refuses an agent or a service by this, not by
 	// the session the client sent.
 	Kind(name string) (store.PrincipalKind, bool)
+	// Handle and HandleName map a principal's name to the handle its
+	// projects' event logs keep for it, and back (store.Names).
+	Handle(name string) (string, bool)
+	HandleName(h string) (string, bool)
 	IsServerAdmin(principal string) bool
 	Admins() []string
 	ProjectAdmins(project string) []string
@@ -301,6 +307,7 @@ type PrincipalAdmin interface {
 	EnablePrincipal(ctx context.Context, actor store.Actor, name string) (store.Principal, error)
 	Principal(ctx context.Context, name string) (store.Principal, error)
 	Principals(ctx context.Context) ([]store.Principal, error)
+	PrincipalByHandle(ctx context.Context, h string) (store.Principal, error)
 	PrincipalsCreatedBy(ctx context.Context, creator string) ([]store.Principal, error)
 	AddKey(ctx context.Context, actor store.Actor, principal, line string) (store.PrincipalKey, error)
 	AddKeyEnding(ctx context.Context, actor store.Actor, principal, line string, end store.KeyEnd) (store.PrincipalKey, error)
@@ -344,6 +351,7 @@ type ControlUpkeep interface {
 	ClockState() store.ClockState
 	SettleClock(ctx context.Context) error
 	PruneKeys(ctx context.Context) (int, error)
+	PruneResults(ctx context.Context) (int, error)
 }
 
 // Postgres is what the status report reads of the database server

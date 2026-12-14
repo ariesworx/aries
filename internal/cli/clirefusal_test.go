@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// refusedCLI is in the refusal of the session cli under an agent harness.
+const refusedCLI = "does not take a person's session cli"
+
+// An agent that clears its harness's session id, or names cli, must not
+// act as the person whose key it holds: under an agent harness aries
+// refuses the session cli before it dials. A terminal excuses only a
+// weak signal (CLAUDECODE), which a person's IDE terminal carries; a
+// strong one (a marker, a harness's session id, ARIES_HARNESS) is
+// refused at a terminal too, since an agent's shell may run under a
+// pseudo-terminal. A case not refused gets past the refusal to the
+// connection, which fails for want of a server in its config
+// (ar-dsy6ictw).
+func TestCLIFallbackRefusedUnderAHarness(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		env     map[string]string
+		person  bool
+		refused bool
+	}{
+		{name: "CLAUDECODE with its session id unset", env: map[string]string{"CLAUDECODE": "1"}, refused: true},
+		{name: "a harness id set to cli", env: map[string]string{"CLAUDE_CODE_SESSION_ID": "cli", "CLAUDECODE": "1"}, refused: true},
+		{name: "a person in an IDE's terminal", env: map[string]string{"CLAUDECODE": "1"}, person: true},
+		{name: "a person's shell", env: map[string]string{}},
+		{name: "cli asked for by name", env: map[string]string{"ARIES_SESSION": "cli", "CLAUDECODE": "1"}, refused: true},
+		{name: "cli asked for at a person's terminal", env: map[string]string{"ARIES_SESSION": "cli", "CLAUDECODE": "1"}, person: true},
+		{name: "cli asked for beside a harness id, at a pty", env: map[string]string{"ARIES_SESSION": "cli", "CLAUDE_CODE_SESSION_ID": "cc-1"}, person: true, refused: true},
+		{name: "cli asked for under a marker, at a pty", env: map[string]string{"ARIES_SESSION": "cli", "GEMINI_CLI": "1"}, person: true, refused: true},
+		{name: "Codex's sandbox", env: map[string]string{"CODEX_SANDBOX": "seatbelt"}, refused: true},
+		{name: "Windsurf's Cascade at a terminal", env: map[string]string{"WINDSURF_CASCADE_TERMINAL": "1"}, person: true, refused: true},
+	}
+	for _, tc := range tests {
+		for _, args := range [][]string{{"gate", "pass", "ar-x"}, {"start", "--force", "ar-x"}, {"show", "ar-x"}} {
+			t.Run(tc.name+"/"+args[0], func(t *testing.T) {
+				t.Parallel()
+				repo := t.TempDir()
+				if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte("project: x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				home := t.TempDir()
+				var out, errb bytes.Buffer
+				code := Run(t.Context(), append([]string{"-C", repo, "--no-queue"}, args...), Env{Stdout: &out, Stderr: &errb, Version: "v0.3.0",
+					Getenv:      func(k string) string { return tc.env[k] },
+					UserHomeDir: func() (string, error) { return home, nil },
+					Person:      func() bool { return tc.person }})
+				if code != ExitFailure {
+					t.Fatalf("exit %d, want %d; stderr %q", code, ExitFailure, errb.String())
+				}
+				got := strings.Contains(errb.String(), refusedCLI)
+				if got != tc.refused {
+					t.Fatalf("refused = %v, want %v; stderr %q", got, tc.refused, errb.String())
+				}
+				if tc.refused && !strings.Contains(errb.String(), "fix: a person: run this in your own terminal; an agent: use the aries MCP tools") {
+					t.Errorf("no fix: %q", errb.String())
+				}
+			})
+		}
+	}
+}
+
+// land and pull-job choose cli themselves, and are held to the same
+// rule, through Run: refused from an agent's shell before they read or
+// pull anything, kept by a scheduled job, which runs with no harness's
+// variable, and by a person at a terminal (ar-dsy6ictw). pull-job clears
+// Claude Code's session id itself; CLAUDECODE stays, and is refused.
+func TestChosenCLIRefusedUnderAHarness(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	tests := []struct {
+		name    string
+		env     map[string]string
+		person  bool
+		refused bool
+	}{
+		{name: "a scheduled job", env: map[string]string{"PATH": "/usr/bin"}},
+		{name: "an agent's shell", env: map[string]string{"CLAUDECODE": "1"}, refused: true},
+		{name: "an agent's shell, its session id set", env: map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "cc-1"}, refused: true},
+		{name: "a person in an IDE's terminal", env: map[string]string{"CLAUDECODE": "1"}, person: true},
+		{name: "a marker at a pty", env: map[string]string{"CURSOR_AGENT": "1"}, person: true, refused: true},
+	}
+	for _, tc := range tests {
+		for _, args := range [][]string{{"land"}, {"pull-job", "--run"}} {
+			t.Run(tc.name+"/"+args[0], func(t *testing.T) {
+				t.Parallel()
+				repo := t.TempDir()
+				git := func(args ...string) {
+					t.Helper()
+					c := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=Alice", "-c", "user.email=alice@example.com"}, args...)...) //nolint:gosec // test fixture
+					if out, err := c.CombinedOutput(); err != nil {
+						t.Fatalf("git %s: %v\n%s", args[0], err, out)
+					}
+				}
+				git("init", "-q", "-b", "main")
+				git("commit", "-q", "--allow-empty", "-m", "init")
+				if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte("project: x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				home := t.TempDir()
+				var out, errb bytes.Buffer
+				Run(t.Context(), append([]string{"-C", repo, "--no-queue"}, append(args, "--branch", "main")...), Env{Stdout: &out, Stderr: &errb, Version: "v0.3.0",
+					Getenv:      func(k string) string { return tc.env[k] },
+					UserHomeDir: func() (string, error) { return home, nil },
+					Person:      func() bool { return tc.person }})
+				got := strings.Contains(out.String()+errb.String(), refusedCLI)
+				if got != tc.refused {
+					t.Fatalf("refused = %v, want %v\nstdout %q\nstderr %q", got, tc.refused, out.String(), errb.String())
+				}
+			})
+		}
+	}
+}

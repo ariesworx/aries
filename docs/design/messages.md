@@ -3,8 +3,9 @@
 Design, 10 December 2026 (ar-fvo7xic6), with the maintainer's answers
 on roles, topics and caps the same day. Slice A, a message to a session
 over the op `send`, slice C, the roles `@admins` and `@harness:NAME`
-and the topics, slice D, the role `@coordinators`, and slice B, `aries
-send` and the MCP `send` tool, are built (As built, below).
+and the topics, slice D, the role `@coordinators`, slice B, `aries
+send` and the MCP `send` tool, and slice E, subscriptions to topics,
+are built (As built, below).
 
 ## 1. What a message is
 
@@ -155,6 +156,10 @@ sent, and a message replayed hours later would reach others, or none.
   by `aries admin` alone.
 - **B**: `aries send TO TEXT` and the MCP tool `send`, within the tool
   set's token budget, and the user guides.
+- **E** (ar-mgul5gqo): subscriptions. A session subscribes to topics,
+  and hears an issue's topic while it holds a claim on the issue or
+  its epic; `prime` and the line after every MCP result report unread
+  messages; `watch` streams them; capped per session, ending with it.
 
 ## As built
 
@@ -270,3 +275,108 @@ the 3,100 budget; the maintainer raised the budget to 3,200 the same
 day (decision 76's As built), which `TestTools` holds. The help examples became
 an array rather than a map, as `commandTools` is, since `send`'s made
 the map grow past `TestInitAllocations`' bound.
+
+**14 December 2026, slice E** (ar-mgul5gqo). The maintainer approved
+the plan the same day: one op, no new MCP tool, no event, a cap of 20.
+
+- **The op.** `subscribe` {topics, drop} → {topics}, joining protocol
+  14 with `send`, so no further bump. With topics it adds them, or with
+  `drop` removes them; with none it changes nothing and lists them, so
+  one op serves the CLI, the tool and `prime`. It is open to the scopes
+  `cli` (as every op), `mcp` and `ci`, and never queued offline: a
+  subscription is the session's on the server, and one replayed later
+  may outlive what it was for.
+- **Storage.** Project migration 0012, the table `subscriptions`
+  (principal, session, issue_id, at), keyed by all three but `at`,
+  `issue_id` referencing `issues`, and (principal, session) referencing
+  the agents registry `ON DELETE CASCADE ON UPDATE CASCADE`, so a
+  subscription will follow its principal when forget renames the
+  registry's rows to its handle (ar-f47igkxi, not built yet). A
+  subscription is to an
+  issue, however it was written: `issue:ID` and `epic:ID` of one epic
+  are one row, listed back as `epic:ID` for an epic and `issue:ID` for
+  any other type. `epic:ID` of an issue that is not an epic is refused,
+  as `send` refuses it. A session must be in the registry, which its
+  connection's hello puts it in; subscribing touches its row there
+  (`last_seen`, quietly), so a session that subscribes is not the first
+  the prune or `sessions_per_principal` drops. One that was dropped is
+  refused with a fix opening `proto.FixReconnect`, which `aries mcp`
+  words as telling the user to restart it: only a new connection's
+  hello registers a session again.
+- **Ending with the session.** The registry's row is deleted by the
+  prune (`agent_keep`, a principal's sessions other than its latest)
+  and by `sessions_per_principal`, which drops a principal's least
+  recently seen; both delete it with `wtx.quiet`, and the cascade takes
+  the session's subscriptions in the same transaction. Rule 7 holds:
+  subscribing and its cascade are bookkeeping, like the registry's own
+  rows, and the write that subscribes sets `wtx.quiet` and records no
+  event, as the maintainer decided. And when a principal loses access
+  to the project, `EndClaims`, in the write that ends its claims, deletes
+  its subscriptions through `wtx.touch`, so a removed member hears no
+  topic. Archiving a project ends every claim, and every subscription
+  with it, when it holds a claim; one archived with none keeps its
+  subscriptions, which is harmless, since nothing can send to an
+  archived project.
+- **Who a topic reaches.** `issue:ID` also reaches every session
+  subscribed to the issue, and `epic:ID` every session subscribed to
+  the epic or to one of its direct children, each session once. A
+  subscriber need not be live: the subscription is its intent, and ends
+  with the session, whereas a live session's `last_seen` moves only when
+  it connects, renews a claim or subscribes, so an agent waiting on CI
+  for more than five minutes would otherwise miss its epic's notice.
+  Subscribers never count toward `recipients_per_message`'s refusal of
+  the whole message (the maintainer's decision on review, 14 December):
+  as first built they did, and 51 stale subscribed sessions made every
+  send to the topic refused. The sessions a topic names by itself
+  count, as before; its subscribers who are not among them are read
+  after, the most recently seen first, and at most
+  `recipients_per_message` of them are reached, the rest counted in the
+  result's `skipped` (a result field, so no protocol change) and the
+  event's after state. One message to a topic therefore makes at most
+  twice `recipients_per_message` items. An item for a dead subscribed
+  session is never acked, and `unread_per_principal` counts a
+  principal's items whatever their session, so such items can push its
+  live sessions' oldest unread to read; the order puts live subscribers
+  first, so dead ones are skipped before live ones once the cap is
+  reached, and the prune ends a dead session's subscriptions within
+  `agent_keep` (7 days), unless it is the principal's most recently
+  seen. The default
+  subscription of the issue is slice C's rule, unchanged: the session
+  holding the issue's claim, or a child's for `epic:`, hears it with no
+  row written. A message to a topic now names the topic's issue on each
+  item, so `aries inbox`, `watch` and the tool show which issue or epic
+  a notice was for.
+- **The cap.** `subscriptions_per_session`, default 20, at most 1,000.
+  A subscribe given more topics than the cap, or leaving the session
+  more, is refused whole with `invalid` (a drop never is, being bounded
+  only by the request's own size, 1,000 topics), and its fix says to drop one
+  (`proto.FixUnsubscribe`); a topic that is not one is `invalid`, and
+  one whose issue does not exist `not_found`, each with a fix opening
+  `proto.FixSubscribe`, which `aries mcp` rewords as the agent's next
+  call.
+- **The MCP tools.** No new tool: the `inbox` tool takes `sub` and
+  `unsub`, unsub first, and its result carries `topics` after a change
+  (`[]` when none is left) and `messages`, the unread messages among
+  `unread`. The unsub and the sub are independent subscribes, so a
+  refusal of one does not stop the other. When anything in the call
+  applied (the ack or either half), a refusal does not fail the call:
+  `not_subscribed` lists each, labeled `unsub:` or `sub:`, with the next
+  step, `topics` is read with an empty subscribe if neither half went
+  through, and the items are listed. When nothing applied, the refusal
+  is the call's error. Since `subscriptions_per_session`
+  may be raised to 1,000, which alone would pass the result's budget,
+  `inbox` names at most 20 topics and `prime` 10, each with
+  `topic_count`, the whole count, when it cut some; `prime` drops
+  topics after its inbox items when it must fit. The topic format
+  is said in the server's instructions rather than a field's
+  description, which keeps the tool schemas at about 3,192 estimated
+  tokens, within the 3,200 budget. The line after every result counts
+  messages apart, `inbox: 3 new, 1 message (call inbox)`, from the kind
+  of each pushed item. `prime` reads the session's topics with
+  `subscribe` and no topics (a server without the op leaves them out),
+  and says `inbox: N unread, M messages` and `topics: …`.
+- **watch.** `aries watch` already streams every pushed item, messages
+  among them, and prints a topic's message with its issue; it gains no
+  flag (no `--messages`). `aries subscribe [--drop] [TOPIC...]` is the
+  CLI's command, and `aries send` prints how many subscribed sessions
+  it skipped.

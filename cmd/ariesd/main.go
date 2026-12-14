@@ -66,6 +66,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -378,11 +379,12 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 		return err
 	}
 	note := sdnotify.New(getenv, os.Getpid())
+	progress := &startProgress{note: note, log: log}
 	d, err := openDaemonWith(ctx, s, log, hooks{tel: tel, https: web, heartbeatEvery: note.WatchdogEvery(), heartbeat: func() {
 		if err := note.Watchdog(); err != nil {
 			log.Warn("could not feed systemd's watchdog", "event", logs.SystemdNotify, "err", err)
 		}
-	}})
+	}, progress: progress.tick})
 	if err != nil {
 		if web != nil {
 			_ = web.Listener.Close()
@@ -407,6 +409,7 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	}
 	// The socket takes connections from here on, so a unit with
 	// Type=notify is started now, and told when the stop begins.
+	progress.started()
 	if err := note.Ready(); err != nil {
 		log.Warn("could not tell systemd the daemon is ready", "event", logs.SystemdNotify, "err", err)
 	}
@@ -450,6 +453,40 @@ func listenHTTPS(ctx context.Context, s server.Settings, log *slog.Logger, tel *
 		RefuseKeyProofV1: s.HTTPS.RefuseKeyProofV1}, nil
 }
 
+// startProgress tells systemd, at most every 10 seconds, that the start
+// needs 5 minutes more from now, while a migration rewrites a large log
+// a batch at a time: TimeoutStartSec bounds a start that stalls, not
+// one that is still working. Once the daemon is ready it says nothing:
+// a project's store the server opens later, on a connection's goroutine,
+// is past the start (review of #491). It is safe for concurrent use.
+type startProgress struct {
+	note *sdnotify.Notifier
+	log  *slog.Logger
+
+	mu    sync.Mutex
+	last  time.Time
+	ready bool
+}
+
+// tick is store.Options.Progress.
+func (p *startProgress) tick() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if now := time.Now(); !p.ready && now.Sub(p.last) >= 10*time.Second {
+		p.last = now
+		if err := p.note.ExtendTimeout(5 * time.Minute); err != nil {
+			p.log.Warn("could not tell systemd the start needs longer", "event", logs.SystemdNotify, "err", err)
+		}
+	}
+}
+
+// started ends the start: tick says nothing after it.
+func (p *startProgress) started() {
+	p.mu.Lock()
+	p.ready = true
+	p.mu.Unlock()
+}
+
 // hooks are what runDaemon adds to the daemon openDaemonWith builds.
 // The zero value adds nothing.
 type hooks struct {
@@ -461,6 +498,9 @@ type hooks struct {
 	// for systemd's watchdog; zero calls nothing.
 	heartbeat      func()
 	heartbeatEvery time.Duration
+	// progress is called as a long migration goes (store.Options.Progress),
+	// to tell systemd the start needs longer; nil calls nothing.
+	progress func()
 }
 
 // daemon is what serve runs: the server, and what it must close when
@@ -505,9 +545,13 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		ConflictAge: time.Duration(s.ConflictAge), DueSoon: time.Duration(s.DueSoon),
 		Telemetry: h.tel, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
-		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds()}
+		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine}
+	// What a schema's machine names from before record_machine become
+	// as it is migrated (exit criterion I4).
+	recordMachine := server.MachineRecorder(s.RecordMachine, h.tel.MachineHandle, h.tel.NoKey)
 	opts := store.Options{Logger: log, AllowUnsafeAccount: s.AllowUnsafeAccount, Limits: s.Limits.Limits, Readers: s.Limits.DBConnsPerProject,
-		Clock: clk, ClientAhead: time.Duration(s.ClockClientTolerance), IdemWindow: time.Duration(s.Limits.IdemWindow), AwayMax: time.Duration(s.Limits.AwayMax)}
+		Clock: clk, ClientAhead: time.Duration(s.ClockClientTolerance), IdemWindow: time.Duration(s.Limits.IdemWindow), AwayMax: time.Duration(s.Limits.AwayMax),
+		RecordMachine: recordMachine, Progress: h.progress}
 	if s.DSN == "" {
 		return nil, errors.New("no database DSN; fix: set $ARIESD_DSN or dsn: in the config file")
 	}
@@ -528,7 +572,7 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		return d, nil
 	}
 	ctl, err := openControl(ctx, s, db, store.ControlOptions{Logger: log, Clock: clk, Tracer: server.StoreTracer(h.tel, ""),
-		Readers: s.Limits.DBConnsPerProject})
+		Readers: s.Limits.DBConnsPerProject, RecordMachine: recordMachine, Progress: h.progress})
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

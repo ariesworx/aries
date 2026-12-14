@@ -82,12 +82,17 @@ type Policy struct {
 	// Allow are the run: allow rules, as words.
 	Allow [][]string
 	Deny  []Rule
+	// Origin is the url a push to origin went to when the session
+	// started, "" when none was trusted then; Pinned says the session's
+	// snapshot recorded it (PinOrigin), and a push is held to it.
+	Origin string
+	Pinned bool
 }
 
 // builtinOptions are the options that take a value for the programs the
 // built-in rules name, so that `git -C . push` is read as a push.
 var builtinOptions = map[string][]string{
-	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"},
+	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix", "--list-cmds"},
 	"gh":  {"-R", "--repo"},
 }
 
@@ -107,7 +112,17 @@ var builtinDeny = []Rule{
 	{Words: []string{"git"}, Config: identityKeys, Fix: identityFix},
 	{Words: []string{"git", "config"}, Config: identityKeys, Fix: identityFix},
 	{Words: []string{"git", "commit"}, Flags: []string{"--author", "--gpg-sign", "--no-gpg-sign"}, Fix: identityFix},
+	// An agent pushes to its checkout's origin alone (push.go): these
+	// push to a repository they name, or make one to push to.
+	{Words: []string{"git", "send-pack"}, Fix: pushFix},
+	{Words: []string{"git", "http-push"}, Fix: pushFix},
+	{Words: []string{"git", "subtree", "push"}, Fix: pushFix},
+	{Words: []string{"gh", "repo", "create"}, Fix: ghRepoMakeFix},
+	{Words: []string{"gh", "repo", "fork"}, Fix: ghRepoMakeFix},
 }
+
+// ghRepoMakeFix is the fix of gh repo create and gh repo fork.
+const ghRepoMakeFix = "work in the checkout's own repository: make no other repository or fork to push to; say in your handoff if one is needed"
 
 // An agent's git identity is the session's (ar-f6n4cnqf): its
 // environment sets the author (GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL), for

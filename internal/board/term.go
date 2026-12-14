@@ -106,3 +106,15 @@ func (s *Screen) Terminal(color bool) (t Terminal, stop func()) {
 	return Terminal{In: s.in, Out: s.out, Size: s.Size, Resized: resized, Color: color, Restore: s.Restore,
 		Continued: continued, Resume: s.Resume}, stop
 }
+
+// PersonAt reports whether a terminal is at in or at errw: usually a
+// person typing, whose output may still go to a pipe or a file. Most
+// agents' shell tools give a command neither, but some harnesses run
+// their agent's shell under a pseudo-terminal, so it is no proof.
+func PersonAt(in io.Reader, errw io.Writer) bool {
+	if i, ok := fd(in); ok && term.IsTerminal(i) {
+		return true
+	}
+	e, ok := fd(errw)
+	return ok && term.IsTerminal(e)
+}

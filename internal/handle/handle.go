@@ -26,6 +26,9 @@ const (
 	Person Kind = iota
 	// Session is a session id's stand-in: s_ and 16 hex digits.
 	Session
+	// Machine is a client machine's stand-in, which an event stores
+	// under record_machine: hash: m_ and 16 hex digits.
+	Machine
 )
 
 // KeyBytes is the HMAC key [New] requires, 256 bits, the size of the
@@ -45,6 +48,11 @@ const (
 	// covers, and changing it would unlink every session stand-in
 	// already exported.
 	sessionDomain = "session\x00"
+	machinePrefix = "m_"
+	// machineDomain keeps a machine's stand-in apart from a principal's
+	// and a session's of the same text. Changing it would change every
+	// machine an event log already stores.
+	machineDomain = "machine\x00"
 	hexDigits     = 16
 )
 
@@ -66,6 +74,8 @@ func New(key []byte, kind Kind, value string) Handle {
 		prefix = personPrefix
 	case Session:
 		prefix, domain = sessionPrefix, sessionDomain
+	case Machine:
+		prefix, domain = machinePrefix, machineDomain
 	default:
 		return Handle{}
 	}
@@ -86,6 +96,9 @@ func Valid(s string) bool { return valid(s, personPrefix) }
 
 // ValidSession reports whether s has the form of a session's stand-in.
 func ValidSession(s string) bool { return valid(s, sessionPrefix) }
+
+// ValidMachine reports whether s has the form of a machine's stand-in.
+func ValidMachine(s string) bool { return valid(s, machinePrefix) }
 
 func valid(s, prefix string) bool {
 	rest, ok := strings.CutPrefix(s, prefix)

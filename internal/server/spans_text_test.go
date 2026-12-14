@@ -45,6 +45,7 @@ var opArgs = map[string]any{
 	proto.OpLockLeave: proto.LockLeaveArgs{}, proto.OpLocks: proto.LocksArgs{},
 	proto.OpWorkflowSet: proto.WorkflowSetArgs{}, proto.OpWorkflow: proto.WorkflowArgs{},
 	proto.OpBrief: proto.BriefArgs{}, proto.OpOrg: proto.OrgArgs{}, proto.OpSend: proto.SendArgs{},
+	proto.OpSubscribe: proto.SubscribeArgs{},
 
 	proto.OpProjectAdd: proto.ProjectAddArgs{}, proto.OpProjects: proto.AdminListArgs{}, proto.OpProjectArchive: proto.ProjectArgs{},
 	proto.OpProjectActivate: proto.ProjectArgs{}, proto.OpPrincipalAdd: proto.PrincipalAddArgs{}, proto.OpPrincipals: proto.PrincipalsArgs{},

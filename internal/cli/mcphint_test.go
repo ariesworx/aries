@@ -44,10 +44,15 @@ func TestMCPHint(t *testing.T) {
 			for k, v := range tc.env {
 				a.env[k] = v
 			}
+			// CLAUDECODE with no session id is refused cli unless a person
+			// is at the terminal (ar-dsy6ictw): here a person in an IDE's
+			// terminal whose output goes to a pipe, who gets the hint.
+			person := tc.term || tc.name == "claude code's marker"
 			var out, errb bytes.Buffer
 			code := Run(t.Context(), append([]string{"-C", a.repo}, tc.args...), Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb,
 				Getenv: func(k string) string { return a.env[k] }, Hostname: func() (string, error) { return "laptop", nil },
-				Now: func() time.Time { return a.now }, Version: "v0.3.0", GOOS: "linux", Terminal: func() bool { return tc.term }})
+				Now: func() time.Time { return a.now }, Version: "v0.3.0", GOOS: "linux", Terminal: func() bool { return tc.term },
+				Person: func() bool { return person }})
 			if code != ExitOK {
 				t.Fatalf("aries %s = exit %d, %q", strings.Join(tc.args, " "), code, errb.String())
 			}

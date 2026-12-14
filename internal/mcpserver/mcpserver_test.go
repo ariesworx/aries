@@ -237,7 +237,9 @@ func TestTools(t *testing.T) {
 	// that tell finish, handoff and close apart and say what waived and
 	// take are for (TestDescriptionsSteer). Messages' send, and inbox's
 	// id to read a cut message whole, raised it to 3,200
-	// (docs/design/messages.md, slice B): 26 tools, about 3,160. Counted is
+	// (docs/design/messages.md, slice B): 26 tools, about 3,160. Slice E's
+	// sub and unsub on inbox brought it to about 3,192, the topic format
+	// said in the instructions rather than a description. Counted is
 	// what a model reads: names, descriptions and input schemas;
 	// annotations steer the harness's approval prompts.
 	type seen struct {
@@ -798,6 +800,59 @@ func TestPrimeNextFollowsTheWorkflow(t *testing.T) {
 	}
 }
 
+// prime counts the unread messages among the unread items, and names
+// the session's topics; an older server without subscribe leaves them
+// out.
+func TestPrimeMessagesAndTopics(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		subs   any
+		inbox  proto.InboxResult
+		want   []string
+		absent []string
+	}{
+		{"messages and topics", proto.SubscribeResult{Topics: []string{"epic:tst-1", "issue:tst-2"}},
+			proto.InboxResult{Unread: 3, Messages: 2, Items: []proto.InboxItem{{ID: 9, Kind: "message", Issue: "tst-1", From: "bob", Body: "PR 464 merged"}}},
+			[]string{"\ninbox: 3 unread, 2 messages (call inbox)\n", "\ntopics: epic:tst-1 issue:tst-2\n"}, nil},
+		{"one message", proto.SubscribeResult{},
+			proto.InboxResult{Unread: 1, Messages: 1, Items: []proto.InboxItem{{ID: 9, Kind: "message", From: "bob", Body: "hi"}}},
+			[]string{"\ninbox: 1 unread, 1 message (call inbox)\n"}, []string{"topics:"}},
+		{"no messages, an older server", errors.New(`unknown operation "subscribe"`),
+			proto.InboxResult{Unread: 1, Items: []proto.InboxItem{{ID: 9, Kind: "issue.mentioned", From: "bob", Body: "hi"}}},
+			[]string{"\ninbox: 1 unread (call inbox)\n"}, []string{"topics:", "message"}},
+	} {
+		f := &fakeConn{who: "alice", reply: func(op string, _ any) (any, error) {
+			switch op {
+			case proto.OpSubscribe:
+				if err, ok := tc.subs.(error); ok {
+					return nil, err
+				}
+				return tc.subs, nil
+			case proto.OpInbox:
+				return tc.inbox, nil
+			}
+			return proto.ListResult{}, nil
+		}}
+		p, err := BuildPrime(t.Context(), f, "v0.2.0")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		txt := p.Text()
+		for _, w := range tc.want {
+			if !strings.Contains(txt, w) {
+				t.Errorf("%s: prime lacks %q:\n%s", tc.name, w, txt)
+			}
+		}
+		for _, a := range tc.absent {
+			head, _, _ := strings.Cut(txt, primeDataBegin)
+			if strings.Contains(head, a) {
+				t.Errorf("%s: prime says %q:\n%s", tc.name, a, txt)
+			}
+		}
+	}
+}
+
 func TestPrime(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -806,9 +861,9 @@ func TestPrime(t *testing.T) {
 		n, title int
 		wantOps  []string
 	}{
-		{"typical", "alice", 3, 60, []string{"list", "ready", "inbox", "recall", "dates", "workflow"}},
-		{"worst case", "alice", 5, 500, []string{"list", "ready", "inbox", "recall", "dates", "workflow"}},
-		{"old server, no principal", "", 5, 500, []string{"ready", "inbox", "recall", "dates", "workflow"}},
+		{"typical", "alice", 3, 60, []string{"list", "ready", "inbox", "subscribe", "recall", "dates", "workflow"}},
+		{"worst case", "alice", 5, 500, []string{"list", "ready", "inbox", "subscribe", "recall", "dates", "workflow"}},
+		{"old server, no principal", "", 5, 500, []string{"ready", "inbox", "subscribe", "recall", "dates", "workflow"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -817,6 +872,13 @@ func TestPrime(t *testing.T) {
 					if a := args.(proto.ListArgs); a.Assignee != "alice" || !slices.Equal(a.Status, []string{"in_progress"}) {
 						return nil, fmt.Errorf("list args %+v", a)
 					}
+				}
+				if op == proto.OpSubscribe { // as many topics as the default cap
+					var r proto.SubscribeResult
+					for i := range 20 {
+						r.Topics = append(r.Topics, fmt.Sprintf("epic:aries-%08d", i))
+					}
+					return r, nil
 				}
 				return proto.ListResult{Issues: summaries(tc.n, tc.title), Next: "more"}, nil
 			}}

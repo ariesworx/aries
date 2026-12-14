@@ -423,6 +423,8 @@ func TestMigrateInboxAcks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
+		`DROP TABLE subscriptions`,                              // 0012
+		`DROP INDEX events_idem_kept`,                           // 0011
 		`DROP INDEX events_op_principal_at`,                     // 0007
 		`ALTER TABLE inbox ALTER COLUMN body TYPE VARCHAR(512)`, // 0007
 		`DROP TABLE inbox_acks`,                                 // 0006

@@ -171,3 +171,20 @@ func (s *Server) pruneKeys(ctx context.Context) {
 		s.cfg.Logger.InfoContext(ctx, "pruned", "event", logs.ReaperPruned, "keys", n)
 	}
 }
+
+// pruneResults clears the stored results of the control store's
+// idempotency keys past their window, and logs how many.
+func (s *Server) pruneResults(ctx context.Context) {
+	if s.cfg.Control == nil {
+		return
+	}
+	n, err := s.cfg.Control.PruneResults(ctx)
+	switch {
+	case err != nil:
+		if ctx.Err() == nil {
+			s.cfg.Logger.ErrorContext(ctx, "prune idempotency results", "event", logs.ReaperPruneFailed, "err", err)
+		}
+	case n > 0:
+		s.cfg.Logger.InfoContext(ctx, "pruned", "event", logs.ReaperPruned, "results", n)
+	}
+}
