@@ -141,6 +141,7 @@ the worker key, the session variables, the guard and troubleshooting:
 | `spike/https` | HTTPS as the transport (decision 86, `docs/design/transport.md`), run on a Docker network with no route out: a WebSocket on the standard library carrying `internal/proto`'s frames, DPoP-bound tokens from an authorization server that signs people in through Keycloak, workload token exchange, a remote MCP endpoint, an Entra provider with a configured authority, and the pipes measured through nginx and against SSH. A module of its own that imports `internal/proto` and `spike/identity`, kept as evidence; not maintained and excluded from lint |
 | `docs` | User guides: concepts, `aries`, agents, setting up an environment for them (`setup.md`, whose table of `aries doctor`'s steps a test in `scripts/` holds), CI gates and their workflows, running a server, deployment examples, install, moving from bd, the security model |
 | `docs/design` | Design documents |
+| `assets/diagrams` | The diagrams the pages show, drawn in Figma and exported as SVG, and their style guide (`README.md`); `scripts/diagrams_test.go` holds each SVG to the SVG rule (no script, event handler or external reference, at most 64 KiB) and to a page of the site that shows it with alt text |
 | `.claude/agents`, `.codex/agents`, `.gemini/agents` | Agent specifications (below); `internal/agentspec` keeps them in step |
 
 ## Commands
