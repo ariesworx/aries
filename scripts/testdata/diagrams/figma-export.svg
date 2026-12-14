@@ -1,0 +1,18 @@
+<svg width="960" height="200" viewBox="0 0 960 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1_2)">
+<rect width="960" height="200" rx="8" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="199" rx="7.5" stroke="#D1D9E0"/>
+<rect x="40" y="72" width="160" height="56" rx="6" fill="#F1F1F6" stroke="#0E0E25" stroke-width="1.5"/>
+<text fill="#0E0E25" xml:space="preserve" style="white-space: pre" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="100" y="104.5">aries</tspan></text>
+<path d="M200 100H392" stroke="#0E0E25" stroke-width="1.5"/>
+<path d="M400 100L392 96V104L400 100Z" fill="#0E0E25"/>
+<text fill="#535460" xml:space="preserve" style="white-space: pre" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="232" y="88.5">HTTPS (WebSocket)</tspan></text>
+<rect x="400" y="72" width="160" height="56" rx="6" fill="white" stroke="#0E0E25" stroke-width="1.5"/>
+<text fill="#0E0E25" xml:space="preserve" style="white-space: pre" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="436" y="104.5">ariesd serve</tspan></text>
+</g>
+<defs>
+<clipPath id="clip0_1_2">
+<rect width="960" height="200" fill="white"/>
+</clipPath>
+</defs>
+</svg>

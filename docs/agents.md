@@ -991,6 +991,15 @@ tool logs them. Nor is there a tool for cost reports: a person runs
 `aries cost`, and an agent sees an issue's cost in `show` and the
 window's in `digest`.
 
+A session's way through the tools, on work the workflow checks:
+
+![A session calls prime, takes an issue with start, which claims it
+under a lease, and comments and remembers as it works while aries mcp
+renews the claim. It ends with handoff --state done naming the pull
+request; the issue then awaits landing until its landed check passes
+and the closing pass closes it. finish is for work nothing waits
+on.](../assets/diagrams/agents-session.svg)
+
 - **Results are compact.** Writes return `{id, rev}`, and lists return the
   id, title, status and priority. A result is capped at about 2,000 tokens;
   `prime` and `digest` at 1,500.

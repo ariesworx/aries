@@ -629,6 +629,18 @@ types:
   close out*, once an epic's last child has closed. An issue is shown
   the lines of every profile stamped on it, as with items and checks.
 
+An issue's way through the workflow, from `start` to the closing pass:
+
+![An issue is open until start claims it and makes it in_progress; a
+released claim or a lapsed lease returns it to open. A done handoff
+leaves it in progress, awaiting landing, until its landed check passes
+and nothing else waits, when the closing pass closes it, from open too
+once the claim is released. finish and close close it only when
+nothing waits; an admin's close --force closes past open items,
+checks and reviews, and a holding gate gives way only to one who may
+pass it. A failing check reopens
+it.](../assets/diagrams/concepts-issue-lifecycle.svg)
+
 `prime` gives the workflow in one line, such as `workflow rev 4: bug,
 feature, task: 4 items, landed; epic: approval`.
 
