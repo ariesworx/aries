@@ -350,6 +350,34 @@ cd /home/alice/app
 ARIES_KEY_FILE=~/.ssh/alice_coordinator aries doctor
 ```
 
+## The forge
+
+`aries prs merges`, `aries outcome` and `aries dispatch` read the
+repository's pull requests and CI from its forge, GitHub for now,
+through the `gh` on `PATH`, signed in as whoever `gh` is
+([docs/design/forge.md](design/forge.md)). `.aries.yaml` names it:
+
+```yaml
+forge:
+  kind: github                  # or none
+  url: https://git.example.com  # GitHub Enterprise Server; leave it out for github.com
+```
+
+- With no `forge:`, those commands read GitHub when `gh` is on `PATH`,
+  and no forge otherwise. `kind: none` turns them off: `prs merges`
+  refuses, `outcome` records the change, CI and reviews as missing, and
+  `dispatch run` refuses to start, since it reads its runs' pull
+  requests from GitHub alone.
+- `url` is `https://` and the host alone, with no path, port or user.
+  When it is not github.com, it must be the host of the checkout's
+  `origin`, and `gh` is handed it as `GH_HOST`; sign `gh` in to that
+  host (`gh auth login --hostname git.example.com`).
+- The setting is read when one of those commands runs, so a kind this
+  `aries` does not know stops that command with a fix, not every
+  command; an older `aries` warns that `forge` is a key it does not know.
+- A brief's lines tagged `[github]` are kept only when the forge is
+  GitHub ([dispatcher.md §7](design/dispatcher.md#7-briefs)).
+
 ## When something fails
 
 What an agent or a person meets first, the step of `aries doctor` that

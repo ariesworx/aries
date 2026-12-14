@@ -509,6 +509,8 @@ func TestBrief(t *testing.T) {
 		"no Auto-fix", "Start no background work", "scripts/gate.sh --quick --pgtest-lock",
 		"/repo/.aries-dispatch/worktrees/ar-1", "feature/ar-1-export-to-csv", "memory `lessons`", "Aries: ar-1",
 		"never write `VAR=value` in front of one", "retry it in its allowed form before you give up",
+		// The [github] lines: the dispatcher's forge is GitHub.
+		"4b. Pass PR text with `gh pr create --body-file - < FILE`", "12a. Read the required checks with `gh pr checks --required`",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the brief lacks %q:\n%s", want, b)

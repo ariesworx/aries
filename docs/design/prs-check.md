@@ -127,6 +127,13 @@ otherwise) and any number of readers without `--post` (Q4).
 
 ## 5. The CI host, behind one interface
 
+**As built (14 December 2026, ar-2rkysguc):** `internal/forge` exists,
+with `internal/forge/github` its first implementation and the forge
+chosen by `.aries.yaml`'s `forge:` ([forge.md](forge.md)). It holds
+`aries prs merges`', the dispatcher's and `aries outcome`'s reads; the
+check's own (`Commits`, `BranchHead`, `Ahead`, the authors and merge
+states below) join it when the check is built.
+
 The check and `aries outcome` (outcome-record.md §5) share one
 interface in a package of their own, `internal/forge`, with `gh` as its
 first implementation:

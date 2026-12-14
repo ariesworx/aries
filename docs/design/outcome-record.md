@@ -540,12 +540,15 @@ change and no store change. Where it lives:
   event log, comments and usage (`capture.go`), §5's attempts and causes
   and §6's catch-up merges (`ci.go`), and the CI host as an interface,
   `Host` (`host.go`), which names no host.
-- `internal/outcome/github.go`: the only GitHub-specific part, `gh pr
+- `internal/forge/github/detail.go` (in `internal/outcome/github.go`
+  until the forge layer, 14 December 2026, [forge.md](forge.md)): the
+  only GitHub-specific part, `gh pr
   list`, `gh api` (a pull request's commits, reviews, review comments
   and timeline, a rerun's earlier attempts), `gh run list --branch` and
   `--event merge_group`, `gh run view --json jobs`, and a fetch of
-  `refs/pull/N/head`. Another host is another `Host`; `cli.Env.OutcomeHost`
-  chooses one, and tests use fakes. No test calls GitHub.
+  `refs/pull/N/head`. `Host`'s types are the forge's neutral ones.
+  Another forge is another `Host`; `.aries.yaml`'s `forge:` chooses one
+  (`cli.Env.OutcomeHost` in tests), and tests use fakes. No test calls GitHub.
 - `gitx.MergeConflicts` (`git merge-tree --write-tree`) and `gitx.Fetch`.
 - `internal/cli/outcome.go`: the command, the plan against what is
   already posted, the secrets lint and the 64 KiB cap before a post.

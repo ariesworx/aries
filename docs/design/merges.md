@@ -390,14 +390,22 @@ where a later stage builds the full version:
   (`rules.go`, strict: an unknown key or value is refused), the
   product's floor (`floor.go`, §5), a pure classifier (`classify.go`),
   the issue reader for the epic and the opener (`issue.go`), and the
-  host (`github.go`). `internal/cli/prs.go` wires it to the command.
-- **No `internal/forge` yet.** prs-check R1 has not built it, so the
-  host is a small `merges.Forge` interface over three `gh` calls, `gh
-  pr list --json …,isDraft,files`, `gh pr checks N --required` and `gh
-  pr diff N`, never `gh api`. R1's `internal/forge` can take it over
-  whole. The diff gives both sides of a rename, which the list's
-  `files` does not, and the test condition's counts; the list's paths
-  are joined to the diff's, so a path either names is classified.
+  reads of the host (`read.go`). `internal/cli/prs.go` wires it to the
+  command.
+- **The host is the forge** (14 December 2026, ar-2rkysguc,
+  [forge.md](forge.md)): `merges.Forge` is three of `internal/forge`'s
+  methods over its neutral types, and `internal/forge/github` answers
+  them with `gh pr list --json …,isDraft,files`, `gh pr checks N
+  --required` and `gh pr diff N` (and `gh run view --job` for a
+  cancelled check), never `gh api`. A held check is named by its
+  conclusion (`lint skipped`, `lint cancelled`, `lint infra`). The
+  diff gives both sides of a rename, which the list's `files` does not,
+  and the test condition's counts; the list's paths are joined to the
+  diff's, so a path either names is classified. The floor's CI and
+  dependency areas hold every known forge's paths, whatever the forge
+  setting (forge.md §4).
+- **Before the forge layer** the host was `merges.GH`, the same three
+  `gh` calls in this package.
 - **The rule's file.** This repository's `.aries/merges.yaml` holds the
   two memories as the classes `docs-and-tests` (rule 4, with its
   exceptions as `except` and `deny`) and `approved-epic` (the memory

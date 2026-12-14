@@ -943,6 +943,7 @@ changes this table too.
 | **Epoch** | A counter that rises with each new holder of a claim or a lock | `internal/store/claims.go` `Epoch` |
 | **Event** | A row of a project's append-only log, written in the same transaction as its change | `internal/store/types.go` `Event` |
 | **Finish** | Close, handoff, ticks, waivers and discovered work in one write | `internal/store/work.go` `Finish` |
+| **Forge** | The host of a repository's changes and their CI (GitHub's pull requests and Actions), read through one interface and chosen by `.aries.yaml`'s `forge:`; a forge's check on a change is not a ci gate's check | `internal/forge/types.go` `Forge` `Change` |
 | **Gate** | An issue of type `gate`, `human` or `ci`, that holds back the issues it blocks | `internal/proto/gates.go` `Gate` |
 | **Guard** | The hook that checks a harness's commands against `.aries/guard.yaml` before they run | `internal/guard/hook.go` `Hook` |
 | **Handle** | The opaque name the event log keeps for a principal, `u:` and 16 hex digits, made once by the control store and kept in the principal's row; `whois` resolves it. Not a stand-in | `internal/store/control_principals.go` `ValidHandle` |

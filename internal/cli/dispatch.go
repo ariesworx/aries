@@ -664,6 +664,15 @@ func briefText(ctx context.Context, r *runner, id, given, name string, in brief.
 		text, err := r.text(given)
 		return text, tmpl.Name(), err
 	}
+	// The template's forge-tagged lines are the forge's: with none, they
+	// are left out.
+	f, err := r.openForge(ctx, top)
+	if err != nil {
+		return "", "", err
+	}
+	if f != nil {
+		in.Forge = f.Name()
+	}
 	var show proto.ShowResult
 	if err := r.call(ctx, proto.OpShow, proto.ShowArgs{ID: id, Full: true}, &show); err != nil {
 		return "", "", err
