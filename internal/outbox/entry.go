@@ -119,6 +119,10 @@ func Unqueued(op string) (why string, ok bool) {
 	// it is sent; replayed later it would reach others, or none.
 	case proto.OpSend:
 		return "it sends a message to the sessions at work now, which only the server knows", true
+	// A subscription is the session's on the server, whose row ends
+	// with the session; one replayed later may outlive what it was for.
+	case proto.OpSubscribe:
+		return "it changes this session's subscriptions, which the server keeps with the session", true
 	}
 	return "", false
 }

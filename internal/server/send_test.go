@@ -83,3 +83,52 @@ func TestRouteSendTooMany(t *testing.T) {
 		t.Errorf("send to two past a cap of one = %+v, want invalid opening %q", e, proto.FixSendFewer)
 	}
 }
+
+// A session subscribes to a topic over the op subscribe, and a message
+// to the topic reaches it, naming the topic's issue; the inbox counts
+// it among the unread messages. Each refusal has a code and a fix that
+// opens with the phrase aries mcp reads it by.
+func TestRouteSubscribe(t *testing.T) {
+	t.Parallel()
+	s := newServerWith(t, Limits{Limits: store.Limits{Subscriptions: 1}})
+	present(t, s, alice)
+	present(t, s, bob)
+	is := mustCall[proto.CreateResult](t, s, bob, proto.OpCreate, proto.CreateArgs{Title: "the topic"})
+	other := mustCall[proto.CreateResult](t, s, bob, proto.OpCreate, proto.CreateArgs{Title: "another"})
+	topic := "issue:" + is.ID
+	got := mustCall[proto.SubscribeResult](t, s, alice, proto.OpSubscribe, proto.SubscribeArgs{Topics: []string{topic}})
+	if len(got.Topics) != 1 || got.Topics[0] != topic {
+		t.Fatalf("subscribe = %+v, want %s", got, topic)
+	}
+	if got := mustCall[proto.SubscribeResult](t, s, alice, proto.OpSubscribe, proto.SubscribeArgs{}); len(got.Topics) != 1 {
+		t.Fatalf("subscribe with no topics = %+v, want the list", got)
+	}
+	sent := mustCall[proto.SendResult](t, s, bob, proto.OpSend, proto.SendArgs{To: topic, Text: "PR 464 merged; merge main"})
+	if sent.Recipients != 1 {
+		t.Fatalf("send to the topic = %+v, want alice alone", sent)
+	}
+	in := mustCall[proto.InboxResult](t, s, alice, proto.OpInbox, proto.InboxArgs{})
+	if in.Messages != 1 || len(in.Items) == 0 || in.Items[0].Issue != is.ID || in.Items[0].Kind != string(store.InboxMessage) {
+		t.Errorf("alice's inbox = %+v, want one message on %s", in, is.ID)
+	}
+	for _, tc := range []struct {
+		name   string
+		args   proto.SubscribeArgs
+		code   proto.Code
+		phrase string
+	}{
+		{"not a topic", proto.SubscribeArgs{Topics: []string{"@admins"}}, proto.CodeInvalid, proto.FixSubscribe},
+		{"an epic that is not", proto.SubscribeArgs{Topics: []string{"epic:" + other.ID}}, proto.CodeInvalid, proto.FixSubscribe},
+		{"no issue", proto.SubscribeArgs{Topics: []string{"issue:tst-nope"}}, proto.CodeNotFound, proto.FixSubscribe},
+		{"past the cap", proto.SubscribeArgs{Topics: []string{"issue:" + other.ID}}, proto.CodeInvalid, proto.FixUnsubscribe},
+	} {
+		_, e := call[proto.SubscribeResult](t, s, alice, proto.OpSubscribe, tc.args)
+		if e == nil || e.Code != tc.code || !hasPhrase(e.Fix, tc.phrase) {
+			t.Errorf("%s: subscribe = %+v, want code %s with a fix opening %q", tc.name, e, tc.code, tc.phrase)
+		}
+	}
+	got = mustCall[proto.SubscribeResult](t, s, alice, proto.OpSubscribe, proto.SubscribeArgs{Topics: []string{topic}, Drop: true})
+	if len(got.Topics) != 0 {
+		t.Fatalf("drop = %+v, want none", got)
+	}
+}

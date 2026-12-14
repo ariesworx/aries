@@ -19,6 +19,40 @@ func send(ctx context.Context, pr *served, a store.Actor, in proto.SendArgs) (an
 	return proto.SendResult{ID: sent.ID, Recipients: sent.Recipients}, nil
 }
 
+// subscribe changes the session's subscriptions, or with no topics
+// reads them (docs/design/messages.md, slice E).
+func subscribe(ctx context.Context, pr *served, a store.Actor, in proto.SubscribeArgs) (any, *proto.Error) {
+	var (
+		topics []string
+		err    error
+	)
+	if len(in.Topics) == 0 {
+		topics, err = pr.store.Subscriptions(ctx, a)
+	} else {
+		topics, err = pr.store.Subscribe(ctx, a, in.Topics, in.Drop)
+	}
+	if err != nil {
+		return nil, pr.mapErr(ctx, proto.OpSubscribe, "", 0, err)
+	}
+	return proto.SubscribeResult{Topics: topics}, nil
+}
+
+// subscribeErr is a refused subscription on the wire, with the fix for
+// its reason.
+func subscribeErr(se *store.SubscribeError) *proto.Error {
+	msg := strings.TrimPrefix(se.Error(), se.Unwrap().Error()+": ")
+	code, fix := proto.CodeInvalid, proto.FixSubscribe+", such as issue:ID or epic:ID, and subscribe again"
+	switch se.Reason {
+	case store.SubscribeNoIssue:
+		code, fix = proto.CodeNotFound, proto.FixSubscribe+" whose issue exists (`aries show ID`), and subscribe again"
+	case store.SubscribeTooMany:
+		fix = proto.FixUnsubscribe + " no longer wanted first (`aries subscribe` lists them), or ask the server admin to raise subscriptions_per_session under limits: in ariesd's config"
+	case store.SubscribeNoSession:
+		fix = "reconnect, which registers this session, and subscribe again"
+	}
+	return proto.Errf(code, fix, msg)
+}
+
 // sendErr is a refused message on the wire, with the fix for its
 // reason. The store's message names the cause and never quotes the text.
 func sendErr(me *store.MessageError) *proto.Error {

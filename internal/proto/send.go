@@ -2,8 +2,24 @@ package proto
 
 // Messages (docs/design/messages.md; protocol 14).
 const (
-	OpSend = "send" // SendArgs → SendResult
+	OpSend      = "send"      // SendArgs → SendResult
+	OpSubscribe = "subscribe" // SubscribeArgs → SubscribeResult
 )
+
+// SubscribeArgs adds Topics, issue:ID or epic:ID, to the connection's
+// session's subscriptions, or with Drop removes them; with no Topics it
+// changes nothing. A message sent to a topic reaches the sessions
+// subscribed to it. A subscription ends with its session.
+type SubscribeArgs struct {
+	Topics []string `json:"topics,omitempty"`
+	Drop   bool     `json:"drop,omitempty"`
+}
+
+// SubscribeResult is the session's topics after the change, sorted, each
+// epic:ID for an epic and issue:ID for any other issue.
+type SubscribeResult struct {
+	Topics []string `json:"topics"`
+}
 
 // SendArgs sends Text to To, from the connection's principal: a session
 // id, a role (@admins, @coordinators, @harness:NAME) or a topic

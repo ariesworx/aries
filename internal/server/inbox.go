@@ -152,7 +152,7 @@ func inbox(ctx context.Context, pr *served, a store.Actor, in proto.InboxArgs) (
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpInbox, "", 0, err)
 	}
-	out := proto.InboxResult{Items: []proto.InboxItem{}, Unread: page.Unread}
+	out := proto.InboxResult{Items: []proto.InboxItem{}, Unread: page.Unread, Messages: page.Messages}
 	for _, it := range page.Items {
 		out.Items = append(out.Items, wireInboxItem(it))
 	}
