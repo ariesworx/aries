@@ -1147,8 +1147,9 @@ stays as a second layer, which no longer has to be complete:
   headless run's denies every call. Each denial is counted like any
   other. Two gaps older than this change are left to issues of their
   own: a call from another git repository is decided against that
-  repository's top, and `cp` or `rm` into the snapshot directory is not
-  checked by path (checked since ar-uj6dllra, file arguments below).
+  repository's top (the project's path denies apply there too since
+  ar-z4nyvf64, below), and `cp` or `rm` into the snapshot directory is
+  not checked by path (checked since ar-uj6dllra, file arguments below).
 - **Setup's own hooks.** Setup takes every hook that starts `out=$(aries
   guard --hook) && case "$out" in` as its own, whatever fallback
   follows, so `--write` replaces a person's fallback and `--remove`
@@ -1953,3 +1954,35 @@ session has run the hook. Where this departs from §9:
   and `TestCodexGuardHookFailsClosed`, which runs the rendered command
   under `sh` against Codex's reading of a hook's result
   (`internal/agentsetup`).
+
+**As built (the project's path denies from another repository, 14 December
+2026; ar-z4nyvf64).** A call whose directory is in another git
+repository than the session's project (`git init /tmp/x` and a `cd`
+there) was decided against that repository's top alone, so a write to
+the project's `.mcp.json` or `.aries/guard.yaml` from it met no path
+rule, though the same write from outside any repository is denied
+(above). Now, when the project's top (the hook's `-C DIR`, else
+`CLAUDE_PROJECT_DIR`, as for a call outside any repository) differs
+from the call's and the project uses the guard, the call carries it
+(`Call.ProjectTop`), and the session's path denies, the policy file's
+rule and the snapshot's protection deny a write to a file in it as in
+the call's own repository, by the file tools, a redirect or a file
+argument.
+
+- **Only denials.** What the call is allowed, and its other asks, are
+  its own repository's: a write to the project from there is not
+  allowed by the project's rules, and is no decision.
+- **The nearer top.** A file in both tops, such as one in a worktree
+  under the project's `.claude/worktrees`, is tested against the nearer,
+  the worktree's, alone: the project's `.claude/**` would otherwise
+  refuse every write in the worktree.
+- **The policy is the session's.** The path patterns are the session's
+  snapshot's, as for a call outside any repository; with `--global
+  --dir`, a session started in another guarded repository has that
+  repository's snapshot, whose patterns then apply to DIR too. They
+  only add denials there; the policy file's rule is built in.
+- **Tests.** `TestHookOtherRepository` (`internal/guard`): from a
+  second repository, the project's path denies and its policy file by
+  the file tools, a redirect and `rm`, the snapshot, a headless run, no
+  snapshot, a project that does not use the guard, and a worktree under
+  the project's top.

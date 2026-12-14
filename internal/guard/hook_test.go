@@ -422,6 +422,111 @@ func TestHookProjectDir(t *testing.T) {
 	}
 }
 
+// A call made from another git repository than the session's project
+// (CLAUDE_PROJECT_DIR) is that repository's, and the project's path
+// denies and its policy file still stand against the project's top when
+// the project uses the guard: only their denials, never an allow. A
+// file in the call's own repository, such as a worktree under the
+// project's top, is tested against that repository's top alone.
+func TestHookOtherRepository(t *testing.T) {
+	t.Parallel()
+	type env int
+	const (
+		guardDesktop env = iota
+		guardDesktopNoSnapshot
+		guardHeadless
+		notGuard
+		worktree // the call's repository is a worktree under the project's top
+	)
+	file := func(tool string, rel ...string) func(h *hookEnv, other string) (string, map[string]any) {
+		return func(h *hookEnv, _ string) (string, map[string]any) {
+			return tool, map[string]any{"file_path": filepath.Join(append([]string{h.top}, rel...)...), "content": "x"}
+		}
+	}
+	own := func(tool string, rel ...string) func(h *hookEnv, other string) (string, map[string]any) {
+		return func(_ *hookEnv, other string) (string, map[string]any) {
+			return tool, map[string]any{"file_path": filepath.Join(append([]string{other}, rel...)...), "content": "x"}
+		}
+	}
+	bash := func(cmd func(h *hookEnv, other string) string) func(h *hookEnv, other string) (string, map[string]any) {
+		return func(h *hookEnv, other string) (string, map[string]any) {
+			return "Bash", map[string]any{"command": cmd(h, other)}
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		env   env
+		input func(h *hookEnv, other string) (string, map[string]any)
+		want  string
+	}{
+		{"the project's path deny", guardDesktop, file("Edit", ".mcp.json"), "deny"},
+		{"the project's path deny, by Write", guardDesktop, file("Write", ".claude", "settings.json"), "deny"},
+		{"the project's policy file", guardDesktop, file("Write", File), "deny"},
+		{"the project's path deny, by a redirect", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, ".mcp.json"), 0)
+		}), "deny"},
+		{"the project's policy file, by rm", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "rm -f " + quote(filepath.Join(h.top, File), 0)
+		}), "deny"},
+		{"another file of the project", guardDesktop, file("Edit", "internal", "x", "a.go"), ""},
+		{"a write to the project is not allowed", guardDesktop, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, "internal", "x", "a"), 0)
+		}), ""},
+		{"the call's own repository's path deny", guardDesktop, own("Edit", ".mcp.json"), "deny"},
+		{"the call's own repository's allow", guardDesktop, bash(func(*hookEnv, string) string { return "go test ./..." }), "allow"},
+		{"the session's snapshot", guardDesktop, func(h *hookEnv, _ string) (string, map[string]any) {
+			return "Write", map[string]any{"file_path": filepath.Join(SnapshotDir(h.data), "s.yaml"), "content": "x"}
+		}, "deny"},
+		{"no snapshot: the project's policy file", guardDesktopNoSnapshot, file("Edit", File), "deny"},
+		{"no snapshot: another file of the project", guardDesktopNoSnapshot, file("Edit", ".mcp.json"), ""},
+		{"headless: the project's path deny", guardHeadless, file("Edit", ".mcp.json"), "deny"},
+		{"headless: the project's policy file, by a redirect", guardHeadless, bash(func(h *hookEnv, _ string) string {
+			return "echo x > " + quote(filepath.Join(h.top, File), 0)
+		}), "deny"},
+		{"project not using the guard", notGuard, file("Edit", ".mcp.json"), ""},
+		{"worktree: the project's path deny", worktree, file("Edit", ".mcp.json"), "deny"},
+		{"worktree: its own file under the project's denied path", worktree, own("Edit", "internal", "a.go"), ""},
+		{"worktree: its own path deny", worktree, own("Edit", ".mcp.json"), "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHookEnv(t)
+			other, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.env == worktree {
+				other = filepath.Join(h.top, ".claude", "worktrees", "w")
+				if err := os.MkdirAll(other, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(other, ".git"), []byte("gitdir: x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(filepath.Join(other, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.env != guardDesktopNoSnapshot {
+				h.snapshot(t, "s", Desktop, h.policy, true)
+			}
+			h.env[EnvProjectDir], h.project = h.top, tc.env != notGuard
+			if tc.env == guardHeadless {
+				p := filepath.Join(h.data, "run.yaml")
+				if err := WriteSnapshot(p, Snapshot(Headless, h.policy, true)); err != nil {
+					t.Fatal(err)
+				}
+				h.env[EnvPolicy] = p
+			}
+			tool, ti := tc.input(h, other)
+			in := h.input("s", tool, ti)
+			in["cwd"] = other
+			if a, reason := decision(h.run(t, in)); a != tc.want {
+				t.Errorf("%s %v from %s: %q (%s); want %q", tool, ti, other, a, reason, tc.want)
+			}
+		})
+	}
+}
+
 // bashIn is a Bash call's input, for tables.
 func bashIn(cmd string) func(*hookEnv) map[string]any {
 	return func(*hookEnv) map[string]any { return map[string]any{"command": cmd} }

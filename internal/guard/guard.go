@@ -63,6 +63,13 @@ type Call struct {
 	// Cwd is the session's directory, and Top the top of the repository
 	// it is in, both absolute, Top with its symlinks resolved.
 	Cwd, Top string
+	// ProjectTop is the top of the session's project when the call is
+	// made from another repository and the project uses the guard; ""
+	// otherwise. The path rules and the policy file's rule deny a write
+	// to a file in it as one in Top, unless the file is in Top and Top is
+	// nearer it (a worktree under the project's top). It only adds
+	// denials: what the call is allowed is Top's.
+	ProjectTop string
 	// Repo is the repository of Top's origin remote, OWNER/REPO (Origin),
 	// which gh's -R and --repo may name; "" when it is not known.
 	Repo string
@@ -308,6 +315,12 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 		}
 	}
 	rel, in := relTo(ch.c.Top, file)
+	if pt := ch.c.ProjectTop; pt != "" && pt != ch.c.Top {
+		// The nearer of the two tops holding the file is its repository.
+		if prel, pin := relTo(pt, file); pin && (!in || len(pt) > len(ch.c.Top)) {
+			rel, in = prel, true
+		}
+	}
 	if !in {
 		return Rule{}, "", false
 	}

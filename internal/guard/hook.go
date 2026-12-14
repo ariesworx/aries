@@ -36,9 +36,11 @@ type Hook struct {
 	// ProjectDir is the directory of the session's project when the hook
 	// was given one (`aries -C DIR guard --hook`, as `aries setup
 	// --global --dir` writes it). Empty takes the harness's project
-	// directory (projectDir). It decides only what is not in a repository:
-	// a call outside any, and input that cannot be read. A call in a
-	// repository is that repository's.
+	// directory (projectDir). It decides what is not in a repository: a
+	// call outside any, and input that cannot be read. A call in a
+	// repository is that repository's, but for the project's path denies
+	// and its policy file, which deny a write to the project from another
+	// repository too (Call.ProjectTop).
 	ProjectDir string
 	Now        func() time.Time
 	// Getwd is the process's working directory, os.Getwd when nil. A hook
@@ -162,6 +164,12 @@ func (h Hook) decide(in hookInput, err error) (Verdict, string) {
 		Cwd: in.Cwd, Top: top, Repo: Origin(top), RepoOthers: OtherRemotes(top), Getenv: h.Getenv, Protected: protected}
 	if c.FilePath == "" {
 		c.FilePath = in.ToolInput.NotebookPath
+	}
+	// A call from another repository than the project's still meets the
+	// project's path denies and its policy file there, and only those:
+	// what it is allowed is its own repository's.
+	if pt := Top(h.projectDir()); pt != "" && pt != top && h.UsesGuard(pt) {
+		c.ProjectTop = pt
 	}
 	var v Verdict
 	msg := ""
