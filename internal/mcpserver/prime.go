@@ -275,8 +275,9 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 	}
 	p.Ready = r.Issues
 	var in proto.InboxResult
-	switch err := c.Call(ctx, proto.OpInbox, proto.InboxArgs{Limit: primeLostFrom}, &in); {
-	case err == nil:
+	if ok, err := optional(c, c.Call(ctx, proto.OpInbox, proto.InboxArgs{Limit: primeLostFrom}, &in)); err != nil {
+		return nil, err
+	} else if ok {
 		p.Unread, p.Messages, p.Conflicts = in.Unread, in.Messages, in.Conflicts
 		for _, it := range in.Items {
 			if it.Kind == "claim.lost" && it.Issue != "" && !slices.Contains(p.Lost, it.Issue) {
@@ -284,51 +285,61 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 			}
 		}
 		p.Inbox = compactItems(in.Items[:min(len(in.Items), primeInbox)])
-	case c.Err() != nil:
-		return nil, err
 	}
 	// The session's topics; a server older than subscriptions has no
 	// subscribe op, and its prime goes without them.
 	var subs proto.SubscribeResult
-	switch err := c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{}, &subs); {
-	case err == nil && len(subs.Topics) > 0:
+	if ok, err := optional(c, c.Call(ctx, proto.OpSubscribe, proto.SubscribeArgs{}, &subs)); err != nil {
+		return nil, err
+	} else if ok && len(subs.Topics) > 0 {
 		p.Topics, p.TopicCount = shown(subs.Topics, shownTopics/2)
 		p.More = p.More || p.TopicCount > 0
-	case c.Err() != nil:
-		return nil, err
 	}
 	var mem proto.RecallResult
-	switch err := c.Call(ctx, proto.OpRecall, proto.RecallArgs{Prime: true, Limit: primeMemories}, &mem); {
-	case err == nil:
-		p.Memories, _ = compactMemories(mem.Memories, primeMemoryLen)
-	case c.Err() != nil:
+	if ok, err := optional(c, c.Call(ctx, proto.OpRecall, proto.RecallArgs{Prime: true, Limit: primeMemories}, &mem)); err != nil {
 		return nil, err
+	} else if ok {
+		p.Memories, _ = compactMemories(mem.Memories, primeMemoryLen)
 	}
 	// The last day's dates; a server older than gates has no dates op,
 	// and its prime goes without them.
 	var d proto.DatesResult
-	switch err := c.Call(ctx, proto.OpDates, proto.DatesArgs{}, &d); {
-	case err == nil:
+	if ok, err := optional(c, c.Call(ctx, proto.OpDates, proto.DatesArgs{}, &d)); err != nil {
+		return nil, err
+	} else if ok {
 		p.Overdue, p.DueSoon, p.ReadyByDate = dateItems(d.Overdue), dateItems(d.DueSoon), dateItems(d.Ready)
 		p.Landing = landingItems(d.Landing)
 		if n := staleNotice(d.Stale); n != "" {
 			p.Notices = append(p.Notices, n)
 		}
-	case c.Err() != nil:
-		return nil, err
 	}
 	// The workflow; a server older than it has no workflow op, and its
 	// prime goes without the line.
 	var wf proto.WorkflowResult
-	switch err := c.Call(ctx, proto.OpWorkflow, proto.WorkflowArgs{}, &wf); {
-	case err == nil:
+	if ok, err := optional(c, c.Call(ctx, proto.OpWorkflow, proto.WorkflowArgs{}, &wf)); err != nil {
+		return nil, err
+	} else if ok {
 		p.Workflow = wf.Summary()
 		p.waits, p.waitsAll = waitingTypes(wf)
-	case c.Err() != nil:
-		return nil, err
 	}
 	p.fit()
 	return p, nil
+}
+
+// optional sorts the answer to one of prime's optional reads: ok when
+// the read succeeded; otherwise err, the read's error, when the
+// connection has closed, and nil when it holds (an older server without
+// the op), so prime goes without it. err is never nil unless the read's
+// error is, so a caller that returns on err never returns no prime and
+// no error (ar-re723y7t).
+func optional(c Conn, callErr error) (ok bool, err error) {
+	if callErr == nil {
+		return true, nil
+	}
+	if c.Err() != nil {
+		return false, callErr
+	}
+	return false, nil
 }
 
 // fit holds p under MaxPrimeTokens, counting the larger of its JSON and
