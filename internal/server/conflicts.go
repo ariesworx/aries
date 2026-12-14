@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
@@ -41,10 +43,28 @@ func propose(ctx context.Context, pr *served, a store.Actor, in proto.ProposeArg
 
 func resolve(ctx context.Context, pr *served, a store.Actor, in proto.ResolveArgs) (any, *proto.Error) {
 	is, err := pr.store.ResolveConflict(ctx, a, in.ID, store.Choice(in.Choice), in.Text)
+	if person, ok := errors.AsType[*store.InPersonError](err); ok {
+		return nil, resolveErr(person, in.ID)
+	}
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpResolve, "", 0, err)
 	}
 	return proto.WriteResult{ID: string(is.ID), Rev: int64(is.Rev)}, nil
+}
+
+// resolveErr words a resolve refused because it is a person's act at
+// their own terminal (design §18.7): a person decides, and an agent
+// proposes. A person refused for the session alone, which may only have
+// leaked into their shell, is told to run it themselves, as workflowErr
+// tells an admin.
+func resolveErr(e *store.InPersonError, id int64) *proto.Error {
+	command := fmt.Sprintf("`aries resolve %d --mine|--theirs|--text TEXT|--accept`", id)
+	const propose = "; an agent proposes a resolution instead (the comment tool with id, conflict and propose), and never resolves one"
+	fix := fmt.Sprintf("%s with %s, in your own terminal", proto.FixResolveYourself, command) + propose
+	if e.NotPerson() {
+		fix = fmt.Sprintf("%s with %s at their own terminal, with their own key", proto.FixResolve, command) + propose + kindsFix(e.Kind, e.Actor)
+	}
+	return proto.Errf(proto.CodeForbidden, fix, e.Error())
 }
 
 // wireConflict is c on the wire; cut cuts each side, and a proposal's
