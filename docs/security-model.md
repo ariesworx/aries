@@ -1396,6 +1396,7 @@ hand](install.md#verify-a-download-by-hand) the commands.
 | `go mod download && go mod verify` | Every pull request and push, and before every release build |
 | shellcheck, on every shell script in the repository | Every pull request and push, and before every release build |
 | CodeQL, with the `security-extended` queries | Every pull request and push, and weekly |
+| The documentation site's build (`docs.yml`): pandoc in its sandbox, which reads no file and fetches nothing a page names; every link and anchor of the site resolving; no read through a symbolic link out of the repository. A page's raw HTML and its links, `javascript:` URLs included, are published as written: they are trusted because a pull request's review reads them. Its deploy to GitHub Pages, from `main` alone, is the only job given `pages: write` and `id-token: write`, and waits for the maintainer's approval in the `github-pages` environment | Every pull request and push to `main` that changes the docs |
 | The Postgres pin against the PostgreSQL project's releases: a newer minor release of its major version, or a major version the store opens past its end of life | Weekly on `main` (Mondays) |
 | A failed weekly run of `govulncheck` or of the Postgres check opens an issue, or comments on the one still open | Weekly on `main` (Mondays) |
 | Dependabot, for Go modules, GitHub Actions and the Docker test server's images, each version proposed only 14 days after its release (30 for a major version); a security update does not wait | Weekly; updates grouped |

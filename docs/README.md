@@ -3,7 +3,10 @@
 The map of the guides, and what you can do with Aries, each with the
 command and the guide that covers it. The [README](../README.md) says
 what Aries is, what adopting it means and where each reader starts;
-the [roadmap](roadmap.md) says what is built.
+the [roadmap](roadmap.md) says what is built. These pages are also
+published as a site, built from `main` by the `docs` workflow
+([Contributing](../CONTRIBUTING.md#open-a-pull-request)): the same
+pages, with a navigation in this map's order.
 
 ## Guides
 
