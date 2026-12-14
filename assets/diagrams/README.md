@@ -75,10 +75,11 @@ arrow is also labeled "refused", a green one "passes".
 ## Type and sizes
 
 - Text stays text, never outlined, so that it can be searched, read by
-  a screen reader and kept small. The type is Arial for prose and a
-  monospace face for code; whatever font the Figma file draws with,
-  the export sets each to a list that ends in a generic family (below),
-  which the test requires:
+  a screen reader and kept small. Prose is in the Arial family:
+  Helvetica where the reader has it (macOS), else Arial, else the
+  system's sans-serif. Code is in a monospace face. Whatever font the
+  Figma file draws with, the export sets each to a list that ends in a
+  generic family, which the test requires:
   - labels and notes: `Helvetica, Arial, sans-serif`;
   - names from the code (`aries`, `ariesd stdio`, `closeWaits`), ops
     and flags: `Menlo, Consolas, monospace`.
@@ -132,18 +133,30 @@ Every SVG here:
   with a `viewBox`;
 - has no DOCTYPE or entity, and no processing instruction but the XML
   declaration;
-- has only elements of the SVG namespace, and no `<script>` or
-  `<foreignObject>`;
+- has only these elements, in the SVG namespace: `svg`, `g`, `defs`,
+  `title`, `desc`, `rect`, `path`, `circle`, `ellipse`, `line`,
+  `polyline`, `polygon`, `text`, `tspan`, `use`, `clipPath`, `mask`,
+  `marker`, `linearGradient`, `radialGradient`, `stop`, and `filter`
+  with its `fe*` primitives but `feImage`. So no `<script>`,
+  `<style>`, `<foreignObject>`, `<image>`, `<a>`, or animation
+  (`<set>`, `<animate>`), which could run code, fetch a file or change
+  an attribute after the check;
+- has attributes in no namespace, but for `xml:space`, `xlink:href` and
+  namespace declarations;
 - has no event handler: no attribute whose name begins with `on`;
 - refers to nothing outside itself: `href` and `xlink:href` only to a
-  `#fragment`, `url()` only as `url(#id)`, in attributes and in a
-  `<style>`, and no `@import` or CSS escape; so no font, image,
-  stylesheet or link is fetched;
+  `#fragment`; in every attribute, `url(` only before a `#fragment`
+  (in any case, closed or not), and no `image-set()`, `src()`,
+  `@import` or CSS escape; so no font, image, stylesheet or link is
+  fetched;
 - ends every `font-family` in a generic family (`sans-serif`,
-  `monospace`, …);
+  `monospace`, …), and never uses the `font` shorthand, which would
+  name a family past that check;
 - is shown by at least one page of the site (README.md, SECURITY.md,
-  CHANGELOG.md or a page of docs/) with alt text, and no page shows an
-  image here that is not one of them.
+  CHANGELOG.md or a page of docs/) with alt text, as `![alt](…)`, with
+  or without a title, as a reference image (`![alt][ref]`), or as
+  `<img src alt>`; and no page shows an image here that is not one of
+  them.
 
 A Figma export with the settings above keeps it with no change but the
 fonts. It draws a dashed stroke as a filled outline under a `<mask>`

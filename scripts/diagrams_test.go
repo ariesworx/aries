@@ -26,7 +26,26 @@ const maxDiagramBytes = 64 << 10
 const (
 	svgNS   = "http://www.w3.org/2000/svg"
 	xlinkNS = "http://www.w3.org/1999/xlink"
+	xmlNS   = "http://www.w3.org/XML/1998/namespace"
 )
+
+// svgElements are the elements a diagram may have: those Figma's export
+// of a frame uses, and title and desc. Anything else is refused, so no
+// <script>, <style>, <foreignObject>, <image>, <a>, <feImage> or SMIL
+// animation (<set>, <animate>), each of which can run code, fetch a
+// resource or change an attribute after the checks.
+var svgElements = map[string]bool{
+	"svg": true, "g": true, "defs": true, "title": true, "desc": true,
+	"rect": true, "path": true, "circle": true, "ellipse": true, "line": true, "polyline": true, "polygon": true,
+	"text": true, "tspan": true, "use": true,
+	"clipPath": true, "mask": true, "marker": true,
+	"linearGradient": true, "radialGradient": true, "stop": true,
+	"filter": true, "feBlend": true, "feColorMatrix": true, "feComponentTransfer": true, "feComposite": true,
+	"feConvolveMatrix": true, "feDiffuseLighting": true, "feDisplacementMap": true, "feDistantLight": true,
+	"feDropShadow": true, "feFlood": true, "feFuncA": true, "feFuncB": true, "feFuncG": true, "feFuncR": true,
+	"feGaussianBlur": true, "feMerge": true, "feMergeNode": true, "feMorphology": true, "feOffset": true,
+	"fePointLight": true, "feSpecularLighting": true, "feSpotLight": true, "feTile": true, "feTurbulence": true,
+}
 
 // genericFonts are CSS's generic font families, one of which ends every
 // font-family of a diagram, so that a missing font never falls back to a
@@ -37,16 +56,20 @@ var genericFonts = []string{
 }
 
 var (
-	cssURL        = regexp.MustCompile(`(?i)url\(\s*(['"]?)([^)]*?)['"]?\s*\)`)
+	cssFragment   = regexp.MustCompile(`^\s*['"]?#`)
 	cssFontFamily = regexp.MustCompile(`(?i)font-family\s*:\s*([^;}]+)`)
+	cssFont       = regexp.MustCompile(`(?i)(?:^|[;{\s])font\s*:`)
+	cssSrc        = regexp.MustCompile(`(?i)\bsrc\s*\(`)
 )
 
 // checkSVG holds one diagram to the SVG rule (assets/diagrams/README.md):
 // at most maxDiagramBytes; well-formed XML whose root is an <svg> with a
 // viewBox; no DOCTYPE, entity or processing instruction but the XML
-// declaration; only elements of the SVG namespace, and no <script> or
-// <foreignObject>; no on* attribute; href and xlink:href only to a
-// fragment; url() only to a fragment, and no @import or CSS escape; and
+// declaration; only the elements of svgElements, in the SVG namespace;
+// attributes only in no namespace but xml:space, xlink:href and
+// namespace declarations; no on* attribute; href and xlink:href only to
+// a fragment; in every attribute's value, url() only to a fragment, and
+// no image-set(), src(), @import, CSS escape or font shorthand; and
 // every font-family ending in a generic family. It returns every
 // violation it finds.
 func checkSVG(b []byte) []error {
@@ -57,7 +80,7 @@ func checkSVG(b []byte) []error {
 	d := xml.NewDecoder(bytes.NewReader(b))
 	d.Strict = true
 	var (
-		stack []string // the open elements' local names
+		depth int
 		root  bool
 	)
 	for {
@@ -77,7 +100,7 @@ func checkSVG(b []byte) []error {
 			}
 		case xml.StartElement:
 			name := tok.Name.Local
-			if len(stack) == 0 {
+			if depth == 0 {
 				if root {
 					errs = append(errs, errors.New("has more than one root element"))
 				}
@@ -88,22 +111,18 @@ func checkSVG(b []byte) []error {
 					errs = append(errs, errors.New("has no viewBox on its <svg>"))
 				}
 			}
-			stack = append(stack, name)
+			depth++
 			switch {
 			case tok.Name.Space != svgNS:
 				errs = append(errs, fmt.Errorf("has <%s>, outside the SVG namespace", name))
-			case strings.EqualFold(name, "script"), strings.EqualFold(name, "foreignObject"):
-				errs = append(errs, fmt.Errorf("has a <%s>", name))
+			case !svgElements[name]:
+				errs = append(errs, fmt.Errorf("has a <%s>, an element the rule does not allow", name))
 			}
 			for _, a := range tok.Attr {
 				errs = append(errs, checkSVGAttr(name, a)...)
 			}
 		case xml.EndElement:
-			stack = stack[:len(stack)-1]
-		case xml.CharData:
-			if len(stack) > 0 && stack[len(stack)-1] == "style" {
-				errs = append(errs, checkCSS("<style>", string(tok))...)
-			}
+			depth--
 		}
 	}
 	if !root {
@@ -117,38 +136,69 @@ func checkSVGAttr(el string, a xml.Attr) []error {
 	name := a.Name.Local
 	where := fmt.Sprintf("<%s %s>", el, name)
 	switch {
+	case a.Name.Space == "xmlns", a.Name.Space == "" && name == "xmlns":
+		return nil // a namespace declaration
+	case a.Name.Space == xmlNS && name == "space", a.Name.Space == xlinkNS && name == "href", a.Name.Space == "":
+	default:
+		return []error{fmt.Errorf("has the attribute %s of the namespace %s on <%s>, which the rule does not allow", name, a.Name.Space, el)}
+	}
+	switch {
 	case strings.HasPrefix(strings.ToLower(name), "on"):
 		return []error{fmt.Errorf("has the event handler %s", where)}
-	case name == "href" && (a.Name.Space == "" || a.Name.Space == xlinkNS):
+	case name == "href":
 		if !strings.HasPrefix(a.Value, "#") {
 			return []error{fmt.Errorf("has %s=%q, which is not a #fragment of the file", where, a.Value)}
 		}
 		return nil
-	case a.Name.Space == "" && name == "font-family":
+	case name == "font-family":
 		return checkFontFamily(where, a.Value)
 	}
 	return checkCSS(where, a.Value)
 }
 
-// checkCSS checks CSS, a <style>'s text or an attribute's value, which
-// may hold url() and, in a style, font-family declarations.
+// checkCSS checks an attribute's value, which may be CSS (a style) or
+// hold url().
 func checkCSS(where, css string) []error {
 	var errs []error
+	lower := strings.ToLower(css)
 	if strings.Contains(css, `\`) {
 		errs = append(errs, fmt.Errorf("has a CSS escape in %s", where))
 	}
-	if strings.Contains(strings.ToLower(css), "@import") {
+	if strings.Contains(lower, "@import") {
 		errs = append(errs, fmt.Errorf("has an @import in %s", where))
 	}
-	for _, m := range cssURL.FindAllStringSubmatch(css, -1) {
-		if !strings.HasPrefix(m[2], "#") {
-			errs = append(errs, fmt.Errorf("has url(%s) in %s, which is not a #fragment of the file", m[2], where))
+	for i := strings.Index(lower, "url("); i >= 0; {
+		rest := css[i+len("url("):]
+		if !cssFragment.MatchString(rest) {
+			errs = append(errs, fmt.Errorf("has url(%s in %s, which is not a #fragment of the file", snippet(rest), where))
 		}
+		j := strings.Index(lower[i+1:], "url(")
+		if j < 0 {
+			break
+		}
+		i += 1 + j
+	}
+	if strings.Contains(lower, "image-set(") {
+		errs = append(errs, fmt.Errorf("has an image-set() in %s", where))
+	}
+	if cssSrc.MatchString(css) {
+		errs = append(errs, fmt.Errorf("has a src() in %s", where))
+	}
+	if cssFont.MatchString(css) {
+		errs = append(errs, fmt.Errorf("uses the font shorthand in %s; set font-family", where))
 	}
 	for _, m := range cssFontFamily.FindAllStringSubmatch(css, -1) {
 		errs = append(errs, checkFontFamily(where, m[1])...)
 	}
 	return errs
+}
+
+// snippet is the start of s, for an error.
+func snippet(s string) string {
+	if len(s) > 40 {
+		return s[:40] + "…"
+	}
+	return s
 }
 
 // checkFontFamily requires a font-family list to end in a generic family.
@@ -184,10 +234,14 @@ func TestCheckSVG(t *testing.T) {
 		svg  string
 		want []string // a substring of each error, in order; none for a pass
 	}{
+		// What a diagram may hold.
 		{name: "Figma's export", svg: string(figma)},
-		{name: "fragment references", svg: head + `<defs><marker id="h"><path d="M0 0"/></marker><linearGradient id="g"/></defs>` +
-			`<use href="#h"/><use xlink:href="#h"/><rect fill="url(#g)" style="fill: url('#g')"/></svg>`},
-		{name: "a style with fonts", svg: head + `<style>.a{font-family:"Helvetica", Arial, sans-serif} .b{font-family: Menlo, monospace;}</style></svg>`},
+		{name: "fragment references", svg: head + `<title>t</title><desc>d</desc><defs><marker id="h"><path d="M0 0"/></marker><linearGradient id="g"/>` +
+			`<filter id="f"><feGaussianBlur stdDeviation="2"/></filter></defs>` +
+			`<use href="#h"/><use xlink:href="#h"/><rect fill="url(#g)" filter="URL( '#f' )" style="fill: url('#g'); white-space: pre"/></svg>`},
+		{name: "fonts", svg: head + `<text font-family="Helvetica, Arial, sans-serif">a</text><text style="font-family: Menlo, monospace; font-size: 12px">b</text></svg>`},
+
+		// The file.
 		{name: "too big", svg: head + strings.Repeat(" ", maxDiagramBytes) + `</svg>`, want: []string{"over the cap"}},
 		{name: "not XML", svg: head + `<g></svg>`, want: []string{"not well-formed"}},
 		{name: "empty", svg: ``, want: []string{"no root element"}},
@@ -196,20 +250,51 @@ func TestCheckSVG(t *testing.T) {
 		{name: "no viewBox", svg: `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`, want: []string{"no viewBox"}},
 		{name: "doctype", svg: `<!DOCTYPE svg [<!ENTITY x "y">]>` + head + `</svg>`, want: []string{"DOCTYPE"}},
 		{name: "stylesheet instruction", svg: `<?xml-stylesheet href="https://example.com/a.css"?>` + head + `</svg>`, want: []string{"<?xml-stylesheet?>"}},
+
+		// Elements.
 		{name: "script", svg: head + `<script>alert(1)</script></svg>`, want: []string{"<script>"}},
+		{name: "script under an SVG prefix", svg: head + `<s:script xmlns:s="http://www.w3.org/2000/svg">alert(1)</s:script></svg>`, want: []string{"<script>"}},
 		{name: "foreignObject", svg: head + `<foreignObject><div xmlns="http://www.w3.org/1999/xhtml"/></foreignObject></svg>`, want: []string{"<foreignObject>", "<div>, outside"}},
+		{name: "style element", svg: head + `<style>.a{font-family:Helvetica, sans-serif}</style></svg>`, want: []string{"<style>"}},
+		{name: "style split by CDATA", svg: head + `<style>@imp<![CDATA[ort "https://example.com/a.css";]]></style></svg>`, want: []string{"<style>"}},
+		{name: "style split by a comment", svg: head + `<style>@imp<!-- -->ort "https://example.com/a.css"; .a{background:ur<!-- -->l(https://example.com/a.png)}</style></svg>`, want: []string{"<style>"}},
+		{name: "style split by an element", svg: head + `<style>@imp<g/>ort "https://example.com/a.css";</style></svg>`, want: []string{"<style>"}},
+		{name: "image", svg: head + `<image href="#x"/></svg>`, want: []string{"<image>"}},
+		{name: "link", svg: head + `<a href="#x"><text>x</text></a></svg>`, want: []string{"<a>"}},
+		{name: "feImage", svg: head + `<filter id="f"><feImage href="#x"/></filter></svg>`, want: []string{"<feImage>"}},
+		{name: "set on an image's href", svg: head + `<image href="#x"><set attributeName="href" to="https://example.com/a.png"/></image></svg>`, want: []string{"<image>", "<set>"}},
+		{name: "animate", svg: head + `<rect><animate attributeName="fill" values="url(#a);url(#b)"/></rect></svg>`, want: []string{"<animate>"}},
+		{name: "set on use's xlink:href", svg: head + `<use xlink:href="#x"><set attributeName="xlink:href" to="https://example.com/a.svg#x"/></use></svg>`, want: []string{"<set>"}},
+		{name: "set a link to javascript", svg: head + `<a href="#x"><set attributeName="href" to="javascript:alert(1)"/><text>x</text></a></svg>`, want: []string{"<a>", "<set>"}},
+
+		// Attributes.
 		{name: "event handler", svg: head + `<rect onclick="alert(1)"/></svg>`, want: []string{"event handler <rect onclick>"}},
 		{name: "event handler on root", svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" onload="x()"/>`, want: []string{"<svg onload>"}},
-		{name: "external href", svg: head + `<a href="https://example.com/"><text>x</text></a></svg>`, want: []string{`<a href>="https://example.com/"`}},
-		{name: "external xlink:href", svg: head + `<image xlink:href="https://example.com/a.png"/></svg>`, want: []string{"<image href>"}},
-		{name: "data image", svg: head + `<image href="data:image/png;base64,AAAA"/></svg>`, want: []string{"not a #fragment"}},
+		{name: "attribute of another namespace", svg: head + `<rect xmlns:e="https://example.com/e" e:x="1"/></svg>`, want: []string{"attribute x of the namespace https://example.com/e"}},
+		{name: "xml:base", svg: head + `<g xml:base="https://example.com/"/></svg>`, want: []string{"attribute base of the namespace"}},
+		{name: "external href", svg: head + `<use href="https://example.com/a.svg#x"/></svg>`, want: []string{`<use href>="https://example.com/a.svg#x"`}},
+		{name: "external xlink:href", svg: head + `<use xlink:href="https://example.com/a.svg#x"/></svg>`, want: []string{"<use href>"}},
+		{name: "xlink under another prefix", svg: head + `<use xmlns:l="http://www.w3.org/1999/xlink" l:href="https://example.com/a.svg#x"/></svg>`, want: []string{"<use href>"}},
+		{name: "data URL", svg: head + `<use href="data:image/svg+xml;base64,AAAA"/></svg>`, want: []string{"not a #fragment"}},
 		{name: "relative href", svg: head + `<use href="other.svg#x"/></svg>`, want: []string{"not a #fragment"}},
-		{name: "external url in an attribute", svg: head + `<rect fill="url(https://example.com/p.svg#g)"/></svg>`, want: []string{"url(https://example.com/p.svg#g)"}},
-		{name: "external url in a style", svg: head + `<style>@font-face{font-family:X;src:url("https://example.com/x.woff2")}</style></svg>`, want: []string{"url(https://example.com/x.woff2)", "font-family \"X\""}},
-		{name: "import", svg: head + `<style>@import "https://example.com/a.css";</style></svg>`, want: []string{"@import"}},
-		{name: "css escape", svg: head + `<style>.a{background:\75rl(https://example.com/)}</style></svg>`, want: []string{"CSS escape"}},
+		{name: "entity-encoded javascript", svg: head + `<use href="&#106;avascript:alert(1)"/></svg>`, want: []string{`"javascript:alert(1)"`}},
+
+		// CSS in attributes.
+		{name: "external url", svg: head + `<rect fill="url(https://example.com/p.svg#g)"/></svg>`, want: []string{"url(https://example.com/p.svg#g)"}},
+		{name: "uppercase URL", svg: head + `<rect fill="URL(https://example.com/p.svg#g)"/></svg>`, want: []string{"url(https://example.com/p.svg#g)"}},
+		{name: "entity-encoded url", svg: head + `<rect fill="&#117;rl(https://example.com/p.svg#g)"/></svg>`, want: []string{"url(https://example.com"}},
+		{name: "unclosed url in a style", svg: head + `<rect style="background:url(https://example.com/a.png"/></svg>`, want: []string{"url(https://example.com/a.png in <rect style>"}},
+		{name: "unclosed url in a filter", svg: head + `<rect filter="url(https://example.com/f.svg#f"/></svg>`, want: []string{"<rect filter>"}},
+		{name: "second url external", svg: head + `<rect style="fill:url(#g); stroke:url(https://example.com/s#s)"/></svg>`, want: []string{"url(https://example.com/s#s)"}},
+		{name: "image-set", svg: head + `<rect style="background:image-set(&quot;https://example.com/a.png&quot; 1x)"/></svg>`, want: []string{"image-set()"}},
+		{name: "webkit image-set", svg: head + `<rect style="background:-webkit-image-set(&quot;https://example.com/a.png&quot; 1x)"/></svg>`, want: []string{"image-set()"}},
+		{name: "src", svg: head + `<rect style="x: src(&quot;https://example.com/f.woff2&quot;)"/></svg>`, want: []string{"src()"}},
+		{name: "import", svg: head + `<rect style="@import 'https://example.com/a.css'"/></svg>`, want: []string{"@import"}},
+		{name: "css escape", svg: head + `<rect style="background:\75rl(https://example.com/)"/></svg>`, want: []string{"CSS escape"}},
 		{name: "font without a generic family", svg: head + `<text font-family="Inter">x</text></svg>`, want: []string{`font-family "Inter"`}},
 		{name: "font in a style attribute", svg: head + `<text style="font-family: 'Helvetica Neue'">x</text></svg>`, want: []string{`font-family "'Helvetica Neue'"`}},
+		{name: "font shorthand", svg: head + `<text style="font: 12px Inter">x</text></svg>`, want: []string{"font shorthand"}},
+		{name: "font shorthand after another", svg: head + `<text style="fill:red;font:12px Inter">x</text></svg>`, want: []string{"font shorthand"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -234,14 +319,20 @@ type diagramImage struct {
 }
 
 var (
-	mdImage  = regexp.MustCompile(`!\[([^\]]*)\]\(([^)\s]+)\)`)
+	// mdImage is ![alt](target) or ![alt](target "title").
+	mdImage = regexp.MustCompile(`!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)`)
+	// mdRefImage is ![alt][ref], ![alt][] or ![alt] on its own.
+	mdRefImage = regexp.MustCompile(`!\[([^\]]*)\](?:\[([^\]]*)\])?`)
+	// mdRefDef is a link reference definition: [ref]: target.
+	mdRefDef = regexp.MustCompile(`(?m)^ {0,3}\[([^\]]+)\]:[ \t]*<?([^\s>]+)>?`)
 	htmlImg  = regexp.MustCompile(`(?is)<img\b[^>]*>`)
 	htmlAttr = regexp.MustCompile(`(?is)\b(src|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
-// pageImages returns the images of a page, ![alt](target) and
-// <img src alt>, outside fenced and inline code. An image's alt text may
-// run over several lines, as the pages are wrapped.
+// pageImages returns the images of a page, ![alt](target), reference
+// images (![alt][ref], ![alt][], ![alt]) and <img src alt>, outside
+// fenced and inline code. An image's alt text may run over several
+// lines, as the pages are wrapped.
 func pageImages(b []byte) []diagramImage {
 	lines := bytes.Split(b, []byte("\n"))
 	inFence := false
@@ -267,9 +358,31 @@ func pageImages(b []byte) []diagramImage {
 	}
 	text := bytes.Join(lines, []byte("\n"))
 	lineOf := func(off int) int { return bytes.Count(text[:off], []byte("\n")) + 1 }
+	norm := func(ref string) string { return strings.ToLower(strings.Join(strings.Fields(ref), " ")) }
+	defs := map[string]string{}
+	for _, m := range mdRefDef.FindAllSubmatch(text, -1) {
+		if _, ok := defs[norm(string(m[1]))]; !ok {
+			defs[norm(string(m[1]))] = string(m[2])
+		}
+	}
 	var out []diagramImage
+	inline := map[int]bool{}
 	for _, m := range mdImage.FindAllSubmatchIndex(text, -1) {
+		inline[m[0]] = true
 		out = append(out, diagramImage{line: lineOf(m[0]), alt: string(text[m[2]:m[3]]), target: string(text[m[4]:m[5]])})
+	}
+	for _, m := range mdRefImage.FindAllSubmatchIndex(text, -1) {
+		if inline[m[0]] {
+			continue
+		}
+		alt := string(text[m[2]:m[3]])
+		ref := alt
+		if m[4] >= 0 && m[5] > m[4] {
+			ref = string(text[m[4]:m[5]])
+		}
+		if target, ok := defs[norm(ref)]; ok {
+			out = append(out, diagramImage{line: lineOf(m[0]), alt: alt, target: target})
+		}
 	}
 	for _, m := range htmlImg.FindAllIndex(text, -1) {
 		img := diagramImage{line: lineOf(m[0])}
@@ -333,11 +446,16 @@ func TestCheckDiagramLinks(t *testing.T) {
 	}{
 		{name: "shown from docs", pages: map[string][]byte{"docs/concepts.md": []byte("![An issue is open until\nstart claims it.](../assets/diagrams/concepts-issue-lifecycle.svg)\n")}},
 		{name: "shown from the root", pages: map[string][]byte{"README.md": []byte("![Lifecycle](assets/diagrams/concepts-issue-lifecycle.svg)")}},
+		{name: "shown with a title", pages: map[string][]byte{"README.md": []byte(`![Lifecycle](assets/diagrams/concepts-issue-lifecycle.svg "The lifecycle")`)}},
 		{name: "shown as html", pages: map[string][]byte{"README.md": []byte(`<img alt="Lifecycle" src="assets/diagrams/concepts-issue-lifecycle.svg">`)}},
+		{name: "shown by reference", pages: map[string][]byte{"README.md": []byte("![Lifecycle][life]\n\n[life]: assets/diagrams/concepts-issue-lifecycle.svg\n")}},
+		{name: "shown by a collapsed reference", pages: map[string][]byte{"README.md": []byte("![Life][]\n\n[life]: <assets/diagrams/concepts-issue-lifecycle.svg>\n")}},
+		{name: "shown by a shortcut reference", pages: map[string][]byte{"README.md": []byte("![Life]\n\n[Life]: assets/diagrams/concepts-issue-lifecycle.svg\n")}},
 		{name: "shown by none", pages: map[string][]byte{"README.md": []byte("no images")}, want: []string{"shown by no page"}},
 		{name: "only in a fence", pages: map[string][]byte{"README.md": []byte("```\n![x](assets/diagrams/concepts-issue-lifecycle.svg)\n```\n")}, want: []string{"shown by no page"}},
 		{name: "only in inline code", pages: map[string][]byte{"README.md": []byte("`![x](assets/diagrams/concepts-issue-lifecycle.svg)`")}, want: []string{"shown by no page"}},
 		{name: "no alt", pages: map[string][]byte{"docs/concepts.md": []byte("text\n![](../assets/diagrams/concepts-issue-lifecycle.svg)")}, want: []string{"docs/concepts.md:2: shows ../assets/diagrams/concepts-issue-lifecycle.svg with no alt text"}},
+		{name: "no alt by reference", pages: map[string][]byte{"README.md": []byte("![][life]\n\n[life]: assets/diagrams/concepts-issue-lifecycle.svg\n")}, want: []string{"no alt text"}},
 		{name: "blank alt in html", pages: map[string][]byte{"README.md": []byte(`<img src="assets/diagrams/concepts-issue-lifecycle.svg" alt=" ">`)}, want: []string{"no alt text"}},
 		{name: "not a diagram", pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg) ![y](assets/diagrams/gone.svg)")}, want: []string{"gone.svg, which is not a diagram"}},
 		{name: "other images ignored", pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg) ![](assets/icon/aries.svg)")}},
@@ -372,12 +490,9 @@ func sitePage(p string) bool {
 // TestDiagrams holds the repository's diagrams to the SVG rule and to
 // the pages: assets/diagrams holds only SVGs and its README.md, each SVG
 // passes checkSVG, and each is shown by a page of the site with alt text
-// (assets/diagrams/README.md).
+// (assets/diagrams/README.md). Only the last needs git.
 func TestDiagrams(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
 	ents, err := os.ReadDir(filepath.Join("..", filepath.FromSlash(diagramsDir)))
 	if err != nil {
 		t.Fatal(err)
@@ -407,6 +522,9 @@ func TestDiagrams(t *testing.T) {
 		t.Errorf("%s has no README.md, the diagrams' style guide", diagramsDir)
 	}
 
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH: the SVGs passed the rule, and which pages show them is not checked")
+	}
 	cmd := exec.CommandContext(t.Context(), "git", "ls-files", "-z", "*.md")
 	cmd.Dir = ".."
 	out, err := cmd.Output()
