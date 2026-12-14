@@ -2197,12 +2197,17 @@ with `git update-ref`, and piped its session's id to `aries prime
   already did: one already there is left as it is, byte for byte, pin
   of origin included, whatever `origin/main` holds now. When the kept
   snapshot does not load, `prime --hook` says so at the session's
-  start, as for one it takes (§6). `PinOrigin` no longer takes the
-  earlier snapshot, whose pin this keeps whole.
+  start, as for one it takes (§6). Anything at the path counts
+  (`os.Lstat`, in `prime --hook` and in the guard's fallback alike), a
+  link that leads nowhere included: one that cannot be read is kept,
+  the guard fails closed on it, and `prime --hook` says "the session's
+  snapshot cannot be read". `PinOrigin` no longer takes the earlier
+  snapshot, whose pin this keeps whole.
 - **A resumed session** keeps the snapshot of its first start, under
-  the same session id, until `SnapshotAge` prunes it; a policy merged
-  since reaches it at its next new session, as §8 says, or once the
-  snapshot is pruned.
+  the same session id. `prime --hook` sets a kept snapshot's time to
+  now, so `SnapshotAge` counts from the session's last start and
+  another session's prune does not take it mid-session; a policy merged
+  since reaches it at its next new session, as §8 says.
 - **Not built.** A new session still reads `refs/remotes/origin/main`
   as the checkout has it, with no fetch: an agent that moved the ref
   in one session changes the policy of the next session started in that
@@ -2210,7 +2215,10 @@ with `git update-ref`, and piped its session's id to `aries prime
   path (§11). This repository's policy denies `aries prime --hook`
   (PR 486) and the built-in rule of §4 denies writes to the snapshot.
 - **Tests.** `TestPrimeHookKeepsSnapshot` (a snapshot there, even one
-  that does not load, is left unchanged and named at the start) and
+  that does not load, is left unchanged and named at the start),
   `TestPrimeHookMovedOriginKeepsPolicy` (the review's steps, after which
-  the guard still denies what the session's policy denies), in
-  `internal/cli`.
+  the guard still denies what the session's policy denies),
+  `TestPrimeHookKeepsUnreadableSnapshot` (a link to itself is left as
+  it is and named) and `TestPrimeHookKeptSnapshotOutlivesPrune` (a
+  kept snapshot older than `SnapshotAge`, primed again, outlives
+  another session's prune), in `internal/cli`.

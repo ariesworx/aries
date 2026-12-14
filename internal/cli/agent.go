@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -284,12 +285,24 @@ func (r *runner) guardSnapshot(ctx context.Context, in hookInput) string {
 	// A session's snapshot, once taken, is its policy until it ends: a
 	// second prime --hook in the session (a resume, or the agent running
 	// it after moving refs/remotes/origin/main, which it can) leaves it as
-	// it is, as guard --hook's fallback does (ensureSnapshot).
-	if kept, err := os.ReadFile(path); err == nil { //nolint:gosec // the session's own snapshot, in aries's data directory
+	// it is, as guard --hook's fallback does (ensureSnapshot). Anything
+	// at the path counts, a link that leads nowhere included; one that
+	// cannot be read is kept too, and the guard fails closed on it. Its
+	// time is set to now: SnapshotAge is counted from the session's last
+	// start, so another session's prune does not take it mid-session.
+	if _, err := os.Lstat(path); err == nil {
+		now := r.env.Now()
+		_ = os.Chtimes(path, now, now)
+		kept, err := os.ReadFile(path) //nolint:gosec // the session's own snapshot, in aries's data directory
+		if err != nil {
+			return fail("the session's snapshot cannot be read")
+		}
 		if _, _, err := guard.ReadSnapshot(kept); err != nil {
 			return fail(err.Error())
 		}
 		return ""
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fail("the session's snapshot cannot be read")
 	}
 	base, _ := gitx.DefaultBranch(ctx, top)
 	if base == "" {
