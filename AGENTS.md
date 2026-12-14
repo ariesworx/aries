@@ -418,7 +418,9 @@ and what a test that passes there does not do.
    revert's reopen, each by the principal the gate names. So is the
    closing pass that a child's close runs on its parent
    (`wtx.closeParent`), which closes the parent whoever holds it once
-   its last open child closed and nothing else waits. The control
+   its last open child closed and nothing else waits, and its undoing
+   by a revert (`wtx.reopenParent`), which reopens that parent when a
+   failed report of the child's check reopens the child. The control
    store's equivalent is `ControlOptions.Operator`, which only `ariesd
    control init` sets: it lets the reserved principal `import` write as a
    server admin. Who is an admin of a project's issues is `Store.IsAdmin`:

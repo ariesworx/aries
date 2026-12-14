@@ -236,7 +236,7 @@ func nextStep(pe *proto.Error) string {
 		case strings.HasPrefix(pe.Fix, proto.FixBlocked):
 			return blockedStep
 		case strings.HasPrefix(pe.Fix, proto.FixGateAdd):
-			return "call gate with action add to hold an issue back; create and update do not make gates"
+			return "call gate with action add to hold an issue back; create and update do not make gates, and a gate takes no parent: put the gate on the issue it holds, which holds that issue's children too"
 		}
 		return "correct the arguments and retry"
 	case proto.CodeAcceptance:

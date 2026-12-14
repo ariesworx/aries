@@ -145,7 +145,9 @@ const (
 	// from a session other than cli: they run it in their own terminal,
 	// and an agent in that session proposes instead.
 	FixResolveYourself = "resolve it yourself"
-	// FixGateAdd: invalid, an issue is made a gate only by gate add.
+	// FixGateAdd: invalid, an issue is made a gate only by gate add, or
+	// a gate was given a parent, which it never has: the gate goes on the
+	// issue it should hold.
 	FixGateAdd = "add a gate with"
 	// FixLand: acceptance, a check the issue's workflow requires has not
 	// passed (design §21.5): the work is handed off done, and the

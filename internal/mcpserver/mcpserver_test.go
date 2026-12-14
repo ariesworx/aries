@@ -521,7 +521,7 @@ func TestErrorsNameTheNextStep(t *testing.T) {
 			"resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's"),
 			"forbidden: resolving a conflict is a person's act at their own terminal, not an agent's or a CI job's\nfix: " + resolveStep},
 		{"type gate", proto.Errf(proto.CodeInvalid, "add a gate with `aries gate add --blocks ID`", "an issue becomes a gate only through gate add"),
-			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates"},
+			"invalid: an issue becomes a gate only through gate add\nfix: call gate with action add to hold an issue back; create and update do not make gates, and a gate takes no parent: put the gate on the issue it holds, which holds that issue's children too"},
 		{"upgrade", proto.Errf(proto.CodeInvalid, "upgrade aries to match the server", `unknown operation "inbox"`),
 			"invalid: unknown operation \"inbox\"\nfix: tell the user, quoting the server: \"upgrade aries to match the server\""},
 	}

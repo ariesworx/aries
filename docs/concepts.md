@@ -167,8 +167,9 @@ for a person to approve before any of it starts.
   removing its edge to the gate, or moving it out from under a gated
   parent is refused too, unless you could pass the gate yourself. Setting
   a held issue's status back to `open` is allowed and undoes nothing.
-  A gate has no parent: `update --parent` of a gate, or an import of
-  one with a parent, is refused (under a parent, an open gate would
+  A gate has no parent: `update --parent` of a gate, an import of one
+  with a parent, and an import that makes an issue under a parent a
+  gate are refused (under a parent, an open gate would
   keep the parent from closing). Clearing one with `update --parent ""`
   is allowed. To hold an epic's work, put the gate on the epic.
 - **Who passes it.** A person the gate names; when it names none, the

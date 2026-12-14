@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -304,7 +303,8 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 				map[string]any{"reason": ReasonCheckFailed}); err != nil {
 				return nil, err
 			}
-			// A parent the closing pass closed with is reopens with it.
+			// A parent that is's close landed (closeParent) reopens with
+			// it.
 			if err := w.reopenParent(ctx, is); err != nil {
 				return nil, err
 			}
@@ -472,12 +472,15 @@ func (w *wtx) closeParent(ctx context.Context, child Issue) error {
 }
 
 // reopenParent undoes closeParent when a failed report of child's check
-// reopens child (landing): the parent's close, if it is still closed and
-// its last close was the closing pass of child's last close, is
-// reopened with reason check failed, and the same is done for its own
-// parent. That close names child as child_closed, and was recorded in
-// the same write as child's, so at the same time. A parent closed any
-// other way, or since, is left closed, as a child reopened by a person
+// reopens child (landing): the parent, if it is still closed and its
+// last close was the closing pass of child's last close, is reopened
+// with reason check failed, and the same is done for its own parent.
+// That close names child as child_closed and follows child's close in
+// the log; child's last event that set it closed must come before it,
+// or child was closed again since (by a person, after a reopen), and
+// that close landed nothing. The log's order is compared, never the
+// events' times, which two writes may share. A parent closed any other
+// way, or since, is left closed, as a child reopened by a person
 // leaves it.
 func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 	if child.ParentID == "" {
@@ -488,9 +491,9 @@ func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 		return err
 	}
 	var by sql.NullString
-	var closedAt time.Time
-	err = w.tx.QueryRowContext(ctx, `SELECT after_state->>'child_closed', at FROM events
-  WHERE target = $1 AND op = $2 ORDER BY seq DESC LIMIT 1`, string(p.ID), string(OpIssueClose)).Scan(&by, &closedAt)
+	var closedSeq int64
+	err = w.tx.QueryRowContext(ctx, `SELECT after_state->>'child_closed', seq FROM events
+  WHERE target = $1 AND op = $2 ORDER BY seq DESC LIMIT 1`, string(p.ID), string(OpIssueClose)).Scan(&by, &closedSeq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -500,16 +503,16 @@ func (w *wtx) reopenParent(ctx context.Context, child Issue) error {
 	if !by.Valid || IssueID(by.String) != child.ID {
 		return nil
 	}
-	var childAt time.Time
-	err = w.tx.QueryRowContext(ctx, `SELECT at FROM events
-  WHERE target = $1 AND op IN ($2, $3) ORDER BY seq DESC LIMIT 1`, string(child.ID), string(OpIssueClose), string(OpIssueImport)).Scan(&childAt)
+	var childSeq int64
+	err = w.tx.QueryRowContext(ctx, `SELECT seq FROM events
+  WHERE target = $1 AND after_state->>'status' = $2 ORDER BY seq DESC LIMIT 1`, string(child.ID), string(StatusClosed)).Scan(&childSeq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("last close of %s: %w", child.ID, err)
 	}
-	if !childAt.Equal(closedAt) {
+	if childSeq > closedSeq {
 		return nil
 	}
 	reopened, err := setStatus(ctx, w, p, OpIssueReopen, []any{string(StatusOpen), nil, nil},
