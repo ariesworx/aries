@@ -75,6 +75,40 @@ func TestParseDiff(t *testing.T) {
 	}
 }
 
+// A hunk runs to its end whatever order its lines come in: an added
+// line before a removed one, an added test skip after an added line,
+// and an added line whose text begins "++ " (so "+++ " in the diff),
+// which is a line of the hunk, not the next file's header. Before the
+// forge layer an added line without a skip ended the hunk, so what
+// followed it was not counted and such a line renamed the file.
+func TestParseDiffHunkOrder(t *testing.T) {
+	t.Parallel()
+	const diff = "diff --git a/internal/x/x_test.go b/internal/x/x_test.go\n" +
+		"--- a/internal/x/x_test.go\n+++ b/internal/x/x_test.go\n" +
+		"@@ -1,4 +1,4 @@\n" +
+		" package x\n" +
+		"+// new\n" +
+		"-// old\n" +
+		"+\tt.Skip(\"later\")\n" +
+		"+++ not a header\n" +
+		"--- not a header either\n" +
+		" end\n" +
+		"diff --git a/docs/a.md b/docs/a.md\n" +
+		"--- a/docs/a.md\n+++ b/docs/a.md\n" +
+		"@@ -1 +1 @@\n-a\n+b\n"
+	got, err := ParseDiff([]byte(diff))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []File{
+		{Path: "internal/x/x_test.go", Added: 3, Removed: 2, Skips: 1},
+		{Path: "docs/a.md", Added: 1, Removed: 1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseDiff\n got: %+v\nwant: %+v", got, want)
+	}
+}
+
 // sampleFiles is what ParseDiff reads of sampleDiff. The last one's
 // header cannot be read, so it is kept quoted, which the merge rule
 // cannot classify and so holds (internal/merges's TestUnreadablePath).

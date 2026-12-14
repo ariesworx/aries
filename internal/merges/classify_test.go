@@ -206,6 +206,25 @@ func TestUnreadablePath(t *testing.T) {
 	}
 }
 
+// A test file whose diff removes a line after an added one fails the
+// tests condition: the removal is counted wherever it falls in the hunk
+// (before the forge layer, an added line ended the count).
+func TestTestsCountsRemovalAfterAddition(t *testing.T) {
+	t.Parallel()
+	fs, err := forge.ParseDiff([]byte("diff --git a/internal/cli/x_test.go b/internal/cli/x_test.go\n" +
+		"--- a/internal/cli/x_test.go\n+++ b/internal/cli/x_test.go\n" +
+		"@@ -1,3 +1,3 @@\n func TestX(t *testing.T) {\n+\tt.Parallel()\n-\tcheck(t)\n }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := good()
+	pr.Files = fs
+	v := Classify(load(t, testRules), Context{Base: "main"}, pr)
+	if v.Queue || !strings.Contains(v.String(), "docs-and-tests tests:") {
+		t.Errorf("a test losing a line after an added one: %s", v)
+	}
+}
+
 // The floor holds every known forge's CI and dependency paths, whatever
 // the forge setting: a repository may carry another forge's files.
 func TestFloorHoldsEveryForge(t *testing.T) {
