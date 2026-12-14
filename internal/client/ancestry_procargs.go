@@ -19,9 +19,13 @@ const procargsAlign = 8
 // is little-endian on both its architectures), the executable's path
 // and its NUL, NUL padding, then the arguments, each ending in a NUL,
 // then the environment, which it never reads. The arguments begin at
-// the path's area rounded up to procargsAlign, so an empty argv[0] is
-// read as one; where that area holds anything but NULs, the padding is
-// taken to be every NUL after the path. It is another process's memory:
+// the path's area rounded up to procargsAlign when only NULs come
+// before it and an argument's first byte is there; otherwise, where
+// the padding is shorter or longer than that, every NUL after the path
+// is skipped, as Apple's ps does. So a padding of any length is read
+// right, and an empty argv[0] at a longer padding is lost, shifting the
+// rest by one, which costs at worst a harness not found. It is another
+// process's memory:
 // a buffer too short, with no NUL or an argc past what it holds gives
 // what it holds, never more than its own bytes.
 func parseProcargs2(b []byte) []string {
@@ -38,7 +42,7 @@ func parseProcargs2(b []byte) []string {
 		return nil
 	}
 	start := (end + procargsAlign) / procargsAlign * procargsAlign
-	if start <= len(b) && len(bytes.Trim(b[end:start], "\x00")) == 0 {
+	if start < len(b) && b[start] != 0 && len(bytes.Trim(b[end:start], "\x00")) == 0 {
 		b = b[start:]
 	} else {
 		b = bytes.TrimLeft(b[end:], "\x00")
