@@ -47,9 +47,15 @@ func TestCompactDuration(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		15 * time.Minute: "15m", 30 * time.Minute: "30m", 90 * time.Minute: "1h30m",
 		2 * time.Hour: "2h", 24 * time.Hour: "1d", 23*time.Hour + 59*time.Minute: "23h59m",
+		15*time.Minute + 30*time.Second: "15m30s", time.Hour + 30*time.Second: "1h0m30s",
 	} {
-		if got := compactDuration(d); got != want {
+		got := compactDuration(d)
+		if got != want {
 			t.Errorf("compactDuration(%v) = %q, want %q", d, got, want)
+		}
+		// What a client reads back is the setting, whole.
+		if back, err := proto.ParseDuration(got); err != nil || back != d {
+			t.Errorf("proto.ParseDuration(%q) = %v, %v; want %v", got, back, err, d)
 		}
 	}
 }

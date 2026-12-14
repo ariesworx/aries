@@ -80,7 +80,9 @@ type Options struct {
 	// (internal/activity). Once it has, Renew renews only while the
 	// session made an aries tool call or was seen at work within the
 	// server's mcp_idle (docs/design/idle-claims.md). Nil, or a heartbeat
-	// never seen, renews while the process lives, as before.
+	// never seen, renews while the process lives, as before. A time after
+	// now is the caller's to settle: cli's reads one as when it was first
+	// seen.
 	Heartbeat func() (time.Time, bool)
 }
 
@@ -149,9 +151,6 @@ func (s *Server) atWork(now time.Time) bool {
 		if t := time.Unix(0, c); t.After(last) {
 			last = t
 		}
-	}
-	if last.After(now) {
-		last = now // a clock stepped back: never later than now
 	}
 	window := time.Duration(s.idle.Load())
 	if window == 0 {

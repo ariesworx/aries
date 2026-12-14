@@ -114,11 +114,10 @@ func fit(fi os.FileInfo) bool {
 }
 
 // Last is when session was last at work, and false when it has no
-// heartbeat, or one that is not a regular file of the user's alone. A
-// time after now, from a clock stepped back or a file set ahead, is
-// taken as now: never later, so a window measured from it is never
-// longer than one measured from a touch now.
-func Last(dataDir, session string, now time.Time) (time.Time, bool) {
+// heartbeat, or one that is not a regular file of the user's alone. It
+// is the file's time as it is, which may be after now (a clock stepped
+// back, a file set ahead): its reader decides what that means.
+func Last(dataDir, session string) (time.Time, bool) {
 	p, err := Path(dataDir, session)
 	if err != nil {
 		return time.Time{}, false
@@ -127,10 +126,7 @@ func Last(dataDir, session string, now time.Time) (time.Time, bool) {
 	if err != nil || !fit(fi) {
 		return time.Time{}, false
 	}
-	if t := fi.ModTime(); t.Before(now) {
-		return t, true
-	}
-	return now, true
+	return fi.ModTime(), true
 }
 
 // Age is how long a heartbeat is kept after it was last touched. A

@@ -484,12 +484,38 @@ func (r *runner) mcpHeartbeat(session func() string) func() (time.Time, bool) {
 	if offline.Private(data, activity.Dir(data)) == nil {
 		activity.Prune(data, r.env.Now().Add(-activity.Age))
 	}
+	var ahead futureBeat
 	return func() (time.Time, bool) {
 		if offline.Private(data, activity.Dir(data)) != nil {
 			return time.Time{}, false
 		}
-		return activity.Last(data, session(), r.env.Now())
+		t, ok := activity.Last(data, session())
+		if !ok {
+			return time.Time{}, false
+		}
+		return ahead.at(t, r.env.Now()), true
 	}
+}
+
+// futureBeat reads a heartbeat dated after now (a clock stepped back, a
+// file set ahead) as touched when this process first saw that date: a
+// stall then costs at most one window from there, rather than lasting
+// until the clock passes the date. A touch since gives a new date.
+type futureBeat struct {
+	mu          sync.Mutex
+	mod, seenAt time.Time // guarded by mu
+}
+
+func (f *futureBeat) at(mod, now time.Time) time.Time {
+	if !mod.After(now) {
+		return mod
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !mod.Equal(f.mod) {
+		f.mod, f.seenAt = mod, now
+	}
+	return f.seenAt
 }
 
 // mcpPick is the session and harness the next dial should use.

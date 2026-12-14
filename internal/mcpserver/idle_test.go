@@ -101,6 +101,8 @@ func TestRenewStopsWhenIdle(t *testing.T) {
 		{"default", "", proto.DefaultMCPIdle},
 		{"server's", "1h", time.Hour},
 		{"server's least", "15m", 15 * time.Minute},
+		{"server's, not whole hours", "1h30m", 90 * time.Minute},
+		{"server's most", "1d", 24 * time.Hour},
 		{"below the bounds", "1m", proto.DefaultMCPIdle},
 		{"above the bounds", "48h", proto.DefaultMCPIdle},
 		{"unreadable", "soon", proto.DefaultMCPIdle},
@@ -194,11 +196,12 @@ func TestIdleSessionSendsWhatWaits(t *testing.T) {
 	a.net.set(false)
 	a.srv.Renew(t.Context())
 	got := second.ops()
-	if len(got) == 0 || got[0] != proto.OpHandoff {
-		t.Errorf("an idle session's renewal tick carried %v, want the handoff", got)
+	if !slices.Equal(got, []string{proto.OpHandoff}) {
+		t.Errorf("an idle session's renewal tick carried %v, want the handoff once and no renew", got)
 	}
-	if slices.Contains(got, proto.OpRenew) {
-		t.Errorf("an idle session renewed: %v", got)
+	a.srv.Renew(t.Context()) // nothing waits now: idle, it sends nothing more
+	if got := second.ops(); !slices.Equal(got, []string{proto.OpHandoff}) {
+		t.Errorf("after a second idle tick the connection carried %v, want the handoff once", got)
 	}
 	if n := len(a.list(t).Pending); n != 0 {
 		t.Errorf("%d entries still wait after the tick", n)

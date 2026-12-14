@@ -979,12 +979,13 @@ window's in `digest`.
   minutes after that, and they return to open. On resuming, it finds
   `claim.lost` in its inbox and the issue under "lost claim" in `prime`:
   `start` it again before writing to it, unless another session holds
-  it now. A foreground command, which Claude Code stops after 10 minutes
-  unless `BASH_MAX_TIMEOUT_MS` raises that, never costs the claim at
-  the default cap. Waiting on a background task without a tool call for
+  it now. A foreground command, which Claude Code runs for at most 10
+  minutes by default (`BASH_MAX_TIMEOUT_MS` can raise that), never costs
+  the claim at that default. Waiting on a background task without a tool call for
   longer than `mcp_idle` does, so wait in the foreground. Only the guard
   starts the clock. A session without it (another harness, no setup, or
-  `aries setup claude-code --global`, which installs no guard) renews
+  `aries setup claude-code --global` without `--dir`, which installs no
+  guard) renews
   while its process lives ([Idle claims](design/idle-claims.md)).
 - **A parent waits on its children.** An issue with a child that is not
   closed, an epic most often, is left out of `ready` and `start`, and

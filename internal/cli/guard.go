@@ -114,23 +114,31 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 			Cwd       string `json:"cwd"`
 		}
 		if json.Unmarshal(b, &in) == nil {
-			r.touchHeartbeat(data, in.SessionID, cmp.Or(in.Cwd, r.dir), true)
+			// -C, as setup --global --dir writes it, names the session's
+			// project, as it does for projectDir above.
+			dir := cmp.Or(in.Cwd, r.dir)
+			if r.dir != "." {
+				dir = r.dir
+			}
+			r.touchHeartbeat(data, in.SessionID, dir, true)
 		}
 	}
 }
 
 // touchHeartbeat records that the harness's session is at work, for
-// `aries mcp`'s idle window (docs/design/idle-claims.md): only in an
-// aries project, whose sessions are the ones `aries mcp` renews for,
-// and only in a data directory that is the user's alone. create makes
-// a heartbeat that is not there; otherwise only one there is set. A
+// `aries mcp`'s idle window (docs/design/idle-claims.md), in a data
+// directory that is the user's alone. create makes a heartbeat that is
+// not there, and only in an aries project, whose sessions are the ones
+// `aries mcp` renews for; outside one (a directory added to the session,
+// /tmp) only a heartbeat already there is set, so work there still
+// counts and nothing is made for a session aries never served. A
 // failure is ignored: a hook's answer never waits on it.
 func (r *runner) touchHeartbeat(data, session, dir string, create bool) {
 	if data == "" || session == "" || dir == "" {
 		return
 	}
 	if _, err := client.LoadConfig(dir); errors.Is(err, client.ErrNoConfig) {
-		return
+		create = false
 	}
 	if offline.Private(data, activity.Dir(data)) != nil {
 		return

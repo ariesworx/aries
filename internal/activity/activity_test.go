@@ -44,13 +44,13 @@ func TestTouchAndLast(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	t0 := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
-	if _, ok := Last(dir, "s1", t0); ok {
+	if _, ok := Last(dir, "s1"); ok {
 		t.Fatal("Last found a heartbeat never touched")
 	}
 	if err := Touch(dir, "s1", t0); err != nil {
 		t.Fatal(err)
 	}
-	got, ok := Last(dir, "s1", t0.Add(time.Minute))
+	got, ok := Last(dir, "s1")
 	if !ok || !got.Equal(t0) {
 		t.Fatalf("Last = %v, %v; want %v, true", got, ok, t0)
 	}
@@ -58,7 +58,7 @@ func TestTouchAndLast(t *testing.T) {
 	if err := Touch(dir, "s1", t1); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := Last(dir, "s1", t1.Add(time.Minute)); !got.Equal(t1) {
+	if got, _ := Last(dir, "s1"); !got.Equal(t1) {
 		t.Fatalf("Last after a second touch = %v, want %v", got, t1)
 	}
 	if runtime.GOOS != "windows" {
@@ -88,7 +88,7 @@ func TestMark(t *testing.T) {
 	if err := Mark(dir, "s1", t0); err == nil {
 		t.Error("Mark of no heartbeat: no error")
 	}
-	if _, ok := Last(dir, "s1", t0); ok {
+	if _, ok := Last(dir, "s1"); ok {
 		t.Fatal("Mark created a heartbeat")
 	}
 	if err := Touch(dir, "s1", t0); err != nil {
@@ -98,22 +98,22 @@ func TestMark(t *testing.T) {
 	if err := Mark(dir, "s1", t1); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := Last(dir, "s1", t1); !got.Equal(t1) {
+	if got, _ := Last(dir, "s1"); !got.Equal(t1) {
 		t.Errorf("Last after Mark = %v, want %v", got, t1)
 	}
 }
 
 // A heartbeat dated after now, from a clock stepped back or a file set
-// ahead, reads as now.
+// ahead, reads as it is: its reader decides (cli's mcpHeartbeat).
 func TestLastFuture(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
-	if err := Touch(dir, "s1", now.Add(24*time.Hour)); err != nil {
+	ahead := time.Now().Add(24 * time.Hour).Truncate(time.Second)
+	if err := Touch(dir, "s1", ahead); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := Last(dir, "s1", now); !ok || !got.Equal(now) {
-		t.Errorf("Last of a heartbeat a day ahead = %v, %v; want %v, true", got, ok, now)
+	if got, ok := Last(dir, "s1"); !ok || !got.Equal(ahead) {
+		t.Errorf("Last of a heartbeat a day ahead = %v, %v; want %v, true", got, ok, ahead)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestTouchRefusesSymlink(t *testing.T) {
 	if fi, _ := os.Stat(target); !fi.ModTime().Equal(old) {
 		t.Errorf("Touch changed the link's target's time to %v", fi.ModTime())
 	}
-	if _, ok := Last(dir, "s1", time.Now()); ok {
+	if _, ok := Last(dir, "s1"); ok {
 		t.Error("Last read a symbolic link as a heartbeat")
 	}
 }
@@ -164,7 +164,7 @@ func TestHeartbeatOthersMayWrite(t *testing.T) {
 	if err := os.Chmod(p, 0o622); err != nil { //nolint:gosec // the mode aries must refuse
 		t.Fatal(err)
 	}
-	if _, ok := Last(dir, "s1", now); ok {
+	if _, ok := Last(dir, "s1"); ok {
 		t.Error("Last read a heartbeat others may write")
 	}
 	if err := Touch(dir, "s1", now.Add(time.Minute)); err == nil {
@@ -183,10 +183,10 @@ func TestPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	Prune(dir, now.Add(-Age))
-	if _, ok := Last(dir, "old", now); ok {
+	if _, ok := Last(dir, "old"); ok {
 		t.Error("Prune kept a heartbeat older than Age")
 	}
-	if _, ok := Last(dir, "new", now); !ok {
+	if _, ok := Last(dir, "new"); !ok {
 		t.Error("Prune removed a fresh heartbeat")
 	}
 	Prune(t.TempDir(), now) // no directory: nothing to do, no panic

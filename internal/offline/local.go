@@ -266,7 +266,11 @@ func (l *Local) outboxDir(principal string) string {
 // On Windows nothing is checked: ownership and access are in ACLs, which
 // this does not read. The local application data directory is the
 // user's own there by default.
-func private(dirs ...string) error {
+func private(dirs ...string) error { return privateFor("its outbox", dirs...) }
+
+// privateFor is private, its refusal saying that aries keeps what only
+// in a directory that is the user's alone.
+func privateFor(what string, dirs ...string) error {
 	for _, dir := range dirs {
 		st, err := os.Stat(dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -287,16 +291,17 @@ func private(dirs ...string) error {
 		if why != "" {
 			return proto.Errf(proto.CodeUnavailable,
 				fmt.Sprintf("if it is yours, `%s`; otherwise set %s to a directory of your own", name.Command("chmod 700 %s"), EnvDataDir),
-				"aries keeps its outbox only in a directory that is yours alone: "+why)
+				"aries keeps "+what+" only in a directory that is yours alone: "+why)
 		}
 	}
 	return nil
 }
 
-// Private is the check of private for directories outside the outbox:
-// the session heartbeats' (internal/activity), which aries touches and
-// reads only in a data directory that is the user's alone.
-func Private(dirs ...string) error { return private(dirs...) }
+// Private refuses dirs that are there and are not the current user's
+// alone, as private does, for what aries keeps in its data directory
+// outside the outbox: the session heartbeats (internal/activity). Its
+// refusal names no outbox.
+func Private(dirs ...string) error { return privateFor("its data", dirs...) }
 
 // ready checks the directories of this server and project, and with
 // outboxOf that principal's outbox too, and makes the ones that are not

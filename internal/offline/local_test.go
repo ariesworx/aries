@@ -899,3 +899,27 @@ func TestTarget(t *testing.T) {
 		}
 	}
 }
+
+// Private, for the data directory outside the outbox, refuses a
+// directory others may use as the outbox's check does, and names no
+// outbox.
+func TestPrivateNamesNoOutbox(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix modes on Windows")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // the mode aries must refuse
+		t.Fatal(err)
+	}
+	err := Private(dir)
+	if err == nil || strings.Contains(err.Error(), "outbox") || !strings.Contains(err.Error(), "yours alone") {
+		t.Errorf("Private of a 0755 directory = %v, want a refusal that names no outbox", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
+		t.Fatal(err)
+	}
+	if err := Private(dir, filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("Private of a 0700 directory and one not there = %v, want nil", err)
+	}
+}

@@ -327,10 +327,10 @@ with no work, and the lease runs out 15 minutes later. When the session
 resumes, it finds `claim.lost` in its inbox and the issue under "lost
 claim" in `prime`, and starts the issue again before writing to it. Work
 within the lease keeps the claim. A long foreground command does not
-cost it: Claude Code waits 10 minutes for one by default, and the least
+cost it: Claude Code runs one for at most 10 minutes by default, and the least
 `mcp_idle` is 15. A session whose guard has never been seen renews as
 long as its process lives. That covers another harness, a project
-without `aries setup`, or one set up with `--global`, which installs no
+without `aries setup`, or one set up with `--global` and no `--dir`, which installs no
 guard ([Idle claims](design/idle-claims.md)). The session that next starts it is told, in one line of `start`
 and `show`: who held it, under which epoch, when the lease ran out, the
 branch it likely used and the files the issue's commits touched, from
