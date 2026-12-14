@@ -528,18 +528,28 @@ func (s *Store) handoff(ctx context.Context, actor Actor, id IssueID, epoch int6
 			return err
 		}
 		out.Issue = before
-		if !release || (before.Status != StatusInProgress && before.Assignee == "") {
-			return w.settle(out)
+		if release && (before.Status == StatusInProgress || before.Assignee != "") {
+			status := before.Status
+			if status == StatusInProgress {
+				status = StatusOpen
+			}
+			if out.Issue, err = casUpdate(ctx, w, before, []string{"status", "assignee"}, []any{string(status), nil}); err != nil {
+				return err
+			}
+			if err := w.issueEvent(ctx, OpIssueUpdate, before, out.Issue, nil); err != nil {
+				return err
+			}
 		}
-		status := before.Status
-		if status == StatusInProgress {
-			status = StatusOpen
-		}
-		if out.Issue, err = casUpdate(ctx, w, before, []string{"status", "assignee"}, []any{string(status), nil}); err != nil {
-			return err
-		}
-		if err := w.issueEvent(ctx, OpIssueUpdate, before, out.Issue, nil); err != nil {
-			return err
+		// Ticks that leave nothing open after the check passed close it,
+		// as the check's report would (closeIfLanded).
+		if !h.Accept.empty() {
+			closed, err := w.closeIfLanded(ctx, id)
+			if err != nil {
+				return err
+			}
+			if closed != nil {
+				out.Issue = *closed
+			}
 		}
 		return w.settle(out)
 	})

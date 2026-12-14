@@ -384,6 +384,11 @@ func (s *Store) Accept(ctx context.Context, actor Actor, id IssueID, a Acceptanc
 		if out, err = applyAcceptance(ctx, w, is, a); err != nil {
 			return err
 		}
+		if len(w.pending) > 0 {
+			if _, err := w.closeIfLanded(ctx, id); err != nil {
+				return err
+			}
+		}
 		return w.settleChanged(out)
 	})
 	if err != nil {
