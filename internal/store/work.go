@@ -516,6 +516,7 @@ func (s *Store) handoff(ctx context.Context, actor Actor, id IssueID, epoch int6
 				return err
 			}
 		}
+		settledFrom := len(w.pending)
 		if !h.Accept.empty() {
 			if before.Status == StatusClosed {
 				return &StateError{ID: id, Reason: StateClosed}
@@ -542,7 +543,7 @@ func (s *Store) handoff(ctx context.Context, actor Actor, id IssueID, epoch int6
 		}
 		// Ticks that leave nothing open after the check passed close it,
 		// as the check's report would (closeIfLanded).
-		if !h.Accept.empty() {
+		if w.settledItems(settledFrom) {
 			closed, err := w.closeIfLanded(ctx, id)
 			if err != nil {
 				return err

@@ -320,6 +320,10 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 	if err != nil || len(ws.Checks) > 0 {
 		return nil, err
 	}
+	_, waived, err := checkOutcomes(ctx, w.tx, w.names, is.ID)
+	if err != nil {
+		return nil, err
+	}
 	what := fmt.Sprintf("%s passed on %s%s (gate %s)", g.Check, is.ID, evidenceText(rep), g.ID)
 	switch {
 	case len(ws.Reviews) > 0:
@@ -328,6 +332,9 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 		what += fmt.Sprintf("; still open: items %s, then finish it", joinInts(ws.Open))
 	case len(ws.Held) > 0:
 		what += fmt.Sprintf("; held by gate %s, then finish it", ws.Held[0].ID)
+	case len(waived) > 0:
+		// A waived check is a person's override: they close it.
+		what += fmt.Sprintf("; %s was waived, then close it", strings.Join(waived, ", "))
 	default:
 		return w.closeLanded(ctx, is, what)
 	}
@@ -377,17 +384,55 @@ func (w *wtx) closeLanded(ctx context.Context, is Issue, what string) ([]InboxIt
 	return out, nil
 }
 
-// closeIfLanded closes issue id as landed when a change to its items,
-// just made in w by accept or a done handoff, left nothing keeping it
-// from closing and every check it requires has passed: the closing
-// pass for the order in which the check passes first and the last item
-// is ticked or waived second (in the other order the check's report
-// closes it). As for that report, neither its claim nor its last
-// handoff matters. An issue that requires no check, or one whose
-// required check was waived rather than passed (a person's override),
-// is left for a person to finish or close; so is one closed already.
-// It tells the issue's people as the check's report would, and returns
-// the issue as it left it, or nil when it closed nothing.
+// checkOutcomes returns, of the checks issue id requires, those whose
+// gate passed, each as "check (gate ID)", and the names of those whose
+// gate was waived; a check with no gate, or whose gate is open, is in
+// neither. The closing pass, in either order, closes an issue only when
+// it requires a check and every one passed: a waived check is a
+// person's override, and the issue is left for them to close.
+func checkOutcomes(ctx context.Context, q querier, nm nameMap, id IssueID) (passed, waived []string, err error) {
+	req, err := requiredChecks(ctx, q, nm, id)
+	if err != nil || len(req) == 0 {
+		return nil, nil, err
+	}
+	gates, err := loadGates(ctx, q, `WHERE g.kind = 'ci' AND g.subject = $1`, maxGateChecks, string(id))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range req {
+		i := slices.IndexFunc(gates, func(g gateRow) bool { return g.Check == r.check })
+		switch {
+		case i < 0:
+		case gates[i].Outcome == GatePassed:
+			passed = append(passed, fmt.Sprintf("%s (gate %s)", r.check, gates[i].ID))
+		case gates[i].Outcome == GateWaived:
+			waived = append(waived, r.check)
+		}
+	}
+	return passed, waived, nil
+}
+
+// settledItems reports whether w recorded a tick or a waiver of an
+// acceptance item from its pending event from on: what may close an
+// issue after its check passed (closeIfLanded). An untick, a no-op or
+// an admin.override alone does not.
+func (w *wtx) settledItems(from int) bool {
+	return slices.ContainsFunc(w.pending[from:], func(e pendingEvent) bool {
+		return e.op == OpAcceptTick || e.op == OpAcceptWaive
+	})
+}
+
+// closeIfLanded closes issue id as landed when a tick or waiver of its
+// items, just made in w by accept or a done handoff (settledItems), left
+// nothing keeping it from closing and every check it requires has
+// passed: the closing pass for the order in which the check passes
+// first and the last item is ticked or waived second (in the other
+// order the check's report closes it). As for that report, neither its
+// claim nor its last handoff matters. An issue that requires no check,
+// or one with a required check waived rather than passed (a person's
+// override), is left for a person to finish or close; so is one closed
+// already. It tells the issue's people as the check's report would, and
+// returns the issue as it left it, or nil when it closed nothing.
 func (w *wtx) closeIfLanded(ctx context.Context, id IssueID) (*Issue, error) {
 	is, err := loadIssue(ctx, w.tx, id)
 	if err != nil {
@@ -396,23 +441,12 @@ func (w *wtx) closeIfLanded(ctx context.Context, id IssueID) (*Issue, error) {
 	if is.Status == StatusClosed || is.Type == TypeGate {
 		return nil, nil
 	}
-	req, err := requiredChecks(ctx, w.tx, w.names, id)
-	if err != nil || len(req) == 0 {
+	passed, waived, err := checkOutcomes(ctx, w.tx, w.names, id)
+	if err != nil || len(passed) == 0 || len(waived) > 0 {
 		return nil, err
 	}
-	gates, err := loadGates(ctx, w.tx, `WHERE g.kind = 'ci' AND g.subject = $1`, maxGateChecks, string(id))
-	if err != nil {
-		return nil, err
-	}
-	var passed []string
-	for _, r := range req {
-		i := slices.IndexFunc(gates, func(g gateRow) bool { return g.Check == r.check })
-		if i < 0 || gates[i].Outcome != GatePassed {
-			return nil, nil
-		}
-		passed = append(passed, fmt.Sprintf("%s (gate %s)", r.check, gates[i].ID))
-	}
-	// Nobody's act in person: it releases no gate.
+	// Nobody's act in person: it releases no gate. Its Checks are those
+	// neither passed nor waived.
 	ws, err := w.closeWaits(ctx, is, false)
 	if err != nil {
 		return nil, err

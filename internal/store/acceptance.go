@@ -381,10 +381,11 @@ func (s *Store) Accept(ctx context.Context, actor Actor, id IssueID, a Acceptanc
 		if err := w.guard(ctx, c, "accept"); err != nil {
 			return err
 		}
+		from := len(w.pending)
 		if out, err = applyAcceptance(ctx, w, is, a); err != nil {
 			return err
 		}
-		if len(w.pending) > 0 {
+		if w.settledItems(from) {
 			if _, err := w.closeIfLanded(ctx, id); err != nil {
 				return err
 			}
