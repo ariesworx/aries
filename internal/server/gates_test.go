@@ -242,6 +242,8 @@ func TestCIReportFromSessionCIByKind(t *testing.T) {
 	}{
 		{"a person from the session ci", "alice", proto.CISession, "alice is a person",
 			"as a service principal the gate names, by its key or a workload sign-in"},
+		{"a person from the session ci, told how CI's principal becomes a service", "alice", proto.CISession, "alice is a person",
+			"`aries admin principal set alice --kind service --owner PERSON`"},
 		{"a person from a terminal", "alice", proto.CLISession, "", ""},
 		{"a service from the session ci", "ci-bot", proto.CISession, "", ""},
 		{"an agent from the session ci", "worker", proto.CISession, "worker is an agent", "service principal"},
@@ -251,20 +253,28 @@ func TestCIReportFromSessionCIByKind(t *testing.T) {
 			g := mustAsk[proto.Gate](admin, proto.OpGateAdd, proto.GateAddArgs{Kind: proto.GateCI, Check: "build", Subject: is.ID,
 				Approvers: []string{"alice", "ci-bot", "worker"}})
 			c := mustDialTo(t, m.Server, store.Actor{Principal: tc.principal, Session: tc.session, Machine: "runner"}, p.ID)
+			// outcome and result are what a taken act leaves: the gate's
+			// outcome ("" open) and its last report's result, by the actor.
 			acts := []struct {
-				op   string
-				args proto.GateArgs
+				op              string
+				args            proto.GateArgs
+				outcome, result string
 			}{
-				{proto.OpGateFail, proto.GateArgs{Check: "build", Subject: is.ID}},
-				{proto.OpGatePass, proto.GateArgs{Check: "build", Subject: is.ID}},
-				{proto.OpGatePass, proto.GateArgs{ID: g.ID}},
-				{proto.OpGateRearm, proto.GateArgs{ID: g.ID, Reason: "rerun"}},
+				{proto.OpGateFail, proto.GateArgs{Check: "build", Subject: is.ID}, "", "failed"},
+				{proto.OpGatePass, proto.GateArgs{Check: "build", Subject: is.ID}, "passed", "passed"},
+				{proto.OpGatePass, proto.GateArgs{ID: g.ID}, "passed", "passed"},
+				{proto.OpGateRearm, proto.GateArgs{ID: g.ID, Reason: "rerun"}, "", ""},
 			}
 			for _, a := range acts {
-				_, perr := ask[proto.Gate](c, a.op, a.args)
+				got, perr := ask[proto.Gate](c, a.op, a.args)
 				if tc.msg == "" {
-					if perr != nil {
+					switch {
+					case perr != nil:
 						t.Errorf("%s %+v = %v, want it taken", a.op, a.args, perr)
+					case got.Outcome != a.outcome:
+						t.Errorf("%s %+v left the gate %q, want %q", a.op, a.args, got.Outcome, a.outcome)
+					case a.result != "" && (got.Report == nil || got.Report.Result != a.result || got.Report.By != tc.principal):
+						t.Errorf("%s %+v reported %+v, want %s by %s", a.op, a.args, got.Report, a.result, tc.principal)
 					}
 					continue
 				}

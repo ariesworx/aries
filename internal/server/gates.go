@@ -280,8 +280,8 @@ func gateErr(e *store.GateError) *proto.Error {
 			fmt.Sprintf("gate %s takes reports from a CI job or a person's terminal, and this request came from an agent's session", e.Gate))
 	case store.GateNotService:
 		return proto.Errf(proto.CodeForbidden,
-			fmt.Sprintf(proto.FixGate+" CI to report check %s as a service principal the gate names, by its key or a workload sign-in (docs/ci.md); %s may run `aries gate %s %s` at their own terminal",
-				e.Check, e.Actor, e.Op, e.Gate),
+			fmt.Sprintf(proto.FixGate+" CI to report check %s as a service principal the gate names, by its key or a workload sign-in (docs/ci.md); %s may run `aries gate %s %s` at their own terminal. If %s is CI's own principal, a server admin makes it a service: `aries admin principal set %s --kind service --owner PERSON`, or on a server of one project, under kinds: in ariesd's config",
+				e.Check, e.Actor, e.Op, e.Gate, e.Actor, e.Actor),
 			fmt.Sprintf("gate %s takes reports from the session ci by a service principal, and %s is a person", e.Gate, e.Actor))
 	case store.GateNoCheck:
 		return proto.Errf(proto.CodeNotFound,

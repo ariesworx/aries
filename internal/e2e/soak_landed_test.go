@@ -13,8 +13,9 @@ import (
 )
 
 // Close means landed in the soak (design §21.5, slice W1). The first
-// project's workflow requires landed of a bug, reported by root from a
-// CI job's session (the lander), which passes it on bugs at random and
+// project's workflow requires landed of a bug, reported by soakLander, a
+// service principal, from a CI job's session (the lander; a person
+// reports no ci gate from there), which passes it on bugs at random and
 // now and then fails it, as a revert would. The sessions file some of
 // their issues there as bugs and finish, close and hand them off as any
 // other: a finish or close of one is refused until it lands. The replay
@@ -22,10 +23,13 @@ import (
 // a pass of that check before it, or to an admin's force, on the record,
 // and every reopen for a failed check to a failure in its transaction.
 
+// soakLander is the lander's principal: a service, CI's.
+const soakLander = "ci-lander"
+
 // soakWorkflow is the first project's workflow: a bug requires landed,
-// which root reports.
+// which the lander reports.
 func (s *soak) soakWorkflow() json.RawMessage {
-	return json.RawMessage(fmt.Sprintf(`{"version": 1, "ci": [%q], "types": {"bug": {"checks": ["landed"]}}}`, s.cfg.root))
+	return json.RawMessage(fmt.Sprintf(`{"version": 1, "ci": [%q], "types": {"bug": {"checks": ["landed"]}}}`, soakLander))
 }
 
 // setWorkflow applies the first project's workflow, as root at a
@@ -39,11 +43,11 @@ func (s *soak) setWorkflow() {
 	}
 }
 
-// land is the lander: root's CI job on the first project, reporting
-// landed on its bugs until ctx ends.
+// land is the lander: the service's CI job on the first project,
+// reporting landed on its bugs until ctx ends.
 func (s *soak) land(ctx context.Context) {
 	rng := rand.New(rand.NewPCG(s.cfg.seed, 13)) //nolint:gosec // reproducible choices, not security
-	ac := s.newACall(s.cfg.root, proto.CISession, s.a)
+	ac := s.newACall(soakLander, proto.CISession, s.a)
 	defer ac.close()
 	for n := 0; ctx.Err() == nil; n++ {
 		pause(ctx, time.Duration(50+rng.IntN(200))*time.Millisecond)
@@ -57,7 +61,24 @@ func (s *soak) land(ctx context.Context) {
 		}
 		args := proto.GateArgs{Subject: id, Check: "landed", SHA: fmt.Sprintf("%040x", n+1)}
 		var g proto.Gate
-		_, _, _ = ac.do(op, args, &g)
+		out, perr, _ := ac.do(op, args, &g)
+		s.a.reports.Add(1)
+		switch {
+		case out == acked:
+			s.a.taken.Add(1)
+		case perr != nil && perr.Code == proto.CodeForbidden:
+			// The workflow names the lander, a service, which reports
+			// from the session ci: no refusal of who or where is right.
+			s.mon.fail(id, "the lander's %s of landed on %s was refused: %s", op, id, perr.Message)
+		}
+	}
+}
+
+// checkLanding fails a run whose lander sent reports and had none
+// taken: the landing would then be unchecked while the soak passed.
+func (s *soak) checkLanding() {
+	if n := s.a.reports.Load(); n >= 10 && s.a.taken.Load() == 0 {
+		s.mon.fail("", "the lander sent %d reports of landed and the server took none", n)
 	}
 }
 
@@ -227,6 +248,6 @@ func (s *soak) reportLanding(b *bytes.Buffer) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.landingState()
-	fmt.Fprintf(b, "  landing: %d issues require a check; %d passes, %d failures reported; %d closed by a pass, %d forced, %d reopened for a failed check\n",
-		len(l.required), r.ops["gate.pass"], r.ops["gate.fail"], l.landed, l.overridden, l.reopened)
+	fmt.Fprintf(b, "  landing: %d issues require a check; %d of the lander's %d reports taken; %d passes, %d failures reported; %d closed by a pass, %d forced, %d reopened for a failed check\n",
+		len(l.required), s.a.taken.Load(), s.a.reports.Load(), r.ops["gate.pass"], r.ops["gate.fail"], l.landed, l.overridden, l.reopened)
 }

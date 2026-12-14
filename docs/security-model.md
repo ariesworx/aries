@@ -483,8 +483,9 @@ with no key at all ([Sign-in and tokens](#sign-in-and-tokens)).
   the principal the key authenticated, and the client cannot set it. A
   ci gate's principals report its check from the session `ci`, a CI
   job's, or `cli` ([CI gates](ci.md#who-may-report)); an agent reports
-  none, and a person's principal reports none from `ci`: that session
-  is a service principal's, by its key or a workload sign-in of scope
+  none, and (on a server of many projects, or one with `kinds:`) a
+  person's principal reports none from `ci`: that session is a service
+  principal's, by its key or a workload sign-in of scope
   `ci`, so an agent holding a person's key and claiming to be CI is
   refused. `aries start --force`, `aries away`, `aries workflow set` and
   `aries resolve` are refused the same way: a person's, from `cli`.

@@ -157,6 +157,13 @@ func (s *soak) setup() {
 	}
 	s.users["frank"] = enroll("frank", "c", keyFile, false)
 	s.eve = enroll("eve", "abc", keyFile, false)
+	// The lander: CI's service principal in the first project, owned by
+	// carol, with a key of the store's. A person reports no ci gate from
+	// the session ci (ar-76dxjnsz), so the lander is no person's.
+	lu := s.w.newUserIn("", "", s.a.id)
+	call(proto.OpPrincipalAdd, proto.PrincipalAddArgs{Name: soakLander, Project: s.a.id, Kind: proto.KindService, Owner: "carol",
+		Keys: []string{strings.TrimSpace(readFile(t, lu.pub()))}}, nil)
+	s.users[soakLander] = map[*sproj]*user{s.a: lu}
 	// Every request above was answered.
 	s.answered()
 }
