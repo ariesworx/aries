@@ -647,21 +647,7 @@ type Who struct {
 func (s *Server) register() {
 	add(s, tool{name: "prime", desc: "Start here: your work, inbox, top ready issues.", ann: readOnly, retry: true,
 		showsInbox: true, keptWhole: true},
-		func(ctx context.Context, c Conn, _ struct{}) (*Prime, error) {
-			if fc, ok := c.(*fromCache); ok {
-				p, at, ok := CachedPrime(fc.cache, fc.session, s.now(), s.notices(fc)...)
-				if !ok {
-					return nil, fc.err
-				}
-				fc.at, fc.told = at, true
-				return p, nil
-			}
-			p, err := BuildPrime(ctx, c, s.opts.Version, s.notices(c)...)
-			if err == nil && s.opts.Cache != nil {
-				_ = KeepPrime(s.opts.Cache.CacheOf(c.Principal()), p) // a cache that cannot be written costs a later prime, not this one
-			}
-			return p, err
-		})
+		func(ctx context.Context, c Conn, _ struct{}) (*Prime, error) { return s.prime(ctx, c) })
 	add(s, tool{name: "inbox", desc: "Yours: lost claims, handoffs, mentions, assignments, messages; ack marks read.", ann: idem, retry: true,
 		showsInbox: true, read: proto.OpInbox},
 		func(ctx context.Context, c Conn, in InboxIn) (Inbox, error) { return inbox(ctx, c, in) })

@@ -6,6 +6,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/offline"
+	"github.com/ariesworx/aries/internal/proto"
 )
 
 // keeper is a Conn that keeps each answer the cache keeps
@@ -51,12 +52,23 @@ type fromCache struct {
 func (f *fromCache) Call(_ context.Context, op string, args, result any) error {
 	at, ok := f.cache.Answer(op, args, result)
 	if !ok {
-		return f.err
+		return f.miss()
 	}
 	if f.at.IsZero() || at.Before(f.at) {
 		f.at = at
 	}
 	return nil
+}
+
+// miss is the error of a request the copy does not answer: err, or, for
+// a stand-in given none, one that says so, so that a tool run against it
+// never returns no answer and no error.
+func (f *fromCache) miss() error {
+	if f.err != nil {
+		return f.err
+	}
+	return proto.Errf(proto.CodeUnavailable, "carry on with the work you hold, and call again once the server answers",
+		"aries cannot reach its server, and this machine's copy does not hold this answer")
 }
 
 func (f *fromCache) Err() error              { return nil }

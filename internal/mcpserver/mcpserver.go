@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -731,6 +732,12 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 					err = &offlineRead{err: err, tool: t.name, last: s.opts.Cache.LastReached()}
 				}
 			}
+			if err == nil && nilResult(out) {
+				// A handler's bug, never an answer: said, rather than a
+				// panic in mark or a null for a result.
+				err = proto.Errf(proto.CodeUnavailable, "call it again; if it repeats, tell a person",
+					t.name+" returned no result and no error")
+			}
 			// Counted after the call: the server pushes what was committed
 			// before it answers, so this result reports it.
 			line := s.notice()
@@ -773,6 +780,13 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 			}
 			return &mcp.CallToolResult{Content: content}, out, nil
 		})
+}
+
+// nilResult reports whether a tool's result is a nil pointer, as prime's
+// is after a failure.
+func nilResult[Out any](out Out) bool {
+	v := reflect.ValueOf(&out).Elem()
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 // The keys of a tool call's _meta that carry a W3C trace context: the

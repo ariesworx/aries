@@ -1,12 +1,17 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -138,4 +143,71 @@ func decodeText[T any](t *testing.T, res *mcp.CallToolResult) T {
 		t.Fatalf("decode %q: %v", text(t, res), err)
 	}
 	return v
+}
+
+// emptyCache is a principal's cache on this machine that holds nothing.
+func emptyCache(t *testing.T) *offline.Cache {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	return offline.Open(dir, "SHA256:hostkey", "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
+		offline.Options{Now: func() time.Time { return now }}).Cache("alice")
+}
+
+// A stand-in for the server whose copy lacks the answer fails with a
+// typed error and a fix, even one given no error of its own: prime, and
+// the tools that read through it (show, inbox, digest), never return a
+// nil result with no error (ar-niq77avd).
+func TestFromCacheMissIsAnError(t *testing.T) {
+	t.Parallel()
+	isRefusal := func(what string, err error) {
+		t.Helper()
+		pe, ok := errors.AsType[*proto.Error](err)
+		if !ok || pe.Code != proto.CodeUnavailable || pe.Fix == "" {
+			t.Errorf("%s with nothing kept = %v; want an unavailable error with a fix", what, err)
+		}
+	}
+	s := New(Options{Version: "v0.2.0", RenewEvery: -1})
+	t.Cleanup(func() { _ = s.Close() })
+	fc := &fromCache{cache: emptyCache(t), principal: "alice", session: "s-1"}
+	p, err := s.prime(t.Context(), fc)
+	if p != nil {
+		t.Errorf("prime with nothing kept = %+v; want no result", p)
+	}
+	isRefusal("prime", err)
+
+	for _, c := range []struct {
+		op           string
+		args, result any
+	}{
+		{proto.OpShow, proto.ShowArgs{ID: "ar-1"}, &proto.ShowResult{}},
+		{proto.OpInbox, proto.InboxArgs{}, &proto.InboxResult{}},
+		{proto.OpDigest, proto.DigestArgs{}, &proto.DigestResult{}},
+	} {
+		isRefusal(c.op, fc.Call(t.Context(), c.op, c.args, c.result))
+	}
+
+	// Given the error that said the server was not reached, it fails
+	// with that one.
+	away := errors.New("server not reached")
+	fc.err = away
+	if _, err := s.prime(t.Context(), fc); !errors.Is(err, away) {
+		t.Errorf("prime with nothing kept = %v; want the error it was given", err)
+	}
+}
+
+// A tool whose handler returns a nil pointer and no error is answered
+// with an error, never a panic in mark.
+func TestNilResultIsAnError(t *testing.T) {
+	t.Parallel()
+	cs, _, s := connectServer(t, &fakeConn{})
+	add(s, tool{name: "nilprime", desc: "test", ann: readOnly},
+		func(context.Context, Conn, struct{}) (*Prime, error) { return nil, nil })
+	res := callTool(t, cs, "nilprime", nil)
+	if !res.IsError || !strings.Contains(text(t, res), "no result") {
+		t.Errorf("nilprime = %q (error %v); want an error saying it had no result", text(t, res), res.IsError)
+	}
 }
