@@ -12,9 +12,13 @@
 // a link to the page's source. Links are rewritten: a page's link to
 // another page goes to its .html, an image the pages show is copied into
 // the site, and a link to any other file of the repository goes to that
-// file on GitHub at REF. The build fails, writing nothing, if a link or
-// an anchor on the site does not resolve, or if a page of docs/ is in
-// no section of the navigation (nav.go).
+// file on GitHub at REF. An image from another host, such as README's
+// badges, is dropped from the page (offsite.go), so the site loads
+// nothing from outside it. The build fails, writing nothing, if a link
+// or an anchor on the site does not resolve, if a page would still load
+// anything from outside the site (a stylesheet, an icon, a script, a
+// CSS url()), or if a page of docs/ is in no section of the navigation
+// (nav.go).
 //
 // Every link on the site is relative, so the site works at any address:
 // a Pages URL, a custom domain or a directory opened in a browser. The

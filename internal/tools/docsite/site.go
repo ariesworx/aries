@@ -111,7 +111,10 @@ func build(ctx context.Context, o options) error {
 	}
 	var errs []error
 	for _, p := range pages {
-		body, err := s.rewrite(p, bodies[p])
+		body, err := dropOffsite(bodies[p])
+		if err == nil {
+			body, err = s.rewrite(p, body)
+		}
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -137,7 +140,7 @@ func build(ctx context.Context, o options) error {
 		}
 		files[a] = b
 	}
-	if err := checkLinks(files); err != nil {
+	if err := errors.Join(checkLinks(files), checkOffsite(files)); err != nil {
 		return err
 	}
 	if err := write(o.out, files); err != nil {
