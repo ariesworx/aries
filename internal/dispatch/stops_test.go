@@ -7,6 +7,30 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
+// The day's cap counts Opus, as before, and every model id of the labels
+// table (a snapshot's suffix included), so that a label added to the
+// table is capped too; a model no label names is not counted.
+func TestCappedOutput(t *testing.T) {
+	t.Parallel()
+	out := func(n int64) *int64 { return &n }
+	r := proto.CostResult{Groups: []proto.CostGroup{
+		{Key: "claude-opus-5-5", Output: out(1000)},
+		{Key: "claude-opus-4-1", Output: out(20)},
+		{Key: "example-fable-5-2", Output: out(300)},
+		{Key: "example-fable-5-2-20261201", Output: out(4)},
+		{Key: "example-fable-5-20", Output: out(50000)},
+		{Key: "example-other-1", Output: out(70000)},
+		{Key: "example-small-1", Output: nil},
+	}}
+	if got := opusOutput(r, nil); got != 1020 {
+		t.Errorf("no table: %d; want Opus alone, 1020", got)
+	}
+	ids := []string{"claude-opus-5-5", "example-fable-5-2", "example-small-1"}
+	if got := opusOutput(r, ids); got != 1324 {
+		t.Errorf("with the table: %d; want Opus and the table's fable, 1324", got)
+	}
+}
+
 // Before every start (design §6, §12): a stop asked for, a run that failed
 // for auth, two CI failures in a row, the day's Opus output past the cap,
 // the pause lock, and no free slot each hold starting, in that order.

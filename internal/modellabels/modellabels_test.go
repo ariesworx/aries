@@ -159,6 +159,30 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// Read takes the file as a commit has it (the dispatcher reads it at the
+// default branch): absent is the built-in table, and too large or
+// malformed is refused as Load refuses it.
+func TestRead(t *testing.T) {
+	t.Parallel()
+	if tb, err := Read(nil, false); err != nil || tb.Source != SourceBuiltIn {
+		t.Errorf("Read of no file = %+v, %v; want the built-in table", tb, err)
+	}
+	tb, err := Read([]byte("version: 1\nlabels:\n  x: {harness: claude-code, model: example-x}\n"), true)
+	if err != nil || tb.Source != File || !slices.Equal(tb.IDs(), []string{"example-x"}) {
+		t.Errorf("Read = %+v, %v", tb, err)
+	}
+	var malformed *MalformedError
+	if _, err := Read([]byte("version: 1\n"), true); !errors.As(err, &malformed) {
+		t.Errorf("Read of a malformed file = %v", err)
+	}
+	if _, err := Read([]byte(strings.Repeat("#", MaxBytes+1)), true); err == nil || errors.As(err, &malformed) || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("Read of a large file = %v", err)
+	}
+	if got := Default().IDs(); !slices.Equal(got, []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"}) {
+		t.Errorf("Default().IDs() = %v", got)
+	}
+}
+
 func TestLookup(t *testing.T) {
 	t.Parallel()
 	tb, err := Parse([]byte("version: 1\nlabels:\n  small: {harness: claude-code, model: example-small-1}\n  big: {harness: claude-code, model: example-big-1}\n"))

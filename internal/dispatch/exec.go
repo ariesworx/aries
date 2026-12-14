@@ -36,6 +36,9 @@ type Exec struct {
 	Environ []string
 	// Session is the dispatcher's own session, for what it reads.
 	Session string
+	// Capped are the model ids whose output counts toward the day's cap
+	// beside Opus's: the labels table's (Table.IDs).
+	Capped []string
 }
 
 // errorDoc is a refusal as `aries --json` prints it.
@@ -149,19 +152,52 @@ func (e *Exec) OpusOutput(ctx context.Context, day time.Time) (int64, error) {
 		"--until", since.Add(24*time.Hour).Format(time.DateOnly), "--group-by", "model"); err != nil {
 		return 0, err
 	}
-	return opusOutput(out), nil
+	return opusOutput(out, e.Capped), nil
 }
 
-// opusOutput sums the output tokens of every Opus model in a report by
-// model.
-func opusOutput(r proto.CostResult) int64 {
+// opusOutput sums the output tokens of the capped models in a report by
+// model: every Opus model, as before the labels table, and every model
+// whose id is one of capped (the table's) or that id with a snapshot's
+// suffix, "-" or "[" and more. A model of neither is not counted.
+func opusOutput(r proto.CostResult, capped []string) int64 {
 	var n int64
 	for _, g := range r.Groups {
-		if strings.Contains(strings.ToLower(g.Key), "opus") && g.Output != nil {
+		if g.Output != nil && isCapped(g.Key, capped) {
 			n += *g.Output
 		}
 	}
 	return n
+}
+
+func isCapped(key string, capped []string) bool {
+	key = strings.ToLower(key)
+	if strings.Contains(key, "opus") {
+		return true
+	}
+	for _, id := range capped {
+		if key == id {
+			return true
+		}
+		if rest, ok := strings.CutPrefix(key, id); ok && (strings.HasPrefix(rest, "[") || snapshot(rest)) {
+			return true
+		}
+	}
+	return false
+}
+
+// snapshot reports whether rest is a dated snapshot's suffix, "-" and
+// eight digits, so that example-fable-5-2-20261201 is example-fable-5-2's
+// and example-fable-5-20 is not.
+func snapshot(rest string) bool {
+	if len(rest) < 9 || rest[0] != '-' {
+		return false
+	}
+	for _, c := range rest[1:9] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return len(rest) == 9 || rest[9] == '-' || rest[9] == '['
 }
 
 // Paused reports whether anyone holds PauseLock.

@@ -125,9 +125,20 @@ func Load(top string) (*Table, error) {
 	}
 	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	return Read(b, true)
+}
+
+// Read takes the file's bytes as a commit has them (the dispatcher reads
+// it at the default branch, as the merge rule is read): present false is
+// the built-in table; past MaxBytes it is refused, and malformed it is a
+// *MalformedError.
+func Read(b []byte, present bool) (*Table, error) {
+	switch {
+	case !present:
+		return Default(), nil
 	case len(b) > MaxBytes:
 		return nil, fmt.Errorf("%s: larger than %d bytes", File, MaxBytes)
 	}
@@ -136,6 +147,18 @@ func Load(top string) (*Table, error) {
 		return nil, &MalformedError{Err: err}
 	}
 	return t, nil
+}
+
+// IDs are the labels' model ids, sorted, each once.
+func (t *Table) IDs() []string {
+	var out []string
+	for _, l := range t.table().Labels {
+		if !slices.Contains(out, l.Model) {
+			out = append(out, l.Model)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Parse reads a file's bytes strictly: an unknown key, a harness the

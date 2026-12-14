@@ -106,8 +106,13 @@ labels that are vendor-neutral (27 October 2026) and decided the design
 below on 14 December 2026.
 
 - **The file.** A project's labels are `.aries/models.yaml`, committed
-  beside the brief template and read once when `dispatch run` starts
-  (`internal/modellabels`), strictly: `version: 1`, then `labels:`,
+  beside the brief template and read once when `dispatch run` starts,
+  as the default branch has it at `origin/BASE`, as the merge rule is
+  read (`gitx.ShowFile`; the maintainer's decision, 14 December 2026):
+  what a run may start is what was merged, never an edit in the
+  checkout. No file there is the built-in table; a checkout with no
+  `origin/BASE` is refused with the fix to fetch origin. It is read
+  (`internal/modellabels`) strictly: `version: 1`, then `labels:`,
   each `NAME: {harness: H, model: ID}`. `model:NAME` picks the run;
   `harness` names the harness that runs it, and only `claude-code` is
   accepted until a harness's slice adds its own (§10); `model` is the
@@ -116,10 +121,11 @@ below on 14 December 2026.
   lowercase letters, digits, dots, dashes and underscores (64 at most,
   never a leading dash), since it reaches the harness as one argument; at
   most 64 labels. The file is one YAML document, its version a whole
-  number, and a regular file (not a symlink) of at most 64 KiB. An
-  unknown key, harness or malformed value refuses the run with the fix
-  to correct the file by pull request; a file it cannot read, with the
-  fix to make it a readable regular file or remove it. `--models` and
+  number, and at most 64 KiB (read from the working tree, as the
+  routine reads it, a regular file too, not a symlink). An unknown key,
+  harness or malformed value refuses the run with the fix to correct the
+  file by pull request; a file too large, with the fix to shrink or
+  remove it. `--models` and
   `--labels` are read as written before the checkout is found, so a
   mistake in them is a usage error; their names are checked against the
   table once it is read. It is a file, not
@@ -139,8 +145,15 @@ below on 14 December 2026.
   `.aries/merges.yaml` allows ([merges.md](merges.md), the floor). The
   product's floor now matches without regard to case, since a checkout
   on macOS reads `.Aries/Models.YAML` as the file.
-- **The cap is unchanged.** The day's cap (§6) still sums the cost
-  groups whose model id contains `opus`; a cap per label is a follow-up.
+- **The cap covers the table.** The day's cap (§6) sums the output of
+  every cost group whose model id contains `opus`, as before, and of
+  every model id of the table, or that id with a dated snapshot's
+  suffix (`-YYYYMMDD`) or a bracketed one (the maintainer's decision, 14
+  December 2026), so that a label added to the file, `model:fable` here,
+  is capped from its first run. Its value, 1.3M tokens, is unchanged; it
+  now bounds those models together, so the table's Haiku and Sonnet
+  output counts toward it too. A model no label names and that is not
+  Opus is not counted. A cap of its own for each label is ar-rnrnmsoy.
 - **The routine.** `internal/tools/modelscan`, run by the workflow
   `model-labels` (`workflow_dispatch` only; its `schedule:` is
   commented out for the maintainer to enable), reads each vendor's
@@ -236,7 +249,9 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
 
 Checked before every start, never mid-run:
 
-- **The cap** (rule 3): a UTC day's Opus output tokens, from
+- **The cap** (rule 3): a UTC day's Opus output tokens (since 14
+  December 2026 with every model id of the labels table, §4 As built:
+  model labels), from
   `aries --json cost --since DAY --until NEXT --group-by model`, the only
   complete per-model source (aries-hkwmq25r). Past about 1.3M the
   dispatcher starts nothing more that day, lets running runs end, and
