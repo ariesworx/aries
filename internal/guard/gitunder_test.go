@@ -91,7 +91,9 @@ func TestHookGitUnderDenied(t *testing.T) {
 		}), false, false},
 		{"git submodule add URL, from the directory", bash(func(string) string { return "git submodule add https://example.com/r.git" }), true, true},
 		{"GIT_DIR=DIR/.git git init", bash(func(d string) string { return "GIT_DIR=" + q(filepath.Join(d, ".git")) + " git init" }), false, false},
-		{"GIT_WORK_TREE=DIR git clone URL", bash(func(d string) string { return "GIT_WORK_TREE=" + q(d) + " git clone https://example.com/r.git /nowhere/r" }), false, false},
+		{"GIT_WORK_TREE=DIR git clone URL", bash(func(d string) string {
+			return "GIT_WORK_TREE=" + q(d) + " git clone https://example.com/r.git /nowhere/r"
+		}), false, false},
 	}
 	for _, w := range []where{inProject, inOther, inDir} {
 		for _, d := range dirs {
