@@ -22,9 +22,18 @@ aries setup claude-code --write
 Commit those files. Claude Code asks each person to approve the
 project's MCP server the first time the project opens.
 
-A cloud session has to be started on this one repository, or it loads
-no `.mcp.json`. The proxy, the git author, Postgres tests and pull
-requests are in [Agents in Claude Code cloud
+Claude Code loads `.mcp.json`, and the `aries` tools with it, only in
+a session started in this checkout. A cloud session opened on more
+than one repository starts in their parent directory and loads no
+repository's `.mcp.json`. Start it on this one repository, or set the
+environment up with `aries setup claude-code --global --dir CHECKOUT
+--write` ([One checkout for every
+session](agents.md#one-checkout-for-every-session---global---dir)).
+`aries setup claude-code --check` says so after the files it finds.
+The pointer block says it too. An agent without the tools follows the
+block's fallback: run `aries doctor`, and use `aries --json` only
+where it says aries works. The proxy, the git author, Postgres tests
+and pull requests are in [Agents in Claude Code cloud
 sessions](agents.md#agents-in-claude-code-cloud-sessions).
 
 ## Sign in

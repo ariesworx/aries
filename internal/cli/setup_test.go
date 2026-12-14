@@ -63,6 +63,42 @@ func snapshot(t *testing.T, dir string) map[string]string {
 	return files
 }
 
+// `aries setup claude-code --check` notes, after the files it found
+// registered, that the tools load only in a session started in the
+// checkout, and what to do on a session on several repositories
+// (ar-auy3npup). A harness without that note prints none.
+func TestSetupCheckNotesWhereTheToolsLoad(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		agent string
+		want  []string
+	}{
+		{"claude-code", []string{"only in a session started in this checkout", "parent directory", "--global --dir"}},
+		{"codex", nil},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			t.Parallel()
+			_, sub := repoWithConfig(t)
+			home := t.TempDir()
+			if code, out, errb := runIn(t, home, "-C", sub, "setup", tc.agent, "--write"); code != ExitOK {
+				t.Fatalf("write: exit %d\n%s%s", code, out, errb)
+			}
+			code, out, errb := runIn(t, home, "-C", sub, "setup", tc.agent, "--check")
+			if code != ExitOK {
+				t.Fatalf("check: exit %d\n%s%s", code, out, errb)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("check lacks %q:\n%s", w, out)
+				}
+			}
+			if tc.want == nil && strings.Count(out, "\n") != strings.Count(out, ": registered\n") {
+				t.Errorf("check printed more than its files:\n%s", out)
+			}
+		})
+	}
+}
+
 func TestSetupWriteIsIdempotent(t *testing.T) {
 	t.Parallel()
 	// files maps each file setup writes to a string it must hold; parts
@@ -496,7 +532,9 @@ func TestSetupAll(t *testing.T) {
 		t.Fatalf("second write: exit %d\n%s", code, out)
 	}
 	sameFiles(t, first, snapshot(t, root))
-	if code, out, errb := runIn(t, home, "-C", sub, "setup", "--all", "--check"); code != ExitOK || strings.Count(out, "\n") != 7 {
+	// A line per agent, and Claude Code's note of where the tools load.
+	if code, out, errb := runIn(t, home, "-C", sub, "setup", "--all", "--check"); code != ExitOK || strings.Count(out, "\n") != 8 ||
+		!strings.Contains(out, "\n  Claude Code loads .mcp.json") {
 		t.Fatalf("check: exit %d\n%s%s", code, out, errb)
 	}
 	if code, out, errb := runIn(t, home, "--json", "-C", sub, "setup", "--all", "--check"); code != ExitOK || strings.Count(out, "\n") != 1 ||

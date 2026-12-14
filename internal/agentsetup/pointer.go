@@ -23,9 +23,13 @@ const Fallback = "No aries tools? Run `aries doctor`; if aries works, use `aries
 
 // pointerBody is the block's text between the markers. Every agent reads
 // it in every session, so it stays a few lines (TestPointerBlockIsShort).
+// Before the fallback it says why the tools may be missing: a harness
+// loads a project's MCP config only in a session started in its
+// checkout (ar-auy3npup).
 var pointerBody = []string{
 	"## Issue tracking: aries",
-	"Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity. " + Fallback,
+	"Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity. " +
+		"They load only in a session started in this repository's checkout (or set up with `aries setup claude-code --global --dir`). " + Fallback,
 	"Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.",
 }
 
