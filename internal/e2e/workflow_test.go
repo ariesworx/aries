@@ -70,11 +70,16 @@ func TestWorkflow(t *testing.T) {
 	aliceFile := alice.writeWorkflow(t, e2eWorkflow)
 
 	// Before any set: check fails, show says there is none.
-	if r := alice.run("v0.2.0", "workflow", "check", aliceFile); r.code != 1 || !strings.Contains(r.stdout, "has no workflow") {
+	// Each names the command by its current name, `aries workflow`.
+	if r := alice.run("v0.2.0", "workflow", "check", aliceFile); r.code != 1 || !strings.Contains(r.stdout, "has no workflow") ||
+		!strings.Contains(r.stderr, "a project admin applies it with `aries workflow set ") {
 		t.Errorf("workflow check before a set = exit %d, %q %q; want 1, saying the server has none", r.code, r.stdout, r.stderr)
 	}
-	if out := alice.ok("workflow", "show"); !strings.Contains(out, "no workflow") {
+	if out := alice.ok("workflow", "show"); !strings.Contains(out, "no workflow; a project admin applies one with `aries workflow set FILE`") {
 		t.Errorf("workflow show before a set = %q", out)
+	}
+	if out := alice.ok("workflow", "diff", aliceFile); !strings.Contains(out, "apply it with `aries workflow set ") {
+		t.Errorf("workflow diff before a set = %q, want how to apply it", out)
 	}
 
 	// A member is refused; so is the admin from an agent's session.

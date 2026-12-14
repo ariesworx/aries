@@ -133,11 +133,14 @@ pass GATE` reports on a gate by its id.
 Only a principal the gate names (`--approver`), and only from a CI job's
 session or that principal's own terminal: never from an agent's session.
 `aries` runs in the session `ci` where `CI=true`, as GitHub Actions and
-GitLab CI set it, unless an agent harness names its own session. Under
-an agent harness, `ARIES_SESSION=ci` is refused without `CI=true`
-([Sessions](agents.md#sessions)): a CI system that does not set it
-(Jenkins; Azure Pipelines, which sets `TF_BUILD`) and runs a harness
-sets `CI=true` in the job. From the session `ci` the report is a
+GitLab CI set it, or where `ARIES_SESSION=ci`, unless an agent harness
+names its own session. A job on a CI system that does not set
+`CI=true` (Jenkins; Azure Pipelines, which sets `TF_BUILD`) sets
+`ARIES_SESSION=ci` itself, or else it reports from the session `cli`, a
+person's terminal ([Other CI systems](#other-ci-systems)). Under an
+agent harness, `ARIES_SESSION=ci` is refused without `CI=true`
+([Sessions](agents.md#sessions)), so such a job that runs a harness
+sets `CI=true` too. From the session `ci` the report is a
 service principal's, by its key or a workload sign-in: a principal of
 kind `person` is refused there with `forbidden`, whatever the client's
 environment says, since an agent holding a person's key could take that
@@ -544,6 +547,35 @@ login --workload oidc`. Bitbucket Pipelines' token is
 `BITBUCKET_STEP_OIDC_TOKEN` (`required: [workspaceUuid,
 repositoryUuid]`). None of these is bound to the job's key, and none
 has been run against the real platform.
+
+## Other CI systems
+
+`aries` reads only `CI=true` to know it runs in a CI job, and only
+GitHub Actions' and GitLab CI's variables for a run's number and
+branch. On
+another system, the job says what `aries` would otherwise read:
+
+- **The session.** Set `ARIES_SESSION=ci` in the job, or `CI=true`,
+  and both where the job runs an agent harness ([Who may
+  report](#who-may-report)). In Jenkins, `environment { ARIES_SESSION =
+  'ci' }` in the pipeline; in Azure Pipelines, `variables: {
+  ARIES_SESSION: ci }` in the pipeline's YAML.
+- **The run's number.** Pass `--run`: `--run "$BUILD_NUMBER"` in
+  Jenkins, `--run $(Build.BuildId)` in Azure Pipelines. Without it the
+  reports carry no number and are taken in the order they arrive, so a
+  slow run of an older commit can overturn a newer one's ([Runs that
+  finish out of order](#runs-that-finish-out-of-order)).
+- **The issue.** Name it with `--issue ID` or `--branch NAME`, or use
+  `--from-commit`; `--from-branch` reads only git's branch there, and a
+  detached checkout has none.
+
+This is a decision, not a gap: `TF_BUILD`, `JENKINS_URL` and the other
+systems' variables do not count as `CI=true`. `JENKINS_URL` is often set
+in a person's own shell for the Jenkins command line, and `CI=true` is
+the one variable that lets an agent harness's command take the session
+`ci`; each variable added would be one more an agent could set. The
+line in the job is explicit, and the session `ci` is still only a
+[service principal's](#who-may-report).
 
 ## The deps check
 

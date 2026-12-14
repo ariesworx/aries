@@ -22,9 +22,9 @@ func command(op string) string {
 	case proto.OpPriceSet:
 		return "admin price set"
 	case proto.OpWorkflowSet:
-		return "admin workflow set"
+		return "workflow set"
 	case proto.OpWorkflow:
-		return "admin workflow show"
+		return "workflow show"
 	case proto.OpPrices:
 		return "admin price list"
 	case proto.OpHoursLog, proto.OpHoursDelete, proto.OpHours:
@@ -451,7 +451,7 @@ func accessErr(e *store.AccessError) *proto.Error {
 			msg+"it is run from a person's own terminal")
 	case store.AccessOrgRole:
 		if e.Op == store.OpWorkflowSet {
-			return proto.Errf(proto.CodeForbidden, "ask an org admin or a server admin to run `aries admin workflow set --server FILE`",
+			return proto.Errf(proto.CodeForbidden, "ask an org admin or a server admin to run `aries workflow set --server FILE`",
 				msg+"the server workflow is for an org admin or a server admin")
 		}
 		return proto.Errf(proto.CodeForbidden, proto.FixOrgMemory+" with `aries admin memory set` from their own terminal",

@@ -366,6 +366,11 @@ func (r *runner) applySetup(plans []setupPlan, entry agentsetup.Entry, mode setu
 			return proto.Errf(proto.CodeNotFound, "run `"+again+" --write`",
 				"aries is not set up for "+strings.Join(missing, "; "))
 		}
+		if !global {
+			for i := range plans {
+				plans[i].note = plans[i].Start
+			}
+		}
 		r.report(plans, all, "registered")
 		return nil
 	case !mode.write && !mode.remove:

@@ -40,7 +40,7 @@ func workflowSet(ctx context.Context, pr *served, a store.Actor, in proto.Workfl
 // shares. A server of one project has no control store to keep it in.
 func serverWorkflowSet(ctx context.Context, pr *served, a store.Actor, in proto.WorkflowSetArgs) (any, *proto.Error) {
 	if pr.ctl == nil {
-		return nil, proto.Errf(proto.CodeInvalid, "apply it to each project for now, with `aries admin workflow set FILE` in the project's repository",
+		return nil, proto.Errf(proto.CodeInvalid, "apply it to each project for now, with `aries workflow set FILE` in the project's repository",
 			"a server's default workflow is not built yet")
 	}
 	w, err := proto.ParseWorkflow(in.Workflow)
@@ -109,19 +109,19 @@ func (pr *served) workflowErr(ctx context.Context, err error) *proto.Error {
 	text := strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": ")
 	switch {
 	case errors.As(err, &person):
-		fix := "run `aries admin workflow set FILE` yourself, in your own terminal; an agent never changes the workflow it works under"
+		fix := "run `aries workflow set FILE` yourself, in your own terminal; an agent never changes the workflow it works under"
 		if person.NotPerson() {
-			fix = "ask a project admin who is a person to run `aries admin workflow set FILE` at their own terminal, outside an agent session, with their own key; an agent never changes the workflow it works under" +
+			fix = "ask a project admin who is a person to run `aries workflow set FILE` at their own terminal, outside an agent session, with their own key; an agent never changes the workflow it works under" +
 				kindsFix(person.Kind, person.Actor)
 		}
 		return proto.Errf(proto.CodeForbidden, fix, person.Error())
 	case errors.As(err, &forbidden):
 		return proto.Errf(proto.CodeForbidden,
-			"ask a project admin to apply it with `aries admin workflow set FILE`; `aries workflow check FILE` says whether it differs",
+			"ask a project admin to apply it with `aries workflow set FILE`; `aries workflow check FILE` says whether it differs",
 			"setting the workflow is for the project's admins")
 	case errors.Is(err, store.ErrConflict):
 		return proto.Errf(proto.CodeConflict,
-			"read it again with `aries admin workflow show`, check the change with `aries admin workflow diff FILE`, and apply it with the new --rev",
+			"read it again with `aries workflow show`, check the change with `aries workflow diff FILE`, and apply it with the new --rev",
 			text)
 	case errors.Is(err, store.ErrInvalid):
 		fix := workflowFix
@@ -135,7 +135,7 @@ func (pr *served) workflowErr(ctx context.Context, err error) *proto.Error {
 	return pr.mapErr(ctx, proto.OpWorkflowSet, "", 0, err)
 }
 
-// workflow reads the project's workflow, for `aries admin workflow` and
+// workflow reads the project's workflow, for `aries workflow` and
 // prime's line; any member may.
 func workflow(ctx context.Context, pr *served, _ store.Actor, _ proto.WorkflowArgs) (any, *proto.Error) {
 	ws, err := pr.store.Workflow(ctx)

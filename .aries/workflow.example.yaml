@@ -10,8 +10,8 @@
 # the server wants them, and applies that:
 #
 #   cp .aries/workflow.example.yaml .aries/workflow.yaml
-#   aries admin workflow diff .aries/workflow.yaml
-#   aries admin workflow set .aries/workflow.yaml --rev N
+#   aries workflow diff .aries/workflow.yaml
+#   aries workflow set .aries/workflow.yaml --rev N
 #
 # and anyone checks the server's against it with
 # `aries workflow check .aries/workflow.yaml`.

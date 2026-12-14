@@ -222,7 +222,7 @@ func TestServerWorkflowFloor(t *testing.T) {
 	const serverDoc = `{"version":1,"types":{"default":{"checks":["landed"],"acceptance":["Tests run"]},"epic":{"approve":{"approvers":["bob"]}}}}`
 	_, perr := ask[proto.WorkflowSetResult](mustDialTo(t, m.Server, bobCLI, projA), proto.OpWorkflowSet,
 		proto.WorkflowSetArgs{Workflow: json.RawMessage(serverDoc), Scope: "server"})
-	if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Fix, "workflow set --server") {
+	if perr == nil || perr.Code != proto.CodeForbidden || !strings.Contains(perr.Fix, "`aries workflow set --server FILE`") {
 		t.Fatalf("a member setting the server workflow = %+v", perr)
 	}
 	set := mustAsk[proto.WorkflowSetResult](danaC, proto.OpWorkflowSet, proto.WorkflowSetArgs{Workflow: json.RawMessage(serverDoc), Scope: "server"})
