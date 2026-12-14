@@ -253,13 +253,14 @@ func TestClaudeSettingsPinProviderVariables(t *testing.T) {
 
 // A settings file's env cannot change what a run exports (ar-i2fxody6):
 // the run's --settings, which outranks user, project and local settings,
-// pins every telemetry variable Claude Code reads to agenttel.Env's value
-// for the run, or empty, under which Claude Code takes its default (off,
-// for a switch). Claude Code 2.1.346 was checked against a loopback
-// collector: a user settings file's OTEL_LOG_USER_PROMPTS, and its beta
-// tracing variables, sent a run's prompt and its spans there, and under
-// these pins nothing went, or, with the pins at agenttel.Env's values,
-// metrics and events without the prompt.
+// pins the telemetry variables read from Claude Code (agenttel.Vars) to
+// agenttel.Env's value for the run, or empty, under which Claude Code
+// takes its default (off, for a switch). Claude Code 2.1.346 was checked
+// against a loopback collector: a user settings file's
+// OTEL_LOG_USER_PROMPTS, and its beta tracing variables, sent a run's
+// prompt and its spans there, and under these pins nothing went, or, with
+// the pins at agenttel.Env's values, metrics and events without the
+// prompt.
 func TestClaudeSettingsPinTelemetry(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -312,6 +313,17 @@ func TestClaudeSettingsPinTelemetry(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The provider's pins and the telemetry's are apart: a name in both would
+// be pinned empty over agenttel.Env's value, or the other way round.
+func TestPinnedEnvAndTelemetryDisjoint(t *testing.T) {
+	t.Parallel()
+	for _, k := range pinnedEnv {
+		if slices.Contains(agenttel.Vars, k) {
+			t.Errorf("%s is in both pinnedEnv and agenttel.Vars", k)
+		}
 	}
 }
 

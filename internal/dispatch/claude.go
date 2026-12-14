@@ -95,8 +95,8 @@ var pinnedEnv = []string{
 	"ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION", "CLAUDE_CODE_SUBAGENT_MODEL",
 }
 
-// runSettings is the --settings of a run: pinnedEnv, each empty; every
-// telemetry variable Claude Code reads, at its value in telemetry
+// runSettings is the --settings of a run: pinnedEnv, each empty; the
+// telemetry variables of agenttel.Vars, each at its value in telemetry
 // (agenttel.Env's for the run) or empty (agenttel.Pins, ar-i2fxody6), so
 // that a settings file can neither turn the export on, route it, nor add
 // content to it; and the guard as a PreToolUse hook, run by the aries

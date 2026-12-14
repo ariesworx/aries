@@ -415,11 +415,17 @@ reaches a run, nor any variable that adds content (`internal/agenttel`'s
 `ContentVars`, the beta tracing ones among them), with the endpoint set
 or not. Nor can a settings file's `env`, the block above in
 `~/.claude/settings.json` among them, set one: the run's `--settings`,
-which outranks user, project and local settings, pins every telemetry
-variable Claude Code reads (`agenttel.Vars`) to the value the run's
-environment has from `ARIES_AGENT_OTLP_ENDPOINT`, or empty, which turns
-the export off when the endpoint is not set
-([design](design/dispatcher.md), As built; ar-i2fxody6).
+which outranks user, project and local settings, pins the telemetry
+variables read from Claude Code 2.1.346's binary (`agenttel.Vars`) to
+the values `ARIES_AGENT_OTLP_ENDPOINT` gives the run, or empty, which
+turns the export off when the endpoint is not set
+([design](design/dispatcher.md), As built; ar-i2fxody6). The endpoint
+is in each run's command line, which other users of the machine can
+read, so `aries dispatch run` refuses one with a user name or password
+(`https://user:token@host`): give the URL alone, and if the collector
+needs credentials, name a command that prints its headers in Claude
+Code's `otelHeadersHelper` setting, which the run's settings leave as
+it is.
 
 **Joining a run to Aries.** Every metric and event carries Claude
 Code's `session.id`. For a dispatched run that is the session id Aries

@@ -762,13 +762,22 @@ hostile repository safe to dispatch.
 **As built: a run's settings pin its telemetry (14 December 2026,
 ar-i2fxody6).** The gap the ar-iy5q6555 note left is closed the way
 ar-6ybdukuk closed the provider's: the run's `--settings` env now also
-pins every variable that turns on, routes or shapes what Claude Code
-exports (`agenttel.Vars`: `CLAUDE_CODE_ENABLE_TELEMETRY`, the
-exporters, every `OTEL_EXPORTER_OTLP_*` endpoint, header, protocol and
-TLS variable, the resource and include settings, the intervals and
-limits, and every one of `agenttel.ContentVars`, which gains
-`OTEL_LOG_SYSTEM_PROMPTS`): the variables of that kind the Claude Code
-2.1.346 binary reads. Each is pinned to the value `agenttel.Env` gives
+pins the variables that turn on, route or shape what Claude Code
+exports, as read from the names in the Claude Code 2.1.346 binary
+(`agenttel.Vars`): `CLAUDE_CODE_ENABLE_TELEMETRY`, the exporters, every
+`OTEL_EXPORTER_OTLP_*` endpoint, header, protocol and TLS variable, the
+resource and include settings, the intervals and limits, Claude Code's
+own `CLAUDE_CODE_OTEL_*` settings, the variants it reads under other
+names (`ANT_OTEL_*`, `ANT_CLAUDE_CODE_METRICS_ENDPOINT`,
+`CCR_MANAGED_OTLP_HEADERS`, `OTEL_DIAG_STDERR`,
+`OTEL_SHUTDOWN_TIMEOUT_MS`), and every one of `agenttel.ContentVars`,
+which gains `OTEL_LOG_SYSTEM_PROMPTS` and
+`ENABLE_ENHANCED_TELEMETRY_BETA`. `runEnv` drops every one of
+`agenttel.Vars` from the shell's environment as well, since those
+without an `OTEL_`, `ANTHROPIC_` or `CLAUDE_CODE_` prefix passed it
+before. The test's hand-kept list catches a name dropped from
+`agenttel.Vars`, never one missing from both: a later binary is read
+again for its names. Each is pinned to the value `agenttel.Env` gives
 the run, carried in `Spec.Telemetry` (`agenttel.Pins`), or empty, so a
 run's telemetry settings are `agenttel.Env`'s alone whatever a user,
 project or local settings file sets, and without
@@ -785,11 +794,16 @@ pinned endpoint without the prompt. In that check a project's
 these variables at all, unlike the provider's in 2.1.337; they are
 pinned all the same. **Not pinned:** the settings key
 `otelHeadersHelper`, a command whose output becomes the export's
-headers, which routes and adds no content; and a variable a later
-Claude Code adds, until `agenttel.Vars` lists it. The endpoint and the
-issue's id now also appear in the run's argv, in `--settings`, beside
-the run's environment, which had them already; `agenttel.Env` sets no
-header or token, so no secret goes there (rule 2).
+headers: it adds no content and cannot move the endpoint, and it is the
+one way to authenticate to the pinned collector, since a token in the
+endpoint or a header variable would be in the run's argv; and a
+variable a later Claude Code adds, until `agenttel.Vars` lists it. The
+endpoint and the issue's id now also appear in the run's argv, in
+`--settings`, which other users of the machine can read, so
+`aries dispatch run` refuses an `ARIES_AGENT_OTLP_ENDPOINT` with a user
+name or password (`agenttel.CheckEndpoint`), without quoting it, with
+`otelHeadersHelper` as its fix; `agenttel.Env` sets no header or token
+(rule 2).
 
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and

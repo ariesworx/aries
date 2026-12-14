@@ -56,14 +56,23 @@ func TestEnvExportsWithoutContent(t *testing.T) {
 	}
 }
 
-// claudeReads is each telemetry variable Claude Code 2.1.346 reads, from
-// the names in its binary: the switches, every OTEL_ name, and those that
-// add content (ar-i2fxody6). Kept by hand; do not derive it from Vars, or
-// the test checks nothing.
+// claudeReads is the telemetry variables of Claude Code 2.1.346 that Vars
+// must pin, from the names in its binary (ar-i2fxody6). Kept by hand; do
+// not derive it from Vars, or the test checks nothing. It catches a name
+// dropped from Vars, never one missing from both: a later Claude Code's
+// new variable is found only by reading its binary again.
 var claudeReads = []string{
 	// The switches, and the beta traces.
-	"CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+	"CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA", "ENABLE_ENHANCED_TELEMETRY_BETA",
 	"ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT",
+	// Claude Code's own export settings, and the variants it reads under
+	// other names: endpoints, headers, diagnostics.
+	"CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH", "CLAUDE_CODE_OTEL_DIAG_STDERR", "CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS",
+	"CLAUDE_CODE_OTEL_SHUTDOWN_TIMEOUT_MS", "CLAUDE_CODE_OTEL_HEADERS_HELPER_DEBOUNCE_MS",
+	"OTEL_DIAG_STDERR", "OTEL_SHUTDOWN_TIMEOUT_MS", "CCR_MANAGED_OTLP_HEADERS",
+	"ANT_OTEL_EXPORTER_OTLP_ENDPOINT", "ANT_OTEL_EXPORTER_OTLP_HEADERS", "ANT_OTEL_EXPORTER_OTLP_PROTOCOL",
+	"ANT_OTEL_LOGS_EXPORTER", "ANT_OTEL_METRICS_EXPORTER", "ANT_OTEL_TRACES_EXPORTER",
+	"ANT_OTEL_RESOURCE_ATTRIBUTES", "ANT_CLAUDE_CODE_METRICS_ENDPOINT",
 	// The exporters.
 	"OTEL_METRICS_EXPORTER", "OTEL_LOGS_EXPORTER", "OTEL_TRACES_EXPORTER",
 	"OTEL_EXPORTER_PROMETHEUS_HOST", "OTEL_EXPORTER_PROMETHEUS_PORT",
@@ -98,7 +107,7 @@ var claudeReads = []string{
 	"OTEL_LOG_TOOL_CONTENT", "OTEL_LOG_RAW_API_BODIES", "OTEL_LOG_MANAGED_SETTINGS",
 }
 
-// Vars names every telemetry variable Claude Code reads, so that a run's
+// Vars names the telemetry variables read from Claude Code, so that a run's
 // --settings can pin each (ar-i2fxody6): every name Env sets, every one
 // of ContentVars, and every one of claudeReads.
 func TestVarsCoverWhatClaudeCodeReads(t *testing.T) {
@@ -113,8 +122,34 @@ func TestVarsCoverWhatClaudeCodeReads(t *testing.T) {
 		}
 	}
 	for _, k := range claudeReads {
-		if strings.HasPrefix(k, "OTEL_LOG_") && !slices.Contains(ContentVars, k) {
+		if (strings.HasPrefix(k, "OTEL_LOG_") || strings.Contains(k, "BETA")) && !slices.Contains(ContentVars, k) {
 			t.Errorf("ContentVars lacks %s, which adds content", k)
+		}
+	}
+}
+
+// An endpoint with a user name or password is refused: the endpoint goes
+// into a run's argv, which other users of the machine can read (rule 2).
+func TestCheckEndpoint(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		endpoint string
+		ok       bool
+	}{
+		{"", true},
+		{"http://127.0.0.1:4318", true},
+		{"https://collector.example.com/otlp", true},
+		{"https://alice:s3cret@collector.example.com", false},
+		{"https://token@collector.example.com", false},
+		{"https://alice:@collector.example.com", false},
+		{"http://[::1", false},
+	} {
+		err := CheckEndpoint(tc.endpoint)
+		if (err == nil) != tc.ok {
+			t.Errorf("CheckEndpoint(%q) = %v; want ok %v", tc.endpoint, err, tc.ok)
+		}
+		if err != nil && (strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "token")) {
+			t.Errorf("CheckEndpoint(%q) quotes the credential: %v", tc.endpoint, err)
 		}
 	}
 }

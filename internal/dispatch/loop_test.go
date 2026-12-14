@@ -1125,7 +1125,10 @@ func TestRunEnvDropsTelemetryVariables(t *testing.T) {
 	inherited = append(inherited,
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
 		"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER",
-		"OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME", "OTEL_SOME_LATER_VARIABLE")
+		"OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME", "OTEL_SOME_LATER_VARIABLE",
+		// Read by Claude Code without an OTEL_ prefix (ar-i2fxody6).
+		"ENABLE_ENHANCED_TELEMETRY_BETA", "ANT_OTEL_EXPORTER_OTLP_ENDPOINT", "ANT_OTEL_EXPORTER_OTLP_HEADERS",
+		"ANT_OTEL_LOGS_EXPORTER", "ANT_CLAUDE_CODE_METRICS_ENDPOINT", "CCR_MANAGED_OTLP_HEADERS")
 	for _, tc := range []struct {
 		name, endpoint string
 	}{
@@ -1149,6 +1152,9 @@ func TestRunEnvDropsTelemetryVariables(t *testing.T) {
 				}
 				if slices.Contains(agenttel.ContentVars, k) {
 					t.Errorf("the run's environment has %s, which exports content", k)
+				}
+				if slices.Contains(agenttel.Vars, k) && !slices.Contains(want, kv) {
+					t.Errorf("the run's environment has %s, which is not agenttel.Env's", kv)
 				}
 				if strings.HasPrefix(k, "OTEL_") && !slices.Contains(want, kv) {
 					t.Errorf("the run's environment has %s, which is not agenttel.Env's", kv)
