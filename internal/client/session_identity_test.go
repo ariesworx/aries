@@ -264,7 +264,7 @@ func idEnv(kv ...string) func(string) string {
 // only a weak signal, one a person's IDE terminal may carry: an agent's
 // shell may run under a pseudo-terminal. A process no harness runs keeps
 // cli (ar-dsy6ictw).
-func TestCLIRefusal(t *testing.T) {
+func TestSessionRefusalCLI(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
@@ -324,7 +324,7 @@ func TestCLIRefusal(t *testing.T) {
 			if session == "" {
 				session = Identity(Input{Getenv: getenv}).Session
 			}
-			err := CLIRefusal(session, getenv, tc.person)
+			err := SessionRefusal(session, getenv, tc.person)
 			if tc.signal == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -357,10 +357,14 @@ func TestCLIRefusal(t *testing.T) {
 }
 
 // With no environment to read, aries cannot tell a person from an agent,
-// and refuses cli; the refusal is a CLIRefusedError and a *proto.Error.
-func TestCLIRefusalWithNoEnvironment(t *testing.T) {
+// and refuses cli and ci; the refusal is a SessionRefusedError and a
+// *proto.Error.
+func TestSessionRefusalWithNoEnvironment(t *testing.T) {
 	t.Parallel()
-	err := CLIRefusal(CLISession, nil, true)
+	if err := SessionRefusal(proto.CISession, nil, true); err == nil || err.Session != proto.CISession {
+		t.Errorf("ci with no environment = %v, want refused", err)
+	}
+	err := SessionRefusal(CLISession, nil, true)
 	if err == nil {
 		t.Fatal("cli was not refused with no environment")
 	}
@@ -368,11 +372,118 @@ func TestCLIRefusalWithNoEnvironment(t *testing.T) {
 	if !errors.As(error(err), &pe) || pe.Code != proto.CodeForbidden {
 		t.Errorf("refusal %v is not a forbidden *proto.Error", err)
 	}
-	var cr *CLIRefusedError
+	var cr *SessionRefusedError
 	if !errors.As(fmt.Errorf("dial: %w", err), &cr) {
-		t.Errorf("a wrapped refusal is not a CLIRefusedError")
+		t.Errorf("a wrapped refusal is not a SessionRefusedError")
 	}
-	if CLIRefusal("s-1", nil, false) != nil {
-		t.Error("a session other than cli was refused")
+	if SessionRefusal("s-1", nil, false) != nil {
+		t.Error("a session other than cli or ci was refused")
+	}
+}
+
+// strongSignals is every variable HarnessSignal calls strong, with a
+// value that counts, and the name the refusal gives it.
+func strongSignals() [][3]string {
+	out := [][3]string{{"ARIES_HARNESS", "gemini", "ARIES_HARNESS"}}
+	for _, m := range AgentMarkers {
+		out = append(out, [3]string{m.Env, "1", m.Env})
+	}
+	for _, key := range SessionEnv[1:] {
+		out = append(out, [3]string{key, "s-1", key})
+	}
+	for _, v := range harnessVars {
+		if !v.strong {
+			continue
+		}
+		val, name := "1", v.env
+		if v.value != "" {
+			val, name = v.value, v.env+"="+v.value
+		}
+		out = append(out, [3]string{v.env, val, name})
+	}
+	return out
+}
+
+// An agent harness's process is refused the session ci outside a CI
+// job: ARIES_SESSION=ci under a strong signal, at a terminal or not,
+// unless CI=true. A weak signal, which a person's terminal may carry,
+// does not refuse it, nor does a process no harness runs. With CI=true
+// ci stands under any signal, as claude-code-action runs: Claude Code's
+// variables beside GitHub Actions' (ar-uxpapn76). It is a speed bump: an
+// agent can set CI=true too, and the store's rule is the wall
+// (ar-76dxjnsz).
+func TestSessionRefusalCI(t *testing.T) {
+	t.Parallel()
+	type tcase struct {
+		name   string
+		env    []string
+		person bool
+		signal string // "" when ci is allowed
+	}
+	var tests []tcase
+	for _, s := range strongSignals() {
+		for _, person := range []bool{false, true} {
+			at := ""
+			if person {
+				at = " at a terminal"
+			}
+			tests = append(tests,
+				tcase{name: s[2] + at, env: []string{"ARIES_SESSION", "ci", s[0], s[1]}, person: person, signal: s[2]},
+				tcase{name: s[2] + at + ", CI=true", env: []string{"ARIES_SESSION", "ci", "CI", "true", s[0], s[1]}, person: person},
+				tcase{name: s[2] + at + ", CI=1", env: []string{"ARIES_SESSION", "ci", "CI", "1", s[0], s[1]}, person: person, signal: s[2]},
+			)
+		}
+	}
+	tests = append(tests,
+		tcase{name: "no harness", env: []string{"ARIES_SESSION", "ci"}},
+		tcase{name: "no harness, CI=true", env: []string{"ARIES_SESSION", "ci", "CI", "true"}},
+		tcase{name: "CLAUDECODE, weak", env: []string{"ARIES_SESSION", "ci", "CLAUDECODE", "1"}},
+		tcase{name: "Claude Code's entrypoint, weak", env: []string{"ARIES_SESSION", "ci", "CLAUDE_CODE_ENTRYPOINT", "cli"}},
+		tcase{name: "Kiro's terminal, weak", env: []string{"ARIES_SESSION", "ci", "TERM_PROGRAM", "kiro"}},
+		tcase{name: "Amazon Q, weak", env: []string{"ARIES_SESSION", "ci", "AWS_EXECUTION_ENV", "AmazonQ-For-CLI"}},
+		tcase{name: "a strong signal named before a weak one", env: []string{"ARIES_SESSION", "ci", "CLAUDECODE", "1", "CODEX_SANDBOX", "seatbelt"}, signal: "CODEX_SANDBOX"},
+		tcase{name: "claude-code-action", env: []string{"ARIES_SESSION", "ci", "CI", "true", "GITHUB_ACTIONS", "true",
+			"CLAUDECODE", "1", "CLAUDE_CODE_ENTRYPOINT", "sdk-ts", "CLAUDE_CODE_SESSION_ID", "cc-1"}},
+		tcase{name: "claude-code-action, its session id cleared", env: []string{"CI", "true", "GITHUB_ACTIONS", "true",
+			"CLAUDECODE", "1", "CLAUDE_CODE_ENTRYPOINT", "sdk-ts"}},
+		tcase{name: "a harness's id is not ci", env: []string{"CLAUDE_CODE_SESSION_ID", "cc-1", "CODEX_SANDBOX", "seatbelt"}},
+	)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			getenv := idEnv(tc.env...)
+			session := Identity(Input{Getenv: getenv}).Session
+			err := SessionRefusal(session, getenv, tc.person)
+			if tc.signal == "" {
+				if err != nil {
+					t.Fatalf("session %q refused: %v", session, err)
+				}
+				return
+			}
+			if session != proto.CISession {
+				t.Fatalf("session %q, want ci", session)
+			}
+			if err == nil {
+				t.Fatal("ci was not refused")
+			}
+			if err.Session != proto.CISession || err.Signal != tc.signal {
+				t.Errorf("refused session %q signal %q, want ci %q", err.Session, err.Signal, tc.signal)
+			}
+			pe := err.Refusal
+			if pe.Code != proto.CodeForbidden {
+				t.Errorf("code %q, want forbidden", pe.Code)
+			}
+			if !strings.Contains(pe.Message, "("+tc.signal+" is set)") || !strings.Contains(pe.Message, "session ci") {
+				t.Errorf("message %q does not name %s and ci", pe.Message, tc.signal)
+			}
+			if !strings.Contains(pe.Fix, "MCP tools") || !strings.Contains(pe.Fix, "ARIES_SESSION=ci is refused under an agent harness") {
+				t.Errorf("fix %q", pe.Fix)
+			}
+			for i := 1; i < len(tc.env); i += 2 {
+				if v := tc.env[i]; len(v) > 4 && strings.Contains(pe.Message+pe.Fix, v) {
+					t.Errorf("refusal %q quotes the value %q", pe.Message, v)
+				}
+			}
+		})
 	}
 }

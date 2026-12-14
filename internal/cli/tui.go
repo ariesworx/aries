@@ -40,7 +40,7 @@ func cmdTUI(ctx context.Context, r *runner, args []string) error {
 	live := board.NewLive(func(ctx context.Context, onPush func(proto.Push)) (board.Conn, error) {
 		// A terminal does not excuse a strong harness signal: an agent's
 		// shell may run under a pseudo-terminal (ar-dsy6ictw).
-		if err := r.refuseCLI(); err != nil {
+		if err := r.refuseSession(); err != nil {
 			return nil, err
 		}
 		opts := r.clientOptions()

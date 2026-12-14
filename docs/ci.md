@@ -126,7 +126,11 @@ pass GATE` reports on a gate by its id.
 Only a principal the gate names (`--approver`), and only from a CI job's
 session or that principal's own terminal: never from an agent's session.
 `aries` runs in the session `ci` where `CI=true`, as GitHub Actions and
-GitLab CI set it, unless an agent harness names its own session. Nobody
+GitLab CI set it, unless an agent harness names its own session. Under
+an agent harness, `ARIES_SESSION=ci` is refused without `CI=true`
+([Sessions](agents.md#sessions)): a CI system that does not set it
+(Jenkins; Azure Pipelines, which sets `TF_BUILD`) and runs a harness
+sets `CI=true` in the job. Nobody
 else passes or fails a ci gate, an admin included: an admin waives one
 (`aries gate waive GATE --reason TEXT`), as any gate. Human gates are
 unchanged: only their approvers, from their own terminals; the session

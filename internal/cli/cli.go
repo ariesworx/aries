@@ -88,7 +88,7 @@ type Env struct {
 	// usually means a person runs this command: most agents' shell tools
 	// give neither, but some run under a pseudo-terminal. Under a weak
 	// harness signal it keeps the session cli; under a strong one it does
-	// not (client.CLIRefusal). Default: board.PersonAt.
+	// not (client.SessionRefusal). Default: board.PersonAt.
 	Person func() bool
 	// Environ is the environment `lock run` gives the command it runs,
 	// with ARIES_LOCK_EPOCH added. Default os.Environ.
@@ -626,20 +626,20 @@ func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
 	return r.conn, nil
 }
 
-// refuseCLI refuses to connect as the session cli, a person's, when an
-// agent harness runs this command: under a strong signal always, under
-// a weak one when no terminal is at it (client.CLIRefusal), however cli
-// was chosen: the fallback,
-// ARIES_SESSION, or the command itself, as `land` and `pull-job` choose
-// it. The refusal is not Unreachable, so the outbox queues nothing in
-// that session.
-func (r *runner) refuseCLI() error {
+// refuseSession refuses to connect as the session cli, a person's, when
+// an agent harness runs this command: under a strong signal always,
+// under a weak one when no terminal is at it, however cli was chosen:
+// the fallback, ARIES_SESSION, or the command itself, as `land` and
+// `pull-job` choose it. It refuses the session ci, a CI job's, under a
+// strong signal unless CI=true (client.SessionRefusal). The refusal is
+// not Unreachable, so the outbox queues nothing in that session.
+func (r *runner) refuseSession() error {
 	session := r.session
 	if session == "" {
 		home, _ := r.env.UserHomeDir()
 		session = client.LoadIdentity(r.env.Getenv, home, client.LoadOptions{}).Session
 	}
-	if e := client.CLIRefusal(session, r.env.Getenv, r.env.Person()); e != nil {
+	if e := client.SessionRefusal(session, r.env.Getenv, r.env.Person()); e != nil {
 		return e
 	}
 	return nil

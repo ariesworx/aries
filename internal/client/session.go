@@ -58,7 +58,7 @@ type AgentMarker struct{ Env, Harness string }
 // not one: Claude Code's IDE extensions set it in a person's terminals
 // too. Variables seen but not documented by their vendor, which
 // docs/agents.md lists, are no markers and name no session: they are
-// read only to refuse cli (harnessVars, CLIRefusal).
+// read only to refuse cli and ci (harnessVars, SessionRefusal).
 var AgentMarkers = []AgentMarker{
 	{Env: AgentEnv},
 	{Env: "GEMINI_CLI", Harness: "gemini"},
