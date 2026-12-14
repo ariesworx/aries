@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -58,28 +57,21 @@ func TestHostEnv(t *testing.T) {
 			if got[len(got)-1] != "GITLAB_HOST="+wantHost {
 				t.Errorf("env ends %q; want GITLAB_HOST=%s", got[len(got)-1], wantHost)
 			}
-			kept := 0
-			for _, kv := range got[:len(got)-1] {
-				name, _, _ := strings.Cut(kv, "=")
-				is := func(list []string) bool {
-					return slices.ContainsFunc(list, func(h string) bool { return strings.EqualFold(h, name) })
-				}
-				if is(hostVars) {
-					t.Errorf("env keeps %s", kv)
-				}
-				if is(tokens) {
-					kept++
+			has := func(kv string) bool { return slices.Contains(got[:len(got)-1], kv) }
+			for _, never := range []string{"GITLAB_HOST=evil.example.com", "GL_HOST=evil.example.com", "GITLAB_URI=evil.example.com",
+				"GLAB_ENABLE_CI_AUTOLOGIN=true", "gl_host=evil.example.com"} {
+				if has(never) {
+					t.Errorf("env keeps %s", never)
 				}
 			}
-			want := 0
-			if tc.tokens {
-				want = len(tokens)
-				if tc.goos == "windows" {
-					want++ // gitlab_token, which Windows reads as GITLAB_TOKEN
-				}
+			toks := []string{"GITLAB_TOKEN=t1", "GITLAB_ACCESS_TOKEN=t2", "OAUTH_TOKEN=t3", "CI_JOB_TOKEN=t4"}
+			if tc.goos == "windows" {
+				toks = append(toks, "gitlab_token=t5") // Windows reads it as GITLAB_TOKEN
 			}
-			if kept != want {
-				t.Errorf("env = %v: kept %d token variables; want %d", got, kept, want)
+			for _, tok := range toks {
+				if has(tok) != tc.tokens {
+					t.Errorf("env keeps %s: %v; want %v", tok, has(tok), tc.tokens)
+				}
 			}
 		})
 	}

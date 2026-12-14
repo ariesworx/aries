@@ -371,12 +371,18 @@ floor's GitLab and Renovate paths, `openForge` returning a
   file added or a test file renamed unchanged is held: fail closed. An
   entry whose text is not hunks, or that `ParseDiff` reads as more
   than one file, is `Binary` too.
-- **A cut list of files is refused.** Past its file and line limits
-  GitLab stores only some of a diff's files, and `/diffs` lists only
-  those. `Files` reads the merge request first and refuses (the merge
-  rule holds) unless its `changes_count` is a plain number equal to the
-  files listed (`1000+` is not), and unless its stored diff's
-  `diff_refs.head_sha` is its head commit.
+- **Files come from the stored diff version of the head, and a cut
+  list is refused.** `Files` reads the merge request, then its diff
+  versions (`merge_requests/IID/versions`), and the files of the newest
+  version whose `head_commit_sha` is the head it read
+  (`versions/ID`), not `/diffs`: what it checks and the files it reads
+  are one diff, whatever is pushed between the reads (the re-review of
+  #521). Past its file and line limits GitLab stores only some of a
+  diff's files, so it refuses (the merge rule holds) a version whose
+  `state` is other than `collected` or `empty`, or whose `real_size`
+  (else the merge request's `changes_count`) is not a plain number
+  equal to the files it holds (`1000+` is not), and a merge request
+  with no version of its head yet.
 - **The pipeline is a required check of its own** (`pipeline`), with
   "Pipelines must succeed" on: the head pipeline's status (`success`
   pass, `failed` fail, `canceled` cancelled, `skipped` skipped, else
@@ -385,11 +391,18 @@ floor's GitLab and Renovate paths, `openForge` returning a
   fail and still run, and a bridge without `strategy: depend`. And
   `merge status`, pending, is required while GitLab's detailed merge
   status is `ci_must_pass`, `ci_still_running` or
-  `status_checks_must_pass`, a backstop for what the reads missed.
-- **A merged-results or merge train pipeline counts as the head's**:
-  its commit is the merge GitLab made, so a head pipeline counts when
-  its commit is the head or its ref is `refs/merge-requests/IID/merge`
-  or `/train` (`head_pipeline` names only one that matches the head).
+  `status_checks_must_pass`, or is not yet computed since a push (`""`,
+  `unchecked`, `checking`, `preparing`, `approvals_syncing`), a
+  backstop for what the reads missed.
+- **A merged-results or merge train pipeline counts as the head's only
+  when it merged the head**: its commit is the merge GitLab made, so a
+  head pipeline counts when its commit is the head, or when its ref is
+  `refs/merge-requests/IID/merge` or `/train` and that commit's
+  `parent_ids` (`repository/commits/SHA`) hold the head. After a push
+  `head_pipeline` can still be the last head's merge pipeline, green,
+  until GitLab makes a new one or for good where `rules: changes:`
+  filter every job (the re-review of #521); that one is pending. A
+  pipeline commit that is not a hex id is not read.
 - **A project setting GitLab did not give is on**:
   `only_allow_merge_if_pipeline_succeeds` missing reads as "Pipelines
   must succeed".
@@ -414,13 +427,30 @@ floor's GitLab and Renovate paths, `openForge` returning a
   `LOCALAPPDATA`'s `glab-cli` on Windows, `~/.config/glab-cli`
   elsewhere. The system-wide `XDG_CONFIG_DIRS` is not read: where glab
   finds its file elsewhere, the host is not found and the tokens stay
-  out.
+  out. This order is glab's documentation's
+  (`docs/source/configuration.md` in gitlab-org/cli), not checked
+  against glab's code: if glab follows Go's `os.UserConfigDir` instead
+  (macOS ignoring `XDG_CONFIG_HOME`, Windows using `AppData`), a
+  self-managed host's tokens stay out where its file is not found,
+  which fails closed.
+- **`aries prs merges` says when the list reached its cap**: a forge's
+  `Open` returns at most `forge.MaxOpen` (200) changes, the oldest
+  first, for GitHub and GitLab alike; a list that reaches it prints
+  that newer ones were not read, and `--json` gives `"capped": true`.
+- **A url's refusal names the fix that applies**: `set forge.url to
+  https://` and the origin's host, and "or leave it out" only where a
+  url is set; with no origin on a host aries reads, to add one or set
+  the kind to none. GitHub's refusal for a url with no origin reads so
+  too.
 - **Not confirmed against GitLab's API reference** (docs.gitlab.com
   could not be reached from where this was built): that
-  `changes_count` is a string that reads `1000+` past the limits, and
-  whether `/diffs` sends `too_large` or `collapsed`. Both fail closed
-  whichever way GitLab answers: a count not a plain number equal to the
-  files listed holds, and an empty diff holds whatever the flags say.
+  `changes_count` and a version's `real_size` are strings that read
+  `1000+` past the limits, a version's `state` values (`collected`,
+  `overflow`, …), and whether a diff entry carries `too_large` or
+  `collapsed`. Each fails closed whichever way GitLab answers: a count
+  not a plain number equal to the files held, or a state other than
+  `collected` or `empty`, holds, and an empty diff holds whatever the
+  flags say.
 - **Renovate's files** include `.gitea/` and `.forgejo/` `renovate.json`
   and `renovate.json5`. Renovate's `renovate` key in `package.json` is
   not on the floor, so that a `package.json` change is not held on

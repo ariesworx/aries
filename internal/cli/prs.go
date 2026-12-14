@@ -23,6 +23,9 @@ type mergesDoc struct {
 	// Rule is the rule the verdicts come from; nil with none.
 	Rule *mergesRule      `json:"rule"`
 	PRs  []merges.Verdict `json:"prs"`
+	// Capped says the forge's list reached forge.MaxOpen, so that newer
+	// open pull requests were not read.
+	Capped bool `json:"capped,omitempty"`
 }
 
 type mergesRule struct {
@@ -92,11 +95,13 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 		host, tool = f, forgeTool(f)
 	}
 	doc := mergesDoc{Rule: rule}
-	doc.PRs, err = mergeVerdicts(ctx, host, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
+	counted := &countOpen{Forge: host}
+	doc.PRs, err = mergeVerdicts(ctx, counted, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
 		merges.Context{Base: base, RulesPath: rulesPath}, want)
 	if err != nil {
 		return forgeRefusal(err, "check that `"+tool+" auth status` passes here", "read the open pull requests")
 	}
+	doc.Capped = counted.n >= forge.MaxOpen
 	if r.json {
 		r.emit(doc)
 		return nil
@@ -200,4 +205,20 @@ func (r *runner) printMerges(doc mergesDoc, rules *merges.Rules) {
 	if rules != nil && slices.ContainsFunc(rules.Classes, func(c merges.Class) bool { return c.Opener != nil }) {
 		_, _ = fmt.Fprintln(w, "the opener is unverified until briefs are stored, so no class that asks for it passes")
 	}
+	if doc.Capped {
+		_, _ = fmt.Fprintf(w, "read the oldest %d open pull requests, the most one list reads: newer ones were not read\n", forge.MaxOpen)
+	}
+}
+
+// countOpen is a forge that counts what its Open returned, so that a
+// list that reached forge.MaxOpen is said to have.
+type countOpen struct {
+	merges.Forge
+	n int
+}
+
+func (c *countOpen) Open(ctx context.Context) ([]forge.Change, error) {
+	cs, err := c.Forge.Open(ctx)
+	c.n = len(cs)
+	return cs, err
 }

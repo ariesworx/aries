@@ -55,7 +55,7 @@ var _ forge.Forge = (*GitLab)(nil)
 
 // MaxOpen is the most open merge requests one list reads, the oldest
 // first: Open reads at most MaxOpen/perPage pages.
-const MaxOpen = 200
+const MaxOpen = forge.MaxOpen
 
 // perPage is the page size of a list Open reads.
 const perPage = 100
@@ -150,21 +150,47 @@ type glMR struct {
 	// ChangesCount is how many files GitLab stored of the diff, as a
 	// string: "1000+" past its limits, when it stored a cut list.
 	ChangesCount string `json:"changes_count"`
-	DiffRefs     *struct {
-		HeadSHA string `json:"head_sha"`
-	} `json:"diff_refs"`
 }
 
 // headPipeline reports whether m's head pipeline ran on its head: on
-// its head commit, or as a merged-results or merge train pipeline,
-// whose commit is the merge GitLab made of it.
-func (m glMR) headPipeline() bool {
+// its head commit, or as a merged-results or merge train pipeline of
+// it, whose commit is the merge GitLab made with the head as a parent.
+// After a push, head_pipeline can still be the last head's merge
+// pipeline, so that merge's parents are read (repository/commits) and
+// must hold the head.
+func (g *GitLab) headPipeline(ctx context.Context, m glMR) (bool, error) {
 	p := m.HeadPipeline
-	if p == nil {
-		return false
+	switch {
+	case p == nil:
+		return false, nil
+	case p.SHA == m.SHA:
+		return true, nil
 	}
 	pre := "refs/merge-requests/" + strconv.Itoa(m.IID) + "/"
-	return p.SHA == m.SHA || p.Ref == pre+"merge" || p.Ref == pre+"train"
+	if p.Ref != pre+"merge" && p.Ref != pre+"train" || !isSHA(p.SHA) {
+		return false, nil
+	}
+	var c struct {
+		Parents []string `json:"parent_ids"`
+	}
+	if err := g.api(ctx, &c, "projects/:id/repository/commits/"+p.SHA, false); err != nil {
+		return false, err
+	}
+	return slices.Contains(c.Parents, m.SHA), nil
+}
+
+// isSHA reports whether s is a commit's hex id, which alone goes into
+// a path glab reads.
+func isSHA(s string) bool {
+	if len(s) < 7 || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (m glMR) change() forge.Change {
@@ -263,7 +289,9 @@ func (g *GitLab) Change(ctx context.Context, branch string) (*forge.Change, erro
 		return nil, err
 	}
 	c := m.change()
-	if !m.headPipeline() {
+	if ok, err := g.headPipeline(ctx, m); err != nil {
+		return nil, err
+	} else if !ok {
 		return &c, nil
 	}
 	jobs, err := g.jobs(ctx, m.HeadPipeline.ID)
@@ -306,12 +334,15 @@ const PipelineCheck = "pipeline"
 
 // MergeStatusCheck is the name of the required check, pending, of a
 // merge request GitLab itself says waits on its pipeline or its status
-// checks: a backstop for what the jobs did not show.
+// checks, or has not checked since its last push: a backstop for what
+// the jobs did not show.
 const MergeStatusCheck = "merge status"
 
 // waitStatuses are the detailed merge statuses that say GitLab would
-// not merge the change for its CI.
-var waitStatuses = []string{"ci_must_pass", "ci_still_running", "status_checks_must_pass"}
+// not merge the change for its CI, or has not yet checked it since its
+// last push, when what was read may be the last head's.
+var waitStatuses = []string{"ci_must_pass", "ci_still_running", "status_checks_must_pass",
+	"", "unchecked", "checking", "preparing", "approvals_syncing"}
 
 // pipelineConclusion maps a pipeline's status to the forge's.
 func pipelineConclusion(status string) forge.Conclusion {
@@ -346,7 +377,11 @@ func (g *GitLab) Required(ctx context.Context, n int) ([]forge.Check, error) {
 	}
 	res := []forge.Check{}
 	if p.mustSucceed() {
-		if !m.headPipeline() {
+		ok, err := g.headPipeline(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
 			res = append(res, forge.Check{Name: PipelineCheck, Required: true, Conclusion: forge.Pending})
 		} else {
 			res = append(res, forge.Check{Name: PipelineCheck, Required: true, Conclusion: pipelineConclusion(m.HeadPipeline.Status)})

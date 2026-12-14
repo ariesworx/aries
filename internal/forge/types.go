@@ -42,6 +42,10 @@ type Forge interface {
 	Detail(ctx context.Context, c Change) (Detail, error)
 }
 
+// MaxOpen is the most open changes one Open returns, the oldest first:
+// a list that reaches it may have left newer ones out.
+const MaxOpen = 200
+
 // State is a change's state; "" is one the forge did not say or that
 // this aries does not know, which is none of the three.
 type State string

@@ -138,6 +138,21 @@ func TestPrintMerges(t *testing.T) {
 	if want := "no rule: .aries/merges.yaml is not on the default branch; every pull request is held\nno open pull request\n"; out.String() != want {
 		t.Errorf("no rule printed %q, want %q", out.String(), want)
 	}
+	out.Reset()
+	r.printMerges(mergesDoc{Capped: true}, nil)
+	if !strings.Contains(out.String(), "read the oldest 200 open pull requests") {
+		t.Errorf("a capped list printed %q; want it said", out.String())
+	}
+}
+
+// countOpen counts what the forge's list returned, so that a list that
+// reached forge.MaxOpen is said to have.
+func TestCountOpen(t *testing.T) {
+	t.Parallel()
+	c := &countOpen{Forge: &fakeForge{open: make([]forge.Change, forge.MaxOpen)}}
+	if _, err := c.Open(t.Context()); err != nil || c.n != forge.MaxOpen {
+		t.Errorf("countOpen counted %d, %v; want %d", c.n, err, forge.MaxOpen)
+	}
 }
 
 // --rules reads the file named, and a file in the repository is held by

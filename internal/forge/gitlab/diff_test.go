@@ -8,12 +8,24 @@ import (
 	"github.com/ariesworx/aries/internal/forge"
 )
 
-const diffsPath = "api projects/:id/merge_requests/8/diffs?per_page=100 --paginate"
+const (
+	versionsPath = "api projects/:id/merge_requests/8/versions?per_page=100 --paginate"
+	versionPath  = "api projects/:id/merge_requests/8/versions/3"
+	// the versions, newest first: 4 is of a head pushed after the merge
+	// request was read, 3 of the head it was read at, 2 of an older one
+	versionsOut = `[{"id":4,"head_commit_sha":"n3w"},{"id":3,"head_commit_sha":"abc"},{"id":2,"head_commit_sha":"0ld"}]`
+)
 
-// mrDiff is merge request 8 at head abc with GitLab's count of its
-// changes and the head its stored diff is of.
-func mrDiff(count, diffHead string) string {
-	return `{"iid":8,"sha":"abc","changes_count":"` + count + `","diff_refs":{"head_sha":"` + diffHead + `"}}`
+// mrAt is merge request 8 at head abc, with GitLab's count of its
+// changes.
+func mrAt(count string) string {
+	return `{"iid":8,"sha":"abc","changes_count":"` + count + `"}`
+}
+
+// version is diff version 3, of head, in state, holding diffs, with
+// size as its count of files.
+func version(head, state, size, diffs string) string {
+	return `{"id":3,"head_commit_sha":"` + head + `","state":"` + state + `","real_size":"` + size + `","diffs":` + diffs + `}`
 }
 
 func TestFiles(t *testing.T) {
@@ -30,7 +42,8 @@ func TestFiles(t *testing.T) {
 	 {"old_path":"run.sh","new_path":"run.sh","a_mode":"100644","b_mode":"100755","diff":""},
 	 {"old_path":"odd.go","new_path":"odd.go","a_mode":"100644","b_mode":"100644","diff":"not a hunk\n+x\n"}
 	]`
-	g, _ := newFake(t, map[string]answer{mrPath: {out: mrDiff("10", "abc")}, diffsPath: {out: diffs}})
+	g, _ := newFake(t, map[string]answer{mrPath: {out: mrAt("10")}, versionsPath: {out: versionsOut},
+		versionPath: {out: version("abc", "collected", "10", diffs)}})
 	got, err := g.Files(t.Context(), 8)
 	if err != nil {
 		t.Fatal(err)
@@ -54,27 +67,27 @@ func TestFiles(t *testing.T) {
 	}
 }
 
-// A diff GitLab cut past its limits lists only the files it stored, so
-// one whose count is not the list's, or whose stored diff is of
-// another commit, is refused: the merge rule holds it.
+// A diff GitLab cut past its limits holds only some files, and a diff
+// of another head is not this one's: each is refused, and the merge
+// rule holds the merge request.
 func TestFilesCut(t *testing.T) {
 	t.Parallel()
 	one := `[{"old_path":"a.go","new_path":"a.go","diff":"@@ -1 +1 @@\n-a\n+b\n"}]`
 	for _, tc := range []struct {
-		name, mr, err string
-		diffs         bool
+		name, mr, versions, version, err string
 	}{
-		{name: "over GitLab's limits", mr: mrDiff("1000+", "abc"), err: `"1000+"`, diffs: true},
-		{name: "more counted than listed", mr: mrDiff("2", "abc"), err: `"2" changed files and listed 1`, diffs: true},
-		{name: "no count", mr: mrDiff("", "abc"), err: `""`, diffs: true},
-		{name: "the stored diff is an older head's", mr: mrDiff("1", "0ld"), err: "not of its head commit"},
-		{name: "no stored diff", mr: `{"iid":8,"sha":"abc","changes_count":"1"}`, err: "not of its head commit"},
+		{name: "over GitLab's limits", mr: mrAt("1000+"), versions: versionsOut, version: version("abc", "collected", "1000+", one), err: `"1000+"`},
+		{name: "more counted than listed", mr: mrAt("2"), versions: versionsOut, version: version("abc", "collected", "2", one), err: `"2" changed files and listed 1`},
+		{name: "no count anywhere", mr: mrAt(""), versions: versionsOut, version: version("abc", "collected", "", one), err: `""`},
+		{name: "overflow", mr: mrAt("1"), versions: versionsOut, version: version("abc", "overflow", "1", one), err: `"overflow"`},
+		{name: "no version of the head yet", mr: mrAt("1"), versions: `[{"id":2,"head_commit_sha":"0ld"}]`, err: "no stored diff of its head"},
+		{name: "the version read is another head's", mr: mrAt("1"), versions: versionsOut, version: version("n3w", "collected", "1", one), err: "not of its head commit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			answers := map[string]answer{mrPath: {out: tc.mr}}
-			if tc.diffs {
-				answers[diffsPath] = answer{out: one}
+			answers := map[string]answer{mrPath: {out: tc.mr}, versionsPath: {out: tc.versions}}
+			if tc.version != "" {
+				answers[versionPath] = answer{out: tc.version}
 			}
 			g, _ := newFake(t, answers)
 			got, err := g.Files(t.Context(), 8)
@@ -83,9 +96,23 @@ func TestFilesCut(t *testing.T) {
 			}
 		})
 	}
-	ok, _ := newFake(t, map[string]answer{mrPath: {out: mrDiff("1", "abc")}, diffsPath: {out: one}})
-	if got, err := ok.Files(t.Context(), 8); err != nil || len(got) != 1 {
-		t.Errorf("Files of a whole diff = %+v, %v", got, err)
+}
+
+// Files reads the version of the head the merge request was read at,
+// not the newest: a push between the reads cannot pair the check with
+// another head's files. With no real_size, the merge request's count
+// stands.
+func TestFilesPinned(t *testing.T) {
+	t.Parallel()
+	one := `[{"old_path":"a.go","new_path":"a.go","diff":"@@ -1 +1 @@\n-a\n+b\n"}]`
+	g, f := newFake(t, map[string]answer{mrPath: {out: mrAt("1")}, versionsPath: {out: versionsOut},
+		versionPath: {out: `{"id":3,"head_commit_sha":"abc","state":"collected","diffs":` + one + `}`}})
+	got, err := g.Files(t.Context(), 8)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Files = %+v, %v", got, err)
+	}
+	if !slices.Contains(f.calls, versionPath) || slices.Contains(f.calls, "api projects/:id/merge_requests/8/versions/4") {
+		t.Errorf("read %v; want version 3, the head's, and not 4", f.calls)
 	}
 }
 

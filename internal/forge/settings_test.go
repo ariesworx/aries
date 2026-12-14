@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -128,6 +129,23 @@ func TestResolvedOrigin(t *testing.T) {
 		err := tc.r.CheckOrigin(tc.origin)
 		if (err == nil) != tc.ok {
 			t.Errorf("%+v CheckOrigin(%q) = %v; want ok %v", tc.r, tc.origin, err, tc.ok)
+		}
+	}
+	// The fix names what to do: the origin's host for the url, and with
+	// no url, never "leave it out"; with no origin, adding one.
+	for _, tc := range []struct {
+		r          Resolved
+		origin     string
+		has, hasnt string
+	}{
+		{Resolved{Kind: GitLab}, "https://gitlab.example.com/acme/app.git", "set forge.url to https://gitlab.example.com", "leave it out"},
+		{Resolved{Kind: GitLab}, "", "git remote add origin", "leave it out"},
+		{Resolved{Kind: GitLab, Host: "gitlab.example.com"}, "git@gitlab.com:acme/app.git", "set forge.url to https://gitlab.com", "\x00"},
+		{ent, "https://github.com/acme/widgets", "leave it out", "\x00"},
+	} {
+		var se *SettingError
+		if err := tc.r.CheckOrigin(tc.origin); !errors.As(err, &se) || !strings.Contains(se.Fix, tc.has) || strings.Contains(se.Fix, tc.hasnt) {
+			t.Errorf("%+v CheckOrigin(%q) = %v; want a fix with %q and without %q", tc.r, tc.origin, err, tc.has, tc.hasnt)
 		}
 	}
 }

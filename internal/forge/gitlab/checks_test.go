@@ -44,6 +44,12 @@ var (
 	pending = forge.Check{Name: PipelineCheck, Required: true, Conclusion: forge.Pending}
 )
 
+// merge adds to answers the read of commit sha, a merge pipeline's.
+func merge(answers map[string]answer, sha, commit string) map[string]answer {
+	answers["api projects/:id/repository/commits/"+sha] = answer{out: commit}
+	return answers
+}
+
 func pipeline(c forge.Conclusion) forge.Check {
 	return forge.Check{Name: PipelineCheck, Required: true, Conclusion: c}
 }
@@ -88,19 +94,43 @@ func TestRequired(t *testing.T) {
 			want:    append([]forge.Check{pipeline(forge.Pass)}, ciJobs...),
 		},
 		{
-			name:    "a merged-results pipeline counts though its commit is the merge",
-			answers: withJobs(mrJSON("m3rg3", "refs/merge-requests/8/merge", "success", "mergeable"), mustSucceed),
-			want:    append([]forge.Check{pipeline(forge.Pass)}, ciJobs...),
+			name: "a merged-results pipeline counts though its commit is the merge, a merge of the head",
+			answers: merge(withJobs(mrJSON("e3e3e3e", "refs/merge-requests/8/merge", "success", "mergeable"), mustSucceed),
+				"e3e3e3e", `{"parent_ids":["5ba5e","abc"]}`),
+			want: append([]forge.Check{pipeline(forge.Pass)}, ciJobs...),
 		},
 		{
-			name:    "a merge train's pipeline counts",
-			answers: withJobs(mrJSON("tr41n", "refs/merge-requests/8/train", "success", "mergeable"), mustSucceed),
-			want:    append([]forge.Check{pipeline(forge.Pass)}, ciJobs...),
+			name: "a merge train's pipeline counts",
+			answers: merge(withJobs(mrJSON("7a7a7a7", "refs/merge-requests/8/train", "success", "mergeable"), mustSucceed),
+				"7a7a7a7", `{"parent_ids":["5ba5e","abc"]}`),
+			want: append([]forge.Check{pipeline(forge.Pass)}, ciJobs...),
+		},
+		{
+			name: "a merged-results pipeline of an older head does not: pending",
+			answers: merge(noJobs(mrJSON("e3e3e3e", "refs/merge-requests/8/merge", "success", "mergeable"), mustSucceed),
+				"e3e3e3e", `{"parent_ids":["5ba5e","0ld"]}`),
+			want: []forge.Check{pending},
 		},
 		{
 			name:    "another merge request's merge ref does not",
-			answers: noJobs(mrJSON("m3rg3", "refs/merge-requests/9/merge", "success", "mergeable"), mustSucceed),
+			answers: noJobs(mrJSON("e3e3e3e", "refs/merge-requests/9/merge", "success", "mergeable"), mustSucceed),
 			want:    []forge.Check{pending},
+		},
+		{
+			name:    "nor one whose number only begins with this one's",
+			answers: noJobs(mrJSON("e3e3e3e", "refs/merge-requests/80/merge", "success", "mergeable"), mustSucceed),
+			want:    []forge.Check{pending},
+		},
+		{
+			name:    "a merge ref whose commit is not an id is not read",
+			answers: noJobs(mrJSON("../x", "refs/merge-requests/8/merge", "success", "mergeable"), mustSucceed),
+			want:    []forge.Check{pending},
+		},
+		{
+			name: "GitLab has not checked the merge request since its push: held",
+			answers: map[string]answer{mrPath: {out: mrJSON("abc", "feature", "success", "checking")}, projectPath: {out: mayFail},
+				statusPath: {out: "[]"}},
+			want: []forge.Check{{Name: MergeStatusCheck, Required: true, Conclusion: forge.Pending}},
 		},
 		{
 			name:    "pipelines need not succeed: none",

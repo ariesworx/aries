@@ -62,7 +62,7 @@ type GitHub struct {
 var _ forge.Forge = (*GitHub)(nil)
 
 // MaxOpen is the most open pull requests one list reads.
-const MaxOpen = 200
+const MaxOpen = forge.MaxOpen
 
 // Name is the forge's name in a record.
 func (g *GitHub) Name() string { return string(forge.GitHub) }

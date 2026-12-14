@@ -22,28 +22,63 @@ type glDiff struct {
 	Collapsed   bool   `json:"collapsed"`
 }
 
+// glVersion is one stored diff of a merge request: the head commit it
+// is of, its state, and how many files it holds, as a string ("1000+"
+// past GitLab's limits).
+type glVersion struct {
+	ID       int64    `json:"id"`
+	Head     string   `json:"head_commit_sha"`
+	State    string   `json:"state"`
+	RealSize string   `json:"real_size"`
+	Diffs    []glDiff `json:"diffs"`
+}
+
 // Files reads merge request n's changed files against its target
-// branch (docs/design/gitlab.md §3.3). Past its diff limits GitLab
-// stores a cut list of files, and its diffs list only those, so a
-// change whose count GitLab gives as more than it stored ("1000+"), or
-// as other than the files listed, or whose stored diff is not of its
-// head commit, is refused: the merge rule holds it, since a path it
-// must hold may be missing.
+// branch (docs/design/gitlab.md §3.3), from the stored diff version
+// whose head is the merge request's head commit, so that what it checks
+// and the files it reads are one diff, whatever is pushed meanwhile.
+// Past its diff limits GitLab stores a cut list of files, so a version
+// in another state than collected, or whose count of files is not a
+// plain number equal to the files it holds ("1000+" is not), is
+// refused: the merge rule holds it, since a path it must hold may be
+// missing. So is a merge request with no stored version of its head.
 func (g *GitLab) Files(ctx context.Context, n int) ([]forge.File, error) {
 	m, err := g.mr(ctx, n)
 	if err != nil {
 		return nil, err
 	}
-	if m.DiffRefs == nil || m.DiffRefs.HeadSHA != m.SHA {
-		return nil, fmt.Errorf("merge request %d: GitLab's stored diff is not of its head commit yet; read it again", n)
-	}
-	var ds []glDiff
-	if err := g.api(ctx, &ds, "projects/:id/merge_requests/"+strconv.Itoa(n)+"/diffs?per_page=100", true); err != nil {
+	base := "projects/:id/merge_requests/" + strconv.Itoa(n) + "/versions"
+	var vs []glVersion
+	if err := g.api(ctx, &vs, base+"?per_page=100", true); err != nil {
 		return nil, err
 	}
-	if count, err := strconv.Atoi(m.ChangesCount); err != nil || count != len(ds) {
-		return nil, fmt.Errorf("merge request %d: GitLab counts %q changed files and listed %d: its diff is cut, so its files cannot all be read", n, m.ChangesCount, len(ds))
+	var id int64
+	for _, v := range vs { // newest first
+		if v.Head == m.SHA {
+			id = v.ID
+			break
+		}
 	}
+	if id == 0 || m.SHA == "" {
+		return nil, fmt.Errorf("merge request %d: GitLab has no stored diff of its head commit yet; read it again", n)
+	}
+	var v glVersion
+	if err := g.api(ctx, &v, base+"/"+strconv.FormatInt(id, 10), false); err != nil {
+		return nil, err
+	}
+	size := v.RealSize
+	if size == "" {
+		size = m.ChangesCount
+	}
+	switch count, err := strconv.Atoi(size); {
+	case v.Head != m.SHA:
+		return nil, fmt.Errorf("merge request %d: GitLab's diff version %d is not of its head commit", n, id)
+	case v.State != "" && v.State != "collected" && v.State != "empty":
+		return nil, fmt.Errorf("merge request %d: GitLab's diff is %q, not collected: its files cannot all be read", n, v.State)
+	case err != nil || count != len(v.Diffs):
+		return nil, fmt.Errorf("merge request %d: GitLab counts %q changed files and listed %d: its diff is cut, so its files cannot all be read", n, size, len(v.Diffs))
+	}
+	ds := v.Diffs
 	out := make([]forge.File, 0, len(ds))
 	for _, d := range ds {
 		f, err := d.file()

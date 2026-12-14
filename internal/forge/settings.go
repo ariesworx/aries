@@ -253,16 +253,24 @@ func (r Resolved) CheckOrigin(originURL string) error {
 		ki, _ := info(r.Kind)
 		host, _ = settingHost(ki.url)
 	}
-	if RemoteHost(originURL) != host {
-		what := "forge.url names " + host
-		if r.Host == "" {
-			what = "forge.kind " + string(r.Kind) + " with no url reads " + host
-		}
-		return &SettingError{
-			Msg: what + ", which is not the host of the checkout's origin",
-			Fix: "set forge.url to the host origin's URL names, or leave it out for the kind's own"}
+	origin := RemoteHost(originURL)
+	if origin == host {
+		return nil
 	}
-	return nil
+	what := "forge.url names " + host
+	if r.Host == "" {
+		what = "forge.kind " + string(r.Kind) + " with no url reads " + host
+	}
+	fix := "set forge.url to https://" + origin + ", the host of the checkout's origin"
+	switch {
+	case origin == "":
+		return &SettingError{
+			Msg: what + ", and the checkout has no origin on a host aries reads",
+			Fix: "add the checkout's origin on the forge's host (git remote add origin URL), or set forge.kind to none"}
+	case r.Host != "":
+		fix += ", or leave it out for the kind's own"
+	}
+	return &SettingError{Msg: what + ", which is not the host of the checkout's origin", Fix: fix}
 }
 
 // RemoteHost is the host of a git remote's URL, lower case: https,

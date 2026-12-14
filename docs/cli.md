@@ -828,7 +828,8 @@ It fails closed. A pull request whose checks, diff or issue cannot be
 read is held, with the reason: an unknown key or value in the file is
 refused, a diff `gh` cannot give (one too large, say) holds, and an
 issue the server cannot be reached for holds every class that asks for
-the epic.
+the epic. It reads the oldest 200 open pull requests at most, and says
+so when the list reached that (`"capped": true` with `--json`).
 
 ### See what is happening
 

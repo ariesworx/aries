@@ -51,7 +51,8 @@ func TestOpenForge(t *testing.T) {
 		{name: "enterprise not the origin's host", forge: "forge:\n  kind: github\n  url: https://git.example.com\n",
 			origin: "https://github.com/acme/widgets.git", gh: true, refuse: "not the host of the checkout's origin"},
 		{name: "enterprise with no origin", forge: "forge:\n  kind: github\n  url: https://git.example.com\n",
-			gh: true, refuse: "not the host of the checkout's origin"},
+			gh: true, refuse: "the checkout has no origin"},
+		{name: "gitlab with no origin", forge: "forge:\n  kind: gitlab\n", glab: true, refuse: "the checkout has no origin"},
 		{name: "a kind not known", forge: "forge:\n  kind: bitbucket\n", gh: true, refuse: "not a forge this aries knows"},
 		{name: "a url with a path", forge: "forge:\n  kind: github\n  url: https://git.example.com/acme\n", gh: true, refuse: "host alone"},
 	} {
