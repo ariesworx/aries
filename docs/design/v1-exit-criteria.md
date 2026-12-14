@@ -236,13 +236,13 @@ live trials (U6).
 | Line | Disposition |
 |---|---|
 | Outbox and cache on Windows | D5. The v1.0.0 notes state an online client, with no offline mode and no `aries dispatch` |
-| A real network partition, rather than the soak's cut connections | Open. [README stage 5](../../README.md#roadmap). The partition soak has passed. That soak cuts dials |
-| A cloud provider's own image | Done. The dogfood server is a GCP virtual machine (recorded above). [README stage 3a](../../README.md#roadmap) still says otherwise; U3 corrects it |
+| A real network partition, rather than the soak's cut connections | Open. [Roadmap stage 5](../roadmap.md#stages). The partition soak has passed. That soak cuts dials |
+| A cloud provider's own image | Done. The dogfood server is a GCP virtual machine (recorded above). [Roadmap stage 3a](../roadmap.md#stages) says so |
 | AppArmor enforced across a cold boot | Open. [v0.5.0](../releases/v0.5.0.md#not-verified). p5-machine loads the profiles in enforce mode on GitHub runners ([v0.9.0](../releases/v0.9.0.md#what-the-release-candidate-ran)). No note of a reboot was found |
 | Organization memory while AppArmor confines the server | Open. [v0.10.0, Not verified](../releases/v0.10.0.md#not-verified). The grant has been run |
 | A managed Postgres | Open. [server.md](../server.md#managed-services) |
 | A standby's failover | Open. [server.md](../server.md#standby-and-failover): a restart of Postgres was run; a failover was not |
-| Observability against a hosted backend or real traffic | Open. [README stage 3b](../../README.md#roadmap) |
+| Observability against a hosted backend or real traffic | Open. [Roadmap stage 3b](../roadmap.md#stages) |
 | The sweep and recorded briefs against live trials | Out of 1.0 (U6). [v0.9.0, Not verified](../releases/v0.9.0.md#not-verified), `aries-5dax5unw` |
 | A migration on a server with many or large projects | Open. [v0.8.0, Not verified](../releases/v0.8.0.md#not-verified) |
 | The v0.9.1 installer fixes on a server an older installer set up | Open. [v0.9.1, Not verified](../releases/v0.9.1.md#not-verified) |
@@ -403,7 +403,7 @@ not reopened here.
 **O1. Sextant has started.** Must. Done.
 
 Decision 100 starts Sextant before v1.0.0 and narrows decision 93 for
-Sextant alone. X0 is built. The README records X1 (cost, tokens, hours,
+Sextant alone. X0 is built. The roadmap records X1 (cost, tokens, hours,
 unpriced tokens, without amortized cost) and X3 (alert rules and a
 dashboard, without the rules that wait on flow).
 [sextant.md §5](sextant.md#5-slices). X2, X5, and a release of
@@ -502,7 +502,7 @@ refusal is the exception: it is U7.
 | Merges under dispatch rule 4, and the notices; M2 to M4 (`aries prs merges --queue`, the server setting, the freeze lock, the stored opener) | Out of 1.0. M1, the read-only classifier, is built. [v0.8.0](../releases/v0.8.0.md#not-in-this-release), `aries-6tu2ypf2` |
 | The dispatcher's live trials | Out of 1.0. [v0.9.0](../releases/v0.9.0.md#not-verified), `aries-5dax5unw` |
 | The guard for Codex and Gemini | Out of 1.0. [v0.7.0](../releases/v0.7.0.md#not-in-this-release) |
-| Token capture for Codex and Gemini CLI | Out of 1.0. [README stage 3](../../README.md#roadmap) |
+| Token capture for Codex and Gemini CLI | Out of 1.0. [Roadmap stage 3](../roadmap.md#stages) |
 | Lessons | Out of 1.0. Decision 101. Organization lessons stay out of `prime` and `start` until a second project and an injection test exist ([organization-memory.md](organization-memory.md#later)) |
 | Refusing `start` on an issue with an open blocker | In 1.0. U7. `aries-ktuazwkx` |
 
@@ -575,7 +575,7 @@ of the notes U2's tag writes.
   grant** (N6), and **the Claude Desktop extension** (N7). Decision
   90. The same Coming in 1.x list.
 - **Stage 6's G3 to G5** (formulas and swarms, capabilities across
-  projects, reservations). Decision 81. The README leaves them in 1.x.
+  projects, reservations). Decision 81. The roadmap leaves them in 1.x.
   G0 to G2 are built.
 - **Bearings.** Decision 93 holds it behind v1.0.0. Decision 100 does
   not move it. It is developed separately. This document says nothing
