@@ -2292,7 +2292,9 @@ trust no local name (decided 14 December 2026).
   `rm`, `touch`) and every `git push`, and its first line names the
   setting for a person to repair before a new session. Reading,
   building, testing and local commits stay as the built-in rules leave
-  them. A checkout with no `remote.origin.url` is refused the same way.
+  them. A guarded checkout with no `remote.origin.url` is refused the
+  same way (the maintainer kept this, 14 December 2026), where before
+  it had the built-in denies alone.
 - **When origin is not reached.** Not reached in 4 s, or the read
   refused by the server: the session never falls back to the local
   ref, since an agent that can break origin could then pick the policy.
@@ -2317,7 +2319,7 @@ trust no local name (decided 14 December 2026).
   dispatcher's environment, bounded at 30 s; a run whose configuration
   is refused, naming the setting, or whose origin cannot be read does
   not start, as one with no policy file does not. Its base branch still
-  comes from the local `origin/HEAD` (a follow-up).
+  comes from the local `origin/HEAD` (ar-h4nr66as).
 - **Not changed.** `aries doctor` still reads the checkout's
   `origin/<default>` for its check of the policy against an agent's
   needs, which decides nothing the guard allows. A session's snapshot

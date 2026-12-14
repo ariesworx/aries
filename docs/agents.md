@@ -764,9 +764,10 @@ the session's first line says so. When the checkout's or your git
 configuration has a setting that could send origin elsewhere or make
 that read fail (an `http.lowSpeedLimit`, `http.sslCipherList` or
 `http.extraHeader`, a `protocol.*.allow` other than `always`, a value
-ending in `\`; docs/design/guard.md has the list), the session takes no
-copy: its writes to files in the checkout and its pushes are denied,
-and its first line names the setting to remove before a new session. A
+ending in `\`; docs/design/guard.md has the list), or has no
+`remote.origin.url` at all, the session takes no copy: its writes to
+files in the checkout and its pushes are denied, and its first line
+names the setting to repair before a new session. A
 run does not start in either case. A change reaches sessions only once
 it is merged, which puts it under the maintainer's review, and only at a
 session's next start. Without a policy file, the guard applies its
