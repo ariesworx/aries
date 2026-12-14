@@ -57,7 +57,7 @@ func TestAncestryOnThisOS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(self)
+	data, err := os.ReadFile(self) //nolint:gosec // this test binary, from os.Executable
 	if err != nil {
 		t.Fatal(err)
 	}
