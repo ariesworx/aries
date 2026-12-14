@@ -83,7 +83,7 @@ In `.aries.yaml`:
 
 ```yaml
 forge:
-  kind: github                  # or none
+  kind: github                  # or gitlab (gitlab.md), or none
   url: https://git.example.com  # GitHub Enterprise Server; default https://github.com
 ```
 
@@ -142,12 +142,14 @@ machine, which the server never does (decision 67).
 The floor's CI and dependency areas hold **every known forge's** paths,
 whatever the setting says (decision 4): `forge.CIPaths()` and
 `forge.DependencyPaths()`, GitHub's `.github/workflows/**`,
-`.github/actions/**`, `.github/CODEOWNERS` and `.github/dependabot.yml`
-today, and GitLab's and Bitbucket's (`.gitlab-ci.yml`,
-`bitbucket-pipelines.yml` and their kin) as their issues add their
-kinds. A repository may carry another forge's files (a mirror), and a
-setting an agent can edit must not lift a path from the floor. A test
-holds the floor to every kind's paths.
+`.github/actions/**`, `.github/CODEOWNERS` and `.github/dependabot.yml`,
+GitLab's (`.gitlab-ci.yml`, `.gitlab/**`, `CODEOWNERS`,
+`docs/CODEOWNERS`; [gitlab.md §5](gitlab.md#5-the-merge-floor)), and
+Bitbucket's (`bitbucket-pipelines.yml` and its kin) when its issue adds
+its kind. Renovate's files, no forge's own, are in every forge's
+dependency area. A repository may carry another forge's files (a
+mirror), and a setting an agent can edit must not lift a path from the
+floor. A test holds the floor to every kind's paths.
 
 ## 5. The brief
 

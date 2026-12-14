@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge/github"
+	"github.com/ariesworx/aries/internal/forge/gitlab"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -26,9 +28,18 @@ func TestOpenForge(t *testing.T) {
 		forge  string
 		origin string
 		gh     bool
-		host   string // the GH_HOST handed to gh; "-" for no forge
+		glab   bool
+		kind   string // the forge's name; "" for github
+		host   string // the GH_HOST or GITLAB_HOST handed to the command; "-" for no forge
 		refuse string
 	}{
+		{name: "gitlab", forge: "forge:\n  kind: gitlab\n", glab: true, kind: "gitlab"},
+		{name: "gitlab, no glab", forge: "forge:\n  kind: gitlab\n", gh: true, refuse: "glab is not on PATH"},
+		{name: "gitlab self-managed at the origin's host", forge: "forge:\n  kind: gitlab\n  url: https://gitlab.example.com\n",
+			origin: "git@gitlab.example.com:acme/sub/app.git", glab: true, kind: "gitlab", host: "gitlab.example.com"},
+		{name: "gitlab self-managed not the origin's host", forge: "forge:\n  kind: gitlab\n  url: https://gitlab.example.com\n",
+			origin: "https://gitlab.com/acme/app.git", glab: true, refuse: "not the host of the checkout's origin"},
+		{name: "glab alone with no setting is no forge", glab: true, host: "-"},
 		{name: "no setting, gh", gh: true},
 		{name: "no setting, no gh", host: "-"},
 		{name: "none", forge: "forge:\n  kind: none\n", gh: true, host: "-"},
@@ -39,7 +50,7 @@ func TestOpenForge(t *testing.T) {
 			origin: "https://github.com/acme/widgets.git", gh: true, refuse: "not the host of the checkout's origin"},
 		{name: "enterprise with no origin", forge: "forge:\n  kind: github\n  url: https://git.example.com\n",
 			gh: true, refuse: "not the host of the checkout's origin"},
-		{name: "a kind not known", forge: "forge:\n  kind: gitlab\n", gh: true, refuse: "not a forge this aries knows"},
+		{name: "a kind not known", forge: "forge:\n  kind: bitbucket\n", gh: true, refuse: "not a forge this aries knows"},
 		{name: "a url with a path", forge: "forge:\n  kind: github\n  url: https://git.example.com/acme\n", gh: true, refuse: "host alone"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,12 +62,12 @@ func TestOpenForge(t *testing.T) {
 				gitRun(t, dir, "remote", "add", "origin", tc.origin)
 			}
 			r := &runner{dir: dir, env: Env{LookPath: func(name string) (string, error) {
-				if name == "gh" && tc.gh {
-					return "/usr/bin/gh", nil
+				if name == "gh" && tc.gh || name == "glab" && tc.glab {
+					return "/usr/bin/" + name, nil
 				}
 				return "", errors.New("not found")
 			}}}
-			f, err := r.openForge(t.Context(), dir)
+			f, err := r.openForge(t.Context(), dir, nil)
 			if tc.refuse != "" {
 				var pe *proto.Error
 				if !errors.As(err, &pe) || pe.Code != proto.CodeInvalid || pe.Fix == "" || !strings.Contains(pe.Message, tc.refuse) {
@@ -67,11 +78,23 @@ func TestOpenForge(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			switch {
-			case tc.host == "-" && f != nil:
-				t.Errorf("openForge = %+v; want no forge", f)
-			case tc.host != "-" && (f == nil || f.Host != tc.host || f.Dir != dir):
-				t.Errorf("openForge = %+v; want GitHub in %s with host %q", f, dir, tc.host)
+			if tc.host == "-" {
+				if f != nil {
+					t.Errorf("openForge = %+v; want no forge", f)
+				}
+				return
+			}
+			switch g := f.(type) {
+			case *github.GitHub:
+				if tc.kind != "" || g.Host != tc.host || g.Dir != dir {
+					t.Errorf("openForge = %+v; want %q in %s with host %q", g, tc.kind, dir, tc.host)
+				}
+			case *gitlab.GitLab:
+				if tc.kind != "gitlab" || g.Host != tc.host || g.Dir != dir {
+					t.Errorf("openForge = %+v; want %q in %s with host %q", g, tc.kind, dir, tc.host)
+				}
+			default:
+				t.Errorf("openForge = %#v; want a forge", f)
 			}
 		})
 	}
@@ -98,6 +121,7 @@ func TestBriefForge(t *testing.T) {
 	}{
 		{name: "no key", lines: true},
 		{name: "github", forge: "forge:\n  kind: github\n", lines: true},
+		{name: "gitlab", forge: "forge:\n  kind: gitlab\n"},
 		{name: "none", forge: "forge:\n  kind: none\n"},
 		{name: "a kind written wrong", forge: "forge:\n  kind: GitHub\n", refuse: "not a forge this aries knows"},
 		{name: "a url with no kind", forge: "forge:\n  url: https://git.example.com\n", refuse: "forge.kind is not set"},

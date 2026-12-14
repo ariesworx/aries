@@ -811,9 +811,14 @@ default branch, a path it cannot classify, or a path of the floor. The
 floor is built into `aries`, and no file lifts it: releases and signing
 (`internal/release/**`, the release tools, `RELEASING.md`,
 `CHANGELOG.md`, `docs/releases/**`, `install*.sh`), CI workflows
-(`.github/workflows/**`, `.github/actions/**`, `.github/CODEOWNERS`),
+(`.github/workflows/**`, `.github/actions/**`, `.github/CODEOWNERS`,
+and GitLab's `.gitlab-ci.yml`, `.gitlab/**`, `CODEOWNERS` and
+`docs/CODEOWNERS`, whatever the forge),
 dependency files (`go.mod` and `go.sum` anywhere, `deps.allow`,
-`.github/dependabot.yml`), what agents may run (`.aries/guard.yaml`,
+`.github/dependabot.yml`, and Renovate's `renovate.json`,
+`renovate.json5`, `.renovaterc`, `.renovaterc.json`,
+`.renovaterc.json5`, and the two `renovate.json` forms in `.github/`
+and `.gitlab/`), what agents may run (`.aries/guard.yaml`,
 `.aries/brief.txt`, `.aries/models.yaml`, `.claude/settings*.json`, `.codex/config.toml`,
 `.gemini/settings.json`), and the rule's own file, `.aries/merges.yaml`
 or the `--rules` file in the repository.

@@ -1,6 +1,7 @@
 # GitLab as a forge
 
-**Design, 14 December 2026 (ar-eqcpc64n); not yet decided.** The forge
+**Design, 14 December 2026 (ar-eqcpc64n); decided the same day** (§9),
+and slice 1 built with it (As built, below). The forge
 layer ([forge.md](forge.md), #500) named the neutral types GitLab is
 mapped to and left GitLab out. This note maps it: a second
 implementation of `forge.Forge` over `glab`, the `kind: gitlab`
@@ -197,8 +198,12 @@ GitLab's paths join `forge.CIPaths()` and hold for every kind
   MR templates, `.gitlab/CODEOWNERS`), and `CODEOWNERS` and
   `docs/CODEOWNERS`, the other two places GitLab reads code owners from.
 - Dependencies: none of GitLab's own. GitLab has no Dependabot; its
-  projects use Renovate, whose files (`renovate.json`, `.renovaterc`,
-  …) are no forge's (§9, question 4).
+  projects use Renovate, whose files are no forge's: `renovate.json`,
+  `renovate.json5`, `.renovaterc`, `.renovaterc.json`,
+  `.renovaterc.json5`, and `renovate.json` and `renovate.json5` in
+  `.github/` and `.gitlab/` join **every** forge's dependency paths
+  (§9, question 4). Those in `.gitlab/` are held by the CI area first,
+  `.gitlab/**`; held either way.
 
 Two limits, said in setup.md: a project may move its CI file
 (`ci_config_path`) or `include: local:` any path, which the floor cannot
@@ -277,7 +282,13 @@ Each its own pull request, in order; 1 and 2 before a release.
 Then a follow-up issue: the dispatcher on GitLab (its sweep's reads of
 the merge train).
 
-## 9. Questions for the maintainer
+## 9. Decisions
+
+Asked through the coordinator and decided by the maintainer on 14
+December 2026: questions 1 to 3 and 5 to 8 as recommended; question 4
+as recommended, and Renovate's files join every forge's dependency
+paths (§5), in slice 1 with a test; the four slices of §8, this note in
+slice 1's pull request. The questions as asked:
 
 1. **Reads through `glab api`** (GitLab's REST v4), not glab's
    porcelain JSON. *Recommended.*
@@ -325,3 +336,40 @@ the merge train).
 
 No protocol change, no server change, no new dependency: glab is a
 program on `PATH`, as gh is, and links nothing.
+
+## As built
+
+**Slice 1, 14 December 2026 (ar-eqcpc64n).** `kind: gitlab`, the
+floor's GitLab and Renovate paths, `openForge` returning a
+`forge.Forge`, and `internal/forge/gitlab` with `Open`, `Change`,
+`Required` and `Files`, as §2 to §5 say, except:
+
+- **`Open` reads one list and nothing per merge request.** It leaves a
+  change's commit messages and listed paths empty, where §3's table
+  read each merge request's commits and diffs: `aries prs merges` reads
+  each change's files in full through `Files`, and only the dispatcher,
+  which refuses GitLab, reads the messages. Two calls per open merge
+  request saved; slice 2 or the dispatcher's issue adds the messages
+  when a reader needs them.
+- **`Settings.Resolve` takes `found func(tool string) bool`**, and a
+  kind whose own command is not on `PATH` is refused naming that
+  command and its install page.
+- **A refusal for GitLab not reached names `glab auth status`**
+  (`forge.FixFor`), and `forge.Unavailable` names the command whose
+  sign-in was refused; glab's `401 Unauthorized` and its `glab auth
+  login` hint read as a refused sign-in, not retried.
+- **`Changes`, `Closed` and `Detail` return `gitlab.ErrNotBuilt`**, and
+  `aries outcome` on a GitLab project says it does not read an outcome
+  from GitLab yet and records the change, CI and reviews as missing,
+  until slice 2.
+- **A diff entry GitLab left empty** with no rename or mode change to
+  explain it is marked `Binary` (an empty file added or deleted among
+  them): fail closed. An entry whose text is not hunks, or that
+  `ParseDiff` reads as more than one file, is `Binary` too.
+- **glab's configuration directory** is read as `GLAB_CONFIG_DIR`, else
+  `XDG_CONFIG_HOME`'s `glab-cli`, else `~/.config/glab-cli`, on every
+  system; where a glab keeps it elsewhere, the host is not found and the
+  tokens stay out. `GL_HOST` and `GITLAB_URI` are left out of glab's
+  environment beside the `GITLAB_HOST` aries sets.
+- **`dispatch run` on GitLab** refuses with its own message, that it
+  works with GitHub alone and the kind is `gitlab`.

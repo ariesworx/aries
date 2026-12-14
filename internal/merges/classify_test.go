@@ -160,6 +160,12 @@ func TestFloorHoldsWhateverTheFile(t *testing.T) {
 		"**/go.mod":              "internal/tools/pin/go.mod",
 		"**/go.sum":              "go.sum",
 	}
+	// A path two areas hold is named by the first: Renovate's files in
+	// .gitlab/ are also GitLab's CI area, .gitlab/**.
+	heldFirstBy := map[string]string{
+		".gitlab/renovate.json":  "CI workflows",
+		".gitlab/renovate.json5": "CI workflows",
+	}
 	for _, a := range Floor {
 		for _, p := range a.Paths {
 			rel := examples[p]
@@ -169,7 +175,11 @@ func TestFloorHoldsWhateverTheFile(t *testing.T) {
 			pr := good()
 			pr.Files = []Change{{Path: "docs/ok.md"}, {Path: rel}}
 			v := Classify(open, Context{Base: "main"}, pr)
-			want := "hold floor: " + rel + " (" + a.Role + ")"
+			role := a.Role
+			if first, ok := heldFirstBy[p]; ok {
+				role = first
+			}
+			want := "hold floor: " + rel + " (" + role + ")"
 			if got := v.String(); got != want {
 				t.Errorf("%s: got %s, want %s", p, got, want)
 			}

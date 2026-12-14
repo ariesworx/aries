@@ -5,7 +5,8 @@
 //     types: [Change] with its [State], [Merge], labels and files,
 //     [Check] with its [Conclusion], [File] with its line counts, and a
 //     change's [Detail] with its [CIRun]s. GitHub's implementation, over
-//     gh, is the package forge/github; a host's own words stay there.
+//     gh, is the package forge/github, and GitLab's, over glab,
+//     forge/gitlab; a host's own words stay there.
 //   - [Settings], the forge: setting of .aries.yaml, and [Resolved], what
 //     a command reads it as: the [Kind], and a host other than the
 //     kind's own, held to the checkout's origin.
@@ -78,6 +79,19 @@ func (p Policy) withDefaults() Policy {
 // Fix is the next step of a refusal for a forge that was not reached.
 const Fix = "the forge (GitHub) could not be reached: check its status and that `gh auth status` passes here, then run again"
 
+// FixFor is Fix for the forge read through tool: Fix for gh, and the
+// same words with tool's for another.
+func FixFor(tool string) string {
+	if tool == "gh" || tool == "" {
+		return Fix
+	}
+	name := tool
+	if ki, ok := infoByTool(tool); ok {
+		name = ki.title
+	}
+	return "the forge (" + name + ") could not be reached: check its status and that `" + tool + " auth status` passes here, then run again"
+}
+
 // Unavailable is a forge that could not be reached: down, failing,
 // limiting the rate, timed out, or refusing gh's sign-in (Auth). It is
 // not an answer about the work, and is never a CI failure.
@@ -94,7 +108,8 @@ type Unavailable struct {
 func (u *Unavailable) Error() string {
 	why := "could not be reached"
 	if u.Auth {
-		why = "refused gh's sign-in"
+		tool, _, _ := strings.Cut(u.Op, " ")
+		why = "refused " + tool + "'s sign-in"
 	}
 	return fmt.Sprintf("%s: the forge %s: %v", u.Op, why, u.Err)
 }
@@ -244,7 +259,7 @@ const (
 
 // authSigns are what gh says when the forge refuses its credentials.
 var authSigns = []string{"http 401", "gh auth login", "bad credentials", "authentication required",
-	"not logged into", "requires authentication"}
+	"not logged into", "requires authentication", "glab auth login", "401 unauthorized"}
 
 // outageSigns are what gh, Go's network stack and the host say when the
 // forge could not be reached or would not serve.

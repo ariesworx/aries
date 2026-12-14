@@ -15,6 +15,7 @@ type Kind string
 // prs merges, aries outcome's reads of the host, and the dispatcher.
 const (
 	GitHub Kind = "github"
+	GitLab Kind = "gitlab"
 	None   Kind = "none"
 )
 
@@ -27,23 +28,58 @@ type kindInfo struct {
 	kind Kind
 	url  string
 	tool string
-	ci   []string
-	deps []string
+	// title is the forge's name in a sentence.
+	title string
+	// install is where the tool's install instructions are.
+	install string
+	ci      []string
+	deps    []string
 }
 
-// kinds are the known forges, None aside. GitLab and Bitbucket add
-// theirs here.
+// kinds are the known forges, None aside. Bitbucket adds its own here.
+// GitLab reads its code owners from the root, docs/ and .gitlab/, and
+// .gitlab/ holds its CI includes by convention and its MR templates; it
+// has no dependency updater of its own (Renovate's files are every
+// forge's, renovatePaths).
 var kinds = []kindInfo{{
-	kind: GitHub,
-	url:  "https://github.com",
-	tool: "gh",
-	ci:   []string{".github/workflows/**", ".github/actions/**", ".github/CODEOWNERS"},
-	deps: []string{".github/dependabot.yml"},
+	kind:    GitHub,
+	url:     "https://github.com",
+	tool:    "gh",
+	title:   "GitHub",
+	install: "https://cli.github.com",
+	ci:      []string{".github/workflows/**", ".github/actions/**", ".github/CODEOWNERS"},
+	deps:    []string{".github/dependabot.yml"},
+}, {
+	kind:    GitLab,
+	url:     "https://gitlab.com",
+	tool:    "glab",
+	title:   "GitLab",
+	install: "https://gitlab.com/gitlab-org/cli",
+	ci:      []string{".gitlab-ci.yml", ".gitlab/**", "CODEOWNERS", "docs/CODEOWNERS"},
 }}
+
+// renovatePaths are Renovate's configuration files, in every place it
+// reads one: no forge's own, and used on every forge, so the floor
+// holds them whatever the kind (docs/design/gitlab.md §5).
+var renovatePaths = []string{
+	"renovate.json", "renovate.json5",
+	".renovaterc", ".renovaterc.json", ".renovaterc.json5",
+	".github/renovate.json", ".github/renovate.json5",
+	".gitlab/renovate.json", ".gitlab/renovate.json5",
+}
 
 func info(k Kind) (kindInfo, bool) {
 	for _, i := range kinds {
 		if i.kind == k {
+			return i, true
+		}
+	}
+	return kindInfo{}, false
+}
+
+func infoByTool(tool string) (kindInfo, bool) {
+	for _, i := range kinds {
+		if i.tool == tool {
 			return i, true
 		}
 	}
@@ -61,13 +97,13 @@ func CIPaths() []string {
 }
 
 // DependencyPaths are every known forge's dependency-update
-// configuration paths, as the merge rule's globs.
+// configuration paths, and Renovate's, as the merge rule's globs.
 func DependencyPaths() []string {
 	var out []string
 	for _, i := range kinds {
 		out = append(out, i.deps...)
 	}
-	return out
+	return append(out, renovatePaths...)
 }
 
 // Settings is the forge: setting of .aries.yaml: the forge's kind and
@@ -82,7 +118,7 @@ type Settings struct {
 
 // Resolved is a forge setting checked and filled in: its kind, and the
 // host to hand the forge's command when it is not the kind's default
-// (GH_HOST for gh), "" when it is.
+// (GH_HOST for gh, GITLAB_HOST for glab), "" when it is.
 type Resolved struct {
 	Kind Kind
 	Host string
@@ -98,7 +134,7 @@ type SettingError struct {
 func (e *SettingError) Error() string { return e.Msg }
 
 // settingFix is the fix of a setting written wrong.
-const settingFix = "write .aries.yaml's forge: as kind: github or kind: none, and url: as https:// and the forge's host alone, or leave url out for the kind's own (docs/setup.md, The forge)"
+const settingFix = "write .aries.yaml's forge: as kind: github, kind: gitlab or kind: none, and url: as https:// and the forge's host alone, or leave url out for the kind's own (docs/setup.md, The forge)"
 
 // hostName is a DNS name of at least two labels, lower case, whose
 // last label is not all digits: no address, no port, nothing a shell
@@ -106,13 +142,14 @@ const settingFix = "write .aries.yaml's forge: as kind: github or kind: none, an
 var hostName = lazyregexp.New(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$`)
 
 // Resolve checks the setting s (nil when .aries.yaml has none) and
-// fills it in. With no setting, the forge is GitHub when gh is on PATH
-// (ghFound) and None otherwise, as aries chose before the setting; a
-// setting of GitHub with no gh is refused, since it asks for what
-// cannot run.
-func (s *Settings) Resolve(ghFound bool) (Resolved, error) {
+// fills it in; found reports whether a command is on PATH. With no
+// setting, the forge is GitHub when gh is on PATH and None otherwise,
+// as aries chose before the setting: no other kind is ever chosen
+// without it. A setting of a kind whose command is not on PATH is
+// refused, since it asks for what cannot run.
+func (s *Settings) Resolve(found func(tool string) bool) (Resolved, error) {
 	if s == nil || (s.Kind == "" && s.URL == "") {
-		if ghFound {
+		if found("gh") {
 			return Resolved{Kind: GitHub}, nil
 		}
 		return Resolved{Kind: None}, nil
@@ -135,9 +172,9 @@ func (s *Settings) Resolve(ghFound bool) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
-	if !ghFound && ki.tool == "gh" {
-		return Resolved{}, &SettingError{Msg: "forge.kind is github, and gh is not on PATH",
-			Fix: "install gh (https://cli.github.com) and sign it in with `gh auth login`, or set forge.kind to none"}
+	if !found(ki.tool) {
+		return Resolved{}, &SettingError{Msg: "forge.kind is " + string(ki.kind) + ", and " + ki.tool + " is not on PATH",
+			Fix: "install " + ki.tool + " (" + ki.install + ") and sign it in with `" + ki.tool + " auth login`, or set forge.kind to none"}
 	}
 	if def, _ := settingHost(ki.url); host == def {
 		host = ""
@@ -153,14 +190,15 @@ func (s *Settings) Resolve(ghFound bool) (Resolved, error) {
 // know, `GitHub` among them, or a url with no kind) is refused as
 // Resolve refuses it.
 func (s *Settings) BriefKind() (Kind, error) {
-	r, err := s.Resolve(true)
+	r, err := s.Resolve(func(string) bool { return true })
 	if err != nil {
 		return "", err
 	}
 	return r.Kind, nil
 }
 
-// Tool is the command the kind's forge is read through: "gh".
+// Tool is the command the kind's forge is read through: "gh" or
+// "glab"; "" for None.
 func (r Resolved) Tool() string {
 	ki, _ := info(r.Kind)
 	return ki.tool

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,10 +77,11 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 		return err
 	}
 	var host merges.Forge
+	tool := "gh"
 	if r.env.MergesForge != nil {
 		host = r.env.MergesForge(top)
 	} else {
-		f, err := r.openForge(ctx, top)
+		f, err := r.openForge(ctx, top, nil)
 		switch {
 		case err != nil:
 			return err
@@ -87,13 +89,13 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 			return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`), or set .aries.yaml's forge: (docs/setup.md, The forge)",
 				"no forge to read: gh is not on PATH, or forge.kind is none, so the pull requests cannot be read")
 		}
-		host = f
+		host, tool = f, forgeTool(f)
 	}
 	doc := mergesDoc{Rule: rule}
 	doc.PRs, err = mergeVerdicts(ctx, host, &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}, rules,
 		merges.Context{Base: base, RulesPath: rulesPath}, want)
 	if err != nil {
-		return forgeRefusal(err, "check that `gh auth status` passes here", "read the open pull requests")
+		return forgeRefusal(err, "check that `"+tool+" auth status` passes here", "read the open pull requests")
 	}
 	if r.json {
 		r.emit(doc)
@@ -146,8 +148,10 @@ func loadMergeRules(ctx context.Context, r *runner, top, base, file string) (*me
 // what: one that did not reach the forge says so, with forge.Fix; any
 // other has fix.
 func forgeRefusal(err error, fix, what string) error {
-	if forge.IsUnavailable(err) {
-		return proto.Errf(proto.CodeUnavailable, forge.Fix, what+": "+err.Error())
+	var u *forge.Unavailable
+	if errors.As(err, &u) {
+		tool, _, _ := strings.Cut(u.Op, " ")
+		return proto.Errf(proto.CodeUnavailable, forge.FixFor(tool), what+": "+err.Error())
 	}
 	return proto.Errf(proto.CodeInvalid, fix, what+": "+err.Error())
 }

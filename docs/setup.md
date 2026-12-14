@@ -353,35 +353,52 @@ ARIES_KEY_FILE=~/.ssh/alice_coordinator aries doctor
 ## The forge
 
 `aries prs merges`, `aries outcome` and `aries dispatch` read the
-repository's pull requests and CI from its forge, GitHub for now,
-through the `gh` on `PATH`, signed in as whoever `gh` is
-([docs/design/forge.md](design/forge.md)). `.aries.yaml` names it:
+repository's pull requests and CI from its forge: GitHub through the
+`gh` on `PATH`, or GitLab through the `glab` on `PATH`, signed in as
+whoever that command is ([docs/design/forge.md](design/forge.md),
+[docs/design/gitlab.md](design/gitlab.md)). `.aries.yaml` names it:
 
 ```yaml
 forge:
-  kind: github                  # or none
-  url: https://git.example.com  # GitHub Enterprise Server; leave it out for github.com
+  kind: github                  # or gitlab, or none
+  url: https://git.example.com  # GitHub Enterprise Server or self-managed GitLab; leave it out for github.com or gitlab.com
 ```
 
 - With no `forge:`, those commands read GitHub when `gh` is on `PATH`,
-  and no forge otherwise. `kind: none` turns them off: `prs merges`
-  refuses, `outcome` records the change, CI and reviews as missing, and
-  `dispatch run` refuses to start, since it reads its runs' pull
-  requests from GitHub alone.
+  and no forge otherwise; GitLab is read only when the setting names
+  it. `kind: none` turns them off: `prs merges` refuses, `outcome`
+  records the change, CI and reviews as missing, and `dispatch run`
+  refuses to start, since it reads its runs' pull requests from GitHub
+  alone.
+- **GitLab.** `aries prs merges` reads the open merge requests through
+  `glab api`. A merge request's required checks are its head pipeline's
+  jobs and trigger jobs not allowed to fail, when the project's
+  "Pipelines must succeed" is on (none when it is off), and its
+  external status checks. `aries outcome` does not read GitLab yet, and
+  records the change, CI and reviews as missing; `dispatch run` refuses
+  GitLab. The merge floor holds GitLab's CI paths on every forge, but
+  not a CI file the project moved (its CI configuration path) or one
+  `include: local:` names elsewhere: hold those with the rule's file.
 - `url` is `https://` and the host alone, with no path, port or user.
   When it is not github.com, it must be the host of the checkout's
   `origin`, and `gh` is handed it as `GH_HOST`; sign `gh` in to that
   host (`gh auth login --hostname git.example.com`). Until gh lists that
   host in its `hosts.yml`, aries leaves `GH_ENTERPRISE_TOKEN` and
   `GITHUB_ENTERPRISE_TOKEN` out of gh's environment, since gh would send
-  them to whatever host the setting names.
+  them to whatever host the setting names. For GitLab, `glab` is handed
+  the host as `GITLAB_HOST` (sign it in with `glab auth login
+  --hostname gitlab.example.com`), and until glab's `config.yml` lists
+  that host under `hosts:`, aries leaves `GITLAB_TOKEN`,
+  `GITLAB_ACCESS_TOKEN` and `OAUTH_TOKEN` out of glab's environment.
 - The setting is read when one of those commands runs, so a kind this
   `aries` does not know stops that command with a fix, not every
   command; an older `aries` warns that `forge` is a key it does not know.
 - A brief's lines tagged `[github]` are kept only when the forge is
   GitHub ([dispatcher.md §7](design/dispatcher.md#7-briefs)). A brief
   takes the setting's kind alone, GitHub with no `forge:`, and needs no
-  `gh`.
+  `gh`. This `aries` refuses a `[gitlab]` tag, as any tag it
+  does not know: a GitLab project's brief keeps its untagged lines and
+  drops the `[github]` ones.
 
 ## When something fails
 
