@@ -686,9 +686,10 @@ func (r *replay) close(e sevent) {
 	_ = json.Unmarshal(e.after, &s)
 	reason := deref(s.CloseReason)
 	c := r.claimAtChange(e.target)
-	// A gate's close, and the closing pass, are the server's, with no
-	// session's marker.
-	if is.typ != "gate" && !r.reported(e.target) {
+	// A gate's close, and the closing pass (of a report, or of the last
+	// tick once the checks passed), are the server's, with no session's
+	// marker.
+	if is.typ != "gate" && !r.reported(e.target) && !r.tickLanded(e) {
 		r.markers[reason]++
 		r.closedAt[reason] = atEpoch{issue: e.target, epoch: c.epoch, holder: c.holder, actor: e.actor, seq: e.seq}
 	}

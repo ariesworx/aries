@@ -19,8 +19,10 @@ import (
 // their issues there as bugs and finish, close and hand them off as any
 // other: a finish or close of one is refused until it lands. The replay
 // holds every issue.close of an issue whose workflow requires a check to
-// a pass of that check before it, or to an admin's force, on the record,
-// and every reopen for a failed check to a failure in its transaction.
+// a pass of that check before it, or to an admin's force, on the record;
+// a close as landed to a pass, or a tick or waiver of its items (the
+// last, after the check passed), in its transaction; and every reopen
+// for a failed check to a failure in its transaction.
 
 // soakWorkflow is the first project's workflow: a bug requires landed,
 // which root reports.
@@ -185,8 +187,12 @@ func (r *replay) landedClose(e sevent, tx []sevent) {
 		}
 		l.overridden++
 	case a.CloseReason == "landed":
-		if !slices.ContainsFunc(tx, func(o sevent) bool { return o.op == "gate.pass" && l.gateOf[o.target][0] == e.target }) {
-			r.fail(e.target, "event %d closes %s as landed, with no pass of its check in the transaction", e.seq, e.target)
+		// The closing pass: a pass of its check, or once every check
+		// passed, the tick or waiver of its last item (accept or a done
+		// handoff), in the same transaction.
+		if !slices.ContainsFunc(tx, func(o sevent) bool { return o.op == "gate.pass" && l.gateOf[o.target][0] == e.target }) &&
+			!r.tickLanded(e) {
+			r.fail(e.target, "event %d closes %s as landed, with no pass of its check or tick of its items in the transaction", e.seq, e.target)
 		}
 		l.landed++
 	}
@@ -218,6 +224,26 @@ func (r *replay) reported(issue string) bool {
 	return slices.ContainsFunc(r.cur, func(o sevent) bool {
 		k, ok := r.land.gateOf[o.target]
 		return (o.op == "gate.pass" || o.op == "gate.fail") && ok && k[0] == issue && slices.Contains(r.land.required[issue], k[1])
+	})
+}
+
+// tickLanded reports whether close event e, in the transaction being
+// applied, is the closing pass of a tick or waiver: a close as landed
+// in a transaction that ticks or waives an item of the issue, once its
+// checks passed (accept, or a done handoff). Like a report's, its
+// reason is the server's, not a session's.
+func (r *replay) tickLanded(e sevent) bool {
+	if r.land == nil || len(r.land.required[e.target]) == 0 {
+		return false
+	}
+	var a struct {
+		CloseReason string `json:"close_reason"`
+	}
+	if json.Unmarshal(e.after, &a) != nil || a.CloseReason != "landed" {
+		return false
+	}
+	return slices.ContainsFunc(r.cur, func(o sevent) bool {
+		return (o.op == "acceptance.tick" || o.op == "acceptance.waive") && o.target == e.target
 	})
 }
 
