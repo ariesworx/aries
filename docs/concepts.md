@@ -315,12 +315,23 @@ it or link it.
 
 | Who claims | Lease | Kept alive by |
 |---|---|---|
-| An agent, through MCP | 15 minutes | `aries mcp` renews it every minute while the agent runs |
+| An agent, through MCP | 15 minutes | `aries mcp` renews it every minute while the agent is at work: it made an aries tool call, or Claude Code's guard saw a shell command or a file edit, or a turn ended, within the server's `mcp_idle` (30 minutes by default) |
 | A person, from a terminal | 8 hours (`--for`, at most 24 hours) | `aries away 4h` extends all your claims, up to 7 days unless the server sets another `away_max` |
 
 When a lease runs out, the server returns the issue to `open`. So a
 session that crashes lets its work go within 15 minutes, and nothing stays
-stuck. The session that next starts it is told, in one line of `start`
+stuck. A session that **stalls** keeps its process but stops working: a
+model error, a usage limit, a person who walked away. Once Claude Code's
+guard has seen it at work, `aries mcp` stops renewing after `mcp_idle`
+with no work, and the lease runs out 15 minutes later. When the session
+resumes, it finds `claim.lost` in its inbox and the issue under "lost
+claim" in `prime`, and starts the issue again before writing to it. Work
+within the lease keeps the claim. A long foreground command does not
+cost it: Claude Code runs one for at most 10 minutes by default, and the least
+`mcp_idle` is 15. A session whose guard has never been seen renews as
+long as its process lives. That covers another harness, a project
+without `aries setup`, or one set up with `--global` and no `--dir`, which installs no
+guard ([Idle claims](design/idle-claims.md)). The session that next starts it is told, in one line of `start`
 and `show`: who held it, under which epoch, when the lease ran out, the
 branch it likely used and the files the issue's commits touched, from
 any session, so that it continues that work rather than starting beside

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/activity"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/guard"
 	"github.com/ariesworx/aries/internal/offline"
@@ -101,6 +103,50 @@ func (r *runner) guardHook(ctx context.Context, harness string) {
 	}
 	if out := h.Run(); out != nil {
 		r.emit(json.RawMessage(out))
+	}
+	// After the decision, so a heartbeat that cannot be written never
+	// holds it up: Claude Code's session is at work (internal/activity).
+	// The guard alone creates the heartbeat: a session it sees has every
+	// shell command and file edit mark it at work.
+	if harness == "claude-code" && readErr == nil {
+		var in struct {
+			SessionID string `json:"session_id"`
+			Cwd       string `json:"cwd"`
+		}
+		if json.Unmarshal(b, &in) == nil {
+			// -C, as setup --global --dir writes it, names the session's
+			// project, as it does for projectDir above.
+			dir := cmp.Or(in.Cwd, r.dir)
+			if r.dir != "." {
+				dir = r.dir
+			}
+			r.touchHeartbeat(data, in.SessionID, dir, true)
+		}
+	}
+}
+
+// touchHeartbeat records that the harness's session is at work, for
+// `aries mcp`'s idle window (docs/design/idle-claims.md), in a data
+// directory that is the user's alone. create makes a heartbeat that is
+// not there, and only in an aries project, whose sessions are the ones
+// `aries mcp` renews for; outside one (a directory added to the session,
+// /tmp) only a heartbeat already there is set, so work there still
+// counts and nothing is made for a session aries never served. A
+// failure is ignored: a hook's answer never waits on it.
+func (r *runner) touchHeartbeat(data, session, dir string, create bool) {
+	if data == "" || session == "" || dir == "" {
+		return
+	}
+	if _, err := client.LoadConfig(dir); errors.Is(err, client.ErrNoConfig) {
+		create = false
+	}
+	if offline.Private(data, activity.Dir(data)) != nil {
+		return
+	}
+	if create {
+		_ = activity.Touch(data, session, r.env.Now())
+	} else {
+		_ = activity.Mark(data, session, r.env.Now())
 	}
 }
 

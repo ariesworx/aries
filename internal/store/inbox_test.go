@@ -746,3 +746,28 @@ func TestStructuredHandoff(t *testing.T) {
 		t.Error("refused handoffs wrote events")
 	}
 }
+
+// The reaper's claim.lost tells the session that held the claim to start
+// the issue again before writing to it: a stalled `aries mcp` session
+// stops renewing (docs/design/idle-claims.md), and when it resumes, the
+// issue is most likely still free.
+func TestReapClaimLostSaysStartAgain(t *testing.T) {
+	t.Parallel()
+	s, clk := clockStore(t)
+	is := mustCreate(t, s, NewIssue{Title: "work"})
+	mustStart(t, s, alice, is.ID)
+	clk.add(DefaultLease + time.Second)
+	if _, err := s.ReapClaims(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Inbox(t.Context(), alice, true, MaxInboxLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Kind != InboxClaimLost {
+		t.Fatalf("Inbox(alice) = %+v, want one claim.lost", page.Items)
+	}
+	if b := page.Items[0].Body; !strings.Contains(b, "lease expired") || !strings.Contains(b, "start it again before writing to it") {
+		t.Errorf("claim.lost body %q does not say to start it again before writing", b)
+	}
+}

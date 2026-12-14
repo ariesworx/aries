@@ -145,6 +145,17 @@ func TestResolveSettingsLimits(t *testing.T) {
 			want: func(l Limits) bool { return l.AwayMax == Duration(time.Hour) }},
 		{name: "away max below an hour", body: "limits:\n  away_max: 59m\n", err: "limit away_max is 59m; it must be from 1h to 30d"},
 		{name: "away max past 30 days", body: "limits:\n  away_max: 31d\n", err: "limit away_max is 31d; it must be from 1h to 30d"},
+		{name: "mcp idle default", body: "limits:\n  conns_per_server: 5\n",
+			want: func(l Limits) bool { return l.MCPIdle == Duration(30*time.Minute) }},
+		{name: "mcp idle set", body: "limits:\n  mcp_idle: 2h\n",
+			want: func(l Limits) bool { return l.MCPIdle == Duration(2*time.Hour) && l.Conns == DefaultLimits.Conns }},
+		{name: "mcp idle least", body: "limits:\n  mcp_idle: 15m\n",
+			want: func(l Limits) bool { return l.MCPIdle == Duration(15*time.Minute) }},
+		{name: "mcp idle most", body: "limits:\n  mcp_idle: 24h\n",
+			want: func(l Limits) bool { return l.MCPIdle == Duration(24*time.Hour) }},
+		{name: "mcp idle below 15 minutes", body: "limits:\n  mcp_idle: 14m\n", err: "limit mcp_idle is 14m; it must be from 15m to 1d"},
+		{name: "mcp idle past a day", body: "limits:\n  mcp_idle: 25h\n", err: "limit mcp_idle is 1d1h; it must be from 15m to 1d"},
+		{name: "negative mcp idle", body: "limits:\n  mcp_idle: -1h\n", err: "not a duration"},
 		{name: "HTTPS limits", body: "limits:\n  https_conns_per_server: 100\n  https_conns_per_addr: 4\n  https_header_bytes: 8192\n  https_header_timeout: 5s\n" +
 			"  https_body_bytes: 1024\n  https_body_timeout: 2s\n  upgrade_timeout: 3s\n  ws_message_bytes: 65536\n  ws_write_timeout: 7s\n  auth_failures_per_minute: 6\n  auth_failure_burst: 12\n  https_addr_prefix_v6: 56\n",
 			want: func(l Limits) bool {

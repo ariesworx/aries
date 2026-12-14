@@ -480,7 +480,7 @@ func TestPrimeInbox(t *testing.T) {
 				}}, nil
 			},
 			unread: 5, lost: []string{"ar-2", "ar-4"},
-			text: []string{"lost claim (stop work on it): ar-2 ar-4", "inbox: 5 unread (call inbox)",
+			text: []string{"lost claim (start it again before writing to it; stop if another holds it): ar-2 ar-4", "inbox: 5 unread (call inbox)",
 				"  #9 claim.lost ar-2 from ariesd: \"lease expired\"", "  #8 mention ar-3 from bob: \"@alice look\""},
 		},
 		{

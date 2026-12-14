@@ -476,7 +476,7 @@ func (s *Store) ReapClaims(ctx context.Context) ([]Claim, error) {
 				return err
 			}
 			if err := w.notify(ctx, InboxItem{To: c.Holder.Principal, Session: c.Holder.Session, Kind: InboxClaimLost, Issue: c.Issue,
-				Body: fmt.Sprintf("lease expired (epoch %d): stop work on it; start it again if it is still free", c.Epoch)}); err != nil {
+				Body: fmt.Sprintf("lease expired (epoch %d): start it again before writing to it; if another holds it, stop work on it", c.Epoch)}); err != nil {
 				return err
 			}
 			if err := reopenReleased(ctx, w, c); err != nil {

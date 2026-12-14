@@ -75,6 +75,15 @@ type Options struct {
 	// records after this process started, or a thread id on the call,
 	// is the session the call runs as.
 	Align func(meta map[string]any) string
+	// Heartbeat, when set, is when the session was last seen at work by
+	// the harness's hooks, and false while it never has
+	// (internal/activity). Once it has, Renew renews only while the
+	// session made an aries tool call or was seen at work within the
+	// server's mcp_idle (docs/design/idle-claims.md). Nil, or a heartbeat
+	// never seen, renews while the process lives, as before. A time after
+	// now is the caller's to settle: cli's reads one as when it was first
+	// seen.
+	Heartbeat func() (time.Time, bool)
 }
 
 // Lease is how long a claim taken by an agent's start lasts. Serve renews
@@ -119,6 +128,49 @@ type Server struct {
 	moved atomic.Pointer[string]
 	// drain wakes drainLoop: a connection's first replay left entries.
 	drain chan struct{}
+	// called is when the session last made a tool call, in Unix
+	// nanoseconds on now; 0 before its first.
+	called atomic.Int64
+	// idle is the server's mcp_idle from its last renewal; 0 until one
+	// names a value within the bounds.
+	idle atomic.Int64
+}
+
+// atWork says whether the session was at work within the idle window
+// before now: it made a tool call, or its heartbeat was touched. A
+// session whose heartbeat has never been seen is always at work.
+func (s *Server) atWork(now time.Time) bool {
+	if s.opts.Heartbeat == nil {
+		return true
+	}
+	last, seen := s.opts.Heartbeat()
+	if !seen {
+		return true
+	}
+	if c := s.called.Load(); c != 0 {
+		if t := time.Unix(0, c); t.After(last) {
+			last = t
+		}
+	}
+	window := time.Duration(s.idle.Load())
+	if window == 0 {
+		window = proto.DefaultMCPIdle
+	}
+	return now.Sub(last) < window
+}
+
+// learnIdle keeps the server's mcp_idle from a renewal's result, if it
+// names one within proto's bounds; otherwise it keeps what it had, and
+// before any value proto.DefaultMCPIdle holds.
+func (s *Server) learnIdle(v string) {
+	if v == "" {
+		return
+	}
+	d, err := proto.ParseDuration(v)
+	if err != nil || d < proto.MinMCPIdle || d > proto.MaxMCPIdle {
+		return
+	}
+	s.idle.Store(int64(d))
 }
 
 // claims are the issues this session took and their epochs, so finish and
@@ -290,6 +342,35 @@ func (s *Server) Renew(ctx context.Context) {
 		return
 	}
 	now := s.now()
+	// A session idle past the window renews nothing: its claims' leases
+	// run out and the server returns their issues to open, telling the
+	// session (claim.lost). It also drops out of the registry, as a
+	// stalled session should. Work again renews again at the next tick.
+	// What its outbox holds is still delivered: a connection opened for
+	// it sends that first, and renews nothing.
+	var err error
+	if s.atWork(now) {
+		err = s.renewHeld(ctx, now)
+	} else if s.waiting.Load() {
+		err = s.link.with(ctx, true, func(Conn) error { return nil })
+	} else {
+		return
+	}
+	// What waits after a replay that found another process replaying,
+	// or that sent nothing within its budget, is not sent again on this
+	// connection by itself: each renewal tries a round on it.
+	if err == nil && s.opts.Offline != nil && s.waiting.Load() && s.link.drain(ctx, func(c Conn) bool { return s.replay(ctx, c) }) {
+		select {
+		case s.drain <- struct{}{}:
+		default: // drainLoop already knows
+		}
+	}
+}
+
+// renewHeld sends the renewal: the session's claims, with the paths that
+// are due, and keeps what the server says it still holds and its
+// mcp_idle.
+func (s *Server) renewHeld(ctx context.Context, now time.Time) error {
 	due := s.claims.due(now, s.opts.PathsEvery)
 	due = due[:min(len(due), proto.MaxPathIssues)]
 	var paths map[string][]string
@@ -309,16 +390,9 @@ func (s *Server) Renew(ctx context.Context) {
 	if err == nil {
 		s.claims.keep(r.Claims)
 		s.claims.sentAt(due, now)
+		s.learnIdle(r.Idle)
 	}
-	// What waits after a replay that found another process replaying,
-	// or that sent nothing within its budget, is not sent again on this
-	// connection by itself: each renewal tries a round on it.
-	if err == nil && s.opts.Offline != nil && s.waiting.Load() && s.link.drain(ctx, func(c Conn) bool { return s.replay(ctx, c) }) {
-		select {
-		case s.drain <- struct{}{}:
-		default: // drainLoop already knows
-		}
-	}
+	return err
 }
 
 // link holds the session's one connection, redialing after a loss. Each
@@ -607,6 +681,7 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 			// sent one, goes on every request the call makes of the
 			// server; otherwise the connection's does.
 			ctx = client.WithTrace(ctx, callTrace(req))
+			s.called.Store(s.now().UnixNano()) // a tool call is work (atWork)
 			if s.opts.Align != nil {
 				var meta map[string]any
 				if req != nil && req.Params != nil {

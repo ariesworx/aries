@@ -10,6 +10,7 @@ import (
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/capture"
 	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -56,6 +57,19 @@ func cmdUsage(ctx context.Context, r *runner, args []string) error {
 // claims under, so the records go to the session that held the issues.
 func (r *runner) usageHook(ctx context.Context) {
 	in := readHookInput(r.env.Stdin)
+	// The end of a turn, or of a subagent's, is work, for `aries mcp`'s
+	// idle window; the session's end is not. It sets a heartbeat the
+	// guard made, and makes none: without the guard, the commands of a
+	// long turn would mark nothing.
+	if in.HookEventName == "Stop" || in.HookEventName == "SubagentStop" {
+		if data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir); err == nil {
+			dir := in.Cwd
+			if dir == "" {
+				dir = r.dir
+			}
+			r.touchHeartbeat(data, in.SessionID, dir, false)
+		}
+	}
 	r.takeHookSession(in.SessionID)
 	if in.Cwd != "" && r.dir == "." {
 		r.dir = in.Cwd

@@ -72,6 +72,11 @@ type Limits struct {
 	// holds that long without renewals, and nobody else may take it.
 	// From an hour to 30 days.
 	AwayMax Duration `yaml:"away_max"`
+	// MCPIdle is how long `aries mcp` keeps renewing the claims of a
+	// session its harness's hooks have seen at no work
+	// (docs/design/idle-claims.md); the server sends it with each renewal.
+	// From 15 minutes to a day.
+	MCPIdle Duration `yaml:"mcp_idle"`
 
 	// The HTTPS listener's (transport.md §4.6), which apply before a
 	// connection's handshake; the limits above apply after it, whatever
@@ -189,7 +194,7 @@ var DefaultLimits = Limits{
 	DBConns: store.DefaultConns, DBConnsPerProject: store.DefaultReaders,
 	WriteRate: 10, WriteBurst: 100, RefusalLogs: 20,
 	AgentKeep: Duration(store.MaxAgentWindow), InboxKeep: Duration(30 * 24 * time.Hour),
-	IdemWindow: Duration(store.DefaultIdemWindow), AwayMax: Duration(store.MaxLease),
+	IdemWindow: Duration(store.DefaultIdemWindow), AwayMax: Duration(store.MaxLease), MCPIdle: Duration(proto.DefaultMCPIdle),
 	Control: store.DefaultControlLimits, OpenStores: 64, StoreIdle: Duration(10 * time.Minute),
 	ControlWriteRate: 1, ControlWriteBurst: 30,
 	HTTPSConns: 4096, HTTPSConnsPerAddr: 64, HTTPSAddrPrefixV6: 64, HTTPSHeaderBytes: 16 << 10, HTTPSHeaderTimeout: Duration(10 * time.Second), HTTPSBodyTimeout: Duration(10 * time.Second),
@@ -252,7 +257,7 @@ func (l Limits) WithDefaults() Limits {
 		}
 	}
 	for _, f := range []struct{ v, d *Duration }{{&l.IdleTimeout, &d.IdleTimeout}, {&l.AgentKeep, &d.AgentKeep}, {&l.InboxKeep, &d.InboxKeep},
-		{&l.StoreIdle, &d.StoreIdle}, {&l.IdemWindow, &d.IdemWindow}, {&l.AwayMax, &d.AwayMax},
+		{&l.StoreIdle, &d.StoreIdle}, {&l.IdemWindow, &d.IdemWindow}, {&l.AwayMax, &d.AwayMax}, {&l.MCPIdle, &d.MCPIdle},
 		{&l.HTTPSHeaderTimeout, &d.HTTPSHeaderTimeout}, {&l.HTTPSBodyTimeout, &d.HTTPSBodyTimeout}, {&l.UpgradeTimeout, &d.UpgradeTimeout}, {&l.WSWriteTimeout, &d.WSWriteTimeout}} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -314,6 +319,10 @@ func (l Limits) Validate() error {
 	if a := time.Duration(l.AwayMax); a != 0 && (a < minAwayMax || a > maxAwayMax) {
 		return fmt.Errorf("limit away_max is %s; it must be from %s to %s; fix: correct limits: in the config file, or leave it out for the default, %s",
 			proto.Span(a), proto.Span(minAwayMax), proto.Span(maxAwayMax), proto.Span(store.MaxLease))
+	}
+	if i := time.Duration(l.MCPIdle); i != 0 && (i < proto.MinMCPIdle || i > proto.MaxMCPIdle) {
+		return fmt.Errorf("limit mcp_idle is %s; it must be from %s to %s; fix: correct limits: in the config file, or leave it out for the default, %s",
+			proto.Span(i), proto.Span(proto.MinMCPIdle), proto.Span(proto.MaxMCPIdle), proto.Span(proto.DefaultMCPIdle))
 	}
 	if srv, prj := cmp.Or(l.DBConns, DefaultLimits.DBConns), cmp.Or(l.DBConnsPerProject, DefaultLimits.DBConnsPerProject); prj > srv {
 		return fmt.Errorf("limit db_conns_per_project, %d, is more than db_conns_per_server, %d; fix: raise db_conns_per_server, or lower db_conns_per_project, under limits: in the config file", prj, srv)
