@@ -131,11 +131,15 @@ func (st *state) fromDial(err error) string {
 	}
 	if r, ok := errors.AsType[*client.SessionRefusedError](err); ok {
 		// The client's own refusal, before any dial (ar-dsy6ictw,
-		// ar-uxpapn76). Its words are aries's and the variable's name one
-		// of its list, so nothing is quoted.
+		// ar-uxpapn76, ar-p4dnz5v4). Its words are aries's, and the
+		// variable's or the harness's name one of its list, so nothing is
+		// quoted.
 		why := "with no environment to read"
-		if r.Signal != "" {
+		switch {
+		case r.Signal != "":
 			why = "under an agent harness (" + r.Signal + " is set)"
+		case r.Ancestor != "":
+			why = "under an agent harness (an ancestor process is " + r.Ancestor + ")"
 		}
 		if r.Session == proto.CISession {
 			if r.Signal != "" {

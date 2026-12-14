@@ -1500,13 +1500,57 @@ This is a speed bump: an agent can set `CI=true` too, as
 principal, never a person's key, so that an agent holding a person's
 key has no `ci` gate to pass.
 
-A marker and that refusal keep an agent out of `cli`; they do not stop
-an agent that holds a person's key from unsetting every variable (`env
--i`) and making a pseudo-terminal, which a check of the process's
-ancestors would catch (`ar-p4dnz5v4`), nor the session `ci`
-(`ar-uxpapn76`). Give the agent a key of its own,
-a principal of kind `agent`, and the server refuses it a person's acts
-whatever session it sends ([Give an agent its own
+An agent can unset every variable (`env -i`, `env -`) and run `aries`
+under a pseudo-terminal it makes itself (`script -q`), which looks like
+a person. So `aries` also walks its process's ancestors when the
+session would be `cli`, and refuses `cli` when one of them is a CLI
+harness, whatever the environment and the terminal say:
+
+```
+aries: aries runs under an agent harness (an ancestor process is claude-code) and does not take a person's session cli there
+```
+
+The harnesses it knows are those that run an agent's shell commands as
+their own children: Claude Code (`claude`, or node running
+`@anthropic-ai/claude-code`, also when its VS Code or JetBrains
+extension starts it), Codex (`codex`), Gemini CLI (`gemini`, or node
+running `@google/gemini-cli`), Cursor's `cursor-agent`, GitHub Copilot
+CLI (`copilot`), OpenCode, Goose, Amp and Aider. A process is matched by
+its name, by the program it was started as, and, for node, bun, deno or
+python, by the script it runs. A person's terminal has none of them
+among its ancestors, an IDE's integrated terminal included: its shell
+is the child of the IDE's pty host, not of an agent the IDE's extension
+host started. A person who types in a subshell of a harness, as in
+Claude Code's `!` bash mode or Aider's `/run`, is refused like its
+agent, and runs `aries` in their own terminal.
+
+What ancestry cannot see:
+
+- **An agent inside an IDE that runs its commands in the IDE's own
+  terminal**: Cursor's IDE agent, VS Code's Copilot agent mode, Cline,
+  Roo Code, Windsurf's Cascade and Kiro. Its shell has the same
+  ancestors as a person's in that IDE, so only its variables (above)
+  say it, and `env -i` there is not caught (`ar-wm62sivq`). Give such
+  an agent a key of its own.
+- **A process the system will not read**: one in another PID namespace
+  (a sandbox or a container whose harness is outside it), hidden by
+  `hidepid`, or another user's whose details are refused. The walk
+  stops there and decides nothing, rather than refuse a person whose
+  system hides their parents. It also gives up after 32 ancestors or
+  half a second.
+- **Windows**: it reads each process's image name and parent from one
+  toolhelp snapshot and its command line through
+  `NtQueryInformationProcess`, which an elevated process refuses; a
+  parent that has exited may leave its id to another process.
+
+Linux reads `/proc` (`comm`, `stat`, `cmdline`), macOS `sysctl`
+(`kern.proc.pid` and `kern.procargs2`), and Windows the toolhelp
+snapshot. Elsewhere there is no walk.
+
+None of this is a wall: an agent that holds a person's key is that
+person to the server. Give the agent a key of its own, a principal of
+kind `agent`, and the server refuses it a person's acts whatever
+session it sends ([Give an agent its own
 identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
