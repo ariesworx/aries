@@ -463,7 +463,7 @@ func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string,
 	case !present:
 		return "", nil, fmt.Errorf("the default branch has no %s, so no run starts; add one by pull request (docs/design/guard.md §4 has a starting one)", guard.File)
 	}
-	snap := guard.PinOrigin(guard.Snapshot(guard.Headless, b, true), guard.Top(dir), d.getenv, nil)
+	snap := guard.PinOrigin(guard.Snapshot(guard.Headless, b, true), guard.Top(dir), d.getenv)
 	pol, _, err := guard.ReadSnapshot(snap)
 	if err != nil {
 		return "", nil, fmt.Errorf("the default branch's policy cannot be used: %w; correct it by pull request (aries guard --check)", err)

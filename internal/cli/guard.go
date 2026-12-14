@@ -145,7 +145,7 @@ func (r *runner) ensureSnapshot(ctx context.Context, data string, raw []byte) {
 	if err != nil {
 		return
 	}
-	if _, err := os.Stat(path); err == nil {
+	if _, err := os.Lstat(path); err == nil {
 		return
 	}
 	_ = r.guardSnapshot(ctx, hookInput{SessionID: in.SessionID, Cwd: in.Cwd})
