@@ -229,6 +229,19 @@ type checker struct {
 	// gitPathList are gitPaths, once gitPathsRead.
 	gitPathList  []string
 	gitPathsRead bool
+	// gitEnvDirs are the values of GIT_DIR and GIT_WORK_TREE set for the
+	// command being checked, in front of it or by env, which a git init
+	// or clone makes its repository in; gitEnvSet says an earlier command
+	// in the line exported or set one, whose value the guard does not
+	// follow (gitWrites).
+	gitEnvDirs []Word
+	gitEnvSet  bool
+}
+
+// gitEnvVar reports whether name is one of the variables that move
+// where git init and clone make a repository.
+func gitEnvVar(name string) bool {
+	return name == "GIT_DIR" || name == "GIT_WORK_TREE"
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -256,6 +269,19 @@ func (ch *checker) command(cmd Command) bool {
 	for _, a := range cmd.Assigns {
 		if !ch.assign(a) {
 			ok = false
+		}
+	}
+	// GIT_DIR or GIT_WORK_TREE in front of a command is the command's
+	// (gitWrites reads it, through wrappers); with no command, it is the
+	// shell's for the rest of the line.
+	saved := ch.gitEnvDirs
+	defer func() { ch.gitEnvDirs = saved }()
+	for _, a := range cmd.Assigns {
+		if gitEnvVar(a.Name) {
+			if len(cmd.Words) == 0 {
+				ch.gitEnvSet = true
+			}
+			ch.gitEnvDirs = append(slices.Clip(ch.gitEnvDirs), a.Value)
 		}
 	}
 	return ch.words(cmd.Words, false, 0) && ok
@@ -361,7 +387,37 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 	if ch.gitPathHit(file, false) {
 		return gitPathRule, gitPathLabel, true
 	}
-	return Rule{}, "", false
+	return ch.gitUnderRule(file)
+}
+
+// gitUnderLabel names, in a denial, a .git made where it is refused.
+const gitUnderLabel = "a .git in a directory that is, or holds, a denied path"
+
+// gitUnderRule finds the rule, if any, that refuses a .git, a directory
+// or a file, at or above file (its symlinks resolved): one whose
+// directory a path rule denies or holds a denied path (holdsRule). A
+// directory with a .git is a top of its own (Top), so a .git made in
+// one would let a call from it be decided against that top; the
+// project's rules still apply there (pathRule), but it is refused where
+// it is made, whichever repository the call is in (ar-62hcgmxu).
+func (ch *checker) gitUnderRule(file string) (Rule, string, bool) {
+	for p := file; ; {
+		d := filepath.Dir(p)
+		if d == p {
+			return Rule{}, "", false
+		}
+		if strings.EqualFold(filepath.Base(p), ".git") {
+			r, _, ok := ch.pathRule(d)
+			if !ok {
+				r, _, ok = ch.holdsRule(d)
+			}
+			if ok {
+				r.Fix = "make a repository only where its files may be written; " + r.Fix
+				return r, gitUnderLabel, true
+			}
+		}
+		p = d
+	}
 }
 
 // topPathRule is pathRule's of the policy's path rules (when rules is
@@ -739,7 +795,7 @@ func joinRaw(dir, rel string) string {
 // file that matches the rule's pattern, or, for the built-in rules of
 // git's files and /proc, what they protect.
 func pathSubject(verb, pat string) string {
-	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel {
+	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel || pat == gitUnderLabel {
 		return verb + " " + pat
 	}
 	return verb + " a file that matches `" + pat + "`"
@@ -876,6 +932,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 			// printf sets only the variable -v names; its other
 			// arguments are text.
 			if builtin != "printf" || strings.HasPrefix(a.Text, "-v") || i > 0 && args[i-1].Text == "-v" {
+				if !a.Known || gitEnvVar(name) {
+					ch.gitEnvSet = true // a later git init or clone may make its repository there
+				}
 				// export NAME=VALUE gives its value; read, printf and the
 				// rest set one not known here.
 				var value *Word

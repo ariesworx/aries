@@ -417,7 +417,8 @@ func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch
 		return nil, err
 	}
 	sp := Spec{Issue: id, Session: session, Model: model, Dir: dir, Branch: branch, Brief: text,
-		Env: append(d.runEnv(session, id, pg), guard.EnvPolicy+"="+snap), Log: filepath.Join(d.RunLogs, session+".log"),
+		Env:       append(d.runEnv(session, id, pg), guard.EnvPolicy+"="+snap),
+		Telemetry: agenttel.Env(d.AgentOTLP, agenttel.PathHeadless, id), Log: filepath.Join(d.RunLogs, session+".log"),
 		Lock: d.RunsLock, Capacity: d.Cfg.Capacity, Lease: d.Cfg.Lease, Policy: snap, Allowed: guard.Allowed(pol), Denied: guard.Coarse(pol),
 		Resume: resume}
 	p, err := d.Launcher.Launch(ctx, sp)
@@ -493,10 +494,12 @@ func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string,
 // those that choose the endpoint, credentials or model empty
 // (pinnedEnv, ar-6ybdukuk). CLAUDE_CONFIG_DIR passes: it names which user
 // settings the run reads, and those pins outrank them wherever they are.
-// No OTEL_ variable passes, nor any of agenttel.ContentVars (the beta
-// tracing ones among them, which send spans with content to an endpoint
-// of the shell's), so that a run exports nothing but what agenttel.Env
-// sets, and never content (ar-iy5q6555).
+// No OTEL_ variable passes, nor any of agenttel.Vars (ContentVars among
+// them: the beta tracing ones send spans with content to an endpoint of
+// the shell's), so that a run exports nothing but what agenttel.Env sets,
+// and never content (ar-iy5q6555, ar-i2fxody6); the run's --settings pins
+// every one of agenttel.Vars to agenttel.Env's value or empty, so that no
+// settings file sets one either (ar-i2fxody6).
 // It has the run's session and the key, and the Go variables
 // the gate sets (AGENTS.md, Commands), so that no command needs them
 // written in front:
@@ -512,7 +515,7 @@ func (d *Dispatcher) runEnv(session, issue, pgDir string) []string {
 		switch {
 		case k == "ARIES_SESSION", k == proto.LockEpochEnv, k == "CLAUDECODE",
 			strings.HasPrefix(k, "ANTHROPIC_"), strings.HasPrefix(k, "CLAUDE_CODE_"),
-			strings.HasPrefix(k, "OTEL_"), slices.Contains(agenttel.ContentVars, k):
+			strings.HasPrefix(k, "OTEL_"), slices.Contains(agenttel.Vars, k):
 			continue
 		}
 		env = append(env, kv)

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/agenttel"
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/credential"
@@ -112,6 +113,10 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	}
 	if err := r.refuseOffUnix(); err != nil {
 		return err
+	}
+	if err := agenttel.CheckEndpoint(envValue(r.env.Environ(), "ARIES_AGENT_OTLP_ENDPOINT")); err != nil {
+		return proto.Errf(proto.CodeInvalid, "give the collector's URL without credentials; to authenticate, name a command in Claude Code's otelHeadersHelper setting",
+			"dispatch run: ARIES_AGENT_OTLP_ENDPOINT: "+err.Error())
 	}
 	paths, err := r.dispatchPaths()
 	if err != nil {

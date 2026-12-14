@@ -42,7 +42,7 @@ type Issues interface {
 	Create(ctx context.Context, actor store.Actor, in store.NewIssue) (store.Created, error)
 	GetIssue(ctx context.Context, id store.IssueID) (store.Issue, error)
 	ShowIssue(ctx context.Context, actor store.Actor, id store.IssueID, n int) (store.IssueView, error)
-	UpdateIssue(ctx context.Context, actor store.Actor, id store.IssueID, expected store.Rev, patch store.IssuePatch) (store.Issue, error)
+	UpdateIssueParked(ctx context.Context, actor store.Actor, id store.IssueID, expected store.Rev, patch store.IssuePatch) (store.Merged, error)
 	CloseIssue(ctx context.Context, actor store.Actor, id store.IssueID, expected store.Rev, reason string) (store.Issue, error)
 	ForceClose(ctx context.Context, actor store.Actor, id store.IssueID, expected store.Rev, reason string) (store.Issue, error)
 	ReopenIssue(ctx context.Context, actor store.Actor, id store.IssueID, expected store.Rev) (store.Issue, error)

@@ -146,6 +146,11 @@ const (
 	// GateNotCI: a ci gate's report came from an agent's session, not a
 	// CI job's (proto.CISession) or a person's terminal.
 	GateNotCI GateReason = "not ci"
+	// GateNotService: a ci gate's decision came from the session ci
+	// (proto.CISession) by a person's principal ([KindPerson]). The
+	// session ci is a service principal's, by its key or a workload
+	// sign-in; a person reports at their own terminal.
+	GateNotService GateReason = "not service"
 	// GateNoCheck: the subject has no ci gate for the check named.
 	GateNoCheck GateReason = "no check"
 )
@@ -218,6 +223,8 @@ func (e *GateError) Error() string {
 			return fmt.Sprintf("gate %s is reported by a service principal or a person, and %s is an agent", e.Gate, e.Actor)
 		}
 		return fmt.Sprintf("gate %s is reported from a CI job or a person's terminal, not from an agent's session", e.Gate)
+	case GateNotService:
+		return fmt.Sprintf("gate %s is reported from the session ci by a service principal, and %s is a person", e.Gate, e.Actor)
 	case GateNoCheck:
 		return fmt.Sprintf("%v: issue %s has no ci gate for check %s", ErrNotFound, e.ID, e.Check)
 	}
@@ -443,7 +450,13 @@ func (w *wtx) nonPersonRefusal(g *gateRow, outcome GateOutcome) GateReason {
 // sessionRefusal is why w's actor's session may not make decision
 // outcome on g, or "" when it may. A person decides at their own
 // terminal; a ci gate's pass, failure or rearm may come from a CI job's
-// session too. A waive is a person's, whatever the gate. The kind is
+// session too, by a service principal (by its key, or a workload
+// sign-in of scope ci, which only a service principal holds). A
+// principal of kind person is refused the session ci: the session is
+// the client's word, and an agent holding a person's key could take it.
+// A principal of no kind, on a server of one project without kinds:,
+// is not refused it, since such a server has no service principal. A
+// waive is a person's, whatever the gate. The kind is
 // [wtx.nonPersonRefusal]'s, checked first.
 func (w *wtx) sessionRefusal(g *gateRow, outcome GateOutcome) GateReason {
 	switch {
@@ -451,6 +464,8 @@ func (w *wtx) sessionRefusal(g *gateRow, outcome GateOutcome) GateReason {
 		return ""
 	case g.Kind != GateCI || outcome == GateWaived:
 		return GateNotPerson
+	case w.actor.Session == proto.CISession && w.actor.Kind == KindPerson:
+		return GateNotService
 	case w.actor.Session == proto.CISession:
 		return ""
 	}

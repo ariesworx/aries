@@ -30,6 +30,7 @@ func (s *soak) verify() {
 	for _, p := range s.projs {
 		s.verifyProject(ctx, p, slices.DeleteFunc(slices.Clone(all), func(c call) bool { return c.p != p }))
 	}
+	s.checkLanding()
 	s.checkDials()
 	s.checkControl(ctx)
 	s.checkClock()

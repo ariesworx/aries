@@ -241,6 +241,9 @@ type sproj struct {
 	// bugs are the issues filed as bugs, whose workflow requires landed
 	// in the first project (soak_landed_test.go).
 	bugs pool
+	// reports and taken count the lander's reports sent and those the
+	// server took (soak_landed_test.go).
+	reports, taken atomic.Int64
 	// foreign matches an issue id of another project of the run.
 	foreign *regexp.Regexp
 	// marks are the last event of the project's log at each daemon
@@ -338,7 +341,7 @@ func newSoak(t *testing.T, cfg soakConfig) *soak {
 	s.tel = newSoakTel(t, cfg.telemetry, slog.New(s.logs))
 	// A span may carry no principal's name, and no session id, which
 	// every session of the run starts with lib- or mcp-.
-	names := append([]string{cfg.admin, cfg.root, "eve"}, cfg.principals...)
+	names := append([]string{cfg.admin, cfg.root, "eve", soakLander}, cfg.principals...)
 	s.tel.people = func(v string) bool {
 		return slices.Contains(names, v) || strings.HasPrefix(v, "lib-") || strings.HasPrefix(v, "mcp-") || strings.HasPrefix(v, "lock-")
 	}

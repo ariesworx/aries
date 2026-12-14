@@ -409,7 +409,7 @@ func (s *Store) MergeIssue(ctx context.Context, actor Actor, id IssueID, base Re
 		}
 		switch {
 		case before.Rev == base:
-			if out.Issue, err = applyPatch(ctx, w, before, pp); err != nil {
+			if out.Issue, out.Parked, err = applyPatch(ctx, w, before, pp); err != nil {
 				return err
 			}
 			return w.settleChanged(out)
@@ -468,7 +468,10 @@ func (s *Store) MergeIssue(ctx context.Context, actor Actor, id IssueID, base Re
 				return err
 			}
 		}
-		if out.Issue, err = applyPatch(ctx, w, before, app); err != nil {
+		// held are the fields with open conflicts already, kept as their
+		// proposals; parked, the new conflicts, which alone are told.
+		var held, parked []Parked
+		if out.Issue, held, err = applyPatch(ctx, w, before, app); err != nil {
 			return err
 		}
 		for _, c := range parks {
@@ -476,13 +479,14 @@ func (s *Store) MergeIssue(ctx context.Context, actor Actor, id IssueID, base Re
 			if err != nil {
 				return err
 			}
-			out.Parked = append(out.Parked, Parked{Field: c.Field, Conflict: cid})
+			parked = append(parked, Parked{Field: c.Field, Conflict: cid})
 		}
-		if len(parks) > 0 {
-			if err := tellParked(ctx, w, id, base, out.Parked); err != nil {
+		if len(parked) > 0 {
+			if err := tellParked(ctx, w, id, base, parked); err != nil {
 				return err
 			}
 		}
+		out.Parked = append(held, parked...)
 		return w.settleChanged(out)
 	})
 	if err != nil {
@@ -625,6 +629,104 @@ func supersede(ctx context.Context, w *wtx, id IssueID, changed map[string]any) 
 	return nil
 }
 
+// heldWhy is the reason on a proposal holdConflicted keeps.
+const heldWhy = "written by update while the conflict was open"
+
+// holdConflicted takes out of pp the fields it sets that have an open
+// conflict, unless w's actor is a person at their own terminal: a
+// conflict is a person's to decide (design §18.7), so another's write
+// to its field, an agent's above all, would otherwise decide it with no
+// person involved. Each held value becomes the proposal of each open
+// conflict on its field, replacing any earlier one, with a
+// conflict.propose event marked by_update, and the field keeps the
+// server's value. A value the field already has is no change, and is
+// left in the patch. It returns pp less the held fields, and the fields
+// held with their conflicts. A person's write, at their terminal, and an
+// import (which does not come here) close the conflicts as superseded
+// instead (supersede).
+func holdConflicted(ctx context.Context, w *wtx, before Issue, pp prepared) (prepared, []Parked, error) {
+	if w.humanPrincipal() && w.inPerson() {
+		return pp, nil, nil
+	}
+	patch := pp.patch
+	var held []Parked
+	for _, name := range fieldOrder {
+		spec := conflictFields[name]
+		v, ok := spec.mine(patch)
+		if spec.serverWins || !ok || v == spec.theirs(before) {
+			continue
+		}
+		open, err := openOn(ctx, w, before.ID, name)
+		if err != nil {
+			return prepared{}, nil, err
+		}
+		if len(open) == 0 {
+			continue
+		}
+		spec.clear(&patch)
+		for _, c := range open {
+			choice, text := ChoiceText, v
+			switch v {
+			case c.Mine:
+				choice, text = ChoiceMine, ""
+			case c.Theirs:
+				choice, text = ChoiceTheirs, ""
+			}
+			if err := setProposal(ctx, w, c, choice, text, heldWhy, true); err != nil {
+				return prepared{}, nil, err
+			}
+			held = append(held, Parked{Field: name, Conflict: c.ID})
+		}
+	}
+	if len(held) == 0 {
+		return pp, nil, nil
+	}
+	sets, args, err := patch.columns()
+	if err != nil {
+		return prepared{}, nil, err
+	}
+	pp.patch, pp.sets, pp.args = patch, sets, args
+	return pp, held, nil
+}
+
+// openOn reads the open conflicts on issue id's field, oldest first.
+func openOn(ctx context.Context, w *wtx, id IssueID, field string) ([]Conflict, error) {
+	rows, err := w.tx.QueryContext(ctx, `SELECT `+conflictCols+` FROM conflicts
+  WHERE issue_id = $1 AND field = $2 AND resolved_at IS NULL ORDER BY id`, string(id), field)
+	if err != nil {
+		return nil, fmt.Errorf("open conflicts of %s: %w", id, err)
+	}
+	var out []Conflict
+	for rows.Next() {
+		c, err := scanConflict(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("open conflicts of %s: %w", id, err)
+		}
+		out = append(out, c)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("open conflicts of %s: %w", id, err)
+	}
+	return out, nil
+}
+
+// setProposal keeps choice, text and why as c's proposal, by w's actor,
+// replacing any earlier one, with its conflict.propose event; byUpdate
+// marks one an update's held value made rather than a proposal asked
+// for (holdConflicted).
+func setProposal(ctx context.Context, w *wtx, c Conflict, choice Choice, text, why string, byUpdate bool) error {
+	if _, err := w.exec(ctx, `UPDATE conflicts SET proposal = $1, proposal_text = $2, proposal_why = $3, proposed_by = $4,
+  proposed_at = $5 WHERE id = $6`, string(choice), text, why, w.actor.Principal, w.now, c.ID); err != nil {
+		return fmt.Errorf("propose for conflict %d: %w", c.ID, err)
+	}
+	after := map[string]any{"conflict": c.ID, "field": c.Field, "choice": choice, "text": text, "why": why}
+	if byUpdate {
+		after["by_update"] = true
+	}
+	return w.event(ctx, OpConflictPropose, string(c.Issue), nil, after)
+}
+
 // markResolved resolves the open conflict id as resolution, by w's
 // actor.
 func markResolved(ctx context.Context, w *wtx, id int64, resolution string) error {
@@ -708,7 +810,7 @@ func (s *Store) ResolveConflict(ctx context.Context, actor Actor, id int64, choi
 			if err != nil {
 				return err
 			}
-			if out, err = applyPatch(ctx, w, before, pp); err != nil {
+			if out, _, err = applyPatch(ctx, w, before, pp); err != nil {
 				return err
 			}
 		}
@@ -773,13 +875,7 @@ func (s *Store) ProposeResolution(ctx context.Context, actor Actor, id int64, ch
 		if err := w.guard(ctx, cl, "propose"); err != nil {
 			return err
 		}
-		if _, err := w.exec(ctx, `UPDATE conflicts SET proposal = $1, proposal_text = $2, proposal_why = $3, proposed_by = $4,
-  proposed_at = $5 WHERE id = $6`, string(choice), text, why, w.actor.Principal, w.now, id); err != nil {
-			return fmt.Errorf("propose for conflict %d: %w", id, err)
-		}
-		if err := w.event(ctx, OpConflictPropose, string(c.Issue), nil, map[string]any{
-			"conflict": id, "field": c.Field, "choice": choice, "text": text, "why": why,
-		}); err != nil {
+		if err := setProposal(ctx, w, c, choice, text, why, false); err != nil {
 			return err
 		}
 		out, err = loadConflict(ctx, w.tx, id)

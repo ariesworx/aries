@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,145 @@ func TestConnectedSaysWhenAKeyMoved(t *testing.T) {
 	}
 	if n, err := l.Waiting("alice"); err != nil || n.Pending != 1 {
 		t.Errorf("Waiting(alice) = %+v, %v; want her entry left where it was", n, err)
+	}
+}
+
+// TestClientReplaysItsOwnKind: the server judges a replayed write by the
+// session of the connection that sends it, so a person's terminal sends
+// only what was queued at a person's terminal, and an agent's session
+// only what was queued in a session that is not; the rest waits, in its
+// place, for its own kind.
+func TestClientReplaysItsOwnKind(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	person := r.newClient(t, nil) // the session cli
+	person.Connected(&keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine})
+	agent := &Client{}
+	*agent = *person
+	agent.Session = "cc-agent"
+	keep := func(c *Client, id string) {
+		t.Helper()
+		if _, err := c.Keep("", proto.OpComment, proto.CommentArgs{ID: id, Body: "a note", Idem: proto.NewIdem("x")}, errReach); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(agent, "ar-agent1")
+	keep(person, "ar-person")
+	keep(agent, "ar-agent2")
+
+	term := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	rep, err := person.Replay(t.Context(), term)
+	if err != nil || rep.Delivered != 1 || rep.Elsewhere != 2 || rep.Pending != 2 {
+		t.Errorf("the terminal's replay = %+v, %v; want its one entry sent and the agent's 2 left", rep, err)
+	}
+	if want := []string{"comment ar-person"}; !slices.Equal(term.calls, want) {
+		t.Errorf("the terminal sent %q, want %q", term.calls, want)
+	}
+	mcp := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	rep, err = agent.Replay(t.Context(), mcp)
+	if err != nil || rep.Delivered != 2 || rep.Elsewhere != 0 || rep.Pending != 0 {
+		t.Errorf("the agent's replay = %+v, %v; want its 2 entries sent", rep, err)
+	}
+	if want := []string{"comment ar-agent1", "comment ar-agent2"}; !slices.Equal(mcp.calls, want) {
+		t.Errorf("the agent's session sent %q, want %q, in order", mcp.calls, want)
+	}
+}
+
+// An agent entry queued after a cli entry on the same issue waits for
+// it: a person's acceptance at the terminal, then the agent's finish,
+// reach the server in that order, whichever session connects first.
+// Entries about other issues, and those that name none, go on.
+func TestOwnKindWaitsBehindTheOtherKind(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	person := r.newClient(t, nil)
+	person.Connected(&keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine})
+	agent := &Client{}
+	*agent = *person
+	agent.Session = "cc-agent"
+	keep := func(c *Client, op string, args any) {
+		t.Helper()
+		if _, err := c.Keep("", op, args, errReach); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(person, proto.OpComment, proto.CommentArgs{ID: "ar-x", Body: "accepted", Idem: proto.NewIdem("x")})
+	keep(agent, proto.OpComment, proto.CommentArgs{ID: "ar-x", Body: "finished", Idem: proto.NewIdem("x")})
+	keep(agent, proto.OpComment, proto.CommentArgs{ID: "ar-y", Body: "elsewhere", Idem: proto.NewIdem("x")})
+	keep(agent, proto.OpRemember, proto.RememberArgs{Key: "ar-x", Body: "a memory, not the issue", Idem: proto.NewIdem("x")})
+
+	mcp := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	rep, err := agent.Replay(t.Context(), mcp)
+	if err != nil || rep.Delivered != 2 || rep.Elsewhere != 2 || rep.Pending != 2 {
+		t.Errorf("the agent's replay = %+v, %v; want ar-y and the memory sent, ar-x's two left", rep, err)
+	}
+	if want := []string{"comment ar-y", "remember ar-x"}; !slices.Equal(mcp.calls, want) {
+		t.Errorf("the agent's session sent %q, want %q", mcp.calls, want)
+	}
+	term := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	if rep, err := person.Replay(t.Context(), term); err != nil || rep.Delivered != 1 || rep.Pending != 1 {
+		t.Errorf("the terminal's replay = %+v, %v; want its acceptance sent", rep, err)
+	}
+	mcp2 := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	if rep, err := agent.Replay(t.Context(), mcp2); err != nil || rep.Delivered != 1 || rep.Pending != 0 {
+		t.Errorf("the agent's next replay = %+v, %v; want the finish sent now", rep, err)
+	}
+	if want := []string{"comment ar-x"}; !slices.Equal(mcp2.calls, want) {
+		t.Errorf("the agent's session then sent %q, want %q", mcp2.calls, want)
+	}
+}
+
+// The notice tells each kind of session what it sends itself, and who
+// sends what waits for the other kind.
+func TestNoticeByKind(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	person := r.newClient(t, nil)
+	conn := &keyedConn{fakeConn: fakeConn{who: "alice"}, key: r.mine}
+	person.Connected(conn)
+	agent := &Client{}
+	*agent = *person
+	agent.Session = "cc-agent"
+	keep := func(c *Client, id string) {
+		t.Helper()
+		if _, err := c.Keep("", proto.OpComment, proto.CommentArgs{ID: id, Body: "b", Idem: proto.NewIdem("x")}, errReach); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(person, "ar-1")
+	if got, want := agent.Notice(conn),
+		"outbox: 1 write queued at the user's terminal while the server was away waits for a command there: tell the user to run any aries command"; got != want {
+		t.Errorf("the agent's notice = %q, want %q", got, want)
+	}
+	keep(agent, "ar-2")
+	keep(agent, "ar-3")
+	if got, want := agent.Notice(conn),
+		"outbox: 2 writes made while the server was away wait to be sent, which aries does by itself; 1 more, queued at the user's terminal, waits for a command there: tell the user to run any aries command"; got != want {
+		t.Errorf("the agent's notice = %q, want %q", got, want)
+	}
+	if got, want := person.Notice(conn),
+		"outbox: 1 write made while the server was away waits to be sent, which aries does by itself; 2 more, queued in an agent's session, wait for an agent's session of yours, which sends them by itself"; got != want {
+		t.Errorf("the terminal's notice = %q, want %q", got, want)
+	}
+}
+
+func TestSameKind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{proto.CLISession, proto.CLISession, true},
+		{"cc-1", "cc-2", true},
+		{proto.CISession, "cc-1", true},
+		{"", "cc-1", true},
+		{proto.CLISession, "cc-1", false},
+		{proto.CISession, proto.CLISession, false},
+		{"", proto.CLISession, false},
+	} {
+		if got := SameKind(tc.a, tc.b); got != tc.want {
+			t.Errorf("SameKind(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
 	}
 }
 

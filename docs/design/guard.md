@@ -2264,9 +2264,8 @@ or a file argument.
   the project cannot be forged or added where its rules deny; `git
   worktree add` checks every word after `add` that is not an option, so
   the value of `-b`, `-B` or `--reason` cannot stand in for the path.
-  A `.git` made under a path-denied directory (`git -C DIR init`, or
-  `init` with no path) is not itself refused as a write of that path
-  (ar-62hcgmxu); with the above it makes no exemption.
+  A `.git` made under a path-denied directory is refused where it is
+  made: below.
 - **The policy file is the project's** whatever the nearer top.
 - **The policy is the session's.** The path patterns are the session's
   snapshot's, as for a call outside any repository; with `--global
@@ -2285,3 +2284,73 @@ or a file argument.
   repository and from a nested repository that is no worktree, and the
   steps of a forged worktree; and `git worktree add -b`, `--reason` and
   `--orphan` into a denied path.
+
+**As built (a `.git` made under a denied path, 14 December 2026;
+ar-62hcgmxu).** A directory with a `.git` is a top of its own, so a
+`.git` made in a directory the session's rules deny, or in one that
+holds a denied path (`$PROJECT/.aries`, which holds the policy file),
+moved the nearer top there. The project's rules still applied from it
+(above), but the `.git` itself was not refused. Now a write whose path
+has a `.git` in it is refused when the directory that `.git` is in is
+denied, or holds a denied path, by the call's own top's rules or the
+project's (`gitUnderRule`, after the other path rules, so their
+denials still name themselves). That covers the file tools, a
+redirect, `touch`, `cp`, `mv` and `ln`, and `mkdir`, which the guard
+now reads for an operand with a `.git` in its path alone: any other
+known `mkdir` operand is read no more than before. A `mkdir` operand
+not known before the command runs is read by its path's parts after
+brace expansion (`mayNameGit`): it makes the command one the guard
+cannot read, which a person is asked about, where a part could be
+`.git`: a brace list with `.git` among its words, a glob whose text
+says `git`, or an expansion joined to text in one part that could
+make `.git` (`.g$(echo it)`, `.${E}git`, `"$d/.git"`). An expansion
+that is a whole part (`$OUT/bin`, `build/$NAME`, `$(go env
+GOCACHE)/x`), a brace list or a glob of other names (`build/{a,b}`,
+`build/*`) is not read, so ordinary `mkdir` asks no one: a parameter
+whose whole value is a `.git` path is the residual, as for a quoted
+one. More than 64 words from brace lists cannot be read. Operands
+`xargs` gives keep that reason. git's own routes check the `.git` they
+make (`madeGit`): `git init` with or without a directory (and with
+`--separate-git-dir`, which still makes a `.git` file), `git clone`
+and `git submodule add` into a directory or into the one the URL
+names, `git worktree add`, and `GIT_DIR` or `GIT_WORK_TREE` set for a
+`git init` or `git clone` in front of it, through `env` or through a
+wrapper such as `command` (`checker.gitEnvDirs`), read as the
+directory git makes its repository in. One exported or set with no
+command earlier in the line is not followed, and the `git init` or
+`git clone` after it cannot be read. Nor can `git submodule update
+--init` or `--recursive`, which clones into the paths `.gitmodules`
+names, or `git submodule--helper`, which the guard does not read.
+Relative paths are read from
+the directory `-C`'s values lead to, not the session's, which also
+corrects `git -C DIR clone URL .`, before read as the session's
+directory. After a `cd` the guard counts every directory the command
+may be in, the one it started in included, so a `git init` or `git
+clone` with no directory is refused if any of them is denied or holds
+a denied path. The guard's data directory holds its snapshots, so a
+`git init` with no directory in the home directory or any directory
+above the data directory is refused, with or without a `cd`, unless
+that directory already has a `.git`. A `.git` already there is not
+made: `git init` in an existing repository is allowed as before. The
+directory a repository is cloned into under a directory that only
+holds a denied path (`git -C .aries clone URL`, which makes
+`.aries/r`) holds none, and is allowed. A write to another repository's
+denied path from the project is not the project's to refuse, as
+before.
+
+- **Tests.** `TestHookGitUnderDenied` (`internal/guard`): every route
+  above, from the project, from another repository and from the
+  directory itself, into the project's path-denied directory, its
+  directory that holds the policy file, the other repository's
+  path-denied directory, and a directory of each that no rule denies.
+  `TestHookGitUnderUnread`: `mkdir` with a brace list of `.git`, a
+  glob that says `git`, a substitution, a backquote or a parameter
+  joined to `.git`, `xargs`, `git submodule update --init` and
+  `--recursive`, `git submodule--helper`, and a `git init` or `git
+  clone` after an `export` or a lone assignment of `GIT_DIR` or
+  `GIT_WORK_TREE`, are not allowed; `mkdir -p` of a quoted or unquoted
+  parameter or substitution that is a whole part of the path, a brace
+  list and a glob of other names are. `TestMayNameGit`: the reading of
+  such an operand, nested brace lists and the cap included.
+  `TestHumanish`: the directory `git clone` names for a URL, a host's
+  without its port included.

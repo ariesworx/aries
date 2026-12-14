@@ -466,12 +466,14 @@ type Created struct {
 	Held string `json:"held,omitempty"`
 }
 
-// Updated is update's result: the write's {id, rev}, and, when the issue
-// was put under a parent, the gates that now hold it.
+// Updated is update's result: the write's {id, rev}, when the issue was
+// put under a parent the gates that now hold it, and a line for each
+// field held because it has an open conflict.
 type Updated struct {
-	ID   string `json:"id"`
-	Rev  int64  `json:"rev"`
-	Held string `json:"held,omitempty"`
+	ID     string   `json:"id"`
+	Rev    int64    `json:"rev"`
+	Held   string   `json:"held,omitempty"`
+	Parked []string `json:"parked,omitempty"`
 }
 
 // gateLine is one open gate as an agent reads it: its id, who passes it,
@@ -1059,7 +1061,18 @@ func update(ctx context.Context, c Conn, in UpdateIn) (Updated, error) {
 	}
 	var out proto.UpdateResult
 	err := c.Call(ctx, proto.OpUpdate, args, &out)
-	return Updated{ID: out.ID, Rev: out.Rev, Held: heldLine(out.Held)}, err
+	return Updated{ID: out.ID, Rev: out.Rev, Held: heldLine(out.Held), Parked: parkedLines(out.Parked)}, err
+}
+
+// parkedLines says, for each field an update held because it has an
+// open conflict, that the value is kept as the conflict's proposal and a
+// person decides (design §18.7).
+func parkedLines(parked []proto.ParkedField) []string {
+	var out []string
+	for _, p := range parked {
+		out = append(out, fmt.Sprintf("%s held: conflict %d is open, your value kept as its proposal; a person resolves it", p.Field, p.Conflict))
+	}
+	return out
 }
 
 // maxCommentBody is how much of each comment a list shows; with limit 1

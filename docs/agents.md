@@ -377,8 +377,9 @@ read on 21 Oct 2026.
 **What is never exported.** No prompt, response, tool input or output,
 command, file text, error message or API body. Claude Code redacts them
 unless a variable asks: `OTEL_LOG_USER_PROMPTS`,
-`OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`,
-`OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_RAW_API_BODIES`, and the beta traces.
+`OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_SYSTEM_PROMPTS`,
+`OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
+`OTEL_LOG_RAW_API_BODIES`, and the beta traces.
 Aries sets none of them, and `internal/agenttel`'s tests fail if it
 does. Do not set them in your own environment either: a telemetry
 pipeline is copied and forwarded. The identity attributes of an account
@@ -412,9 +413,19 @@ run` starts. Each run then gets the same variables with
 No `OTEL_` variable of the shell `aries dispatch run` starts from
 reaches a run, nor any variable that adds content (`internal/agenttel`'s
 `ContentVars`, the beta tracing ones among them), with the endpoint set
-or not. A settings file's `env` still can, the block above in
-`~/.claude/settings.json` among them, since it outranks the run's
-environment ([design](design/dispatcher.md), As built; ar-i2fxody6).
+or not. Nor can a settings file's `env`, the block above in
+`~/.claude/settings.json` among them, set one: the run's `--settings`,
+which outranks user, project and local settings, pins the telemetry
+variables read from Claude Code 2.1.346's binary (`agenttel.Vars`) to
+the values `ARIES_AGENT_OTLP_ENDPOINT` gives the run, or empty, which
+turns the export off when the endpoint is not set
+([design](design/dispatcher.md), As built; ar-i2fxody6). The endpoint
+is in each run's command line, which other users of the machine can
+read, so `aries dispatch run` refuses one with a user name or password
+(`https://user:token@host`): give the URL alone, and if the collector
+needs credentials, name a command that prints its headers in Claude
+Code's `otelHeadersHelper` setting, which the run's settings leave as
+it is.
 
 **Joining a run to Aries.** Every metric and event carries Claude
 Code's `session.id`. For a dispatched run that is the session id Aries
@@ -488,6 +499,34 @@ FILE` or `s///e`), or one read from a file (`-f`), with or without
 programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
 -i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
 another case on a file system that ignores case, are not read this way.
+
+**A new repository.** A `.git`, a directory or a file, made in a
+directory a path rule denies or that holds a denied path (`mkdir
+.claude/x/.git`, `git init .aries`) is denied, by the file tools, a
+redirection, the programs above (`mv` and `cp` included), `mkdir`,
+`git init`, `git clone`, `git worktree add` and `git submodule add`,
+and `GIT_DIR` or `GIT_WORK_TREE` set for `git init` or `git clone`, in
+front of it or through `env` or `command`, from the session's
+repository or another. git's paths are read from the directory `-C`
+names. `mkdir` is read for an operand with a `.git` in its path, and
+no other. One not known before it runs makes the command one the guard
+cannot read only where it could name a `.git`: a brace list with a
+`.git` among its words, a glob whose text says `git`, or an expansion
+joined to text in one part of the path that could make `.git`
+(`.g$(echo it)`, `.${E}git`, `"$d/.git"`); an expansion that is a
+whole part of the path (`$OUT/bin`, `build/$NAME`) is not read, nor
+is a brace list or a glob of other names. What `xargs` gives `mkdir`,
+`git submodule update --init` or `--recursive` (which clones into the
+paths `.gitmodules` names) and `git submodule--helper` cannot be read
+either, nor can a `git init` or `git clone` after an `export` of
+`GIT_DIR` or `GIT_WORK_TREE`, or an assignment of one with no command,
+earlier in the line. A `git init` with no directory in a
+directory that holds the guard's data directory, which holds its
+snapshots (your home directory, or any directory above the data
+directory), is refused unless that directory already has a `.git`.
+After a `cd`, the guard counts both the directory the command started
+in and the one it went to, so a `git init` or `git clone` with no
+directory is refused if either would be.
 
 **gh api.** A rule that denies `gh api` alone lets through the REST
 calls that do what `gh pr create`, `gh pr list`, `gh pr view`, `gh pr
@@ -1128,6 +1167,14 @@ Proposing is guarded as a change to the issue is, so it is refused on
 an issue another principal holds. Proposing rides `comment` rather than
 a tool of its own to keep the tools' schemas within their budget.
 
+An agent's `update` of a field with an open conflict does not decide it
+either. The field keeps its value, the agent's value becomes the
+conflict's proposal, replacing any earlier one, and the rest of the
+update applies. The result's `parked` says so for each field held
+(`title held: conflict 3 is open, your value kept as its proposal; a
+person resolves it`). Only a person's update at their own terminal, or
+an import, closes the conflict as superseded.
+
 ### Gates
 
 A gate holds issues back until a person passes it
@@ -1252,7 +1299,11 @@ renewal on a connection it has sends what an earlier round left, as
 when another session of the principal on the machine was sending the
 same outbox then. What a
 session has not sent when it ends stays in the outbox, and the next
-`aries` command or session of the same principal on that machine sends it.
+agent session of the same principal on that machine sends it, or
+`aries` run in an agent's shell. A person's command at their own
+terminal (session `cli`) sends only what was queued there, and an
+agent's session never sends that: the server judges a write by the
+session of the connection that sends it ([Delivery](cli.md#when-the-server-cannot-be-reached)).
 
 There is no tool for the outbox, and the agent is never asked to manage
 it. When the server refuses the principal the project as `forbidden`,
@@ -1497,8 +1548,10 @@ unrefused, since no MCP tool reports a gate.
 
 This is a speed bump: an agent can set `CI=true` too, as
 [CI gates](ci.md) says of the session `ci`. Give CI a service
-principal, never a person's key, so that an agent holding a person's
-key has no `ci` gate to pass.
+principal, never a person's key: on a server of many projects, or one
+with `kinds:`, the server refuses a principal of kind `person` a ci
+gate's report from the session `ci`, so an agent holding a person's
+key has no `ci` gate to pass there.
 
 An agent can unset every variable (`env -i`, `env -`) and run `aries`
 under a pseudo-terminal it makes itself (`script -q`), which looks like
@@ -1548,10 +1601,12 @@ Linux reads `/proc` (`comm`, `stat`, `cmdline`), macOS `sysctl`
 snapshot. Elsewhere there is no walk.
 
 None of this is a wall: an agent that holds a person's key is that
-person to the server. Give the agent a key of its own, a principal of
-kind `agent`, and the server refuses it a person's acts whatever
-session it sends ([Give an agent its own
-identity](#give-an-agent-its-own-identity)).
+person to the server. On a server of many projects, or one with
+`kinds:`, the server refuses a person's principal a ci gate's report
+from the session `ci` whatever the environment says (`ar-76dxjnsz`).
+Give the agent a key of its own, a principal of kind `agent`, and the
+server refuses it a person's acts whatever session it sends ([Give an
+agent its own identity](#give-an-agent-its-own-identity)).
 
 The harness name comes from `ARIES_HARNESS`, which setup writes into the
 MCP entry. Failing that, it is the harness of the session id above, or
