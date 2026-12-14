@@ -53,7 +53,7 @@ func (u *user) fingerprint() string {
 // for some seconds while the test ran sets it forward when it wakes.
 func (w *world) controlEvents() []string {
 	w.t.Helper()
-	evs, err := w.ctl.Events(w.t.Context(), 0, 1000)
+	evs, err := w.control().Events(w.t.Context(), 0, 1000)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestAdminKeyCommands(t *testing.T) {
 	w.member("erin", second, store.RoleAdmin)
 	w.member("carol", project, store.RoleMember)
 	w.member("carol", second, store.RoleMember)
-	if _, err := w.ctl.AddPrincipal(t.Context(), sam, "dana", ""); err != nil { // a server admin with a row
+	if _, err := w.control().AddPrincipal(t.Context(), sam, "dana", ""); err != nil { // a server admin with a row
 		t.Fatal(err)
 	}
 	dana, alice, erin, carol := w.newUser("dana", ""), w.newUser("alice", ""), w.newUserIn("erin", "", second), w.newUser("carol", "")
@@ -448,7 +448,7 @@ func TestAdminKeyCommands(t *testing.T) {
 	if after := w.controlEvents(); len(after) != len(before) {
 		t.Errorf("the refusals recorded %d events in the control store, want none: %q", len(after)-len(before), after[len(before):])
 	}
-	if _, err := w.ctl.Principal(t.Context(), "hal"); err == nil {
+	if _, err := w.control().Principal(t.Context(), "hal"); err == nil {
 		t.Error("principal add with a private key file added the principal")
 	}
 	// alice administers a project carol is in, and has no reach over her:
@@ -471,7 +471,7 @@ func TestAdminKeyCommands(t *testing.T) {
 	}
 
 	// Every key change is on the control store's record, by who made it.
-	evs, err := w.ctl.Events(t.Context(), 0, 1000)
+	evs, err := w.control().Events(t.Context(), 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}

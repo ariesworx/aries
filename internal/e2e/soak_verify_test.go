@@ -38,10 +38,11 @@ func scan(ctx context.Context, q querier, query string, args []any, row func(*sq
 // names is the world's control store as the store.Names its projects'
 // logs are kept by, or nil in a world of one project.
 func (w *world) names() store.Names {
-	if w.ctl == nil {
-		return nil
+	ctl := w.control()
+	if ctl == nil {
+		return nil // not a nil store.Names holding a nil *store.Control
 	}
-	return w.ctl
+	return ctl
 }
 
 // stateHandle is a string of a state that is exactly a handle.

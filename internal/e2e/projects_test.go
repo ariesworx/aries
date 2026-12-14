@@ -23,14 +23,14 @@ var dana = store.Actor{Principal: "dana", Session: "e2e", Machine: "server"}
 func (w *world) addProject(id, name, prefix string) {
 	t := w.t
 	t.Helper()
-	if _, err := w.ctl.AddProject(t.Context(), dana, store.NewProject{ID: id, Name: name, Prefix: prefix, Account: "internal",
+	if _, err := w.control().AddProject(t.Context(), dana, store.NewProject{ID: id, Name: name, Prefix: prefix, Account: "internal",
 		Schema: "aries_" + strings.ReplaceAll(name, "-", "_")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.ctl.CreateSchema(t.Context(), dana, id); err != nil {
+	if err := w.control().CreateSchema(t.Context(), dana, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.ctl.ActivateProject(t.Context(), dana, id); err != nil {
+	if _, err := w.control().ActivateProject(t.Context(), dana, id); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -40,12 +40,12 @@ func (w *world) addProject(id, name, prefix string) {
 func (w *world) member(principal, proj string, role store.Role) {
 	t := w.t
 	t.Helper()
-	if _, err := w.ctl.Principal(t.Context(), principal); errors.Is(err, store.ErrNotFound) {
-		if _, err := w.ctl.AddPrincipal(t.Context(), dana, principal, ""); err != nil {
+	if _, err := w.control().Principal(t.Context(), principal); errors.Is(err, store.ErrNotFound) {
+		if _, err := w.control().AddPrincipal(t.Context(), dana, principal, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := w.ctl.SetMember(t.Context(), dana, principal, proj, role); err != nil {
+	if _, err := w.control().SetMember(t.Context(), dana, principal, proj, role); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -143,7 +143,7 @@ func TestTwoProjects(t *testing.T) {
 		t.Errorf("erin, no longer an admin of the first project: exit %d\n%s", r.code, r.stderr)
 	}
 	// A membership ended refuses the next connection.
-	if _, err := w.ctl.RemoveMember(t.Context(), dana, "bob", project); err != nil {
+	if _, err := w.control().RemoveMember(t.Context(), dana, "bob", project); err != nil {
 		t.Fatal(err)
 	}
 	if r := bob1.run("v0.2.0", "list"); r.code != cli.ExitFailure || !strings.Contains(r.stderr, "bob is not a member of project") {

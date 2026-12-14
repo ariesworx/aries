@@ -135,10 +135,7 @@ func (s *soak) stepForward(ctx context.Context, rng *rand.Rand) {
 	// The control store has no reaper to write to it; the daemon settles
 	// it on its next tick. Settled at once, its time and the run's agree
 	// again before the next access change.
-	s.w.daemonMu.Lock()
-	ctl := s.w.ctl
-	s.w.daemonMu.Unlock()
-	if err := ctl.SettleClock(ctx); err != nil && ctx.Err() == nil {
+	if err := s.w.control().SettleClock(ctx); err != nil && ctx.Err() == nil {
 		s.mon.fail("", "settle the control store after the clock jumped %s: %v", d, err)
 	}
 	if !whole {
@@ -277,7 +274,7 @@ func (s *soak) restartDaemon(rng *rand.Rand) error {
 		// tolerance, and a daemon that starts is right. How far behind the
 		// clock was when the daemon looked is not known here, but it has
 		// only gained since: if it is past the tolerance now, it was then.
-		if st := w.ctl.ClockState(); st.Behind > server.DefaultBehindTolerance {
+		if st := w.control().ClockState(); st.Behind > server.DefaultBehindTolerance {
 			return fmt.Errorf("the daemon started with its clock set back %s and still %s behind its own history, %s after it was stopped: want it to refuse (clock_behind: stop)",
 				back, st.Behind.Round(time.Second), time.Since(began).Round(time.Millisecond))
 		}

@@ -428,10 +428,10 @@ func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 	carol.ok("comment", id, "queued by carol")
 	w.start()
 	ctx := t.Context()
-	if _, err := w.ctl.RemoveMember(ctx, dana, "alice", project); err != nil {
+	if _, err := w.control().RemoveMember(ctx, dana, "alice", project); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.ctl.DisablePrincipal(ctx, dana, "bob"); err != nil {
+	if _, err := w.control().DisablePrincipal(ctx, dana, "bob"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -465,7 +465,7 @@ func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 	// A project archived is read-only (decision 103): carol reads it, and
 	// what she queued for it is refused, with the fix that names its
 	// activation, and kept for her to retry once it is active again.
-	if _, err := w.ctl.ArchiveProject(ctx, dana, project); err != nil {
+	if _, err := w.control().ArchiveProject(ctx, dana, project); err != nil {
 		t.Fatal(err)
 	}
 	if r := carol.run("v0.2.0", "ready"); r.code != cli.ExitOK || r.stderr != "aries: outbox: refused 1 (see `aries outbox`)\n" {
@@ -481,7 +481,7 @@ func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 			t.Errorf("aries outbox as carol, the project archived, lacks %q:\n%s", want, out)
 		}
 	}
-	if _, err := w.ctl.ActivateProject(ctx, dana, project); err != nil {
+	if _, err := w.control().ActivateProject(ctx, dana, project); err != nil {
 		t.Fatal(err)
 	}
 	carol.ok("outbox", "retry", "1")
@@ -514,7 +514,7 @@ func TestAccessEndedRefusesTheOutbox(t *testing.T) {
 		t.Fatalf("comment with the server away = %q, want it queued", out)
 	}
 	w.start()
-	if _, err := w.ctl.RemoveMember(ctx, dana, "erin", project); err != nil {
+	if _, err := w.control().RemoveMember(ctx, dana, "erin", project); err != nil {
 		t.Fatal(err)
 	}
 	if out, isErr := ag.call("ready", nil); !isErr || !strings.Contains(out, "erin is not a member of project") {

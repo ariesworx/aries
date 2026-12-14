@@ -171,7 +171,7 @@ func TestAccessEndedDeletesTheCache(t *testing.T) {
 	if out := alice.ok("cache"); !strings.HasPrefix(out, "alice's cache: 2 answers, ") {
 		t.Fatalf("aries cache before access ended:\n%s", out)
 	}
-	if _, err := w.ctl.RemoveMember(t.Context(), dana, "alice", project); err != nil {
+	if _, err := w.control().RemoveMember(t.Context(), dana, "alice", project); err != nil {
 		t.Fatal(err)
 	}
 	r := alice.run("v0.2.0", "ready")

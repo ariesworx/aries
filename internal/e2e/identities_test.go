@@ -21,7 +21,7 @@ func TestAdminIdentityCommands(t *testing.T) {
 	w := keysWorld(t, server.Limits{})
 	w.member("alice", project, store.RoleAdmin)
 	w.member("bob", project, store.RoleMember)
-	if _, err := w.ctl.AddPrincipal(t.Context(), sam, "dana", ""); err != nil { // a server admin with a row
+	if _, err := w.control().AddPrincipal(t.Context(), sam, "dana", ""); err != nil { // a server admin with a row
 		t.Fatal(err)
 	}
 	dana, alice, bob := w.newUser("dana", ""), w.newUser("alice", ""), w.newUser("bob", "")
