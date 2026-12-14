@@ -532,8 +532,8 @@ func (w *world) startMany() error {
 	return nil
 }
 
-// control is the control store of the daemon running now, or nil in a
-// world of one project.
+// control is the control store of the daemon started last (closed while
+// the daemon is stopped), or nil in a world of one project.
 func (w *world) control() *store.Control {
 	return w.ctl.Load()
 }
@@ -1387,7 +1387,9 @@ func TestRestartDaemonFails(t *testing.T) {
 
 // A restart replaces the world's control store while another goroutine
 // reads it, as the soak's sampler does while its chaos restarts the
-// daemon: under -race, the read must be ordered with the restart's write.
+// daemon. Each restart must leave a new control store in the world; and
+// the reads must be ordered with the restart's write, which only -race
+// checks.
 func TestRestartDaemonControlRead(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, daemonOpts{many: true, admins: []string{"dana"}})
@@ -1401,16 +1403,17 @@ func TestRestartDaemonControlRead(t *testing.T) {
 				return
 			default:
 			}
-			if w.names() == nil || w.control() == nil {
-				t.Error("a world of many projects has no control store")
-				return
-			}
+			_, _ = w.names(), w.control()
 		}
 	}()
-	for range 2 {
+	for i := range 2 {
+		before := w.control()
 		if err := w.restartDaemon(); err != nil {
 			t.Error(err)
 			break
+		}
+		if after := w.control(); after == nil || after == before {
+			t.Errorf("restart %d left the control store %p, want a new one in place of %p", i+1, after, before)
 		}
 	}
 	close(done)
