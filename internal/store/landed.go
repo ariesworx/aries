@@ -332,6 +332,10 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 		what += fmt.Sprintf("; still open: items %s, then finish it", joinInts(ws.Open))
 	case len(ws.Held) > 0:
 		what += fmt.Sprintf("; held by gate %s, then finish it", ws.Held[0].ID)
+	case len(ws.Children) > 0:
+		// The last child's close runs the closing pass again (closeParent).
+		what += fmt.Sprintf("; waits on its open children %s, and closes when the last of them closes",
+			childrenText(ws.Children, ws.ChildrenMore))
 	case len(waived) > 0:
 		// A waived check is a person's override: they close it.
 		what += fmt.Sprintf("; %s was waived, then close it", strings.Join(waived, ", "))
@@ -355,8 +359,14 @@ func (w *wtx) landing(ctx context.Context, g *gateRow, rc *requiredCheck, passed
 // saying it closed and the close-out lines after it. The caller has
 // checked closeWaits.
 func (w *wtx) closeLanded(ctx context.Context, is Issue, what string) ([]InboxItem, error) {
+	// Set while the close is noted (noteOutcome), and back as it was for
+	// what the write closes after: a child's close by a person runs the
+	// closing pass on its parent (closeParent), within closeTx.
+	prev := w.closingPass
 	w.closingPass = true
-	if _, err := closeTx(ctx, w, is, ReasonLanded, false); err != nil {
+	_, err := closeTx(ctx, w, is, ReasonLanded, false)
+	w.closingPass = prev
+	if err != nil {
 		return nil, err
 	}
 	if err := w.landedAfter(ctx, is); err != nil {
@@ -434,6 +444,31 @@ func (w *wtx) settledItems(from int) bool {
 // already. It tells the issue's people as the check's report would, and
 // returns the issue as it left it, or nil when it closed nothing.
 func (w *wtx) closeIfLanded(ctx context.Context, id IssueID) (*Issue, error) {
+	return w.landIfDone(ctx, id, func(passed string) string {
+		return fmt.Sprintf("%s passed and %s left no item open", passed, w.actor.Principal)
+	})
+}
+
+// closeParent is the closing pass on the parent of child, which w has
+// just closed (closeTx), by whatever route: close, finish, the closing
+// pass or an import. It closes the parent as landed as closeIfLanded
+// would, when child was its last open child and nothing else keeps it
+// open, and the parent's close runs it on the grandparent in turn. A
+// parent closed already, or one that requires no check or had one
+// waived, is left as it is.
+func (w *wtx) closeParent(ctx context.Context, child Issue) error {
+	if child.ParentID == "" {
+		return nil
+	}
+	_, err := w.landIfDone(ctx, child.ParentID, func(passed string) string {
+		return fmt.Sprintf("%s passed and its last open child %s closed", passed, child.ID)
+	})
+	return err
+}
+
+// landIfDone is closeIfLanded's and closeParent's closing pass on issue
+// id: what says why it closes, given the checks that passed.
+func (w *wtx) landIfDone(ctx context.Context, id IssueID, what func(passed string) string) (*Issue, error) {
 	is, err := loadIssue(ctx, w.tx, id)
 	if err != nil {
 		return nil, err
@@ -448,14 +483,10 @@ func (w *wtx) closeIfLanded(ctx context.Context, id IssueID) (*Issue, error) {
 	// Nobody's act in person: it releases no gate. Its Checks are those
 	// neither passed nor waived.
 	ws, err := w.closeWaits(ctx, is, false)
-	if err != nil {
+	if err != nil || ws.waits() {
 		return nil, err
 	}
-	if len(ws.Held) > 0 || len(ws.Open) > 0 || len(ws.Checks) > 0 || len(ws.Reviews) > 0 {
-		return nil, nil
-	}
-	what := fmt.Sprintf("%s passed and %s left no item open", strings.Join(passed, ", "), w.actor.Principal)
-	told, err := w.closeLanded(ctx, is, what)
+	told, err := w.closeLanded(ctx, is, what(strings.Join(passed, ", ")))
 	if err != nil {
 		return nil, err
 	}

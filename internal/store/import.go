@@ -328,6 +328,14 @@ func (s *Store) ImportIssue(ctx context.Context, actor Actor, in Issue) (ImportR
 				if err := w.issueEvent(ctx, OpIssueImport, before, after, extra); err != nil {
 					return err
 				}
+				// A child the import closed may be its parent's last open
+				// one: the closing pass runs on the parent, as for any
+				// close.
+				if before.Status != StatusClosed && after.Status == StatusClosed {
+					if err := w.closeParent(ctx, after); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		for _, l := range add {

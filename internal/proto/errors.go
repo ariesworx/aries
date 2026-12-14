@@ -155,6 +155,10 @@ const (
 	// not passed (design §21.6): a person passes its gate at their own
 	// terminal, and then the issue can be finished.
 	FixReview = "ask a person to review"
+	// FixChildren: acceptance, a parent waits on its open children at
+	// every close, forced or not: they close first, and the last one's
+	// close runs the closing pass on the parent. The fix names them.
+	FixChildren = "close its open children first"
 	// FixSignIn: auth, the caller's sign-in ended, was ended, or does
 	// not check out: the person signs in again, at a terminal.
 	FixSignIn = "run `aries login`"

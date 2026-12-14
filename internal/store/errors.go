@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -188,6 +189,38 @@ func (e *ParentWaitError) Error() string {
 
 // Unwrap makes errors.Is(err, ErrCycle) hold.
 func (e *ParentWaitError) Unwrap() error { return ErrCycle }
+
+// ChildrenError refuses a close or finish of ID while children of it
+// are open (closeWaits): Open names the first maxNamedChildren of them,
+// in id order, and More counts the rest. An admin's force does not
+// override it: the children are closed first, and the last one's close
+// runs the closing pass on ID. It wraps ErrInvalid.
+type ChildrenError struct {
+	ID   IssueID
+	Open []IssueID
+	More int
+}
+
+func (e *ChildrenError) Error() string {
+	return fmt.Sprintf("issue %s waits on its open children: %s", e.ID, childrenText(e.Open, e.More))
+}
+
+// Unwrap makes errors.Is(err, ErrInvalid) hold.
+func (e *ChildrenError) Unwrap() error { return ErrInvalid }
+
+// childrenText joins ids, and "and N more" for more, as a refusal and the
+// closing pass's message name a parent's open children.
+func childrenText(ids []IssueID, more int) string {
+	s := make([]string, len(ids))
+	for i, id := range ids {
+		s[i] = string(id)
+	}
+	out := strings.Join(s, ", ")
+	if more > 0 {
+		out += fmt.Sprintf(" and %d more", more)
+	}
+	return out
+}
 
 // IdemError refuses an idempotency key the principal already used for a
 // different request, or used longer ago than the store's window

@@ -85,6 +85,11 @@ func TestFixPhrases(t *testing.T) {
 	review := mustCall[proto.WriteResult](t, reviewing, alice, proto.OpCreate, proto.CreateArgs{Title: "design", Type: "feature"})
 	mustCall[proto.StartResult](t, reviewing, alice, proto.OpStart, proto.StartArgs{ID: review.ID})
 
+	// parent has an open child.
+	parent := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "parent"})
+	mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "child", Parent: parent.ID})
+	mustCall[proto.StartResult](t, s, alice, proto.OpStart, proto.StartArgs{ID: parent.ID})
+
 	alice2 := store.Actor{Principal: alice.Principal, Session: "s-a2", Machine: alice.Machine}
 	blocked, inProgress, fewer := "blocked", "in_progress", "- [ ] one"
 	tests := []struct {
@@ -127,6 +132,8 @@ func TestFixPhrases(t *testing.T) {
 		{"waits for a review", reviewing, alice, proto.OpFinish, proto.FinishArgs{ID: review.ID}, proto.CodeAcceptance, proto.FixReview},
 		{"closed before a review", reviewing, alice, proto.OpClose, proto.CloseArgs{ID: review.ID}, proto.CodeAcceptance, proto.FixReview},
 		{"closed before a required check", landing, alice, proto.OpClose, proto.CloseArgs{ID: waits.ID}, proto.CodeAcceptance, proto.FixLand},
+		{"closed with a child open", s, alice, proto.OpClose, proto.CloseArgs{ID: parent.ID}, proto.CodeAcceptance, proto.FixChildren},
+		{"finished with a child open", s, alice, proto.OpFinish, proto.FinishArgs{ID: parent.ID}, proto.CodeAcceptance, proto.FixChildren},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

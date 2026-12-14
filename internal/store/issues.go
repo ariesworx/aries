@@ -909,6 +909,41 @@ type closeWaitSet struct {
 	Checks []CheckWait
 	// Reviews are its open review gates (review.go).
 	Reviews []ReviewWait
+	// Children are its open children, templates aside, the first
+	// maxNamedChildren in id order; ChildrenMore counts the rest. A
+	// parent waits on them as ready does (graph.go), and no force
+	// overrides them.
+	Children     []IssueID
+	ChildrenMore int
+}
+
+// maxNamedChildren is the most open children a refusal or the closing
+// pass's message names.
+const maxNamedChildren = 5
+
+// openChildren returns the first maxNamedChildren of id's open children
+// that are not templates, in id order, and how many more there are.
+func openChildren(ctx context.Context, q querier, id IssueID) ([]IssueID, int, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, COUNT(*) OVER () FROM issues
+  WHERE parent_id = $1 AND status <> 'closed' AND template = FALSE ORDER BY id LIMIT $2`,
+		string(id), maxNamedChildren)
+	if err != nil {
+		return nil, 0, fmt.Errorf("open children of %s: %w", id, err)
+	}
+	var out []IssueID
+	var total int
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c, &total); err != nil {
+			_ = rows.Close()
+			return nil, 0, fmt.Errorf("open children of %s: %w", id, err)
+		}
+		out = append(out, IssueID(c))
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, 0, fmt.Errorf("open children of %s: %w", id, err)
+	}
+	return out, total - len(out), nil
 }
 
 // closeWaits returns what keeps is, read in w, from closing: the one
@@ -943,13 +978,24 @@ func (w *wtx) closeWaits(ctx context.Context, is Issue, release bool) (closeWait
 	if out.Reviews, err = reviewWaits(ctx, w.tx, is.ID); err != nil {
 		return closeWaitSet{}, err
 	}
+	if !is.Template {
+		if out.Children, out.ChildrenMore, err = openChildren(ctx, w.tx, is.ID); err != nil {
+			return closeWaitSet{}, err
+		}
+	}
 	return out, nil
 }
 
+// waits reports whether anything in ws keeps its issue from closing.
+func (ws closeWaitSet) waits() bool {
+	return len(ws.Held) > 0 || len(ws.Open) > 0 || len(ws.Checks) > 0 || len(ws.Reviews) > 0 || len(ws.Children) > 0
+}
+
 // closeTx closes before, read in w, ends any claim on it and records the
-// event. What closeWaits returns refuses it: a holding gate always, and
-// open items, checks and reviews unless force, which records them in the
-// event.
+// event. What closeWaits returns refuses it: a holding gate and open
+// children always, and open items, checks and reviews unless force,
+// which records them in the event. When before has a parent, the
+// closing pass then runs on the parent (closeParent).
 func closeTx(ctx context.Context, w *wtx, before Issue, reason string, force bool) (Issue, error) {
 	if before.Status == StatusClosed {
 		return Issue{}, &StateError{ID: before.ID, Reason: StateAlreadyClosed}
@@ -963,6 +1009,9 @@ func closeTx(ctx context.Context, w *wtx, before Issue, reason string, force boo
 	}
 	if len(ws.Held) > 0 {
 		return Issue{}, heldError(before.ID, ws.Held[0], "close")
+	}
+	if len(ws.Children) > 0 {
+		return Issue{}, &ChildrenError{ID: before.ID, Open: ws.Children, More: ws.ChildrenMore}
 	}
 	var extra map[string]any
 	if len(ws.Open) > 0 || len(ws.Checks) > 0 || len(ws.Reviews) > 0 {
@@ -1020,7 +1069,14 @@ func closeTx(ctx context.Context, w *wtx, before Issue, reason string, force boo
 	if err := endClaim(ctx, w, c); err != nil {
 		return Issue{}, err
 	}
-	return setStatus(ctx, w, before, OpIssueClose, []any{string(StatusClosed), w.now, nullStr(reason)}, extra)
+	out, err := setStatus(ctx, w, before, OpIssueClose, []any{string(StatusClosed), w.now, nullStr(reason)}, extra)
+	if err != nil {
+		return Issue{}, err
+	}
+	if err := w.closeParent(ctx, out); err != nil {
+		return Issue{}, err
+	}
+	return out, nil
 }
 
 // setStatus writes status, closed_at and close_reason and records op,

@@ -34,6 +34,9 @@ func closeVerdict(err error) string {
 	if gateErr(err, GateHeld) {
 		return "held by a gate"
 	}
+	if ce, ok := errors.AsType[*ChildrenError](err); ok {
+		return fmt.Sprintf("%d open children", len(ce.Open)+ce.More)
+	}
 	ae, ok := errors.AsType[*AcceptanceError](err)
 	if !ok {
 		return err.Error()
@@ -111,6 +114,11 @@ func TestCloseWaits(t *testing.T) {
 			tickFirst(t, s, is)
 			mustGate(t, s, alice, NewGate{Blocks: is.ID, Title: "approve", Approvers: []string{"carol"}})
 		}, closer: danaCLI, want: "closed"},
+		{name: "an open child", prep: func(t *testing.T, s *Store, is Issue) {
+			t.Helper()
+			tickFirst(t, s, is)
+			mustCreate(t, s, NewIssue{Title: "child", Type: TypeChore, ParentID: is.ID})
+		}, closer: alice, want: "1 open children"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
