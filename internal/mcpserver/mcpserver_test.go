@@ -866,6 +866,46 @@ func TestPrimeMessagesAndTopics(t *testing.T) {
 	}
 }
 
+// An optional step of prime that is answered, with nothing in it, just
+// as the connection closes leaves prime with the error of the next read,
+// never with no prime and no error: Server.prime dereferences the prime
+// it is given (ar-re723y7t, where subscribe did).
+func TestPrimeEmptyAnswerThenClosed(t *testing.T) {
+	t.Parallel()
+	empty := map[string]any{
+		proto.OpInbox:     proto.InboxResult{},
+		proto.OpSubscribe: proto.SubscribeResult{},
+		proto.OpRecall:    proto.RecallResult{},
+		proto.OpDates:     proto.DatesResult{},
+		proto.OpWorkflow:  proto.WorkflowResult{},
+	}
+	for op, res := range empty {
+		t.Run(op, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeConn{who: "alice"}
+			f.reply = func(o string, _ any) (any, error) {
+				if o == op {
+					f.lost = errLost // Call holds f.mu: the connection closes behind this answer
+					return res, nil
+				}
+				return proto.ListResult{}, nil
+			}
+			p, err := BuildPrime(t.Context(), f, "v0.2.0")
+			if p == nil && err == nil {
+				t.Fatal("BuildPrime returned no prime and no error")
+			}
+			// workflow is the last read: its answer completes prime.
+			if op == proto.OpWorkflow {
+				if p == nil || err != nil {
+					t.Errorf("BuildPrime: %v, %v; want a prime and no error", p, err)
+				}
+			} else if !errors.Is(err, errLost) {
+				t.Errorf("BuildPrime: %v, want the lost connection", err)
+			}
+		})
+	}
+}
+
 func TestPrime(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
