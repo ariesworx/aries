@@ -1,4 +1,4 @@
-package merges
+package forge
 
 import (
 	"reflect"
@@ -70,23 +70,21 @@ func TestParseDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Change{
-		{Path: "docs/guide.md", Removed: 1},
-		{Path: "internal/x/ops.go", Old: "internal/proto/ops.go", Removed: 1},
-		{Path: "internal/cli/x_test.go", Skips: 1},
-		{Path: "internal/cli/gone_test.go", Removed: 2},
-		{Path: "docs/new.md"},
-		{Path: "img/logo.png"},
-		{Path: "docs/café.md", Removed: 1},
-		{Path: `"\"a/odd\" \"b/odd\""`},
+	if !reflect.DeepEqual(got, sampleFiles) {
+		t.Errorf("ParseDiff\n got: %+v\nwant: %+v", got, sampleFiles)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ParseDiff\n got: %+v\nwant: %+v", got, want)
-	}
-	// The last one, whose header cannot be read, holds the pull request.
-	pr := good()
-	pr.Files = got
-	if v := Classify(load(t, testRules), Context{Base: "main"}, pr); v.Queue {
-		t.Errorf("queued a diff with an unreadable path: %s", v)
-	}
+}
+
+// sampleFiles is what ParseDiff reads of sampleDiff. The last one's
+// header cannot be read, so it is kept quoted, which the merge rule
+// cannot classify and so holds (internal/merges's TestUnreadablePath).
+var sampleFiles = []File{
+	{Path: "docs/guide.md", Added: 1, Removed: 1},
+	{Path: "internal/x/ops.go", Old: "internal/proto/ops.go", Added: 1, Removed: 1},
+	{Path: "internal/cli/x_test.go", Added: 2, Skips: 1},
+	{Path: "internal/cli/gone_test.go", Removed: 2},
+	{Path: "docs/new.md", Added: 1},
+	{Path: "img/logo.png"},
+	{Path: "docs/café.md", Added: 1, Removed: 1},
+	{Path: `"\"a/odd\" \"b/odd\""`},
 }

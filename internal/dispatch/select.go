@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -176,5 +177,5 @@ func namesSigning(is proto.Issue) bool {
 // session would only repeat it. A merged or closed PR releases the issue.
 // The handoff's text is never read.
 func waitsOnReview(h *proto.Handoff, pr *PR) bool {
-	return (h.State == "partial" || h.State == "blocked") && pr != nil && pr.State == "OPEN"
+	return (h.State == "partial" || h.State == "blocked") && pr != nil && pr.State == forge.Open
 }

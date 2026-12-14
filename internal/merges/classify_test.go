@@ -1,8 +1,11 @@
 package merges
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
 // testRules is the shape of this repository's file: rule 4's class and
@@ -51,7 +54,7 @@ func load(t *testing.T, s string) *Rules {
 func good() PR {
 	return PR{
 		Number: 7, Base: "main", Branch: "docs/ar-a1b2c3d4-guide", Head: "abc",
-		Checks: []Check{{Name: "lint", Bucket: "pass"}, {Name: "test", Bucket: "pass"}},
+		Checks: []Check{{Name: "lint", Required: true, Conclusion: forge.Pass}, {Name: "test", Required: true, Conclusion: forge.Pass}},
 		Files:  []Change{{Path: "docs/guide.md"}},
 		Issue:  Issue{ID: "ar-a1b2c3d4", Epic: Epic{Approved: true, Detail: "ar-e1e2e3e4"}},
 	}
@@ -71,10 +74,13 @@ func TestClassify(t *testing.T) {
 		{"a test passes rule 4", testRules, func(p *PR) { p.Files = []Change{{Path: "internal/cli/x_test.go"}} }, "queue docs-and-tests"},
 
 		// Checks: each state of a required check, held and released.
-		{"a failing check", testRules, func(p *PR) { p.Checks[1].Bucket = "fail" },
+		{"a failing check", testRules, func(p *PR) { p.Checks[1].Conclusion = forge.Fail },
 			"hold approved-epic checks: test fail; docs-and-tests checks: test fail"},
-		{"a pending check", epicOnly, func(p *PR) { p.Checks[0].Bucket = "pending" }, "hold epic checks: lint pending"},
-		{"a skipped check is not green", epicOnly, func(p *PR) { p.Checks[0].Bucket = "skipping" }, "hold epic checks: lint skipping"},
+		{"a pending check", epicOnly, func(p *PR) { p.Checks[0].Conclusion = forge.Pending }, "hold epic checks: lint pending"},
+		{"a skipped check is not green", epicOnly, func(p *PR) { p.Checks[0].Conclusion = forge.Skipped }, "hold epic checks: lint skipped"},
+		{"a cancelled check", epicOnly, func(p *PR) { p.Checks[0].Conclusion = forge.Cancelled }, "hold epic checks: lint cancelled"},
+		{"a check the forge never ran", epicOnly, func(p *PR) { p.Checks[0].Conclusion = forge.Infra }, "hold epic checks: lint infra"},
+		{"a check with no conclusion", epicOnly, func(p *PR) { p.Checks[0].Conclusion = "" }, "hold epic checks: lint unknown"},
 		{"no required checks", epicOnly, func(p *PR) { p.Checks = nil }, "hold epic checks: no required check reported"},
 		{"checks unreadable", epicOnly, func(p *PR) { p.ChecksErr = "gh pr checks: timeout" }, "hold epic checks: unreadable: gh pr checks: timeout"},
 		{"checks released", epicOnly, func(p *PR) { p.Files = []Change{{Path: "internal/cli/cli.go"}} }, "queue epic"},
@@ -182,6 +188,36 @@ func TestFloorHoldsWhateverTheFile(t *testing.T) {
 	pr.Files = []Change{{Path: "docs/x.md"}}
 	if got := Classify(r, Context{Base: "main"}, pr).String(); got != "queue all" {
 		t.Errorf("an open rule: got %s", got)
+	}
+}
+
+// A path whose diff header could not be read, which forge.ParseDiff
+// keeps quoted, is one the rule cannot classify: it holds.
+func TestUnreadablePath(t *testing.T) {
+	t.Parallel()
+	fs, err := forge.ParseDiff([]byte("diff --git \"a/odd\" \"b/odd\"\nnew file mode 100644\nBinary files /dev/null and \"b/odd\" differ\n"))
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("ParseDiff = %+v, %v", fs, err)
+	}
+	pr := good()
+	pr.Files = append(pr.Files, fs...)
+	if v := Classify(load(t, testRules), Context{Base: "main"}, pr); v.Queue {
+		t.Errorf("queued a diff with an unreadable path: %s", v)
+	}
+}
+
+// The floor holds every known forge's CI and dependency paths, whatever
+// the forge setting: a repository may carry another forge's files.
+func TestFloorHoldsEveryForge(t *testing.T) {
+	t.Parallel()
+	var all []string
+	for _, a := range Floor {
+		all = append(all, a.Paths...)
+	}
+	for _, p := range append(forge.CIPaths(), forge.DependencyPaths()...) {
+		if !slices.Contains(all, p) {
+			t.Errorf("the floor lacks the forge's %s", p)
+		}
 	}
 }
 

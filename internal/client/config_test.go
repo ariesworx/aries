@@ -84,6 +84,12 @@ func TestParseConfigUnknownKeys(t *testing.T) {
 		{name: "in the file's order", in: "zeta: 1\n" + good + "alpha: 2\n", want: []string{"zeta", "alpha"}},
 		{name: "a known key is still checked", in: good + "  port: 70000\ncolour: blue\n", err: "server.port"},
 		{name: "a known key of the wrong type", in: good + "  port: [1]\ncolour: blue\n", err: "cannot unmarshal"},
+		// The forge is read where a command needs it (forge.Resolve): a
+		// kind a newer aries knows, or a url it would refuse, does not
+		// stop this one reaching the server.
+		{name: "the forge", in: good + "forge:\n  kind: github\n  url: https://git.example.com\n"},
+		{name: "a forge kind not known", in: good + "forge:\n  kind: gitlab\n"},
+		{name: "under forge", in: good + "forge:\n  kind: github\n  token: x\n", want: []string{"forge.token"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

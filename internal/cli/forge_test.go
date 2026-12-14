@@ -1,0 +1,85 @@
+package cli
+
+import (
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ariesworx/aries/internal/proto"
+)
+
+// openForge reads the forge: setting: with none, GitHub when gh is on
+// PATH and no forge otherwise; kind none is no forge; a url other than
+// github.com's must be the origin's host, and is handed to gh.
+func TestOpenForge(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	const base = "project: 0f6e5c1a-1111-4222-8333-444455556666\nserver:\n  url: https://aries.example.com\n"
+	for _, tc := range []struct {
+		name   string
+		forge  string
+		origin string
+		gh     bool
+		host   string // the GH_HOST handed to gh; "-" for no forge
+		refuse string
+	}{
+		{name: "no setting, gh", gh: true},
+		{name: "no setting, no gh", host: "-"},
+		{name: "none", forge: "forge:\n  kind: none\n", gh: true, host: "-"},
+		{name: "github, no gh", forge: "forge:\n  kind: github\n", refuse: "gh is not on PATH"},
+		{name: "enterprise at the origin's host", forge: "forge:\n  kind: github\n  url: https://git.example.com\n",
+			origin: "git@git.example.com:acme/widgets.git", gh: true, host: "git.example.com"},
+		{name: "enterprise not the origin's host", forge: "forge:\n  kind: github\n  url: https://git.example.com\n",
+			origin: "https://github.com/acme/widgets.git", gh: true, refuse: "not the host of the checkout's origin"},
+		{name: "enterprise with no origin", forge: "forge:\n  kind: github\n  url: https://git.example.com\n",
+			gh: true, refuse: "not the host of the checkout's origin"},
+		{name: "a kind not known", forge: "forge:\n  kind: gitlab\n", gh: true, refuse: "not a forge this aries knows"},
+		{name: "a url with a path", forge: "forge:\n  kind: github\n  url: https://git.example.com/acme\n", gh: true, refuse: "host alone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, ".aries.yaml"), base+tc.forge)
+			gitRun(t, dir, "init", "-q")
+			if tc.origin != "" {
+				gitRun(t, dir, "remote", "add", "origin", tc.origin)
+			}
+			r := &runner{dir: dir, env: Env{LookPath: func(name string) (string, error) {
+				if name == "gh" && tc.gh {
+					return "/usr/bin/gh", nil
+				}
+				return "", errors.New("not found")
+			}}}
+			f, err := r.openForge(t.Context(), dir)
+			if tc.refuse != "" {
+				var pe *proto.Error
+				if !errors.As(err, &pe) || pe.Code != proto.CodeInvalid || pe.Fix == "" || !strings.Contains(pe.Message, tc.refuse) {
+					t.Fatalf("openForge = %v, %v; want a refusal with a fix naming %q", f, err, tc.refuse)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tc.host == "-" && f != nil:
+				t.Errorf("openForge = %+v; want no forge", f)
+			case tc.host != "-" && (f == nil || f.Host != tc.host || f.Dir != dir):
+				t.Errorf("openForge = %+v; want GitHub in %s with host %q", f, dir, tc.host)
+			}
+		})
+	}
+}
+
+func gitRun(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}

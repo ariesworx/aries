@@ -38,13 +38,13 @@ func TestPrsUsage(t *testing.T) {
 }
 
 type fakeForge struct {
-	open []merges.PR
+	open []forge.Change
 	err  error
 	// down, when set, is what Required returns for every pull request.
 	down error
 }
 
-func (f *fakeForge) Open(context.Context) ([]merges.PR, error) { return f.open, f.err }
+func (f *fakeForge) Open(context.Context) ([]forge.Change, error) { return f.open, f.err }
 func (f *fakeForge) Required(_ context.Context, n int) ([]merges.Check, error) {
 	if f.down != nil {
 		return nil, f.down
@@ -52,9 +52,9 @@ func (f *fakeForge) Required(_ context.Context, n int) ([]merges.Check, error) {
 	if n == 3 {
 		return nil, errors.New("gh pr checks: HTTP 502")
 	}
-	return []merges.Check{{Name: "test", Bucket: "pass"}}, nil
+	return []merges.Check{{Name: "test", Required: true, Conclusion: forge.Pass}}, nil
 }
-func (f *fakeForge) Diff(context.Context, int) ([]merges.Change, error) { return nil, nil }
+func (f *fakeForge) Files(context.Context, int) ([]merges.Change, error) { return nil, nil }
 
 type fakeMergeStore struct{}
 
@@ -71,10 +71,10 @@ func TestMergeVerdicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeForge{open: []merges.PR{
-		{Number: 1, Base: "main", Branch: "docs/ar-a1b2c3d4-guide", Files: []merges.Change{{Path: "docs/a.md"}}},
-		{Number: 2, Base: "main", Branch: "fix/ar-b1b2c3d4-bug", Files: []merges.Change{{Path: "internal/cli/cli.go"}}},
-		{Number: 3, Base: "main", Branch: "fix/no-issue", Files: []merges.Change{{Path: "docs/a.md"}}},
+	f := &fakeForge{open: []forge.Change{
+		{Number: 1, Base: "main", Branch: "docs/ar-a1b2c3d4-guide", Files: []forge.File{{Path: "docs/a.md"}}},
+		{Number: 2, Base: "main", Branch: "fix/ar-b1b2c3d4-bug", Files: []forge.File{{Path: "internal/cli/cli.go"}}},
+		{Number: 3, Base: "main", Branch: "fix/no-issue", Files: []forge.File{{Path: "docs/a.md"}}},
 	}}
 	ctx := context.Background()
 	c := merges.Context{Base: "main"}
@@ -178,7 +178,7 @@ func TestMergeVerdictsForgeDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	down := &forge.Unavailable{Op: "gh pr checks", Err: errors.New("HTTP 503")}
-	f := &fakeForge{open: []merges.PR{{Number: 1, Base: "main", Branch: "docs/ar-a1b2c3d4-guide"}}, down: down}
+	f := &fakeForge{open: []forge.Change{{Number: 1, Base: "main", Branch: "docs/ar-a1b2c3d4-guide"}}, down: down}
 	_, err = mergeVerdicts(t.Context(), f, fakeMergeStore{}, rules, merges.Context{Base: "main"}, nil)
 	if !forge.IsUnavailable(err) {
 		t.Errorf("mergeVerdicts = %v, want the forge unavailable", err)

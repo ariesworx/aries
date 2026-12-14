@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/brief"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -144,8 +145,8 @@ const (
 type PR struct {
 	Number int
 	URL    string
-	// State is OPEN, MERGED or CLOSED.
-	State string
+	// State is forge.Open, forge.Merged or forge.Closed.
+	State forge.State
 	// Checks is ChecksPass, ChecksFail, ChecksPending, ChecksInfra, or ""
 	// with none.
 	Checks string
@@ -157,9 +158,9 @@ type PR struct {
 // MergeUnknown is one the forge has not computed yet, as after its base
 // moved.
 const (
-	MergeClean       = "MERGEABLE"
-	MergeConflicting = "CONFLICTING"
-	MergeUnknown     = "UNKNOWN"
+	MergeClean       = forge.MergeClean
+	MergeConflicting = forge.MergeConflicting
+	MergeUnknown     = forge.MergeUnknown
 )
 
 // OpenPR is an open pull request as the sweep reads it (dispatcher.md
@@ -174,7 +175,7 @@ type OpenPR struct {
 	// else its branch's name; "" when neither names one.
 	Issue string
 	// Mergeable is MergeClean, MergeConflicting or MergeUnknown.
-	Mergeable string
+	Mergeable forge.Merge
 	// Checks are its required checks on Head, summed up as PR.Checks is;
 	// "" when it has none or they were not read (a conflicted PR's, or
 	// one no issue names).
@@ -182,7 +183,7 @@ type OpenPR struct {
 	Labels []string
 }
 
-// Forge reads pull requests. [GH] runs gh.
+// Forge reads pull requests. [ForgeOf] reads them from the forge.
 type Forge interface {
 	// PR returns branch's PR, or nil when it has none.
 	PR(ctx context.Context, branch string) (*PR, error)

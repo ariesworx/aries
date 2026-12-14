@@ -585,7 +585,7 @@ func TestTwoFailureStop(t *testing.T) {
 				r := d.State.Runs[i]
 				l.proc(r.Session).end(Exit{Code: 0, Outcome: OutcomeOK})
 				d.reapReady(ctx)
-				w.forge.set(r.Branch, PR{Number: 10 + i, URL: fmt.Sprintf("https://example.com/pr/%d", 10+i), State: "OPEN", Checks: c})
+				w.forge.set(r.Branch, PR{Number: 10 + i, URL: fmt.Sprintf("https://example.com/pr/%d", 10+i), State: "open", Checks: c})
 				if err := d.Wake(ctx, WakeTimer); err != nil {
 					t.Fatal(err)
 				}
@@ -688,7 +688,7 @@ func TestForgeOutage(t *testing.T) {
 	// Back, with both PRs' checks never run: infra, which counts nothing.
 	w.forge.setDown(nil)
 	for i, r := range d.State.Runs {
-		w.forge.set(r.Branch, PR{Number: 10 + i, URL: fmt.Sprintf("https://example.com/pr/%d", 10+i), State: "OPEN", Checks: ChecksInfra})
+		w.forge.set(r.Branch, PR{Number: 10 + i, URL: fmt.Sprintf("https://example.com/pr/%d", 10+i), State: "open", Checks: ChecksInfra})
 	}
 	if err := d.Wake(ctx, WakeTimer); err != nil {
 		t.Fatal(err)
@@ -871,14 +871,14 @@ func TestCleanup(t *testing.T) {
 		branch   bool
 		reported string
 	}{
-		{name: "closed and merged", status: "closed", pr: &PR{State: "MERGED"}, removed: true, branch: true},
-		{name: "closed, PR not merged", status: "closed", pr: &PR{State: "CLOSED"}, removed: true},
+		{name: "closed and merged", status: "closed", pr: &PR{State: "merged"}, removed: true, branch: true},
+		{name: "closed, PR not merged", status: "closed", pr: &PR{State: "closed"}, removed: true},
 		{name: "closed, no PR", status: "closed", removed: true},
 		{name: "closed, no PR, pushed", status: "closed", pushed: true, removed: true, branch: true},
-		{name: "closed, PR open, pushed", status: "closed", pr: &PR{State: "OPEN"}, pushed: true, removed: true, branch: true},
-		{name: "open", status: "in_progress", pr: &PR{State: "MERGED"}},
-		{name: "a live run", status: "closed", pr: &PR{State: "MERGED"}, live: true},
-		{name: "dirty", status: "closed", pr: &PR{State: "MERGED"}, dirty: true, reported: "left"},
+		{name: "closed, PR open, pushed", status: "closed", pr: &PR{State: "open"}, pushed: true, removed: true, branch: true},
+		{name: "open", status: "in_progress", pr: &PR{State: "merged"}},
+		{name: "a live run", status: "closed", pr: &PR{State: "merged"}, live: true},
+		{name: "dirty", status: "closed", pr: &PR{State: "merged"}, dirty: true, reported: "left"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -944,7 +944,7 @@ func TestCleanupBranchPending(t *testing.T) {
 	l.proc(r.Session).end(Exit{Outcome: OutcomeOK})
 	d.reapReady(ctx)
 	w.tracker.set("ar-1", func(sr *proto.ShowResult) { sr.Issue.Status = "closed" })
-	w.forge.set(r.Branch, PR{State: "OPEN"})
+	w.forge.set(r.Branch, PR{State: "open"})
 	for range 2 {
 		if err := d.Wake(ctx, WakeTimer); err != nil {
 			t.Fatal(err)
@@ -953,7 +953,7 @@ func TestCleanupBranchPending(t *testing.T) {
 	if !r.Cleaned || r.BranchDone || w.calls.count("branch delete "+r.Branch) != 0 {
 		t.Fatalf("cleaned %v, branch done %v: %q", r.Cleaned, r.BranchDone, w.calls.all())
 	}
-	w.forge.set(r.Branch, PR{State: "MERGED"})
+	w.forge.set(r.Branch, PR{State: "merged"})
 	for range 2 {
 		if err := d.Wake(ctx, WakeTimer); err != nil {
 			t.Fatal(err)

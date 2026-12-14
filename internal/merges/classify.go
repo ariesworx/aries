@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
 // PR is what was read of one open pull request. An Err field says that
@@ -28,24 +30,14 @@ type PR struct {
 	Issue    Issue
 }
 
-// Check is one required check and its bucket as gh names it: pass, fail,
-// pending, skipping or cancel; and its link, which for an Actions job
-// names the run and the job.
-type Check struct {
-	Name   string `json:"name"`
-	Bucket string `json:"bucket"`
-	Link   string `json:"link,omitempty"`
-}
+// Check is one required check, as the forge gives it: only a Pass
+// passes.
+type Check = forge.Check
 
 // Change is one changed path: Old is the path it had before a rename or
 // copy. Removed counts the lines it loses and Skips the t.Skip calls it
 // gains, which the tests condition reads for a test file.
-type Change struct {
-	Path    string
-	Old     string
-	Removed int
-	Skips   int
-}
+type Change = forge.File
 
 // Issue is the pull request's issue, as the branch names it.
 type Issue struct {
@@ -244,8 +236,8 @@ func checksFail(pr PR) (string, bool) {
 	}
 	var bad []string
 	for _, ch := range pr.Checks {
-		if ch.Bucket != "pass" {
-			bad = append(bad, ch.Name+" "+cmpOr(ch.Bucket, "unknown"))
+		if ch.Conclusion != forge.Pass {
+			bad = append(bad, ch.Name+" "+cmpOr(string(ch.Conclusion), "unknown"))
 		}
 	}
 	return strings.Join(bad, ", "), len(bad) > 0

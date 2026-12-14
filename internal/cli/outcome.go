@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -74,13 +73,19 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 	st := &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}
 	c := &outcome.Capture{Store: st, Repo: r.dir, Now: r.env.Now, Backfill: backfill}
 	var host outcome.Host
-	switch _, err := exec.LookPath("gh"); {
-	case r.env.OutcomeHost != nil:
+	if r.env.OutcomeHost != nil {
 		host = r.env.OutcomeHost(r.dir)
-	case err == nil:
-		host = &outcome.GitHub{Dir: r.dir, Workflows: workflows}
-	case !r.json:
-		r.notef("gh is not on PATH: the change, CI, merges and reviews are recorded as missing")
+	} else {
+		f, err := r.openForge(ctx, r.dir)
+		switch {
+		case err != nil:
+			return err
+		case f != nil:
+			f.Workflows = workflows
+			host = f
+		case !r.json:
+			r.notef("no forge (gh is not on PATH, or forge.kind is none): the change, CI, merges and reviews are recorded as missing")
+		}
 	}
 	c.Host = host
 	ids := pos

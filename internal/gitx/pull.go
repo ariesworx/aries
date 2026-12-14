@@ -23,6 +23,13 @@ func HasRemote(ctx context.Context, dir, remote string) bool {
 	return err == nil
 }
 
+// RemoteURL is the URL of the remote of that name of the repository
+// holding dir, as git resolves it (url.*.insteadOf applied); "" with an
+// error when it has none.
+func RemoteURL(ctx context.Context, dir, remote string) (string, error) {
+	return git(ctx, dir, "remote", "get-url", remote)
+}
+
 // Dirty reports whether the working tree has changes to tracked files,
 // staged or not. Untracked files do not count: they do not stop a
 // fast-forward unless git itself refuses it.

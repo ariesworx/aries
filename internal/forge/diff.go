@@ -1,4 +1,4 @@
-package merges
+package forge
 
 import (
 	"bufio"
@@ -17,21 +17,21 @@ var skipCall = lazyregexp.New(`\.Skip(f|Now)?\(`)
 // read, which holds the pull request.
 const maxDiffLine = 1 << 20
 
-// ParseDiff reads a unified diff as git writes it (`gh pr diff`): each
-// file's paths, both sides of a rename or copy, the lines it loses and
-// the t.Skip calls it gains. A path git quoted is unquoted; one that
-// cannot be is kept quoted, which the classifier cannot classify and so
-// holds.
-func ParseDiff(b []byte) ([]Change, error) {
-	var out []Change
-	var cur *Change
+// ParseDiff reads a unified diff as git writes it (`gh pr diff`, and
+// any forge whose diff is git's): each file's paths, both sides of a
+// rename or copy, the lines it gains and loses and the t.Skip calls it
+// gains. A path git quoted is unquoted; one that cannot be is kept
+// quoted, which the merge rule cannot classify and so holds.
+func ParseDiff(b []byte) ([]File, error) {
+	var out []File
+	var cur *File
 	inHunk := false
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 64<<10), maxDiffLine)
 	for sc.Scan() {
 		line := sc.Text()
 		if rest, ok := strings.CutPrefix(line, "diff --git "); ok {
-			out = append(out, Change{})
+			out = append(out, File{})
 			cur, inHunk = &out[len(out)-1], false
 			cur.Old, cur.Path = headerPaths(rest)
 			continue
@@ -43,8 +43,11 @@ func ParseDiff(b []byte) ([]Change, error) {
 			switch {
 			case strings.HasPrefix(line, "-"):
 				cur.Removed++
-			case strings.HasPrefix(line, "+") && skipCall.MatchString(line):
-				cur.Skips++
+			case strings.HasPrefix(line, "+"):
+				cur.Added++
+				if skipCall.MatchString(line) {
+					cur.Skips++
+				}
 			case strings.HasPrefix(line, " "), strings.HasPrefix(line, "\\"), strings.HasPrefix(line, "@@"), line == "":
 			default:
 				inHunk = false

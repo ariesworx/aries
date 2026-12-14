@@ -1,15 +1,23 @@
-// Package forge is how aries calls the forge, the host of the
-// repository's pull requests and CI (GitHub, through gh): each call has a
-// timeout of its own and a bounded retry with backoff, which honors a
-// Retry-After the host gave; and a forge that could not be reached is a
-// typed result, [Unavailable], told apart from an answer, such as a check
-// that failed. The dispatcher holds its starts on it rather than counting
-// it as a CI failure, and the commands' refusals say the forge was not
-// reached (Fix).
+// Package forge is aries's one layer over the forge, the host of the
+// repository's changes and CI (docs/design/forge.md). It holds:
 //
-// The forge interfaces of internal/merges, internal/dispatch and
-// internal/outcome each call the host through Call. One interface for
-// every forge, chosen by a setting, would live here too; it is not built.
+//   - [Forge], the interface every forge implements, and its neutral
+//     types: [Change] with its [State], [Merge], labels and files,
+//     [Check] with its [Conclusion], [File] with its line counts, and a
+//     change's [Detail] with its [CIRun]s. GitHub's implementation, over
+//     gh, is the package forge/github; a host's own words stay there.
+//   - [Settings], the forge: setting of .aries.yaml, and [Resolved], what
+//     a command reads it as: the [Kind], and a host other than the
+//     kind's own, held to the checkout's origin.
+//   - [Call], how every forge command runs: each call has a timeout of
+//     its own and a bounded retry with backoff, which honors a
+//     Retry-After the host gave; and a forge that could not be reached
+//     is a typed result, [Unavailable], told apart from an answer, such
+//     as a check that failed. The dispatcher holds its starts on it
+//     rather than counting it as a CI failure, and the commands'
+//     refusals say the forge was not reached (Fix).
+//   - [ParseDiff], git's unified diff read into [File]s, for any forge
+//     whose diff is git's.
 package forge
 
 import (
@@ -17,7 +25,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,12 +133,25 @@ const waitDelay = 5 * time.Second
 // Command runs name in dir once, with no timeout or retry of its own:
 // Call adds those. A failure is an *ExitError.
 func Command(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	return command(ctx, waitDelay, dir, name, args...)
+	return command(ctx, waitDelay, nil, dir, name, args...)
 }
 
-func command(ctx context.Context, wait time.Duration, dir, name string, args ...string) ([]byte, error) {
+// CommandEnv is Command with env, each NAME=value, added to the
+// process's environment: the GitHub forge hands gh a host this way
+// (GH_HOST).
+func CommandEnv(env ...string) Run {
+	env = slices.Clone(env)
+	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		return command(ctx, waitDelay, env, dir, name, args...)
+	}
+}
+
+func command(ctx context.Context, wait time.Duration, env []string, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // gh, with an explicit argv and no shell
 	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.WaitDelay = wait
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/lazyregexp"
 	"github.com/ariesworx/aries/internal/proto"
@@ -65,6 +66,12 @@ type Config struct {
 	// root (KeyPath). It is then the only key offered; without it, and
 	// without EnvKeyFile, ssh-agent's keys are.
 	Key string `yaml:"key"`
+	// Forge is the forge the repository's changes and CI are on: its
+	// kind and its URL (docs/design/forge.md). It is checked where a
+	// command reads the forge (forge.Settings.Resolve), not here, so
+	// that a kind a newer aries knows does not stop this one; nil, when
+	// the file has none, is GitHub when gh is on PATH.
+	Forge *forge.Settings `yaml:"forge"`
 
 	// Root is the directory holding the config file (not read from YAML).
 	Root string `yaml:"-"`

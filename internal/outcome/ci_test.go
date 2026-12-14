@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/forge"
 )
 
 var t0 = time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
@@ -12,7 +14,7 @@ var t0 = time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 func at(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
 
 // run is one workflow attempt that started at minute m and took a minute.
-func run(id, sha string, attempt, m int, concl string, jobs ...string) Run {
+func run(id, sha string, attempt, m int, concl forge.Conclusion, jobs ...string) Run {
 	return Run{ID: id, Workflow: "ci", Attempt: attempt, SHA: sha, Conclusion: concl,
 		Started: at(m), Finished: at(m + 1), FailedJobs: jobs}
 }

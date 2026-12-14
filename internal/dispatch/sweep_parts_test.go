@@ -6,39 +6,77 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ariesworx/aries/internal/forge"
-	"github.com/ariesworx/aries/internal/merges"
 )
 
-// GH's Open lists the open PRs, maps each to its issue by its commits'
-// trailer before its branch, leaves out forks, and reads required checks
-// only for a PR an issue names that does not conflict.
-func TestGHOpen(t *testing.T) {
-	t.Parallel()
-	list := `[
- {"number":7,"url":"https://example.com/pr/7","headRefName":"feature/ar-1-x","headRefOid":"aaa","mergeable":"CONFLICTING","labels":[],"commits":[{"messageHeadline":"x","messageBody":"why\n\nAries: ar-1"}],"isCrossRepository":false},
- {"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[{"name":"dispatch:rework"}],"commits":[{"messageHeadline":"y","messageBody":""}],"isCrossRepository":false},
- {"number":9,"url":"https://example.com/pr/9","headRefName":"feature/ar-3-z","headRefOid":"ccc","mergeable":"MERGEABLE","labels":[],"commits":[{"messageHeadline":"z","messageBody":"Aries: ar-4"}],"isCrossRepository":true},
- {"number":10,"url":"https://example.com/pr/10","headRefName":"main-copy","headRefOid":"ddd","mergeable":"UNKNOWN","labels":[],"commits":[],"isCrossRepository":false}
-]`
-	var asked []string
-	run := func(_ context.Context, _, name string, args ...string) ([]byte, error) {
-		asked = append(asked, name+" "+strings.Join(args, " "))
-		switch {
-		case args[0] == "pr" && args[1] == "list":
-			return []byte(list), nil
-		case args[0] == "pr" && args[1] == "checks" && args[2] == "8":
-			return []byte(`[{"name":"test","bucket":"fail"},{"name":"lint","bucket":"pass"}]`), errors.New("exit status 1")
-		}
-		return nil, errors.New("unexpected")
+// changesFake is the forge as ForgeOf reads it: its open changes, each
+// one's required checks by number (or an error), and a branch's change.
+type changesFake struct {
+	open     []forge.Change
+	required map[int][]forge.Check
+	errs     map[int]error
+	branch   map[string]*forge.Change
+	down     bool
+	asked    []string
+}
+
+func (f *changesFake) outage(op string) error {
+	return &forge.Unavailable{Op: op, Err: errors.New("HTTP 503: Service Unavailable")}
+}
+
+func (f *changesFake) Open(context.Context) ([]forge.Change, error) {
+	f.asked = append(f.asked, "open")
+	if f.down {
+		return nil, f.outage("gh pr list")
 	}
-	prs, err := (&GH{Dir: t.TempDir(), Run: run}).Open(t.Context())
+	return f.open, nil
+}
+
+func (f *changesFake) Required(_ context.Context, n int) ([]forge.Check, error) {
+	f.asked = append(f.asked, "required "+strconv.Itoa(n))
+	if f.down {
+		return nil, f.outage("gh pr checks")
+	}
+	return f.required[n], f.errs[n]
+}
+
+func (f *changesFake) Change(_ context.Context, branch string) (*forge.Change, error) {
+	f.asked = append(f.asked, "change "+branch)
+	if f.down {
+		return nil, f.outage("gh pr view")
+	}
+	return f.branch[branch], nil
+}
+
+// ForgeOf's Open lists the open PRs, maps each to its issue by its
+// commits' trailer before its branch, leaves out forks, and reads
+// required checks only for a PR an issue names that does not conflict.
+func TestForgeOfOpen(t *testing.T) {
+	t.Parallel()
+	f := &changesFake{
+		open: []forge.Change{
+			{Number: 7, URL: "https://example.com/pr/7", Branch: "feature/ar-1-x", Head: "aaa", Mergeable: forge.MergeConflicting,
+				Messages: []string{"x\n\nwhy\n\nAries: ar-1"}},
+			{Number: 8, URL: "https://example.com/pr/8", Branch: "fix/ar-2-y", Head: "bbb", Mergeable: forge.MergeClean,
+				Labels: []string{"dispatch:rework"}, Messages: []string{"y\n\n"}},
+			{Number: 9, URL: "https://example.com/pr/9", Branch: "feature/ar-3-z", Head: "ccc", Mergeable: forge.MergeClean,
+				Fork: true, Messages: []string{"z\n\nAries: ar-4"}},
+			{Number: 10, URL: "https://example.com/pr/10", Branch: "main-copy", Head: "ddd", Mergeable: forge.MergeUnknown},
+			{Number: 11, URL: "https://example.com/pr/11", Branch: "fix/ar-5-w", Head: "eee", Mergeable: forge.MergeClean},
+			{Number: 12, URL: "https://example.com/pr/12", Branch: "wip", Head: "fff", Mergeable: forge.MergeClean},
+		},
+		required: map[int][]forge.Check{8: {{Name: "test", Conclusion: forge.Fail}, {Name: "lint", Conclusion: forge.Pass}}},
+		errs:     map[int]error{11: errors.New("gh pr checks: printed what is not its JSON")},
+	}
+	prs, err := ForgeOf{F: f}.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +84,14 @@ func TestGHOpen(t *testing.T) {
 	for _, pr := range prs {
 		got[pr.Number] = pr
 	}
-	if _, ok := got[9]; ok || len(prs) != 3 {
-		t.Errorf("prs = %+v; want 7, 8 and 10, without the fork", prs)
+	if _, ok := got[9]; ok || len(prs) != 5 {
+		t.Errorf("prs = %+v; want 7, 8, 10, 11 and 12, without the fork", prs)
+	}
+	if pr := got[12]; pr.Issue != "" || pr.Checks != "" {
+		t.Errorf("PR 12, which no issue names = %+v", pr)
+	}
+	if pr := got[11]; pr.Issue != "ar-5" || pr.Checks != "" {
+		t.Errorf("PR 11, whose checks could not be read = %+v; want none, for the next sweep", pr)
 	}
 	if pr := got[7]; pr.Issue != "ar-1" || pr.Mergeable != MergeConflicting || pr.Checks != "" || pr.Head != "aaa" {
 		t.Errorf("PR 7 = %+v", pr)
@@ -58,91 +102,11 @@ func TestGHOpen(t *testing.T) {
 	if pr := got[10]; pr.Mergeable != MergeUnknown {
 		t.Errorf("PR 10 = %+v", pr)
 	}
-	for _, a := range asked {
-		if strings.Contains(a, "checks 7") {
-			t.Errorf("read the checks of a conflicted PR: %s", a)
-		}
-		if strings.HasPrefix(a, "gh api") || strings.HasPrefix(a, "gh pr merge") {
-			t.Errorf("gh was asked to %s", a)
-		}
-	}
-}
-
-func TestRequiredRollup(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		checks []merges.Check
-		want   string
-		down   bool
-	}{
-		{name: "none", want: ""},
-		{name: "passed and skipped", checks: []merges.Check{{Bucket: "pass"}, {Bucket: "skipping"}}, want: ChecksPass},
-		{name: "one pending", checks: []merges.Check{{Bucket: "pass"}, {Bucket: "pending"}}, want: ChecksPending},
-		{name: "a failure beats pending", checks: []merges.Check{{Bucket: "pending"}, {Bucket: "fail"}}, want: ChecksFail},
-		{name: "canceled in the queue", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}}, want: ChecksInfra},
-		{name: "canceled after its steps began", checks: []merges.Check{{Bucket: "cancel", Link: startedJob}}, want: ChecksFail},
-		{name: "canceled, another app's check", checks: []merges.Check{{Bucket: "cancel", Link: otherApp}}, want: ChecksFail},
-		{name: "canceled, the forge down", checks: []merges.Check{{Bucket: "cancel", Link: downJob}}, down: true},
-		{name: "infra and a failure", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}, {Bucket: "fail"}}, want: ChecksFail},
-		{name: "infra and pending", checks: []merges.Check{{Bucket: "cancel", Link: queuedJob}, {Bucket: "pending"}}, want: ChecksPending},
-	}
-	for _, tc := range tests {
-		got, err := requiredRollup(tc.checks, fakeJobs)
-		if forge.IsUnavailable(err) != tc.down || got != tc.want {
-			t.Errorf("%s: requiredRollup = %q, %v; want %q (unavailable %v)", tc.name, got, err, tc.want, tc.down)
-		}
-	}
-}
-
-// GH reads a canceled required check's job with gh run view, once, and
-// counts it infra when the job ran no step; a forge down for that read
-// fails the list.
-func TestGHCanceledJob(t *testing.T) {
-	t.Parallel()
-	list := `[{"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[],"commits":[],"isCrossRepository":false}]`
-	for _, tc := range []struct {
-		name, jobs string
-		down       bool
-		want       string
-	}{
-		{name: "queued", jobs: `{"jobs":[{"databaseId":7,"steps":[]}]}`, want: ChecksInfra},
-		{name: "started", jobs: `{"jobs":[{"databaseId":7,"steps":[{"status":"completed","conclusion":"success"}]}]}`, want: ChecksFail},
-		{name: "down", down: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var views []string
-			run := func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
-				switch {
-				case args[0] == "pr" && args[1] == "list":
-					return []byte(list), nil
-				case args[0] == "pr" && args[1] == "checks":
-					return []byte(`[{"name":"test","bucket":"cancel","link":"https://example.com/o/r/actions/runs/5/job/7"}]`), errors.New("exit status 1")
-				case args[0] == "run" && args[1] == "view":
-					views = append(views, strings.Join(args, " "))
-					if tc.down {
-						return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: "HTTP 502: Bad Gateway"}
-					}
-					return []byte(tc.jobs), nil
-				}
-				return nil, errors.New("unexpected")
-			}
-			noWait := forge.Policy{Attempts: 1}
-			prs, err := (&GH{Dir: t.TempDir(), Run: run, Policy: noWait}).Open(t.Context())
-			if tc.down {
-				if !forge.IsUnavailable(err) {
-					t.Errorf("Open = %v, want unavailable", err)
-				}
-				return
-			}
-			if err != nil || len(prs) != 1 || prs[0].Checks != tc.want {
-				t.Errorf("Open = %+v, %v; want checks %q", prs, err, tc.want)
-			}
-			if len(views) != 1 || views[0] != "run view --job 7 --json jobs" {
-				t.Errorf("gh was asked %q, want one run view --job 7 --json jobs", views)
-			}
-		})
+	// main-copy reads as an issue's branch (gitx.IDFromBranch), so 10's
+	// checks are read too; a conflicted PR's, a fork's and wip's, which
+	// no issue names, are not.
+	if want := []string{"open", "required 8", "required 10", "required 11"}; !slices.Equal(f.asked, want) {
+		t.Errorf("asked the forge %q; want %q: no checks of a conflicted PR, a fork or one no issue names", f.asked, want)
 	}
 }
 
@@ -259,33 +223,32 @@ func TestExecGitReworkWorktree(t *testing.T) {
 	}
 }
 
-// GH's calls go through the forge's policy: an outage is retried and
-// then *forge.Unavailable, from Open even when only the checks fail to
-// read, and from PR; a branch with no PR is an answer, nil.
-func TestGHForgeOutage(t *testing.T) {
+// A forge that cannot be reached fails ForgeOf's reads as unavailable,
+// a required check's read included, rather than reading as no checks;
+// a branch with no change is no PR.
+func TestForgeOfOutage(t *testing.T) {
 	t.Parallel()
-	noWait := forge.Policy{Attempts: 2, Sleep: func(context.Context, time.Duration) error { return nil }}
-	list := `[{"number":8,"url":"https://example.com/pr/8","headRefName":"fix/ar-2-y","headRefOid":"bbb","mergeable":"MERGEABLE","labels":[],"commits":[],"isCrossRepository":false}]`
-	calls := 0
-	run := func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
-		calls++
-		switch {
-		case args[1] == "list":
-			return []byte(list), nil
-		case args[1] == "view" && args[2] == "none":
-			return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: `no pull requests found for branch "none"`}
-		}
-		return nil, &forge.ExitError{Err: errors.New("exit status 1"), Stderr: "HTTP 503: Service Unavailable"}
+	open := []forge.Change{{Number: 8, URL: "https://example.com/pr/8", Branch: "fix/ar-2-y", Head: "bbb", Mergeable: forge.MergeClean}}
+	f := &changesFake{open: open, errs: map[int]error{8: &forge.Unavailable{Op: "gh run view", Err: errors.New("HTTP 502")}}}
+	if _, err := (ForgeOf{F: f}).Open(t.Context()); !forge.IsUnavailable(err) {
+		t.Errorf("Open with the checks' read down = %v, want unavailable", err)
 	}
-	g := &GH{Dir: t.TempDir(), Run: run, Policy: noWait}
-	if _, err := g.Open(t.Context()); !forge.IsUnavailable(err) {
+	down := ForgeOf{F: &changesFake{down: true}}
+	if _, err := down.Open(t.Context()); !forge.IsUnavailable(err) {
 		t.Errorf("Open = %v, want unavailable", err)
 	}
-	calls = 0
-	if _, err := g.PR(t.Context(), "fix/ar-2-y"); !forge.IsUnavailable(err) || calls != 2 {
-		t.Errorf("PR = %v after %d calls, want unavailable after 2", err, calls)
+	if _, err := down.PR(t.Context(), "fix/ar-2-y"); !forge.IsUnavailable(err) {
+		t.Errorf("PR = %v, want unavailable", err)
 	}
-	if pr, err := g.PR(t.Context(), "none"); pr != nil || err != nil {
+	if pr, err := (ForgeOf{F: &changesFake{}}).PR(t.Context(), "none"); pr != nil || err != nil {
 		t.Errorf("PR of a branch with none = %v, %v", pr, err)
+	}
+	// A branch's change: its state, head and checks summed up.
+	f = &changesFake{branch: map[string]*forge.Change{"fix/ar-2-y": {Number: 7, URL: "https://example.com/pr/7", State: forge.Merged,
+		Head: "abc", Checks: []forge.Check{{Name: "test", Conclusion: forge.Infra}}}}}
+	pr, err := ForgeOf{F: f}.PR(t.Context(), "fix/ar-2-y")
+	want := &PR{Number: 7, URL: "https://example.com/pr/7", State: forge.Merged, Checks: ChecksInfra, Head: "abc"}
+	if err != nil || !reflect.DeepEqual(pr, want) {
+		t.Errorf("PR = %+v, %v; want %+v", pr, err, want)
 	}
 }
