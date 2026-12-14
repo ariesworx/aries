@@ -1448,9 +1448,9 @@ terminal, is refused, and runs it in their own terminal. A pull job
 that launchd, systemd or Windows' Task Scheduler runs has no harness's
 variable, since `aries setup pull-job` writes only `PATH` into it, and
 keeps `cli`; the job also clears Claude Code's session ids. `ARIES_SESSION`
-set to any other session is unaffected, and `aries mcp`, which takes an
-`m-` id where it would be `cli`, never sends `cli`. A `SessionStart`
-hook refused this way says that nothing was dialed.
+set to any session but `cli` and `ci` is unaffected, and `aries mcp`,
+which takes an `m-` id where it would be `cli`, never sends `cli`. A
+`SessionStart` hook refused this way says that nothing was dialed.
 
 The session `ci`, a CI job's, is refused the same way outside CI: under
 a strong variable, at a terminal or not, `ARIES_SESSION=ci` fails with
@@ -1464,6 +1464,11 @@ and so does `aries land` in a CI job, which takes `ci` only where
 aries: aries runs under an agent harness (CLAUDE_CODE_SESSION_ID is set) outside a CI job, and does not take a CI job's session ci there
 fix: an agent: use the aries MCP tools and leave the harness's session id as it set it; a CI job reports from its workflow, not an agent's shell; ARIES_SESSION=ci is refused under an agent harness outside a CI job
 ```
+
+A CI system that does not set `CI=true` (Jenkins; Azure Pipelines,
+which sets `TF_BUILD`) and runs a harness with `ARIES_SESSION=ci`
+sets `CI=true` in the job. `aries mcp` leaves `ARIES_SESSION=ci`
+unrefused, since no MCP tool reports a gate.
 
 This is a speed bump: an agent can set `CI=true` too, as
 [CI gates](ci.md) says of the session `ci`. Give CI a service

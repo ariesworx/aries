@@ -86,9 +86,9 @@ func cmdLand(ctx context.Context, r *runner, args []string) error {
 // session); else the session cli, a person's terminal, whatever session
 // an agent harness names, whose session would be refused. Under an
 // agent harness with no terminal, the client refuses that cli before it
-// connects (runner.refuseSession, ar-dsy6ictw); the ci chosen here has
-// CI=true, which the client's refusal of ci asks for under a strong
-// harness signal (ar-uxpapn76). The server decides
+// connects (runner.refuseSession, ar-dsy6ictw). ci comes from CI=true,
+// which that refusal lets stand, or from ARIES_SESSION=ci, which a
+// strong harness signal refuses outside CI (ar-uxpapn76). The server decides
 // who may report from each (internal/store, gates.go): the principals a gate
 // names from either, and the role @admins from the session cli alone.
 func landSession(getenv func(string) string) string {

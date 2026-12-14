@@ -180,3 +180,55 @@ func TestChosenCLIRefusedUnderAHarness(t *testing.T) {
 		}
 	}
 }
+
+// land takes ci from ARIES_SESSION=ci too, and is held to the rule for
+// ci: refused beside a harness's session id outside CI, kept with
+// CI=true, as claude-code-action has it (ar-uxpapn76).
+func TestLandCIRefusedUnderAHarness(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	tests := []struct {
+		name    string
+		env     map[string]string
+		refused bool
+	}{
+		{name: "ARIES_SESSION=ci in a Claude Code session", env: map[string]string{"ARIES_SESSION": "ci", "CLAUDE_CODE_SESSION_ID": "cc-1"}, refused: true},
+		{name: "ARIES_SESSION=ci in a Claude Code session with CI=true", env: map[string]string{"ARIES_SESSION": "ci", "CLAUDE_CODE_SESSION_ID": "cc-1", "CI": "true"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := t.TempDir()
+			git := func(args ...string) {
+				t.Helper()
+				c := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=Alice", "-c", "user.email=alice@example.com"}, args...)...) //nolint:gosec // test fixture
+				if out, err := c.CombinedOutput(); err != nil {
+					t.Fatalf("git %s: %v\n%s", args[0], err, out)
+				}
+			}
+			git("init", "-q", "-b", "main")
+			git("commit", "-q", "--allow-empty", "-m", "init")
+			if err := os.WriteFile(filepath.Join(repo, ".aries.yaml"), []byte("project: x\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			home := t.TempDir()
+			var out, errb bytes.Buffer
+			code := Run(t.Context(), []string{"-C", repo, "--no-queue", "land", "--branch", "main"}, Env{Stdout: &out, Stderr: &errb, Version: "v0.3.0",
+				Getenv:      func(k string) string { return tc.env[k] },
+				UserHomeDir: func() (string, error) { return home, nil },
+				Person:      func() bool { return false }})
+			if code != ExitFailure {
+				t.Fatalf("exit %d, want %d (refused, or no server to reach)\nstderr %q", code, ExitFailure, errb.String())
+			}
+			all := out.String() + errb.String()
+			if strings.Contains(all, refusedCLI) {
+				t.Fatalf("cli refused, want ci: %q", all)
+			}
+			if got := strings.Contains(all, refusedCI); got != tc.refused {
+				t.Fatalf("refused = %v, want %v\nstdout %q\nstderr %q", got, tc.refused, out.String(), errb.String())
+			}
+		})
+	}
+}

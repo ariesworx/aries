@@ -138,7 +138,10 @@ func (st *state) fromDial(err error) string {
 			why = "under an agent harness (" + r.Signal + " is set)"
 		}
 		if r.Session == proto.CISession {
-			return notConnected + "access: session ci refused " + why + " outside CI; nothing dialed. Only a CI job reports as ci." + tail(Stop)
+			if r.Signal != "" {
+				why += " outside CI"
+			}
+			return notConnected + "access: session ci refused " + why + "; nothing dialed. Only a CI job reports as ci." + tail(Stop)
 		}
 		return notConnected + "access: session cli refused " + why + "; nothing dialed. A person runs this in their own terminal." + tail(Stop)
 	}
