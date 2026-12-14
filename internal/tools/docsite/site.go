@@ -83,6 +83,9 @@ func build(ctx context.Context, o options) error {
 	}
 	defer func() { _ = repo.Close() }()
 	s := &site{repo: repo, repoURL: strings.TrimSuffix(o.repoURL, "/"), commit: o.commit, pages: map[string]bool{}, assets: map[string]bool{}}
+	for _, a := range siteIcons {
+		s.assets[a] = true
+	}
 	pages, err := s.findPages()
 	if err != nil {
 		return err

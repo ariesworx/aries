@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,11 +61,18 @@ func TestRelURL(t *testing.T) {
 	}
 }
 
-// testTree writes files under a new directory and returns it.
+// testTree writes files under a new directory and returns it, with the
+// site's icons (siteIcons), which every build needs, unless files
+// names them.
 func testTree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
-	for name, body := range files {
+	all := map[string]string{}
+	for _, a := range siteIcons {
+		all[a] = "icon"
+	}
+	maps.Copy(all, files)
+	for name, body := range all {
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatal(err)
@@ -208,7 +216,8 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"index.html", "SECURITY.html", "docs/index.html", "docs/cli.html", "docs/releases/v0.10.0.html", "docs/design/b.html", "assets/icon/a.png", "assets/icon/d.png"} {
+	for _, f := range []string{"index.html", "SECURITY.html", "docs/index.html", "docs/cli.html", "docs/releases/v0.10.0.html", "docs/design/b.html", "assets/icon/a.png", "assets/icon/d.png",
+		"assets/icon/aries-dark.svg", "assets/icon/favicon.svg", "assets/icon/favicon.ico", "assets/icon/apple-touch-icon.png"} {
 		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err != nil {
 			t.Errorf("missing %s: %v", f, err)
 		}
@@ -227,6 +236,12 @@ func TestBuild(t *testing.T) {
 		`https://github.com/example/repo/blob/abc123/docs/design/b.md`,
 		// Release notes are listed newest first, by version.
 		`v0.10.0</a>`,
+		// The favicons, and the white mark in the header, which is dark in
+		// both schemes.
+		`<link rel="icon" href="../../assets/icon/favicon.svg" type="image/svg+xml">`,
+		`<link rel="icon" href="../../assets/icon/favicon.ico" sizes="any">`,
+		`<link rel="apple-touch-icon" href="../../assets/icon/apple-touch-icon.png">`,
+		`<img src="../../assets/icon/aries-dark.svg" alt="" width="36" height="36">`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("docs/design/b.html lacks %q", want)
@@ -269,6 +284,24 @@ func TestBuildRefusesBrokenSrcset(t *testing.T) {
 		nav: []section{{Title: "Using", Pages: []string{"docs/cli.md"}}}, log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "assets/icon/gone.png") {
 		t.Fatalf("build = %v, want the srcset's missing file named", err)
+	}
+}
+
+func TestBuildRefusesMissingSiteIcon(t *testing.T) {
+	t.Parallel()
+	for _, icon := range siteIcons {
+		root := testTree(t, map[string]string{
+			"README.md":   `<h1 id="aries">Aries</h1>`,
+			"docs/cli.md": `<h1 id="cli">CLI</h1>`,
+		})
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(icon))); err != nil {
+			t.Fatal(err)
+		}
+		err := build(t.Context(), options{root: root, out: filepath.Join(t.TempDir(), "site"), repoURL: "https://github.com/example/repo", commit: "main", render: identity,
+			nav: []section{{Title: "Using", Pages: []string{"docs/cli.md"}}}, log: &bytes.Buffer{}})
+		if err == nil || !strings.Contains(err.Error(), icon) {
+			t.Errorf("build without %s = %v, want it named", icon, err)
+		}
 	}
 }
 
