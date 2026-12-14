@@ -115,8 +115,14 @@ below on 14 December 2026.
   lowercase letters, digits, dots and dashes (32 at most); an id is
   lowercase letters, digits, dots, dashes and underscores (64 at most,
   never a leading dash), since it reaches the harness as one argument; at
-  most 64 labels. An unknown key, harness or malformed value refuses the
-  run with the fix to correct the file by pull request. It is a file, not
+  most 64 labels. The file is one YAML document, its version a whole
+  number, and a regular file (not a symlink) of at most 64 KiB. An
+  unknown key, harness or malformed value refuses the run with the fix
+  to correct the file by pull request; a file it cannot read, with the
+  fix to make it a readable regular file or remove it. `--models` and
+  `--labels` are read as written before the checkout is found, so a
+  mistake in them is a usage error; their names are checked against the
+  table once it is read. It is a file, not
   a server setting, so a change is a reviewed diff with no protocol
   change, and the routine below can propose one.
 - **Without the file**, the built-in table is the three labels of
@@ -130,7 +136,9 @@ below on 14 December 2026.
   same table.
 - **On the merge floor.** The file decides which model, at what cost, an
   unattended run uses, so a change to it is held for a person whatever
-  `.aries/merges.yaml` allows ([merges.md](merges.md), the floor).
+  `.aries/merges.yaml` allows ([merges.md](merges.md), the floor). The
+  product's floor now matches without regard to case, since a checkout
+  on macOS reads `.Aries/Models.YAML` as the file.
 - **The cap is unchanged.** The day's cap (§6) still sums the cost
   groups whose model id contains `opus`; a cap per label is a follow-up.
 - **The routine.** `internal/tools/modelscan`, run by the workflow
@@ -140,8 +148,11 @@ below on 14 December 2026.
   Grok), finds the model ids by a pattern per vendor, and writes a
   report of the ids no label names (to add), the labels whose ids their
   vendor's page no longer names (to retire), and what it could not
-  check. The workflow opens one issue titled "Model labels: proposed
-  changes", or updates the open one, with `issues: write` and
+  check. What it could not check alone is no proposal: it is printed in
+  the run's log, and joins the report only beside something to add or
+  retire. The workflow opens one issue titled "Model labels: proposed
+  changes", or updates the open one, and closes it with a comment once a
+  run finds nothing to add or retire, with `issues: write` and
   `contents: read` alone; it changes no file. The pages and their hosts
   are fixed in the tool, never read from the repository, so an edited
   file cannot make CI fetch anything else; it fetches HTTPS alone,

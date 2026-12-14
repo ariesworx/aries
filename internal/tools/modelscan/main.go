@@ -93,7 +93,10 @@ type Report struct {
 	Results []Result
 }
 
-var errRedirect = errors.New("a redirect off the vendors' documentation hosts was refused")
+var (
+	errRedirect      = errors.New("a redirect off the vendors' documentation hosts was refused")
+	errManyRedirects = fmt.Errorf("it redirected more than %d times", maxRedirects)
+)
 
 func (s *Scanner) client() *http.Client {
 	c := &http.Client{Timeout: Timeout}
@@ -105,8 +108,11 @@ func (s *Scanner) client() *http.Client {
 		}
 	}
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= maxRedirects || s.refuse(req.URL) != "" {
+		switch {
+		case s.refuse(req.URL) != "":
 			return errRedirect
+		case len(via) >= maxRedirects:
+			return errManyRedirects
 		}
 		return nil
 	}
@@ -124,9 +130,8 @@ func (s *Scanner) refuse(u *url.URL) string {
 	return ""
 }
 
-// Scan reads each source's page. tb is not read; it is there so that a
-// caller reads the report against the same table.
-func (s *Scanner) Scan(ctx context.Context, sources []Source, _ *modellabels.Table) Report {
+// Scan reads each source's page.
+func (s *Scanner) Scan(ctx context.Context, sources []Source) Report {
 	c := s.client()
 	var r Report
 	for _, src := range sources {
@@ -154,8 +159,10 @@ func (s *Scanner) fetch(ctx context.Context, c *http.Client, src Source) ([]stri
 	}
 	req.Header.Set("User-Agent", "aries-modelscan")
 	resp, err := c.Do(req)
-	if errors.Is(err, errRedirect) {
-		return nil, errRedirect
+	for _, known := range []error{errRedirect, errManyRedirects} {
+		if errors.Is(err, known) {
+			return nil, known
+		}
 	}
 	if err != nil {
 		return nil, errors.New("it could not be fetched (network, TLS or timeout)")
@@ -188,10 +195,38 @@ func (s *Scanner) fetch(ctx context.Context, c *http.Client, src Source) ([]stri
 // Title is the issue's title, which the workflow finds it by.
 const Title = "Model labels: proposed changes"
 
-// Markdown is the report as an issue's body, or "" when it proposes
-// nothing and every page was read.
+// Unchecked are the lines of what the report could not check: a page that
+// failed, and a label whose id no page this tool reads covers.
+func (r Report) Unchecked(tb *modellabels.Table) []string {
+	_, _, unchecked := r.sort(tb)
+	return unchecked
+}
+
+// Markdown is the report as an issue's body, with what was not checked
+// at its end, or "" when it proposes nothing to add or retire: what was
+// not checked alone is no proposal, and the workflow closes the issue.
 func (r Report) Markdown(tb *modellabels.Table) string {
-	var add, retire, unchecked []string
+	add, retire, unchecked := r.sort(tb)
+	if len(add)+len(retire) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Proposed by `internal/tools/modelscan` from the vendors' public model pages, against `" + modellabels.File + "`. ")
+	b.WriteString("It quotes only model ids its patterns matched. A person decides, and changes the file by pull request.\n")
+	section := func(head string, lines []string) {
+		if len(lines) > 0 {
+			b.WriteString("\n### " + head + "\n\n" + strings.Join(lines, "\n") + "\n")
+		}
+	}
+	section("To add: ids no label names", add)
+	section("To retire: labels whose ids their vendor's page no longer names", retire)
+	section("Not checked", unchecked)
+	return b.String()
+}
+
+// sort reads the results against tb: the lines to add, to retire, and
+// not checked.
+func (r Report) sort(tb *modellabels.Table) (add, retire, unchecked []string) {
 	for _, res := range r.Results {
 		if res.Err != "" {
 			unchecked = append(unchecked, fmt.Sprintf("- %s: not checked: %s", res.Source.Vendor, res.Err))
@@ -216,21 +251,7 @@ func (r Report) Markdown(tb *modellabels.Table) string {
 			retire = append(retire, fmt.Sprintf("- `%s%s` (`%s`): %s's page no longer names it", modellabels.Prefix, l.Name, l.Model, r.Results[i].Source.Vendor))
 		}
 	}
-	if len(add)+len(retire)+len(unchecked) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Proposed by `internal/tools/modelscan` from the vendors' public model pages, against `" + modellabels.File + "`. ")
-	b.WriteString("It quotes only model ids its patterns matched. A person decides, and changes the file by pull request.\n")
-	section := func(head string, lines []string) {
-		if len(lines) > 0 {
-			b.WriteString("\n### " + head + "\n\n" + strings.Join(lines, "\n") + "\n")
-		}
-	}
-	section("To add: ids no label names", add)
-	section("To retire: labels whose ids their vendor's page no longer names", retire)
-	section("Not checked", unchecked)
-	return b.String()
+	return add, retire, unchecked
 }
 
 // run reads the repository's labels, scans and writes the report to -out
@@ -247,9 +268,13 @@ func run(ctx context.Context, s *Scanner, sources []Source, args []string, stder
 	if err != nil {
 		return err
 	}
-	md := s.Scan(ctx, sources, tb).Markdown(tb)
+	r := s.Scan(ctx, sources)
+	md := r.Markdown(tb)
 	if err := os.WriteFile(filepath.Clean(*out), []byte(md), 0o600); err != nil {
 		return err
+	}
+	for _, line := range r.Unchecked(tb) {
+		_, _ = fmt.Fprintln(stderr, "modelscan:", strings.TrimPrefix(line, "- "))
 	}
 	if md == "" {
 		_, _ = fmt.Fprintf(stderr, "modelscan: nothing to propose for %d labels (%s)\n", len(tb.Labels), tb.Source)

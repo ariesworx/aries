@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -78,10 +79,23 @@ func Default() *Table {
 	}}
 }
 
+// MaxBytes bounds the file's size.
+const MaxBytes = 64 << 10
+
 type fileDoc struct {
-	Version int                 `yaml:"version"`
+	Version yaml.Node           `yaml:"version"`
 	Labels  map[string]labelDoc `yaml:"labels"`
 }
+
+// MalformedError is a file that was read but is not the file's form: the
+// fix is to correct it. Any other error of Load is reading it.
+type MalformedError struct {
+	Err error
+}
+
+func (e *MalformedError) Error() string { return File + ": " + e.Err.Error() }
+
+func (e *MalformedError) Unwrap() error { return e.Err }
 
 type labelDoc struct {
 	Harness string `yaml:"harness"`
@@ -89,19 +103,37 @@ type labelDoc struct {
 }
 
 // Load reads the file at the repository's top. A missing file is the
-// built-in table; a file it cannot read or that is malformed is an error
-// naming the file, for the caller to refuse with.
+// built-in table. One that is not a regular file (a symlink included),
+// is larger than MaxBytes or cannot be read is an error naming the file;
+// one that is malformed is a *MalformedError.
 func Load(top string) (*Table, error) {
-	b, err := os.ReadFile(filepath.Join(top, File)) //nolint:gosec // the repository's own file
-	if errors.Is(err, fs.ErrNotExist) {
+	path := filepath.Join(top, File)
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return Default(), nil
+	case err != nil:
+		return nil, fmt.Errorf("%s: %w", File, err)
+	case !fi.Mode().IsRegular():
+		return nil, fmt.Errorf("%s: not a regular file", File)
+	case fi.Size() > MaxBytes:
+		return nil, fmt.Errorf("%s: larger than %d bytes", File, MaxBytes)
 	}
+	f, err := os.Open(path) //nolint:gosec // the repository's own file
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("%s: %w", File, err)
+	case len(b) > MaxBytes:
+		return nil, fmt.Errorf("%s: larger than %d bytes", File, MaxBytes)
 	}
 	t, err := Parse(b)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", File, err)
+		return nil, &MalformedError{Err: err}
 	}
 	return t, nil
 }
@@ -116,11 +148,18 @@ func Parse(b []byte) (*Table, error) {
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("not the file's form: %w", err)
 	}
+	var more yaml.Node
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one document: the file is one document, with no ---")
+	}
+	v := f.Version
 	switch {
-	case f.Version == 0:
+	case v.Kind == 0:
 		return nil, errors.New("no version: the file begins `version: 1`")
-	case f.Version != Version:
-		return nil, fmt.Errorf("version %d: this aries reads version %d; upgrade aries", f.Version, Version)
+	case v.Kind != yaml.ScalarNode || v.ShortTag() != "!!int":
+		return nil, fmt.Errorf("version %q: the version is a whole number, `version: %d`", v.Value, Version)
+	case v.Value != strconv.Itoa(Version):
+		return nil, fmt.Errorf("version %s: this aries reads version %d; upgrade aries", v.Value, Version)
 	case len(f.Labels) == 0:
 		return nil, errors.New("no labels: name at least one under the key labels")
 	case len(f.Labels) > MaxLabels:

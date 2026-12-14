@@ -177,6 +177,14 @@ func TestFloorHoldsWhateverTheFile(t *testing.T) {
 	if got, want := Classify(open, Context{Base: "main"}, pr).String(), "hold floor: "+modellabels.File+" (what agents may run)"; got != want {
 		t.Errorf("model labels: got %s, want %s", got, want)
 	}
+	// A checkout on a case-insensitive file system (macOS) reads the file
+	// by another spelling, so the product's floor ignores case.
+	for _, rel := range []string{".Aries/Models.YAML", ".aries/GUARD.yaml", "releasing.md"} {
+		pr.Files = []Change{{Path: rel}}
+		if got := Classify(open, Context{Base: "main"}, pr).String(); !strings.HasPrefix(got, "hold floor: "+rel+" (") {
+			t.Errorf("%s: got %s, want held by the floor", rel, got)
+		}
+	}
 	// With the file's own floor and the rule's own path.
 	r := load(t, "version: 1\nfloor: [\"internal/keyproof/**\"]\nclasses:\n  all:\n    checks: green\n    paths:\n      allow: [\"**\"]\n")
 	pr = good()

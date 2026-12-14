@@ -62,7 +62,7 @@ func TestScan(t *testing.T) {
 	srv, sources := vendorPage(t)
 	s := &Scanner{Client: srv.Client(), Allowed: []string{hostOf(t, srv.URL)}}
 	tb := table(t, "  a2: {harness: claude-code, model: example-alpha-2}\n  a1: {harness: claude-code, model: example-alpha-1}\n  b1: {harness: claude-code, model: example-beta-1}\n  other: {harness: claude-code, model: example-gamma-1}\n")
-	r := s.Scan(t.Context(), sources, tb)
+	r := s.Scan(t.Context(), sources)
 	if got := r.Results[0].IDs; !slices.Equal(got, []string{"example-alpha-2", "example-alpha-3"}) {
 		t.Errorf("Alpha's ids = %v", got)
 	}
@@ -93,8 +93,34 @@ func TestScanNothingToPropose(t *testing.T) {
 	srv, sources := vendorPage(t)
 	s := &Scanner{Client: srv.Client(), Allowed: []string{hostOf(t, srv.URL)}}
 	tb := table(t, "  a2: {harness: claude-code, model: example-alpha-2}\n  a3: {harness: claude-code, model: example-alpha-3}\n")
-	if md := s.Scan(t.Context(), sources[:1], tb).Markdown(tb); md != "" {
+	if md := s.Scan(t.Context(), sources[:1]).Markdown(tb); md != "" {
 		t.Errorf("a report with nothing to propose:\n%s", md)
+	}
+	// A page that failed and a label no page covers propose nothing: the
+	// report is clean, and they are said on stderr.
+	tb = table(t, "  a2: {harness: claude-code, model: example-alpha-2}\n  a3: {harness: claude-code, model: example-alpha-3}\n  g: {harness: claude-code, model: example-gamma-1}\n")
+	r := s.Scan(t.Context(), sources)
+	if md := r.Markdown(tb); md != "" {
+		t.Errorf("a report with only what was not checked:\n%s", md)
+	}
+	if got := r.Unchecked(tb); len(got) != 2 || !strings.Contains(got[0], "Beta: not checked") || !strings.Contains(got[1], "`model:g`") {
+		t.Errorf("Unchecked = %q", got)
+	}
+}
+
+// Past the redirect cap it says so, not that the host was refused.
+func TestScanRedirectCap(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/loop", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/loop", http.StatusFound)
+	})
+	srv := httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	s := &Scanner{Client: srv.Client(), Allowed: []string{hostOf(t, srv.URL)}}
+	r := s.Scan(t.Context(), []Source{{Vendor: "Alpha", URL: srv.URL + "/loop", Pattern: regexp.MustCompile(`x`)}})
+	if !strings.Contains(r.Results[0].Err, "more than") || strings.Contains(r.Results[0].Err, "off the vendors'") {
+		t.Errorf("result = %+v", r.Results[0])
 	}
 }
 
@@ -110,7 +136,6 @@ func TestScanRefuses(t *testing.T) {
 	away := httptest.NewTLSServer(mux)
 	t.Cleanup(away.Close)
 	host := hostOf(t, srv.URL)
-	tb := table(t, "  a: {harness: claude-code, model: example-alpha-1}\n")
 	pat := regexp.MustCompile(`\bexample-alpha-\d+\b`)
 	tests := []struct {
 		name    string
@@ -121,14 +146,14 @@ func TestScanRefuses(t *testing.T) {
 	}{
 		{name: "a host not allowed", url: srv.URL + "/alpha", allowed: []string{"docs.example.com"}, client: srv.Client(), err: "not a vendor's documentation host"},
 		{name: "plain HTTP", url: strings.Replace(srv.URL, "https:", "http:", 1) + "/alpha", allowed: []string{host}, client: srv.Client(), err: "not HTTPS"},
-		{name: "a redirect off the hosts", url: away.URL + "/away", allowed: []string{hostOf(t, away.URL)}, client: away.Client(), err: "redirect"},
+		{name: "a redirect off the hosts", url: away.URL + "/away", allowed: []string{hostOf(t, away.URL)}, client: away.Client(), err: "off the vendors'"},
 		{name: "too large", url: srv.URL + "/big", allowed: []string{host}, client: srv.Client(), err: "larger than"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := &Scanner{Client: tc.client, Allowed: tc.allowed}
-			r := s.Scan(t.Context(), []Source{{Vendor: "Alpha", URL: tc.url, Pattern: pat}}, tb)
+			r := s.Scan(t.Context(), []Source{{Vendor: "Alpha", URL: tc.url, Pattern: pat}})
 			if !strings.Contains(r.Results[0].Err, tc.err) || len(r.Results[0].IDs) != 0 {
 				t.Errorf("result = %+v; want an error with %q", r.Results[0], tc.err)
 			}
@@ -170,7 +195,9 @@ func TestWorkflow(t *testing.T) {
 	}
 	wf := string(b)
 	for _, want := range []string{`TITLE: "` + Title + `"`, "\n  workflow_dispatch:\n", "\n  # schedule:\n", "\npermissions: {}\n",
-		"      contents: read\n      issues: write\n", "go run ./internal/tools/modelscan "} {
+		"      contents: read\n      issues: write\n", "go run ./internal/tools/modelscan ",
+		// A clean report closes the open issue.
+		"-f state=closed -f state_reason=completed"} {
 		if !strings.Contains(wf, want) {
 			t.Errorf("model-labels.yml lacks %q", want)
 		}

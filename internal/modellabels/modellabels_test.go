@@ -1,6 +1,7 @@
 package modellabels
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,9 @@ func TestParse(t *testing.T) {
 		{name: "a name with capitals", in: "version: 1\nlabels:\n  Big: {harness: claude-code, model: m}\n", err: `"Big"`},
 		{name: "a name with the prefix", in: "version: 1\nlabels:\n  \"model:a\": {harness: claude-code, model: m}\n", err: "model:a"},
 		{name: "not YAML", in: "version: [1\n", err: "line"},
+		{name: "a version that is not an integer", in: "version: 1.0\nlabels:\n  a: {harness: claude-code, model: m}\n", err: "version"},
+		{name: "a version that is a string", in: "version: \"1\"\nlabels:\n  a: {harness: claude-code, model: m}\n", err: "version"},
+		{name: "a second document", in: "version: 1\nlabels:\n  a: {harness: claude-code, model: m}\n---\nlabels:\n  b: {harness: claude-code, model: m}\n", err: "one document"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,6 +136,26 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), File) {
 		t.Fatalf("Load of a malformed file = %v; want an error naming it", err)
+	}
+	var malformed *MalformedError
+	if _, err := Load(dir); !errors.As(err, &malformed) {
+		t.Errorf("Load of a malformed file = %T; want a *MalformedError", err)
+	}
+	// Too large, and not a regular file: refused, and not as malformed.
+	if err := os.WriteFile(filepath.Join(dir, File), []byte("version: 1\n"+strings.Repeat("#\n", MaxBytes)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("Load of a large file = %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, File)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "elsewhere.yaml"), filepath.Join(dir, File)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "not a regular file") || errors.As(err, &malformed) {
+		t.Errorf("Load of a symlink = %v", err)
 	}
 }
 

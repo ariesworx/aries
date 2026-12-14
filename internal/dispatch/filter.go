@@ -17,20 +17,17 @@ type Filter struct {
 	Labels []string
 }
 
-// ParseFilter reads the comma-separated values of --models and --labels.
-// A model must be a name of the project's table, tb (nil is the built-in
-// one).
-func ParseFilter(modelList, labelList string, tb *modellabels.Table) (Filter, error) {
+// ParseFilter reads the comma-separated values of --models and --labels,
+// as written; Known then checks the models against the project's table,
+// which is read only once the checkout is found.
+func ParseFilter(modelList, labelList string) (Filter, error) {
 	var f Filter
-	known := tb.Names()
 	if modelList != "" {
 		for _, m := range strings.Split(modelList, ",") {
 			m = strings.ToLower(strings.TrimSpace(m))
 			switch {
 			case m == "":
 				return f, proto.Errf(proto.CodeInvalid, "give model names alone: --models haiku,sonnet", "--models has an empty name")
-			case !slices.Contains(known, m):
-				return f, proto.Errf(proto.CodeInvalid, "use one of "+strings.Join(known, ", "), "unknown model "+quote(m)+" in --models")
 			case !slices.Contains(f.Models, m):
 				f.Models = append(f.Models, m)
 			}
@@ -48,6 +45,18 @@ func ParseFilter(modelList, labelList string, tb *modellabels.Table) (Filter, er
 		}
 	}
 	return f, nil
+}
+
+// Known refuses a model of the filter that is not a name of the
+// project's table, tb (nil is the built-in one), naming those it has.
+func (f Filter) Known(tb *modellabels.Table) error {
+	known := tb.Names()
+	for _, m := range f.Models {
+		if !slices.Contains(known, m) {
+			return proto.Errf(proto.CodeInvalid, "use one of "+strings.Join(known, ", "), "unknown model "+quote(m)+" in --models")
+		}
+	}
+	return nil
 }
 
 func quote(s string) string { return `"` + s + `"` }

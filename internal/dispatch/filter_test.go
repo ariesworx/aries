@@ -29,7 +29,10 @@ func TestParseFilter(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ParseFilter(tc.models, tc.labels, modellabels.Default())
+			got, err := ParseFilter(tc.models, tc.labels)
+			if err == nil {
+				err = got.Known(modellabels.Default())
+			}
 			if tc.err != "" {
 				var pe *proto.Error
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
@@ -57,10 +60,16 @@ func TestParseFilterReadsTheTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err := ParseFilter("small", "", tb); err != nil || strings.Join(f.Models, ",") != "small" {
+	f, err := ParseFilter("small", "")
+	if err != nil || f.Known(tb) != nil || strings.Join(f.Models, ",") != "small" {
 		t.Errorf("--models small = %+v, %v", f, err)
 	}
-	_, err = ParseFilter("haiku", "", tb)
+	// The syntax is read without the table; the names are checked with it.
+	f, err = ParseFilter("haiku", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.Known(tb)
 	var pe *proto.Error
 	if !errors.As(err, &pe) || pe.Fix != "use one of big, small" {
 		t.Errorf("--models haiku, not in the table = %v", err)

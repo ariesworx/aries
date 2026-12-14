@@ -48,12 +48,20 @@ jobs:
           TITLE: "Model labels: proposed changes"
         run: |
           report="$RUNNER_TEMP/model-labels.md"
-          if [ ! -s "$report" ]; then
-            echo "nothing to propose"
-            exit 0
-          fi
           number=$(gh api -X GET "repos/$REPO/issues" -f state=open -f creator='github-actions[bot]' -f per_page=100 \
             --jq "map(select(.title == env.TITLE and (.pull_request | not))) | first | .number // empty")
+          if [ ! -s "$report" ]; then
+            # Nothing to add or retire: an open issue is stale, so close it.
+            if [ -n "$number" ]; then
+              gh api -X POST "repos/$REPO/issues/$number/comments" \
+                -f "body=The labels now match the vendors' pages (run $GITHUB_RUN_ID); closing." --silent
+              gh api -X PATCH "repos/$REPO/issues/$number" -f state=closed -f state_reason=completed --silent
+              echo "closed issue $number"
+            else
+              echo "nothing to propose"
+            fi
+            exit 0
+          fi
           if [ -n "$number" ]; then
             gh api -X PATCH "repos/$REPO/issues/$number" -F "body=@$report" --silent
             echo "updated issue $number"

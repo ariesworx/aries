@@ -247,6 +247,12 @@ shorten it:
   could queue its own loosening would be no rule; it also keeps the
   file and the server's copy from drifting by an unreviewed merge.
 
+Since 14 December 2026 (ar-fkyoepi2) the product's floor matches a path
+without regard to case: a checkout on a case-insensitive file system
+(macOS) reads `.Aries/Models.YAML` as `.aries/models.yaml`, and holding
+more is the side that fails closed. A rule's own `floor:` patterns
+match as written.
+
 The product names these by role, and a project whose files sit
 elsewhere names its paths in its setting; for this repository the
 defaults above are the paths.

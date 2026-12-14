@@ -100,6 +100,16 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 	case cfg.OpusCap < 1:
 		return usagef(dispatchUsage, "--cap must be at least 1")
 	}
+	filterUsage := func(err error) error {
+		var pe *proto.Error
+		if errors.As(err, &pe) {
+			return usagef(dispatchUsage, "%s; fix: %s", pe.Message, pe.Fix)
+		}
+		return err
+	}
+	if cfg.Filter, err = dispatch.ParseFilter(*models, *labels); err != nil {
+		return filterUsage(err)
+	}
 	if err := r.refuseOffUnix(); err != nil {
 		return err
 	}
@@ -112,16 +122,16 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		return proto.Errf(proto.CodeInvalid, "run it in a git checkout of the project", "dispatch run: "+err.Error())
 	}
 	table, err := modellabels.Load(top)
-	if err != nil {
+	if malformed, ok := errors.AsType[*modellabels.MalformedError](err); ok {
 		return proto.Errf(proto.CodeInvalid, "correct it by pull request: docs/design/dispatcher.md §4 (As built: model labels) has its form",
+			"dispatch run: "+malformed.Error())
+	}
+	if err != nil {
+		return proto.Errf(proto.CodeInvalid, "make "+modellabels.File+" a regular file of at most 64 KiB that you can read, or remove it for the built-in labels",
 			"dispatch run: "+err.Error())
 	}
-	if cfg.Filter, err = dispatch.ParseFilter(*models, *labels, table); err != nil {
-		var pe *proto.Error
-		if errors.As(err, &pe) {
-			return usagef(dispatchUsage, "%s; fix: %s", pe.Message, pe.Fix)
-		}
-		return err
+	if err := cfg.Filter.Known(table); err != nil {
+		return filterUsage(err)
 	}
 	if table.Source == modellabels.SourceBuiltIn {
 		r.notef("model labels: the built-in %s (no %s)", "model:"+strings.Join(table.Names(), ", model:"), modellabels.File)

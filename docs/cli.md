@@ -625,11 +625,14 @@ labels:
 Without the file the labels are the built-in `model:haiku`,
 `model:sonnet` and `model:opus`, and `dispatch run` says so; a file it
 cannot read strictly (an unknown key, a harness it does not drive, a
-model id with a space or a leading dash, more than 64 labels) refuses the
-run, naming what is wrong. The file is on the [merge floor](#the-merge-rule): a
+model id with a space or a leading dash, more than 64 labels, a second
+YAML document, a version that is not a whole number) refuses the run,
+naming what is wrong; so does one that is not a regular file or is over
+64 KiB. The file is on the [merge floor](#the-merge-rule): a
 change to it waits for a person. The `model-labels` workflow, run by
 hand, proposes labels to add or retire from the vendors' public model
-pages as one issue, and changes nothing itself
+pages as one issue, closes it once nothing is left to propose, and
+changes nothing itself
 ([design](design/dispatcher.md#4-picking-work)).
 
 | Command | Does |

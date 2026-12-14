@@ -17,6 +17,7 @@ import (
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/exectest"
+	"github.com/ariesworx/aries/internal/modellabels"
 )
 
 // memStore is a credential store in memory.
@@ -106,7 +107,7 @@ func TestDispatchUsage(t *testing.T) {
 	t.Parallel()
 	e := newDispatchEnv(t)
 	for _, args := range [][]string{
-		{"dispatch"}, {"dispatch", "go"}, {"dispatch", "run", "--json"}, {"dispatch", "run", "--capacity", "0"},
+		{"dispatch"}, {"dispatch", "go"}, {"dispatch", "run", "--json"}, {"dispatch", "run", "--capacity", "0"}, {"dispatch", "run", "--models", "haiku,"}, {"dispatch", "run", "--labels", "a,,b"},
 		{"dispatch", "run", "extra"}, {"dispatch", "key"}, {"dispatch", "key", "show"},
 		{"dispatch", "brief"}, {"dispatch", "brief", "ar-1", "ar-2"}, {"dispatch", "brief", "ar-1", "--harness", "codex"},
 		{"dispatch", "brief", "ar-1", "--harness", "claude-code", "--note", "x"}, {"dispatch", "brief", "ar-1", "--record"},
@@ -411,6 +412,17 @@ func TestDispatchDryRun(t *testing.T) {
 	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
 		!strings.Contains(errb+out, ".aries/models.yaml") || !strings.Contains(errb+out, `harness "other"`) || !strings.Contains(errb+out, "fix: correct it by pull request") {
 		t.Errorf("a malformed models file: exit %d, %q %q", code, out, errb)
+	}
+	// One it cannot read is refused with a fix of its own.
+	if err := os.Remove(filepath.Join(e.dir, ".aries", "models.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(e.dir, ".aries", "models.yaml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(errb+out, "not a regular file") || strings.Contains(errb+out, "correct it by pull request") || !strings.Contains(errb+out, "fix: make "+modellabels.File+" a regular file") {
+		t.Errorf("an unreadable models file: exit %d, %q %q", code, out, errb)
 	}
 	if err := os.Remove(filepath.Join(e.dir, ".aries", "models.yaml")); err != nil {
 		t.Fatal(err)
