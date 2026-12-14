@@ -100,7 +100,7 @@ func (w *world) keyFor(principal string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := w.ctl.AddKey(t.Context(), dana, principal, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))+" "+principal+"@example.com")
+	k, err := w.control().AddKey(t.Context(), dana, principal, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))+" "+principal+"@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestAdminCommands(t *testing.T) {
 	}
 
 	// Every change is on the control store's record, by who made it.
-	evs, err := w.ctl.Events(t.Context(), 0, 1000)
+	evs, err := w.control().Events(t.Context(), 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,10 +225,10 @@ func TestAdminForbidden(t *testing.T) {
 	w.member("bob", project, store.RoleMember)
 	w.member("carol", project, store.RoleMember)
 	w.member("carol", second, store.RoleMember)
-	if _, err := w.ctl.AddPrincipal(t.Context(), dana, "frank", ""); err != nil { // in no project
+	if _, err := w.control().AddPrincipal(t.Context(), dana, "frank", ""); err != nil { // in no project
 		t.Fatal(err)
 	}
-	if _, err := w.ctl.AddPrincipal(t.Context(), dana, "dana", ""); err != nil {
+	if _, err := w.control().AddPrincipal(t.Context(), dana, "dana", ""); err != nil {
 		t.Fatal(err)
 	}
 	alice, bob, erin := w.newUser("alice", ""), w.newUser("bob", ""), w.newUserIn("erin", "", second)
@@ -396,14 +396,14 @@ func TestAdminProjectAdd(t *testing.T) {
 		e.Fix != "choose another name; or, if nothing uses schema project_docs, ask the server's operator to drop or rename it as its owner (docs/server.md, Serving many projects)" {
 		t.Fatalf("project add of a schema already there:\n%q\nfix %q", e.Message, e.Fix)
 	}
-	if p, ok := w.ctl.ProjectNamed("docs"); ok {
+	if p, ok := w.control().ProjectNamed("docs"); ok {
 		t.Fatalf("project docs after the refusal = %+v; want no row", p)
 	}
 	if err := w.asSuperuser(t.Context(), "DROP SCHEMA project_docs"); err != nil {
 		t.Fatal(err)
 	}
 	out = d.ok("admin", "project", "add", "docs")
-	docs, _ := w.ctl.ProjectNamed("docs")
+	docs, _ := w.control().ProjectNamed("docs")
 	if !strings.HasPrefix(out, fmt.Sprintf("project docs (%s) created in schema project_docs: active\n", docs.ID)) {
 		t.Errorf("project add after the schema was dropped printed:\n%s", out)
 	}
@@ -573,7 +573,7 @@ func TestAdminPrompts(t *testing.T) {
 	alice := w.newUser("alice", "")
 	isMember := func() bool {
 		t.Helper()
-		_, ok, err := w.ctl.Role(t.Context(), "carol", project)
+		_, ok, err := w.control().Role(t.Context(), "carol", project)
 		if err != nil {
 			t.Fatal(err)
 		}

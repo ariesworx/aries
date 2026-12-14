@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,8 +138,11 @@ type world struct {
 	// controlDSN is the control database of a server of many projects
 	// (daemonOpts.many), and ctl the daemon's own control store, through
 	// which tests add projects and members until `aries admin` can.
+	// controlDSN is set at the first start and not again. A restart
+	// replaces ctl while others read it (the soak's sampler), so it is
+	// read through control.
 	controlDSN string
-	ctl        *store.Control
+	ctl        atomic.Pointer[store.Control]
 	// acceptHistory is the next daemon's --accept-clock-behind: the
 	// history it may start behind (server.Config.AcceptHistory). The
 	// caller holds daemonMu.
@@ -513,7 +517,7 @@ func (w *world) startMany() error {
 	if err != nil {
 		return fail(err)
 	}
-	w.ctl = ctl
+	w.ctl.Store(ctl)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx, l) }()
 	w.stopDaemon = func() {
@@ -526,6 +530,12 @@ func (w *world) startMany() error {
 		}
 	}
 	return nil
+}
+
+// control is the control store of the daemon running now, or nil in a
+// world of one project.
+func (w *world) control() *store.Control {
+	return w.ctl.Load()
 }
 
 // stop stops the daemon and leaves the SSH server up, so that the bridge
@@ -1373,6 +1383,38 @@ func TestRestartDaemonFails(t *testing.T) {
 		w.stopDaemon = func() {} // let the cleanup finish; the goroutine above stays blocked
 		t.Fatal("stopDaemon after a failed restart did not return: it waits again on the daemon the restart stopped")
 	}
+}
+
+// A restart replaces the world's control store while another goroutine
+// reads it, as the soak's sampler does while its chaos restarts the
+// daemon: under -race, the read must be ordered with the restart's write.
+func TestRestartDaemonControlRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, daemonOpts{many: true, admins: []string{"dana"}})
+	done := make(chan struct{})
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if w.names() == nil || w.control() == nil {
+				t.Error("a world of many projects has no control store")
+				return
+			}
+		}
+	}()
+	for range 2 {
+		if err := w.restartDaemon(); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	close(done)
+	<-read
 }
 
 func TestDaemonDown(t *testing.T) {

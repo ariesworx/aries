@@ -1270,9 +1270,7 @@ func (s *soak) checkControl(ctx context.Context) {
 	c := s.ctl
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s.w.daemonMu.Lock()
-	ctl := s.w.ctl
-	s.w.daemonMu.Unlock()
+	ctl := s.w.control()
 	now := c.lastAt.Add(time.Hour)
 	names := slices.Collect(maps.Keys(c.principals))
 	names = append(names, s.cfg.admin, s.cfg.root, "nobody")
