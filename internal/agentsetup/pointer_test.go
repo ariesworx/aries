@@ -112,6 +112,21 @@ func TestPointerGivesTheFallback(t *testing.T) {
 	}
 }
 
+// The block says why the tools may be missing, before the fallback: they
+// load only in a session started in the repository's checkout, or one
+// set up with --global --dir. A cloud session on several repositories
+// starts in their parent and has none (ar-auy3npup).
+func TestPointerSaysWhereTheToolsLoad(t *testing.T) {
+	t.Parallel()
+	cause := strings.Index(pointerBody[1], "only in a session started in this repository's checkout")
+	if cause < 0 || !strings.Contains(pointerBody[1], "`aries setup claude-code --global --dir`") {
+		t.Fatalf("the block does not say where the tools load: %q", pointerBody[1])
+	}
+	if cause > strings.Index(pointerBody[1], Fallback) {
+		t.Errorf("the block gives the fallback before the cause: %q", pointerBody[1])
+	}
+}
+
 // A block written before the wording changed is not current: `aries setup
 // --check` (pointerRegistered) reports it, and `setup --write` replaces it
 // in place (applyPointer says Updated), leaving the file's other text.

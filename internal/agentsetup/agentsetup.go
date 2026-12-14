@@ -62,6 +62,11 @@ type Agent struct {
 	// cannot, such as approving the server. Setup prints it after a
 	// project snippet, and after it adds a part to a project file.
 	Note string
+	// Start says where a session must start for the project's MCP
+	// config to load, and what to do where it cannot; `aries setup
+	// --check` prints it after the files it found registered. "" for a
+	// harness setup has nothing to say of.
+	Start string
 	// Desktop marks a desktop app: one user-global MCP config at a
 	// per-platform path (ConfigPath), no pointer or hook, and no working
 	// directory, so each project gets its own entry (DesktopEntry). Its
@@ -108,7 +113,10 @@ var Agents = map[string]Agent{
 		Pointer: "CLAUDE.md", GlobalPointer: ".claude/CLAUDE.md",
 		Hook: ".claude/settings.json", GlobalHook: ".claude/settings.json", Guard: ".claude/settings.json",
 		SessionEnv: "CLAUDE_CODE_SESSION_ID", ShellSession: "CLAUDE_CODE_SESSION_ID", format: jsonClaude, hooks: claudeHooks,
-		Note: "Claude Code asks each person to approve a project's .mcp.json servers the first time it opens the project."},
+		Note: "Claude Code asks each person to approve a project's .mcp.json servers the first time it opens the project.",
+		Start: "Claude Code loads .mcp.json, and the aries tools with it, only in a session started in this checkout. " +
+			"A cloud session on several repositories starts in their parent directory and has none: start it on this repository alone, " +
+			"or set the environment up with `aries setup claude-code --global --dir DIR --write`."},
 	"codex": {Name: "codex", Title: "Codex", Project: ".codex/config.toml", Global: ".codex/config.toml",
 		Pointer: "AGENTS.md", GlobalPointer: ".codex/AGENTS.md",
 		Hook: ".codex/hooks.json", GlobalHook: ".codex/hooks.json",

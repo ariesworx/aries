@@ -1770,11 +1770,16 @@ so does a change to this section.
   repository it works in. The session then starts in that checkout and
   Claude Code loads its `.mcp.json`, and with it the `aries` tools. A
   session on several repositories starts in their parent directory,
-  loads no `.mcp.json`, and has no `aries` tools (ar-auy3npup), unless
-  the environment's setup script ran `aries setup claude-code --global
+  loads no `.mcp.json`, and has no `aries` tools, unless the
+  environment's setup script ran `aries setup claude-code --global
   --dir CHECKOUT --write`, which loads them at user scope in every
   session on the environment
   ([One checkout for every session](#one-checkout-for-every-session---global---dir)).
+  The pointer block `aries setup` writes says that the tools load only
+  in a session started in the checkout, and `aries setup claude-code
+  --check` notes it. An agent that finds no tools follows the block's
+  fallback: it runs `aries doctor`, and uses `aries --json` only where
+  that says aries works.
 - **Commit as the person the work is under.** Set `GIT_AUTHOR_NAME` and
   `GIT_AUTHOR_EMAIL` on the cloud environment to the person who answers
   for the work, for example `alice` and `alice@example.com`, so that a
