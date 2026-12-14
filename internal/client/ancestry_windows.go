@@ -14,8 +14,11 @@ import (
 // snapshot every read is an error, which stops the walk.
 //
 // A Windows parent id may be stale: once the parent exits, its id can
-// be another process's. The walk then reads that process; it stops at
-// its bound, and a harness it names would refuse cli, never grant it.
+// be another process's, which may be a harness. So a process's parent
+// counts only when it was created before the process
+// (GetProcessTimes); where it was not, or either time cannot be read,
+// as for an elevated process, the walk stops there and decides
+// nothing.
 func ancestorReader() func(int) (ancestorProc, error) {
 	type entry struct {
 		name string
@@ -35,16 +38,40 @@ func ancestorReader() func(int) (ancestorProc, error) {
 		if !ok {
 			return ancestorProc{}, errors.New("no such process")
 		}
-		return ancestorProc{name: e.name, ppid: e.ppid, args: func() []string { return windowsArgs(pid) }}, nil
+		ppid := e.ppid
+		child, cok := createdAt(pid)
+		parent, pok := createdAt(ppid)
+		if !cok || !pok || parent >= child {
+			ppid = 0
+		}
+		return ancestorProc{name: e.name, ppid: ppid, args: func() []string { return windowsArgs(pid) }}, nil
 	}
+}
+
+// createdAt is when a process was created, in 100-nanosecond intervals;
+// false where it cannot be opened.
+func createdAt(pid int) (int64, bool) {
+	if pid <= 0 {
+		return 0, false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(h) //nolint:errcheck // read only
+	var create, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &create, &exit, &kernel, &user); err != nil {
+		return 0, false
+	}
+	return create.Nanoseconds() / 100, true
 }
 
 // maxCmdline bounds what is read of a process's command line.
 const maxCmdline = 64 << 10
 
 // windowsArgs is a process's command line split as Windows does, at
-// most the first eight arguments; nil where it cannot be read, as for
-// an elevated process.
+// most the first maxAncestorArgs arguments; nil where it cannot be
+// read, as for an elevated process.
 func windowsArgs(pid int) []string {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
@@ -69,5 +96,5 @@ func windowsArgs(pid int) []string {
 	if err != nil {
 		return nil
 	}
-	return args[:min(len(args), 8)]
+	return args[:min(len(args), maxAncestorArgs)]
 }

@@ -1577,6 +1577,12 @@ host started. A person who types in a subshell of a harness, as in
 Claude Code's `!` bash mode or Aider's `/run`, is refused like its
 agent, and runs `aries` in their own terminal.
 
+The names are matched exactly, so another program of the same name
+counts too: AWS's `copilot` CLI, the `goose` database migration tool,
+the `amp` editor, or a person's own `node claude.js`. Under one of
+those, `aries` refuses `cli` as it would under the harness; run it
+from a terminal that program did not start.
+
 What ancestry cannot see:
 
 - **An agent inside an IDE that runs its commands in the IDE's own
@@ -1585,16 +1591,32 @@ What ancestry cannot see:
   ancestors as a person's in that IDE, so only its variables (above)
   say it, and `env -i` there is not caught (`ar-wm62sivq`). Give such
   an agent a key of its own.
-- **A process the system will not read**: one in another PID namespace
-  (a sandbox or a container whose harness is outside it), hidden by
-  `hidepid`, or another user's whose details are refused. The walk
-  stops there and decides nothing, rather than refuse a person whose
-  system hides their parents. It also gives up after 32 ancestors or
-  half a second.
+- **A command the agent reparented away from itself**: a tmux or
+  screen server it starts (`env -i tmux new -d 'aries …'`), which
+  daemonizes to init or a subreaper and gives the command a terminal of
+  its own, `setsid -f`, `nohup … & disown`, or `systemd-run --user`.
+  The harness is no longer among that command's ancestors. This is not
+  closed either; a key of the agent's own is the fix.
+- **A process the system will not show**: one in another PID namespace
+  (a sandbox or a container whose harness is outside it), or one
+  `hidepid` hides on Linux. The walk stops there and decides nothing,
+  rather than refuse a person whose system hides their parents. It also
+  gives up after 32 ancestors or half a second, though one read that
+  blocks, such as Linux's of the command line of a process in
+  uninterruptible sleep, can take longer.
+- **Another user's process** is read as far as the system allows: on
+  Linux without `hidepid`, its name and command line are readable and
+  matched as any other; on macOS its name is matched, and its
+  arguments, which `kern.procargs2` refuses, are not; on Windows its
+  image name is matched, and its command line and creation time may be
+  refused (below).
 - **Windows**: it reads each process's image name and parent from one
-  toolhelp snapshot and its command line through
-  `NtQueryInformationProcess`, which an elevated process refuses; a
-  parent that has exited may leave its id to another process.
+  toolhelp snapshot, its creation time with `GetProcessTimes`, and its
+  command line through `NtQueryInformationProcess`, which an elevated
+  process refuses. A parent's id may be stale, left to another process
+  once the parent exits, so a parent counts only when it was created
+  before its child; where it was not, or either time cannot be read,
+  the walk stops there and decides nothing.
 
 Linux reads `/proc` (`comm`, `stat`, `cmdline`), macOS `sysctl`
 (`kern.proc.pid` and `kern.procargs2`), and Windows the toolhelp

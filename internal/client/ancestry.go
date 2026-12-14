@@ -11,7 +11,10 @@ import (
 const maxAncestors = 32
 
 // ancestryBudget bounds the walk's time. A walk past it decides
-// nothing.
+// nothing. It is checked between reads, so one read that blocks runs
+// past it: on Linux, reading the cmdline of a process in
+// uninterruptible sleep (state D, its memory locked) can wait for as
+// long as that process holds the lock.
 const ancestryBudget = 500 * time.Millisecond
 
 // ancestorProc is one process the walk read: its command name, its
@@ -29,15 +32,22 @@ type ancestorProc struct {
 //
 // It closes two ways past [SessionRefusal]'s reading of the
 // environment: `env -i`, which leaves no variable, and a pseudo-terminal
-// an agent makes itself, which looks like a person (ar-p4dnz5v4). A
-// harness's shell commands are its descendants whatever their
-// environment. A person's terminal is not, an IDE's integrated terminal
-// included, whose shell is the child of the IDE's pty host and not of
-// an agent the IDE's extension host started. An agent that runs its
-// commands in the IDE's own terminal (Cursor's IDE agent, Copilot's
-// agent mode, Cline, Roo, Windsurf's Cascade, Kiro) has the same
-// ancestors as a person there, so ancestry cannot see it, and only its
-// variables say it.
+// an agent makes itself, which looks like a person (ar-p4dnz5v4): a
+// command a harness's shell runs directly, through env or script, stays
+// its descendant whatever its environment. A person's terminal is not
+// one, an IDE's integrated terminal included, whose shell is the child
+// of the IDE's pty host and not of an agent the IDE's extension host
+// started.
+//
+// Two kinds of agent it cannot see. One that runs its commands in its
+// IDE's own terminal (Cursor's IDE agent, Copilot's agent mode, Cline,
+// Roo, Windsurf's Cascade, Kiro) has the same ancestors as a person
+// there, and only its variables say it (ar-wm62sivq). And a command
+// the agent has reparented away from it: a tmux or screen server it
+// starts, which daemonizes to init or a subreaper and gives the command
+// a terminal of its own, setsid -f, nohup with disown, or
+// systemd-run --user. Neither is closed here; a key of the agent's own
+// is the fix for both.
 //
 // It fails open: where the system gives no answer for a process (one in
 // another PID namespace or user's, hidden by hidepid, a sysctl or a
@@ -57,7 +67,10 @@ var (
 // processAncestorHarness walks from this process's parent, with the
 // system's process table, and returns the harness's pid with its name.
 func processAncestorHarness() (int, string) {
-	return walkAncestors(osGetppid(), ancestorReader(), time.Now().Add(ancestryBudget))
+	// The deadline is taken first, so that Windows' snapshot, which
+	// ancestorReader takes, counts against it.
+	deadline := time.Now().Add(ancestryBudget)
+	return walkAncestors(osGetppid(), ancestorReader(), deadline)
 }
 
 // walkAncestors reads pid and its ancestors, nearest first, and returns

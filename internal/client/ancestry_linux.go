@@ -9,7 +9,8 @@ import (
 // ancestorReader reads a process from /proc: its comm and stat, and its
 // cmdline when the walk asks for its arguments. A process /proc does
 // not show (another PID namespace, hidepid) is an error, which stops
-// the walk.
+// the walk. Without hidepid, another user's comm, stat and cmdline are
+// readable, and are matched as any other.
 func ancestorReader() func(int) (ancestorProc, error) {
 	return func(pid int) (ancestorProc, error) {
 		st, err := readProc(pid)
@@ -20,11 +21,14 @@ func ancestorReader() func(int) (ancestorProc, error) {
 	}
 }
 
-// maxCmdline bounds what is read of a process's command line.
-const maxCmdline = 64 << 10
+// maxCmdline bounds what is read of a process's command line: enough
+// for the first maxAncestorArgs arguments of a harness, its program
+// and script paths.
+const maxCmdline = 4 << 10
 
 // procArgs is a process's arguments, from /proc/PID/cmdline, at most
-// the first eight; nil where it cannot be read.
+// the first maxAncestorArgs; nil where it cannot be read. An argument
+// cut at maxCmdline is kept as far as it was read.
 func procArgs(pid int) []string {
 	f, err := os.Open("/proc/" + strconv.Itoa(pid) + "/cmdline")
 	if err != nil {
@@ -37,5 +41,5 @@ func procArgs(pid int) []string {
 	if len(parts) == 1 && parts[0] == "" {
 		return nil
 	}
-	return parts[:min(len(parts), 8)]
+	return parts[:min(len(parts), maxAncestorArgs)]
 }
