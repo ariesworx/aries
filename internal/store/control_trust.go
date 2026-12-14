@@ -172,6 +172,10 @@ const (
 	// TrustRules: Principal has trust rules, so it cannot become a
 	// person.
 	TrustRules TrustReason = "has rules"
+	// TrustShort: the only rules that match the token, Rules, do not pin
+	// every claim the provider requires now, Missing: written before the
+	// provider required them, they sign nothing in until they do.
+	TrustShort TrustReason = "short"
 )
 
 // TrustError refuses a trust rule or a workload's sign-in. It wraps
@@ -181,6 +185,7 @@ type TrustError struct {
 	Principal string
 	Provider  string
 	Rules     []string
+	Missing   []string
 }
 
 func (e *TrustError) Error() string {
@@ -194,6 +199,9 @@ func (e *TrustError) Error() string {
 		return fmt.Sprintf("%s is disabled on this server", e.Principal)
 	case TrustRules:
 		return fmt.Sprintf("%s has trust rules, by which it signs in as a service, so it cannot be a person", e.Principal)
+	case TrustShort:
+		return fmt.Sprintf("trust rule %s at %s matches this token but pins no %s, which the provider requires of every rule now; it signs nothing in until it does",
+			strings.Join(e.Rules, ", "), e.Provider, strings.Join(e.Missing, " or "))
 	}
 	return fmt.Sprintf("no trust rule at %s matches this token", e.Provider)
 }
@@ -202,7 +210,7 @@ func (e *TrustError) Error() string {
 // or ErrInvalid, for a refused rule.
 func (e *TrustError) Unwrap() error {
 	switch e.Reason {
-	case TrustNoMatch, TrustAmbiguous, TrustDisabledPrincipal:
+	case TrustNoMatch, TrustAmbiguous, TrustDisabledPrincipal, TrustShort:
 		return ErrForbidden
 	}
 	return ErrInvalid
@@ -461,6 +469,10 @@ type WorkloadSignIn struct {
 	// Launch are the claims that say which run of which job it was
 	// (identity.md §7.5), for the signin.grant event alone.
 	Launch map[string]string
+	// Required are the claims the provider requires every rule to pin,
+	// now, at least one: a rule that does not pin each, written before
+	// the provider required it, is passed over (TrustShort).
+	Required []string
 	// ClientID, Scopes, JKT, Resource and Machine are as a person's
 	// sign-in has them.
 	ClientID string
@@ -477,6 +489,11 @@ type WorkloadSignIn struct {
 }
 
 func (in WorkloadSignIn) validate() error {
+	if len(in.Required) == 0 {
+		// Nothing required would match any rule, failing open: every
+		// provider requires at least one claim.
+		return fmt.Errorf("%w: a workload sign-in names no claim its provider requires", ErrInvalid)
+	}
 	si := SignIn{Provider: in.Provider, Issuer: "workload", Subject: "workload", ClientID: in.ClientID, Scopes: in.Scopes, JKT: in.JKT,
 		Resource: in.Resource, Flow: FlowWorkload, Machine: in.Machine, Lifetime: in.MaxLifetime, TokenHash: in.TokenHash}
 	return si.validate()
@@ -490,7 +507,10 @@ func (in WorkloadSignIn) validate() error {
 // rule's lifetime, at most in.MaxLifetime, and is written, with a
 // signin.grant event naming the rule and the launch, by the principal.
 //
-// No rule matching is refused with a [*TrustError] (TrustNoMatch), rules
+// A rule that does not pin each of in.Required is passed over; when only
+// such rules match, the sign-in is refused with a [*TrustError]
+// (TrustShort) naming them and what they lack. No rule matching is
+// refused with a [*TrustError] (TrustNoMatch), rules
 // of two principals with one (TrustAmbiguous), and a disabled principal
 // with one (TrustDisabledPrincipal). A principal with
 // ControlLimits.Grants live sign-ins, or a rule with
@@ -576,11 +596,33 @@ func matchTrust(ctx context.Context, q querier, in WorkloadSignIn) (TrustRule, e
 	if err != nil {
 		return TrustRule{}, err
 	}
-	var hits []TrustRule
+	var hits, short []TrustRule
+	var missing []string
 	for _, r := range rules {
-		if matchesClaims(r.Claims, in.Claims) {
-			hits = append(hits, r)
+		if !matchesClaims(r.Claims, in.Claims) {
+			continue
 		}
+		// A rule must pin what the provider requires when it is used,
+		// not only when it was written: the provider's settings may
+		// have required more since.
+		lacks := slices.DeleteFunc(slices.Clone(in.Required), func(k string) bool { _, ok := r.Claims[k]; return ok })
+		if len(lacks) > 0 {
+			short = append(short, r)
+			for _, k := range lacks {
+				if !slices.Contains(missing, k) {
+					missing = append(missing, k)
+				}
+			}
+			continue
+		}
+		hits = append(hits, r)
+	}
+	if len(hits) == 0 && len(short) > 0 {
+		names := make([]string, len(short))
+		for i, r := range short {
+			names[i] = r.Name
+		}
+		return TrustRule{}, &TrustError{Reason: TrustShort, Provider: in.Provider, Rules: names, Missing: missing}
 	}
 	if len(hits) == 0 {
 		return TrustRule{}, &TrustError{Reason: TrustNoMatch, Provider: in.Provider}

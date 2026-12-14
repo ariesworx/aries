@@ -106,6 +106,8 @@ func TestParseRefusals(t *testing.T) {
 		{"both ways to sign in", server + key + one + "workload:\n  kind: google\ndata_dir: /var/lib/sextant\n", "both key: and workload: are set"},
 		{"a workload with no data_dir", server + one + "workload:\n  kind: google\n", "data_dir: is not set"},
 		{"a workload of no kind", server + one + "workload:\n  kind: jenkins\ndata_dir: /d\n", `workload.kind "jenkins" is not one of azure, github-actions, google`},
+		{"a job's own token", server + one + "workload:\n  kind: gitlab\ndata_dir: /d\n", `workload.kind "gitlab" signs in once, with the token a job is given`},
+		{"a job's own token, oidc", server + one + "workload:\n  kind: oidc\ndata_dir: /d\n", `workload.kind "oidc" signs in once`},
 		{"a workload over SSH", "server:\n  host: aries.example.com\n  host_key: " + hostKey + "\n" + one + "workload:\n  kind: google\ndata_dir: /d\n", "workload: signs in over HTTPS"},
 		{"an interval too short", server + key + one + "interval: 1s\n", "interval: 1s is shorter than 10s"},
 		{"a window too long", server + key + one + "window: 1000h\n", "window: 1000h0m0s is longer than 744h0m0s"},
