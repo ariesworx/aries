@@ -52,11 +52,16 @@ type Report struct {
 	Parked, Kept int
 	// Pending counts the entries still waiting to be sent.
 	Pending int
-	// Elsewhere counts the pending entries this replay left for another
-	// replayer ([Outbox.ReplayIf]'s want); Pending counts them too.
+	// Elsewhere counts the pending entries this replay passed over and
+	// left for another replayer ([Outbox.ReplayIf]'s want); Pending
+	// counts them too. A replay that stopped early did not look at the
+	// entries after the one it stopped on, so it counts only those before
+	// it.
 	Elsewhere int
-	// Stopped is why replay ended with entries still pending: the error
-	// send returned, or the context's. It is nil when nothing was left.
+	// Stopped is why replay ended with entries it would send still
+	// pending: the error send returned, or the context's. It is nil when
+	// nothing this replay would send was left, even with entries left
+	// for another replayer (Elsewhere).
 	Stopped error
 }
 

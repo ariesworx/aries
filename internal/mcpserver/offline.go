@@ -219,7 +219,7 @@ func (s *Server) replay(ctx context.Context, c Conn) (more bool) {
 	// What waits for a person's terminal (Elsewhere) is not this
 	// session's to send, and is no reason to dial.
 	s.waiting.Store(rep.Pending > rep.Elsewhere || rep.Busy)
-	return rep.Pending > 0 && rep.Delivered+rep.Refused+rep.Stale > 0 &&
+	return rep.Pending > rep.Elsewhere && rep.Delivered+rep.Refused+rep.Stale > 0 &&
 		errors.Is(rep.Stopped, context.DeadlineExceeded) && ctx.Err() == nil
 }
 

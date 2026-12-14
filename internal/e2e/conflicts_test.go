@@ -5,6 +5,7 @@ package e2e
 // MCP, SSH and a real daemon.
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -216,6 +217,18 @@ func TestAgentQueuedWriteWaitsForItsOwnKind(t *testing.T) {
 	if s.Issue.Title != "Theirs" || len(s.Conflicts) != 1 || s.Conflicts[0].Proposal != nil {
 		t.Fatalf("after alice's command the issue is %q with conflicts %+v; want nothing of the agent's applied",
 			s.Issue.Title, s.Conflicts)
+	}
+	var ob struct {
+		Pending []struct {
+			Op      string `json:"op"`
+			Session string `json:"session"`
+		} `json:"pending"`
+	}
+	if err := json.Unmarshal([]byte(alice.ok("outbox", "--json")), &ob); err != nil {
+		t.Fatal(err)
+	}
+	if len(ob.Pending) != 1 || ob.Pending[0].Op != proto.OpUpdate || ob.Pending[0].Session != "cc-agent" {
+		t.Fatalf("alice's outbox after her command = %+v; want the agent's update still pending", ob.Pending)
 	}
 
 	// The agent's session sends it, and the server holds the title.

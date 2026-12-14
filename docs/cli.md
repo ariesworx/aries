@@ -1149,10 +1149,14 @@ command there, and what an agent queued (in its session, or with
 `aries` in its shell) by an agent's session. The rest waits in its
 place, counted among what still waits (`2 still waiting (2 of them
 queued in another kind of session, which alone sends them)`);
-`aries outbox` lists each entry with its session, and `prime` counts
-it with the writes that wait. Otherwise an agent's queued update of a
-field with an open [conflict](#conflicts), sent by your next command,
-would decide it as yours.
+`aries outbox` lists each entry with its session, and `prime`'s notice
+says how many wait for the other kind and who sends them. Otherwise an
+agent's queued update of a field with an open [conflict](#conflicts),
+sent by your next command, would decide it as yours. Order still holds
+for each issue: an entry of one kind waits behind an earlier entry of
+the other kind about the same issue, so that an acceptance you queued
+and then the agent's `finish` of that issue reach the server in that
+order, whichever session connects first.
 
 An answer from the server settles an entry. Applied, it is gone.
 Refused, it moves to the refused list with the server's code, message

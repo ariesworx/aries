@@ -713,7 +713,16 @@ func TestWriteToConflictedField(t *testing.T) {
 	})
 
 	t.Run("a held write repeated with its key", func(t *testing.T) {
-		before, cid := parked(t)
+		// A store of its own, whose clock moves between the two writes,
+		// so that a second proposal would carry another time.
+		s, clk := clockStore(t)
+		is := mustCreate(t, s, NewIssue{Title: "base"})
+		mustUpdate(t, s, bob, is.ID, IssuePatch{Title: ptr("theirs")})
+		cid := merge(t, s, alice, is.ID, is.Rev, IssuePatch{Title: ptr("mine")}).Parked[0].Conflict
+		before, err := s.GetIssue(t.Context(), is.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		agent := Actor{Principal: "bob", Session: "sess-b", Machine: "m", Kind: KindAgent}
 		patch := IssuePatch{Title: ptr("agent pick"), IdempotencyKey: proto.NewIdem("test")}
 		first, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, patch)
@@ -721,6 +730,7 @@ func TestWriteToConflictedField(t *testing.T) {
 			t.Fatal(err)
 		}
 		c1, _ := s.GetConflict(t.Context(), cid)
+		clk.add(time.Minute)
 		again, err := s.UpdateIssueParked(t.Context(), agent, before.ID, before.Rev, patch)
 		if err != nil {
 			t.Fatal(err)

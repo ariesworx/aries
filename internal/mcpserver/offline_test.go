@@ -476,6 +476,39 @@ func TestRenewSendsWhatWaits(t *testing.T) {
 	}
 }
 
+// An outbox that holds only what was queued at a person's terminal does
+// not make the session dial at its renewals: those entries are not its
+// to send, and a person's next command sends them.
+func TestRenewDoesNotDialForTheTerminalsEntries(t *testing.T) {
+	t.Parallel()
+	first, second := &fakeConn{reply: okReply}, &fakeConn{reply: okReply}
+	a := newAway(t, first, second, &fakeConn{reply: okReply})
+	callTool(t, a.cs, "ready", nil) // alice's key is seen: her outbox can take entries
+	term := *a.off
+	term.Session = proto.CLISession
+	if _, err := term.Keep("alice", proto.OpComment, proto.CommentArgs{ID: "ar-1", Body: "at the terminal", Idem: proto.NewIdem("cli")}, errDown); err != nil {
+		t.Fatal(err)
+	}
+	drop(first)
+	callTool(t, a.cs, "ready", nil) // a new connection: its replay passes the entry over
+	if slices.Contains(second.ops(), proto.OpComment) {
+		t.Fatalf("the agent's session sent the terminal's comment: %v", second.ops())
+	}
+	drop(second)
+	a.net.mu.Lock()
+	dialed := a.net.n
+	a.net.mu.Unlock()
+	a.srv.Renew(t.Context())
+	a.net.mu.Lock()
+	defer a.net.mu.Unlock()
+	if a.net.n != dialed {
+		t.Errorf("the renewal dialed (%d connections, was %d) for an entry that waits for the terminal", a.net.n, dialed)
+	}
+	if n := len(a.list(t).Pending); n != 1 {
+		t.Errorf("%d entries wait, want the terminal's", n)
+	}
+}
+
 // A connection whose replay found another process replaying the same
 // outbox (busy) sends what waits at the next renewal, on the connection
 // it has: otherwise a session that stays connected never sends it, and,

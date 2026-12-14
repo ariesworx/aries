@@ -136,7 +136,9 @@
 // connection that sends it, and a person's terminal decides a conflict
 // that an agent's session only proposes for (design §18.7); so an
 // agent's queued write sent by a person's command would act as the
-// person's. The others wait in their place for their own kind.
+// person's. The others wait in their place for their own kind, and hold
+// back the later entries of the replaying kind about the same issue or
+// memory ([OwnKind]), so that each issue's writes keep their order.
 //
 // # When access ends
 //
