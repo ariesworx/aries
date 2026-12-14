@@ -34,7 +34,7 @@ func (h *heartbeat) touch(t time.Time) {
 // no heartbeat.
 func idleServer(t *testing.T, idle string, hb *heartbeat) (*mcp.ClientSession, *Server, *fakeConn, *clock) {
 	t.Helper()
-	f := &fakeConn{who: "alice", reply: func(op string, args any) (any, error) {
+	f := &fakeConn{who: "alice", reply: func(op string, _ any) (any, error) {
 		held := []proto.Claim{{Issue: "ar-a1b2", Epoch: 1}}
 		switch op {
 		case proto.OpStart:
