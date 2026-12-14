@@ -278,6 +278,7 @@ up in a Linux VM you can throw away.
 | The layout of the code, a rule, or how agents should work | [AGENTS.md](AGENTS.md); the three [agent specifications](AGENTS.md#agent-specifications) together |
 | The stage a feature is at | The status line in [README.md](README.md) and the [roadmap](docs/roadmap.md) |
 | Something that departs from a design | A dated **As built** note in [docs/design](docs/design/README.md) |
+| A page added to docs/, moved or removed | Its section of the site's navigation in `internal/tools/docsite/nav.go`, and the map in [docs/README.md](docs/README.md); the `docs` workflow's build fails on a page in no section, or a link or an anchor of the site that does not resolve. With pandoc on `PATH`, `go test ./internal/tools/docsite/` builds the site as the workflow does, and `go run ./internal/tools/docsite build/site` leaves it in `build/` to open in a browser |
 
 ### What to run before a pull request
 
