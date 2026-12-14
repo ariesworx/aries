@@ -630,6 +630,28 @@ recommends them for one maintainer:
 `build`, which only CI runs, cannot be reported this way: leave it out of
 `checks`, and keep "CI green on the PR" an item the agent ticks.
 
+## Locks in CI
+
+A [lock](concepts.md#locks) guards what runs around a job: a deploy, a
+shared environment. Its hold is its holder's, a principal, session and
+machine, and only that holder renews or releases it: a job on another
+runner, or a later job of the same workflow, is refused, even in the
+session `ci`. So take, renew and release a lock in one step, with
+`aries lock run`, which renews the hold while the command runs and
+releases it when the command exits:
+
+```sh
+aries lock run deploy/prod --wait -- ./deploy.sh
+```
+
+Do not `aries lock acquire` in one job and `aries lock release` in
+another. A hold left by a runner that died lapses at its lease (15
+minutes unless `--for` says otherwise); a project admin may release it
+sooner from their own terminal, `aries lock release NAME EPOCH`. Two
+concurrent jobs of one service principal on runners whose machines the
+server cannot tell apart (`record_machine: off`, or `hash` with no key)
+are one holder: give each a session, `ARIES_SESSION=ci-$RUN_ID`.
+
 ## What this costs
 
 Plainly, as [design §20.4 and §20.13](design/aries.md#2013-what-this-does-not-solve)

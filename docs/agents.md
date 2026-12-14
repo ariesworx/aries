@@ -1273,7 +1273,14 @@ from the agent's environment. `aries mcp` takes:
 
 `cli` and `ci` are shared by a principal's machines, and the server
 tells their holders apart by the machine it keeps for each
-([`record_machine`](server.md#settings)). Where it keeps `unknown` for
+([`record_machine`](server.md#settings)). Renewal is per holder too: a
+claim, a lock's hold (`lock renew` and `lock release` name its epoch)
+and a place in a lock's queue are renewed only by the session, on the
+machine, that holds them, so `cli` on a second machine does not keep
+the first machine's claims alive, and they lapse once that machine is
+gone. `aries away` is the exception, renewing every claim the principal
+holds, in every session and on every machine; and a project admin may
+release any lock's hold from their own terminal. Where the server keeps `unknown` for
 every machine (`record_machine: off`, or `hash` with no key), they are
 one holder: two CI jobs of one service principal with no harness, on
 different runners, share a lock's hold. Give concurrent jobs that must
