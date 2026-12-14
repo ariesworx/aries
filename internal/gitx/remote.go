@@ -49,7 +49,7 @@ func ReadRemoteFile(ctx context.Context, dir, url, branch, path string) (RemoteF
 	}
 	out, err := remoteGit(ctx, dir, args...)
 	if err != nil {
-		return RemoteFile{}, err
+		return RemoteFile{}, &TransportError{Fetch: false, TimedOut: ctx.Err() != nil, Err: err}
 	}
 	f := RemoteFile{Branch: branch}
 	for _, line := range strings.Split(out, "\n") {
@@ -78,7 +78,7 @@ func ReadRemoteFile(ctx context.Context, dir, url, branch, path string) (RemoteF
 		// git writes the objects and no ref.
 		if _, err := remoteGit(ctx, dir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
 			"--no-recurse-submodules", "--no-auto-gc", url, "refs/heads/"+f.Branch); err != nil {
-			return RemoteFile{}, err
+			return RemoteFile{}, &TransportError{Fetch: true, TimedOut: ctx.Err() != nil, Err: err}
 		}
 		if !hasCommit(ctx, dir, f.Commit) {
 			return RemoteFile{}, fmt.Errorf("origin's %s moved while it was read", f.Branch)
@@ -97,6 +97,56 @@ func ReadRemoteFile(ctx context.Context, dir, url, branch, path string) (RemoteF
 	}
 	f.Data, f.Present = []byte(data), true
 	return f, nil
+}
+
+// TransportError is ReadRemoteFile's failure to talk to the remote: its
+// ls-remote, or (Fetch) its fetch of a commit the checkout lacks, after
+// the ls-remote answered. TimedOut says the context ended it. Any other
+// error of ReadRemoteFile came after the remote answered.
+type TransportError struct {
+	Fetch, TimedOut bool
+	Err             error
+}
+
+func (e *TransportError) Error() string { return e.Err.Error() }
+
+func (e *TransportError) Unwrap() error { return e.Err }
+
+// Failure is why ReadRemoteFile could not read: what a session's start
+// does next turns on it (docs/design/guard.md, As built: the snapshot
+// read from origin).
+type Failure int
+
+const (
+	// Unreached is a remote that cannot be reached with no configuration
+	// either: a name that does not resolve, a connection refused, reset
+	// or timed out, TLS that fails.
+	Unreached Failure = iota
+	// Broken is a read through the checkout's configuration that failed
+	// while the remote answers one with none.
+	Broken
+	// Slow is an ls-remote that answered and a fetch that ran out of time.
+	Slow
+	// Unusable is a remote that answered with what cannot be read (no
+	// default branch, a branch that moved, a commit without the file's
+	// tree).
+	Unusable
+)
+
+// Classify says why ReadRemoteFile, reading from url, failed with err.
+// It fails closed: Unreached only where a read with no configuration
+// (ReachesRemote) cannot connect either.
+func Classify(ctx context.Context, url string, err error) Failure {
+	var te *TransportError
+	switch {
+	case !errors.As(err, &te):
+		return Unusable
+	case te.Fetch && te.TimedOut:
+		return Slow
+	case ReachesRemote(ctx, url):
+		return Broken
+	}
+	return Unreached
 }
 
 // isHash reports whether s is a full SHA-1 or SHA-256 object name.
@@ -120,13 +170,34 @@ func hasCommit(ctx context.Context, dir, hash string) bool {
 const remoteWait = time.Second
 
 // remoteGit runs git in dir as ReadRemoteFile does: replace refs off, no
-// prompt for credentials, no ext:: transport whatever the configuration
-// says, standard input empty, on Unix in a process group of its own that
-// ctx's end kills whole (ownGroup), and its output read for no longer
-// than ctx and remoteWait allow.
+// prompt for credentials and no askpass program (quietGitEnv), English
+// messages, no ext:: transport whatever the configuration says,
+// standard input empty, on Unix in a process group of its own that ctx's
+// end kills whole (ownGroup), and its output read for no longer than ctx
+// and remoteWait allow.
 func remoteGit(ctx context.Context, dir string, args ...string) (string, error) {
-	out, _, err := runRemoteGit(ctx, dir, append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1"), args...)
+	out, _, err := runRemoteGit(ctx, dir, quietGitEnv(os.Environ()), args...)
 	return out, err
+}
+
+// quietGitEnv is env for a git that must neither wait on a person nor
+// speak another language: GIT_TERMINAL_PROMPT=0, which git's own prompt
+// heeds, and no GIT_ASKPASS or SSH_ASKPASS, which it does not (an
+// editor's terminal sets GIT_ASKPASS to a program that waits on a
+// window), with SSH_ASKPASS_REQUIRE=never; LC_ALL=C and no LANG or
+// LANGUAGE, so that git's messages, which Classify reads, are its
+// English ones; and replace refs off.
+func quietGitEnv(env []string) []string {
+	out := make([]string, 0, len(env)+5)
+	for _, kv := range env {
+		switch k, _, _ := strings.Cut(kv, "="); k {
+		case "GIT_ASKPASS", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "GIT_TERMINAL_PROMPT", "GIT_NO_REPLACE_OBJECTS",
+			"LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES":
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=never", "LC_ALL=C", "GIT_NO_REPLACE_OBJECTS=1")
 }
 
 // runRemoteGit is remoteGit with the environment given, returning git's
@@ -154,9 +225,16 @@ func runRemoteGit(ctx context.Context, dir string, env []string, args ...string)
 }
 
 // failureLine is the line of git's standard error that says what failed:
-// the first "fatal:" or "error:" line, else the first line.
+// ssh's refusal of the key ("Permission denied (publickey)."), which git
+// follows with a fatal line that names no cause, else the first "fatal:"
+// or "error:" line, else the first line.
 func failureLine(stderr string) string {
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for _, l := range lines {
+		if strings.Contains(l, "Permission denied (") {
+			return strings.TrimSpace(l)
+		}
+	}
 	for _, l := range lines {
 		if strings.HasPrefix(l, "fatal:") || strings.HasPrefix(l, "error:") {
 			return strings.TrimSpace(l)
@@ -166,20 +244,25 @@ func failureLine(stderr string) string {
 }
 
 // ReachesRemote reports whether the repository at url answers a `git
-// ls-remote` run with no git configuration at all: none of the system's
-// or the user's (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL set to the null
-// device), no GIT_CONFIG_* or repository variable from the environment,
-// and in an empty repository made for it in a temporary directory and
-// removed after, so no checkout's either. An answer is the refs, or a
-// refusal of credentials (an HTTP 401 or 403, "Authentication failed",
-// "could not read Username" with prompts off, ssh's "Permission
-// denied"): the server was reached. Not reached is anything else, a
-// name that does not resolve, a connection refused or timed out, TLS
-// that fails. A session's start runs it when the read through the
-// checkout's configuration failed, to tell a configuration that broke
-// the read from an origin that is away (docs/design/guard.md, As built:
-// the snapshot read from origin).
+// ls-remote` run with no git configuration at all (cleanGitEnv: none of
+// the system's or the user's, no GIT_CONFIG_* or repository variable,
+// no askpass, ssh in batch mode with no configuration of its own), in an
+// empty repository made with no template in a temporary directory and
+// removed after, so no checkout's either. It fails closed: the remote
+// was not reached only when the context ended the read, or git says it
+// could not connect (unreachedLine: a name that does not resolve, a
+// connection refused, reset, closed or timed out, TLS that fails).
+// Anything else is an answer, the refs, a refusal of credentials, a 404
+// or "repository not found". A session's start runs it when the read
+// through the checkout's configuration failed, to tell a configuration
+// that broke the read from an origin that is away (docs/design/guard.md,
+// As built: the snapshot read from origin).
 func ReachesRemote(ctx context.Context, url string) bool {
+	return reachesRemote(ctx, url, os.Environ())
+}
+
+// reachesRemote is ReachesRemote from the process environment env.
+func reachesRemote(ctx context.Context, url string, env []string) bool {
 	if url == "" || strings.HasPrefix(url, "-") {
 		return false
 	}
@@ -188,19 +271,30 @@ func ReachesRemote(ctx context.Context, url string) bool {
 		return false
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	env := cleanGitEnv(os.Environ())
-	if _, _, err := runRemoteGit(ctx, dir, env, "init", "-q"); err != nil {
+	env = cleanGitEnv(env)
+	if _, _, err := runRemoteGit(ctx, dir, env, "init", "-q", "--template="); err != nil {
 		return false
 	}
 	_, stderr, err := runRemoteGit(ctx, dir, env, "ls-remote", "--symref", url, "HEAD")
-	return err == nil || ctx.Err() == nil && credentialsRefused(stderr)
+	return err == nil || ctx.Err() == nil && !unreached(stderr)
 }
 
-// credentialsRefused reports whether git's standard error says the
-// server answered by refusing the credentials sent, or asked for some.
-func credentialsRefused(stderr string) bool {
-	for _, s := range []string{"Authentication failed", "could not read Username", "could not read Password",
-		"The requested URL returned error: 401", "The requested URL returned error: 403", "Permission denied ("} {
+// unreachedLines are what git, curl and ssh say, in English (LC_ALL=C),
+// when they could not connect to a remote: they did not reach it.
+var unreachedLines = []string{
+	"Could not resolve host", "Could not resolve hostname", "Couldn't resolve host",
+	"Connection refused", "Connection timed out", "Connection reset", "Connection closed",
+	"Failed to connect", "Operation timed out", "Network is unreachable", "No route to host",
+	"Empty reply from server", "Recv failure", "Send failure",
+	"SSL certificate problem", "SSL_connect", "SSL_ERROR", "SSL routines", "TLS connect error",
+	"gnutls_handshake", "schannel:", "SEC_E_",
+	"unable to connect", "kex_exchange_identification", "ssh_exchange_identification",
+}
+
+// unreached reports whether git's standard error says it could not
+// connect to the remote.
+func unreached(stderr string) bool {
+	for _, s := range unreachedLines {
 		if strings.Contains(stderr, s) {
 			return true
 		}
@@ -208,21 +302,28 @@ func credentialsRefused(stderr string) bool {
 	return false
 }
 
-// cleanGitEnv is env without what makes git read a configuration or a
-// repository other than its own (GIT_CONFIG_*, GIT_DIR and the like),
-// with the system's and the user's configuration off, no prompt and
-// replace refs off.
+// probeSSH is the ssh a probe runs: no configuration of the user's, in
+// batch mode, so that it asks no one for a passphrase or a host key, and
+// trusting whatever host answers, since an answer is all a probe asks.
+var probeSSH = "ssh -F " + os.DevNull + " -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=" + os.DevNull
+
+// cleanGitEnv is env for a git that reads no configuration and no
+// repository but its own: without GIT_CONFIG_*, GIT_DIR and the like,
+// GIT_TEMPLATE_DIR, git's ssh and proxy programs and the askpass ones,
+// with the system's and the user's configuration off, ssh as probeSSH,
+// and as quietGitEnv has it.
 func cleanGitEnv(env []string) []string {
-	out := make([]string, 0, len(env)+4)
-	for _, kv := range env {
+	out := make([]string, 0, len(env)+6)
+	for _, kv := range quietGitEnv(env) {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
 		case strings.HasPrefix(k, "GIT_CONFIG"), k == "GIT_DIR", k == "GIT_WORK_TREE", k == "GIT_COMMON_DIR",
 			k == "GIT_INDEX_FILE", k == "GIT_OBJECT_DIRECTORY", k == "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-			k == "GIT_NAMESPACE", k == "GIT_CEILING_DIRECTORIES", k == "GIT_DISCOVERY_ACROSS_FILESYSTEM":
+			k == "GIT_NAMESPACE", k == "GIT_CEILING_DIRECTORIES", k == "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+			k == "GIT_TEMPLATE_DIR", k == "GIT_SSH", k == "GIT_SSH_COMMAND", k == "GIT_SSH_VARIANT", k == "GIT_PROXY_COMMAND":
 			continue
 		}
 		out = append(out, kv)
 	}
-	return append(out, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
+	return append(out, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_SSH_COMMAND="+probeSSH)
 }

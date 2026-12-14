@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/clienttest"
 	"github.com/ariesworx/aries/internal/guard"
 )
 
@@ -71,10 +72,14 @@ func TestExecGitPolicyFromOrigin(t *testing.T) {
 	}
 	gitIn(root, "-C", top, "config", "--unset", "core.compression")
 
-	// An origin that cannot be reached starts no run: no local ref stands in.
-	if err := os.Rename(origin, origin+".gone"); err != nil {
-		t.Fatal(err)
+	// An origin that answers with what cannot be used starts no run.
+	gitIn(origin, "symbolic-ref", "HEAD", "refs/heads/none")
+	if _, _, err := g.Policy(t.Context()); err == nil || !strings.Contains(err.Error(), "origin's answer could not be used") {
+		t.Errorf("Policy with origin's HEAD naming no branch = %v; want the answer named unusable", err)
 	}
+
+	// An origin that cannot be reached starts no run: no local ref stands in.
+	gitIn(top, "remote", "set-url", "origin", "http://"+clienttest.DeadPort(t)+"/origin.git")
 	if b, _, err := g.Policy(t.Context()); err == nil || !strings.Contains(err.Error(), "origin could not be reached") {
 		t.Errorf("Policy with origin away = %q, %v; want origin named unreachable", b, err)
 	}

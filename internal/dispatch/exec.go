@@ -497,9 +497,10 @@ func (g *ExecGit) RemoteHead(ctx context.Context) (string, error) {
 // built: the snapshot read from origin). Origin is read at the url
 // guard.ReadOrigin trusts, the one the run's snapshot pins; where it
 // refuses the configuration, naming the setting, or the read fails, it
-// fails, and no run starts, saying whether the configuration broke the
-// read (origin answers one with none, gitx.ReachesRemote) or origin
-// could not be reached.
+// fails, and no run starts, saying why as gitx.Classify finds it: the
+// configuration broke the read (origin answers one with none), origin
+// was too slow with the fetch, origin's answer could not be used, or
+// origin could not be reached.
 func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	url, why := guard.ReadOrigin(g.Top, g.Getenv)
 	if url == "" {
@@ -513,10 +514,14 @@ func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
 	if err == nil {
 		return f.Data, f.Present, nil
 	}
-	// As a session's start does: a read that fails while origin answers
-	// one with no configuration was broken by the configuration.
-	if gitx.ReachesRemote(ctx, url) {
+	// As a session's start does (gitx.Classify); every case starts no run.
+	switch gitx.Classify(ctx, url, err) {
+	case gitx.Broken:
 		return nil, false, fmt.Errorf("the checkout's git configuration broke the read of origin, which answers without it (%s); a person must repair it", safetext.From(err.Error()))
+	case gitx.Slow:
+		return nil, false, errors.New("origin answered too slowly to read the policy; try again")
+	case gitx.Unusable:
+		return nil, false, fmt.Errorf("origin's answer could not be used (%s)", safetext.From(err.Error()))
 	}
 	return nil, false, fmt.Errorf("origin could not be reached: %w", err)
 }
