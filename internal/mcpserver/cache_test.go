@@ -2,11 +2,15 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -138,4 +142,63 @@ func decodeText[T any](t *testing.T, res *mcp.CallToolResult) T {
 		t.Fatalf("decode %q: %v", text(t, res), err)
 	}
 	return v
+}
+
+// emptyCache is a principal's cache on this machine that holds nothing.
+func emptyCache(t *testing.T) *offline.Cache {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	return offline.Open(dir, "SHA256:hostkey", "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
+		offline.Options{Now: func() time.Time { return now }}).Cache("alice")
+}
+
+// A stand-in for the server whose copy lacks the answer fails, even one
+// given no error of its own: prime, and the tools that read through it
+// (show, inbox, digest), never answer with nothing and no error
+// (ar-niq77avd). Server.cached never builds a stand-in with no error, so
+// this guards future code. The agent is told to retry, in aries's words,
+// quoting no server.
+func TestFromCacheMissIsAnError(t *testing.T) {
+	t.Parallel()
+	isRefusal := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, errNotKept) {
+			t.Fatalf("%s with nothing kept = %v; want errNotKept", what, err)
+		}
+		const fix = "fix: retry once; if it fails again, tell the user"
+		if got := text(t, toolError(err)); !strings.HasSuffix(got, "\n"+fix) || strings.Contains(got, "quoting") {
+			t.Errorf("%s with nothing kept reads %q; want it to end %q, quoting no one", what, got, fix)
+		}
+	}
+	s := New(Options{Version: "v0.2.0", RenewEvery: -1})
+	t.Cleanup(func() { _ = s.Close() })
+	fc := &fromCache{cache: emptyCache(t), principal: "alice", session: "s-1"}
+	p, err := s.prime(t.Context(), fc)
+	if p.You != "" || p.Working != nil || p.Notices != nil {
+		t.Errorf("prime with nothing kept = %+v; want no result", p)
+	}
+	isRefusal("prime", err)
+
+	for _, c := range []struct {
+		op           string
+		args, result any
+	}{
+		{proto.OpShow, proto.ShowArgs{ID: "ar-1"}, &proto.ShowResult{}},
+		{proto.OpInbox, proto.InboxArgs{}, &proto.InboxResult{}},
+		{proto.OpDigest, proto.DigestArgs{}, &proto.DigestResult{}},
+	} {
+		isRefusal(c.op, fc.Call(t.Context(), c.op, c.args, c.result))
+	}
+
+	// Given the error that said the server was not reached, it fails
+	// with that one.
+	away := errors.New("server not reached")
+	fc.err = away
+	if _, err := s.prime(t.Context(), fc); !errors.Is(err, away) {
+		t.Errorf("prime with nothing kept = %v; want the error it was given", err)
+	}
 }

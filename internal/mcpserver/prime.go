@@ -176,6 +176,28 @@ func KeepPrime(cache *offline.Cache, p *Prime) error {
 	return cache.Put(offline.PrimeKey, kept)
 }
 
+// prime is the prime tool: built from the server, and kept, or, on the
+// stand-in for a server that was not reached, this machine's copy. It
+// returns a value, so that no failure leaves add a nil result to mark.
+func (s *Server) prime(ctx context.Context, c Conn) (Prime, error) {
+	if fc, ok := c.(*fromCache); ok {
+		p, at, ok := CachedPrime(fc.cache, fc.session, s.now(), s.notices(fc)...)
+		if !ok {
+			return Prime{}, fc.miss()
+		}
+		fc.at, fc.told = at, true
+		return *p, nil
+	}
+	p, err := BuildPrime(ctx, c, s.opts.Version, s.notices(c)...)
+	if err != nil {
+		return Prime{}, err
+	}
+	if s.opts.Cache != nil {
+		_ = KeepPrime(s.opts.Cache.CacheOf(c.Principal()), p) // a cache that cannot be written costs a later prime, not this one
+	}
+	return *p, nil
+}
+
 // CachedPrime is the prime kept in cache ([KeepPrime]), for the session
 // session, at now: with no ready issues, since none can be started
 // without the server (design §14, decision 39) and §18.6 refuses ready

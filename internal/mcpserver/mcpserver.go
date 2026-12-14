@@ -747,8 +747,8 @@ func add[In, Out any](s *Server, t tool, h func(context.Context, Conn, In) (Out,
 				}
 				return res, nil, nil
 			}
-			// Only a result that is returned is marked: after a failure,
-			// a pointer result such as prime's may be nil.
+			// Only a result that is returned is marked. No tool's result
+			// is a pointer, so none is nil here.
 			if m, ok := any(&out).(marker); ok {
 				m.mark()
 			} else if m, ok := any(out).(marker); ok {
