@@ -1488,7 +1488,9 @@ never be `cli`. It takes, in order:
    is the next one's. When the platform cannot name the process, the
    session is `agent-HARNESS` and every command of that harness on the
    machine shares it.
-4. `ci` where `CI=true`, a CI job's.
+4. `ci` where `CI=true`, a CI job's. No other CI system's variable
+   counts: a job where `CI=true` is not set sets `ARIES_SESSION=ci`
+   ([Other CI systems](ci.md#other-ci-systems)).
 5. `cli` otherwise.
 
 A SessionStart hook that was given a session id stores it for that run.
