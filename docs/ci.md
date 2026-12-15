@@ -152,6 +152,19 @@ Nobody else passes or fails a ci gate, an admin included: an admin waives one
 unchanged: only their approvers, from their own terminals; the session
 `ci` does not pass one.
 
+![A CI job runs aries in the session ci as the service ci-example,
+signed in with aries login --workload github-actions, on the branch
+feature/ar-0000abcd-parse. It sends gate pass or gate fail with --check
+build --from-branch to ariesd serve, which finds ar-0000abcd's ci gate
+for build, ar-0000gate. A pass closes the gate, and ar-0000c3d4, which
+it held, becomes ready and its assignee is told; a failure keeps its
+evidence, leaves the gate open or reopens a passed one, and tells the
+holder. A report from an agent's session, from a principal the gate
+does not name, an admin included, or from a person's key in the session
+ci is refused with a fix; one from an older run than the gate's last,
+or a pass of a gate that has passed, changes
+nothing.](../assets/diagrams/ci-report.svg)
+
 A pass closes the gate, and the issues it held become ready. A pass of a
 closed gate changes nothing, so a rerun is harmless. A failure keeps its
 evidence (`--sha`, `--url`, `--reason`), leaves the gate open, and puts
@@ -181,6 +194,13 @@ without a number are taken in the order they arrive, as before, and
 `aries gate rearm` starts the order again, for a workflow whose
 numbering started over. GitHub numbers each workflow's runs on their
 own, so report a check from one workflow only.
+
+![Four reports on one gate, in the order the server takes them. Run 42
+passes build at commit 4d5e6f7 and the gate closes; run 41, of the
+older commit 0a1b2c3, fails after it and changes nothing; run 40 fails
+4d5e6f7, the commit that last passed, and the gate reopens whatever its
+run; aries gate rearm forgets the last run, so the next report starts
+the order again.](../assets/diagrams/ci-run-order.svg)
 
 ## GitHub Actions
 
@@ -287,6 +307,21 @@ branch reports `landed` for each commit the push brought, as `aries
 land` does on a person's machine ([below](#a-server-ci-cannot-reach)),
 with no person's machine in the loop: an issue whose pull request
 merged closes, landed, minutes after the merge, whoever is away.
+
+![A merge into main whose commit has the trailer Aries: ar-0000abcd is
+reported by aries land, from a job on every push, as the service
+ci-landed in the session ci, or from a person's terminal, by aries land,
+its hook or the pull job, as one of @admins in the session cli. Each
+sends gate pass --check landed: the first report makes ar-0000abcd's
+landed gate, from the workflow's ci, and a pass ticks the items bound to
+landed. When every required check passed and no acceptance item, review,
+holding gate or open child is left, the closing pass closes the issue
+with reason landed, ends its claim and tells its assignee, and closes a
+parent whose last open child it was; otherwise it stays in_progress,
+awaiting landing. After a revert, aries gate fail --check landed, by one
+the workflow's ci names, reopens the gate, unticks those items and
+reopens the issue, and a parent its close landed, with reason check
+failed.](../assets/diagrams/ci-landed.svg)
 
 1. **The service principal, its rule and its membership.** A server
    admin adds a service owned by the person who answers for it, a
@@ -829,8 +864,13 @@ put it:
   agents, as data. Do not put secrets in a reason or a URL; the server
   refuses what looks like one, which is no promise that it finds every
   secret.
-- **A revert does not un-land an issue.** Run `aries gate rearm GATE`
-  after a revert; work already started on what the gate held goes on.
+- **A revert un-lands an issue only when it is reported.** Nothing
+  watches the default branch for reverts. After one, a principal the
+  gate names reports the check failed (`aries gate fail --check landed
+  --issue ID`): the gate reopens, and where the workflow requires
+  `landed`, the items bound to it untick and the issue reopens, with a
+  parent its close landed. `aries gate rearm GATE` reopens the gate
+  alone. Work already started on what the gate held goes on.
 
 Not yet run on GitHub's or GitLab's hosted runners: the end-to-end tests
 (`TestCIGate` and `TestWorkloadEndToEnd` in `internal/e2e`) run the same
