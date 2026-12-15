@@ -695,7 +695,7 @@ func TestDecideGitPaths(t *testing.T) {
 		{"git worktree add " + home + "/.config/git", true},
 		{"git init " + home + "/.config/git", true},
 		{"git config --file " + main + "/.git/hooks/pre-push x.y z", true},
-		{"git checkout-index -a -f", false},
+		{"git checkout-index -a -f", true}, // the top holds the policy file (gitWorkPaths)
 		{"git archive -o out.tar HEAD", false},
 		{"git format-patch -o patches HEAD~1", false},
 		{"git diff --output=d.txt", false},
@@ -722,8 +722,11 @@ func TestDecideGitPaths(t *testing.T) {
 		{"git apply --directory=.git/hooks /tmp/p.patch", true},
 		{"git apply --directory " + home + "/.config/git /tmp/p.patch", true},
 		{"git am --directory=.git/hooks x.mbox", true},
-		{"git apply --directory=sub x.patch", false},
-		{"git apply x.patch", false},
+		// The patch names the paths it writes, which are not read
+		// (gitWorkPaths), so git apply x.patch is unreadable:
+		// TestDecideGitFileArguments.
+		{"git apply --cached --directory=sub x.patch", false},
+		{"git apply --check x.patch", false},
 		{"git maintenance register", true},
 		{"git maintenance unregister", true},
 		{"git maintenance start", true},

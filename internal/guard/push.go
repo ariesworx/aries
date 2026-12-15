@@ -598,11 +598,14 @@ var gitPrefixRule = Rule{Fix: "check files out into the worktree, with no --pref
 // its arguments name, as a redirection's or cp's are (changes): git
 // archive -o, git bundle create, git format-patch -o, --output of the
 // diff family, git clone's, git init's and git worktree add's
-// directories, and git config --file. It denies --git-dir and
-// --work-tree before any subcommand, and checkout-index --prefix.
-func (ch *checker) gitWrites(args []Word) {
+// directories, and git config --file; and the paths of the subcommands
+// that change the work tree where they are told (gitWorkPaths). It denies
+// --git-dir and --work-tree before any subcommand, and checkout-index
+// --prefix. tail says more arguments may follow that are not known.
+func (ch *checker) gitWrites(args []Word, tail bool) {
 	i := 0
 	var cdirs []Word // -C's values, one after another
+	var g gitPathOpts
 	for ; i < len(args); i++ {
 		a := args[i]
 		if !a.Known || !strings.HasPrefix(a.Text, "-") {
@@ -613,12 +616,25 @@ func (ch *checker) gitWrites(args []Word) {
 			ch.deny(denial(ch.p, gitDirOptRule, "git --git-dir or --work-tree", false))
 			return
 		}
+		switch a.Text {
+		case "--literal-pathspecs", "--noglob-pathspecs":
+			g.literal = true
+		case "--icase-pathspecs":
+			g.why = "git reads its pathspecs without case"
+		}
 		if !eq && slices.Contains(gitGlobalValue, a.Text) {
-			if a.Text == "-C" && i+1 < len(args) {
+			switch {
+			case i+1 >= len(args):
+			case a.Text == "-C":
 				cdirs = append(cdirs, args[i+1])
+			case a.Text == "-c" && (!args[i+1].Known || strings.HasPrefix(strings.ToLower(args[i+1].Text), "core.ignorecase")):
+				g.why = "git reads its pathspecs without case"
 			}
 			i++
 		}
+	}
+	if len(ch.gitEnvDirs) > 0 || ch.gitEnvSet || ch.gitPathEnv {
+		g.why = "a GIT_ variable set for it moves or widens the paths git changes"
 	}
 	if i >= len(args) || !args[i].Known {
 		return
@@ -709,6 +725,7 @@ func (ch *checker) gitWrites(args []Word) {
 			ch.unread("GIT_DIR or GIT_WORK_TREE is set earlier in the line, where git " + sub + " makes its repository")
 		}
 	}
+	ch.gitWorkPaths(sub, rest, g, at, tail)
 	switch sub {
 	case "submodule--helper":
 		ch.unread("git submodule--helper makes repositories at paths the guard does not read")

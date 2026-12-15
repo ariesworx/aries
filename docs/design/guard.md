@@ -1549,7 +1549,8 @@ the programs it does not list (below).
   interpreter), the same programs under other names (Homebrew's
   `gcp`, `gmv` and `grm`, `busybox rm`), `git rm`, `git checkout --
   PATH` and `git -C DIR rm` where a policy allows `run: git` (git's
-  commands that change files are left to an issue of their own), a
+  commands that change files are left to an issue of their own; built
+  since: As built: git's paths, below), a
   path spelled in another case on a file system that ignores case (`rm
   .MCP.json` on macOS), BSD options that GNU's do not have, an option the
   guard does not know to take a value (which can make it read the
@@ -2378,7 +2379,10 @@ trust no local name (decided 14 December 2026).
   that change tracked files (`git apply`, `git checkout -- FILE`, `git
   restore`, local commits) stay as the built-in rules leave them: the
   path rule holds the file tools and the commands the guard follows,
-  not git's own writes. A guarded checkout with no `remote.origin.url`
+  not git's own writes. (Since As built: git's paths, below, the path
+  rule holds the paths `git checkout -- FILE`, `git restore` and `git
+  rm` name too, and `git apply` cannot be read; commits, merges and
+  switches of branch stay as they were.) A guarded checkout with no `remote.origin.url`
   is refused the same way (the maintainer kept this, 14 December 2026),
   where before it had the built-in denies alone.
 - **When origin is not reached** with no configuration either: the
@@ -2617,3 +2621,88 @@ before.
   such an operand, nested brace lists and the cap included.
   `TestHumanish`: the directory `git clone` names for a URL, a host's
   without its port included.
+
+**As built (git's paths, 15 December 2026; ar-th2cverr).** The file
+arguments note above left git's own commands that change the work tree
+beyond the guard's reach, and under the starting file's `run: git`
+allow they had become the cheapest way past the path rules: `git rm
+.mcp.json`, `git checkout -- .aries/guard.yaml`, `git restore`, `git
+mv`, `git apply`, and `git -C SNAPSHOT rm s.yaml` were allowed headless.
+Now the subcommands that change the work tree at paths their arguments
+name are read as `cp` and `rm` are (`gitWorkPaths`,
+`internal/guard/gitfiles.go`, called from `gitWrites`): each path goes
+through the same check (`changes`) against the snapshot, the policy
+file, the `path:` rules and git's own files, a directory that holds one
+of those included, and the same verbs name the denial. Relative paths
+are read from the directory `-C`'s values lead to (`git -C internal rm
+../.mcp.json`); `--git-dir` and `--work-tree` stay denied. It is read
+through wrappers, `sh -c` and `find -exec`; paths `xargs` adds, a path
+not known, and a relative one after a `cd` are unreadable.
+
+- **The subcommands** (the maintainer's decision, 15 December 2026), and
+  the arguments read as paths, past the options that take a value:
+  `git rm` every pathspec, removed, with a directory that holds a
+  protected path (skipped with `--cached`, `-n` or `--dry-run`); `git
+  mv` its sources and destination as `mv`'s (skipped with `-n`); `git
+  checkout` with `--` the pathspecs after it, written, the word before
+  it a commit; with no `--`, every word that is not an option, since git
+  takes the first for a branch or a commit only when it is one, which
+  the guard cannot see (`git checkout main` reads `main` as a path and
+  is allowed); with `-b`, `-B` or `--orphan` only the pathspecs after
+  `--`; `git restore` every pathspec (skipped with `--staged` and no
+  `--worktree`); `git clean` every pathspec, removed, or with none the
+  directory git runs in (skipped with `-n`); `git checkout-index` each
+  path, and with `-a` the directory git runs in; `git merge-file` its
+  first file (skipped with `-p`); `git worktree remove` its directory
+  and `git worktree move` its source and destination, as `rm -r`'s and
+  `mv`'s. `git apply` and `git am` write the paths their patch names,
+  which the guard does not read, so they are unreadable, except `git
+  apply --cached` and `--check`, `--stat`, `--numstat` or `--summary`
+  without `--apply`, and `git am --abort`, `--quit` and
+  `--show-current-patch`; `--unsafe-paths` and `--directory` are
+  denied as before.
+- **Pathspecs.** One with magic (`:(top)x`, `:!x`, `:/`), one read
+  from a file (`--pathspec-from-file`, `checkout-index --stdin`), and
+  every pathspec of a command under `--icase-pathspecs`, `-c
+  core.ignoreCase`, or `GIT_ICASE_PATHSPECS`, `GIT_DIR` or
+  `GIT_WORK_TREE` set for it (in front of it, through `env`, or exported
+  earlier in the line; `checker.gitPathEnv`) are unreadable. A pathspec
+  with a wildcard (`*`, `?`, `[`, `\`), which git matches across `/`, is
+  read as the directory before its first wildcard, as a directory that
+  holds whatever it matches (the maintainer's choice over unreadable):
+  `'docs/*.go'` is read as `docs` and allowed, `'*.json'` as the
+  directory git runs in and denied at the top, `'internal/x*'` as
+  `internal`, which holds `internal/release/keys.go`, and denied. Under
+  `--literal-pathspecs` or `--noglob-pathspecs` a pathspec is the path it
+  names.
+- **Not read** (the maintainer's decision): the commands that move the
+  whole tree to a commit's or a stash's contents, `git switch`, `git
+  checkout BRANCH`, `git reset --hard` (and `--merge`, `--keep`), `git
+  merge`, `git pull`, `git rebase`, `git cherry-pick`, `git revert`,
+  `git stash pop` and `apply`, `git read-tree -u` and `git
+  sparse-checkout`. Their paths are in commits, not in their arguments;
+  reading them would mean running git in the guard, which runs nothing,
+  or making the everyday merge of `origin/main` unreadable. A stash
+  holds work-tree changes the guard already read when they were made.
+  The limit this leaves: a commit or a stash made with git's plumbing
+  (`hash-object`, `mktree`, `commit-tree`, `stash store`), which writes
+  no work-tree file, then checked out, merged, reset to or popped. `git
+  reset` with paths changes the index alone. An alias (`git co`) is not
+  read, as before.
+- **False denies**, accepted: `git checkout .`, `git checkout -- .`,
+  `git restore .`, `git clean -fd` or `-fdx`, and `git checkout-index -a
+  -f` at the top, which holds the policy file and every anchored path
+  rule, are denied as `rm -rf .` is, with the fix "name the other files
+  in it instead"; so is one of a directory that holds a protected path
+  (`git restore internal`) and a wildcard pathspec read as one; `git
+  checkout BRANCH` where the branch's name is a protected path's; and
+  every `git apply` and `git am` in a headless run (asked in a Desktop
+  session). `TestDecideGitPaths`'s `git checkout-index -a -f` and `git
+  apply x.patch` went from allowed to denied with this note.
+- **Tests.** `TestDecideGitFileArguments` holds each subcommand, the
+  forms each skips, `-C` and `-C` chained, the pathspec forms above, the
+  variables, wrappers (`env`, `sh -c`, `timeout`), `xargs`, a `cd`, and
+  the whole-tree commands left allowed; `TestDecideGitFileArgumentsReason`
+  the verbs; `TestRefusedPolicy` `git checkout -- FILE` and `git rm`
+  denied where origin's configuration is refused; `FuzzDecide` seeds
+  each subcommand.

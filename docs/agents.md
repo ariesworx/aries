@@ -522,9 +522,30 @@ runs, makes the command one the guard cannot read. So does a sed script
 that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
 FILE` or `s///e`), or one read from a file (`-f`), with or without
 `-i`: `sed -n` is allowed only for a script that does neither. Other
-programs that write files (`git checkout`, `rsync`, `curl -o`, `perl
--i`, an interpreter, `gcp` or `busybox rm`), and a path spelled in
-another case on a file system that ignores case, are not read this way.
+programs that write files (`rsync`, `curl -o`, `perl -i`, an
+interpreter, `gcp` or `busybox rm`), and a path spelled in another case
+on a file system that ignores case, are not read this way.
+
+**git's paths.** The same check holds for the paths git's own commands
+change in the work tree, from the directory `git -C` leads to: `git
+rm`, `git mv`, `git checkout` and `git restore` with paths (with no
+`--`, every word `git checkout` is given is read as a path, since it
+may be one), `git clean` (with no path, the directory it runs in), `git
+checkout-index`, `git merge-file` and `git worktree remove` and `move`;
+not their forms that change only the index or nothing (`--cached`,
+`--staged`, `-n`). So `git rm .mcp.json`, `git checkout HEAD~3 --
+.aries/guard.yaml` and `git -C internal rm ../.mcp.json` are denied, and
+so are `git checkout .`, `git restore .` and `git clean -fd` at the
+top, which holds the policy file: name the files instead. A pathspec
+with a wildcard is read as the directory before it (`'docs/*.go'` as
+`docs`). One with magic (`:(top)`, `:!x`), one read from a file, one
+`xargs` adds, and any under `--icase-pathspecs` or with
+`GIT_ICASE_PATHSPECS`, `GIT_DIR` or `GIT_WORK_TREE` set, make the
+command one the guard cannot read; so does `git apply` or `git am`,
+whose patch names its paths, except `git apply --cached` or `--check`.
+Commands that move the whole tree to a commit's contents (`git switch`,
+`git checkout BRANCH`, `git merge`, `git reset --hard`, `git stash pop`)
+are not read.
 
 **A new repository.** A `.git`, a directory or a file, made in a
 directory a path rule denies or that holds a denied path (`mkdir
@@ -845,8 +866,10 @@ files in the checkout (by the file tools, a redirect, `cp`, `mv`, `rm`
 or `touch`) and its pushes are denied, and its first line, beginning
 "aries guard: writes and pushes denied", says why, naming the setting
 or quoting git, for a person to repair before a new session. git
-commands that change tracked files (`git apply`, `git checkout --
-FILE`, `git restore`, a commit) are not denied by this. Only when origin
+commands that name the paths they change (`git checkout -- FILE`, `git
+restore`, `git rm`; git's paths, above) are denied with them, and `git
+apply` cannot be read; a commit, a merge or a switch of branch is not
+denied by this. Only when origin
 cannot be reached either way does a Desktop session take the copy last
 read from origin for that checkout, and say when it was read; with
 none, only the built-in denies apply, and the first line says so. A run

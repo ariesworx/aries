@@ -267,6 +267,11 @@ func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 		if !ch.assign(Assign{Name: name, Value: value}) {
 			ok = false
 		}
+		if gitPathspecVar(name) {
+			saved := ch.gitPathEnv
+			defer func() { ch.gitPathEnv = saved }()
+			ch.gitPathEnv = true
+		}
 		if gitEnvVar(name) {
 			// The command env runs makes its repository there (gitWrites).
 			saved := ch.gitEnvDirs
