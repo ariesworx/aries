@@ -440,6 +440,20 @@ where a later stage builds the full version:
   last fetch left it, never the working tree, so a branch cannot loosen
   its own verdict; `--rules FILE` reads a file not yet merged, and the
   floor holds that file's path too. The memories stay the rule.
+- **Read from origin (15 December 2026, ar-h4nr66as).** A local
+  `origin/<default branch>` and `origin/HEAD` are names an agent's git
+  commands can move or shadow (`update-ref`, a branch or tag of that
+  name, `symbolic-ref` or `remote set-head`, a fetch from the checkout,
+  `git replace`), so the default branch a pull request must target and
+  the rule on it are now read from origin's server, as dispatcher.md §9
+  (As built: inputs read from origin) reads a run's inputs: the commit
+  the server names for its default branch, fetched with no ref written,
+  and the file read by that hash with replace refs off. The verdict
+  names it (`.aries/merges.yaml at main@SHORT`). An origin that cannot
+  be read is refused (`unavailable`, or `invalid` for a configuration or
+  an answer that cannot be used); no local ref stands in. `--rules FILE`
+  still replaces the rule, but not the default branch, which the base
+  check needs from the same server.
 - **The epic.** Read through `show`, with no new op: the issue, or an
   epic above it (up to eight parents), has a human gate that blocks it
   with the outcome `passed`, and `show` lists no open gate holding the

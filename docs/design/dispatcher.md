@@ -111,7 +111,10 @@ below on 14 December 2026.
   read (`gitx.ShowFile`; the maintainer's decision, 14 December 2026):
   what a run may start is what was merged, never an edit in the
   checkout. No file there is the built-in table; a checkout with no
-  `origin/BASE` is refused with the fix to fetch origin. It is read
+  `origin/BASE` is refused with the fix to fetch origin. (Since 15
+  December 2026 it is read from origin's server, not `origin/BASE`, at
+  start and from each wake's commit: §9, As built: inputs read from
+  origin.) It is read
   (`internal/modellabels`) strictly: `version: 1`, then `labels:`,
   each `NAME: {harness: H, model: ID}`, with `capped: true` where its
   output counts toward the day's cap (below). `model:NAME` picks the run;
@@ -555,7 +558,8 @@ design here:
 - **A new run** on a PR no one holds that its runs opened (and cannot be
   resumed) or that carries `dispatch:rework`: a new session claims the
   issue, `ExecGit.ReworkWorktree` makes `.aries-dispatch/worktrees/ID`
-  from the remote's branch, freshly fetched (a worktree there with work
+  from the remote's branch, as origin's server names it (§9, As built:
+  inputs read from origin) (a worktree there with work
   of its own is kept aside as §9 keeps a lost run's; a local branch with
   commits the remote lacks is taken as it is and the brief says so), and
   the run starts from the template, with what broke and what to do in the
@@ -631,6 +635,35 @@ not, only against its branch, which a fresh start makes equal to
 to move is checked by CI on the merge, as before. Telling the worker to
 merge `origin/main` before it opens its PR would change the template and
 is left to its owner.
+
+**As built: inputs read from origin (15 December 2026, ar-h4nr66as).**
+PR 516 (ar-inxsd2uk) read a run's guard policy from origin's server,
+but the run's base still came from the local `origin/HEAD` and
+`origin/BASE`, and its model labels from `origin/BASE` as the checkout
+had it. A run can move or shadow those names with git commands a policy
+allows (`update-ref`, a branch or tag named `origin/main`,
+`symbolic-ref` or `remote set-head` on `origin/HEAD`, a fetch from the
+checkout itself, `git replace`), and so choose what the next run starts
+from; and the policy and the base could come from different commits.
+Now each wake pins one commit (`ExecGit.Pin`): `gitx.ReadRemoteCommit`
+asks origin's server, at the url `guard.ReadOrigin` trusts, for its
+default branch and that branch's commit, and fetches the commit by url
+with no ref written, not even `FETCH_HEAD`. Every input of the wake's
+runs comes from that hash: the worktree (`git worktree add -B BRANCH
+PATH HASH`, with replace refs off for every git the dispatcher runs),
+the policy snapshot and the model labels (`gitx.FileAt`, by hash with
+replace refs off). The sweep reads the same pin, so a rework's "main"
+is that commit, and a rework's branch is read from the server the same
+way (`ReworkWorktree`). The labels read at start still check
+`--models`; those of each wake's pin replace them for that wake. Where
+origin cannot be read, `dispatch run` refuses at start (code
+`unavailable` for an origin away or too slow, `invalid` for a
+configuration or an answer that cannot be used), and a wake holds
+starts with the hold `origin`, saying why (as does a `models.yaml` at
+the pin that cannot be used); no local ref stands in. A dry run pins
+too, and may fetch the commit's objects, though it writes no ref. The
+ref the loop polls to wake the sweep (§3) is still `git ls-remote`,
+which reads the server and no local ref.
 
 **As built: brief version 2 and the run's environment (22 October 2026,
 aries-xphid6sx).** The Sonnet trial wave (nine runs, PRs 300–308) lost

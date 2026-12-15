@@ -16,6 +16,7 @@ import (
 	"github.com/ariesworx/aries/internal/board"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/credential"
+	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/offline"
@@ -125,6 +126,10 @@ type Env struct {
 	// MergesForge is the CI host `prs merges` reads, for the repository
 	// at dir. Nil reads GitHub through the gh on PATH.
 	MergesForge func(dir string) merges.Forge
+	// DispatchForge is the forge `dispatch run` reads its runs' and the
+	// sweep's pull requests from, for the repository at dir. Nil reads
+	// GitHub through the gh on PATH.
+	DispatchForge func(dir string) dispatch.Changes
 }
 
 // usageError is a mistake on the command line. usage is the usage line

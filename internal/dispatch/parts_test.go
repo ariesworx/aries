@@ -639,7 +639,7 @@ func TestExecGit(t *testing.T) {
 		t.Fatalf("RemoteHead = %q, %v", head, err)
 	}
 	wt := filepath.Join(top, ".aries-dispatch", "worktrees", "ar-1")
-	if _, err := g.AddWorktree(ctx, wt, "feature/ar-1-x"); err != nil {
+	if _, err := g.AddWorktree(ctx, wt, "feature/ar-1-x", pinNow(t, g)); err != nil {
 		t.Fatal(err)
 	}
 	if got := gitIn(wt, "rev-parse", "--abbrev-ref", "HEAD"); got != "feature/ar-1-x" {
@@ -648,7 +648,7 @@ func TestExecGit(t *testing.T) {
 	if st := gitIn(top, "status", "--porcelain"); st != "" {
 		t.Errorf("the checkout shows the worktrees' directory: %q", st)
 	}
-	if _, err := g.AddWorktree(ctx, wt, "feature/ar-1-x"); err != nil {
+	if _, err := g.AddWorktree(ctx, wt, "feature/ar-1-x", pinNow(t, g)); err != nil {
 		t.Errorf("a worktree already there: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(wt, "new.txt"), []byte("x"), 0o600); err != nil {
@@ -662,7 +662,7 @@ func TestExecGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The branch exists now: a new worktree takes it as it is.
-	if _, err := g.AddWorktree(ctx, wt, "feature/ar-1-x"); err != nil {
+	if _, err := g.AddWorktree(ctx, wt, "feature/ar-1-x", pinNow(t, g)); err != nil {
 		t.Fatalf("a worktree on a branch that exists: %v", err)
 	}
 	if err := g.RemoveWorktree(ctx, wt); err != nil {
@@ -879,7 +879,7 @@ func TestExecGitLostRunsWorktree(t *testing.T) {
 	wt := filepath.Join(top, ".aries-dispatch", "worktrees", "ar-1")
 
 	// The lost run: a commit and an uncommitted edit, on the old main.
-	if found, err := g.AddWorktree(ctx, wt, branch); err != nil || found != "" {
+	if found, err := g.AddWorktree(ctx, wt, branch, pinNow(t, g)); err != nil || found != "" {
 		t.Fatalf("first AddWorktree = %q, %v", found, err)
 	}
 	write(wt, "done.txt", "committed\n")
@@ -894,7 +894,7 @@ func TestExecGitLostRunsWorktree(t *testing.T) {
 	gitIn(top, "push", "--quiet", "origin", "HEAD:main")
 	mainHead := gitIn(top, "rev-parse", "HEAD")
 
-	found, err := g.AddWorktree(ctx, wt, branch)
+	found, err := g.AddWorktree(ctx, wt, branch, pinNow(t, g))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -931,7 +931,7 @@ func TestExecGitLostRunsWorktree(t *testing.T) {
 	write(top, "README.md", "three\n")
 	gitIn(top, "commit", "--quiet", "-am", "third")
 	gitIn(top, "push", "--quiet", "origin", "HEAD:main")
-	found, err = g.AddWorktree(ctx, wt, branch)
+	found, err = g.AddWorktree(ctx, wt, branch, pinNow(t, g))
 	if err != nil || found != "" {
 		t.Fatalf("a clean worktree behind main: %q, %v", found, err)
 	}
@@ -944,7 +944,7 @@ func TestExecGitLostRunsWorktree(t *testing.T) {
 	write(top, "README.md", "four\n")
 	gitIn(top, "commit", "--quiet", "-am", "fourth")
 	gitIn(top, "push", "--quiet", "origin", "HEAD:main")
-	if found, err = g.AddWorktree(ctx, wt, branch); err != nil || found != "" {
+	if found, err = g.AddWorktree(ctx, wt, branch, pinNow(t, g)); err != nil || found != "" {
 		t.Fatalf("a stale branch: %q, %v", found, err)
 	}
 	if got, want := gitIn(wt, "rev-parse", "HEAD"), gitIn(top, "rev-parse", "HEAD"); got != want {

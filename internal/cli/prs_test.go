@@ -3,13 +3,17 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/clienttest"
+	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/proto"
@@ -155,6 +159,79 @@ func TestCountOpen(t *testing.T) {
 	}
 }
 
+// prs merges reads the default branch and the rule on it from origin's
+// server, by the commit's hash: no local route to origin/main or
+// origin/HEAD a run could take changes them, and an origin that cannot
+// be read is refused, never stood in for by a local ref (ar-h4nr66as).
+func TestPrsMergesRuleFromOrigin(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	origin, top := filepath.Join(root, "origin.git"), filepath.Join(root, "repo")
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...) //nolint:gosec // git, with the test's arguments
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=alice", "GIT_AUTHOR_EMAIL=alice@example.com",
+			"GIT_COMMITTER_NAME=alice", "GIT_COMMITTER_EMAIL=alice@example.com")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	const merged = "version: 1\nclasses:\n  docs:\n    checks: green\n    paths:\n      allow: [\"docs/**\"]\n"
+	want, err := merges.Load([]byte(merged))
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(root, "init", "--quiet", "--bare", "--initial-branch=main", origin)
+	git(root, "clone", "--quiet", origin, top)
+	writeFile(t, filepath.Join(top, filepath.FromSlash(merges.File)), merged)
+	git(top, "add", ".")
+	git(top, "commit", "--quiet", "-m", "rule")
+	git(top, "push", "--quiet", "origin", "HEAD:main")
+	head := git(origin, "rev-parse", "refs/heads/main")
+	// A run's own rule, queueing everything, behind every local route.
+	writeFile(t, filepath.Join(top, filepath.FromSlash(merges.File)), "version: 1\nclasses:\n  all:\n    checks: green\n    paths:\n      allow: [\"**\"]\n")
+	git(top, "commit", "--quiet", "-am", "a run's own rule")
+	evil := git(top, "rev-parse", "HEAD")
+	git(top, "reset", "--quiet", "--hard", "HEAD~1")
+	git(top, "fetch", "--quiet", ".", evil+":refs/remotes/origin/main")
+	git(top, "update-ref", "refs/remotes/origin/evil", evil)
+	git(top, "remote", "set-head", "origin", "evil")
+	git(top, "branch", "origin/main", evil)
+	git(top, "tag", "origin/main", evil)
+	git(top, "replace", head, evil)
+
+	run := func() (int, string, string) {
+		var out, errb bytes.Buffer
+		code := Run(t.Context(), []string{"-C", top, "--json", "prs", "merges"}, Env{Stdout: &out, Stderr: &errb,
+			Getenv: func(string) string { return "" }, Version: "v0.3.0",
+			MergesForge: func(string) merges.Forge { return &fakeForge{} }})
+		return code, out.String(), errb.String()
+	}
+	code, out, errb := run()
+	if code != ExitOK {
+		t.Fatalf("prs merges: exit %d\n%s\n%s", code, out, errb)
+	}
+	var doc mergesDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if doc.Rule == nil || doc.Rule.SHA256 != want.SHA || doc.Rule.Source != merges.File+" at main@"+head[:12] {
+		t.Errorf("rule = %+v; want origin's, sha256 %s, at main@%s", doc.Rule, want.SHA, head[:12])
+	}
+
+	// An origin that cannot be reached is refused, with a fix.
+	git(top, "remote", "set-url", "origin", "http://"+clienttest.DeadPort(t)+"/origin.git")
+	code, out, errb = run()
+	if code != ExitFailure || !strings.Contains(out+errb, "origin could not be reached") || !strings.Contains(out+errb, "try again once origin answers") {
+		t.Errorf("origin away: exit %d\n%s\n%s", code, out, errb)
+	}
+}
+
 // --rules reads the file named, and a file in the repository is held by
 // the floor as the rule's own.
 func TestLoadMergeRulesFile(t *testing.T) {
@@ -168,17 +245,17 @@ func TestLoadMergeRulesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &runner{dir: top}
-	rules, rule, rel, err := loadMergeRules(context.Background(), r, top, "main", "ops/m.yaml")
+	rules, rule, rel, err := loadMergeRules(context.Background(), r, &dispatch.ExecGit{Top: top}, dispatch.Pin{}, "ops/m.yaml")
 	if err != nil || rules == nil || rule.Source != "ops/m.yaml" || rel != "ops/m.yaml" || len(rule.SHA256) != 64 {
 		t.Fatalf("loadMergeRules = %v %+v %q %v", rules, rule, rel, err)
 	}
 	if err := os.WriteFile(filepath.Join(top, "ops", "bad.yaml"), []byte("version: 1\nmerge: all\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := loadMergeRules(context.Background(), r, top, "main", "ops/bad.yaml"); err == nil || !strings.Contains(err.Error(), `unknown key "merge"`) {
+	if _, _, _, err := loadMergeRules(context.Background(), r, &dispatch.ExecGit{Top: top}, dispatch.Pin{}, "ops/bad.yaml"); err == nil || !strings.Contains(err.Error(), `unknown key "merge"`) {
 		t.Errorf("a bad file: %v", err)
 	}
-	if _, _, _, err := loadMergeRules(context.Background(), r, top, "main", "ops/none.yaml"); err == nil {
+	if _, _, _, err := loadMergeRules(context.Background(), r, &dispatch.ExecGit{Top: top}, dispatch.Pin{}, "ops/none.yaml"); err == nil {
 		t.Error("a missing file: no error")
 	}
 }

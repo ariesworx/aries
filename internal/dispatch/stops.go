@@ -12,6 +12,9 @@ const (
 	HoldSlots       = "slots"
 	HoldUnreachable = "unreachable"
 	HoldForge       = "forge"
+	// HoldOrigin is a wake whose pin could not be read from origin's
+	// server: no run starts from a local ref instead.
+	HoldOrigin = "origin"
 )
 
 // lasting are the holds that stop the dispatcher until a person acts or

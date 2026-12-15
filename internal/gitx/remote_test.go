@@ -65,6 +65,52 @@ func TestReadRemoteFile(t *testing.T) {
 	}
 }
 
+// ReadRemoteCommit names the commit origin's server has for its default
+// branch, and FileAt reads a file of it by its hash, whatever the
+// checkout's refs and replace refs say, so that a dispatcher's run takes
+// its base, its policy and its model labels from one commit no local
+// route can move (ar-h4nr66as).
+func TestReadRemoteCommitAndFileAt(t *testing.T) {
+	t.Parallel()
+	const strict = "version: 1\ndeny:\n  - run: terraform apply\n    fix: no\n"
+	origin, clone := newOrigin(t, strict)
+	want := repoGit(t, origin, "rev-parse", "refs/heads/main")
+
+	write(t, clone, ".aries/guard.yaml", "version: 1\n")
+	repoGit(t, clone, "commit", "-q", "-am", "the agent's policy")
+	evil := repoGit(t, clone, "rev-parse", "HEAD")
+	repoGit(t, clone, "fetch", "-q", ".", "HEAD:refs/remotes/origin/main")
+	repoGit(t, clone, "update-ref", "refs/remotes/origin/evil", evil)
+	repoGit(t, clone, "remote", "set-head", "origin", "evil")
+	repoGit(t, clone, "branch", "origin/main", evil)
+	repoGit(t, clone, "tag", "origin/main", evil)
+	repoGit(t, clone, "replace", want, evil)
+	refs := repoGit(t, clone, "for-each-ref")
+
+	got, err := ReadRemoteCommit(t.Context(), clone, origin, "")
+	if err != nil || got.Branch != "main" || got.Commit != want {
+		t.Fatalf("ReadRemoteCommit = %+v, %v; want main at %s", got, err, want)
+	}
+	data, present, err := FileAt(t.Context(), clone, got.Commit, ".aries/guard.yaml")
+	if err != nil || !present || string(data) != strict {
+		t.Errorf("FileAt = %q, %v, %v; want origin's %q, not the replacement's", data, present, err, strict)
+	}
+	if _, present, err := FileAt(t.Context(), clone, got.Commit, ".aries/none.yaml"); err != nil || present {
+		t.Errorf("FileAt of a file the commit lacks = %v, %v; want none", present, err)
+	}
+	for _, rev := range []string{"origin/main", "HEAD", "-p", ""} {
+		if _, _, err := FileAt(t.Context(), clone, rev, ".aries/guard.yaml"); err == nil {
+			t.Errorf("FileAt of %q, a name and not a hash, did not fail", rev)
+		}
+	}
+	if got, err := ReadRemoteCommit(t.Context(), clone, origin, "main"); err != nil || got.Commit != want {
+		t.Errorf("ReadRemoteCommit of main = %+v, %v", got, err)
+	}
+	if after := repoGit(t, clone, "for-each-ref"); after != refs {
+		t.Errorf("refs after ReadRemoteCommit =\n%s\nwant unchanged\n%s", after, refs)
+	}
+}
+
 // A commit the checkout lacks is fetched from the url, and no ref, not
 // even FETCH_HEAD, is written.
 func TestReadRemoteFileFetches(t *testing.T) {

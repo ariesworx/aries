@@ -109,15 +109,23 @@ type Exit struct {
 }
 
 // Git makes and removes the dispatcher's worktrees, and reads the
-// default branch's ref. [ExecGit] runs git.
+// default branch from the remote's server. [ExecGit] runs git.
 type Git interface {
-	// AddWorktree makes a worktree at path on branch, from the remote's
-	// default branch. What an earlier run left there or on the branch is
-	// kept aside, never committed, and described in found for the brief.
-	AddWorktree(ctx context.Context, path, branch string) (found string, err error)
-	// ReworkWorktree makes a worktree at path on branch as the remote has
-	// it, for a run that reworks that branch's PR. What an earlier run left
-	// there is kept aside, as AddWorktree keeps it, and described in found.
+	// Pin is the remote default branch's name and commit as the remote's
+	// server names them now, never a local ref: what a wake's runs start
+	// from and read their policy and model labels from.
+	Pin(ctx context.Context) (Pin, error)
+	// ReadFile reads a file of commit, a hash Pin returned, and whether
+	// the commit has it.
+	ReadFile(ctx context.Context, commit, path string) (b []byte, present bool, err error)
+	// AddWorktree makes a worktree at path on branch, from pin's commit.
+	// What an earlier run left there or on the branch is kept aside, never
+	// committed, and described in found for the brief.
+	AddWorktree(ctx context.Context, path, branch string, pin Pin) (found string, err error)
+	// ReworkWorktree makes a worktree at path on branch as the remote's
+	// server has it, for a run that reworks that branch's PR. What an
+	// earlier run left there is kept aside, as AddWorktree keeps it, and
+	// described in found.
 	ReworkWorktree(ctx context.Context, path, branch string) (found string, err error)
 	// RemoveWorktree removes it without --force: one with changes is
 	// refused.
@@ -127,11 +135,9 @@ type Git interface {
 	// OnRemote reports whether the remote has branch at the commit the
 	// local branch is at: deleting the local one loses nothing.
 	OnRemote(ctx context.Context, branch string) (bool, error)
-	// RemoteHead is the remote default branch's commit.
+	// RemoteHead is the remote default branch's commit, which the loop
+	// polls to wake when it moves.
 	RemoteHead(ctx context.Context) (string, error)
-	// Policy is the remote default branch's .aries/guard.yaml as of the
-	// last fetch, and whether it has one.
-	Policy(ctx context.Context) (b []byte, present bool, err error)
 }
 
 // Checks are a PR's checks, summed up. ChecksInfra is checks that never

@@ -2401,13 +2401,15 @@ trust no local name (decided 14 December 2026).
   ssh or `git-remote-https` it started does not outlive it; elsewhere
   the bound kills git and waits at most 1 s more for its output.
 - **The dispatcher** reads a run's policy the same way
-  (`ExecGit.Policy`), at the url `ReadOrigin` trusts in the
+  (`ExecGit.Policy`; since ar-h4nr66as `ExecGit.Pin` and `ReadFile`,
+  the policy, the base and the model labels from one commit:
+  dispatcher.md §9, As built: inputs read from origin), at the url `ReadOrigin` trusts in the
   dispatcher's environment, bounded at 20 s for the first read and 10 s
   for the probe (about 32 s at worst, with each git's 1 s `WaitDelay`); a run whose configuration is refused, naming the setting, or
   whose read fails does not start, as one with no policy file does
   not, and its error says which failure it was, as `gitx.Classify`
-  finds it. Its base branch still
-  comes from the local `origin/HEAD` (ar-h4nr66as).
+  finds it. Its base branch came from the local `origin/HEAD` until
+  ar-h4nr66as, which reads it from the same commit.
 - **Known gap.** A write to `~/.ssh/config` (a `Host` entry for
   origin's host) can still redirect the configured read of an ssh
   origin, and its pushes: the guard denies no write under `~/.ssh`.
