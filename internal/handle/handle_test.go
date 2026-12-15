@@ -191,9 +191,9 @@ func TestJournalOmitsPrincipalNames(t *testing.T) {
 			absent: []string{"deploy-main", "dana", "bob", keyHex},
 		},
 		{
-			name:  "a trust rule removed",
-			namer: true,
-			attrs: []any{"event", "audit.trust.remove", "op", "trust.remove", "principal", "dana", "target", "deploy-main"},
+			name:   "a trust rule removed",
+			namer:  true,
+			attrs:  []any{"event", "audit.trust.remove", "op", "trust.remove", "principal", "dana", "target", "deploy-main"},
 			want:   map[string]string{"target": ruleDeploy.String()},
 			absent: []string{"deploy-main", "dana", keyHex},
 		},
