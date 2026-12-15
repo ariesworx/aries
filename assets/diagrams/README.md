@@ -13,12 +13,15 @@ with alt text.
 - One SVG per diagram, named `PAGE-SUBJECT.svg` in lowercase
   kebab-case, where PAGE is the stem of the page it serves (`readme`
   for the README) and SUBJECT what it shows:
-  `concepts-issue-lifecycle.svg`. Nothing else is kept here but this
-  README.
+  `concepts-issue-lifecycle.svg`. A diagram may have a dark twin,
+  `PAGE-SUBJECT-dark.svg`, the same drawing in the dark palette
+  ([Light and dark](#light-and-dark)). Nothing else is kept here but
+  this README.
 - The source is the Figma file **Aries diagrams**, held by the
   maintainer: one frame per diagram, named exactly as its SVG, without
-  `.svg`. Ask the maintainer for access; its address is not written in
-  the repository.
+  `.svg`, and a dark twin's frame, `PAGE-SUBJECT-dark`, beside it. Ask
+  the maintainer for access; its address is not written in the
+  repository.
 - A diagram describes how Aries behaves now (AGENTS.md, rule 17): a
   change to what it shows redraws it in the same pull request. It names
   nothing organization-specific (rule 1): `example.com`, `alice`, `bob`
@@ -35,6 +38,19 @@ shows and the site copies:
 ...](../assets/diagrams/concepts-issue-lifecycle.svg)
 ```
 
+A diagram with a dark twin is shown as a `<picture>`, as README.md
+shows the logo: the dark twin in a `<source>` for the dark theme, and
+the light one in its `<img>` with the alt text. It is an HTML block of
+its own, with a blank line before and after, which GitHub and the
+documentation site both pass through; the site copies both files.
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/concepts-issue-lifecycle-dark.svg">
+  <img src="../assets/diagrams/concepts-issue-lifecycle.svg" alt="An issue is open until start claims it and makes it in_progress; ...">
+</picture>
+```
+
 The alt text says what the diagram shows, in one to three sentences,
 so that the page reads without it: in a terminal, to a screen reader,
 or where images are off. It is not a caption ("Diagram of …"), and the
@@ -43,34 +59,56 @@ of its own: the heading above it is its title.
 
 ## Light and dark
 
-Every diagram is a card with its own opaque background: a white
-rectangle, the whole frame, with a 1 px border in `#D1D9E0` and corners
-of radius 8, drawn in the one light palette below. One export serves
-both themes; on a dark page it shows as a light card.
+Every diagram is a card with its own opaque background: a rectangle,
+the whole frame, with a 1 px border and corners of radius 8, drawn in
+the light palette below: white, with a `#D1D9E0` border. On a dark page
+it shows as a light card.
+
+A diagram may also have a dark twin, `NAME-dark.svg`: the same frame
+drawn again in the dark palette, token for token, so that the card is
+`#161628`, the documentation site's dark background, with a `#535460`
+border. A page shows the pair through a `<picture>`
+([On a page](#on-a-page)), and the reader's theme picks one. A diagram
+without a twin is shown as before, on a light card in both themes.
 
 ## Palette
 
-The project's palette, with the contrast of the text drawn on each:
+The project's palette in each theme, with the contrast of the text
+drawn on each fill. The dark values are the documentation site's dark
+theme (`internal/tools/docsite/page.go`) and the brand's colors.
 
-| Token | Hex | Use | Contrast |
+| Token | Light | Dark | Use |
 |---|---|---|---|
-| Ink | `#0E0E25` | Text, box strokes, arrows | 19:1 on white |
-| Slate | `#535460` | Notes, secondary labels, dashed arrows | 7.5:1 on white, 6.7:1 on wash |
-| Wash | `#F1F1F6` | Fill: the client side (people, agents, `aries`) | Ink on it, 17:1 |
-| Cloud | `#F4F5F9` | Fill: storage (Postgres) | Ink on it, 17:1 |
-| Lilac | `#979AF4` | Fill: a highlighted state | Ink on it, 7.4:1 |
-| Indigo | `#2E3192` | A highlighted path: its arrows and label; accents | 10.7:1 on white |
-| Paper | `#FFFFFF` | Background; fill: the server side (`sshd`, `ariesd`) | |
-| Red | `#B42318` | A refusal, a revert | 6.6:1 on white |
-| Green | `#1A7F37` | A pass, landed | 5.1:1 on white |
-| Border | `#D1D9E0` | The card's border, a group's outline | |
+| Ink | `#0E0E25` | `#F4F5F9` | Text, box strokes, arrows |
+| Slate | `#535460` | `#A9AAC0` | Notes, secondary labels, dashed arrows |
+| Wash | `#F1F1F6` | `#0E0E25` | Fill: the client side (people, agents, `aries`) |
+| Cloud | `#F4F5F9` | `#0E0E25` | Fill: storage (Postgres) |
+| Lilac | `#979AF4` | `#2E3192` | Fill: a highlighted state |
+| Indigo | `#2E3192` | `#979AF4` | A highlighted path: its arrows and label; accents |
+| Paper | `#FFFFFF` | `#161628` | Background; fill: the server side (`sshd`, `ariesd`) |
+| Red | `#B42318` | `#F97066` | A refusal, a revert |
+| Green | `#1A7F37` | `#3FB950` | A pass, landed |
+| Border | `#D1D9E0` | `#535460` | The card's border, a group's outline |
 
-Text is only ever Ink, Slate, Indigo, Red or Green, on Paper, Wash,
-Cloud or Lilac: every such pair is at least 4.5:1. Lilac (2.6:1 on
-white) is a fill only, never text or a thin line. Wash and Cloud are
-barely apart from white (1.1:1), so a filled shape keeps its Ink stroke
-wherever its edge matters. Color never carries a meaning alone: a red
-arrow is also labeled "refused", a green one "passes".
+Contrast of each text color on Paper, Wash, Cloud and Lilac:
+
+| Text | Light: Paper, Wash, Cloud | Light: Lilac | Dark: Paper, Wash and Cloud | Dark: Lilac |
+|---|---|---|---|---|
+| Ink | 18.9, 16.8, 17.4 | 7.4 | 16.3, 17.4 | 9.8 |
+| Slate | 7.5, 6.7, 6.9 | 2.9 | 7.8, 8.3 | 4.7 |
+| Indigo | 10.7, 9.5, 9.8 | 4.2 | 7.0, 7.4 | 4.2 |
+| Red | 6.6, 5.8, 6.0 | 2.6 | 6.4, 6.8 | 3.8 |
+| Green | 5.1, 4.5, 4.7 | 2.0 | 7.0, 7.5 | 4.2 |
+
+(Ratios to 1; light Green on Wash is 4.51.)
+
+Text is only ever Ink, Slate, Indigo, Red or Green, on Paper, Wash or
+Cloud, and on Lilac it is Ink only, in both themes: every such pair is
+at least 4.5:1. Lilac is a fill only, never text or a thin line. Wash
+and Cloud are barely apart from Paper (1.1:1 in both themes), so a
+filled shape keeps its Ink stroke wherever its edge matters. Color
+never carries a meaning alone: a red arrow is also labeled "refused", a
+green one "passes".
 
 ## Type and sizes
 
@@ -123,6 +161,10 @@ arrow is also labeled "refused", a green one "passes".
    Consolas, monospace"`. Change nothing else by hand.
 3. Save it here as `PAGE-SUBJECT.svg`, show it on its page with alt
    text, and run `go test ./scripts/`.
+4. For a dark twin, duplicate the frame as `PAGE-SUBJECT-dark`, swap
+   each color for its dark value in the palette, export it the same
+   way as `PAGE-SUBJECT-dark.svg`, and change the page's image to the
+   `<picture>` above. Check both on a light and a dark page.
 
 ## The SVG rule
 
@@ -155,8 +197,12 @@ Every SVG here:
 - is shown by at least one page of the site (README.md, SECURITY.md,
   CHANGELOG.md or a page of docs/) with alt text, as `![alt](…)`, with
   or without a title, as a reference image (`![alt][ref]`), or as
-  `<img src alt>`; and no page shows an image here that is not one of
-  them.
+  `<img src alt>`, in a `<picture>` or not; and no page shows an image
+  here that is not one of them;
+- if it is a dark twin, `NAME-dark.svg`, has its light twin `NAME.svg`
+  here, and is shown only as the `<source media="(prefers-color-scheme:
+  dark)">` of a `<picture>` whose `<img>` is `NAME.svg` with alt text.
+  A diagram need not have a dark twin.
 
 A Figma export with the settings above keeps it with no change but the
 fonts. It draws a dashed stroke as a filled outline under a `<mask>`
