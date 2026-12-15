@@ -50,8 +50,8 @@ func TestReachesRemote(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ReachesRemote(t.Context(), tc.url); got != tc.want {
-				t.Errorf("ReachesRemote(%q) = %v, want %v", tc.url, got, tc.want)
+			if got, stderr := probeRemote(t.Context(), tc.url, os.Environ()); got != tc.want {
+				t.Errorf("ReachesRemote(%q) = %v, want %v; git said:\n%s", tc.url, got, tc.want, stderr)
 			}
 		})
 	}
@@ -79,9 +79,36 @@ func TestFailureLine(t *testing.T) {
 		{"warning: x\nfatal: bad config value for 'core.compression' in .git/config\n", "fatal: bad config value for 'core.compression' in .git/config"},
 		{"error: y\n", "error: y"},
 		{"just this\n", "just this"},
+		{"fatal: unable to access 'http://127.0.0.1:45209/example.git/': getpeername() failed with errno 107: Transport endpoint is not connected\n",
+			"fatal: unable to access 'http://127.0.0.1:45209/example.git/': getpeername() failed with errno 107: Transport endpoint is not connected"},
 	} {
 		if got := failureLine(tc.stderr); got != tc.want {
 			t.Errorf("failureLine(%q) = %q, want %q", tc.stderr, got, tc.want)
+		}
+	}
+}
+
+// unreached reads what git, curl and ssh say when they could not connect,
+// and nothing a remote that answered says.
+func TestUnreached(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		stderr string
+		want   bool
+	}{
+		{"fatal: unable to access 'http://127.0.0.1:1/x.git/': Failed to connect to 127.0.0.1 port 1: Connection refused\n", true},
+		{"fatal: unable to access 'http://127.0.0.1:1/x.git/': Recv failure: Connection reset by peer\n", true},
+		// A reset between curl's connect and its getpeername, under load
+		// (ar-j5ewdc3g): each phrase alone reads as not reached.
+		{"fatal: unable to access 'http://127.0.0.1:45209/example.git/': getpeername() failed with errno 107: Transport endpoint is not connected\n", true},
+		{"fatal: unable to access 'http://127.0.0.1:45209/example.git/': getpeername() failed\n", true},
+		{"fatal: unable to access 'http://127.0.0.1:45209/example.git/': Transport endpoint is not connected\n", true},
+		{"fatal: repository 'http://127.0.0.1:1/x.git/' not found\n", false},
+		{"fatal: Authentication failed for 'http://127.0.0.1:1/x.git/'\n", false},
+		{"fatal: unable to access 'http://127.0.0.1:1/x.git/': The requested URL returned error: 403\n", false},
+	} {
+		if got := unreached(tc.stderr); got != tc.want {
+			t.Errorf("unreached(%q) = %v, want %v", tc.stderr, got, tc.want)
 		}
 	}
 }
@@ -115,8 +142,8 @@ func TestReachesRemoteEnvironment(t *testing.T) {
 	t.Run("another language", func(t *testing.T) {
 		t.Parallel()
 		env := append(os.Environ(), "LANG=de_DE.UTF-8", "LANGUAGE=de", "LC_ALL=de_DE.UTF-8", "LC_MESSAGES=de_DE.UTF-8")
-		if reachesRemote(t.Context(), "http://"+clienttest.DeadPort(t)+"/example.git", env) {
-			t.Errorf("reachesRemote of a port that resets, in German = true; want not reached")
+		if reached, stderr := probeRemote(t.Context(), "http://"+clienttest.DeadPort(t)+"/example.git", env); reached {
+			t.Errorf("reachesRemote of a port that resets, in German = true; want not reached; git said:\n%s", stderr)
 		}
 	})
 
@@ -170,8 +197,8 @@ func TestReachesRemoteEnvironment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if reachesRemote(t.Context(), url, append(os.Environ(), tc.env(t)...)) {
-				t.Errorf("reachesRemote of a dead url with a rewrite in %s = true; want the configuration not read", tc.name)
+			if reached, stderr := probeRemote(t.Context(), url, append(os.Environ(), tc.env(t)...)); reached {
+				t.Errorf("reachesRemote of a dead url with a rewrite in %s = true; want the configuration not read; git said:\n%s", tc.name, stderr)
 			}
 		})
 	}
