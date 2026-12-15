@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,9 +31,16 @@ type fakeStore struct {
 	usage     []usage
 	truncated bool
 	costs     int
+	// kinds are the principals' kinds the server tells; one not here it
+	// does not tell. kindErr fails every read of one.
+	kinds   map[string]string
+	kindErr error
 }
 
 func (f *fakeStore) Show(context.Context, string) (proto.ShowResult, error) { return f.show, nil }
+func (f *fakeStore) Kind(_ context.Context, principal string) (string, error) {
+	return f.kinds[principal], f.kindErr
+}
 func (f *fakeStore) History(context.Context, string) ([]proto.Event, error) {
 	return append([]proto.Event(nil), f.events...), nil
 }
@@ -459,7 +467,7 @@ func TestBriefsMatchBySession(t *testing.T) {
 		cm("b3", 51, "brief: harness=claude-code-desktop model=claude-fable-5-1 effort=max session=local_0000 template=brief@1\n\nThree."),
 	}
 	cut := at(60)
-	rs := runs(holds(events, cut), events, briefs(comments, cut), cut)
+	rs := runs(holds(events, cut), events, briefs(comments, cut), nil, cut)
 	got := map[string]string{}
 	for _, r := range rs {
 		got[r.Session] = r.Harness + " " + strings.Join(r.Models, ",") + " " + r.Effort
@@ -471,5 +479,72 @@ func TestBriefsMatchBySession(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("runs got\n%v\nwant\n%v", got, want)
+	}
+}
+
+// A run's kind is its principal's, as the server keeps it, whatever
+// session the principal sent (ar-jlhwoavq): an agent on the session cli
+// is an agent, a person on another session a person, and a person and
+// an agent who both used the session cli are two runs. Where the server
+// does not tell a principal's kind, or refuses to, the run's kind is read
+// from its session, as before.
+func TestRunKindFromPrincipal(t *testing.T) {
+	t.Parallel()
+	take := func(m int, principal, session string) proto.Event {
+		e := ev(m, session, "claim.take", "", `{"epoch":1,"expires_at":`+stamp(m+5)+`}`)
+		e.Principal = principal
+		return e
+	}
+	release := func(m int, principal, session string) proto.Event {
+		e := ev(m, session, "claim.release", `{"epoch":1,"expires_at":`+stamp(m+5)+`}`, "")
+		e.Principal = principal
+		return e
+	}
+	events := []proto.Event{
+		ev(0, "s0", "issue.create", "", `{"id":"ar-a1b2"}`),
+		take(10, "bot", proto.CLISession), release(12, "bot", proto.CLISession),
+		take(20, "alice", proto.CLISession), release(22, "alice", proto.CLISession),
+		take(30, "carol", "s3"), release(32, "carol", "s3"),
+		take(40, "job", proto.CISession), release(42, "job", proto.CISession),
+		take(50, "dave", "s5"), release(52, "dave", "s5"),
+		take(60, "erin", proto.CLISession), release(62, "erin", proto.CLISession),
+		ev(70, proto.CLISession, "issue.close", `{"status":"open"}`, `{"status":"closed"}`),
+	}
+	kinds := map[string]string{"bot": proto.KindAgent, "alice": proto.KindPerson, "carol": proto.KindPerson,
+		"job": proto.KindService, "dave": proto.KindAgent}
+	cases := []struct {
+		name  string
+		kinds map[string]string
+		want  []string
+	}{
+		// erin's kind is not told: the session says.
+		{"kinds told", kinds, []string{"cli agent", "cli person", "s3 person", "ci service", "s5 agent", "cli person"}},
+		{"none told", nil, []string{"cli person", "cli person", "s3 agent", "ci service", "s5 agent", "cli person"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := &fakeStore{show: proto.ShowResult{Issue: proto.Issue{ID: "ar-a1b2", Type: "task", Status: "closed", CreatedAt: at(0)}},
+				events: events, kinds: tc.kinds}
+			r := mustOne(t, capture(s, nil))
+			var got []string
+			for _, run := range r.Runs {
+				got = append(got, run.Session+" "+run.Kind)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("runs = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A failed read of a principal's kind fails the capture, rather than
+// recording a kind the server was not asked.
+func TestRunKindReadFails(t *testing.T) {
+	t.Parallel()
+	s, _ := known()
+	s.kindErr = errors.New("connection reset")
+	if _, err := capture(s, nil).Issue(t.Context(), "ar-a1b2"); err == nil || !strings.Contains(err.Error(), "connection reset") {
+		t.Errorf("err = %v, want the read's", err)
 	}
 }

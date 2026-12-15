@@ -3,11 +3,14 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	outcomerec "github.com/ariesworx/aries/internal/outcome"
+	"github.com/ariesworx/aries/internal/server"
+	"github.com/ariesworx/aries/internal/store"
 )
 
 // e2eHost is a CI host with one merged change for every issue; nothing
@@ -80,5 +83,57 @@ func TestOutcome(t *testing.T) {
 	// --since finds the issue by its close, and posts nothing new.
 	if out := alice.ok("outcome", "--since", "1h"); !strings.Contains(out, id+" seq 1 landed: unchanged") {
 		t.Errorf("outcome --since: %q", out)
+	}
+}
+
+// A run's kind is its principal's, which the server keeps, not its
+// session's (ar-jlhwoavq): an agent's principal that sent the session cli
+// is recorded as an agent, and a person's on the same session as a
+// person, in a server admin's capture. A member, whom the server tells
+// only their own kind, still captures, reading the others' from their
+// sessions.
+func TestOutcomeRunKind(t *testing.T) {
+	t.Parallel()
+	w := keysWorld(t, server.Limits{})
+	w.member("alice", project, store.RoleMember)
+	w.member("dana", project, store.RoleAdmin)
+	dana, alice := w.newUser("dana", ""), w.newUser("alice", "")
+	dana.ok("admin", "principal", "add", "bot", "--kind", "agent", "--owner", "alice")
+	bot := w.newUser("bot", "")
+
+	id := strings.TrimSpace(alice.ok("create", "Record who did the work", "-t", "task"))
+	bot.ok("start", id) // the session cli, as no harness here names another
+	bot.ok("handoff", id, "done; the change is up", "--state", "done", "--branch", "feature/"+id+"-x", "--release")
+	alice.ok("start", id)
+	alice.ok("close", id, "--reason", "landed")
+	host := e2eHost{opened: time.Now().Add(-time.Hour), merged: time.Now()}
+
+	for _, tc := range []struct {
+		name string
+		u    *user
+		want []string
+	}{
+		{"a server admin's capture", dana, []string{"cli agent", "cli person"}},
+		{"a member's capture", alice, []string{"cli person", "cli person"}},
+	} {
+		tc.u.outcomeHost = func(string) outcomerec.Host { return host }
+		var doc struct {
+			Records []struct {
+				Record outcomerec.Record `json:"record"`
+			} `json:"records"`
+		}
+		if err := json.Unmarshal([]byte(tc.u.ok("--json", "outcome", id, "--dry-run")), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if len(doc.Records) != 1 {
+			t.Fatalf("%s: %+v", tc.name, doc)
+		}
+		var got []string
+		for _, r := range doc.Records[0].Record.Runs {
+			got = append(got, r.Session+" "+r.Kind)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: runs = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
