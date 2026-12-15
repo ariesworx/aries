@@ -304,7 +304,9 @@ func TestNoPinNoStart(t *testing.T) {
 		set  func(g *fakeGit)
 		want string
 	}{
-		{"origin away", func(g *fakeGit) { g.failPin = errors.New("origin could not be reached (\"git ls-remote: Connection refused\")") }, "origin could not be reached"},
+		{"origin away", func(g *fakeGit) {
+			g.failPin = errors.New("origin could not be reached (\"git ls-remote: Connection refused\")")
+		}, "origin could not be reached"},
 		{"labels malformed", func(g *fakeGit) { g.models = []byte("version: 1\nlables: {}\n") }, modellabels.File + " at main@"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

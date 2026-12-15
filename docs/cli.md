@@ -614,9 +614,10 @@ and open PRs with your own `git` and `gh`.
 
 **Model labels.** A label `model:NAME` picks a run's model. The names,
 each with its harness and its full model id, are the project's file
-`.aries/models.yaml`, read once when `dispatch run` starts, as the
-default branch has it at `origin` (an edit in the checkout counts only
-once merged and fetched):
+`.aries/models.yaml`, as the default branch has it on origin's server:
+read when `dispatch run` starts, and again at each wake from the commit
+the wake's runs start from (below), never from a local `origin/main`
+(an edit in the checkout counts only once merged):
 
 ```yaml
 version: 1
@@ -727,14 +728,25 @@ template, `dispatch run` refuses before it reads anything. Its worktree is
 with `--force`) and the branch deleted once its PR merged or its head is
 on the remote, at a later wake if that was not so yet.
 
+**Where a run's inputs come from.** Once in each wake the dispatcher
+asks origin's server, at the url the guard trusts, which branch is its
+default and which commit that branch is at, and fetches that commit
+with no ref written. Every run the wake starts has its worktree made
+from that commit, by its hash, and its guard policy and model labels
+read from it; a rework's branch is read from the server the same way.
+No local name is read: `origin/main`, `origin/HEAD`, a branch or tag of
+that name, a fetch from the checkout itself and `git replace` all change
+nothing, so a run cannot choose what the next one starts from. Where
+origin cannot be read, `dispatch run` refuses at start, and a wake
+starts nothing and holds (`origin`), saying why; no local ref stands in.
+A dry run reads the commit too, and so may fetch its objects.
+
 **What a run may run.** A run is headless under `--permission-mode
 dontAsk`, so a command outside its allow list is denied, not asked. Its
 permissions come from the repository's `.aries/guard.yaml`
 ([The guard](agents.md#the-guard-claude-code)): at each launch the
 dispatcher takes a snapshot of the file on the remote default branch,
-read from the commit origin's server names for it (never a local
-`origin/main`; a run whose origin cannot be reached does not start),
-into the run's log directory (never the
+read from the wake's commit (below), into the run's log directory (never the
 worktree, which the run can edit), names it in the run's environment as
 `ARIES_GUARD_POLICY`, and gives the run `aries guard --hook` as a
 PreToolUse hook through `--settings`, with `"onFailure": "block"`, so
@@ -778,16 +790,22 @@ tool, and needs no newer server.
 
 ```text
 $ aries prs merges
-rule .aries/merges.yaml at origin/main, version 1, sha256 2593b03d5453
+rule .aries/merges.yaml at main@7b13dd7a91c4, version 1, sha256 2593b03d5453
 queue #312 docs-and-tests
 hold #313 floor: go.mod (dependency files)
 hold #314 approved-epic opener: unverified (brief harness=claude-code-desktop session=local_1); docs-and-tests paths: internal/cli/cli.go (not allowed)
 the opener is unverified until briefs are stored, so no class that asks for it passes
 ```
 
-The rule is the file `.aries/merges.yaml` on the default branch, as
-the last fetch left it (`origin/HEAD`), or `--rules FILE`, for a file
-not yet merged. Without either, every pull request is held. PR numbers
+The default branch, which a pull request must target, and the rule,
+the file `.aries/merges.yaml` on it, are read from origin's server: the
+commit it names for its default branch now, by its hash, never a local
+`origin/HEAD` or `origin/main`, which an agent's git commands can move.
+An origin that cannot be read is refused with code `unavailable`
+(the configuration's or the answer's fault with `invalid`); no local ref
+stands in. `--rules FILE` reads the rule from a file not yet merged;
+the default branch is still origin's. Without a rule, every pull
+request is held. PR numbers
 limit it to those pull requests; one that is not open is held. `--json`
 prints one document: the rule's source, version and SHA-256, and for
 each pull request its number, URL, issue, `queue`, the class that
