@@ -189,14 +189,17 @@ document in the harness's format.
 type waits on a check or a review, it says to end with `handoff` and
 state `done`, and to `finish` only where nothing waits.
 
-![When a session starts, the harness runs aries prime --hook, which
-takes the session's snapshot of the guard's policy and asks the server
-for prime. Connected, it adds prime's orientation to the session's
-context; not connected, it adds the copy of prime kept on the machine,
-marked cached, or one line naming the doctor step that failed and its
-fix; with no .aries.yaml it prints nothing, or doctor's config line
-where aries was wanted. It always exits 0, in the harness's own
-format.](../assets/diagrams/agents-session-start.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/agents-session-start-dark.svg">
+  <img src="../assets/diagrams/agents-session-start.svg" alt="When a session starts, the harness runs aries prime --hook, which
+  takes the session's snapshot of the guard's policy and asks the server
+  for prime. Connected, it adds prime's orientation to the session's
+  context; not connected, it adds the copy of prime kept on the machine,
+  marked cached, or one line naming the doctor step that failed and its
+  fix; with no .aries.yaml it prints nothing, or doctor's config line
+  where aries was wanted. It always exits 0, in the harness's own
+  format.">
+</picture>
 
 When it cannot connect, and has no copy of `prime` kept from before, it
 adds one line of at most 80 tokens naming the step of
@@ -465,15 +468,18 @@ checks every simple command in it:
 | Allow | Every part matches an allow rule |
 | No decision | Anything else: Claude Code's own rules and the session's mode decide |
 
-![Claude Code sends each Bash, Edit and Write call to aries guard --hook,
-which reads a command as sh through its wrappers and compound commands
-and checks every simple command, and every file it changes, against the
-session's snapshot of .aries/guard.yaml and the built-in denies. A part
-that matches a deny rule denies the call with the rule and its fix and
-adds a line to guard/denials.jsonl; a part it cannot read is asked in a
-Desktop session and denied in a headless run; a call whose every part
-matches an allow rule is allowed, and anything else is left to Claude
-Code's own rules.](../assets/diagrams/agents-guard.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/agents-guard-dark.svg">
+  <img src="../assets/diagrams/agents-guard.svg" alt="Claude Code sends each Bash, Edit and Write call to aries guard --hook,
+  which reads a command as sh through its wrappers and compound commands
+  and checks every simple command, and every file it changes, against the
+  session's snapshot of .aries/guard.yaml and the built-in denies. A part
+  that matches a deny rule denies the call with the rule and its fix and
+  adds a line to guard/denials.jsonl; a part it cannot read is asked in a
+  Desktop session and denied in a headless run; a call whose every part
+  matches an allow rule is allowed, and anything else is left to Claude
+  Code's own rules.">
+</picture>
 
 A denial says which rule refused it and what to do instead, never the
 command's arguments, and ends: "This command is refused for this
@@ -1363,14 +1369,17 @@ terminal (session `cli`) sends only what was queued there, and an
 agent's session never sends that: the server judges a write by the
 session of the connection that sends it ([Delivery](cli.md#when-the-server-cannot-be-reached)).
 
-![With the server away, aries mcp keeps an agent's writes (create,
-comment, handoff, remember, finish, update with a rev, dep, label) in
-the outbox on the machine and answers queued; prime, show, inbox and
-digest answer from the machine's cache, marked cached; start, ready,
-blocked, list, who and an update without a rev are refused. The
-session's next connection sends what waits first, in order, and a late
-finish or handoff whose claim was taken meanwhile is kept as a
-comment.](../assets/diagrams/agents-offline.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/agents-offline-dark.svg">
+  <img src="../assets/diagrams/agents-offline.svg" alt="With the server away, aries mcp keeps an agent's writes (create,
+  comment, handoff, remember, finish, update with a rev, dep, label) in
+  the outbox on the machine and answers queued; prime, show, inbox and
+  digest answer from the machine's cache, marked cached; start, ready,
+  blocked, list, who and an update without a rev are refused. The
+  session's next connection sends what waits first, in order, and a late
+  finish or handoff whose claim was taken meanwhile is kept as a
+  comment.">
+</picture>
 
 There is no tool for the outbox, and the agent is never asked to manage
 it. When the server refuses the principal the project as `forbidden`,
