@@ -91,6 +91,8 @@ func TestRefusedPolicy(t *testing.T) {
 		{"Write a new file", Call{Tool: "Write", Top: top, Cwd: top, FilePath: filepath.Join(top, "docs", "new.md")}},
 		{"a redirect", Call{Tool: "Bash", Top: top, Cwd: top, Command: "echo x > main.go"}},
 		{"git push", Call{Tool: "Bash", Top: top, Cwd: top, Command: "git push -u origin HEAD"}},
+		{"git checkout -- FILE", Call{Tool: "Bash", Top: top, Cwd: top, Command: "git checkout -- main.go"}},
+		{"git rm", Call{Tool: "Bash", Top: top, Cwd: top, Command: "git rm main.go"}},
 	} {
 		if v := p.Decide(tc.call, Desktop); v.Answer != Deny {
 			t.Errorf("%s: %+v, want deny", tc.name, v)

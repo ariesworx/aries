@@ -236,12 +236,22 @@ type checker struct {
 	// follow (gitWrites).
 	gitEnvDirs []Word
 	gitEnvSet  bool
+	// gitPathEnv says GIT_ICASE_PATHSPECS is set for the command being
+	// checked, or earlier in the line: git's pathspecs then ignore case,
+	// so the paths git rm or checkout change are not read (gitWorkPaths).
+	gitPathEnv bool
 }
 
 // gitEnvVar reports whether name is one of the variables that move
 // where git init and clone make a repository.
 func gitEnvVar(name string) bool {
 	return name == "GIT_DIR" || name == "GIT_WORK_TREE"
+}
+
+// gitPathspecVar reports whether name is the variable that has git's
+// pathspecs ignore case.
+func gitPathspecVar(name string) bool {
+	return name == "GIT_ICASE_PATHSPECS"
 }
 
 func (ch *checker) deny(v Verdict) {
@@ -274,9 +284,15 @@ func (ch *checker) command(cmd Command) bool {
 	// GIT_DIR or GIT_WORK_TREE in front of a command is the command's
 	// (gitWrites reads it, through wrappers); with no command, it is the
 	// shell's for the rest of the line.
-	saved := ch.gitEnvDirs
+	saved, savedPath := ch.gitEnvDirs, ch.gitPathEnv
 	defer func() { ch.gitEnvDirs = saved }()
 	for _, a := range cmd.Assigns {
+		if gitPathspecVar(a.Name) {
+			ch.gitPathEnv = true
+			if len(cmd.Words) > 0 {
+				defer func() { ch.gitPathEnv = savedPath }()
+			}
+		}
 		if gitEnvVar(a.Name) {
 			if len(cmd.Words) == 0 {
 				ch.gitEnvSet = true
@@ -935,6 +951,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 				if !a.Known || gitEnvVar(name) {
 					ch.gitEnvSet = true // a later git init or clone may make its repository there
 				}
+				if gitPathspecVar(name) {
+					ch.gitPathEnv = true
+				}
 				// export NAME=VALUE gives its value; read, printf and the
 				// rest set one not known here.
 				var value *Word
@@ -967,7 +986,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.gitPush(args, tail)
 		ch.gitPrograms(args, tail)
 		ch.gitPushConfig(args, tail)
-		ch.gitWrites(args)
+		ch.gitWrites(args, tail)
 	case g == "git-push" || g == "git-send-pack" || g == "git-http-push" || g == "git-subtree" || strings.HasPrefix(g, "git-remote-"):
 		// git's own programs, run by their names (/usr/lib/git-core).
 		ch.deny(denial(ch.p, pushRule, "`"+g+"`, run by its own name,", false))
