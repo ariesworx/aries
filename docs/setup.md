@@ -22,6 +22,19 @@ passed, followed by `; not set up for this harness: …` for the harness's
 parts that failed. Run it from the directory the agent's sessions start
 in, or with `-C` naming the checkout.
 
+![Four places an agent runs, side by side: a laptop, a linked worktree,
+a Claude Code cloud session and a CI job, each with its config, its
+credential, the harness's files and its check. A laptop has the
+repository's .aries.yaml or one kept untracked, a key or aries login,
+and the files aries setup --write commits; a worktree reads the main
+worktree's .aries.yaml and shares the checkout's credential and
+committed files; a cloud session's setup script writes .aries.yaml and
+sets the harness up at user scope with --global --dir, and the key is
+the variable ARIES_PRIVATE_KEY; a CI job signs in as a service
+principal with aries login --workload and has no MCP or hooks. Each
+checks with aries doctor, and each connects directly to the server,
+ariesd at aries.example.com.](../assets/diagrams/setup-places.svg)
+
 ## A laptop
 
 Everything is yours: your keys, your `.aries.yaml`, the project's
@@ -82,6 +95,19 @@ environment's variables, so it cannot write a key; `aries` reads the key
 from a variable instead. This recipe is for an environment of your own
 that is there for one checkout: the user-scope entries it writes run in
 every session on the environment.
+
+![One cloud environment. Its setup script runs first, as root, and
+cannot read the environment's variables: it installs aries on PATH,
+writes .aries.yaml unless it is committed, sets Claude Code up at user
+scope with --global --dir, and runs aries doctor --setup last, leaving
+credential and access for the session. The session then reads the key
+from the variable ARIES_PRIVATE_KEY, runs aries -C /home/alice/app
+doctor, loads the aries MCP tools and hooks at user scope, and connects
+to the server at aries.example.com directly over TCP and TLS, never
+through the session's HTTPS_PROXY. Coordinators and workers run on two
+environments with the same setup script, alice-cloud and
+alice-cloud-worker, each with its own principal and
+key.](../assets/diagrams/setup-cloud-session.svg)
 
 ### 1. A principal and a key
 
@@ -460,6 +486,18 @@ The first ten steps are what `aries` needs, each needing the one
 before: the first that fails stops them, and the rest print `skip`.
 The last eight are the agent's environment, each checked on its own.
 The names are kept from one release to the next.
+
+![The ten steps aries needs, in order, each needing the one before:
+version, harness, config, config-file, transport, reach,
+sign-in-methods, credential, access and clock; the first that fails
+stops them and the rest print skip, and --setup skips credential and
+access, and so clock. Then the eight steps of the agent's environment,
+each checked on its own: mcp, approval, hook, loaded, guard,
+permissions, git and gh. The result line says aries works from here
+when the ten passed, or aries does not work from here naming the first
+that failed, and after either, not set up for this harness naming the
+agent's steps that
+failed.](../assets/diagrams/setup-doctor-steps.svg)
 
 | Step | Checks |
 |---|---|

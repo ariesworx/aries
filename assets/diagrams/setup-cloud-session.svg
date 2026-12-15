@@ -1,0 +1,51 @@
+<svg width="960" height="440" viewBox="0 0 960 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" stroke="#D1D9E0"/>
+<rect x="40.5" y="24.5" width="599" height="367" rx="7.5" stroke="#D1D9E0"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52" y="43.8636">One cloud environment, a container started fresh for each session</tspan></text>
+<rect x="56.75" y="64.75" width="318.5" height="142.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="163.979" y="85.5909">the setup script</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="103.864">runs first, as root, and cannot read the variables</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="128.661">installs </tspan><tspan x="150.633" y="128.661"> on PATH</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="114.598" y="128.661">aries</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="146.661">writes </tspan><tspan x="189.258" y="146.661">, unless it is committed</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="109.98" y="146.661">.aries.yaml</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="72" y="164.661">--global --dir</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="172.898" y="164.661">: Claude Code, user scope</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="216.141" y="182.661">, last</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="72" y="182.661">aries doctor --setup</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="199.864">credential and access wait for the session</tspan></text>
+<rect x="400.75" y="64.75" width="222.5" height="102.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="472.563" y="85.5909">its variables</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="416" y="110.661">ARIES_PRIVATE_KEY</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="416" y="128.661">GIT_AUTHOR_NAME</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="416" y="146.661">GIT_AUTHOR_EMAIL</tspan></text>
+<path d="M216 208H215.25V241.25H216H216.75V208H216ZM216 248L220.33 240.5H211.67L216 248Z" fill="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="224" y="229.864">then</tspan></text>
+<path d="M512 228V228.75H512.75V228H512ZM320 228V227.25H319.25V228H320ZM512 168H511.25V228H512H512.75V168H512ZM512 228V227.25H320V228V228.75H512V228ZM320 228H319.25V241.25H320H320.75V228H320ZM320 248L324.33 240.5H315.67L320 248Z" fill="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="392" y="219.864">read in the session</tspan></text>
+<rect x="56.75" y="248.75" width="318.5" height="118.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="178.218" y="269.591">the session</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="294.661">reads the key from </tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="181.711" y="294.661">ARIES_PRIVATE_KEY</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="72" y="312.661">aries -C /home/alice/app doctor</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="330.661">the </tspan><tspan x="129.984" y="330.661"> MCP tools and hooks load</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="93.9492" y="330.661">aries</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="347.864">at user scope</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="688" y="43.8636">Coordinators and workers: two </tspan><tspan x="688" y="58.8636">environments with the same setup </tspan><tspan x="688" y="73.8636">script, each with its own principal and </tspan><tspan x="688" y="88.8636">key</tspan></text>
+<rect x="688.75" y="96.75" width="230.5" height="54.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="747.904" y="117.591">the coordinators&#39;</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="764.361" y="138.661">alice-cloud</tspan></text>
+<rect x="688.75" y="160.75" width="230.5" height="54.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="763.319" y="181.591">the workers&#39;</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="739.137" y="202.661">alice-cloud-worker</tspan></text>
+<rect x="688.75" y="272.75" width="230.5" height="54.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="770.306" y="293.591">the server</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="742.74" y="314.661">aries.example.com</tspan></text>
+<path d="M376 300V300.75H681.25V300V299.25H376V300ZM688 300L680.5 295.67V304.33L688 300Z" fill="#2E3192"/>
+<text fill="#2E3192" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="400" y="291.864">direct TCP and TLS</tspan></text>
+<rect x="688.75" y="352.75" width="230.5" height="54.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="740.59" y="373.591">the session&#39;s proxy</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="782.965" y="394.661">: aries does not use it</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="703.688" y="394.661">HTTPS_PROXY</tspan></text>
+</svg>
