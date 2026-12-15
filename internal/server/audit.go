@@ -140,7 +140,8 @@ func (s *Server) auditLine(e store.Event) {
 		// address, subject or token is in the event, nor so in the line.
 		attrs = append(attrs, logs.KeySubject, e.Target)
 	case store.OpTrustAdd, store.OpTrustSet, store.OpTrustRemove:
-		// A trust rule's event names the rule; the line names the
+		// A trust rule's event names the rule, which the journal writes
+		// as the rule's stand-in (internal/handle); the line names the
 		// principal it signs in as too.
 		if state.Principal != "" {
 			attrs = append(attrs, logs.KeySubject, state.Principal)

@@ -418,6 +418,12 @@ func (t *Telemetry) MachineHandle(name string) (handle.Handle, bool) {
 	return t.handle(handle.Machine, name)
 }
 
+// TrustRuleHandle is the stand-in the journal writes for a trust rule's
+// name. It reports false when the server has no key.
+func (t *Telemetry) TrustRuleHandle(name string) (handle.Handle, bool) {
+	return t.handle(handle.TrustRule, name)
+}
+
 func (t *Telemetry) handle(kind handle.Kind, value string) (handle.Handle, bool) {
 	if t == nil {
 		return handle.Handle{}, false

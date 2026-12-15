@@ -3833,7 +3833,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `mode`, `urls` | The HTTPS listener's TLS mode (`acme`, `files` or `proxy`) and the server's URLs |
 | `transports` | At start: the transports served, `https`, `ssh` or both |
 | `provider`, `grant`, `flow`, `signins` | [Sign-in](#sign-in): a provider's name in the settings, a sign-in's id (random, no secret), how it came (`loopback`, `url`, `workload`), and how many ended sign-ins a prune deleted. No token, code, address or subject is ever on a line |
-| `trust_rule` | A [service principal's](#service-principals) sign-in: the trust rule it matched, a name an admin chose. It stays in the journal, and is not exported |
+| `trust_rule` | A [service principal's](#service-principals) sign-in: the trust rule it matched, as the rule's stand-in (`t_` and 16 hex digits), the one its audit lines' `target` has, never its name, which an admin chose and may be a person's. With no stand-in key it is `unavailable`. It stays in the journal, and is not exported. The answer of the token exchange names the rule to the client |
 | `log`, `clock`, `history`, `behind`, `since`, `was_behind_since`, `direction`, `step`, `steps`, `from`, `to`, `forward_since_start`, `backward_since_start` | [The server's clock](#the-servers-clock): which history, the two times, how far behind and since when, and a step's direction, size and count |
 | `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles (a comma-separated string is split into names), and the listener's address |
 | `push`, `push_interval`, `push_headers`, `pull`, `per_project`, `traces`, `trace_headers`, `sampler`, `logs`, `log_headers`, `principals`, `service` | What telemetry is on ([Observability](#observability)). Header counts, never their names or values |
@@ -3947,7 +3947,7 @@ level=INFO msg=audit event=audit.member.set audit=true seq=42 at=2026-10-12T09:3
 | `seq`, `at` | The event's number in the control store's log, and its time there. `seq` is what to deduplicate on, and what finds the event |
 | `principal`, `session` | Who made the change, as a handle and a session stand-in |
 | `op` | What it was: `project.add`, `key.remove` and so on |
-| `target` | What it changed: a project's UUID, a principal's handle (an identity's events too), a key's fingerprint, or `PROJECT/HANDLE` for a membership and for the role `@coordinators`. A trust rule's name stays as the event log has it |
+| `target` | What it changed: a project's UUID, a principal's handle (an identity's events too), a key's fingerprint, or `PROJECT/HANDLE` for a membership and for the role `@coordinators`. A trust rule's is its stand-in, `t_` and 16 hex digits, made with the stand-in key in a domain of its own, so a rule named as a principal does not have that principal's handle; the control store's event log keeps the name, and `seq` finds the event |
 | `project`, `subject`, `fingerprint`, `role` | The target's parts, where it has them: the project, the principal it changed as a handle, the key's fingerprint, and the role a membership was set to |
 
 - **Fingerprints, never keys.** No line holds a key's text or its

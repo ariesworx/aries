@@ -87,7 +87,9 @@ server admin and returns the display name. With no key the field is
 There is no protocol change and no migration. The v0.10.0 tag does
 not have it. Two leftovers are filed and are not part of this
 criterion: a trust rule's name stays on an audit target
-([#395](https://github.com/ariesworx/aries/issues/395)), and a name
+([#395](https://github.com/ariesworx/aries/issues/395); fixed for
+v0.12.0 by `ar-xf5egwfn`, which writes the rule's stand-in, `t_`, on
+the target and in `signin.granted`'s `trust_rule`), and a name
 evicted from the journal's 256-name cache can reappear in later free
 text
 ([#397](https://github.com/ariesworx/aries/issues/397)). Machine
