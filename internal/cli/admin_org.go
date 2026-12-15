@@ -212,17 +212,26 @@ func adminOrgAdmin(ctx context.Context, r *runner, args []string) error {
 		if err := r.call(ctx, op, proto.OrgAdminArgs{Name: pos[1]}, &out); err != nil {
 			return err
 		}
-		if r.json {
-			r.emit(out)
-			return nil
-		}
-		what := pos[0] + "ed"
-		if pos[0] == "grant" && !out.Changed {
-			what = "unchanged"
-		}
-		_, _ = fmt.Fprintf(r.env.Stdout, "%s %s\n", esc(out.Name), what)
-		return nil
+		return r.wroteOrgAdmin(pos[0], out)
 	default:
 		return usagef(usage, "unknown org-admin command %q", pos[0])
 	}
+}
+
+// wroteOrgAdmin prints what a grant or revoke of the organization's admin
+// role did, naming each word, as admin coordinator does.
+func (r *runner) wroteOrgAdmin(action string, out proto.OrgAdminWriteResult) error {
+	if r.json {
+		r.emit(out)
+		return nil
+	}
+	what := "revoked"
+	if action == "grant" {
+		what = "granted"
+		if !out.Changed {
+			what = "unchanged"
+		}
+	}
+	_, _ = fmt.Fprintf(r.env.Stdout, "%s %s\n", esc(out.Name), what)
+	return nil
 }
