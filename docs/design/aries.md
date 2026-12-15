@@ -85,6 +85,35 @@ person ──CLI──────> (same binary)
 
 **As built (a list of host keys, 14 Oct 2026; decision 62).** The pin may be a list: `server.host_keys`, beside the single `server.host_key`, which stays valid and reads as before. A list rather than `host_key` taking either form, because the name says what it holds, and because an `aries` older than the list refuses either shape (the config is decoded with unknown fields refused), and refuses `host_keys` by naming it, which is the plainer message. Setting both is refused whatever they hold, since nothing says which was meant; so are an empty list, a key listed twice and an entry that is no fingerprint, each naming what to change. The dial accepts a server presenting any listed key (`client.Config.Pinned`), and otherwise refuses with code `auth` as before, naming the key presented and every pinned one. Which key matched is kept nowhere. `aries admin project add` prints `host_key` for one key and `host_keys` for several, so a one-key file is printed byte for byte as before. For the outbox (§18) the server is its chain of host keys, not one key and not its address: a directory is still named for the key it was made under, and `seen.json` now also notes, at each handshake, the keys pinned when they are other than that one alone; `offline.Find` takes the directory of the first pinned key that has a record, else one whose record lists a pinned key, else the first key's. So the rotation of `docs/server.md` (old; old and new; new) keeps one directory, one record and the same outboxes, provided a handshake was made while both were pinned: that handshake is the config saying the keys are one server and the server proving it holds one of them. A key never pinned beside the old in a handshake, as for a server rebuilt and repinned at once, gets a directory of its own, and what waits under the old key is listed and never sent by itself, as F1's follow-up (3) has it. An `aries` of before this change that rewrites `seen.json` drops what it does not know, the list among it, which can only leave an outbox to a person, never send one. No protocol change: the host key is SSH's. The e2e test `TestHostKeyRotation` runs the rotation through the in-process SSH server; it has not been run against a real sshd.
 
+**As built (the context map, 15 Dec 2026; domain review R6, ar-d24ftyxz).** The architecture above is drawn by process and transport. Seen by domain, Aries is nine bounded contexts: work tracking and the agent factory (on the client's side) at its core; coordination, memory, offline and conflicts, and cost supporting them; and the generic identity and access, transport and protocol, and operations and observability. [domain-review.md §2](domain-review.md#2-the-bounded-contexts-as-they-are) gives each its holdings, packages, aggregates, invariants and writers, and [§3](domain-review.md#3-context-map) the relationships between them with the code each goes through. The map, as the review drew it:
+
+```text
+                      ┌──────────────────────────┐
+                      │ Agent factory (client)   │ dispatch, brief, guard,
+                      │ no store, no server      │ merges, outcome, land
+                      └────────────┬─────────────┘
+                 aries subprocess, │ proto ops, text records
+                 internal/client   │ (brief:, outcome:, lesson:, Aries:)
+                                   ▼
+┌───────────────┐  proto ops  ┌─────────────────────────────────────────┐
+│ Offline       │────────────▶│ Transport and protocol (open host)      │
+│ outbox, cache │  replay     │ proto = published language              │
+└──────┬────────┘             └───────┬───────────────────────┬─────────┘
+       │ conflicts parked             │ project store         │ control store
+       ▼                              ▼                       ▼
+┌──────────────────────────────────────────────┐   ┌──────────────────────┐
+│ one project schema, one writer, one tx per op│   │ Identity and access  │
+│  Work tracking ──notify──▶ Coordination      │◀──│ (control schema)     │
+│      ▲    │ claims, events                   │   │ IsAdmin, EndClaims,  │
+│      │    ▼                                  │   │ HeldClaims (SQL)     │
+│  Memory    Cost (reads claims, issues,       │   └──────────────────────┘
+│  (issue    gates, events at read time)       │
+│   link)                                      │◀── Sextant: ops prices, cost
+└──────────────────────────────────────────────┘
+```
+
+The contexts other than identity share one schema, one writer and one transaction per op (rules 5 to 7), which is why the store stays one package; the event log written by work tracking is where cost, the digest, conflicts, landing and the outcome record meet. The contexts are named in the docs, not in package boundaries: AGENTS.md's Layout lists its rows under a heading for each, and `internal/store/doc.go` and `internal/server/doc.go` map their files to them in their Areas sections.
+
 ## 3. Data model
 
 Each table has one copy. bd's mirror tables for ephemeral issues are replaced by a flag.
