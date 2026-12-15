@@ -83,6 +83,9 @@ func build(ctx context.Context, o options) error {
 	}
 	defer func() { _ = repo.Close() }()
 	s := &site{repo: repo, repoURL: strings.TrimSuffix(o.repoURL, "/"), commit: o.commit, pages: map[string]bool{}, assets: map[string]bool{}}
+	for _, a := range siteIcons {
+		s.assets[a] = true
+	}
 	pages, err := s.findPages()
 	if err != nil {
 		return err
@@ -365,15 +368,22 @@ func relURL(from, to string) string {
 	return filepath.ToSlash(r)
 }
 
-// rewrite rewrites every href and src of the page's tags (eachAttr, so
-// never text in code), and fails naming every one that does not resolve.
+// rewrite rewrites every href, src and srcset of the page's tags
+// (eachAttr, so never text in code), and fails naming every one that
+// does not resolve.
 func (s *site) rewrite(page string, body []byte) ([]byte, error) {
 	var errs []error
 	out, err := eachAttr(body, func(name, u string) (string, bool, error) {
-		if name != "href" && name != "src" {
+		var r string
+		var err error
+		switch name {
+		case "href", "src":
+			r, err = s.rewriteURL(page, name, u)
+		case "srcset":
+			r, err = s.rewriteSrcset(page, u)
+		default:
 			return "", false, nil
 		}
-		r, err := s.rewriteURL(page, name, u)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %s: %w", page, u, err))
 			return "", false, nil
@@ -425,6 +435,39 @@ func (s *site) rewriteURL(page, attr, u string) (string, error) {
 	return s.repoURL + "/blob/" + s.commit + "/" + target + frag, nil
 }
 
+// srcsetURLs splits a srcset's value into its candidates' URLs and
+// descriptors ("1x", "128w" or none). A candidate's URL here is a path,
+// which holds no comma or space, so the value splits on commas.
+func srcsetURLs(v string) (urls, descs []string) {
+	for c := range strings.SplitSeq(v, ",") {
+		f := strings.Fields(c)
+		if len(f) == 0 {
+			continue
+		}
+		urls = append(urls, f[0])
+		descs = append(descs, strings.Join(f[1:], " "))
+	}
+	return urls, descs
+}
+
+// rewriteSrcset rewrites each URL of a srcset as rewriteURL does an
+// image's src, copying each file into the site.
+func (s *site) rewriteSrcset(page, v string) (string, error) {
+	urls, descs := srcsetURLs(v)
+	if len(urls) == 0 {
+		return "", errors.New("an empty srcset")
+	}
+	out := make([]string, len(urls))
+	for i, u := range urls {
+		r, err := s.rewriteURL(page, "src", u)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", u, err)
+		}
+		out[i] = strings.TrimSpace(r + " " + descs[i])
+	}
+	return strings.Join(out, ", "), nil
+}
+
 // release is the latest release CHANGELOG.md names.
 type release struct {
 	Tag, Date string
@@ -444,7 +487,7 @@ func latestRelease(changelog []byte) release {
 }
 
 // pageLinks is what checkLinks reads of one page's tags: its ids, and
-// the URLs of its links and images.
+// the URLs of its links and images, a srcset's each.
 func pageLinks(b []byte) (ids map[string]bool, urls []string, err error) {
 	ids = map[string]bool{}
 	_, err = eachAttr(b, func(name, v string) (string, bool, error) {
@@ -453,6 +496,9 @@ func pageLinks(b []byte) (ids map[string]bool, urls []string, err error) {
 			ids[v] = true
 		case "href", "src":
 			urls = append(urls, v)
+		case "srcset":
+			u, _ := srcsetURLs(v)
+			urls = append(urls, u...)
 		}
 		return "", false, nil
 	})

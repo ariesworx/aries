@@ -33,19 +33,6 @@ func offSite(u string) bool {
 	return strings.HasPrefix(u, "//") || schemePattern.MatchString(u)
 }
 
-// srcsetURLs returns the URLs of a srcset's candidates. A URL that holds
-// a comma is cut there, which still leaves its start, and so its scheme
-// or host, as a URL of its own.
-func srcsetURLs(v string) []string {
-	var us []string
-	for c := range strings.SplitSeq(v, ",") {
-		if f := strings.Fields(c); len(f) > 0 {
-			us = append(us, f[0])
-		}
-	}
-	return us
-}
-
 var (
 	cssURL    = regexp.MustCompile(`(?i)url\(\s*['"]?([^'")\s]*)`)
 	cssImport = regexp.MustCompile(`(?i)@import\s*['"]([^'"]*)`)
@@ -72,7 +59,11 @@ func loaded(name, attr, v string) []string {
 	case attr == "src" || attr == "poster" || attr == "background":
 		return []string{v}
 	case attr == "srcset" || attr == "imagesrcset":
-		return srcsetURLs(v)
+		// srcsetURLs splits on commas: a URL that holds one is cut
+		// there, which still leaves its start, and so its scheme or
+		// host, as a URL of its own.
+		urls, _ := srcsetURLs(v)
+		return urls
 	case attr == "data" && name == "object":
 		return []string{v}
 	case (attr == "href" || attr == "xlink:href") && hrefLoads[name]:
