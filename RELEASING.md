@@ -142,7 +142,9 @@ prerelease.
    working, the order (server, then clients, then agents), the
    migrations of each schema, whether `ariesd upgrade` takes a dump and
    what a rollback needs, AppArmor, configuration, the agents' setup
-   and the dispatcher. A row with nothing to say says "None". A
+   and the dispatcher. A row with nothing to say says "None".
+   `scripts/releasenotes_test.go` holds every note from v0.11.0 on to
+   those rows, in that order, as the notes' first section. A
    release that needs more than `aries upgrade` and `ariesd upgrade`
    also gets an upgrade guide beside them, as
    [Upgrading to 0.5](docs/upgrade-to-0.5.md) is for v0.5.0; take its
