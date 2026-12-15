@@ -36,14 +36,28 @@ type landedWorkflow struct {
 	} `yaml:"jobs"`
 }
 
+// readLF returns the file at path with each "\r\n" read as "\n", so that
+// a checkout with core.autocrlf=true, as on Windows, compares as one
+// with "\n" does (ar-tpn57soh).
+func readLF(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // a file of the repository's, named by the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
+}
+
 // fencedBlocks returns the code blocks of md fenced as lang, each with
 // the indentation of its opening fence taken off, as a list item
-// indents them.
+// indents them. A line's trailing "\r" is dropped, so a doc with CRLF
+// line endings gives the blocks one with LF gives.
 func fencedBlocks(md, lang string) []string {
 	var out []string
 	var cur []string
 	indent, in := "", false
 	for l := range strings.SplitSeq(md, "\n") {
+		l = strings.TrimSuffix(l, "\r")
 		t := strings.TrimLeft(l, " ")
 		switch {
 		case !in && t == "```"+lang:
@@ -67,11 +81,7 @@ func fencedBlocks(md, lang string) []string {
 // workflow's file, and the workflow's `ci` naming the rule's service.
 func TestCILandedExample(t *testing.T) {
 	t.Parallel()
-	b, err := os.ReadFile("../docs/ci.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc := string(b)
+	doc := readLF(t, "../docs/ci.md")
 	_, sec, ok := strings.Cut(doc, "\n"+landedSection+"\n")
 	if !ok {
 		t.Fatalf("docs/ci.md has no section %q", landedSection)
@@ -217,16 +227,9 @@ const (
 // come from the variable, and the service from the server's trust rule.
 func TestRepoLandedWorkflow(t *testing.T) {
 	t.Parallel()
-	b, err := os.ReadFile("../.github/workflows/aries-landed.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := string(b)
-	doc, err := os.ReadFile("../docs/ci.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, sec, ok := strings.Cut(string(doc), "\n"+landedSection+"\n")
+	repo := readLF(t, "../.github/workflows/aries-landed.yml")
+	doc := readLF(t, "../docs/ci.md")
+	_, sec, ok := strings.Cut(doc, "\n"+landedSection+"\n")
 	if !ok {
 		t.Fatalf("docs/ci.md has no section %q", landedSection)
 	}
