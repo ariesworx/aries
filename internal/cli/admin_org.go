@@ -142,9 +142,13 @@ func (r *runner) wroteAudience(action string, out proto.AudienceWriteResult) err
 	if name == "" {
 		name = out.Project
 	}
-	what := action + "ed"
-	if action == "grant" && !out.Changed {
-		what = "unchanged"
+	// Each word is named, as admin coordinator names its own.
+	what := "revoked"
+	if action == "grant" {
+		what = "granted"
+		if !out.Changed {
+			what = "unchanged"
+		}
 	}
 	_, _ = fmt.Fprintf(r.env.Stdout, "%s %s\n", esc(name), what)
 	return nil
