@@ -3795,18 +3795,28 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
   carry what a client called itself and asked for, as it came:
   `machine`, `harness` and `op`. `principal` and `session` are handles,
   below. The message, and `err`, `fix`, `cause`, `detail` and `effect`,
-  are scrubbed of a principal's name once that name has appeared as a
-  principal field in this process: the match ignores case and stops at
-  a word boundary (letters, digits, `.`, `_` and `-`). The journal
-  remembers at most 256 such names and forgets the least recently seen.
-  It does not remember a name shorter than 3 characters, a reserved
-  principal (`ariesd`, `import`, `ariesd-upgrade`, `ariesd-status`:
-  the store's reserved set), or the words `to`, `or`, `admin` and
-  `error`. The field is still the handle, and the word can remain in a
-  later sentence, so "until ariesd restarts" stays readable after the
-  reaper logs `by`. A name that has never been a field, or that has
-  been forgotten, can remain in that text. `lock` and `check` are left
-  as logged. A comma-separated `admins` string is split into names.
+  are scrubbed of principals' names: the match ignores case and stops at
+  a word boundary (letters, digits, `.`, `_` and `-`), and the name is
+  replaced by its handle. With `control_schema`, every principal the
+  control store knows is scrubbed, disabled ones and the config file's
+  `admins` too, from the first line ariesd writes after the control
+  store opens: a restart forgets none of them, and a principal added
+  or found at a reload is scrubbed from then on. Besides those, the
+  journal remembers up to 5000 names that have appeared as a principal
+  field in this process (`principals_per_server`'s default) and forgets
+  the least recently seen past that. On a server of one project, which
+  has no control store, those are all it scrubs: a restart forgets
+  them, and a name is scrubbed again only once it has appeared as a
+  field again. A name the journal does not hold, such as a word that
+  was never a principal, or a name that was only ever a field and has
+  been forgotten, can remain in that text. Neither set scrubs a name
+  shorter than 3 characters, a reserved principal (`ariesd`, `import`,
+  `ariesd-upgrade`, `ariesd-status`: the store's reserved set), or the
+  words `to`, `or`, `admin` and `error`. The field is still the handle,
+  and the word can remain in a later sentence, so "until ariesd
+  restarts" stays readable after the reaper logs `by`. `lock` and
+  `check` are left as logged. A comma-separated `admins` string is
+  split into names.
 
 ### Fields
 

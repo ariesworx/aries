@@ -92,8 +92,10 @@ v0.12.0 by `ar-xf5egwfn`, which writes the rule's stand-in, `t_`, on
 the target and in `signin.granted`'s `trust_rule`), and a name
 evicted from the journal's 256-name cache can reappear in later free
 text
-([#397](https://github.com/ariesworx/aries/issues/397)). Machine
-names are I4.
+([#397](https://github.com/ariesworx/aries/issues/397); fixed for
+v0.12.0 by `ar-jz4qf6iw`: with `control_schema` the journal scrubs
+every principal the control store knows, and keeps 5,000 names seen
+as fields, not 256). Machine names are I4.
 
 **I4. Handles in the event log, and machine names.** Must. Built for
 v0.12.0, not v0.11.0, after D1 (`ar-dbg3klgz`, three pull requests;
