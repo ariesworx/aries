@@ -824,6 +824,14 @@ restored from a snapshot; a provider's time service.
 
 ## The HTTPS listener
 
+![aries reaches ariesd serve over HTTPS, a WebSocket on /v1/connect let
+in by a sign-in's token with its key's proof or by a key proof bound to
+the server's URL. With SSH on, it can instead go through sshd, which
+checks the key in aries_keys and then authorized_keys and runs ariesd
+stdio, the bridge to ariesd's unix socket. Either way ariesd checks the
+key or sign-in in the control store, then the membership of the
+project, before it serves the project.](../assets/diagrams/server-transports.svg)
+
 HTTPS is the transport a fresh server serves; SSH is a second one, off
 until an operator turns it on ([SSH on and off](#ssh-on-and-off);
 design: [transport.md](design/transport.md)). The listener is part of
@@ -1077,6 +1085,15 @@ login:
   provider ([Service principals](#service-principals)): where its
   endpoints and keys come from, the key ids and when they were read, and
   the last failure; and how many sign-ins are live.
+
+![aries login has the browser open the server's /oauth/authorize, and
+ariesd sends it on to the identity provider, where the person signs in
+and is sent back to /auth/callback with a code. ariesd exchanges that
+code itself, with its client secret, checks the ID token and the
+person's identity or invitation, and sends aries a code of its own
+through the browser. aries spends it at /oauth/token with a DPoP proof
+for a token bound to its key, and presents the token with a new proof on
+/v1/connect.](../assets/diagrams/server-signin.svg)
 
 The server's paths for sign-in, with `login:` providers:
 
@@ -1728,6 +1745,14 @@ says. Another schema beside them, the control store, records the
 projects, the principals and their keys, and which principal is a member
 of which project. You opt in: a server with no `control_schema` setting
 is the server of one project it was.
+
+![One Linux machine runs ariesd serve, which aries reaches over HTTPS
+at its HTTPS listener. ariesd serve also has a unix socket and, when
+turned on, a loopback listener that a collector on the machine reads;
+it keeps the control store and a schema for each project in one
+Postgres database, one writer each. With SSH on, ariesd writes the keys
+file aries_keys, which sshd reads before it runs ariesd stdio, the
+bridge to the unix socket.](../assets/diagrams/server-parts.svg)
 
 What works today:
 
