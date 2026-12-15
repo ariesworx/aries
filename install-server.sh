@@ -602,6 +602,15 @@ ensure_dir() {
 			die "$1 is in $home; this installer sets such a directory's owner only as aries" \
 				"report it at https://github.com/ariesworx/aries/issues"
 		fi
+		# aries cannot change a directory another user owns, such as
+		# one an operator made with mkdir as root: say so before acting.
+		if [ -d "$1" ]; then
+			_have_owner=${_have_meta% *}
+			if [ "$_have_owner" != "aries aries" ]; then
+				die "$1 is owned by ${_have_owner% *} (group ${_have_owner#* }), not aries; the installer changes a directory in $home only as aries" \
+					"chown aries:aries $(quote "$1"), and run this again"
+			fi
+		fi
 		act sudo -u aries -H install -d -m "$4" "$1"
 		;;
 	*)

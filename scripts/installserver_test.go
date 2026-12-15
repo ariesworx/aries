@@ -575,6 +575,77 @@ ensure_dir "$1" aries aries 755
 	}
 }
 
+// TestEnsureDirRefusesHomeDirNotOwnedByAries runs the installer's
+// ensure_dir on a directory under aries's home that root owns, as when
+// an operator made it with mkdir: install -d as aries cannot change it,
+// so ensure_dir refuses before acting, with a fix naming the chown. The
+// harness's stat reports the test's own user and group as root's, so
+// the test holds as any user. It failed on the old function, which ran
+// install -d as aries and died with only "read the error above".
+func TestEnsureDirRefusesHomeDirNotOwnedByAries(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	_, fn := ensureDirFunc(t)
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".ssh", "acme", "telemetry"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(home, name)
+			if err := os.Mkdir(path, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			harness := `set -eu
+say() { printf '%s\n' "$*"; }
+die() { printf 'install-server.sh: %s\n' "$1" >&2; if [ -n "${2:-}" ]; then printf 'fix: %s\n' "$2" >&2; fi; exit 1; }
+ok() { printf '   ok: %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+quote() { printf '%s' "$*"; }
+dry=0
+changes=0
+act() { printf '   run: %s\n' "$*"; "$@"; }
+sudo() { printf 'unexpected sudo: %s\n' "$*" >&2; exit 99; }
+me=$(id -un)
+mine=$(id -gn)
+stat() { command stat "$@" | sed "s/^$me $mine /root root /"; }
+` + fn + `
+ensure_dir "$1" aries aries 700
+`
+			script := filepath.Join(dir, "ensure-dir-owner-"+name+".sh")
+			if err := os.WriteFile(script, []byte(harness), 0o700); err != nil { //nolint:gosec // an executable fixture in a test directory
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", script, path) //nolint:gosec // a test harness that wraps the repository's ensure_dir
+			cmd.Env = append(os.Environ(), "home="+home)
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("ensure_dir on a root-owned %s = exit 0, output:\n%s\nwant a refusal", path, out)
+			}
+			if strings.Contains(string(out), "unexpected sudo") || strings.Contains(string(out), "run:") {
+				t.Errorf("ensure_dir acted on a root-owned directory before refusing:\n%s", out)
+			}
+			if !strings.Contains(string(out), "owned by root") {
+				t.Errorf("ensure_dir on a root-owned directory printed:\n%s\nwant it to say root owns it", out)
+			}
+			if want := "fix: chown aries:aries " + path; !strings.Contains(string(out), want) {
+				t.Errorf("ensure_dir on a root-owned directory printed:\n%s\nwant a line starting %q", out, want)
+			}
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o750 {
+				t.Errorf("%s mode is %o, not 0750: ensure_dir changed it", path, info.Mode().Perm())
+			}
+		})
+	}
+}
+
 // TestInstallServerOptions checks the refusals that come before the
 // installer looks at the machine, so they hold on any system: each exits
 // 2 and says what to do instead.
