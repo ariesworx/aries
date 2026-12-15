@@ -399,20 +399,27 @@ func ReachesRemote(ctx context.Context, url string) bool {
 
 // reachesRemote is ReachesRemote from the process environment env.
 func reachesRemote(ctx context.Context, url string, env []string) bool {
+	reached, _ := probeRemote(ctx, url, env)
+	return reached
+}
+
+// probeRemote is reachesRemote with git's standard error, which a test
+// prints when the answer is not the one it wants.
+func probeRemote(ctx context.Context, url string, env []string) (reached bool, stderr string) {
 	if url == "" || strings.HasPrefix(url, "-") {
-		return false
+		return false, ""
 	}
 	dir, err := os.MkdirTemp("", "aries-probe-")
 	if err != nil {
-		return false
+		return false, ""
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	env = cleanGitEnv(env)
-	if _, _, err := runRemoteGit(ctx, dir, env, "init", "-q", "--template="); err != nil {
-		return false
+	if _, stderr, err := runRemoteGit(ctx, dir, env, "init", "-q", "--template="); err != nil {
+		return false, stderr
 	}
-	_, stderr, err := runRemoteGit(ctx, dir, env, "ls-remote", "--symref", url, "HEAD")
-	return err == nil || ctx.Err() == nil && !unreached(stderr)
+	_, stderr, err = runRemoteGit(ctx, dir, env, "ls-remote", "--symref", url, "HEAD")
+	return err == nil || ctx.Err() == nil && !unreached(stderr), stderr
 }
 
 // unreachedLines are what git, curl and ssh say, in English (LC_ALL=C),
@@ -422,6 +429,10 @@ var unreachedLines = []string{
 	"Connection refused", "Connection timed out", "Connection reset", "Connection closed",
 	"Failed to connect", "Operation timed out", "Network is unreachable", "No route to host",
 	"Empty reply from server", "Recv failure", "Send failure",
+	// curl, when the peer reset the connection between its connect and
+	// its getpeername: "getpeername() failed with errno 107: Transport
+	// endpoint is not connected" (ar-j5ewdc3g).
+	"getpeername() failed", "Transport endpoint is not connected",
 	"CONNECT tunnel failed", "Could not resolve proxy", "Proxy CONNECT aborted",
 	"SSL certificate problem", "SSL_connect", "SSL_ERROR", "SSL routines", "TLS connect error",
 	"gnutls_handshake", "schannel:", "SEC_E_",
