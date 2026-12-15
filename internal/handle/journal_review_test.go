@@ -318,30 +318,105 @@ func TestJournalDoesNotRememberShortOrCommonNames(t *testing.T) {
 	}
 }
 
-// The cache is bounded. The least recently seen name is the one a later
-// sentence may say again; a name just seen is still scrubbed.
+// The names seen as fields are bounded at principals_per_server's
+// default. Past it, the least recently seen name that is no principal
+// of the server's is the one a later sentence may say again; a name
+// just seen is still scrubbed, and so is a principal the server knows,
+// however long ago it was seen (docs/server.md, Logs).
 func TestJournalForgetsTheLeastRecentlySeenName(t *testing.T) {
 	t.Parallel()
+	if rememberedNames != 5000 {
+		t.Fatalf("rememberedNames = %d, want principals_per_server's default, 5000", rememberedNames)
+	}
 	j := newTestJournal()
 	var buf bytes.Buffer
 	j.next = slog.NewJSONHandler(&buf, nil)
 	log := slog.New(j)
-	name := func(i int) string { return fmt.Sprintf("n%03d", i) }
+	name := func(i int) string { return fmt.Sprintf("n%04d", i) }
+	// n0002 is a principal of the server's; n0001 is not.
+	j.SetPrincipals([]string{name(2)})
 	for i := range rememberedNames {
 		log.Info("seen", "principal", name(i))
 	}
 	log.Info("again", "principal", name(0))
 	log.Info("overflow", "principal", name(rememberedNames))
+	log.Info("overflow", "principal", name(rememberedNames+1))
 	buf.Reset()
-	kept, dropped := name(0), name(1)
-	log.Info("later " + kept + " and " + dropped)
+	kept, dropped, known := name(0), name(1), name(2)
+	log.Info("later " + kept + " and " + dropped + " and " + known)
 	raw := buf.String()
-	handle, _ := KeyNamer(testKey).Principal(kept)
-	if strings.Contains(raw, kept) || !strings.Contains(raw, handle.String()) {
-		t.Fatalf("the name just seen was forgotten:\n%s", raw)
+	for _, n := range []string{kept, known} {
+		h, _ := KeyNamer(testKey).Principal(n)
+		if strings.Contains(raw, n) || !strings.Contains(raw, h.String()) {
+			t.Fatalf("%s was not scrubbed:\n%s", n, raw)
+		}
 	}
 	if !strings.Contains(raw, dropped) {
-		t.Fatalf("the least recently seen name was still scrubbed:\n%s", raw)
+		t.Fatalf("the least recently seen name that is no principal was still scrubbed:\n%s", raw)
+	}
+}
+
+// The principals the control store knows are scrubbed from free text
+// whether or not this process has seen them as a field: after a restart,
+// a journal given them scrubs them on its first line.
+func TestJournalScrubsKnownPrincipals(t *testing.T) {
+	t.Parallel()
+	carol, _ := KeyNamer(testKey).Principal("carol")
+	for _, tc := range []struct {
+		name  string
+		known []string
+		msg   string
+		want  string
+	}{
+		{"a principal never seen as a field", []string{"carol"}, "carol is disabled", carol.String() + " is disabled"},
+		{"in any case", []string{"carol"}, "Carol and CAROL", carol.String() + " and " + carol.String()},
+		{"only a whole word", []string{"carol"}, "carols caroline carol, carol.example", "carols caroline " + carol.String() + ", carol.example"},
+		// The words a sentence needs stay as they are, as for a name
+		// seen as a field.
+		{"a short name", []string{"al"}, "al is short", "al is short"},
+		{"a stop word", []string{"admin"}, "ask an admin", "ask an admin"},
+		{"a reserved principal", []string{"ariesd"}, "until ariesd restarts", "until ariesd restarts"},
+		{"no principals given", nil, "carol is disabled", "carol is disabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// A new journal, as after a restart.
+			j := newTestJournal()
+			var buf bytes.Buffer
+			j.next = slog.NewJSONHandler(&buf, nil)
+			j.SetPrincipals(tc.known)
+			slog.New(j).Info(tc.msg, "event", "request.done")
+			got := decodeObject(t, buf.String())
+			if got["msg"] != tc.want {
+				t.Fatalf("msg = %q, want %q", got["msg"], tc.want)
+			}
+		})
+	}
+}
+
+// A new set replaces the last, and a journal derived with With shares
+// it. With no key, a known principal is unavailable, never the name.
+func TestJournalPrincipalsReplacedAndShared(t *testing.T) {
+	t.Parallel()
+	j := newTestJournal()
+	var buf bytes.Buffer
+	j.next = slog.NewJSONHandler(&buf, nil)
+	derived := slog.New(j).With("event", "request.done")
+	j.SetPrincipals([]string{"carol"})
+	j.SetPrincipals([]string{"carol", "erin"})
+	derived.Info("carol and erin")
+	carol, _ := KeyNamer(testKey).Principal("carol")
+	erin, _ := KeyNamer(testKey).Principal("erin")
+	if got := decodeObject(t, buf.String())["msg"]; got != carol.String()+" and "+erin.String() {
+		t.Fatalf("msg = %q", got)
+	}
+
+	buf.Reset()
+	nokey := NewJournal(slog.NewJSONHandler(&buf, nil))
+	nokey.SetPrincipals([]string{"carol"})
+	slog.New(nokey).Info("carol is disabled", "event", "request.done")
+	if raw := buf.String(); strings.Contains(raw, "carol") || !strings.Contains(raw, Unavailable+" is disabled") {
+		t.Fatalf("with no key:\n%s", raw)
 	}
 }
 

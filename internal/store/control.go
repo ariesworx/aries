@@ -89,6 +89,16 @@ type ControlOptions struct {
 	// [Options.ReadOnly] does a project's: no writer's lock, no
 	// migration, and every write refused with [ErrReadOnly].
 	ReadOnly bool
+	// Principals, when set, is told the name of every principal the
+	// store knows, disabled ones and Admins included: when the store
+	// opens, and after a write or a reload only when that set grew.
+	// Principals are never deleted, so the set only grows, bounded by
+	// principals_per_server and Admins. The daemon gives it to its
+	// journal, which scrubs those names from free text
+	// (handle.Journal.SetPrincipals). It is called with the store's
+	// writer held and the index's lock not held, so it may read the
+	// index and log; it must not write to this store. names is its own.
+	Principals func(names []string)
 }
 
 // Control is the server's control store: projects, principals, their
@@ -118,6 +128,42 @@ type Control struct {
 	// elsewhere, when set, names the principal of a key the store holds
 	// no row for (KeysElsewhere).
 	elsewhere atomic.Pointer[func(fingerprint string) (principal string, ok bool)]
+	// tellNames is ControlOptions.Principals, and told how many names it
+	// was last told, -1 before the first time. told is guarded by wmu.
+	tellNames func(names []string)
+	told      int
+}
+
+// tellPrincipals tells ControlOptions.Principals every principal's
+// name, the config file's admins too, when the set grew since it was
+// last told. The caller holds wmu, or is opening the store, and does
+// not hold the index's lock.
+func (c *Control) tellPrincipals() {
+	if c.tellNames == nil {
+		return
+	}
+	// Counted first, so that a write that adds no principal, the most
+	// of them, copies nothing.
+	c.ix.mu.RLock()
+	n := len(c.ix.kinds)
+	var admins []string
+	for _, name := range c.s.opts.Admins {
+		if _, ok := c.ix.kinds[name]; !ok && !slices.Contains(admins, name) {
+			admins = append(admins, name)
+		}
+	}
+	n += len(admins)
+	if n == c.told {
+		c.ix.mu.RUnlock()
+		return
+	}
+	names := make([]string, 0, n)
+	for name := range c.ix.kinds {
+		names = append(names, name)
+	}
+	c.ix.mu.RUnlock()
+	c.told = n
+	c.tellNames(append(names, admins...))
 }
 
 // KeysElsewhere tells the store of keys that belong to a principal
@@ -205,7 +251,7 @@ func (db *DB) openControl(ctx context.Context, schema string, opts ControlOption
 		return nil, err
 	}
 	c := &Control{s: s, lim: opts.Limits.withDefaults(), inviteTTL: cmp.Or(opts.InviteTTL, DefaultInviteTTL), log: s.opts.Logger,
-		operator: opts.Operator}
+		operator: opts.Operator, tellNames: opts.Principals, told: -1}
 	// The control store's own log keeps handles too, from its index,
 	// which it holds before any write is made.
 	s.names = nameMap{n: c}
@@ -315,6 +361,7 @@ func (c *Control) write(ctx context.Context, actor Actor, fn func(*cwtx) error) 
 				change(&c.ix)
 			}
 			c.ix.mu.Unlock()
+			c.tellPrincipals()
 		}
 	case !refusal(err):
 		// The caller's ctx may be what failed the write; the reload gets
@@ -718,6 +765,7 @@ func (c *Control) load(ctx context.Context) error {
 	c.ix.handles, c.ix.names = handles, names
 	c.ix.orgAdmins, c.ix.audience, c.ix.coordinators = orgAdmins, audience, coordinators
 	c.ix.mu.Unlock()
+	c.tellPrincipals()
 	return nil
 }
 

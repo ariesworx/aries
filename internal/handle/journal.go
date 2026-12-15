@@ -24,16 +24,23 @@ import (
 // a connection's logger can be built before the key exists.
 //
 // Free text (the message, and err, fix, cause, detail, effect) is
-// scrubbed for principal names that have appeared as a principal field
-// in this process, matched without regard to case and only as a whole
-// word. The journal remembers at most [rememberedNames] of them and
-// forgets the least recently seen. A reserved principal, a name shorter
+// scrubbed for the names of principals, matched without regard to case
+// and only as a whole word: every principal the control store knows,
+// which [Journal.SetPrincipals] gives it, and every name that has
+// appeared as a principal field in this process. Of the latter the
+// journal remembers at most [rememberedNames] and forgets the least
+// recently seen, so a forgotten name that is no principal the control
+// store knows may appear again. A reserved principal, a name shorter
 // than [minRemembered], and the words "to", "or", "admin" and "error"
-// are handles in their fields and are not remembered, so a later
+// are handles in their fields and are not scrubbed, so a later
 // sentence can still say them. Reserved principals are whatever set
 // [SetReserved] was given, the store's own, not a list kept here. lock
-// and check are left as logged. A name that has never been a field is
-// left in the text: the journal does not guess which words are people.
+// and check are left as logged. Any other word is left in the text:
+// the journal does not guess which words are people.
+//
+// A word of free text is looked up, and a handle made only for a word
+// that is a name, so a line costs a map lookup for each word, not a
+// handle for each name.
 type Journal struct {
 	next   slog.Handler
 	names  *names
@@ -41,10 +48,13 @@ type Journal struct {
 	prefix string
 }
 
-// rememberedNames is how many principal names one journal keeps for
-// scrubbing later lines. Past it, the least recently seen name is
-// forgotten and may appear again in free text.
-const rememberedNames = 256
+// rememberedNames is how many principal names seen as fields one
+// journal keeps for scrubbing later lines: principals_per_server's
+// default, so that a server of one project, which has no control store
+// to give [Journal.SetPrincipals], keeps as many as a server of many
+// may have. Past it, the least recently seen name is forgotten and may
+// appear again in free text, unless the control store knows it.
+const rememberedNames = 5000
 
 // minRemembered is the shortest principal name scrubbed out of free
 // text. A shorter name is still a handle in its field. Two characters
@@ -100,6 +110,9 @@ type names struct {
 	head   *seenName // least recently seen
 	tail   *seenName // most recently seen
 	warned bool
+	// known is the principals [Journal.SetPrincipals] last gave, each
+	// spelling by its lowercased form, the rememberable ones only.
+	known map[string]string
 }
 
 // seenName is one remembered principal. key is the name folded to
@@ -157,16 +170,37 @@ func (s *names) note(name string) {
 	s.push(rec)
 }
 
-// remembered is the spellings first seen, for scrubbing. Seeing a name
-// again marks it recent and keeps that spelling.
-func (s *names) remembered() []string {
+// SetPrincipals makes the journal scrub every name in principals from
+// free text, from the next line on, whether or not it has been a field
+// in this process. It replaces the set given before, and is shared by
+// every journal derived from j. The daemon gives it the control store's
+// principals each time they change (store.ControlOptions.Principals),
+// so the set is bounded by principals_per_server. A name that is not
+// rememberable (reserved, short or a stop word) is left out, as it is
+// from the names seen as fields. Nil clears the set.
+func (j *Journal) SetPrincipals(principals []string) {
+	known := make(map[string]string, len(principals))
+	for _, name := range principals {
+		if rememberable(name) {
+			known[strings.ToLower(name)] = name
+		}
+	}
+	j.names.mu.Lock()
+	j.names.known = known
+	j.names.mu.Unlock()
+}
+
+// lookup returns the spelling of the principal whose lowercased name is
+// low, from the names seen as fields and then the control store's.
+// Looking a name up does not make it recent.
+func (s *names) lookup(low string) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]string, 0, len(s.byKey))
-	for _, rec := range s.byKey {
-		out = append(out, rec.name)
+	if rec, ok := s.byKey[low]; ok {
+		return rec.name, true
 	}
-	return out
+	name, ok := s.known[low]
+	return name, ok
 }
 
 func (s *names) promote(rec *seenName) {
@@ -351,13 +385,20 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 			}
 		}
 	}
-	for _, name := range ns.remembered() {
-		low := strings.ToLower(name)
-		if _, ok := text[low]; ok {
-			continue
+	// find is what a word of free text is replaced with: a name on this
+	// line first, then a name seen before or a principal the control
+	// store knows, whose handle is made once per line on its first use.
+	find := func(low string) (string, bool) {
+		if h, ok := text[low]; ok {
+			return h, true
+		}
+		name, ok := ns.lookup(low)
+		if !ok {
+			return "", false
 		}
 		h, _ := standIn(n, Person, name)
 		text[low] = h
+		return h, true
 	}
 	out := make([]slog.Attr, 0, len(attrs))
 	for _, a := range attrs {
@@ -407,7 +448,7 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 			a.Value = slog.StringValue(next)
 		case scrubbed(key):
 			if s, textOK := textOf(a.Value); textOK {
-				scrubbedText, gap := scrub(s, text)
+				scrubbedText, gap := scrub(s, find)
 				if gap {
 					missing = true
 				}
@@ -416,7 +457,7 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 		}
 		out = append(out, a)
 	}
-	msg, gap := scrub(msg, text)
+	msg, gap := scrub(msg, find)
 	if gap {
 		missing = true
 	}
@@ -508,12 +549,12 @@ func scrubbed(key string) bool {
 	}
 }
 
-// scrub replaces each name in repl where it stands as its own word.
-// repl is keyed by the lowercased name, so the match ignores case, and
-// the walk is one pass over the text. gap says a replacement was
+// scrub replaces each word that find knows where it stands as its own
+// word. find is given the word lowercased, so the match ignores case,
+// and the walk is one pass over the text. gap says a replacement was
 // [Unavailable].
-func scrub(text string, repl map[string]string) (string, bool) {
-	if text == "" || len(repl) == 0 {
+func scrub(text string, find func(low string) (string, bool)) (string, bool) {
+	if text == "" {
 		return text, false
 	}
 	var b strings.Builder
@@ -531,7 +572,7 @@ func scrub(text string, repl map[string]string) (string, bool) {
 			j++
 		}
 		word := text[i:j]
-		if h, ok := repl[strings.ToLower(word)]; ok && h != "" {
+		if h, ok := find(strings.ToLower(word)); ok && h != "" {
 			b.WriteString(h)
 			if h == Unavailable {
 				gap = true

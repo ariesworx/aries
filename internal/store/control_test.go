@@ -1146,6 +1146,75 @@ func FuzzParseKey(f *testing.F) {
 	})
 }
 
+// ControlOptions.Principals is told every principal's name, the config
+// file's admins too, when the store opens and again only when a write
+// or a reload changes the set, so that the daemon's journal scrubs them
+// from free text (ar-jz4qf6iw). It is never called with the index's
+// lock held: it may log.
+func TestControlTellsItsPrincipals(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var calls [][]string
+	var c *Control
+	dsn := newDSNFrom(t, controlTemplate)
+	c = openControl(t, dsn, ControlOptions{Principals: func(names []string) {
+		if c != nil {
+			// The index answers: its lock is not held.
+			c.Kind("dana")
+		}
+		got := slices.Clone(names)
+		slices.Sort(got)
+		mu.Lock()
+		calls = append(calls, got)
+		mu.Unlock()
+	}})
+	ctx := t.Context()
+	last := func() (int, []string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(calls) == 0 {
+			return 0, nil
+		}
+		return len(calls), calls[len(calls)-1]
+	}
+	n, got := last()
+	if n != 1 || !slices.Equal(got, []string{"dana", "sam"}) {
+		t.Fatalf("at open: %d calls, the last %q; want one, with the config file's admins", n, got)
+	}
+	if _, err := c.AddPrincipal(ctx, dana, "alice", ""); err != nil {
+		t.Fatal(err)
+	}
+	if n, got = last(); n != 2 || !slices.Equal(got, []string{"alice", "dana", "sam"}) {
+		t.Fatalf("after a principal is added: %d calls, the last %q", n, got)
+	}
+	// Nothing that leaves the set as it was tells it again.
+	if _, err := c.AddProject(ctx, dana, newProject(projA)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DisablePrincipal(ctx, dana, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ = last(); n != 2 {
+		t.Fatalf("%d calls after writes and a reload that change no principal, want 2", n)
+	}
+	// A principal added by another store, as `ariesd control init` adds
+	// one beside the daemon, is told at the next reload.
+	other := openControl(t, dsn, ControlOptions{})
+	if _, err := other.AddPrincipal(ctx, dana, "bob", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, got = last(); n != 3 || !slices.Equal(got, []string{"alice", "bob", "dana", "sam"}) {
+		t.Fatalf("after a reload that found a new principal: %d calls, the last %q", n, got)
+	}
+}
+
 // TestControlConcurrentWriters: several stores on one control database,
 // as several processes would be, write at once. A write that loses is
 // rerun from the start (rule 8), so every one lands, once, on a gapless

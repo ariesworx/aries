@@ -21,18 +21,37 @@ func BindJournal(log *slog.Logger, tel *telemetry.Telemetry) {
 // BindJournalNamer is [BindJournal] for a namer the caller holds, which
 // a test uses when the server exports no telemetry.
 func BindJournalNamer(log *slog.Logger, n handle.Namer) {
-	if log == nil || n == nil {
+	if n == nil {
 		return
+	}
+	if j := journalOf(log); j != nil {
+		j.SetNamer(n)
+	}
+}
+
+// JournalPrincipals is what tells log, a logger from [NewLogger], the
+// control store's principals, for store.ControlOptions.Principals: its
+// journal then scrubs every one of them from free text, seen as a field
+// in this process or not. It is nil for a logger that is not ariesd's.
+func JournalPrincipals(log *slog.Logger) func(names []string) {
+	j := journalOf(log)
+	if j == nil {
+		return nil
+	}
+	return j.SetPrincipals
+}
+
+// journalOf is the journal behind log, or nil when log is not ariesd's.
+func journalOf(log *slog.Logger) *handle.Journal {
+	if log == nil {
+		return nil
 	}
 	h, ok := log.Handler().(*logs.Handler)
 	if !ok {
-		return
+		return nil
 	}
-	j, ok := h.Unwrap().(*handle.Journal)
-	if !ok {
-		return
-	}
-	j.SetNamer(n)
+	j, _ := h.Unwrap().(*handle.Journal)
+	return j
 }
 
 // telNames is the server's key, as the journal's namer.

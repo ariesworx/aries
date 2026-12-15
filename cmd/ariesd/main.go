@@ -571,8 +571,11 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		}
 		return d, nil
 	}
+	// The journal scrubs every principal the control store knows from
+	// free text, from its first line on, after a restart too.
 	ctl, err := openControl(ctx, s, db, store.ControlOptions{Logger: log, Clock: clk, Tracer: server.StoreTracer(h.tel, ""),
-		Readers: s.Limits.DBConnsPerProject, RecordMachine: recordMachine, Progress: h.progress})
+		Readers: s.Limits.DBConnsPerProject, RecordMachine: recordMachine, Progress: h.progress,
+		Principals: server.JournalPrincipals(log)})
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
