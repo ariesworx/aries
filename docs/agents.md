@@ -31,7 +31,8 @@ session-start hook. For Claude Code the hook file also gets the
 | Agent | MCP config | Pointer | Hooks | You still |
 |---|---|---|---|---|
 | `claude-code` | `.mcp.json` | `CLAUDE.md` | `.claude/settings.json`: session start, usage on Stop, SubagentStop and SessionEnd, and in a project [the guard](#the-guard-claude-code) on PreToolUse with its `permissions.deny` | approve the project's MCP server when Claude Code asks |
-| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json`: session start. [The guard](codex-cli-setup.md#guard) on PreToolUse is built and not installed until the image pins a client that reads `--hook=codex` | trust the project, and the hooks with `/hooks` || `gemini` | `.gemini/settings.json` | `GEMINI.md` | `.gemini/settings.json` | trust the folder when Gemini CLI asks |
+| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json`: session start. [The guard](codex-cli-setup.md#guard) on PreToolUse is built and not installed until the image pins a client that reads `--hook=codex` | trust the project, and the hooks with `/hooks` |
+| `gemini` | `.gemini/settings.json` | `GEMINI.md` | `.gemini/settings.json` | trust the folder when Gemini CLI asks |
 | `cursor` | `.cursor/mcp.json` | `.cursor/rules/aries.mdc` | `.cursor/hooks.json` | turn Aries on in Cursor Settings › MCP |
 | `vscode` | `.vscode/mcp.json` | `.github/copilot-instructions.md` | `.github/hooks/aries.json` (Preview) | trust the server; hooks run only where VS Code's Preview hooks are on |
 | `junie` | `.junie/mcp/mcp.json` | `AGENTS.md` | `~/.junie/config.json`, with `--global` only | run `aries setup junie --global --write` for the hook |
