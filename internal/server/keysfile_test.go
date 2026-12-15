@@ -249,7 +249,16 @@ func TestKeysFileRefusals(t *testing.T) {
 	}
 
 	t.Run("an empty file is taken over", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "aries_keys")
+		// The directory's mode is set, not left to the umask: t.TempDir's
+		// is 0775 under umask 002, which syncFile refuses (ar-m6d4qqmr).
+		dir := filepath.Join(t.TempDir(), ".ssh")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory, which needs its owner's x
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "aries_keys")
 		if err := os.WriteFile(path, nil, 0o644); err != nil { //nolint:gosec // widened on purpose
 			t.Fatal(err)
 		}
