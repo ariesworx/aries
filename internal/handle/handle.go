@@ -29,6 +29,10 @@ const (
 	// Machine is a client machine's stand-in, which an event stores
 	// under record_machine: hash: m_ and 16 hex digits.
 	Machine
+	// TrustRule is a trust rule's stand-in on a journal line: t_ and 16
+	// hex digits. A rule's name is one an admin chose, and may be a
+	// person's, so it is no more written than a principal's.
+	TrustRule
 )
 
 // KeyBytes is the HMAC key [New] requires, 256 bits, the size of the
@@ -53,7 +57,13 @@ const (
 	// and a session's of the same text. Changing it would change every
 	// machine an event log already stores.
 	machineDomain = "machine\x00"
-	hexDigits     = 16
+	trustPrefix   = "t_"
+	// trustDomain keeps a trust rule's stand-in apart from a principal's
+	// of the same text: a rule an admin named after a person does not
+	// share that person's handle. Changing it would unlink every rule's
+	// stand-in already in a journal.
+	trustDomain = "trust_rule\x00"
+	hexDigits   = 16
 )
 
 // Handle is a stand-in. The zero Handle is no stand-in: [New] returns
@@ -76,6 +86,8 @@ func New(key []byte, kind Kind, value string) Handle {
 		prefix, domain = sessionPrefix, sessionDomain
 	case Machine:
 		prefix, domain = machinePrefix, machineDomain
+	case TrustRule:
+		prefix, domain = trustPrefix, trustDomain
 	default:
 		return Handle{}
 	}
@@ -100,6 +112,10 @@ func ValidSession(s string) bool { return valid(s, sessionPrefix) }
 // ValidMachine reports whether s has the form of a machine's stand-in.
 func ValidMachine(s string) bool { return valid(s, machinePrefix) }
 
+// ValidTrustRule reports whether s has the form of a trust rule's
+// stand-in.
+func ValidTrustRule(s string) bool { return valid(s, trustPrefix) }
+
 func valid(s, prefix string) bool {
 	rest, ok := strings.CutPrefix(s, prefix)
 	if !ok || len(rest) != hexDigits {
@@ -119,6 +135,7 @@ func valid(s, prefix string) bool {
 type Namer interface {
 	Principal(name string) (Handle, bool)
 	Session(id string) (Handle, bool)
+	TrustRule(name string) (Handle, bool)
 }
 
 // KeyNamer is a [Namer] over key. The key is copied.
@@ -140,17 +157,34 @@ func (k keyNamer) Session(id string) (Handle, bool) {
 	return h, !h.IsZero()
 }
 
+func (k keyNamer) TrustRule(name string) (Handle, bool) {
+	h := New(k.key, TrustRule, name)
+	return h, !h.IsZero()
+}
+
+// TargetTrustRule reports whether an audit line's target for op is a
+// trust rule's name, which the journal writes as the rule's stand-in.
+func TargetTrustRule(op string) bool {
+	switch op {
+	case "trust.add", "trust.set", "trust.remove":
+		return true
+	default:
+		return false
+	}
+}
+
 // TargetPrincipal reports the principal an audit line's target names.
 // project is set when the target is PROJECT/PRINCIPAL, as a membership's
-// is. ok is false when the target is not a principal: a project id, a
-// key's fingerprint, or a trust rule's name.
+// and the role @coordinators' are. ok is false when the target is not a
+// principal: a project id, a key's fingerprint, or a trust rule's name
+// ([TargetTrustRule]).
 func TargetPrincipal(op, target string) (principal, project string, ok bool) {
 	switch op {
 	case "principal.add", "principal.disable", "principal.enable", "principal.set",
 		"identity.invite", "identity.remove", "identity.bind",
 		"signin.grant", "signin.end":
 		return target, "", target != ""
-	case "member.set", "member.remove":
+	case "member.set", "member.remove", "coordinator.grant", "coordinator.revoke":
 		project, principal, found := strings.Cut(target, "/")
 		if !found || principal == "" {
 			return "", "", false

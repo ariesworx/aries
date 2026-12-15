@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -64,8 +65,17 @@ func loggedSession(id string) string {
 	return handle.New(journalKey, handle.Session, id).String()
 }
 
+// loggedRule is what the journal writes for a trust rule's name when
+// jsonLogged used journalKey.
+func loggedRule(name string) string {
+	return handle.New(journalKey, handle.TrustRule, name).String()
+}
+
 // loggedTarget is what an audit line writes for the event's target.
 func loggedTarget(op store.Op, target string) string {
+	if handle.TargetTrustRule(string(op)) {
+		return loggedRule(target)
+	}
 	principal, project, ok := handle.TargetPrincipal(string(op), target)
 	if !ok {
 		return target
@@ -154,6 +164,8 @@ func TestAuditStream(t *testing.T) {
 	mustAsk[proto.PrincipalAddResult](d, proto.OpPrincipalAdd, proto.PrincipalAddArgs{Name: "hal", Project: projA})
 	mustAsk[proto.KeyResult](d, proto.OpKeyAdd, proto.KeyAddArgs{Name: "hal", Key: key + " hal@example.com"})
 	mustAsk[proto.MemberSetResult](d, proto.OpMemberSet, proto.MemberSetArgs{Name: "hal", Project: projA, Role: "admin"})
+	mustAsk[proto.CoordinatorWriteResult](d, proto.OpCoordinatorGrant, proto.CoordinatorArgs{Name: "hal", Project: projA})
+	mustAsk[proto.CoordinatorWriteResult](d, proto.OpCoordinatorRevoke, proto.CoordinatorArgs{Name: "hal", Project: projA})
 	mustAsk[proto.KeyResult](d, proto.OpKeyRemove, proto.KeyRemoveArgs{Fingerprint: fp})
 	mustAsk[proto.MemberRemoveResult](d, proto.OpMemberRemove, proto.MemberArgs{Name: "hal", Project: projA})
 	mustAsk[proto.PrincipalResult](d, proto.OpPrincipalDisable, proto.PrincipalArgs{Name: "hal"})
@@ -212,7 +224,7 @@ func TestAuditStream(t *testing.T) {
 	}
 	for _, op := range []store.Op{store.OpProjectAdd, store.OpProjectActivate, store.OpProjectArchive, store.OpPrincipalAdd,
 		store.OpPrincipalDisable, store.OpPrincipalEnable, store.OpKeyAdd, store.OpKeyRemove, store.OpMemberSet, store.OpMemberRemove,
-		store.OpPrincipalSet, store.OpIdentityInvite, store.OpIdentityRemove} {
+		store.OpPrincipalSet, store.OpIdentityInvite, store.OpIdentityRemove, store.OpCoordinatorGrant, store.OpCoordinatorRevoke} {
 		if !seen[string(op)] {
 			t.Errorf("no audit line for %s: the test did not cover it", op)
 		}
@@ -243,6 +255,8 @@ func TestAuditStream(t *testing.T) {
 		{"a key removed", logs.AuditKeyRemove, fp, map[string]string{"subject": hal, "fingerprint": fp}},
 		{"a membership set", logs.AuditMemberSet, projA + "/" + hal, map[string]string{"subject": hal, "project": projA, "role": "admin"}},
 		{"a membership removed", logs.AuditMemberRemove, projA + "/" + hal, map[string]string{"subject": hal, "project": projA, "role": ""}},
+		{"a coordinator granted", logs.AuditCoordinatorGrant, projA + "/" + hal, map[string]string{"subject": hal, "project": projA}},
+		{"a coordinator revoked", logs.AuditCoordinatorRevoke, projA + "/" + hal, map[string]string{"subject": hal, "project": projA}},
 		{"a project archived", logs.AuditProjectArchive, projB, map[string]string{"subject": "", "project": projB}},
 		{"a principal set", logs.AuditPrincipalSet, hal, map[string]string{"subject": hal, "project": ""}},
 		{"an identity invited", logs.AuditIdentityInvite, hal, map[string]string{"subject": hal, "fingerprint": ""}},
@@ -271,6 +285,89 @@ func TestAuditStream(t *testing.T) {
 	for _, name := range []string{`"hal"`, `"dana"`, `"alice"`, `"erin"`} {
 		if strings.Contains(out.String(), name) {
 			t.Errorf("the log holds the principal name %s:\n%s", name, out.String())
+		}
+	}
+}
+
+// A trust rule's name is one an admin chose, and may be a person's, so
+// the journal writes the rule's stand-in for it: on the audit lines of
+// trust.add, .set and .remove and in signin.granted's trust_rule alike,
+// never that person's handle. The control store's event log keeps the
+// name, and seq finds the event (ar-xf5egwfn).
+func TestAuditStreamTrustRules(t *testing.T) {
+	t.Parallel()
+	out := &syncBuffer{}
+	w := newWorkloadWorldWith(t, Limits{}, nil, func(cfg *Config) {
+		log, err := NewLogger(out, "debug", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Logger = log
+		BindJournalNamer(log, handle.KeyNamer(journalKey))
+	})
+	start, err := w.ctl.LastEventSeq(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := mustDialTo(t, w.Server, dana, projA)
+	// A rule named after a principal, alice, and one that is not.
+	claims := map[string]string{"repository_owner_id": "111111111", "repository_id": "123456789", "environment": "release"}
+	for _, name := range []string{"alice", "ci-example-release"} {
+		mustAsk[proto.TrustResult](admin, proto.OpTrustAdd, proto.TrustAddArgs{Name: name, Principal: "ci-example",
+			Provider: "github-actions", Claims: claims, TokenLifetime: "90m"})
+		mustAsk[proto.TrustResult](admin, proto.OpTrustSet, proto.TrustSetArgs{Name: name, TokenLifetime: "60m"})
+		mustAsk[proto.TrustResult](admin, proto.OpTrustRemove, proto.TrustArgs{Name: name})
+	}
+	// A sign-in by the rule ci-example-main, which the world made.
+	j := newJob(t)
+	if ans := w.post(t, j, exchangeForm(w.token(j, nil)), ""); ans.Status != http.StatusOK {
+		t.Fatalf("exchange = %+v", ans)
+	}
+
+	lines := jsonLines(t, out.String())
+	byseq := map[int64]jsonLine{}
+	for _, l := range auditLines(lines) {
+		if seq, ok := l[logs.KeySeq].(float64); ok {
+			byseq[int64(seq)] = l
+		}
+	}
+	var n int
+	for _, e := range controlEvents(t, w.multi, start) {
+		if !handle.TargetTrustRule(string(e.Op)) {
+			continue
+		}
+		n++
+		l, ok := byseq[e.Seq]
+		if !ok {
+			t.Errorf("no audit line has seq %d, the event %s of %s", e.Seq, e.Op, e.Target)
+			continue
+		}
+		got := l.str(logs.KeyTarget)
+		if got != loggedRule(e.Target) || !handle.ValidTrustRule(got) || got == loggedPerson(e.Target) {
+			t.Errorf("%s of %s: target = %q, want the rule's stand-in %q", e.Op, e.Target, got, loggedRule(e.Target))
+		}
+		if l.str(logs.KeySubject) != loggedPerson("ci-example") {
+			t.Errorf("%s of %s: subject = %q, want ci-example's handle", e.Op, e.Target, l.str(logs.KeySubject))
+		}
+	}
+	if n != 6 {
+		t.Fatalf("%d trust events in the control store's log, want 6: the test covers too little", n)
+	}
+	var granted jsonLine
+	for _, l := range lines {
+		if l.str(logs.KeyEvent) == string(logs.SignInGranted) {
+			granted = l
+		}
+	}
+	if got := granted.str(logs.KeyTrustRule); got != loggedRule("ci-example-main") {
+		t.Errorf("signin.granted's trust_rule = %q, want the rule's stand-in %q; line: %v", got, loggedRule("ci-example-main"), granted)
+	}
+	all := out.String()
+	// alice is a member of project A too, so her handle is on lines of
+	// her own; the rule's lines are held to the rule's stand-in above.
+	for _, name := range []string{`"alice"`, "ci-example-release", "ci-example-main"} {
+		if strings.Contains(all, name) {
+			t.Errorf("the log holds %s:\n%s", name, all)
 		}
 	}
 }

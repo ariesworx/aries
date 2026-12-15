@@ -253,7 +253,7 @@ func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *o
 	}
 	a.s.Audit(r.Context())
 	a.s.cfg.Logger.InfoContext(r.Context(), "signed in", "event", logs.SignInGranted, "principal", g.Principal, "provider", g.Provider,
-		"grant", g.ID, "flow", g.Flow, "trust_rule", rule.Name)
+		"grant", g.ID, "flow", g.Flow, logs.KeyTrustRule, rule.Name)
 	writeJSON(rw, http.StatusOK, map[string]any{
 		"access_token": tok, "issued_token_type": tokenTypeAccess, "token_type": "DPoP", "expires_in": int(g.EndsAt.Sub(a.now()).Seconds()),
 		"expires_at": g.EndsAt.Format(time.RFC3339), "scope": strings.Join(g.Scopes, " "),

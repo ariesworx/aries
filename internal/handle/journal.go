@@ -323,8 +323,38 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 			text[strings.ToLower(name)] = h
 		}
 	}
+	// rules maps a trust rule's name to its stand-in. It is apart from
+	// repl, so a rule named as a principal on the same line is written
+	// as the rule's stand-in and the principal as the principal's
+	// handle. In free text a principal's handle wins: put overwrites,
+	// putRule does not.
+	rules := map[string]string{}
+	putRule := func(name string) {
+		if name == "" {
+			return
+		}
+		if _, ok := rules[name]; ok {
+			return
+		}
+		h, ok := standIn(n, TrustRule, name)
+		rules[name] = h
+		if !ok {
+			missing = true
+		}
+		if low := strings.ToLower(name); len(name) >= 2 {
+			if _, taken := text[low]; !taken {
+				text[low] = h
+			}
+		}
+	}
 	for _, a := range attrs {
 		key := fieldKey(a.Key)
+		if key == logs.KeyTrustRule || (key == logs.KeyTarget && TargetTrustRule(op)) {
+			if s, ok := textOf(a.Value); ok {
+				putRule(s)
+			}
+			continue
+		}
 		switch logs.KindOf(key) {
 		case logs.KindPrincipal:
 			if s, ok := textOf(a.Value); ok {
@@ -362,6 +392,21 @@ func rewrite(ns *names, msg string, attrs []slog.Attr) (string, []slog.Attr, boo
 	out := make([]slog.Attr, 0, len(attrs))
 	for _, a := range attrs {
 		key := fieldKey(a.Key)
+		if key == logs.KeyTrustRule || (key == logs.KeyTarget && TargetTrustRule(op)) {
+			s, ok := textOf(a.Value)
+			if !ok || s == "" {
+				out = append(out, a)
+				continue
+			}
+			h, ok := rules[s]
+			if !ok || h == "" {
+				h = Unavailable
+				missing = true
+			}
+			a.Value = slog.StringValue(h)
+			out = append(out, a)
+			continue
+		}
 		switch kind := logs.KindOf(key); {
 		case kind == logs.KindPrincipal || kind == logs.KindSession:
 			s, ok := textOf(a.Value)
@@ -434,9 +479,12 @@ func standIn(n Namer, kind Kind, value string) (string, bool) {
 	}
 	var h Handle
 	var ok bool
-	if kind == Session {
+	switch kind {
+	case Session:
 		h, ok = n.Session(value)
-	} else {
+	case TrustRule:
+		h, ok = n.TrustRule(value)
+	default:
 		h, ok = n.Principal(value)
 	}
 	if !ok || h.IsZero() {

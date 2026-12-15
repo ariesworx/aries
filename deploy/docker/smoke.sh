@@ -1368,11 +1368,18 @@ echo "smoke: a CI job reports a check on the issue its branch names"
 mkdir -p "$work/ci-example"
 ssh-keygen -q -t ed25519 -N '' -C ci-example@example.com -f "$work/keys/ci-example"
 yaml_for "$project" >"$work/ci-example/.aries.yaml"
+# CI's principal is added as a person first, as a server upgraded to
+# v0.12.0 has it: the session ci refuses a person's report, and a server
+# admin makes it a service with an owner, as the release notes' Order
+# row says (docs/releases/v0.12.0.md).
 expect "a principal for CI" ' added to ci-example$' alice admin principal add ci-example --pubkey "$work/keys/ci-example.pub"
 ci_subject=$(aries_as alice create "Parse the config" 2>/dev/null) || fail "aries create of the CI subject exited $?"
 ci_next=$(aries_as alice create "Use the parsed config" 2>/dev/null) || fail "aries create of the dependent exited $?"
 expect "a ci gate" '^[a-z0-9]+-[a-z0-9]+$' alice gate add --kind ci --check build --issue "$ci_subject" --approver ci-example --blocks "$ci_next"
 ci_branch="feature/$ci_subject-parse-the-config"
+CI=true GITHUB_HEAD_REF=$ci_branch smoke_session='' refuse "a person's report from the session ci" 'and ci-example is a person' \
+  ci-example gate fail --check build --from-branch --optional --sha 0123abc --url https://ci.example.com/runs/1 --reason "tests failed"
+expect "CI's principal made a service" '^ci-example is now a service owned by alice' alice admin principal set ci-example --kind service --owner alice
 CI=true GITHUB_HEAD_REF=$ci_branch smoke_session='' expect "a CI job's failure" ' failed$' \
   ci-example gate fail --check build --from-branch --optional --sha 0123abc --url https://ci.example.com/runs/1 --reason "tests failed"
 CI=true GITHUB_HEAD_REF=$ci_branch refuse "a report from another session" "an agent's session" ci-example gate pass --check build --from-branch

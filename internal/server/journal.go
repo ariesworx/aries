@@ -45,3 +45,7 @@ func (n telNames) Principal(name string) (handle.Handle, bool) {
 func (n telNames) Session(id string) (handle.Handle, bool) {
 	return n.t.SessionHandle(id)
 }
+
+func (n telNames) TrustRule(name string) (handle.Handle, bool) {
+	return n.t.TrustRuleHandle(name)
+}
