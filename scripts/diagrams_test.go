@@ -322,10 +322,30 @@ func TestCheckSVG(t *testing.T) {
 	}
 }
 
-// diagramImage is an image a page shows.
+// diagramImage is an image a page shows: its <img> or Markdown image,
+// and, in a <picture>, the <source>s beside it. A <source> outside any
+// <picture> is one with no target.
 type diagramImage struct {
 	line        int
 	alt, target string
+	inPicture   bool
+	sources     []pictureSource
+}
+
+// pictureSource is a <source> of a page.
+type pictureSource struct {
+	line          int
+	srcset, media string
+}
+
+// darkSuffix ends a diagram's dark twin: NAME-dark.svg beside NAME.svg,
+// shown only as the dark <source> of a <picture> whose <img> is NAME.svg
+// (assets/diagrams/README.md, Light and dark).
+const darkSuffix = "-dark.svg"
+
+// darkMedia reports whether a <source>'s media is the dark theme's.
+func darkMedia(media string) bool {
+	return strings.Join(strings.Fields(strings.ToLower(media)), "") == "(prefers-color-scheme:dark)"
 }
 
 var (
@@ -334,10 +354,21 @@ var (
 	// mdRefImage is ![alt][ref], ![alt][] or ![alt] on its own.
 	mdRefImage = regexp.MustCompile(`!\[([^\]]*)\](?:\[([^\]]*)\])?`)
 	// mdRefDef is a link reference definition: [ref]: target.
-	mdRefDef = regexp.MustCompile(`(?m)^ {0,3}\[([^\]]+)\]:[ \t]*<?([^\s>]+)>?`)
-	htmlImg  = regexp.MustCompile(`(?is)<img\b[^>]*>`)
-	htmlAttr = regexp.MustCompile(`(?is)\b(src|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	mdRefDef    = regexp.MustCompile(`(?m)^ {0,3}\[([^\]]+)\]:[ \t]*<?([^\s>]+)>?`)
+	htmlImg     = regexp.MustCompile(`(?is)<img\b[^>]*>`)
+	htmlSource  = regexp.MustCompile(`(?is)<source\b[^>]*>`)
+	htmlPicture = regexp.MustCompile(`(?is)<picture\b[^>]*>.*?</picture\s*>`)
+	htmlAttr    = regexp.MustCompile(`(?is)\b(srcset|src|alt|media)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
+
+// tagAttrs returns a tag's src, srcset, alt and media, by lower-case name.
+func tagAttrs(tag []byte) map[string]string {
+	attrs := map[string]string{}
+	for _, a := range htmlAttr.FindAllSubmatch(tag, -1) {
+		attrs[strings.ToLower(string(a[1]))] = string(a[2]) + string(a[3])
+	}
+	return attrs
+}
 
 // pageImages returns the images of a page, ![alt](target), reference
 // images (![alt][ref], ![alt][], ![alt]) and <img src alt>, outside
@@ -394,17 +425,41 @@ func pageImages(b []byte) []diagramImage {
 			out = append(out, diagramImage{line: lineOf(m[0]), alt: alt, target: target})
 		}
 	}
-	for _, m := range htmlImg.FindAllIndex(text, -1) {
-		img := diagramImage{line: lineOf(m[0])}
-		for _, a := range htmlAttr.FindAllSubmatch(text[m[0]:m[1]], -1) {
-			v := string(a[2]) + string(a[3])
-			if strings.EqualFold(string(a[1]), "src") {
-				img.target = v
-			} else {
-				img.alt = v
+	pictures := htmlPicture.FindAllIndex(text, -1)
+	inPicture := func(off int) bool {
+		for _, p := range pictures {
+			if off >= p[0] && off < p[1] {
+				return true
 			}
 		}
+		return false
+	}
+	for _, p := range pictures {
+		body := text[p[0]:p[1]]
+		img := diagramImage{line: lineOf(p[0]), inPicture: true}
+		if m := htmlImg.FindIndex(body); m != nil {
+			a := tagAttrs(body[m[0]:m[1]])
+			img.line, img.target, img.alt = lineOf(p[0]+m[0]), a["src"], a["alt"]
+		}
+		for _, m := range htmlSource.FindAllIndex(body, -1) {
+			a := tagAttrs(body[m[0]:m[1]])
+			img.sources = append(img.sources, pictureSource{line: lineOf(p[0] + m[0]), srcset: a["srcset"], media: a["media"]})
+		}
 		out = append(out, img)
+	}
+	for _, m := range htmlImg.FindAllIndex(text, -1) {
+		if inPicture(m[0]) {
+			continue
+		}
+		a := tagAttrs(text[m[0]:m[1]])
+		out = append(out, diagramImage{line: lineOf(m[0]), target: a["src"], alt: a["alt"]})
+	}
+	for _, m := range htmlSource.FindAllIndex(text, -1) {
+		if inPicture(m[0]) {
+			continue
+		}
+		a := tagAttrs(text[m[0]:m[1]])
+		out = append(out, diagramImage{line: lineOf(m[0]), sources: []pictureSource{{line: lineOf(m[0]), srcset: a["srcset"], media: a["media"]}}})
 	}
 	return out
 }
@@ -412,7 +467,10 @@ func pageImages(b []byte) []diagramImage {
 // checkDiagramLinks holds the diagrams, by repository path, to the pages
 // that show them, page path to Markdown: every diagram is shown by some
 // page, and every image of diagramsDir a page shows has alt text and is
-// a diagram.
+// a diagram. A dark twin, NAME-dark.svg, has its light twin NAME.svg
+// among the diagrams and is shown only as the dark <source> of a
+// <picture> whose <img> is NAME.svg; such a <picture> shows both. A
+// diagram need not have a dark twin.
 func checkDiagramLinks(diagrams []string, pages map[string][]byte) []error {
 	var errs []error
 	shown := map[string]bool{}
@@ -421,26 +479,61 @@ func checkDiagramLinks(diagrams []string, pages map[string][]byte) []error {
 		names = append(names, p)
 	}
 	slices.Sort(names)
+	inDir := func(t string) bool { return strings.HasPrefix(t, diagramsDir+"/") }
+	const pairFix = "fix: show NAME-dark.svg only as <picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"…/NAME-dark.svg\"><img src=\"…/NAME.svg\" alt=\"…\"></picture>"
 	for _, p := range names {
+		resolve := func(t string) string {
+			t, _, _ = strings.Cut(t, "#")
+			return path.Join(path.Dir(p), t)
+		}
 		for _, img := range pageImages(pages[p]) {
-			target, _, _ := strings.Cut(img.target, "#")
-			target = path.Join(path.Dir(p), target)
-			if !strings.HasPrefix(target, diagramsDir+"/") {
-				continue
+			target := ""
+			if img.target != "" {
+				target = resolve(img.target)
 			}
-			if !slices.Contains(diagrams, target) {
-				errs = append(errs, fmt.Errorf("%s:%d: shows %s, which is not a diagram of %s", p, img.line, img.target, diagramsDir))
-				continue
+			if inDir(target) {
+				switch {
+				case !slices.Contains(diagrams, target):
+					errs = append(errs, fmt.Errorf("%s:%d: shows %s, which is not a diagram of %s", p, img.line, img.target, diagramsDir))
+				case strings.HasSuffix(target, darkSuffix):
+					errs = append(errs, fmt.Errorf("%s:%d: shows %s outside a <picture>'s dark <source>; %s", p, img.line, img.target, pairFix))
+				default:
+					shown[target] = true
+					if strings.TrimSpace(img.alt) == "" {
+						errs = append(errs, fmt.Errorf("%s:%d: shows %s with no alt text; fix: say in the alt text what the diagram shows", p, img.line, img.target))
+					}
+				}
 			}
-			shown[target] = true
-			if strings.TrimSpace(img.alt) == "" {
-				errs = append(errs, fmt.Errorf("%s:%d: shows %s with no alt text; fix: say in the alt text what the diagram shows", p, img.line, img.target))
+			for _, s := range img.sources {
+				fields := strings.Fields(s.srcset)
+				if len(fields) == 0 {
+					continue
+				}
+				src := resolve(fields[0])
+				if !inDir(src) {
+					continue
+				}
+				switch {
+				case !img.inPicture:
+					errs = append(errs, fmt.Errorf("%s:%d: shows %s in a <source> outside a <picture>; %s", p, s.line, fields[0], pairFix))
+				case !darkMedia(s.media):
+					errs = append(errs, fmt.Errorf("%s:%d: shows %s in a <source> whose media is not (prefers-color-scheme: dark); %s", p, s.line, fields[0], pairFix))
+				case !slices.Contains(diagrams, src):
+					errs = append(errs, fmt.Errorf("%s:%d: shows %s, which is not a diagram of %s", p, s.line, fields[0], diagramsDir))
+				case len(fields) != 1 || src != strings.TrimSuffix(target, ".svg")+darkSuffix:
+					errs = append(errs, fmt.Errorf("%s:%d: shows %s as the dark <source> of %s, which is not its twin; %s", p, s.line, fields[0], img.target, pairFix))
+				default:
+					shown[src] = true
+				}
 			}
 		}
 	}
 	for _, d := range diagrams {
+		if light, ok := strings.CutSuffix(d, darkSuffix); ok && !slices.Contains(diagrams, light+".svg") {
+			errs = append(errs, fmt.Errorf("%s has no light twin; fix: export %s.svg beside it, or remove it", d, path.Base(light)))
+		}
 		if !shown[d] {
-			errs = append(errs, fmt.Errorf("%s is shown by no page; fix: show it on its page with alt text, or remove it", d))
+			errs = append(errs, fmt.Errorf("%s is shown by no page; fix: show it on its page with alt text, a dark twin through its light twin's <picture>, or remove it", d))
 		}
 	}
 	return errs
@@ -449,11 +542,29 @@ func checkDiagramLinks(diagrams []string, pages map[string][]byte) []error {
 func TestCheckDiagramLinks(t *testing.T) {
 	t.Parallel()
 	const d = diagramsDir + "/concepts-issue-lifecycle.svg"
+	const dDark = diagramsDir + "/concepts-issue-lifecycle-dark.svg"
+	pair := []string{d, dDark}
+	picture := func(media, dark, light, alt string) []byte {
+		return []byte("<picture>\n  <source media=\"" + media + "\" srcset=\"" + dark + "\">\n  <img src=\"" + light + "\" alt=\"" + alt + "\">\n</picture>\n")
+	}
+	const darkMedia = "(prefers-color-scheme: dark)"
 	tests := []struct {
-		name  string
-		pages map[string][]byte
-		want  []string
+		name     string
+		diagrams []string
+		pages    map[string][]byte
+		want     []string
 	}{
+		{name: "pair in a picture", diagrams: pair, pages: map[string][]byte{"docs/concepts.md": picture(darkMedia, "../assets/diagrams/concepts-issue-lifecycle-dark.svg", "../assets/diagrams/concepts-issue-lifecycle.svg", "An issue is open until start claims it.")}},
+		{name: "light alone in a picture", pages: map[string][]byte{"README.md": []byte(`<picture><img src="assets/diagrams/concepts-issue-lifecycle.svg" alt="Lifecycle"></picture>`)}},
+		{name: "pair with no alt", diagrams: pair, pages: map[string][]byte{"README.md": picture(darkMedia, "assets/diagrams/concepts-issue-lifecycle-dark.svg", "assets/diagrams/concepts-issue-lifecycle.svg", "")}, want: []string{"README.md:3: shows assets/diagrams/concepts-issue-lifecycle.svg with no alt text"}},
+		{name: "dark shown alone", diagrams: pair, pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg) ![x](assets/diagrams/concepts-issue-lifecycle-dark.svg)")}, want: []string{"shows assets/diagrams/concepts-issue-lifecycle-dark.svg outside a <picture>", "concepts-issue-lifecycle-dark.svg is shown by no page"}},
+		{name: "dark as the img", diagrams: pair, pages: map[string][]byte{"README.md": picture(darkMedia, "assets/diagrams/concepts-issue-lifecycle-dark.svg", "assets/diagrams/concepts-issue-lifecycle-dark.svg", "x")}, want: []string{"outside a <picture>", "not its twin", "concepts-issue-lifecycle.svg is shown by no page", "concepts-issue-lifecycle-dark.svg is shown by no page"}},
+		{name: "dark beside another diagram", diagrams: []string{d, dDark, diagramsDir + "/readme-architecture.svg"}, pages: map[string][]byte{"README.md": append(picture(darkMedia, "assets/diagrams/concepts-issue-lifecycle-dark.svg", "assets/diagrams/readme-architecture.svg", "x"), "![y](assets/diagrams/concepts-issue-lifecycle.svg)"...)}, want: []string{"is not its twin", "concepts-issue-lifecycle-dark.svg is shown by no page"}},
+		{name: "dark source for light", diagrams: pair, pages: map[string][]byte{"README.md": picture("(prefers-color-scheme: light)", "assets/diagrams/concepts-issue-lifecycle-dark.svg", "assets/diagrams/concepts-issue-lifecycle.svg", "x")}, want: []string{"a <source> whose media is not (prefers-color-scheme: dark)", "concepts-issue-lifecycle-dark.svg is shown by no page"}},
+		{name: "source outside a picture", diagrams: pair, pages: map[string][]byte{"README.md": []byte(`<source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/concepts-issue-lifecycle-dark.svg"> ![x](assets/diagrams/concepts-issue-lifecycle.svg)`)}, want: []string{"outside a <picture>", "concepts-issue-lifecycle-dark.svg is shown by no page"}},
+		{name: "dark with no light twin", diagrams: []string{d, diagramsDir + "/gone-dark.svg"}, pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg)")}, want: []string{"gone-dark.svg has no light twin", "gone-dark.svg is shown by no page"}},
+		{name: "dark source not a diagram", pages: map[string][]byte{"README.md": picture(darkMedia, "assets/diagrams/concepts-issue-lifecycle-dark.svg", "assets/diagrams/concepts-issue-lifecycle.svg", "x")}, want: []string{"concepts-issue-lifecycle-dark.svg, which is not a diagram"}},
+		{name: "dark twin not required", pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg)")}},
 		{name: "shown from docs", pages: map[string][]byte{"docs/concepts.md": []byte("![An issue is open until\nstart claims it.](../assets/diagrams/concepts-issue-lifecycle.svg)\n")}},
 		{name: "shown from the root", pages: map[string][]byte{"README.md": []byte("![Lifecycle](assets/diagrams/concepts-issue-lifecycle.svg)")}},
 		{name: "shown with a title", pages: map[string][]byte{"README.md": []byte(`![Lifecycle](assets/diagrams/concepts-issue-lifecycle.svg "The lifecycle")`)}},
@@ -473,7 +584,11 @@ func TestCheckDiagramLinks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			errs := checkDiagramLinks([]string{d}, tt.pages)
+			diagrams := tt.diagrams
+			if diagrams == nil {
+				diagrams = []string{d}
+			}
+			errs := checkDiagramLinks(diagrams, tt.pages)
 			if len(errs) != len(tt.want) {
 				t.Fatalf("checkDiagramLinks = %v, want %d errors matching %q", errs, len(tt.want), tt.want)
 			}
@@ -499,7 +614,8 @@ func sitePage(p string) bool {
 
 // TestDiagrams holds the repository's diagrams to the SVG rule and to
 // the pages: assets/diagrams holds only SVGs and its README.md, each SVG
-// passes checkSVG, and each is shown by a page of the site with alt text
+// passes checkSVG, and each is shown by a page of the site with alt text,
+// a dark twin only through its light twin's <picture>
 // (assets/diagrams/README.md). Only the last needs git.
 func TestDiagrams(t *testing.T) {
 	t.Parallel()

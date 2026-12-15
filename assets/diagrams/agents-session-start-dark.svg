@@ -1,0 +1,41 @@
+<svg width="960" height="472" viewBox="0 0 960 472" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="471" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="471" rx="7.5" stroke="#535460"/>
+<rect x="40" y="200" width="144" height="48" rx="6" fill="#0E0E25"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="79.9189" y="229.091">a harness</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="50.3359" y="267.864">when a session starts</tspan></text>
+<path d="M184 224V224.75H233.25V224V223.25H184V224ZM240 224L232.5 219.67V228.33L240 224Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="199.637" y="215.864">runs</tspan></text>
+<rect x="240" y="184" width="224" height="80" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="276.326" y="210.438">aries prime --hook</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="385.715" y="232.661"> for&#10;</tspan><tspan x="306.156" y="247.661">other harnesses</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="299.23" y="232.661">--hook=AGENT</tspan></text>
+<rect x="240" y="40" width="224" height="72" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="282.431" y="65.5909">the guard&#39;s snapshot</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="256.533" y="87.8636">of the policy, kept for this session</tspan></text>
+<path d="M352 184H352.75V118.75H352H351.25V184H352ZM352 112L347.67 119.5H356.33L352 112Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="360" y="151.864">takes</tspan></text>
+<rect x="520" y="40" width="264" height="96" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="615.995" y="66.438">.aries.yaml</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="595.515" y="66.438">no </tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="682.457" y="103.864">config</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="572.383" y="87.8636">nothing; or, where aries was&#10;</tspan><tspan x="555.227" y="103.864">wanted here, doctor&#39;s </tspan><tspan x="725.699" y="103.864"> line</tspan></text>
+<path d="M492 224V224.75H492.75V224H492ZM492 88V87.25H491.25V88H492ZM464 224V224.75H492V224V223.25H464V224ZM492 224H492.75V88H492H491.25V224H492ZM492 88V88.75H513.25V88V87.25H492V88ZM520 88L512.5 83.6699V92.3301L520 88Z" fill="#F4F5F9"/>
+<rect x="520" y="176" width="264" height="96" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="616.815" y="201.591">connected</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="614.652" y="224.661"> from the server: its&#10;</tspan><tspan x="573.449" y="240.661">orientation, </tspan><tspan x="684.414" y="240.661">, </tspan><tspan x="727.188" y="240.661">,&#10;</tspan><tspan x="602.072" y="255.661">the outbox notice</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="578.617" y="224.661">prime</tspan><tspan x="641.172" y="240.661">tools:</tspan><tspan x="691.152" y="240.661">next:</tspan></text>
+<path d="M464 224V224.75H513.25V224V223.25H464V224ZM520 224L512.5 219.67V228.33L520 224Z" fill="#F4F5F9"/>
+<rect x="520" y="312" width="264" height="96" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="604.032" y="337.591">not connected</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="588.385" y="360.661"> kept here, marked </tspan><tspan x="748.287" y="360.661">;&#10;</tspan><tspan x="565.709" y="375.661">with none, one line: the doctor&#10;</tspan><tspan x="580.141" y="390.661">step that failed and its fix</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="552.35" y="360.661">prime</tspan><tspan x="697.838" y="360.661">cached:</tspan></text>
+<path d="M492 224H492.75V223.25H492V224ZM492 360H491.25V360.75H492V360ZM464 224V224.75H492V224V223.25H464V224ZM492 224H491.25V360H492H492.75V224H492ZM492 360V360.75H513.25V360V359.25H492V360ZM520 360L512.5 355.67V364.33L520 360Z" fill="#F4F5F9"/>
+<rect x="816" y="136" width="112" height="176" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="829.009" y="173.591">the session&#39;s&#10;</tspan><tspan x="847.021" y="190.591">context</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="831.189" y="227.864">one document&#10;</tspan><tspan x="827.51" y="242.864">in the harness&#39;s&#10;</tspan><tspan x="853.385" y="257.864">format</tspan></text>
+<path d="M800 88H800.75V87.25H800V88ZM800 176H799.25V176.75H800V176ZM784 88V88.75H800V88V87.25H784V88ZM800 88H799.25V176H800H800.75V88H800ZM800 176V176.75H809.25V176V175.25H800V176ZM816 176L808.5 171.67V180.33L816 176Z" fill="#F4F5F9"/>
+<path d="M784 224V224.75H809.25V224V223.25H784V224ZM816 224L808.5 219.67V228.33L816 224Z" fill="#F4F5F9"/>
+<path d="M800 360V360.75H800.75V360H800ZM800 272V271.25H799.25V272H800ZM784 360V360.75H800V360V359.25H784V360ZM800 360H800.75V272H800H799.25V360H800ZM800 272V272.75H809.25V272V271.25H800V272ZM816 272L808.5 267.67V276.33L816 272Z" fill="#F4F5F9"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="222.568" y="443.864">The hook always exits 0. It never queues a write and never sends what waits in the outbox.</tspan></text>
+</svg>

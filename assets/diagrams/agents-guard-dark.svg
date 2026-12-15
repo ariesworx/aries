@@ -1,0 +1,42 @@
+<svg width="960" height="440" viewBox="0 0 960 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" stroke="#535460"/>
+<rect x="40" y="184" width="152" height="48" rx="6" fill="#0E0E25"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="73.1523" y="213.091">Claude Code</tspan></text>
+<path d="M192 208V208.75H321.25V208V207.25H192V208ZM328 208L320.5 203.67V212.33L328 208Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="223.965" y="198.661">PreToolUse</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="213.6" y="225.864">Bash, Edit, Write</tspan></text>
+<rect x="328" y="144" width="256" height="128" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="380.326" y="170.438">aries guard --hook</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="353.496" y="191.864">reads a command as sh: VAR=value, </tspan><tspan x="366.621" y="206.864">wrappers, sh -c, pipelines, lists, </tspan><tspan x="358.412" y="221.864">substitutions; checks every simple </tspan><tspan x="359.021" y="236.864">command and each file it changes</tspan></text>
+<rect x="328" y="320" width="256" height="72" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="423.625" y="345.591">the policy</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="429.979" y="383.864">.aries/guard.yaml</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="352.219" y="367.864">the built-in denies, and the session&#39;s&#10;</tspan><tspan x="359.502" y="383.864">snapshot of </tspan></text>
+<path d="M456 320H456.75V278.75H456H455.25V320H456ZM456 272L451.67 279.5H460.33L456 272Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="464" y="299.864">reads</tspan></text>
+<rect x="328" y="40" width="256" height="64" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="376.122" y="66.438">guard/denials.jsonl</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="353.168" y="87.8636">a line: time, session, mode, tool, rule</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="693.799" y="27.8636">the first that applies, in this order</tspan></text>
+<rect x="656" y="40" width="264" height="80" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="771.724" y="65.5909">deny</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="859.941" y="88.6611">path:&#10;</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="680.023" y="88.6611">a part matches a deny rule or a </tspan><tspan x="676.074" y="103.661">rule; the reply names the rule and its fix</tspan></text>
+<path d="M616 208V208.75H616.75V208H616ZM616 88V87.25H615.25V88H616ZM584 208V208.75H616V208V207.25H584V208ZM616 208H616.75V88H616H615.25V208H616ZM616 88V88.75H649.25V88V87.25H616V88ZM656 88L648.5 83.6699V92.3301L656 88Z" fill="#F97066"/>
+<rect x="656" y="128" width="264" height="80" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="747.634" y="153.591">ask, or deny</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="694.859" y="175.864">a part cannot be read: asked in a&#10;</tspan><tspan x="668.955" y="190.864">Desktop session, denied in a headless run</tspan></text>
+<path d="M616 208V208.75H616.75V208H616ZM616 168V167.25H615.25V168H616ZM584 208V208.75H616V208V207.25H584V208ZM616 208H616.75V168H616H615.25V208H616ZM616 168V168.75H649.25V168V167.25H616V168ZM656 168L648.5 163.67V172.33L656 168Z" fill="#F4F5F9"/>
+<rect x="656" y="216" width="264" height="80" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#3FB950" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="770.999" y="241.591">allow</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="695.768" y="263.864">every part matches an allow rule</tspan></text>
+<path d="M616 208H616.75V207.25H616V208ZM616 256H615.25V256.75H616V256ZM584 208V208.75H616V208V207.25H584V208ZM616 208H615.25V256H616H616.75V208H616ZM616 256V256.75H649.25V256V255.25H616V256ZM656 256L648.5 251.67V260.33L656 256Z" fill="#3FB950"/>
+<rect x="656" y="304" width="264" height="80" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="750.177" y="329.591">no decision</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="694.531" y="351.864">Claude Code&#39;s own rules and the&#10;</tspan><tspan x="723.523" y="366.864">session&#39;s mode decide</tspan></text>
+<path d="M616 208H616.75V207.25H616V208ZM616 344H615.25V344.75H616V344ZM584 208V208.75H616V208V207.25H584V208ZM616 208H615.25V344H616H616.75V208H616ZM616 344V344.75H649.25V344V343.25H616V344ZM656 344L648.5 339.67V348.33L656 344Z" fill="#F4F5F9"/>
+<path d="M590.75 64V64.75H592.789V64V63.25H590.75V64ZM596.867 64V64.75H600.945V64V63.25H596.867V64ZM605.023 64V64.75H609.102V64V63.25H605.023V64ZM613.18 64V64.75H617.258V64V63.25H613.18V64ZM621.336 64V64.75H625.414V64V63.25H621.336V64ZM629.492 64V64.75H633.57V64V63.25H629.492V64ZM637.648 64V64.75H641.727V64V63.25H637.648V64ZM645.805 64V64.75H649.883V64V63.25H645.805V64ZM653.961 64V64.75H656V64V63.25H653.961V64ZM584 64L591.5 68.3301V59.6699L584 64Z" fill="#A9AAC0"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="592" y="55.8636">counted</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="129.873" y="419.864">A denial names the rule and its fix, never the command&#39;s arguments; the agent follows the fix and does not try another way.</tspan></text>
+</svg>
