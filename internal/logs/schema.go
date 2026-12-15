@@ -75,6 +75,11 @@ const (
 	KeyCause  = "cause"
 	KeyFix    = "fix"
 	KeyEffect = "effect"
+	// KeyTrustRule is the trust rule a service principal's sign-in
+	// matched. The journal writes the rule's stand-in, t_ and 16 hex
+	// digits, as it does on a trust rule's audit target
+	// (internal/handle).
+	KeyTrustRule = "trust_rule"
 )
 
 // Kind is what a field holds, which decides whether it may leave the
@@ -137,8 +142,9 @@ var keys = map[string]Kind{
 	// id, random and no secret; how it came; and how many were pruned.
 	"provider": KindWord, "grant": KindWord, "flow": KindWord, "signins": KindWord,
 	// A service principal's sign-in: the trust rule it matched, a name
-	// an admin chose, so it stays in the journal (slice N5).
-	"trust_rule": KindLocal,
+	// an admin chose, so it stays in the journal (slice N5), where it is
+	// written as the rule's stand-in.
+	KeyTrustRule: KindLocal,
 	// The clock.
 	"log": KindLocal, "clock": KindWord, "history": KindWord, "behind": KindWord, "since": KindWord, "was_behind_since": KindWord, "direction": KindWord,
 	"step": KindWord, "from": KindWord, "to": KindWord, "steps": KindWord, "extended": KindWord, "claims": KindWord, "forward_since_start": KindWord, "backward_since_start": KindWord,

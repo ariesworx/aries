@@ -45,6 +45,23 @@ func TestNewHandle(t *testing.T) {
 	if Valid(mach.String()) || ValidSession(mach.String()) || ValidMachine(alice.String()) {
 		t.Fatalf("a machine handle passes as another kind, or another kind as a machine's")
 	}
+	// A trust rule has a domain of its own: a rule an admin named after
+	// a principal is not that principal's handle, nor a session's or a
+	// machine's of the same text.
+	rule := New(testKey, TrustRule, "alice")
+	if !strings.HasPrefix(rule.String(), "t_") || !ValidTrustRule(rule.String()) ||
+		rule.String()[2:] == alice.String()[2:] || rule.String()[2:] == sess.String()[2:] || rule.String()[2:] == mach.String()[2:] {
+		t.Fatalf("a trust rule's stand-in = %q, principal = %q, session = %q, machine = %q", rule, alice, sess, mach)
+	}
+	if again := New(testKey, TrustRule, "alice"); again != rule {
+		t.Fatalf("New(TrustRule, alice) again = %q, want %q", again, rule)
+	}
+	if other := New(testKey, TrustRule, "deploy"); other == rule {
+		t.Fatalf("two rules share the stand-in %q", rule)
+	}
+	if Valid(rule.String()) || ValidSession(rule.String()) || ValidMachine(rule.String()) || ValidTrustRule(alice.String()) {
+		t.Fatalf("a trust rule's stand-in passes as another kind, or another kind as a rule's")
+	}
 	for _, tc := range []struct {
 		name string
 		key  []byte
@@ -74,6 +91,9 @@ func TestValidHandle(t *testing.T) {
 	if !ValidSession("s_bfa08f3a9857b6d8") || ValidSession("p_ea497bac56964937") || ValidSession("s_BFA08F3A9857B6D8") {
 		t.Fatal("ValidSession does not accept exactly s_ and 16 lowercase hex digits")
 	}
+	if !ValidTrustRule("t_bfa08f3a9857b6d8") || ValidTrustRule("p_ea497bac56964937") || ValidTrustRule("t_BFA08F3A9857B6D8") || ValidTrustRule("t_bfa08f3a9857b6d") {
+		t.Fatal("ValidTrustRule does not accept exactly t_ and 16 lowercase hex digits")
+	}
 }
 
 // A line of the journal, and of the audit stream, carries the handle
@@ -87,6 +107,9 @@ func TestJournalOmitsPrincipalNames(t *testing.T) {
 	dana, _ := namer.Principal("dana")
 	bob, _ := namer.Principal("bob")
 	sess, _ := namer.Session("s-abcdefgh")
+	// A rule named after a principal, and one that is not.
+	ruleAlice, _ := namer.TrustRule("alice")
+	ruleDeploy, _ := namer.TrustRule("deploy-main")
 	proj := "0190a8a0-0000-7000-8000-00000000000a"
 
 	for _, tc := range []struct {
@@ -133,6 +156,62 @@ func TestJournalOmitsPrincipalNames(t *testing.T) {
 			absent: []string{"alice", "dana"},
 		},
 		{
+			name:  "an audit line for the role @coordinators",
+			namer: true,
+			attrs: []any{"event", "audit.coordinator.grant", "op", "coordinator.grant", "principal", "dana",
+				"subject", "bob", "target", proj + "/bob", "project", proj},
+			want: map[string]string{"principal": dana.String(), "subject": bob.String(),
+				"target": proj + "/" + bob.String(), "project": proj},
+			absent: []string{"bob", "dana", keyHex},
+		},
+		{
+			name:  "a coordinator revoked",
+			namer: true,
+			attrs: []any{"event", "audit.coordinator.revoke", "op", "coordinator.revoke", "principal", "dana",
+				"subject", "bob", "target", proj + "/bob", "project", proj},
+			want:   map[string]string{"target": proj + "/" + bob.String()},
+			absent: []string{"bob", "dana", keyHex},
+		},
+		{
+			name:  "a trust rule named after a principal",
+			namer: true,
+			attrs: []any{"event", "audit.trust.add", "audit", true, "seq", 41, "op", "trust.add", "principal", "dana",
+				"subject", "bob", "target", "alice"},
+			// The rule's stand-in, never alice's handle: the rule is not
+			// alice. seq is as logged, and finds the control event.
+			want:   map[string]string{"principal": dana.String(), "subject": bob.String(), "target": ruleAlice.String(), "seq": "41"},
+			absent: []string{"alice", alice.String(), "dana", "bob", keyHex},
+		},
+		{
+			name:  "a trust rule set",
+			namer: true,
+			attrs: []any{"event", "audit.trust.set", "op", "trust.set", "principal", "dana",
+				"subject", "bob", "target", "deploy-main"},
+			want:   map[string]string{"subject": bob.String(), "target": ruleDeploy.String()},
+			absent: []string{"deploy-main", "dana", "bob", keyHex},
+		},
+		{
+			name:  "a trust rule removed",
+			namer: true,
+			attrs: []any{"event", "audit.trust.remove", "op", "trust.remove", "principal", "dana", "target", "deploy-main"},
+			want:   map[string]string{"target": ruleDeploy.String()},
+			absent: []string{"deploy-main", "dana", keyHex},
+		},
+		{
+			name:  "a workload's sign-in names its rule by the same stand-in",
+			namer: true,
+			attrs: []any{"event", "signin.granted", "principal", "bob", "provider", "github", "grant", "g1",
+				"flow", "workload", "trust_rule", "alice"},
+			want:   map[string]string{"principal": bob.String(), "trust_rule": ruleAlice.String(), "provider": "github"},
+			absent: []string{"alice", alice.String(), "bob", keyHex},
+		},
+		{
+			name:  "a project's target is left as it is",
+			namer: true,
+			attrs: []any{"event", "audit.project.add", "op", "project.add", "principal", "dana", "target", proj, "project", proj},
+			want:  map[string]string{"target": proj, "project": proj},
+		},
+		{
 			name:   "the configured admins",
 			namer:  true,
 			attrs:  []any{"event", "daemon.serving", "admins", []string{"alice", "dana"}},
@@ -156,6 +235,14 @@ func TestJournalOmitsPrincipalNames(t *testing.T) {
 			want: map[string]string{"principal": Unavailable, "session": Unavailable, "subject": Unavailable, "target": Unavailable,
 				"err": Unavailable + " is disabled"},
 			absent: []string{"alice", "dana", "s-abcdefgh"},
+		},
+		{
+			name:  "no key: a trust rule's name is left out too",
+			namer: false,
+			attrs: []any{"event", "audit.trust.add", "op", "trust.add", "principal", "dana", "target", "deploy-main",
+				"trust_rule", "deploy-main"},
+			want:   map[string]string{"target": Unavailable, "trust_rule": Unavailable},
+			absent: []string{"deploy-main", "dana"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
