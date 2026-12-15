@@ -130,12 +130,13 @@ func (d *Dispatcher) sweep(ctx context.Context) {
 		sw.Due = true
 		return
 	}
-	main, err := d.Git.RemoteHead(ctx)
+	pin, err := d.pinned(ctx)
 	if err != nil {
-		d.say("sweep: the default branch could not be read: %v", err)
+		d.say("sweep: %v", err)
 		sw.Due = true
 		return
 	}
+	main := pin.Commit
 	prs, err := d.Forge.Open(ctx)
 	if err != nil {
 		d.forgeFailed(err)
@@ -282,7 +283,7 @@ func (d *Dispatcher) resume(ctx context.Context, pr OpenPR, kind, main string, r
 		return ""
 	}
 	text := ReworkBrief(pr, kind, main, d.upstream(), run.Worktree)
-	p, err := d.launch(ctx, pr.Issue, run.Session, run.Model, run.Worktree, run.Branch, text, true)
+	p, err := d.launch(ctx, pr.Issue, run.Session, run.Model, run.Worktree, run.Branch, text, true, d.pin)
 	if err != nil {
 		d.release(ctx, pr.Issue, run.Session, "aries dispatch could not resume the run for rework: "+err.Error())
 		d.say("sweep: %s PR %d could not be resumed: %v", pr.Issue, pr.Number, err)
@@ -318,7 +319,7 @@ func (d *Dispatcher) rework(ctx context.Context, pr OpenPR, kind, main, model st
 	found = strings.TrimSpace(found + "\n" + reworkNote(pr, kind, main, d.upstream()))
 	st := Started{Issue: sr.Issue, Items: sr.Items, Handoff: sr.Handoff, Branch: pr.Branch}
 	text := Brief(d.Template, st, session, dir, found)
-	p, err := d.launch(ctx, pr.Issue, session, model, dir, pr.Branch, text, false)
+	p, err := d.launch(ctx, pr.Issue, session, model, dir, pr.Branch, text, false, d.pin)
 	if err != nil {
 		_ = d.Git.RemoveWorktree(ctx, dir) // made for this run, and clean
 		d.release(ctx, pr.Issue, session, "aries dispatch could not start the rework: "+err.Error())
@@ -384,8 +385,12 @@ func (d *Dispatcher) live(session string) bool {
 	return false
 }
 
-// upstream is the remote default branch a rework merges.
+// upstream is the remote default branch a rework merges: the one the
+// wake's pin names, else Upstream.
 func (d *Dispatcher) upstream() string {
+	if d.pin.Branch != "" {
+		return "origin/" + d.pin.Branch
+	}
 	if d.Upstream != "" {
 		return d.Upstream
 	}

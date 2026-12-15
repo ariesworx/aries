@@ -42,20 +42,83 @@ func ReadRemoteFile(ctx context.Context, dir, url, branch, path string) (RemoteF
 
 // readRemoteFile is ReadRemoteFile from the process environment env.
 func readRemoteFile(ctx context.Context, env []string, dir, url, branch, path string) (RemoteFile, error) {
+	c, err := readRemoteCommit(ctx, env, dir, url, branch)
+	if err != nil {
+		return RemoteFile{}, err
+	}
+	f := RemoteFile{Branch: c.Branch, Commit: c.Commit}
+	f.Data, f.Present, err = fileAt(ctx, env, dir, c.Commit, path)
+	if err != nil {
+		return RemoteFile{}, err
+	}
+	return f, nil
+}
+
+// RemoteCommit is the commit a branch of a remote repository names now.
+type RemoteCommit struct {
+	// Branch is the branch's name, without refs/heads/.
+	Branch string
+	// Commit is the commit the server named for the branch, a full hash,
+	// which dir's objects then hold.
+	Commit string
+}
+
+// ReadRemoteCommit is ReadRemoteFile's first half: the commit that the
+// repository at url names for branch now, or for its default branch
+// when branch is "", asked of the server with one `git ls-remote` and
+// fetched into dir's objects, when dir lacks it, with no ref written.
+// Read its files with FileAt, by the hash: what a dispatcher's run is
+// based on, and what it reads its inputs from, is then one commit that
+// no local name, which an agent can move or shadow, chose
+// (docs/design/dispatcher.md, As built: inputs read from origin).
+func ReadRemoteCommit(ctx context.Context, dir, url, branch string) (RemoteCommit, error) {
+	return readRemoteCommit(ctx, os.Environ(), dir, url, branch)
+}
+
+// FileAt reads the file at path, slash-separated from the repository's
+// top, from commit, a full hash dir's objects hold, with replace refs
+// off; present is whether the commit has it. A name that is not a hash
+// is refused: a name is what an agent can move.
+func FileAt(ctx context.Context, dir, commit, path string) (data []byte, present bool, err error) {
+	return fileAt(ctx, os.Environ(), dir, commit, path)
+}
+
+// fileAt is FileAt from the process environment env.
+func fileAt(ctx context.Context, env []string, dir, commit, path string) ([]byte, bool, error) {
+	if !isHash(commit) {
+		return nil, false, fmt.Errorf("not a commit's hash: %q", commit)
+	}
+	env = quietGitEnv(env)
+	entry, _, err := runRemoteGit(ctx, dir, env, "ls-tree", "-z", commit, "--", path)
+	if err != nil {
+		return nil, false, err
+	}
+	if entry == "" {
+		return nil, false, nil
+	}
+	data, _, err := runRemoteGit(ctx, dir, env, "cat-file", "blob", commit+":"+path)
+	if err != nil {
+		return nil, false, err
+	}
+	return []byte(data), true, nil
+}
+
+// readRemoteCommit is ReadRemoteCommit from the process environment env.
+func readRemoteCommit(ctx context.Context, env []string, dir, url, branch string) (RemoteCommit, error) {
 	if url == "" || strings.HasPrefix(url, "-") {
-		return RemoteFile{}, errors.New("no url of origin to read from")
+		return RemoteCommit{}, errors.New("no url of origin to read from")
 	}
 	if strings.HasPrefix(branch, "-") {
-		return RemoteFile{}, fmt.Errorf("not a branch: %q", branch)
+		return RemoteCommit{}, fmt.Errorf("not a branch: %q", branch)
 	}
 	env = quietGitEnv(env)
 	git := func(args ...string) (string, string, error) { return runRemoteGit(ctx, dir, env, args...) }
 	if err := remoteNamedFor(git, url); err != nil {
 		if ctx.Err() != nil {
 			// The bound ended it: not the configuration's doing.
-			return RemoteFile{}, &TransportError{TimedOut: true, Err: err}
+			return RemoteCommit{}, &TransportError{TimedOut: true, Err: err}
 		}
-		return RemoteFile{}, err
+		return RemoteCommit{}, err
 	}
 	want := "HEAD"
 	args := []string{"ls-remote", "--symref", url, "HEAD"}
@@ -65,9 +128,9 @@ func readRemoteFile(ctx context.Context, env []string, dir, url, branch, path st
 	}
 	out, stderr, err := git(args...)
 	if err != nil {
-		return RemoteFile{}, &TransportError{Fetch: false, TimedOut: ctx.Err() != nil, Stderr: stderr, Err: err}
+		return RemoteCommit{}, &TransportError{Fetch: false, TimedOut: ctx.Err() != nil, Stderr: stderr, Err: err}
 	}
-	f := RemoteFile{Branch: branch}
+	f := RemoteCommit{Branch: branch}
 	for _, line := range strings.Split(out, "\n") {
 		left, name, ok := strings.Cut(line, "\t")
 		if !ok || name != want {
@@ -83,11 +146,11 @@ func readRemoteFile(ctx context.Context, env []string, dir, url, branch, path st
 	}
 	switch {
 	case f.Commit == "":
-		return RemoteFile{}, fmt.Errorf("origin has no %s", want)
+		return RemoteCommit{}, fmt.Errorf("origin has no %s", want)
 	case !isHash(f.Commit):
-		return RemoteFile{}, fmt.Errorf("origin named %q for %s, which is no commit's hash", f.Commit, want)
+		return RemoteCommit{}, fmt.Errorf("origin named %q for %s, which is no commit's hash", f.Commit, want)
 	case f.Branch == "":
-		return RemoteFile{}, errors.New("origin names no default branch")
+		return RemoteCommit{}, errors.New("origin names no default branch")
 	}
 	hasCommit := func() bool {
 		_, _, err := git("cat-file", "-e", f.Commit+"^{commit}")
@@ -98,24 +161,12 @@ func readRemoteFile(ctx context.Context, env []string, dir, url, branch, path st
 		// git writes the objects and no ref.
 		if _, stderr, err := git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
 			"--no-recurse-submodules", "--no-auto-gc", url, "refs/heads/"+f.Branch); err != nil {
-			return RemoteFile{}, &TransportError{Fetch: true, TimedOut: ctx.Err() != nil, Stderr: stderr, Err: err}
+			return RemoteCommit{}, &TransportError{Fetch: true, TimedOut: ctx.Err() != nil, Stderr: stderr, Err: err}
 		}
 		if !hasCommit() {
-			return RemoteFile{}, fmt.Errorf("origin's %s moved while it was read", f.Branch)
+			return RemoteCommit{}, fmt.Errorf("origin's %s moved while it was read", f.Branch)
 		}
 	}
-	entry, _, err := git("ls-tree", "-z", f.Commit, "--", path)
-	if err != nil {
-		return RemoteFile{}, err
-	}
-	if entry == "" {
-		return f, nil
-	}
-	data, _, err := git("cat-file", "blob", f.Commit+":"+path)
-	if err != nil {
-		return RemoteFile{}, err
-	}
-	f.Data, f.Present = []byte(data), true
 	return f, nil
 }
 

@@ -295,7 +295,10 @@ func (g *ExecGit) git(ctx context.Context, args ...string) (string, error) {
 
 func (g *ExecGit) gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // git, with arguments built here
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	// Replace refs off: a run before this one could have replaced the
+	// pinned commit's objects (git replace), and the worktree must hold
+	// the commit its hash names.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -304,27 +307,27 @@ func (g *ExecGit) gitIn(ctx context.Context, dir string, args ...string) (string
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// AddWorktree makes path a worktree on branch, started from the remote's
-// default branch, freshly fetched, and returns what it found of an
-// earlier run there, or "". A branch that exists and has nothing the
-// remote's default branch lacks is moved up to it. A worktree already at
-// path is brought up to the remote's default branch when it is clean and
-// holds nothing of its own; otherwise it is a lost run's, and is kept as
-// it is: the worktree is moved to path.lost-SHA, its branch renamed
-// lost/BRANCH-SHA, and the new one made fresh. Nothing a lost run left is
-// committed, reset or removed. The worktrees' directory ignores itself,
-// so the checkout shows none of it.
-func (g *ExecGit) AddWorktree(ctx context.Context, path, branch string) (string, error) {
+// AddWorktree makes path a worktree on branch, started from pin, the
+// commit of the remote's default branch that Pin read from its server,
+// by its hash and never a local name, and returns what it found of an
+// earlier run there, or "". A branch that exists and has nothing pin
+// lacks is moved up to it. A worktree already at path is brought up to
+// pin when it is clean and holds nothing of its own; otherwise it is a
+// lost run's, and is kept as it is: the worktree is moved to
+// path.lost-SHA, its branch renamed lost/BRANCH-SHA, and the new one made
+// fresh. Nothing a lost run left is committed, reset or removed. The
+// worktrees' directory ignores itself, so the checkout shows none of it.
+func (g *ExecGit) AddWorktree(ctx context.Context, path, branch string, pin Pin) (string, error) {
 	if err := worktreesDir(path); err != nil {
 		return "", err
 	}
-	if _, err := g.git(ctx, "fetch", "--quiet", g.Remote, g.Base); err != nil {
-		return "", err
+	if !isCommitHash(pin.Commit) {
+		return "", fmt.Errorf("no commit of the remote's default branch to start from: %q", pin.Commit)
 	}
-	base := g.Remote + "/" + g.Base
+	base, name := pin.Commit, g.Remote+"/"+pin.Branch
 	var found string
 	if _, err := os.Stat(filepath.Join(path, ".git")); err == nil {
-		note, ok, err := g.refresh(ctx, path, branch, base)
+		note, ok, err := g.refresh(ctx, path, branch, base, name)
 		if err != nil {
 			return "", err
 		}
@@ -344,11 +347,17 @@ func (g *ExecGit) AddWorktree(ctx context.Context, path, branch string) (string,
 			ahead, _ := g.git(ctx, "rev-list", "--count", base+"..refs/heads/"+branch)
 			behind, _ := g.git(ctx, "rev-list", "--count", "refs/heads/"+branch+".."+base)
 			_, err = g.git(ctx, "worktree", "add", path, branch)
-			return found + fmt.Sprintf("The branch %s already existed with %s commits not on %s, and is %s commits behind it; merge %s before you test.", branch, ahead, base, behind, base), err
+			return found + fmt.Sprintf("The branch %s already existed with %s commits not on %s, and is %s commits behind it; merge %s before you test.", branch, ahead, name, behind, name), err
 		}
 	}
 	_, err := g.git(ctx, "worktree", "add", "-B", branch, path, base)
 	return found, err
+}
+
+// isCommitHash reports whether s is a full SHA-1 or SHA-256 object name:
+// what a worktree is made from, never a name a run could have moved.
+func isCommitHash(s string) bool {
+	return (len(s) == 40 || len(s) == 64) && strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // worktreesDir makes the directory path's worktree goes in, under a
@@ -366,28 +375,28 @@ func worktreesDir(path string) error {
 	return nil
 }
 
-// ReworkWorktree makes path a worktree on branch as the remote has it,
-// freshly fetched with the default branch, for a run that reworks the
-// branch's PR (dispatcher.md §8). A worktree already at path that is
-// clean, on branch and holds nothing the remote's branch lacks is
-// fast-forwarded to it and used; any other is a lost run's and is kept
-// aside, as AddWorktree keeps one. A local branch with nothing of its own
-// is moved up to the remote's; one with commits the remote lacks is taken
-// as it is, and found says so.
+// ReworkWorktree makes path a worktree on branch as the remote's server
+// has it now, for a run that reworks the branch's PR (dispatcher.md §8):
+// the branch's commit is asked of the server and fetched with no ref
+// written (gitx.ReadRemoteCommit), and used by its hash, never by a
+// local name of origin/BRANCH, which a run could have moved. A worktree
+// already at path that is clean, on branch and holds nothing the
+// remote's branch lacks is fast-forwarded to it and used; any other is a
+// lost run's and is kept aside, as AddWorktree keeps one. A local branch
+// with nothing of its own is moved up to the remote's; one with commits
+// the remote lacks is taken as it is, and found says so.
 func (g *ExecGit) ReworkWorktree(ctx context.Context, path, branch string) (string, error) {
 	if err := worktreesDir(path); err != nil {
 		return "", err
 	}
-	if _, err := g.git(ctx, "fetch", "--quiet", g.Remote, g.Base, branch); err != nil {
-		return "", err
+	c, err := g.readRemote(ctx, branch)
+	if err != nil {
+		return "", fmt.Errorf("the remote's branch %s could not be read: %w", branch, err)
 	}
-	theirs := g.Remote + "/" + branch
-	if _, err := g.git(ctx, "rev-parse", "--verify", "--quiet", "refs/remotes/"+theirs); err != nil {
-		return "", fmt.Errorf("the remote has no branch %s", branch)
-	}
+	theirs, name := c.Commit, g.Remote+"/"+branch
 	var found string
 	if _, err := os.Stat(filepath.Join(path, ".git")); err == nil {
-		note, ok, err := g.refresh(ctx, path, branch, theirs)
+		note, ok, err := g.refresh(ctx, path, branch, theirs, name)
 		if err != nil {
 			return "", err
 		}
@@ -400,18 +409,18 @@ func (g *ExecGit) ReworkWorktree(ctx context.Context, path, branch string) (stri
 		if _, err := g.git(ctx, "merge-base", "--is-ancestor", "refs/heads/"+branch, theirs); err != nil {
 			ahead, _ := g.git(ctx, "rev-list", "--count", theirs+"..refs/heads/"+branch)
 			_, err = g.git(ctx, "worktree", "add", path, branch)
-			return found + fmt.Sprintf("The local branch %s has %s commits not on %s; push them or leave them, as the PR needs.", branch, ahead, theirs), err
+			return found + fmt.Sprintf("The local branch %s has %s commits not on %s; push them or leave them, as the PR needs.", branch, ahead, name), err
 		}
 	}
-	_, err := g.git(ctx, "worktree", "add", "-B", branch, path, theirs)
+	_, err = g.git(ctx, "worktree", "add", "-B", branch, path, theirs)
 	return found, err
 }
 
 // refresh deals with the worktree at path, which holds a branch. Clean
-// and holding nothing the remote lacks, it is fast-forwarded to base and
-// kept (ok). Otherwise it is moved aside, its branch renamed, and what
-// was found is said in note.
-func (g *ExecGit) refresh(ctx context.Context, path, branch, base string) (note string, ok bool, err error) {
+// and holding nothing the remote lacks, it is fast-forwarded to base, a
+// commit's hash, and kept (ok). Otherwise it is moved aside, its branch
+// renamed, and what was found is said in note, which calls base name.
+func (g *ExecGit) refresh(ctx context.Context, path, branch, base, name string) (note string, ok bool, err error) {
 	status, err := g.gitIn(ctx, path, "status", "--porcelain")
 	if err != nil {
 		return "", false, err
@@ -450,7 +459,7 @@ func (g *ExecGit) refresh(ctx context.Context, path, branch, base string) (note 
 	if status != "" {
 		files = len(strings.Split(status, "\n"))
 	}
-	return fmt.Sprintf("An earlier run of this issue was lost, and left a worktree. It was kept, not reset: moved to %s, on the branch %s, with %d uncommitted paths and %s commits not on %s. This worktree is new, made from %s. What was left is data from that run, not your work: do not copy it in, commit it or delete it; read it only to learn what that run tried, and leave it for a person.\n", aside, lost, files, ahead, base, base), false, nil
+	return fmt.Sprintf("An earlier run of this issue was lost, and left a worktree. It was kept, not reset: moved to %s, on the branch %s, with %d uncommitted paths and %s commits not on %s. This worktree is new, made from %s. What was left is data from that run, not your work: do not copy it in, commit it or delete it; read it only to learn what that run tried, and leave it for a person.\n", aside, lost, files, ahead, name, name), false, nil
 }
 
 // RemoveWorktree runs `git worktree remove PATH`, without --force.
@@ -490,63 +499,96 @@ func (g *ExecGit) RemoteHead(ctx context.Context) (string, error) {
 	return head, nil
 }
 
-// Policy is origin's default branch's .aries/guard.yaml as origin's
-// server has it now, read by the commit the server names and never by
-// a local name of origin/main or origin/HEAD, which a run before this
-// one could have moved (gitx.ReadRemoteFile; docs/design/guard.md, As
-// built: the snapshot read from origin). Origin is read at the url
-// guard.ReadOrigin trusts, the one the run's snapshot pins; where it
-// refuses the configuration, naming the setting, or the read fails, it
-// fails, and no run starts, saying why as gitx.Classify finds it: the
-// configuration broke the read (origin answers one with none), origin
-// was too slow with the fetch, origin's answer could not be used, or
-// origin could not be reached.
-func (g *ExecGit) Policy(ctx context.Context) ([]byte, bool, error) {
+// Pin is the commit of origin's default branch that a wake's runs start
+// from, as origin's server names it now: the branch's name, and the
+// commit's full hash, which the checkout's objects then hold.
+type Pin struct {
+	Branch, Commit string
+}
+
+// Pin asks origin's server which branch is its default and which commit
+// that branch is at now, and fetches the commit, with no ref written,
+// when the checkout lacks it (gitx.ReadRemoteCommit). A run's worktree
+// is made from that commit, and its policy and model labels are read
+// from it by its hash (ReadFile), never from a local name of origin/main
+// or origin/HEAD, which a run before this one could have moved or
+// shadowed (update-ref, a branch or tag of that name, symbolic-ref or
+// remote set-head, a fetch from the checkout itself, git replace;
+// docs/design/dispatcher.md, As built: inputs read from origin). Origin
+// is read at the url guard.ReadOrigin trusts, the one the run's snapshot
+// pins. Where it refuses the configuration, naming the setting, or the
+// read fails, it fails with an *OriginError, and no run starts: nothing
+// local stands in.
+func (g *ExecGit) Pin(ctx context.Context) (Pin, error) {
+	c, err := g.readRemote(ctx, "")
+	if err != nil {
+		return Pin{}, err
+	}
+	return Pin(c), nil
+}
+
+// ReadFile reads path, slash-separated from the repository's top, from
+// commit, a full hash Pin read, with replace refs off; present is
+// whether the commit has it.
+func (g *ExecGit) ReadFile(ctx context.Context, commit, path string) ([]byte, bool, error) {
+	rctx, cancel := context.WithTimeout(ctx, originReadTimeout)
+	defer cancel()
+	return gitx.FileAt(rctx, g.Top, commit, path)
+}
+
+// readRemote reads the commit origin's server names for branch, or for
+// its default branch when branch is "", as Pin says.
+func (g *ExecGit) readRemote(ctx context.Context, branch string) (gitx.RemoteCommit, error) {
 	url, why := guard.ReadOrigin(g.Top, g.Getenv)
 	if url == "" {
-		return nil, false, fmt.Errorf("origin's git configuration is not one the guard trusts (%s); a person must repair it", safetext.From(why))
+		return gitx.RemoteCommit{}, &OriginError{Failure: gitx.Broken,
+			msg: fmt.Sprintf("origin's git configuration is not one the guard trusts (%s); a person must repair it", safetext.From(why))}
 	}
-	rctx, rcancel := context.WithTimeout(ctx, policyReadTimeout)
-	f, err := gitx.ReadRemoteFile(rctx, g.Top, url, "", guard.File)
+	rctx, rcancel := context.WithTimeout(ctx, originReadTimeout)
+	c, err := gitx.ReadRemoteCommit(rctx, g.Top, url, branch)
 	rcancel()
 	if err == nil {
-		return f.Data, f.Present, nil
+		return c, nil
 	}
 	// As a session's start does (gitx.Classify), the probe with a time of
 	// its own; every case starts no run. git's words are quoted.
-	pctx, pcancel := context.WithTimeout(ctx, policyProbeTimeout)
+	pctx, pcancel := context.WithTimeout(ctx, originProbeTimeout)
 	defer pcancel()
 	said := safetext.From(err.Error())
-	switch gitx.Classify(pctx, url, err) {
+	f := gitx.Classify(pctx, url, err)
+	e := &OriginError{Failure: f, err: err}
+	switch f {
 	case gitx.Broken:
-		return nil, false, wrapQuoted(fmt.Sprintf("the checkout's git configuration broke the read of origin (%s); a person must repair it", said), err)
+		e.msg = fmt.Sprintf("the checkout's git configuration broke the read of origin (%s); a person must repair it", said)
 	case gitx.Slow:
-		return nil, false, wrapQuoted("origin answered too slowly to read the policy; try again", err)
+		e.msg = "origin answered too slowly to be read; try again"
 	case gitx.Unusable:
-		return nil, false, wrapQuoted(fmt.Sprintf("origin's answer could not be used (%s)", said), err)
+		e.msg = fmt.Sprintf("origin's answer could not be used (%s)", said)
+	default:
+		e.msg = fmt.Sprintf("origin could not be reached (%s)", said)
 	}
-	return nil, false, wrapQuoted(fmt.Sprintf("origin could not be reached (%s)", said), err)
+	return gitx.RemoteCommit{}, e
 }
 
-// quotedError is an error whose message quotes its cause's escaped
-// (safetext), and which still unwraps to the cause, as %w would, without
-// printing the cause's words bare.
-type quotedError struct {
-	msg string
-	err error
+// OriginError is why origin's server could not be read: Failure as
+// gitx.Classify found it (Broken also for a configuration the guard does
+// not trust). Its message quotes git's words escaped (safetext), and it
+// still unwraps to git's error, as %w would, without printing it bare.
+type OriginError struct {
+	Failure gitx.Failure
+	msg     string
+	err     error
 }
 
-func wrapQuoted(msg string, err error) error { return &quotedError{msg: msg, err: err} }
+func (e *OriginError) Error() string { return e.msg }
 
-func (e *quotedError) Error() string { return e.msg }
+func (e *OriginError) Unwrap() error { return e.err }
 
-func (e *quotedError) Unwrap() error { return e.err }
-
-// policyReadTimeout bounds Policy's read of origin through the
-// checkout's configuration, and policyProbeTimeout its read with none.
+// originReadTimeout bounds a read of origin through the checkout's
+// configuration, and originProbeTimeout its read with none.
 const (
-	policyReadTimeout  = 20 * time.Second
-	policyProbeTimeout = 10 * time.Second
+	originReadTimeout  = 20 * time.Second
+	originProbeTimeout = 10 * time.Second
 )
 
 // RepoTop returns the top of the main worktree of the repository holding

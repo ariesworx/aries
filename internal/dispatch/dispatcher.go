@@ -62,15 +62,26 @@ type Dispatcher struct {
 	// StopRequest returns the stop asked for: StopDrain, StopNow or "".
 	StopRequest func() string
 	// Upstream is the remote default branch, as REMOTE/BRANCH, that a
-	// rework merges; optional, origin/main when empty.
+	// rework merges, until a wake's pin names it; optional, origin/main
+	// when empty.
 	Upstream string
 	// Template is the project's brief template, read once at start
 	// (brief.Load), so that every run of one dispatcher follows one
 	// version.
 	Template *brief.Template
-	// Models is the project's model labels, read once at start
-	// (modellabels.Load); nil is the built-in table.
+	// Models is the project's model labels: read at start, and again
+	// from each wake's pin, so that a run's model is named by the commit
+	// its worktree and policy come from; nil is the built-in table.
 	Models *modellabels.Table
+
+	// pin is the commit of the remote's default branch, read from its
+	// server once in a wake (pinned), that every run the wake starts is
+	// made from and reads its policy and model labels from; pinErr is why
+	// it could not be read, which starts no run in the wake. pinRead says
+	// the wake has read it.
+	pin     Pin
+	pinErr  error
+	pinRead bool
 
 	procs map[string]Process
 	// forgeDown is why the forge could not be reached in this wake, or
@@ -160,6 +171,7 @@ func (d *Dispatcher) save() {
 func (d *Dispatcher) Wake(ctx context.Context, source string) error {
 	d.init()
 	d.forgeDown, d.forgeAuth = "", false
+	d.pin, d.pinErr, d.pinRead = Pin{}, nil, false
 	d.say("wake %s", source)
 	d.log(record{Event: "wake", Source: source})
 	d.State.Wake, d.State.WokeAt = source, d.Now().UTC()
@@ -185,6 +197,10 @@ func (d *Dispatcher) fill(ctx context.Context) {
 	in, rule, whyHeld := d.readHold(ctx, now)
 	if rule != "" && (rule != HoldSlots || !d.Cfg.DryRun) {
 		d.held(rule, whyHeld)
+		return
+	}
+	if _, err := d.pinned(ctx); err != nil {
+		d.held(HoldOrigin, "no run starts: "+errText(err))
 		return
 	}
 	d.held("", "")
@@ -220,6 +236,38 @@ func (d *Dispatcher) fill(ctx context.Context) {
 		d.decided(dec)
 	}
 }
+
+// pinned is the wake's pin, read from the remote's server the first time
+// the wake needs it (Git.Pin), with the model labels at its commit, which
+// replace Models: what the wake's runs start from, are guarded by and
+// are modeled by is one commit no local ref chose. A pin that cannot be
+// read, or labels there that cannot be used, start no run in the wake.
+func (d *Dispatcher) pinned(ctx context.Context) (Pin, error) {
+	if d.pinRead {
+		return d.pin, d.pinErr
+	}
+	d.pinRead = true
+	pin, err := d.Git.Pin(ctx)
+	if err != nil {
+		d.pinErr = fmt.Errorf("the default branch could not be read from origin's server, and no local ref stands in: %w", err)
+		return Pin{}, d.pinErr
+	}
+	b, present, err := d.Git.ReadFile(ctx, pin.Commit, modellabels.File)
+	if err != nil {
+		d.pinErr = fmt.Errorf("%s could not be read at %s: %w", modellabels.File, pinName(pin), err)
+		return Pin{}, d.pinErr
+	}
+	table, err := modellabels.Read(b, present)
+	if err != nil {
+		d.pinErr = fmt.Errorf("%s at %s cannot be used: %w; correct it by pull request", modellabels.File, pinName(pin), err)
+		return Pin{}, d.pinErr
+	}
+	d.pin, d.Models = pin, table
+	return pin, nil
+}
+
+// pinName names pin as BRANCH@SHORT.
+func pinName(p Pin) string { return p.Branch + "@" + short(p.Commit) }
 
 // readHold reads what holds a start: first what needs no read of aries,
 // then the budget, the pause and the slots.
@@ -362,6 +410,10 @@ func (d *Dispatcher) start(ctx context.Context, dec Decision) Decision {
 	if d.Template == nil {
 		return skip(RuleLaunch, "no brief template was read; "+brief.File+" is needed")
 	}
+	pin, err := d.pinned(ctx)
+	if err != nil {
+		return skip(RuleLaunch, errText(err))
+	}
 	st, err := d.Tracker.Start(ctx, id, session, d.Cfg.Lease)
 	if err != nil {
 		if pe, ok := errors.AsType[*proto.Error](err); ok && pe.Code == proto.CodeConflict {
@@ -370,7 +422,7 @@ func (d *Dispatcher) start(ctx context.Context, dec Decision) Decision {
 		return skip(RuleLaunch, "the claim failed: "+errText(err))
 	}
 	dir := filepath.Join(d.Worktrees, id)
-	found, err := d.Git.AddWorktree(ctx, dir, st.Branch)
+	found, err := d.Git.AddWorktree(ctx, dir, st.Branch, pin)
 	if err != nil {
 		d.release(ctx, id, session, "aries dispatch could not make the run's worktree: "+err.Error())
 		return skip(RuleLaunch, "the worktree failed: "+err.Error())
@@ -380,7 +432,7 @@ func (d *Dispatcher) start(ctx context.Context, dec Decision) Decision {
 	}
 	text := Brief(d.Template, st, session, dir, found)
 	model := d.Models.ModelID(dec.Model)
-	p, err := d.launch(ctx, id, session, model, dir, st.Branch, text, false)
+	p, err := d.launch(ctx, id, session, model, dir, st.Branch, text, false, pin)
 	if err != nil {
 		_ = d.Git.RemoveWorktree(ctx, dir) // made for this run alone, and empty
 		d.release(ctx, id, session, "aries dispatch could not launch the run: "+err.Error())
@@ -404,15 +456,15 @@ func (d *Dispatcher) postgres(id string) string {
 	return pg
 }
 
-// launch takes the run's snapshot of the policy and launches it under the
-// lock, in session, in dir on branch, with text as its brief; resume
-// resumes the session instead of starting it.
-func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch, text string, resume bool) (Process, error) {
+// launch takes the run's snapshot of the policy at pin and launches it
+// under the lock, in session, in dir on branch, with text as its brief;
+// resume resumes the session instead of starting it.
+func (d *Dispatcher) launch(ctx context.Context, id, session, model, dir, branch, text string, resume bool, pin Pin) (Process, error) {
 	pg := ""
 	if d.FindPostgres != nil {
 		pg = d.FindPostgres()
 	}
-	snap, pol, err := d.snapshot(ctx, session, dir)
+	snap, pol, err := d.snapshot(ctx, session, dir, pin)
 	if err != nil {
 		return nil, err
 	}
@@ -454,18 +506,19 @@ func (d *Dispatcher) getenv(name string) string {
 	return ""
 }
 
-// snapshot takes the run's snapshot of the policy, from origin's default
-// branch as origin's server has it now (ExecGit.Policy), marked headless, into
-// the run's log directory, outside its worktree, and returns its path
-// and the policy as the guard will read it (docs/design/guard.md §8). A
-// branch with no policy file, or one the guard cannot read, starts no
-// run (decision 4). The origin's url is pinned in it, as the run's
-// worktree, dir, has it at launch.
-func (d *Dispatcher) snapshot(ctx context.Context, session, dir string) (string, *guard.Policy, error) {
-	b, present, err := d.Git.Policy(ctx)
+// snapshot takes the run's snapshot of the policy, from pin, the commit
+// of origin's default branch that origin's server named in this wake
+// (ExecGit.Pin), read by its hash, marked headless, into the run's log
+// directory, outside its worktree, and returns its path and the policy
+// as the guard will read it (docs/design/guard.md §8). A branch with no
+// policy file, or one the guard cannot read, starts no run (decision 4).
+// The origin's url is pinned in it, as the run's worktree, dir, has it
+// at launch.
+func (d *Dispatcher) snapshot(ctx context.Context, session, dir string, pin Pin) (string, *guard.Policy, error) {
+	b, present, err := d.Git.ReadFile(ctx, pin.Commit, guard.File)
 	switch {
 	case err != nil:
-		return "", nil, fmt.Errorf("%s could not be read from the default branch: %w", guard.File, err)
+		return "", nil, fmt.Errorf("%s could not be read from the default branch at %s: %w", guard.File, pinName(pin), err)
 	case !present:
 		return "", nil, fmt.Errorf("the default branch has no %s, so no run starts; add one by pull request (docs/design/guard.md §4 has a starting one)", guard.File)
 	}

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/merges"
@@ -54,7 +55,7 @@ func cmdPrs(ctx context.Context, r *runner, args []string) error {
 // this machine's gh (rule 12) and queues nothing (that is M2).
 func prsMerges(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("prs merges")
-	rulesFile := fs.String("rules", "", "read the rule from FILE (default: "+merges.File+" on the default branch, as the last fetch left it)")
+	rulesFile := fs.String("rules", "", "read the rule from FILE (default: "+merges.File+" on the default branch, as origin's server has it now)")
 	pos, err := parse(fs, args, prsUsage)
 	if err != nil {
 		return err
@@ -71,11 +72,17 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return proto.Errf(proto.CodeInvalid, "run it in the repository whose pull requests to read, or give -C DIR", "not in a git repository: "+err.Error())
 	}
-	base, err := gitx.DefaultBranch(ctx, top)
+	// The default branch, which a pull request must target, and the rule
+	// on it, as origin's server names them now, by the commit's hash:
+	// never a local ref, which an agent's git commands can move or shadow
+	// (docs/design/merges.md, As built: read from origin).
+	git := &dispatch.ExecGit{Top: top, Remote: "origin", Getenv: r.env.Getenv}
+	pin, err := git.Pin(ctx)
 	if err != nil {
-		return proto.Errf(proto.CodeInvalid, "fetch the remote, so that origin/HEAD names the default branch", "read the default branch: "+err.Error())
+		return originRefusal("prs merges", "", err)
 	}
-	rules, rule, rulesPath, err := loadMergeRules(ctx, r, top, base, *rulesFile)
+	base := pin.Branch
+	rules, rule, rulesPath, err := loadMergeRules(ctx, r, git, pin, *rulesFile)
 	if err != nil {
 		return err
 	}
@@ -110,10 +117,12 @@ func prsMerges(ctx context.Context, r *runner, args []string) error {
 	return nil
 }
 
-// loadMergeRules reads the rule: FILE when given, else the default
-// branch's merges.File, which may not exist (every pull request is then
-// held). rulesPath is FILE from the repository's top when FILE is in it.
-func loadMergeRules(ctx context.Context, r *runner, top, base, file string) (*merges.Rules, *mergesRule, string, error) {
+// loadMergeRules reads the rule: FILE when given, else merges.File at
+// pin, the default branch's commit as origin's server named it, read by
+// its hash; it may not exist (every pull request is then held).
+// rulesPath is FILE from the repository's top when FILE is in it.
+func loadMergeRules(ctx context.Context, r *runner, git *dispatch.ExecGit, pin dispatch.Pin, file string) (*merges.Rules, *mergesRule, string, error) {
+	top := git.Top
 	var b []byte
 	var source, rulesPath string
 	if file != "" {
@@ -130,10 +139,10 @@ func loadMergeRules(ctx context.Context, r *runner, top, base, file string) (*me
 			rulesPath = filepath.ToSlash(rel)
 		}
 	} else {
-		rev := "origin/" + base
-		got, ok, err := gitx.ShowFile(ctx, top, rev, merges.File)
+		rev := pinAt(pin)
+		got, ok, err := git.ReadFile(ctx, pin.Commit, merges.File)
 		if err != nil {
-			return nil, nil, "", proto.Errf(proto.CodeInvalid, "fetch the remote, or give --rules FILE", "read "+merges.File+" at "+rev+": "+err.Error())
+			return nil, nil, "", proto.Errf(proto.CodeInvalid, "run it again, or give --rules FILE", "read "+merges.File+" at "+rev+": "+err.Error())
 		}
 		if !ok {
 			return nil, nil, "", nil

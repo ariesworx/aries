@@ -15,6 +15,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/guard"
+	"github.com/ariesworx/aries/internal/modellabels"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -405,11 +406,18 @@ type fakeGit struct {
 	policy     []byte
 	noPolicy   bool
 	failPolicy error
+	// models is the remote default branch's .aries/models.yaml, nil for
+	// none; failPin is why its pin cannot be read; pins counts the pins
+	// read, and addedAt is the commit each worktree was made from.
+	models  []byte
+	failPin error
+	pins    int
+	addedAt map[string]string
 }
 
 func newGit(c *calls) *fakeGit {
 	return &fakeGit{calls: c, head: "c0ffee", dirty: map[string]bool{}, worktrees: map[string]string{}, pushed: map[string]bool{},
-		policy: repoPolicy()}
+		policy: repoPolicy(), addedAt: map[string]string{}}
 }
 
 // repoPolicy is the repository's own .aries/guard.yaml.
@@ -421,16 +429,38 @@ func repoPolicy() []byte {
 	return b
 }
 
-func (g *fakeGit) Policy(context.Context) ([]byte, bool, error) {
+// Pin is main at head, as the remote's server would name it.
+func (g *fakeGit) Pin(context.Context) (Pin, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.failPolicy != nil {
-		return nil, false, g.failPolicy
+	g.pins++
+	if g.failPin != nil {
+		return Pin{}, g.failPin
 	}
-	return g.policy, !g.noPolicy, nil
+	return Pin{Branch: "main", Commit: g.head}, nil
 }
 
-func (g *fakeGit) AddWorktree(_ context.Context, path, branch string) (string, error) {
+// ReadFile reads the policy and the model labels of head; any other
+// commit is one the fake's remote never named.
+func (g *fakeGit) ReadFile(_ context.Context, commit, path string) ([]byte, bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if commit != g.head {
+		return nil, false, fmt.Errorf("read %s at %s, not the pinned %s", path, commit, g.head)
+	}
+	switch path {
+	case guard.File:
+		if g.failPolicy != nil {
+			return nil, false, g.failPolicy
+		}
+		return g.policy, !g.noPolicy, nil
+	case modellabels.File:
+		return g.models, g.models != nil, nil
+	}
+	return nil, false, nil
+}
+
+func (g *fakeGit) AddWorktree(_ context.Context, path, branch string, pin Pin) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls.add("worktree add %s %s", path, branch)
@@ -438,6 +468,7 @@ func (g *fakeGit) AddWorktree(_ context.Context, path, branch string) (string, e
 		return "", g.failAdd
 	}
 	g.worktrees[path] = branch
+	g.addedAt[path] = pin.Commit
 	return g.found, nil
 }
 

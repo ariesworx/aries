@@ -14,11 +14,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/clienttest"
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
 	"github.com/ariesworx/aries/internal/exectest"
+	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/modellabels"
 )
+
+// noChanges is a forge with no pull requests.
+type noChanges struct{}
+
+func (noChanges) Open(context.Context) ([]forge.Change, error)          { return nil, nil }
+func (noChanges) Change(context.Context, string) (*forge.Change, error) { return nil, nil }
+func (noChanges) Required(context.Context, int) ([]forge.Check, error)  { return nil, nil }
 
 // memStore is a credential store in memory.
 type memStore struct {
@@ -92,6 +101,9 @@ func (e *dispatchEnv) run(t *testing.T, args ...string) (int, string, string) {
 		}
 		return exec.LookPath(name)
 	}
+	// The forge has no pull requests: the test's origin is a directory,
+	// which the gh on this machine would refuse to read.
+	env.DispatchForge = func(string) dispatch.Changes { return noChanges{} }
 	if e.aries != "" {
 		env.Executable = func() (string, error) { return e.aries, nil }
 	}
@@ -363,15 +375,19 @@ func TestDispatchDryRun(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	// publish commits the model labels and makes that commit origin/main,
-	// which is where dispatch run reads them.
+	// publish commits the model labels and pushes that commit to origin's
+	// main, which is where dispatch run reads them: from origin's server,
+	// never a local ref.
+	origin := filepath.Join(t.TempDir(), "origin.git")
 	publish := func(msg string) {
 		t.Helper()
 		git("add", "--all")
 		git("-c", "user.name=alice", "-c", "user.email=alice@example.com", "commit", "--quiet", "--allow-empty", "-m", msg)
-		git("update-ref", "refs/remotes/origin/main", "HEAD")
+		git("push", "--quiet", "origin", "HEAD:main")
 	}
 	git("init", "--quiet", "--initial-branch=main")
+	git("init", "--quiet", "--bare", "--initial-branch=main", origin)
+	git("remote", "add", "origin", origin)
 	publish("first")
 	// Without the brief template it refuses before it reads anything.
 	if code, out, errb := e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(out+errb, ".aries/brief.txt is missing") {
@@ -463,16 +479,21 @@ func TestDispatchDryRun(t *testing.T) {
 	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--labels", "a,,b"); code != ExitUsage || !strings.Contains(errb+out, "empty label") {
 		t.Errorf("--labels a,,b: exit %d, %q %q", code, out, errb)
 	}
-	// Without .aries/models.yaml at origin/main it says it takes the
-	// built-in labels, whatever the checkout holds.
+	// Without .aries/models.yaml on origin's main it says it takes the
+	// built-in labels, whatever the checkout or a local origin/main holds.
 	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  big: {harness: claude-code, model: example-big-2}\n")
-	if _, _, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); !strings.Contains(errb, "model labels: the built-in model:haiku, model:opus, model:sonnet (no .aries/models.yaml at origin/main)") {
+	git("add", "--all")
+	git("-c", "user.name=alice", "-c", "user.email=alice@example.com", "commit", "--quiet", "-m", "local labels")
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	git("branch", "origin/main", "HEAD")
+	if _, _, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); !strings.Contains(errb, "model labels: the built-in model:haiku, model:opus, model:sonnet (no .aries/models.yaml at main@") {
 		t.Errorf("stderr does not name the built-in labels:\n%s", errb)
 	}
 	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "big"); code != ExitUsage {
-		t.Errorf("--models big, in the checkout alone: exit %d, %q %q", code, out, errb)
+		t.Errorf("--models big, in the checkout and a local origin/main alone: exit %d, %q %q", code, out, errb)
 	}
-	// Merged to origin/main, its labels are the ones picked and --models takes.
+	git("branch", "-D", "origin/main")
+	// Merged to origin's main, its labels are the ones picked and --models takes.
 	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  opus: {harness: claude-code, model: example-opus-1}\n  big: {harness: claude-code, model: example-big-2}\n")
 	publish("labels")
 	code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "big")
@@ -482,11 +503,11 @@ func TestDispatchDryRun(t *testing.T) {
 	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once", "--models", "haiku"); code != ExitUsage || !strings.Contains(errb+out, "fix: use one of big, opus") {
 		t.Errorf("--models haiku, not in the file: exit %d, %q %q", code, out, errb)
 	}
-	// A malformed file at origin/main refuses the run, naming the file.
+	// A malformed file on origin's main refuses the run, naming the file.
 	writeFile(t, filepath.Join(e.dir, ".aries", "models.yaml"), "version: 1\nlabels:\n  big: {harness: other, model: example-big-2}\n")
 	publish("bad labels")
 	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
-		!strings.Contains(errb+out, modellabels.File) || !strings.Contains(errb+out, `harness "other"`) || !strings.Contains(errb+out, "(at origin/main)") ||
+		!strings.Contains(errb+out, modellabels.File) || !strings.Contains(errb+out, `harness "other"`) || !strings.Contains(errb+out, "(at main@") ||
 		!strings.Contains(errb+out, "fix: correct it by pull request") {
 		t.Errorf("a malformed models file: exit %d, %q %q", code, out, errb)
 	}
@@ -501,12 +522,14 @@ func TestDispatchDryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	publish("no labels")
-	// Without origin/main it cannot know what was merged, and says so.
-	git("update-ref", "-d", "refs/remotes/origin/main")
-	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure || !strings.Contains(errb+out, "fix: fetch origin") {
-		t.Errorf("no origin/main: exit %d, %q %q", code, out, errb)
+	// Without origin's server it cannot know what was merged, and says
+	// so: no local ref stands in.
+	git("remote", "set-url", "origin", "http://"+clienttest.DeadPort(t)+"/origin.git")
+	if code, out, errb = e.run(t, "dispatch", "run", "--dry-run", "--once"); code != ExitFailure ||
+		!strings.Contains(errb+out, "origin could not be reached") || !strings.Contains(errb+out, "fix: try again once origin answers") {
+		t.Errorf("origin away: exit %d, %q %q", code, out, errb)
 	}
-	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	git("remote", "set-url", "origin", origin)
 	b, err := os.ReadFile(record) //nolint:gosec // the stand-in's record, in the test's directory
 	if err != nil {
 		t.Fatal(err)

@@ -261,17 +261,21 @@ func TestFindPostgres(t *testing.T) {
 }
 
 // A run is started with the model id the project's table gives its
-// label, not the built-in table's (design §4, As built: model labels).
+// label, not the built-in table's (design §4, As built: model labels),
+// and that table is the one at the commit the wake pinned, which the
+// run's worktree is made from: not the one read at start (ar-h4nr66as).
 func TestStartUsesTheTablesModel(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.tracker.add("ar-1", "feature", "model:big")
 	d, l := w.dispatcher(DefaultConfig())
-	tb, err := modellabels.Parse([]byte("version: 1\nlabels:\n  big: {harness: claude-code, model: example-big-2}\n"))
+	tb, err := modellabels.Parse([]byte("version: 1\nlabels:\n  big: {harness: claude-code, model: example-stale-1}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.Models = tb
+	w.git.head = strings.Repeat("ab", 20)
+	w.git.models = []byte("version: 1\nlabels:\n  big: {harness: claude-code, model: example-big-2}\n")
 	if err := d.Wake(t.Context(), WakeStart); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +284,50 @@ func TestStartUsesTheTablesModel(t *testing.T) {
 		t.Fatalf("launched %d runs; want 1: %q\n%s", len(ss), w.calls.all(), w.out.String())
 	}
 	if sp := l.spec(ss[0]); sp.Model != "example-big-2" {
-		t.Errorf("spec model = %q; want the table's id", sp.Model)
+		t.Errorf("spec model = %q; want the pinned table's id", sp.Model)
+	}
+	if got := w.git.addedAt[filepath.Join(d.Worktrees, "ar-1")]; got != w.git.head {
+		t.Errorf("the worktree was made from %q; want the pin %s", got, w.git.head)
+	}
+	if w.git.pins != 1 {
+		t.Errorf("the wake read %d pins; want one, for the sweep and every start", w.git.pins)
+	}
+}
+
+// A wake whose pin cannot be read from origin's server, or whose pinned
+// model labels cannot be used, starts no run and claims nothing: no
+// local ref stands in (ar-h4nr66as).
+func TestNoPinNoStart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		set  func(g *fakeGit)
+		want string
+	}{
+		{"origin away", func(g *fakeGit) { g.failPin = errors.New("origin could not be reached (\"git ls-remote: Connection refused\")") }, "origin could not be reached"},
+		{"labels malformed", func(g *fakeGit) { g.models = []byte("version: 1\nlables: {}\n") }, modellabels.File + " at main@"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			w.tracker.add("ar-1", "feature", "model:opus")
+			d, l := w.dispatcher(DefaultConfig())
+			tc.set(w.git)
+			if err := d.Wake(t.Context(), WakeStart); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(l.sessions()); n != 0 {
+				t.Errorf("launched %d runs; want none", n)
+			}
+			for _, c := range w.calls.all() {
+				if strings.HasPrefix(c, "start ") || strings.HasPrefix(c, "worktree ") {
+					t.Errorf("called %q with no pin", c)
+				}
+			}
+			if d.State.Hold != HoldOrigin || !strings.Contains(d.State.HoldWhy, tc.want) {
+				t.Errorf("hold = %q: %q; want %s naming %q", d.State.Hold, d.State.HoldWhy, HoldOrigin, tc.want)
+			}
+		})
 	}
 }
 

@@ -157,11 +157,21 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		return proto.Errf(proto.CodeInvalid, "install gh and sign it in (`gh auth status`), and leave .aries.yaml's forge.kind github or unset",
 			"dispatch run reads its runs' pull requests from the forge, and has none: gh is not on PATH, or forge.kind is none; the dispatcher works with GitHub alone")
 	}
-	base, err := gitx.DefaultBranch(ctx, top)
-	if err != nil || base == "" {
-		return proto.Errf(proto.CodeInvalid, "fetch origin, so its default branch is known", "dispatch run: no default branch found")
+	var changes dispatch.Changes = host
+	if r.env.DispatchForge != nil {
+		changes = r.env.DispatchForge(top)
 	}
-	table, err := loadModelLabels(ctx, top, "origin/"+base)
+	env := r.env.Environ()
+	// The default branch, and the model labels at its commit, as origin's
+	// server names them now: never a local ref, which a run can move.
+	// Each wake pins the commit again for the runs it starts.
+	git := &dispatch.ExecGit{Top: top, Remote: "origin", Getenv: func(k string) string { return envValue(env, k) }}
+	pin, err := git.Pin(ctx)
+	if err != nil {
+		return originRefusal("dispatch run", "", err)
+	}
+	git.Base = pin.Branch
+	table, err := loadModelLabels(ctx, git, pin)
 	if err != nil {
 		return err
 	}
@@ -169,7 +179,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		return filterUsage(err)
 	}
 	if table.Source == modellabels.SourceBuiltIn {
-		r.notef("model labels: the built-in %s (no %s at origin/%s)", "model:"+strings.Join(table.Names(), ", model:"), modellabels.File, esc(base))
+		r.notef("model labels: the built-in %s (no %s at %s)", "model:"+strings.Join(table.Names(), ", model:"), modellabels.File, esc(pinAt(pin)))
 	}
 	aries, err := r.env.Executable()
 	if err != nil {
@@ -181,7 +191,6 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 			return err
 		}
 	}
-	env := r.env.Environ()
 	tracker := &dispatch.Exec{Aries: aries, Dir: top, Environ: env, Session: "dispatch-" + randomHex(4), Capped: table.CappedIDs()}
 	principal, lock, err := runsLockOf(ctx, tracker)
 	if err != nil {
@@ -232,8 +241,8 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		RunsLock:     lock,
 		Tracker:      tracker,
 		Launcher:     &dispatch.Claude{Aries: aries, MaxBudgetUSD: *budget},
-		Git:          &dispatch.ExecGit{Top: top, Remote: "origin", Base: base, Getenv: func(k string) string { return envValue(env, k) }},
-		Forge:        dispatch.ForgeOf{F: host},
+		Git:          git,
+		Forge:        dispatch.ForgeOf{F: changes},
 		Out:          r.env.Stdout,
 		Log:          logf,
 		Now:          r.env.Now,
@@ -249,7 +258,7 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 		StopRequest:  func() string { return dispatch.ReadStop(paths.Stop) },
 		Template:     tmpl,
 		Models:       table,
-		Upstream:     "origin/" + base,
+		Upstream:     "origin/" + pin.Branch,
 	}
 	if cfg.DryRun {
 		r.notef("dry run: it starts, claims and writes nothing")
@@ -264,13 +273,15 @@ func dispatchRun(ctx context.Context, r *runner, args []string) error {
 }
 
 // loadModelLabels reads the model labels as the default branch has them,
-// at rev, as the merge rule is read: what a run may start is what was
-// merged, never an edit in the checkout. No file there is the built-in
-// table.
-func loadModelLabels(ctx context.Context, top, rev string) (*modellabels.Table, error) {
-	b, present, err := gitx.ShowFile(ctx, top, rev, modellabels.File)
+// at pin, the commit origin's server named, by its hash, as the merge
+// rule is read: what a run may start is what was merged, never an edit
+// in the checkout or a local ref a run moved. No file there is the
+// built-in table.
+func loadModelLabels(ctx context.Context, git *dispatch.ExecGit, pin dispatch.Pin) (*modellabels.Table, error) {
+	rev := pinAt(pin)
+	b, present, err := git.ReadFile(ctx, pin.Commit, modellabels.File)
 	if err != nil {
-		return nil, proto.Errf(proto.CodeInvalid, "fetch origin, so its default branch is known",
+		return nil, proto.Errf(proto.CodeInvalid, "run it again; if it fails again, check the checkout with `git fsck`",
 			"dispatch run: read "+modellabels.File+" at "+rev+": "+err.Error())
 	}
 	table, err := modellabels.Read(b, present)
