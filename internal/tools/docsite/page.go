@@ -9,16 +9,34 @@ import (
 // siteName heads every page's title.
 const siteName = "Aries"
 
+// The project's mark (assets/icon/README.md) as every page shows it:
+// the favicons, and in the header, which is dark in both schemes, the
+// white ram, never the indigo one.
+const (
+	headerMark = "assets/icon/aries-dark.svg"
+	faviconSVG = "assets/icon/favicon.svg"
+	faviconICO = "assets/icon/favicon.ico"
+	touchIcon  = "assets/icon/apple-touch-icon.png"
+)
+
+// siteIcons are the files every page links, which the build copies in.
+var siteIcons = []string{headerMark, faviconSVG, faviconICO, touchIcon}
+
 // pageData is what the template shows of one page.
 type pageData struct {
 	Title   string
-	Home    string // the landing page, relative to this one
-	Map     string // docs/README.md's page, if there is one
+	Icons   pageIcons // relative to this page
+	Home    string    // the landing page, relative to this one
+	Map     string    // docs/README.md's page, if there is one
 	Nav     []pageSection
 	Release release
 	Notes   string // the latest release's notes, relative to this page
 	Source  string // the page's Markdown on GitHub
 	Body    template.HTML
+}
+
+type pageIcons struct {
+	Mark, SVG, ICO, Touch string
 }
 
 type pageSection struct {
@@ -36,7 +54,13 @@ type pageItem struct {
 func (s *site) page(p string, titles map[string]string, body []byte, nav []navSection, rel release) ([]byte, error) {
 	from := outPath(p)
 	d := pageData{
-		Title:   titles[p],
+		Title: titles[p],
+		Icons: pageIcons{
+			Mark:  relURL(from, headerMark),
+			SVG:   relURL(from, faviconSVG),
+			ICO:   relURL(from, faviconICO),
+			Touch: relURL(from, touchIcon),
+		},
 		Home:    relURL(from, "index.html"),
 		Release: rel,
 		Source:  s.repoURL + "/blob/" + s.commit + "/" + p,
@@ -85,12 +109,15 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{with .Title}}{{.}} · {{end}}Aries</title>
+<link rel="icon" href="{{.Icons.SVG}}" type="image/svg+xml">
+<link rel="icon" href="{{.Icons.ICO}}" sizes="any">
+<link rel="apple-touch-icon" href="{{.Icons.Touch}}">
 <style>
 ` + stylesheet + `</style>
 </head>
 <body>
 <header>
-<a class="name" href="{{.Home}}">Aries</a>
+<a class="name" href="{{.Home}}"><img src="{{.Icons.Mark}}" alt="" width="36" height="36">Aries</a>
 {{with .Map}}<a href="{{.}}">Documentation map</a>{{end}}
 </header>
 <div class="banner">These pages follow the main branch, so they may describe work not yet released.
@@ -126,9 +153,10 @@ const stylesheet = `:root{--bg:#fff;--fg:#0e0e25;--muted:#535460;--line:#d1d9e0;
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.6}
 a{color:var(--link)}
-header{background:var(--head);padding:.75rem 1rem;display:flex;gap:1.25rem;align-items:baseline;flex-wrap:wrap}
+header{background:var(--head);padding:.5rem 1rem;display:flex;gap:1.25rem;align-items:center;flex-wrap:wrap}
 header a{color:var(--head-link)}
-header .name{font-weight:600;font-size:1.15rem;text-decoration:none;color:var(--head-fg)}
+header .name{display:inline-flex;align-items:center;gap:.35rem;font-weight:600;font-size:1.15rem;text-decoration:none;color:var(--head-fg)}
+header .name img{display:block}
 .banner{background:var(--note);border-left:4px solid var(--accent);border-bottom:1px solid var(--line);padding:.5rem 1rem;font-size:.9rem}
 .wrap{display:flex;gap:2rem;max-width:84rem;margin:0 auto;padding:0 1rem}
 nav{flex:0 0 16rem;padding:1rem 0;font-size:.9rem}
