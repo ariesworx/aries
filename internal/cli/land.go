@@ -70,10 +70,14 @@ func cmdLand(ctx context.Context, r *runner, args []string) error {
 	}
 	r.hook = true
 	if err := r.land(ctx, from, branch, dry, true); err != nil {
-		pe, _ := errors.AsType[*proto.Error](err)
+		// A proto.Error's Error() already carries its fix: print its
+		// message and fix apart, as Run does, so the fix is said once.
 		msg := esc(err.Error())
-		if pe != nil && pe.Fix != "" {
-			msg += " (fix: " + esc(pe.Fix) + ")"
+		if pe, ok := errors.AsType[*proto.Error](err); ok {
+			msg = esc(pe.Message)
+			if pe.Fix != "" {
+				msg += " (fix: " + esc(pe.Fix) + ")"
+			}
 		}
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries land: %s\n", msg)
 	}
