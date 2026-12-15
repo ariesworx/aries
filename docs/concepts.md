@@ -267,8 +267,9 @@ hold nothing back, and then only records the check on its subject.
 - **Closed is not landed.** Closing an issue is its worker's say-so.
   The check `landed` is reported by the job on the default branch after
   the merge; until then `aries show` says `closed, not landed`, and after
-  it `closed, landed` and when. A revert re-arms it only if something
-  runs `aries gate rearm`. Where the project's
+  it `closed, landed` and when. A revert changes nothing until it is
+  reported: a failure of `landed` (`aries gate fail`) reopens the gate,
+  and `aries gate rearm` re-arms it. Where the project's
   [workflow](#the-workflow) requires `landed`, closed means landed:
   the issue cannot be closed before the check passes, and the pass
   closes it.

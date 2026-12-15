@@ -1,0 +1,70 @@
+<svg width="960" height="560" viewBox="0 0 960 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="559" rx="7.5" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="559" rx="7.5" stroke="#D1D9E0"/>
+<rect x="24.75" y="24.75" width="302.5" height="54.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="40" y="46.438">a merge into </tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="126.543" y="46.438">main</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="40" y="66.6611">its commit has </tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="125.535" y="66.6611">Aries: ar-0000abcd</tspan></text>
+<path d="M40 160H39.25V160.75H40V160ZM40 80H39.25V160H40H40.75V80H40ZM40 160V160.75H49.25V160V159.25H40V160ZM56 160L48.5 155.67V164.33L56 160Z" fill="#0E0E25"/>
+<path d="M40 272H39.25V272.75H40V272ZM40 160H39.25V272H40H40.75V160H40ZM40 272V272.75H49.25V272V271.25H40V272ZM56 272L48.5 267.67V276.33L56 272Z" fill="#0E0E25"/>
+<rect x="56" y="120" width="272" height="80" rx="6" fill="#F1F1F6"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="72" y="143.591">a job on every push</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="72" y="163.661">aries land --from BEFORE</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="183.661">session </tspan><tspan x="132.609" y="183.661">, the service </tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="118.195" y="183.661">ci</tspan><tspan x="205.805" y="183.661">ci-landed</tspan></text>
+<rect x="56" y="232" width="272" height="80" rx="6" fill="#F1F1F6"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="72" y="255.591">a person&#39;s terminal</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="144.07" y="275.661">, its hook or the pull job</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="72" y="275.661">aries land</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="295.661">session </tspan><tspan x="139.816" y="295.661">, one of </tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="118.195" y="295.661">cli</tspan><tspan x="185.953" y="295.661">@admins</tspan></text>
+<rect x="360.5" y="16.5" width="575" height="527" rx="5.5" stroke="#D1D9E0"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="372" y="35.8636">server</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="400" y="116.661">gate pass --check landed</tspan></text>
+<path d="M328 160V160.75H393.25V160V159.25H328V160ZM400 160L392.5 155.67V164.33L400 160Z" fill="#0E0E25"/>
+<path d="M328 272V272.75H393.25V272V271.25H328V272ZM400 272L392.5 267.67V276.33L400 272Z" fill="#0E0E25"/>
+<rect x="400.75" y="128.75" width="198.5" height="166.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="416" y="154.438">the </tspan><tspan x="492.057" y="154.438"> gate of </tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="441.607" y="154.438">landed</tspan><tspan x="416" y="172.438">ar-0000abcd</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="416" y="195.864">made by the first report, from </tspan><tspan x="416" y="211.864">the workflow&#39;s </tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="501.793" y="211.864">ci</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="416" y="235.864">a pass ticks the items bound </tspan><tspan x="416" y="251.864">to </tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="430.824" y="251.864">landed</tspan></text>
+<path d="M600 176V176.75H641.25V176V175.25H600V176ZM648 176L640.5 171.67V180.33L648 176Z" fill="#0E0E25"/>
+<rect x="648.5" y="104.5" width="271" height="143" rx="5.5" stroke="#D1D9E0"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="126.661">the closing pass (</tspan><tspan x="831.891" y="126.661">)</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="759.82" y="126.661">closeWaits</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="145.864">every required check passed</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="164.864">no acceptance item open</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="183.864">no review waiting</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="202.864">no gate holding it</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="221.864">no open child</tspan></text>
+<path d="M720 248H719.25V289.25H720H720.75V248H720ZM720 296L724.33 288.5H715.67L720 296Z" fill="#535460"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="619.141" y="275.864">something waits</tspan></text>
+<rect x="648.75" y="296.75" width="142.5" height="38.5" rx="19.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="673.755" y="321.438">in_progress</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="649.607" y="355.864">awaiting landing; told </tspan><tspan x="678.828" y="370.864">what is left</tspan></text>
+<path d="M864 248H863.25V289.25H864H864.75V248H864ZM864 296L868.33 288.5H859.67L864 296Z" fill="#1A7F37"/>
+<text fill="#1A7F37" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="779.805" y="275.864">nothing waits</tspan></text>
+<rect x="808.75" y="296.75" width="110.5" height="38.5" rx="19.25" fill="#979AF4" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="838.775" y="321.438">closed</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="790.93" y="356.661">reason </tspan><tspan x="876.008" y="356.661">, its claim </tspan><tspan x="791.633" y="372.661">ended, </tspan><tspan x="913.543" y="372.661"> to </tspan><tspan x="826.408" y="387.661">its assignee</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="832.766" y="356.661">landed</tspan><tspan x="834.266" y="372.661">gate.passed</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="792.154" y="406.864">and a parent whose last </tspan><tspan x="812.234" y="421.864">open child it was</tspan></text>
+<rect x="24.75" y="456.75" width="302.5" height="70.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#B42318"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="40" y="480.438">a revert lands on </tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="154.926" y="480.438">main</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="40" y="498.661">aries gate fail --check landed</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="40" y="516.661">by one the workflow&#39;s </tspan><tspan x="182.02" y="516.661"> names</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="167.605" y="516.661">ci</tspan></text>
+<path d="M328 492V492.75H393.25V492V491.25H328V492ZM400 492L392.5 487.67V496.33L400 492Z" fill="#B42318"/>
+<text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="340" y="479.864">fails</tspan></text>
+<rect x="400.75" y="456.75" width="518.5" height="70.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#B42318"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="416" y="478.661">the gate reopens, and the items bound to </tspan><tspan x="697.66" y="478.661"> untick</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="654.418" y="478.661">landed</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="495.277" y="496.661"> reopens (</tspan><tspan x="638.855" y="496.661">), and so does a parent its close landed</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="416" y="496.661">ar-0000abcd</tspan><tspan x="552.371" y="496.661">check failed</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="495.277" y="514.661"> to its assignee</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="416" y="514.661">gate.failed</tspan></text>
+</svg>
