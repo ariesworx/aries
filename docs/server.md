@@ -3315,6 +3315,7 @@ limits:
 | `labels_per_issue` | 50 | Labels on one issue, and so in one `create` |
 | `acceptance_items_per_issue` | 200 | Items in acceptance text, and item numbers in one `accept` or `finish` |
 | `deps_per_issue` | 200 | Edges out of one issue |
+| `levels_per_forced_start` | 32 | Levels whose holds `aries start --force` records in its event: the issue and each ancestor with open blockers or a deferral, the nearest first. Past it the event records `levels_not_recorded`, the count of the rest. The start is never refused for it |
 | `sessions_per_principal` | 256 | A principal's rows in the `who` registry; a new session past it drops the least recently seen |
 | `agent_keep` | `7d` | How long an unseen registry row is kept. A principal's latest row is always kept, so it stays mentionable |
 | `unread_per_principal` | 1000 | Items no session has acked. Past it, the oldest of those are marked read for every session (still under `inbox --all`). One session's ack does not count and does not hide the item; what another session still has unread is kept until `inbox_keep` after the first read |

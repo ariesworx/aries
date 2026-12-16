@@ -36,9 +36,11 @@ type BlockedError struct {
 	// held maps ID and each unclosed ancestor that has unclosed blockers
 	// to all of them, in id order, and deferred lists ID and each
 	// ancestor deferred, nearest first: what a forced start records it
-	// overrode, every level and not only the nearest.
+	// overrode, every level and not only the nearest. levels lists the
+	// levels in either, nearest first.
 	held     map[IssueID][]IssueID
 	deferred []IssueID
+	levels   []IssueID
 	// Deferred is set when ID, or DeferredVia, its nearest deferred
 	// ancestor, is deferred: by status, or until Until, which is zero
 	// for a deferral by status.
@@ -192,6 +194,7 @@ ORDER BY a.depth, t.id`, string(id))
 		// has none: its deferral is noted once.
 		if (status == StatusDeferred || deferUntil.Valid && deferUntil.Time.After(now)) && !slices.Contains(e.deferred, at) {
 			e.deferred = append(e.deferred, at)
+			e.noteLevel(at)
 			if !e.Deferred {
 				e.Deferred = true
 				if at != id {
@@ -209,6 +212,7 @@ ORDER BY a.depth, t.id`, string(id))
 			e.held = map[IssueID][]IssueID{}
 		}
 		e.held[at] = append(e.held[at], IssueID(target.String))
+		e.noteLevel(at)
 		if blockersAt != "" && blockersAt != at {
 			continue
 		}
@@ -237,17 +241,39 @@ ORDER BY a.depth, t.id`, string(id))
 // and each ancestor with unclosed blockers to all of them, and
 // deferrals_overridden lists the issue and each ancestor deferred,
 // nearest first. Each level's blockers are bounded by deps_per_issue,
-// and the levels by the depth of the tree.
-func (e *BlockedError) overrides() map[string]any {
+// and the levels by most, levels_per_forced_start (rule 18): the
+// nearest most levels are recorded, and levels_not_recorded counts the
+// rest, set only when there are any.
+func (e *BlockedError) overrides(most int) map[string]any {
 	if e == nil {
 		return nil
 	}
+	held, deferred := e.held, e.deferred
 	m := map[string]any{}
-	if len(e.held) > 0 {
-		m["blockers_overridden"] = e.held
+	if len(e.levels) > most {
+		kept := e.levels[:most]
+		held = map[IssueID][]IssueID{}
+		for _, at := range kept {
+			if bs, ok := e.held[at]; ok {
+				held[at] = bs
+			}
+		}
+		deferred = slices.DeleteFunc(slices.Clone(deferred), func(at IssueID) bool { return !slices.Contains(kept, at) })
+		m["levels_not_recorded"] = len(e.levels) - most
 	}
-	if len(e.deferred) > 0 {
-		m["deferrals_overridden"] = e.deferred
+	if len(held) > 0 {
+		m["blockers_overridden"] = held
+	}
+	if len(deferred) > 0 {
+		m["deferrals_overridden"] = deferred
 	}
 	return m
+}
+
+// noteLevel adds at to the levels that hold the issue back, once: a
+// level's rows come together, nearest level first.
+func (e *BlockedError) noteLevel(at IssueID) {
+	if n := len(e.levels); n == 0 || e.levels[n-1] != at {
+		e.levels = append(e.levels, at)
+	}
 }

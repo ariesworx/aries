@@ -91,16 +91,17 @@ while someone works on it does not stop that session renewing its claim,
 or another of its principal's sessions taking it over. A person who must
 start a held issue anyway runs `aries start ID --force` at their own
 terminal, and the start's history records every blocker and deferral it
-overrode, the issue's own and every parent's. No MCP tool has it. The server knows a person by the
-session `cli` and the principal's kind: it refuses `--force` from any
-other session and for agent and service principals, as it does
-`gate pass`. `aries` run by an agent's shell commands is never in the
-session `cli` where the harness gives it a session id or marks it
-([Sessions](agents.md#sessions)). A server of one project takes every
-principal for a person until its operator names their kinds under
-`kinds:` ([Principal kinds](server.md#principal-kinds)); then a principal
-it does not name is refused too. A
-[gate](#gates) holds the issue whatever `--force` says.
+overrode, the issue's own and each ancestor's. No MCP tool has it.
+The server knows a person by the session `cli` and the principal's
+kind: it refuses `--force` from any other session and for agent and
+service principals, as it does `gate pass`. `aries` run by an agent's
+shell commands is never in the session `cli` where the harness gives
+it a session id or marks it ([Sessions](agents.md#sessions)). A server
+of one project takes every principal for a person until its operator
+names their kinds under `kinds:`
+([Principal kinds](server.md#principal-kinds)); then a principal it
+does not name is refused too. A [gate](#gates) holds the issue whatever
+`--force` says.
 
 ### Parents and their children
 

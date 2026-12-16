@@ -206,7 +206,7 @@ func (s *Store) start(ctx context.Context, actor Actor, id IssueID, ranked []Iss
 		if err != nil {
 			return err
 		}
-		return w.issueEvent(ctx, OpIssueUpdate, before, out, holds.overrides())
+		return w.issueEvent(ctx, OpIssueUpdate, before, out, holds.overrides(s.opts.Limits.ForcedStartLevels))
 	})
 	if err != nil {
 		return Issue{}, Claim{}, err

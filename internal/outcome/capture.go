@@ -98,9 +98,10 @@ func (c *Capture) Issue(ctx context.Context, id string) (Issue, error) {
 	if c.Host != nil {
 		changes, hostErr = c.Host.Changes(ctx, id, handoffBranches(events))
 	}
+	kinds := kinds(events)
 	outs := outcomes(show, events, changes)
 	for i, o := range outs {
-		r := c.record(ctx, show, events, comments, changes, hostErr, o, i == len(outs)-1)
+		r := c.record(ctx, show, events, comments, changes, hostErr, kinds, o, i == len(outs)-1)
 		r.Seq = i + 1
 		out.Records = append(out.Records, r)
 	}
@@ -214,9 +215,30 @@ func holds(events []proto.Event, cutoff time.Time) []hold {
 	return out
 }
 
-// kind is a session's principal's kind as the record can tell it: a
-// person's terminal, a CI job, or an agent.
-func kind(session string) string {
+// kinds is each principal's kind as history gives it on the events, the
+// server's kind for it now. A principal whose events carry none, from a
+// server that keeps no kind for it or one from before history gave
+// kinds, is left out.
+func kinds(events []proto.Event) map[string]string {
+	out := map[string]string{}
+	for _, e := range events {
+		if e.Kind != "" {
+			out[e.Principal] = e.Kind
+		}
+	}
+	return out
+}
+
+// kind is a run's kind: its principal's, as the server keeps it (a
+// person, a service or an agent), whatever session it sent; or, where
+// the server keeps none, the kind its session suggests: a person's
+// terminal, a CI job, or an agent. The session is the client's word, so
+// the latter is a guess.
+func kind(principalKind, session string) string {
+	switch principalKind {
+	case proto.KindPerson, proto.KindService, proto.KindAgent:
+		return principalKind
+	}
 	switch session {
 	case proto.CLISession:
 		return "person"
@@ -254,17 +276,29 @@ func briefs(comments []proto.Comment, cutoff time.Time) []brief {
 	return out
 }
 
-// runs groups holds by session, in the order each session first took
-// the claim, with the handoffs each made and the brief each was given.
-func runs(hs []hold, events []proto.Event, bs []brief, cutoff time.Time) []RunRecord {
+// runKey is what tells runs apart: a principal and the session it sent.
+// Two principals that sent the same session, such as cli, made two runs.
+type runKey struct{ principal, session string }
+
+// runs groups holds by principal and session, in the order each first
+// took the claim, with the handoffs each made and the brief each was
+// given; kinds are the principals' kinds the server told.
+func runs(hs []hold, events []proto.Event, bs []brief, kinds map[string]string, cutoff time.Time) []RunRecord {
 	var out []RunRecord
-	index := map[string]int{}
+	index := map[runKey]int{}
+	// bySession is the first run of each session, which a brief naming
+	// that session goes to.
+	bySession := map[string]int{}
 	for _, h := range hs {
-		i, ok := index[h.session]
+		k := runKey{h.principal, h.session}
+		i, ok := index[k]
 		if !ok {
 			i = len(out)
-			index[h.session] = i
-			out = append(out, RunRecord{Session: h.session, Kind: kind(h.session), FirstTake: h.start, Handoffs: []string{}})
+			index[k] = i
+			if _, ok := bySession[h.session]; !ok {
+				bySession[h.session] = i
+			}
+			out = append(out, RunRecord{Session: h.session, Kind: kind(kinds[h.principal], h.session), FirstTake: h.start, Handoffs: []string{}})
 		}
 		out[i].HeldS += int64(h.end.Sub(h.start) / time.Second)
 	}
@@ -273,19 +307,19 @@ func runs(hs []hold, events []proto.Event, bs []brief, cutoff time.Time) []RunRe
 			break
 		}
 		if st, ok := handoffState(e, events); ok {
-			if i, ok := index[e.Session]; ok {
+			if i, ok := index[runKey{e.Principal, e.Session}]; ok {
 				out[i].Handoffs = append(out[i].Handoffs, st)
 			}
 		}
 	}
-	// A brief naming a run's session goes to that run, the first such
-	// for each; another for the same session goes nowhere. The briefs
-	// left, naming no run's session, go to the agents' runs left, in
-	// order.
+	// A brief naming a run's session goes to that session's first run,
+	// the first such for each; another for the same session goes
+	// nowhere. The briefs left, naming no run's session, go to the
+	// agents' runs left, in order.
 	given := make([]bool, len(out))
 	var rest []brief
 	for _, b := range bs {
-		i, ok := index[b.session]
+		i, ok := bySession[b.session]
 		switch {
 		case ok && out[i].Kind == "agent" && !given[i]:
 			given[i] = true
@@ -340,7 +374,7 @@ func handoffState(e proto.Event, events []proto.Event) (string, bool) {
 // record builds the record of outcome o. latest says it is the issue's
 // latest outcome, the only one show's figures describe.
 func (c *Capture) record(ctx context.Context, show proto.ShowResult, events []proto.Event, comments []proto.Comment,
-	changes []Change, hostErr error, o outcomeAt, latest bool) Record {
+	changes []Change, hostErr error, kinds map[string]string, o outcomeAt, latest bool) Record {
 	is := show.Issue
 	r := Record{V: V, Issue: is.ID, Type: is.Type, Epic: is.Parent, Outcome: o.kind, Rev: is.Rev,
 		CapturedAt: c.now().UTC().Truncate(time.Second), Capturer: Capturer, Backfill: c.Backfill,
@@ -358,7 +392,7 @@ func (c *Capture) record(ctx context.Context, show proto.ShowResult, events []pr
 	// Runs, holds and times.
 	hs := holds(upTo, cut)
 	bs := briefs(comments, cut)
-	r.Runs = runs(hs, upTo, bs, cut)
+	r.Runs = runs(hs, upTo, bs, kinds, cut)
 	for _, h := range hs {
 		r.HeldS += int64(h.end.Sub(h.start) / time.Second)
 	}
