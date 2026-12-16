@@ -329,11 +329,7 @@ func stepReach(ctx context.Context, st *state) Result {
 	host, port := u.Hostname(), cmp.Or(u.Port(), "443")
 	p, err := httpproxy.FromEnv(st.in.Getenv, host, port)
 	if err != nil {
-		fix := "set HTTPS_PROXY to an http:// proxy's URL, or unset it; or " + httpproxy.Bypass(safetext.From(host).Quote())
-		if strings.HasPrefix(err.Error(), httpproxy.EnvOff) {
-			fix = "set " + httpproxy.EnvOff + " to off, or unset it"
-		}
-		return Result{Status: Fail, Found: err.Error(), Fixes: fixes(person(Retry, "%s", fix))}
+		return Result{Status: Fail, Found: err.Error(), Fixes: fixes(person(Retry, "%s", httpproxy.EnvFix(err, safetext.From(host).Quote())))}
 	}
 	if p != nil {
 		return st.dialProxy(ctx, p, host, port)

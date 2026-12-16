@@ -83,7 +83,7 @@ func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*C
 	}
 	c, err := greet(ctx, ws, cfg, opts)
 	if err != nil && p != nil && exporter != nil {
-		return nil, proofThroughProxy(err, p, hostOf(u))
+		return nil, proofThroughProxy(err, p, fixHost(u))
 	}
 	return c, err
 }
@@ -93,7 +93,7 @@ func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*C
 // terminates TLS: the session the server ends is then not aries's, and
 // the proof cannot verify there. Every refusal of the proof the server
 // words names "key proof" (internal/server's verify); any other error
-// is err.
+// is err. host is the server's, quoted.
 func proofThroughProxy(err error, p *httpproxy.Proxy, host string) error {
 	r, ok := errors.AsType[*refusal](err)
 	if !ok || r.pe.Code != proto.CodeAuth || !strings.Contains(r.pe.Message, "key proof") {
@@ -307,13 +307,13 @@ func upgradeFailed(ctx context.Context, serverURL, far string, p *httpproxy.Prox
 	if resp != nil {
 		return refusedUpgrade(serverURL, far, resp)
 	}
-	if e := proxyFailed(err, hostName(serverURL)); e != nil {
+	if e := proxyFailed(err, serverURL); e != nil {
 		return e
 	}
 	if tlsErr, ok := errors.AsType[*wsconn.TLSError](err); ok && untrusted(tlsErr) {
 		// A configuration error, or someone between: never queued.
 		if p != nil {
-			return notReached(proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(hostName(serverURL)),
+			return notReached(proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(fixHost(serverURL)),
 				httpproxy.Inspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", far, errText(tlsErr.Err)))))
 		}
 		return notReached(proto.Errf(proto.CodeAuth,

@@ -771,10 +771,15 @@ it:
   with a certificate of its own; where `aries` does not trust it, the
   connection stops there, and where it does (a corporate CA in the
   system's roots, or added to `server.ca`), the proxy is the relay the
-  binding refuses, and `aries` says the proxy appears to terminate TLS,
-  never falling back to a proof bound to nothing. A sign-in's token,
-  bound to the machine's key and not to the session, would pass such a
-  proxy, which then sees it and the frames: exempt the server from
+  binding refuses, and `aries` says the proxy appears to terminate TLS.
+  `aries` adds no fallback: it signs a proof bound to nothing only
+  where the challenge asks for none, and a server that terminates TLS
+  asks for the exporter and refuses an unbound proof, so a proxy that
+  changed the challenge gains nothing. **A signed-in connection is not
+  bound to TLS**: its token is bound to the machine's key (DPoP), not
+  to the session, so an inspecting proxy that `aries` trusts is not
+  refused there, and sees the token and every frame. That is not new
+  with the proxy, only unstated before: exempt the server from
   inspection, or bypass the proxy (`NO_PROXY`, `ARIES_PROXY=off`). The
   proxy's credentials, from the userinfo of `HTTPS_PROXY`, go in
   `Proxy-Authorization` to the proxy alone, as Basic, readable by the

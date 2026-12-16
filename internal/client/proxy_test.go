@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -144,7 +145,7 @@ func TestDialHTTPSProxyFailures(t *testing.T) {
 	}{
 		{name: "credentials wanted", opts: func(*fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{User: proxyUser, Password: proxyPassword}
-		}, code: proto.CodeUnavailable, message: []string{"wants credentials", "407"}, fix: []string{"HTTPS_PROXY's URL", "NO_PROXY", "ARIES_PROXY=off"}},
+		}, code: proto.CodeUnavailable, message: []string{"wants credentials", "407"}, fix: []string{"HTTPS_PROXY's URL", `add "example.com" to NO_PROXY`, "ARIES_PROXY=off"}},
 		{name: "credentials refused", opts: func(*fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{User: proxyUser, Password: "other"}
 		}, userinfo: proxyUserinfo, code: proto.CodeUnavailable, message: []string{"refused the credentials", "407"}, fix: []string{"HTTPS_PROXY's URL"}},
@@ -163,8 +164,10 @@ func TestDialHTTPSProxyFailures(t *testing.T) {
 		{name: "a proxy that inspects TLS, trusted", opts: func(f *fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{Hosts: map[string]string{"example.com": f.srv.Listener.Addr().String()},
 				Terminate: &tls.Config{Certificates: []tls.Certificate{inspecting}}, Upstream: &tls.Config{RootCAs: f.srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs}}
-		}, userinfo: proxyUserinfo, trustProxy: true, code: proto.CodeAuth, message: []string{"key proof", "through the proxy at http://", "appears to terminate TLS"}, fix: []string{"NO_PROXY", "ARIES_PROXY=off", "never"}, proofs: 1},
-		{name: "ARIES_PROXY misspelled", env: map[string]string{"ARIES_PROXY": "of"}, code: proto.CodeInvalid, message: []string{`ARIES_PROXY is "of"`}, fix: []string{"ARIES_PROXY"}},
+		}, userinfo: proxyUserinfo, trustProxy: true, code: proto.CodeAuth, message: []string{"key proof", "through the proxy at http://", "appears to terminate TLS"}, fix: []string{`add "example.com" to NO_PROXY`, "ARIES_PROXY=off", `pass "example.com" through`, "never"}, proofs: 1},
+		{name: "an answer that is not HTTP", proxyAddr: "garbage", userinfo: proxyUserinfo, code: proto.CodeUnavailable,
+			message: []string{"is not an HTTP proxy", "http://127.0.0.1:"}, fix: []string{"names an HTTP proxy", `"example.com"`, "NO_PROXY"}},
+		{name: "ARIES_PROXY misspelled", env: map[string]string{"ARIES_PROXY": "of"}, code: proto.CodeInvalid, message: []string{`it is "of"`}, fix: []string{"set ARIES_PROXY to off"}},
 		{name: "a SOCKS proxy", proxyAddr: "socks", code: proto.CodeInvalid, message: []string{`scheme "socks5"`}, fix: []string{"http://", "NO_PROXY"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -178,6 +181,34 @@ func TestDialHTTPSProxyFailures(t *testing.T) {
 			cfg, getenv, pub := behindProxy(t, f, px, tc.userinfo, tc.env)
 			switch tc.proxyAddr {
 			case "":
+			case "garbage":
+				// A port that is not an HTTP proxy: it answers in SSH.
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = ln.Close() })
+				go func() {
+					for {
+						c, err := ln.Accept()
+						if err != nil {
+							return
+						}
+						go func() {
+							defer func() { _ = c.Close() }()
+							_, _ = c.Read(make([]byte, 4096)) // the CONNECT
+							_, _ = c.Write([]byte("SSH-2.0-OpenSSH_9.6\r\n"))
+							_, _ = io.Copy(io.Discard, c)
+						}()
+					}
+				}()
+				inner := getenv
+				getenv = func(k string) string {
+					if k == "HTTPS_PROXY" {
+						return "http://" + tc.userinfo + ln.Addr().String()
+					}
+					return inner(k)
+				}
 			case "socks":
 				inner := getenv
 				getenv = func(k string) string {

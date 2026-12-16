@@ -21,9 +21,18 @@ const maxStatus = 200
 // maxBody bounds what is read of the body of a refused CONNECT.
 const maxBody = 16 << 10
 
+// maxAnswer bounds the proxy's answer to CONNECT, its status line and
+// headers, which a proxy that never ends them would otherwise grow
+// without limit. It is lifted once the proxy answers 200: what follows
+// is the tunnel's.
+const maxAnswer = 64 << 10
+
+// errTooLong is an answer to CONNECT past maxAnswer.
+var errTooLong = errors.New("the proxy's answer to CONNECT is longer than 64 KiB")
+
 // Error is a tunnel the proxy did not open: the proxy not reached, its
-// refusal of CONNECT, or an answer that is not HTTP. It names the proxy
-// as String prints it, never its credentials.
+// refusal of CONNECT, no answer, or an answer that is not HTTP. It
+// names the proxy as String prints it, never its credentials.
 type Error struct {
 	// Proxy is the proxy, as String prints it.
 	Proxy string
@@ -36,6 +45,7 @@ type Error struct {
 
 	status  string // the status line, quoted and cut
 	reached bool
+	garbled bool
 	err     error
 }
 
@@ -50,8 +60,10 @@ func (e *Error) Error() string {
 		return fmt.Sprintf("the proxy at %s wants credentials for CONNECT to %s: %s", e.Proxy, target, e.status)
 	case e.Status != 0:
 		return fmt.Sprintf("the proxy at %s refused CONNECT to %s: %s", e.Proxy, target, e.status)
+	case e.garbled:
+		return fmt.Sprintf("what answered CONNECT to %s at %s is not an HTTP proxy: %v", target, e.Proxy, e.err)
 	}
-	return fmt.Sprintf("the proxy at %s gave no HTTP answer to CONNECT to %s: %v", e.Proxy, target, e.err)
+	return fmt.Sprintf("the proxy at %s gave no answer to CONNECT to %s: %v", e.Proxy, target, e.err)
 }
 
 func (e *Error) Unwrap() error { return e.err }
@@ -60,8 +72,13 @@ func (e *Error) Unwrap() error { return e.err }
 // connected to and did not.
 func (e *Error) Reached() bool { return e.reached }
 
+// Garbled says that what answered CONNECT spoke no HTTP, or an answer
+// past maxAnswer: not an HTTP proxy, which no later attempt gets past,
+// unlike a proxy that closed the connection or did not answer in time.
+func (e *Error) Garbled() bool { return e.garbled }
+
 // Fix is the next step for e, for a refusal's fix line; host is the
-// server's host, for a bypass.
+// server's host, quoted, for a bypass.
 func (e *Error) Fix(host string) string {
 	switch {
 	case !e.reached:
@@ -72,8 +89,10 @@ func (e *Error) Fix(host string) string {
 		return "check server.url, and retry; the proxy could not reach the server: if it persists, ask whoever runs the proxy, or " + Bypass(host)
 	case e.Status != 0:
 		return "have whoever runs the proxy allow CONNECT to " + host + " on its port; or " + Bypass(host)
+	case e.garbled:
+		return "check that HTTPS_PROXY names an HTTP proxy, by its http:// URL and port; or " + Bypass(host)
 	}
-	return "check that HTTPS_PROXY names an HTTP proxy; or " + Bypass(host)
+	return "retry; if it persists, check the proxy HTTPS_PROXY names; or " + Bypass(host)
 }
 
 // Dial opens a tunnel to target, host:port, through p: a connection to
@@ -98,8 +117,9 @@ func (p *Proxy) Dial(ctx context.Context, dial func(ctx context.Context, network
 // Connect asks the proxy on c for a tunnel to target, host:port, with
 // CONNECT, sending the proxy's credentials where its URL has them, and
 // returns the tunnel: c, with what the proxy sent past its answer read
-// first. The name in target is the proxy's to resolve. ctx bounds the
-// exchange. On an error the caller closes c.
+// first. The name in target is the proxy's to resolve. Only 200 opens
+// the tunnel, as net/http has it. ctx bounds the exchange. On an error
+// the caller closes c.
 func (p *Proxy) Connect(ctx context.Context, c net.Conn, target string) (net.Conn, error) {
 	stop := context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
@@ -119,12 +139,13 @@ func (p *Proxy) Connect(ctx context.Context, c net.Conn, target string) (net.Con
 	if err := req.Write(c); err != nil {
 		return nil, p.fail(target, &Error{reached: true, err: p.cause(ctx, err)})
 	}
-	br := bufio.NewReader(c)
+	capped := &capped{r: c, left: maxAnswer}
+	br := bufio.NewReader(capped)
 	resp, err := http.ReadResponse(br, req)
 	if err != nil {
-		return nil, p.fail(target, &Error{reached: true, err: p.cause(ctx, err)})
+		return nil, p.fail(target, &Error{reached: true, garbled: garbled(ctx, err), err: p.cause(ctx, err)})
 	}
-	if resp.StatusCode/100 != 2 {
+	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
 		_ = resp.Body.Close()
 		return nil, p.fail(target, &Error{reached: true, Status: resp.StatusCode, status: safetext.From(resp.Status).Cut(maxStatus).Quote()})
@@ -133,10 +154,27 @@ func (p *Proxy) Connect(ctx context.Context, c net.Conn, target string) (net.Con
 		return nil, p.fail(target, &Error{reached: true, err: ctx.Err()})
 	}
 	_ = c.SetDeadline(time.Time{})
+	capped.left = -1 // the tunnel's, unbounded
 	if br.Buffered() > 0 {
 		return &tunnel{Conn: c, r: br}, nil
 	}
 	return c, nil
+}
+
+// garbled reports whether err, reading the answer to CONNECT, is an
+// answer that is not HTTP, or too long, rather than none: the end of
+// the connection, a timeout, ctx's end or the network's error.
+func garbled(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return false
+	}
+	if errors.Is(err, errTooLong) {
+		return true
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return false
+	}
+	return true
 }
 
 // fail fills e's proxy and target.
@@ -154,6 +192,28 @@ func (p *Proxy) cause(ctx context.Context, err error) error {
 		return errors.New("the proxy closed the connection")
 	}
 	return err
+}
+
+// capped reads from r until left bytes are read, then fails with
+// errTooLong; a negative left reads on without limit.
+type capped struct {
+	r    io.Reader
+	left int
+}
+
+func (c *capped) Read(b []byte) (int, error) {
+	if c.left < 0 {
+		return c.r.Read(b)
+	}
+	if c.left == 0 {
+		return 0, errTooLong
+	}
+	if len(b) > c.left {
+		b = b[:c.left]
+	}
+	n, err := c.r.Read(b)
+	c.left -= n
+	return n, err
 }
 
 // tunnel is a connection whose reads start with what the proxy sent

@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 
 	"github.com/ariesworx/aries/internal/httpproxy"
 	"github.com/ariesworx/aries/internal/proto"
+	"github.com/ariesworx/aries/internal/safetext"
 )
 
 // proxyFor is the HTTP CONNECT proxy aries reaches serverURL through,
@@ -27,14 +27,14 @@ func proxyFor(getenv func(string) string, serverURL string) (*httpproxy.Proxy, e
 	}
 	p, err := httpproxy.FromEnv(getenv, u.Hostname(), cmp.Or(u.Port(), "443"))
 	if err != nil {
-		fix := "set HTTPS_PROXY to an http:// proxy's URL, or unset it; or " + httpproxy.Bypass(u.Hostname())
-		if strings.HasPrefix(err.Error(), httpproxy.EnvOff) {
-			fix = "set " + httpproxy.EnvOff + " to off, or unset it"
-		}
-		return nil, proto.Errf(proto.CodeInvalid, fix, err.Error())
+		return nil, proto.Errf(proto.CodeInvalid, httpproxy.EnvFix(err, fixHost(serverURL)), err.Error())
 	}
 	return p, nil
 }
+
+// fixHost is the host of a server's URL for a fix: quoted, since it
+// comes from .aries.yaml.
+func fixHost(serverURL string) string { return safetext.From(hostName(serverURL)).Quote() }
 
 // dialVia is the dial of a connection to the server, through p where it
 // is set: what wsconn.DialWith and an http.Transport's DialContext take.
@@ -49,16 +49,19 @@ func dialVia(p *httpproxy.Proxy) func(ctx context.Context, network, addr string)
 // proxyFailed words a tunnel the proxy did not open: a proxy not
 // reached, one that gave no answer, or its 502, 503 or 504, is the
 // server not reached, and a write is queued; any other refusal is the
-// way to the server not set up, which no later attempt gets past. It is
-// nil where err is no tunnel's.
-func proxyFailed(err error, host string) error {
+// way to the server not set up, which no later attempt gets past, and so
+// is an answer that is not HTTP (a TLS or SOCKS port). It is nil where
+// err is no tunnel's.
+func proxyFailed(err error, serverURL string) error {
 	e, ok := errors.AsType[*httpproxy.Error](err)
 	if !ok {
 		return nil
 	}
-	pe := proto.Errf(proto.CodeUnavailable, e.Fix(host), e.Error())
-	switch e.Status {
-	case 0, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	pe := proto.Errf(proto.CodeUnavailable, e.Fix(fixHost(serverURL)), e.Error())
+	switch {
+	case e.Garbled():
+		return &setupError{pe: pe}
+	case e.Status == 0, e.Status == http.StatusBadGateway, e.Status == http.StatusServiceUnavailable, e.Status == http.StatusGatewayTimeout:
 		return notReached(pe)
 	}
 	return &setupError{pe: pe}

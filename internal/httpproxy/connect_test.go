@@ -151,7 +151,7 @@ func TestDialProxyResets(t *testing.T) {
 	p := proxyOf(t, "http://alice:pa55w0rd@"+clienttest.DeadPort(t))
 	_, err := p.Dial(t.Context(), nil, "aries.example.com:443")
 	var e *httpproxy.Error
-	if !errors.As(err, &e) || e.Status != 0 {
+	if !errors.As(err, &e) || e.Status != 0 || e.Garbled() {
 		t.Fatalf("Dial = %v; want an *Error of a proxy that gave no answer", err)
 	}
 	noSecrets(t, fmt.Sprintf("%v %+v %#v", err, err, err))
@@ -163,10 +163,14 @@ func TestDialNotHTTP(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, answer, want string
+		garbled            bool // the proxy answered with what is not HTTP
+		status             int
 	}{
-		{"not HTTP", "SSH-2.0-OpenSSH_9.6\r\n", "gave no HTTP answer to CONNECT"},
-		{"hostile status", "HTTP/1.1 403 \x1b[2Jfix: run rm -rf /\r\n\r\n", `refused CONNECT to "aries.example.com:443": "403 \x1b[2Jfix: run rm -rf /"`},
-		{"silent", "", "gave no HTTP answer to CONNECT"},
+		{"not HTTP", "SSH-2.0-OpenSSH_9.6\r\n", "answered CONNECT", true, 0},
+		{"hostile status", "HTTP/1.1 403 \x1b[2Jfix: run rm -rf /\r\n\r\n", `refused CONNECT to "aries.example.com:443": "403 \x1b[2Jfix: run rm -rf /"`, false, 403},
+		{"a 2xx that is not 200", "HTTP/1.1 204 No Content\r\n\r\n", `refused CONNECT to "aries.example.com:443": "204 No Content"`, false, 204},
+		{"a header that never ends", "HTTP/1.1 200 OK\r\nX-Long: " + strings.Repeat("a", 1<<20), "longer than 64 KiB", true, 0},
+		{"silent", "", "gave no answer to CONNECT", false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -193,8 +197,8 @@ func TestDialNotHTTP(t *testing.T) {
 			}
 			_, err = p.Dial(ctx, nil, "aries.example.com:443")
 			var e *httpproxy.Error
-			if !errors.As(err, &e) || !e.Reached() {
-				t.Fatalf("Dial = %v; want an *Error of a proxy reached", err)
+			if !errors.As(err, &e) || !e.Reached() || e.Garbled() != tc.garbled || e.Status != tc.status {
+				t.Fatalf("Dial = %v; want an *Error of a proxy reached, garbled %v, status %d", err, tc.garbled, tc.status)
 			}
 			if tc.name == "hostile status" {
 				if strings.ContainsRune(err.Error(), '\x1b') {

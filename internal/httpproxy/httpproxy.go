@@ -10,8 +10,13 @@
 // host:port, so the server's name is resolved at the proxy, never here,
 // and TLS runs end to end inside the tunnel, which is what the key
 // proof is bound to (internal/keyproof). A proxy that terminates TLS
-// breaks that binding, and the proof fails; aries never falls back to a
-// proof bound to nothing.
+// breaks that binding, and the proof fails. This package adds no
+// fallback: aries signs a proof bound to nothing only where the
+// server's challenge asks for none, and a server that terminates TLS
+// asks for the exporter and refuses an unbound proof, so a proxy that
+// changed the challenge gains nothing. A sign-in's token is bound to
+// the machine's key (DPoP), not to the TLS session, and passes such a
+// proxy.
 //
 // The proxy's credentials, the userinfo of its URL, are sent in
 // Proxy-Authorization and nowhere else: a [Proxy] prints as its scheme,
@@ -23,6 +28,7 @@
 package httpproxy
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -35,6 +41,18 @@ import (
 // empty to use the proxy the environment names. Any other value is
 // refused, so that a misspelling does not pass for either.
 const EnvOff = "ARIES_PROXY"
+
+// ErrBadOff is FromEnv's refusal of a value of EnvOff other than "off".
+var ErrBadOff = errors.New(EnvOff + " takes only off, which reaches the server directly, or nothing")
+
+// EnvFix is the fix for FromEnv's refusal err, with host, quoted, the
+// server's host for a bypass.
+func EnvFix(err error, host string) string {
+	if errors.Is(err, ErrBadOff) {
+		return "set " + EnvOff + " to off, or unset it"
+	}
+	return "set HTTPS_PROXY to an http:// proxy's URL, or unset it; or " + Bypass(host)
+}
 
 // Proxy is an http:// proxy aries reaches a server through.
 type Proxy struct {
@@ -78,7 +96,7 @@ func FromEnv(getenv func(string) string, host, port string) (*Proxy, error) {
 		return nil, nil
 	case "":
 	default:
-		return nil, fmt.Errorf("%s is %s; it takes only off, which reaches the server directly, or nothing", EnvOff, safetext.From(v).Cut(40).Quote())
+		return nil, fmt.Errorf("%w; it is %s", ErrBadOff, safetext.From(v).Cut(40).Quote())
 	}
 	name, raw := "HTTPS_PROXY", getenv("HTTPS_PROXY")
 	if raw == "" {
@@ -141,6 +159,9 @@ func useProxy(getenv func(string) string, host, port string) bool {
 		}
 		eh, ep := e, ""
 		if h, p, err := net.SplitHostPort(e); err == nil {
+			if h == "" {
+				continue // a port alone names no host, as Go has it
+			}
 			eh, ep = h, p
 		}
 		if ep != "" && ep != port {
@@ -152,7 +173,9 @@ func useProxy(getenv func(string) string, host, port string) bool {
 			}
 			continue
 		}
-		eh = strings.TrimPrefix(eh, "*")
+		if strings.HasPrefix(eh, "*.") {
+			eh = eh[1:] // "*.name" is ".name"; a "*" without the dot is no wildcard
+		}
 		if strings.HasPrefix(eh, ".") {
 			if strings.HasSuffix(host, eh) {
 				return false

@@ -80,7 +80,7 @@ What fails over HTTPS, and what is kept to send later
 | Your sign-in ended, was ended, or its key on this machine is not its own | `your sign-in ended at …`, or why the server refused it, with a fix naming `aries login` | No |
 | A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with "400 …"`, with a fix naming the proxy | No |
 | The proxy `HTTPS_PROXY` names is not reached, gives no answer, or answers `CONNECT` with 502, 503 or 504 | `cannot reach the proxy at http://PROXY`, or `the proxy at http://PROXY refused CONNECT to "HOST:PORT": "502 …"` | Yes |
-| That proxy wants credentials, refuses them, or refuses `CONNECT` | `the proxy at http://PROXY wants credentials …` (407), or `refused CONNECT …`, with a fix naming `HTTPS_PROXY`, `NO_PROXY` and `ARIES_PROXY=off` | No |
+| That proxy wants credentials, refuses them, refuses `CONNECT` (anything but 200), or answers with what is not HTTP | `the proxy at http://PROXY wants credentials …` (407), `refused CONNECT …`, or `… is not an HTTP proxy`, with a fix naming `HTTPS_PROXY`, `NO_PROXY` and `ARIES_PROXY=off` | No |
 | That proxy terminates TLS: its certificate does not verify, or the server refuses the key proof | `through the proxy at http://PROXY, which appears to terminate TLS: …`, with a fix to exempt the server or bypass the proxy; no proof bound to nothing is sent instead | No |
 | The server refuses you (disabled, not a member) | Its refusal, as over SSH | No |
 

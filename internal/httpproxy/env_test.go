@@ -1,6 +1,7 @@
 package httpproxy
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -37,6 +38,9 @@ func TestFromEnv(t *testing.T) {
 		{"NO_PROXY dot is below only", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": ".aries.example.com"}, "aries.example.com", "443", "http://p.example.com:1", ""},
 		{"NO_PROXY dot below", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": ".example.com"}, "aries.example.com", "443", "", ""},
 		{"NO_PROXY star dot", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": "*.example.com"}, "aries.example.com", "443", "", ""},
+		{"NO_PROXY star without a dot is no wildcard", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": "*example.com"}, "aries.example.com", "443", "http://p.example.com:1", ""},
+		{"NO_PROXY star without a dot, the host itself", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": "*example.com"}, "example.com", "443", "http://p.example.com:1", ""},
+		{"NO_PROXY port alone is skipped", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": ":443"}, "aries.example.com", "443", "http://p.example.com:1", ""},
 		{"NO_PROXY no suffix by halves", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": "ample.com"}, "aries.example.com", "443", "http://p.example.com:1", ""},
 		{"NO_PROXY case", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": "ARIES.Example.COM"}, "aries.example.com", "443", "", ""},
 		{"no_proxy", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "no_proxy": "aries.example.com"}, "aries.example.com", "443", "", ""},
@@ -49,8 +53,8 @@ func TestFromEnv(t *testing.T) {
 		{"NO_PROXY CIDR is not for names", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "NO_PROXY": "0.0.0.0/0"}, "aries.example.com", "443", "http://p.example.com:1", ""},
 		{"ARIES_PROXY off", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "ARIES_PROXY": "off"}, "aries.example.com", "443", "", ""},
 		{"ARIES_PROXY off with a bad proxy", map[string]string{"HTTPS_PROXY": "socks5://p.example.com:1", "ARIES_PROXY": "off"}, "aries.example.com", "443", "", ""},
-		{"ARIES_PROXY other", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "ARIES_PROXY": "on"}, "aries.example.com", "443", "", `ARIES_PROXY is "on"`},
-		{"ARIES_PROXY OFF", map[string]string{"ARIES_PROXY": "OFF"}, "aries.example.com", "443", "", `ARIES_PROXY is "OFF"`},
+		{"ARIES_PROXY other", map[string]string{"HTTPS_PROXY": "http://p.example.com:1", "ARIES_PROXY": "on"}, "aries.example.com", "443", "", `ARIES_PROXY takes only off, which reaches the server directly, or nothing; it is "on"`},
+		{"ARIES_PROXY OFF", map[string]string{"ARIES_PROXY": "OFF"}, "aries.example.com", "443", "", `it is "OFF"`},
 		{"socks5", map[string]string{"HTTPS_PROXY": "socks5://alice:pa55w0rd@p.example.com:1080"}, "aries.example.com", "443", "", `scheme "socks5"`},
 		{"https proxy", map[string]string{"HTTPS_PROXY": "https://p.example.com:443"}, "aries.example.com", "443", "", `scheme "https"`},
 		{"not a URL", map[string]string{"HTTPS_PROXY": "http://alice:pa55w0rd@p.example.com:port"}, "aries.example.com", "443", "", "HTTPS_PROXY is not a proxy URL"},
@@ -65,6 +69,14 @@ func TestFromEnv(t *testing.T) {
 				}
 				if strings.Contains(err.Error(), "pa55w0rd") || strings.Contains(err.Error(), "alice") {
 					t.Fatalf("the error names the credentials: %v", err)
+				}
+				off := tc.env["ARIES_PROXY"] != ""
+				if errors.Is(err, ErrBadOff) != off {
+					t.Fatalf("errors.Is(%v, ErrBadOff) = %v, want %v", err, !off, off)
+				}
+				fix := EnvFix(err, `"aries.example.com"`)
+				if off && fix != "set ARIES_PROXY to off, or unset it" || !off && !strings.Contains(fix, `add "aries.example.com" to NO_PROXY`) {
+					t.Fatalf("EnvFix(%v) = %q", err, fix)
 				}
 				return
 			}

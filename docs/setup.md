@@ -482,7 +482,7 @@ person's or an admin's fix as `stop and tell the user: …`.
 | `cannot resolve HOST`; `cannot connect to HOST:PORT` | `reach` | person | stop | check the host in `.aries.yaml`; let this machine reach it (a firewall, the network's allow list), or set `HTTPS_PROXY` to the network's proxy |
 | `cannot connect to the proxy at http://PROXY`; the proxy `wants credentials` (407) or `refused CONNECT` | `reach` | person | stop | check `HTTPS_PROXY`, with the proxy's credentials in its URL; have the proxy allow `CONNECT` to the server; or bypass it with `NO_PROXY` or `ARIES_PROXY=off` where there is a direct route |
 | `through the proxy at http://PROXY, which appears to terminate TLS` | `reach`, `access` | person | stop | exempt the server's host from the proxy's inspection, or bypass the proxy (`NO_PROXY`, `ARIES_PROXY=off`); `aries` never sends a key proof bound to nothing |
-| `ARIES_PROXY is "…"`; `HTTPS_PROXY names a proxy of scheme …` | `reach` | person | retry | `ARIES_PROXY` takes only `off`; `HTTPS_PROXY` names an `http://` proxy |
+| `ARIES_PROXY takes only off …; it is "…"`; `HTTPS_PROXY names a proxy of scheme …`; `… is not an HTTP proxy` | `reach` | person | retry, stop | set `ARIES_PROXY` to `off` or unset it; have `HTTPS_PROXY` name an `http://` proxy, by its URL and port |
 | `TLS with HOST:PORT failed` | `reach` | person | stop | set `server.ca` to the CA of the server's certificate, or have the operator mend the certificate |
 | `server.iap needs gcloud` | `reach` | person | stop | install the Google Cloud CLI and sign it in |
 | A sign-in kept here from a provider the server no longer offers | `sign-in-methods` | person | retry | `aries login` |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -337,7 +338,29 @@ func TestReachStepThroughProxy(t *testing.T) {
 		{"ARIES_PROXY=off", nil, func(f *fixture, _ *httpproxytest.Proxy) { f.env["ARIES_PROXY"] = "off" },
 			check{status: Fail, found: []string{`cannot resolve "example.com"`}, not: []string{"proxy"}}, Skip},
 		{"ARIES_PROXY misspelled", nil, func(f *fixture, _ *httpproxytest.Proxy) { f.env["ARIES_PROXY"] = "of" },
-			check{status: Fail, found: []string{`ARIES_PROXY is "of"`}, fixes: []string{"person retry"}, says: []string{"ARIES_PROXY"}}, Skip},
+			check{status: Fail, found: []string{`ARIES_PROXY takes only off`, `it is "of"`}, fixes: []string{"person retry"}, says: []string{"set ARIES_PROXY to off"}}, Skip},
+		{"not an HTTP proxy", nil, func(f *fixture, _ *httpproxytest.Proxy) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			f.t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				for {
+					c, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func() {
+						defer func() { _ = c.Close() }()
+						_, _ = c.Read(make([]byte, 4096))
+						_, _ = c.Write([]byte("SSH-2.0-OpenSSH_9.6\r\n"))
+						_, _ = io.Copy(io.Discard, c)
+					}()
+				}
+			}()
+			f.env["HTTPS_PROXY"] = "http://" + userinfo + ln.Addr().String()
+		}, check{status: Fail, found: []string{"is not an HTTP proxy"}, fixes: []string{"person stop"}, says: []string{"names an HTTP proxy", `"example.com"`}}, Skip},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

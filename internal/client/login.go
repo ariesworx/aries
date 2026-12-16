@@ -137,11 +137,11 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 // unreached words a request that did not reach the server, sent
 // through the proxy p where it is set.
 func unreached(base string, p *httpproxy.Proxy, err error) error {
-	if e := proxyFailed(err, hostName(base)); e != nil {
+	if e := proxyFailed(err, base); e != nil {
 		return e
 	}
 	if tlsErr, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && p != nil {
-		return proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(hostName(base)),
+		return proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(fixHost(base)),
 			httpproxy.Inspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", safetext.From(base), errText(tlsErr))))
 	}
 	return proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network", fmt.Sprintf("cannot reach %s: %s", safetext.From(base), errText(err)))
