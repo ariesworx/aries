@@ -105,6 +105,12 @@ type Summary struct {
 	// and blocked leave them out.
 	Type   string `json:"type,omitempty"`
 	Parent string `json:"parent,omitempty"`
+	// OpenChildren and TotalChildren, in list, count the issue's unclosed
+	// children and all of them, templates aside, closed ones included
+	// though a default list leaves them out: a parent waits on its open
+	// ones. Ready and blocked leave them out.
+	OpenChildren  int `json:"open_children,omitempty"`
+	TotalChildren int `json:"total_children,omitempty"`
 	// Overlaps, in ready, are the issues other sessions hold whose paths
 	// overlap this one's; ready lists such issues after the rest.
 	Overlaps []string `json:"overlaps,omitempty"`

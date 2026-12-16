@@ -86,12 +86,19 @@ func (s *Store) List(ctx context.Context, f Filter) (IssuePage, error) {
 
 // ListSummaries is [Store.List] for a list that shows only each issue's
 // [Summary]: the same issues in the same pages, with the same cursors,
-// read in one query without their long texts or their labels.
+// read in one query without their long texts or their labels. Each
+// issue's children are counted, unclosed and in all, templates aside,
+// for the rows of the page alone: the page is picked first, and each of
+// its rows then reads issues_parent's index.
 func (s *Store) ListSummaries(ctx context.Context, f Filter) (SummaryPage, error) {
 	q, args, limit, err := listQuery(f, `i.id, i.title, i.status, i.priority, i.type, i.parent_id, i.due_at, i.defer_until, i.created_at`)
 	if err != nil {
 		return SummaryPage{}, err
 	}
+	q = `SELECT p.*, k.open, k.total FROM (` + q + `) p CROSS JOIN LATERAL (
+  SELECT COUNT(*) FILTER (WHERE c.status <> 'closed') AS open, COUNT(*) AS total
+  FROM issues c WHERE c.parent_id = p.id AND c.template = FALSE
+) k ORDER BY p.created_at, p.id`
 	rows, err := s.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return SummaryPage{}, fmt.Errorf("list: %w", err)
@@ -104,7 +111,8 @@ func (s *Store) ListSummaries(ctx context.Context, f Filter) (SummaryPage, error
 		var at time.Time
 		var due, deferUntil sql.NullTime
 		var parent sql.NullString
-		if err := rows.Scan(&sm.ID, &sm.Title, &sm.Status, &sm.Priority, &sm.Type, &parent, &due, &deferUntil, &at); err != nil {
+		if err := rows.Scan(&sm.ID, &sm.Title, &sm.Status, &sm.Priority, &sm.Type, &parent, &due, &deferUntil, &at,
+			&sm.OpenChildren, &sm.Children); err != nil {
 			return SummaryPage{}, fmt.Errorf("list: %w", err)
 		}
 		if len(page.Issues) < limit {

@@ -457,16 +457,25 @@ func listDates(is proto.Summary) string {
 
 // printTree is `aries list`: printList's rows with each child under its
 // parent, indented two spaces a level, in the server's order within each
-// level. A type other than task is marked before the title, and a child
-// whose parent is not on the page names it after the title.
+// level. A type other than task, and a parent's open and total children
+// (which the server counts, closed ones included), are marked before the
+// title, and a child whose parent is not on the page names it after the
+// title.
 func printTree(w io.Writer, issues []proto.Summary) {
 	var b bytes.Buffer
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, row := range nest(issues) {
 		is := issues[row.i]
 		title := esc(is.Title)
+		var mark []string
 		if is.Type != "" && is.Type != "task" {
-			title = "[" + esc(is.Type) + "] " + title
+			mark = append(mark, esc(is.Type))
+		}
+		if is.TotalChildren > 0 {
+			mark = append(mark, fmt.Sprintf("%d/%d open", is.OpenChildren, is.TotalChildren))
+		}
+		if len(mark) > 0 {
+			title = "[" + strings.Join(mark, " ") + "] " + title
 		}
 		if row.depth == 0 && is.Parent != "" {
 			title += " (parent " + esc(is.Parent) + ")"

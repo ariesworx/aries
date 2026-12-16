@@ -245,16 +245,70 @@ func TestListCarriesTypeAndParent(t *testing.T) {
 	epic := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "epic", Type: "epic"})
 	child := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "child", Parent: epic.ID})
 	list := mustCall[proto.ListResult](t, s, alice, proto.OpList, proto.ListArgs{})
-	want := []proto.Summary{{ID: epic.ID, Title: "epic", Status: "open", Priority: 2, Type: "epic"},
+	want := []proto.Summary{{ID: epic.ID, Title: "epic", Status: "open", Priority: 2, Type: "epic", OpenChildren: 1, TotalChildren: 1},
 		{ID: child.ID, Title: "child", Status: "open", Priority: 2, Type: "task", Parent: epic.ID}}
 	if !reflect.DeepEqual(list.Issues, want) {
 		t.Fatalf("list = %+v, want %+v", list.Issues, want)
 	}
 	ready := mustCall[proto.ListResult](t, s, alice, proto.OpReady, proto.LimitArgs{})
 	for _, sm := range ready.Issues {
-		if sm.Type != "" || sm.Parent != "" {
-			t.Errorf("ready gives %s type %q and parent %q, want neither", sm.ID, sm.Type, sm.Parent)
+		if sm.Type != "" || sm.Parent != "" || sm.TotalChildren != 0 {
+			t.Errorf("ready gives %s type %q, parent %q and %d children, want none", sm.ID, sm.Type, sm.Parent, sm.TotalChildren)
 		}
+	}
+}
+
+// list counts a parent's open and total children, closed ones included
+// though a default list does not show them; an issue with none carries
+// neither field on the wire.
+func TestListCountsChildren(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	parent := func(title string) string {
+		return mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: title, Type: "epic"}).ID
+	}
+	child := func(p string, closed bool) {
+		c := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "child", Parent: p})
+		if closed {
+			mustCall[proto.WriteResult](t, s, alice, proto.OpClose, proto.CloseArgs{ID: c.ID})
+		}
+	}
+	mixed, none := parent("mixed"), parent("none")
+	child(mixed, false)
+	child(mixed, true)
+	child(mixed, true)
+	tests := []struct {
+		name        string
+		id          string
+		open, total int
+		wire        string
+	}{
+		{"open and closed children", mixed, 1, 3, `"open_children":1,"total_children":3`},
+		{"no children", none, 0, 0, ""},
+	}
+	list := mustCall[proto.ListResult](t, s, alice, proto.OpList, proto.ListArgs{})
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			i := slices.IndexFunc(list.Issues, func(sm proto.Summary) bool { return sm.ID == tc.id })
+			if i < 0 {
+				t.Fatalf("%s is not listed", tc.id)
+			}
+			sm := list.Issues[i]
+			if sm.OpenChildren != tc.open || sm.TotalChildren != tc.total {
+				t.Errorf("%s has %d/%d children, want %d/%d", tc.id, sm.OpenChildren, sm.TotalChildren, tc.open, tc.total)
+			}
+			b, err := json.Marshal(sm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wire == "" && strings.Contains(string(b), "children") {
+				t.Errorf("%s on the wire = %s, want no children fields", tc.id, b)
+			}
+			if tc.wire != "" && !strings.Contains(string(b), tc.wire) {
+				t.Errorf("%s on the wire = %s, want %s", tc.id, b, tc.wire)
+			}
+		})
 	}
 }
 

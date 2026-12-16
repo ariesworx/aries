@@ -8,8 +8,9 @@ import (
 )
 
 // `aries list` nests children under their parents through a real
-// server; a filter that leaves a parent out names it on the child; and
-// --flat and --json keep one row per issue.
+// server and marks each parent's open and total children, a closed one
+// it does not list included; a filter that leaves a parent out names it
+// on the child; and --flat and --json keep one row per issue.
 func TestListNests(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, daemonOpts{})
@@ -18,6 +19,8 @@ func TestListNests(t *testing.T) {
 	feature := strings.TrimSpace(alice.ok("create", "Draw it", "-t", "feature", "--parent", epic))
 	leaf := strings.TrimSpace(alice.ok("create", "One frame", "--parent", feature))
 	other := strings.TrimSpace(alice.ok("create", "Elsewhere"))
+	done := strings.TrimSpace(alice.ok("create", "Sketched", "--parent", epic))
+	alice.ok("close", done)
 
 	rows := func(args ...string) []string {
 		t.Helper()
@@ -35,8 +38,8 @@ func TestListNests(t *testing.T) {
 		}
 	}
 	check("list", rows(), [][2]string{
-		{epic, "[epic] The board"},
-		{"  " + feature, "[feature] Draw it"},
+		{epic, "[epic 1/2 open] The board"},
+		{"  " + feature, "[feature 1/1 open] Draw it"},
 		{"    " + leaf, "  One frame"},
 		{other, "  Elsewhere"},
 	})
@@ -45,7 +48,7 @@ func TestListNests(t *testing.T) {
 		{other, "Elsewhere"},
 	})
 	check("list --parent", rows("--parent", epic), [][2]string{
-		{feature, "[feature] Draw it (parent " + epic + ")"},
+		{feature, "[feature 1/1 open] Draw it (parent " + epic + ")"},
 	})
 	flat := rows("--flat")
 	check("list --flat", flat, [][2]string{{epic, "The board"}, {feature, "Draw it"}, {leaf, "One frame"}, {other, "Elsewhere"}})
@@ -58,9 +61,13 @@ func TestListNests(t *testing.T) {
 	if len(l.Issues) != len(want) {
 		t.Fatalf("list --json: %+v", l.Issues)
 	}
+	kids := map[string][2]int{epic: {1, 2}, feature: {1, 1}}
 	for _, sm := range l.Issues {
 		if got := [2]string{sm.Type, sm.Parent}; got != want[sm.ID] {
 			t.Errorf("list --json: %s has type and parent %q, want %q", sm.ID, got, want[sm.ID])
+		}
+		if got := [2]int{sm.OpenChildren, sm.TotalChildren}; got != kids[sm.ID] {
+			t.Errorf("list --json: %s has %d/%d children, want %d/%d", sm.ID, got[0], got[1], kids[sm.ID][0], kids[sm.ID][1])
 		}
 	}
 }

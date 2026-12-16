@@ -141,14 +141,14 @@ func TestPrimeDates(t *testing.T) {
 }
 
 // prime's in-progress list is read with list, which gives each issue's
-// type and parent; prime drops both, so that they cost none of its
-// budget, in its JSON or its cache.
+// type, parent and children's counts; prime drops them, so that they
+// cost none of its budget, in its JSON or its cache.
 func TestPrimeWorkingLeavesOutTypeAndParent(t *testing.T) {
 	t.Parallel()
 	f := &fakeConn{who: "alice", reply: func(op string, _ any) (any, error) {
 		if op == proto.OpList {
 			return proto.ListResult{Issues: []proto.Summary{{ID: "ar-c1", Title: "held", Status: "in_progress", Priority: 2,
-				Type: "feature", Parent: "ar-e1"}}}, nil
+				Type: "feature", Parent: "ar-e1", OpenChildren: 2, TotalChildren: 3}}}, nil
 		}
 		return proto.ListResult{Issues: []proto.Summary{}}, nil
 	}}
@@ -160,8 +160,9 @@ func TestPrimeWorkingLeavesOutTypeAndParent(t *testing.T) {
 		t.Fatalf("prime's in_progress = %+v, want ar-c1 with no type or parent", p.Working)
 	}
 	b, _ := json.Marshal(p)
-	if s := string(b); strings.Contains(s, `"type"`) || strings.Contains(s, `"parent"`) || strings.Contains(s, "ar-e1") {
-		t.Errorf("prime JSON = %s, want no type or parent", s)
+	if s := string(b); strings.Contains(s, `"type"`) || strings.Contains(s, `"parent"`) || strings.Contains(s, "ar-e1") ||
+		strings.Contains(s, "children") {
+		t.Errorf("prime JSON = %s, want no type, parent or children", s)
 	}
 }
 

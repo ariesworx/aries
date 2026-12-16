@@ -93,18 +93,46 @@ func summaryOf(is Issue) Summary {
 	return sm
 }
 
-// listedOf is summaryOf with the type and parent, which ListSummaries
-// alone gives.
-func listedOf(is Issue) Summary {
+// listedOf is summaryOf with the type, the parent and the counts of
+// children, which ListSummaries alone gives; kids has the counts by
+// parent, from childCounts.
+func listedOf(is Issue, kids map[IssueID][2]int) Summary {
 	sm := summaryOf(is)
 	sm.Type, sm.ParentID = is.Type, is.ParentID
+	sm.OpenChildren, sm.Children = kids[is.ID][0], kids[is.ID][1]
 	return sm
+}
+
+// childCounts is each parent's unclosed and total children among all,
+// templates aside, as ListSummaries counts them.
+func childCounts(all []Issue) map[IssueID][2]int {
+	kids := map[IssueID][2]int{}
+	for _, is := range all {
+		if is.ParentID == "" || is.Template {
+			continue
+		}
+		c := kids[is.ParentID]
+		if is.Status != StatusClosed {
+			c[0]++
+		}
+		c[1]++
+		kids[is.ParentID] = c
+	}
+	return kids
 }
 
 func TestListSummariesMatchList(t *testing.T) {
 	t.Parallel()
 	p := newSummaryProject(t)
 	ctx := t.Context()
+	everything, err := p.s.List(ctx, Filter{Limit: 500})
+	if err != nil || everything.Next != "" {
+		t.Fatalf("List(500) = next %q, %v; want every issue on one page", everything.Next, err)
+	}
+	kids := childCounts(everything.Issues)
+	if len(kids) == 0 {
+		t.Fatal("the fixture has no parents")
+	}
 	cases := []struct {
 		name string
 		f    Filter
@@ -135,7 +163,7 @@ func TestListSummariesMatchList(t *testing.T) {
 					}
 					want := make([]Summary, len(full.Issues))
 					for i, is := range full.Issues {
-						want[i] = listedOf(is)
+						want[i] = listedOf(is, kids)
 					}
 					if !slices.Equal(got.Issues, want) || got.Next != full.Next {
 						t.Fatalf("page %d: ListSummaries(%+v) = %v, next %q; want %v, next %q", page, f, got.Issues, got.Next,
@@ -148,6 +176,64 @@ func TestListSummariesMatchList(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// ListSummaries counts each issue's children, open and in all, whether
+// or not they are on the page; templates are not counted.
+func TestListSummariesCountChildren(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	mixed := mustCreate(t, s, NewIssue{Title: "mixed", Type: TypeEpic})
+	done := mustCreate(t, s, NewIssue{Title: "all closed", Type: TypeFeature})
+	none := mustCreate(t, s, NewIssue{Title: "no children"})
+	child := func(parent IssueID, closed, template bool) IssueID {
+		t.Helper()
+		c := mustCreate(t, s, NewIssue{Title: "child", ParentID: parent, Template: template})
+		if closed {
+			if _, err := s.CloseIssue(ctx, alice, c.ID, 0, "done"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c.ID
+	}
+	open1 := child(mixed.ID, false, false)
+	child(mixed.ID, false, false)
+	child(mixed.ID, true, false)
+	child(mixed.ID, true, false)
+	child(mixed.ID, false, true) // a template is not a child that counts
+	child(done.ID, true, false)
+	child(open1, false, false) // a grandchild counts for its own parent alone
+	cases := []struct {
+		name        string
+		id          IssueID
+		open, total int
+	}{
+		{"open and closed children", mixed.ID, 2, 4},
+		{"closed children only", done.ID, 0, 1},
+		{"no children", none.ID, 0, 0},
+		{"a child with a child", open1, 1, 1},
+	}
+	page, err := s.ListSummaries(ctx, Filter{Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[IssueID]Summary{}
+	for _, sm := range page.Issues {
+		got[sm.ID] = sm
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sm, ok := got[tc.id]
+			if !ok {
+				t.Fatalf("%s is not listed", tc.id)
+			}
+			if sm.OpenChildren != tc.open || sm.Children != tc.total {
+				t.Errorf("%s has %d/%d children, want %d/%d", tc.id, sm.OpenChildren, sm.Children, tc.open, tc.total)
+			}
+		})
 	}
 }
 

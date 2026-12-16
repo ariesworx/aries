@@ -607,6 +607,13 @@ follows from a measurement of the code as it is.
   and 8.4 ms to 57 KB and 3.4 ms. `Blocked` at 1,000, 10,000 and 50,000
   issues: 0.38, 3.2 and 15.5 MB before, 57 KB at each after; 3.6, 14
   and 67 ms before, 4.7, 10.5 and 41 ms after.
+- **Since then (16 December 2026):** `ListSummaries` also counts each
+  listed issue's open and total children (ar-ssxcog6u), for the page's
+  rows alone, after its `LIMIT`: one probe of `issues_parent` a row. At
+  50,000 issues a default page of 50 went from 0.37 ms to 0.59 ms, and
+  0.39 to 0.63 ms where a tenth of the issues are parents; a page of
+  500 1.43 to 1.78 ms. An index covering the count (`parent_id`
+  including `status`) saved nothing, and the cost was accepted.
 
 ### 4. A renew that extends nothing should not wait for the writer
 
