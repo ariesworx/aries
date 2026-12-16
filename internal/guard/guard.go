@@ -308,7 +308,7 @@ func (ch *checker) assign(a Assign) bool {
 	if ghRepoVar(a.Name) {
 		ch.ghEnv = true
 	}
-	if ch.identity(a.Name, &a.Value) {
+	if ch.identity(a.Name, &a.Value, false) {
 		return false
 	}
 	e, listed := ch.p.Env[a.Name]
@@ -577,7 +577,8 @@ func ghRepoVar(name string) bool {
 // identity (identityVar), or that names a program git runs
 // (gitProgram), built in whatever the policy says, and reports whether
 // it did. value is what the variable is set to, nil where not known.
-func (ch *checker) identity(name string, value *Word) bool {
+// uncertain says the command may not set the variable at all.
+func (ch *checker) identity(name string, value *Word, uncertain bool) bool {
 	if ch.gitProgram(name, value) {
 		return true
 	}
@@ -589,7 +590,7 @@ func (ch *checker) identity(name string, value *Word) bool {
 	if strings.HasPrefix(n, "GIT_CONFIG") {
 		r = gitConfigVarRule // configuration that could set any key
 	}
-	ch.deny(denial(ch.p, r, "setting `"+n+"`", false))
+	ch.deny(denial(ch.p, r, "setting `"+n+"`", uncertain))
 	return true
 }
 
@@ -601,7 +602,7 @@ func (ch *checker) loops(names []string) {
 		if ghRepoVar(n) {
 			ch.ghEnv = true
 		}
-		ch.identity(n, nil)
+		ch.identity(n, nil, false)
 	}
 }
 
@@ -933,13 +934,14 @@ func setsNothing(builtin string, args []Word) (printOnly, unexport bool) {
 
 // printfVar reports whether printf's argument i names the variable it
 // sets, or is the -v before it: -v is printf's one option, and only
-// before its format (printf -- -v X and printf FMT -v X print -v).
+// before its format (printf -- -v X and printf FMT -v X print -v). An
+// unknown first word may be -v, so the word after it may be the name.
 func printfVar(args []Word, i int) bool {
 	if len(args) == 0 {
 		return false
 	}
 	switch first := args[0].Text; {
-	case first == "-v":
+	case !args[0].Known, first == "-v":
 		return i <= 1
 	case strings.HasPrefix(first, "-v"):
 		return i == 0
@@ -1002,7 +1004,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 				if _, v, eq := strings.Cut(a.Text, "="); eq && a.Known && builtin != "read" && builtin != "printf" && builtin != "let" {
 					value = &Word{Text: v, Known: true}
 				}
-				ch.identity(name, value)
+				// printf with an unknown first word sets the name only if
+				// that word is -v.
+				ch.identity(name, value, builtin == "printf" && !args[0].Known)
 			}
 		}
 	}

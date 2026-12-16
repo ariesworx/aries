@@ -165,6 +165,7 @@ func TestDecideDeniesIdentityOverride(t *testing.T) {
 		{"readonly GIT_COMMITTER_DATE=x", "both"},
 		{"local GIT_COMMITTER_NAME=x", "both"},
 		{"printf -v GIT_COMMITTER_NAME %s x", "both"},
+		{"printf -v GIT_COMMITTER_NAME x", "both"},
 		{"printf -vGIT_COMMITTER_NAME %s x", "both"},
 		{"read -r GIT_COMMITTER_EMAIL < x.txt", "both"},
 		{"for GIT_COMMITTER_NAME in x; do git commit -m z; done", "both"},
@@ -303,6 +304,11 @@ func TestDecideIdentityUnsure(t *testing.T) {
 		`if true; then declare -n r='arr[@]'; fi; git commit -m "$r"`,
 		`while true; do local -n r='arr[@]'; done; git commit -m "$r"`,
 		`for i in 1; do typeset -n r='arr[@]'; done; git commit -m "$r"`,
+
+		// printf's first word unknown: it may be -v, and then printf sets
+		// the name after it (ar-hbfu5yrb).
+		"printf $OPT GIT_COMMITTER_NAME x",
+		"printf $OPT GIT_COMMITTER_EMAIL %s x",
 	} {
 		for _, p := range []*Policy{BuiltinPolicy(), file} {
 			v := p.Decide(bash(top, cmd), Headless)
@@ -418,6 +424,8 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"export -n GIT_COMMITTER_NAME", false},
 		{"printf -- -v GIT_COMMITTER_NAME", false},
 		{"printf '%s\\n' -v GIT_COMMITTER_NAME", false},
+		{"printf '%s' GIT_COMMITTER_NAME", false},
+		{"printf %s GIT_COMMITTER_NAME", false},
 	} {
 		if v := BuiltinPolicy().Decide(bash(top, tc.cmd), Headless); v.Answer == Deny {
 			t.Errorf("builtin: %q: %s (%s): %s; want no denial", tc.cmd, v.Answer, v.Rule, v.Reason)
