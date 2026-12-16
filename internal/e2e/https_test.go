@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ariesworx/aries/internal/cli"
+	"github.com/ariesworx/aries/internal/httpproxy/httpproxytest"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/server"
@@ -146,6 +148,7 @@ func testCA(t *testing.T) (*tls.Config, *x509.CertPool, string) {
 		t.Fatal(err)
 	}
 	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "aries"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+		DNSNames:    []string{proxiedName},
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, caCert, &key.PublicKey, caKey)
 	if err != nil {
@@ -157,6 +160,15 @@ func testCA(t *testing.T) (*tls.Config, *x509.CertPool, string) {
 	return cfg, pool, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}))
 }
 
+// proxiedName is the front's name behind the world's proxy
+// (daemonOpts.proxy), and proxyUser and proxyPassword the proxy's
+// credentials, which no output may name.
+const (
+	proxiedName   = "aries.example.com"
+	proxyUser     = "al@ice"
+	proxyPassword = "pa:55\nw0rd"
+)
+
 // startFront runs the world's HTTPS front until the test ends.
 func (w *world) startFront() {
 	t := w.t
@@ -167,6 +179,14 @@ func (w *world) startFront() {
 	}
 	cfg, pool, ca := testCA(t)
 	w.web = &front{url: "https://" + l.Addr().String(), ca: ca, tls: cfg, pool: pool, conns: map[*wsconn.Conn]struct{}{}}
+	if w.opts.proxy {
+		// Behind the proxy, the front is named by a name only the proxy
+		// resolves: a server on loopback is never reached through one.
+		_, port, _ := net.SplitHostPort(l.Addr().String())
+		w.web.url = "https://" + net.JoinHostPort(proxiedName, port)
+		w.proxy = httpproxytest.Start(t, httpproxytest.Options{User: proxyUser, Password: proxyPassword,
+			Hosts: map[string]string{proxiedName: l.Addr().String()}})
+	}
 	var wg sync.WaitGroup
 	srv := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { w.relay(&wg, rw, r) }),
 		TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
@@ -402,6 +422,61 @@ func TestPinnedToSSH(t *testing.T) {
 	w := newWorld(t, daemonOpts{ssh: true})
 	if out := w.newUser("alice", "").ok("whoami"); !strings.Contains(out, "aries@127.0.0.1:") || w.web != nil {
 		t.Errorf("aries whoami in a world pinned to SSH:\n%s\nwant the sshd's address, and no front", out)
+	}
+}
+
+// TestHTTPSThroughProxy: a user whose only way to the server is an HTTP
+// CONNECT proxy, with credentials, from HTTPS_PROXY, works by the CLI
+// and by MCP: the proxy is asked for the server's name, which only it
+// resolves; the key proof, bound to the user's TLS session with the
+// front, holds through the tunnel; doctor names the route; and nothing
+// printed names the proxy's credentials. With a proxy that refuses the
+// credentials, the refusal names the proxy and the bypass, and a write
+// is not queued.
+func TestHTTPSThroughProxy(t *testing.T) {
+	t.Parallel()
+	pinnedOnce(t)
+	w := newWorld(t, daemonOpts{https: true, proxy: true})
+	alice := w.newUser("alice", "")
+	secrets := []string{proxyUser, "al%40ice", "pa:55", "pa%3A55", "w0rd", "%0A"}
+	clean := func(what, s string) {
+		t.Helper()
+		for _, x := range secrets {
+			if strings.Contains(s, x) {
+				t.Fatalf("%s names the proxy's credentials (%q):\n%s", what, x, s)
+			}
+		}
+	}
+
+	id := strings.TrimSpace(alice.ok("create", "Through the proxy"))
+	clean("create", id)
+	clean("show", alice.ok("show", id))
+	ag := alice.mcp("v1.0.0")
+	clean("the MCP tool show", ag.ok("show", map[string]any{"id": id}))
+	targets := w.proxy.Targets()
+	if len(targets) < 2 {
+		t.Fatalf("the proxy was asked for %q; want a CONNECT for each connection", targets)
+	}
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(w.web.url, "https://"))
+	for _, got := range targets {
+		if got != net.JoinHostPort(proxiedName, port) {
+			t.Fatalf("the proxy was asked for %q, want the server's name, unresolved", got)
+		}
+	}
+
+	r := alice.run("v1.0.0", "doctor")
+	clean("doctor", r.stdout+r.stderr)
+	if !strings.Contains(r.stdout, "through the proxy http://"+w.proxy.Addr+": CONNECT to "+strconv.Quote(net.JoinHostPort(proxiedName, port))) {
+		t.Errorf("aries doctor does not name the route through the proxy:\n%s", r.stdout)
+	}
+
+	// The same user, with the wrong password in HTTPS_PROXY.
+	alice.env["HTTPS_PROXY"] = strings.Replace(w.proxy.URL, "w0rd", "w0rx", 1)
+	r = alice.run("v1.0.0", "create", "Refused by the proxy")
+	clean("a refused create", r.stdout+r.stderr)
+	if r.code == 0 || !strings.Contains(r.stderr, "refused the credentials") || !strings.Contains(r.stderr, "NO_PROXY") ||
+		strings.Contains(r.stdout+r.stderr, "queued") {
+		t.Errorf("create through a proxy that refuses the credentials = %d\n%s%s\nwant a refusal naming the proxy and the bypass, not queued", r.code, r.stdout, r.stderr)
 	}
 }
 
