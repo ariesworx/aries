@@ -554,16 +554,20 @@ which works for a project whose prefix has no hyphen of its own.
 
 `aries list` puts each child under its parent, indented two spaces a
 level, and keeps the oldest-first order within each level. A type other
-than `task` is marked before the title, so epics and gates stand out.
+than `task` is marked before the title, so epics and gates stand out,
+and so are a parent's open and total children (`3/5 open`), which say
+why it is not ready: a parent waits on its
+open children. The server counts them, closed ones included, though a
+default list does not show those, and templates aside.
 A child whose parent is not in the list, because a filter left it out,
 it is closed, or it falls on another page, is not nested and names its
 parent after its title:
 
 ```text
 $ aries list
-ar-a1b2c3d4      P2  open         [epic] Show the live board
+ar-a1b2c3d4      P2  open         [epic 2/3 open] Show the live board
   ar-e5f6g7h8    P2  open         [gate] Approve ar-a1b2c3d4
-  ar-j9k0m1n2    P2  in_progress  [feature] Draw the frame
+  ar-j9k0m1n2    P2  in_progress  [feature 1/1 open] Draw the frame
     ar-p3q4r5s6  P2  open         One row per issue
 ar-t7u8v9w0      P1  open         [bug] The lease ends early
 $ aries list -t task
@@ -572,9 +576,10 @@ ar-p3q4r5s6  P2  open  One row per issue (parent ar-j9k0m1n2)
 
 A script that reads the text takes `--flat`, which prints the rows as
 `list` printed them before: one per issue, oldest first, with no
-indent, type or parent. `--json` is better still, and gives each
-issue's `type`, and its `parent` when it has one. The MCP `list` tool
-gives the same two fields on each issue, not a tree.
+indent, type, parent or count. `--json` is better still, and gives each
+issue's `type`, its `parent` when it has one, and `open_children` and
+`total_children` when it has children. The MCP `list` tool gives the
+same fields on each issue, not a tree.
 
 ### Locks
 
