@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ariesworx/aries/internal/dpop"
+	"github.com/ariesworx/aries/internal/httpproxy"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
@@ -38,7 +39,7 @@ import (
 func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*Conn, error) {
 	u := cfg.Server.URL
 	far := hostOf(u)
-	ws, err := openWS(ctx, cfg, opts, nil)
+	ws, p, err := openWS(ctx, cfg, opts, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,28 @@ func dialHTTPS(ctx context.Context, cfg *Config, opts Options, id *identity) (*C
 	if err := ws.Write(keyproof.NewProofV2(sig)); err != nil {
 		return fail(gone(ctx, far, "take the key proof", err, opts))
 	}
-	return greet(ctx, ws, cfg, opts)
+	c, err := greet(ctx, ws, cfg, opts)
+	if err != nil && p != nil && exporter != nil {
+		return nil, proofThroughProxy(err, p, fixHost(u))
+	}
+	return c, err
+}
+
+// proofThroughProxy words the server's refusal of a key proof bound to
+// aries's TLS session, sent through the proxy p, as a proxy that
+// terminates TLS: the session the server ends is then not aries's, and
+// the proof cannot verify there. Every refusal of the proof the server
+// words names "key proof" (internal/server's verify); any other error
+// is err. host is the server's, quoted.
+func proofThroughProxy(err error, p *httpproxy.Proxy, host string) error {
+	r, ok := errors.AsType[*refusal](err)
+	if !ok || r.pe.Code != proto.CodeAuth || !strings.Contains(r.pe.Message, "key proof") {
+		return err
+	}
+	out := *r.pe
+	out.Message = httpproxy.Inspecting(p, out.Message)
+	out.Fix = httpproxy.InspectedFix(host)
+	return &refusal{pe: &out, principal: r.principal}
 }
 
 // binding is what the key proof on ws is bound to, as the challenge's
@@ -122,7 +144,7 @@ func dialSignedIn(ctx context.Context, cfg *Config, opts Options, s *SignIn) (*C
 	if err != nil {
 		return nil, err
 	}
-	ws, err := openWS(ctx, cfg, opts, http.Header{"Authorization": {"DPoP " + s.Token}, "DPoP": {proof}})
+	ws, _, err := openWS(ctx, cfg, opts, http.Header{"Authorization": {"DPoP " + s.Token}, "DPoP": {proof}})
 	if err != nil {
 		return nil, err
 	}
@@ -139,22 +161,28 @@ func dialSignedIn(ctx context.Context, cfg *Config, opts Options, s *SignIn) (*C
 }
 
 // openWS opens the WebSocket to cfg's server with header added to the
-// upgrade, verified by the system's roots and server.ca.
-func openWS(ctx context.Context, cfg *Config, opts Options, header http.Header) (*wsconn.Conn, error) {
+// upgrade, verified by the system's roots and server.ca, directly or
+// through the proxy the environment names (internal/httpproxy), which
+// it returns, or nil.
+func openWS(ctx context.Context, cfg *Config, opts Options, header http.Header) (*wsconn.Conn, *httpproxy.Proxy, error) {
 	roots, err := cfg.Roots()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	u := cfg.Server.URL
+	p, err := proxyFor(opts.Getenv, u)
+	if err != nil {
+		return nil, nil, err
+	}
 	h := http.Header{"User-Agent": {"aries/" + opts.Version}}
 	for k, v := range header {
 		h[k] = v
 	}
-	ws, resp, err := wsconn.Dial(ctx, keyproof.ConnectURL(u), &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, h, 0)
+	ws, resp, err := wsconn.DialWith(ctx, dialVia(p), keyproof.ConnectURL(u), &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, h, 0)
 	if err != nil {
-		return nil, upgradeFailed(ctx, u, hostOf(u), resp, err, opts)
+		return nil, nil, upgradeFailed(ctx, u, hostOf(u), p, resp, err, opts)
 	}
-	return ws, nil
+	return ws, p, nil
 }
 
 // gone words a WebSocket that ended while the server was to do step.
@@ -253,6 +281,15 @@ func hostOf(serverURL string) string {
 	return u.Host
 }
 
+// hostName is the host of a server's URL, without its port.
+func hostName(serverURL string) string {
+	u, err := url.Parse(serverURL)
+	if err != nil {
+		return serverURL
+	}
+	return u.Hostname()
+}
+
 // httpsGaveUp is the refusal of a dial over HTTPS whose ctx ended while
 // it waited for far to do step.
 func httpsGaveUp(ctx context.Context, far, step string, opts Options) *proto.Error {
@@ -266,12 +303,19 @@ func httpsGaveUp(ctx context.Context, far, step string, opts Options) *proto.Err
 // upgradeFailed words a WebSocket that could not be opened: the
 // connection or TLS failed, or the upgrade was answered with something
 // else than 101, by the server or by a proxy on the way.
-func upgradeFailed(ctx context.Context, serverURL, far string, resp *http.Response, err error, opts Options) error {
+func upgradeFailed(ctx context.Context, serverURL, far string, p *httpproxy.Proxy, resp *http.Response, err error, opts Options) error {
 	if resp != nil {
 		return refusedUpgrade(serverURL, far, resp)
 	}
+	if e := proxyFailed(err, serverURL); e != nil {
+		return e
+	}
 	if tlsErr, ok := errors.AsType[*wsconn.TLSError](err); ok && untrusted(tlsErr) {
 		// A configuration error, or someone between: never queued.
+		if p != nil {
+			return notReached(proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(fixHost(serverURL)),
+				httpproxy.Inspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", far, errText(tlsErr.Err)))))
+		}
 		return notReached(proto.Errf(proto.CodeAuth,
 			"ask the server's operator for the site's CA and put it in server.ca in "+ConfigFile+"; if the server's certificate should verify as it is, do not connect: something may stand between you and the server",
 			fmt.Sprintf("the TLS certificate of %s does not verify: %s", far, errText(tlsErr.Err))))

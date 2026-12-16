@@ -3,6 +3,7 @@ package wsconn
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
@@ -443,6 +444,45 @@ func TestDialSendsHeader(t *testing.T) {
 	want := "yes " + strings.TrimPrefix(srv.URL, "https://") + " /v1/connect?a=b"
 	if g := <-got; g != want {
 		t.Errorf("the server saw %q, want %q", g, want)
+	}
+}
+
+// TestDialWith dials by the dial it is given, with the URL's host and
+// port unresolved, as a proxy's tunnel does, and runs TLS over what it
+// returns against the URL's host name, so the session is the client's
+// own end to end.
+func TestDialWith(t *testing.T) {
+	t.Parallel()
+	srv := echo(t)
+	var asked []string
+	dialer := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		asked = append(asked, network+" "+addr)
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}
+	cfg := tlsConfig(srv)
+	cfg.ServerName = ""
+	// httptest's certificate names example.com.
+	c, _, err := DialWith(t.Context(), dialer, "wss://example.com:8443/", cfg, nil, 0)
+	if err != nil {
+		t.Fatalf("DialWith = %v", err)
+	}
+	defer func() { _ = c.Close() }()
+	if len(asked) != 1 || asked[0] != "tcp example.com:8443" {
+		t.Fatalf("dial was asked for %q", asked)
+	}
+	if c.TLS() == nil || c.TLS().ServerName != "example.com" {
+		t.Fatalf("TLS = %+v, want a session with example.com", c.TLS())
+	}
+	if err := c.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := c.Read(); err != nil || string(m) != "hi" {
+		t.Fatalf("Read = %q, %v", m, err)
+	}
+	refused := errors.New("refused")
+	if _, _, err := DialWith(t.Context(), func(context.Context, string, string) (net.Conn, error) { return nil, refused }, "wss://example.com/", cfg, nil, 0); !errors.Is(err, refused) {
+		t.Fatalf("DialWith with a failing dial = %v, want its error", err)
 	}
 }
 

@@ -149,12 +149,13 @@ func (st *state) fromDial(err error) string {
 		}
 		return notConnected + "access: session cli refused " + why + "; nothing dialed. A person runs this in their own terminal." + tail(Stop)
 	}
-	step, cause, note := "access", "aries could not connect", ""
+	// Where aries went through a proxy, its message names it.
+	step, cause := "access", "aries could not connect"
 	switch {
 	case client.NotReached(err) && code == proto.CodeAuth:
 		step, cause = "reach", "certificate not verified"
 	case client.NotReached(err):
-		step, cause, note = "reach", "not reached", st.proxyNote()
+		step, cause = "reach", "not reached"
 	case code == proto.CodeAuth:
 		cause = "aries could not sign in"
 	case code == proto.CodeVersion:
@@ -164,7 +165,7 @@ func (st *state) fromDial(err error) string {
 	}
 	fix = safetext.Line(cmp.Or(fix, "tell the user what aries said"))
 	return fitBy(msg, fix, func(msg, fix string) string {
-		return notConnected + step + ": " + cause + ": " + safetext.From(msg).Quote() + note + ". The user must: " + sentence(fix) + tail(Stop)
+		return notConnected + step + ": " + cause + ": " + safetext.From(msg).Quote() + ". The user must: " + sentence(fix) + tail(Stop)
 	}, cutWord, shorter)
 }
 

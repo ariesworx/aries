@@ -2104,11 +2104,12 @@ Nothing in it requires a key at `~/.ssh/id_ed25519`: that name is one
 of the default identities the client offers when no key is configured,
 and the docs use it as an example of that name.
 
-`aries` dials the server's HTTPS address itself
-(`internal/wsconn`) and does not use `HTTPS_PROXY`. A Grok Build VM
-with open egress reaches the server directly, so the wrapper starts no
-`socat`. A Claude Code cloud session still needs that bridge, because
-its traffic goes through a proxy.
+From v0.12.0, `aries` reaches the server through the `http://` proxy
+`HTTPS_PROXY` names, by a `CONNECT` tunnel, and directly where none is
+set ([Network](setup.md#3-network)). A Grok Build VM with open egress
+reaches the server directly, so the wrapper starts no `socat`; neither
+does a Claude Code cloud session need that bridge any longer, since
+`aries` uses its proxy.
 
 ### Session
 

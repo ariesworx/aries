@@ -42,6 +42,7 @@ import (
 	"github.com/ariesworx/aries/internal/cli"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/clienttest"
+	"github.com/ariesworx/aries/internal/httpproxy/httpproxytest"
 	"github.com/ariesworx/aries/internal/iaptest"
 	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/offline"
@@ -163,6 +164,9 @@ type world struct {
 	// web is the world's HTTPS front, when its users connect over HTTPS
 	// (https_test.go); nil otherwise.
 	web *front
+	// proxy is the CONNECT proxy the world's users reach the front
+	// through (daemonOpts.proxy); nil otherwise.
+	proxy *httpproxytest.Proxy
 }
 
 // daemonOpts configures a world's daemon; the zero value takes the
@@ -209,6 +213,11 @@ type daemonOpts struct {
 	// IAP. https puts them on HTTPS in either run, for a test of HTTPS
 	// itself.
 	ssh, https bool
+	// proxy puts the world's users behind an HTTP CONNECT proxy, with
+	// credentials, which HTTPS_PROXY names to them (internal/httpproxy):
+	// the front is then named aries.example.com, a name only the proxy
+	// resolves. It needs https.
+	proxy bool
 	// signin gives the daemon a provider, corp, which is the world's
 	// stand-in issuer (world.issuer), to sign people in at: a server of
 	// many projects over HTTPS (transport.md §6).
@@ -1016,7 +1025,11 @@ func (w *world) newUserIn(principal, hostFpr, proj string) *user {
 	if err := os.Chmod(home, 0o700); err != nil { //nolint:gosec // a directory: 0700 is owner-only
 		t.Fatal(err)
 	}
-	return &user{w: w, repo: repo, home: home, env: map[string]string{offline.EnvDataDir: data}, pubFile: pubFile, key: signer.PublicKey()}
+	env := map[string]string{offline.EnvDataDir: data}
+	if w.proxy != nil {
+		env["HTTPS_PROXY"] = w.proxy.URL
+	}
+	return &user{w: w, repo: repo, home: home, env: env, pubFile: pubFile, key: signer.PublicKey()}
 }
 
 // result is one CLI run's exit code and output.
