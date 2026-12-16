@@ -314,20 +314,23 @@ land` does on a person's machine ([below](#a-server-ci-cannot-reach)),
 with no person's machine in the loop: an issue whose pull request
 merged closes, landed, minutes after the merge, whoever is away.
 
-![A merge into main whose commit has the trailer Aries: ar-0000abcd is
-reported by aries land, from a job on every push, as the service
-ci-landed in the session ci, or from a person's terminal, by aries land,
-its hook or the pull job, as one of @admins in the session cli. Each
-sends gate pass --check landed: the first report makes ar-0000abcd's
-landed gate, from the workflow's ci, and a pass ticks the items bound to
-landed. When every required check passed and no acceptance item, review,
-holding gate or open child is left, the closing pass closes the issue
-with reason landed, ends its claim and tells its assignee, and closes a
-parent whose last open child it was; otherwise it stays in_progress,
-awaiting landing. After a revert, aries gate fail --check landed, by one
-the workflow's ci names, reopens the gate, unticks those items and
-reopens the issue, and a parent its close landed, with reason check
-failed.](../assets/diagrams/ci-landed.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/ci-landed-dark.svg">
+  <img src="../assets/diagrams/ci-landed.svg" alt="A merge into main whose commit has the trailer Aries: ar-0000abcd is
+  reported by aries land, from a job on every push, as the service
+  ci-landed in the session ci, or from a person's terminal, by aries land,
+  its hook or the pull job, as one of @admins in the session cli. Each
+  sends gate pass --check landed: the first report makes ar-0000abcd's
+  landed gate, from the workflow's ci, and a pass ticks the items bound to
+  landed. When every required check passed and no acceptance item, review,
+  holding gate or open child is left, the closing pass closes the issue
+  with reason landed, ends its claim and tells its assignee, and closes a
+  parent whose last open child it was; otherwise it stays in_progress,
+  awaiting landing. After a revert, aries gate fail --check landed, by one
+  the workflow's ci names, reopens the gate, unticks those items and
+  reopens the issue, and a parent its close landed, with reason check
+  failed.">
+</picture>
 
 1. **The service principal, its rule and its membership.** A server
    admin adds a service owned by the person who answers for it, a

@@ -1754,13 +1754,16 @@ projects, the principals and their keys, and which principal is a member
 of which project. You opt in: a server with no `control_schema` setting
 is the server of one project it was.
 
-![One Linux machine runs ariesd serve, which aries reaches over HTTPS
-at its HTTPS listener. ariesd serve also has a unix socket and, when
-turned on, a loopback listener that a collector on the machine reads;
-it keeps the control store and a schema for each project in one
-Postgres database, one writer each. With SSH on, ariesd writes the keys
-file aries_keys, which sshd reads before it runs ariesd stdio, the
-bridge to the unix socket.](../assets/diagrams/server-parts.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/server-parts-dark.svg">
+  <img src="../assets/diagrams/server-parts.svg" alt="One Linux machine runs ariesd serve, which aries reaches over HTTPS
+  at its HTTPS listener. ariesd serve also has a unix socket and, when
+  turned on, a loopback listener that a collector on the machine reads;
+  it keeps the control store and a schema for each project in one
+  Postgres database, one writer each. With SSH on, ariesd writes the keys
+  file aries_keys, which sshd reads before it runs ariesd stdio, the
+  bridge to the unix socket.">
+</picture>
 
 What works today:
 
