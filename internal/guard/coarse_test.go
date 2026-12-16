@@ -66,6 +66,7 @@ deny:
 		"Bash(git commit --author*)", "Bash(git commit * --author*)",
 		"Bash(git commit --gpg-sign*)", "Bash(git commit * --gpg-sign*)",
 		"Bash(git commit --no-gpg-sign*)", "Bash(git commit * --no-gpg-sign*)",
+		"Bash(git commit -S*)", "Bash(git commit * -S*)",
 		"Bash(git send-pack *)", "Bash(git http-push *)", "Bash(git subtree push *)",
 		"Bash(gh repo create *)", "Bash(gh repo fork *)",
 		"Bash(find -exec*)", "Bash(find * -exec*)",
@@ -74,7 +75,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:83]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:85]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

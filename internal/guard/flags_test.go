@@ -50,7 +50,9 @@ deny:
 		// -u and -S take the rest of the cluster as their value, and
 		// never the next word (ar-5fm3nf6a).
 		{p, "git commit -uno -m x", ""},
-		{p, "git commit -Sn -m x", ""},
+		// Not the file's rule on -n: n is -S's key, and the built-in
+		// rule denies -S (ar-gthsd7hs).
+		{p, "git commit -Sn -m x", "builtin"},
 		{p, "git commit -u -m x", ""},
 		{p, "git commit -nu -m x", "deny 1"},
 		{p, "git commit -nS -m x", "deny 1"},
@@ -62,6 +64,18 @@ deny:
 		{BuiltinPolicy(), "git push --forc origin HEAD", "builtin"},
 		{BuiltinPolicy(), "git push --force-w=fix/x origin HEAD", "builtin"},
 		{BuiltinPolicy(), "git push --dry-run origin HEAD", ""},
+		// git's options end at --; a program not known to honor it is
+		// read to the end (ar-gthsd7hs).
+		{p, "git commit -m x -- -n", ""},
+		{p, "git commit -m x -- --no-verify", ""},
+		{p, "git commit -n -m x -- f", "deny 1"},
+		{p, "git commit -m -- -n", "deny 1"},
+		{BuiltinPolicy(), "git push origin -- --delete", ""},
+		{BuiltinPolicy(), "git push --delete origin -- x", "builtin"},
+		{BuiltinPolicy(), "git push origin -- +HEAD:fix/x", "builtin"},
+		{BuiltinPolicy(), "git push origin -- $REF", "builtin"},
+		{BuiltinPolicy(), "git push origin -- -f", ""},
+		{sed, "sed -n -- -i x", "deny 1"},
 		{BuiltinPolicy(), "git push --follow-tags origin HEAD", ""},
 		{BuiltinPolicy(), "git push -u origin HEAD", ""},
 		{sed, "sed -i s/a/b/ x", "deny 1"},

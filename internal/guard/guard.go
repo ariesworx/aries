@@ -907,6 +907,46 @@ func relFold(base, file string) string {
 	return filepath.ToSlash(file[len(b):])
 }
 
+// setsNothing reads a variable builtin's leading options. printOnly:
+// declare, typeset or local with -p prints its names and sets none,
+// even one written NAME=VALUE. unexport: export -n takes the export
+// from its names, and sets only those written NAME=VALUE, which it does
+// not export. An unknown word among the options says neither.
+// (readonly -p still sets NAME=VALUE.)
+func setsNothing(builtin string, args []Word) (printOnly, unexport bool) {
+	for _, a := range args {
+		if !a.Known {
+			return false, false
+		}
+		if a.Text == "--" || len(a.Text) < 2 || a.Text[0] != '-' {
+			break
+		}
+		switch builtin {
+		case "declare", "typeset", "local":
+			printOnly = printOnly || strings.Contains(a.Text[1:], "p")
+		case "export":
+			unexport = unexport || strings.Contains(a.Text[1:], "n")
+		}
+	}
+	return printOnly, unexport
+}
+
+// printfVar reports whether printf's argument i names the variable it
+// sets, or is the -v before it: -v is printf's one option, and only
+// before its format (printf -- -v X and printf FMT -v X print -v).
+func printfVar(args []Word, i int) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch first := args[0].Text; {
+	case first == "-v":
+		return i <= 1
+	case strings.HasPrefix(first, "-v"):
+		return i == 0
+	}
+	return false
+}
+
 // procPath reports whether an absolute path is /proc's or /dev/fd's.
 func procPath(p string) bool {
 	return p == "/proc" || strings.HasPrefix(p, "/proc/") || p == "/dev/fd" || strings.HasPrefix(p, "/dev/fd/")
@@ -939,15 +979,17 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		defer func() { ch.dirChanged = true }()
 	case "export", "declare", "typeset", "readonly", "local", "read", "printf", "mapfile", "readarray", "getopts", "let":
 		builtin := name
+		printOnly, unexport := setsNothing(builtin, args)
 		for i, a := range args {
 			// printf -vNAME and read's -a NAME name the variable too.
-			name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a"), "=")
+			name, _, eq := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a"), "=")
 			if !a.Known || ghRepoVar(name) {
 				ch.ghEnv = true
 			}
-			// printf sets only the variable -v names; its other
-			// arguments are text.
-			if builtin != "printf" || strings.HasPrefix(a.Text, "-v") || i > 0 && args[i-1].Text == "-v" {
+			if printOnly || unexport && a.Known && !eq {
+				continue
+			}
+			if builtin != "printf" || printfVar(args, i) {
 				if !a.Known || gitEnvVar(name) {
 					ch.gitEnvSet = true // a later git init or clone may make its repository there
 				}
@@ -1269,22 +1311,41 @@ func option(flags, values, optional []string, t string) (hit, next bool) {
 
 // flagsMatch reports whether rest holds one of the rule's flags, as
 // option reads them, skipping the values of the options that take one
-// (flagValues, flagOptional). For git push, a +refspec is --force.
+// (flagValues, flagOptional). For git push, a +refspec is --force. For
+// a program that ends its options at -- (endsAtDashDash), what follows
+// one, a pathspec or arguments xargs adds, is read only for a push's
+// +refspec; a -- that is an option's value is skipped as a value first.
 func flagsMatch(r Rule, rest []Word, tail bool) match {
 	words := strings.Join(r.Words, " ")
 	push := words == "git push" && slices.Contains(r.Flags, "--force")
+	dashDash := len(r.Words) > 0 && slices.Contains(endsAtDashDash, path.Base(r.Words[0]))
 	// aries parses its flags with Go's flag package, which takes a long
 	// flag after one dash as after two: -hook is --hook, -force=x
 	// --force=x.
 	goFlags := len(r.Words) > 0 && path.Base(r.Words[0]) == "aries"
 	m := noMatch
+	ended := false // past the -- that ends the options
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
+		if ended && !push {
+			break
+		}
 		if !a.Known {
 			m = unsure
 			continue
 		}
 		t := a.Text
+		if ended {
+			// Only a +refspec forces after --.
+			if strings.HasPrefix(t, "+") {
+				return matched
+			}
+			continue
+		}
+		if dashDash && t == "--" {
+			ended = true
+			continue
+		}
 		if goFlags && len(t) > 2 && t[0] == '-' && t[1] != '-' {
 			t = "-" + t
 		}
@@ -1301,11 +1362,18 @@ func flagsMatch(r Rule, rest []Word, tail bool) match {
 			i++
 		}
 	}
-	if tail {
+	if tail && (!ended || push) {
 		return unsure
 	}
 	return m
 }
+
+// endsAtDashDash are the programs whose rules' flags flagsMatch stops
+// reading at --, because the program takes no option after it (git's
+// parse_options). Any other program's arguments are read to the end, a
+// denial too many where it honors -- too, rather than one too few where
+// it does not.
+var endsAtDashDash = []string{"git"}
 
 // pushValues are git push's options that take a value apart from it.
 var pushValues = []string{"-o", "--push-option", "--receive-pack", "--exec", "--repo"}

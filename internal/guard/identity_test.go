@@ -43,6 +43,8 @@ func TestCoarseIdentity(t *testing.T) {
 		"git commit -m z --author x",
 		"git commit --gpg-sign=KEY -m z",
 		"git commit --no-gpg-sign -m z",
+		"git commit -S -m z",
+		"git commit -m z -SKEY",
 	} {
 		if !denied(cmd) {
 			t.Errorf("%q: no coarse rule denies it", cmd)
@@ -193,6 +195,16 @@ func TestDecideDeniesIdentityOverride(t *testing.T) {
 		{"git commit --no-gpg -m z", "both"},
 		{"git commit --no-gpg-sig -m z", "both"},
 		{"git commit --gpg -m z", "both"},
+		// -S, --gpg-sign's short form, with its key in the cluster or
+		// after other letters (ar-gthsd7hs).
+		{"git commit -S -m z", "both"},
+		{"git commit -SKEY -m z", "both"},
+		{"git commit -aS -m z", "both"},
+		{"git commit -m z -S", "both"},
+		{"git commit -am z -S", "both"},
+		// -- is the end of git's options, but not as -m's value.
+		{"git commit -m -- --author=x", "both"},
+		{"git commit --author=x -m z -- f", "both"},
 
 		// Through wrappers and compound commands.
 		{"env FOO=1 git -c user.name=x commit -m z", "both"},
@@ -375,6 +387,15 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"git -c color.ui=never status", true},
 		{"git commit -m z", true},
 		{"git commit -s -m z", true},
+		// -S inside a message, a value, or -m's cluster is no flag.
+		{"git commit -mS", true},
+		{"git commit -m -S", true},
+		{"git commit -m 'use -S here'", true},
+		{"git commit -F -S", true},
+		{"git commit -uS -m z", true}, // S is -u's value (ar-5fm3nf6a)
+		// After --, a pathspec (ar-gthsd7hs).
+		{"git commit -m x -- --author", true},
+		{"git commit -m x -- -S", true},
 		{"git commit -m 'never use --author here'", true},
 		{"git commit -F msg.txt", true},
 		{"git commit -m \"$(cat <<'EOF'\nsubject\n\nbody\nEOF\n)\"", true},
@@ -390,6 +411,13 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"GIT_AUTHOR_NAME=x git commit -m z", false},
 		{"export GIT_DIR=x", false},
 		{"unset GIT_CONFIG_NOSYSTEM", false},
+		// What prints or unexports a committer's variable sets none
+		// (ar-gthsd7hs).
+		{"declare -p GIT_COMMITTER_NAME", false},
+		{"typeset -p GIT_COMMITTER_EMAIL", false},
+		{"export -n GIT_COMMITTER_NAME", false},
+		{"printf -- -v GIT_COMMITTER_NAME", false},
+		{"printf '%s\\n' -v GIT_COMMITTER_NAME", false},
 	} {
 		if v := BuiltinPolicy().Decide(bash(top, tc.cmd), Headless); v.Answer == Deny {
 			t.Errorf("builtin: %q: %s (%s): %s; want no denial", tc.cmd, v.Answer, v.Rule, v.Reason)
