@@ -63,7 +63,11 @@ Grok, [`scripts/cloud-aries.sh`](../scripts/cloud-aries.sh): set
 `AWX_ARIES_KEY_B64` to the base64 of this key, and
 `AWX_ARIES_KEY_FINGERPRINT` to the fingerprint `key add` printed. The
 wrapper checks the key and exports it as `ARIES_PRIVATE_KEY`, writing
-no key file. Hooks do not read the MCP entry, so the variable has to be in the
+no key file. The two `AWX_` variables are this repository's wrapper's
+input alone, not another name for the key: `aries` itself reads only
+`ARIES_PRIVATE_KEY` (or `ARIES_KEY_FILE`), so an environment without
+the wrapper sets `ARIES_PRIVATE_KEY` directly
+([Variables](setup.md#2-variables)). Hooks do not read the MCP entry, so the variable has to be in the
 environment the harness starts in
 ([Where each harness gets the variable](agents.md#where-each-harness-gets-the-variable)).
 

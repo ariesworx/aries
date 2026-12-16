@@ -1090,13 +1090,13 @@ Only a write replayed from the outbox is treated so: a `finish` or
 `handoff` you run while the server answers is refused, as always, when
 another session has taken the issue since your epoch.
 
-**A server of another protocol.** `aries` speaks protocol 9 (v0.6.0),
-and a server of this release serves clients of 8 and 9, so v0.5.0's
-`aries` keeps working against it. A server that does not accept 9,
-such as v0.5.0's, refuses the connection with `version` (exit code 3)
-and says which side to upgrade: have the server upgraded first. What
-waits in the outbox stays there, unsent and not refused, until a server
-that speaks 9 is reached.
+**A server of another release.** A server serves the `aries` of its
+own release and of the release before it, so a client one release
+behind keeps working against it. A server older than your `aries`
+refuses the connection with `version` (exit code 3) and says which side
+to upgrade: have the server upgraded first. What waits in the outbox
+stays there, unsent and not refused, until a server that accepts your
+`aries` is reached.
 
 **What counts as not reached.** The connection could not be made (the
 network, the tunnel, sshd, or `ariesd` not running), it was lost
@@ -1439,6 +1439,11 @@ Under your data directory, never in the repository:
 `ARIES_DATA_DIR` names another directory, by its absolute path. It
 must be on a local disk that is not synced: the locks that keep hundreds
 of sessions from each other's writes do not cross machines.
+
+In an ephemeral container, such as a cloud agent session, the data
+directory, and so the outbox, goes with the container: writes queued
+there are lost if the session ends before the server is reached
+again.
 
 There is one outbox, and one cache, for each server, project and
 principal. The server

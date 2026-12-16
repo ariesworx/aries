@@ -24,6 +24,22 @@ edits your shell files. Before it installs anything, it checks:
   warns and checks only the sha256);
 - the archive's sha256.
 
+Where the install must be repeatable, as in a cloud environment's setup
+script or CI, pin it: fetch the script at a release's tag, not from
+`main`, and name the same release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/vX.Y.Z/install.sh -o aries-install.sh
+sh aries-install.sh --version vX.Y.Z --require-signature
+```
+
+The release key the signature is checked with is written in the
+script, so pinning the script pins the key; `--version` pins the
+binaries, and `--require-signature` fails rather than installing
+unchecked. On a network with an allowlist, the install needs
+`raw.githubusercontent.com`, `github.com` and the host GitHub redirects
+a release's downloads to, `release-assets.githubusercontent.com` today.
+
 Options go after `sh -s --`, for example
 `curl -fsSL … | sh -s -- --version v0.2.0`:
 

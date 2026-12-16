@@ -1523,10 +1523,12 @@ this guide's sections and names the one each step comes from; it does
 not replace them.
 
 Add the repository as a marketplace, at the release your server runs,
-and install the plugin, in Claude Code on your own workstation:
+and install the plugin, in Claude Code on your own workstation. Put
+your server's release in place of `vX.Y.Z` (`ariesd version` on the server
+prints it):
 
 ```text
-/plugin marketplace add ariesworx/aries@v0.6.0
+/plugin marketplace add ariesworx/aries@vX.Y.Z
 /plugin install aries-ops@aries
 ```
 
