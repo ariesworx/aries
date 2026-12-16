@@ -553,7 +553,7 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 					o.Harness = p.harness
 				}
 			}
-			return mcpserver.DialRepo(ctx, r.dir, o)
+			return client.DialRepo(ctx, r.dir, o)
 		}})
 	return srv.Serve(ctx, io.NopCloser(r.env.Stdin), nopWriteCloser{r.mcpOut()})
 }

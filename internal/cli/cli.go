@@ -17,7 +17,6 @@ import (
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outcome"
@@ -297,7 +296,7 @@ type runner struct {
 	dir         string
 	dirFromHook bool
 	// conn is the connection connect opened, if any; Run closes it.
-	conn *mcpserver.RepoConn
+	conn *client.RepoConn
 	// server is the config `aries admin --server` built, which connect
 	// dials in place of the repository's (adminServer); nil otherwise.
 	server *client.Config
@@ -611,7 +610,7 @@ func (r *runner) warn(warning string) {
 // warning and the config's, if there are any, on Stderr. A new connection
 // first sends what waits in the outbox (delivered), before the request
 // that opened it.
-func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
+func (r *runner) connect(ctx context.Context) (*client.RepoConn, error) {
 	if r.conn != nil {
 		return r.conn, nil
 	}

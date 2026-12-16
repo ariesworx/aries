@@ -16,7 +16,7 @@ import (
 // keep keeps result, c's answer to op with args, in the cache of c's
 // principal, when the cache keeps such answers (design §18.6). A cache
 // that cannot be written costs a later answer, not this one.
-func (r *runner) keep(c *mcpserver.RepoConn, op string, args, result any) {
+func (r *runner) keep(c *client.RepoConn, op string, args, result any) {
 	if cache := r.away().CacheOf(c.Principal()); cache != nil {
 		_ = cache.Keep(op, args, result)
 	}

@@ -304,7 +304,7 @@ func (ss *session) options(ln *line) client.Options {
 // do sends one request on c, journals it and runs the monitor's checks.
 // It does not use the work's context: a request in flight when the work
 // stops is let finish.
-func (s *soak) do(ss *session, c *mcpserver.RepoConn, op string, args, res any) (outcome, *proto.Error) {
+func (s *soak) do(ss *session, c *client.RepoConn, op string, args, res any) (outcome, *proto.Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 	sent, t0 := s.clock.now(), time.Now()
@@ -377,7 +377,7 @@ func acceptance(marker string, n int) string {
 // libSession is an agent using the client library directly.
 type libSession struct {
 	*session
-	conn  *mcpserver.RepoConn
+	conn  *client.RepoConn
 	ln    *line
 	conns int
 	// held maps an issue to the epoch this session took it at and its
@@ -402,7 +402,7 @@ func (ls *libSession) connect(ctx context.Context) bool {
 		ln := ls.inbox.newLine(ls.key, ls.conns, ls.s.mon, ls.p)
 		dctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 		known, start := ls.s.ctlKnown.Load(), ls.s.clock.now()
-		c, err := mcpserver.DialRepo(dctx, ls.u.repo, ls.options(ln))
+		c, err := client.DialRepo(dctx, ls.u.repo, ls.options(ln))
 		cancel()
 		ls.s.dialed(ls.session, known, start, c, err)
 		if err != nil {
@@ -969,7 +969,7 @@ func (ls *libSession) settle(ctx context.Context) {
 }
 
 // liveLine returns the session's connection's line while it is up.
-func (ls *libSession) liveLine() (*line, *mcpserver.RepoConn) {
+func (ls *libSession) liveLine() (*line, *client.RepoConn) {
 	if ls.conn == nil || ls.conn.Err() != nil {
 		return nil, nil
 	}
@@ -981,7 +981,7 @@ func (ls *libSession) close() { ls.drop() }
 // tracedConn is an mcpSession's connection: every request `aries mcp`
 // makes on it goes through soak.do, and a watch opens a window.
 type tracedConn struct {
-	*mcpserver.RepoConn
+	*client.RepoConn
 	ss *session
 	ln *line
 	// cut, in the partition mode, reports whether the session is cut off
@@ -1069,7 +1069,7 @@ func (ms *mcpSession) open() error {
 				ms.srv.Push(p)
 			}
 			known, start := ms.s.ctlKnown.Load(), ms.s.clock.now()
-			c, err := mcpserver.DialRepo(ctx, ms.u.repo, opts)
+			c, err := client.DialRepo(ctx, ms.u.repo, opts)
 			ms.s.dialed(ms.session, known, start, c, err)
 			if err != nil {
 				return nil, err
@@ -1376,7 +1376,7 @@ func (ms *mcpSession) settle(context.Context) {
 	ms.tool("ready", nil)
 }
 
-func (ms *mcpSession) liveLine() (*line, *mcpserver.RepoConn) {
+func (ms *mcpSession) liveLine() (*line, *client.RepoConn) {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	if ms.cur == nil || ms.cur.Err() != nil {
@@ -1391,7 +1391,7 @@ func (ms *mcpSession) close() { ms.stop() }
 type worker interface {
 	base() *session
 	settle(context.Context)
-	liveLine() (*line, *mcpserver.RepoConn)
+	liveLine() (*line, *client.RepoConn)
 	close()
 }
 

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/client"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -597,7 +596,7 @@ func TestConnGoroutinesBothEnds(t *testing.T) {
 			// Dial returns, as on a loaded machine: its stack is then only
 			// the wrapper of `go c.read()`, and the line that names run.
 			defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-			c, err := mcpserver.DialRepo(t.Context(), u.repo, client.Options{Version: "v0.2.0", Session: "open",
+			c, err := client.DialRepo(t.Context(), u.repo, client.Options{Version: "v0.2.0", Session: "open",
 				Machine: "m", Getenv: func(string) string { return "" }})
 			if err != nil {
 				t.Fatalf("dial: %v", err)
@@ -620,9 +619,9 @@ func TestConnGoroutinesBothEnds(t *testing.T) {
 // reported.
 func TestCheckLeaksBaseline(t *testing.T) {
 	// Serial: counts the process's goroutines (checkLeaks).
-	dial := func(u *user, session string) *mcpserver.RepoConn {
+	dial := func(u *user, session string) *client.RepoConn {
 		t.Helper()
-		c, err := mcpserver.DialRepo(t.Context(), u.repo, client.Options{Version: "v0.2.0", Session: session,
+		c, err := client.DialRepo(t.Context(), u.repo, client.Options{Version: "v0.2.0", Session: session,
 			Machine: "m", Getenv: func(string) string { return "" }})
 		if err != nil {
 			t.Fatalf("dial as %s: %v", session, err)
@@ -645,7 +644,7 @@ func TestCheckLeaksBaseline(t *testing.T) {
 
 	// open fails the test if c has ended: a leak check that passes on a
 	// connection the server or the network closed proves nothing.
-	open := func(c *mcpserver.RepoConn) {
+	open := func(c *client.RepoConn) {
 		t.Helper()
 		select {
 		case <-c.Done():
