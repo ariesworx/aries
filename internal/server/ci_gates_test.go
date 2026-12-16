@@ -74,8 +74,13 @@ func TestCIGateFromBranch(t *testing.T) {
 		t.Errorf("show(subject).checks = %+v, want build with the failure", sh.Checks)
 	}
 	passed := mustCall[proto.Gate](t, s, ciJob, proto.OpGatePass, proto.GateArgs{Check: "build", Branch: branch, SHA: "def5678"})
-	if passed.Outcome != "passed" || passed.Report == nil || passed.Report.SHA != "def5678" {
-		t.Errorf("gate.pass = %+v, want passed at def5678", passed)
+	if passed.Outcome != "passed" || passed.Report == nil || passed.Report.SHA != "def5678" || passed.Already {
+		t.Errorf("gate.pass = %+v, want a new pass at def5678", passed)
+	}
+	// A repeat changes nothing and says so.
+	if again := mustCall[proto.Gate](t, s, ciJob, proto.OpGatePass, proto.GateArgs{Check: "build", Branch: branch, SHA: "def5678"}); !again.Already ||
+		again.Outcome != "passed" {
+		t.Errorf("gate.pass repeated = %+v, want already passed", again)
 	}
 	ready := mustCall[proto.ListResult](t, s, alice, proto.OpReady, proto.LimitArgs{})
 	if !slices.ContainsFunc(ready.Issues, func(sm proto.Summary) bool { return sm.ID == next.ID }) {

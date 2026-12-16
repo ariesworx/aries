@@ -194,8 +194,8 @@ func (r Report) checkEvidence(limit int) error {
 // PassCheck reports a ci gate's check passed: it closes the gate, which
 // lets what it held become ready, tells the assignees of what it held
 // (gate.passed), and, when the last report was a failure, the subject's
-// holder or assignee. A gate already closed is returned as it is, so a
-// rerun changes nothing.
+// holder or assignee. A gate already closed is returned as it is, with
+// Already set, so a rerun changes nothing and says so.
 //
 // The gate is r.Gate, or the ci gate of r.Subject for r.Check, refused
 // with a [*GateError] (no check) wrapping ErrNotFound when there is none.
@@ -309,7 +309,9 @@ func (w *wtx) report(ctx context.Context, before Issue, g *gateRow, r Report, re
 	}
 	switch {
 	case result == CheckPassed && !g.open:
-		return g.Gate, nil
+		out := g.Gate
+		out.Already = true
+		return out, nil
 	case result == CheckFailed && g.Outcome == GateWaived:
 		return Gate{}, fmt.Errorf("%w: gate %s was waived by %s; rearm it (`aries gate rearm %s`) for CI to report on it again",
 			ErrInvalid, g.ID, g.By, g.ID)

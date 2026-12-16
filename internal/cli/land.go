@@ -30,6 +30,12 @@ type landReport struct {
 	Commit string `json:"commit"`
 	Issue  string `json:"issue"`
 	Gate   string `json:"gate,omitempty"`
+	// Already says the gate had already passed, so the report changed
+	// nothing: a rerun over commits reported before. An older server
+	// never says so.
+	Already bool `json:"already,omitempty"`
+	// waived says the gate found closed had been waived, not passed.
+	waived bool
 }
 
 type landSkip struct {
@@ -184,7 +190,8 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 			r.printLand(doc)
 			return err
 		}
-		doc.Reported = append(doc.Reported, landReport{Commit: short(c.SHA), Issue: cmp.Or(out.Subject, target), Gate: out.ID})
+		doc.Reported = append(doc.Reported, landReport{Commit: short(c.SHA), Issue: cmp.Or(out.Subject, target), Gate: out.ID,
+			Already: out.Already, waived: out.Already && out.Outcome == "waived"})
 		r.keepPlace(local, c.SHA, dry)
 	}
 	r.printLand(doc)
@@ -211,23 +218,36 @@ func (r *runner) keepPlace(l *offline.Local, sha string, dry bool) {
 }
 
 // printLand prints what land reported and skipped: with --json one
-// document, else a line on Stdout for each report and a note on Stderr
-// for each commit skipped.
+// document, else a line on Stdout for each report, `already landed` for
+// a gate that had passed before, then a count when any had, and a note
+// on Stderr for each commit skipped.
 func (r *runner) printLand(d landDoc) {
 	if r.json {
 		r.emit(d)
 		return
 	}
-	verb := "landed"
-	if d.DryRun {
-		verb = "would report landed"
-	}
+	already := 0
 	for _, c := range d.Reported {
+		verb := "landed"
+		switch {
+		case d.DryRun:
+			verb = "would report landed"
+		case c.waived:
+			verb = "already waived"
+		case c.Already:
+			verb = "already landed"
+		}
+		if c.Already {
+			already++
+		}
 		line := fmt.Sprintf("%s %s %s", c.Commit, esc(c.Issue), verb)
 		if c.Gate != "" {
 			line = fmt.Sprintf("%s %s %s (gate %s)", c.Commit, esc(c.Issue), verb, esc(c.Gate))
 		}
 		_, _ = fmt.Fprintln(r.env.Stdout, line)
+	}
+	if already > 0 {
+		_, _ = fmt.Fprintf(r.env.Stdout, "%d already landed, %d new\n", already, len(d.Reported)-already)
 	}
 	for _, s := range d.Skipped {
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries: skipped %s: %s\n", s.Commit, esc(s.Reason))

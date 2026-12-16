@@ -172,7 +172,7 @@ func wireGates(gs []store.Gate) []proto.Gate {
 func wireGate(g store.Gate) proto.Gate {
 	out := proto.Gate{ID: string(g.ID), Title: g.Title, Kind: string(g.Kind), Approvers: g.Approvers,
 		Outcome: string(g.Outcome), By: g.By, At: g.At, Reason: g.Reason, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt.UTC(),
-		Check: g.Check, Subject: string(g.Subject)}
+		Check: g.Check, Subject: string(g.Subject), Already: g.Already}
 	if out.Approvers == nil {
 		out.Approvers = []string{}
 	}
