@@ -264,3 +264,29 @@ func TestRecord(t *testing.T) {
 		t.Error("a lesson parsed as a brief")
 	}
 }
+
+// Fields is the first line's text after `brief:`, as it is, and the one
+// test of whether a comment records a brief.
+func TestFields(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		body, want string
+		ok         bool
+	}{
+		{"brief: harness=claude-code session=s1\n\nthe brief", " harness=claude-code session=s1", true},
+		{Comment(Record{Harness: Headless}, "x"), " harness=claude-code model=none effort=none session=none template=none", true},
+		{"brief:", "", true},
+		{"lesson: x", "", false},
+		{"the brief\nbrief: harness=h", "", false}, // the first line alone
+		{"", "", false},
+	} {
+		got, ok := Fields(tc.body)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("Fields(%q) = %q, %v; want %q, %v", tc.body, got, ok, tc.want, tc.ok)
+		}
+		_, _, parsed := ParseComment(tc.body)
+		if parsed != tc.ok {
+			t.Errorf("ParseComment(%q) ok = %v, want %v as Fields says", tc.body, parsed, tc.ok)
+		}
+	}
+}
