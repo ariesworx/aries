@@ -22,7 +22,7 @@ import (
 )
 
 // Conn is the part of *client.Conn the server uses, so tests can stand in
-// for the network. [RepoConn] is the real one.
+// for the network. [client.RepoConn] is the real one.
 type Conn interface {
 	// Call runs one operation; a server refusal is a *proto.Error.
 	Call(ctx context.Context, op string, args, result any) error

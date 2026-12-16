@@ -7,7 +7,6 @@ import (
 
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/doctor"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -71,7 +70,7 @@ func (r *runner) doctorConnect(ctx context.Context, cfg *client.Config) (doctor.
 	if err := r.refuseSession(); err != nil {
 		return doctor.Access{}, err
 	}
-	c, err := mcpserver.DialConfig(ctx, cfg, r.clientOptions())
+	c, err := client.DialConfig(ctx, cfg, r.clientOptions())
 	if err != nil {
 		return doctor.Access{}, err
 	}

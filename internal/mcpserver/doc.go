@@ -4,7 +4,7 @@
 // and the SessionStart hook print.
 //
 // A [Server] runs on the developer's machine as the developer, and talks
-// to ariesd over the same pinned SSH connection as the CLI ([DialRepo]):
+// to ariesd over the same pinned SSH connection as the CLI ([client.DialRepo]):
 // one connection per MCP session, opened on the first tool call and
 // redialed when it drops. Identity is implicit: the server learns the
 // principal from the SSH key, and the session id is the one the caller

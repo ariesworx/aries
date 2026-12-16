@@ -8,7 +8,6 @@ import (
 
 	"github.com/ariesworx/aries/internal/board"
 	"github.com/ariesworx/aries/internal/client"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -26,7 +25,7 @@ func (u *user) board() *boardView {
 	t := u.w.t
 	t.Helper()
 	live := board.NewLive(func(ctx context.Context, onPush func(proto.Push)) (board.Conn, error) {
-		c, err := mcpserver.DialRepo(ctx, u.repo, client.Options{Version: "v0.2.0", Session: client.CLISession,
+		c, err := client.DialRepo(ctx, u.repo, client.Options{Version: "v0.2.0", Session: client.CLISession,
 			Machine: "laptop-test", Getenv: func(k string) string { return u.env[k] }, OnPush: onPush})
 		if err != nil {
 			return nil, err
