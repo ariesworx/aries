@@ -273,8 +273,8 @@ answers in text. Aries says so where the agent acts, in three places:
   where they are not, the command is the agent's fallback. It names the tool for
   `create`, `show`, `list`, `ready`, `blocked`, `update`, `close`,
   `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
-  `finish`, `handoff`, `inbox`, `send`, `digest`, `who`, `remember`, `recall`,
-  `memories`, `forget`, `org` and `prime`, the commands the MCP has a
+  `finish`, `handoff`, `inbox`, `send`, `digest`, `who`, `remember`, `recall`
+  (and its alias `memories`), `forget`, `org` and `prime`, the commands the MCP has a
   tool for. It is printed only when the process has a harness's session
   or name (`ARIES_SESSION`, `CLAUDE_CODE_SESSION_ID`, `ARIES_HARNESS`,
   `CLAUDECODE=1` or `GEMINI_CLI=1`) and stdout and stdin are not both a

@@ -115,7 +115,7 @@ func TestToolForCommand(t *testing.T) {
 		}
 	}
 	for cmd, want := range map[string]string{"show": "show", "list": "list", "ready": "ready", "start": "start", "handoff": "handoff",
-		"memories": "recall", "comment": "comment", "prime": "prime"} {
+		"recall": "recall", "comment": "comment", "prime": "prime"} {
 		if got := ToolForCommand(cmd); got != want {
 			t.Errorf("ToolForCommand(%q) = %q, want %q", cmd, got, want)
 		}

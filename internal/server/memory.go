@@ -136,7 +136,7 @@ func (pr *served) memoryErr(ctx context.Context, op, issue string, err error) *p
 	}
 	if nf, ok := errors.AsType[*store.MemoryNotFoundError](err); ok {
 		return proto.Errf(proto.CodeNotFound,
-			fmt.Sprintf(proto.FixFindMemory+" with `aries memories --scope %s`; remember it with no rev to create it", nf.Scope),
+			fmt.Sprintf(proto.FixFindMemory+" with `aries recall --scope %s`; remember it with no rev to create it", nf.Scope),
 			nf.Error())
 	}
 	if se, ok := errors.AsType[*store.SecretError](err); ok {

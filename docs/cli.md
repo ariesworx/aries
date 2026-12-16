@@ -896,8 +896,7 @@ Memories are notes kept across sessions, in `project` (the default),
 | Command | Does |
 |---|---|
 | `remember KEY TEXT` | Keep a memory and print `KEY (SCOPE) rev N` (`-` reads stdin). `--tag T` (repeatable or comma-separated), `--issue ID` links it to an issue, `--pin` pins it. Without `--rev` the key must be new; `--rev N` replaces the memory at revision N and is refused if it changed since. A replace keeps the tags, issue and pin it is not given; `--tag ''` and `--issue ''` clear them. A memory that looks like it holds a secret is refused |
-| `recall [TEXT]` | Search memories: TEXT in the key or body, `--key K` exactly, `--tag T` (repeat it, or separate tags with commas, for memories with all of them), `--scope S`. Pinned first, then newest; 20, or `-n N` (at most 500), then a count of the rest |
-| `memories` | List the memories you can see, pinned first, then newest; `--scope S`, `-n N` |
+| `recall [TEXT]` | Search memories: TEXT in the key or body, `--key K` exactly, `--tag T` (repeat it, or separate tags with commas, for memories with all of them), `--scope S`; with none of them, list every memory you can see. Pinned first, then newest; 20, or `-n N` (at most 500), then a count of the rest. `memories`, its former name for the list, is kept as an alias through 1.x, and help does not list it |
 | `forget KEY` | Delete a memory. `--rev N` refuses if it changed since revision N |
 | `pin KEY`, `unpin KEY` | Pin a memory, so `prime` always shows it, or unpin it |
 | `org [TEXT]` | Search organization memories: TEXT in the key or body, `--key K` exactly, `--tag T`. Pinned first, then newest; 20, or `-n N` (at most 500). A project outside the audience, and anyone who is not an org admin or a server admin, gets no rows and exit 0. Recording one is `aries admin memory set` |

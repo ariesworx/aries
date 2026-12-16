@@ -62,8 +62,7 @@ var helpGroups = []helpGroup{
 	}},
 	{"Memory", []helpLine{
 		{"remember", "keep a memory for later sessions"},
-		{"recall", "search memories by text, key or tag"},
-		{"memories", "list the memories you can see"},
+		{"recall", "search memories by text, key or tag, or list them all"},
 		{"forget", "delete a memory"},
 		{"pin", "pin a memory, so prime always shows it"},
 		{"unpin", "unpin a memory"},
@@ -320,12 +319,8 @@ var examples = [...]struct {
 	}},
 	{"recall", []example{
 		{"Memories that mention deploy", "aries recall deploy"},
-		{"The five newest tagged deploy", "aries recall --tag deploy -n 5"},
 		{"One by its key", "aries recall --key deploy-steps"},
-	}},
-	{"memories", []example{
-		{"Every memory you can see", "aries memories"},
-		{"Your own, fifty of them", "aries memories --scope user -n 50"},
+		{"Your own, fifty of them, pinned then newest", "aries recall --scope user -n 50"},
 	}},
 	{"forget", []example{
 		{"Delete a memory", "aries forget deploy-steps"},

@@ -30,7 +30,6 @@ Coordination:
 Memory:
   remember
   recall
-  memories
   forget
   pin
   unpin

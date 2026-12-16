@@ -86,7 +86,7 @@ pages, with a navigation in this map's order.
 | See every session at work and what it holds | `who` | [Who is at work](concepts.md#who-is-at-work) |
 | Watch ready, held and blocked work change live in a terminal | `tui` | [The live board](cli.md#the-live-board) |
 | Summarize a day or a week for a standup | `digest` | [The digest](concepts.md#the-digest) |
-| Keep what the next session needs to know, for the project, the team or yourself | `remember`, `recall`, `memories`, `pin` | [Memory](concepts.md#memory) |
+| Keep what the next session needs to know, for the project, the team or yourself | `remember`, `recall`, `pin` | [Memory](concepts.md#memory) |
 | Keep working while the server cannot be reached: writes queue and are sent once, later | `outbox`, `cache`, `resolve`, `away` | [When the server cannot be reached](cli.md#when-the-server-cannot-be-reached) |
 
 **Measure time and cost**

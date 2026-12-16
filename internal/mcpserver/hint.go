@@ -40,7 +40,6 @@ var commandTools = [...]struct{ command, tool string }{
 	{"who", "who"},
 	{"remember", "remember"},
 	{"recall", "recall"},
-	{"memories", "recall"},
 	{"forget", "forget"},
 	{"org", "org"},
 	{"prime", "prime"},

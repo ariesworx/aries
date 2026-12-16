@@ -150,26 +150,6 @@ func cmdRecall(ctx context.Context, r *runner, args []string) error {
 	return r.recall(ctx, in)
 }
 
-func cmdMemories(ctx context.Context, r *runner, args []string) error {
-	const usage = "memories [--scope S] [-n N]"
-	fs := r.newFlags("memories")
-	var in proto.RecallArgs
-	scope := scopeFlag(fs)
-	fs.IntVar(&in.Limit, "n", 0, "show at most N (default 20, at most 500)")
-	pos, err := parse(fs, args, usage)
-	if err != nil {
-		return err
-	}
-	if len(pos) > 0 {
-		return usagef(usage, "memories takes no arguments; search with `aries recall TEXT`")
-	}
-	if err := checkScope(usage, *scope); err != nil {
-		return err
-	}
-	in.Scope = *scope
-	return r.recall(ctx, in)
-}
-
 // recall runs a recall and prints its memories.
 func (r *runner) recall(ctx context.Context, in proto.RecallArgs) error {
 	var out proto.RecallResult

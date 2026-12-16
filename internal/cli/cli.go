@@ -212,8 +212,7 @@ func init() {
 		{"cost", costUsage, "report the list-price and amortized cost of tokens, and the hours logged, by account, issue, epic, person, model or outcome", cmdCost},
 		{"hours", hoursUsage, "log your hours on an issue (1.5h, 90m), undo an entry, or list entries", cmdHours},
 		{"remember", "remember KEY TEXT...|- [--scope S] [--tag T]... [--issue ID] [--rev N] [--pin]", "keep a memory for later sessions; --rev replaces one", cmdRemember},
-		{"recall", "recall [TEXT...] [--key K] [--tag T]... [--scope S] [-n N]", "search memories by text, key or tag, pinned then newest first", cmdRecall},
-		{"memories", "memories [--scope S] [-n N]", "list the memories you can see, pinned then newest first", cmdMemories},
+		{"recall", "recall [TEXT...] [--key K] [--tag T]... [--scope S] [-n N]", "search memories by text, key or tag, or with none list them all, pinned then newest first", cmdRecall},
 		{"forget", "forget KEY [--scope S] [--rev N]", "delete a memory", cmdForget},
 		{"pin", "pin KEY [--scope S]", "pin a memory, so prime always shows it", cmdPin},
 		{"unpin", "unpin KEY [--scope S]", "unpin a memory", cmdUnpin},
@@ -236,8 +235,9 @@ func init() {
 }
 
 // alias returns the command an alias names, or "": log, hours's name
-// before 1.0, and tick, accept's name in the MCP tools' `ticked`; both
-// are kept through 1.x, and help lists neither. A switch, not a map:
+// before 1.0; tick, accept's name in the MCP tools' `ticked`; and
+// memories, which was recall without a filter (docs/design/cli-review.md,
+// P6). All are kept through 1.x, and help lists none. A switch, not a map:
 // aries allocates as little as it can at start (cmd/aries's
 // TestInitAllocations).
 func alias(name string) string {
@@ -246,6 +246,8 @@ func alias(name string) string {
 		return "hours"
 	case "tick":
 		return "accept"
+	case "memories":
+		return "recall"
 	}
 	return ""
 }

@@ -127,7 +127,7 @@ func TestRouteMemoryRefusals(t *testing.T) {
 			"changed since rev 1 (now rev 2 by alice)", proto.FixRecall, "aries recall --key k --scope project"},
 		{"stale forget", proto.OpForget, proto.ForgetArgs{Key: "k", Rev: 1}, proto.CodeConflict, "changed since rev 1", proto.FixRecall, ""},
 		{"missing", proto.OpForget, proto.ForgetArgs{Key: "nope", Scope: "team"}, proto.CodeNotFound,
-			"memory nope not found in team scope", proto.FixFindMemory, "aries memories --scope team"},
+			"memory nope not found in team scope", proto.FixFindMemory, "aries recall --scope team"},
 		{"missing pin", proto.OpPin, proto.PinArgs{Key: "nope", Pinned: true}, proto.CodeNotFound, "memory nope not found", proto.FixFindMemory, ""},
 		{"missing replace", proto.OpRemember, proto.RememberArgs{Key: "nope", Body: "x", Rev: 4}, proto.CodeNotFound, "memory nope not found",
 			proto.FixFindMemory, ""},

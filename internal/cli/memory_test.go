@@ -57,7 +57,6 @@ func TestMemoryUsage(t *testing.T) {
 		{"forget needs a key", []string{"-C", empty, "forget"}, "forget needs exactly one key"},
 		{"pin needs a key", []string{"-C", empty, "pin"}, "pin needs exactly one key"},
 		{"unpin takes one key", []string{"-C", empty, "unpin", "a", "b"}, "unpin needs exactly one key"},
-		{"memories takes no arguments", []string{"-C", empty, "memories", "x"}, "memories takes no arguments"},
 		{"bad scope", []string{"-C", empty, "recall", "--scope", "world"}, "scope must be project, user or team"},
 		{"help for remember", []string{"help", "remember"}, ""},
 	}

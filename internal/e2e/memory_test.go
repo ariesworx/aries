@@ -79,7 +79,7 @@ func TestMemoryCLI(t *testing.T) {
 		t.Fatalf("bob's memories after forget: %q", got)
 	}
 	if r := bob.run("v0.2.0", "pin", "deploy-window"); r.code != cli.ExitFailure ||
-		!strings.Contains(r.stderr, "fix: find the key with `aries memories --scope project`") {
+		!strings.Contains(r.stderr, "fix: find the key with `aries recall --scope project`") {
 		t.Fatalf("pin a forgotten memory: exit %d\n%s", r.code, r.stderr)
 	}
 
