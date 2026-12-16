@@ -116,6 +116,10 @@ type Gate struct {
 	CreatedBy string      `json:"created_by"`
 	CreatedAt time.Time   `json:"created_at"`
 	Holds     []string    `json:"holds,omitempty"`
+	// Already is set on the answer to a check's pass that found the gate
+	// already closed and changed nothing, as `aries land` rerun does. A
+	// result field: an older server leaves it out.
+	Already bool `json:"already,omitempty"`
 }
 
 // GatesResult lists gates.

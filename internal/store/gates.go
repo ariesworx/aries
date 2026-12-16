@@ -79,6 +79,10 @@ type Gate struct {
 	CreatedBy string      `json:"created_by"`
 	CreatedAt time.Time   `json:"created_at"`
 	Holds     []IssueID   `json:"holds,omitempty"`
+	// Already says that a check's pass reported on the gate found it
+	// already closed and changed nothing (PassCheck). It is the answer
+	// to that report alone, never stored.
+	Already bool `json:"-"`
 }
 
 // NewGate is the input to AddGate.

@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -146,6 +148,81 @@ func TestLand(t *testing.T) {
 		t.Errorf("aries land --hook with the server away = exit %d\n%s%s\nwant exit 0 and one line", r.code, r.stdout, r.stderr)
 	}
 	w.start()
+}
+
+// A rerun over commits reported before says `already landed` for each,
+// and a count, so a person sees that nothing changed; a first report says
+// `landed`, with no count; a run over both says each; and --json marks
+// each repeat with "already". Each step runs after the ones before it.
+func TestLandSaysAlready(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	w := newWorld(t, daemonOpts{admins: []string{"dana"}})
+	alice, maint := w.newUser("alice", ""), w.newUser("maint", "")
+	ids := map[string]string{}
+	for _, n := range []string{"a", "b", "c"} {
+		ids[n] = strings.TrimSpace(alice.ok("create", "Change "+n))
+		alice.ok("gate", "add", "--kind", "ci", "--check", "landed", "--issue", ids[n], "--approver", "maint")
+	}
+	repo := maint.repo
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	base := commitIn(t, repo, "init")
+	shas := map[string]string{}
+
+	for _, tc := range []struct {
+		name   string
+		commit string // the issue a commit made before the run names, if any
+		json   bool
+		// want is stdout's lines, with {a}, {b}, {sha a} and {sha b}
+		// filled in; with json, each report's issue and its already.
+		want []string
+	}{
+		{"a new pass", "a", false, []string{"{sha a} {a} landed (gate "}},
+		{"a repeat", "", false, []string{"{sha a} {a} already landed (gate ", "1 already landed, 0 new"}},
+		{"a mix", "b", false, []string{"{sha a} {a} already landed (gate ", "{sha b} {b} landed (gate ", "1 already landed, 1 new"}},
+		{"a mix, json", "c", true, []string{"{a} true", "{b} true", "{c} false"}},
+	} {
+		if tc.commit != "" {
+			shas[tc.commit] = commitIn(t, repo, "change "+tc.commit, "Aries: "+ids[tc.commit])[:12]
+		}
+		args := []string{"land", "--from", base}
+		if tc.json {
+			args = append(args, "--json")
+		}
+		r := maint.run("v0.2.0", args...)
+		if r.code != cli.ExitOK {
+			t.Fatalf("%s: aries %s = exit %d\n%s%s", tc.name, strings.Join(args, " "), r.code, r.stdout, r.stderr)
+		}
+		fill := strings.NewReplacer("{a}", ids["a"], "{b}", ids["b"], "{c}", ids["c"], "{sha a}", shas["a"], "{sha b}", shas["b"])
+		var got []string
+		if tc.json {
+			var doc struct {
+				Reported []struct {
+					Issue   string `json:"issue"`
+					Already bool   `json:"already"`
+				} `json:"reported"`
+			}
+			if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+				t.Fatalf("%s: %v\n%s", tc.name, err, r.stdout)
+			}
+			for _, rep := range doc.Reported {
+				got = append(got, fmt.Sprintf("%s %t", rep.Issue, rep.Already))
+			}
+		} else {
+			got = strings.Split(strings.TrimSpace(r.stdout), "\n")
+		}
+		if len(got) != len(tc.want) {
+			t.Errorf("%s: stdout = %q, want %d reports", tc.name, r.stdout, len(tc.want))
+			continue
+		}
+		for i, want := range tc.want {
+			if want = fill.Replace(want); !strings.HasPrefix(got[i], want) {
+				t.Errorf("%s: report %d = %q, want %q", tc.name, i+1, got[i], want)
+			}
+		}
+	}
 }
 
 // A principal the gate does not name is refused, and the refusal leaves

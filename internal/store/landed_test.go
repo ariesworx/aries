@@ -77,6 +77,45 @@ func lastAfter(t *testing.T, s *Store, id IssueID, op Op) map[string]any {
 	return nil
 }
 
+// A pass of a gate already passed changes nothing and says so (Already),
+// so that `aries land` rerun tells a repeat from a new pass; any report
+// that changes the gate does not.
+func TestReportSaysAlready(t *testing.T) {
+	t.Parallel()
+	type step struct {
+		result CheckResult
+		want   bool
+	}
+	for _, tc := range []struct {
+		name  string
+		steps []step
+	}{
+		{"a first pass", []step{{CheckPassed, false}}},
+		{"a repeat", []step{{CheckPassed, false}, {CheckPassed, true}, {CheckPassed, true}}},
+		{"a pass after a failure", []step{{CheckFailed, false}, {CheckPassed, false}}},
+		{"a pass after a pass reopened", []step{{CheckPassed, false}, {CheckFailed, false}, {CheckPassed, false}, {CheckPassed, true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			is := startedUnder(t, s, "lands")
+			for i, st := range tc.steps {
+				report := s.PassCheck
+				if st.result == CheckFailed {
+					report = s.FailCheck
+				}
+				g, err := report(t.Context(), ciJob, landed(is.ID))
+				if err != nil {
+					t.Fatalf("step %d (%s): %v", i+1, st.result, err)
+				}
+				if g.Already != st.want {
+					t.Errorf("step %d (%s): Already = %v, want %v", i+1, st.result, g.Already, st.want)
+				}
+			}
+		})
+	}
+}
+
 // An issue whose profile requires landed is refused at finish and close,
 // with every item ticked, by an AcceptanceError naming the check and
 // wrapping ErrInvalid; an admin's force closes it on the record. An issue

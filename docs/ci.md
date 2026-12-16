@@ -436,7 +436,8 @@ What it does, and what it does not:
 - **A second report changes nothing.** A pass of a gate already passed
   is a no-op, so this job, a person's `aries land`, the `post-merge`
   hook and the pull job may all run over the same commits, and a rerun
-  of the job reports nothing twice.
+  of the job reports nothing twice: its log says `already landed` for
+  each commit another run reported first.
 - **A run that cannot reach the server fails**, at the sign-in or at the
   first report, and lands nothing past the commit it stopped at;
   nothing is queued. Re-run the failed job (GitHub runs it again for
@@ -733,7 +734,18 @@ recommends them for one maintainer:
      reads at most 500 commits, along first parents.
    - **Running it twice changes nothing.** A report of a gate already
      passed is a no-op, so a second run, or a run on two machines, is
-     harmless.
+     harmless, and says so: a new pass prints `landed`, a repeat
+     `already landed` (`already waived` for a gate an admin waived),
+     followed by a count when any was a repeat. `--json` marks each
+     repeat `"already": true`. `--dry-run` asks the server nothing, so
+     it says `would report landed` either way.
+
+     ```text
+     $ aries land --from 1f0c2d3e4a5b
+     28c3f6c33e8a ar-a1b2 already landed (gate ar-c3d4)
+     9e8d7c6b5a49 ar-e5f6 landed (gate ar-g7h8)
+     1 already landed, 1 new
+     ```
    - **Offline it reports nothing and remembers nothing.** A report is
      never queued ([When the server cannot be reached](cli.md#when-the-server-cannot-be-reached));
      run it again when the server answers, and it reads the same
