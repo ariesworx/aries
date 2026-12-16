@@ -634,6 +634,23 @@ rules, and the cache's and outbox's refusal reasons, to
 and `pull-job` one default-branch helper in `internal/gitx`, and the
 check name `landed` one constant. *Cost:* medium; several packages'
 tests. *Briefs:* none.
+*As built (16 December 2026, ar-btvdhi7m):* `RepoConn`, `DialRepo`
+and `DialConfig` are in `internal/client` (`repo.go`), unchanged, and
+`internal/cli` imports `internal/mcpserver` only for the MCP server,
+prime and the map from commands to tools. The retry without paths was already one rule,
+`proto.RetryWithoutPaths`, and why a write is not queued already one
+list, `outbox.Unqueued`. `offline.CurrentRev` (`internal/offline/rules.go`)
+holds that an update without a rev reads it first and is not queued
+when that read does not reach the server, and `offline.NotFromCopy`
+the cache's reason for refusing a read; each side keeps its own fix.
+`brief.Fields` is the one test of whether a comment records a brief,
+which `brief.ParseComment` and `merges` share; `merges` now also takes
+a `brief:` line with no space after the colon, which the server never
+writes. The default branch was already one function,
+`gitx.DefaultBranch`: what `land` and `pull-job` repeated was the
+reading and refusals around it, now `runner.branches` in
+`internal/cli/land.go`, and every use of the check name is
+`proto.CheckLanded`. No output changed.
 
 **R8. Settle where session and admin rules are enforced (L7).** Either
 move "only `cli` renews all claims" into the store beside the gate's
