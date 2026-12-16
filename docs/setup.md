@@ -96,18 +96,21 @@ from a variable instead. This recipe is for an environment of your own
 that is there for one checkout: the user-scope entries it writes run in
 every session on the environment.
 
-![One cloud environment. Its setup script runs first, as root, and
-cannot read the environment's variables: it installs aries on PATH,
-writes .aries.yaml unless it is committed, sets Claude Code up at user
-scope with --global --dir, and runs aries doctor --setup last, leaving
-credential and access for the session. The session then reads the key
-from the variable ARIES_PRIVATE_KEY, runs aries -C /home/alice/app
-doctor, loads the aries MCP tools and hooks at user scope, and connects
-to the server at aries.example.com directly over TCP and TLS, never
-through the session's HTTPS_PROXY. Coordinators and workers run on two
-environments with the same setup script, alice-cloud and
-alice-cloud-worker, each with its own principal and
-key.](../assets/diagrams/setup-cloud-session.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/setup-cloud-session-dark.svg">
+  <img src="../assets/diagrams/setup-cloud-session.svg" alt="One cloud environment. Its setup script runs first, as root, and
+  cannot read the environment's variables: it installs aries on PATH,
+  writes .aries.yaml unless it is committed, sets Claude Code up at user
+  scope with --global --dir, and runs aries doctor --setup last, leaving
+  credential and access for the session. The session then reads the key
+  from the variable ARIES_PRIVATE_KEY, runs aries -C /home/alice/app
+  doctor, loads the aries MCP tools and hooks at user scope, and connects
+  to the server at aries.example.com directly over TCP and TLS, never
+  through the session's HTTPS_PROXY. Coordinators and workers run on two
+  environments with the same setup script, alice-cloud and
+  alice-cloud-worker, each with its own principal and
+  key.">
+</picture>
 
 ### 1. A principal and a key
 

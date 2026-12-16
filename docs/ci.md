@@ -152,18 +152,21 @@ Nobody else passes or fails a ci gate, an admin included: an admin waives one
 unchanged: only their approvers, from their own terminals; the session
 `ci` does not pass one.
 
-![A CI job runs aries in the session ci as the service ci-example,
-signed in with aries login --workload github-actions, on the branch
-feature/ar-0000abcd-parse. It sends gate pass or gate fail with --check
-build --from-branch to ariesd serve, which finds ar-0000abcd's ci gate
-for build, ar-0000gate. A pass closes the gate, and ar-0000c3d4, which
-it held, becomes ready and its assignee is told; a failure keeps its
-evidence, leaves the gate open or reopens a passed one, and tells the
-holder. A report from an agent's session, from a principal the gate
-does not name, an admin included, or from a person's key in the session
-ci is refused with a fix; one from an older run than the gate's last,
-or a pass of a gate that has passed, changes
-nothing.](../assets/diagrams/ci-report.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/ci-report-dark.svg">
+  <img src="../assets/diagrams/ci-report.svg" alt="A CI job runs aries in the session ci as the service ci-example,
+  signed in with aries login --workload github-actions, on the branch
+  feature/ar-0000abcd-parse. It sends gate pass or gate fail with --check
+  build --from-branch to ariesd serve, which finds ar-0000abcd's ci gate
+  for build, ar-0000gate. A pass closes the gate, and ar-0000c3d4, which
+  it held, becomes ready and its assignee is told; a failure keeps its
+  evidence, leaves the gate open or reopens a passed one, and tells the
+  holder. A report from an agent's session, from a principal the gate
+  does not name, an admin included, or from a person's key in the session
+  ci is refused with a fix; one from an older run than the gate's last,
+  or a pass of a gate that has passed, changes
+  nothing.">
+</picture>
 
 A pass closes the gate, and the issues it held become ready. A pass of a
 closed gate changes nothing, so a rerun is harmless. A failure keeps its

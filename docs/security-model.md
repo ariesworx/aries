@@ -435,18 +435,21 @@ with no key at all ([Sign-in and tokens](#sign-in-and-tokens)).
 
 ## Who may change what
 
-![An agent's write passes five checks, and each can refuse it. On your
-machine, aries guard refuses shell commands that print the session key
-or read ~/.ssh, and aries refuses a key: outside the repository and,
-offline, text that looks like a secret; an agent with a shell can get
-around both. On the server, the handshake refuses a key the control
-store does not hold or one past its end, a disabled principal and a
-project the principal is no member of; each op refuses one outside a
-sign-in's scope, and a person's gate not decided by a person it names
-from cli; and the claim refuses a change to an issue another principal
-holds, unless an admin makes it, which is recorded as admin.override. A
-change that passes is written with its event in one
-transaction.](../assets/diagrams/security-enforcement.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-enforcement-dark.svg">
+  <img src="../assets/diagrams/security-enforcement.svg" alt="An agent's write passes five checks, and each can refuse it. On your
+  machine, aries guard refuses shell commands that print the session key
+  or read ~/.ssh, and aries refuses a key: outside the repository and,
+  offline, text that looks like a secret; an agent with a shell can get
+  around both. On the server, the handshake refuses a key the control
+  store does not hold or one past its end, a disabled principal and a
+  project the principal is no member of; each op refuses one outside a
+  sign-in's scope, and a person's gate not decided by a person it names
+  from cli; and the claim refuses a change to an issue another principal
+  holds, unless an admin makes it, which is recorded as admin.override. A
+  change that passes is written with its event in one
+  transaction.">
+</picture>
 
 - **A claim protects an issue.** While someone holds it, only the holder's
   principal may change it, close it or hand it off. Others get `forbidden`,

@@ -1089,14 +1089,17 @@ login:
   endpoints and keys come from, the key ids and when they were read, and
   the last failure; and how many sign-ins are live.
 
-![aries login has the browser open the server's /oauth/authorize, and
-ariesd sends it on to the identity provider, where the person signs in
-and is sent back to /auth/callback with a code. ariesd exchanges that
-code itself, with its client secret, checks the ID token and the
-person's identity or invitation, and sends aries a code of its own
-through the browser. aries spends it at /oauth/token with a DPoP proof
-for a token bound to its key, and presents the token with a new proof on
-/v1/connect.](../assets/diagrams/server-signin.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/server-signin-dark.svg">
+  <img src="../assets/diagrams/server-signin.svg" alt="aries login has the browser open the server's /oauth/authorize, and
+  ariesd sends it on to the identity provider, where the person signs in
+  and is sent back to /auth/callback with a code. ariesd exchanges that
+  code itself, with its client secret, checks the ID token and the
+  person's identity or invitation, and sends aries a code of its own
+  through the browser. aries spends it at /oauth/token with a DPoP proof
+  for a token bound to its key, and presents the token with a new proof on
+  /v1/connect.">
+</picture>
 
 The server's paths for sign-in, with `login:` providers:
 
