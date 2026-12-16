@@ -316,6 +316,38 @@ for these:
   are checked without tests of their own, Codex's TOML entry for `-C`,
   and permissions' `allow` rules.
 
+**As built (16 December 2026, ar-mtnb76ja, v0.12.0).** The maintainer
+reversed "`aries` connects directly and does not use `HTTPS_PROXY`"
+(§2.1's transport row, §3's `reach` row, row 3 of §3.5 and §4's hook
+note) for plain `CONNECT` proxies: agent sandboxes, CI runners and
+corporate networks often have no route out but one, and an adopter's
+cloud environment reached its server through one with the certificate
+intact. Over HTTPS, `aries` and `aries login` now reach the server
+through the `http://` proxy `HTTPS_PROXY` (else `https_proxy`) names,
+unless `NO_PROXY` (else `no_proxy`) or `ARIES_PROXY=off` exempts it,
+by `CONNECT host:port`, with TLS end to end inside the tunnel
+(`internal/httpproxy`; transport.md, As built for the proxy). SSH and
+IAP are unchanged. So:
+
+- `reach` names the route: `directly: …` as before, or `through the
+  proxy http://HOST:PORT: CONNECT to "SERVER:PORT"; TLS to …`. Behind a
+  proxy it resolves the proxy's name, not the server's, connects to
+  the proxy, sends the `CONNECT` with the proxy's credentials, and
+  runs TLS through the tunnel against `server.ca`. Each failure says
+  which: the proxy not resolved or not reached, its 407 or other
+  refusal of `CONNECT` (its status line quoted), or a certificate that
+  does not verify through it, which says the proxy appears to
+  terminate TLS. Each fix names the bypass, `NO_PROXY` or
+  `ARIES_PROXY=off` (person, stop). A value of `ARIES_PROXY` other
+  than `off`, or a proxy of another scheme, is refused (person,
+  retry). The proxy prints as `http://HOST:PORT` alone, never its
+  credentials.
+- The hook's note for a server not reached no longer adds that `aries`
+  does not use `HTTPS_PROXY`: where `aries` went through a proxy, the
+  dial's own message names it.
+- `ARIES_PROXY` is the only new variable, and `.aries.yaml` names no
+  proxy.
+
 ## 4. `prime`, the SessionStart hook and the fallback
 
 The hook already never fails, prints one document in the harness's

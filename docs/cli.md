@@ -64,7 +64,10 @@ proves it holds one of the keys below by signing a challenge of the
 server's and the server's URL ([How aries signs in over
 HTTPS](server.md#how-aries-signs-in-over-https)): the same keys, chosen
 the same way, as over SSH. `aries whoami` says which transport, and
-which sign-in or key.
+which sign-in or key. Where `HTTPS_PROXY` names an `http://` proxy, the
+WebSocket and `aries login`'s requests go through it by a `CONNECT`
+tunnel, with TLS still `aries`'s own inside it, unless `NO_PROXY` or
+`ARIES_PROXY=off` exempts the server ([Network](setup.md#3-network)).
 
 What fails over HTTPS, and what is kept to send later
 ([When the server cannot be reached](#when-the-server-cannot-be-reached)):
@@ -76,6 +79,9 @@ What fails over HTTPS, and what is kept to send later
 | The server knows none of your keys | `HOST:PORT accepted no key: aries offered …`, as over SSH, with `aries login` named as the other way in | No |
 | Your sign-in ended, was ended, or its key on this machine is not its own | `your sign-in ended at …`, or why the server refused it, with a fix naming `aries login` | No |
 | A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with "400 …"`, with a fix naming the proxy | No |
+| The proxy `HTTPS_PROXY` names is not reached, gives no answer, or answers `CONNECT` with 502, 503 or 504 | `cannot reach the proxy at http://PROXY`, or `the proxy at http://PROXY refused CONNECT to "HOST:PORT": "502 …"` | Yes |
+| That proxy wants credentials, refuses them, or refuses `CONNECT` | `the proxy at http://PROXY wants credentials …` (407), or `refused CONNECT …`, with a fix naming `HTTPS_PROXY`, `NO_PROXY` and `ARIES_PROXY=off` | No |
+| That proxy terminates TLS: its certificate does not verify, or the server refuses the key proof | `through the proxy at http://PROXY, which appears to terminate TLS: …`, with a fix to exempt the server or bypass the proxy; no proof bound to nothing is sent instead | No |
 | The server refuses you (disabled, not a member) | Its refusal, as over SSH | No |
 
 A server with SSH off refuses every key over SSH, since sshd has none
@@ -321,6 +327,8 @@ Keep it to an environment of your own, never one shared with others
 | `ARIES_KEY_FILE` | The path of the key file to sign in with: then the only key offered (above). Never the key itself |
 | `ARIES_KEY` | Never read: a name deployments gave a key's text for `ssh-add`. A refusal says once that it is set; use `ARIES_PRIVATE_KEY` |
 | `ARIES_TRANSPORT` | `ssh` or `https`: the transport, where `.aries.yaml` names the server both ways ([HTTPS or SSH](#https-or-ssh)). Unset, `server.url` wins |
+| `HTTPS_PROXY`, `https_proxy`; `NO_PROXY`, `no_proxy` | Over HTTPS, the `http://` proxy `aries` and `aries login` reach the server through, by a `CONNECT` tunnel in which TLS stays `aries`'s own, and the hosts reached directly, as Go reads them; a server on loopback is never proxied. Credentials in the proxy's URL go in `Proxy-Authorization` and are never printed ([Network](setup.md#3-network)). SSH and IAP do not use them |
+| `ARIES_PROXY` | `off`: reach the server directly over HTTPS, whatever `HTTPS_PROXY` says. Any other value but empty is refused |
 | `SSH_AUTH_SOCK` | ssh-agent's socket |
 | `HOME`, or `USERPROFILE` on Windows | Your home directory: `~/` in `ARIES_KEY_FILE`, and `~/.ssh` for the default identities |
 | `ARIES_SESSION`, `ARIES_HARNESS`, `TRACEPARENT`, `TRACESTATE` | The session id, the agent harness's name and the caller's trace context ([agent guide](agents.md#sessions), [Trace context](agents.md#trace-context)) |
@@ -924,8 +932,10 @@ they need. Those steps are `version` (this `aries`, and the one first on
 directory it started in), `config` (where `.aries.yaml` was found, or
 where the search stopped and a `.aries.yaml` one directory down),
 `config-file`, `transport`, `reach` (DNS, TCP and, over HTTPS, TLS with
-`server.ca`, each on its own; `aries` connects directly, and says so
-when `HTTPS_PROXY` is set), `sign-in-methods` (`/.well-known/aries`
+`server.ca`, each on its own; over HTTPS the route, directly or through
+the proxy `HTTPS_PROXY` names, and behind one the `CONNECT` and TLS
+through the tunnel, with the proxy printed as `http://host:port`
+alone), `sign-in-methods` (`/.well-known/aries`
 over HTTPS), `credential` (what `aries` would present: a sign-in kept
 here, then a key, by fingerprint and file), `access` (the handshake,
 whose refusal is the server's text, quoted) and `clock` (the server's
