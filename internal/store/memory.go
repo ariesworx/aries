@@ -124,8 +124,8 @@ type MemoryQuery struct {
 	Scope Scope
 	// Key keeps the memories with exactly this key.
 	Key string
-	// Tag keeps the memories with this tag.
-	Tag string
+	// Tags keeps the memories with every one of these tags.
+	Tags []string
 	// Text keeps the memories whose key or body holds it, in any case.
 	Text string
 	// Limit defaults to DefaultRecall and is capped at MaxPage.
@@ -793,6 +793,19 @@ func (s *Store) PinMemory(ctx context.Context, actor Actor, scope Scope, key str
 	return out, nil
 }
 
+// distinctNonEmpty returns vs without empty strings and repeats, in their
+// first order: a filter's list of tags or labels, each of which must
+// match, so that a value given twice is asked for once.
+func distinctNonEmpty(vs []string) []string {
+	var out []string
+	for _, v := range vs {
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // Recall returns the memories the actor can see that match q, pinned
 // first and then newest first, and how many more matched past q's limit.
 // It refuses an unknown scope or an over-long query with ErrInvalid.
@@ -800,8 +813,13 @@ func (s *Store) Recall(ctx context.Context, actor Actor, q MemoryQuery) ([]Memor
 	if err := checkScope(q.Scope); err != nil {
 		return nil, 0, err
 	}
-	for _, f := range []struct{ name, v string }{{"key", q.Key}, {"tag", q.Tag}, {"text", q.Text}} {
+	for _, f := range []struct{ name, v string }{{"key", q.Key}, {"text", q.Text}} {
 		if err := checkLine(f.name, f.v, maxQueryText, false); err != nil {
+			return nil, 0, err
+		}
+	}
+	for _, tag := range q.Tags {
+		if err := checkLine("tag", tag, maxQueryText, false); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -813,8 +831,8 @@ func (s *Store) Recall(ctx context.Context, actor Actor, q MemoryQuery) ([]Memor
 	if q.Key != "" {
 		where += ` AND m.mem_key = ` + p.add(q.Key)
 	}
-	if q.Tag != "" {
-		where += ` AND m.id IN (SELECT memory_id FROM memory_tags WHERE tag = ` + p.add(q.Tag) + `)`
+	for _, tag := range distinctNonEmpty(q.Tags) {
+		where += ` AND m.id IN (SELECT memory_id FROM memory_tags WHERE tag = ` + p.add(tag) + `)`
 	}
 	if q.Text != "" {
 		like := p.add("%" + likeEscaper.Replace(strings.ToLower(q.Text)) + "%")

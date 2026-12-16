@@ -11,7 +11,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/gitx"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
@@ -457,16 +456,25 @@ func listDates(is proto.Summary) string {
 
 // printTree is `aries list`: printList's rows with each child under its
 // parent, indented two spaces a level, in the server's order within each
-// level. A type other than task is marked before the title, and a child
-// whose parent is not on the page names it after the title.
+// level. A type other than task, and a parent's open and total children
+// (which the server counts, closed ones included), are marked before the
+// title, and a child whose parent is not on the page names it after the
+// title.
 func printTree(w io.Writer, issues []proto.Summary) {
 	var b bytes.Buffer
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, row := range nest(issues) {
 		is := issues[row.i]
 		title := esc(is.Title)
+		var mark []string
 		if is.Type != "" && is.Type != "task" {
-			title = "[" + esc(is.Type) + "] " + title
+			mark = append(mark, esc(is.Type))
+		}
+		if is.TotalChildren > 0 {
+			mark = append(mark, fmt.Sprintf("%d/%d open", is.OpenChildren, is.TotalChildren))
+		}
+		if len(mark) > 0 {
+			title = "[" + strings.Join(mark, " ") + "] " + title
 		}
 		if row.depth == 0 && is.Parent != "" {
 			title += " (parent " + esc(is.Parent) + ")"
@@ -666,13 +674,14 @@ func cmdUpdate(ctx context.Context, r *runner, args []string) error {
 	if n == 0 {
 		return usagef(usage, "nothing to update: give at least one field flag")
 	}
-	if in.Rev == 0 {
-		var cur proto.ShowResult
-		if err := r.call(ctx, proto.OpShow, proto.ShowArgs{ID: id}, &cur); err != nil {
+	cur, needsRev, err := offline.CurrentRev(ctx, r.call, id, in.Rev)
+	if err != nil {
+		if needsRev {
 			return r.needsRev(err)
 		}
-		in.Rev = cur.Issue.Rev
+		return err
 	}
+	in.Rev = cur
 	in.Idem = proto.NewIdem("cli")
 	var out proto.UpdateResult
 	kept, err := r.send(ctx, proto.OpUpdate, in, &out)
@@ -703,10 +712,11 @@ func parkedLine(p proto.ParkedField) string {
 
 // needsRev adds, to the fix of an update without --rev whose read of the
 // issue's rev did not reach the server, that it was not queued: an
-// update is queued only with the rev it was based on (design §18.3).
+// update is queued only with the rev it was based on (design §18.3,
+// offline.CurrentRev).
 func (r *runner) needsRev(err error) error {
 	pe, ok := errors.AsType[*proto.Error](err)
-	if !ok || r.hook || !client.Unreachable(err) {
+	if !ok || r.hook {
 		return err
 	}
 	e := *pe

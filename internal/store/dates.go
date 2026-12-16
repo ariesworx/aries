@@ -104,7 +104,7 @@ func (s *Store) Dates(ctx context.Context, f DatesFilter) (Dates, error) {
 }
 
 // dates fills in d's sections, as of q.now, for the digest's window and
-// due-soon window, filtered by its By (the assignee) and Label.
+// due-soon window, filtered by its By (the assignee) and Labels.
 func (q *digestQuery) dates(ctx context.Context, d *Dates) error {
 	soon := cmp.Or(q.f.DueSoon, DefaultDueSoon)
 	const cols = `SELECT i.id, i.title, i.priority, COALESCE(i.assignee, ''), `
@@ -168,7 +168,7 @@ const landingRows = 500
 
 // landing fills in out with the issues awaiting landing, as
 // Dates.Landing says, filtered by the digest's By (the assignee) and
-// Label.
+// Labels.
 func (q *digestQuery) landing(ctx context.Context, out *DigestSection) error {
 	var p params
 	// A released or lapsed issue has no assignee: the handoff's author

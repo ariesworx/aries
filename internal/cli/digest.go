@@ -11,16 +11,18 @@ import (
 )
 
 func cmdDigest(ctx context.Context, r *runner, args []string) error {
-	const usage = "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]"
+	const usage = "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]..."
 	fs := r.newFlags("digest")
 	var in proto.DigestArgs
 	fs.StringVar(&in.Since, "since", "", "window start: a duration back from now (24h, 7d), a date or an RFC 3339 time")
 	fs.StringVar(&in.By, "by", "", "only what this principal did, and the issues assigned to them ("+byFilterNote+")")
-	fs.StringVar(&in.Label, "label", "", "only issues with this label")
+	var labels listFlag
+	fs.Var(&labels, "label", "only issues with this label; repeat or separate with commas for all of them")
 	pos, err := parse(fs, args, usage)
 	if err != nil {
 		return err
 	}
+	in.Labels = labels
 	if len(pos) > 0 {
 		return usagef(usage, "digest takes no arguments")
 	}

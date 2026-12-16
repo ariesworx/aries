@@ -146,6 +146,21 @@ var groupActions = map[string][]string{
 // create's --id is for a script that imports issues (decision 88).
 var hiddenFlags = map[string][]string{"create": {"id"}, "admin principal": {"key"}}
 
+// secondFlags are flags help lists after the others, in a block of their
+// own under heading, by the flag set's name (docs/design/cli-review.md,
+// P5): create's and update's flags that their usage lines leave out, the
+// long texts an agent fills and the ownership fields; and finish's
+// handoff fields, which handoff takes too. TestHelpSecondBlock holds the
+// lists to the usage lines and to handoff's flags.
+var secondFlags = map[string]struct {
+	heading string
+	names   []string
+}{
+	"create": {"also:", []string{"acceptance", "assignee", "design", "notes", "owner", "status"}},
+	"update": {"also:", []string{"acceptance", "design", "notes", "owner"}},
+	"finish": {"handoff fields, as `handoff` takes them:", []string{"branch", "epoch", "next", "state", "to", "worktree"}},
+}
+
 // example is one example in a command's help: what it does, and the
 // command line. Examples name only example.com, alice and bob, and each
 // one's flags and subcommand are held to the command's (TestHelpExamples).
@@ -329,9 +344,9 @@ var examples = [...]struct {
 		{"One by its key", "aries org --key deploy-steps"},
 	}},
 	{"cost", []example{
-		{"The last week's cost by account", "aries cost --since 7d"},
+		{"The last week's cost by account", "aries cost"},
 		{"October's, by person", "aries cost --since 2026-10-01 --until 2026-11-01 --group-by person"},
-		{"The ten costliest epics of the week", "aries cost --since 7d --group-by epic -n 10"},
+		{"The ten costliest epics of the week", "aries cost --group-by epic -n 10"},
 	}},
 	{"outcome", []example{
 		{"Record what a landed issue took, from Aries and the CI host", "aries outcome ar-a1b2c3d4"},
@@ -573,23 +588,20 @@ func (r *runner) printCommandHelp(w io.Writer, c *command, usage string, fs *fla
 	}
 	writeWrapped(w, "", "", summary)
 	if fs != nil {
-		lines := flagLines(fs, usage)
-		if len(lines) > 0 {
-			_, _ = fmt.Fprintln(w, "\nflags:")
-			width := 0
-			for _, l := range lines {
-				width = max(width, len(l[0]))
-			}
-			width = min(width, 22)
-			for _, l := range lines {
-				if len(l[0]) > width {
-					_, _ = fmt.Fprintf(w, "  %s\n", l[0])
-					writeWrapped(w, strings.Repeat(" ", width+4), strings.Repeat(" ", width+4), l[1])
-					continue
-				}
-				writeWrapped(w, fmt.Sprintf("  %-*s  ", width, l[0]), strings.Repeat(" ", width+4), l[1])
-			}
+		second := secondFlags[fs.Name()]
+		inSecond := func(name string) bool { return slices.Contains(second.names, name) }
+		first := flagLines(fs, usage, func(name string) bool { return !inSecond(name) })
+		var rest [][2]string
+		if second.heading != "" {
+			rest = flagLines(fs, usage, inSecond)
 		}
+		width := 0
+		for _, l := range slices.Concat(first, rest) {
+			width = max(width, len(l[0]))
+		}
+		width = min(width, 22)
+		writeFlagBlock(w, "flags:", first, width)
+		writeFlagBlock(w, second.heading, rest, width)
 	}
 	if ex := commandExamples(c, sub); len(ex) > 0 {
 		_, _ = fmt.Fprintln(w, "\nexamples:")
@@ -599,6 +611,24 @@ func (r *runner) printCommandHelp(w io.Writer, c *command, usage string, fs *fla
 			}
 			_, _ = fmt.Fprintf(w, "  # %s\n  %s\n", e.does, e.line)
 		}
+	}
+}
+
+// writeFlagBlock writes lines under heading, each flag's names padded to
+// width, or the names alone on a line when wider; nothing when lines is
+// empty.
+func writeFlagBlock(w io.Writer, heading string, lines [][2]string, width int) {
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "\n"+heading)
+	for _, l := range lines {
+		if len(l[0]) > width {
+			_, _ = fmt.Fprintf(w, "  %s\n", l[0])
+			writeWrapped(w, strings.Repeat(" ", width+4), strings.Repeat(" ", width+4), l[1])
+			continue
+		}
+		writeWrapped(w, fmt.Sprintf("  %-*s  ", width, l[0]), strings.Repeat(" ", width+4), l[1])
 	}
 }
 
@@ -654,11 +684,11 @@ func splitUsage(usage, name string) []string {
 	return forms
 }
 
-// flagLines are a flag set's flags, but --json and --no-queue, which the
-// top help names: each one's names with its value's placeholder, and what
-// it does with its default. Two names of one value (-t and --type) are one
-// line, the short name first.
-func flagLines(fs *flag.FlagSet, usage string) [][2]string {
+// flagLines are a flag set's flags that keep takes, but --json and
+// --no-queue, which the top help names: each one's names with its value's
+// placeholder, and what it does with its default. Two names of one value
+// (-t and --type) are one line, the short name first.
+func flagLines(fs *flag.FlagSet, usage string, keep func(name string) bool) [][2]string {
 	type entry struct {
 		flags []*flag.Flag
 		does  string
@@ -666,7 +696,7 @@ func flagLines(fs *flag.FlagSet, usage string) [][2]string {
 	var entries []*entry
 	byValue := map[uintptr]*entry{}
 	fs.VisitAll(func(f *flag.Flag) {
-		if f.Name == "json" || f.Name == "no-queue" || slices.Contains(hiddenFlags[fs.Name()], f.Name) {
+		if f.Name == "json" || f.Name == "no-queue" || slices.Contains(hiddenFlags[fs.Name()], f.Name) || !keep(f.Name) {
 			return
 		}
 		var key uintptr

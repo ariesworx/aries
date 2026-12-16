@@ -156,7 +156,7 @@ func TestDigestUsageCost(t *testing.T) {
 		want string
 	}{
 		{"everything", DigestFilter{Window: time.Hour}, "214000000 unpriced"},
-		{"label web", DigestFilter{Window: time.Hour, Label: "web"}, "200000000"},
+		{"label web", DigestFilter{Window: time.Hour, Labels: []string{"web"}}, "200000000"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

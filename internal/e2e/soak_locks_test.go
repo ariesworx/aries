@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ariesworx/aries/internal/mcpserver"
+	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -76,7 +76,7 @@ type lockSession struct {
 	*session
 	name     string
 	capacity int
-	conn     *mcpserver.RepoConn
+	conn     *client.RepoConn
 	ln       *line
 	conns    int
 }
@@ -117,7 +117,7 @@ func (ls *lockSession) connect(ctx context.Context) bool {
 		ln := ls.inbox.newLine(ls.key, ls.conns, ls.s.mon, ls.p)
 		dctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 		known, start := ls.s.ctlKnown.Load(), ls.s.clock.now()
-		c, err := mcpserver.DialRepo(dctx, ls.u.repo, ls.options(ln))
+		c, err := client.DialRepo(dctx, ls.u.repo, ls.options(ln))
 		cancel()
 		ls.s.dialed(ls.session, known, start, c, err)
 		if err != nil {

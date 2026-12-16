@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ariesworx/aries/internal/mcpserver"
+	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -370,7 +370,7 @@ func (s *soak) awaitReaped(p *sproj) {
 // checkWindow, before a session closes its connection on purpose, waits
 // for every inbox item and issue event committed so far that its watch is
 // owed.
-func (s *soak) checkWindow(ss *session, ln *line, c *mcpserver.RepoConn) {
+func (s *soak) checkWindow(ss *session, ln *line, c *client.RepoConn) {
 	top, err := topIDs(context.Background(), ss.p.db)
 	if err != nil {
 		s.t.Errorf("read inbox: %v", err)
@@ -397,7 +397,7 @@ type bound struct{ item, seq int64 }
 // to upTo, has been pushed to it: unless the window was resynced, or its
 // connection broke, which ends what it is owed. Pushed events are owed in
 // any order, so they are compared as a set.
-func (s *soak) awaitWindow(ss *session, ln *line, c *mcpserver.RepoConn, upTo bound) {
+func (s *soak) awaitWindow(ss *session, ln *line, c *client.RepoConn, upTo bound) {
 	w := ln.live()
 	if w == nil {
 		return
@@ -502,7 +502,7 @@ func readClaimRows(ctx context.Context, q querier) (map[string]claimRow, error) 
 // still changes claims. The table is read before and after the op; when
 // the two reads agree, they are what the op read too.
 func (s *soak) checkClaimsOp(ctx context.Context, p *sproj) {
-	c, err := mcpserver.DialRepo(ctx, s.eve[p].repo, s.eveOptions("eve-claims"))
+	c, err := client.DialRepo(ctx, s.eve[p].repo, s.eveOptions("eve-claims"))
 	if err != nil {
 		s.t.Errorf("dial as eve: %v", err)
 		return

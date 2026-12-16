@@ -263,10 +263,12 @@ func BuildPrime(ctx context.Context, c Conn, clientVersion string, notices ...st
 			Limit: primeWorking}, &r); err != nil {
 			return nil, err
 		}
-		// list gives each issue's type and parent, which prime does not
-		// show; dropped, they cost none of MaxPrimeTokens.
+		// list gives each issue's type, parent and children's counts,
+		// which prime does not show; dropped, they cost none of
+		// MaxPrimeTokens.
 		for i := range r.Issues {
-			r.Issues[i].Type, r.Issues[i].Parent = "", ""
+			is := &r.Issues[i]
+			is.Type, is.Parent, is.OpenChildren, is.TotalChildren = "", "", 0, 0
 		}
 		p.Working, p.More = r.Issues, r.Next != ""
 	}

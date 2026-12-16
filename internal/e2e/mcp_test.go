@@ -54,7 +54,7 @@ func (u *user) mcp(version string) *agent {
 	}
 	a.srv = mcpserver.New(mcpserver.Options{Version: version, RenewEvery: renew, Dir: u.repo, Offline: off, Cache: cache, Dial: func(ctx context.Context) (mcpserver.Conn, error) {
 		a.dials++
-		return mcpserver.DialRepo(ctx, u.repo, opts)
+		return client.DialRepo(ctx, u.repo, opts)
 	}})
 	t.Cleanup(func() { _ = a.srv.Close() })
 	ctx := context.Background()

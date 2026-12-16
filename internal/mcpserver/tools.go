@@ -11,6 +11,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/gitx"
+	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -1048,19 +1049,17 @@ func update(ctx context.Context, c Conn, in UpdateIn) (Updated, error) {
 		args.Parent == nil && args.DeferUntil == nil && args.Due == nil {
 		return Updated{}, proto.Errf(proto.CodeInvalid, "", "nothing to update: give at least one field")
 	}
-	if args.Rev == 0 {
-		var cur proto.ShowResult
-		if err := c.Call(ctx, proto.OpShow, proto.ShowArgs{ID: in.ID}, &cur); err != nil {
-			if client.Unreachable(err) {
-				return Updated{}, notQueued(c, err,
-					"an update is kept for later only with the rev it was based on, which only the server knows: give rev")
-			}
-			return Updated{}, err
+	rev, needsRev, err := offline.CurrentRev(ctx, c.Call, in.ID, args.Rev)
+	if err != nil {
+		if needsRev {
+			return Updated{}, notQueued(c, err,
+				"an update is kept for later only with the rev it was based on, which only the server knows: give rev")
 		}
-		args.Rev = cur.Issue.Rev
+		return Updated{}, err
 	}
+	args.Rev = rev
 	var out proto.UpdateResult
-	err := c.Call(ctx, proto.OpUpdate, args, &out)
+	err = c.Call(ctx, proto.OpUpdate, args, &out)
 	return Updated{ID: out.ID, Rev: out.Rev, Held: heldLine(out.Held), Parked: parkedLines(out.Parked)}, err
 }
 

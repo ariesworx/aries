@@ -42,9 +42,9 @@ type DigestFilter struct {
 	// By keeps only what this principal did: the events they made, and the
 	// issues assigned to them for in progress, stalled and blocked.
 	By string
-	// Label keeps only issues with this label (for discovered work, on
-	// either the new issue or the one it came from).
-	Label string
+	// Labels keeps only issues with every one of these labels (for
+	// discovered work, on either the new issue or the one it came from).
+	Labels []string
 	// ConflictAge is how long a conflict is open before Conflicts lists
 	// it; 0 takes DefaultConflictAge.
 	ConflictAge time.Duration
@@ -131,7 +131,7 @@ type Digest struct {
 // Digest summarizes the events since f's window start and the issues in
 // flight now, in one read-only snapshot. A zero Since with a Window that
 // is not positive, a start in the future or more than MaxDigestWindow
-// back, a By that is not one line of safe text, and a Label that is not
+// back, a By that is not one line of safe text, and a label that is not
 // valid are refused with ErrInvalid.
 func (s *Store) Digest(ctx context.Context, f DigestFilter) (Digest, error) {
 	now := s.now()
@@ -151,11 +151,12 @@ func (s *Store) Digest(ctx context.Context, f DigestFilter) (Digest, error) {
 	if err := checkLine("by", f.By, maxName, false); err != nil {
 		return Digest{}, err
 	}
-	if f.Label != "" {
-		if err := validLabel(f.Label); err != nil {
+	for _, l := range f.Labels {
+		if err := validLabel(l); err != nil {
 			return Digest{}, err
 		}
 	}
+	f.Labels = distinctNonEmpty(f.Labels)
 	f.Since = d.Since
 
 	tx, err := s.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -256,7 +257,7 @@ func (q *digestQuery) run(ctx context.Context, d *Digest) error {
 
 // filters returns the by and label conditions, adding their arguments to
 // p. by names the column holding the principal; labelOn the issue id
-// columns, any of which may carry the label.
+// columns, any of which may carry the labels, all of them on one issue.
 func (q *digestQuery) filters(p *params, by string, labelOn ...string) string {
 	var b strings.Builder
 	switch {
@@ -273,11 +274,18 @@ func (q *digestQuery) filters(p *params, by string, labelOn ...string) string {
 	default:
 		b.WriteString(" AND " + by + " = " + p.add(q.f.By))
 	}
-	if q.f.Label != "" && len(labelOn) > 0 {
-		label := p.add(q.f.Label)
+	if len(q.f.Labels) > 0 && len(labelOn) > 0 {
+		labels := make([]string, len(q.f.Labels))
+		for i, l := range q.f.Labels {
+			labels[i] = p.add(l)
+		}
 		alts := make([]string, len(labelOn))
 		for i, col := range labelOn {
-			alts[i] = `EXISTS (SELECT 1 FROM labels l WHERE l.issue_id = ` + col + ` AND l.label = ` + label + `)`
+			all := make([]string, len(labels))
+			for j, label := range labels {
+				all[j] = `EXISTS (SELECT 1 FROM labels l WHERE l.issue_id = ` + col + ` AND l.label = ` + label + `)`
+			}
+			alts[i] = "(" + strings.Join(all, " AND ") + ")"
 		}
 		b.WriteString(" AND (" + strings.Join(alts, " OR ") + ")")
 	}

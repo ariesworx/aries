@@ -61,6 +61,19 @@ func TestDigest(t *testing.T) {
 		t.Errorf("second read: %+v, first %+v", again.Totals, web.Totals)
 	}
 
+	// --label repeats, or takes a list: each must be on the issue.
+	alice.ok("label", "add", a, "login")
+	for _, args := range [][]string{{"--label", "web", "--label", "login"}, {"--label", "login,web"}} {
+		both := decode[proto.DigestResult](t, bob.ok(append([]string{"digest", "--json"}, args...)...))
+		if both.Totals.Closed != 1 || both.Totals.Discovered != 1 {
+			t.Errorf("digest %q: %+v", args, both.Totals)
+		}
+	}
+	if none := decode[proto.DigestResult](t, bob.ok("digest", "--label", "web", "--label", "api", "--json")); none.Totals.Closed != 0 ||
+		none.Totals.Discovered != 0 {
+		t.Errorf("digest with labels no issue has together: %+v", none.Totals)
+	}
+
 	r := bob.run("v0.2.0", "digest", "--since", "yesterday")
 	if r.code != cli.ExitFailure || !strings.Contains(r.stderr, `aries: invalid input: since "yesterday" must be`) ||
 		!strings.Contains(r.stderr, "fix: correct it and retry; `aries digest -h` lists the options") {

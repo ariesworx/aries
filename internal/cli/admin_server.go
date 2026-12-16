@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ariesworx/aries/internal/client"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -128,14 +127,14 @@ func (r *runner) caFile(file string) (string, error) {
 
 // dial connects to the server: the one --server named, else the one
 // the repository's .aries.yaml names.
-func (r *runner) dial(ctx context.Context) (*mcpserver.RepoConn, error) {
+func (r *runner) dial(ctx context.Context) (*client.RepoConn, error) {
 	if err := r.refuseSession(); err != nil {
 		return nil, err
 	}
 	if r.server != nil {
-		return mcpserver.DialConfig(ctx, r.server, r.clientOptions())
+		return client.DialConfig(ctx, r.server, r.clientOptions())
 	}
-	return mcpserver.DialRepo(ctx, r.dir, r.clientOptions())
+	return client.DialRepo(ctx, r.dir, r.clientOptions())
 }
 
 // config is the config commands connect by: --server's, else the

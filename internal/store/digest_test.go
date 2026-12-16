@@ -57,7 +57,7 @@ func TestDigest(t *testing.T) {
 
 	// Inside the window.
 	clk.t = t0.Add(9*24*time.Hour + 12*time.Hour)
-	a := create(bob, "a", P1, "ui")
+	a := create(bob, "a", P1, "ui", "web")
 	_, _, err = s.StartIssue(ctx, bob, a, 0, false)
 	must(err)
 	_, found, err := s.FinishIssue(ctx, bob, a, 0, Finish{Reason: "done", Handoff: HandoffNote{Note: strings.Repeat("n", 300)},
@@ -96,9 +96,16 @@ func TestDigest(t *testing.T) {
 			"closed": " /0", "in progress": string(stale) + " " + string(fresh) + " /2", "stalled": string(stale) + " /1",
 			"created": string(fresh) + " /1",
 		}},
-		{"label ui", DigestFilter{Window: 24 * time.Hour, Label: "ui"}, map[string]string{
+		{"label ui", DigestFilter{Window: 24 * time.Hour, Labels: []string{"ui"}}, map[string]string{
 			"closed": string(a) + " /1", "started": string(a) + " /1", "in progress": " /0", "blocked": string(b) + " /1",
 			"created": string(b) + " " + string(a) + " /2", "discovered": string(found[0]) + " /1",
+		}},
+		{"labels ui and web, both needed", DigestFilter{Window: 24 * time.Hour, Labels: []string{"web", "ui"}}, map[string]string{
+			"closed": string(a) + " /1", "started": string(a) + " /1", "in progress": " /0", "blocked": " /0",
+			"created": string(a) + " /1", "discovered": string(found[0]) + " /1",
+		}},
+		{"labels no issue has together", DigestFilter{Window: 24 * time.Hour, Labels: []string{"ui", "cli"}}, map[string]string{
+			"closed": " /0", "started": " /0", "blocked": " /0", "created": " /0", "discovered": " /0",
 		}},
 		{"since a time", DigestFilter{Since: t0.Add(9*24*time.Hour + time.Second)}, map[string]string{
 			"created": string(b) + " " + string(a) + " " + string(found[0]) + " " + string(fresh) + " /4",
@@ -258,7 +265,8 @@ func TestDigestRefuses(t *testing.T) {
 		{Window: -time.Hour},
 		{Since: future},
 		{Window: MaxDigestWindow + time.Hour},
-		{Window: time.Hour, Label: "two words"},
+		{Window: time.Hour, Labels: []string{"two words"}},
+		{Window: time.Hour, Labels: []string{"ui", "two words"}},
 		{Window: time.Hour, By: "bad\x00name"},
 	} {
 		if _, err := s.Digest(t.Context(), f); !errors.Is(err, ErrInvalid) {
