@@ -64,6 +64,21 @@ func TestPrintListTree(t *testing.T) {
 			},
 		},
 		{
+			// The counts are the server's, closed children included,
+			// whether or not the children are on the page.
+			name: "children's counts",
+			issues: []proto.Summary{
+				{ID: "ar-e1", Priority: 2, Status: "open", Type: "epic", Title: "Epic", OpenChildren: 3, TotalChildren: 5},
+				{ID: "ar-t1", Priority: 2, Status: "open", Type: "task", Title: "Task", Parent: "ar-e1", OpenChildren: 1, TotalChildren: 1},
+				{ID: "ar-f1", Priority: 2, Status: "open", Type: "feature", Title: "All done", TotalChildren: 2},
+			},
+			want: []string{
+				"ar-e1    P2  open  [epic 3/5 open] Epic",
+				"  ar-t1  P2  open  [1/1 open] Task",
+				"ar-f1    P2  open  [feature 0/2 open] All done",
+			},
+		},
+		{
 			name: "a child before its parent",
 			issues: []proto.Summary{
 				{ID: "ar-c1", Priority: 2, Status: "open", Type: "task", Title: "Moved under", Parent: "ar-e1"},
@@ -133,7 +148,7 @@ func TestPrintListTreeEscapes(t *testing.T) {
 func TestPrintListFlat(t *testing.T) {
 	t.Parallel()
 	var b bytes.Buffer
-	printList(&b, []proto.Summary{{ID: "ar-e1", Priority: 2, Status: "open", Type: "epic", Title: "Epic"},
+	printList(&b, []proto.Summary{{ID: "ar-e1", Priority: 2, Status: "open", Type: "epic", Title: "Epic", OpenChildren: 1, TotalChildren: 1},
 		{ID: "ar-c1", Priority: 2, Status: "open", Type: "task", Title: "Child", Parent: "ar-e1"}})
 	if want := "ar-e1  P2  open  Epic\nar-c1  P2  open  Child\n"; b.String() != want {
 		t.Errorf("printList =\n%s\nwant\n%s", b.String(), want)

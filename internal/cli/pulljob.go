@@ -92,20 +92,11 @@ func (r *runner) pullJob(ctx context.Context, branch, remote string) (string, er
 	if err := r.refuseSession(); err != nil {
 		return "", err
 	}
-	cur, err := gitx.CurrentBranch(ctx, r.dir)
+	cur, def, err := r.branches(ctx, branch)
 	if err != nil {
-		return "", proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %s", gitText(err)))
+		return "", err
 	}
-	def := branch
-	if def == "" {
-		if def, err = gitx.DefaultBranch(ctx, r.dir); err != nil {
-			return "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %s", gitText(err)))
-		}
-	}
-	switch {
-	case def == "":
-		return "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", "git does not say which branch is the default")
-	case cur != def:
+	if cur != def {
 		return fmt.Sprintf("skipped: the checkout is on %s, not %s", branchText(cur), safetext.From(def)), nil
 	}
 	var pulled string

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1048,7 +1049,7 @@ func TestDigest(t *testing.T) {
 			if res.IsError {
 				t.Fatal(text(t, res))
 			}
-			if got != (proto.DigestArgs{Since: "7d", By: "alice", Label: "ui"}) {
+			if !reflect.DeepEqual(got, proto.DigestArgs{Since: "7d", By: "alice", Label: "ui"}) {
 				t.Fatalf("args %+v", got)
 			}
 			raw := text(t, res)

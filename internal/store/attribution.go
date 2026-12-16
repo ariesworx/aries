@@ -979,8 +979,8 @@ func closeRows(rows *sql.Rows) error {
 // days it overlaps; Models are the tokens of the records whose time is
 // in it. Unattributed is the part of Models no
 // issue was held for. With the digest's By, only that principal's holds
-// and records count; with its Label, only holds of and tokens attributed
-// to issues with the label, so nothing is unattributed. By and Label
+// and records count; with its Labels, only holds of and tokens attributed
+// to issues with all of them, so nothing is unattributed. By and Labels
 // filter the hours by who logged them and by their issue.
 type DigestUsage struct {
 	UsageSummary
@@ -1016,7 +1016,7 @@ func (q *digestQuery) usage(ctx context.Context, d *Digest) error {
 		return err
 	}
 	counts := func(IssueID) bool { return true }
-	if q.f.Label != "" {
+	if len(q.f.Labels) > 0 {
 		ids := slices.Clone(issues)
 		for _, x := range bySession {
 			for _, h := range x.holds {
@@ -1052,7 +1052,7 @@ func (q *digestQuery) usage(ctx context.Context, d *Digest) error {
 			}
 		}
 		d := divide(r, bySession[r.key])
-		if q.f.Label == "" {
+		if len(q.f.Labels) == 0 {
 			total.add(r.model, r.Tokens)
 			cost.add(book, r, r.Tokens)
 			if un := d.unheld(); d.weights[un] > 0 {
@@ -1081,7 +1081,7 @@ func (q *digestQuery) usage(ctx context.Context, d *Digest) error {
 
 // hours fills in u.Logged: the entries of the days the window overlaps,
 // up to the last day an entry may be for, filtered by the digest's By
-// and Label.
+// and Labels.
 func (q *digestQuery) hours(ctx context.Context, u *DigestUsage) error {
 	where, args := `on_date >= $1 AND on_date <= $2`, []any{startDay(q.f.Since), lastDay(q.now)}
 	if q.f.By != "" {
@@ -1092,7 +1092,7 @@ func (q *digestQuery) hours(ctx context.Context, u *DigestUsage) error {
 		return err
 	}
 	counts := func(IssueID) bool { return true }
-	if q.f.Label != "" {
+	if len(q.f.Labels) > 0 {
 		ids := make([]IssueID, len(hs))
 		for i, h := range hs {
 			ids[i] = h.issue
@@ -1154,15 +1154,21 @@ func (q *digestQuery) heldIssues(ctx context.Context) ([]IssueID, error) {
 	return out, nil
 }
 
-// labeled returns which of ids have the digest's label.
+// labeled returns which of ids have every one of the digest's labels,
+// which Digest made distinct.
 func (q *digestQuery) labeled(ctx context.Context, ids []IssueID) (map[IssueID]bool, error) {
 	out := map[IssueID]bool{}
+	n := len(q.f.Labels)
 	for chunk := range slices.Chunk(ids, 1000) {
-		args := []any{q.f.Label}
+		args := []any{n}
+		for _, l := range q.f.Labels {
+			args = append(args, l)
+		}
 		for _, id := range chunk {
 			args = append(args, string(id))
 		}
-		query := `SELECT issue_id FROM labels WHERE label = $1 AND issue_id IN (` + placeholders(2, len(chunk)) + `)` //nolint:gosec // placeholders only; values are arguments
+		query := `SELECT issue_id FROM labels WHERE label IN (` + placeholders(2, n) + `) AND issue_id IN (` + placeholders(2+n, len(chunk)) + //nolint:gosec // placeholders only; values are arguments
+			`) GROUP BY issue_id HAVING COUNT(DISTINCT label) = $1`
 		rows, err := q.tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, fmt.Errorf("labels: %w", err)

@@ -347,6 +347,10 @@ type Summary struct {
 	// ListSummaries alone; Ready and Blocked leave them out.
 	Type     IssueType
 	ParentID IssueID
+	// OpenChildren and Children count the issue's unclosed children and
+	// all of them, templates aside, whether or not they are on the page:
+	// a parent waits on its open ones. Set by ListSummaries alone.
+	OpenChildren, Children int
 	// DueAt and DeferUntil are the issue's dates in UTC, zero when not
 	// set; Blocked leaves them out. They are values, so that two
 	// summaries compare with ==.

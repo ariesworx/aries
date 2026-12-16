@@ -57,7 +57,7 @@ func hungUp(t *testing.T) error {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	c, err := DialRepo(t.Context(), repo, client.Options{Timeout: 10 * time.Second,
+	c, err := client.DialRepo(t.Context(), repo, client.Options{Timeout: 10 * time.Second,
 		Getenv: func(string) string { return "" }, UserHomeDir: func() (string, error) { return home, nil }})
 	if err == nil {
 		_ = c.Close()

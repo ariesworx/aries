@@ -453,7 +453,11 @@ COMMAND`, or `aries COMMAND --help` (`-h`), prints
 a command's usage, its flags with their defaults, and two or three
 examples; `aries help admin member`, or `aries gate add --help`, those
 of one subcommand. For `gate`, `lock`, `dispatch` and `prs`, asked for
-no action, it lists the flags of every action. `aries help` with a name
+no action, it lists the flags of every action. `create` and `update`
+list the flags their usage lines name first, and the long texts and
+ownership fields (`--acceptance`, `--design`, `--notes`, `--owner` and
+the like) after them under `also:`; `finish` lists its own flags, then
+the ones `handoff` takes too under `handoff fields`. `aries help` with a name
 that is no command or topic is a mistake (exit 2). `--json` and
 `--no-queue` may precede the action of `gate`, `lock`, `dispatch` and
 `prs` as they may follow it (`aries gate --json list`). Help asked for exits 0; a bare `aries` prints the
@@ -554,16 +558,20 @@ which works for a project whose prefix has no hyphen of its own.
 
 `aries list` puts each child under its parent, indented two spaces a
 level, and keeps the oldest-first order within each level. A type other
-than `task` is marked before the title, so epics and gates stand out.
+than `task` is marked before the title, so epics and gates stand out,
+and so are a parent's open and total children (`3/5 open`), which say
+why it is not ready: a parent waits on its
+open children. The server counts them, closed ones included, though a
+default list does not show those, and templates aside.
 A child whose parent is not in the list, because a filter left it out,
 it is closed, or it falls on another page, is not nested and names its
 parent after its title:
 
 ```text
 $ aries list
-ar-a1b2c3d4      P2  open         [epic] Show the live board
+ar-a1b2c3d4      P2  open         [epic 2/3 open] Show the live board
   ar-e5f6g7h8    P2  open         [gate] Approve ar-a1b2c3d4
-  ar-j9k0m1n2    P2  in_progress  [feature] Draw the frame
+  ar-j9k0m1n2    P2  in_progress  [feature 1/1 open] Draw the frame
     ar-p3q4r5s6  P2  open         One row per issue
 ar-t7u8v9w0      P1  open         [bug] The lease ends early
 $ aries list -t task
@@ -572,9 +580,10 @@ ar-p3q4r5s6  P2  open  One row per issue (parent ar-j9k0m1n2)
 
 A script that reads the text takes `--flat`, which prints the rows as
 `list` printed them before: one per issue, oldest first, with no
-indent, type or parent. `--json` is better still, and gives each
-issue's `type`, and its `parent` when it has one. The MCP `list` tool
-gives the same two fields on each issue, not a tree.
+indent, type, parent or count. `--json` is better still, and gives each
+issue's `type`, its `parent` when it has one, and `open_children` and
+`total_children` when it has children. The MCP `list` tool gives the
+same fields on each issue, not a tree.
 
 ### Locks
 
@@ -873,8 +882,8 @@ reached that (`"capped": true` with `--json`).
 | `login` | Sign in at the server's identity provider, for the day ([Sign in](#sign-in)). `--provider NAME` where the server has several; `--url` prints the URL to open in any browser and takes back the address it lands on. `--workload KIND` (or `ARIES_WORKLOAD`) signs a CI job or a cloud workload in as its service principal with the platform's token: `github-actions`, `google`, `azure`, or `gitlab` and `oidc`, whose token is the job's own in `ARIES_WORKLOAD_TOKEN`. `--json` prints the principal, provider, server, end, sign-in id and scopes, and a workload's trust rule |
 | `logout` | End your sign-in at the server, closing its connections, and remove it from this machine. Says so when there is none |
 | `who` | List the sessions seen in the last 5 minutes (`--since 2h`, up to 7d) and the issues each holds; at most 100 (`-n N`, up to 500), then a count of the rest |
-| `digest` | Summarize a window: `--since 24h` (default), `7d`, a date or a time; filter with `--by PRINCIPAL` or `--label L`. Its sections include the issues that became ready in the window because their `defer_until` came (`ready since its date`), those due within the server's `due_soon` (`due soon`) and those past their due date (`overdue`) ([Dates](concepts.md#dates)). Under its header it prints the time issues were held (saying when some tokens were split by time), their cost at list price, the hours logged on the days the window overlaps, the tokens reported by model, and those no issue was held for |
-| `cost` | Report the list-price cost of the tokens reported in a window, their amortized cost once an admin has recorded a plan, and the hours logged ([Cost](concepts.md#cost)): `--since 7d`, a date or a time (required), `--until` a date or a time (not included; default now), grouped `--group-by account` (default), `issue`, `epic`, `person`, `model` or `outcome` ([cost per outcome](concepts.md#cost-per-outcome)). It lists 50 groups, largest first, or `-n N` (at most 500), the rest summed as `(other)`, then the total. `split` marks a group whose tokens came partly from records shared by time with other work, and `unpriced` one with tokens no price covers; a group with no priced token shows `unpriced` for its cost, never $0.00. With plans, each group shows `$X amortized` after its list price; with hours, `1.5h logged` after its tokens (by `model`, people's hours are the group `(human)`) |
+| `digest` | Summarize a window: `--since 24h` (default), `7d`, a date or a time; filter with `--by PRINCIPAL` or `--label L` (repeat it, or separate labels with commas, for issues with all of them). Its sections include the issues that became ready in the window because their `defer_until` came (`ready since its date`), those due within the server's `due_soon` (`due soon`) and those past their due date (`overdue`) ([Dates](concepts.md#dates)). Under its header it prints the time issues were held (saying when some tokens were split by time), their cost at list price, the hours logged on the days the window overlaps, the tokens reported by model, and those no issue was held for |
+| `cost` | Report the list-price cost of the tokens reported in a window, their amortized cost once an admin has recorded a plan, and the hours logged ([Cost](concepts.md#cost)): `--since` a duration back from now, a date or a time (default `7d`), `--until` a date or a time (not included; default now), grouped `--group-by account` (default), `issue`, `epic`, `person`, `model` or `outcome` ([cost per outcome](concepts.md#cost-per-outcome)). It lists 50 groups, largest first, or `-n N` (at most 500), the rest summed as `(other)`, then the total. `split` marks a group whose tokens came partly from records shared by time with other work, and `unpriced` one with tokens no price covers; a group with no priced token shows `unpriced` for its cost, never $0.00. With plans, each group shows `$X amortized` after its list price; with hours, `1.5h logged` after its tokens (by `model`, people's hours are the group `(human)`) |
 | `outcome ID...` | Experimental. Record what each outcome of an issue (it landed, it was closed, or its change was closed unmerged while it stayed open) led to, and post it once on the issue as an `outcome:` comment: a line for people, then one line of JSON with the CI attempts and each failure's cause, the catch-up merges of the default branch and how many conflicted, review counts, reopens, waivers, held and cycle time, tokens, and pre-merge rework ([The outcome record](design/outcome-record.md)). It reads the forge `.aries.yaml`'s `forge:` names, by default GitHub through `gh`, signed in as you, in this repository ([The forge](setup.md#the-forge)), and fetches each change's `refs/pull/N/head` for `git merge-tree`; with no forge (no `gh` on PATH, or `kind: none`) those fields are listed as missing. Each gh call has a timeout and a bounded retry, and a forge still not reached after them refuses `--since` with code `unavailable`, while for IDs given each record is still made, with what the host would have said listed as missing. `--since 24h`, `7d`, a date or a time records every issue that reached an outcome since then in place of IDs; `--backfill` (with `--since`) marks the records as captured after the fact. `--dry-run` prints each record and posts nothing; `--workflow NAME` (repeatable) counts only that workflow's runs as CI attempts. A record already posted with the same outcome and the same content is not posted again (`unchanged`); one whose content changed is posted as a new comment that supersedes it, naming the comment, and no comment is edited. It is CLI only, never an MCP tool, and needs no newer server |
 | `prime` | Orient a session: your issues in progress, your inbox, the top ready work, memories (pinned organization notes, for a project in that audience, then the project's own pinned memories, then those relevant to your work, then newest), the issues overdue, due soon and ready in the last day by their date, and version notices. `--hook[=AGENT]` is for an agent's session-start hook ([agent guide](agents.md#session-start-hooks)) |
 
@@ -887,7 +896,7 @@ Memories are notes kept across sessions, in `project` (the default),
 | Command | Does |
 |---|---|
 | `remember KEY TEXT` | Keep a memory and print `KEY (SCOPE) rev N` (`-` reads stdin). `--tag T` (repeatable or comma-separated), `--issue ID` links it to an issue, `--pin` pins it. Without `--rev` the key must be new; `--rev N` replaces the memory at revision N and is refused if it changed since. A replace keeps the tags, issue and pin it is not given; `--tag ''` and `--issue ''` clear them. A memory that looks like it holds a secret is refused |
-| `recall [TEXT]` | Search memories: TEXT in the key or body, `--key K` exactly, `--tag T`, `--scope S`; with none of them, list every memory you can see. Pinned first, then newest; 20, or `-n N` (at most 500), then a count of the rest. `memories`, its former name for the list, is kept as an alias through 1.x, and help does not list it |
+| `recall [TEXT]` | Search memories: TEXT in the key or body, `--key K` exactly, `--tag T` (repeat it, or separate tags with commas, for memories with all of them), `--scope S`; with none of them, list every memory you can see. Pinned first, then newest; 20, or `-n N` (at most 500), then a count of the rest. `memories`, its former name for the list, is kept as an alias through 1.x, and help does not list it |
 | `forget KEY` | Delete a memory. `--rev N` refuses if it changed since revision N |
 | `pin KEY`, `unpin KEY` | Pin a memory, so `prime` always shows it, or unpin it |
 | `org [TEXT]` | Search organization memories: TEXT in the key or body, `--key K` exactly, `--tag T`. Pinned first, then newest; 20, or `-n N` (at most 500). A project outside the audience, and anyone who is not an org admin or a server admin, gets no rows and exit 0. Recording one is `aries admin memory set` |

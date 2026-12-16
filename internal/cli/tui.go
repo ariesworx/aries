@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ariesworx/aries/internal/board"
-	"github.com/ariesworx/aries/internal/mcpserver"
+	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -45,7 +45,7 @@ func cmdTUI(ctx context.Context, r *runner, args []string) error {
 		}
 		opts := r.clientOptions()
 		opts.OnPush = onPush
-		c, err := mcpserver.DialRepo(ctx, r.dir, opts)
+		c, err := client.DialRepo(ctx, r.dir, opts)
 		if err != nil {
 			return nil, err // not a nil *RepoConn in a non-nil Conn
 		}
@@ -55,7 +55,7 @@ func cmdTUI(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	rc := conn.(*mcpserver.RepoConn) // the only Conn the dialer above returns
+	rc := conn.(*client.RepoConn) // the only Conn the dialer above returns
 	if w := rc.Warning(r.env.Version); w != "" {
 		// Shown again once the board gives the screen back.
 		_, _ = fmt.Fprintf(r.env.Stderr, "aries: %s\n", esc(w))

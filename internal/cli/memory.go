@@ -131,11 +131,12 @@ func cmdOrg(ctx context.Context, r *runner, args []string) error {
 }
 
 func cmdRecall(ctx context.Context, r *runner, args []string) error {
-	const usage = "recall [TEXT...] [--key K] [--tag T] [--scope S] [-n N]"
+	const usage = "recall [TEXT...] [--key K] [--tag T]... [--scope S] [-n N]"
 	fs := r.newFlags("recall")
 	var in proto.RecallArgs
 	fs.StringVar(&in.Key, "key", "", "only the memory with this key")
-	fs.StringVar(&in.Tag, "tag", "", "only memories with this tag")
+	var tags listFlag
+	fs.Var(&tags, "tag", "only memories with this tag; repeat or separate with commas for all of them")
 	scope := scopeFlag(fs)
 	fs.IntVar(&in.Limit, "n", 0, "show at most N (default 20, at most 500)")
 	pos, err := parse(fs, args, usage)
@@ -145,7 +146,7 @@ func cmdRecall(ctx context.Context, r *runner, args []string) error {
 	if err := checkScope(usage, *scope); err != nil {
 		return err
 	}
-	in.Scope, in.Text = *scope, strings.Join(pos, " ")
+	in.Scope, in.Text, in.Tags = *scope, strings.Join(pos, " "), tags
 	return r.recall(ctx, in)
 }
 

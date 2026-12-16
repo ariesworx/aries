@@ -12,7 +12,7 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
-## v0.12.0 (unreleased)
+## v0.12.0 (2026-12-16)
 
 - Protocol 14, accepting 13: v0.11.0's `aries` keeps working against a
   v0.12.0 server, v0.10.0's (protocol 12) is refused, and `aries`
@@ -43,6 +43,9 @@ had another name then, and its notes say Aries and `aries` today.
   `aries land` says `already landed` for a commit reported before.
   The documentation is published as a site, with diagrams in light and
   dark versions chosen by the reader's color scheme (PRs 517, 525, 566).
+- Fix: a write whose `COMMIT` went unanswered but applied is measured
+  as any committed write; one ariesd cannot resolve is counted by
+  `aries.store.commits.unresolved`.
 - Notes: [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md).
 
 ## v0.11.0 (2026-12-10)

@@ -21,7 +21,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ariesworx/aries/internal/client"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -74,7 +73,7 @@ func (s *soak) setup() {
 	s.cdb = openCheckerDB(t, s.w.controlDSN)
 
 	rootA := s.w.newUser(s.cfg.root, "")
-	c, err := mcpserver.DialRepo(ctx, rootA.repo, s.eveOptions("setup"))
+	c, err := client.DialRepo(ctx, rootA.repo, s.eveOptions("setup"))
 	if err != nil {
 		t.Fatalf("soak setup: dial as %s: %v", s.cfg.root, err)
 	}
@@ -171,26 +170,26 @@ func (s *soak) setup() {
 // connSet is the sessions' open connections, by whose they are.
 type connSet struct {
 	mu sync.Mutex
-	by map[mkey][]*mcpserver.RepoConn
+	by map[mkey][]*client.RepoConn
 }
 
 // add records a connection of principal to p.
-func (cs *connSet) add(principal string, p *sproj, c *mcpserver.RepoConn) {
+func (cs *connSet) add(principal string, p *sproj, c *client.RepoConn) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	if cs.by == nil {
-		cs.by = map[mkey][]*mcpserver.RepoConn{}
+		cs.by = map[mkey][]*client.RepoConn{}
 	}
 	k := mkey{principal, p.id}
 	// Those that have closed since are forgotten here.
-	cs.by[k] = append(slices.DeleteFunc(cs.by[k], func(c *mcpserver.RepoConn) bool { return c.Err() != nil }), c)
+	cs.by[k] = append(slices.DeleteFunc(cs.by[k], func(c *client.RepoConn) bool { return c.Err() != nil }), c)
 }
 
 // of returns the connections that match and have not failed.
-func (cs *connSet) of(match func(principal, project string) bool) []*mcpserver.RepoConn {
+func (cs *connSet) of(match func(principal, project string) bool) []*client.RepoConn {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	var out []*mcpserver.RepoConn
+	var out []*client.RepoConn
 	for k, conns := range cs.by {
 		if !match(k.principal, k.project) {
 			continue
@@ -226,7 +225,7 @@ const unknownSeq = math.MaxInt64
 
 // dialed records a session's handshake, and its connection when it was
 // let in.
-func (s *soak) dialed(ss *session, known int64, start time.Time, c *mcpserver.RepoConn, err error) {
+func (s *soak) dialed(ss *session, known int64, start time.Time, c *client.RepoConn, err error) {
 	d := dialRec{who: ss.key, p: ss.p, start: start, end: s.clock.now(), known: known, seen: unknownSeq, welcomed: err == nil}
 	if seq, ok := s.ctlSeq(); ok {
 		d.seen = seq
@@ -337,7 +336,7 @@ type accessStats struct {
 type acall struct {
 	s    *soak
 	ss   *session
-	conn *mcpserver.RepoConn
+	conn *client.RepoConn
 }
 
 func (s *soak) newACall(principal, id string, p *sproj) *acall {
@@ -358,7 +357,7 @@ func (ac *acall) do(op string, args, res any) (out outcome, perr *proto.Error, r
 		if ac.conn == nil || ac.conn.Err() != nil {
 			ac.close()
 			dctx, cancel := context.WithTimeout(context.Background(), callTimeout)
-			c, err := mcpserver.DialRepo(dctx, ac.ss.u.repo, ac.options())
+			c, err := client.DialRepo(dctx, ac.ss.u.repo, ac.options())
 			cancel()
 			if err != nil {
 				if time.Now().After(deadline) {
@@ -485,11 +484,11 @@ const accessDeadline = 20 * time.Second
 // closes waits for conns to be closed: the connections that were open
 // just before the access that let them in ended, which the server closes
 // unless something else did first.
-func (cd *conductor) closes(why string, conns []*mcpserver.RepoConn) {
+func (cd *conductor) closes(why string, conns []*client.RepoConn) {
 	cd.s.acc.closed.Add(int64(len(conns)))
 	deadline := time.Now().Add(accessDeadline)
 	for {
-		conns = slices.DeleteFunc(conns, func(c *mcpserver.RepoConn) bool { return c.Err() != nil })
+		conns = slices.DeleteFunc(conns, func(c *client.RepoConn) bool { return c.Err() != nil })
 		if len(conns) == 0 {
 			return
 		}
@@ -506,7 +505,7 @@ func (cd *conductor) closes(why string, conns []*mcpserver.RepoConn) {
 // daemon restarting, sshd finding no key while it does), and wants the
 // refusal code given, or with "" a welcome. It returns the connection
 // when it was let in and that was wanted.
-func (cd *conductor) dial(principal string, p *sproj, want proto.Code, why string) *mcpserver.RepoConn {
+func (cd *conductor) dial(principal string, p *sproj, want proto.Code, why string) *client.RepoConn {
 	s := cd.s
 	ac := s.newACall(principal, fmt.Sprintf("probe-%s-%d", principal, cd.n), p)
 	cd.n++
@@ -514,7 +513,7 @@ func (cd *conductor) dial(principal string, p *sproj, want proto.Code, why strin
 	var last error
 	for time.Now().Before(deadline) {
 		dctx, cancel := context.WithTimeout(context.Background(), callTimeout)
-		c, err := mcpserver.DialRepo(dctx, ac.ss.u.repo, ac.options())
+		c, err := client.DialRepo(dctx, ac.ss.u.repo, ac.options())
 		cancel()
 		last = err
 		pe, _ := errors.AsType[*proto.Error](err)
@@ -802,7 +801,7 @@ func (cd *conductor) fileKey() {
 	remove()
 	s.acc.fileKeys.Add(1)
 	if byStore != nil {
-		cd.closes(why, []*mcpserver.RepoConn{byStore})
+		cd.closes(why, []*client.RepoConn{byStore})
 		_ = byStore.Close() // the server closed its end; this ends the SSH connection under it
 	}
 	// The store no longer has the key, and authorized_keys lets erin in.
@@ -1320,7 +1319,7 @@ func (s *soak) checkControl(ctx context.Context) {
 		s.mon.fail("", "the keys file lets key %s in as %q; the control log never held that key", fp, who)
 	}
 
-	root, err := mcpserver.DialRepo(ctx, s.user(s.cfg.root, s.a).repo, s.eveOptions("root-check"))
+	root, err := client.DialRepo(ctx, s.user(s.cfg.root, s.a).repo, s.eveOptions("root-check"))
 	if err != nil {
 		s.t.Errorf("dial as %s: %v", s.cfg.root, err)
 		return

@@ -17,7 +17,6 @@ import (
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/credential"
 	"github.com/ariesworx/aries/internal/dispatch"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/merges"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outcome"
@@ -203,7 +202,7 @@ func init() {
 		{"watch", "watch [--events]", "print inbox items as they arrive, until interrupted", cmdWatch},
 		{"tui", "tui", "show a live board: ready, held and blocked issues and recent events, until q", cmdTUI},
 		{"away", "away DURATION", "extend all your claims, e.g. before going offline (1m to the server's away_max, 7d by default)", cmdAway},
-		{"digest", "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]", "summarize what closed, started, stalled, is blocked and was handed off", cmdDigest},
+		{"digest", "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]...", "summarize what closed, started, stalled, is blocked and was handed off", cmdDigest},
 		{"who", "who [--since DURATION] [-n N]", "list the agents at work and the issues each holds (seen in the last 5m)", cmdWho},
 		{"whoami", "whoami", "say which principal the server takes you for, and which sign-in or key let you in", cmdWhoami},
 		{"doctor", doctorUsage, "check, in order, what aries needs to work from here and what the agent's harness needs, and name the first broken one with its fix", cmdDoctor},
@@ -213,7 +212,7 @@ func init() {
 		{"cost", costUsage, "report the list-price and amortized cost of tokens, and the hours logged, by account, issue, epic, person, model or outcome", cmdCost},
 		{"hours", hoursUsage, "log your hours on an issue (1.5h, 90m), undo an entry, or list entries", cmdHours},
 		{"remember", "remember KEY TEXT...|- [--scope S] [--tag T]... [--issue ID] [--rev N] [--pin]", "keep a memory for later sessions; --rev replaces one", cmdRemember},
-		{"recall", "recall [TEXT...] [--key K] [--tag T] [--scope S] [-n N]", "search memories by text, key or tag, or with none list them all, pinned then newest first", cmdRecall},
+		{"recall", "recall [TEXT...] [--key K] [--tag T]... [--scope S] [-n N]", "search memories by text, key or tag, or with none list them all, pinned then newest first", cmdRecall},
 		{"forget", "forget KEY [--scope S] [--rev N]", "delete a memory", cmdForget},
 		{"pin", "pin KEY [--scope S]", "pin a memory, so prime always shows it", cmdPin},
 		{"unpin", "unpin KEY [--scope S]", "unpin a memory", cmdUnpin},
@@ -299,7 +298,7 @@ type runner struct {
 	dir         string
 	dirFromHook bool
 	// conn is the connection connect opened, if any; Run closes it.
-	conn *mcpserver.RepoConn
+	conn *client.RepoConn
 	// server is the config `aries admin --server` built, which connect
 	// dials in place of the repository's (adminServer); nil otherwise.
 	server *client.Config
@@ -613,7 +612,7 @@ func (r *runner) warn(warning string) {
 // warning and the config's, if there are any, on Stderr. A new connection
 // first sends what waits in the outbox (delivered), before the request
 // that opened it.
-func (r *runner) connect(ctx context.Context) (*mcpserver.RepoConn, error) {
+func (r *runner) connect(ctx context.Context) (*client.RepoConn, error) {
 	if r.conn != nil {
 		return r.conn, nil
 	}

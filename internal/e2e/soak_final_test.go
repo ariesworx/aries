@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/client"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -55,7 +54,7 @@ func (s *soak) verifyProject(ctx context.Context, p *sproj, calls []call) {
 	s.checkLost(p)
 	s.checkNotices(ctx, p)
 	s.checkPushes(ctx, p)
-	eve, err := mcpserver.DialRepo(ctx, s.eve[p].repo, s.eveOptions("eve-check"))
+	eve, err := client.DialRepo(ctx, s.eve[p].repo, s.eveOptions("eve-check"))
 	if err != nil {
 		s.t.Errorf("dial as eve to project %s: %v", p.name, err)
 		return
@@ -394,7 +393,7 @@ func (s *soak) checkPushedEvents(ctx context.Context, p *sproj) {
 // checkReady: ready and blocked, as the server answers them, are what the
 // event log says they are. At rest no claim is held, so ready's order is
 // priority, then age, then id.
-func (s *soak) checkReady(ctx context.Context, p *sproj, eve *mcpserver.RepoConn) {
+func (s *soak) checkReady(ctx context.Context, p *sproj, eve *client.RepoConn) {
 	ready, blocked := p.rep.derive()
 	var got proto.ListResult
 	if err := eve.Call(ctx, proto.OpReady, proto.LimitArgs{Limit: 500}, &got); err != nil {
@@ -610,7 +609,7 @@ func modelsString(ms []proto.ModelTokens) string {
 // in a day than its cap; and each issue's tokens, and the digest's, are
 // the records divided among the issues their sessions held at the
 // records' times (design §12.1), recomputed here from the event log.
-func (s *soak) checkUsage(ctx context.Context, p *sproj, eve *mcpserver.RepoConn, calls []call) {
+func (s *soak) checkUsage(ctx context.Context, p *sproj, eve *client.RepoConn, calls []call) {
 	var rows []usageRow
 	err := scan(ctx, p.db, `SELECT principal, session, request_id, model, at, added_at, input, output, cache_write, cache_write_1h, cache_read
   FROM token_usage`, nil, func(rs *sql.Rows) error {
@@ -751,7 +750,7 @@ func (s *soak) checkUsageCap(rows []usageRow) {
 
 // checkAttribution recomputes each issue's tokens and time from the
 // replayed holds and compares show's answer, and the digest's totals.
-func (s *soak) checkAttribution(ctx context.Context, p *sproj, eve *mcpserver.RepoConn, rows []usageRow) {
+func (s *soak) checkAttribution(ctx context.Context, p *sproj, eve *client.RepoConn, rows []usageRow) {
 	bySession := map[sessKey][]*hold{}
 	held := map[string]time.Duration{}
 	for id, hs := range p.rep.holds {

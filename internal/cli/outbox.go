@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/client"
-	"github.com/ariesworx/aries/internal/mcpserver"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/outbox"
 	"github.com/ariesworx/aries/internal/proto"
@@ -90,7 +89,7 @@ func (r *runner) delivered(ctx context.Context) error {
 // principal: a key the server has given to someone else, and what waits
 // or was refused. A person hears of a refused write through them, at a
 // session's start, when no person ran the command that queued it.
-func (r *runner) outboxNotices(c *mcpserver.RepoConn) []string {
+func (r *runner) outboxNotices(c *client.RepoConn) []string {
 	var out []string
 	if r.moved != "" {
 		out = append(out, r.moved)

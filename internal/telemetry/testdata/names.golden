@@ -39,6 +39,7 @@ attribute aries.project.requests project
 attribute aries.project.requests result_class
 attribute aries.request.duration op
 attribute aries.request.duration result
+attribute aries.store.commits.unresolved project
 attribute aries.store.open.duration migrated
 attribute aries.store.write.duration project
 attribute aries.store.write.retries project
@@ -82,6 +83,7 @@ instrument aries.project.requests aries_project_requests_total
 instrument aries.reaper.duration aries_reaper_duration_seconds
 instrument aries.reaper.last_run.time aries_reaper_last_run_time_seconds
 instrument aries.request.duration aries_request_duration_seconds
+instrument aries.store.commits.unresolved aries_store_commits_unresolved_total
 instrument aries.store.open.duration aries_store_open_duration_seconds
 instrument aries.store.write.duration aries_store_write_duration_seconds
 instrument aries.store.write.retries aries_store_write_retries_total

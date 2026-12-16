@@ -16,14 +16,14 @@ import (
 // costBys are the groupings aries cost takes.
 var costBys = []string{"account", "issue", "epic", "person", "model", "outcome"}
 
-const costUsage = "cost --since 7d|DATE|TIME [--until DATE|TIME] [--group-by account|issue|epic|person|model|outcome] [-n N]"
+const costUsage = "cost [--since 7d|DATE|TIME] [--until DATE|TIME] [--group-by account|issue|epic|person|model|outcome] [-n N]"
 
 func cmdCost(ctx context.Context, r *runner, args []string) error {
 	const usage = costUsage
 	fs := r.newFlags("cost")
 	var in proto.CostArgs
 	fs.StringVar(&in.By, "group-by", "account", "group by account, issue, epic, person, model or outcome")
-	fs.StringVar(&in.Since, "since", "", "window start: a duration back from now (7d), a date or an RFC 3339 time")
+	fs.StringVar(&in.Since, "since", "7d", "window start: a duration back from now, a date or an RFC 3339 time")
 	fs.StringVar(&in.Until, "until", "", "window end, not included: a date or an RFC 3339 time (default now)")
 	fs.IntVar(&in.Limit, "n", 0, "groups to list, the rest summed (default 50)")
 	pos, err := parse(fs, args, usage)
@@ -33,8 +33,6 @@ func cmdCost(ctx context.Context, r *runner, args []string) error {
 	switch {
 	case len(pos) > 0:
 		return usagef(usage, "cost takes no arguments")
-	case in.Since == "":
-		return usagef(usage, "cost needs --since, such as 7d or 2026-10-01")
 	case !slices.Contains(costBys, in.By):
 		return usagef(usage, "--group-by must be account, issue, epic, person, model or outcome")
 	}

@@ -35,6 +35,18 @@ func TestMemoryCLI(t *testing.T) {
 	if len(res.Memories) != 1 || res.Memories[0].Key != "deploy-window" || res.Memories[0].Rev != 1 {
 		t.Fatalf("recall --tag --json: %+v", res)
 	}
+	// --tag repeats, or takes a list: each must be on the memory.
+	alice.ok("remember", "ops-only", "x", "--tag", "ops")
+	for _, args := range [][]string{{"--tag", "ops", "--tag", "release"}, {"--tag", "release,ops"}} {
+		res := decode[proto.RecallResult](t, bob.ok(append([]string{"recall", "--json"}, args...)...))
+		if len(res.Memories) != 1 || res.Memories[0].Key != "deploy-window" {
+			t.Errorf("recall %q: %+v, want deploy-window alone", args, res.Memories)
+		}
+	}
+	if res := decode[proto.RecallResult](t, bob.ok("recall", "--tag", "ops", "--json")); len(res.Memories) != 2 {
+		t.Errorf("recall --tag ops: %+v, want both memories tagged ops", res.Memories)
+	}
+	alice.ok("forget", "ops-only")
 
 	r := bob.run("v0.2.0", "remember", "deploy-window", "Any", "time.")
 	if r.code != cli.ExitFailure || !strings.Contains(r.stderr, "memory deploy-window exists in project scope at rev 1, written by alice") ||

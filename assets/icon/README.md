@@ -7,6 +7,10 @@ marks: 1000×1000 artboards with the clear space built in (a quarter of
 the mark's height on every side), a single path each, no external
 reference. The PNGs and icons are exports of them.
 
+The mark is Ariesworx LLC's brand mark and is not licensed under
+AGPL-3.0-only with the code; a fork uses its own mark (design decision
+106).
+
 ## Brand rules
 
 | Mark | Hex | Use |

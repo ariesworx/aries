@@ -506,6 +506,19 @@ Make `recall --tag` and `digest --label` repeatable, and give `cost
 - Staging: one pull request; the MCP `cost` tool's `since` follows if
   it stays (§3.8).
 
+**As built (16 December 2026, ar-6y52fehi).** The `recall` and
+`digest` ops took one tag and one label, so the repeatable forms needed
+the wire to carry a list, which the proposal's "Breaks: nothing" had
+not counted: protocol 15, the first change after v0.12.0, adds
+`RecallArgs.Tags` and `DigestArgs.Labels`, each keeping what has every
+one of them, as `list --label` does. The server still takes the single
+`tag` and `label` and joins them to the lists, so v0.12.0's clients and
+the MCP tools, whose schemas are unchanged, work as before; a new
+`aries` against a v0.12.0 server is refused at the handshake (rule 10).
+Each flag repeats or takes a comma-separated list, as `remember --tag`
+and `list --label` do. `cost --since` defaults to `7d`; the MCP `cost`
+tool is gone, so nothing there follows.
+
 ### P4. Let `--json` and `--no-queue` go before a group's action (F16)
 
 Read the global flags off the front of `gate`, `lock` and `dispatch`
@@ -515,6 +528,13 @@ arguments before the action, as `admin` does.
   false.
 - Breaks: nothing; every line that works today still does.
 - Staging: one pull request.
+
+**As built (16 December 2026, ar-7hw3appe).** Built with P1's repairs
+and merged in #521: `runner.leading` (`internal/cli/cli.go`) reads
+`--json` and `--no-queue` off the front of `gate`, `lock`, `dispatch`
+and `prs` before the action. `TestHelpRepairs` holds each of the three
+to printing one JSON document with `--json` before the action, and to
+reaching the action with `--no-queue` there.
 
 ### P5. Shorter `create` and `update` help (F18, F20)
 
@@ -532,6 +552,19 @@ same for `finish`: its own six flags, then "handoff fields, as
   the help redesign's choice of "flags with their defaults, taken from
   the command's own flag set" (#237): it keeps the source of truth and
   changes the order.
+
+**As built (16 December 2026, ar-suppgcir).** As proposed, every flag
+kept. `secondFlags` (`internal/cli/help.go`) names each command's second
+block and its heading. `create`'s `also:` holds the six flags its usage
+line leaves out: `--acceptance`, `--assignee`, `--design`, `--notes`,
+`--owner` and `--status`. `update`'s holds the four its usage line leaves
+out: `--acceptance`, `--design`, `--notes` and `--owner`. `finish` lists
+its own five flags (`--discovered`, `--handoff`, `--reason`, `--tick`,
+`--waive`; the proposal counted six), then, under ``handoff fields, as
+`handoff` takes them:``, `--branch`, `--epoch`, `--next`, `--state`,
+`--to` and `--worktree`. `TestHelpSecondBlock` holds the lists to the
+usage lines and to `handoff`'s flags, so a flag added on either side
+lands in the right block or fails the test.
 
 ### P6. Fold `memories` into `recall` (F2)
 

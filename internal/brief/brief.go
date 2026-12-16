@@ -377,14 +377,27 @@ func Comment(r Record, brief string) string {
 	return r.Line() + "\n\n" + brief
 }
 
+// Fields returns the text after `brief:` on a comment's first line, as
+// it is, when the comment is a brief's record: the one test of whether a
+// comment records a brief, which ParseComment and aries prs merges
+// share.
+func Fields(body string) (string, bool) {
+	first, _, _ := strings.Cut(body, "\n")
+	fields, ok := strings.CutPrefix(first, "brief:")
+	if !ok {
+		return "", false
+	}
+	return fields, true
+}
+
 // ParseComment reads a `brief:` comment: its record, from the fields of
 // its first line it knows, and the brief after it, trimmed.
 func ParseComment(body string) (Record, string, bool) {
-	first, rest, _ := strings.Cut(body, "\n")
-	fields, ok := strings.CutPrefix(first, "brief:")
+	fields, ok := Fields(body)
 	if !ok {
 		return Record{}, "", false
 	}
+	_, rest, _ := strings.Cut(body, "\n")
 	var r Record
 	for _, f := range strings.Fields(fields) {
 		k, v, ok := strings.Cut(f, "=")

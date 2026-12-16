@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -97,7 +98,7 @@ func TestRecall(t *testing.T) {
 	if res.IsError {
 		t.Fatal(text(t, res))
 	}
-	if sent != (proto.RecallArgs{Text: "deploy", Tag: "ops", Scope: "team"}) {
+	if !reflect.DeepEqual(sent, proto.RecallArgs{Text: "deploy", Tag: "ops", Scope: "team"}) {
 		t.Errorf("recall sent %+v", sent)
 	}
 	var got Memories

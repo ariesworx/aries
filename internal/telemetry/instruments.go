@@ -34,6 +34,11 @@ const (
 	// StoreWriteRetries counts attempts of a write lost to a concurrent
 	// transaction and tried again: project.
 	StoreWriteRetries
+	// StoreCommitsUnresolved counts writes whose COMMIT got no answer and
+	// whose outcome the store could not find in time: project. Every
+	// instrument the store feeds may be short of the event log by what
+	// such a write changed.
+	StoreCommitsUnresolved
 	// StoresOpen is how many project stores are open; it is watched
 	// ([Telemetry.Watch]), not recorded.
 	StoresOpen
@@ -456,32 +461,33 @@ type spec struct {
 // specs declares every instrument. The names, kinds and attributes are
 // design §16.4's, as built: docs/server.md lists where they differ.
 var specs = [numInstruments]spec{
-	RequestDuration:    {name: "aries.request.duration", unit: "s", kind: Histogram, attrs: []attr{attrOp, attrResult}, desc: "Time to answer a request."},
-	ProjectRequests:    {name: "aries.project.requests", kind: Counter, attrs: []attr{attrProject, attrClass}, desc: "Requests answered, by project."},
-	Connections:        {name: "aries.connections", kind: UpDownCounter, attrs: []attr{attrProject}, desc: "Connections past the handshake."},
-	Handshakes:         {name: "aries.handshakes", kind: Counter, attrs: []attr{attrResult}, desc: "Handshakes, by how they ended."},
-	ConnectionsDropped: {name: "aries.connections.dropped", kind: Counter, attrs: []attr{attrDrop}, desc: "Connections the server closed."},
-	LimitRefusals:      {name: "aries.limit.refusals", kind: Counter, attrs: []attr{attrLimit}, desc: "Refusals at a limit."},
-	StoreWriteDuration: {name: "aries.store.write.duration", unit: "s", kind: Histogram, attrs: []attr{attrProject}, desc: "Time for a write to commit, with the wait for the writer and any retry."},
-	StoreWriteRetries:  {name: "aries.store.write.retries", kind: Counter, attrs: []attr{attrProject}, desc: "Write attempts lost to a concurrent transaction and retried."},
-	StoresOpen:         {name: "aries.stores.open", kind: Gauge, watched: true, desc: "Project stores open."},
-	StoreOpenDuration:  {name: "aries.store.open.duration", unit: "s", kind: Histogram, attrs: []attr{attrMigrated}, desc: "Time to open a project's store."},
-	Claims:             {name: "aries.claims", kind: Counter, attrs: []attr{attrEvent, attrWhy}, desc: "Changes of a claim."},
-	Locks:              {name: "aries.locks", kind: Counter, attrs: []attr{attrLockEvt}, desc: "Changes of a lock's holds and queue."},
-	LockWaitDuration:   {name: "aries.lock.wait.duration", unit: "s", kind: Histogram, desc: "Time a place in a lock's queue waited for its grant."},
-	Gates:              {name: "aries.gates", kind: Counter, attrs: []attr{attrGateKind, attrGateEvt}, desc: "Changes of a gate: added, passed, failed, waived and rearmed."},
-	UsageTokens:        {name: "aries.usage.tokens", kind: Counter, attrs: []attr{attrProject, attrTokenKnd, attrModel}, desc: "Tokens of the usage records stored, by kind and model; a model without a price is (other)."},
-	ControlWrites:      {name: "aries.control.writes", kind: Counter, attrs: []attr{attrOp, attrResult}, desc: "Writes to the control store."},
-	KeysFileWrites:     {name: "aries.keys_file.writes", kind: Counter, attrs: []attr{attrWrote}, desc: "Writes of the keys file."},
-	KeysFileLastWrite:  {name: "aries.keys_file.last_write.time", unit: "s", kind: Gauge, desc: "When the keys file last took its content, in Unix seconds."},
-	ReaperDuration:     {name: "aries.reaper.duration", unit: "s", kind: Histogram, desc: "Time for one tick of the reaper."},
-	ReaperLastRun:      {name: "aries.reaper.last_run.time", unit: "s", kind: Gauge, desc: "When the reaper's last tick ended, in Unix seconds."},
-	ClockBehind:        {name: "aries.clock.behind", unit: "s", kind: Gauge, desc: "How far the server's clock is behind its own history; zero when it is not."},
-	ClockSteps:         {name: "aries.clock.steps", kind: Counter, attrs: []attr{attrStep}, desc: "Steps of the server's clock detected."},
-	Dropped:            {name: "aries.telemetry.dropped", kind: Counter, attrs: []attr{attrSignal}, desc: "Telemetry that could not be exported: failed exports of metrics, and spans and log records lost."},
-	DBPoolConns:        {name: "aries.db.pool.conns", kind: Gauge, watched: true, desc: "Connections to Postgres the daemon's pool holds."},
-	DBPoolInUse:        {name: "aries.db.pool.in_use", kind: Gauge, watched: true, desc: "Connections of the pool a request is using."},
-	DBPoolWaits:        {name: "aries.db.pool.waits", kind: Counter, watched: true, desc: "Times a request waited for a connection of the pool, every one being in use."},
+	RequestDuration:        {name: "aries.request.duration", unit: "s", kind: Histogram, attrs: []attr{attrOp, attrResult}, desc: "Time to answer a request."},
+	ProjectRequests:        {name: "aries.project.requests", kind: Counter, attrs: []attr{attrProject, attrClass}, desc: "Requests answered, by project."},
+	Connections:            {name: "aries.connections", kind: UpDownCounter, attrs: []attr{attrProject}, desc: "Connections past the handshake."},
+	Handshakes:             {name: "aries.handshakes", kind: Counter, attrs: []attr{attrResult}, desc: "Handshakes, by how they ended."},
+	ConnectionsDropped:     {name: "aries.connections.dropped", kind: Counter, attrs: []attr{attrDrop}, desc: "Connections the server closed."},
+	LimitRefusals:          {name: "aries.limit.refusals", kind: Counter, attrs: []attr{attrLimit}, desc: "Refusals at a limit."},
+	StoreWriteDuration:     {name: "aries.store.write.duration", unit: "s", kind: Histogram, attrs: []attr{attrProject}, desc: "Time for a write to commit, with the wait for the writer and any retry."},
+	StoreWriteRetries:      {name: "aries.store.write.retries", kind: Counter, attrs: []attr{attrProject}, desc: "Write attempts lost to a concurrent transaction and retried."},
+	StoreCommitsUnresolved: {name: "aries.store.commits.unresolved", kind: Counter, attrs: []attr{attrProject}, desc: "Writes whose commit got no answer and whose outcome was not found in time."},
+	StoresOpen:             {name: "aries.stores.open", kind: Gauge, watched: true, desc: "Project stores open."},
+	StoreOpenDuration:      {name: "aries.store.open.duration", unit: "s", kind: Histogram, attrs: []attr{attrMigrated}, desc: "Time to open a project's store."},
+	Claims:                 {name: "aries.claims", kind: Counter, attrs: []attr{attrEvent, attrWhy}, desc: "Changes of a claim."},
+	Locks:                  {name: "aries.locks", kind: Counter, attrs: []attr{attrLockEvt}, desc: "Changes of a lock's holds and queue."},
+	LockWaitDuration:       {name: "aries.lock.wait.duration", unit: "s", kind: Histogram, desc: "Time a place in a lock's queue waited for its grant."},
+	Gates:                  {name: "aries.gates", kind: Counter, attrs: []attr{attrGateKind, attrGateEvt}, desc: "Changes of a gate: added, passed, failed, waived and rearmed."},
+	UsageTokens:            {name: "aries.usage.tokens", kind: Counter, attrs: []attr{attrProject, attrTokenKnd, attrModel}, desc: "Tokens of the usage records stored, by kind and model; a model without a price is (other)."},
+	ControlWrites:          {name: "aries.control.writes", kind: Counter, attrs: []attr{attrOp, attrResult}, desc: "Writes to the control store."},
+	KeysFileWrites:         {name: "aries.keys_file.writes", kind: Counter, attrs: []attr{attrWrote}, desc: "Writes of the keys file."},
+	KeysFileLastWrite:      {name: "aries.keys_file.last_write.time", unit: "s", kind: Gauge, desc: "When the keys file last took its content, in Unix seconds."},
+	ReaperDuration:         {name: "aries.reaper.duration", unit: "s", kind: Histogram, desc: "Time for one tick of the reaper."},
+	ReaperLastRun:          {name: "aries.reaper.last_run.time", unit: "s", kind: Gauge, desc: "When the reaper's last tick ended, in Unix seconds."},
+	ClockBehind:            {name: "aries.clock.behind", unit: "s", kind: Gauge, desc: "How far the server's clock is behind its own history; zero when it is not."},
+	ClockSteps:             {name: "aries.clock.steps", kind: Counter, attrs: []attr{attrStep}, desc: "Steps of the server's clock detected."},
+	Dropped:                {name: "aries.telemetry.dropped", kind: Counter, attrs: []attr{attrSignal}, desc: "Telemetry that could not be exported: failed exports of metrics, and spans and log records lost."},
+	DBPoolConns:            {name: "aries.db.pool.conns", kind: Gauge, watched: true, desc: "Connections to Postgres the daemon's pool holds."},
+	DBPoolInUse:            {name: "aries.db.pool.in_use", kind: Gauge, watched: true, desc: "Connections of the pool a request is using."},
+	DBPoolWaits:            {name: "aries.db.pool.waits", kind: Counter, watched: true, desc: "Times a request waited for a connection of the pool, every one being in use."},
 
 	HTTPSConnections:        {name: "aries.https.connections", kind: UpDownCounter, desc: "TCP connections the HTTPS listener holds."},
 	HTTPSConnectionsRefused: {name: "aries.https.connections.refused", kind: Counter, attrs: []attr{attrListener}, desc: "Connections the HTTPS listener closed unanswered."},

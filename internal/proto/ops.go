@@ -105,6 +105,12 @@ type Summary struct {
 	// and blocked leave them out.
 	Type   string `json:"type,omitempty"`
 	Parent string `json:"parent,omitempty"`
+	// OpenChildren and TotalChildren, in list, count the issue's unclosed
+	// children and all of them, templates aside, closed ones included
+	// though a default list leaves them out: a parent waits on its open
+	// ones. Ready and blocked leave them out.
+	OpenChildren  int `json:"open_children,omitempty"`
+	TotalChildren int `json:"total_children,omitempty"`
 	// Overlaps, in ready, are the issues other sessions hold whose paths
 	// overlap this one's; ready lists such issues after the rest.
 	Overlaps []string `json:"overlaps,omitempty"`
@@ -766,12 +772,14 @@ type HandoffResult struct {
 
 // DigestArgs selects a digest. Since is an RFC 3339 time, a date
 // (2006-01-02, midnight UTC) or a duration back from now such as 90m, 24h
-// or 7d; empty means 24h. By keeps what one principal did; Label keeps
-// issues with that label.
+// or 7d; empty means 24h. By keeps what one principal did; Labels keeps
+// issues with every one of them (protocol 15), and Label, the one label
+// earlier clients send, joins them.
 type DigestArgs struct {
-	Since string `json:"since,omitempty"`
-	By    string `json:"by,omitempty"`
-	Label string `json:"label,omitempty"`
+	Since  string   `json:"since,omitempty"`
+	By     string   `json:"by,omitempty"`
+	Label  string   `json:"label,omitempty"`
+	Labels []string `json:"labels,omitempty"`
 }
 
 // DigestItem is one issue in a digest section. By and At are who made the

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ariesworx/aries/internal/brief"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -96,12 +97,11 @@ func approval(ctx context.Context, s Store, epic proto.ShowResult) (gate, detail
 	return "", ""
 }
 
-// lastBrief is the fields of the last comment whose first line begins
-// "brief: ", cut to maxBrief.
+// lastBrief is the fields of the last comment that records a brief
+// (brief.Fields), cut to maxBrief.
 func lastBrief(cs []proto.Comment) string {
 	for _, c := range slices.Backward(cs) {
-		first, _, _ := strings.Cut(c.Body, "\n")
-		if f, ok := strings.CutPrefix(first, "brief: "); ok {
+		if f, ok := brief.Fields(c.Body); ok {
 			f = strings.TrimSpace(f)
 			if len(f) > maxBrief {
 				f = f[:maxBrief]

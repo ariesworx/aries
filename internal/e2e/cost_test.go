@@ -87,6 +87,10 @@ func TestCostCLI(t *testing.T) {
 		js.Total.CostUSD != "8.35" {
 		t.Errorf("cost --by epic --json = %+v", js)
 	}
+	// Without --since, the window is the last seven days.
+	if def := decode[proto.CostResult](t, alice.ok("cost", "--json")); def.Until.Sub(def.Since) != 7*24*time.Hour || def.Total.CostUSD != "8.35" {
+		t.Errorf("cost with no --since: %s to %s, total %s; want 7d and 8.35", def.Since, def.Until, def.Total.CostUSD)
+	}
 	ag := alice.mcp("v0.2.0")
 	if is := decode[mcpserver.Issue](t, ag.ok("show", map[string]any{"id": task})); !strings.Contains(is.Usage, "; cost $8.35, some unpriced; ") {
 		t.Errorf("mcp show usage %q, want the cost", is.Usage)

@@ -356,7 +356,7 @@ func printChecks(w io.Writer, s proto.ShowResult) {
 		return
 	}
 	for _, c := range s.Checks {
-		if c.Check != "landed" {
+		if c.Check != proto.CheckLanded {
 			continue
 		}
 		if c.Outcome == "" {

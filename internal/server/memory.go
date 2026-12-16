@@ -40,7 +40,7 @@ func recall(ctx context.Context, pr *served, a store.Actor, in proto.RecallArgs)
 			"recall does not read organization memory")
 	}
 	if in.Prime {
-		if in.Scope != "" || in.Key != "" || in.Tag != "" || in.Text != "" {
+		if in.Scope != "" || in.Key != "" || in.Tag != "" || len(in.Tags) > 0 || in.Text != "" {
 			return nil, proto.Errf(proto.CodeInvalid, "send prime with only a limit, or recall without prime",
 				"prime ranks every memory, so it takes no scope, key, tag or text")
 		}
@@ -50,8 +50,8 @@ func recall(ctx context.Context, pr *served, a store.Actor, in proto.RecallArgs)
 		}
 		return proto.RecallResult{Memories: ms}, nil
 	}
-	ms, more, err := pr.store.Recall(ctx, a, store.MemoryQuery{Scope: store.Scope(in.Scope), Key: in.Key, Tag: in.Tag,
-		Text: in.Text, Limit: in.Limit})
+	ms, more, err := pr.store.Recall(ctx, a, store.MemoryQuery{Scope: store.Scope(in.Scope), Key: in.Key,
+		Tags: withOne(in.Tag, in.Tags), Text: in.Text, Limit: in.Limit})
 	if err != nil {
 		return nil, pr.memoryErr(ctx, proto.OpRecall, "", err)
 	}

@@ -69,6 +69,13 @@ type Observer interface {
 	// given type, and why as a closed list ([ReopenCheckFailed] or
 	// [ReopenOther]).
 	IssueReopened(issueType IssueType, why string)
+	// CommitUnresolved reports a write whose COMMIT got no answer and whose
+	// outcome the store could not find within its bound (ErrCommitUnknown,
+	// resolveCommit). The write may have committed, and if it did, nothing
+	// it changed was reported: every other method's figure may then be
+	// short of the event log, by at most this write's changes. A write
+	// whose outcome was found is reported as any other, or not at all.
+	CommitUnresolved()
 }
 
 // Why an issue closed or reopened, as an [Observer] is told: the closing
