@@ -271,6 +271,95 @@ func TestStartBlockedNamesSome(t *testing.T) {
 	}
 }
 
+// A forced start records the holds of at most levels_per_forced_start
+// levels, the nearest first, and counts the held levels past it in
+// levels_not_recorded (rule 18); a level that holds nothing back is not
+// one of them, and the start is never refused for the depth.
+func TestForceStartRecordsLevelsUpToTheLimit(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, newDSNFrom(t, projectTemplate), Options{Limits: Limits{ForcedStartLevels: 2}})
+	ctx := t.Context()
+	later := time.Now().UTC().Add(time.Hour)
+	// level is what holds one level of a chain back: index 0 is the
+	// issue started, and each next its parent.
+	type level struct{ blocked, deferred bool }
+	for _, tc := range []struct {
+		name   string
+		levels []level
+		// recorded are the indexes of the levels recorded; notRecorded
+		// the count past the limit, 0 for none.
+		recorded    []int
+		notRecorded int
+	}{
+		{name: "nothing holds it", levels: []level{{}, {}}},
+		{name: "one level", levels: []level{{blocked: true}}, recorded: []int{0}},
+		{name: "at the limit", levels: []level{{blocked: true}, {deferred: true}}, recorded: []int{0, 1}},
+		{name: "levels that hold nothing are not counted", levels: []level{{blocked: true}, {}, {}, {deferred: true, blocked: true}}, recorded: []int{0, 3}},
+		{name: "past the limit, the nearest kept",
+			levels:   []level{{}, {blocked: true}, {}, {deferred: true, blocked: true}, {blocked: true}, {deferred: true}},
+			recorded: []int{1, 3}, notRecorded: 2},
+	} {
+		ids := make([]IssueID, len(tc.levels))
+		blockers := make([]string, len(tc.levels))
+		var parent IssueID
+		for i := len(tc.levels) - 1; i >= 0; i-- {
+			in := NewIssue{Title: fmt.Sprintf("%s: level %d", tc.name, i), ParentID: parent}
+			if i > 0 {
+				in.Type = TypeEpic
+			}
+			if tc.levels[i].deferred {
+				in.DeferUntil = &later
+			}
+			ids[i] = mustCreate(t, s, in).ID
+			parent = ids[i]
+			if tc.levels[i].blocked {
+				b := mustCreate(t, s, NewIssue{Title: fmt.Sprintf("%s: blocker of level %d", tc.name, i)})
+				if err := s.AddDep(ctx, alice, ids[i], b.ID, DepBlocks, ""); err != nil {
+					t.Fatal(err)
+				}
+				blockers[i] = string(b.ID)
+			}
+		}
+		if _, _, err := s.ForceStartIssue(ctx, bobCLI, ids[0], 0, false); err != nil {
+			t.Errorf("%s: ForceStartIssue = %v", tc.name, err)
+			continue
+		}
+		evs, err := s.History(ctx, ids[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var after map[string]any
+		if err := json.Unmarshal(evs[len(evs)-1].After, &after); err != nil {
+			t.Fatal(err)
+		}
+		wantBlockers, wantDeferrals := map[string]any{}, []any{}
+		for _, i := range tc.recorded {
+			if tc.levels[i].blocked {
+				wantBlockers[string(ids[i])] = []any{blockers[i]}
+			}
+			if tc.levels[i].deferred {
+				wantDeferrals = append(wantDeferrals, string(ids[i]))
+			}
+		}
+		got := func(key string, empty any) any {
+			if v, ok := after[key]; ok {
+				return v
+			}
+			return empty
+		}
+		if b, d := got("blockers_overridden", map[string]any{}), got("deferrals_overridden", []any{}); !reflect.DeepEqual(b, wantBlockers) || !reflect.DeepEqual(d, wantDeferrals) {
+			t.Errorf("%s: the forced start recorded blockers %v and deferrals %v\nwant blockers %v and deferrals %v", tc.name, b, d, wantBlockers, wantDeferrals)
+		}
+		n, ok := after["levels_not_recorded"]
+		switch {
+		case tc.notRecorded == 0 && ok:
+			t.Errorf("%s: the forced start recorded levels_not_recorded %v, want none", tc.name, n)
+		case tc.notRecorded > 0 && n != float64(tc.notRecorded):
+			t.Errorf("%s: the forced start recorded levels_not_recorded %v, want %d", tc.name, n, tc.notRecorded)
+		}
+	}
+}
+
 // A forced start records every hold it overrode, at every level and
 // not only the nearest a refusal names: the blockers of the issue and of
 // its parent, all of them past the five a refusal names, and both

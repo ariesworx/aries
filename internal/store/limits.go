@@ -145,6 +145,11 @@ type Limits struct {
 	// (docs/design/messages.md, slice E); past it a subscribe is refused
 	// whole. At most 1,000.
 	Subscriptions int `yaml:"subscriptions_per_session"`
+	// ForcedStartLevels caps the levels whose holds a forced start
+	// records in its event: the issue and each ancestor with unclosed
+	// blockers or a deferral, the nearest first. Past it the event counts
+	// the rest in levels_not_recorded; the start is never refused for it.
+	ForcedStartLevels int `yaml:"levels_per_forced_start"`
 }
 
 // DefaultLimits are the limits a zero field takes.
@@ -156,7 +161,7 @@ var DefaultLimits = Limits{Labels: 50, AcceptanceItems: 200, Deps: 200, Sessions
 	GateChecks: 20, GateEvidence: 1024, Locks: 200, LockCapacity: 64, LockWaiters: 100, LockWaits: 20,
 	WorkflowBytes: 16384, WorkflowItems: 20, WorkflowChecks: 5, WorkflowCloseout: 20,
 	BriefBytes: 32768, MessageBytes: 4000, MessagesPerHour: 120, MessageRecipients: 50,
-	Subscriptions: 20}
+	Subscriptions: 20, ForcedStartLevels: 32}
 
 // maxLocks and maxLockQueue bound the lock limits: a list of locks reads
 // every lock in use, with its holds and its queue.
@@ -225,6 +230,7 @@ func (l Limits) withDefaults() Limits {
 		{&l.BriefBytes, &DefaultLimits.BriefBytes},
 		{&l.MessageBytes, &DefaultLimits.MessageBytes}, {&l.MessagesPerHour, &DefaultLimits.MessagesPerHour},
 		{&l.MessageRecipients, &DefaultLimits.MessageRecipients}, {&l.Subscriptions, &DefaultLimits.Subscriptions},
+		{&l.ForcedStartLevels, &DefaultLimits.ForcedStartLevels},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -254,7 +260,7 @@ func (l Limits) Validate() error {
 		{"workflow_checks_per_type", l.WorkflowChecks}, {"workflow_closeout_per_type", l.WorkflowCloseout},
 		{"brief_bytes", l.BriefBytes},
 		{"message_bytes", l.MessageBytes}, {"messages_per_hour", l.MessagesPerHour}, {"recipients_per_message", l.MessageRecipients},
-		{"subscriptions_per_session", l.Subscriptions},
+		{"subscriptions_per_session", l.Subscriptions}, {"levels_per_forced_start", l.ForcedStartLevels},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%w: limit %s is %d; give a positive number, or leave it out for the default", ErrInvalid, f.name, f.v)
