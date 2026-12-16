@@ -43,6 +43,9 @@ had another name then, and its notes say Aries and `aries` today.
   `aries land` says `already landed` for a commit reported before.
   The documentation is published as a site, with diagrams in light and
   dark versions chosen by the reader's color scheme (PRs 517, 525, 566).
+- Fix: a write whose `COMMIT` went unanswered but applied is measured
+  as any committed write; one ariesd cannot resolve is counted by
+  `aries.store.commits.unresolved`.
 - Notes: [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md).
 
 ## v0.11.0 (2026-12-10)

@@ -4271,6 +4271,7 @@ seconds and `_total` to a counter, and gives a histogram `_bucket`,
 | `aries.limit.refusals` | `aries_limit_refusals_total` | counter | `limit` |
 | `aries.store.write.duration` | `aries_store_write_duration_seconds` | histogram, seconds | `project` |
 | `aries.store.write.retries` | `aries_store_write_retries_total` | counter | `project` |
+| `aries.store.commits.unresolved` | `aries_store_commits_unresolved_total` | counter | `project` |
 | `aries.stores.open` | `aries_stores_open` | gauge | none |
 | `aries.store.open.duration` | `aries_store_open_duration_seconds` | histogram, seconds | `migrated` |
 | `aries.claims` | `aries_claims_total` | counter | `event`, `reason` |
@@ -4318,6 +4319,7 @@ What each counts:
 | `limit.refusals` | Refusals at a limit that ariesd can name |
 | `store.write.duration` | A write that changed a row and committed: the same measurement as P50 and P99 in the status report, the wait for the project's one writer and any retry included |
 | `store.write.retries` | Each attempt of a write that lost to a concurrent transaction and was tried again |
+| `store.commits.unresolved` | Each write whose `COMMIT` got no answer (the request ended, or the connection broke, while it was in flight) and whose outcome ariesd could not find within 5 seconds. ariesd asks Postgres whether such a write committed: one that did is counted by every instrument as any write is, and one that did not by none, while the client is told the outcome is unknown either way. Only a write still unresolved after the wait is counted here, and every other store instrument may then be short of the event log by what it changed. It should stay at 0; a rise means a Postgres slow to finish its commits |
 | `stores.open` | Project stores open, opening or closing; always 1 on a server of one project |
 | `store.open.duration` | With `control_schema`: opening a project's store, migrations included: once for each active or archived project before the daemon listens, which is where an upgrade's migrations run, then whenever a connection or an archive opens one that was closed |
 | `claims` | Changes of a claim, as the event log records them, and renewals |
