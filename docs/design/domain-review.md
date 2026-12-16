@@ -641,6 +641,17 @@ session rule, or state in `internal/server/doc.go` which rules the
 server enforces (scopes, the handshake, rate limits) and which the
 store does (everything about who may change what). *Cost:* small for
 the doc, small to medium for the move. *Briefs:* none.
+*As built (16 December 2026, ar-5q2utajb):* the doc, as the maintainer
+chose. `internal/server/doc.go`'s section "Who may do what, and where"
+lists what the server checks (the connection, a sign-in's scopes and
+sessions, an archived project, the limits, `aries away`, and the
+server-admin ops before a handler reads anything) and what the stores
+check (who may change what, in the change's transaction). `aries away`'s
+rule stays in the server: its refusal of a principal that is not a
+person names the `kinds:` setting, which only the server reads, and it
+is checked before the lease is parsed. Moving it would have left its
+words in the server and changed which refusal comes first. No code
+changed.
 
 **Not recommended:** splitting `internal/store` into a package per
 context; aggregate types or repositories over the SQL; an in-process

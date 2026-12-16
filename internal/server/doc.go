@@ -71,6 +71,53 @@
 // with attributes whose values a client cannot choose. [Server.Ready] is
 // what /readyz answers from. With no Telemetry nothing is recorded.
 //
+// # Who may do what, and where
+//
+// A rule is checked in the layer that holds what it decides by
+// (docs/design/domain-review.md L7, R8). Look here first for the rule
+// that stops a principal doing something, then in the file named.
+//
+// The server checks what needs the connection or the server's own
+// config, before a request reaches a store:
+//   - who connects: the key and its end (keys.go, expiry.go), the
+//     sign-in and its scopes (signin.go, exchange.go), and in a server of
+//     many projects the principal's access to the hello's project
+//     (Server.admit in server.go: a server admin or an active member,
+//     never a disabled principal);
+//   - which ops a sign-in may call and which sessions it may take
+//     (scopes.go: mayCall and the scopes of each op, and mayTakeSession,
+//     which keeps the sessions cli and ci from a sign-in without the
+//     scope for them);
+//   - writes to an archived project (archivedWrite in server.go), and
+//     [Limits] on what one principal makes the daemon do;
+//   - `aries away`, a renew of every session's claims (renew in
+//     work.go), only for a person ([store.PersonKind]) in the session
+//     cli: it is checked here, before the lease is parsed, because its
+//     refusal of a principal that is not a person names the kinds:
+//     setting (kindsFix in gates.go), which only the server reads;
+//   - the server-admin ops (Server.serverOnly in admin.go), before the
+//     handler reads anything, so that the refusal does not say whether
+//     what the request names exists; and which projects an admin op may
+//     name (Server.project in admin.go), and what of the status report
+//     and an account's trail a principal is shown (status.go, trail.go),
+//     all read from the control store's index (IsServerAdmin, Access).
+//
+// The stores check who may change what, in the same transaction as the
+// change, whichever transport or client sent it:
+//   - in a project's store (internal/store): the claim's holder or an
+//     admin alone changes an issue someone holds (rule 5, wtx.guard in
+//     authz.go); who may pass, waive or report a gate, from which
+//     session (gates.go, ci_gates.go); setting the workflow
+//     (workflow.go), resolving a conflict (conflicts.go) and a forced
+//     start (start_blocked.go), each a person's act in the session cli;
+//     and the project's admins ([store.Store.IsAdmin]), which every
+//     write takes into account, prices and plans among them;
+//   - in the control store: who may change principals, their keys,
+//     memberships, roles and identities (control_authz.go), and
+//     organization memory (orgauth.go). The control store refuses a
+//     server-admin op itself too; the server's serverOnly only refuses
+//     it first.
+//
 // # Areas
 //
 // The handlers of ops are in files by the context that owns the op
