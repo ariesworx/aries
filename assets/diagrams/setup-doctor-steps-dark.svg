@@ -1,0 +1,63 @@
+<svg width="960" height="552" viewBox="0 0 960 552" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="551" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="551" rx="7.5" stroke="#535460"/>
+<rect x="40.5" y="24.5" width="879" height="231" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52" y="43.8636">What aries needs, in order: each step needs the one before</tspan></text>
+<rect x="52.75" y="64.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="98.5713" y="93.438">version</tspan></text>
+<rect x="228.75" y="64.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="274.571" y="93.438">harness</tspan></text>
+<rect x="404.75" y="64.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="454.775" y="93.438">config</tspan></text>
+<rect x="580.75" y="64.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="609.755" y="93.438">config-file</tspan></text>
+<rect x="756.75" y="64.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="794.163" y="93.438">transport</tspan></text>
+<rect x="52.75" y="152.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="106.979" y="181.438">reach</tspan></text>
+<rect x="228.75" y="152.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="240.938" y="181.438">sign-in-methods</tspan></text>
+<rect x="404.75" y="152.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="437.959" y="181.438">credential</tspan></text>
+<rect x="580.75" y="152.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="630.775" y="181.438">access</tspan></text>
+<rect x="756.75" y="152.75" width="150.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="810.979" y="181.438">clock</tspan></text>
+<path d="M204 88V88.75H221.25V88V87.25H204V88ZM228 88L220.5 83.6699V92.3301L228 88Z" fill="#F4F5F9"/>
+<path d="M380 88V88.75H397.25V88V87.25H380V88ZM404 88L396.5 83.6699V92.3301L404 88Z" fill="#F4F5F9"/>
+<path d="M556 88V88.75H573.25V88V87.25H556V88ZM580 88L572.5 83.6699V92.3301L580 88Z" fill="#F4F5F9"/>
+<path d="M732 88V88.75H749.25V88V87.25H732V88ZM756 88L748.5 83.6699V92.3301L756 88Z" fill="#F4F5F9"/>
+<path d="M204 176V176.75H221.25V176V175.25H204V176ZM228 176L220.5 171.67V180.33L228 176Z" fill="#F4F5F9"/>
+<path d="M380 176V176.75H397.25V176V175.25H380V176ZM404 176L396.5 171.67V180.33L404 176Z" fill="#F4F5F9"/>
+<path d="M556 176V176.75H573.25V176V175.25H556V176ZM580 176L572.5 171.67V180.33L580 176Z" fill="#F4F5F9"/>
+<path d="M732 176V176.75H749.25V176V175.25H732V176ZM756 176L748.5 171.67V180.33L756 176Z" fill="#F4F5F9"/>
+<path d="M832 132V132.75H832.75V132H832ZM128 132V131.25H127.25V132H128ZM832 112H831.25V132H832H832.75V112H832ZM832 132V131.25H128V132V132.75H832V132ZM128 132H127.25V145.25H128H128.75V132H128ZM128 152L132.33 144.5H123.67L128 152Z" fill="#F4F5F9"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52" y="227.864">the first that fails stops them; the rest print skip</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="536" y="228.661">--setup</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="592" y="227.864">skips credential and access, and so clock</tspan></text>
+<rect x="40.5" y="280.5" width="879" height="159" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52" y="299.864">The agent&#39;s environment: each step checked on its own</tspan></text>
+<rect x="56.75" y="320.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="143.388" y="349.438">mcp</tspan></text>
+<rect x="272.75" y="320.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="338.367" y="349.438">approval</tspan></text>
+<rect x="488.75" y="320.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="571.184" y="349.438">hook</tspan></text>
+<rect x="704.75" y="320.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="778.775" y="349.438">loaded</tspan></text>
+<rect x="56.75" y="376.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="134.979" y="405.438">guard</tspan></text>
+<rect x="272.75" y="376.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="325.755" y="405.438">permissions</tspan></text>
+<rect x="488.75" y="376.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="575.388" y="405.438">git</tspan></text>
+<rect x="704.75" y="376.75" width="198.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="795.592" y="405.438">gh</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="40" y="477.864">the result line</tspan></text>
+<text fill="#3FB950" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="160" y="470.438">aries works from here</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="464" y="469.864">when the ten passed</tspan></text>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="160" y="498.438">aries does not work from here: &#x2026;</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="464" y="497.864">naming the first that failed</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="160" y="526.438">; not set up for this harness: &#x2026;</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="464" y="525.864">after either, naming the agent&#39;s steps that failed</tspan></text>
+</svg>

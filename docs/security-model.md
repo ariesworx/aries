@@ -304,18 +304,21 @@ server's address.
 The server takes the first key it knows among those a client offers, so
 which keys `aries` offers decides who you are.
 
-![On your machine, aries offers one key: ARIES_PRIVATE_KEY, else
-ARIES_KEY_FILE, else a key: in .aries.yaml inside the repository, and
-with none set the default identities of ~/.ssh and then ssh-agent's
-keys, five at most. A sign-in keeps its token and its DPoP key in 0600
-files in the data directory, and the server is known by its host key,
-pinned in .aries.yaml, or by its certificate, checked against the
-system's roots and server.ca. On the server, the control store holds
-public keys and their fingerprints and a sign-in's token only as its
-SHA-256; ariesd writes aries_keys from it, authorized_keys is kept by
-hand, and ariesd's own secrets are in files only its user may read. The
-release signing key is in neither place: it is a secret of the
-repository's release environment.](../assets/diagrams/security-credentials.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-credentials-dark.svg">
+  <img src="../assets/diagrams/security-credentials.svg" alt="On your machine, aries offers one key: ARIES_PRIVATE_KEY, else
+  ARIES_KEY_FILE, else a key: in .aries.yaml inside the repository, and
+  with none set the default identities of ~/.ssh and then ssh-agent's
+  keys, five at most. A sign-in keeps its token and its DPoP key in 0600
+  files in the data directory, and the server is known by its host key,
+  pinned in .aries.yaml, or by its certificate, checked against the
+  system's roots and server.ca. On the server, the control store holds
+  public keys and their fingerprints and a sign-in's token only as its
+  SHA-256; ariesd writes aries_keys from it, authorized_keys is kept by
+  hand, and ariesd's own secrets are in files only its user may read. The
+  release signing key is in neither place: it is a secret of the
+  repository's release environment.">
+</picture>
 
 - **A configured key is the only key offered.** When
   `ARIES_PRIVATE_KEY` holds a key, or `ARIES_KEY_FILE` in the

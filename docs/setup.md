@@ -22,18 +22,21 @@ passed, followed by `; not set up for this harness: …` for the harness's
 parts that failed. Run it from the directory the agent's sessions start
 in, or with `-C` naming the checkout.
 
-![Four places an agent runs, side by side: a laptop, a linked worktree,
-a Claude Code cloud session and a CI job, each with its config, its
-credential, the harness's files and its check. A laptop has the
-repository's .aries.yaml or one kept untracked, a key or aries login,
-and the files aries setup --write commits; a worktree reads the main
-worktree's .aries.yaml and shares the checkout's credential and
-committed files; a cloud session's setup script writes .aries.yaml and
-sets the harness up at user scope with --global --dir, and the key is
-the variable ARIES_PRIVATE_KEY; a CI job signs in as a service
-principal with aries login --workload and has no MCP or hooks. Each
-checks with aries doctor, and each connects directly to the server,
-ariesd at aries.example.com.](../assets/diagrams/setup-places.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/setup-places-dark.svg">
+  <img src="../assets/diagrams/setup-places.svg" alt="Four places an agent runs, side by side: a laptop, a linked worktree,
+  a Claude Code cloud session and a CI job, each with its config, its
+  credential, the harness's files and its check. A laptop has the
+  repository's .aries.yaml or one kept untracked, a key or aries login,
+  and the files aries setup --write commits; a worktree reads the main
+  worktree's .aries.yaml and shares the checkout's credential and
+  committed files; a cloud session's setup script writes .aries.yaml and
+  sets the harness up at user scope with --global --dir, and the key is
+  the variable ARIES_PRIVATE_KEY; a CI job signs in as a service
+  principal with aries login --workload and has no MCP or hooks. Each
+  checks with aries doctor, and each connects directly to the server,
+  ariesd at aries.example.com.">
+</picture>
 
 ## A laptop
 
@@ -511,17 +514,20 @@ before: the first that fails stops them, and the rest print `skip`.
 The last eight are the agent's environment, each checked on its own.
 The names are kept from one release to the next.
 
-![The ten steps aries needs, in order, each needing the one before:
-version, harness, config, config-file, transport, reach,
-sign-in-methods, credential, access and clock; the first that fails
-stops them and the rest print skip, and --setup skips credential and
-access, and so clock. Then the eight steps of the agent's environment,
-each checked on its own: mcp, approval, hook, loaded, guard,
-permissions, git and gh. The result line says aries works from here
-when the ten passed, or aries does not work from here naming the first
-that failed, and after either, not set up for this harness naming the
-agent's steps that
-failed.](../assets/diagrams/setup-doctor-steps.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/setup-doctor-steps-dark.svg">
+  <img src="../assets/diagrams/setup-doctor-steps.svg" alt="The ten steps aries needs, in order, each needing the one before:
+  version, harness, config, config-file, transport, reach,
+  sign-in-methods, credential, access and clock; the first that fails
+  stops them and the rest print skip, and --setup skips credential and
+  access, and so clock. Then the eight steps of the agent's environment,
+  each checked on its own: mcp, approval, hook, loaded, guard,
+  permissions, git and gh. The result line says aries works from here
+  when the ten passed, or aries does not work from here naming the first
+  that failed, and after either, not set up for this harness naming the
+  agent's steps that
+  failed.">
+</picture>
 
 | Step | Checks |
 |---|---|
