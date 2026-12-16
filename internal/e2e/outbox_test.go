@@ -378,7 +378,7 @@ func TestKeyMovedLeavesTheOutbox(t *testing.T) {
 
 	r := alice.run("v0.2.0", "ready")
 	want := "aries: outbox: the server now takes this key for alicia, not alice, so 1 write queued as alice is not sent with it; " +
-		"fix: sign in with a key of alice's to send them, or run `aries outbox --principal alice` to see or drop them\n"
+		"fix: sign in with a key of alice's to send them, or run `aries outbox --by alice` to see or drop them\n"
 	if r.code != cli.ExitOK || r.stderr != want {
 		t.Errorf("the first command as alicia = exit %d, stderr %q\nwant %q", r.code, r.stderr, want)
 	}
@@ -392,12 +392,12 @@ func TestKeyMovedLeavesTheOutbox(t *testing.T) {
 	}
 	out := alice.ok("outbox")
 	if !strings.HasPrefix(out, "alicia's outbox is empty\n") || !strings.Contains(out,
-		"alice's outbox on this machine: 1 waiting, 0 refused; aries sends it on a connection as alice (`aries outbox --principal alice` lists it)\n") {
+		"alice's outbox on this machine: 1 waiting, 0 refused; aries sends it on a connection as alice (`aries outbox --by alice` lists it)\n") {
 		t.Errorf("aries outbox as alicia:\n%s", out)
 	}
-	if out := alice.ok("outbox", "--principal", "alice"); !strings.HasPrefix(out, "alice's outbox: 1 waiting, 0 refused\n") ||
+	if out := alice.ok("outbox", "--by", "alice"); !strings.HasPrefix(out, "alice's outbox: 1 waiting, 0 refused\n") ||
 		!strings.Contains(out, "  1  comment  "+id) {
-		t.Errorf("aries outbox --principal alice:\n%s", out)
+		t.Errorf("aries outbox --by alice:\n%s", out)
 	}
 	// The key is alice's again: her connection sends what she queued.
 	w.byHand(alice.key, "alice")

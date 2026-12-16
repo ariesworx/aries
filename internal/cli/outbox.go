@@ -247,17 +247,29 @@ func (r *runner) queued(ks ...*offline.Kept) {
 	}
 }
 
-const outboxUsage = "outbox [retry N | drop N | stats] [--principal P] [--host-key FINGERPRINT]"
+const outboxUsage = "outbox [retry N | drop N | stats] [--by P] [--host-key FINGERPRINT]"
+
+// byFilterNote is what the help of each command that filters a list by a
+// principal says of --by, so that one rule is learned rather than a list
+// (docs/design/cli-review.md, P9).
+const byFilterNote = "--by filters by a principal in digest, hours and outbox"
 
 // cmdOutbox shows and changes what this machine keeps for the server. It
 // never connects, so all of it works while the server is away.
 func cmdOutbox(_ context.Context, r *runner, args []string) error {
 	fs := r.newFlags("outbox")
-	as := fs.String("principal", "", "the outbox of this principal, when this machine has queued as several")
+	var as string
+	fs.StringVar(&as, "by", "", "the outbox of this principal, when this machine has queued as several ("+byFilterNote+")")
+	// --principal is --by's name before P9, kept through 1.x; help lists
+	// the two on one line, as they share a value.
+	fs.StringVar(&as, "principal", "", "")
 	hostKey := fs.String("host-key", "", "the outbox kept for this project under a host key the server had before")
 	pos, err := parse(fs, args, outboxUsage)
 	if err != nil {
 		return err
+	}
+	if set(fs, "by") && set(fs, "principal") {
+		return usagef(outboxUsage, "give --by or --principal, not both: they name the same principal")
 	}
 	action, seq := "", uint64(0)
 	if len(pos) > 0 {
@@ -282,7 +294,7 @@ func cmdOutbox(_ context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	who := cmp.Or(*as, off.Whose(l, cfg))
+	who := cmp.Or(as, off.Whose(l, cfg))
 	if *hostKey != "" {
 		if slices.Contains(cfg.ServerIDs(r.env.Getenv), *hostKey) {
 			return usagef(outboxUsage, "%s is pinned in %s now: leave out --host-key", *hostKey, client.ConfigFile)
@@ -537,7 +549,7 @@ func (r *runner) outboxList(l *offline.Local, cfg *client.Config, who string) er
 		p("`aries outbox retry N` sends a refused entry again; `aries outbox drop N` removes an entry for good\n")
 	}
 	for _, o := range doc.Others {
-		p("%s's outbox on this machine: %d waiting, %d refused; aries sends it on a connection as %s (`aries outbox --principal %s` lists it)\n",
+		p("%s's outbox on this machine: %d waiting, %d refused; aries sends it on a connection as %s (`aries outbox --by %s` lists it)\n",
 			esc(o.Principal), o.Pending, o.Refused, esc(o.Principal), esc(o.Principal))
 	}
 	for _, o := range doc.Rekeyed {

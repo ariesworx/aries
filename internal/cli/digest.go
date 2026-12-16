@@ -15,7 +15,7 @@ func cmdDigest(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("digest")
 	var in proto.DigestArgs
 	fs.StringVar(&in.Since, "since", "", "window start: a duration back from now (24h, 7d), a date or an RFC 3339 time")
-	fs.StringVar(&in.By, "by", "", "only what this principal did, and the issues assigned to them")
+	fs.StringVar(&in.By, "by", "", "only what this principal did, and the issues assigned to them ("+byFilterNote+")")
 	fs.StringVar(&in.Label, "label", "", "only issues with this label")
 	pos, err := parse(fs, args, usage)
 	if err != nil {

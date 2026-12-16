@@ -22,7 +22,7 @@ func cmdHours(ctx context.Context, r *runner, args []string) error {
 	undo := fs.String("undo", "", "undo the entry with this id")
 	var list proto.HoursArgs
 	fs.StringVar(&list.Issue, "issue", "", "list the entries on this issue")
-	fs.StringVar(&list.By, "by", "", "list the entries this principal logged")
+	fs.StringVar(&list.By, "by", "", "list the entries this principal logged ("+byFilterNote+")")
 	fs.IntVar(&list.Limit, "n", 0, "list at most N entries (default 50, at most 500)")
 	pos, err := parse(fs, args, usage)
 	if err != nil {

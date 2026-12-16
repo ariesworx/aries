@@ -1288,8 +1288,10 @@ refused:
 | `outbox drop N` | Remove entry N, waiting or refused, for good. It is deleted from the outbox and never sent |
 | `outbox stats` | For each op, the entries queued, delivered (and of those, parked: see [Conflicts](#conflicts)), refused, stale and dropped, and how long the delivered ones waited; and the outages: how many, how long in all, the longest, and the one in progress. With `--json` the durations are in nanoseconds |
 
-Each takes `--json`, and `--principal NAME` for the outbox of another
-principal this machine has queued as.
+Each takes `--json`, and `--by NAME` for the outbox of another
+principal this machine has queued as: `--by` filters by a principal
+here as in `digest` and `hours`. `--principal NAME`, its name before,
+is kept through 1.x.
 
 **When the server's host key changes.** A host key rotated as [the
 server guide](server.md#rotating-the-host-key) has it changes nothing
