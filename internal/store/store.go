@@ -179,6 +179,8 @@ type Store struct {
 	// beforeCommit, when set by tests, runs inside every write transaction
 	// just before COMMIT.
 	beforeCommit func(context.Context) error
+	// resolveBound, when set by tests, replaces commitResolveBound.
+	resolveBound time.Duration
 	// beforeRetry, when set by tests, runs between a write's attempts,
 	// once the attempt that lost has rolled back and holds no lock: where
 	// a test makes the concurrent write the rerun must see.
@@ -467,6 +469,11 @@ type wtx struct {
 	touched bool
 	// inbox are the items this attempt wrote, pushed once it commits.
 	inbox []InboxItem
+	// xid is the transaction's id (Postgres's xid8, as text), read before
+	// COMMIT by a write that changed a row, so that a commit whose answer
+	// was lost can be resolved (resolveCommit). Empty when the
+	// transaction wrote nothing.
+	xid string
 	// firstSeq is the seq flush gave the first pending event.
 	firstSeq int64
 	// pending are the events recorded, written by flush.
@@ -611,8 +618,11 @@ func (w *wtx) flush(ctx context.Context) error {
 		}
 		return nil
 	}
-	seq, err := lastEventSeq(ctx, w.tx)
-	if err != nil {
+	// The transaction's id comes with the last seq, in the same round
+	// trip, for resolveCommit.
+	var seq int64
+	if err := w.tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT seq FROM events ORDER BY seq DESC LIMIT 1), 0),
+  pg_current_xact_id()::text`).Scan(&seq, &w.xid); err != nil {
 		return fmt.Errorf("next event seq: %w", err)
 	}
 	for i, e := range w.pending {
@@ -801,14 +811,16 @@ func (s *Store) writeRetry(ctx context.Context, actor Actor, settle bool, fn fun
 		actx, attempted := s.begin(ctx, StageAttempt, attempt)
 		changed, err := s.writeOnce(actx, actor, settle, fn)
 		attempted(outcomeOf(err))
-		if err == nil {
-			if changed {
-				took := time.Since(start)
-				s.stats.record(time.Now(), took)
-				if o := s.opts.Observer; o != nil {
-					o.Wrote(took)
-				}
+		// changed is set only for a write that committed: with err nil,
+		// or with ErrCommitUnknown resolved as committed (resolveCommit).
+		if changed {
+			took := time.Since(start)
+			s.stats.record(time.Now(), took)
+			if o := s.opts.Observer; o != nil {
+				o.Wrote(took)
 			}
+		}
+		if err == nil {
 			return nil
 		}
 		if !retryable(err) {
@@ -905,14 +917,50 @@ func (s *Store) writeOnce(ctx context.Context, actor Actor, settle bool, fn func
 	if err := w.flush(ctx); err != nil {
 		return false, errors.Join(err, rollback(tx))
 	}
+	if w.xid == "" && (w.mutated || w.touched) {
+		// A quiet write has no events, so flush did not read its id: one
+		// more round trip, for a write that changed a row and no other.
+		var xid sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT pg_current_xact_id_if_assigned()::text`).Scan(&xid); err != nil {
+			return false, errors.Join(fmt.Errorf("transaction id: %w", err), rollback(tx))
+		}
+		w.xid = xid.String
+	}
 	if s.beforeCommit != nil {
 		if err := s.beforeCommit(ctx); err != nil {
 			return false, errors.Join(err, rollback(tx))
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return false, commitErr(err)
+		err = commitErr(err)
+		if !errors.Is(err, ErrCommitUnknown) {
+			return false, err
+		}
+		// The caller is told the outcome is unknown whatever it resolves
+		// to: what it was answered must not depend on how long Postgres
+		// took. What the store does once a write commits is done all the
+		// same, so that the instruments and the watches agree with the
+		// log.
+		switch s.resolveCommit(ctx, w.xid) {
+		case commitApplied:
+			return s.committed(ctx, actor, w), err
+		case commitUnresolved:
+			if o := s.opts.Observer; o != nil {
+				o.CommitUnresolved()
+			}
+		}
+		return false, err
 	}
+	return s.committed(ctx, actor, w), nil
+}
+
+// committed does what the store does once w's transaction has
+// committed, whether its COMMIT was answered or resolved afterward
+// (resolveCommit): it invalidates the similar-title cache, tells the
+// observer and pushes the inbox items and issue events. It returns
+// whether the write changed a row. It is the one place this is done, so
+// that a resolved commit is told as an answered one is.
+func (s *Store) committed(ctx context.Context, actor Actor, w *wtx) (changed bool) {
 	changed = w.mutated || w.touched
 	if w.closedChanged {
 		s.similar.invalidate()
@@ -960,7 +1008,69 @@ func (s *Store) writeOnce(ctx context.Context, actor Actor, settle bool, fn func
 	if len(w.inbox) > 0 || len(evs) > 0 {
 		s.publish(w.inbox, evs)
 	}
-	return changed, nil
+	return changed
+}
+
+// commitResolveBound is how long resolveCommit waits for Postgres to
+// finish a commit whose answer was lost. Postgres finishes a COMMIT it
+// has begun even when its client has gone, and one of the store's takes
+// milliseconds, so a commit still in progress after this long is one
+// that is stuck: the write is not held up for it any longer, and the
+// observer is told the commit is unresolved. It is real time, as the
+// server's own timers are (rule 19); nothing records it.
+const commitResolveBound = 5 * time.Second
+
+// commitResolution is what resolveCommit found of a commit.
+type commitResolution int
+
+const (
+	// commitAborted is a transaction that did not commit, or that wrote
+	// nothing.
+	commitAborted commitResolution = iota
+	// commitApplied is a transaction that committed.
+	commitApplied
+	// commitUnresolved is a transaction whose outcome was not found
+	// within the bound.
+	commitUnresolved
+)
+
+// resolveCommit finds out whether the transaction xid, whose COMMIT got
+// no answer (ErrCommitUnknown), committed, by asking Postgres for its
+// status on a reader connection until it is no longer in progress, for at
+// most commitResolveBound past ctx's end: the request that wrote it has
+// most often ended. An empty xid is a transaction that wrote nothing.
+func (s *Store) resolveCommit(ctx context.Context, xid string) commitResolution {
+	if xid == "" {
+		return commitAborted
+	}
+	bound := commitResolveBound
+	if s.resolveBound > 0 {
+		bound = s.resolveBound
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+	for {
+		var status sql.NullString
+		err := s.r.QueryRowContext(rctx, `SELECT pg_xact_status($1::xid8)`, xid).Scan(&status)
+		switch {
+		case err != nil:
+			// Postgres not reached within the bound, or the bound ended.
+			return commitUnresolved
+		case status.String == "committed":
+			return commitApplied
+		case status.String == "aborted":
+			return commitAborted
+		case status.String != "in progress":
+			// NULL: an id too old for Postgres to keep its status, which
+			// a commit of a moment ago never is.
+			return commitUnresolved
+		}
+		select {
+		case <-rctx.Done():
+			return commitUnresolved
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // commitErr says what a failed COMMIT means. An error Postgres answered
