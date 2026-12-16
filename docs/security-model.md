@@ -6,16 +6,19 @@ setup steps that apply these rules are in [Running a server](server.md).
 
 ## Identity comes from SSH keys
 
-![On your machine, a person and an agent use aries and aries mcp, and
-the agent's harness runs aries guard on the agent's shell commands.
-aries reaches ariesd serve's HTTPS listener with a key proof bound to
-the server's URL or a sign-in's token with a DPoP proof; or, with SSH
-on, it reaches sshd, whose host key it pins, and sshd runs the command
-the key's line forces, ariesd stdio, which reaches the daemon through a
-unix socket in a 0700 directory that checks the peer's user id. ariesd
-signs in to Postgres as a role of its own, and takes the principal from
-the key or the sign-in, never from a field the client
-sends.](../assets/diagrams/security-trust-boundaries.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-trust-boundaries-dark.svg">
+  <img src="../assets/diagrams/security-trust-boundaries.svg" alt="On your machine, a person and an agent use aries and aries mcp, and
+  the agent's harness runs aries guard on the agent's shell commands.
+  aries reaches ariesd serve's HTTPS listener with a key proof bound to
+  the server's URL or a sign-in's token with a DPoP proof; or, with SSH
+  on, it reaches sshd, whose host key it pins, and sshd runs the command
+  the key's line forces, ariesd stdio, which reaches the daemon through a
+  unix socket in a 0700 directory that checks the peer's user id. ariesd
+  signs in to Postgres as a role of its own, and takes the principal from
+  the key or the sign-in, never from a field the client
+  sends.">
+</picture>
 
 Two transports reach the server: HTTPS, which a fresh server serves,
 and SSH, which an operator turns on ([SSH on and off](server.md#ssh-on-and-off)).
