@@ -586,3 +586,87 @@ func TestHelpGroupActions(t *testing.T) {
 		}
 	}
 }
+
+// helpBlock is the long names of the flags listed under heading in out,
+// in order, until the block's blank line; nil when out has no such
+// heading.
+func helpBlock(out, heading string) []string {
+	_, rest, ok := strings.Cut(out, "\n"+heading+"\n")
+	if !ok {
+		return nil
+	}
+	block, _, _ := strings.Cut(rest, "\n\n")
+	names := []string{}
+	for line := range strings.SplitSeq(block, "\n") {
+		if !strings.HasPrefix(line, "  -") {
+			continue // a description wrapped onto its own line
+		}
+		for word := range strings.SplitSeq(strings.TrimSpace(line), " ") {
+			word = strings.TrimSuffix(word, ",")
+			if strings.HasPrefix(word, "--") {
+				names = append(names, word)
+				break
+			}
+		}
+	}
+	return names
+}
+
+// create, update and finish list the flags a person types first, and
+// the rest in a second block, keeping every flag (cli-review.md, P5).
+// create's and update's first block is the flags their usage line names,
+// and finish's second is the handoff fields, the flags handoff has too.
+func TestHelpSecondBlock(t *testing.T) {
+	t.Parallel()
+	const handoffFields = "handoff fields, as `handoff` takes them:"
+	tests := []struct {
+		cmd     string
+		first   []string
+		heading string
+		second  []string
+	}{
+		{"create", []string{"--account", "--body", "--defer-until", "--due", "--label", "--priority", "--parent", "--paths", "--type"},
+			"also:", []string{"--acceptance", "--assignee", "--design", "--notes", "--owner", "--status"}},
+		{"update", []string{"--account", "--assignee", "--body", "--defer-until", "--due", "--priority", "--parent", "--paths", "--rev", "--status", "--type", "--title"},
+			"also:", []string{"--acceptance", "--design", "--notes", "--owner"}},
+		{"finish", []string{"--discovered", "--handoff", "--reason", "--tick", "--waive"},
+			handoffFields, []string{"--branch", "--epoch", "--next", "--state", "--to", "--worktree"}},
+	}
+	_, handoff, _ := runCLI(t, "help", "handoff")
+	handoffFlags := helpBlock(handoff, "flags:")
+	for _, tc := range tests {
+		t.Run(tc.cmd, func(t *testing.T) {
+			t.Parallel()
+			_, out, _ := runCLI(t, "help", tc.cmd)
+			first, second := helpBlock(out, "flags:"), helpBlock(out, tc.heading)
+			if !slices.Equal(first, tc.first) || !slices.Equal(second, tc.second) {
+				t.Errorf("aries help %s lists\n  flags: %q\n  %s %q\nwant\n  flags: %q\n  %s %q\n%s",
+					tc.cmd, first, tc.heading, second, tc.first, tc.heading, tc.second, out)
+			}
+			usage, _, _ := strings.Cut(out, "\n\n")
+			for _, f := range first {
+				if tc.cmd != "finish" && !strings.Contains(usage, f+" ") && !strings.Contains(usage, f+"]") && !usesShort(usage, f) {
+					t.Errorf("aries help %s lists %s first, which its usage line does not name", tc.cmd, f)
+				}
+				if tc.cmd == "finish" && slices.Contains(handoffFlags, f) {
+					t.Errorf("aries help finish lists %s first, a flag handoff has too", f)
+				}
+			}
+			for _, f := range second {
+				if tc.cmd != "finish" && strings.Contains(usage, f+" ") {
+					t.Errorf("aries help %s lists %s under %s, which its usage line names", tc.cmd, f, tc.heading)
+				}
+				if tc.cmd == "finish" && !slices.Contains(handoffFlags, f) {
+					t.Errorf("aries help finish lists %s as a handoff field, which handoff does not take", f)
+				}
+			}
+		})
+	}
+}
+
+// usesShort reports whether usage names long's short form: -p for
+// --priority, -t for --type.
+func usesShort(usage, long string) bool {
+	short := map[string]string{"--priority": "-p", "--type": "-t", "--label": "-l"}[long]
+	return short != "" && strings.Contains(usage, "["+short+" ")
+}
