@@ -453,7 +453,11 @@ COMMAND`, or `aries COMMAND --help` (`-h`), prints
 a command's usage, its flags with their defaults, and two or three
 examples; `aries help admin member`, or `aries gate add --help`, those
 of one subcommand. For `gate`, `lock`, `dispatch` and `prs`, asked for
-no action, it lists the flags of every action. `aries help` with a name
+no action, it lists the flags of every action. `create` and `update`
+list the flags their usage lines name first, and the long texts and
+ownership fields (`--acceptance`, `--design`, `--notes`, `--owner` and
+the like) after them under `also:`; `finish` lists its own flags, then
+the ones `handoff` takes too under `handoff fields`. `aries help` with a name
 that is no command or topic is a mistake (exit 2). `--json` and
 `--no-queue` may precede the action of `gate`, `lock`, `dispatch` and
 `prs` as they may follow it (`aries gate --json list`). Help asked for exits 0; a bare `aries` prints the

@@ -553,6 +553,19 @@ same for `finish`: its own six flags, then "handoff fields, as
   the command's own flag set" (#237): it keeps the source of truth and
   changes the order.
 
+**As built (16 December 2026, ar-suppgcir).** As proposed, every flag
+kept. `secondFlags` (`internal/cli/help.go`) names each command's second
+block and its heading. `create`'s `also:` holds the six flags its usage
+line leaves out: `--acceptance`, `--assignee`, `--design`, `--notes`,
+`--owner` and `--status`. `update`'s holds the four its usage line leaves
+out: `--acceptance`, `--design`, `--notes` and `--owner`. `finish` lists
+its own five flags (`--discovered`, `--handoff`, `--reason`, `--tick`,
+`--waive`; the proposal counted six), then, under ``handoff fields, as
+`handoff` takes them:``, `--branch`, `--epoch`, `--next`, `--state`,
+`--to` and `--worktree`. `TestHelpSecondBlock` holds the lists to the
+usage lines and to `handoff`'s flags, so a flag added on either side
+lands in the right block or fails the test.
+
 ### P6. Fold `memories` into `recall` (F2)
 
 Make `memories` a hidden alias of `recall` and drop its line from help.
