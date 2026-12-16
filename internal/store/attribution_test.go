@@ -420,7 +420,7 @@ func TestDigestUsage(t *testing.T) {
 	t0 := clk.now()
 	at := func(d time.Duration) time.Time { return t0.Add(d) }
 	w := mustCreate(t, s, NewIssue{Title: "spans the window start"})
-	x := mustCreate(t, s, NewIssue{Title: "labeled", Labels: []string{"web"}})
+	x := mustCreate(t, s, NewIssue{Title: "labeled", Labels: []string{"web", "ui"}})
 	y := mustCreate(t, s, NewIssue{Title: "still held"})
 	step := func(to time.Duration, a Actor, id IssueID, start bool) {
 		t.Helper()
@@ -460,7 +460,9 @@ func TestDigestUsage(t *testing.T) {
 	}{
 		{"everyone", DigestFilter{Since: since}, time.Hour + 40*time.Minute, "claude-opus-4-1 167/0/?/?/?", "claude-opus-4-1 7/0/?/?/?"},
 		{"by alice", DigestFilter{Since: since, By: "alice"}, time.Hour + 10*time.Minute, "claude-opus-4-1 117/0/?/?/?", "claude-opus-4-1 7/0/?/?/?"},
-		{"label web", DigestFilter{Since: since, Label: "web"}, 10 * time.Minute, "claude-opus-4-1 100/0/?/?/?", ""},
+		{"label web", DigestFilter{Since: since, Labels: []string{"web"}}, 10 * time.Minute, "claude-opus-4-1 100/0/?/?/?", ""},
+		{"labels web and ui", DigestFilter{Since: since, Labels: []string{"ui", "web"}}, 10 * time.Minute, "claude-opus-4-1 100/0/?/?/?", ""},
+		{"labels web and cli", DigestFilter{Since: since, Labels: []string{"web", "cli"}}, 0, "", ""},
 		{"window with no usage", DigestFilter{Since: at(2*time.Hour + 50*time.Minute), By: "alice"}, 0, "", ""},
 	}
 	for _, tc := range tests {

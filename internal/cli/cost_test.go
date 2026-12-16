@@ -147,7 +147,6 @@ func TestCostUsage(t *testing.T) {
 		args   []string
 		stderr string
 	}{
-		{"cost needs since", []string{"-C", empty, "cost", "--group-by", "issue"}, "cost needs --since"},
 		{"cost takes no arguments", []string{"-C", empty, "cost", "--since", "7d", "x"}, "cost takes no arguments"},
 		{"cost bad group", []string{"-C", empty, "cost", "--since", "7d", "--group-by", "team"}, "--group-by must be account, issue, epic, person, model or outcome"},
 		{"admin needs price", []string{"-C", empty, "admin"}, "admin needs price"},

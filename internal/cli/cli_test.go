@@ -90,9 +90,9 @@ func TestRunWithoutServer(t *testing.T) {
 			stderr: "fix: usage: aries send TO TEXT...|-"},
 		{name: "help for send", args: []string{"help", "send"}, code: ExitOK, stdout: "usage: aries send TO TEXT...|-"},
 		{name: "start has no --branch", args: []string{"start", "--branch"}, code: ExitUsage, stderr: "flag provided but not defined: -branch"},
-		{name: "version", args: []string{"version"}, code: ExitOK, stdout: "aries v0.3.0 (protocol 14)\n"},
-		{name: "version json", args: []string{"--json", "version"}, code: ExitOK, stdout: `{"dev":false,"protocol":14,"version":"v0.3.0"}`},
-		{name: "version json after the command", args: []string{"version", "--json"}, code: ExitOK, stdout: `{"dev":false,"protocol":14,"version":"v0.3.0"}`},
+		{name: "version", args: []string{"version"}, code: ExitOK, stdout: "aries v0.3.0 (protocol 15)\n"},
+		{name: "version json", args: []string{"--json", "version"}, code: ExitOK, stdout: `{"dev":false,"protocol":15,"version":"v0.3.0"}`},
+		{name: "version json after the command", args: []string{"version", "--json"}, code: ExitOK, stdout: `{"dev":false,"protocol":15,"version":"v0.3.0"}`},
 		{name: "remember rejects server scope", args: []string{"-C", empty, "remember", "k", "body", "--scope", "server"}, code: ExitUsage,
 			stderr: `scope must be project, user or team, not "server"`},
 		{name: "org takes no scope", args: []string{"-C", empty, "org", "--scope", "project"}, code: ExitUsage,
@@ -238,12 +238,12 @@ func TestVersionDevBuild(t *testing.T) {
 		version, stdout, stderr string
 		json                    bool
 	}{
-		{version: "dev", stdout: "aries dev (protocol 14, a dev build)\n",
+		{version: "dev", stdout: "aries dev (protocol 15, a dev build)\n",
 			stderr: "aries: note: a dev build speaks the protocol of the commit it was built from, which a server on an older release may refuse; keep a released aries beside it for that server (docs/install.md, \"A dev build beside a release\")\n"},
-		{version: "v0.10.0-dirty-x", stdout: "aries v0.10.0-dirty-x (protocol 14)\n"},
-		{version: "(devel)", stdout: "aries (devel) (protocol 14, a dev build)\n", stderr: "aries: note: a dev build"},
-		{version: "dev", json: true, stdout: `{"dev":true,"protocol":14,"version":"dev"}` + "\n"},
-		{version: "v0.10.0", stdout: "aries v0.10.0 (protocol 14)\n"},
+		{version: "v0.10.0-dirty-x", stdout: "aries v0.10.0-dirty-x (protocol 15)\n"},
+		{version: "(devel)", stdout: "aries (devel) (protocol 15, a dev build)\n", stderr: "aries: note: a dev build"},
+		{version: "dev", json: true, stdout: `{"dev":true,"protocol":15,"version":"dev"}` + "\n"},
+		{version: "v0.10.0", stdout: "aries v0.10.0 (protocol 15)\n"},
 	} {
 		args := []string{"version"}
 		if tc.json {

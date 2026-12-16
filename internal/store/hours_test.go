@@ -354,7 +354,7 @@ func TestHoursAheadOfUTC(t *testing.T) {
 func TestDigestUsageHours(t *testing.T) {
 	t.Parallel()
 	s, _ := clockStore(t) // 2026-10-07 12:00 UTC
-	web, plain := mustCreate(t, s, NewIssue{Title: "web", Labels: []string{"web"}}), mustCreate(t, s, NewIssue{Title: "plain"})
+	web, plain := mustCreate(t, s, NewIssue{Title: "web", Labels: []string{"web", "ui"}}), mustCreate(t, s, NewIssue{Title: "plain"})
 	mustLogHours(t, s, alice, NewHours{Issue: web.ID, Duration: time.Hour})                              // today
 	mustLogHours(t, s, alice, NewHours{Issue: plain.ID, Duration: 2 * time.Hour, On: day("2026-10-06")}) // yesterday
 	mustLogHours(t, s, bob, NewHours{Issue: web.ID, Duration: 4 * time.Hour, On: day("2026-10-05")})     // two days back
@@ -367,7 +367,9 @@ func TestDigestUsageHours(t *testing.T) {
 		{"from midnight today", DigestFilter{Since: day("2026-10-07")}, time.Hour},
 		{"three days", DigestFilter{Window: 72 * time.Hour}, 7 * time.Hour},
 		{"by bob", DigestFilter{Window: 72 * time.Hour, By: "bob"}, 4 * time.Hour},
-		{"label web", DigestFilter{Window: 72 * time.Hour, Label: "web"}, 5 * time.Hour},
+		{"label web", DigestFilter{Window: 72 * time.Hour, Labels: []string{"web"}}, 5 * time.Hour},
+		{"labels web and ui", DigestFilter{Window: 72 * time.Hour, Labels: []string{"ui", "web"}}, 5 * time.Hour},
+		{"labels web and cli", DigestFilter{Window: 72 * time.Hour, Labels: []string{"web", "cli"}}, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

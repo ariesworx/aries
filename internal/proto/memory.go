@@ -40,13 +40,16 @@ type RememberArgs struct {
 // ranks every memory for a new session, pinned first, then those relevant
 // to the caller's in-progress issues, then the newest; it takes no
 // filter but Limit. Limit 0 takes the server's default, 20; at most 500.
+// Tags keeps the memories with every one of them (protocol 15); Tag, the
+// one tag earlier clients send, joins them.
 type RecallArgs struct {
-	Scope string `json:"scope,omitempty"`
-	Key   string `json:"key,omitempty"`
-	Tag   string `json:"tag,omitempty"`
-	Text  string `json:"text,omitempty"`
-	Limit int    `json:"limit,omitempty"`
-	Prime bool   `json:"prime,omitempty"`
+	Scope string   `json:"scope,omitempty"`
+	Key   string   `json:"key,omitempty"`
+	Tag   string   `json:"tag,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
+	Text  string   `json:"text,omitempty"`
+	Limit int      `json:"limit,omitempty"`
+	Prime bool     `json:"prime,omitempty"`
 }
 
 // RecallResult lists memories, pinned first and then newest first (or
