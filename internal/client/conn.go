@@ -41,8 +41,8 @@ type Options struct {
 	// the connection whose call brings none of its own ([WithTrace]), or
 	// the zero value for none (TraceFromEnv).
 	Trace proto.TraceContext
-	// Getenv reads SSH_AUTH_SOCK, EnvPrivateKey and EnvKeyFile. Default
-	// os.Getenv.
+	// Getenv reads SSH_AUTH_SOCK, EnvPrivateKey and EnvKeyFile, and over
+	// HTTPS the proxy variables (internal/httpproxy). Default os.Getenv.
 	Getenv func(string) string
 	// LookupEnv reports whether a variable is set, which Getenv cannot:
 	// EnvPrivateKey set to empty is not the same as unset. Nil, when

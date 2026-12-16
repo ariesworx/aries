@@ -149,6 +149,7 @@ Set these on the environment:
 |---|---|
 | `ARIES_PRIVATE_KEY` | The private key: its text, or for a settings page that drops newlines the base64 of the whole text on one line (`base64 -w0 ~/.ssh/alice_cloud` on Linux, `base64 -i ~/.ssh/alice_cloud` on macOS) ([A key in the environment](cli.md#a-key-in-the-environment)) |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | The person who answers for the work, for example `alice` and `alice@example.com`, so that a contributor agreement check sees someone who signed |
+| `ARIES_PROXY` | Only where the session's proxy must be bypassed: `off` has `aries` reach the server directly rather than through `HTTPS_PROXY` ([Network](#3-network)); the session's own `HTTPS_PROXY` needs nothing set |
 
 `ARIES_PRIVATE_KEY` is the one variable `aries` reads the key from.
 Aries's own repository sets `AWX_ARIES_KEY_B64` and
@@ -182,16 +183,39 @@ for one shared with others, see
 ### 3. Network
 
 Allow the server's host, `aries.example.com`, in the environment's
-network settings. `aries` connects to the server directly, over TCP and
-then TLS, and does not use `HTTPS_PROXY` or any other proxy: over HTTPS
-it proves its key in a way bound to its own TLS session with the
-server, which a proxy that inspects TLS would break, and `.aries.yaml`,
-being committed, names no proxy or command to run
-([The HTTPS listener](security-model.md#the-https-listener)). So the
-host must be reachable from the container without the session's proxy.
-`doctor`'s `reach` step says when it is not, adding that `HTTPS_PROXY`
-is set and `aries` connects directly. Then give the environment a direct
-route to the server, or run the work where there is one, such as
+network settings. Over HTTPS, `aries` reaches the server through the
+HTTP proxy `HTTPS_PROXY` (or `https_proxy`) names, as most cloud
+sessions and CI runners set it, or directly where none is set:
+
+- Through the proxy, `aries` asks it for a tunnel with `CONNECT
+  aries.example.com:443`, so the proxy resolves the server's name, and
+  runs TLS with the server inside the tunnel. The key proof is bound to
+  that TLS session, which stays `aries`'s own end to end
+  ([The HTTPS listener](security-model.md#the-https-listener)).
+- Only an `http://` proxy is used. Credentials in its URL
+  (`http://user:password@proxy.example.com:3128`, with special
+  characters percent-encoded) go in `Proxy-Authorization`, and `aries`
+  prints the proxy as `http://proxy.example.com:3128` alone.
+- `NO_PROXY` (or `no_proxy`) names hosts reached directly, as Go reads
+  it: a host and every name below it, `.example.com` for the names
+  below it alone, an address or a CIDR range, `*` for all. A server on
+  loopback is never reached through a proxy.
+- `ARIES_PROXY=off` has `aries` reach the server directly whatever the
+  other variables say; it takes no other value. `.aries.yaml`, being
+  committed, names no proxy.
+- A proxy that inspects TLS, terminating it with a certificate of its
+  own, breaks the key proof: `aries` then says that the proxy appears
+  to terminate TLS, and never falls back to a proof bound to nothing.
+  Exempt the server's host from inspection, or reach it directly
+  (`NO_PROXY`, `ARIES_PROXY=off`).
+
+`doctor`'s `reach` step names the route, directly or through the
+proxy, and behind one checks the `CONNECT` and TLS through it. A
+setup script that bridged to the server with a `CONNECT` relay of its
+own (`socat`) and an `/etc/hosts` entry, as before v0.12.0, keeps
+working: `aries` now asks the proxy for the server's name itself, so
+the bridge goes unused and may be dropped. Where neither route reaches the
+server, run the work where one does, such as
 [a local coordinator](#a-local-coordinator-that-starts-cloud-workers).
 
 ### 4. The setup script
@@ -482,7 +506,10 @@ person's or an admin's fix as `stop and tell the user: …`.
 | `-C DIR: no such directory` | `config` | agent | retry | pass `-C` the checkout's directory as it is on this machine |
 | `.aries.yaml` refused: a bad value, or writable by other users | `config-file` | person | retry | the refusal's own fix, such as `chmod go-w .aries.yaml` |
 | A transport the file does not name, as `ARIES_TRANSPORT=ssh` with only `server.url` | `transport` | person | retry | the refusal's fix: name the server for that transport, or unset the variable |
-| `cannot resolve HOST`; `cannot connect to HOST:PORT`, with `HTTPS_PROXY is set, and aries connects directly` | `reach` | person | stop | check the host in `.aries.yaml`; let this machine reach it (a firewall, the network's allow list), or give it a direct route or a bridge to the server |
+| `cannot resolve HOST`; `cannot connect to HOST:PORT` | `reach` | person | stop | check the host in `.aries.yaml`; let this machine reach it (a firewall, the network's allow list), or set `HTTPS_PROXY` to the network's proxy |
+| `cannot connect to the proxy at http://PROXY`; the proxy `wants credentials` (407) or `refused CONNECT` | `reach` | person | stop | check `HTTPS_PROXY`, with the proxy's credentials in its URL; have the proxy allow `CONNECT` to the server; or bypass it with `NO_PROXY` or `ARIES_PROXY=off` where there is a direct route |
+| `through the proxy at http://PROXY, which appears to terminate TLS` | `reach`, `access` | person | stop | exempt the server's host from the proxy's inspection, or bypass the proxy (`NO_PROXY`, `ARIES_PROXY=off`); `aries` never sends a key proof bound to nothing |
+| `ARIES_PROXY takes only off …; it is "…"`; `HTTPS_PROXY names a proxy of scheme …`; `… is not an HTTP proxy` | `reach` | person | retry, stop | set `ARIES_PROXY` to `off` or unset it; have `HTTPS_PROXY` name an `http://` proxy, by its URL and port |
 | `TLS with HOST:PORT failed` | `reach` | person | stop | set `server.ca` to the CA of the server's certificate, or have the operator mend the certificate |
 | `server.iap needs gcloud` | `reach` | person | stop | install the Google Cloud CLI and sign it in |
 | A sign-in kept here from a provider the server no longer offers | `sign-in-methods` | person | retry | `aries login` |
@@ -536,7 +563,7 @@ The names are kept from one release to the next.
 | `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down |
 | `config-file` | The file is valid and, on Linux and macOS, writable by no one else |
 | `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` |
-| `reach` | DNS, TCP and, over HTTPS, TLS with `server.ca`, each on its own; over IAP, `gcloud` on `PATH` |
+| `reach` | DNS, TCP and, over HTTPS, TLS with `server.ca`, each on its own; over HTTPS, the route, directly or through the proxy `HTTPS_PROXY` names, and behind one its `CONNECT` and TLS through the tunnel; over IAP, `gcloud` on `PATH` |
 | `sign-in-methods` | Over HTTPS, the transports, sign-in methods and providers `/.well-known/aries` offers, against a sign-in kept here |
 | `credential` | What `aries` would present, in its order: a sign-in kept here, then `ARIES_PRIVATE_KEY`, `ARIES_KEY_FILE`, `key:`, the default identities and ssh-agent, by fingerprint or sign-in id alone |
 | `access` | The handshake: the principal, the project and membership, and the protocol; a refusal is the server's, quoted |

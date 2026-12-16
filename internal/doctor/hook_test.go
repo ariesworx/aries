@@ -73,8 +73,8 @@ func TestNotConnected(t *testing.T) {
 				" The user must: check your network.", stop}, nil, ""},
 		{"not reached, with a proxy set", func(f *fixture) { f.env["HTTPS_PROXY"] = "http://proxy.example.com:3128" },
 			notReached{proto.Errf(proto.CodeUnavailable, "check your network", "cannot reach 127.0.0.1:2222: i/o timeout")},
-			[]string{`reach: not reached: "cannot`, `"; HTTPS_PROXY is set, and aries connects directly`},
-			[]string{"proxy.example.com"}, ""},
+			[]string{`reach: not reached: "cannot reach 127.0.0.1:2222: i/o timeout".`},
+			[]string{"proxy.example.com", "connects directly"}, ""},
 		// A certificate's names are chosen by whoever made it, someone
 		// between among them.
 		{"a certificate that names another host", func(f *fixture) { f.env["HTTPS_PROXY"] = "http://proxy.example.com:3128" },

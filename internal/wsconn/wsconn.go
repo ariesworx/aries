@@ -199,6 +199,15 @@ const maxRefusal = 16 << 10
 // takes the system's roots. maxBytes bounds a message; zero takes
 // DefaultMax. ctx bounds the dial and the upgrade, not the connection.
 func Dial(ctx context.Context, rawURL string, cfg *tls.Config, header http.Header, maxBytes int) (*Conn, *http.Response, error) {
+	return DialWith(ctx, nil, rawURL, cfg, header, maxBytes)
+}
+
+// DialWith is Dial with the connection to the URL's host and port
+// opened by dial, which a proxy's tunnel is (internal/httpproxy); nil is
+// a net.Dialer's. dial is given the host and port as the URL names
+// them, unresolved, and its error is returned as it is. TLS runs over
+// what it returns, against the URL's host name.
+func DialWith(ctx context.Context, dial func(ctx context.Context, network, addr string) (net.Conn, error), rawURL string, cfg *tls.Config, header http.Header, maxBytes int) (*Conn, *http.Response, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, nil, err
@@ -216,8 +225,11 @@ func Dial(ctx context.Context, rawURL string, cfg *tls.Config, header http.Heade
 	if u.Port() == "" {
 		addr = net.JoinHostPort(u.Hostname(), port)
 	}
-	var d net.Dialer
-	nc, err := d.DialContext(ctx, "tcp", addr)
+	if dial == nil {
+		var d net.Dialer
+		dial = d.DialContext
+	}
+	nc, err := dial(ctx, "tcp", addr)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -31,7 +31,7 @@
 // transcript alone, and refuses a challenge that names no binding,
 // which only a server older than it (or someone between) sends: so no
 // signature it makes is a v1 proof a relay could take to a server that
-// still accepts v0.5.0's aries, which signs v1 ([Sign]) and sends no
+// accepts v0.5.0's aries too, which signs v1 ([Sign]) and sends no
 // "v".
 package keyproof
 

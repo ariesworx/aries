@@ -1263,7 +1263,9 @@ identity is the session's: …"):
   `GIT_CONFIG`, set in front of a command, as a command of their own,
   through `env`, by `export`,
   `declare`, `typeset`, `readonly`, `local`, `read`, `printf -v`,
-  `mapfile` and the like, or named by a `for` loop. A file's `env:`
+  `mapfile` and the like, or named by a `for` loop. A `printf` whose
+  first word is not known (`printf $OPT GIT_COMMITTER_NAME x`) may be
+  `printf -v`, and is denied as uncertain (ar-hbfu5yrb). A file's `env:`
   cannot allow them. `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` are not
   denied here: the session sets them, and one set in front of a command
   is left to the policy's `env:` and Claude Code's rules, as before.

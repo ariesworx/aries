@@ -771,6 +771,34 @@ it:
     certificate stays the only defense, as above. A proxy that
     re-encrypts to an ariesd with `tls: files` is, to ariesd, the relay
     the binding refuses: behind a proxy, run ariesd with `tls: proxy`.
+- **A CONNECT proxy on the client's side** (v0.12.0). Where
+  `HTTPS_PROXY` names an `http://` proxy, `aries` asks it for a tunnel
+  with `CONNECT host:port` and runs TLS with the server inside it
+  ([Network](setup.md#3-network)). What such a proxy sees: the
+  server's name and port, which it resolves, when and from where
+  `aries` connects, and how many bytes pass, never the frames, the key
+  proof or a token, all inside TLS that stays `aries`'s own; its
+  certificate check is unchanged, and the proof stays bound to that
+  session. A proxy that inspects TLS instead ends `aries`'s session
+  with a certificate of its own; where `aries` does not trust it, the
+  connection stops there, and where it does (a corporate CA in the
+  system's roots, or added to `server.ca`), the proxy is the relay the
+  binding refuses, and `aries` says the proxy appears to terminate TLS.
+  `aries` adds no fallback: it signs a proof bound to nothing only
+  where the challenge asks for none, and a server that terminates TLS
+  asks for the exporter and refuses an unbound proof, so a proxy that
+  changed the challenge gains nothing. **A signed-in connection is not
+  bound to TLS**: its token is bound to the machine's key (DPoP), not
+  to the session, so an inspecting proxy that `aries` trusts is not
+  refused there, and sees the token and every frame. That is not new
+  with the proxy, only unstated before: exempt the server from
+  inspection, or bypass the proxy (`NO_PROXY`, `ARIES_PROXY=off`). The
+  proxy's credentials, from the userinfo of `HTTPS_PROXY`, go in
+  `Proxy-Authorization` to the proxy alone, as Basic, readable by the
+  proxy and anyone on the path to it, which is plain HTTP; `aries`
+  prints the proxy as `http://host:port` and never its credentials.
+  The proxy comes from the environment alone: `.aries.yaml`, which a
+  repository commits, names none.
 - **Nothing on the line is secret to ariesd's log.** A refused proof is
   logged with its reason and the address, sampled per address, never
   with the key's text.
@@ -1178,7 +1206,9 @@ care:
   a file inside the repository ([Which key aries
   offers](#which-key-aries-offers)).
 - **No commands in config.** A command in a committed file would run
-  whatever the repository says, so there is no proxy-command setting.
+  whatever the repository says, so there is no proxy-command setting,
+  and the file names no HTTP proxy either: that comes from the
+  environment's `HTTPS_PROXY` alone ([above](#the-https-listener)).
   Google Cloud IAP is built in instead, and runs `gcloud` without a shell
   ([IAP](cli.md#servers-without-a-public-ip-google-cloud-iap)).
 - **`aries setup` follows no symbolic links** inside the repository, and
