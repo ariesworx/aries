@@ -179,6 +179,8 @@
       "Bash(git commit * --gpg-sign*)",
       "Bash(git commit --no-gpg-sign*)",
       "Bash(git commit * --no-gpg-sign*)",
+      "Bash(git commit -S*)",
+      "Bash(git commit * -S*)",
       "Bash(git send-pack *)",
       "Bash(git http-push *)",
       "Bash(git subtree push *)",
