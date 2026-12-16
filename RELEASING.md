@@ -157,7 +157,12 @@ prerelease.
    edit the changelog, so that the merge queue has nothing to conflict
    on. `scripts/changelog_test.go` fails on a tag with no entry or no
    notes file, on entries out of order and on a link that does not
-   resolve.
+   resolve. Once the entry names the new release, `go test ./scripts/`
+   also fails on a shipped file (a script, Go code other than a test, a
+   workflow, `deploy/` or `plugins/`) that names an older release as
+   the latest or current one, or waits on a release that has now
+   shipped ("until v0.7.0", "with v0.7.0"): fix each in the same pull
+   request (`scripts/stalerelease_test.go`).
 2. Make sure the commit to tag is on `main` and its CI is green. The
    `gate` job runs the same checks again on the tag, so a red commit
    stops there, but finding out first saves a tag.
