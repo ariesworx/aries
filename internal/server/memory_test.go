@@ -59,6 +59,36 @@ func TestRouteMemory(t *testing.T) {
 	}
 }
 
+// Recall's Tags keeps the memories with all of them (protocol 15), and
+// the single Tag an older client sends joins them.
+func TestRouteRecallTags(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	for key, tags := range map[string][]string{"one": {"ops"}, "both": {"ops", "db"}, "other": {"db"}} {
+		mustCall[proto.WriteResult](t, s, alice, proto.OpRemember, proto.RememberArgs{Key: key, Body: "x", Tags: ptr(tags)})
+	}
+	tests := []struct {
+		name string
+		args proto.RecallArgs
+		want []string
+	}{
+		{"tag", proto.RecallArgs{Tag: "ops"}, []string{"project/both", "project/one"}},
+		{"tags", proto.RecallArgs{Tags: []string{"db", "ops"}}, []string{"project/both"}},
+		{"tag and tags", proto.RecallArgs{Tag: "ops", Tags: []string{"db"}}, []string{"project/both"}},
+		{"one tag repeated", proto.RecallArgs{Tag: "db", Tags: []string{"db"}}, []string{"project/both", "project/other"}},
+		{"tags none has together", proto.RecallArgs{Tags: []string{"ops", "web"}}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := memKeys(mustCall[proto.RecallResult](t, s, bob, proto.OpRecall, tc.args).Memories)
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("recall %+v = %q, want %q", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
 // Identity is the connection's: no memory argument names an author, an
 // owner or a principal.
 func TestRouteMemoryIdentityIsImplicit(t *testing.T) {
@@ -107,6 +137,7 @@ func TestRouteMemoryRefusals(t *testing.T) {
 			"alice may hold at most 1 memories in project scope", proto.FixForgetSome, "memories_per_scope"},
 		{"bad scope", proto.OpRecall, proto.RecallArgs{Scope: "world"}, proto.CodeInvalid, "scope", "", "aries recall -h"},
 		{"prime with a filter", proto.OpRecall, proto.RecallArgs{Prime: true, Tag: "x"}, proto.CodeInvalid, "prime", "", ""},
+		{"prime with tags", proto.OpRecall, proto.RecallArgs{Prime: true, Tags: []string{"x"}}, proto.CodeInvalid, "prime", "", ""},
 		{"linked issue missing", proto.OpRemember, proto.RememberArgs{Key: "k3", Body: "x", Issue: ptr("ar-zzzzzzzz")}, proto.CodeNotFound,
 			"issue ar-zzzzzzzz not found", "", "aries list"},
 	}

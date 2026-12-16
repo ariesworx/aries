@@ -506,6 +506,19 @@ Make `recall --tag` and `digest --label` repeatable, and give `cost
 - Staging: one pull request; the MCP `cost` tool's `since` follows if
   it stays (§3.8).
 
+**As built (16 December 2026, ar-6y52fehi).** The `recall` and
+`digest` ops took one tag and one label, so the repeatable forms needed
+the wire to carry a list, which the proposal's "Breaks: nothing" had
+not counted: protocol 15, the first change after v0.12.0, adds
+`RecallArgs.Tags` and `DigestArgs.Labels`, each keeping what has every
+one of them, as `list --label` does. The server still takes the single
+`tag` and `label` and joins them to the lists, so v0.12.0's clients and
+the MCP tools, whose schemas are unchanged, work as before; a new
+`aries` against a v0.12.0 server is refused at the handshake (rule 10).
+Each flag repeats or takes a comma-separated list, as `remember --tag`
+and `list --label` do. `cost --since` defaults to `7d`; the MCP `cost`
+tool is gone, so nothing there follows.
+
 ### P4. Let `--json` and `--no-queue` go before a group's action (F16)
 
 Read the global flags off the front of `gate`, `lock` and `dispatch`

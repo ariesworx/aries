@@ -329,9 +329,9 @@ var examples = [...]struct {
 		{"One by its key", "aries org --key deploy-steps"},
 	}},
 	{"cost", []example{
-		{"The last week's cost by account", "aries cost --since 7d"},
+		{"The last week's cost by account", "aries cost"},
 		{"October's, by person", "aries cost --since 2026-10-01 --until 2026-11-01 --group-by person"},
-		{"The ten costliest epics of the week", "aries cost --since 7d --group-by epic -n 10"},
+		{"The ten costliest epics of the week", "aries cost --group-by epic -n 10"},
 	}},
 	{"outcome", []example{
 		{"Record what a landed issue took, from Aries and the CI host", "aries outcome ar-a1b2c3d4"},

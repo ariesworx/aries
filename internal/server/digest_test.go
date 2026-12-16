@@ -57,7 +57,7 @@ func TestRouteDigest(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	p1 := 1
-	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "first", Priority: &p1, Labels: []string{"ui"}})
+	a := mustCall[proto.WriteResult](t, s, alice, proto.OpCreate, proto.CreateArgs{Title: "first", Priority: &p1, Labels: []string{"ui", "web"}})
 	b := mustCall[proto.WriteResult](t, s, bob, proto.OpCreate, proto.CreateArgs{Title: "second"})
 	mustCall[proto.StartResult](t, s, alice, proto.OpStart, proto.StartArgs{ID: a.ID})
 	f := mustCall[proto.FinishResult](t, s, alice, proto.OpFinish, proto.FinishArgs{ID: a.ID, Handoff: "over to you",
@@ -93,6 +93,26 @@ func TestRouteDigest(t *testing.T) {
 	if ui.Totals.Created != 1 || ui.Totals.Discovered != 1 || ui.Totals.Blocked != 0 {
 		t.Errorf("label ui: %+v", ui.Totals)
 	}
+	// Labels keeps the issues with all of them (protocol 15); the single
+	// Label an older client sends joins them.
+	for _, tc := range []struct {
+		name    string
+		args    proto.DigestArgs
+		created int
+	}{
+		{"labels", proto.DigestArgs{Labels: []string{"web", "ui"}}, 1},
+		{"label and labels", proto.DigestArgs{Label: "web", Labels: []string{"ui"}}, 1},
+		{"one label repeated", proto.DigestArgs{Label: "ui", Labels: []string{"ui"}}, 1},
+		{"labels no issue has together", proto.DigestArgs{Labels: []string{"ui", "cli"}}, 0},
+		{"label and a label no issue has with it", proto.DigestArgs{Label: "cli", Labels: []string{"ui"}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mustCall[proto.DigestResult](t, s, bob, proto.OpDigest, tc.args)
+			if got.Totals.Created != tc.created || got.Totals.Discovered != tc.created {
+				t.Errorf("%+v: created %d, discovered %d; want %d of each", tc.args, got.Totals.Created, got.Totals.Discovered, tc.created)
+			}
+		})
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -103,6 +123,7 @@ func TestRouteDigest(t *testing.T) {
 		{"future", proto.DigestArgs{Since: "2999-01-01"}, "in the future"},
 		{"too far back", proto.DigestArgs{Since: "400d"}, "more than 366 days"},
 		{"bad label", proto.DigestArgs{Label: "a,b"}, "label"},
+		{"bad label in labels", proto.DigestArgs{Labels: []string{"ui", "a,b"}}, "label"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, perr := call[proto.DigestResult](t, s, bob, proto.OpDigest, tc.args)

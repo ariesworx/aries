@@ -22,7 +22,16 @@ import (
 // 10). TestReleasedClients pins which clients are refused, and what each
 // is told.
 //
-// Protocol 14 is the release after v0.11.0's: the op send delivers a
+// Protocol 15 is the release after v0.12.0's: recall takes tags and
+// digest takes labels (RecallArgs.Tags, DigestArgs.Labels), each keeping
+// what has every one of them, so that `aries recall --tag` and `aries
+// digest --label` repeat (docs/design/cli-review.md, P3). The single tag
+// and label are still taken, and join the lists. A protocol 14 server
+// refuses either field as unknown, and a protocol 14 client never sends
+// them. It moves ProtoMin to 14, v0.12.0's: v0.11.0's clients, which
+// speak protocol 13, are no longer served.
+//
+// Protocol 14 was v0.12.0's: the op send delivers a
 // message to a session as inbox items (SendArgs,
 // docs/design/messages.md), which a protocol 13 server refuses as an
 // unknown op and a protocol 13 client never sends. It moves ProtoMin to
@@ -83,9 +92,9 @@ import (
 // It is read leniently, so a bridge from before a binary swap works
 // against the daemon after it, and the reverse.
 const (
-	Proto    = 14
-	ProtoMin = 13
-	ProtoMax = 14
+	Proto    = 15
+	ProtoMin = 14
+	ProtoMax = 15
 )
 
 // CheckProto returns nil when the client protocol version p is in

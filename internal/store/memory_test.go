@@ -305,12 +305,15 @@ func TestRecallSearchAndOrder(t *testing.T) {
 	}{
 		{"all, pinned then newest", MemoryQuery{}, []string{"team/b-pinned-later", "project/e-newest", "user/c-mine", "project/a-oldest"}},
 		{"by key", MemoryQuery{Key: "c-mine"}, []string{"user/c-mine"}},
-		{"by tag", MemoryQuery{Tag: "build"}, []string{"project/e-newest", "project/a-oldest"}},
+		{"by tag", MemoryQuery{Tags: []string{"build"}}, []string{"project/e-newest", "project/a-oldest"}},
+		{"by tags, all of them", MemoryQuery{Tags: []string{"postgres", "build"}}, []string{"project/e-newest"}},
+		{"by tags, none has all", MemoryQuery{Tags: []string{"style", "build"}}, nil},
+		{"a tag given twice", MemoryQuery{Tags: []string{"build", "build"}}, []string{"project/e-newest", "project/a-oldest"}},
 		{"by text in a body, any case", MemoryQuery{Text: "postgres"}, []string{"project/e-newest"}},
 		{"by text in a key", MemoryQuery{Text: "OLDEST"}, []string{"project/a-oldest"}},
 		{"text is literal, not a pattern", MemoryQuery{Text: "%"}, nil},
 		{"by scope", MemoryQuery{Scope: ScopeProject}, []string{"project/e-newest", "project/a-oldest"}},
-		{"tag and text", MemoryQuery{Tag: "style", Text: "table"}, []string{"user/c-mine"}},
+		{"tag and text", MemoryQuery{Tags: []string{"style"}, Text: "table"}, []string{"user/c-mine"}},
 		{"limit", MemoryQuery{Limit: 2}, []string{"team/b-pinned-later", "project/e-newest"}},
 	}
 	for _, tc := range tests {
@@ -326,6 +329,9 @@ func TestRecallSearchAndOrder(t *testing.T) {
 	}
 	if _, _, err := s.Recall(ctx, alice, MemoryQuery{Scope: "everyone"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("Recall(scope everyone) = %v, want ErrInvalid", err)
+	}
+	if _, _, err := s.Recall(ctx, alice, MemoryQuery{Tags: []string{"build", strings.Repeat("x", maxQueryText+1)}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("Recall(an over-long second tag) = %v, want ErrInvalid", err)
 	}
 }
 
@@ -346,7 +352,7 @@ func TestForgetMemory(t *testing.T) {
 	if left := recall(t, s, alice, MemoryQuery{}); len(left) != 0 {
 		t.Errorf("after forget, recall = %q", left)
 	}
-	if left := recall(t, s, alice, MemoryQuery{Tag: "t"}); len(left) != 0 {
+	if left := recall(t, s, alice, MemoryQuery{Tags: []string{"t"}}); len(left) != 0 {
 		t.Errorf("after forget, its tags still match: %q", left)
 	}
 	if _, err := s.Forget(ctx, alice, ScopeProject, "k", 0, ""); !errors.Is(err, ErrNotFound) {

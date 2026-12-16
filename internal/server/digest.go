@@ -39,12 +39,22 @@ func digest(ctx context.Context, pr *served, _ store.Actor, in proto.DigestArgs)
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpDigest, "", 0, err)
 	}
-	d, err := pr.store.Digest(ctx, store.DigestFilter{Since: since, Window: window, By: in.By, Label: in.Label,
-		ConflictAge: pr.conflictAge, DueSoon: pr.dueSoon})
+	d, err := pr.store.Digest(ctx, store.DigestFilter{Since: since, Window: window, By: in.By,
+		Labels: withOne(in.Label, in.Labels), ConflictAge: pr.conflictAge, DueSoon: pr.dueSoon})
 	if err != nil {
 		return nil, pr.mapErr(ctx, proto.OpDigest, "", 0, err)
 	}
 	return wireDigest(d), nil
+}
+
+// withOne returns many with one before it, unless one is empty: the single
+// tag or label a client of protocol 14 or before sends, joined to the
+// list a later one sends (RecallArgs.Tags, DigestArgs.Labels).
+func withOne(one string, many []string) []string {
+	if one == "" {
+		return many
+	}
+	return append([]string{one}, many...)
 }
 
 // digestItems is a digest section's items on the wire.
