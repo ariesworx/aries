@@ -516,6 +516,13 @@ arguments before the action, as `admin` does.
 - Breaks: nothing; every line that works today still does.
 - Staging: one pull request.
 
+**As built (16 December 2026, ar-7hw3appe).** Built with P1's repairs
+and merged in #521: `runner.leading` (`internal/cli/cli.go`) reads
+`--json` and `--no-queue` off the front of `gate`, `lock`, `dispatch`
+and `prs` before the action. `TestHelpRepairs` holds each of the three
+to printing one JSON document with `--json` before the action, and to
+reaching the action with `--no-queue` there.
+
 ### P5. Shorter `create` and `update` help (F18, F20)
 
 Keep every flag, and have `aries help create` list the ten of its usage
