@@ -40,6 +40,8 @@ had another name then, and its notes say Aries and `aries` today.
   `CONNECT` proxy (PR 562), and new connections are rate-limited per
   address (PR 478). `gitlab` and `oidc` workload kinds, a `forge:`
   setting and GitLab in `aries prs merges` (PRs 500, 509, 521).
+  The documentation is published as a site, with diagrams in light and
+  dark versions chosen by the reader's color scheme (PRs 517, 525, 566).
 - Notes: [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md).
 
 ## v0.11.0 (2026-12-10)
