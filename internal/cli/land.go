@@ -108,22 +108,34 @@ func landSession(getenv func(string) string) string {
 	return client.CLISession
 }
 
+// branches reads the checkout's branch, cur, and the branch aries land
+// and the pull job act on, def: branch when given, else the default
+// branch (gitx.DefaultBranch). It refuses when either cannot be read, or
+// git names no default branch.
+func (r *runner) branches(ctx context.Context, branch string) (cur, def string, err error) {
+	if cur, err = gitx.CurrentBranch(ctx, r.dir); err != nil {
+		return "", "", proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %s", gitText(err)))
+	}
+	def = branch
+	if def == "" {
+		if def, err = gitx.DefaultBranch(ctx, r.dir); err != nil {
+			return "", "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %s", gitText(err)))
+		}
+	}
+	if def == "" {
+		return "", "", proto.Errf(proto.CodeInvalid, "give it with --branch NAME", "git does not say which branch is the default")
+	}
+	return cur, def, nil
+}
+
 // land is cmdLand after its flags. quietOff says to return quietly when
 // the checkout is not on the default branch.
 func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bool) error {
-	cur, err := gitx.CurrentBranch(ctx, r.dir)
+	cur, def, err := r.branches(ctx, branch)
 	if err != nil {
-		return proto.Errf(proto.CodeInvalid, "run it in a checkout of the project's repository", fmt.Sprintf("read the branch: %s", gitText(err)))
-	}
-	def := branch
-	if def == "" {
-		if def, err = gitx.DefaultBranch(ctx, r.dir); err != nil {
-			return proto.Errf(proto.CodeInvalid, "give it with --branch NAME", fmt.Sprintf("read the default branch: %s", gitText(err)))
-		}
+		return err
 	}
 	switch {
-	case def == "":
-		return proto.Errf(proto.CodeInvalid, "give it with --branch NAME", "git does not say which branch is the default")
 	case cur != def && quietOff:
 		return nil
 	case cur != def:
@@ -180,7 +192,7 @@ func (r *runner) land(ctx context.Context, from, branch string, dry, quietOff bo
 			continue
 		}
 		var out proto.Gate
-		err := r.call(ctx, proto.OpGatePass, proto.GateArgs{Check: "landed", Subject: id, Branch: br, SHA: c.SHA}, &out)
+		err := r.call(ctx, proto.OpGatePass, proto.GateArgs{Check: proto.CheckLanded, Subject: id, Branch: br, SHA: c.SHA}, &out)
 		if pe, ok := errors.AsType[*proto.Error](err); ok && pe.Code == proto.CodeNotFound {
 			doc.Skipped = append(doc.Skipped, landSkip{short(c.SHA), pe.Message})
 			r.keepPlace(local, c.SHA, dry)

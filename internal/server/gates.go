@@ -213,7 +213,7 @@ func kindsFix(k store.PrincipalKind, name string) string {
 // as a person, never as a CI job, a service or an agent.
 func adminReportFix(e *store.GateError) string {
 	land := ""
-	if e.Check == "landed" {
+	if e.Check == proto.CheckLanded {
 		land = "`aries land` once it merges, or "
 	}
 	return fmt.Sprintf(proto.FixGate+" a project admin to report check %s at their own terminal (%s`aries gate pass %s`); an admin may waive it (`aries gate waive %s --reason TEXT`)",
