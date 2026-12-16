@@ -195,12 +195,15 @@ without a number are taken in the order they arrive, as before, and
 numbering started over. GitHub numbers each workflow's runs on their
 own, so report a check from one workflow only.
 
-![Four reports on one gate, in the order the server takes them. Run 42
-passes build at commit 4d5e6f7 and the gate closes; run 41, of the
-older commit 0a1b2c3, fails after it and changes nothing; run 40 fails
-4d5e6f7, the commit that last passed, and the gate reopens whatever its
-run; aries gate rearm forgets the last run, so the next report starts
-the order again.](../assets/diagrams/ci-run-order.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/ci-run-order-dark.svg">
+  <img src="../assets/diagrams/ci-run-order.svg" alt="Four reports on one gate, in the order the server takes them. Run 42
+  passes build at commit 4d5e6f7 and the gate closes; run 41, of the
+  older commit 0a1b2c3, fails after it and changes nothing; run 40 fails
+  4d5e6f7, the commit that last passed, and the gate reopens whatever its
+  run; aries gate rearm forgets the last run, so the next report starts
+  the order again.">
+</picture>
 
 ## GitHub Actions
 

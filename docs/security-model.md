@@ -226,16 +226,19 @@ offered, through an `AuthorizedKeysCommand`. That path is gone.)
 **The keys file is a cache, and the control database decides.** What
 keeps a removed key out is not the file:
 
-![A key that was removed from the control store, or whose principal
-was disabled, may still have its old line in aries_keys, because the
-file was not rewritten, was restored from a backup or was edited. sshd
-reads that file first, matches the old line and runs ariesd stdio with
-the principal's name and the key's fingerprint. At the handshake
-ariesd serve asks the control store whether it holds that key for that
-principal, an active one: if not, the connection is refused, the key
-that signed in being no longer one the server holds for that
-principal. A line of authorized_keys names no fingerprint, so ariesd
-cannot check a key that line lets in.](../assets/diagrams/security-keys-file.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-keys-file-dark.svg">
+  <img src="../assets/diagrams/security-keys-file.svg" alt="A key that was removed from the control store, or whose principal
+  was disabled, may still have its old line in aries_keys, because the
+  file was not rewritten, was restored from a backup or was edited. sshd
+  reads that file first, matches the old line and runs ariesd stdio with
+  the principal's name and the key's fingerprint. At the handshake
+  ariesd serve asks the control store whether it holds that key for that
+  principal, an active one: if not, the connection is refused, the key
+  that signed in being no longer one the server holds for that
+  principal. A line of authorized_keys names no fingerprint, so ariesd
+  cannot check a key that line lets in.">
+</picture>
 
 - Each line ariesd writes carries its key's fingerprint, which the
   forced command passes to ariesd. At the handshake ariesd refuses a

@@ -1,0 +1,41 @@
+<svg width="960" height="440" viewBox="0 0 960 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="439" rx="7.5" stroke="#535460"/>
+<rect x="200.5" y="40.5" width="735" height="335" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="212" y="59.8636">the server</tspan></text>
+<path d="M616 74C616 68.477 684.05 64 768 64C851.95 64 920 68.477 920 74V150C920 155.523 851.95 160 768 160C684.05 160 616 155.523 616 150V74Z" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M616 74C616 79.523 684.05 84 768 84C851.95 84 920 79.523 920 74" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="713.278" y="105.591">the control store</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="651.715" y="125.864">the key removed, or its principal disabled</tspan></text>
+<rect x="248.75" y="80.75" width="246.5" height="70.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="329.959" y="102.438">aries_keys</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="262.5" y="121.864">still the old line: not rewritten, restored </tspan><tspan x="302.414" y="136.864">from a backup, or edited</tspan></text>
+<path d="M502.75 116V116.75H504.772V116V115.25H502.75V116ZM508.817 116V116.75H512.862V116V115.25H508.817V116ZM516.906 116V116.75H520.951V116V115.25H516.906V116ZM524.996 116V116.75H529.04V116V115.25H524.996V116ZM533.085 116V116.75H537.129V116V115.25H533.085V116ZM541.174 116V116.75H545.219V116V115.25H541.174V116ZM549.263 116V116.75H553.308V116V115.25H549.263V116ZM557.353 116V116.75H561.397V116V115.25H557.353V116ZM565.442 116V116.75H569.487V116V115.25H565.442V116ZM573.531 116V116.75H577.576V116V115.25H573.531V116ZM581.621 116V116.75H585.665V116V115.25H581.621V116ZM589.71 116V116.75H593.754V116V115.25H589.71V116ZM597.799 116V116.75H601.844V116V115.25H597.799V116ZM605.888 116V116.75H609.933V116V115.25H605.888V116ZM613.978 116V116.75H616V116V115.25H613.978V116ZM496 116L503.5 120.33V111.67L496 116Z" fill="#A9AAC0"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="508.703" y="135.864">ariesd rewrites it </tspan><tspan x="523.357" y="150.864">when it can</tspan></text>
+<rect x="40.75" y="232.75" width="118.5" height="54.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="78.9795" y="254.438">aries</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52.7324" y="273.864">the removed key</tspan></text>
+<rect x="248.75" y="232.75" width="126.5" height="54.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="295.184" y="254.438">sshd</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="254.807" y="273.864">matches the old line</tspan></text>
+<path d="M312 152H311.25V154.035H312H312.75V152H312ZM312 158.104H311.25V162.174H312H312.75V158.104H312ZM312 166.243H311.25V170.312H312H312.75V166.243H312ZM312 174.382H311.25V178.451H312H312.75V174.382H312ZM312 182.521H311.25V186.59H312H312.75V182.521H312ZM312 190.66H311.25V194.729H312H312.75V190.66H312ZM312 198.799H311.25V202.868H312H312.75V198.799H312ZM312 206.937H311.25V211.007H312H312.75V206.937H312ZM312 215.076H311.25V219.146H312H312.75V215.076H312ZM312 223.215H311.25V225.25H312H312.75V223.215H312ZM312 232L316.33 224.5H307.67L312 232Z" fill="#A9AAC0"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="318" y="195.864">reads it first</tspan></text>
+<rect x="416.75" y="224.75" width="174.5" height="70.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="453.551" y="246.438">ariesd stdio</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="446.344" y="266.661">--principal NAME&#10;</tspan><tspan x="442.74" y="282.661">--key FINGERPRINT</tspan></text>
+<rect x="616.75" y="224.75" width="302.5" height="70.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="777.994" y="246.438">ariesd serve</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="657.107" y="246.438">the handshake, in </tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="649.395" y="265.864">does the store hold that key for NAME, an </tspan><tspan x="722.162" y="280.864">active principal?</tspan></text>
+<path d="M160 260V260.75H241.25V260V259.25H160V260ZM248 260L240.5 255.67V264.33L248 260Z" fill="#F4F5F9"/>
+<path d="M376 260V260.75H409.25V260V259.25H376V260ZM416 260L408.5 255.67V264.33L416 260Z" fill="#F4F5F9"/>
+<path d="M592 260V260.75H609.25V260V259.25H592V260ZM616 260L608.5 255.67V264.33L616 260Z" fill="#F4F5F9"/>
+<path d="M768 224H768.75V166.75H768H767.25V224H768ZM768 160L763.67 167.5H772.33L768 160Z" fill="#F4F5F9"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="774" y="195.864">asks</tspan></text>
+<path d="M696 296H695.25V313.25H696H696.75V296H696ZM696 320L700.33 312.5H691.67L696 320Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="624.41" y="335.864">no: refused, &#x201c;the key that </tspan><tspan x="623.561" y="350.864">signed in is no longer one </tspan><tspan x="619.025" y="365.864">the server holds for NAME&#x201d;</tspan></text>
+<path d="M856 296H855.25V313.25H856H856.75V296H856ZM856 320L860.33 312.5H851.67L856 320Z" fill="#3FB950"/>
+<text fill="#3FB950" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="823.41" y="335.864">yes: served</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="259.91" y="404.661">authorized_keys</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="210.492" y="404.661">A line of </tspan><tspan x="368.016" y="404.661"> names no fingerprint, so ariesd cannot check a key that line lets in.</tspan></text>
+</svg>

@@ -824,13 +824,16 @@ restored from a snapshot; a provider's time service.
 
 ## The HTTPS listener
 
-![aries reaches ariesd serve over HTTPS, a WebSocket on /v1/connect let
-in by a sign-in's token with its key's proof or by a key proof bound to
-the server's URL. With SSH on, it can instead go through sshd, which
-checks the key in aries_keys and then authorized_keys and runs ariesd
-stdio, the bridge to ariesd's unix socket. Either way ariesd checks the
-key or sign-in in the control store, then the membership of the
-project, before it serves the project.](../assets/diagrams/server-transports.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/server-transports-dark.svg">
+  <img src="../assets/diagrams/server-transports.svg" alt="aries reaches ariesd serve over HTTPS, a WebSocket on /v1/connect let
+  in by a sign-in's token with its key's proof or by a key proof bound to
+  the server's URL. With SSH on, it can instead go through sshd, which
+  checks the key in aries_keys and then authorized_keys and runs ariesd
+  stdio, the bridge to ariesd's unix socket. Either way ariesd checks the
+  key or sign-in in the control store, then the membership of the
+  project, before it serves the project.">
+</picture>
 
 HTTPS is the transport a fresh server serves; SSH is a second one, off
 until an operator turns it on ([SSH on and off](#ssh-on-and-off);
