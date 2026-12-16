@@ -237,6 +237,43 @@ func TestActivateKeepsAReadersStore(t *testing.T) {
 	}
 }
 
+// TestArchivedRefusesAnAppliedKey pins what a resend meets when its
+// first attempt applied and its answer was lost, and the project was
+// archived before the resend (design §18.3): the archive's refusal,
+// since an archived project refuses every write before the store, its
+// idempotency lookup included. Nothing is applied twice, and once the
+// project is activated again the same resend is given the first
+// answer, within the idempotency window.
+func TestArchivedRefusesAnAppliedKey(t *testing.T) {
+	t.Parallel()
+	m := adminWorld(t, Limits{})
+	a := mustDialTo(t, m.Server, alice, projA)
+	made := mustAsk[proto.CreateResult](a, proto.OpCreate, proto.CreateArgs{Title: "to retitle"})
+	title := "retitled once"
+	// Sent as the outbox replays an update: with its key, and with park.
+	resend := proto.UpdateArgs{ID: made.ID, Rev: made.Rev, Title: &title, Idem: "k-lost-answer", Park: true}
+	first := mustAsk[proto.UpdateResult](a, proto.OpUpdate, resend)
+	// Its answer is lost; the project is archived meanwhile.
+	d := mustDialTo(t, m.Server, dana, projB)
+	mustAsk[proto.ProjectResult](d, proto.OpProjectArchive, proto.ProjectArgs{Project: "proj-a"})
+
+	// The resend connects, as a member of an archived project does, and
+	// is refused as a write to it.
+	ro := mustDialTo(t, m.Server, alice, projA)
+	if _, perr := ask[proto.UpdateResult](ro, proto.OpUpdate, resend); !archivedRefusal(perr, "proj-a") {
+		t.Fatalf("the resend of an applied update to the archived project = %+v; want the archive's refusal", perr)
+	}
+
+	mustAsk[proto.ProjectResult](d, proto.OpProjectActivate, proto.ProjectArgs{Project: "proj-a"})
+	again := mustAsk[proto.UpdateResult](ro, proto.OpUpdate, resend)
+	if again.ID != first.ID || again.Rev != first.Rev {
+		t.Errorf("the resend after the activation = %+v; want the first answer, %+v", again, first)
+	}
+	if sh := mustAsk[proto.ShowResult](ro, proto.OpShow, proto.ShowArgs{ID: made.ID}); sh.Issue.Rev != first.Rev || sh.Issue.Title != title {
+		t.Errorf("the issue after the resends is at rev %d titled %q; want rev %d, %q, applied once", sh.Issue.Rev, sh.Issue.Title, first.Rev, title)
+	}
+}
+
 // archivedRefusal reports whether perr is the refusal of a write to the
 // archived project name.
 func archivedRefusal(perr *proto.Error, name string) bool {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -214,6 +215,68 @@ func TestKindsResolve(t *testing.T) {
 			}
 			if open := mustAsk[proto.ConflictsResult](c, proto.OpConflicts, proto.ConflictsArgs{Issue: is.ID}); len(open.Conflicts) != 1 {
 				t.Errorf("after the refusals the open conflicts are %+v, want the one", open)
+			}
+		})
+	}
+}
+
+// historyKinds is each event of issue id's history as its principal, the
+// session it sent and the kind the server gave it.
+func historyKinds(t *testing.T, c *conn, id string) []string {
+	t.Helper()
+	var out []string
+	for _, e := range mustAsk[proto.HistoryResult](c, proto.OpHistory, proto.PageArgs{ID: id}).Events {
+		out = append(out, e.Principal+" "+e.Session+" "+e.Kind)
+	}
+	return out
+}
+
+// Each event of an issue's history carries its principal's kind as the
+// server keeps it now, whatever session the principal sent (ar-jlhwoavq):
+// an agent that sent the session cli is an agent. On a server of many
+// projects the kind is the control store's; on a server of one project,
+// that of kinds:, and none for a principal it does not name or where
+// kinds: is not set, which a reader takes from the session.
+func TestHistoryCarriesKind(t *testing.T) {
+	t.Parallel()
+	t.Run("many projects", func(t *testing.T) {
+		t.Parallel()
+		m := newMulti(t, Limits{}, nil)
+		p := m.project(t, projA, "alice=admin")
+		if _, err := m.ctl.AddNewPrincipal(t.Context(), dana, store.NewPrincipal{Name: "worker", Project: p.ID, Kind: store.KindAgent, Owner: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		person := mustDialTo(t, m.Server, store.Actor{Principal: "alice", Session: proto.CLISession, Machine: "laptop-a"}, p.ID)
+		worker := mustDialTo(t, m.Server, store.Actor{Principal: "worker", Session: proto.CLISession, Machine: "laptop-a"}, p.ID)
+		is := mustAsk[proto.WriteResult](person, proto.OpCreate, proto.CreateArgs{Title: "kinds"})
+		mustAsk[proto.CommentResult](worker, proto.OpComment, proto.CommentArgs{ID: is.ID, Body: "on it"})
+		got := historyKinds(t, person, is.ID)
+		want := []string{"alice cli person", "worker cli agent"}
+		if !slices.Equal(got, want) {
+			t.Errorf("history = %q, want %q", got, want)
+		}
+	})
+	for _, tc := range []struct {
+		name  string
+		kinds map[string]store.PrincipalKind
+		want  []string
+	}{
+		{"one project with kinds", map[string]store.PrincipalKind{"alice": store.KindPerson, "bot": store.KindAgent},
+			[]string{"alice cli person", "bot cli agent", "carol cli "}},
+		{"one project without kinds", nil, []string{"alice cli ", "bot cli ", "carol cli "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := newServerConfig(t, Config{Kinds: tc.kinds}, nil)
+			at := func(name string) *conn {
+				return connectT(t, s, store.Actor{Principal: name, Session: proto.CLISession, Machine: "m"})
+			}
+			alice := at("alice")
+			is := mustAsk[proto.WriteResult](alice, proto.OpCreate, proto.CreateArgs{Title: "kinds"})
+			mustAsk[proto.CommentResult](at("bot"), proto.OpComment, proto.CommentArgs{ID: is.ID, Body: "on it"})
+			mustAsk[proto.CommentResult](at("carol"), proto.OpComment, proto.CommentArgs{ID: is.ID, Body: "me too"})
+			if got := historyKinds(t, alice, is.ID); !slices.Equal(got, tc.want) {
+				t.Errorf("history = %q, want %q", got, tc.want)
 			}
 		})
 	}

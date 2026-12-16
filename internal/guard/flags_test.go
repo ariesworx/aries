@@ -47,6 +47,15 @@ deny:
 		{p, "git commit -am x", ""},
 		{p, "git commit -m -n", ""},
 		{p, "git commit --no-edit -m x", ""},
+		// -u and -S take the rest of the cluster as their value, and
+		// never the next word (ar-5fm3nf6a).
+		{p, "git commit -uno -m x", ""},
+		{p, "git commit -Sn -m x", ""},
+		{p, "git commit -u -m x", ""},
+		{p, "git commit -nu -m x", "deny 1"},
+		{p, "git commit -nS -m x", "deny 1"},
+		{p, "git commit -u -n -m x", "deny 1"},
+		{p, "git commit -S -n -m x", "deny 1"},
 		{BuiltinPolicy(), "git push --mirr origin", "builtin"},
 		{BuiltinPolicy(), "git push --m origin", "builtin"},
 		{BuiltinPolicy(), "git push origin --delet fix/x", "builtin"},

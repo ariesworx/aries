@@ -1254,6 +1254,14 @@ var flagValues = map[string][]string{
 		"--fixup", "--squash", "--date", "--cleanup", "-t", "--template", "--trailer", "--pathspec-from-file"},
 }
 
+// flagOptional are, per rule's words, the short options whose value is
+// optional: each takes the rest of its cluster as its value and never
+// the next word, so it ends the cluster (in git commit -uno, no is -u's
+// value).
+var flagOptional = map[string][]string{
+	"git commit": {"-u", "-S"},
+}
+
 // abbreviates reports whether name, a long option as written (before any
 // =), is opt or an abbreviation of it as git's option parser and
 // getopt_long take one: a prefix of at least one letter after the
@@ -1266,10 +1274,11 @@ func abbreviates(name, opt string) bool {
 // that take a value apart from it. hit says t holds one of flags:
 // exactly, as --flag=value, by an abbreviation (--auth, --no-ver,
 // --mirr), or as a short flag in a cluster before the first letter
-// that takes a value (-nm MSG holds -n; in -mn, n is -m's value). next
-// says the word after t is a value: t is one of values, abbreviated or
-// not, or a cluster whose last letter is the first that takes one.
-func option(flags, values []string, t string) (hit, next bool) {
+// that takes a value (-nm MSG holds -n; in -mn, n is -m's value) or
+// may take one (optional: in -uno, no is -u's value). next says the
+// word after t is a value: t is one of values, abbreviated or not, or a
+// cluster whose last letter is the first that takes one.
+func option(flags, values, optional []string, t string) (hit, next bool) {
 	if slices.Contains(flags, t) {
 		return true, false
 	}
@@ -1293,16 +1302,19 @@ func option(flags, values []string, t string) (hit, next bool) {
 		if slices.Contains(values, c) {
 			return false, j == len(t)-1
 		}
+		if slices.Contains(optional, c) {
+			return false, false
+		}
 	}
 	return false, false
 }
 
 // flagsMatch reports whether rest holds one of the rule's flags, as
 // option reads them, skipping the values of the options that take one
-// (flagValues). For git push, a +refspec is --force. For a program that
-// ends its options at -- (endsAtDashDash), what follows one, a pathspec
-// or arguments xargs adds, is read only for a push's +refspec; a -- that
-// is an option's value is skipped as a value first.
+// (flagValues, flagOptional). For git push, a +refspec is --force. For
+// a program that ends its options at -- (endsAtDashDash), what follows
+// one, a pathspec or arguments xargs adds, is read only for a push's
+// +refspec; a -- that is an option's value is skipped as a value first.
 func flagsMatch(r Rule, rest []Word, tail bool) match {
 	words := strings.Join(r.Words, " ")
 	push := words == "git push" && slices.Contains(r.Flags, "--force")
@@ -1340,7 +1352,7 @@ func flagsMatch(r Rule, rest []Word, tail bool) match {
 		if push && strings.HasPrefix(t, "+") {
 			return matched
 		}
-		hit, next := option(r.Flags, flagValues[words], t)
+		hit, next := option(r.Flags, flagValues[words], flagOptional[words], t)
 		if hit {
 			return matched
 		}
