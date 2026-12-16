@@ -110,6 +110,9 @@ func (r *runner) prime(ctx context.Context) (*mcpserver.Prime, error) {
 	var notices []string
 	if n := r.away().NoticeFor(cache.Principal()); n != "" {
 		notices = append(notices, n)
+		if l := r.away().Lost(); l != "" {
+			notices = append(notices, l)
+		}
 	}
 	p, at, ok := mcpserver.CachedPrime(cache, r.clientOptions().Session, r.env.Now(), notices...)
 	if !ok {

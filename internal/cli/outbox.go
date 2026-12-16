@@ -97,6 +97,9 @@ func (r *runner) outboxNotices(c *mcpserver.RepoConn) []string {
 	}
 	if n := r.away().Notice(c); n != "" {
 		out = append(out, n)
+		if l := r.away().Lost(); l != "" {
+			out = append(out, l)
+		}
 	}
 	if n := r.away().Rekeyed(); n != "" {
 		out = append(out, n)
@@ -194,12 +197,16 @@ type queuedDoc struct {
 	Key   string    `json:"key,omitempty"`
 	Since time.Time `json:"since"`
 	Note  string    `json:"note,omitempty"`
+	// Warning is offline.CloudLost in a cloud session.
+	Warning string `json:"warning,omitempty"`
 }
 
 // queued prints that writes were queued: a line for each, or one
 // document, which for several writes of one command (a label for each
-// of several labels) lists them under entries.
+// of several labels) lists them under entries. In a cloud session the
+// line or the document adds that the container's outbox is lost with it.
 func (r *runner) queued(ks ...*offline.Kept) {
+	lost := r.away().Lost()
 	if r.json {
 		docs := make([]queuedDoc, len(ks))
 		for i, k := range ks {
@@ -215,13 +222,15 @@ func (r *runner) queued(ks ...*offline.Kept) {
 			}
 		}
 		if len(docs) == 1 {
+			docs[0].Warning = lost
 			r.emit(docs[0])
 			return
 		}
 		r.emit(struct {
 			Queued  bool        `json:"queued"`
 			Entries []queuedDoc `json:"entries"`
-		}{true, docs})
+			Warning string      `json:"warning,omitempty"`
+		}{true, docs, lost})
 		return
 	}
 	for _, k := range ks {
@@ -232,6 +241,9 @@ func (r *runner) queued(ks ...*offline.Kept) {
 			line += "; the issue has no id until then, so nothing queued can refer to it, and the workflow applies when it is sent"
 		}
 		_, _ = fmt.Fprintln(r.env.Stdout, line)
+	}
+	if lost != "" {
+		_, _ = fmt.Fprintln(r.env.Stdout, lost)
 	}
 }
 

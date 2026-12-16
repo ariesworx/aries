@@ -1039,17 +1039,24 @@ func readPrivateKey(getenv func(string) string, lookup func(string) (string, boo
 	return v, strings.TrimSpace(v) != ""
 }
 
+// CloudSession reports whether the harness says this session runs in an
+// ephemeral cloud container: Claude Code's CLAUDE_CODE_REMOTE=true. It
+// is the one place aries reads that: doctor, the key's refusal and the
+// outbox's warning that a container's queued writes die with it.
+func CloudSession(getenv func(string) string) bool {
+	return getenv != nil && getenv("CLAUDE_CODE_REMOTE") == "true"
+}
+
 // privateKeyRequired reports whether a blank EnvPrivateKey is refused
 // rather than ignored. A harness is ARIES_HARNESS, or one HarnessFromEnv
 // detects from a session id, CLAUDECODE=1 or an agent marker. A cloud
-// session is Claude Code's CLAUDE_CODE_REMOTE=true, which names no
-// harness of its own; a Cursor or Grok cloud session is already a
-// detected harness.
+// session ([CloudSession]) names no harness of its own; a Cursor or Grok
+// cloud session is already a detected harness.
 func privateKeyRequired(getenv func(string) string) bool {
 	if HarnessFromEnv(getenv) != "" {
 		return true
 	}
-	return getenv("CLAUDE_CODE_REMOTE") == "true"
+	return CloudSession(getenv)
 }
 
 // blankPrivateKey is the refusal of EnvPrivateKey set to nothing a key

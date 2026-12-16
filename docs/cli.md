@@ -1134,6 +1134,21 @@ until it is sent, so nothing else you queue can refer to it. A `label`
 command of several labels queues a write for each, prints a line for
 each, and with `--json` one document, `{"queued":true,"entries":[...]}`.
 
+**In a cloud session.** The outbox is a folder on the machine
+([Where it is kept](#where-it-is-kept)), and an ephemeral container
+takes it with it when it is reclaimed. Where the harness says the
+session is a cloud one (Claude Code's `CLAUDE_CODE_REMOTE=true`), the
+queued answer adds one line, and with `--json` the document a
+`warning` with the same text:
+
+```text
+cloud session: this container's outbox is lost when the session ends; reach the server before then (`aries doctor` says what fails), or redo the queued writes
+```
+
+`prime`'s notice of what waits in the outbox is followed by the same
+line there. Nothing else changes: the writes are queued and sent as
+anywhere else, if the server answers before the container goes.
+
 **Scripts.** A script that reads an id from `aries create`, or that must
 know the write was made, passes `--no-queue` or sets
 `ARIES_NO_QUEUE=1`: the write then fails with exit code 1, as it did

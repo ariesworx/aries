@@ -474,6 +474,22 @@ func TestNotice(t *testing.T) {
 	}
 }
 
+// Lost is the line a cloud session's queued writes, and its prime's
+// notice of them, carry, and only a cloud session's: the outbox is in
+// the container, which goes when the session ends.
+func TestLost(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	for v, want := range map[string]string{"true": CloudLost, "": "", "false": "", "1": ""} {
+		if got := r.newClient(t, map[string]string{"CLAUDE_CODE_REMOTE": v}).Lost(); got != want {
+			t.Errorf("Lost with CLAUDE_CODE_REMOTE=%q = %q, want %q", v, got, want)
+		}
+	}
+	if !strings.Contains(CloudLost, "aries doctor") || !strings.Contains(CloudLost, "lost") {
+		t.Errorf("CloudLost = %q, want it to say the writes are lost and how to reach the server", CloudLost)
+	}
+}
+
 func TestNoQueue(t *testing.T) {
 	t.Parallel()
 	for v, want := range map[string]bool{"": false, "0": false, "false": false, "1": true, "true": true, "yes": true} {

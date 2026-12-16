@@ -452,6 +452,57 @@ func TestQueuedWritesGoFirstOnTheNextConnection(t *testing.T) {
 	}
 }
 
+// In a cloud session, and only there, the queued answer and prime's
+// notice of what waits add that the container's outbox is lost with it.
+func TestQueuedInACloudSession(t *testing.T) {
+	t.Parallel()
+	for _, cloud := range []bool{true, false} {
+		t.Run(fmt.Sprint("cloud=", cloud), func(t *testing.T) {
+			t.Parallel()
+			off, key := checkout(t)
+			if cloud {
+				get := off.Getenv
+				off.Getenv = func(k string) string {
+					if k == "CLAUDE_CODE_REMOTE" {
+						return "true"
+					}
+					return get(k)
+				}
+			}
+			// The server is back for prime and refuses the comment, which
+			// stays in the outbox for a person.
+			a := awayWith(t, off, key, &fakeConn{reply: okReply}, &fakeConn{reply: func(op string, _ any) (any, error) {
+				if op == proto.OpComment {
+					return nil, proto.Errf(proto.CodeNotFound, "find the id with `aries list`", "issue ar-1 not found")
+				}
+				return proto.Empty{}, nil
+			}})
+			callTool(t, a.cs, "ready", nil)
+			drop(a.net.conns[0])
+			a.net.set(true)
+			res := callTool(t, a.cs, "comment", map[string]any{"id": "ar-1", "body": "hi"})
+			got := text(t, res)
+			if res.IsError || strings.Contains(got, offline.CloudLost) != cloud ||
+				!strings.HasPrefix(got, fmt.Sprintf(queuedLine, "comment")) {
+				t.Errorf("comment while away = %q, want the queued line, with the cloud warning %v", got, cloud)
+			}
+			if n := Tokens([]byte(got)); n > 120 {
+				t.Errorf("the queued answer is %d tokens, want it terse", n)
+			}
+
+			a.net.set(false)
+			res = callTool(t, a.cs, "prime", nil)
+			var p Prime
+			if err := json.Unmarshal([]byte(text(t, res)), &p); err != nil {
+				t.Fatalf("prime = %s: %v", text(t, res), err)
+			}
+			if slices.Contains(p.Notices, offline.CloudLost) != cloud {
+				t.Errorf("prime's notices are %q, want the cloud warning %v", p.Notices, cloud)
+			}
+		})
+	}
+}
+
 // A session that makes no tool call still sends what waits: the renewal
 // tick connects when something does.
 func TestRenewSendsWhatWaits(t *testing.T) {
