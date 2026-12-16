@@ -64,6 +64,24 @@ func (s Settings) PrincipalKinds() map[string]store.PrincipalKind {
 	return out
 }
 
+// knownKind is principal name's kind as the server keeps it, for a
+// reader: the control store's, or that kinds: names; "" where neither
+// names one (a server of one project without kinds:, a principal with no
+// row, such as a server admin of the config file). Unlike actorKind it
+// guesses no kind, for a reader takes "" to mean the server does not
+// say.
+func (s *Server) knownKind(name string) string {
+	switch {
+	case s.cfg.Control != nil:
+		if k, ok := s.cfg.Control.Kind(name); ok {
+			return string(k)
+		}
+	case len(s.cfg.Kinds) > 0:
+		return string(s.cfg.Kinds[name])
+	}
+	return ""
+}
+
 // actorKind is the kind the server gives principal name's requests: the
 // control store's on a server of many projects ([Server.principalKind]);
 // on a server of one project with kinds ([Config.Kinds]), the kind they

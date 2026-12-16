@@ -354,7 +354,7 @@ func New(cfg Config) (*Server, error) {
 		cfg.Telemetry.Watch(telemetry.DBPoolWaits, func() float64 { return float64(pg.Pool().Waits) })
 	}
 	if !multi {
-		s.single = &served{id: cfg.Project, store: cfg.Store, account: cfg.Account, log: cfg.Logger, timeout: cfg.RequestTimeout, tel: cfg.Telemetry,
+		s.single = &served{id: cfg.Project, store: cfg.Store, kind: s.knownKind, account: cfg.Account, log: cfg.Logger, timeout: cfg.RequestTimeout, tel: cfg.Telemetry,
 			conflictAge: cfg.ConflictAge, dueSoon: cfg.DueSoon, mcpIdle: time.Duration(cfg.Limits.MCPIdle)}
 		s.single.used.Store(s.now().UnixNano()) // opened now, as openProject notes for a project of many
 		cfg.Telemetry.Watch(telemetry.StoresOpen, func() float64 { return float64(s.OpenStores()) })
@@ -392,7 +392,7 @@ func (s *Server) openProject(ctx context.Context, p store.Project) (*served, err
 	if err != nil {
 		return nil, err
 	}
-	pr := &served{id: p.ID, schema: p.Schema, store: st, ctl: s.cfg.Control, account: p.Account, log: s.cfg.Logger.With("project", p.ID), timeout: s.cfg.RequestTimeout,
+	pr := &served{id: p.ID, schema: p.Schema, store: st, ctl: s.cfg.Control, kind: s.knownKind, account: p.Account, log: s.cfg.Logger.With("project", p.ID), timeout: s.cfg.RequestTimeout,
 		tel: s.cfg.Telemetry, conflictAge: s.cfg.ConflictAge, dueSoon: s.cfg.DueSoon, mcpIdle: time.Duration(s.cfg.Limits.MCPIdle)}
 	pr.used.Store(s.now().UnixNano())
 	pr.log.InfoContext(ctx, "project store opened", "event", logs.ProjectOpened, "name", p.Name, "schema", p.Schema)

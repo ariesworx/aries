@@ -65,7 +65,7 @@ wrong is corrected by a new record with the same `seq` and `supersedes`
 set, never by an edit.
 
 **Per session, never per person** (decision 97). A record names sessions
-and each session's **kind** (agent, person, service: a label the capture derives from the session, which is not the control store's principal kind of person or service), never a
+and each session's **kind** (agent, person, service: its principal's kind as the server keeps it, which history gives on each event and the capture records without the principal's name; As built), never a
 principal, and names no reviewer. The comment that carries it (§8) has an
 author, the capturing session's principal, as every comment does; the
 record's fields do not depend on it.
@@ -581,8 +581,23 @@ Where the build departs from, or settles, the design:
   landed check's state when asked, not as it stood at the close: if a
   revert rearms the check and it passes again later, an earlier close
   by hand stops counting as landed in later reports.
-- **Runs' kind** is read from the session: `cli` is a person's, `ci` a
-  service's, any other an agent's; no principal is read.
+- **Runs' kind** is the principal's, as the server keeps it. `history`
+  gives each event its principal's kind (`proto.Event.Kind`): the
+  control store's, or that `kinds:` names on a server of one project,
+  as it is when read, not as it was when the event was made. It is a
+  result field, so no protocol bump was needed. The record names the
+  kind, never the principal (ar-jlhwoavq, decided by the maintainer,
+  16 December 2026), and since every member reads history, any member's
+  capture gets it; members thereby see each claimant's kind, never more
+  of the principal than history already named. A run is a principal and
+  the session it sent, so a person and an agent who both sent the
+  session `cli` are two runs. Where an event carries no kind (a server
+  of one project without `kinds:`, a principal neither it nor the
+  control store names, or a server from before this), the kind is read
+  from the session as before: `cli` a person's, `ci` a service's, any
+  other an agent's, which takes the client's word. Before this, the
+  session alone set the kind, so an agent that sent `cli` was recorded
+  as a person.
 - **Briefs** go to the agents' run whose session their `session=`
   field names, the first such for each run; the briefs that name no
   run's session go to the agents' runs left, in the order both were

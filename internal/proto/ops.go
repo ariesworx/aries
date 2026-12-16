@@ -140,10 +140,17 @@ type Comment struct {
 
 // Event is one entry of an issue's history. Issue is set only in a
 // pushed event (EvEvent), which carries no Before or After.
+//
+// Kind, in history alone, is the principal's kind as the server keeps
+// it when read (KindPerson, KindService or KindAgent), not as it was
+// when the event was made; empty where the server keeps none: a server
+// of one project without kinds:, or a principal neither the control
+// store nor kinds: names. Unlike Session, the client cannot set it.
 type Event struct {
 	Seq       int64           `json:"seq"`
 	At        time.Time       `json:"at"`
 	Principal string          `json:"principal"`
+	Kind      string          `json:"kind,omitempty"`
 	Session   string          `json:"session,omitempty"`
 	Machine   string          `json:"machine,omitempty"`
 	Op        string          `json:"op"`

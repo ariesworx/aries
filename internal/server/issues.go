@@ -433,7 +433,11 @@ func history(ctx context.Context, pr *served, a store.Actor, in proto.PageArgs) 
 	}
 	out := proto.HistoryResult{Events: []proto.Event{}, Earlier: string(page.Earlier), Total: page.Total}
 	for _, e := range page.Events {
-		out.Events = append(out.Events, proto.Event{Seq: e.Seq, At: e.At.UTC(), Principal: e.Actor.Principal,
+		var kind string
+		if pr.kind != nil {
+			kind = pr.kind(e.Actor.Principal)
+		}
+		out.Events = append(out.Events, proto.Event{Seq: e.Seq, At: e.At.UTC(), Principal: e.Actor.Principal, Kind: kind,
 			Session: e.Actor.Session, Machine: e.Actor.Machine, Op: string(e.Op),
 			Before: eventState(e, e.Before, a), After: eventState(e, e.After, a)})
 	}
