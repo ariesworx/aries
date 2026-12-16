@@ -304,7 +304,7 @@ func TestReachStep(t *testing.T) {
 // tunnel, and never prints the proxy's credentials.
 func TestReachStepThroughProxy(t *testing.T) {
 	t.Parallel()
-	const user, password, userinfo = "b@b", "pa:55\nw0rd", "b%40b:pa%3A55%0Aw0rd@"
+	const user, password, userinfo = "b@b", "pa:55\nw0rd", "b%40b:pa%3A55%0Aw0rd@" //nolint:gosec // a planted stand-in, which the test checks is never printed
 	secrets := []string{"b@b", "b%40b", "pa:55", "pa%3A55", "w0rd", "%0A"}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

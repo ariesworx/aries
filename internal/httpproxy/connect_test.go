@@ -80,11 +80,12 @@ func TestDial(t *testing.T) {
 	}{
 		{"no credentials", httpproxytest.Options{}, "", 0, ""},
 		{"credentials", httpproxytest.Options{User: "alice", Password: "pa55w0rd"}, "alice:pa55w0rd@", 0, "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:pa55w0rd"))},
-		{"credentials escaped", httpproxytest.Options{User: "al@ice", Password: "pa:55\nw0rd"}, "al%40ice:pa%3A55%0Aw0rd@", 0, "Basic " + base64.StdEncoding.EncodeToString([]byte("al@ice:pa:55\nw0rd"))},
+		{"credentials escaped", httpproxytest.Options{User: "al@ice", Password: "pa:55\nw0rd"}, "al%40ice:pa%3A55%0Aw0rd@", 0, "Basic " + base64.StdEncoding.EncodeToString([]byte("al@ice:pa:55\nw0rd"))}, //nolint:gosec // a planted stand-in, which the test checks is never printed
 		{"credentials wanted", httpproxytest.Options{User: "alice", Password: "pa55w0rd"}, "", http.StatusProxyAuthRequired, ""},
 		{"credentials refused", httpproxytest.Options{User: "alice", Password: "pa55w0rd"}, "alice:pa55w0rx@", http.StatusProxyAuthRequired, "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:pa55w0rx"))},
 		{"CONNECT refused", httpproxytest.Options{Refuse: http.StatusForbidden}, "alice:pa55w0rd@", http.StatusForbidden, "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:pa55w0rd"))},
-		{"target not reached", httpproxytest.Options{Hosts: map[string]string{"aries.example.com": "127.0.0.1:0"}}, "", http.StatusBadGateway, ""},	} {
+		{"target not reached", httpproxytest.Options{Hosts: map[string]string{"aries.example.com": "127.0.0.1:0"}}, "", http.StatusBadGateway, ""},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if tc.opts.Hosts == nil {

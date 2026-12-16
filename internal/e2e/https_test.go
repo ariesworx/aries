@@ -166,7 +166,7 @@ func testCA(t *testing.T) (*tls.Config, *x509.CertPool, string) {
 const (
 	proxiedName   = "aries.example.com"
 	proxyUser     = "al@ice"
-	proxyPassword = "pa:55\nw0rd"
+	proxyPassword = "pa:55\nw0rd" //nolint:gosec // a planted stand-in, which the test checks is never printed
 )
 
 // startFront runs the world's HTTPS front until the test ends.

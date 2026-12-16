@@ -20,7 +20,7 @@ import (
 // proxies below, as they are in the URL and decoded.
 var proxySecrets = []string{"al@ice", "al%40ice", "pa:55", "pa%3A55", "w0rd", "%0A"}
 
-const proxyUser, proxyPassword, proxyUserinfo = "al@ice", "pa:55\nw0rd", "al%40ice:pa%3A55%0Aw0rd@"
+const proxyUser, proxyPassword, proxyUserinfo = "al@ice", "pa:55\nw0rd", "al%40ice:pa%3A55%0Aw0rd@" //nolint:gosec // a planted stand-in, which the tests check is never printed
 
 func noProxySecrets(t *testing.T, err error) {
 	t.Helper()
@@ -142,18 +142,18 @@ func TestDialHTTPSProxyFailures(t *testing.T) {
 		unreachable bool
 		proofs      int32
 	}{
-		{name: "credentials wanted", opts: func(f *fakeHTTPS) httpproxytest.Options {
+		{name: "credentials wanted", opts: func(*fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{User: proxyUser, Password: proxyPassword}
 		}, code: proto.CodeUnavailable, message: []string{"wants credentials", "407"}, fix: []string{"HTTPS_PROXY's URL", "NO_PROXY", "ARIES_PROXY=off"}},
-		{name: "credentials refused", opts: func(f *fakeHTTPS) httpproxytest.Options {
+		{name: "credentials refused", opts: func(*fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{User: proxyUser, Password: "other"}
 		}, userinfo: proxyUserinfo, code: proto.CodeUnavailable, message: []string{"refused the credentials", "407"}, fix: []string{"HTTPS_PROXY's URL"}},
-		{name: "CONNECT refused", opts: func(f *fakeHTTPS) httpproxytest.Options {
+		{name: "CONNECT refused", opts: func(*fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{Refuse: http.StatusForbidden}
 		}, userinfo: proxyUserinfo, code: proto.CodeUnavailable, message: []string{"refused CONNECT", "403"}, fix: []string{"allow CONNECT", "NO_PROXY"}},
 		{name: "the proxy not reached", proxyAddr: closed, userinfo: proxyUserinfo, code: proto.CodeUnavailable,
 			message: []string{"cannot reach the proxy at http://" + closed}, fix: []string{"HTTPS_PROXY", "NO_PROXY"}, unreachable: true},
-		{name: "the server not reached by the proxy", opts: func(f *fakeHTTPS) httpproxytest.Options {
+		{name: "the server not reached by the proxy", opts: func(*fakeHTTPS) httpproxytest.Options {
 			return httpproxytest.Options{Hosts: map[string]string{"example.com": closed}}
 		}, code: proto.CodeUnavailable, message: []string{"refused CONNECT", "502"}, fix: []string{"retry"}, unreachable: true},
 		{name: "a proxy that inspects TLS, not trusted", opts: func(f *fakeHTTPS) httpproxytest.Options {

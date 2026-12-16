@@ -25,7 +25,7 @@ func TestFromEnv(t *testing.T) {
 		{"HTTPS_PROXY first", map[string]string{"HTTPS_PROXY": "http://a.example.com:1", "https_proxy": "http://b.example.com:2"}, "aries.example.com", "443", "http://a.example.com:1", ""},
 		{"no scheme is http", map[string]string{"HTTPS_PROXY": "proxy.example.com:3128"}, "aries.example.com", "443", "http://proxy.example.com:3128", ""},
 		{"no port is 80", map[string]string{"HTTPS_PROXY": "http://proxy.example.com"}, "aries.example.com", "443", "http://proxy.example.com:80", ""},
-		{"credentials left out", map[string]string{"HTTPS_PROXY": "http://alice:pa55w0rd@proxy.example.com:3128"}, "aries.example.com", "443", "http://proxy.example.com:3128", ""},
+		{"credentials left out", map[string]string{"HTTPS_PROXY": "http://alice:pa55w0rd@proxy.example.com:3128"}, "aries.example.com", "443", "http://proxy.example.com:3128", ""}, //nolint:gosec // a planted stand-in, which the test checks is never printed
 		{"HTTP_PROXY is not read", map[string]string{"HTTP_PROXY": "http://proxy.example.com:3128"}, "aries.example.com", "443", "", ""},
 		{"ALL_PROXY is not read", map[string]string{"ALL_PROXY": "http://proxy.example.com:3128"}, "aries.example.com", "443", "", ""},
 		{"loopback name", map[string]string{"HTTPS_PROXY": "http://proxy.example.com:3128"}, "localhost", "443", "", ""},
