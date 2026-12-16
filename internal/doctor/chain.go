@@ -336,7 +336,7 @@ func stepReach(ctx context.Context, st *state) Result {
 	}
 	r := st.dial(ctx, host, port, true)
 	if r.Status == OK {
-		r.Found = "directly: " + r.Found
+		r.Found = "direct: " + r.Found
 	}
 	return r
 }
@@ -432,7 +432,9 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 		return Result{Status: Fail, Found: fmt.Sprintf("TLS with %s failed: %s", addr, quoteCut(err.Error())),
 			Fixes: fixes(person(Stop, "set server.ca in %s to the CA of the server's certificate, which its operator has, or have the operator mend the certificate", client.ConfigFile))}
 	}
-	return Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS to "+addr), "; ")}
+	// The transport step names the address; a report holds to a budget
+	// (TestTextBudget).
+	return Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS"), "; ")}
 }
 
 func stepSignInMethods(ctx context.Context, st *state) Result {

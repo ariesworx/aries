@@ -329,7 +329,9 @@ by `CONNECT host:port`, with TLS end to end inside the tunnel
 (`internal/httpproxy`; transport.md, As built for the proxy). SSH and
 IAP are unchanged. So:
 
-- `reach` names the route: `directly: …` as before, or `through the
+- `reach` names the route: `direct: TCP and TLS` (the address left to
+  `transport`'s line, so that the report stays within its budget,
+  `TestTextBudget`), or `through the
   proxy http://HOST:PORT: CONNECT to "SERVER:PORT"; TLS to …`. Behind a
   proxy it resolves the proxy's name, not the server's, connects to
   the proxy, sends the `CONNECT` with the proxy's credentials, and

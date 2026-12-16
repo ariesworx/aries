@@ -263,7 +263,7 @@ func TestReachStep(t *testing.T) {
 		set  func(t *testing.T, f *fixture)
 		want check
 	}{
-		{"DNS, TCP and TLS", func(*testing.T, *fixture) {}, check{status: OK, found: []string{`directly: TCP and TLS to "127.0.0.1:`}}},
+		{"DNS, TCP and TLS", func(*testing.T, *fixture) {}, check{status: OK, found: []string{`direct: TCP and TLS`}, not: []string{"127.0.0.1"}}},
 		{"DNS fails", func(_ *testing.T, f *fixture) {
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://aries.example.com\nkey: id_ed25519\n")
 			f.in.LookupHost = func(_ context.Context, host string) ([]string, error) {
