@@ -1322,9 +1322,12 @@ identity is the session's: …"):
   cluster such as `-nm` passed a rule on `-n`. An option written out
   that is itself a prefix of a rule's flag is denied as its
   abbreviation: a rule on `git fetch --prune-tags` denies `--prune`
-  too, so a policy lists both, or the shorter alone. git commit's
-  letters whose value is optional (`-u`, `-S`) do not end a cluster, so
-  `-uno` is read as holding `-n`, a denial too many.
+  too, so a policy lists both, or the shorter alone. A letter whose
+  value is optional, where the program knows those letters
+  (`flagOptional`: git commit's `-u` and `-S`), also ends a cluster,
+  taking the rest of it as its value and never the next word: `-uno -m
+  x` does not hold `-n`, while `-nu` does. Before ar-5fm3nf6a, `-uno`
+  was read as holding `-n`, a denial too many.
 - **The coarse copy** holds `git -c KEY` for each key (`Bash(git -c
   user.*)`, `Bash(git * -c user.*)`, …) and `git commit`'s flags
   (`Bash(git commit --author*)`, `Bash(git commit * --author*)`, …).
