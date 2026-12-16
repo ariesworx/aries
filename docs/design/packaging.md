@@ -417,9 +417,10 @@ asked, with its answer.
 2. **Its license.** The icon under AGPL-3.0-only with the code, or kept
    apart as a mark, with a line in the README saying forks use their
    own?
-   **Answered by decision 105** with question 1: the mark is the
-   copyright holder's brand mark, which rule 1 admits as the project's
-   mark. Not reopened here.
+   **Kept apart.** The ram is Ariesworx LLC's brand mark (decision 105)
+   and is not licensed under AGPL-3.0-only with the code; a fork uses
+   its own mark. A line beside the README's license notice and one in
+   `assets/icon/README.md` say so.
 3. **The publisher's name.** An Apple Developer ID shows "Developer ID
    Application: *the legal entity* (TEAM)", an Authenticode certificate
    names the entity, and an `.msi`'s `Manufacturer` and a `.pkg`'s
