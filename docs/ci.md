@@ -152,18 +152,21 @@ Nobody else passes or fails a ci gate, an admin included: an admin waives one
 unchanged: only their approvers, from their own terminals; the session
 `ci` does not pass one.
 
-![A CI job runs aries in the session ci as the service ci-example,
-signed in with aries login --workload github-actions, on the branch
-feature/ar-0000abcd-parse. It sends gate pass or gate fail with --check
-build --from-branch to ariesd serve, which finds ar-0000abcd's ci gate
-for build, ar-0000gate. A pass closes the gate, and ar-0000c3d4, which
-it held, becomes ready and its assignee is told; a failure keeps its
-evidence, leaves the gate open or reopens a passed one, and tells the
-holder. A report from an agent's session, from a principal the gate
-does not name, an admin included, or from a person's key in the session
-ci is refused with a fix; one from an older run than the gate's last,
-or a pass of a gate that has passed, changes
-nothing.](../assets/diagrams/ci-report.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/ci-report-dark.svg">
+  <img src="../assets/diagrams/ci-report.svg" alt="A CI job runs aries in the session ci as the service ci-example,
+  signed in with aries login --workload github-actions, on the branch
+  feature/ar-0000abcd-parse. It sends gate pass or gate fail with --check
+  build --from-branch to ariesd serve, which finds ar-0000abcd's ci gate
+  for build, ar-0000gate. A pass closes the gate, and ar-0000c3d4, which
+  it held, becomes ready and its assignee is told; a failure keeps its
+  evidence, leaves the gate open or reopens a passed one, and tells the
+  holder. A report from an agent's session, from a principal the gate
+  does not name, an admin included, or from a person's key in the session
+  ci is refused with a fix; one from an older run than the gate's last,
+  or a pass of a gate that has passed, changes
+  nothing.">
+</picture>
 
 A pass closes the gate, and the issues it held become ready. A pass of a
 closed gate changes nothing, so a rerun is harmless. A failure keeps its
@@ -195,12 +198,15 @@ without a number are taken in the order they arrive, as before, and
 numbering started over. GitHub numbers each workflow's runs on their
 own, so report a check from one workflow only.
 
-![Four reports on one gate, in the order the server takes them. Run 42
-passes build at commit 4d5e6f7 and the gate closes; run 41, of the
-older commit 0a1b2c3, fails after it and changes nothing; run 40 fails
-4d5e6f7, the commit that last passed, and the gate reopens whatever its
-run; aries gate rearm forgets the last run, so the next report starts
-the order again.](../assets/diagrams/ci-run-order.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/ci-run-order-dark.svg">
+  <img src="../assets/diagrams/ci-run-order.svg" alt="Four reports on one gate, in the order the server takes them. Run 42
+  passes build at commit 4d5e6f7 and the gate closes; run 41, of the
+  older commit 0a1b2c3, fails after it and changes nothing; run 40 fails
+  4d5e6f7, the commit that last passed, and the gate reopens whatever its
+  run; aries gate rearm forgets the last run, so the next report starts
+  the order again.">
+</picture>
 
 ## GitHub Actions
 
@@ -308,20 +314,23 @@ land` does on a person's machine ([below](#a-server-ci-cannot-reach)),
 with no person's machine in the loop: an issue whose pull request
 merged closes, landed, minutes after the merge, whoever is away.
 
-![A merge into main whose commit has the trailer Aries: ar-0000abcd is
-reported by aries land, from a job on every push, as the service
-ci-landed in the session ci, or from a person's terminal, by aries land,
-its hook or the pull job, as one of @admins in the session cli. Each
-sends gate pass --check landed: the first report makes ar-0000abcd's
-landed gate, from the workflow's ci, and a pass ticks the items bound to
-landed. When every required check passed and no acceptance item, review,
-holding gate or open child is left, the closing pass closes the issue
-with reason landed, ends its claim and tells its assignee, and closes a
-parent whose last open child it was; otherwise it stays in_progress,
-awaiting landing. After a revert, aries gate fail --check landed, by one
-the workflow's ci names, reopens the gate, unticks those items and
-reopens the issue, and a parent its close landed, with reason check
-failed.](../assets/diagrams/ci-landed.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/ci-landed-dark.svg">
+  <img src="../assets/diagrams/ci-landed.svg" alt="A merge into main whose commit has the trailer Aries: ar-0000abcd is
+  reported by aries land, from a job on every push, as the service
+  ci-landed in the session ci, or from a person's terminal, by aries land,
+  its hook or the pull job, as one of @admins in the session cli. Each
+  sends gate pass --check landed: the first report makes ar-0000abcd's
+  landed gate, from the workflow's ci, and a pass ticks the items bound to
+  landed. When every required check passed and no acceptance item, review,
+  holding gate or open child is left, the closing pass closes the issue
+  with reason landed, ends its claim and tells its assignee, and closes a
+  parent whose last open child it was; otherwise it stays in_progress,
+  awaiting landing. After a revert, aries gate fail --check landed, by one
+  the workflow's ci names, reopens the gate, unticks those items and
+  reopens the issue, and a parent its close landed, with reason check
+  failed.">
+</picture>
 
 1. **The service principal, its rule and its membership.** A server
    admin adds a service owned by the person who answers for it, a

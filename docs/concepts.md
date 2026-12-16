@@ -140,17 +140,20 @@ is a child of that issue. The two wait on each other in different ways:
   that closed some other way or again since (an import's close
   included), stays as it is.
 
-![A grandparent, a parent and two children, child A and child B,
-shown in three panels. While child B is in progress, the parent's
-close, finish and close --force are refused, and the closing pass of
-its own check leaves it open. Child B's close, the last, closes the
-parent as landed when its required checks all passed (none waived) and
-nothing else waits, and the parent's close closes the grandparent the
-same way. A failing report of child A's check then reopens it, the
-parent and the grandparent, with reason check failed, but not a parent
-closed by its own check, some other way or again since, nor one child
-A was moved under or closed again after it
-landed.](../assets/diagrams/concepts-parent-children-close.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/concepts-parent-children-close-dark.svg">
+  <img src="../assets/diagrams/concepts-parent-children-close.svg" alt="A grandparent, a parent and two children, child A and child B,
+  shown in three panels. While child B is in progress, the parent's
+  close, finish and close --force are refused, and the closing pass of
+  its own check leaves it open. Child B's close, the last, closes the
+  parent as landed when its required checks all passed (none waived) and
+  nothing else waits, and the parent's close closes the grandparent the
+  same way. A failing report of child A's check then reopens it, the
+  parent and the grandparent, with reason check failed, but not a parent
+  closed by its own check, some other way or again since, nor one child
+  A was moved under or closed again after it
+  landed.">
+</picture>
 
 So an epic waits on its children with no dependency to add, and
 `aries dep add EPIC CHILD` is refused as a cycle, saying so: the child
@@ -645,15 +648,18 @@ types:
 
 An issue's way through the workflow, from `start` to the closing pass:
 
-![An issue is open until start claims it and makes it in_progress; a
-released claim or a lapsed lease returns it to open. A done handoff
-leaves it in progress, awaiting landing, until its landed check passes
-and nothing else waits, when the closing pass closes it, from open too
-once the claim is released. finish and close close it only when
-nothing waits; an admin's close --force closes past open items,
-checks and reviews, and a holding gate gives way only to one who may
-pass it. A failing check reopens
-it.](../assets/diagrams/concepts-issue-lifecycle.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/concepts-issue-lifecycle-dark.svg">
+  <img src="../assets/diagrams/concepts-issue-lifecycle.svg" alt="An issue is open until start claims it and makes it in_progress; a
+  released claim or a lapsed lease returns it to open. A done handoff
+  leaves it in progress, awaiting landing, until its landed check passes
+  and nothing else waits, when the closing pass closes it, from open too
+  once the claim is released. finish and close close it only when
+  nothing waits; an admin's close --force closes past open items,
+  checks and reviews, and a holding gate gives way only to one who may
+  pass it. A failing check reopens
+  it.">
+</picture>
 
 `prime` gives the workflow in one line, such as `workflow rev 4: bug,
 feature, task: 4 items, landed; epic: approval`.
