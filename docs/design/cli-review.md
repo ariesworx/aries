@@ -544,6 +544,17 @@ Make `memories` a hidden alias of `recall` and drop its line from help.
   a deprecation line in the next release's notes, removal no sooner than
   2.0. The MCP protocol's `memory.list` op is unaffected.
 
+**As built (16 December 2026, ar-otgq4vne).** As proposed. `memories`
+joins `log` and `tick` in `alias` (`internal/cli/cli.go`), so it runs
+`recall` and `aries help memories` prints `recall`'s help; it was
+already the `recall` op with no filter, so its output is unchanged.
+`memories TEXT`, a usage error before, now searches as `recall TEXT`
+does. `recall`'s line says it lists every memory when given no filter.
+The server's fix for a memory not found names `aries recall --scope S`
+instead, and `aries help agent` and the MCP hint table drop the
+`memories` row, since the alias resolves to `recall` before the hint is
+looked up. The deprecation line waits for the v0.13.0 release notes.
+
 ### P7. Bring the workflow's read-only commands together (F5, F33)
 
 **As decided (§5, answer 7).** The `workflow` group holds `show`,

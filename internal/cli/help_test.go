@@ -302,8 +302,8 @@ func TestDocsQuoteHelp(t *testing.T) {
 // heading. A command is added to the listing, or taken from it, only with
 // a change to the golden file, which the maintainer approves in the pull
 // request (decision 9 of docs/design/cli-review.md): growth is asked for,
-// not allowed by room under a count. Hidden aliases (log, tick) are not
-// in it.
+// not allowed by room under a count. Hidden aliases (log, tick,
+// memories) are not in it.
 func TestHelpListing(t *testing.T) {
 	t.Parallel()
 	_, out, _ := runCLI(t, "help")
