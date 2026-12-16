@@ -116,6 +116,27 @@ func TestPartitionFaults(t *testing.T) {
 				answers: map[string][]answer{"k-2": {{out: refused, code: "invalid"}}},
 				stamps:  map[string][]stampRec{"k-2": applied("comment.add")}, markers: map[string]int{"note alice-0g0-4": 1}},
 			want: []string{"refused (invalid) when replayed, but the log applied it"}},
+		// An archived project refuses every write before the store looks
+		// its key up (design §18.3): the entry stays refused, and the
+		// person's retry once the project is activated gets the first
+		// answer.
+		{name: "applied by an attempt whose answer was lost, refused when replayed as the project was archived",
+			queued: []queuedWrite{comment},
+			end: partitionEnd{refused: map[string]refusal{"k-2": {code: "forbidden", message: "project b is archived, and read-only"}}, lost: map[string]bool{"k-2": true},
+				answers: map[string][]answer{"k-2": {{out: lost}, {out: refused, code: "forbidden", archived: true}}},
+				stamps:  map[string][]stampRec{"k-2": applied("comment.add")}, markers: map[string]int{"note alice-0g0-4": 1}}},
+		{name: "refused by the archive when replayed, applied, and no attempt went unanswered",
+			queued: []queuedWrite{comment},
+			end: partitionEnd{refused: map[string]refusal{"k-2": {code: "forbidden", message: "project b is archived, and read-only"}},
+				answers: map[string][]answer{"k-2": {{out: refused, code: "forbidden", archived: true}}},
+				stamps:  map[string][]stampRec{"k-2": applied("comment.add")}, markers: map[string]int{"note alice-0g0-4": 1}},
+			want: []string{"refused (forbidden), but the log applied it, and no attempt of it went unanswered"}},
+		{name: "refused forbidden when replayed, not by the archive, though it had applied it",
+			queued: []queuedWrite{comment},
+			end: partitionEnd{refused: map[string]refusal{"k-2": {code: "forbidden", message: "alice does not hold ar-x"}}, lost: map[string]bool{"k-2": true},
+				answers: map[string][]answer{"k-2": {{out: lost}, {out: refused, code: "forbidden"}}},
+				stamps:  map[string][]stampRec{"k-2": applied("comment.add")}, markers: map[string]int{"note alice-0g0-4": 1}},
+			want: []string{"refused (forbidden) when replayed, but the log applied it"}},
 		{name: "told it was kept, and the log applied it",
 			queued: []queuedWrite{finish},
 			end: partitionEnd{answers: map[string][]answer{"k-1": {{out: acked, kept: true}}}, stamps: map[string][]stampRec{"k-1": applied("issue.close")},

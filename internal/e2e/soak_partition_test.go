@@ -86,12 +86,21 @@ type queuedWrite struct {
 type refusal struct{ code, message string }
 
 // answer is the server's answer to one replay of an entry: kept is
-// whether an applied one said it was kept as a comment, and code a
-// refused one's code.
+// whether an applied one said it was kept as a comment, code a refused
+// one's code, and archived whether that refusal was the archive's, of
+// a write to a project archived (decision 103).
 type answer struct {
-	out  outcome
-	kept bool
-	code proto.Code
+	out      outcome
+	kept     bool
+	code     proto.Code
+	archived bool
+}
+
+// archivedRefusal reports whether a is the archive's refusal: an
+// archived project refuses every write before the store, a replayed key
+// it applied included (design §18.3).
+func archivedRefusal(a answer) bool {
+	return settledRefusal(a) && a.archived
 }
 
 // settledRefusal reports whether a is a refusal that settles its entry,
@@ -172,9 +181,12 @@ func partitionFaults(queued []queuedWrite, end partitionEnd) []violation {
 			// key it applied is another matter; but busy and unavailable
 			// settle nothing: the outbox keeps the entry and sends it
 			// again (offline.Local.Replay), and that attempt may be the
-			// one that applied it.
+			// one that applied it. So does a project archived since:
+			// it refuses every write before the store looks the key
+			// up, and the person retries once it is activated.
+			sentRefusal := func(a answer) bool { return settledRefusal(a) && !archivedRefusal(a) }
 			switch {
-			case slices.ContainsFunc(end.answers[w.idem], settledRefusal):
+			case slices.ContainsFunc(end.answers[w.idem], sentRefusal):
 				fail(w, "refused (%s) when replayed, but the log applied it (event %d, %s)", r.code, stamps[0].seq, stamps[0].op)
 			case !end.lost[w.idem]:
 				fail(w, "refused (%s), but the log applied it, and no attempt of it went unanswered (event %d, %s)", r.code, stamps[0].seq, stamps[0].op)
@@ -585,6 +597,7 @@ func (s *soak) checkPartition(p *sproj, calls []call) {
 		a := answer{out: c.out}
 		if c.err != nil {
 			a.code = c.err.Code
+			a.archived = c.err.Code == proto.CodeForbidden && strings.HasPrefix(c.err.Fix, proto.FixArchived)
 		}
 		switch r := c.res.(type) {
 		case proto.HandoffResult:
