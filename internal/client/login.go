@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/dpop"
+	"github.com/ariesworx/aries/internal/httpproxy"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
@@ -66,19 +68,26 @@ type ProviderInfo struct {
 }
 
 // httpClient reaches the server named in cfg: the system's roots and
-// server.ca, TLS 1.2 at least, no redirect followed, and no proxy, as the
-// WebSocket has none.
-func httpClient(cfg *Config) (*http.Client, error) {
+// server.ca, TLS 1.2 at least, no redirect followed, and the route the
+// WebSocket takes, directly or through the proxy cfg.Getenv names,
+// which it returns, or nil. The tunnel is internal/httpproxy's, as the
+// WebSocket's is, not net/http's own proxy, whose errors may quote it.
+func httpClient(cfg *Config) (*http.Client, *httpproxy.Proxy, error) {
 	roots, err := cfg.Roots()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	p, err := proxyFor(cfg.Getenv, cfg.Server.URL)
+	if err != nil {
+		return nil, nil, err
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	tr.Proxy = nil
+	tr.DialContext = dialVia(p)
 	return &http.Client{Transport: tr, Timeout: loginTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
-	}}, nil
+	}}, p, nil
 }
 
 // serverURL is cfg's server URL as the server writes its own.
@@ -100,7 +109,7 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := httpClient(cfg)
+	c, p, err := httpClient(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +119,7 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, unreached(base, err)
+		return nil, unreached(base, p, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
@@ -125,8 +134,16 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	return &info, nil
 }
 
-// unreached words a request that did not reach the server.
-func unreached(base string, err error) error {
+// unreached words a request that did not reach the server, sent
+// through the proxy p where it is set.
+func unreached(base string, p *httpproxy.Proxy, err error) error {
+	if e := proxyFailed(err, hostName(base)); e != nil {
+		return e
+	}
+	if tlsErr, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && p != nil {
+		return proto.Errf(proto.CodeAuth, inspectedFix(hostName(base)),
+			throughInspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", safetext.From(base), errText(tlsErr))))
+	}
 	return proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network", fmt.Sprintf("cannot reach %s: %s", safetext.From(base), errText(err)))
 }
 
@@ -251,7 +268,7 @@ func (l *Login) post(ctx context.Context, u string, form url.Values, proof strin
 }
 
 func postForm(ctx context.Context, cfg *Config, base, u string, form url.Values, proof string, out any) error {
-	c, err := httpClient(cfg)
+	c, p, err := httpClient(cfg)
 	if err != nil {
 		return err
 	}
@@ -265,7 +282,7 @@ func postForm(ctx context.Context, cfg *Config, base, u string, form url.Values,
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return unreached(base, err)
+		return unreached(base, p, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))

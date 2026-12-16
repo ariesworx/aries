@@ -176,6 +176,9 @@ func stepConfig(_ context.Context, st *state) Result {
 		return Result{Status: Fail, Found: quoteCut(err.Error()), Fixes: fixes(agent("pass -C the checkout's absolute path"))}
 	}
 	cfg, search, err := client.FindConfig(abs)
+	if cfg != nil {
+		cfg.Getenv = st.in.Getenv
+	}
 	st.cfg, st.cfgErr, st.cfgPath = cfg, err, search.Found
 	if search.Found != "" {
 		found := safetext.From(search.Found).Quote()

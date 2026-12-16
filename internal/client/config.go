@@ -83,6 +83,11 @@ type Config struct {
 	// Unknown are the keys of the file this aries does not know, as
 	// dotted paths in the file's order, which ParseConfig ignored.
 	Unknown []string `yaml:"-"`
+	// Getenv reads the proxy variables for the requests to the server
+	// that are not Dial's, aries login's (internal/httpproxy); nil is
+	// os.Getenv. The file names no proxy: it is committed, and the way
+	// out is the machine's (not read from YAML).
+	Getenv func(string) string `yaml:"-"`
 }
 
 // warnKeys, warnKeyLen and warnListLen bound Warning's line, which a

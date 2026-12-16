@@ -81,6 +81,7 @@ func cmdLogin(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg.Getenv = r.env.Getenv
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
 		return err
@@ -323,6 +324,7 @@ func cmdLogout(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg.Getenv = r.env.Getenv
 	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
 	if err != nil {
 		return err

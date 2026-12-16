@@ -143,14 +143,15 @@ func TestDialProxyNotReached(t *testing.T) {
 	noSecrets(t, fmt.Sprintf("%v %+v %#v", err, err, err))
 }
 
-// TestDialProxyResets is a proxy reached that resets the connection.
+// TestDialProxyResets is a proxy that resets the connection, which the
+// dial or the CONNECT sees, as the reset comes: no answer either way.
 func TestDialProxyResets(t *testing.T) {
 	t.Parallel()
 	p := proxyOf(t, "http://alice:pa55w0rd@"+clienttest.DeadPort(t))
 	_, err := p.Dial(t.Context(), nil, "aries.example.com:443")
 	var e *httpproxy.Error
-	if !errors.As(err, &e) || !e.Reached() || e.Status != 0 {
-		t.Fatalf("Dial = %v; want an *Error of a proxy reached that gave no answer", err)
+	if !errors.As(err, &e) || e.Status != 0 {
+		t.Fatalf("Dial = %v; want an *Error of a proxy that gave no answer", err)
 	}
 	noSecrets(t, fmt.Sprintf("%v %+v %#v", err, err, err))
 }

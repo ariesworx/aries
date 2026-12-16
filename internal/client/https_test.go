@@ -51,6 +51,10 @@ type fakeHTTPS struct {
 	protos [2]int
 	// proofs counts the proofs the fake was sent.
 	proofs atomic.Int32
+	// name, when set, is the host name the fake's URL has in place of
+	// its address: one only a proxy resolves (httpproxytest), and one
+	// its certificate names (httptest's names example.com).
+	name string
 }
 
 func newFakeHTTPS(t *testing.T, edit func(*fakeHTTPS)) *fakeHTTPS {
@@ -166,10 +170,21 @@ func (f *fakeHTTPS) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// url is the server's URL, normalized.
+// url is the server's URL, normalized: by its address, or by name,
+// with its port, where name is set.
 func (f *fakeHTTPS) url() string {
-	u, _ := keyproof.NormalizeURL(f.srv.URL)
+	raw := f.srv.URL
+	if f.name != "" {
+		raw = "https://" + net.JoinHostPort(f.name, f.port())
+	}
+	u, _ := keyproof.NormalizeURL(raw)
 	return u
+}
+
+// port is the port the fake listens on.
+func (f *fakeHTTPS) port() string {
+	_, p, _ := net.SplitHostPort(f.srv.Listener.Addr().String())
+	return p
 }
 
 // caPEMOf is the PEM of the fake's certificate, which is its own CA.
