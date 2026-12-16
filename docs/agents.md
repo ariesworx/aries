@@ -831,12 +831,13 @@ one, `git config user.email`, is allowed); `GIT_COMMITTER_NAME`,
 `GIT_COMMITTER_EMAIL`, `GIT_COMMITTER_DATE` and the `GIT_CONFIG_*`
 variables that carry configuration or name a file of it, set in front
 of a command, exported or declared; and `git commit --author`,
-`--gpg-sign` and `--no-gpg-sign`. Long options are read as git reads
+`--gpg-sign`, `--no-gpg-sign` and `-S`. Long options are read as git reads
 them, abbreviations included (`--auth`, `--rename-sec`), here and in
-every rule with flags (`git push --mirr`). Commit with plain `git
+every rule with flags (`git push --mirr`), and git's options end at
+`--`, so a pathspec after it is not read as one. Commit with plain `git
 commit`. Claude Code's copy of the rules (below) denies the `git -c`
 and `git commit` forms, the latter whenever the command's text holds
-` --author`, ` --gpg-sign` or ` --no-gpg-sign`, a message in a
+` --author`, ` --gpg-sign`, ` --no-gpg-sign` or ` -S`, a message in a
 here-document included, so write such a message to a real file and
 commit with `-F FILE`.
 

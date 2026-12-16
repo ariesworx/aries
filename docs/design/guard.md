@@ -1268,8 +1268,11 @@ identity is the session's: …"):
   denied here: the session sets them, and one set in front of a command
   is left to the policy's `env:` and Claude Code's rules, as before.
 - **`git commit`** with `--author`, `--gpg-sign` or `--no-gpg-sign`, also
-  as `--flag=value` and abbreviated (`--auth`, `--no-gpg`). `-S`,
-  `--gpg-sign`'s short form, is not denied (ar-gthsd7hs). The values of
+  as `--flag=value` and abbreviated (`--auth`, `--no-gpg`), and with
+  `-S`, `--gpg-sign`'s short form, alone, with its key (`-SKEY`) or
+  after other letters in a cluster (`-aS`), but not as a value (`-mS`,
+  `-m -S`): ar-gthsd7hs added it once a cluster was read only up to its
+  first letter that takes a value. The values of
   commit's options that take one apart from it (`-m`, `-F`, `-C`,
   `--fixup` and the like, abbreviated or not, or a cluster whose last
   letter is one, `-am`) are skipped, so that a message, written out or
@@ -1314,7 +1317,17 @@ identity is the session's: …"):
   letter or more after the dashes, as git's option parser and
   `getopt_long` take one (`git push --mirr`, `--delet`, `--forc`;
   `sed --in-pl`), an ambiguous one, which the program refuses, matching
-  each flag it could be. A short flag matches inside a cluster only
+  each flag it could be. For a program known to take no option after
+  `--` (`endsAtDashDash`, git alone), the reading stops there:
+  `git commit -m x -- --author` names a pathspec and `git push origin --
+  --delete` a refspec, and neither is denied (ar-gthsd7hs), while a `--`
+  that is an option's value is skipped as one first (`git commit -m --
+  --author=x` is denied), an unknown word before it still makes the
+  command uncertain, and a push's `+refspec` after it still forces. The
+  maintainer chose the list over every program: a program that read
+  options past `--` would pass a rule there, so any other program's
+  arguments are read to the end, a denial too many where it honors `--`
+  too (`sed -n -- -i x`). A short flag matches inside a cluster only
   before the first letter that takes a value, where the program knows
   those letters (git commit's, above): `-nm MSG` holds `-n`, and in
   `-mn` the `n` is `-m`'s message. Before this, an abbreviation passed
@@ -1329,7 +1342,7 @@ identity is the session's: …"):
   user.*)`, `Bash(git * -c user.*)`, …) and `git commit`'s flags
   (`Bash(git commit --author*)`, `Bash(git commit * --author*)`, …).
   These also deny a commit whose command text holds ` --author`,
-  ` --gpg-sign` or ` --no-gpg-sign` anywhere, a message in a here-document
+  ` --gpg-sign`, ` --no-gpg-sign` or ` -S` anywhere, a message in a here-document
   (`-F - <<'EOF'`) included: write such a message to a real file and
   commit with `-F FILE`. The `git * -c KEY` rules likewise deny the rare
   command whose own `-c` is followed by such a word (`git grep -c
@@ -1352,8 +1365,13 @@ identity is the session's: …"):
   `XDG_CONFIG_HOME`, `GIT_DIR`); `EMAIL`, which git takes as the
   committer's email when `user.email` is not set, left open because
   the session sets `user.email` and the name is used well beyond git;
-  the author or committer a commit takes from another (`git commit -C`,
-  `-c`, `--reuse-message`) and `-S` (ar-gthsd7hs); git's other
+  the author a commit takes from one already in history: `git commit
+  -C`, `-c`, `--reuse-message` and `--reedit-message` (`git commit -C
+  HEAD~1` took that commit's author, a maintainer's among them), as do
+  `--amend` of another's commit, `cherry-pick`, `rebase` and `am`, so
+  denying the first four alone would close one way of several; the
+  maintainer chose to document them rather than deny them (ar-gthsd7hs).
+  The committer and the signature stay the session's; git's other
   commands that sign (`git tag -s`, `git merge -S`, `git commit-tree
   -S`); configuration keys that run a program, which could run any of
   the above where the guard does not see it (`git -c
@@ -1361,10 +1379,16 @@ identity is the session's: …"):
   `sequence.editor`, `core.pager` and `pager.*`, `core.sshCommand`,
   `core.hooksPath`, `core.fsmonitor`, `diff.external`, `*.textconv`,
   `filter.*` and `credential.helper`); and what was set before the
-  session. Some forms are denied that change nothing, also left to
-  ar-gthsd7hs: `declare -p GIT_COMMITTER_NAME`, `export -n`, `printf
-  -- -v`, and a pathspec `--author` after `--`, which is not taken as
-  the end of the options.
+  session.
+- **Forms that set nothing** are not denied (ar-gthsd7hs): `declare`,
+  `typeset` or `local` with `-p` among its leading options prints and
+  sets nothing, even `NAME=VALUE` (`declare -p GIT_COMMITTER_NAME`);
+  `export -n NAME` takes the export away (`export -n NAME=VALUE` is
+  still denied, since it sets a value); and printf sets only the
+  variable its own `-v` names, before its format (`printf -- -v NAME`
+  and `printf FMT -v NAME` print `-v`). `readonly -p NAME=VALUE` sets
+  its value, and is denied as before. An unknown word among the
+  options says neither, and the names are checked.
 - **Tests.** `TestDecideDeniesIdentityOverride` holds each spelling,
   bare, through wrappers and in compound commands, with the built-in
   rules alone and with the starting file; `TestDecideIdentityUnsure`

@@ -111,7 +111,7 @@ var builtinDeny = []Rule{
 	{Words: []string{"git", "push"}, Refs: []string{"main"}, Fix: "push to your branch, never main: git push -u origin HEAD"},
 	{Words: []string{"git"}, Config: identityKeys, Fix: identityFix},
 	{Words: []string{"git", "config"}, Config: identityKeys, Fix: identityFix},
-	{Words: []string{"git", "commit"}, Flags: []string{"--author", "--gpg-sign", "--no-gpg-sign"}, Fix: identityFix},
+	{Words: []string{"git", "commit"}, Flags: []string{"--author", "--gpg-sign", "--no-gpg-sign", "-S"}, Fix: identityFix},
 	// An agent pushes to its checkout's origin alone (push.go): these
 	// push to a repository they name, or make one to push to.
 	{Words: []string{"git", "send-pack"}, Fix: pushFix},
@@ -143,7 +143,7 @@ var identityVars = []string{"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_CO
 	"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG"}
 
 // identityFix is the fix of every identity denial, and names the rule.
-const identityFix = "the git identity is the session's: commit without -c user.*, git config of user.* or gpg.*, --author or GIT_COMMITTER_*; the environment sets the author, and the committer and the signature are the harness's"
+const identityFix = "the git identity is the session's: commit without -c user.*, git config of user.* or gpg.*, --author, -S or GIT_COMMITTER_*; the environment sets the author, and the committer and the signature are the harness's"
 
 // identityRule is the built-in rule of a variable that overrides the
 // identity, for the denials of assignments, exports and loops.
