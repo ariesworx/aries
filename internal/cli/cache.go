@@ -79,8 +79,7 @@ func (r *runner) refusedOffline(op string, err error) error {
 	}
 	pe, _ := errors.AsType[*proto.Error](err) // Unreachable says it is one
 	e := *pe
-	e.Message += fmt.Sprintf("; %s is not answered from this machine's copy, since it says what others are doing now (%s)",
-		op, offline.LastReachedLine(r.away().LastReached()))
+	e.Message += "; " + offline.NotFromCopy(op, r.away().LastReached())
 	if e.Fix != "" {
 		e.Fix += "; "
 	}
