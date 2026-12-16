@@ -16,18 +16,13 @@ import (
 )
 
 // Store is what the capture reads of Aries, all through ops a client
-// already sends: show, history and comments whole, a cost report by
-// issue over a window, and a principal's kind.
+// already sends: show, history and comments whole, and a cost report by
+// issue over a window.
 type Store interface {
 	Show(ctx context.Context, id string) (proto.ShowResult, error)
 	History(ctx context.Context, id string) ([]proto.Event, error)
 	Comments(ctx context.Context, id string) ([]proto.Comment, error)
 	Cost(ctx context.Context, since, until time.Time) (proto.CostResult, error)
-	// Kind is the principal's kind as the server keeps it
-	// (proto.KindPerson, KindService or KindAgent), or "" when the server
-	// does not tell it: a server without kinds, or one that tells only
-	// its admins. An error is a read that failed.
-	Kind(ctx context.Context, principal string) (string, error)
 }
 
 // Capture builds records. Host may be nil, and then every field the
@@ -103,10 +98,7 @@ func (c *Capture) Issue(ctx context.Context, id string) (Issue, error) {
 	if c.Host != nil {
 		changes, hostErr = c.Host.Changes(ctx, id, handoffBranches(events))
 	}
-	kinds, err := c.kinds(ctx, events)
-	if err != nil {
-		return Issue{}, err
-	}
+	kinds := kinds(events)
 	outs := outcomes(show, events, changes)
 	for i, o := range outs {
 		r := c.record(ctx, show, events, comments, changes, hostErr, kinds, o, i == len(outs)-1)
@@ -223,31 +215,23 @@ func holds(events []proto.Event, cutoff time.Time) []hold {
 	return out
 }
 
-// kinds reads the kind of each principal that took the issue's claim,
-// once each. A principal whose kind the server does not tell is left
-// out.
-func (c *Capture) kinds(ctx context.Context, events []proto.Event) (map[string]string, error) {
+// kinds is each principal's kind as history gives it on the events, the
+// server's kind for it now. A principal whose events carry none, from a
+// server that keeps no kind for it or one from before history gave
+// kinds, is left out.
+func kinds(events []proto.Event) map[string]string {
 	out := map[string]string{}
-	asked := map[string]bool{}
 	for _, e := range events {
-		if e.Op != "claim.take" || asked[e.Principal] {
-			continue
-		}
-		asked[e.Principal] = true
-		k, err := c.Store.Kind(ctx, e.Principal)
-		if err != nil {
-			return nil, fmt.Errorf("read the kind of %s: %w", e.Principal, err)
-		}
-		if k != "" {
-			out[e.Principal] = k
+		if e.Kind != "" {
+			out[e.Principal] = e.Kind
 		}
 	}
-	return out, nil
+	return out
 }
 
 // kind is a run's kind: its principal's, as the server keeps it (a
 // person, a service or an agent), whatever session it sent; or, where
-// the server did not tell it, the kind its session suggests: a person's
+// the server keeps none, the kind its session suggests: a person's
 // terminal, a CI job, or an agent. The session is the client's word, so
 // the latter is a guess.
 func kind(principalKind, session string) string {

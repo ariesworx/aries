@@ -71,7 +71,7 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 			return usagef(outcomeUsage, "--since: %v", err)
 		}
 	}
-	st := &outcomeStore{r: r, shows: map[string]proto.ShowResult{}, kinds: map[string]string{}}
+	st := &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}
 	c := &outcome.Capture{Store: st, Repo: r.dir, Now: r.env.Now, Backfill: backfill}
 	var host outcome.Host
 	if r.env.OutcomeHost != nil {
@@ -214,41 +214,10 @@ func sinceTime(s string, now time.Time) (time.Time, error) {
 }
 
 // outcomeStore reads Aries for a capture through the ops a client
-// already sends, keeping each issue's show and each principal's kind
-// for the capture.
+// already sends, keeping each issue's show for the capture.
 type outcomeStore struct {
 	r     *runner
 	shows map[string]proto.ShowResult
-	kinds map[string]string
-	// untold says a kind was refused, which is noted once.
-	untold bool
-}
-
-// Kind is the principal's kind from principal.show, which the server
-// answers for a server admin and for the principal itself. A refusal,
-// for anyone else or on a server without kinds, is a kind not told: the
-// capture then reads the run's kind from its session, and the command
-// says so once.
-func (s *outcomeStore) Kind(ctx context.Context, principal string) (string, error) {
-	if k, ok := s.kinds[principal]; ok {
-		return k, nil
-	}
-	var out proto.PrincipalShowResult
-	err := s.r.call(ctx, proto.OpPrincipalShow, proto.PrincipalArgs{Name: principal}, &out)
-	var pe *proto.Error
-	switch {
-	case errors.As(err, &pe):
-		if !s.untold && !s.r.json {
-			s.r.notef("the server does not tell this principal the kind of %s (%s): a run's kind is then read from its session, which may be wrong; a server admin's capture reads every principal's",
-				esc(principal), esc(pe.Message))
-		}
-		s.untold = true
-		out.Kind = ""
-	case err != nil:
-		return "", err
-	}
-	s.kinds[principal] = out.Kind
-	return out.Kind, nil
 }
 
 func (s *outcomeStore) Show(ctx context.Context, id string) (proto.ShowResult, error) {

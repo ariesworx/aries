@@ -31,16 +31,9 @@ type fakeStore struct {
 	usage     []usage
 	truncated bool
 	costs     int
-	// kinds are the principals' kinds the server tells; one not here it
-	// does not tell. kindErr fails every read of one.
-	kinds   map[string]string
-	kindErr error
 }
 
 func (f *fakeStore) Show(context.Context, string) (proto.ShowResult, error) { return f.show, nil }
-func (f *fakeStore) Kind(_ context.Context, principal string) (string, error) {
-	return f.kinds[principal], f.kindErr
-}
 func (f *fakeStore) History(context.Context, string) ([]proto.Event, error) {
 	return append([]proto.Event(nil), f.events...), nil
 }
@@ -482,12 +475,13 @@ func TestBriefsMatchBySession(t *testing.T) {
 	}
 }
 
-// A run's kind is its principal's, as the server keeps it, whatever
-// session the principal sent (ar-jlhwoavq): an agent on the session cli
-// is an agent, a person on another session a person, and a person and
-// an agent who both used the session cli are two runs. Where the server
-// does not tell a principal's kind, or refuses to, the run's kind is read
-// from its session, as before.
+// A run's kind is its principal's, as history gives it on the events,
+// whatever session the principal sent (ar-jlhwoavq): an agent on the
+// session cli is an agent, a person on another session a person, and a
+// person and an agent who both used the session cli are two runs. Where
+// the events carry no kind (a server that keeps none for the principal,
+// or one from before history gave kinds), the run's kind is read from its
+// session, as before.
 func TestRunKindFromPrincipal(t *testing.T) {
 	t.Parallel()
 	take := func(m int, principal, session string) proto.Event {
@@ -524,8 +518,14 @@ func TestRunKindFromPrincipal(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			// History gives each event its principal's kind, where the
+			// server keeps one.
+			evs := slices.Clone(events)
+			for i := range evs {
+				evs[i].Kind = tc.kinds[evs[i].Principal]
+			}
 			s := &fakeStore{show: proto.ShowResult{Issue: proto.Issue{ID: "ar-a1b2", Type: "task", Status: "closed", CreatedAt: at(0)}},
-				events: events, kinds: tc.kinds}
+				events: evs}
 			r := mustOne(t, capture(s, nil))
 			var got []string
 			for _, run := range r.Runs {
@@ -535,16 +535,5 @@ func TestRunKindFromPrincipal(t *testing.T) {
 				t.Errorf("runs = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-// A failed read of a principal's kind fails the capture, rather than
-// recording a kind the server was not asked.
-func TestRunKindReadFails(t *testing.T) {
-	t.Parallel()
-	s, _ := known()
-	s.kindErr = errors.New("connection reset")
-	if _, err := capture(s, nil).Issue(t.Context(), "ar-a1b2"); err == nil || !strings.Contains(err.Error(), "connection reset") {
-		t.Errorf("err = %v, want the read's", err)
 	}
 }

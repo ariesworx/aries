@@ -539,7 +539,7 @@ which works for a project whose prefix has no hyphen of its own.
 | `gate list` | List the open gates: approvers, what each holds and its title, and a ci gate's failed check; `--all` adds passed and waived ones with who and when, `-n N` |
 | `label add\|remove ID LABEL...` | Add or remove labels. `rm` is accepted for `remove` |
 | `comment ID TEXT` | Add a comment (`-` reads stdin) |
-| `comments ID`, `history ID` | List all of an issue's comments, or all its changes; `-n N` shows only the newest N |
+| `comments ID`, `history ID` | List all of an issue's comments, or all its changes; `-n N` shows only the newest N. With `--json`, each event of `history` has `kind`: its principal's kind (`person`, `agent` or `service`) as the server keeps it now, absent where the server keeps none |
 | `hours DURATION ID` | Log your hours on an issue ([Human hours](concepts.md#human-hours)): `1.5h`, `90m` or `1h30m`, from a minute to 24 hours, for today in your time zone or `--on DATE`, at most a year back and a day past today in UTC; `--note TEXT` adds one line. It prints the entry's id. `hours --undo ENTRY` undoes one of your entries (an admin may undo anyone's). Bare `hours` lists entries, newest day first: `--issue ID`, `--by PRINCIPAL`, 50 or `-n N` (at most 500). `aries log`, its name before 1.0, does the same, and is kept through 1.x |
 
 ### How list nests issues

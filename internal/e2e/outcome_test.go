@@ -86,12 +86,11 @@ func TestOutcome(t *testing.T) {
 	}
 }
 
-// A run's kind is its principal's, which the server keeps, not its
-// session's (ar-jlhwoavq): an agent's principal that sent the session cli
-// is recorded as an agent, and a person's on the same session as a
-// person, in a server admin's capture. A member, whom the server tells
-// only their own kind, still captures, reading the others' from their
-// sessions.
+// A run's kind is its principal's, which the server keeps and history
+// gives on each event, not its session's (ar-jlhwoavq): an agent's
+// principal that sent the session cli is recorded as an agent, and a
+// person's on the same session as a person, in any member's capture, a
+// server admin's or not.
 func TestOutcomeRunKind(t *testing.T) {
 	t.Parallel()
 	w := keysWorld(t, server.Limits{})
@@ -114,7 +113,7 @@ func TestOutcomeRunKind(t *testing.T) {
 		want []string
 	}{
 		{"a server admin's capture", dana, []string{"cli agent", "cli person"}},
-		{"a member's capture", alice, []string{"cli person", "cli person"}},
+		{"a member's capture", alice, []string{"cli agent", "cli person"}},
 	} {
 		tc.u.outcomeHost = func(string) outcomerec.Host { return host }
 		var doc struct {

@@ -23,7 +23,10 @@ type served struct {
 	// ctl is the control store when the server holds many projects.
 	// Organization memory lives there. A server of one project leaves
 	// it nil.
-	ctl     Control
+	ctl Control
+	// kind is a principal's kind as the server keeps it, or "" where it
+	// keeps none ([Server.knownKind]), which history puts on each event.
+	kind    func(principal string) string
 	account string
 	// log is the daemon's logger, naming the project when the server
 	// holds many.
