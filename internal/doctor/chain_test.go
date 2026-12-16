@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/httpproxy/httpproxytest"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -23,11 +25,21 @@ type check struct {
 	found  []string
 	not    []string // words found must not say
 	fixes  []string // "who then", in order; nil checks none
+	says   []string // words the fixes' text must say
 }
 
 func (c check) test(t *testing.T, r *Report, name string) {
 	t.Helper()
 	s := step(t, r, name)
+	var text []string
+	for _, fx := range s.Fixes {
+		text = append(text, fx.Fix)
+	}
+	for _, w := range c.says {
+		if !strings.Contains(strings.Join(text, "\n"), w) {
+			t.Errorf("%s fixes %q, want them to say %q", name, text, w)
+		}
+	}
 	if s.Status != c.status {
 		t.Errorf("%s = %s %q, want %s", name, s.Status, s.Found, c.status)
 	}
@@ -250,18 +262,19 @@ func TestReachStep(t *testing.T) {
 		set  func(t *testing.T, f *fixture)
 		want check
 	}{
-		{"DNS, TCP and TLS", func(*testing.T, *fixture) {}, check{status: OK, found: []string{`TCP and TLS to "127.0.0.1:`}}},
+		{"DNS, TCP and TLS", func(*testing.T, *fixture) {}, check{status: OK, found: []string{`directly: TCP and TLS to "127.0.0.1:`}}},
 		{"DNS fails", func(_ *testing.T, f *fixture) {
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://aries.example.com\nkey: id_ed25519\n")
 			f.in.LookupHost = func(_ context.Context, host string) ([]string, error) {
 				return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 			}
 		}, check{status: Fail, found: []string{`cannot resolve "aries.example.com"`}, not: []string{"HTTPS_PROXY"}, fixes: []string{"person stop"}}},
-		{"TCP fails, with a proxy set", func(_ *testing.T, f *fixture) {
-			// Port 1 takes root to listen on, which no test runs as.
+		{"TCP fails, with a proxy set for another host", func(_ *testing.T, f *fixture) {
+			// Port 1 takes root to listen on, which no test runs as. A
+			// server on loopback is never reached through the proxy.
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://127.0.0.1:1\nkey: id_ed25519\n")
 			f.env["HTTPS_PROXY"] = proxy
-		}, check{status: Fail, found: []string{`cannot connect to "127.0.0.1:`, "HTTPS_PROXY is set, and aries connects directly"}, not: []string{"pa55w0rd", "proxy.example.com"}, fixes: []string{"person stop"}}},
+		}, check{status: Fail, found: []string{`cannot connect to "127.0.0.1:`}, not: []string{"pa55w0rd", "bob", "proxy.example.com", "connects directly"}, fixes: []string{"person stop"}}},
 		{"TLS fails", func(t *testing.T, f *fixture) {
 			b, err := os.ReadFile(filepath.Join(f.repo, ".aries.yaml"))
 			if err != nil {
@@ -281,6 +294,84 @@ func TestReachStep(t *testing.T) {
 			tc.want.test(t, r, "reach")
 			if tc.want.status == Fail && step(t, r, "sign-in-methods").Status != Skip {
 				t.Errorf("sign-in-methods ran after reach failed:\n%s", text)
+			}
+		})
+	}
+}
+
+// TestReachStepThroughProxy: behind the proxy HTTPS_PROXY names, reach
+// says so, resolves nothing here, tests the CONNECT and TLS through the
+// tunnel, and never prints the proxy's credentials.
+func TestReachStepThroughProxy(t *testing.T) {
+	t.Parallel()
+	const user, password, userinfo = "b@b", "pa:55\nw0rd", "b%40b:pa%3A55%0Aw0rd@"
+	secrets := []string{"b@b", "b%40b", "pa:55", "pa%3A55", "w0rd", "%0A"}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := ln.Addr().String()
+	_ = ln.Close()
+	inspecting, _ := httpproxytest.Certificate(t, "example.com")
+	tests := []struct {
+		name  string
+		opts  func(srv string) httpproxytest.Options
+		set   func(f *fixture, px *httpproxytest.Proxy)
+		want  check
+		after Status // sign-in-methods
+	}{
+		{"through the proxy", nil, nil, check{status: OK, found: []string{"through the proxy http://127.0.0.1:", `CONNECT to "example.com:`, `TLS to "example.com:`}}, OK},
+		{"credentials wanted", func(string) httpproxytest.Options { return httpproxytest.Options{User: user, Password: password} },
+			func(f *fixture, px *httpproxytest.Proxy) { f.env["HTTPS_PROXY"] = "http://" + px.Addr },
+			check{status: Fail, found: []string{"wants credentials", "407"}, fixes: []string{"person stop"}, says: []string{"HTTPS_PROXY's URL", "NO_PROXY"}}, Skip},
+		{"CONNECT refused", func(string) httpproxytest.Options { return httpproxytest.Options{Refuse: 403} }, nil,
+			check{status: Fail, found: []string{"refused CONNECT", "403"}, fixes: []string{"person stop"}, says: []string{"allow CONNECT", "NO_PROXY"}}, Skip},
+		{"the proxy not reached", nil, func(f *fixture, _ *httpproxytest.Proxy) { f.env["HTTPS_PROXY"] = "http://" + userinfo + closed },
+			check{status: Fail, found: []string{"cannot connect to the proxy at http://" + closed}, fixes: []string{"person stop"}, says: []string{"HTTPS_PROXY", "NO_PROXY"}}, Skip},
+		{"a proxy that inspects TLS", func(srv string) httpproxytest.Options {
+			return httpproxytest.Options{Hosts: map[string]string{"example.com": srv}, Terminate: &tls.Config{Certificates: []tls.Certificate{inspecting}},
+				Upstream: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // the stand-in of a proxy that inspects TLS
+		}, nil, check{status: Fail, found: []string{"through the proxy at http://127.0.0.1:", "appears to terminate TLS"}, fixes: []string{"person stop"}, says: []string{"NO_PROXY", "without inspecting"}}, Skip},
+		{"NO_PROXY", nil, func(f *fixture, _ *httpproxytest.Proxy) { f.env["NO_PROXY"] = "example.com" },
+			check{status: Fail, found: []string{`cannot resolve "example.com"`}, not: []string{"proxy"}}, Skip},
+		{"ARIES_PROXY=off", nil, func(f *fixture, _ *httpproxytest.Proxy) { f.env["ARIES_PROXY"] = "off" },
+			check{status: Fail, found: []string{`cannot resolve "example.com"`}, not: []string{"proxy"}}, Skip},
+		{"ARIES_PROXY misspelled", nil, func(f *fixture, _ *httpproxytest.Proxy) { f.env["ARIES_PROXY"] = "of" },
+			check{status: Fail, found: []string{`ARIES_PROXY is "of"`}, fixes: []string{"person retry"}, says: []string{"ARIES_PROXY"}}, Skip},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			s := f.serveHTTPS()
+			srv := strings.TrimPrefix(s.url, "https://")
+			_, port, _ := net.SplitHostPort(srv)
+			opts := httpproxytest.Options{User: user, Password: password, Hosts: map[string]string{"example.com": srv}}
+			if tc.opts != nil {
+				opts = tc.opts(srv)
+			}
+			px := httpproxytest.Start(t, opts)
+			b, err := os.ReadFile(filepath.Join(f.repo, ".aries.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.writeConfig(strings.Replace(string(b), s.url, "https://example.com:"+port, 1))
+			f.in.LookupHost = func(_ context.Context, host string) ([]string, error) {
+				return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+			}
+			f.env["HTTPS_PROXY"] = "http://" + userinfo + px.Addr
+			if tc.set != nil {
+				tc.set(f, px)
+			}
+			r, text, _ := f.run()
+			tc.want.test(t, r, "reach")
+			if got := step(t, r, "sign-in-methods").Status; got != tc.after {
+				t.Errorf("sign-in-methods is %v, want %v:\n%s", got, tc.after, text)
+			}
+			for _, x := range secrets {
+				if strings.Contains(text, x) {
+					t.Fatalf("doctor printed %q:\n%s", x, text)
+				}
 			}
 		})
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/httpproxy"
 	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
@@ -325,7 +326,78 @@ func stepReach(ctx context.Context, st *state) Result {
 	if err != nil {
 		return refusal(err, Retry)
 	}
-	return st.dial(ctx, u.Hostname(), cmp.Or(u.Port(), "443"), true)
+	host, port := u.Hostname(), cmp.Or(u.Port(), "443")
+	p, err := httpproxy.FromEnv(st.in.Getenv, host, port)
+	if err != nil {
+		fix := "set HTTPS_PROXY to an http:// proxy's URL, or unset it; or " + httpproxy.Bypass(safetext.From(host).Quote())
+		if strings.HasPrefix(err.Error(), httpproxy.EnvOff) {
+			fix = "set " + httpproxy.EnvOff + " to off, or unset it"
+		}
+		return Result{Status: Fail, Found: err.Error(), Fixes: fixes(person(Retry, "%s", fix))}
+	}
+	if p != nil {
+		return st.dialProxy(ctx, p, host, port)
+	}
+	r := st.dial(ctx, host, port, true)
+	if r.Status == OK {
+		r.Found = "directly: " + r.Found
+	}
+	return r
+}
+
+// dialProxy checks each layer on the way to host:port through the
+// proxy p in turn, as aries goes: the proxy's name resolved and TCP to
+// it, CONNECT to host:port, which the proxy resolves, and TLS through
+// the tunnel against the config's roots. It names the proxy as
+// http://host:port alone; its credentials are sent in the CONNECT and
+// printed nowhere.
+func (st *state) dialProxy(ctx context.Context, p *httpproxy.Proxy, host, port string) Result {
+	target := net.JoinHostPort(host, port)
+	q := safetext.From(target).Quote()
+	bypass := httpproxy.Bypass(safetext.From(host).Quote())
+	if net.ParseIP(p.Host()) == nil {
+		dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+		_, err := st.in.LookupHost(dctx, p.Host())
+		cancel()
+		if err != nil {
+			return Result{Status: Fail, Found: fmt.Sprintf("cannot resolve the proxy at %s: %s", p, quoteCut(err.Error())),
+				Fixes: fixes(person(Stop, "check the proxy HTTPS_PROXY names; or %s", bypass))}
+		}
+	}
+	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	conn, err := st.in.DialTCP(dctx, p.Addr())
+	if err != nil {
+		return Result{Status: Fail, Found: fmt.Sprintf("cannot connect to the proxy at %s: %s", p, quoteCut(err.Error())),
+			Fixes: fixes(person(Stop, "check the proxy HTTPS_PROXY names, and that this machine reaches it; or %s", bypass))}
+	}
+	defer func() { _ = conn.Close() }()
+	tunnel, err := p.Connect(dctx, conn, target)
+	if err != nil {
+		e, ok := errors.AsType[*httpproxy.Error](err)
+		if !ok {
+			return Result{Status: Fail, Found: quoteCut(err.Error()), Fixes: fixes(person(Stop, "%s", bypass))}
+		}
+		// The proxy's words are quoted in e's.
+		return Result{Status: Fail, Found: e.Error(), Fixes: fixes(person(Stop, "%s", e.Fix(safetext.From(host).Quote())))}
+	}
+	did := fmt.Sprintf("through the proxy %s: CONNECT to %s", p, q)
+	roots, err := st.cfg.Roots()
+	if err != nil {
+		return refusal(err, Retry)
+	}
+	tc := tls.Client(tunnel, &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12})
+	if err := tc.HandshakeContext(dctx); err != nil {
+		// A certificate's names are chosen by whoever made it.
+		msg := fmt.Sprintf("TLS with %s failed: %s", q, quoteCut(err.Error()))
+		if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+			return Result{Status: Fail, Found: httpproxy.Inspecting(p, msg),
+				Fixes: fixes(person(Stop, "%s", httpproxy.InspectedFix(safetext.From(host).Quote())))}
+		}
+		return Result{Status: Fail, Found: did + "; " + msg,
+			Fixes: fixes(person(Stop, "check that the proxy passes TLS to the server as it is; or %s", bypass))}
+	}
+	return Result{Status: OK, Found: did + "; TLS to " + q}
 }
 
 // dial checks each layer on the way to host:port in turn, DNS, TCP and,
@@ -338,7 +410,7 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 		_, err := st.in.LookupHost(dctx, host)
 		cancel()
 		if err != nil {
-			return Result{Status: Fail, Found: fmt.Sprintf("cannot resolve %s: %s%s", safetext.From(host), quoteCut(err.Error()), st.proxyNote()),
+			return Result{Status: Fail, Found: fmt.Sprintf("cannot resolve %s: %s", safetext.From(host), quoteCut(err.Error())),
 				Fixes: fixes(person(Stop, "check the server's host in %s, and that this network resolves it", client.ConfigFile))}
 		}
 		did = append(did, safetext.From(host).Quote()+" resolves")
@@ -347,7 +419,7 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 	defer cancel()
 	conn, err := st.in.DialTCP(dctx, net.JoinHostPort(host, port))
 	if err != nil {
-		return Result{Status: Fail, Found: fmt.Sprintf("cannot connect to %s: %s%s", addr, quoteCut(err.Error()), st.proxyNote()),
+		return Result{Status: Fail, Found: fmt.Sprintf("cannot connect to %s: %s", addr, quoteCut(err.Error())),
 			Fixes: fixes(person(Stop, "let this machine reach %s (a firewall or the network's allow list), or give it a direct route or a bridge to the server", addr))}
 	}
 	defer func() { _ = conn.Close() }()
@@ -365,17 +437,6 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 			Fixes: fixes(person(Stop, "set server.ca in %s to the CA of the server's certificate, which its operator has, or have the operator mend the certificate", client.ConfigFile))}
 	}
 	return Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS to "+addr), "; ")}
-}
-
-// proxyNote says, when a proxy variable is set, that aries does not use
-// it. The variable's value is never read out.
-func (st *state) proxyNote() string {
-	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
-		if st.in.Getenv(k) != "" {
-			return "; " + k + " is set, and aries connects directly, not through a proxy"
-		}
-	}
-	return ""
 }
 
 func stepSignInMethods(ctx context.Context, st *state) Result {

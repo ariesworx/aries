@@ -141,8 +141,8 @@ func unreached(base string, p *httpproxy.Proxy, err error) error {
 		return e
 	}
 	if tlsErr, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && p != nil {
-		return proto.Errf(proto.CodeAuth, inspectedFix(hostName(base)),
-			throughInspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", safetext.From(base), errText(tlsErr))))
+		return proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(hostName(base)),
+			httpproxy.Inspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", safetext.From(base), errText(tlsErr))))
 	}
 	return proto.Errf(proto.CodeUnavailable, "check server.url in "+ConfigFile+", and your network", fmt.Sprintf("cannot reach %s: %s", safetext.From(base), errText(err)))
 }

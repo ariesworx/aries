@@ -100,8 +100,8 @@ func proofThroughProxy(err error, p *httpproxy.Proxy, host string) error {
 		return err
 	}
 	out := *r.pe
-	out.Message = throughInspecting(p, out.Message)
-	out.Fix = inspectedFix(host)
+	out.Message = httpproxy.Inspecting(p, out.Message)
+	out.Fix = httpproxy.InspectedFix(host)
 	return &refusal{pe: &out, principal: r.principal}
 }
 
@@ -313,8 +313,8 @@ func upgradeFailed(ctx context.Context, serverURL, far string, p *httpproxy.Prox
 	if tlsErr, ok := errors.AsType[*wsconn.TLSError](err); ok && untrusted(tlsErr) {
 		// A configuration error, or someone between: never queued.
 		if p != nil {
-			return notReached(proto.Errf(proto.CodeAuth, inspectedFix(hostName(serverURL)),
-				throughInspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", far, errText(tlsErr.Err)))))
+			return notReached(proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(hostName(serverURL)),
+				httpproxy.Inspecting(p, fmt.Sprintf("the TLS certificate of %s does not verify: %s", far, errText(tlsErr.Err)))))
 		}
 		return notReached(proto.Errf(proto.CodeAuth,
 			"ask the server's operator for the site's CA and put it in server.ca in "+ConfigFile+"; if the server's certificate should verify as it is, do not connect: something may stand between you and the server",

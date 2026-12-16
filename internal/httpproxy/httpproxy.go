@@ -171,3 +171,16 @@ func useProxy(getenv func(string) string, host, port string) bool {
 func Bypass(host string) string {
 	return "add " + host + " to NO_PROXY, or set " + EnvOff + "=off, where this machine has a direct route to the server"
 }
+
+// InspectedFix is the fix where a proxy appears to terminate TLS: the
+// key proof is bound to aries's own TLS session, which such a proxy
+// breaks, and aries never sends one bound to nothing in its place.
+func InspectedFix(host string) string {
+	return Bypass(host) + ", or have whoever runs the proxy pass " + host + " through without inspecting it; the key proof is bound to aries's own TLS session, and aries never sends one bound to nothing"
+}
+
+// Inspecting words what failed, msg, where the proxy p may terminate
+// TLS: the proxy first, since a long msg may be cut.
+func Inspecting(p *Proxy, msg string) string {
+	return fmt.Sprintf("through the proxy at %s, which appears to terminate TLS: %s", p, msg)
+}

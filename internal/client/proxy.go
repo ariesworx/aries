@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -63,16 +62,4 @@ func proxyFailed(err error, host string) error {
 		return notReached(pe)
 	}
 	return &setupError{pe: pe}
-}
-
-// inspectedFix is the fix where a proxy appears to terminate TLS: the
-// key proof is bound to aries's own TLS session, which such a proxy
-// breaks, and aries never sends one bound to nothing in its place.
-func inspectedFix(host string) string {
-	return httpproxy.Bypass(host) + ", or have whoever runs the proxy pass " + host + " through without inspecting it; the key proof is bound to aries's own TLS session, and aries never sends one bound to nothing"
-}
-
-// throughInspecting words what failed where a proxy may terminate TLS.
-func throughInspecting(p *httpproxy.Proxy, msg string) string {
-	return fmt.Sprintf("%s; aries reached the server through the proxy at %s, which appears to terminate TLS", msg, p)
 }
