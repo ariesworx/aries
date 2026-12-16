@@ -12,6 +12,36 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
+## v0.12.0 (unreleased)
+
+- Protocol 14, accepting 13: v0.11.0's `aries` keeps working against a
+  v0.12.0 server, v0.10.0's (protocol 12) is refused, and `aries`
+  v0.12.0 needs a v0.12.0 server; upgrade `ariesd` first, then the
+  clients. Project migrations 0007 to 0012 and control migrations 0009
+  to 0014: `ariesd upgrade` takes a dump first, and v0.11.0's `ariesd`
+  refuses the schemas after them.
+- Messages between sessions, to a session, a role (`@admins`, the new
+  `@coordinators`, `@harness:NAME`) or a topic, and subscriptions to
+  topics (`send`, `subscribe`, `aries admin coordinator`; PRs 475, 476,
+  480, 483, 497). The event log keeps principals' handles and a
+  stand-in for each machine (`record_machine:`, default `hash`; PRs
+  489 to 491, 493); an archived project is read-only, and `ariesd
+  export` dumps one whole (PR 481).
+- Breaking: make each CI principal a service before upgrading, since a
+  person's principal is refused a ci gate's report from the session
+  `ci` (PR 519); `aries` refuses the sessions `cli` and `ci` under an
+  agent harness (PRs 496, 508, 522); a claim or lock is renewed and
+  released only by its holder (PR 494); a parent closes after its
+  children (PR 524); machine names become stand-ins unless
+  `record_machine: name`.
+- The guard holds an agent's pushes to the checkout's origin and reads
+  its policy from origin's server (PRs 488, 495, 516); rerun `aries
+  setup AGENT --write`. Over HTTPS, `aries` goes through an HTTP
+  `CONNECT` proxy (PR 562), and new connections are rate-limited per
+  address (PR 478). `gitlab` and `oidc` workload kinds, a `forge:`
+  setting and GitLab in `aries prs merges` (PRs 500, 509, 521).
+- Notes: [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md).
+
 ## v0.11.0 (2026-12-10)
 
 - Protocol 13, accepting 12: v0.10.0's `aries` keeps working against a
