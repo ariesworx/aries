@@ -186,3 +186,7 @@ or endorsed by, the beads or Dolt projects.
 AGPL-3.0-only. See [LICENSE](LICENSE). Copyright (C) 2026 Ariesworx LLC.
 Contributions are accepted under a
 [contributor license agreement](CONTRIBUTING.md#license-and-contributor-agreement).
+
+The project's mark, the ram in [assets/icon](assets/icon), is Ariesworx
+LLC's brand mark and is not licensed under AGPL-3.0-only with the code;
+a fork uses its own mark.

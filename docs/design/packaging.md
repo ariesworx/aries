@@ -1,9 +1,11 @@
 # Packaging: an icon, and installers for macOS and Windows
 
-**Design, 23 October 2026 (aries-j3x2mda6); proposed.** Nothing in it is
-built, and everything it proposes for the release workflow, signing or
-a certificate is the maintainer's to decide, add and merge (AGENTS.md,
-rules 3 and 4). §8 has the questions only the maintainer can answer.
+**Design, 23 October 2026 (aries-j3x2mda6); decided 16 December 2026
+(decision 106 in [aries.md](aries.md), ar-5oa7gobp).** Nothing in it is
+built beyond the mark (decision 105), and everything it proposes for
+the release workflow, signing or a certificate is the maintainer's to
+add, review and merge (AGENTS.md, rules 3 and 4). §8 has the
+maintainer's answers, and §6.1 the slices chosen, with their issues.
 
 ## 1. Why
 
@@ -77,20 +79,21 @@ does nothing for `aries tui` or for people who install with
 ### 2.3 Who draws it
 
 A person, not an agent. The icon is the project's identity, it outlives
-any one release, and it may be registered as a mark; an agent can draft
-a placeholder SVG so that the packaging work is not blocked, but that
-placeholder ships to nobody. The choices are the maintainer's (§8,
-questions 1 and 2): draw it, commission a designer (with the rights
-assigned to the copyright holder, so it can be licensed with the
-project), or hold the installers until there is one.
+any one release, and it may be registered as a mark. The choices were
+the maintainer's (§8, questions 1 and 2), and decision 105 made them:
+the mark is the copyright holder's own, the Ariesworx ram, and its
+files are in `assets/icon`.
 
 Rule 1 applies to the artwork: the SVG names no person or host, and
 carries no wordmark. The mark itself is the copyright holder's, the
 Ariesworx ram (decision 105 in [aries.md](aries.md)), which rule 1
 admits as the project's mark; its files name no other organization.
-Its license is a question (§8, 2):
-under AGPL-3.0-only with the rest, or kept out of the code's license as
-a trademark is, so that a fork can be told to use its own.
+Its license was a question (§8, 2), answered there.
+
+What decision 105 left of this section's plan: the `.ico` was packed by
+a program that is not in the repository, and there is no `.icns`.
+`internal/tools/icons`, its test and the `.icns` are what is left of
+slice K1 (§6.1).
 
 ## 3. macOS
 
@@ -125,9 +128,10 @@ notarized.**
 ### 3.2 What signing and notarization need
 
 - **Membership of the Apple Developer Program**, as an organization:
-  99 USD a year (Apple's fee, as known in 2026; to be checked on
-  enrollment), a D-U-N-S number for the legal entity, and an Account
-  Holder who is a person at it.
+  99 USD a year (Apple's fee, as known in 2026), a D-U-N-S number for
+  the legal entity, and an Account Holder who is a person at it. The
+  copyright holder already has one (§8, 4), so there is no enrollment
+  step.
 - **Two certificates** from that account: *Developer ID Application*,
   which signs `aries` itself (`codesign --options runtime --timestamp`;
   notarization requires the hardened runtime and a secure timestamp),
@@ -171,10 +175,9 @@ and `arm64` builds) so one file serves both. It is also what an
 organization's device management (Jamf, Intune, Kandji) deploys: they
 take a signed `.pkg`, not a `.dmg`.
 
-**The `.dmg` is then optional**: a signed, notarized, stapled `.dmg`
-holding the `.pkg`, with the icon as its volume icon, if the maintainer
-wants the volume to show it (§8, 4). Making one needs `hdiutil`, which
-is macOS-only.
+**The `.dmg` holds the `.pkg`**: a signed, notarized, stapled `.dmg`
+with the icon as its volume icon. The maintainer chose to ship both
+(§8, 4; slice K5). Making one needs `hdiutil`, which is macOS-only.
 
 ### 3.4 What a `.pkg` changes for `aries upgrade`
 
@@ -216,7 +219,7 @@ on every file.
 - **A code-signing certificate for the legal entity.** Since 2023 the
   CA/Browser Forum requires its key to be on hardware (a token or an
   HSM), so a `.pfx` in a secret is no longer an option. Two ways fit
-  a workflow:
+  a workflow, and the maintainer chose the first (§8, 5):
   - **Azure Artifact Signing** (formerly Trusted Signing): Microsoft
     holds the key and issues short-lived certificates after validating
     the organization; about 9.99 USD a month for the Basic tier
@@ -257,7 +260,8 @@ if it applies; §8, 6). **NSIS is the
 cheapest**: it builds on the Ubuntu runner the release already uses,
 under zlib, but it is an `.exe`, and its `PATH` handling is a plug-in.
 Inno Setup sits between and has no advantage here that WiX or NSIS
-lacks.
+lacks. **The maintainer chose WiX's `.msi`**, on a Windows runner
+(§8, 6).
 
 A per-user install (`%LOCALAPPDATA%\Programs\Aries`, the user's
 `PATH`) needs no administrator, and `aries upgrade` can still swap the
@@ -282,10 +286,11 @@ maintainer starts:
 1. `build` (unchanged in trust): builds every archive, unsigned, plus
    the icons and the unsigned `.pkg` and `.msi` inputs, and uploads them.
 2. `sign-and-publish`, in the `release` environment, after its checks of
-   who started it: a macOS job signs `aries` for darwin with the
-   Developer ID, builds and signs the `.pkg`, notarizes and staples it;
-   a Windows job (or an Ubuntu job, with `jsign` or NSIS) signs
-   `aries.exe`, builds and signs the installer; then the darwin and
+   who started it (the maintainer's choice over a third run, §8, 8): a
+   macOS job signs `aries` for darwin with the Developer ID, builds and
+   signs the `.pkg` and the `.dmg`, notarizes and staples them; a
+   Windows job signs `aries.exe` through Azure Artifact Signing, builds
+   and signs the `.msi`; then the darwin and
    windows archives are repacked with the signed binaries, and only then
    is `checksums.txt` written, attested and signed with the release key,
    as today.
@@ -341,8 +346,9 @@ release's path goes unlisted; that is part of its cost.
   installs a portable zip onto `PATH`), a Scoop manifest. None needs an
   installer, an icon or, for the formula and Scoop, a platform
   signature (Homebrew fetches with `curl`; winget's zip still meets
-  SmartScreen only when run from Explorer). They are worth a design of
-  their own if the maintainer wants them (§8, 7).
+  SmartScreen only when run from Explorer). The maintainer wants a
+  Homebrew tap and a winget manifest, as a design of their own (§8, 7;
+  ar-xrvkoo6t), not as a slice of this one.
 
 ## 6. Options
 
@@ -350,59 +356,71 @@ release's path goes unlisted; that is part of its cost.
 |---|---|---|---|---|
 | A | **Icon only** | The mark on the README, the repository and, later, the desktop extension | A designer's fee, or the maintainer's time | Choose the mark |
 | B | **A, and package managers** (§5.3) | `brew install`, `winget install`; no warnings | None in fees | Own the tap; approve winget's pull requests |
-| C | **A, a signed `.pkg`, and signed darwin binaries** | Double-click install on macOS, device management, no Gatekeeper warning on any download | 99 USD a year | Enroll, make the certificates and the API key, store them, add the signing steps |
+| C | **A, a signed `.pkg`, and signed darwin binaries** | Double-click install on macOS, device management, no Gatekeeper warning on any download | 99 USD a year (an account already held) | Make the certificates and the API key, store them, review the signing steps |
 | D | **C, and a signed Windows `.msi`** | The same on Windows, through Intune or by hand | C, and about 120 USD a year (Artifact Signing) or a few hundred (an OV certificate), and WiX's fee if it applies | C, and validate with Microsoft or a CA |
 | E | Unsigned `.pkg` and installer | A warning on every download | None | Little |
 
-**Recommended: A now, then C, then D, with B whenever wanted; never E.**
+**Decided (16 December 2026, decision 106): A, C and D now, with the
+`.dmg` beside the `.pkg`; B as a design of its own; never E.** The
+design had recommended A now, then C, then D only when an organization
+asked to deploy on Windows, with B whenever wanted.
 
-- **A first**, because every other option shows the icon, and the
-  desktop extension (identity.md, N7) needs one before v1.0.0 whatever
-  is decided here. The `internal/tools/icons` slice can land with a
-  placeholder, behind the maintainer's choice of mark.
-- **C before D**, because the people Aries serves first (developers and
-  their agents) are mostly on macOS and Linux, the macOS fee is fixed
-  and small, and signed darwin binaries fix the browser-download case
-  for the archives too, not only for the `.pkg`.
-- **D when an organization asks to deploy on Windows**, since its main
-  value is device management, and the certificate serves the desktop
-  extension's bundle as well (identity.md §9), which may bring it
-  forward.
+- **A is done** but for packing: decision 105 chose the mark and put
+  its files in `assets/icon`; what is left is K1's tool and `.icns`.
+- **C**, because the people Aries serves first (developers and their
+  agents) are mostly on macOS and Linux, the copyright holder already
+  has an Apple Developer account, and signed darwin binaries fix the
+  browser-download case for the archives too, not only for the `.pkg`.
+- **D now, not when asked**: the maintainer's call. Azure Artifact
+  Signing holds the key, and its certificate can serve the desktop
+  extension's bundle as well (identity.md §9).
+- **B** as its own design (ar-xrvkoo6t).
 - **E never** (§3.1, §4.1).
 
-### 6.1 Slices, if chosen
+### 6.1 Slices, chosen
 
-| Slice | Holds | Size |
-|---|---|---|
-| K1 | The SVG and its PNGs (a person's), `internal/tools/icons` with its test, the icon in the README | 1 day, after the mark |
-| K2 | `aries upgrade` refuses an install it did not make, with a fix (§3.4, §4.3) | 1 day |
-| K3 | The macOS job: universal binary, Developer ID signature, `.pkg`, notarization, stapling; the darwin archives repacked; install.md | 2 days, and the maintainer's enrollment |
-| K4 | The Windows job: Authenticode on `aries.exe`, the `.msi` (or NSIS `.exe`), its icon; install.md | 2 days, and the maintainer's certificate |
-| K5 | The `.dmg`, if wanted | half a day |
+| Slice | Holds | Size | Issue |
+|---|---|---|---|
+| K1 | What decision 105 left: `internal/tools/icons` packing `aries.ico` and `aries.icns` from the committed PNGs, with its test, and the `.icns` committed (the SVG, its PNGs, the `.ico` and the icon in the README are in) | half a day | ar-kv4klh5h |
+| K2 | `aries upgrade` refuses an install it did not make, with a fix (§3.4, §4.3) | 1 day | ar-cqr4bbig |
+| K3 | The macOS job: universal binary, Developer ID signature, `.pkg`, notarization, stapling; the darwin archives repacked; the attestation moved into `sign-and-publish`; install.md | 2 days, and the maintainer's certificates and notary key | ar-fpltgdo5 |
+| K4 | The Windows job: Authenticode on `aries.exe` through Azure Artifact Signing, WiX's `.msi` with its icon; install.md | 2 days, and the maintainer's validation with Microsoft | ar-sktyhudt |
+| K5 | The `.dmg` holding the `.pkg`, with the `.icns` as its volume icon | half a day | ar-ljl66pg7 |
 
-K2 lands before K3 or K4 ships. K3 and K4 change `release.yml`, and are
-the maintainer's to review and merge (rule 3; the memory `merges`).
+K2 lands before K3 or K4 ships, and both issues depend on it; K5 depends
+on K3 and K1. K3, K4 and K5 change `release.yml`, and are the
+maintainer's to review and merge (rule 3; the memory `merges`).
 
 ## 7. Costs
 
 | Item | Cost | Recurs |
 |---|---|---|
-| Apple Developer Program, organization | 99 USD (Apple, as known in 2026) | yearly |
-| D-U-N-S number | free from Dun & Bradstreet for Apple's enrollment | once |
+| Apple Developer Program, organization | 99 USD (Apple, as known in 2026); already held | yearly |
+| D-U-N-S number | free from Dun & Bradstreet for Apple's enrollment; already held with the account | once |
 | Azure Artifact Signing, Basic | about 9.99 USD a month (Microsoft Learn, Read; **Not confirmed**) | monthly |
 | or an OV code-signing certificate with a cloud key | a few hundred USD (CAs' price lists vary; not read for this) | yearly |
 | WiX's Open Source Maintenance Fee | a GitHub sponsorship, if WiX's terms apply | while used |
 | A designer for the mark | the maintainer's to set | once |
 | A macOS runner | billed by the minute on a private repository; free for a public one | per release |
 
-## 8. Questions for the maintainer
+## 8. The maintainer's answers
+
+The maintainer answered these on 16 December 2026; decision 106 in
+[aries.md](aries.md) records them. Each question is kept as it was
+asked, with its answer.
 
 1. **The mark.** Who draws it: the maintainer, a commissioned designer
    (rights assigned to the copyright holder), or an agent's placeholder
    until one is chosen?
+   **Answered by decision 105**: the copyright holder's own mark, the
+   Ariesworx ram, whose files are in `assets/icon`. Not reopened here.
 2. **Its license.** The icon under AGPL-3.0-only with the code, or kept
    apart as a mark, with a line in the README saying forks use their
    own?
+   **Kept apart.** The ram is Ariesworx LLC's brand mark (decision 105)
+   and is not licensed under AGPL-3.0-only with the code; a fork uses
+   its own mark. A line beside the README's license notice and one in
+   `assets/icon/README.md` say so.
 3. **The publisher's name.** An Apple Developer ID shows "Developer ID
    Application: *the legal entity* (TEAM)", an Authenticode certificate
    names the entity, and an `.msi`'s `Manufacturer` and a `.pkg`'s
@@ -413,14 +431,31 @@ the maintainer's to review and merge (rule 3; the memory `merges`).
    installers' publisher fields count, or do they get a neutral "Aries"
    and leave the entity to the certificates, which are not in the
    repository?
+   **They count.** The `.msi`'s `Manufacturer` and the `.pkg`'s
+   distribution file name Ariesworx LLC, as the publisher of record this
+   design names (rule 1's exception). Nothing else of the account goes
+   into the repository: no team id, certificate subject or tenant id.
 4. **macOS.** Enroll in the Apple Developer Program (option C)? A
    `.pkg` alone, or also a `.dmg` around it?
+   **Option C, and both**: a `.pkg` and a `.dmg` holding it (K5 is in).
+   The copyright holder already has an Apple Developer account, so
+   there is no enrollment step. What is left is the maintainer's:
+   making the Developer ID Application and Installer certificates and
+   the notarization API key, and storing them in the `release`
+   environment.
 5. **Windows.** Option D now, later, or only when an organization asks?
    Azure Artifact Signing or a CA's OV certificate?
+   **Option D now, with Azure Artifact Signing.** Its account and the
+   validation of the organization are the maintainer's.
 6. **Which Windows installer.** WiX's `.msi`, with its Windows runner
    and its maintenance fee if it applies, or NSIS's `.exe` from Ubuntu?
+   **WiX's `.msi`, on a Windows runner.** Whether WiX's maintenance fee
+   applies, and paying it, is the maintainer's to settle.
 7. **Package managers.** A Homebrew tap and a winget manifest, as a
    separate design (option B)?
+   **Yes, as a separate design** (ar-xrvkoo6t), not a slice here.
 8. **Where platform signing runs.** In the `sign-and-publish` run, with
    the attestation moved there (§5.1), or a third run the maintainer
    starts between build and sign?
+   **In the `sign-and-publish` run**, with the provenance attestation
+   moved there (§5.1).
