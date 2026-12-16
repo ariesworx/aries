@@ -282,10 +282,16 @@ func compareTelemetry(snap telemetry.Snapshot, spans *spanTally, want telWant) [
 	var out []string
 	bad := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 
-	// Claims: counted from the store after each write commits, so they
-	// are the log's, exactly. A renewal is no event, and is not held to
-	// anything.
-	const claims = "aries.claims"
+	// Claims: counted from the store after each write commits, a write
+	// whose COMMIT went unanswered among them once the store has found
+	// that it committed, so they are the log's, exactly. Only a write
+	// whose outcome the store could not find (unresolved) may leave a
+	// count short, by at most one each: then, and only then, a count may
+	// be that much below the log's, never above it. A renewal is no event,
+	// and is not held to anything.
+	const claims, unresolvedName = "aries.claims", "aries.store.commits.unresolved"
+	unresolved := int(snap.Sum(unresolvedName))
+	claimHeld := func(got, logged int) bool { return got <= logged && got >= logged-unresolved }
 	seen := map[[2]string]bool{}
 	for _, p := range snap.Series(claims) {
 		k := [2]string{p.Attrs[telemetry.KeyEvent], p.Attrs[telemetry.KeyReason]}
@@ -293,13 +299,13 @@ func compareTelemetry(snap telemetry.Snapshot, spans *spanTally, want telWant) [
 		if k[0] == telemetry.ClaimRenew {
 			continue
 		}
-		if int(p.Value) != want.claims[k] {
-			bad("%s{event=%s,reason=%s} is %g, and the projects' event logs have %d", claims, k[0], k[1], p.Value, want.claims[k])
+		if !claimHeld(int(p.Value), want.claims[k]) {
+			bad("%s{event=%s,reason=%s} is %g, and the projects' event logs have %d (%s is %d)", claims, k[0], k[1], p.Value, want.claims[k], unresolvedName, unresolved)
 		}
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(want.claims), func(a, b [2]string) int { return strings.Compare(a[0]+a[1], b[0]+b[1]) }) {
-		if !seen[k] && want.claims[k] > 0 {
-			bad("%s has no series for event=%s, reason=%s, and the projects' event logs have %d", claims, k[0], k[1], want.claims[k])
+		if !seen[k] && !claimHeld(0, want.claims[k]) {
+			bad("%s has no series for event=%s, reason=%s, and the projects' event logs have %d (%s is %d)", claims, k[0], k[1], want.claims[k], unresolvedName, unresolved)
 		}
 	}
 
@@ -852,6 +858,13 @@ func TestTelemetryCheckCatches(t *testing.T) {
 	if got := compareTelemetry(again, tally(resent), want()); len(got) > 0 {
 		t.Errorf("compareTelemetry with a control write sent again after a lost answer = %q, want nothing", got)
 	}
+	// A write whose commit the store could not resolve may leave a count
+	// one short of the log, and no more.
+	unresolved := set(snap(), "aries.store.commits.unresolved", 1, 0, "project", pa)
+	unresolved = set(unresolved, "aries.claims", 2, 0, "event", "take", "reason", "none")
+	if got := compareTelemetry(unresolved, tally(spans()), want()); len(got) > 0 {
+		t.Errorf("compareTelemetry with a take one short and one unresolved commit = %q, want nothing", got)
+	}
 	tests := []struct {
 		name  string
 		snap  func(telemetry.Snapshot) telemetry.Snapshot
@@ -859,6 +872,16 @@ func TestTelemetryCheckCatches(t *testing.T) {
 		want  func(*telWant)
 		says  string
 	}{
+		{name: "a take two short with one unresolved commit", says: `aries.claims{event=take,reason=none} is 1, and the projects' event logs have 3 (aries.store.commits.unresolved is 1)`,
+			snap: func(s telemetry.Snapshot) telemetry.Snapshot {
+				s = set(s, "aries.store.commits.unresolved", 1, 0, "project", pa)
+				return set(s, "aries.claims", 1, 0, "event", "take", "reason", "none")
+			}},
+		{name: "a take over the log with one unresolved commit", says: `aries.claims{event=take,reason=none} is 4, and the projects' event logs have 3 (aries.store.commits.unresolved is 1)`,
+			snap: func(s telemetry.Snapshot) telemetry.Snapshot {
+				s = set(s, "aries.store.commits.unresolved", 1, 0, "project", pa)
+				return set(s, "aries.claims", 4, 0, "event", "take", "reason", "none")
+			}},
 		{name: "a take not counted", says: `aries.claims{event=take,reason=none} is 2, and the projects' event logs have 3`,
 			snap: func(s telemetry.Snapshot) telemetry.Snapshot {
 				return set(s, "aries.claims", 2, 0, "event", "take", "reason", "none")

@@ -17,12 +17,14 @@ type seen struct {
 	mu      sync.Mutex
 	wrote   []time.Duration
 	retried int
-	claims  []string // "change" or "change:reason"
-	locks   []string // "change", or "grant:waited"
-	gates   []string // "change:kind:gate"
-	usage   []string // "model in= out= cw= cr="
-	cycles  []string // "type took"
-	stages  []string // "queue type took", "landing type took" or "gate kind took"
+	// unresolved counts CommitUnresolved.
+	unresolved int
+	claims     []string // "change" or "change:reason"
+	locks      []string // "change", or "grant:waited"
+	gates      []string // "change:kind:gate"
+	usage      []string // "model in= out= cw= cr="
+	cycles     []string // "type took"
+	stages     []string // "queue type took", "landing type took" or "gate kind took"
 	// outcomes are "closed|reopened type why".
 	outcomes []string
 }
@@ -283,6 +285,21 @@ func (o *seen) Retried() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.retried++
+}
+
+func (o *seen) CommitUnresolved() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.unresolved++
+}
+
+// takeUnresolved returns the unresolved commits seen since the last call.
+func (o *seen) takeUnresolved() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := o.unresolved
+	o.unresolved = 0
+	return n
 }
 
 func (o *seen) ClaimChanged(change ClaimChange, reason string) {

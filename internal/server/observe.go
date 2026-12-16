@@ -211,6 +211,12 @@ func (o storeObserver) Wrote(took time.Duration) {
 
 func (o storeObserver) Retried() { o.tel.Count(telemetry.StoreWriteRetries, o.project) }
 
+// CommitUnresolved counts a write whose outcome the store could not find
+// after its COMMIT went unanswered.
+func (o storeObserver) CommitUnresolved() {
+	o.tel.Count(telemetry.StoreCommitsUnresolved, o.project)
+}
+
 func (o storeObserver) ClaimChanged(change store.ClaimChange, reason string) {
 	o.tel.Count(telemetry.Claims, string(change), claimReason(reason))
 }
