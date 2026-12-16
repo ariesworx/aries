@@ -34,8 +34,10 @@ in, or with `-C` naming the checkout.
   sets the harness up at user scope with --global --dir, and the key is
   the variable ARIES_PRIVATE_KEY; a CI job signs in as a service
   principal with aries login --workload and has no MCP or hooks. Each
-  checks with aries doctor, and each connects directly to the server,
-  ariesd at aries.example.com.">
+  checks with aries doctor, and each reaches the server, ariesd at
+  aries.example.com, over HTTPS through the proxy HTTPS_PROXY names
+  where one is set, with a CONNECT tunnel and TLS end to end inside it,
+  or directly with ARIES_PROXY=off or a NO_PROXY match.">
 </picture>
 
 ## A laptop
@@ -107,11 +109,12 @@ every session on the environment.
   scope with --global --dir, and runs aries doctor --setup last, leaving
   credential and access for the session. The session then reads the key
   from the variable ARIES_PRIVATE_KEY, runs aries -C /home/alice/app
-  doctor, loads the aries MCP tools and hooks at user scope, and connects
-  to the server at aries.example.com directly over TCP and TLS, never
-  through the session's HTTPS_PROXY. Coordinators and workers run on two
-  environments with the same setup script, alice-cloud and
-  alice-cloud-worker, each with its own principal and
+  doctor, loads the aries MCP tools and hooks at user scope, and reaches
+  the server at aries.example.com through the session's proxy,
+  HTTPS_PROXY, with a CONNECT tunnel and TLS end to end inside it, or
+  directly with ARIES_PROXY=off or a NO_PROXY match. Coordinators and
+  workers run on two environments with the same setup script,
+  alice-cloud and alice-cloud-worker, each with its own principal and
   key.">
 </picture>
 
