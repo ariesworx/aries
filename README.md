@@ -29,11 +29,14 @@ Context Protocol); people use the same tracker from the command line.
 
 ## How it works
 
-![aries, a command line for people and an MCP server for agents,
-connects to ariesd serve over HTTPS, or over SSH through sshd and
-ariesd stdio when the server turns SSH on. ariesd serve keeps a control
-schema and a schema for each project in
-Postgres.](assets/diagrams/readme-architecture.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/readme-architecture-dark.svg">
+  <img src="assets/diagrams/readme-architecture.svg" alt="aries, a command line for people and an MCP server for agents,
+  connects to ariesd serve over HTTPS, or over SSH through sshd and
+  ariesd stdio when the server turns SSH on. ariesd serve keeps a control
+  schema and a schema for each project in
+  Postgres.">
+</picture>
 
 `aries` (Linux, macOS, Windows) is a command line for people and an MCP
 server for agents. `ariesd` (Linux) applies every change in order and

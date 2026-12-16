@@ -1,0 +1,56 @@
+<svg width="960" height="416" viewBox="0 0 960 416" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="415" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="415" rx="7.5" stroke="#535460"/>
+<rect x="24.5" y="40.5" width="303" height="319" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="36" y="59.8636">your machine</tspan></text>
+<rect x="344.5" y="40.5" width="591" height="319" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="356" y="59.8636">the server</tspan></text>
+<rect x="40" y="72" width="128" height="40" rx="6" fill="#0E0E25"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="75.0703" y="96.5909">an agent</tspan></text>
+<path d="M104 112H103.25V137.25H104H104.75V112H104ZM104 144L108.33 136.5H99.6699L104 144Z" fill="#F4F5F9"/>
+<rect x="40.75" y="144.75" width="126.5" height="62.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="57.7549" y="168.438">aries guard</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="47.1523" y="189.864">Claude Code&#39;s hook</tspan></text>
+<path d="M104 208H103.25V233.25H104H104.75V208H104ZM104 240L108.33 232.5H99.6699L104 240Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="110" y="227.864">refused</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="105.752" y="290.864">~/.ssh</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="43.2031" y="259.864">a shell command that </tspan><tspan x="42.3008" y="274.864">prints the session key </tspan><tspan x="55.6426" y="290.864">or reads </tspan><tspan x="148.994" y="290.864">; </tspan><tspan x="60.582" y="305.864">what the policy </tspan><tspan x="50.2695" y="320.864">denies. A list, not a </tspan><tspan x="79.8359" y="335.864">sandbox</tspan></text>
+<rect x="184.75" y="144.75" width="126.5" height="62.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="226.979" y="168.438">aries</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="221.645" y="189.864">the client</tspan></text>
+<path d="M248 208H247.25V233.25H248H248.75V208H248ZM248 240L252.33 232.5H243.67L248 240Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="254" y="227.864">refused</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="205.027" y="260.661">key:</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="194.891" y="260.661">a </tspan><tspan x="233.855" y="260.661"> outside the </tspan><tspan x="191.311" y="275.661">repository; offline, a </tspan><tspan x="194.352" y="290.661">write with text that </tspan><tspan x="197.322" y="305.661">looks like a secret</tspan></text>
+<rect x="360.75" y="144.75" width="126.5" height="62.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="375.212" y="167.591">the handshake</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="402.379" y="190.661">ariesd</tspan></text>
+<path d="M424 208H423.25V233.25H424H424.75V208H424ZM424 240L428.33 232.5H419.67L424 240Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="430" y="227.864">refused</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="360.479" y="259.864">a key the control store </tspan><tspan x="363.695" y="274.864">does not hold, or one </tspan><tspan x="384.115" y="289.864">past its end; a </tspan><tspan x="367.469" y="304.864">disabled principal; a </tspan><tspan x="361.217" y="319.864">project the principal is </tspan><tspan x="384.42" y="334.864">no member of</tspan></text>
+<rect x="504.75" y="144.75" width="126.5" height="62.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="541.524" y="167.591">each op</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="546.379" y="190.661">ariesd</tspan></text>
+<path d="M568 208H567.25V233.25H568H568.75V208H568ZM568 240L572.33 232.5H563.67L568 240Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="574" y="227.864">refused</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="601.293" y="320.864">cli</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="514.803" y="259.864">for a sign-in, an op </tspan><tspan x="513.016" y="274.864">outside its scope; a </tspan><tspan x="508.018" y="289.864">person&#39;s gate, unless </tspan><tspan x="517.615" y="304.864">a person it names </tspan><tspan x="513.086" y="320.864">decides it from </tspan></text>
+<rect x="648.75" y="144.75" width="126.5" height="62.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="681.936" y="167.591">the claim</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="679.568" y="190.661">wtx.guard</tspan></text>
+<path d="M712 208H711.25V233.25H712H712.75V208H712ZM712 240L716.33 232.5H707.67L712 240Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="718" y="227.864">refused</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="661.551" y="335.864">admin.override</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="653.646" y="259.864">a change to an issue </tspan><tspan x="664.264" y="274.864">another principal </tspan><tspan x="666.461" y="289.864">holds, unless an </tspan><tspan x="663.924" y="304.864">admin&#39;s, which is </tspan><tspan x="678.162" y="319.864">recorded as </tspan></text>
+<path d="M168 176V176.75H177.25V176V175.25H168V176ZM184 176L176.5 171.67V180.33L184 176Z" fill="#F4F5F9"/>
+<path d="M312 176V176.75H353.25V176V175.25H312V176ZM360 176L352.5 171.67V180.33L360 176Z" fill="#F4F5F9"/>
+<path d="M488 176V176.75H497.25V176V175.25H488V176ZM504 176L496.5 171.67V180.33L504 176Z" fill="#F4F5F9"/>
+<path d="M632 176V176.75H641.25V176V175.25H632V176ZM648 176L640.5 171.67V180.33L648 176Z" fill="#F4F5F9"/>
+<path d="M776 176V176.75H785.25V176V175.25H776V176ZM792 176L784.5 171.67V180.33L792 176Z" fill="#3FB950"/>
+<text fill="#3FB950" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="744.133" y="135.864">passes</tspan></text>
+<path d="M792 138C792 132.477 820.653 128 856 128C891.347 128 920 132.477 920 138V214C920 219.523 891.347 224 856 224C820.653 224 792 219.523 792 214V138Z" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M792 138C792 143.523 820.653 148 856 148C891.347 148 920 143.523 920 138" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="812.694" y="163.591">the event log</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="803.418" y="183.864">the change and its </tspan><tspan x="819.631" y="198.864">event, in one </tspan><tspan x="824.137" y="213.864">transaction</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="121.506" y="387.864">The first two run on your machine, and an agent with a shell can get around them; the server&#39;s checks do not depend on them.</tspan></text>
+</svg>

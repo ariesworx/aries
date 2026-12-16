@@ -6,16 +6,19 @@ setup steps that apply these rules are in [Running a server](server.md).
 
 ## Identity comes from SSH keys
 
-![On your machine, a person and an agent use aries and aries mcp, and
-the agent's harness runs aries guard on the agent's shell commands.
-aries reaches ariesd serve's HTTPS listener with a key proof bound to
-the server's URL or a sign-in's token with a DPoP proof; or, with SSH
-on, it reaches sshd, whose host key it pins, and sshd runs the command
-the key's line forces, ariesd stdio, which reaches the daemon through a
-unix socket in a 0700 directory that checks the peer's user id. ariesd
-signs in to Postgres as a role of its own, and takes the principal from
-the key or the sign-in, never from a field the client
-sends.](../assets/diagrams/security-trust-boundaries.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-trust-boundaries-dark.svg">
+  <img src="../assets/diagrams/security-trust-boundaries.svg" alt="On your machine, a person and an agent use aries and aries mcp, and
+  the agent's harness runs aries guard on the agent's shell commands.
+  aries reaches ariesd serve's HTTPS listener with a key proof bound to
+  the server's URL or a sign-in's token with a DPoP proof; or, with SSH
+  on, it reaches sshd, whose host key it pins, and sshd runs the command
+  the key's line forces, ariesd stdio, which reaches the daemon through a
+  unix socket in a 0700 directory that checks the peer's user id. ariesd
+  signs in to Postgres as a role of its own, and takes the principal from
+  the key or the sign-in, never from a field the client
+  sends.">
+</picture>
 
 Two transports reach the server: HTTPS, which a fresh server serves,
 and SSH, which an operator turns on ([SSH on and off](server.md#ssh-on-and-off)).
@@ -226,16 +229,19 @@ offered, through an `AuthorizedKeysCommand`. That path is gone.)
 **The keys file is a cache, and the control database decides.** What
 keeps a removed key out is not the file:
 
-![A key that was removed from the control store, or whose principal
-was disabled, may still have its old line in aries_keys, because the
-file was not rewritten, was restored from a backup or was edited. sshd
-reads that file first, matches the old line and runs ariesd stdio with
-the principal's name and the key's fingerprint. At the handshake
-ariesd serve asks the control store whether it holds that key for that
-principal, an active one: if not, the connection is refused, the key
-that signed in being no longer one the server holds for that
-principal. A line of authorized_keys names no fingerprint, so ariesd
-cannot check a key that line lets in.](../assets/diagrams/security-keys-file.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-keys-file-dark.svg">
+  <img src="../assets/diagrams/security-keys-file.svg" alt="A key that was removed from the control store, or whose principal
+  was disabled, may still have its old line in aries_keys, because the
+  file was not rewritten, was restored from a backup or was edited. sshd
+  reads that file first, matches the old line and runs ariesd stdio with
+  the principal's name and the key's fingerprint. At the handshake
+  ariesd serve asks the control store whether it holds that key for that
+  principal, an active one: if not, the connection is refused, the key
+  that signed in being no longer one the server holds for that
+  principal. A line of authorized_keys names no fingerprint, so ariesd
+  cannot check a key that line lets in.">
+</picture>
 
 - Each line ariesd writes carries its key's fingerprint, which the
   forced command passes to ariesd. At the handshake ariesd refuses a
@@ -301,18 +307,21 @@ server's address.
 The server takes the first key it knows among those a client offers, so
 which keys `aries` offers decides who you are.
 
-![On your machine, aries offers one key: ARIES_PRIVATE_KEY, else
-ARIES_KEY_FILE, else a key: in .aries.yaml inside the repository, and
-with none set the default identities of ~/.ssh and then ssh-agent's
-keys, five at most. A sign-in keeps its token and its DPoP key in 0600
-files in the data directory, and the server is known by its host key,
-pinned in .aries.yaml, or by its certificate, checked against the
-system's roots and server.ca. On the server, the control store holds
-public keys and their fingerprints and a sign-in's token only as its
-SHA-256; ariesd writes aries_keys from it, authorized_keys is kept by
-hand, and ariesd's own secrets are in files only its user may read. The
-release signing key is in neither place: it is a secret of the
-repository's release environment.](../assets/diagrams/security-credentials.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-credentials-dark.svg">
+  <img src="../assets/diagrams/security-credentials.svg" alt="On your machine, aries offers one key: ARIES_PRIVATE_KEY, else
+  ARIES_KEY_FILE, else a key: in .aries.yaml inside the repository, and
+  with none set the default identities of ~/.ssh and then ssh-agent's
+  keys, five at most. A sign-in keeps its token and its DPoP key in 0600
+  files in the data directory, and the server is known by its host key,
+  pinned in .aries.yaml, or by its certificate, checked against the
+  system's roots and server.ca. On the server, the control store holds
+  public keys and their fingerprints and a sign-in's token only as its
+  SHA-256; ariesd writes aries_keys from it, authorized_keys is kept by
+  hand, and ariesd's own secrets are in files only its user may read. The
+  release signing key is in neither place: it is a secret of the
+  repository's release environment.">
+</picture>
 
 - **A configured key is the only key offered.** When
   `ARIES_PRIVATE_KEY` holds a key, or `ARIES_KEY_FILE` in the
@@ -432,18 +441,21 @@ with no key at all ([Sign-in and tokens](#sign-in-and-tokens)).
 
 ## Who may change what
 
-![An agent's write passes five checks, and each can refuse it. On your
-machine, aries guard refuses shell commands that print the session key
-or read ~/.ssh, and aries refuses a key: outside the repository and,
-offline, text that looks like a secret; an agent with a shell can get
-around both. On the server, the handshake refuses a key the control
-store does not hold or one past its end, a disabled principal and a
-project the principal is no member of; each op refuses one outside a
-sign-in's scope, and a person's gate not decided by a person it names
-from cli; and the claim refuses a change to an issue another principal
-holds, unless an admin makes it, which is recorded as admin.override. A
-change that passes is written with its event in one
-transaction.](../assets/diagrams/security-enforcement.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/security-enforcement-dark.svg">
+  <img src="../assets/diagrams/security-enforcement.svg" alt="An agent's write passes five checks, and each can refuse it. On your
+  machine, aries guard refuses shell commands that print the session key
+  or read ~/.ssh, and aries refuses a key: outside the repository and,
+  offline, text that looks like a secret; an agent with a shell can get
+  around both. On the server, the handshake refuses a key the control
+  store does not hold or one past its end, a disabled principal and a
+  project the principal is no member of; each op refuses one outside a
+  sign-in's scope, and a person's gate not decided by a person it names
+  from cli; and the claim refuses a change to an issue another principal
+  holds, unless an admin makes it, which is recorded as admin.override. A
+  change that passes is written with its event in one
+  transaction.">
+</picture>
 
 - **A claim protects an issue.** While someone holds it, only the holder's
   principal may change it, close it or hand it off. Others get `forbidden`,

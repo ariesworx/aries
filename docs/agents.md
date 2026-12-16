@@ -1043,12 +1043,15 @@ window's in `digest`.
 
 A session's way through the tools, on work the workflow checks:
 
-![A session calls prime, takes an issue with start, which claims it
-under a lease, and comments and remembers as it works while aries mcp
-renews the claim. It ends with handoff --state done naming the pull
-request; the issue then awaits landing until its landed check passes
-and the closing pass closes it. finish is for work nothing waits
-on.](../assets/diagrams/agents-session.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/agents-session-dark.svg">
+  <img src="../assets/diagrams/agents-session.svg" alt="A session calls prime, takes an issue with start, which claims it
+  under a lease, and comments and remembers as it works while aries mcp
+  renews the claim. It ends with handoff --state done naming the pull
+  request; the issue then awaits landing until its landed check passes
+  and the closing pass closes it. finish is for work nothing waits
+  on.">
+</picture>
 
 - **Results are compact.** Writes return `{id, rev}`, and lists return the
   id, title, status and priority. A result is capped at about 2,000 tokens;

@@ -1,0 +1,29 @@
+<svg width="960" height="256" viewBox="0 0 960 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="255" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="255" rx="7.5" stroke="#535460"/>
+<rect x="24.75" y="24.75" width="206.5" height="126.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="143.646" y="50.438">4d5e6f7</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="40" y="50.438">run 42, commit </tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="40" y="72.6611">gate pass --check build</tspan></text>
+<text fill="#3FB950" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="40" y="93.8636">passes: the gate closes</tspan></text>
+<path d="M232 88V88.75H249.25V88V87.25H232V88ZM256 88L248.5 83.6699V92.3301L256 88Z" fill="#F4F5F9"/>
+<rect x="256.75" y="24.75" width="206.5" height="126.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="372.939" y="50.438">0a1b2c3</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="272" y="50.438">run 41, commit </tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="272" y="72.6611">gate fail --check build</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="272" y="93.8636">an older run: changes nothing, </tspan><tspan x="272" y="108.864">exits 0 and names run 42</tspan></text>
+<path d="M464 88V88.75H481.25V88V87.25H464V88ZM488 88L480.5 83.6699V92.3301L488 88Z" fill="#F4F5F9"/>
+<rect x="488.75" y="24.75" width="206.5" height="126.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F97066"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="607.564" y="50.438">4d5e6f7</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="504" y="50.438">run 40, commit </tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="504" y="72.6611">gate fail --check build</tspan></text>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="504" y="93.8636">the commit that last passed: </tspan><tspan x="504" y="108.864">the gate reopens, whatever its </tspan><tspan x="504" y="123.864">run</tspan></text>
+<path d="M696 88V88.75H713.25V88V87.25H696V88ZM720 88L712.5 83.6699V92.3301L720 88Z" fill="#F4F5F9"/>
+<rect x="720.75" y="24.75" width="206.5" height="126.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="736" y="50.438">aries gate rearm</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="736" y="71.8636">by an approver or an admin</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="736" y="92.8636">forgets the last run: the next </tspan><tspan x="736" y="107.864">report starts the order again</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="24" y="187.864">In the order the server takes them. Each report carries its run&#39;s number, which a retried run keeps, from:</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="24" y="207.661">GITHUB_RUN_NUMBER, CI_PIPELINE_IID or --run</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="24" y="226.864">Reports without one are taken in the order they arrive.</tspan></text>
+</svg>
