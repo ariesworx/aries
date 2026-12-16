@@ -91,6 +91,26 @@ func guideAnchors(t *testing.T) map[string]bool {
 	return anchors
 }
 
+// TestInstallServerPrintsTheGuidesAddCommand holds the command the
+// installer's last step prints for adding someone to the guide's:
+// --pubkey, never --key, its old name, which aries warns is deprecated.
+func TestInstallServerPrintsTheGuidesAddCommand(t *testing.T) {
+	t.Parallel()
+	const add = "aries admin principal add NAME --pubkey FILE"
+	if !strings.Contains(read(t, serverGuide), "`"+add+"`") {
+		t.Fatalf("%s no longer names `%s`; change this test with it", serverGuide, add)
+	}
+	printed := regexp.MustCompile(`(?m)^\tsay ".*(aries admin principal add [^"]*)"$`).FindAllStringSubmatch(read(t, installServer), -1)
+	if len(printed) == 0 {
+		t.Fatalf("%s prints no `aries admin principal add` command", installServer)
+	}
+	for _, m := range printed {
+		if !strings.HasPrefix(m[1], add+" ") && m[1] != add {
+			t.Errorf("%s prints %q; print the guide's `%s`", installServer, m[1], add)
+		}
+	}
+}
+
 // TestInstallServerStepsMatchGuide keeps the installer's steps and the
 // table in docs/server.md that maps each to the sections it follows the
 // same list, in the same order, and holds the table to the guide: every
