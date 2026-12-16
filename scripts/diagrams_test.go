@@ -339,8 +339,9 @@ type pictureSource struct {
 }
 
 // darkSuffix ends a diagram's dark twin: NAME-dark.svg beside NAME.svg,
-// shown only as the dark <source> of a <picture> whose <img> is NAME.svg
-// (assets/diagrams/README.md, Light and dark).
+// which every diagram has, shown only as the dark <source> of a
+// <picture> whose <img> is NAME.svg (assets/diagrams/README.md, Light and
+// dark).
 const darkSuffix = "-dark.svg"
 
 // darkMedia reports whether a <source>'s media is the dark theme's.
@@ -469,8 +470,8 @@ func pageImages(b []byte) []diagramImage {
 // page, and every image of diagramsDir a page shows has alt text and is
 // a diagram. A dark twin, NAME-dark.svg, has its light twin NAME.svg
 // among the diagrams and is shown only as the dark <source> of a
-// <picture> whose <img> is NAME.svg; such a <picture> shows both. A
-// diagram need not have a dark twin.
+// <picture> whose <img> is NAME.svg; such a <picture> shows both. That
+// every diagram has its dark twin is checkDarkTwins's to require.
 func checkDiagramLinks(diagrams []string, pages map[string][]byte) []error {
 	var errs []error
 	shown := map[string]bool{}
@@ -539,6 +540,24 @@ func checkDiagramLinks(diagrams []string, pages map[string][]byte) []error {
 	return errs
 }
 
+// checkDarkTwins requires every diagram, by repository path, to have its
+// dark twin among the diagrams: NAME.svg beside NAME-dark.svg
+// (assets/diagrams/README.md, Light and dark). A dark twin's own light
+// twin is checkDiagramLinks's to require.
+func checkDarkTwins(diagrams []string) []error {
+	var errs []error
+	for _, d := range diagrams {
+		if strings.HasSuffix(d, darkSuffix) {
+			continue
+		}
+		stem := strings.TrimSuffix(d, ".svg")
+		if !slices.Contains(diagrams, stem+darkSuffix) {
+			errs = append(errs, fmt.Errorf("%s has no dark twin; fix: draw %s-dark in the Figma file in the dark palette, export it as %s, and show the pair through a <picture>", d, path.Base(stem), path.Base(stem)+darkSuffix))
+		}
+	}
+	return errs
+}
+
 func TestCheckDiagramLinks(t *testing.T) {
 	t.Parallel()
 	const d = diagramsDir + "/concepts-issue-lifecycle.svg"
@@ -564,7 +583,7 @@ func TestCheckDiagramLinks(t *testing.T) {
 		{name: "source outside a picture", diagrams: pair, pages: map[string][]byte{"README.md": []byte(`<source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/concepts-issue-lifecycle-dark.svg"> ![x](assets/diagrams/concepts-issue-lifecycle.svg)`)}, want: []string{"outside a <picture>", "concepts-issue-lifecycle-dark.svg is shown by no page"}},
 		{name: "dark with no light twin", diagrams: []string{d, diagramsDir + "/gone-dark.svg"}, pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg)")}, want: []string{"gone-dark.svg has no light twin", "gone-dark.svg is shown by no page"}},
 		{name: "dark source not a diagram", pages: map[string][]byte{"README.md": picture(darkMedia, "assets/diagrams/concepts-issue-lifecycle-dark.svg", "assets/diagrams/concepts-issue-lifecycle.svg", "x")}, want: []string{"concepts-issue-lifecycle-dark.svg, which is not a diagram"}},
-		{name: "dark twin not required", pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg)")}},
+		{name: "light alone, the pair checkDarkTwins's", pages: map[string][]byte{"README.md": []byte("![x](assets/diagrams/concepts-issue-lifecycle.svg)")}},
 		{name: "shown from docs", pages: map[string][]byte{"docs/concepts.md": []byte("![An issue is open until\nstart claims it.](../assets/diagrams/concepts-issue-lifecycle.svg)\n")}},
 		{name: "shown from the root", pages: map[string][]byte{"README.md": []byte("![Lifecycle](assets/diagrams/concepts-issue-lifecycle.svg)")}},
 		{name: "shown with a title", pages: map[string][]byte{"README.md": []byte(`![Lifecycle](assets/diagrams/concepts-issue-lifecycle.svg "The lifecycle")`)}},
@@ -601,6 +620,41 @@ func TestCheckDiagramLinks(t *testing.T) {
 	}
 }
 
+func TestCheckDarkTwins(t *testing.T) {
+	t.Parallel()
+	const (
+		light = diagramsDir + "/concepts-issue-lifecycle.svg"
+		dark  = diagramsDir + "/concepts-issue-lifecycle-dark.svg"
+		other = diagramsDir + "/readme-architecture.svg"
+	)
+	tests := []struct {
+		name     string
+		diagrams []string
+		want     []string
+	}{
+		{name: "pair", diagrams: []string{light, dark}},
+		{name: "two pairs", diagrams: []string{light, dark, other, diagramsDir + "/readme-architecture-dark.svg"}},
+		{name: "none"},
+		{name: "light alone", diagrams: []string{light}, want: []string{"concepts-issue-lifecycle.svg has no dark twin; fix: draw concepts-issue-lifecycle-dark"}},
+		{name: "one of two alone", diagrams: []string{light, dark, other}, want: []string{"readme-architecture.svg has no dark twin"}},
+		{name: "dark alone", diagrams: []string{dark}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			errs := checkDarkTwins(tt.diagrams)
+			if len(errs) != len(tt.want) {
+				t.Fatalf("checkDarkTwins = %v, want %d errors matching %q", errs, len(tt.want), tt.want)
+			}
+			for i, w := range tt.want {
+				if !strings.Contains(errs[i].Error(), w) {
+					t.Errorf("error %d = %q, want it to contain %q", i, errs[i], w)
+				}
+			}
+		})
+	}
+}
+
 // sitePage reports whether a tracked Markdown file is a page of the
 // documentation site (internal/tools/docsite): the three at the root, and
 // every page of docs/.
@@ -614,9 +668,10 @@ func sitePage(p string) bool {
 
 // TestDiagrams holds the repository's diagrams to the SVG rule and to
 // the pages: assets/diagrams holds only SVGs and its README.md, each SVG
-// passes checkSVG, and each is shown by a page of the site with alt text,
-// a dark twin only through its light twin's <picture>
-// (assets/diagrams/README.md). Only the last needs git.
+// passes checkSVG, each diagram has its dark twin (checkDarkTwins), and
+// each is shown by a page of the site with alt text, a dark twin only
+// through its light twin's <picture> (assets/diagrams/README.md). Only
+// the last needs git.
 func TestDiagrams(t *testing.T) {
 	t.Parallel()
 	ents, err := os.ReadDir(filepath.Join("..", filepath.FromSlash(diagramsDir)))
@@ -646,6 +701,9 @@ func TestDiagrams(t *testing.T) {
 	}
 	if !readme {
 		t.Errorf("%s has no README.md, the diagrams' style guide", diagramsDir)
+	}
+	for _, err := range checkDarkTwins(diagrams) {
+		t.Error(err)
 	}
 
 	if _, err := exec.LookPath("git"); err != nil {

@@ -5,15 +5,15 @@ drawn in Figma and exported as SVG; the SVG here is what the pages show
 on GitHub and on the documentation site, and the Figma file is its
 editable source, which nothing needs to build.
 `scripts/diagrams_test.go` holds every file here to [the SVG
-rule](#the-svg-rule), and to the pages: each diagram is shown by a page
-with alt text.
+rule](#the-svg-rule), and to the pages: each diagram has its dark twin,
+and the pair is shown by a page with alt text.
 
 ## Files
 
 - One SVG per diagram, named `PAGE-SUBJECT.svg` in lowercase
   kebab-case, where PAGE is the stem of the page it serves (`readme`
   for the README) and SUBJECT what it shows:
-  `concepts-issue-lifecycle.svg`. A diagram may have a dark twin,
+  `concepts-issue-lifecycle.svg`. Every diagram has a dark twin,
   `PAGE-SUBJECT-dark.svg`, the same drawing in the dark palette
   ([Light and dark](#light-and-dark)). Nothing else is kept here but
   this README.
@@ -30,19 +30,11 @@ with alt text.
 
 ## On a page
 
-A page shows a diagram as an image with a relative path, which GitHub
-shows and the site copies:
-
-```markdown
-![An issue is open until start claims it and makes it in_progress;
-...](../assets/diagrams/concepts-issue-lifecycle.svg)
-```
-
-A diagram with a dark twin is shown as a `<picture>`, as README.md
-shows the logo: the dark twin in a `<source>` for the dark theme, and
-the light one in its `<img>` with the alt text. It is an HTML block of
-its own, with a blank line before and after, which GitHub and the
-documentation site both pass through; the site copies both files.
+A page shows a diagram as a `<picture>`, as README.md shows the logo:
+the dark twin in a `<source>` for the dark theme, and the light one in
+its `<img>` with the alt text, each by a relative path. It is an HTML
+block of its own, with a blank line before and after, which GitHub and
+the documentation site both pass through; the site copies both files.
 
 ```html
 <picture>
@@ -61,15 +53,14 @@ of its own: the heading above it is its title.
 
 Every diagram is a card with its own opaque background: a rectangle,
 the whole frame, with a 1 px border and corners of radius 8, drawn in
-the light palette below: white, with a `#D1D9E0` border. On a dark page
-it shows as a light card.
+the light palette below: white, with a `#D1D9E0` border.
 
-A diagram may also have a dark twin, `NAME-dark.svg`: the same frame
+Every diagram also has a dark twin, `NAME-dark.svg`: the same frame
 drawn again in the dark palette, token for token, so that the card is
 `#161628`, the documentation site's dark background, with a `#535460`
 border. A page shows the pair through a `<picture>`
-([On a page](#on-a-page)), and the reader's theme picks one. A diagram
-without a twin is shown as before, on a light card in both themes.
+([On a page](#on-a-page)), and the reader's theme picks one. A new
+diagram comes with its twin in the same pull request.
 
 ## Palette
 
@@ -159,12 +150,13 @@ green one "passes".
    `font-family="Helvetica, Arial, sans-serif"`, and the monospace
    face's (such as `"Roboto Mono"`) becomes `font-family="Menlo,
    Consolas, monospace"`. Change nothing else by hand.
-3. Save it here as `PAGE-SUBJECT.svg`, show it on its page with alt
-   text, and run `go test ./scripts/`.
-4. For a dark twin, duplicate the frame as `PAGE-SUBJECT-dark`, swap
-   each color for its dark value in the palette, export it the same
-   way as `PAGE-SUBJECT-dark.svg`, and change the page's image to the
-   `<picture>` above. Check both on a light and a dark page.
+3. Save it here as `PAGE-SUBJECT.svg`.
+4. For its dark twin, duplicate the frame as `PAGE-SUBJECT-dark`, swap
+   each color for its dark value in the palette, and export it the same
+   way as `PAGE-SUBJECT-dark.svg`.
+5. Show the pair on its page through the `<picture>` above, with alt
+   text, check both on a light and a dark page, and run
+   `go test ./scripts/`.
 
 ## The SVG rule
 
@@ -199,10 +191,10 @@ Every SVG here:
   or without a title, as a reference image (`![alt][ref]`), or as
   `<img src alt>`, in a `<picture>` or not; and no page shows an image
   here that is not one of them;
-- if it is a dark twin, `NAME-dark.svg`, has its light twin `NAME.svg`
-  here, and is shown only as the `<source media="(prefers-color-scheme:
-  dark)">` of a `<picture>` whose `<img>` is `NAME.svg` with alt text.
-  A diagram need not have a dark twin.
+- has its twin here: `NAME.svg` its dark twin `NAME-dark.svg`, and a
+  dark twin its light one; and a dark twin is shown only as the
+  `<source media="(prefers-color-scheme: dark)">` of a `<picture>`
+  whose `<img>` is `NAME.svg` with alt text.
 
 A Figma export with the settings above keeps it with no change but the
 fonts. It draws a dashed stroke as a filled outline under a `<mask>`
