@@ -685,3 +685,23 @@ func usesShort(usage, long string) bool {
 	short := map[string]string{"--priority": "-p", "--type": "-t", "--label": "-l"}[long]
 	return short != "" && strings.Contains(usage, "["+short+" ")
 }
+
+// --by is the one filter by a principal (docs/design/cli-review.md, P9):
+// each command that filters a list by one takes it and says so, and
+// outbox keeps --principal, its name before, on the same line.
+func TestHelpByFilter(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ cmd, flag string }{
+		{"digest", "--by PRINCIPAL"},
+		{"hours", "--by PRINCIPAL"},
+		{"outbox", "--by, --principal P"},
+	} {
+		t.Run(tc.cmd, func(t *testing.T) {
+			t.Parallel()
+			h := helpText(t, tc.cmd)
+			if !strings.Contains(h, " "+tc.flag+" ") || !strings.Contains(h, byFilterNote) {
+				t.Errorf("aries help %s lacks %q or %q:\n%s", tc.cmd, tc.flag, byFilterNote, h)
+			}
+		})
+	}
+}

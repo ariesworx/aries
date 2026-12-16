@@ -631,6 +631,17 @@ Accept `--by P` on `outbox` beside `--principal P`, and say in help that
 - Breaks: nothing; `--principal` stays on `outbox` as an alias.
 - Staging: one pull request.
 
+**As built (16 December 2026, ar-n6hp25oo).** As proposed. `outbox`'s
+`--by` and `--principal` share one value, so help lists them on one
+line, `--by, --principal P`, and the usage line names `--by`; given
+both, `outbox` refuses with a usage error rather than pick one. The
+`--by` line of `digest`, `hours` and `outbox` each ends with the rule,
+"--by filters by a principal in digest, hours and outbox"
+(`byFilterNote`, `internal/cli/outbox.go`). The two fixes that named
+`aries outbox --principal NAME`, the other principal's outbox in
+`aries outbox` and the notice when the server takes a key for another
+principal (`internal/offline/client.go`), now name `--by`.
+
 ### P10. Join the landing entry points (F3): dropped
 
 **Dropped (§5, answer 4): `pull-job --run` stays where it is.** Kept

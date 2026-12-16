@@ -131,7 +131,7 @@ func (c *Client) Connected(conn Conn) (moved string) {
 		return ""
 	}
 	return fmt.Sprintf("outbox: the server now takes this key for %s, not %s, so %s queued as %s %s not sent with it; "+
-		"fix: sign in with a key of %s's to send them, or run `aries outbox --principal %s` to see or drop them",
+		"fix: sign in with a key of %s's to send them, or run `aries outbox --by %s` to see or drop them",
 		conn.Principal(), was, writes(n.Pending+n.Refused), was, was2(n.Pending+n.Refused), was, was)
 }
 

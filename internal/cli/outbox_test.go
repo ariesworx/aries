@@ -551,9 +551,9 @@ func TestOutboxRetryAndDrop(t *testing.T) {
 		{[]string{"outbox", "retry", "2"}, ExitFailure, "",
 			"aries: no refused entry 2 in alice's outbox\nfix: `aries outbox` lists the entries; only a refused one is retried, and one that waits is sent by itself\n"},
 		{[]string{"outbox", "drop", "9"}, ExitFailure, "", "aries: no entry 9 in alice's outbox\nfix: `aries outbox` lists the entries and their numbers\n"},
-		{[]string{"outbox", "retry"}, ExitUsage, "", "aries: retry needs an entry's number\nfix: usage: aries outbox [retry N | drop N | stats] [--principal P] [--host-key FINGERPRINT]\n"},
-		{[]string{"outbox", "drop", "x"}, ExitUsage, "", "aries: \"x\" is not an entry's number\nfix: usage: aries outbox [retry N | drop N | stats] [--principal P] [--host-key FINGERPRINT]\n"},
-		{[]string{"outbox", "send"}, ExitUsage, "", "aries: unknown outbox action \"send\"\nfix: usage: aries outbox [retry N | drop N | stats] [--principal P] [--host-key FINGERPRINT]\n"},
+		{[]string{"outbox", "retry"}, ExitUsage, "", "aries: retry needs an entry's number\nfix: usage: aries outbox [retry N | drop N | stats] [--by P] [--host-key FINGERPRINT]\n"},
+		{[]string{"outbox", "drop", "x"}, ExitUsage, "", "aries: \"x\" is not an entry's number\nfix: usage: aries outbox [retry N | drop N | stats] [--by P] [--host-key FINGERPRINT]\n"},
+		{[]string{"outbox", "send"}, ExitUsage, "", "aries: unknown outbox action \"send\"\nfix: usage: aries outbox [retry N | drop N | stats] [--by P] [--host-key FINGERPRINT]\n"},
 		{[]string{"outbox", "retry", "1"}, ExitOK, "entry 1 (comment ar-gone) waits again: the next aries command that reaches the server sends it\n", ""},
 		{[]string{"outbox", "drop", "3"}, ExitOK, "dropped entry 3 (create): it will not be sent\n", ""},
 		{[]string{"outbox", "drop", "2", "--json"}, ExitOK, `{"entry":2,"state":"dropped"}` + "\n", ""},
@@ -619,12 +619,20 @@ func TestOutboxOfAnotherPrincipal(t *testing.T) {
 	_, out, _ := a.run(t, "outbox")
 	want := "alice's outbox is empty\n" +
 		"server last not reached 2026-10-13 14:02 UTC\n" +
-		"alice-agent's outbox on this machine: 1 waiting, 0 refused; aries sends it on a connection as alice-agent (`aries outbox --principal alice-agent` lists it)\n"
+		"alice-agent's outbox on this machine: 1 waiting, 0 refused; aries sends it on a connection as alice-agent (`aries outbox --by alice-agent` lists it)\n"
 	if out != want {
 		t.Errorf("aries outbox =\n%s\nwant\n%s", out, want)
 	}
-	if _, out, _ := a.run(t, "outbox", "--principal", "alice-agent"); !strings.HasPrefix(out, "alice-agent's outbox: 1 waiting, 0 refused\n") {
-		t.Errorf("aries outbox --principal alice-agent = %q", out)
+	// --by is the filter by a principal, as in digest and hours;
+	// --principal, its name before, still works (cli-review.md, P9).
+	for _, flag := range []string{"--by", "--principal"} {
+		if _, out, _ := a.run(t, "outbox", flag, "alice-agent"); !strings.HasPrefix(out, "alice-agent's outbox: 1 waiting, 0 refused\n") {
+			t.Errorf("aries outbox %s alice-agent = %q", flag, out)
+		}
+	}
+	if code, _, errb := a.run(t, "outbox", "--by", "alice", "--principal", "alice-agent"); code != ExitUsage ||
+		!strings.Contains(errb, "give --by or --principal, not both") {
+		t.Errorf("aries outbox --by and --principal = exit %d, %q; want a usage error", code, errb)
 	}
 	if code, out, _ := a.run(t, "outbox", "drop", "1", "--principal", "alice-agent"); code != ExitOK || !strings.HasPrefix(out, "dropped entry 1 (comment ar-a)") {
 		t.Errorf("aries outbox drop 1 --principal alice-agent = exit %d, %q", code, out)

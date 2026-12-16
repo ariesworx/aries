@@ -107,7 +107,7 @@ func TestConnectedSaysWhenAKeyMoved(t *testing.T) {
 	}
 	bob := &keyedConn{fakeConn: fakeConn{who: "bob"}, key: r.mine}
 	want := "outbox: the server now takes this key for bob, not alice, so 1 write queued as alice is not sent with it; " +
-		"fix: sign in with a key of alice's to send them, or run `aries outbox --principal alice` to see or drop them"
+		"fix: sign in with a key of alice's to send them, or run `aries outbox --by alice` to see or drop them"
 	if got := c.Connected(bob); got != want {
 		t.Errorf("Connected after the key moved = %q\nwant %q", got, want)
 	}
