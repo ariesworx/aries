@@ -144,6 +144,14 @@ Set these on the environment:
 | `ARIES_PRIVATE_KEY` | The private key: its text, or for a settings page that drops newlines the base64 of the whole text on one line (`base64 -w0 ~/.ssh/alice_cloud` on Linux, `base64 -i ~/.ssh/alice_cloud` on macOS) ([A key in the environment](cli.md#a-key-in-the-environment)) |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | The person who answers for the work, for example `alice` and `alice@example.com`, so that a contributor agreement check sees someone who signed |
 
+`ARIES_PRIVATE_KEY` is the one variable `aries` reads the key from.
+Aries's own repository sets `AWX_ARIES_KEY_B64` and
+`AWX_ARIES_KEY_FINGERPRINT` instead: those are the input of its
+wrapper, `scripts/cloud-aries.sh`, which checks the key and exports it
+as `ARIES_PRIVATE_KEY`
+([Claude Code](claude-code-setup.md)). Without that wrapper, set
+`ARIES_PRIVATE_KEY` and not the `AWX_` pair.
+
 Set the author alone. Never set `GIT_COMMITTER_NAME`,
 `GIT_COMMITTER_EMAIL`, `user.name` or `user.email` (in the environment,
 a git config or `git -c`), nor a signing key: the harness commits and
@@ -190,7 +198,9 @@ output the setup log keeps:
 
 ```sh
 #!/bin/sh
-curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh -s -- --dir /usr/local/bin
+set -e
+curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/vX.Y.Z/install.sh -o /tmp/aries-install.sh
+sh /tmp/aries-install.sh --version vX.Y.Z --dir /usr/local/bin --require-signature
 cat > /home/alice/app/.aries.yaml <<'EOF'
 project: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f
 server:
@@ -200,6 +210,17 @@ aries setup claude-code --global --dir /home/alice/app --write
 aries -C /home/alice/app doctor --setup || true
 ```
 
+`vX.Y.Z` stands for the release your server runs, in both places.
+The script is fetched at that release's tag, not from `main`, because
+the release key `install.sh` checks the signature with is written in
+the script: pinning the script pins the key, and `--version` pins the
+binaries it checks. `--require-signature` fails the setup, rather than
+warning, where OpenSSL cannot check the signature. On a network with
+an allowlist, the install needs `raw.githubusercontent.com` (the
+script), `github.com` (the release) and the host GitHub redirects a
+release's downloads to, `release-assets.githubusercontent.com` today.
+This repository's own cloud agents install this way
+([`scripts/cloud-agent-install.sh`](../scripts/cloud-agent-install.sh)).
 `/home/alice/app` stands for the path the environment clones the
 repository to. `aries` goes to `/usr/local/bin` because `setup --write`
 runs the `aries` it writes into the hooks to check it, and refuses when

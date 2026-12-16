@@ -51,10 +51,13 @@ explains the ideas.
    `remember`;
 4. ends with `handoff` or `finish`.
 
-A claim lapses within 15 minutes of an agent dying, and the issue is
-ready again; an agent that lost its claim cannot close work someone
-else has since taken. Results are capped at about 2,000 tokens, and
-every refusal names the next step ([Agents](docs/agents.md),
+A claim lapses within 15 minutes of an agent's process ending, and the
+issue is ready again. A session that hangs while its process lives
+keeps its claim unless its guard has reported it at work and then gone
+quiet ([Idle claims](docs/design/idle-claims.md)). An agent that lost
+its claim cannot close work someone else has since taken. Results are
+capped at about 2,000 tokens, and every refusal names the next step
+([Agents](docs/agents.md),
 [A session](docs/concepts.md#a-session-start-and-finish)).
 
 **What people do differently.** People file and order the work, decide

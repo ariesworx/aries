@@ -15,6 +15,11 @@ backed up.
 | **Monitoring** | None needed | The provider's VM metrics and ariesd's log | Alerts on the VM, its disk and ariesd's errors, and a budget |
 | **Cost a month** | $0 | About $19 | About $65 to $114 |
 
+HTTPS is the transport a server serves by default, and SSH the option
+([SSH on and off](../server.md#ssh-on-and-off)). The local and team
+examples were written for SSH and set it up; the
+[Google Cloud](gcp.md) guide below serves HTTPS alone.
+
 Every example's server runs Ubuntu 24.04 LTS; 26.04 LTS is supported
 too ([What a server needs](../server.md#what-a-server-needs)); systems that
 run SELinux are not supported yet.

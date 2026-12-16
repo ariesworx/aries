@@ -1884,9 +1884,9 @@ so does a change to this section.
   `ARIES_PRIVATE_KEY`, its text or the base64 of its text, which
   `aries` reads directly, with no file and no step that writes one
   ([A key in the environment](#a-key-in-the-environment-with-no-file)).
-  The image this repository's cloud agents install still runs the
-  released client, which does not read that variable, so the shared
-  wrapper keeps writing a key file until that release does
+  The image this repository's cloud agents install runs v0.11.0, the
+  first release that reads that variable, and the shared wrapper
+  exports the key there and writes no key file
   ([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
   An environment's variables are stored in plain text in its settings,
   so use environments of your own, never one shared with others, and
