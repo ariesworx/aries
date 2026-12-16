@@ -81,7 +81,7 @@ const dialTimeout = 5 * time.Second
 // the session is Claude Code's in the cloud (CLAUDE_CODE_REMOTE).
 func (st *state) detectHarness() {
 	get := st.in.Getenv
-	st.cloud = get("CLAUDE_CODE_REMOTE") == "true"
+	st.cloud = client.CloudSession(get)
 	switch {
 	case st.in.Harness != "":
 		st.harness = st.in.Harness

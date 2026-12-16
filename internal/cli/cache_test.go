@@ -2,11 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ariesworx/aries/internal/mcpserver"
+	"github.com/ariesworx/aries/internal/offline"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -128,6 +130,39 @@ func TestPrimeHookFromCache(t *testing.T) {
 	code, out, _ = b.run(t, "prime", "--hook")
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != ExitOK || !strings.HasPrefix(doc.HookSpecificOutput.AdditionalContext, "aries: not connected: reach: ") {
 		t.Errorf("aries prime --hook with nothing cached = exit %d, %q (%v); want the failure's note", code, out, err)
+	}
+}
+
+// In a cloud session, and only there, a queued write and prime's notice
+// of what waits say that the container's outbox is lost with it.
+func TestQueuedInACloudSession(t *testing.T) {
+	t.Parallel()
+	for _, cloud := range []bool{true, false} {
+		t.Run(fmt.Sprint("cloud=", cloud), func(t *testing.T) {
+			t.Parallel()
+			a := newAway(t)
+			a.env["ARIES_SESSION"] = "s-cloud"
+			if cloud {
+				a.env["CLAUDE_CODE_REMOTE"] = "true"
+			}
+			a.reachedAs(t, "alice")
+			a.keptAs(t, "alice")
+			code, out, errb := a.run(t, "comment", "ar-a1b2", "queued meanwhile")
+			if code != ExitOK || !strings.HasPrefix(out, "queued (server unreachable since ") ||
+				strings.Contains(out, offline.CloudLost+"\n") != cloud || strings.Contains(errb, offline.CloudLost) {
+				t.Errorf("aries comment while away = exit %d, %q, stderr %q; want the queued line, with the cloud warning %v on stdout", code, out, errb, cloud)
+			}
+			_, out, _ = a.run(t, "comment", "ar-a1b2", "again", "--json")
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(out), &doc); err != nil || (doc["warning"] == offline.CloudLost) != cloud {
+				t.Errorf("aries comment --json while away = %q (%v), want the cloud warning %v", out, err, cloud)
+			}
+			_, out, _ = a.run(t, "prime")
+			if !strings.Contains(out, "notice: outbox: 2 writes made while the server was away") ||
+				strings.Contains(out, "notice: "+offline.CloudLost) != cloud {
+				t.Errorf("aries prime while away:\n%s\nwant the outbox's notice, with the cloud warning %v", out, cloud)
+			}
+		})
 	}
 }
 

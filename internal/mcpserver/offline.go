@@ -105,8 +105,9 @@ func (e *unqueuedError) Unwrap() error { return e.err }
 // queuedResult is what an agent is told of the writes of one call that
 // were queued, the last of which is k: one terse line, which is not an
 // error, and never an id and a rev as a write that was made returns
-// (design §18.2, §18.8).
-func queuedResult(k offline.Kept, n int) *mcp.CallToolResult {
+// (design §18.2, §18.8). lost, when not "", is [offline.CloudLost], said
+// after it in a cloud session.
+func queuedResult(k offline.Kept, n int, lost string) *mcp.CallToolResult {
 	line := "queued: aries cannot reach its server, so this " + k.Entry.Op +
 		" waits on this machine and is sent when the server answers. Carry on, and do not repeat it."
 	if n > 1 {
@@ -115,6 +116,9 @@ func queuedResult(k offline.Kept, n int) *mcp.CallToolResult {
 	}
 	if k.Entry.Op == proto.OpCreate {
 		line += " The issue has no id until then, so nothing can refer to it; the workflow applies when sent."
+	}
+	if lost != "" {
+		line += "\n" + lost
 	}
 	doc, _ := json.Marshal(struct {
 		Queued bool   `json:"queued"`
@@ -181,7 +185,7 @@ func (s *Server) away(err error, w *sent, rerun func(Conn)) (*mcp.CallToolResult
 		}
 		s.waiting.Store(true)
 	}
-	return queuedResult(k, len(lost)), nil
+	return queuedResult(k, len(lost), off.Lost()), nil
 }
 
 // connected runs on each new connection, before the request that opened
@@ -243,7 +247,7 @@ func (s *Server) drainLoop(ctx context.Context) {
 
 // notices are the lines a session's start adds to prime's for the
 // outbox: a key the server gave to someone else, and what waits or was
-// refused.
+// refused, which in a cloud session is lost with its container.
 func (s *Server) notices(c Conn) []string {
 	off := s.opts.Offline
 	if off == nil {
@@ -255,6 +259,9 @@ func (s *Server) notices(c Conn) []string {
 	}
 	if n := off.Notice(c); n != "" {
 		out = append(out, n)
+		if l := off.Lost(); l != "" {
+			out = append(out, l)
+		}
 	}
 	if n := off.Rekeyed(); n != "" {
 		out = append(out, n)

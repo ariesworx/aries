@@ -323,6 +323,22 @@ func SameKind(a, b string) bool {
 	return (a == proto.CLISession) == (b == proto.CLISession)
 }
 
+// CloudLost is the line a write queued in a cloud session, and prime's
+// notice of what waits there, add: the outbox is a folder in the
+// session's container, which goes when the session ends, and what is in
+// it with it.
+const CloudLost = "cloud session: this container's outbox is lost when the session ends; " +
+	"reach the server before then (`aries doctor` says what fails), or redo the queued writes"
+
+// Lost is [CloudLost] when the harness says c's session runs in an
+// ephemeral cloud container ([client.CloudSession]), and "" otherwise.
+func (c *Client) Lost() string {
+	if client.CloudSession(c.Getenv) {
+		return CloudLost
+	}
+	return ""
+}
+
 // Notice is the one line a session's start says of the outbox of conn's
 // principal, or "" when nothing waits in it: how many writes wait for
 // the server, and how many it refused, which only a person settles; and
