@@ -50,7 +50,9 @@ deny:
 		// -u and -S take the rest of the cluster as their value, and
 		// never the next word (ar-5fm3nf6a).
 		{p, "git commit -uno -m x", ""},
-		{p, "git commit -Sn -m x", ""},
+		// Not the file's rule on -n: n is -S's key, and the built-in
+		// rule denies -S (ar-gthsd7hs).
+		{p, "git commit -Sn -m x", "builtin"},
 		{p, "git commit -u -m x", ""},
 		{p, "git commit -nu -m x", "deny 1"},
 		{p, "git commit -nS -m x", "deny 1"},

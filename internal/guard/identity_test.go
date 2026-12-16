@@ -392,6 +392,7 @@ func TestDecideIdentityAllows(t *testing.T) {
 		{"git commit -m -S", true},
 		{"git commit -m 'use -S here'", true},
 		{"git commit -F -S", true},
+		{"git commit -uS -m z", true}, // S is -u's value (ar-5fm3nf6a)
 		// After --, a pathspec (ar-gthsd7hs).
 		{"git commit -m x -- --author", true},
 		{"git commit -m x -- -S", true},
