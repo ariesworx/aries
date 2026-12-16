@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -494,12 +495,26 @@ func TestHelpRepairs(t *testing.T) {
 	empty := t.TempDir()
 	t.Run("global flags may precede a group's action", func(t *testing.T) {
 		t.Parallel()
+		// Each reaches its action, which then needs a .aries.yaml that the
+		// empty directory lacks: --json before it prints that refusal as
+		// one JSON document, and --no-queue before it reaches it too.
 		for _, args := range [][]string{
 			{"gate", "--json", "list"}, {"lock", "--json", "list"}, {"dispatch", "--json", "status"},
-			{"gate", "--no-queue", "list"},
+			{"gate", "--no-queue", "--json", "list"}, {"lock", "--json", "--no-queue", "list"},
+			{"dispatch", "--no-queue", "--json", "status"},
 		} {
 			_, out, errb := runCLI(t, append([]string{"-C", empty}, args...)...)
-			if strings.Contains(out+errb, "unknown") {
+			var doc struct {
+				Error jsonError `json:"error"`
+			}
+			dec := json.NewDecoder(strings.NewReader(out))
+			if err := dec.Decode(&doc); err != nil || dec.More() || !strings.Contains(doc.Error.Message, ".aries.yaml not found") {
+				t.Errorf("aries %s = %q %q, want it to reach the action and print one JSON document", strings.Join(args, " "), out, errb)
+			}
+		}
+		for _, args := range [][]string{{"gate", "--no-queue", "list"}, {"lock", "--no-queue", "list"}, {"dispatch", "--no-queue", "status"}} {
+			_, out, errb := runCLI(t, append([]string{"-C", empty}, args...)...)
+			if !strings.Contains(errb, ".aries.yaml not found") || strings.Contains(out+errb, "unknown") {
 				t.Errorf("aries %s = %q %q, want it to reach the action", strings.Join(args, " "), out, errb)
 			}
 		}
