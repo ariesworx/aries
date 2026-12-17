@@ -284,10 +284,10 @@ func writerTargets(name string, args []Word, tail bool) (ts []fileTarget, why st
 		}
 	}
 	// holder is a directory that receives names not known before the
-	// command runs (an archive's, a source's contents): it is denied when
-	// it holds a protected path, even when it holds files already.
+	// command runs (an archive's): denied where a path rule denies a name
+	// in it, and a home or /etc (fileTarget.names).
 	holder := func(w Word) {
-		ts = append(ts, fileTarget{w: w, verb: verbWrite, holds: true})
+		ts = append(ts, fileTarget{w: w, verb: verbWrite, names: true})
 	}
 	const later = "the files it writes are not known before it runs"
 	var a writerArgs
@@ -440,22 +440,31 @@ func rsyncTargets(a writerArgs) []fileTarget {
 	}
 	if len(ops) == 1 {
 		if a.has("--read-batch") {
-			ts = append(ts, fileTarget{w: dest, verb: verbWrite, holds: true})
+			ts = append(ts, fileTarget{w: dest, verb: verbWrite, names: true})
 		}
 		return ts // rsync src: a listing
 	}
 	tree := a.has("-r", "-a", "--recursive", "--archive")
-	ts = append(ts, fileTarget{w: dest, verb: verbWrite, holds: tree, intoDir: true})
 	relative := a.has("-R", "--relative")
+	// The destination receives names not known when any source's
+	// contents are copied; otherwise it is read as cp's is.
+	contents := false
+	var under []fileTarget
 	for _, s := range ops[:len(ops)-1] {
 		t := rsyncPath(s)
 		base := path.Base(filepath.ToSlash(strings.TrimSuffix(t, "/")))
 		if !s.Known || relative || strings.HasSuffix(t, "/") || t == "" || base == "." || base == ".." || base == "/" {
-			ts = append(ts, fileTarget{w: dest, verb: verbWrite, holds: true})
+			contents = true
 			continue
 		}
-		ts = append(ts, fileTarget{w: joinWord(dest, base), verb: verbWrite, holds: tree})
+		under = append(under, fileTarget{w: joinWord(dest, base), verb: verbWrite, holds: tree})
 	}
+	if contents {
+		ts = append(ts, fileTarget{w: dest, verb: verbWrite, names: true})
+	} else {
+		ts = append(ts, fileTarget{w: dest, verb: verbWrite, holds: tree, intoDir: true})
+	}
+	ts = append(ts, under...)
 	for _, w := range a.values("--backup-dir", "--partial-dir", "--temp-dir", "-T") {
 		ts = append(ts, fileTarget{w: relativeTo(dest, w), verb: verbWrite})
 	}

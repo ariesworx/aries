@@ -178,6 +178,12 @@ type fileTarget struct {
 	// only under it: the destination of cp, mv or ln, which a tree
 	// replaces only when it is new (or empty).
 	intoDir bool
+	// names says a directory receives names not known before the command
+	// runs (an archive's, a source's contents): it is denied where a path
+	// rule denies a name in it, and where it is a home or holds popt's
+	// alias files (writers.go). A directory that only holds a protected
+	// path deeper down (the repository's top, which holds .git) is not.
+	names bool
 }
 
 // fileTargets are the files a program's arguments say it changes. why
@@ -532,7 +538,7 @@ func (ch *checker) changes(t fileTarget) bool {
 	if ch.sshWrite(t.w, t.verb) || ch.poptWrite(t.w, t.verb) {
 		return false
 	}
-	if t.holds && ch.sshHomeWord(t.w) {
+	if (t.holds || t.names) && ch.sshHomeWord(t.w) {
 		r := sshWriteRule
 		r.Fix = "name the other files in it instead; " + r.Fix
 		ch.deny(denial(ch.p, r, t.verb+" a directory that holds `"+sshWriteLabel+"`", true))
@@ -564,6 +570,9 @@ func (ch *checker) changes(t fileTarget) bool {
 		ch.deny(denial(ch.p, r, pathSubject(t.verb, pat), false))
 		return false
 	}
+	if t.names && !ch.receives(t, abs) {
+		return false
+	}
 	if t.holds && (!t.intoDir || !filledDir(abs)) {
 		if r, pat, ok := ch.holdsRule(abs); ok {
 			r.Fix = "name the other files in it instead; " + r.Fix
@@ -571,11 +580,43 @@ func (ch *checker) changes(t fileTarget) bool {
 			return false
 		}
 	}
+	if t.names {
+		abs = joinRaw(abs, "x") // the names land in it: the top's are inside
+	}
 	rel, inside := relTo(ch.c.Top, resolve(abs, 0))
 	if inside && gitDir(rel) {
 		ch.ghEnv = true // the remotes gh api's {owner}/{repo} reads
 	}
 	return inside
+}
+
+// receives checks a directory, abs, that receives names not known
+// before the command runs, and reports whether it may: not where a path
+// rule denies a name in it (~/.ssh, /etc/popt.d, a policy's
+// `.claude/**`), nor a home, which holds ~/.ssh and ~/.popt, nor a
+// directory that holds /etc/popt (/, /etc).
+func (ch *checker) receives(t fileTarget, abs string) bool {
+	if r, pat, ok := ch.pathRule(joinRaw(abs, "x")); ok {
+		ch.deny(denial(ch.p, r, pathSubject(t.verb, pat), false))
+		return false
+	}
+	dir, known := ch.physicalPath(abs)
+	if !known {
+		return true // pathRule above has said why
+	}
+	switch {
+	case ch.sshHome(dir):
+		r := sshWriteRule
+		r.Fix = "extract or copy into another directory; " + r.Fix
+		ch.deny(denial(ch.p, r, t.verb+" names not known into a directory that holds `"+sshWriteLabel+"`", false))
+		return false
+	case poptFile(dir) || poptHolds(dir):
+		r := poptRule
+		r.Fix = "extract or copy into another directory; " + r.Fix
+		ch.deny(denial(ch.p, r, t.verb+" names not known into a directory that holds "+poptLabel, false))
+		return false
+	}
+	return true
 }
 
 // holdsRule finds the rule, if any, that protects a path under the

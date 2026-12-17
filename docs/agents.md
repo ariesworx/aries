@@ -525,8 +525,9 @@ FILE` or `s///e`), or one read from a file (`-f`), with or without
 files `rsync`, `sort -o`, `curl` (`-o`, `-O`), `wget` (`-O`, `-P`),
 `perl -i`, `patch`, `split`, `tar -x -C` and `unzip -d` write are read
 too, and a directory that receives names not known before it runs (an
-archive's, or a source's contents, `rsync -a src/ DIR`) is denied when
-it holds a protected path, even when it holds files already. Other
+archive's, or a source's contents, `rsync -a src/ DIR`) is denied where
+a rule denies a name in it (`~/.ssh`, `.claude`), and where it is a
+home or `/etc`; the repository's top is not. Other
 programs that write files (an interpreter, `patch` with no file
 operand, `gcp` or `busybox rm`), and a path spelled in another case on
 a file system that ignores case, are not read this way.

@@ -81,7 +81,7 @@ func TestDecideXargsReplace(t *testing.T) {
 			{`echo x | xargs -I{} rsync --rsh=x src h:dst`, true},
 			{`echo x | xargs -I XX rsync -a src h:dst`, false},
 			{`echo x | xargs -I{} rsync -a ./{} h:dst`, false},
-			{`echo x | xargs -I{} rsync -a h:{} build/`, false},
+			{`echo x | xargs -I{} rsync -a h:{} ./`, false},
 			// xargs replaces nothing in the program's name, and so
 			// reads it as given: here a letter of it is the string.
 			{`echo x | xargs -I s ssh -oProxyCommand=x host`, true},

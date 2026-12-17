@@ -39,12 +39,9 @@ func TestDecideWriterTargets(t *testing.T) {
 	}
 	// What each write rule's denial says: the secret rule's, which
 	// denies a word naming ~/.ssh as a read, does not count.
-	// /etc holds /etc/gitconfig as well as /etc/popt: git's rule names
-	// it first.
 	const (
 		popt = "popt's alias files"
 		ssh  = "never write under ~/.ssh"
-		etc  = "a directory that holds `git's configuration"
 	)
 	for _, tc := range []struct {
 		cmd, why string
@@ -59,7 +56,7 @@ func TestDecideWriterTargets(t *testing.T) {
 		{"rsync h.example:/x/popt.d /etc", popt},
 		// A source's contents (a trailing slash) land in the destination
 		// under names not known: one that holds a protected path is denied.
-		{"rsync -a /tmp/x/ /etc", etc},
+		{"rsync -a /tmp/x/ /etc", popt},
 		{"rsync -a h.example: /etc/popt.d", popt},
 		// The other files it writes.
 		{"rsync -b --backup-dir=/etc/popt.d /tmp/a build/", popt},
@@ -117,15 +114,17 @@ func TestDecideWriterTargets(t *testing.T) {
 		{"split x ~/.ssh/k", ssh},
 		{"split -b 1k -- x /etc/popt.d/", popt},
 
-		{"tar -xf a.tar -C /etc", etc},
+		{"tar -xf a.tar -C /etc", popt},
 		{"tar xf a.tar -C /etc/popt.d", popt},
-		{"tar --extract --file=a.tar --directory=/etc", etc},
+		{"tar --extract --file=a.tar --directory=/etc", popt},
 		{"tar --ext -f a.tar --dir /etc/popt.d", popt},
-		{"tar xfC a.tar /etc", etc},
-		{"tar -x -f a.tar -C/etc", etc},
+		{"tar xfC a.tar /etc", popt},
+		{"tar -x -f a.tar -C/etc", popt},
 
 		{"unzip -d ~ a.zip", ssh},
-		{"unzip a.zip -d /etc", etc},
+		{"unzip -d " + home + " a.zip", ssh},
+		{"unzip -d / a.zip", ssh},
+		{"unzip a.zip -d /etc", popt},
 		{"unzip -o a.zip -d ~/.ssh", ssh},
 		{"unzip -qd /etc/popt.d a.zip", popt},
 	} {
@@ -172,13 +171,7 @@ func TestDecideWriterTargets(t *testing.T) {
 		{"sort -o .claude/settings.json x", []*Policy{policy}},
 		{"curl -o .claude/settings.json https://h.example/x", []*Policy{policy}},
 		{"rsync -a /tmp/x/ .claude", []*Policy{policy}},
-		{"unzip -d .aries x.zip", []*Policy{policy, allowing}},
-		// The top holds .git, and the policy's files: an archive, or a
-		// source's contents, may write any of them.
-		{"tar -xf x.tar -C .", []*Policy{policy, allowing}},
-		{"unzip -d . x.zip", []*Policy{policy, allowing}},
-		{"rsync -a /tmp/x/ .", []*Policy{policy, allowing}},
-		{`rsync -a h.example:"$D" ./`, []*Policy{policy, allowing}},
+		{"unzip -d .claude/x x.zip", []*Policy{policy}},
 	} {
 		for _, p := range tc.policies {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
@@ -211,6 +204,12 @@ func TestDecideWriterTargets(t *testing.T) {
 		"patch notes.txt x.diff",
 		"split -l 1 x build/part",
 		"tar -xf a.tar -C build/",
+		// The top holds .git deeper down, which no rule denies a name
+		// in: an extract or a copy of contents there keeps its decision.
+		"tar -xf a.tar -C .",
+		"unzip -d . a.zip",
+		"rsync -a src/ .",
+		`rsync -a h.example:"$D" ./`,
 		"tar -czf a.tgz -C build .",
 		"tar -tf a.tar",
 		"unzip -d build a.zip",
@@ -238,25 +237,25 @@ func TestWriterTargets(t *testing.T) {
 	}{
 		{"rsync -a /tmp/a ~/.ssh/authorized_keys", "~/.ssh/authorized_keys? holds into, ~/.ssh/authorized_keys/a? holds", ""},
 		{"rsync -T ~/.ssh /tmp/a build/", "build/ into, build/a, ~/.ssh?", ""},
-		{"rsync -a /tmp/x/ ~", "~? holds into, ~? holds", ""},
+		{"rsync -a /tmp/x/ ~", "~? names", ""},
 		{"rsync /tmp/x/.popt ~/", "~/? into, ~/.popt?", ""},
 		{"rsync -a src build/", "build/ holds into, build/src holds", ""},
-		{"rsync -a src/ build", "build holds into, build holds", ""},
+		{"rsync -a src/ build", "build names", ""},
 		{"rsync -a h.example:/x/y build", "build holds into, build/y holds", ""},
 		{"rsync -a h.example::m/x build", "build holds into, build/x holds", ""},
 		{"rsync -a rsync://h.example/m/x build", "build holds into, build/x holds", ""},
-		{"rsync -a h.example: build", "build holds into, build holds", ""},
+		{"rsync -a h.example: build", "build names", ""},
 		{"rsync -a x h.example:/y", "", ""},
 		{"rsync -a x rsync://h.example/m", "", ""},
-		{"rsync -aR a/b build", "build holds into, build holds", ""},
+		{"rsync -aR a/b build", "build names", ""},
 		{"rsync --backup-dir=old -b x build", "build into, build/x, build/old", ""},
 		{"rsync --partial-dir /tmp/p x build", "build into, build/x, /tmp/p", ""},
 		{"rsync --write-batch=b x build", "b, b.sh, build into, build/x", ""},
 		{"rsync --only-write-batch=b x build", "b, b.sh", ""},
 		{"rsync --log-file=l x build", "l, build into, build/x", ""},
-		{"rsync --read-batch=b build", "build holds", ""},
+		{"rsync --read-batch=b build", "build names", ""},
 		{"rsync x", "", ""},
-		{`rsync -a ./"$S" build`, "build holds into, build holds", ""},
+		{`rsync -a ./"$S" build`, "build names", ""},
 		{`rsync -a x ./"$D"`, "./? holds into, ./x? holds", ""},
 
 		{"sort -uo ~/.ssh/authorized_keys x", "~/.ssh/authorized_keys?", ""},
@@ -301,17 +300,17 @@ func TestWriterTargets(t *testing.T) {
 		{"split -l 1 x part", "part", ""},
 		{"split x", "", ""},
 
-		{"tar -xf a.tar -C ~", "~? holds", ""},
-		{"tar xzvfC a.tgz out", "out holds", ""},
+		{"tar -xf a.tar -C ~", "~? names", ""},
+		{"tar xzvfC a.tgz out", "out names", ""},
 		{"tar -cf a.tar -C build .", "", ""},
 		{"tar -tf a.tar -C build", "", ""},
-		{"tar -x -C a -C b -f a.tar", "a holds, b holds", ""},
-		{"tar --extract --directory=out -f a.tar", "out holds", ""},
+		{"tar -x -C a -C b -f a.tar", "a names, b names", ""},
+		{"tar --extract --directory=out -f a.tar", "out names", ""},
 
-		{"unzip -d out a.zip", "out holds", ""},
-		{"unzip -dout a.zip", "out holds", ""},
+		{"unzip -d out a.zip", "out names", ""},
+		{"unzip -dout a.zip", "out names", ""},
 		{"unzip -l -d out a.zip", "", ""},
-		{"unzip a.zip -x skip -d out", "out holds", ""},
+		{"unzip a.zip -x skip -d out", "out names", ""},
 	} {
 		ws := Parse(tc.cmd).Commands[0].Words
 		ts, why := fileTargets(ws[0].Text, ws[1:], false)
@@ -326,6 +325,9 @@ func TestWriterTargets(t *testing.T) {
 			}
 			if x.intoDir {
 				s += " into"
+			}
+			if x.names {
+				s += " names"
 			}
 			got = append(got, s)
 		}

@@ -1641,9 +1641,7 @@ are read, besides the programs above:
   `rsync://`), and each source's name under it, as `cp`'s; a source
   whose contents it copies (`src/`, `.`, `host:`, a word not known, or
   any with `-R`) puts names not known there, so the destination is
-  denied when it holds a protected path, even when it holds files
-  already (`rsync -a x/ ~`, and `rsync -a x/ .` at the top, which holds
-  `.git`). Also `--backup-dir`, `--partial-dir` and `--temp-dir` (`-T`),
+  read as a directory that receives them (below). Also `--backup-dir`, `--partial-dir` and `--temp-dir` (`-T`),
   read from the destination when relative; `--log-file`; and
   `--write-batch` and `--only-write-batch`, the file and its `.sh`.
   A remote destination writes nothing here.
@@ -1668,6 +1666,15 @@ are read, besides the programs above:
 - `unzip -d DIR`, as `tar -C`, unless it lists, tests or prints
   (`-l`, `-t`, `-p`, `-c`, `-v`, `-z`, `-Z`).
 
+A directory that receives names not known before the command runs is
+denied where a path rule would deny a name in it (`~/.ssh`,
+`/etc/popt.d`, a policy's `.claude/**`), where it is a home, which
+holds `~/.ssh` and `~/.popt` (`-C ~`, `-d /home/alice`, `/`), and where
+it holds `/etc/popt` (`/etc`), even when it holds files already. One
+that holds a protected path only deeper down keeps its decision (the
+coordinator's call, so that an ordinary extract is not refused): `tar
+-xf a.tar -C .`, `unzip -d .` and `rsync -a x/ .` at the repository's
+top, which holds `.git`, are read as writing inside the repository.
 A value of `-` (standard output) is no file. A target not known before
 the command runs (`-o "$F"`, rsync's `./"$D"`) is unreadable, as `cp`'s
 is; an operand not known that is no target (a URL, a source, an
@@ -1680,8 +1687,12 @@ prefix).
 - **Read first.** rsync, sort and tar are among the secret rule's
   readers (§14), so a word naming `~/.ssh`, or a home they read whole,
   is denied as a read before its write is checked, as `cp`'s is.
-- **Beyond its reach:** `patch` with no file operand writes the files
-  its diff names (`patch -p1 < x.diff`), which the guard does not read;
+- **Beyond its reach:** an archive or a source's contents unpacked into
+  the repository's top or another directory that holds a protected
+  path deeper down, which may write `.git/hooks` or a policy's
+  `.claude/settings.json` (`tar -xf a.tar -C .`); `patch` with no file
+  operand writes the files its diff names (`patch -p1 < x.diff`),
+  which the guard does not read;
   `tar -x` with no `-C` and `unzip` with no `-d` write into the working
   directory; `wget -r` and `-m` write a tree; `curl -J` takes its name
   from the server; `curl -K` and `wget -e` or a configuration file
@@ -1693,10 +1704,10 @@ prefix).
   to popt's files through each, denied by the path rule under the
   built-in rules, the starting file and a policy that allows each
   program, in both modes; those the read rule denies first; the
-  policy's `.claude/**` and the top's `.git` through `tar -C`, `sort
-  -o`, `curl -o`, `rsync` and `unzip -d`; and ordinary uses (rsync into
-  the repository, `sort -o out.txt`, `tar -C build/`) allowed where a
-  policy allows them and with no decision otherwise.
+  policy's `.claude/**` through `tar -C`, `sort -o`, `curl -o`, `rsync`
+  and `unzip -d`; and ordinary uses (rsync into the repository, `sort
+  -o out.txt`, `tar -C build/`, and an extract into the top) allowed
+  where a policy allows them and with no decision otherwise.
   `TestWriterTargets` holds each program's targets and the words xargs
   appends.
 
