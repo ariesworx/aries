@@ -2346,6 +2346,47 @@ got through.
   `RemoteForward`, which ssh connects to and does not make here.
   The keyword is read as ssh reads it (below), so `-o
   'Control"Path"=…'` and `-o '=ControlPath …'` are `ControlPath`.
+  The path is read as ssh will use it (17 December 2026,
+  ar-z3bkbpvg; `sshexpand.go`), not as written, as OpenSSH 8.7 and
+  later read it (before 8.7, ssh read an `-o` value with `strdelim`,
+  not `argv_split`). An `-o` value is split into words as
+  `argv_split` splits a configuration line: blanks are spaces and
+  tabs, a single or double quote starts a quoted run that the same
+  quote ends and neither is kept (`~/.s"s"h/kh` is `~/.ssh/kh`), a
+  backslash before a quote, a backslash or, outside quotes, a space is
+  removed and any other is kept, and a `#` that starts a word ends the
+  line; an unmatched quote makes ssh refuse the option. `-S` is ssh's
+  own argument and is not split. ssh then expands `~`, `${VAR}` and
+  its `%`-tokens in `ControlPath`, `-S` and `UserKnownHostsFile` (not
+  in `-E`'s log): `%%` is `%`, `%d` at the start is the home, `%C`,
+  `%i` and `%p` are hex or digits, and `%r` is the user the command
+  line names (ssh's `-l`, `-o User`, the `user@` of its destination),
+  where every one it names agrees. Any other token (`%h`, `%u`, `%n`,
+  `%r` with no user named) matches any text without a slash, read as
+  an expansion is in a glob (§14): `%d/.%r/cm` with `-l ssh` is
+  `~/.ssh/cm`, and `/tmp/x/.%h` or `%d/.%u/cm` could be under a
+  `.ssh`, so all three are denied, by this rule and not as unreadable,
+  as is a path whose directory before its first unknown token is
+  under `~/.ssh`, by its text or its links. `/tmp/cm-%C`,
+  `/tmp/ssh-%r@%h:%p` and `~/.cache/cm-%C` stay allowed. A `${VAR}`
+  may hold any text, slashes included, and ssh reads it from its own
+  environment, so a path with one is denied whatever it names:
+  `${XDG_RUNTIME_DIR}/cm` is a false denial accepted for it. A
+  forward is read as `parse_forward` reads `-L`'s argument, or
+  `LocalForward`'s two words joined by a colon: `${VAR}` is expanded
+  over the whole spec first, so one in its first field is denied;
+  that field is taken as it is inside `[…]`, and otherwise runs to the
+  first colon with every backslash removed and the byte after it kept
+  (`~/.s\sh/s` is `~/.ssh/s`, and `\:` does not end it); it is a
+  socket's path when it has a slash not after a backslash, and ssh
+  expands only its `%`-tokens, so a leading `~` is a directory named
+  `~` in the working directory. `ssh -O`, which sends a command to a
+  running master, makes no socket, so with it `-S` and `ControlPath`
+  are left alone. Not built, and noted here: a token that is a whole
+  segment after a home (`~/%h`, `/home/%u/cm`) is denied, since it
+  could be `.ssh`, a false denial that is only theoretical; and `%h`,
+  `%n` and `%j` are read as holding no slash, though a destination or
+  a `-o HostName` with one would put one in.
   ssh-keygen also
   writes a FIDO key's attestation (`-O write-attestation=PATH`,
   without case) and, with `-K`, the resident keys it downloads into
@@ -2376,8 +2417,9 @@ got through.
   double quote is removed and the keyword runs on to the next one,
   which ends it with no separator after it (`Proxy"Command"x`,
   `"ProxyCommand"x`); one `=`, with blanks around it, separates; and a
-  leading blank or `=` gives an empty first token, so the keyword is
-  the next (`=ProxyCommand x`, `' = ProxyCommand = x'`).
+  leading blank, `=` or `""` gives an empty first token, so the
+  keyword is the next (`=ProxyCommand x`, `' = ProxyCommand = x'`,
+  `'"" ProxyCommand x'`, `'""ProxyCommand x'`).
   `"Proxy"Command=x` is the keyword `Proxy`, which ssh refuses, and is
   allowed. Also denied is a `Match` whose criteria hold `exec` or
   `!exec`, which is defensive, since ssh refuses `Match` (and
@@ -3324,3 +3366,43 @@ was:
   options with a value that may split to unreadable under the starting
   file and to never allowed built in, the forms a rule denied to their
   denial, and quoted and known values to their decisions.
+
+**As built (default expansions and namerefs, 17 December 2026;
+ar-pqrdkmvz).** Two ways of setting a variable were not read as
+setting it, and each exported a held one in bash with the guard
+allowing it: a default expansion, `${VAR:=word}` or `${VAR=word}`
+(`set -a; : ${RSYNC_RSH:=sh}; rsync a h:b`), and a nameref
+(`declare -n r=RSYNC_RSH; export r=sh`). The parser now records every
+default expansion it reads, wherever it stands (`Script.Defaults`; an
+array's `${VAR[i]:=…}` sets `VAR`, and a `~` in the word makes its
+value not known), and the checker holds each to the rule of
+`VAR=word`: `identity`'s, with git's program variables
+(`GIT_SSH_COMMAND` and the rest), `RSYNC_RSH`, `RSYNC_CONNECT_PROG`
+and the identity variables, and the notes of a `GH_`/`GIT_` variable
+for gh and push. Setting a variable is checked whether or not it is
+exported, so `set -a` needs nothing more. For namerefs, the checker
+first reads every `declare`, `typeset` or `local` whose flags hold `n`
+(`-n`, `-rn`; `+n` takes the attribute away), or may (a flag word not
+known: one that could begin with `-` or `+`; a word that begins
+`NAME=`, `NAME+=` or `NAME[` is an assignment), anywhere in the line,
+and records the
+variables each name may refer to, in any order, since a loop can set
+a name before the line's declaration of it. Every later setting of
+the name, by an assignment, `export`, `declare`, `read`, `printf -v`,
+a `for` loop or a default expansion, is then checked as a setting of
+each of those variables too, following a chain of namerefs up to
+eight; the declaration itself sets no variable it names. A nameref
+whose variable is not known (`declare -n r="$1"`, or `declare -n r`
+given its variable later), and a declaration surely of a nameref whose
+name is not known, are denied as uncertain by the built-in rule
+`namerefRule`. Neither `set -a` nor `declare -n` is denied by itself.
+An indirect `${!x:=…}` was already denied as an expansion of a
+variable another names (the secrets rule), and a here-document that
+holds `${` is not read at all. A declaration with a flag word not
+known is also denied by the secrets rule, since the word could be
+`-p`, which prints the environment. Known gaps: `unset -n r`, which
+makes `r` an ordinary variable again, is not followed, so a later
+setting of `r` is still checked as one of its old variable, which only
+denies more. `TestDecideDefaultsAndNamerefs` holds
+each form, under both policies, to the variable's rule, and
+`TestParamDefault` the parser's reading.

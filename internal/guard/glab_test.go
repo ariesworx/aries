@@ -145,6 +145,7 @@ func TestDecideGLab(t *testing.T) {
 		{"export GITLAB_HOST=gitlab.example.com; glab mr view 12", nested, nil, true},
 		{"export GITLAB_TOKEN; glab mr view 12", nested, nil, true},
 		{"for GITLAB_HOST in a b; do glab mr view 12; done", nested, nil, true},
+		{": ${GITLAB_HOST:=gitlab.example.com}; glab mr view 12", nested, nil, true},
 		{"HOME=/tmp glab mr view 12", nested, nil, true},
 		{"git remote set-url origin https://gitlab.example.com/alice/aries && glab mr view 12", nested, nil, true},
 		{"GITLAB_HOST=gitlab.example.com git status", nested, nil, false},

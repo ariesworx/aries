@@ -762,7 +762,12 @@ there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
 and `-o UserKnownHostsFile`, a local forward's unix socket (`-L`,
 `LocalForward`), and `ssh-keygen`'s `-f`, a file
 given to it, `-O write-attestation=`, `-K` in `~/.ssh`, and with no
-`-f`, `-R`, `-H`, `-p`, `-c` and key generation; a
+`-f`, `-R`, `-H`, `-p`, `-c` and key generation, each of ssh's paths
+read as ssh expands it: quotes inside an `-o` value are removed,
+`%d` is the home and `%r` the user the command names, and a path
+another token could put under a `.ssh` (`%d/.%u/cm`) is denied, as is
+any path with a `${VAR}`, such as `${XDG_RUNTIME_DIR}/cm-%C`, which
+is a false denial: write the directory out (`/tmp/cm-%C` is allowed); a
 program it does not read, such as `curl
 -o`, `tar -x` or an interpreter, is beyond its reach, as
 [docs/design/guard.md](design/guard.md) lists), and so is removing or
@@ -797,7 +802,12 @@ and so are a host, or a word before `--`, not known before it runs
 (`rsync -a "$SRC" "$DST"`, `u@"$H":dir`), and an rsync that `xargs`
 runs: write local paths as `./…` or `/…` and the host out, as `rsync
 -a -- ./"$SRC" host:"$DIR"`; `./*.go` is allowed. Setting `RSYNC_CONNECT_PROG`, which rsync runs through the
-shell for an `rsync://` daemon, is denied whatever its value. So is
+shell for an `rsync://` daemon, is denied whatever its value. A
+default expansion sets its variable (`: ${RSYNC_RSH:=sh}`, which
+`set -a` exports), and so does a nameref (`declare -n r=RSYNC_RSH;
+export r=sh`): each is held to the variable's rule, here and for git's
+programs and identity below, and setting a nameref whose variable is
+not known before it runs is denied. So is
 writing popt's alias files, `~/.popt` (any file named `.popt`),
 `/etc/popt` and `/etc/popt.d`, by the same tools and paths as
 `~/.ssh`: rsync, and other programs built on popt, read aliases there,

@@ -229,26 +229,30 @@ var sshWritesKeys = []string{"controlpath", "userknownhostsfile"}
 // ssh's -S (its control socket) and -E (its log, appended), and -o
 // ControlPath and UserKnownHostsFile, as -oK=V, -o K=V, -o "K V" or
 // -o K V; and a local forward's listener (-L, LocalForward). A file
-// they only read (-i, IdentityFile) is left alone.
+// they only read (-i, IdentityFile) is left alone. An -o value is split
+// into words as ssh splits it (sshArgvSplit), and every path but -E's
+// is read as ssh expands it (sshExpandedWrite). ssh -O sends a command
+// to a running master and makes no control socket, so with it -S and
+// ControlPath are left alone.
 func (ch *checker) sshProgWrites(prog string, args []Word) {
 	opts, rest, _ := sshOpts(prog, args, false)
+	user := sshUser(prog, opts, rest)
+	control := prog == "ssh" && slices.ContainsFunc(opts, func(o sshOpt) bool { return o.flag == 'O' })
 	for i, o := range opts {
 		switch {
-		case prog == "ssh" && (o.flag == 'S' || o.flag == 'E'):
+		case prog == "ssh" && o.flag == 'S':
+			if !control {
+				ch.sshExpandedWrite(o.val, true, user)
+			}
+		case prog == "ssh" && o.flag == 'E':
 			ch.sshFileWrite(o.val, true)
 		case prog == "ssh" && o.flag == 'L':
-			ch.sshForward(o.val)
+			// -L's text is ssh's own argument: no words, no quotes.
+			ch.sshForward(o.val, user)
 		case o.flag == 'o':
 			key, val, ok := sshOptKey(o.val.Text)
 			forward := key == sshForwardKey
-			if !forward && !slices.Contains(sshWritesKeys, key) {
-				continue
-			}
-			if forward {
-				if !ok && i+1 == len(opts) && len(rest) > 0 {
-					val = rest[0].Text
-				}
-				ch.sshForward(Word{Text: val, Known: o.val.Known})
+			if !forward && !slices.Contains(sshWritesKeys, key) || control && key == "controlpath" {
 				continue
 			}
 			if !ok {
@@ -260,34 +264,56 @@ func (ch *checker) sshProgWrites(prog string, args []Word) {
 				}
 				val = rest[0].Text
 			}
-			for _, f := range strings.Fields(val) {
-				ch.sshFileWrite(Word{Text: f, Known: o.val.Known}, true)
+			// An unmatched quote makes ssh refuse the option, and exit.
+			words, _ := sshArgvSplit(val)
+			if forward {
+				// ssh joins LocalForward's two words with a colon into
+				// the spec -L takes.
+				if len(words) > 0 {
+					spec := strings.Join(words[:min(len(words), 2)], ":")
+					ch.sshForward(Word{Text: spec, Known: o.val.Known}, user)
+				}
+				continue
+			}
+			for _, f := range words {
+				ch.sshExpandedWrite(Word{Text: f, Known: o.val.Known}, true, user)
 			}
 			if !o.val.Known {
 				// ControlPath=$CP: the expansion is not in the text, so
-				// the file is not known even where no field is left.
+				// the file is not known even where no word is left.
 				ch.unread("a file it writes is not known before it runs")
 			}
 		}
 	}
 }
 
-// sshForward checks a local forward's spec (-L, LocalForward) for a
-// listener that is a unix socket under ~/.ssh: ssh reads its first part
-// as a socket's path when it has a slash, and makes it on this machine.
-// The forward's target is connected to on the destination, and -R's
-// local part is connected to, so neither makes a file here. A port, a
-// bind address and a socket's path not known before it runs are left
-// alone.
-func (ch *checker) sshForward(spec Word) {
-	f := strings.Fields(spec.Text)
-	if len(f) == 0 {
+// sshForward checks a local forward's listener (-L, LocalForward) for
+// a unix socket under ~/.ssh, read as OpenSSH's parse_forward reads
+// the spec: ${VAR} expanded over all of it first (dollar_expand), so
+// one in the first field is denied; leading blanks skipped; then the
+// first field (sshFwdField), a socket's path when it has a slash,
+// which ssh makes on this machine after expanding its %-tokens, but
+// not ~, which stays a directory named ~. The forward's target is
+// connected to on the destination, and -R's local part is connected
+// to, so neither makes a file here. A port, a bind address and a
+// socket's path not known before it runs are left alone.
+func (ch *checker) sshForward(spec Word, user string) {
+	s := strings.TrimLeft(spec.Text, " \t\n\v\f\r")
+	field, raw, ispath, ok := sshFwdField(s)
+	if !ok {
 		return
 	}
-	listen, _, _ := strings.Cut(f[0], ":")
-	if strings.Contains(listen, "/") {
-		ch.sshFileWrite(Word{Text: listen, Known: spec.Known}, false)
+	if strings.Contains(raw, "${") {
+		ch.denySSHEnv()
+		return
 	}
+	if !ispath {
+		return
+	}
+	if strings.HasPrefix(field, "~") {
+		field = "./" + field
+	}
+	ch.sshExpandedWrite(Word{Text: field, Known: spec.Known}, false, user)
 }
 
 // sshOptKey splits an -o value into its keyword, lowercased, and its
