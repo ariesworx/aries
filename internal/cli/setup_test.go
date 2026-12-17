@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/agentsetup"
 	"github.com/ariesworx/aries/internal/client"
+	"github.com/ariesworx/aries/internal/guard"
 )
 
 const testConfig = "project: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\nserver:\n  host: aries.example.com\n  host_key: SHA256:et6CqkKsyU2BxzA7Ws+V18rXrtM9Gj6dk1/m0C5TqvU\n"
@@ -226,7 +228,7 @@ func TestSetupUpgradesHooks(t *testing.T) {
 		// from before the guard gains it.
 		guard string
 	}{
-		{name: "prime only", hint: "(Stop, SubagentStop and SessionEnd hooks), .claude/settings.json (the guard's PreToolUse hook; 86 permissions.deny rules of .aries/guard.yaml)",
+		{name: "prime only", hint: "(Stop, SubagentStop and SessionEnd hooks), .claude/settings.json (the guard's PreToolUse hook; " + strconv.Itoa(len(guard.Coarse(guard.BuiltinPolicy()))) + " permissions.deny rules of .aries/guard.yaml)",
 			guard: "added", old: func(string) string {
 				return `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "aries prime --hook"}]}]}}`
 			}},
