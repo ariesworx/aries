@@ -1782,7 +1782,10 @@ loosen a deny rule.
   pattern is not a file, so `grep -n .ssh docs/security-model.md`
   stays allowed. After `cd ~/.ssh` or `pushd ~/.ssh`, `ls` and `find`
   with no path read that directory, and a later relative path does too
-  (`cd ~/.ssh && cat id_ed25519`). `cd /tmp` leaves it. A redirection
+  (`cd ~/.ssh && cat id_ed25519`), as does any path not known before
+  the command runs, which may be made from the working directory
+  (`"$PWD/id_ed25519"`, `${PWD}/…`, `"$(pwd)/…"`, `` `pwd`/… ``,
+  `~+/id_ed25519`; ar-erzfe56x). `cd /tmp` leaves it. A redirection
   `< ~/.ssh/…` is the same read on any command. Read, Edit and Write
   of those paths are denied when the hook sends the call. Claude
   Code's PreToolUse matcher is Bash, Edit, Write and NotebookEdit, so
@@ -1838,9 +1841,10 @@ no decision where noted:
   whether a `cd` takes effect: it may fail, or run in a subshell or a
   command substitution. So each `cd` adds the directory it goes to to
   those the command may be in, and none takes one away, and once a
-  `cd` has entered `~/.ssh`, a relative path is read there for the rest
-  of the line. `cd ~; (cd /tmp); grep -r x .` and `cd ~ && cd
-  /nonexistent; grep -r x .` are denied, and so is `cd ~ && cd /tmp &&
+  `cd` has entered `~/.ssh`, a relative path, or a path not known
+  before the command runs, is read there for the rest of the line.
+  `cd ~; (cd /tmp); grep -r x .` and `cd ~ && cd /nonexistent; grep -r
+  x .` are denied, and so is `cd ~ && cd /tmp &&
   grep -r x .`, which a fuller reading would allow. A bare `cd` and
   `cd ~/` go home, `cd "$HOME"` too, and `cd -` goes to one already
   counted.

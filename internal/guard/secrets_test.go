@@ -86,6 +86,19 @@ func TestDecideDeniesSessionKey(t *testing.T) {
 		"stat ~/.ssh/id_ed25519",
 		"cd ~/.ssh && cat id_ed25519",
 		"cd ~/.ssh && ls",
+		// After cd ~/.ssh, a path made from the working directory is
+		// not known before the command runs (ar-erzfe56x).
+		`cd ~/.ssh && cat "$PWD/id_ed25519"`,
+		"cd ~/.ssh && cat $PWD/id_ed25519",
+		"cd ~/.ssh && cat ${PWD}/id_ed25519",
+		`cd ~/.ssh && cat "$(pwd)/id_ed25519"`,
+		"cd ~/.ssh && cat `pwd`/id_ed25519",
+		"cd ~/.ssh && cat ~+/id_ed25519",
+		`cd ~/.ssh && head -n 5 "$PWD/config"`,
+		`cd ~/.ssh && cat < "$PWD/id_ed25519"`,
+		`cd ~/.ssh && base64 "$(pwd)/id_rsa"`,
+		`cd ~/.ssh; cat "$PWD/id_ed25519"`,
+		`pushd ~/.ssh && cat "$PWD/id_ed25519"`,
 		"cat < ~/.ssh/id_ed25519",
 		`cat <<< "$ARIES_PRIVATE_KEY"`,
 		"printenv $NAME",
@@ -173,6 +186,12 @@ func TestDecideAllowsOrdinaryBesideSessionKey(t *testing.T) {
 		{`mkdir -p "$HOME/.ssh"`, true},
 		{"cd internal && cat x.go", true},
 		{"cd /tmp && cat id_ed25519", true},
+		{`cd /tmp && cat "$PWD/id_ed25519"`, false},
+		// After cd ~/.ssh, a command that reads no file there is as it
+		// was.
+		{"cd ~/.ssh && echo $X", false},
+		{`cd ~/.ssh && echo "$PWD"`, false},
+		{"cd ~/.ssh && git status", false},
 		{"echo hello", false},
 		{"echo ARIES_PRIVATE_KEY", false},
 		{"echo ~/.ssh/id_ed25519", false},

@@ -1296,7 +1296,8 @@ func ddInputs(args []Word) []Word {
 }
 
 // secretFile denies a file under ~/.ssh or a process environ file, and,
-// after a cd into ~/.ssh, a relative path.
+// after a cd into ~/.ssh, a relative path or one not known before the
+// command runs ("$PWD/id_ed25519", ~+/id_ed25519: fromSSHDir).
 func (ch *checker) secretFile(w Word, cwd bool) {
 	if subject, uncertain, hit := ch.pathHit(w); hit {
 		ch.deny(denial(ch.p, secretRule, subject, uncertain))
@@ -1309,7 +1310,7 @@ func (ch *checker) secretFile(w Word, cwd bool) {
 		ch.deny(denial(ch.p, secretRule, "reading `~/.ssh`", false))
 		return
 	}
-	if relativePath(w.Text) || !w.Known && w.Text == "" {
+	if ch.fromSSHDir(w) {
 		ch.deny(denial(ch.p, secretRule, "reading `~/.ssh`", !w.Known && !relativePath(w.Text)))
 	}
 }
