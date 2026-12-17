@@ -469,6 +469,28 @@ floor's GitLab and Renovate paths, `openForge` returning a
   works with GitHub alone and the kind is `gitlab`, read from the
   setting before glab is looked for.
 
+**Slice 3, 17 December 2026 (ar-frwfxfix).** `forgeTags` takes
+`[gitlab]`, kept when the setting's kind is `gitlab` and dropped
+otherwise, and the refusal of an unknown tag names `[headless]`,
+`[desktop]`, `[github]` and `[gitlab]`; `[github] [gitlab]` on one line
+is refused as two forge tags. As §6 said, except:
+
+- **The template keeps version 9**, not §6's 8: brief@9 came with #592
+  before this slice. This slice adds no `[gitlab]` line to it.
+- **The example's commands follow glab's documentation**
+  (`docs/source/` in gitlab-org/cli, read on 17 December 2026), which
+  docs/design/dispatcher.md §7 now gives: the MR's text from a file on
+  standard input with `glab mr create --description-file -`, glab's
+  own form, in place of §6's `--description "$(cat FILE)"`, a command
+  substitution, which the guard leaves undecided and the harness
+  denies; the pipeline
+  read with `glab ci status --branch {branch}`; a failed job's log
+  with `glab ci trace JOB`, by id or name. `--description-file` is
+  recent in glab: an older glab has `--description` alone.
+- **`aries dispatch brief` renders `[gitlab]` lines** for a GitLab
+  project, by the setting's kind alone, without `glab`; `dispatch run`
+  still refuses GitLab, so no headless run gets them yet.
+
 **Slice 4, 17 December 2026 (ar-p7uswwem).** The guard's glab denies,
 as §7 says, in `internal/guard/glab.go`, except:
 
@@ -503,29 +525,7 @@ Each deny beyond §7's table was read from glab's source
 `cmdutils/repo_override.go`, `GITLAB_HEAD_REPO` in
 `mr/create/mr_create.go`, the reading of a path against the default
 host in `glrepo/repo.go`, that host set to the base remote's in
-`cmdutils/factory.go`, and `GITLAB_URI` in `config/schema.go`. Decided by the maintainer through the
-coordinator, 17 December 2026.
+`cmdutils/factory.go`, and `GITLAB_URI` in `config/schema.go`. Decided
+by the maintainer through the coordinator, 17 December 2026.
 
 docs/design/guard.md (As built: glab) has the details.
-
-**Slice 3, 17 December 2026 (ar-frwfxfix).** `forgeTags` takes
-`[gitlab]`, kept when the setting's kind is `gitlab` and dropped
-otherwise, and the refusal of an unknown tag names `[headless]`,
-`[desktop]`, `[github]` and `[gitlab]`; `[github] [gitlab]` on one line
-is refused as two forge tags. As §6 said, except:
-
-- **The template keeps version 9**, not §6's 8: brief@9 came with #592
-  before this slice. This slice adds no `[gitlab]` line to it.
-- **The example's commands follow glab's documentation**
-  (`docs/source/` in gitlab-org/cli, read on 17 December 2026), which
-  docs/design/dispatcher.md §7 now gives: the MR's text from a file on
-  standard input with `glab mr create --description-file -`, glab's
-  own form, in place of §6's `--description "$(cat FILE)"`, a command
-  substitution, which the guard leaves undecided and the harness
-  denies; the pipeline
-  read with `glab ci status --branch {branch}`; a failed job's log
-  with `glab ci trace JOB`, by id or name. `--description-file` is
-  recent in glab: an older glab has `--description` alone.
-- **`aries dispatch brief` renders `[gitlab]` lines** for a GitLab
-  project, by the setting's kind alone, without `glab`; `dispatch run`
-  still refuses GitLab, so no headless run gets them yet.
