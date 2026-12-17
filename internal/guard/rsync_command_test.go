@@ -85,9 +85,36 @@ func TestDecideRsyncShell(t *testing.T) {
 			{`export RSYNC_CONNECT_PROG=x`, true, false},
 			{`declare -x RSYNC_CONNECT_PROG='sh -c x'`, true, false},
 			{`RSYNC_CONNECT_PROG="$X" rsync rsync://h/m/ d`, true, false},
-			// Words xargs may append, with no -- read, may be -e.
+			// Words xargs may append may be -e, or a host ssh reads as
+			// an option, -- or not.
 			{`echo -e 'sh -c x' a h:b | xargs rsync`, true, true},
 			{`echo a h:b | xargs rsync -a`, true, true},
+			{`echo a | xargs rsync -a -- `, true, true},
+			{`printf '%s\0' a | xargs -0 rsync -e ssh -a -- h:b`, true, true},
+			// rsync runs `ssh … HOST rsync --server …` with no -- before
+			// the host: a host that begins with a dash is an option of
+			// ssh, -- or not (the coordinator's review of #595).
+			{`rsync x 'u@-oProxyCommand=touch pwn:y'`, true, false},
+			{`rsync -e 'ssh' x 'u@-oProxyCommand=touch pwn:y'`, true, false},
+			{`rsync -- x '-oProxyCommand=touch pwn:y'`, true, false},
+			{`rsync -a -- '-oProxyCommand=x::m' d`, true, false},
+			{`rsync -a 'u@v@-oProxyCommand=x:y' d`, true, false},
+			{`rsync -a 'rsync://-oProxyCommand=x/m/' d`, true, false},
+			{`rsync -a 'rsync://u@-oProxyCommand=x:873/m/' d`, true, false},
+			{`rsync -a -- x u@"$H":y`, true, true},
+			{`rsync -a -- x "$H":y`, true, true},
+			{`rsync -a -- x "$DST"`, true, true},
+			{`rsync -a -- "$SRC" h:d`, true, true},
+			{`rsync -a -- "$SRC" "$DEST"`, true, true},
+			{`rsync -e ssh -a -- "$SRC" host:b`, true, true},
+			{`rsync -a -- x u@*:y`, true, true},
+			// A host or a command in the remote shell's value: ssh would
+			// read the words rsync appends after it as options.
+			{`rsync -e 'ssh h' x 'u@-oProxyCommand=touch pwn:y'`, true, false},
+			{`rsync -e 'ssh h' a b:c`, true, false},
+			{`rsync -e 'ssh -p 22 h' a b:c`, true, false},
+			{`rsync --rsh='ssh h true' a b:c`, true, false},
+			{`RSYNC_RSH='ssh h' rsync a b:c`, true, false},
 			// Through a wrapper or a shell.
 			{`env rsync -e sh a host:b`, true, false},
 			{`timeout 5 rsync -e sh a host:b`, true, false},
@@ -137,10 +164,21 @@ func TestDecideRsyncShell(t *testing.T) {
 			// Words that are not -e: after --, -e's own value, another
 			// option's value, and other programs.
 			{`rsync -a -- -e host:b`, false, false},
-			{`rsync -a -- "$SRC" "$DEST"`, false, false},
-			{`rsync -e ssh -a -- "$SRC" host:b`, false, false},
-			{`echo a | xargs rsync -a -- `, false, false},
-			{`printf '%s\0' a | xargs -0 rsync -e ssh -a -- h:b`, false, false},
+			// A word whose known start is / or ./ never begins with a
+			// dash, nor is it a host; a host written out is known.
+			{`rsync -a ./*.go h:d`, false, false},
+			{`rsync -a /tmp/*.go u@h:d/`, false, false},
+			{`rsync -a -- ./"$SRC" h:"$D"`, false, false},
+			{`rsync -a ./"$SRC" u@h:"$D"`, false, false},
+			{`rsync -a h:"$D" ./`, false, false},
+			{`rsync -a "rsync://h/$M/" ./d`, false, false},
+			{`rsync -a src/ u@h:dst`, false, false},
+			{`rsync -a h::mod/ d`, false, false},
+			{`rsync -a 'rsync://u@h:873/m/' d`, false, false},
+			{`rsync -a a '[::1]:b'`, false, false},
+			{`rsync -a -- -x h:y`, false, false},
+			{`rsync -a a/b:c d`, false, false},
+			{`rsync -e 'ssh -l alice' a h:b`, false, false},
 			{`rsync -f '- -e sh' a host:b`, false, false},
 			{`rsync -T -esh a host:b`, false, false},
 			{`rsync --exclude=-esh a host:b`, false, false},

@@ -23,32 +23,54 @@ const rsyncShellVar = "RSYNC_RSH"
 // more.
 const rsyncValueFlags = "BfMT"
 
+// rsyncUnknownFix is the fix of a word, or a host, not known before
+// rsync runs.
+const rsyncUnknownFix = "write a local path not known as ./\"$SRC\" or /…, and the host as it is (`rsync -a -- ./\"$SRC\" host:\"$DIR\"`), not through xargs, so that no word is read as an option of rsync or of ssh; "
+
 // rsyncProg checks an rsync command's remote shell: -e V, -eV, -aveV,
 // --rsh=V and --rsh V, wherever they are before --, since rsync's popt
-// reads options among the other words. A word not known before it runs
-// that may be an option there, and with tail (xargs) the words appended
-// when no -- came, may be -e itself.
+// reads options among the other words; and each operand's host, which
+// rsync gives ssh with no -- before it, so that a host that begins with
+// a dash is an option of ssh (rsyncHost). A word not known before it
+// runs that may be an option, or several words, and with tail (xargs)
+// the words appended, may be -e or such a host.
 func (ch *checker) rsyncProg(args []Word, tail bool) {
 	unknownWord := func() {
 		// rsync -a "$SRC" dst: the word may be -e when it runs.
 		r := rsyncShellRule
-		r.Fix = "write `rsync -a -- \"$SRC\" \"$DST\"` so that no word is read as an option; " + r.Fix
-		ch.deny(denial(ch.p, r, "a word that may be an option of rsync, such as a remote shell rsync runs,", true))
+		r.Fix = rsyncUnknownFix + r.Fix
+		ch.deny(denial(ch.p, r, "a word that may be an option of rsync, or a host ssh reads as an option,", true))
 	}
+	if tail {
+		unknownWord() // xargs rsync: the words it appends may be -e, or a host
+		return
+	}
+	operands := false // after --
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		s := a.Text
 		if !a.Known && a.pattern != "" {
 			s = a.pattern
 		}
-		if a.Known && s == "--" {
-			return
+		if !operands && a.Known && s == "--" {
+			operands = true
+			continue
 		}
-		if mayBeOption(a) || a.Split {
+		if rsyncLocal(a) {
+			continue // ./*.go: each word it becomes is a local path
+		}
+		if a.Split || !operands && mayBeOption(a) {
 			unknownWord()
 			return
 		}
-		if name, val, ok := strings.Cut(s, "="); strings.HasPrefix(s, "--") {
+		if operands || !strings.HasPrefix(s, "-") || s == "-" {
+			if !ch.rsyncHost(a, s) {
+				return
+			}
+			continue
+		}
+		if strings.HasPrefix(s, "--") {
+			name, val, ok := strings.Cut(s, "=")
 			if name != "--rsh" {
 				if strings.IndexByte(name, expansion) >= 0 {
 					ch.deny(denial(ch.p, rsyncShellRule, "an option of rsync that may be a remote shell rsync runs", true))
@@ -71,9 +93,8 @@ func (ch *checker) rsyncProg(args []Word, tail bool) {
 			ch.rsyncShell(v, "--rsh")
 			continue
 		}
-		if !strings.HasPrefix(s, "-") || s == "-" {
-			continue
-		}
+		// A cluster of short options; the first that takes a value takes
+		// the rest of the word, or the next, and ends it (break below).
 		for j := 1; j < len(s); j++ {
 			f := s[j]
 			if f == expansion || !a.Known && strings.IndexByte("*?[{", f) >= 0 {
@@ -101,9 +122,68 @@ func (ch *checker) rsyncProg(args []Word, tail bool) {
 			break
 		}
 	}
-	if tail {
-		unknownWord() // xargs rsync: the words it appends may be -e
+}
+
+// rsyncLocal reports whether a word not known before it runs is a
+// local path whatever it becomes: its known start is / or ./, and it is
+// one word (./"$SRC") or splits only by a glob or a brace list
+// (./*.go), so that every word it becomes starts so too. Such a word
+// never begins with a dash, and rsync takes a colon after a slash for
+// part of a local path. An unquoted expansion may split off a word of
+// its own (./a$X).
+func rsyncLocal(a Word) bool {
+	if a.Known {
+		return false
 	}
+	t := a.pattern
+	if t == "" {
+		t = a.Text
+	}
+	return (!a.Split || strings.IndexByte(t, expansion) < 0) && (strings.HasPrefix(t, "/") || strings.HasPrefix(t, "./"))
+}
+
+// rsyncHost checks an operand's host, s being its text, or its pattern
+// where it is not known: the part before rsync://'s first slash, or
+// before a colon that comes before any slash (host:path, u@host:path,
+// host::module), after its last @. rsync runs `ssh … HOST rsync
+// --server …` with no -- before HOST, so a host that begins with a dash
+// is an option of ssh, ProxyCommand among them, whatever -e is. A host
+// not known before it runs, or an operand whose start is not known
+// whether it holds a host, cannot be ruled out. It reports whether the
+// command may go on.
+func (ch *checker) rsyncHost(a Word, s string) bool {
+	head, rest, daemon := s, "", false
+	if after, ok := strings.CutPrefix(s, "rsync://"); ok {
+		head, _, _ = strings.Cut(after, "/")
+		daemon = true
+	} else if i := strings.IndexAny(s, ":/"); i >= 0 && s[i] == ':' {
+		head, rest = s[:i], s[i:]
+	} else if i >= 0 {
+		head = s[:i]
+	}
+	if !daemon && rest == "" {
+		// A local path, unless its start may hold a host when it runs.
+		if a.Known || !strings.ContainsAny(head, "\x00*?[{") {
+			return true
+		}
+	}
+	if i := strings.LastIndexByte(head, '@'); i >= 0 {
+		head = head[i+1:]
+	}
+	if daemon {
+		head, _, _ = strings.Cut(head, ":") // a port
+	}
+	switch {
+	case strings.HasPrefix(head, "-"):
+		ch.deny(denial(ch.p, rsyncShellRule, "a host that begins with a dash, an option of the ssh rsync runs,", false))
+		return false
+	case !a.Known && strings.ContainsAny(head, "\x00*?[{"):
+		r := rsyncShellRule
+		r.Fix = rsyncUnknownFix + r.Fix
+		ch.deny(denial(ch.p, r, "a host that may begin with a dash, an option of the ssh rsync runs,", true))
+		return false
+	}
+	return true
 }
 
 // rsyncConnectVar is the variable whose value rsync runs through the
@@ -154,6 +234,12 @@ func (ch *checker) rsyncShell(v Word, what string) bool {
 	args := make([]Word, 0, len(words)-1)
 	for _, w := range words[1:] {
 		args = append(args, Word{Text: w, Known: true})
+	}
+	if _, rest, _ := sshOpts("ssh", args); len(rest) > 0 {
+		// -e 'ssh h': ssh takes h for its host and reads the host rsync
+		// appends as an option again.
+		ch.deny(denial(ch.p, rsyncShellRule, "a host or a command in `"+what+"`, which rsync runs ssh with,", false))
+		return true
 	}
 	ch.sshProgCommands("ssh", args)
 	ch.sshProgWrites("ssh", args)

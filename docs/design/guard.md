@@ -2247,7 +2247,10 @@ got through.
   names any program), and the rest passes ssh's rules above as ssh's
   arguments, its writes under `~/.ssh` included: `rsync -e ssh` and
   `rsync -e 'ssh -p 2222'` are allowed, and `-e 'ssh -o
-  ProxyCommand=x'` is denied by ssh's rule. Every form is read: `-e V`,
+  ProxyCommand=x'` is denied by ssh's rule. The value holds ssh and its
+  options alone: a host or a command in it (`-e 'ssh h'`) is denied,
+  since ssh would take it for the host and read the host rsync appends
+  as an option. Every form is read: `-e V`,
   `-eV`, in a cluster (`-avze V`, `-avzeV`), `--rsh=V` and `--rsh V`,
   anywhere before `--`, since rsync's popt reads options among the
   other words; the values of `-B`, `-f`, `-M` and `-T` are skipped, and
@@ -2258,12 +2261,22 @@ got through.
   denied as a value not known. A value not known before it runs (`-e
   "$RSH"`, `-e "ssh $OPTS"`) cannot be ruled out and is denied, and so
   is a word not known before it runs that could begin with a dash, or
-  be split into several, before `--` (`rsync -a "$SRC" "$DST"`, and
-  `"$HOST":dir`, since unlike scp rsync puts no `--` before a host),
-  as it may be `-e` itself: `rsync -a -- "$SRC" "$DST"` is the fix
-  (the maintainer's decision, 17 December 2026). For the same reason
-  an rsync that `xargs` runs is denied unless a `--` is among its own
-  words, since the words `xargs` appends may be `-e`. A
+  be split into several, before `--` (`rsync -a "$SRC" dst`), as it may
+  be `-e` itself (the maintainer's decision, 17 December 2026). rsync
+  runs `ssh … HOST rsync --server …` with no `--` before HOST, so each
+  operand's host is read too, before `--` and after it: the part before
+  a colon that comes before any slash (`host:path`, `u@host:path`,
+  `host::module`) or before `rsync://`'s first slash, after its last
+  `@`. A host that begins with a dash is an option of ssh (`'u@-oProxyCommand=…:y'`
+  ran a command in the review of #595) and is denied; a host, or an
+  operand's start that may hold one, not known before it runs (`"$DST"`,
+  `u@"$H":y`, `"$H":y`) cannot be ruled out. A word whose known start
+  is `/` or `./` is a local path whatever it becomes, when it is one
+  word or splits only by a glob (`./*.go`, `./"$SRC"`), and is allowed.
+  The fix is `rsync -a -- ./"$SRC" host:"$DIR"`: local paths as `./…`
+  or `/…`, and the host written out. An rsync that `xargs` runs is
+  denied, `--` or not, since the words `xargs` appends may be `-e` or
+  such a host. A
   front assignment `RSYNC_RSH+=V` is read as `RSYNC_RSH=V` (the parser
   keeps no `+`), so V alone must be a plain ssh. A `RSYNC_RSH` already
   in the environment before the session is the person's, as
