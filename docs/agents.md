@@ -786,7 +786,12 @@ and so are a host, or a word before `--`, not known before it runs
 (`rsync -a "$SRC" "$DST"`, `u@"$H":dir`), and an rsync that `xargs`
 runs: write local paths as `./…` or `/…` and the host out, as `rsync
 -a -- ./"$SRC" host:"$DIR"`; `./*.go` is allowed. Setting `RSYNC_CONNECT_PROG`, which rsync runs through the
-shell for an `rsync://` daemon, is denied whatever its value. Origin's url is also recorded at
+shell for an `rsync://` daemon, is denied whatever its value. So is
+writing popt's alias files, `~/.popt` (any file named `.popt`),
+`/etc/popt` and `/etc/popt.d`, by the same tools and paths as
+`~/.ssh`: rsync, and other programs built on popt, read aliases there,
+so `rsync alias -a -e ./prog` in one makes a plain `rsync -a` run
+`./prog`. Reading them stays allowed. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own
@@ -918,7 +923,8 @@ built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
 alias`, force pushes, pushes to `main`, pushes to anything but
 origin, `gh repo create` and `fork`, overrides of the git
 identity, printing the session key or reading `~/.ssh`, writing
-git's files or under `~/.ssh`, and an ssh `-o` that runs a command)
+git's files, under `~/.ssh` or to popt's alias files (`~/.popt`,
+`/etc/popt`, `/etc/popt.d`), and an ssh `-o` that runs a command)
 and decides nothing else. When it
 cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
@@ -965,7 +971,10 @@ not run and in a folder it does not trust. It starts with
 `Read(//proc/**/environ)`: Claude Code applies a Read rule to Read,
 Grep and Glob, which it does not send to the hook, and an Edit rule to
 Edit and Write, so those tools stay out of `~/.ssh`, and the reading
-ones out of a process's environ, wherever the directory sits. A hook's
+ones out of a process's environ, wherever the directory sits. Then
+`Edit(//**/.popt)`, `Edit(//etc/popt)`, `Edit(//etc/popt.d/**)` and
+their `//private/etc` twins keep Edit and Write off popt's alias
+files. A hook's
 allow cannot loosen a deny rule, so `gh api` is not `Bash(gh api *)`
 there but every form that can write and those the guard never allows:
 an option first, `graphql`, `-X`, `--method`, `-f`, `-F`, `--field`,
