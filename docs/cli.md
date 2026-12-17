@@ -774,8 +774,12 @@ coarse copy of its denies, which hold when the guard does not. The guard
 reads what those lists cannot (`VAR=value` in front, a wrapper such as
 `scripts/leftovers.sh`, `sh -c`, `find -exec`); each run's environment
 still carries `GOTOOLCHAIN=local` and `GOFLAGS=-mod=readonly`, as the
-gate sets them. `gh pr merge`, `gh api` and forced or `main` pushes are
-always denied. Without `.aries/guard.yaml` in the checkout, or with one
+gate sets them, and none of gh's token variables (`GH_TOKEN`,
+`GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`): a run's
+gh uses gh's stored sign-in, so sign gh in on the machine the dispatcher
+runs on. `gh pr merge`, `gh api`, forced or `main` pushes and gh's
+sign-in (`gh auth login`, `gh auth token`, `gh config set`, gh's
+configuration directory) are always denied. Without `.aries/guard.yaml` in the checkout, or with one
 that does not load, `dispatch run` refuses before it reads anything; a
 remote default branch without one, or with one that does not load,
 starts no run, and the claim is released saying so.

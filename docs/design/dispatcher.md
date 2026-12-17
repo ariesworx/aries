@@ -838,6 +838,23 @@ name or password (`agenttel.CheckEndpoint`), without quoting it, with
 `otelHeadersHelper` as its fix; `agenttel.Env` sets no header or token
 (rule 2).
 
+**As built: the run's environment drops gh's tokens (17 December 2026,
+ar-qeuzucwc).** `runEnv` passed `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` from the
+dispatcher's environment to every run, so a worker could read them, and
+gh sends an enterprise token to any host its `hosts.yml` lists, which
+the run's user can write (#500's review, finding 1). It now drops all
+four (`ghTokenVars`); `GH_HOST`, `GH_CONFIG_DIR` and gh's other settings
+pass. A run's gh uses gh's stored sign-in, so a dispatcher whose gh is
+signed in only through a token variable leaves its runs unable to push
+or open a pull request: sign gh in (`gh auth login`) on the machine the
+dispatcher runs on. The dispatcher's own reads of the forge still see
+its environment. The guard's built-in rules keep a run from changing
+that sign-in: `gh auth login`, `gh auth token`, `gh config set` and
+writes to gh's configuration directory are denied (guard.md §14, As
+built: gh's sign-in). `TestRunEnvDropsGHTokens` holds a launched run's
+`Spec.Env` to it.
+
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and
 aries-x5zjzld7 in a Desktop session) waived the workflow's "CI green"

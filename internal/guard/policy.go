@@ -119,6 +119,10 @@ var builtinDeny = []Rule{
 	{Words: []string{"git", "subtree", "push"}, Fix: pushFix},
 	{Words: []string{"gh", "repo", "create"}, Fix: ghRepoMakeFix},
 	{Words: []string{"gh", "repo", "fork"}, Fix: ghRepoMakeFix},
+	// gh's sign-in is the person's (ghconfig.go).
+	{Words: []string{"gh", "auth", "login"}, Fix: ghSignInFix},
+	{Words: []string{"gh", "auth", "token"}, Fix: ghSignInFix},
+	{Words: []string{"gh", "config", "set"}, Fix: ghSignInFix},
 }
 
 // ghRepoMakeFix is the fix of gh repo create and gh repo fork.

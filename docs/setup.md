@@ -471,7 +471,8 @@ forge:
 - `url` is `https://` and the host alone, with no path, port or user.
   When it is not github.com, it must be the host of the checkout's
   `origin`, and `gh` is handed it as `GH_HOST`; sign `gh` in to that
-  host (`gh auth login --hostname git.example.com`). Until gh lists that
+  host (`gh auth login --hostname git.example.com`), yourself: the
+guard denies an agent `gh auth login`. Until gh lists that
   host in its `hosts.yml`, aries leaves `GH_ENTERPRISE_TOKEN` and
   `GITHUB_ENTERPRISE_TOKEN` out of gh's environment, since gh would send
   them to whatever host the setting names. For GitLab, `glab` is always

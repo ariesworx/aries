@@ -152,7 +152,8 @@ denial count (§7). With no policy file, it applies its built-in denies
 `main`, the git identity, printing the session key or reading
 `~/.ssh` (§14), and writing git's files, under `~/.ssh` or to popt's
 alias files (`~/.popt`, `/etc/popt`, `/etc/popt.d`) (§14, As built:
-push to the origin), each with its fix, and decides nothing
+push to the origin), and gh's sign-in (§14, As built, 17 December 2026;
+ar-qeuzucwc), each with its fix, and decides nothing
 else. Outside a git repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
@@ -359,7 +360,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, writing `~/.popt`, `/etc/popt` or `/etc/popt.d`, an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, writing `~/.popt`, `/etc/popt` or `/etc/popt.d`, gh's sign-in (`gh auth login`, `gh auth token`, `gh config set`, writing `~/.config/gh`), an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -1991,6 +1992,34 @@ alias files (the maintainer's decision): `Edit(//**/.popt)`,
 the guard's rule reads a path after its links and Claude Code's
 matching may not. `TestCoarsePopt` holds the patterns to a home's
 `.popt` and the `/etc` paths as Claude Code documents its matching.
+
+**As built (17 December 2026; ar-qeuzucwc): gh's sign-in.** Built-in
+rules `ghConfigRule` and three word rules (`ghconfig.go`). aries sends
+gh's enterprise tokens only to a host gh's `hosts.yml` lists (forge.md
+§3), and gh keeps its stored tokens beside it, so whatever the policy
+says these are denied, each with the fix that gh's sign-in is the
+person's: `gh auth login` (which adds a host), `gh auth token` (which
+prints a token), `gh config set` (whose `-h HOST` adds the host to
+`hosts.yml`), and a write to gh's configuration directory. The directory
+is found by its place, `.config/gh` under any directory and a segment
+`GitHub CLI` (Windows's `%APPDATA%\GitHub CLI`) written out, without
+case, and by the session's own variables, `$GH_CONFIG_DIR` (a relative
+one from the call's directory), `$XDG_CONFIG_HOME/gh` and
+`$APPDATA/GitHub CLI`; a word not known before it runs that expands
+`GH_CONFIG_DIR`, or starts with `$XDG_CONFIG_HOME/gh` or
+`$APPDATA/GitHub CLI`, is denied too, as are the writers, links, globs
+and relative paths after a `cd` that popt's rule reads, and the Edit and
+Write tools. Removing or replacing a `.config`, or a directory above the
+session's `$GH_CONFIG_DIR`, is denied as holding it; one above
+`$XDG_CONFIG_HOME` also holds git's configuration, whose rule names it
+first. `gh auth status`, `gh config get` and `gh config list`, `gh api`
+and reading the directory are left as they were, so a cloud session's
+gh, signed in through its environment, works as before. The coarse copy
+adds `Bash(gh auth login *)`, `Bash(gh auth token *)` and `Bash(gh
+config set *)`, from the word rules, and after popt's
+`Edit(//**/.config/gh/**)` and `Edit(//**/GitHub CLI/**)`; a directory a
+variable names has no static copy. `TestDecideGHSignIn` and
+`TestCoarsePopt` hold them.
 
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
