@@ -45,7 +45,11 @@ func (ch *checker) sshProgCommands(prog string, args []Word, tail bool) {
 	opts, rest, unknown := sshOpts(prog, args, tail)
 	if unknown {
 		r := sshCommandRule
-		r.Fix = "write `" + prog + " -- \"$HOST\" …` so that no word is read as an option; " + r.Fix
+		form := "`" + prog + " -- \"$HOST\" …`"
+		if tail {
+			form = "`xargs " + prog + " -- …`"
+		}
+		r.Fix = "write " + form + " so that no word is read as an option; " + r.Fix
 		what := "a command ssh runs"
 		if prog != "ssh" {
 			what += " or a program it runs in place of ssh (-S, -D)"
