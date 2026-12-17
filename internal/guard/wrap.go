@@ -107,6 +107,21 @@ func (s optSpec) split(args []Word) (opts []opt, operands, rest []Word, why stri
 	return opts, args[i : i+s.operands], args[i+s.operands:], ""
 }
 
+// splitValue is the reason a command is unreadable when one of opts has
+// a value not known before it runs that the shell may make several
+// words of, or none (an unquoted `env -u $X`): the words after the first
+// are read by the wrapper as more options or as the command it runs
+// (ar-2dyvn6zd). It is empty when there is none. The rest is still
+// checked as written, so that a rule that denies it still does.
+func splitValue(opts []opt) string {
+	for _, o := range opts {
+		if !o.value.Known && o.value.Split {
+			return "a wrapper's option has a value not known before it runs that may be split into more words"
+		}
+	}
+	return ""
+}
+
 func has(opts []opt, names ...string) (Word, bool) {
 	for _, o := range opts {
 		for _, n := range names {
@@ -152,6 +167,9 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 	if why != "" {
 		ch.unread(why)
 		return false, true
+	}
+	if why := splitValue(opts); why != "" {
+		ch.unread(why)
 	}
 	switch name {
 	case "command":
@@ -206,6 +224,9 @@ func (ch *checker) xargs(args []Word, depth int) bool {
 	if why != "" {
 		ch.unread(why)
 		return false
+	}
+	if why := splitValue(x.opts); why != "" {
+		ch.unread(why)
 	}
 	if f, ok := has(x.opts, "-a"); ok {
 		ch.secretFile(f, false)

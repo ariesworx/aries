@@ -3001,3 +3001,31 @@ not known, and a relative one after a `cd` are unreadable.
   the verbs; `TestRefusedPolicy` `git checkout -- FILE` and `git rm`
   denied where origin's configuration is refused; `FuzzDecide` seeds
   each subcommand.
+
+**As built (a wrapper's option value that may split, 17 December 2026;
+ar-2dyvn6zd).** A wrapper's option that takes its value as the next
+word read that word as one, though the shell may make several of an
+unquoted expansion, glob or brace list not known before the command
+runs, and the wrapper then reads the words after the first as more
+options or as the command it runs: with `X='A GIT_SSH_COMMAND=cmd'`,
+`env -u $X git push` unsets `A` and runs git with a variable the guard
+never saw, and it was allowed under the starting file. Now such a value
+(`Word.Split`) makes the command unreadable, for every wrapper the
+guard reads by its options (`env`, `exec`, `time`, `timeout`, `nice`,
+`stdbuf`, `ionice`, `flock`, `watch`) and for `xargs`'s options (`xargs
+-P $X echo hi`, with `X='1 sh -c CMD'`, runs a shell). What stays as it
+was:
+
+- **The rest is still checked** as written, so a rule that denied the
+  command still does: `env -C $X git push` is denied by the rule on a
+  push after a `cd` under both policies, and `xargs -n $X git push` by
+  the push rule's flags.
+- **A quoted value** (`env -u "$X"`, `nice -n "$N"`) is one word, and
+  a known one is read: both keep their decisions. A value attached to
+  its option (`-n$X`, `--adjustment=$X`), a wrapper's operand not known
+  (`timeout $X cmd`, `flock $X cmd`) and an option of a policy file's
+  `wrappers:` not known were unreadable already, quoted or not.
+- **Tests.** `TestDecideWrapperSplitValue` holds each wrapper's
+  options with a value that may split to unreadable under the starting
+  file and to never allowed built in, the forms a rule denied to their
+  denial, and quoted and known values to their decisions.
