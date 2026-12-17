@@ -320,11 +320,14 @@ option by any prefix that names it alone (`--repl=XX`). An option it
 does not know, or one not known before it runs, leaves xargs
 unreadable. With `-I STR`, `-i[STR]` or `--replace[=STR]` (STR `{}`
 when not given), xargs appends nothing and puts each whole line it
-reads, unsplit, inside every word that holds STR: such a word is read
+reads, unsplit, inside every word after the program's name that holds
+STR (the name it runs as given, as GNU xargs does): such a word is read
 as one not known, with an expansion where STR was, so that it may be an
 option (`echo -oProxyCommand=x | xargs -I XX ssh XX host` is denied as
-`ssh "$X" host` is), and the words given are all the command has
-(`echo x | xargs -I XX ssh host` is `ssh host`). A `-L`, `-l` or `-n`
+`ssh "$X" host` is), and otherwise as an argument xargs appends is
+(`ls | xargs -I{} git add {}` is decided as `ls | xargs git add`); and
+the words given are all the command has (`echo x | xargs -I XX ssh
+host` is `ssh host`). A `-L`, `-l` or `-n`
 after it may turn the replace string off, so then both are assumed:
 the words holding STR unknown and unknown arguments appended. An empty
 STR, or one not known before it runs, is unreadable. The shell's

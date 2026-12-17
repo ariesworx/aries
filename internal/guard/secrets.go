@@ -796,7 +796,7 @@ func (ch *checker) aboveSSH(w Word) (string, bool) {
 	if !w.Known {
 		switch {
 		case len(w.params) == 0:
-			if t == "" {
+			if t == "" && !w.line {
 				return ssh, true // a command substitution
 			}
 		case len(w.params) > 1 || t != "" && !strings.HasPrefix(t, "/"):

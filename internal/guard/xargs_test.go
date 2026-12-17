@@ -66,6 +66,17 @@ func TestDecideXargsReplace(t *testing.T) {
 			{`echo x | xargs -iXX sftp -D/tmp/evil host`, true},
 			{`echo x | xargs -I XX scp a b:c`, false},
 			{`echo x | xargs -i sftp host`, false},
+			// xargs replaces nothing in the program's name, and so
+			// reads it as given: here a letter of it is the string.
+			{`echo x | xargs -I s ssh -oProxyCommand=x host`, true},
+			{`echo x | xargs -I g git push --force origin main`, true},
+			{`echo x | xargs -I i git -c core.sshCommand=x push`, true},
+			{`echo x | xargs -I s scp -S/tmp/evil a b:c`, true},
+			{`echo x | xargs -I o echo o`, false},
+			// A word that holds the string is read as an argument
+			// xargs appends is.
+			{`ls | xargs -I{} git add {}`, false},
+			{`ls | xargs -r git add`, false},
 			// With the string, nothing is appended.
 			{`echo x | xargs -I XX ssh host`, false},
 			{`echo x | xargs -I {} ssh host`, false},
@@ -80,6 +91,21 @@ func TestDecideXargsReplace(t *testing.T) {
 				t.Errorf("%s: %q: %s (%s): %s; want denied: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
 			}
 		}
+	}
+}
+
+// A word already not known keeps what the shell may make of it.
+func TestXargsReplacedKeepsSplit(t *testing.T) {
+	t.Parallel()
+	x, why := xargsSplit(Parse(`-I XX cat XX* "$Y"XX`).Commands[0].Words)
+	if why != "" || len(x.rest) != 3 {
+		t.Fatalf("%q, %d words", why, len(x.rest))
+	}
+	if w := x.rest[1]; w.Known || !w.Split || !w.line {
+		t.Errorf("XX*: known %v, split %v, line %v; want false, true, true", w.Known, w.Split, w.line)
+	}
+	if w := x.rest[2]; w.Known || !w.param || !w.line || len(w.params) != 1 {
+		t.Errorf(`"$Y"XX: known %v, param %v, line %v, params %q`, w.Known, w.param, w.line, w.params)
 	}
 }
 
@@ -98,6 +124,9 @@ func TestXargsSplit(t *testing.T) {
 		{"-I XX cat XX", "XX", "cat ?", false, false},
 		{"-I XX cat -oXX XXaXX b", "XX", "cat -o? ?a? b", false, false},
 		{"-i cat {} x{}", "{}", "cat ? x?", false, false},
+		{"-I o echo o", "o", "echo ?", false, false},
+		{"-I Q env eQ hi", "Q", "env e? hi", false, false},
+		{"--ver cat", "", "", false, true}, // ambiguous: --verbose, --version
 		{"-IXX cat", "XX", "cat", false, false},
 		{"-i cat", "{}", "cat", false, false},
 		{"-iXX cat", "XX", "cat", false, false},

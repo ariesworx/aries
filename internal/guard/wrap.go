@@ -255,6 +255,8 @@ var xargsLong = map[string]struct {
 	"verbose":          {"-t", xargsNone},
 	"exit":             {"-x", xargsNone},
 	"show-limits":      {"", xargsNone},
+	"help":             {"", xargsNone},
+	"version":          {"", xargsNone},
 	"arg-file":         {"-a", xargsRequired},
 	"delimiter":        {"-d", xargsRequired},
 	"max-args":         {"-n", xargsRequired},
@@ -384,10 +386,11 @@ func xargsSplit(args []Word) (x xargsWords, why string) {
 	}
 	x.tail = x.replace == "" || cancelled
 	x.rest = args[i:]
-	if x.replace != "" {
+	if x.replace != "" && len(x.rest) > 1 {
+		// Not in the program's name, which xargs runs as given.
 		x.rest = slices.Clone(x.rest)
-		for k, w := range x.rest {
-			x.rest[k] = replaced(w, x.replace)
+		for k, w := range x.rest[1:] {
+			x.rest[k+1] = replaced(w, x.replace)
 		}
 	}
 	return x, ""
@@ -404,7 +407,8 @@ func replaced(w Word, r string) Word {
 		return w
 	}
 	pattern := strings.ReplaceAll(text, r, string(rune(expansion)))
-	return Word{Text: strings.ReplaceAll(pattern, string(rune(expansion)), ""), pattern: pattern, subst: w.subst, params: w.params, uses: w.uses}
+	return Word{Text: strings.ReplaceAll(pattern, string(rune(expansion)), ""), pattern: pattern, line: true,
+		Split: w.Split, param: w.param, subst: w.subst, params: w.params, uses: w.uses}
 }
 
 // xargsReader reports whether the command xargs runs, through the

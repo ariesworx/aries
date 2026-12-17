@@ -50,6 +50,9 @@ type Word struct {
 	// none. subst says the word holds a command substitution.
 	pattern string
 	subst   bool
+	// line says xargs puts a line it reads in this word (-I): read as
+	// the arguments xargs appends are.
+	line bool
 }
 
 // Assign is a NAME=value in front of a command, or a command of its own.
