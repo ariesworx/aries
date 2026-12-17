@@ -688,6 +688,7 @@ WatchdogSec=120
 User=aries
 Group=aries
 ExecStart=/opt/aries/bin/ariesd serve
+ExecReload=+/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=75

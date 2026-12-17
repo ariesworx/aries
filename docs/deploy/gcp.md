@@ -261,20 +261,28 @@ writes the file from Secret Manager before ariesd starts.
    shows: `client_secret_file: /etc/aries/login/corp-secret`, then
    `systemctl restart ariesd`.
 
-**Rotating a secret** takes a restart: ariesd reads the file only at
-start. Rereading it on `SIGHUP` is not supported yet: ariesd handles no
-`SIGHUP`, so the signal ends it, and systemd, which counts `SIGHUP` as a
-clean stop, does not start it again under `Restart=on-failure`. Never
-send it one. Add the new version in Secret Manager, then restart
-ariesd, which runs the unit first:
+**Rotating a secret** takes no restart. Add the new version in Secret
+Manager, run the unit again to write it, then reload ariesd, which
+reads the file again ([Sign-in](../server.md#sign-in), Replacing a
+provider's files):
 
 ```sh
-systemctl restart ariesd
-ls -l /etc/aries/login
+systemctl start aries-login-secrets.service
+systemctl reload ariesd
+journalctl -u ariesd -g signin.provider_reload --since -1min
 ```
 
-Once ariesd serves with the new secret, revoke the old one at the
-identity provider and disable its version in Secret Manager.
+`signin.provider_reloaded` names each provider that took its files;
+`signin.provider_reload_failed` names one that kept the ones it had,
+and why. `systemctl reload` needs the unit's `ExecReload=` line
+([step 5](../server.md#5-run-ariesd-under-systemd)) and an ariesd that
+handles `SIGHUP`: one from before v0.13.0 ends at the signal, and
+systemd, which counts that as a clean stop, does not start it again
+under `Restart=on-failure`, so on such a server restart ariesd instead
+(`systemctl restart ariesd`, which runs the unit first).
+
+Once ariesd signs people in with the new secret, revoke the old one at
+the identity provider and disable its version in Secret Manager.
 
 ## Config as code
 

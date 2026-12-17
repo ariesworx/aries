@@ -44,6 +44,7 @@ event conn.read_failed
 event conn.write_failed
 event control.index_stale
 event control.reload_failed
+event daemon.reload
 event daemon.serving
 event database.check_failed
 event gate.added
@@ -82,6 +83,8 @@ event signin.announce_failed
 event signin.ended
 event signin.granted
 event signin.provider_failed
+event signin.provider_reload_failed
+event signin.provider_reloaded
 event signin.refused
 event store.log_rewritten
 event store.schema_too_new

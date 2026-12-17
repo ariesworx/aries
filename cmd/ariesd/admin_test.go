@@ -7,8 +7,10 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ariesworx/aries/internal/pgtest"
@@ -25,6 +27,14 @@ func TestMain(m *testing.M) {
 
 func runTests(m *testing.M) int {
 	defer func() { _ = pgs.Close() }()
+	// os/signal's watcher, a goroutine for the life of the process once a
+	// first Notify starts it, runs in ariesd from main's NotifyContext on.
+	// Start it here as main does, so that the first test to run the
+	// daemon, whose SIGHUP is a Notify, does not count it as one it
+	// leaked (noLeak). Stop leaves SIGHUP as it was.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	signal.Stop(hup)
 	pgs.Warm()
 	return m.Run()
 }
