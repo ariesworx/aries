@@ -334,7 +334,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, an ssh `-o ProxyCommand` and its kin denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -2227,6 +2227,43 @@ got through.
   cd that may have failed or run in a subshell (`cd ~/.ssh; cd
   /nonexistent; cat id_ed25519`, `cd ~/.ssh && (cd /tmp) && cat
   id_ed25519`) cannot be told from one that took effect.
+- **Remote shells rsync runs** (`rsyncShellRule`; 17 December 2026,
+  ar-7io7d2gx). rsync runs its remote shell, the value of `-e`,
+  `--rsh` or `RSYNC_RSH`, as a program and its arguments, which need
+  not be ssh: `rsync -e 'sh -c "gh pr merge 1"' a host:b` ran anything
+  through an allowed rsync. Whatever the policy says, the value is
+  split as rsync's `do_cmd` splits it, with no shell (on spaces alone,
+  a tab being part of a word; `'` and `"` quote, and a quote doubled
+  inside its own kind is a literal one; a backslash is itself), and is
+  allowed only when its first word is `ssh`, by that bare name (a path
+  names any program), and the rest passes ssh's rules above as ssh's
+  arguments, its writes under `~/.ssh` included: `rsync -e ssh` and
+  `rsync -e 'ssh -p 2222'` are allowed, and `-e 'ssh -o
+  ProxyCommand=x'` is denied by ssh's rule. Every form is read: `-e V`,
+  `-eV`, in a cluster (`-avze V`, `-avzeV`), `--rsh=V` and `--rsh V`,
+  anywhere before `--`, since rsync's popt reads options among the
+  other words; the values of `-B`, `-f`, `-M` and `-T` are skipped, and
+  another option's value only denies more. `RSYNC_RSH` set in front of
+  a command, through `env`, or for the rest of the line (`export`,
+  `declare`, an assignment alone) is held to the same rule; `export
+  RSYNC_RSH+=V`, `read`, a loop over it and `export RSYNC_RSH` are
+  denied as a value not known. A value not known before it runs (`-e
+  "$RSH"`, `-e "ssh $OPTS"`) cannot be ruled out and is denied, and so
+  is a word not known before it runs that could begin with a dash, or
+  be split into several, before `--` (`rsync -a "$SRC" "$DST"`, and
+  `"$HOST":dir`, since unlike scp rsync puts no `--` before a host),
+  as it may be `-e` itself: `rsync -a -- "$SRC" "$DST"` is the fix
+  (the maintainer's decision, 17 December 2026). For the same reason
+  an rsync that `xargs` runs is denied unless a `--` is among its own
+  words, since the words `xargs` appends may be `-e`. A
+  front assignment `RSYNC_RSH+=V` is read as `RSYNC_RSH=V` (the parser
+  keeps no `+`), so V alone must be a plain ssh. A `RSYNC_RSH` already
+  in the environment before the session is the person's, as
+  `~/.gitconfig` is. `RSYNC_CONNECT_PROG`, which rsync runs through
+  the shell to reach an `rsync://` daemon, is denied
+  (`rsyncConnectRule`) set to any value, in front of a command,
+  through `env` or for the rest of the line, as `GIT_SSH_COMMAND` is:
+  `rsync -e ssh host::module` reaches a daemon over ssh.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,

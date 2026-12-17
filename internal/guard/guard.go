@@ -590,7 +590,7 @@ func ghRepoVar(name string) bool {
 // it did. value is what the variable is set to, nil where not known.
 // uncertain says the command may not set the variable at all.
 func (ch *checker) identity(name string, value *Word, uncertain bool) bool {
-	if ch.gitProgram(name, value) {
+	if ch.gitProgram(name, value) || ch.rsyncShellSet(name, value) {
 		return true
 	}
 	n := strings.TrimSuffix(name, "+")
@@ -1057,6 +1057,8 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.sshProgWrites(g, args)
 	case g == "ssh-keygen":
 		ch.sshKeygenWrites(args)
+	case g == "rsync":
+		ch.rsyncProg(args, tail)
 	}
 	if name == "gh" {
 		ch.gh = true
