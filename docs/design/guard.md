@@ -2201,30 +2201,46 @@ got through.
   The keyword is read as ssh reads it (below), so `-o
   'Control"Path"=…'` and `-o '=ControlPath …'` are `ControlPath`.
   The path is read as ssh will use it (17 December 2026,
-  ar-z3bkbpvg; `sshexpand.go`), not as written. An `-o` value is
-  split into words as OpenSSH's `argv_split` splits a configuration
-  line: blanks are spaces and tabs, a single or double quote starts a
-  quoted run that the same quote ends and neither is kept
-  (`~/.s"s"h/kh` is `~/.ssh/kh`), a backslash before a quote, a
-  backslash or, outside quotes, a space is removed, and a `#` that
-  starts a word ends the line; an unmatched quote makes ssh refuse the
-  option. `-S` and `-L` are ssh's own arguments and are not split.
-  ssh then expands `~`, `${VAR}` and its `%`-tokens in `ControlPath`,
-  `-S`, `UserKnownHostsFile` and a forward's socket (not in `-E`'s
-  log): `%%` is `%`, `%d` at the start is the home, `%C`, `%i` and
-  `%p` are hex or digits, and `%r` is the user the command line names
-  (ssh's `-l`, `-o User`, the `user@` of its destination), where
-  every one it names agrees. Any other token (`%h`, `%u`, `%n`, `%r`
-  with no user named) matches any text without a slash, read as an
-  expansion is in a glob (§14): `%d/.%r/cm` with `-l ssh` is
+  ar-z3bkbpvg; `sshexpand.go`), not as written, as OpenSSH 8.7 and
+  later read it (before 8.7, ssh read an `-o` value with `strdelim`,
+  not `argv_split`). An `-o` value is split into words as
+  `argv_split` splits a configuration line: blanks are spaces and
+  tabs, a single or double quote starts a quoted run that the same
+  quote ends and neither is kept (`~/.s"s"h/kh` is `~/.ssh/kh`), a
+  backslash before a quote, a backslash or, outside quotes, a space is
+  removed and any other is kept, and a `#` that starts a word ends the
+  line; an unmatched quote makes ssh refuse the option. `-S` is ssh's
+  own argument and is not split. ssh then expands `~`, `${VAR}` and
+  its `%`-tokens in `ControlPath`, `-S` and `UserKnownHostsFile` (not
+  in `-E`'s log): `%%` is `%`, `%d` at the start is the home, `%C`,
+  `%i` and `%p` are hex or digits, and `%r` is the user the command
+  line names (ssh's `-l`, `-o User`, the `user@` of its destination),
+  where every one it names agrees. Any other token (`%h`, `%u`, `%n`,
+  `%r` with no user named) matches any text without a slash, read as
+  an expansion is in a glob (§14): `%d/.%r/cm` with `-l ssh` is
   `~/.ssh/cm`, and `/tmp/x/.%h` or `%d/.%u/cm` could be under a
   `.ssh`, so all three are denied, by this rule and not as unreadable,
   as is a path whose directory before its first unknown token is
-  under `~/.ssh` by its links. `/tmp/cm-%C`, `/tmp/ssh-%r@%h:%p` and
-  `~/.cache/cm-%C` stay allowed. A `${VAR}` may hold any text,
-  slashes included, and ssh reads it from its own environment, so a
-  path with one is denied whatever it names: `${XDG_RUNTIME_DIR}/cm`
-  is a false denial accepted for it.
+  under `~/.ssh`, by its text or its links. `/tmp/cm-%C`,
+  `/tmp/ssh-%r@%h:%p` and `~/.cache/cm-%C` stay allowed. A `${VAR}`
+  may hold any text, slashes included, and ssh reads it from its own
+  environment, so a path with one is denied whatever it names:
+  `${XDG_RUNTIME_DIR}/cm` is a false denial accepted for it. A
+  forward is read as `parse_forward` reads `-L`'s argument, or
+  `LocalForward`'s two words joined by a colon: `${VAR}` is expanded
+  over the whole spec first, so one in its first field is denied;
+  that field is taken as it is inside `[…]`, and otherwise runs to the
+  first colon with every backslash removed and the byte after it kept
+  (`~/.s\sh/s` is `~/.ssh/s`, and `\:` does not end it); it is a
+  socket's path when it has a slash not after a backslash, and ssh
+  expands only its `%`-tokens, so a leading `~` is a directory named
+  `~` in the working directory. `ssh -O`, which sends a command to a
+  running master, makes no socket, so with it `-S` and `ControlPath`
+  are left alone. Not built, and noted here: a token that is a whole
+  segment after a home (`~/%h`, `/home/%u/cm`) is denied, since it
+  could be `.ssh`, a false denial that is only theoretical; and `%h`,
+  `%n` and `%j` are read as holding no slash, though a destination or
+  a `-o HostName` with one would put one in.
   ssh-keygen also
   writes a FIDO key's attestation (`-O write-attestation=PATH`,
   without case) and, with `-K`, the resident keys it downloads into

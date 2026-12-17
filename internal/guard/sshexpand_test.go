@@ -35,6 +35,32 @@ func TestSSHArgvSplit(t *testing.T) {
 	}
 }
 
+// sshFwdField reads a forward's first field as parse_fwd_field does.
+func TestSSHFwdField(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in, field, raw string
+		ispath, ok     bool
+	}{
+		{"8080:h:80", "8080", "8080", false, true},
+		{"/tmp/s:h:1", "/tmp/s", "/tmp/s", true, true},
+		{`~/.s\sh/s:h:1`, "~/.ssh/s", `~/.s\sh/s`, true, true},
+		{`/a\:b:h:1`, "/a:b", `/a\:b`, true, true},
+		{`a\/b:h:1`, "a/b", `a\/b`, false, true},
+		{"[::1]:8080:h:80", "::1", "[::1]", false, true},
+		{"[/tmp/s]:h:1", "/tmp/s", "[/tmp/s]", true, true},
+		{"[/tmp/s]x:h:1", "", "", false, false},
+		{"[/tmp/s", "", "", false, false},
+		{`a\`, "", "", false, false},
+		{"/tmp/s", "/tmp/s", "/tmp/s", true, true},
+	} {
+		field, raw, ispath, ok := sshFwdField(tc.in)
+		if field != tc.field || raw != tc.raw || ispath != tc.ispath || ok != tc.ok {
+			t.Errorf("sshFwdField(%q) = %q, %q, %v, %v; want %q, %q, %v, %v", tc.in, field, raw, ispath, ok, tc.field, tc.raw, tc.ispath, tc.ok)
+		}
+	}
+}
+
 // sshExpand reads ssh's %-tokens as the write rule does.
 func TestSSHExpand(t *testing.T) {
 	t.Parallel()

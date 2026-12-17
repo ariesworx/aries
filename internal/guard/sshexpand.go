@@ -5,12 +5,15 @@ import (
 )
 
 // ssh does not use a path option's text as it is given (ar-z3bkbpvg).
-// An -o value is first split as OpenSSH's argv_split (misc.c) splits a
-// configuration line, which removes quotes inside a word
-// (~/.s"s"h/kh is ~/.ssh/kh); then ControlPath, -S, UserKnownHostsFile
-// and a forward's socket have ~ expanded, then ${VAR} from ssh's
+// As OpenSSH 8.7 and later read it, an -o value is first split as
+// argv_split (misc.c) splits a configuration line, which removes
+// quotes inside a word (~/.s"s"h/kh is ~/.ssh/kh); then ControlPath,
+// -S and UserKnownHostsFile have ~ expanded, then ${VAR} from ssh's
 // environment and the %-tokens (%d the home, %r the remote user, %h
-// the host and the rest). The write rule reads a path as ssh will use
+// the host and the rest). A forward's spec is read by parse_forward
+// (sshForward): ${VAR} over all of it, then its fields
+// (sshFwdField), and its socket's path gets the %-tokens alone, no ~.
+// The write rule reads a path as ssh will use
 // it: %d at the start is ~, %r is the user the command line names
 // where it names one, %C, %i and %p are hex or digits, and any other
 // token is a name not known before ssh runs. ${VAR} may hold any text,
@@ -171,7 +174,7 @@ func sshUser(prog string, opts []sshOpt, rest []Word) string {
 // it was too.
 func (ch *checker) sshExpandedWrite(w Word, writes bool, user string) {
 	if strings.Contains(w.Text, "${") {
-		ch.deny(denial(ch.p, sshExpandRule, "a path ssh expands from its environment (${…}), which may "+sshWriteSubject(verbWrite)+",", false))
+		ch.denySSHEnv()
 		return
 	}
 	text, expanded := sshExpand(w.Text, user)
@@ -183,16 +186,62 @@ func (ch *checker) sshExpandedWrite(w Word, writes bool, user string) {
 		}
 		return
 	}
-	if _, _, hit := ch.globHit(text); hit {
-		ch.deny(denial(ch.p, sshWriteRule, "a path whose %-tokens ssh expands, which may "+sshWriteSubject(verbWrite)+",", false))
-		return
+	// The directory before the first unknown token first, so that a
+	// path that names ~/.ssh is denied as any other is.
+	i := strings.IndexByte(text, expansion)
+	if dir := text[:strings.LastIndexByte(text[:i], '/')+1]; dir != "" {
+		ch.sshFileWrite(Word{Text: dir, Known: true}, false)
 	}
-	if i := strings.IndexByte(text, expansion); i >= 0 {
-		if dir := text[:strings.LastIndexByte(text[:i], '/')+1]; dir != "" {
-			ch.sshFileWrite(Word{Text: dir, Known: true}, false)
-		}
+	if _, _, hit := ch.globHit(text); hit {
+		ch.deny(denial(ch.p, sshWriteRule, "a path whose %-tokens ssh expands, which may "+sshNameSubject+",", false))
+		return
 	}
 	if !w.Known {
 		ch.sshFileWrite(w, writes)
 	}
+}
+
+// sshNameSubject is what a denial of a path ssh expands says it may do.
+const sshNameSubject = "name a file under `" + sshWriteLabel + "`"
+
+// denySSHEnv denies a path ssh expands ${VAR} in.
+func (ch *checker) denySSHEnv() {
+	ch.deny(denial(ch.p, sshExpandRule, "a path ssh expands from its environment (${…}), which may "+sshNameSubject+",", false))
+}
+
+// sshFwdField is the first field of a forward's spec as OpenSSH's
+// parse_fwd_field reads it: in [...] taken as it is, the ] followed by
+// a colon or the end; otherwise up to the first colon, with every
+// backslash removed and the byte after it kept (\: does not end the
+// field). raw is the spec's text the field was read from; ispath says
+// it holds a slash, not one after a backslash, which makes it a unix
+// socket's path. ok is false
+// where ssh refuses the spec.
+func sshFwdField(spec string) (field, raw string, ispath, ok bool) {
+	if strings.HasPrefix(spec, "[") {
+		end := strings.IndexByte(spec, ']')
+		if end < 0 || end+1 < len(spec) && spec[end+1] != ':' {
+			return "", "", false, false
+		}
+		field = spec[1:end]
+		return field, spec[:end+1], strings.Contains(field, "/"), true
+	}
+	var b strings.Builder
+	i := 0
+	for ; i < len(spec) && spec[i] != ':'; i++ {
+		c := spec[i]
+		switch c {
+		case '\\':
+			// The byte after it is kept and read for nothing else.
+			i++
+			if i == len(spec) {
+				return "", "", false, false
+			}
+			c = spec[i]
+		case '/':
+			ispath = true
+		}
+		b.WriteByte(c)
+	}
+	return b.String(), spec[:i], ispath, true
 }
