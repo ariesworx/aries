@@ -2338,6 +2338,70 @@ got through.
   (`rsyncConnectRule`) set to any value, in front of a command,
   through `env` or for the rest of the line, as `GIT_SSH_COMMAND` is:
   `rsync -e ssh host::module` reaches a daemon over ssh.
+- **sftp's batch commands** (`sftpBatchRule`; 17 December 2026,
+  ar-jp3adv6x). sftp runs a batch line that begins with `!` through the
+  local shell, and `lls` with the rest of its line too (`/bin/ls ARGS`
+  through `sh -c`), so `sftp -b - h <<< '!gh pr merge 1'` ran a command
+  the guard never read through an allowed sftp. Whatever the policy
+  says, by the maintainer's decision (17 December 2026), `-b FILE` is
+  allowed only when the guard reads the file when it decides and finds
+  no such line: a regular file, opened without blocking so that a FIFO
+  swapped in cannot hold the hook, at most 64 KiB, with no line over
+  1,000 bytes (sftp reads a line into 2,048 bytes with `fgets`, so a
+  longer one's tail is a line of its own), and no line that, after
+  blanks and the prefixes `-` and `@` in any order, with quotes and
+  backslashes dropped, begins with `!` or is `lls` with anything after
+  it, without case. Each `-b` is read, attached (`-bFILE`) or not, as
+  scp's `-S` is, by `sshOpts`; sftp has no long options. The path is
+  followed through its links, and one under `/proc`, `/dev` or `/sys`,
+  by its name or where it leads, is denied: there a file names the
+  process that reads it, so `/proc/self/cmdline` is the guard's argv
+  when the guard reads it and sftp's when sftp does (`exec -a -x sftp
+  -i $'\n!gh pr merge 1\n' -b /proc/self/cmdline h` ran the command in
+  the review of #599); and a file must hold as many bytes as its size
+  says, which procfs gives as 0. sftp opens the file at its start and
+  reads its lines once connected, so `-b FILE` is allowed only when
+  sftp, with its wrappers and the shells they run, is the line's only
+  command, in the foreground: any other command before, beside or
+  after it (`;`, `&&`, `||`, `&`, a pipe, a command substitution) could
+  write the file after the guard read it (`sftp -b b h & sleep 2;
+  printf '!x\n' > b`, `sftp -b b h | { sleep 2; printf '!x\n' > b; }`,
+  `printf '!x\n' > b; sftp -b b h`). A relative file with a `cd` before
+  it is denied too; a file not known before it runs (`-b "$F"`, `-b
+  ~/b`, `-b <(…)`) cannot be ruled out. `-b -` is denied anywhere, and
+  so is sftp with no `-b`, which reads its commands from standard
+  input, in a line that may feed it one: the parser keeps no
+  pipelines, so any `|` or `|&`, or a redirection that reads (`<`,
+  `<<`, `<<-`, `<<<`, `<>`, `<&`) or names descriptor 0, anywhere in
+  the line or in a shell's script that line runs (`echo '!x' | sh -c
+  'sftp h'`), counts (`Script.Stdin`). `sftp h` alone, with the
+  session's standard input, is allowed. A command xargs runs has
+  `/dev/null` for its standard input unless xargs reads its items from
+  a file (`-a`) or opens the terminal (`-o`), so `echo h | xargs sftp
+  --` is allowed. **Known gaps:** reading the file does not hold
+  against a writer already running: a background process an earlier
+  Bash call started (`(sleep 5; printf '!x\n' > b) &`) rewrites the
+  file after the guard read it and before sftp reads its lines, and
+  the guard, which reads one call at a time, cannot see it. Nor does
+  it hold the other way: an sftp that outlives its call (`setsid -f
+  sftp -b b h`, `watch -n1 sftp -b b h`) reads the file again, or late,
+  after a later call wrote it. `coproc` is a route to a command's
+  standard input that the built-in policy does not deny; a
+  repository's policy denies it as unreadable. The line-wide reading denies more than
+  it must: `sftp h; ls | wc -l`, `sftp h | cat`, `-b FILE` with any
+  other command in its line (`sftp -b b h && echo done`), and `-b
+  FILE` run by xargs. A writer in a part of the line the parser cannot
+  read is not among its commands, so `-b FILE` beside it counts as
+  alone, and the built-in policy, which gives an unreadable line no
+  decision, does not deny it (a repository's policy denies it as
+  unreadable): a process substitution as a redirection's target (`sftp
+  -b b h < <(sleep 2; W)`, `3> >(…)`), a command substitution in a
+  here-document's body fed to sftp, or a `coproc` before sftp (`coproc
+  { sleep 2; W; }; sftp -b b h`), W writing `b`. And `find` that runs
+  a writer and then sftp as two actions (`find . -exec sh -c 'W' \;
+  -exec sftp -b b h \;`) is read as sftp alone. The guard is a net for
+  an agent's mistakes, not a boundary against a hostile one (the
+  maintainer, 17 December 2026), and these are left as they are.
 - **Writes to popt's alias files** (`poptRule`; 17 December 2026,
   ar-mglq7eid). rsync reads its options through popt, which reads
   aliases from `~/.popt`, `/etc/popt` and the files in `/etc/popt.d`:

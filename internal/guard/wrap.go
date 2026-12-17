@@ -213,6 +213,16 @@ func (ch *checker) xargs(args []Word, depth int) bool {
 	if len(x.rest) == 0 {
 		return false // echo
 	}
+	// xargs gives the command /dev/null for its standard input, unless
+	// it reads its items from a file (-a), which leaves the command its
+	// own, or opens the terminal (-o).
+	_, file := has(x.opts, "-a")
+	_, tty := has(x.opts, "-o")
+	if !file && !tty {
+		was := ch.stdin
+		ch.stdin = false
+		defer func() { ch.stdin = was }()
+	}
 	ok := ch.words(x.rest, x.tail, depth+1)
 	if xargsReader(x.rest) {
 		// What it reads comes from its input, which the guard does not
