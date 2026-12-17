@@ -444,6 +444,7 @@ func FuzzDecide(f *testing.F) {
 	top, p := repo(f)
 	for _, s := range []string{"gh pr merge 1", "sh -c 'gh api x'", "git -C . push origin main", "eval x",
 		"find . -exec rm {} +", "echo x > .mcp.json", "GOFLAGS=x go test", "xargs git push o",
+		`env RSYNC_RSH="$X" rsync a h:b`,
 		"cp -t .claude x", "rm -rf .aries", "mv x .mcp.json", "chmod -w .mcp.json", "sed -i.b s/a/b/ .mcp.json", "dd of=.mcp.json",
 		"sed -n 's/a/b/w .mcp.json' x", "find -L . -execdir rm x \\;", "mv evil .aries",
 		"git rm .mcp.json", "git -C internal checkout -- ../.mcp.json", "git restore '.c*'", "git clean -fdx",

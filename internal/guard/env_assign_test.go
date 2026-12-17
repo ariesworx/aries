@@ -33,7 +33,8 @@ func TestDecideEnvUnknownValue(t *testing.T) {
 		} {
 			want := p.Decide(bash(top, tc.bare), Headless)
 			if want.Answer != Deny || want.Rule == "unreadable" {
-				t.Fatalf("%s: %q: %s (%s); the bare form is not denied by a rule", p.Source, tc.bare, want.Answer, want.Rule)
+				t.Errorf("%s: %q: %s (%s); the bare form is not denied by a rule", p.Source, tc.bare, want.Answer, want.Rule)
+				continue
 			}
 			if v := p.Decide(bash(top, tc.cmd), Headless); v != want {
 				t.Errorf("%s: %q: %s (%s): %s\nwant as %q: %s (%s): %s", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason,
