@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,18 +76,43 @@ func TestChanges(t *testing.T) {
 	}
 }
 
-// Changes reads the newest maxMRs merge requests and no more, as
-// GitHub's reads its newest pull requests.
-func TestChangesNewest(t *testing.T) {
+// Changes reads the newest maxMRs merge requests and no more. When they
+// reach it, an issue's older merge request may be past them: with no
+// branch named it refuses (ErrCut), since the issue's own branch is
+// matched by name alone; with one named, each branch named or matched
+// is read by its own filter, which covers what the list left out, and
+// the list's entries are not used.
+func TestChangesCut(t *testing.T) {
 	t.Parallel()
-	answers := map[string]answer{}
+	full := map[string]answer{}
 	for p := 1; p <= maxMRs/perPage; p++ {
-		answers[recentPage(p)] = answer{out: fillers(p * 1000)}
+		full[recentPage(p)] = answer{out: fillers(p * 1000)}
 	}
-	g, f := newFake(t, answers)
-	got, err := g.Changes(t.Context(), "ar-zz-1000", nil)
-	if err != nil || len(got) != 1 || len(f.calls) != maxMRs/perPage {
-		t.Errorf("Changes = %d changes, %v after %d calls; want 1 after %d", len(got), err, len(f.calls), maxMRs/perPage)
+	g, f := newFake(t, full)
+	if got, err := g.Changes(t.Context(), "ar-zz-1000", nil); !errors.Is(err, ErrCut) || len(f.calls) != maxMRs/perPage {
+		t.Errorf("Changes past %d with no branch named = %+v, %v after %d calls; want ErrCut after %d", maxMRs, got, err, len(f.calls), maxMRs/perPage)
+	}
+
+	byBranch := func(b string) string {
+		return "api projects/:id/merge_requests?state=all&order_by=created_at&sort=asc&source_branch=" + b + "&per_page=100&page=1"
+	}
+	answers := maps.Clone(full)
+	// the issue's branch the list matched, with an older merge request
+	// past the list's end; and a named branch the list matched too
+	answers[byBranch("x%2Far-zz-1000")] = answer{out: `[{"iid":2,"state":"closed","source_branch":"x/ar-zz-1000","created_at":"2025-01-01T00:00:00Z","closed_at":"2025-01-02T00:00:00Z"},
+		{"iid":1000,"state":"opened","source_branch":"x/ar-zz-1000","created_at":"2026-12-10T00:00:00Z"}]`}
+	answers[byBranch("x%2Far-zz-1001")] = answer{out: `[{"iid":1001,"state":"opened","source_branch":"x/ar-zz-1001","created_at":"2026-12-10T00:00:00Z"}]`}
+	g, f = newFake(t, answers)
+	got, err := g.Changes(t.Context(), "ar-zz-1000", []string{"x/ar-zz-1001"})
+	var ids []int
+	for _, c := range got {
+		ids = append(ids, c.Number)
+	}
+	if err != nil || !slices.Equal(ids, []int{2, 1000, 1001}) {
+		t.Errorf("Changes past %d with a branch named = %v, %v; want 2, 1000 and 1001, each branch read by itself", maxMRs, ids, err)
+	}
+	if !slices.Contains(f.calls, byBranch("x%2Far-zz-1000")) || !slices.Contains(f.calls, byBranch("x%2Far-zz-1001")) {
+		t.Errorf("calls = %q; want each branch read by its own filter", f.calls)
 	}
 }
 
@@ -304,6 +330,60 @@ func TestDetailNotRewritten(t *testing.T) {
 	d, err := g.Detail(t.Context(), forge.Change{Number: 7})
 	if err != nil || d.Rewritten || !slices.Equal(git.fetched, []string{"upstream refs/merge-requests/7/head"}) {
 		t.Errorf("Detail = Rewritten %v, %v, fetched %q; want false from upstream", d.Rewritten, err, git.fetched)
+	}
+}
+
+// The force-push rule over a real repository, through gitx.IsAncestor:
+// versions each in the next one's history are no force push; an older
+// version's head the repository lacks once the newest is here (a push
+// that dropped it) is one, as is a head on another line.
+func TestDetailRewrittenGit(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.com"}, args...)...).Output() //nolint:gosec // fixed binary, the test's own argv
+		if err != nil {
+			t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	one := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "two")
+	two := git("rev-parse", "HEAD")
+	git("switch", "-q", "-c", "other", one)
+	git("commit", "-q", "--allow-empty", "-m", "apart")
+	apart := git("rev-parse", "HEAD")
+	const missing = "0123456789abcdef0123456789abcdef01234567"
+
+	tests := []struct {
+		name  string
+		heads []string // oldest first
+		want  bool
+	}{
+		{"each in the next one's history", []string{one, two}, false},
+		{"an older head the repository lacks", []string{missing, two}, true},
+		{"a head on another line", []string{apart, two}, true},
+	}
+	for _, tc := range tests {
+		answers := detailAnswers()
+		var vs []string
+		for i, h := range slices.Backward(tc.heads) {
+			vs = append(vs, fmt.Sprintf(`{"id":%d,"head_commit_sha":%q}`, i+1, h))
+		}
+		answers[versions7] = answer{out: "[" + strings.Join(vs, ",") + "]"}
+		g, _ := newFake(t, answers)
+		g.Dir = dir
+		g.Fetch = func(context.Context, string, string, string) error { return nil }
+		d, err := g.Detail(t.Context(), forge.Change{Number: 7})
+		if err != nil || !d.Fetched || d.Rewritten != tc.want {
+			t.Errorf("%s: Detail = Rewritten %v, Fetched %v (%v), %v; want Rewritten %v", tc.name, d.Rewritten, d.Fetched, d.FetchErr, err, tc.want)
+		}
 	}
 }
 

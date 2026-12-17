@@ -26,28 +26,34 @@ import (
 const maxMRs = 500
 
 // mrPages reads path's merge requests in pages of perPage by page=,
-// until a page is short. Past maxMRs with every page full, it returns
-// the first maxMRs when newest is set (a list of the newest), and
-// otherwise refuses the list as cut.
-func (g *GitLab) mrPages(ctx context.Context, path string, newest bool) ([]glMR, error) {
+// until a page is short. When it reaches maxMRs with every page full,
+// the list may hold more: with newest set (a list of the newest) it
+// returns the first maxMRs and cut true, and otherwise it refuses the
+// list.
+func (g *GitLab) mrPages(ctx context.Context, path string, newest bool) (mrs []glMR, cut bool, err error) {
 	var all []glMR
 	for page := 1; ; page++ {
 		if len(all) >= maxMRs {
 			if newest {
-				return all[:maxMRs], nil
+				return all[:maxMRs], true, nil
 			}
-			return nil, fmt.Errorf("glab api %s: more than %d merge requests: read a shorter window", endpoint(path), maxMRs)
+			return nil, false, fmt.Errorf("glab api %s: more than %d merge requests: read a shorter window", endpoint(path), maxMRs)
 		}
 		var got []glMR
 		if err := g.api(ctx, &got, path+"&per_page="+strconv.Itoa(perPage)+"&page="+strconv.Itoa(page), false); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		all = append(all, got...)
 		if len(got) < perPage {
-			return all, nil
+			return all, false, nil
 		}
 	}
 }
+
+// ErrCut is Changes' refusal when the newest merge requests reached
+// maxMRs and no branch was named to read by its own filter: the issue's
+// may be past them.
+var ErrCut = errors.New("the project has more merge requests than aries reads in one list, and the issue's handoffs name no branch to read by itself")
 
 // timed is m as a change with its times, which a merge request merged
 // or closed must have.
@@ -75,31 +81,47 @@ func (m glMR) timed() (forge.Change, error) {
 // Changes returns the merge requests whose source branch is the issue's
 // by name (gitx.BranchFor) among the newest maxMRs, or is one of
 // branches, oldest first. A named branch the newest lack is read by
-// its own filter.
+// its own filter. When the newest reached maxMRs, an older merge
+// request of a branch may be past them, so every branch named or
+// matched is read by its own filter; with none named, it refuses
+// (ErrCut), since the issue's own branch, matched by name alone, may
+// be past them too.
 func (g *GitLab) Changes(ctx context.Context, issue string, branches []string) ([]forge.Change, error) {
 	if g.recent == nil {
-		mrs, err := g.mrPages(ctx, "projects/:id/merge_requests?state=all&order_by=created_at&sort=desc", true)
+		mrs, cut, err := g.mrPages(ctx, "projects/:id/merge_requests?state=all&order_by=created_at&sort=desc", true)
 		if err != nil {
 			return nil, err
 		}
-		g.recent = append([]glMR{}, mrs...)
+		g.recent, g.recentCut = append([]glMR{}, mrs...), cut
 	}
 	seen := map[int]bool{}
 	listed := map[string]bool{}
-	var sel []glMR
+	var sel, matched []glMR
 	for _, m := range g.recent {
 		listed[m.SourceBranch] = true
 		if !seen[m.IID] && (gitx.BranchFor(m.SourceBranch, issue) || slices.Contains(branches, m.SourceBranch)) {
 			seen[m.IID] = true
-			sel = append(sel, m)
+			matched = append(matched, m)
 		}
 	}
-	for _, b := range branches {
+	read := slices.Clone(branches)
+	if g.recentCut {
+		if !slices.ContainsFunc(branches, func(b string) bool { return b != "" }) {
+			return nil, ErrCut
+		}
+		for _, m := range matched {
+			read = append(read, m.SourceBranch)
+		}
+		listed, seen = map[string]bool{}, map[int]bool{}
+	} else {
+		sel = matched
+	}
+	for _, b := range read {
 		if b == "" || listed[b] {
 			continue
 		}
 		listed[b] = true
-		mrs, err := g.mrPages(ctx, "projects/:id/merge_requests?state=all&order_by=created_at&sort=asc&source_branch="+url.QueryEscape(b), false)
+		mrs, _, err := g.mrPages(ctx, "projects/:id/merge_requests?state=all&order_by=created_at&sort=asc&source_branch="+url.QueryEscape(b), false)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +152,7 @@ func (g *GitLab) Changes(ctx context.Context, issue string, branches []string) (
 func (g *GitLab) Closed(ctx context.Context, since time.Time) ([]forge.Change, error) {
 	path := "projects/:id/merge_requests?state=closed&updated_after=" + url.QueryEscape(since.UTC().Format(time.RFC3339)) +
 		"&order_by=updated_at&sort=asc"
-	mrs, err := g.mrPages(ctx, path, false)
+	mrs, _, err := g.mrPages(ctx, path, false)
 	if err != nil {
 		return nil, err
 	}

@@ -59,8 +59,10 @@ type GitLab struct {
 	Ancestor func(ctx context.Context, dir, a, b string) (bool, error)
 
 	project *glProject
-	// recent is the newest merge requests, once read (Changes).
-	recent []glMR
+	// recent is the newest merge requests, once read (Changes), and
+	// recentCut whether they reached maxMRs.
+	recent    []glMR
+	recentCut bool
 }
 
 var _ forge.Forge = (*GitLab)(nil)

@@ -477,7 +477,14 @@ note that they are missing; `--workflow` names pipeline sources. As
   first in pages of 100 by `page=`, once per command, and keeps those
   whose source branch is the issue's or one its handoffs named; a named
   branch the list lacks is read by its own `source_branch=` filter.
-  Oldest first.
+  Oldest first. When the list reaches 500, an older merge request of
+  the issue's may be past it, so it fails closed unless the exact reads
+  cover that: with a branch named, every branch named or matched is
+  read by its own filter and the list's entries are not used; with none
+  named it refuses (`gitlab.ErrCut`), since the issue's own branch is
+  matched by name alone. A branch of the issue's that no handoff names
+  and that is past the newest 500 is not found, which a handoff naming
+  its branch prevents.
 - **`Closed` refuses a window of more than 500** closed merge requests
   (`state=closed&updated_after=SINCE`, pages of 100), rather than
   return part of it.
