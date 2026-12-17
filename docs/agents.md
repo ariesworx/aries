@@ -752,7 +752,9 @@ and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
 `SSL_CERT_FILE`, `LD_PRELOAD`) in front of a push or gh. Writing under
 `~/.ssh` is denied too, by any path that names it or whose links lead
 there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
-`rm`, `chmod`, Edit, Write; a program it does not read, such as `curl
+`rm`, `chmod`, Edit, Write, and ssh's `-S`, `-E`, `-o ControlPath`
+and `-o UserKnownHostsFile` and `ssh-keygen`'s `-f`, `-R`, `-H` and key
+generation; a program it does not read, such as `curl
 -o`, `tar -x` or an interpreter, is beyond its reach, as
 [docs/design/guard.md](design/guard.md) lists), and so is removing or
 replacing a home directory: origin's read and a push keep your ssh

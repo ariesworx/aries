@@ -1052,6 +1052,10 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.deny(denial(ch.p, pushRule, "`"+g+"`, run by its own name,", false))
 	case strings.HasPrefix(g, "git-credential"):
 		ch.deny(denial(ch.p, gitCredentialRule, "`"+g+"`", false))
+	case g == "ssh" || g == "scp" || g == "sftp":
+		ch.sshProgWrites(g, args)
+	case g == "ssh-keygen":
+		ch.sshKeygenWrites(args)
 	}
 	if name == "gh" {
 		ch.gh = true

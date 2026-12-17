@@ -2128,7 +2128,21 @@ got through.
   known before it runs that could name one (`~`, `~alice`, `"$HOME"`,
   `/home/*`). `mkdir -p ~/.ssh` stays allowed, but `chmod 700 ~/.ssh`
   after it is denied, since `chmod` is one of the file arguments the
-  guard reads. A read is still the secret rule's (§14), so the file
+  guard reads. ssh writes there too, without a redirection: a control
+  socket planted at a `ControlPath` takes over later connections to
+  origin. So the guard reads `ssh`, `scp`, `sftp` and `ssh-keygen` for
+  these writes and nothing more (`sshprog.go`): ssh's `-S` and `-E`,
+  and `-o ControlPath` and `UserKnownHostsFile` in all four forms
+  (`-oK=V`, `-o K=V`, `-o "K V"`, `-o K V`), named under `~/.ssh`;
+  `ssh-keygen -f` under `~/.ssh` in any mode, and a file it is given
+  there (a key it signs gets its certificate beside it); and, with no
+  `-f`, the modes that write its default files under `~/.ssh`: `-R`
+  and `-H` (known_hosts), `-p` and `-c` (the default identity) and key
+  generation. Files those programs only read (`-i`, `IdentityFile`,
+  `GlobalKnownHostsFile`) are left alone, and `ssh-keygen -lf`, `-y
+  -f`, `-F`, `-L` and `-Y verify` with files elsewhere, `ssh-keygen
+  -R HOST -f FILE` outside `~/.ssh` and `ssh-add -l` stay as they
+  were. A read is still the secret rule's (§14), so the file
   tools' Read of it is denied as before and a write names this rule.
   The programs the guard does not read (As built: file arguments,
   Beyond its reach) are beyond this rule too, and so is a path the

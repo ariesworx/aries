@@ -91,6 +91,48 @@ func TestDecideSSHWrites(t *testing.T) {
 			{`rm -rf "$HOME/tmp"`, false, ""},
 			{"rm -rf /tmp/*", false, ""},
 			{"mkdir -p ~/.ssh && chmod 700 ~/.ssh", true, "~/.ssh"},
+			// ssh's options that write a file: a control socket, a log,
+			// and the known hosts it adds to.
+			{"ssh -S ~/.ssh/cm-github -M -N git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o ControlPath=~/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{"ssh -oControlPath=~/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{`ssh -o "ControlPath ~/.ssh/cm" git@github.com`, true, "under `~/.ssh`"},
+			{"ssh -o ControlPath ~/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o controlpath=%d/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o UserKnownHostsFile=/home/alice/.ssh/kh -o StrictHostKeyChecking=accept-new git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o 'UserKnownHostsFile /tmp/a ~/.ssh/kh' git@github.com", true, "under `~/.ssh`"},
+			{"ssh -E ~/.ssh/config git@github.com", true, "under `~/.ssh`"},
+			{"ssh -vE " + cfg + " git@github.com", true, "under `~/.ssh`"},
+			{"ssh git@github.com -E ~/.ssh/config", true, "under `~/.ssh`"},
+			{"scp -o ControlPath=~/.ssh/cm a git@github.com:b", true, "~/.ssh"}, // scp reads files: the secret rule's first
+			{"sftp -oUserKnownHostsFile=~/.ssh/known_hosts git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o ControlPath=/tmp/cm git@github.com", false, ""},
+			{"ssh -E /tmp/log git@github.com", false, ""},
+			{"ssh -i ~/.ssh/id_x git@github.com", false, ""},
+			{"ssh -o IdentityFile=~/.ssh/id_x git@github.com", false, ""},
+			{"ssh -o GlobalKnownHostsFile=~/.ssh/kh git@github.com", false, ""},
+			{"scp -S /usr/bin/ssh a git@github.com:b", false, ""},
+			// ssh-keygen: -f under ~/.ssh, a file beside a key it signs,
+			// and with no -f the modes that write its default files.
+			{"ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_new", true, "under `~/.ssh`"},
+			{"ssh-keygen -N '' -f" + filepath.Join(home, ".ssh", "id_new"), true, "under `~/.ssh`"},
+			{"ssh-keygen -R github.com -f ~/.ssh/known_hosts", true, "under `~/.ssh`"},
+			{"ssh-keygen -s /tmp/ca -I id ~/.ssh/id_ed25519.pub", true, "under `~/.ssh`"},
+			{"ssh-keygen -R github.com", true, "under `~/.ssh`"},
+			{"ssh-keygen -H", true, "under `~/.ssh`"},
+			{"ssh-keygen -p -N x", true, "under `~/.ssh`"},
+			{"ssh-keygen -c -C x", true, "under `~/.ssh`"},
+			{"ssh-keygen -t ed25519 -N ''", true, "under `~/.ssh`"},
+			{"ssh-keygen", true, "under `~/.ssh`"},
+			{"ssh-keygen -lf /tmp/id_ed25519", false, ""},
+			{"ssh-keygen -l -f /tmp/id_ed25519.pub", false, ""},
+			{"ssh-keygen -y -f /tmp/k", false, ""},
+			{"ssh-keygen -R github.com -f /tmp/kh", false, ""},
+			{"ssh-keygen -t ed25519 -N '' -f /tmp/k", false, ""},
+			{"ssh-keygen -F github.com", false, ""},
+			{"ssh-keygen -L -f /tmp/k-cert.pub", false, ""},
+			{"ssh-keygen -Y verify -f /tmp/allowed -I alice -n file -s /tmp/x.sig", false, ""},
+			{"ssh-add -l", false, ""},
 			// Writes elsewhere, and what the secret rule allows, stay
 			// as they were.
 			{host + " > notes.txt", false, ""},
@@ -107,7 +149,8 @@ func TestDecideSSHWrites(t *testing.T) {
 			v := p.Decide(c, Headless)
 			// Not denied here means not by a rule on ~/.ssh: the file
 			// may refuse a command it cannot read, as before.
-			denied := v.Answer == Deny && (strings.Contains(v.Reason, "~/.ssh") || tc.why != "" && strings.Contains(v.Reason, tc.why))
+			denied := v.Answer == Deny && (strings.Contains(v.Reason, "under `~/.ssh`") ||
+				strings.Contains(v.Reason, "holds `~/.ssh`") || tc.why != "" && strings.Contains(v.Reason, tc.why))
 			if denied != tc.deny {
 				t.Errorf("%s: %q: %s (%s): %s; want denied: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
 				continue
