@@ -262,6 +262,11 @@ gh's subcommand-shape reads (`ghKnown`, which holds each argument of
 the denies above fail closed. A twin is a follow-up if agents on GitLab
 are refused too often.
 
+**As built (17 December 2026; ar-p7uswwem).** Built as above, plus
+glab's aliases (`mr accept`, `project`), mr create's `--head` and
+`--target-project`, and `GITLAB_REPO`, each read from glab's source;
+nine coarse rules. The As built section's Slice 4 note has the details.
+
 ## 8. Slices
 
 Each its own pull request, in order; 1 and 2 before a release.
@@ -478,12 +483,21 @@ as §7 says, in `internal/guard/glab.go`, except:
   `GITLAB_`, `GL_`, `GLAB_` or `CI_` variable, and `OAUTH_TOKEN`).
   Where the session's environment sets it, glab must name the origin's
   project with -R.
-- **A path given to -R** (`group/sub/project`) is taken for the origin's
-  only where `GITLAB_HOST` or `GL_HOST` names the origin's host, or the
-  path begins with `gitlab.com/`: glab reads a path against a default
-  host that config.yml can set, and the guard does not read it. The
-  origin's full URL is always allowed.
-- **Not built**: a twin of gh's `RepoOthers` (glab's choice among
-  several remotes), beside the `ghKnown` twin.
+- **A path given to -R** (`group/sub/project`) is read against glab's
+  default host: `GITLAB_HOST` or `GL_HOST`, else gitlab.com. config.yml
+  can set another default host, and the guard does not read it: a known
+  gap. The origin's full URL is always allowed.
+- **Known gaps** (guard.md, As built: glab): a variable that holds an
+  option or a URL; config.yml's default host; and glab's choice among
+  several remotes, a twin of gh's `RepoOthers` that is not built, as the
+  `ghKnown` twin is not (the coordinator files the follow-up).
+
+Each deny beyond §7's table was read from glab's source
+(gitlab-org/cli): the `accept` alias in `mr/merge/mr_merge.go`, the
+`project` alias in `project/repo.go`, mr create's `head` and
+`target-project` options in `mr/create/mr_create.go`, `GITLAB_REPO` in
+`cmdutils/repo_override.go`, and the reading of a path against the
+default host in `glrepo/repo.go`. Decided by the maintainer through the
+coordinator, 17 December 2026.
 
 docs/design/guard.md (As built: glab) has the details.

@@ -65,15 +65,21 @@ func TestDecideGLab(t *testing.T) {
 		{"glab mr view 12 -yR alice/aries", nested, nil, true},
 		{"glab mr view 12 --repo", nested, nil, true},
 		{"glab mr view 12 -R $R", nested, nil, true},
-		{"glab mr view 12 $X alice/aries", nested, nil, true},
 		{"glab mr view 12 --re\"$X\" alice/aries", nested, nil, true},
+		{"glab mr view 12 -R\"$X\"", nested, nil, true},
+		{"glab mr view 12 --repo=$X", nested, nil, true},
+		// Values in variables are everyday: not denied (a variable that
+		// holds -R is a known gap, not a mistake).
+		{"glab mr view \"$MR\"", nested, nil, false},
+		{"glab mr create --title \"$T\" --description \"$D\"", nested, nil, false},
+		{"glab mr create --title x --description \"see https://example.com/docs and alice/aries\"", nested, nil, false},
+		{"glab ci status --branch feature/x", nested, nil, false},
 		{"glab mr view 12 -R https://gitlab.example.com/group/sub/aries", "", nil, true},
 
 		// A path resolves against glab's default host: GITLAB_HOST or
-		// GL_HOST, else config.yml's, which the guard does not read. Only
-		// where the variables name the origin's host, or the path names
-		// gitlab.com, which glab always reads as that host.
-		{"glab mr view 12 -R group/aries", dotcom, nil, true},
+		// GL_HOST, else gitlab.com (config.yml's is not read: a known
+		// gap). Only where that is the origin's host.
+		{"glab mr view 12 -R group/aries", dotcom, nil, false},
 		{"glab mr view 12 -R group/aries", dotcom, map[string]string{"GITLAB_HOST": "gitlab.com"}, false},
 		{"glab mr view 12 -R Group/Aries", dotcom, map[string]string{"GITLAB_HOST": "GitLab.com"}, false},
 		{"glab mr view 12 -R gitlab.com/group/aries", dotcom, nil, false},

@@ -141,10 +141,15 @@ func glabPath(p string) bool {
 }
 
 // glabURLish reports whether an argument of glab is read as a URL: one
-// with a scheme, or scp-like, a host with a dot or a user before a colon.
+// word with no space that begins with a scheme, or is scp-like, a host
+// with a dot or a user before a colon. Text with a URL inside it (`glab
+// mr create --description "see https://…"`) is not one.
 func glabURLish(t string) bool {
-	if strings.Contains(t, "://") {
-		return true
+	if strings.ContainsAny(t, " \t\n") {
+		return false
+	}
+	if scheme, _, ok := strings.Cut(t, "://"); ok {
+		return scheme != "" && asciiLetter(scheme[0]) && ghOnly(scheme, "+.-")
 	}
 	h, _, cut := strings.Cut(t, ":")
 	return cut && !strings.Contains(h, "/") && strings.ContainsAny(h, ".@")
@@ -152,13 +157,13 @@ func glabURLish(t string) bool {
 
 // glabDefaultHost is the host glab reads a project's path against, as
 // far as the guard knows it: GITLAB_HOST or GL_HOST in the session's
-// environment, in lower case, and "" when neither is set or they differ.
-// glab's config.yml may name another, and the guard does not read it,
-// so with neither set no path is taken for the origin's but one that
-// names gitlab.com, which glab always reads as that host.
+// environment, in lower case, else gitlab.com, glab's own default; ""
+// when the two variables differ. glab's config.yml may name another
+// host, and the guard does not read it (guard.md, As built: glab, Known
+// gaps).
 func (ch *checker) glabDefaultHost() string {
 	if ch.c.Getenv == nil {
-		return ""
+		return "gitlab.com"
 	}
 	host := ""
 	for _, name := range [...]string{"GITLAB_HOST", "GL_HOST"} {
@@ -170,6 +175,9 @@ func (ch *checker) glabDefaultHost() string {
 		case host != v:
 			return ""
 		}
+	}
+	if host == "" {
+		return "gitlab.com"
 	}
 	return host
 }
@@ -201,7 +209,7 @@ func (ch *checker) glabOwn(v string) bool {
 	if first := segs[0]; len(segs) >= 3 && (first == "gitlab.com" || first == def || strings.ContainsAny(first, ".:")) {
 		return (first == "gitlab.com" || first == def) && first == oh && strings.Join(segs[1:], "/") == op
 	}
-	return def != "" && def == oh && v == op
+	return def == oh && v == op
 }
 
 // glabOwnRef reports whether a URL given to glab as an argument names
@@ -247,15 +255,14 @@ func glabShort(t string, c byte) int {
 }
 
 // glabCouldBeOpt reports whether a word not known before the command
-// runs could become one of the options that name a project: longs, by
+// runs is written as one of the options that name a project: longs, by
 // a written start that is one of them or a start of one (--, --re), and
 // shorts, by a dash and letters that hold one or run into the
-// expansion. A word the shell could split, or that begins with an
-// expansion or a glob, could be any.
+// expansion. A word that begins with an expansion (`"$TITLE"`) is not
+// read as one: the guard is a net for an agent's mistakes, and a
+// variable that holds `-R` is built to get past it (guard.md, As built:
+// glab, Known gaps).
 func glabCouldBeOpt(w Word, longs []string, shorts string) bool {
-	if w.Split {
-		return true
-	}
 	p := w.pattern
 	if p == "" {
 		p = w.Text
@@ -266,7 +273,7 @@ func glabCouldBeOpt(w Word, longs []string, shorts string) bool {
 	}
 	switch {
 	case lit == "":
-		return true
+		return false
 	case strings.HasPrefix(lit, "--"):
 		for _, l := range longs {
 			if strings.HasPrefix(l, lit) || strings.HasPrefix(lit, l) {
@@ -320,13 +327,15 @@ func (ch *checker) glabRepoFlag(args []Word) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.Known {
-			if a.Split || !endOpts && glabCouldBeOpt(a, longs(), shorts()) || ghCouldBeRef(a) {
-				unsure()
-				return
-			}
 			p := a.pattern
 			if p == "" {
 				p = a.Text
+			}
+			// Written as an option that names a project (-R"$X", --re$X),
+			// or as a URL with a part not known.
+			if !endOpts && glabCouldBeOpt(a, longs(), shorts()) || strings.Contains(strings.ReplaceAll(p, "\x00", ""), "://") {
+				unsure()
+				return
 			}
 			if name, _, attached := strings.Cut(p, "="); !endOpts && attached && strings.HasPrefix(name, "--") {
 				for _, l := range longs() {

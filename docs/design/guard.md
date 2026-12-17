@@ -3023,23 +3023,26 @@ touches neither `ghrepo.go` nor `ghapi.go`:
 - **-R and --repo, and mr create's --head (-H) and --target-project**
   are held to the origin's project. A URL (https, ssh or scp-like) must
   name its host and path. A path is read as glab reads it: against its
-  default host, which is `GITLAB_HOST` or `GL_HOST`, else config.yml's,
-  which the guard does not read. So a path is taken for the origin's
-  only where those variables, in the session's environment, name the
-  origin's host. `gitlab.com/GROUP/PROJECT` counts too, since glab
-  always reads gitlab.com as a host. A first segment with a dot or a
-  colon is taken only as that host. Anything else, a project's number
-  among them, is denied, with the fix to give the project's full URL.
-  The words are read as pflag reads them (joined short options, `-R=x`,
-  `--repo=x`), and as for gh, a word not known that could become one of
-  these options is denied as unsure.
+  default host, which is `GITLAB_HOST` or `GL_HOST` in the session's
+  environment, else gitlab.com. So `group/project` is the origin's on
+  gitlab.com, and on another host only where those variables name it.
+  `gitlab.com/GROUP/PROJECT` counts too, since glab always reads
+  gitlab.com as a host. A first segment with a dot or a colon is taken
+  only as that host. Anything else, a project's number among them, is
+  denied, with the fix to give the project's full URL. The words are
+  read as pflag reads them (joined short options, `-R=x`, `--repo=x`). A
+  word not known before the command runs is denied only where it is
+  written as one of these options (`-R"$X"`, `--repo=$X`, `--re$X`), or
+  as a URL (`"https://host/$G/p/-/merge_requests/1"`), or is such an
+  option's value. A word that begins with an expansion (`glab mr create
+  --title "$T"`, `glab mr view "$MR"`) is allowed.
 - **A URL among the arguments** (with a scheme, or scp-like) must be the
   origin's project or a page of it (`/-/merge_requests/N`, the older
-  `/merge_requests/N`). An `OWNER/REPO` is held to the origin only as an
-  argument of `glab repo` or `glab project`; elsewhere it is a branch's
-  name (`glab mr view feature/x`). A word not known that could be a URL
-  or a path (a `/`, `:` or `#`, or an expansion first) is denied as
-  unsure, as gh's is for a subcommand ghKnown does not list.
+  `/merge_requests/N`). A URL is a word with no space that begins with a
+  scheme, or an scp-like `[USER@]HOST:PATH`; text with a URL in it, such
+  as a description, is not one. An `OWNER/REPO` is held to the origin
+  only as an argument of `glab repo` or `glab project`; elsewhere it is
+  a branch's name (`glab mr view feature/x`).
 - **Variables.** A glab command is denied, as `ghEnvRule` denies gh,
   when the same command sets, exports or loops over a variable that
   moves glab: any that moves gh (`ghRepoVar`, a remote's change, `set
@@ -3048,13 +3051,20 @@ touches neither `ghrepo.go` nor `ghapi.go`:
   (`CI_JOB_TOKEN`) and `OAUTH_TOKEN`. With `GITLAB_REPO` set in the
   session's environment, a glab command must name the origin's project
   with -R.
-- **Not built.** There is no twin of `ghKnown`: glab's arguments are not
-  read to a shape, so a word after an option that takes a value is read
-  as an argument, and a URL to another site in a separate word of `glab
-  mr create --description` is denied (`--description=…` in one word is
-  not read). There is no twin of `RepoOthers` either: glab's choice
-  among several remotes is not held. Both are follow-ups if agents on
-  GitLab need them.
+- **Known gaps.** The guard is a net for an agent's mistakes, not a
+  boundary against an agent that sets out to get past it (the
+  maintainer, 17 December 2026). These routes are left open, and named
+  here:
+  - A variable that holds an option or a URL (`X='-R other/p'; glab mr
+    view $X`, or `glab mr view "$URL"`).
+  - glab's config.yml naming a default host other than gitlab.com, so
+    that a bare path given to -R names a project on that host.
+  - glab's choice among several remotes. No twin of `RepoOthers` is
+    built: the coordinator files the follow-up.
+  - No twin of `ghKnown`: no argument is read to a shape. A word after
+    an option that takes a value is read as an argument, so a
+    description that is one URL alone, of another site, is denied.
+
 - **Tests.** `TestDecideGLab` holds each row of gitlab.md §7 through
   options, wrappers, compound commands and a program's path, and also
   nested and dotted origins, each form of -R and of a URL, the default

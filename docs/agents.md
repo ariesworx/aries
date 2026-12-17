@@ -800,8 +800,9 @@ On GitLab, so are `glab mr merge` (and `glab mr accept`), `glab mr
 approve`, `glab api`, `glab alias`, and `glab repo create` and `fork`
 (and `glab project`'s). glab's `-R` and `--repo`, `glab mr create`'s
 `--head` and `--target-project`, and a merge request's URL must name the
-origin's project. A path counts only where `GITLAB_HOST` names the
-origin's host, so give the project's full URL. Setting `GITLAB_HOST`,
+origin's project. A path such as `group/project` is read against
+`GITLAB_HOST`, else gitlab.com; elsewhere give the project's full URL.
+Setting `GITLAB_HOST`,
 `GL_HOST`, `GITLAB_REPO` or a token's variable in front of glab is
 denied.
 
