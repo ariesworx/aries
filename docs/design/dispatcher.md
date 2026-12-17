@@ -844,8 +844,12 @@ ar-qeuzucwc).** `runEnv` passed `GH_TOKEN`, `GITHUB_TOKEN`,
 dispatcher's environment to every run, so a worker could read them, and
 gh sends an enterprise token to any host its `hosts.yml` lists, which
 the run's user can write (#500's review, finding 1). It now drops all
-four (`ghTokenVars`); `GH_HOST`, `GH_CONFIG_DIR` and gh's other settings
-pass. A run's gh uses gh's stored sign-in, so a dispatcher whose gh is
+four (`ghTokenVars`), and the run's `--settings` pins each of them
+empty, as it pins `pinnedEnv`, so a user, project or local settings
+file's `env` cannot hand them back; gh takes an empty token variable
+for unset and falls back to its stored sign-in (go-gh's
+`pkg/auth/auth.go`, `tokenForHost`, read at 23185deb). `GH_HOST`,
+`GH_CONFIG_DIR` and gh's other settings pass. A run's gh uses gh's stored sign-in, so a dispatcher whose gh is
 signed in only through a token variable leaves its runs unable to push
 or open a pull request: sign gh in (`gh auth login`) on the machine the
 dispatcher runs on. The dispatcher's own reads of the forge still see
@@ -853,7 +857,10 @@ its environment. The guard's built-in rules keep a run from changing
 that sign-in: `gh auth login`, `gh auth token`, `gh config set` and
 writes to gh's configuration directory are denied (guard.md §14, As
 built: gh's sign-in). `TestRunEnvDropsGHTokens` holds a launched run's
-`Spec.Env` to it.
+`Spec.Env` to it, and `TestClaudeSettingsPinProviderVariables` the
+pins. A token exported in a shell's rc file still reaches a run's shell
+commands; the guard does not see it (guard.md §14, As built: gh's
+sign-in).
 
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and

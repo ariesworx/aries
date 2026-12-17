@@ -233,6 +233,9 @@ func TestClaudeSettingsPinProviderVariables(t *testing.T) {
 		"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION", "CLAUDE_CODE_SUBAGENT_MODEL",
+		// gh's tokens, which a settings file's env would otherwise hand
+		// the run (ar-qeuzucwc).
+		"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
 	}
 	for _, k := range pinned {
 		if v, ok := settings.Env[k]; !ok || v != "" {

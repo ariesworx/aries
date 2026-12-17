@@ -13,7 +13,7 @@ import (
 // set -h, which adds the host to hosts.yml), prints the token (gh auth
 // token), or writes gh's configuration directory could make a host
 // trusted or read what gh holds. The words are builtinDeny's; the
-// directory is ghConfigRule's: ~/.config/gh in any home, the session's
+// directory is ghConfigRule's: ~/.config/gh in a home, the session's
 // $GH_CONFIG_DIR and $XDG_CONFIG_HOME/gh, and Windows's
 // %APPDATA%\GitHub CLI by its name.
 
@@ -68,10 +68,11 @@ func (ch *checker) ghEnvDirs() []string {
 }
 
 // ghComps reports whether a path's segments could name gh's directory
-// or a file in it by its place: .config/gh anywhere, or a segment
-// GitHub CLI, written out; with holds, also a directory named .config that holds it.
-// A segment that is only an expansion is not taken for either name.
-func ghComps(comps []string, match segMatch, holds bool) bool {
+// or a file in it by its place: a home's .config/gh, or a segment
+// GitHub CLI; with holds, also a home's .config, which holds it. A
+// .config elsewhere (a repository's own) is not gh's (ghHome). A
+// segment that is only an expansion is not taken for either name.
+func (ch *checker) ghComps(comps []string, match segMatch, holds bool) bool {
 	named := func(seg, name string) bool { return strings.Trim(seg, "\x00") != "" && match(seg, name) }
 	for i, seg := range comps {
 		// GitHub CLI only as written: a glob segment (/home/*) could be
@@ -79,7 +80,7 @@ func ghComps(comps []string, match segMatch, holds bool) bool {
 		if strings.EqualFold(seg, "github cli") {
 			return true
 		}
-		if !named(seg, ".config") {
+		if !named(seg, ".config") || !ch.ghHome(comps[:i]) {
 			continue
 		}
 		if i+1 < len(comps) && named(comps[i+1], "gh") {
@@ -92,21 +93,41 @@ func ghComps(comps []string, match segMatch, holds bool) bool {
 	return false
 }
 
+// ghHome reports whether the segments before a .config could be a home
+// directory, where gh's ~/.config/gh is: one atOrAboveHome passes (~,
+// ~user, /home/alice, /root, or a directory not known, ""), an
+// expansion alone ("$HOME"), or the session's $HOME.
+func (ch *checker) ghHome(parent []string) bool {
+	p := strings.Join(parent, "/")
+	if atOrAboveHome(p) || len(parent) == 1 && strings.Trim(parent[0], "\x00") == "" {
+		return true
+	}
+	if ch.c.Getenv == nil {
+		return false
+	}
+	home := ch.c.Getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		return false
+	}
+	home = filepath.Clean(home)
+	return p == filepath.ToSlash(home) || p == filepath.ToSlash(resolve(home, 0))
+}
+
 // ghConfigFile reports whether a resolved absolute path is in gh's
 // directory: by its place, or under one the session's variables name.
 func (ch *checker) ghConfigFile(file string) bool {
-	if ghComps(strings.Split(strings.ReplaceAll(file, "\\", "/"), "/"), literalSeg, false) {
+	if ch.ghComps(strings.Split(strings.ReplaceAll(file, "\\", "/"), "/"), literalSeg, false) {
 		return true
 	}
 	return slices.ContainsFunc(ch.ghEnvDirs(), func(d string) bool { return within(d, file) })
 }
 
 // ghConfigHolds reports whether a resolved directory holds gh's: a
-// .config, or one above a directory the session's variables name. A
+// home's .config, or one above a directory the session's variables name. A
 // home, which holds ~/.config, also holds ~/.ssh, whose rule names it
 // first.
 func (ch *checker) ghConfigHolds(dir string) bool {
-	if ghComps(strings.Split(strings.ReplaceAll(dir, "\\", "/"), "/"), literalSeg, true) {
+	if ch.ghComps(strings.Split(strings.ReplaceAll(dir, "\\", "/"), "/"), literalSeg, true) {
 		return true
 	}
 	return slices.ContainsFunc(ch.ghEnvDirs(), func(d string) bool { return within(dir, d) })
@@ -118,13 +139,13 @@ func (ch *checker) ghConfigHolds(dir string) bool {
 // $GH_CONFIG_DIR), a relative one from each directory a cd may have
 // left the command in, or one not known before it runs that could (a
 // glob, "$GH_CONFIG_DIR/hosts.yml", "$XDG_CONFIG_HOME/gh"). With holds
-// the write takes a directory with it, so .config counts too. A path
+// the write takes a directory with it, so a home's .config counts too. A path
 // known in full is also read after its links (pathRule).
 func (ch *checker) ghConfigWrite(w Word, verb string, holds bool) bool {
 	if w.Known {
 		text := strings.ReplaceAll(w.Text, "\\", "/")
 		for _, c := range ch.candidates(text) {
-			if ghComps(c.comps, literalSeg, holds) {
+			if ch.ghComps(c.comps, literalSeg, holds) {
 				ch.deny(denial(ch.p, ghConfigRule, ghConfigSubject(verb), false))
 				return true
 			}
@@ -148,7 +169,7 @@ func (ch *checker) ghConfigWrite(w Word, verb string, holds bool) bool {
 	match := func(seg, name string) bool { return couldMatch(seg, name, dot) }
 	for _, alt := range alts {
 		for _, c := range ch.candidates(alt) {
-			if ghComps(c.comps, match, holds) {
+			if ch.ghComps(c.comps, match, holds) {
 				ch.deny(denial(ch.p, ghConfigRule, ghConfigSubject(verb), true))
 				return true
 			}

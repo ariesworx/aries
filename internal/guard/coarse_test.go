@@ -143,7 +143,7 @@ func TestCoarsePopt(t *testing.T) {
 	for _, p := range []string{
 		"/home/alice/.popt.bak", "/home/alice/popt", "/etc/poptx",
 		"/etc/popt.dx/rsync", "/home/alice/repo/notes.txt",
-		"/home/alice/.config/ghx/hosts.yml", "/home/alice/.config/git/config", "/home/alice/repo/gh/hosts.yml",
+		"/home/alice/.config/ghx/hosts.yml", "/home/alice/.config/ghostty/config", "/home/alice/.config/git/config", "/home/alice/repo/gh/hosts.yml",
 	} {
 		if denied(p) {
 			t.Errorf("%s: a coarse Edit rule denies it", p)

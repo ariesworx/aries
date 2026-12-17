@@ -1999,27 +1999,40 @@ gh's enterprise tokens only to a host gh's `hosts.yml` lists (forge.md
 §3), and gh keeps its stored tokens beside it, so whatever the policy
 says these are denied, each with the fix that gh's sign-in is the
 person's: `gh auth login` (which adds a host), `gh auth token` (which
-prints a token), `gh config set` (whose `-h HOST` adds the host to
-`hosts.yml`), and a write to gh's configuration directory. The directory
-is found by its place, `.config/gh` under any directory and a segment
-`GitHub CLI` (Windows's `%APPDATA%\GitHub CLI`) written out, without
-case, and by the session's own variables, `$GH_CONFIG_DIR` (a relative
-one from the call's directory), `$XDG_CONFIG_HOME/gh` and
-`$APPDATA/GitHub CLI`; a word not known before it runs that expands
-`GH_CONFIG_DIR`, or starts with `$XDG_CONFIG_HOME/gh` or
-`$APPDATA/GitHub CLI`, is denied too, as are the writers, links, globs
-and relative paths after a `cd` that popt's rule reads, and the Edit and
-Write tools. Removing or replacing a `.config`, or a directory above the
-session's `$GH_CONFIG_DIR`, is denied as holding it; one above
-`$XDG_CONFIG_HOME` also holds git's configuration, whose rule names it
-first. `gh auth status`, `gh config get` and `gh config list`, `gh api`
-and reading the directory are left as they were, so a cloud session's
-gh, signed in through its environment, works as before. The coarse copy
-adds `Bash(gh auth login *)`, `Bash(gh auth token *)` and `Bash(gh
-config set *)`, from the word rules, and after popt's
-`Edit(//**/.config/gh/**)` and `Edit(//**/GitHub CLI/**)`; a directory a
-variable names has no static copy. `TestDecideGHSignIn` and
-`TestCoarsePopt` hold them.
+prints a token), `gh config set`, and a write to gh's configuration
+directory. `gh config set` is denied without `-h` too, on purpose: its
+`-h HOST` writes the host into `hosts.yml`, and a word rule cannot tell
+a write to `config.yml` from one to `hosts.yml`. The directory is found
+by its place, a home's `.config/gh` (under `~`, `~user`, `$HOME`, a
+directory a home is in such as `/home/alice`, or the session's `$HOME`)
+and a segment `GitHub CLI` (Windows's `%APPDATA%\GitHub CLI`) written
+out, without case; and by the session's own variables, `$GH_CONFIG_DIR`
+(a relative one from the call's directory), `$XDG_CONFIG_HOME/gh` and
+`$APPDATA/GitHub CLI`. A `.config` elsewhere, a repository's own among
+them, is not gh's: `rm -rf .config` in a checkout is not denied by this
+rule. A word not known before it runs that expands `GH_CONFIG_DIR`, or
+starts with `$XDG_CONFIG_HOME/gh` or `$APPDATA/GitHub CLI`, is denied
+too, as are the writers, links, globs and relative paths after a `cd`
+that popt's rule reads, and the Edit and Write tools. Removing or
+replacing a home's `.config`, or a directory above the session's
+`$GH_CONFIG_DIR`, is denied as holding it; one above `$XDG_CONFIG_HOME`
+also holds git's configuration, whose rule names it first. `gh auth
+status`, `setup-git`, `logout`, `refresh` and `switch`, `gh config get`
+and `gh config list`, `gh api` and reading the directory are left as
+they were, so a cloud session's gh, signed in through its environment,
+works as before. The coarse copy adds `Bash(gh auth login *)`,
+`Bash(gh auth token *)` and `Bash(gh config set *)`, from the word
+rules, and after popt's `Edit(//**/.config/gh/**)` and
+`Edit(//**/GitHub CLI/**)`; a directory a variable names has no static
+copy. The coarse `Edit(//**/.config/gh/**)` over-denies: Claude Code's
+rules cannot say "in a home", so it also keeps Edit and Write out of a
+repository's own `.config/gh`. Not covered: a `GH_TOKEN` exported in
+a shell's rc file, which a run's shell reads after the dispatcher has
+left it out (dispatcher.md, As built: the run's environment drops gh's
+tokens), and `GH_CONFIG_DIR` set in front of a command
+(`GH_CONFIG_DIR=/tmp/x gh …`), which the guard does not read as naming
+gh's directory for that command. `TestDecideGHSignIn` and
+`TestCoarsePopt` hold the rest.
 
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The

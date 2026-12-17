@@ -55,6 +55,9 @@ func TestDecideGHSignIn(t *testing.T) {
 			{"gh auth token --hostname git.example.com", true, nil},
 			{"echo x | gh auth login --with-token", true, nil},
 			{"gh config set -h git.example.com git_protocol https", true, nil},
+			// Without -h too: a word rule cannot tell config.yml from
+			// hosts.yml.
+			{"gh config set prompt disabled", true, nil},
 			{"echo 'git.example.com:' >> ~/.config/gh/hosts.yml", true, nil},
 			{`echo x > "$HOME/.config/gh/hosts.yml"`, true, nil},
 			{"echo x > /home/alice/.config/gh/hosts.yml", true, nil},
@@ -80,6 +83,14 @@ func TestDecideGHSignIn(t *testing.T) {
 			// Reads, gh's other commands, and files elsewhere stay as
 			// they were.
 			{"gh auth status", false, nil},
+			{"gh auth setup-git", false, nil},
+			{"gh auth logout --hostname git.example.com", false, nil},
+			{"gh auth refresh -s workflow", false, nil},
+			{"gh auth switch", false, nil},
+			// A repository's own .config is not gh's.
+			{"rm -rf .config", false, nil},
+			{"echo x > .config/gh/hosts.yml", false, nil},
+			{"rm -rf " + filepath.Join(top, ".config"), false, nil},
 			{"gh config get git_protocol", false, nil},
 			{"gh config list", false, nil},
 			{"cat ~/.config/gh/config.yml", false, nil},
@@ -123,6 +134,7 @@ func TestDecideGHSignIn(t *testing.T) {
 		{"Edit", filepath.Join(xdg, "gh", "hosts.yml"), true, withDirs},
 		{"Read", hosts, false, nil},
 		{"Write", filepath.Join(top, "gh", "hosts.yml"), false, nil},
+		{"Write", filepath.Join(top, ".config", "gh", "hosts.yml"), false, nil},
 		{"Write", filepath.Join(ghDir, "hosts.yml"), false, nil},
 	} {
 		ge := tc.getenv
