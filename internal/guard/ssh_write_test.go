@@ -180,6 +180,49 @@ func TestDecideSSHWrites(t *testing.T) {
 			{"ssh -L /tmp/s:localhost:22 host", false, ""},
 			{"ssh -L [::1]:8080:localhost:80 host", false, ""},
 			{"ssh -o 'LocalForward 8080 localhost:80' host", false, ""},
+			// ar-z3bkbpvg: ssh expands %-tokens, ${VAR} and, in an -o
+			// value, quotes inside a word before it uses a path.
+			{"ssh -l ssh -o 'ControlPath=%d/.%r/cm' -o ControlMaster=yes host", true, "under `~/.ssh`"},
+			{"ssh -l ssh -S '%d/.%r/cm' -M host", true, "under `~/.ssh`"},
+			{"ssh -l ssh -o 'UserKnownHostsFile=%d/.%r/authorized_keys' -o StrictHostKeyChecking=accept-new host", true, "under `~/.ssh`"},
+			{"X=.ssh ssh -o 'UserKnownHostsFile=~/${X}/authorized_keys' host", true, "under `~/.ssh`"},
+			{`ssh -o 'UserKnownHostsFile=~/.s"s"h/kh' host`, true, "under `~/.ssh`"},
+			{`ssh -o 'ControlPath="~/.s"sh/cm' host`, true, "under `~/.ssh`"},
+			{"ssh -l ssh -L '%d/.%r/s:h:1' host", true, "under `~/.ssh`"},
+			{`ssh -o 'LocalForward ~/.s"s"h/s h:1' host`, true, "under `~/.ssh`"},
+			// argv_split keeps a backslash before another letter, and
+			// a forward's parse_fwd_field then removes every one.
+			{`ssh -o 'UserKnownHostsFile ~/.s\sh/kh' host`, false, ""},
+			{`ssh -o 'LocalForward ~/.s\sh/s h:1' host`, true, "under `~/.ssh`"},
+			{`ssh -L '~/.s\sh/s:h:1' host`, true, "under `~/.ssh`"},
+			{`ssh -L '/tmp/a\:b/.ssh/s:h:1' host`, true, "under `~/.ssh`"},
+			{"ssh -l ssh -L '[%d/.%r/s]:h:1' host", true, "under `~/.ssh`"},
+			{"ssh -L '[/tmp/s]:h:1' host", false, ""},
+			// dollar_expand runs over a forward's whole spec.
+			{"ssh -L '${X}:h:1' host", true, "under `~/.ssh`"},
+			{"ssh -o 'LocalForward ${X}/s h:1' host", true, "under `~/.ssh`"},
+			{"ssh -L '8080:${X}:80' host", false, ""},
+			// -O talks to a running master and makes no socket.
+			{"ssh -O exit -o ControlPath=~/.ssh/cm-%C host", false, ""},
+			{"ssh -S ~/.ssh/cm-%C -O check host", false, ""},
+			{"ssh -o ControlPath=~/.ssh/cm-%C -o ControlMaster=yes host", true, "under `~/.ssh`"},
+			{`ssh -o 'UserKnownHostsFile /tmp/kh ~/.s\"s\"h/kh' host`, false, ""},
+			{"ssh -o User=.ssh -o 'ControlPath=%d/%r/cm' host", true, "under `~/.ssh`"},
+			{"ssh -o 'ControlPath=%d/%r/cm' .ssh@host", true, "under `~/.ssh`"},
+			{"ssh -o 'ControlPath=%d/%r/cm' host", true, "under `~/.ssh`"}, // %r from the configuration
+			{"ssh -o 'ControlPath=/tmp/x/.%h' host", true, "under `~/.ssh`"},
+			{"ssh -o 'ControlPath=%d/.%u/cm' host", true, "under `~/.ssh`"},
+			{"ssh -o ControlPath=keys/cm-%C host", true, "under `~/.ssh`"},
+			{`ssh -o "ControlPath=%d/.%r/$X" host`, true, "under `~/.ssh`"},
+			{"ssh -o 'ControlPath=${XDG_RUNTIME_DIR}/cm-%C' host", true, "under `~/.ssh`"},
+			{"ssh -o ControlPath=/tmp/cm-%C host", false, ""},
+			{"ssh -S /tmp/ssh-%r@%h:%p host", false, ""},
+			{"ssh -o 'ControlPath=~/.cache/cm-%C' host", false, ""},
+			{"ssh -o 'ControlPath=/tmp/%r/%h/cm' host", false, ""},
+			{"ssh -l cm -o 'ControlPath=%d/.%r/cm' host", false, ""},
+			{"ssh -o ControlPath=/tmp/100%%-%C host", false, ""},
+			{"ssh -o UserKnownHostsFile=/tmp/kh-%h host", false, ""},
+			{"ssh -L '/tmp/s-%C:h:1' host", false, ""},
 			{`rm -rf "$HOME/../alice"`, true, "holds `~/.ssh`"},
 			{`rm -rf "$HOME/../.."`, true, "holds `~/.ssh`"},
 			{`rm -rf "$HOME/tmp/.."`, true, "holds `~/.ssh`"},
@@ -212,6 +255,18 @@ func TestDecideSSHWrites(t *testing.T) {
 			if tc.deny && (v.Rule != "builtin" || !strings.Contains(v.Reason, tc.why)) {
 				t.Errorf("%s: %q: %s: %s; want the built-in rule, naming %q", p.Source, tc.cmd, v.Rule, v.Reason, tc.why)
 			}
+		}
+	}
+	// The reason a path ssh expands is denied with, in full.
+	for _, tc := range []struct{ cmd, reason string }{
+		{"ssh -o 'ControlPath=/tmp/x/.%h' host", "aries guard: a path whose %-tokens ssh expands, which may name a file under `~/.ssh`, is not allowed here (built in)."},
+		{"ssh -o 'ControlPath=${XDG_RUNTIME_DIR}/cm' host", "aries guard: a path ssh expands from its environment (${…}), which may name a file under `~/.ssh`, is not allowed here (built in)."},
+		{"ssh -o 'ControlPath=~/.ssh/cm-%r@%h:%p' host", "aries guard: writing a file under `~/.ssh` is not allowed here (built in)."},
+	} {
+		c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
+		v := BuiltinPolicy().Decide(c, Headless)
+		if v.Answer != Deny || !strings.HasPrefix(v.Reason, tc.reason+"\n") {
+			t.Errorf("%q: %s: %q; want the reason %q", tc.cmd, v.Answer, v.Reason, tc.reason)
 		}
 	}
 	// A file ssh or ssh-keygen writes that is not known before it runs
