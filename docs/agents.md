@@ -774,7 +774,12 @@ known before it runs where ssh reads options (`ssh "$X" host`, or
 before scp's or sftp's first file or host), which may be one: write
 `ssh -- "$HOST" …`, and use `-J` for a jump host. scp's and sftp's
 `-S` and `-D`, which name a program they run in place of ssh, are
-denied whatever their value. rsync's remote shell
+denied whatever their value. sftp runs a batch line that begins with
+`!`, or `lls` with arguments, through the local shell: `sftp -b FILE`
+is allowed only when FILE, written in a call of its own before and
+not under `/proc`, `/dev` or `/sys`, holds no such line and sftp is
+the only command of its line, in the foreground; `-b -`, or sftp with
+no `-b` in a line with a pipe or a redirection that reads, is denied. rsync's remote shell
 (`-e`, `--rsh` or `RSYNC_RSH`), which rsync runs as a program, is
 denied unless it is plain `ssh`, by that bare name, with options ssh's
 rules above allow: `rsync -e ssh` and `rsync -e 'ssh -p 2222'` are

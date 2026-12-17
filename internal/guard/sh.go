@@ -94,6 +94,13 @@ type Script struct {
 	// Params are parameters an unquoted here-document or a for loop's
 	// list expands. A command word's own expansions are on the word.
 	Params []string
+	// Stdin says some command in the line may read a standard input the
+	// line gives it: the line has a pipe (| or |&), or a redirection
+	// that reads (<, <<, <<-, <<<, <>, <&) or names descriptor 0. The
+	// parser keeps no pipelines, so which command reads it is not known.
+	Stdin bool
+	// Background says a command in the line runs in the background (&).
+	Background bool
 	// Defaults are the default assignments, ${NAME:=word} and
 	// ${NAME=word}, anywhere in the line: each sets NAME for the rest of
 	// it, and set -a exports it.
@@ -290,6 +297,7 @@ func (p *parser) list(depth int, inParen bool) {
 				p.fail("an operator has no command before it")
 				return
 			}
+			p.out.Stdin = p.out.Stdin || p.peek("|&")
 			p.pos += 2
 			needCmd = true
 			continue
@@ -299,9 +307,11 @@ func (p *parser) list(depth int, inParen bool) {
 				return
 			}
 			p.pos++
+			p.out.Stdin = true
 			needCmd = true
 			continue
 		case c == ';' || (c == '&' && !p.peek("&>")):
+			p.out.Background = p.out.Background || c == '&'
 			p.pos++
 		default:
 			at := p.pos
@@ -586,6 +596,9 @@ func (p *parser) redirect(depth int, cmd *Command) bool {
 	}
 	if op == "" || (i > p.pos && op[0] == '&') {
 		return false
+	}
+	if op[0] == '<' || (i > p.pos && strings.TrimLeft(p.src[p.pos:i], "0") == "") {
+		p.out.Stdin = true
 	}
 	p.pos = i + len(op)
 	p.blanks()
@@ -1089,6 +1102,8 @@ func (p *parser) backquote(depth int) {
 				inner.fail("a here-document has no end")
 			}
 			p.out.Commands = append(p.out.Commands, inner.out.Commands...)
+			p.out.Stdin = p.out.Stdin || inner.out.Stdin
+			p.out.Background = p.out.Background || inner.out.Background
 			if inner.out.Unreadable != "" {
 				p.fail(inner.out.Unreadable)
 			}

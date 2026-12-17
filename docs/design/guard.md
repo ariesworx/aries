@@ -1992,6 +1992,50 @@ the guard's rule reads a path after its links and Claude Code's
 matching may not. `TestCoarsePopt` holds the patterns to a home's
 `.popt` and the `/etc` paths as Claude Code documents its matching.
 
+**As built (a script run from `~/.ssh`, 17 December 2026;
+ar-kabqtuxj).** A shell run on a file prints its lines in "command
+not found" errors, and `source` and `.` run it in the shell, so both
+read the file, and the secret rule now reads it as `cat` would. For
+`sh`, `bash`, `zsh`, `dash`, `ksh` and `ash`, the file is the first
+operand after the shell's options (`bash -x`, `--norc`, `sh -e`,
+`bash -o posix`, `--`), and the files `--rcfile` and `--init-file`
+name; for `source` and `.`, the first operand after an optional `--`.
+Each is denied under `~/.ssh` by its path (`~/.ssh/config`,
+`"$HOME/.ssh/…"`) and, after `cd ~/.ssh` or `pushd ~/.ssh`, as a
+relative path (`source config`, `bash id_ed25519`, `. ./config`) or
+one not known before the command runs (`"$PWD/x"`, `~+/config`).
+The shell reached through `env`, `timeout`, `nohup` or `command` is
+read the same way; through `xargs` it was already denied, as a read
+that cannot be ruled out. A shell's `-c` string is still checked as
+the command it is, and its operands (`$0` and the positional
+parameters) are not reads; `-s` reads standard input, and `-i` with
+an operand runs the operand (`bash -i ~/.ssh/id_ed25519` is denied),
+though without one the shell is still unread. `source` and
+`.` otherwise stay unread (§5), and a script elsewhere is the program
+it was (`bash script.sh`, `cd /tmp && bash config`).
+`TestDecideDeniesSecretScriptOperand` holds the denials, with the
+built-in rules and the starting file in both modes, each of them
+given no secret denial before; `TestDecideAllowsScriptOperandElsewhere`
+holds `bash -c 'echo hi'`, `bash -s`, scripts elsewhere and `echo`
+of a path, none of them the secret rule's.
+
+Known gaps of this rule, left unbuilt since the guard is a safety net
+against an agent's mistakes and not a boundary against a hostile
+agent (the maintainer's scope, 17 December 2026):
+
+- A file passed to `-c`'s string as an operand is not a read:
+  `sh -c 'cat "$0"' ~/.ssh/id_ed25519` reads it through `$0`, which the
+  guard does not follow.
+- With the built-in rules alone, a shell given a long option the guard
+  does not know (`bash --debugger ~/.ssh/id_ed25519`) gets no decision;
+  ksh's `-R FILE` is read as a flag, so FILE is taken for the script;
+  and `bash "$X" FILE` takes `"$X"` for the script and leaves FILE
+  unchecked. A policy file leaves each of them unread.
+- `env -C ~/.ssh CMD` runs CMD in `~/.ssh`, but env's `-C` is not read
+  as a cd, so a relative path CMD reads there is not denied.
+- `BASH_ENV` and `ENV` name a file a shell runs at its start; they are
+  not read here (ar-nnk3i4r4).
+
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
 writer renders it in a project's `.codex/hooks.json` beside SessionStart
@@ -2338,6 +2382,70 @@ got through.
   (`rsyncConnectRule`) set to any value, in front of a command,
   through `env` or for the rest of the line, as `GIT_SSH_COMMAND` is:
   `rsync -e ssh host::module` reaches a daemon over ssh.
+- **sftp's batch commands** (`sftpBatchRule`; 17 December 2026,
+  ar-jp3adv6x). sftp runs a batch line that begins with `!` through the
+  local shell, and `lls` with the rest of its line too (`/bin/ls ARGS`
+  through `sh -c`), so `sftp -b - h <<< '!gh pr merge 1'` ran a command
+  the guard never read through an allowed sftp. Whatever the policy
+  says, by the maintainer's decision (17 December 2026), `-b FILE` is
+  allowed only when the guard reads the file when it decides and finds
+  no such line: a regular file, opened without blocking so that a FIFO
+  swapped in cannot hold the hook, at most 64 KiB, with no line over
+  1,000 bytes (sftp reads a line into 2,048 bytes with `fgets`, so a
+  longer one's tail is a line of its own), and no line that, after
+  blanks and the prefixes `-` and `@` in any order, with quotes and
+  backslashes dropped, begins with `!` or is `lls` with anything after
+  it, without case. Each `-b` is read, attached (`-bFILE`) or not, as
+  scp's `-S` is, by `sshOpts`; sftp has no long options. The path is
+  followed through its links, and one under `/proc`, `/dev` or `/sys`,
+  by its name or where it leads, is denied: there a file names the
+  process that reads it, so `/proc/self/cmdline` is the guard's argv
+  when the guard reads it and sftp's when sftp does (`exec -a -x sftp
+  -i $'\n!gh pr merge 1\n' -b /proc/self/cmdline h` ran the command in
+  the review of #599); and a file must hold as many bytes as its size
+  says, which procfs gives as 0. sftp opens the file at its start and
+  reads its lines once connected, so `-b FILE` is allowed only when
+  sftp, with its wrappers and the shells they run, is the line's only
+  command, in the foreground: any other command before, beside or
+  after it (`;`, `&&`, `||`, `&`, a pipe, a command substitution) could
+  write the file after the guard read it (`sftp -b b h & sleep 2;
+  printf '!x\n' > b`, `sftp -b b h | { sleep 2; printf '!x\n' > b; }`,
+  `printf '!x\n' > b; sftp -b b h`). A relative file with a `cd` before
+  it is denied too; a file not known before it runs (`-b "$F"`, `-b
+  ~/b`, `-b <(…)`) cannot be ruled out. `-b -` is denied anywhere, and
+  so is sftp with no `-b`, which reads its commands from standard
+  input, in a line that may feed it one: the parser keeps no
+  pipelines, so any `|` or `|&`, or a redirection that reads (`<`,
+  `<<`, `<<-`, `<<<`, `<>`, `<&`) or names descriptor 0, anywhere in
+  the line or in a shell's script that line runs (`echo '!x' | sh -c
+  'sftp h'`), counts (`Script.Stdin`). `sftp h` alone, with the
+  session's standard input, is allowed. A command xargs runs has
+  `/dev/null` for its standard input unless xargs reads its items from
+  a file (`-a`) or opens the terminal (`-o`), so `echo h | xargs sftp
+  --` is allowed. **Known gaps:** reading the file does not hold
+  against a writer already running: a background process an earlier
+  Bash call started (`(sleep 5; printf '!x\n' > b) &`) rewrites the
+  file after the guard read it and before sftp reads its lines, and
+  the guard, which reads one call at a time, cannot see it. Nor does
+  it hold the other way: an sftp that outlives its call (`setsid -f
+  sftp -b b h`, `watch -n1 sftp -b b h`) reads the file again, or late,
+  after a later call wrote it. `coproc` is a route to a command's
+  standard input that the built-in policy does not deny; a
+  repository's policy denies it as unreadable. The line-wide reading denies more than
+  it must: `sftp h; ls | wc -l`, `sftp h | cat`, `-b FILE` with any
+  other command in its line (`sftp -b b h && echo done`), and `-b
+  FILE` run by xargs. A writer in a part of the line the parser cannot
+  read is not among its commands, so `-b FILE` beside it counts as
+  alone, and the built-in policy, which gives an unreadable line no
+  decision, does not deny it (a repository's policy denies it as
+  unreadable): a process substitution as a redirection's target (`sftp
+  -b b h < <(sleep 2; W)`, `3> >(…)`), a command substitution in a
+  here-document's body fed to sftp, or a `coproc` before sftp (`coproc
+  { sleep 2; W; }; sftp -b b h`), W writing `b`. And `find` that runs
+  a writer and then sftp as two actions (`find . -exec sh -c 'W' \;
+  -exec sftp -b b h \;`) is read as sftp alone. The guard is a net for
+  an agent's mistakes, not a boundary against a hostile one (the
+  maintainer, 17 December 2026), and these are left as they are.
 - **Writes to popt's alias files** (`poptRule`; 17 December 2026,
   ar-mglq7eid). rsync reads its options through popt, which reads
   aliases from `~/.popt`, `/etc/popt` and the files in `/etc/popt.d`:
@@ -3001,6 +3109,34 @@ not known, and a relative one after a `cd` are unreadable.
   the verbs; `TestRefusedPolicy` `git checkout -- FILE` and `git rm`
   denied where origin's configuration is refused; `FuzzDecide` seeds
   each subcommand.
+
+**As built (a wrapper's option value that may split, 17 December 2026;
+ar-2dyvn6zd).** A wrapper's option that takes its value as the next
+word read that word as one, though the shell may make several of an
+unquoted expansion, glob or brace list not known before the command
+runs, and the wrapper then reads the words after the first as more
+options or as the command it runs: with `X='A GIT_SSH_COMMAND=cmd'`,
+`env -u $X git push` unsets `A` and runs git with a variable the guard
+never saw, and it was allowed under the starting file. Now such a value
+(`Word.Split`) makes the command unreadable, for every wrapper the
+guard reads by its options (`env`, `exec`, `time`, `timeout`, `nice`,
+`stdbuf`, `ionice`, `flock`, `watch`) and for `xargs`'s options (`xargs
+-P $X echo hi`, with `X='1 sh -c CMD'`, runs a shell). What stays as it
+was:
+
+- **The rest is still checked** as written, so a rule that denied the
+  command still does: `env -C $X git push` is denied by the rule on a
+  push after a `cd` under both policies, and `xargs -n $X git push` by
+  the push rule's flags.
+- **A quoted value** (`env -u "$X"`, `nice -n "$N"`) is one word, and
+  a known one is read: both keep their decisions. A value attached to
+  its option (`-n$X`, `--adjustment=$X`), a wrapper's operand not known
+  (`timeout $X cmd`, `flock $X cmd`) and an option of a policy file's
+  `wrappers:` not known were unreadable already, quoted or not.
+- **Tests.** `TestDecideWrapperSplitValue` holds each wrapper's
+  options with a value that may split to unreadable under the starting
+  file and to never allowed built in, the forms a rule denied to their
+  denial, and quoted and known values to their decisions.
 
 **As built (default expansions and namerefs, 17 December 2026;
 ar-pqrdkmvz).** Two ways of setting a variable were not read as

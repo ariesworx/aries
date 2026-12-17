@@ -137,7 +137,8 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
-	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}}
+	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}, stdin: s.Stdin,
+		alone: len(s.Commands) == 1 && !s.Background}
 	ch.namerefs(s.Commands)
 	ch.secretParams(s.Params)
 	ch.secretLoop(s.LoopWords)
@@ -236,6 +237,13 @@ type checker struct {
 	// line: one before it may have changed the names its paths go
 	// through (laterDotDot).
 	later bool
+	// stdin says the line, or one a shell it runs was given, may feed
+	// a command's standard input (Script.Stdin).
+	stdin bool
+	// alone says the command being checked is the line's only one,
+	// with its wrappers and the shells they run, in the foreground: no
+	// other command of the line runs before, beside or after it.
+	alone bool
 	// gitPathList are gitPaths, once gitPathsRead.
 	gitPathList  []string
 	gitPathsRead bool
@@ -1006,6 +1014,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	args := ws[1:]
 	switch name {
 	case "eval", "source", ".":
+		ch.secretProgram(name, args, tail) // the file source reads
 		ch.unread(name + " runs text the guard cannot see")
 		return false
 	case "cd", "pushd", "popd":
@@ -1086,6 +1095,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.sshProgCommands(g, args, tail)
 		ch.sshProgPrograms(g, args)
 		ch.sshProgWrites(g, args)
+		if g == "sftp" {
+			ch.sftpBatch(args)
+		}
 	case g == "ssh-keygen":
 		ch.sshKeygenWrites(args)
 	case g == "rsync":
@@ -1133,8 +1145,10 @@ func (ch *checker) script(src Word, depth int) bool {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
-	outer := ch.later
-	defer func() { ch.later = outer }()
+	outer, outerStdin, outerAlone := ch.later, ch.stdin, ch.alone
+	ch.stdin = outerStdin || s.Stdin
+	ch.alone = outerAlone && len(s.Commands) == 1 && !s.Background
+	defer func() { ch.later, ch.stdin, ch.alone = outer, outerStdin, outerAlone }()
 	for i, cmd := range s.Commands {
 		ch.later = outer || i > 0
 		ch.secretArgs(cmd)
