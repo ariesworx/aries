@@ -2353,13 +2353,23 @@ got through.
   `/etc/popt.d/rsync`), a glob that could match it (`~/.pop?`,
   `/etc/pop[t]`), a path whose links lead there, and a relative path
   from each directory a `cd` may have left the command in (`cd /etc &&
-  … > popt`). So is replacing or removing a directory that holds
-  `/etc/popt` (`/`, `/etc`); a home that holds `~/.popt` also holds
-  `~/.ssh`, whose rule names it first. Reading them is allowed. A path
-  the guard cannot see is one of them before the command runs (`"$f"`
-  set earlier) gets no decision with the built-in rules alone, as with
-  `~/.ssh`, and `sudo`, which the guard does not unwrap, is the policy
-  file's.
+  … > popt`). A path that climbs from `~`, `~user` or an expansion
+  with `..` is read from `/` after its last `..`, since enough of them
+  reach it (`~/../../../../etc/popt`, `"$HOME/../../etc/popt.d/x"`).
+  A source named `.popt` copied, moved or installed into a destination
+  not known before the command runs (`cp x/.popt ~`, `cp -t "$HOME"
+  x/.popt`) is denied by its name, as is one named `popt` into a
+  destination that climbs to `/etc`. So is replacing or removing a
+  directory that holds `/etc/popt` (`/`, `/etc`); a home that holds
+  `~/.popt` also holds `~/.ssh`, whose rule names it first (`mv
+  x/.popt ~`). Reading them is allowed. The rule covers only the
+  writers whose targets the guard reads: a program that writes a file
+  the guard does not read as a target (rsync's destination, `sort -o`,
+  `curl -o`, `wget -O`, `patch`, `tar -C`, `unzip -d`) gets no
+  decision from it. A path the guard cannot tell is one of them before
+  the command runs (`"$f"` set earlier) gets no decision with the
+  built-in rules alone, as with `~/.ssh`, and `sudo`, which the guard
+  does not unwrap, is the policy file's.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,

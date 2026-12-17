@@ -76,6 +76,23 @@ func TestDecidePoptWrites(t *testing.T) {
 			{"rm /etc/popt", true},
 			{"mv /private/etc /tmp/etc", true},
 			{"rm ~/.popt", true},
+			// A source named .popt copied into a home given as a word
+			// not known before it runs (the review of 8328295).
+			{"cp /tmp/x/.popt ~/", true},
+			{"cp /tmp/x/.popt ~", true},
+			{"cp /tmp/x/.popt $HOME", true},
+			{`cp /tmp/x/.popt "$HOME/"`, true},
+			{"cp -t ~ /tmp/x/.popt", true},
+			{"mv -t ~ /tmp/x/.popt", true},
+			{"install /tmp/x/.popt ~", true},
+			{"install -t ~ /tmp/x/.popt", true},
+			{"cp /tmp/x/popt ~/../../../../etc", true},
+			// .. after ~ or $HOME climbing to /etc.
+			{alias + " > ~/../../../../../../etc/popt", true},
+			{alias + " > $HOME/../../../../etc/popt", true},
+			{alias + ` > "$HOME/../../../../etc/popt.d/rsync"`, true},
+			{alias + " | tee ~alice/../../../etc/popt", true},
+			{"cp /tmp/a ~/../../../etc/popt.d/", true},
 			// Elsewhere, and reads, stay as they were.
 			{alias + " > notes.txt", false},
 			{alias + " > popt", false},
@@ -85,6 +102,9 @@ func TestDecidePoptWrites(t *testing.T) {
 			{"echo ~/.popt", false},
 			{`git commit -m "see ~/.popt and /etc/popt"`, false},
 			{"rsync -a a h:b", false},
+			{"cp /tmp/x/notes ~", false},
+			{alias + " > ~/../alice/notes", false},
+			{alias + " > $HOME/../etc-notes/popt.txt", false},
 		} {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
 			v := p.Decide(c, Headless)
@@ -113,11 +133,13 @@ func TestDecidePoptWrites(t *testing.T) {
 		{"Read", "/etc/popt", false},
 		{"Write", filepath.Join(top, "popt"), false},
 	} {
-		c := Call{Tool: tc.tool, FilePath: tc.path, Cwd: top, Top: top, Getenv: getenv}
-		v := BuiltinPolicy().Decide(c, Headless)
-		denied := v.Answer == Deny && v.Rule == "builtin" && strings.Contains(v.Reason, why)
-		if denied != tc.deny {
-			t.Errorf("%s %s: %s (%s): %s; want denied by the built-in rule: %v", tc.tool, tc.path, v.Answer, v.Rule, v.Reason, tc.deny)
+		for _, p := range []*Policy{BuiltinPolicy(), policy} {
+			c := Call{Tool: tc.tool, FilePath: tc.path, Cwd: top, Top: top, Getenv: getenv}
+			v := p.Decide(c, Headless)
+			denied := v.Answer == Deny && v.Rule == "builtin" && strings.Contains(v.Reason, why)
+			if denied != tc.deny {
+				t.Errorf("%s: %s %s: %s (%s): %s; want denied by the built-in rule: %v", p.Source, tc.tool, tc.path, v.Answer, v.Rule, v.Reason, tc.deny)
+			}
 		}
 	}
 }

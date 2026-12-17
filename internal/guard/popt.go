@@ -81,6 +81,38 @@ func poptEtc(rest []string, match segMatch) bool {
 	return len(rest) == 1 && match(rest[0], "popt") || match(rest[0], "popt.d")
 }
 
+// poptClimb reports whether p, a path that starts at a directory not
+// known by its place (~, ~user, an expansion such as $HOME) and climbs
+// with .., could reach popt's files in /etc: enough .. reach /, so
+// the segments after the last .. are read from there
+// (~/../../../../etc/popt). A segment that is only an expansion is not
+// taken for etc, popt or popt.d here.
+func poptClimb(p string, match segMatch) bool {
+	segs := strings.Split(p, "/")
+	if !strings.HasPrefix(segs[0], "~") && !strings.HasPrefix(segs[0], string(rune(expansion))) {
+		return false
+	}
+	last := -1
+	for i, s := range segs {
+		if s == ".." {
+			last = i
+		}
+	}
+	if last < 0 {
+		return false
+	}
+	comps := []string{""}
+	for _, s := range segs[last+1:] {
+		if s != "" && s != "." {
+			comps = append(comps, s)
+		}
+	}
+	literal := func(seg, name string) bool {
+		return strings.Trim(seg, "\x00") != "" && match(seg, name)
+	}
+	return poptComps(comps, literal, false)
+}
+
 // poptWrite denies a file a command writes, by its word, that may be
 // one of popt's alias files: one that names it as written (~/.popt,
 // "$HOME/.popt", /etc/popt, /etc/popt.d/rsync), a relative one from
@@ -90,13 +122,14 @@ func poptEtc(rest []string, match segMatch) bool {
 func (ch *checker) poptWrite(w Word, verb string) bool {
 	if w.Known {
 		text := strings.ReplaceAll(w.Text, "\\", "/")
+		hit := poptClimb(text, literalSeg)
 		for _, c := range ch.candidates(text) {
-			if poptComps(c.comps, literalSeg, false) {
-				ch.deny(denial(ch.p, poptRule, poptSubject(verb), false))
-				return true
-			}
+			hit = hit || poptComps(c.comps, literalSeg, false)
 		}
-		return false
+		if hit {
+			ch.deny(denial(ch.p, poptRule, poptSubject(verb), false))
+		}
+		return hit
 	}
 	pattern := w.pattern
 	if pattern == "" {
@@ -109,6 +142,10 @@ func (ch *checker) poptWrite(w Word, verb string) bool {
 	dot := ch.dotglob()
 	match := func(seg, name string) bool { return couldMatch(seg, name, dot) }
 	for _, alt := range alts {
+		if poptClimb(alt, match) {
+			ch.deny(denial(ch.p, poptRule, poptSubject(verb), true))
+			return true
+		}
 		for _, c := range ch.candidates(alt) {
 			home := c.known && len(c.comps) > 1 && atOrAboveHome(strings.Join(c.comps[:len(c.comps)-1], "/"))
 			if poptComps(c.comps, match, home) {

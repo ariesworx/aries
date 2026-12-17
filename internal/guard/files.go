@@ -422,12 +422,36 @@ func copyTargets(a fileArgs, verb, srcVerb string, tree, symbolic bool) []fileTa
 			}
 		}
 		under := Word{}
-		if s.Known && dest.Known {
+		switch {
+		case s.Known && dest.Known:
 			under = Word{Text: filepath.Join(dest.Text, filepath.Base(s.Text)), Known: true}
+		case s.Known:
+			// A destination not known before it runs (~, "$HOME"): the
+			// source's name under it is still known, which a rule on a
+			// name reads (popt's .popt); the word stays not known.
+			under = underWord(dest, filepath.Base(s.Text))
 		}
 		ts = append(ts, fileTarget{w: under, verb: verb, holds: tree})
 	}
 	return ts
+}
+
+// underWord is the word for base under dir, a word not known before
+// the command runs: its text and pattern with /base after them, and its
+// expansions.
+func underWord(dir Word, base string) Word {
+	pattern := dir.pattern
+	if pattern == "" {
+		pattern = dir.Text
+	}
+	return Word{
+		Text:    strings.TrimSuffix(dir.Text, "/") + "/" + base,
+		pattern: strings.TrimSuffix(pattern, "/") + "/" + base,
+		Split:   dir.Split,
+		param:   dir.param,
+		params:  dir.params,
+		uses:    dir.uses,
+	}
 }
 
 // findTargets are what find's -delete removes, its starting points and
