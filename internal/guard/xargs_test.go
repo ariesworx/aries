@@ -77,6 +77,11 @@ func TestDecideXargsReplace(t *testing.T) {
 			// xargs appends is.
 			{`ls | xargs -I{} git add {}`, false},
 			{`ls | xargs -r git add`, false},
+			// A command substitution in such a word is still one.
+			{`printf '/.\n' | xargs -I{} grep -r PRIVATE "$(echo ~)"{}`, true},
+			{"xargs -I{} grep -r foo `echo ~`{}", true},
+			{`xargs -I{} tar czf x.tgz $(echo ~){}`, true},
+			{`xargs -I{} grep -r foo {}$(echo ~)`, true},
 			// With the string, nothing is appended.
 			{`echo x | xargs -I XX ssh host`, false},
 			{`echo x | xargs -I {} ssh host`, false},
