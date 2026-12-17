@@ -463,8 +463,9 @@ forge:
   is queued whatever its pipeline says, so turn the setting on where the
   pipeline must pass. A diff GitLab cut past its limits holds the merge
   request, since a path the floor holds may be missing from it.
-  `aries outcome` does not read GitLab yet, and records the change, CI
-  and reviews as missing; `dispatch run` refuses GitLab. The merge floor
+  `aries outcome` reads a merge request's pipelines as its CI runs
+  (`--workflow` names their sources: `push`, `merge_request_event`);
+  `dispatch run` refuses GitLab. The merge floor
   holds GitLab's CI paths on every forge, but not a CI file the project
   moved (its CI configuration path) or one `include: local:` names
   elsewhere: hold those with the rule's file.

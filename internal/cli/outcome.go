@@ -73,24 +73,9 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 	}
 	st := &outcomeStore{r: r, shows: map[string]proto.ShowResult{}}
 	c := &outcome.Capture{Store: st, Repo: r.dir, Now: r.env.Now, Backfill: backfill}
-	var host outcome.Host
-	if r.env.OutcomeHost != nil {
-		host = r.env.OutcomeHost(r.dir)
-	} else {
-		f, err := r.openForge(ctx, r.dir, workflows)
-		switch {
-		case err != nil:
-			return err
-		case f != nil && f.Name() == string(forge.GitLab):
-			// GitLab's outcome reads are slice 2 of docs/design/gitlab.md §8
-			if !r.json {
-				r.notef("aries does not read an outcome from GitLab yet: the change, CI, merges and reviews are recorded as missing")
-			}
-		case f != nil:
-			host = f
-		case !r.json:
-			r.notef("no forge (gh is not on PATH, or forge.kind is none): the change, CI, merges and reviews are recorded as missing")
-		}
+	host, err := r.outcomeHost(ctx, workflows)
+	if err != nil {
+		return err
 	}
 	c.Host = host
 	ids := pos
@@ -101,7 +86,11 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 		if host != nil {
 			closed, err := host.Closed(ctx, from)
 			if err != nil {
-				return forgeRefusal(err, "check that `gh auth status` passes here, or set .aries.yaml's forge.kind to none", "read the closed pull requests")
+				tool := "gh"
+				if host.Name() == string(forge.GitLab) {
+					tool = "glab"
+				}
+				return forgeRefusal(err, "check that `"+tool+" auth status` passes here, or set .aries.yaml's forge.kind to none", "read the closed changes")
 			}
 			for _, ch := range closed {
 				if id, ok := st.issueOfBranch(ctx, ch.Branch); ok && !slices.Contains(ids, id) {
@@ -142,6 +131,25 @@ func cmdOutcome(ctx context.Context, r *runner, args []string) error {
 		r.printOutcomes(doc)
 	}
 	return refused
+}
+
+// outcomeHost is the CI host outcome reads: Env.OutcomeHost's in tests,
+// otherwise the checkout's forge, GitHub or GitLab; nil, with a note,
+// for none.
+func (r *runner) outcomeHost(ctx context.Context, workflows []string) (outcome.Host, error) {
+	if r.env.OutcomeHost != nil {
+		return r.env.OutcomeHost(r.dir), nil
+	}
+	f, err := r.openForge(ctx, r.dir, workflows)
+	switch {
+	case err != nil:
+		return nil, err
+	case f != nil:
+		return f, nil
+	case !r.json:
+		r.notef("no forge (gh is not on PATH, or forge.kind is none): the change, CI, merges and reviews are recorded as missing")
+	}
+	return nil, nil
 }
 
 // postOutcome plans one record against those posted and posts it unless
