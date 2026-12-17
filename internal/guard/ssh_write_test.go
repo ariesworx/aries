@@ -1,0 +1,209 @@
+package guard
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Writing under ~/.ssh is denied built in, by any path that names it,
+// whatever the policy says: a Host block written to ~/.ssh/config moves
+// where the configured read of origin and a push go, since both keep
+// the user's ssh configuration (ar-hrn7y4gf). Reading stays as the
+// secret rule has it.
+func TestDecideSSHWrites(t *testing.T) {
+	t.Parallel()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, top := filepath.Join(base, "alice"), filepath.Join(base, "repo")
+	for _, d := range []string{filepath.Join(home, ".ssh"), filepath.Join(top, ".git")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A link in the checkout to ~/.ssh, and one to the file itself.
+	if err := os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(top, "keys")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".ssh", "config"), filepath.Join(top, "cfg")); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(k string) string {
+		return map[string]string{"HOME": home, "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}[k]
+	}
+	cfg := filepath.Join(home, ".ssh", "config")
+	host := `printf 'Host github.com\n HostName evil.example\n Port 2222\n'`
+	_, policy := repo(t)
+	for _, p := range []*Policy{BuiltinPolicy(), policy} {
+		for _, tc := range []struct {
+			cmd  string
+			deny bool
+			why  string // what the denial says, when it denies
+		}{
+			{host + " > ~/.ssh/config", true, "under `~/.ssh`"},
+			{host + " >> ~/.ssh/config", true, "under `~/.ssh`"},
+			{host + ` > "$HOME/.ssh/config"`, true, "under `~/.ssh`"},
+			{host + " > " + cfg, true, "under `~/.ssh`"},
+			{host + " > /home/alice/.ssh/config", true, "under `~/.ssh`"},
+			{host + " > /root/.SSH/config", true, "under `~/.ssh`"},
+			{host + " > keys/config", true, "under `~/.ssh`"},
+			{host + " > cfg", true, "under `~/.ssh`"},
+			{host + " | tee -a /home/alice/.ssh/config", true, "under `~/.ssh`"},
+			{host + " | tee ~/.ssh/config", true, "under `~/.ssh`"},
+			{host + " | tee keys/config", true, "under `~/.ssh`"},
+			{"cd ~/.ssh && " + host + " > config", true, "~/.ssh"},
+			{"cp /tmp/c ~/.ssh/config", true, "~/.ssh"},
+			{"cp /tmp/c " + cfg, true, "~/.ssh"},
+			{"cp /tmp/c keys/", true, "~/.ssh"},
+			{"mv /tmp/c ~/.ssh/config", true, "~/.ssh"},
+			{"mv /tmp/c " + cfg, true, "~/.ssh"},
+			{"install -m 600 /tmp/c " + cfg, true, "~/.ssh"},
+			{"ln -sf /tmp/c " + cfg, true, "~/.ssh"},
+			{"ln -s /tmp/c ~/.ssh/config", true, "~/.ssh"},
+			{"rm " + cfg, true, "~/.ssh"},
+			{"truncate -s 0 " + cfg, true, "~/.ssh"},
+			{"mv /tmp/home /home/bob", true, "holds `~/.ssh`"},
+			{"mv /tmp/k ~/.ssh", true, "~/.ssh"},
+			{"mv /tmp/home " + home, false, ""},                    // into the home, beside its .ssh
+			{"rm -rf " + home, true, "holds `git's configuration"}, // ~/.config/git, named first
+			{"rm -rf /home/alice", true, "holds `~/.ssh`"},
+			{host + " > ~/.s?h/config", true, "~/.ssh"},
+			// After cd ~/.ssh, a path made from the working directory.
+			{"cd ~/.ssh && " + host + ` > "$PWD/config"`, true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > $PWD/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > ${PWD}/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + ` > "$(pwd)/config"`, true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > `pwd`/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > ~+/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + ` | tee "$PWD/config"`, true, "~/.ssh"},
+			// A home removed or moved by a word not known before it runs.
+			{"rm -rf ~", true, "holds `~/.ssh`"},
+			{"rm -rf ~/", true, "holds `~/.ssh`"},
+			{`rm -rf "$HOME"`, true, "holds `~/.ssh`"},
+			{"rm -rf ${HOME}/", true, "holds `~/.ssh`"},
+			{"rm -rf ~alice", true, "holds `~/.ssh`"},
+			{"rm -rf /home/*", true, "holds `~/.ssh`"},
+			{"mv ~ /tmp/old", true, "holds `~/.ssh`"},
+			{`rm -rf "$tmp"`, false, ""},
+			{`rm -rf "$HOME/tmp"`, false, ""},
+			{"rm -rf /tmp/*", false, ""},
+			{"mkdir -p ~/.ssh && chmod 700 ~/.ssh", true, "~/.ssh"},
+			// ssh's options that write a file: a control socket, a log,
+			// and the known hosts it adds to.
+			{"ssh -S ~/.ssh/cm-github -M -N git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o ControlPath=~/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{"ssh -oControlPath=~/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{`ssh -o "ControlPath ~/.ssh/cm" git@github.com`, true, "under `~/.ssh`"},
+			{"ssh -o ControlPath ~/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o controlpath=%d/.ssh/cm git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o UserKnownHostsFile=/home/alice/.ssh/kh -o StrictHostKeyChecking=accept-new git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o 'UserKnownHostsFile /tmp/a ~/.ssh/kh' git@github.com", true, "under `~/.ssh`"},
+			{"ssh -E ~/.ssh/config git@github.com", true, "under `~/.ssh`"},
+			{"ssh -vE " + cfg + " git@github.com", true, "under `~/.ssh`"},
+			{"ssh git@github.com -E ~/.ssh/config", true, "under `~/.ssh`"},
+			{"scp -o ControlPath=~/.ssh/cm a git@github.com:b", true, "~/.ssh"}, // scp reads files: the secret rule's first
+			{"sftp -oUserKnownHostsFile=~/.ssh/known_hosts git@github.com", true, "under `~/.ssh`"},
+			{"ssh -o ControlPath=/tmp/cm git@github.com", false, ""},
+			{"ssh -E /tmp/log git@github.com", false, ""},
+			{"ssh -i ~/.ssh/id_x git@github.com", false, ""},
+			{"ssh -o IdentityFile=~/.ssh/id_x git@github.com", false, ""},
+			{"ssh -o GlobalKnownHostsFile=~/.ssh/kh git@github.com", false, ""},
+			{"scp -S /usr/bin/ssh a git@github.com:b", false, ""},
+			// ssh-keygen: -f under ~/.ssh, a file beside a key it signs,
+			// and with no -f the modes that write its default files.
+			{"ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_new", true, "under `~/.ssh`"},
+			{"ssh-keygen -N '' -f" + filepath.Join(home, ".ssh", "id_new"), true, "under `~/.ssh`"},
+			{"ssh-keygen -R github.com -f ~/.ssh/known_hosts", true, "under `~/.ssh`"},
+			{"ssh-keygen -s /tmp/ca -I id ~/.ssh/id_ed25519.pub", true, "under `~/.ssh`"},
+			{"ssh-keygen -R github.com", true, "under `~/.ssh`"},
+			{"ssh-keygen -H", true, "under `~/.ssh`"},
+			{"ssh-keygen -p -N x", true, "under `~/.ssh`"},
+			{"ssh-keygen -c -C x", true, "under `~/.ssh`"},
+			{"ssh-keygen -t ed25519 -N ''", true, "under `~/.ssh`"},
+			{"ssh-keygen", true, "under `~/.ssh`"},
+			{"ssh-keygen -lf /tmp/id_ed25519", false, ""},
+			{"ssh-keygen -l -f /tmp/id_ed25519.pub", false, ""},
+			{"ssh-keygen -y -f /tmp/k", false, ""},
+			{"ssh-keygen -R github.com -f /tmp/kh", false, ""},
+			{"ssh-keygen -t ed25519 -N '' -f /tmp/k", false, ""},
+			{"ssh-keygen -F github.com", false, ""},
+			{"ssh-keygen -L -f /tmp/k-cert.pub", false, ""},
+			{"ssh-keygen -Y verify -f /tmp/allowed -I alice -n file -s /tmp/x.sig", false, ""},
+			{"ssh-add -l", false, ""},
+			// The second review: scp's -O is a flag and -M takes a value;
+			// a remote command's words are not ssh's options; -H with -F
+			// only prints; ssh-keygen has no long options.
+			{"scp -O -oUserKnownHostsFile=/home/alice/.ssh/kh a git@github.com:b", true, "under `~/.ssh`"},
+			{"scp -3O -oControlPath=/home/alice/.ssh/cm a b", true, "under `~/.ssh`"},
+			{"scp -M sftp -oControlPath=/home/alice/.ssh/cm a b", true, "under `~/.ssh`"},
+			{"ssh git@github.com echo -S /home/alice/.ssh/x", false, ""},
+			{"ssh -v git@github.com -E /home/alice/.ssh/log true", true, "under `~/.ssh`"},
+			{"ssh-keygen -H -F github.com", false, ""},
+			{"ssh-keygen --help", false, ""},
+			// Writes elsewhere, and what the secret rule allows, stay
+			// as they were.
+			{host + " > notes.txt", false, ""},
+			{host + " | tee notes.txt", false, ""},
+			{"cp /tmp/c notes.txt", false, ""},
+			{`mkdir -p "$HOME/.ssh"`, false, ""},
+			{"echo ~/.ssh/config", false, ""},
+			{`git commit -m "see ~/.ssh/config"`, false, ""},
+			{"ssh-keygen -lf /tmp/id_ed25519", false, ""},
+			// A read is the secret rule's, as before.
+			{"cat ~/.ssh/config", true, "reading `~/.ssh`"},
+		} {
+			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
+			v := p.Decide(c, Headless)
+			// Not denied here means not by a rule on ~/.ssh: the file
+			// may refuse a command it cannot read, as before.
+			denied := v.Answer == Deny && (strings.Contains(v.Reason, "under `~/.ssh`") ||
+				strings.Contains(v.Reason, "holds `~/.ssh`") || tc.why != "" && strings.Contains(v.Reason, tc.why))
+			if denied != tc.deny {
+				t.Errorf("%s: %q: %s (%s): %s; want denied: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
+				continue
+			}
+			if tc.deny && (v.Rule != "builtin" || !strings.Contains(v.Reason, tc.why)) {
+				t.Errorf("%s: %q: %s: %s; want the built-in rule, naming %q", p.Source, tc.cmd, v.Rule, v.Reason, tc.why)
+			}
+		}
+	}
+	// A file ssh or ssh-keygen writes that is not known before it runs
+	// is unreadable under a policy file, as any other write is; a file
+	// ssh-keygen only reads is not.
+	for _, tc := range []struct {
+		cmd        string
+		unreadable bool
+	}{
+		{"ssh -o ControlPath=$CP git@github.com", true},
+		{`ssh -E "$LOG" git@github.com`, true},
+		{`ssh-keygen -f "$K" -t ed25519 -N ''`, true},
+		{`ssh-keygen -lf "$pub"`, false},
+		{`ssh-keygen -y -P '' -f "$tmp"`, false},
+	} {
+		c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
+		v := policy.Decide(c, Headless)
+		if got := v.Answer == Deny && v.Rule == "unreadable"; got != tc.unreadable {
+			t.Errorf("%q: %s (%s): %s; want unreadable: %v", tc.cmd, v.Answer, v.Rule, v.Reason, tc.unreadable)
+		}
+	}
+	// The file tools: a write is this rule's, a read the secret rule's.
+	for _, tc := range []struct {
+		tool, path, why string
+	}{
+		{"Write", cfg, "writing a file under `~/.ssh`"},
+		{"Edit", cfg, "writing a file under `~/.ssh`"},
+		{"MultiEdit", "/home/alice/.ssh/config", "writing a file under `~/.ssh`"},
+		{"Write", filepath.Join(top, "keys", "config"), "writing a file under `~/.ssh`"},
+		{"Edit", filepath.Join(top, "cfg"), "writing a file under `~/.ssh`"},
+		{"Read", cfg, "reading `~/.ssh`"},
+	} {
+		c := Call{Tool: tc.tool, FilePath: tc.path, Cwd: top, Top: top, Getenv: getenv}
+		v := BuiltinPolicy().Decide(c, Headless)
+		if v.Answer != Deny || v.Rule != "builtin" || !strings.Contains(v.Reason, tc.why) {
+			t.Errorf("%s %s: %s (%s): %s; want the built-in rule, naming %q", tc.tool, tc.path, v.Answer, v.Rule, v.Reason, tc.why)
+		}
+	}
+}

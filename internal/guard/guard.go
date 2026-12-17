@@ -113,6 +113,11 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 	case "Bash":
 		return p.decideBash(c, m)
 	case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
+		// A write under ~/.ssh is sshWriteRule's, a read the secret
+		// rule's.
+		if c.Tool != "Read" && sshPath(strings.ReplaceAll(c.FilePath, "\\", "/")) {
+			return denial(p, sshWriteRule, sshWriteSubject(verbWrite), false)
+		}
 		if secretPath(c.FilePath) {
 			return denial(p, secretRule, secretPathSubject(c.FilePath), false)
 		}
@@ -330,6 +335,9 @@ func (ch *checker) assign(a Assign) bool {
 // is allowed: a file in the repository no rule denies, or a device that
 // is not a file.
 func (ch *checker) writes(target Word) bool {
+	if ch.sshWrite(target, verbWrite) {
+		return false
+	}
 	if !target.Known {
 		ch.unread("a file it writes is not known before it runs")
 		return false
@@ -399,9 +407,12 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 		}
 	}
 	// Built in, inside the checkout or out: git's configuration and the
-	// git directories (push.go).
+	// git directories (push.go), and ~/.ssh (sshwrite.go).
 	if ch.gitPathHit(file, false) {
 		return gitPathRule, gitPathLabel, true
+	}
+	if sshFile(file) {
+		return sshWriteRule, sshWriteLabel, true
 	}
 	return ch.gitUnderRule(file)
 }
@@ -812,6 +823,9 @@ func joinRaw(dir, rel string) string {
 // file that matches the rule's pattern, or, for the built-in rules of
 // git's files and /proc, what they protect.
 func pathSubject(verb, pat string) string {
+	if pat == sshWriteLabel {
+		return sshWriteSubject(verb)
+	}
 	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel || pat == gitUnderLabel {
 		return verb + " " + pat
 	}
@@ -1038,6 +1052,10 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.deny(denial(ch.p, pushRule, "`"+g+"`, run by its own name,", false))
 	case strings.HasPrefix(g, "git-credential"):
 		ch.deny(denial(ch.p, gitCredentialRule, "`"+g+"`", false))
+	case g == "ssh" || g == "scp" || g == "sftp":
+		ch.sshProgWrites(g, args)
+	case g == "ssh-keygen":
+		ch.sshKeygenWrites(args)
 	}
 	if name == "gh" {
 		ch.gh = true
