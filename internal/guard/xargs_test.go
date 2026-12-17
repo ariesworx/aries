@@ -66,6 +66,22 @@ func TestDecideXargsReplace(t *testing.T) {
 			{`echo x | xargs -iXX sftp -D/tmp/evil host`, true},
 			{`echo x | xargs -I XX scp a b:c`, false},
 			{`echo x | xargs -i sftp host`, false},
+			// rsync's -e, --rsh and RSYNC_RSH, and its hosts
+			// (ar-7io7d2gx), through the replace string and behind an
+			// attached value.
+			{`echo ssh | xargs -I{} rsync -e {} src h:dst`, true},
+			{`echo x | xargs -I{} rsync -e 'ssh -oProxyCommand={}' src h:dst`, true},
+			{`echo h | xargs -I{} rsync src {}:dst`, true},
+			{`echo h | xargs -I{} rsync src u@{}:dst`, true},
+			{`echo x | xargs -i rsync --rsh={} src h:dst`, true},
+			{`echo x | xargs --replace rsync --rsh {} src h:dst`, true},
+			{`echo x | xargs -iXX rsync -eXX src h:dst`, true},
+			{`echo x | xargs -I{} rsync src {}`, true},
+			{`echo x | xargs -I{} rsync -e 'sh -c x' src h:dst`, true},
+			{`echo x | xargs -I{} rsync --rsh=x src h:dst`, true},
+			{`echo x | xargs -I XX rsync -a src h:dst`, false},
+			{`echo x | xargs -I{} rsync -a ./{} h:dst`, false},
+			{`echo x | xargs -I{} rsync -a h:{} ./`, false},
 			// xargs replaces nothing in the program's name, and so
 			// reads it as given: here a letter of it is the string.
 			{`echo x | xargs -I s ssh -oProxyCommand=x host`, true},
@@ -92,8 +108,10 @@ func TestDecideXargsReplace(t *testing.T) {
 		} {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: session, Push: originURLForTests, PushDefault: true}
 			v := p.Decide(c, Headless)
-			if denied := v.Answer == Deny; denied != tc.deny {
-				t.Errorf("%s: %q: %s (%s): %s; want denied: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
+			// A deny is by a rule that read the command, never because
+			// xargs could not be read.
+			if denied := v.Answer == Deny && v.Rule != "unreadable"; denied != tc.deny {
+				t.Errorf("%s: %q: %s (%s): %s; want denied by a rule: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
 			}
 		}
 	}
