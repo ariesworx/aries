@@ -136,7 +136,10 @@ suites at once run it out, and the tests then fail on a machine that is
 fine. Agents that run in parallel on one machine (the dispatcher's runs,
 [docs/design/dispatcher.md](docs/design/dispatcher.md), §5) therefore run
 the gate as `scripts/gate.sh --quick --pgtest-lock`, or with
-`ARIES_GATE_PGTEST_LOCK=1` in the environment. The script then runs each
+`ARIES_GATE_PGTEST_LOCK=1` in the environment. An agent alone on its
+machine, such as a cloud session in a virtual machine of its own, runs
+`scripts/gate.sh --quick` without the lock, which would guard nothing
+there. With the lock, the script runs each
 whole-suite test command (`go test` over `./...`, and the end-to-end suite
 over HTTPS) under `aries lock run pgtest/HOST --capacity 2 --wait`, HOST
 being the machine's name from `hostname` as a lock's name may have it
