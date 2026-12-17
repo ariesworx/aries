@@ -147,7 +147,7 @@ func rollbackRestore(ctx context.Context, env adminEnv, d upgradeDeps, fl server
 	_, _ = fmt.Fprintf(env.stdout, "restore: %s replaces %s %s; what was written since it was taken is lost\n", file, word, strings.Join(names, " "))
 
 	if err := d.stop(ctx, unit); err != nil {
-		return fmt.Errorf("stop %s: %w; %sallow it in sudoers (USER ALL=(root) NOPASSWD: /usr/bin/systemctl stop %s), as docs/server.md's step 5 does", unit, err, nothing, unit)
+		return fmt.Errorf("stop %s: %w; %sallow it in sudoers (USER ALL=(root) NOPASSWD: /usr/bin/systemctl stop %s), or restore by hand (docs/server.md, Restore)", unit, err, nothing, unit)
 	}
 	if err := d.restore(ctx, s, f, plan); err != nil {
 		// One transaction: the database is as it was, and so is the

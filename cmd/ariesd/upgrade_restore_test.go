@@ -165,7 +165,7 @@ func TestUpgradeRollbackRestoreRefusals(t *testing.T) {
 				r.events = append(r.events, "stop")
 				return errors.New("sudo: a password is required")
 			}
-		}, want: "a password is required"},
+		}, want: "/usr/bin/systemctl stop ariesd.service), or restore by hand"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

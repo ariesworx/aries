@@ -124,7 +124,7 @@ What complain mode taught:
 - **sudo cannot run inside a profile** without that profile holding
   root's capabilities, so the operator's profile runs it unconfined
   (`Ux`): what it may then do is what sudoers allows the `aries`
-  user, in the guide a `systemctl restart` and a `systemctl stop`.
+  user, in the guide one `systemctl restart`.
 
 ## What the telemetry needed
 

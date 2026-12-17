@@ -518,11 +518,10 @@ printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/sys
 - **The directory comes first:** systemd starts no unit whose
   `ReadWritePaths` is not there.
 
-Then let `ariesd upgrade` restart the unit, and stop it before it
-restores a dump ([Upgrades](#upgrades)), and start it:
+Then let `ariesd upgrade` restart the unit, and start it:
 
 ```sh
-echo 'aries ALL=(root) NOPASSWD: /usr/bin/systemctl restart ariesd.service, /usr/bin/systemctl stop ariesd.service' > /etc/sudoers.d/aries
+echo 'aries ALL=(root) NOPASSWD: /usr/bin/systemctl restart ariesd.service' > /etc/sudoers.d/aries
 chmod 0440 /etc/sudoers.d/aries
 visudo -cf /etc/sudoers.d/aries
 systemctl daemon-reload
@@ -5233,13 +5232,11 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restore
    limit on the dump's age: it is the one taken before the upgrade, and
    what was written since is lost, as the line starting `restore:`
    says, with the schemas it replaces.
-2. Stops the unit, `systemd_unit`, or `ariesd` without one, through the
-   sudo rule's `systemctl stop`. A server whose rule predates it is
-   refused here, with that line as the fix, and nothing has changed:
-   the installer writes the rule only where there is none, so add
-   `, /usr/bin/systemctl stop ariesd.service` to the line in
-   `/etc/sudoers.d/aries` by hand, then `visudo -cf
-   /etc/sudoers.d/aries`.
+2. Stops the unit, `systemd_unit`, or `ariesd` without one, with
+   `sudo -n systemctl stop UNIT`. The sudo rule of
+   [step 5](#5-run-ariesd-under-systemd) allows only the restart, so
+   without a rule for the stop it is refused here, with the sudoers
+   line that allows it as the fix, and nothing has changed.
 3. Restores the dump as ariesd's role, in one transaction: each schema
    the dump holds is dropped with all it holds, a table a later
    migration added among them, and made again from the dump, owned by
