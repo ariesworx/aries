@@ -33,6 +33,9 @@ type Upgrader struct {
 	Check func(ctx context.Context, path string, tag string) error
 	// GOOS and GOARCH select the archive. Default this build's.
 	GOOS, GOARCH string
+	// Packages tells whether a package installed Exe, which upgrade then
+	// refuses to replace. Default this machine's receipts and user.
+	Packages Packages
 }
 
 // upgrader returns Env.Upgrader, or the zero Upgrader, with its defaults
@@ -54,6 +57,9 @@ func (r *runner) upgrader() Upgrader {
 	}
 	if u.GOARCH == "" {
 		u.GOARCH = runtime.GOARCH
+	}
+	if u.Packages == nil {
+		u.Packages = osPackages{}
 	}
 	return u
 }
@@ -103,7 +109,7 @@ func cmdUpgrade(ctx context.Context, r *runner, args []string) error {
 	}
 	u := r.upgrader()
 	if *rollback {
-		return r.rollback(u)
+		return r.rollback(ctx, u)
 	}
 
 	cur := r.env.Version
@@ -147,13 +153,16 @@ func cmdUpgrade(ctx context.Context, r *runner, args []string) error {
 		return nil
 	}
 
-	bin, err := rels.Fetch(ctx, rel, "aries", u.GOOS, u.GOARCH)
-	if err != nil {
-		return fetchError(rel.Tag, err)
-	}
 	exe, err := u.exe()
 	if err != nil {
 		return err
+	}
+	if err := r.refusePackaged(ctx, u, exe); err != nil {
+		return err
+	}
+	bin, err := rels.Fetch(ctx, rel, "aries", u.GOOS, u.GOARCH)
+	if err != nil {
+		return fetchError(rel.Tag, err)
 	}
 	s := release.Swap{Exe: exe, GOOS: u.GOOS, Check: func(ctx context.Context, p string) error {
 		return u.Check(ctx, p, rel.Tag)
@@ -170,9 +179,12 @@ func cmdUpgrade(ctx context.Context, r *runner, args []string) error {
 }
 
 // rollback restores the binary the last upgrade replaced.
-func (r *runner) rollback(u Upgrader) error {
+func (r *runner) rollback(ctx context.Context, u Upgrader) error {
 	exe, err := u.exe()
 	if err != nil {
+		return err
+	}
+	if err := r.refusePackaged(ctx, u, exe); err != nil {
 		return err
 	}
 	s := release.Swap{Exe: exe, GOOS: u.GOOS}
