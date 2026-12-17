@@ -772,7 +772,9 @@ included), whatever the value, and so is
 are `-F` with any file but `none` or `/dev/null`, and a word not
 known before it runs where ssh reads options (`ssh "$X" host`, or
 before scp's or sftp's first file or host), which may be one: write
-`ssh -- "$HOST" …`, and use `-J` for a jump host. Origin's url is also recorded at
+`ssh -- "$HOST" …`, and use `-J` for a jump host. scp's and sftp's
+`-S` and `-D`, which name a program they run in place of ssh, are
+denied whatever their value. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own

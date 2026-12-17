@@ -84,6 +84,15 @@ func TestDecideSSHCommands(t *testing.T) {
 			{`ssh -"$X" host`, true, true},
 			{`ssh -v$X host`, true, true},
 			{`ssh -o"ProxyCommand=$X" host`, true, false},
+			// xargs appends words that are read as options: before the
+			// first operand, and for ssh also right after its
+			// destination.
+			{`echo -oProxyCommand=x h | xargs ssh`, true, true},
+			{`echo -oProxyCommand=x | xargs ssh host`, true, true},
+			{`echo -o ProxyCommand=x h | xargs ssh -v`, true, true},
+			{`echo ProxyCommand=x h | xargs ssh -o`, true, true},
+			{`echo -oProxyCommand=x a b:c | xargs scp`, true, true},
+			{`echo -oProxyCommand=x h | xargs sftp`, true, true},
 			// -F reads a configuration that may run a command, and needs
 			// no file written.
 			{`echo 'ProxyCommand x' | ssh -F /dev/stdin host true`, true, false},
@@ -140,6 +149,9 @@ func TestDecideSSHCommands(t *testing.T) {
 			{`scp file "$HOST":/tmp/`, false, false},
 			{`scp file "$HOST:/tmp/"`, false, false},
 			{`sftp host "$X"`, false, false},
+			{`echo x | xargs ssh host true`, false, false},
+			{`echo host | xargs ssh --`, false, false},
+			{`echo b:c | xargs scp a`, false, false},
 			// "Proxy"Command=x is the keyword Proxy to ssh, which it
 			// refuses.
 			{`ssh -o '"Proxy"Command=x' host`, false, false},
@@ -170,6 +182,22 @@ func TestDecideSSHCommands(t *testing.T) {
 
 // sshOptKey reads an -o value's keyword as ssh's process_config_line
 // does, with strdelim splitting on blanks, a quote and one =.
+// A denial for the words xargs appends says where xargs's -- goes.
+func TestDecideSSHXargsFix(t *testing.T) {
+	t.Parallel()
+	top := t.TempDir()
+	for _, tc := range []struct{ cmd, fix string }{
+		{`echo -oProxyCommand=x h | xargs ssh`, "`xargs ssh -- …`"},
+		{`echo -S x a b:c | xargs scp`, "`xargs scp -- …`"},
+		{`ssh "$X" host`, "`ssh -- \"$HOST\" …`"},
+	} {
+		c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: func(string) string { return "" }, Push: originURLForTests, PushDefault: true}
+		if v := BuiltinPolicy().Decide(c, Headless); v.Answer != Deny || !strings.Contains(v.Reason, tc.fix) {
+			t.Errorf("%q: %s: %s; want a denial naming %s", tc.cmd, v.Answer, v.Reason, tc.fix)
+		}
+	}
+}
+
 func TestSSHOptKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
