@@ -796,6 +796,14 @@ the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own
 `git-push` by that name, `gh repo create` and `gh repo fork` are denied.
+On GitLab, so are `glab mr merge` (and `glab mr accept`), `glab mr
+approve`, `glab api`, `glab alias`, and `glab repo create` and `fork`
+(and `glab project`'s). glab's `-R` and `--repo`, `glab mr create`'s
+`--head` and `--target-project`, and a merge request's URL must name the
+origin's project. A path counts only where `GITLAB_HOST` names the
+origin's host, so give the project's full URL. Setting `GITLAB_HOST`,
+`GL_HOST`, `GITLAB_REPO` or a token's variable in front of glab is
+denied.
 
 **Programs git runs.** git runs programs that configuration, variables
 and some options name, which the guard does not read. So, with or

@@ -80,6 +80,10 @@ type Call struct {
 	// gh-resolved key (OtherRemotes), so gh may act on another
 	// repository unless -R names the origin's.
 	RepoOthers bool
+	// GitLab is the project of Top's origin remote as glab names it,
+	// HOST/GROUP/…/PROJECT (GitLabOrigin), which glab's -R and --repo may
+	// name; "" when it is not known.
+	GitLab string
 	// Push is the url a git push to origin from Top goes to, and ""
 	// when its configuration could send it elsewhere; PushDefault says
 	// a push naming no repository goes to origin (SessionPushOrigin).
@@ -161,6 +165,8 @@ func (p *Policy) decideBash(c Call, m Mode) Verdict {
 		return denial(p, pushEnvRule, "`git push` in a command that may change where it goes (a remote, set -a, or a GIT_, GH_, HOME, XDG_CONFIG_HOME, PATH, proxy, CA or library variable)", false)
 	case (ch.ghAPI || ch.gh) && ch.ghEnv:
 		return denial(p, ghEnvRule, "`gh` in a command that may change the repository it acts on (a remote, gh's default, set -a, or a GH_, GIT_, HOME, XDG_CONFIG_HOME, PATH, proxy, CA or library variable)", false)
+	case ch.glab && (ch.ghEnv || ch.glabEnv):
+		return denial(p, glabEnvRule, "`glab` in a command that may change the project, host or token it acts with (a remote, set -a, or a GITLAB_, GL_, GLAB_, CI_, OAUTH_TOKEN, GIT_, HOME, XDG_CONFIG_HOME, PATH, proxy, CA or library variable)", false)
 	case p.Source == Builtin:
 		return Verdict{}
 	case ch.unreadable != "":
@@ -211,6 +217,10 @@ type checker struct {
 	// gh says the command runs gh, whose repository GH_REPO, GH_HOST and
 	// the remotes change as they change gh api's {owner}/{repo}.
 	gh bool
+	// glab says the command runs glab, and glabEnv that it sets,
+	// exports or reads into a variable that moves glab to another
+	// host, project or token (glabVar).
+	glab, glabEnv bool
 	// push says the command runs git push, whose remote GIT_ variables
 	// and a remote's change move as they move gh's (push.go).
 	push bool
@@ -313,9 +323,7 @@ func (ch *checker) command(cmd Command) bool {
 
 // assign checks NAME=value against the policy's env: rules.
 func (ch *checker) assign(a Assign) bool {
-	if ghRepoVar(a.Name) {
-		ch.ghEnv = true
-	}
+	ch.repoVar(a.Name)
 	if ch.identity(a.Name, &a.Value, false) {
 		return false
 	}
@@ -591,6 +599,17 @@ func ghRepoVar(name string) bool {
 	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")
 }
 
+// repoVar notes a variable set, exported or read into that could move
+// gh (ghRepoVar) or glab (glabVar) to another repository, host or token.
+func (ch *checker) repoVar(name string) {
+	if ghRepoVar(name) {
+		ch.ghEnv = true
+	}
+	if glabVar(name) {
+		ch.glabEnv = true
+	}
+}
+
 // identity denies setting a variable that would override the git
 // identity (identityVar), or that names a program git runs
 // (gitProgram), built in whatever the policy says, and reports whether
@@ -617,9 +636,7 @@ func (ch *checker) identity(name string, value *Word, uncertain bool) bool {
 // identity.
 func (ch *checker) loops(names []string) {
 	for _, n := range names {
-		if ghRepoVar(n) {
-			ch.ghEnv = true
-		}
+		ch.repoVar(n)
 		ch.identity(n, nil, false)
 	}
 }
@@ -995,7 +1012,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.unread("its program is named by a variable or a pattern")
 		return false
 	}
-	name := ghName(path.Base(filepath.ToSlash(prog.Text)))
+	name := glabName(ghName(path.Base(filepath.ToSlash(prog.Text))))
 	args := ws[1:]
 	switch name {
 	case "eval", "source", ".":
@@ -1009,9 +1026,10 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		for i, a := range args {
 			// printf -vNAME and read's -a NAME name the variable too.
 			name, _, eq := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a"), "=")
-			if !a.Known || ghRepoVar(name) {
+			if !a.Known {
 				ch.ghEnv = true
 			}
+			ch.repoVar(name)
 			if printOnly || unexport && a.Known && !eq {
 				continue
 			}
@@ -1074,6 +1092,10 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	if name == "gh" {
 		ch.gh = true
 		ch.ghRepoFlag(args)
+	}
+	if name == "glab" {
+		ch.glab = true
+		ch.glabRepoFlag(args)
 	}
 	files := ch.fileArgsOK(name, args, tail)
 	if w, ok := ch.wrapper(name, prog.Text, args, tail, depth); ok {

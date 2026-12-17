@@ -3001,3 +3001,64 @@ not known, and a relative one after a `cd` are unreadable.
   the verbs; `TestRefusedPolicy` `git checkout -- FILE` and `git rm`
   denied where origin's configuration is refused; `FuzzDecide` seeds
   each subcommand.
+
+**As built (glab, 17 December 2026; ar-p7uswwem).** glab's built-in
+denies, docs/design/gitlab.md §7, in `internal/guard/glab.go`, which
+touches neither `ghrepo.go` nor `ghapi.go`:
+
+- **Word rules** (`builtinDeny`): `glab mr merge`, `glab mr approve`,
+  `glab api` (no allowance for reads, unlike `gh api`), `glab alias`,
+  `glab repo create` and `glab repo fork`, with glab's aliases read from
+  its source: `glab mr accept` (mr merge's) and `glab project create`
+  and `glab project fork` (`project` is repo's). `builtinOptions` gains
+  `"glab": {"-R", "--repo"}`, so `glab -R P mr merge` is read as a
+  merge. The coarse copy gains each as `Bash(glab … *)`, nine rules.
+- **The origin** is `Call.GitLab`, read by `GitLabOrigin` from the
+  checkout's origin url as host and full path, `HOST/GROUP/…/PROJECT` in
+  lower case, whatever the host, the host without a user or a port:
+  https, http, ssh and scp-like urls, two path segments or more, each
+  of letters, digits and `. _ -`. It reads the configuration as
+  `Origin` does, so an include or an `insteadOf` (other than GitHub's
+  scheme rewrites) gives none, and then every `-R` is denied.
+- **-R and --repo, and mr create's --head (-H) and --target-project**
+  are held to the origin's project. A URL (https, ssh or scp-like) must
+  name its host and path. A path is read as glab reads it: against its
+  default host, which is `GITLAB_HOST` or `GL_HOST`, else config.yml's,
+  which the guard does not read. So a path is taken for the origin's
+  only where those variables, in the session's environment, name the
+  origin's host. `gitlab.com/GROUP/PROJECT` counts too, since glab
+  always reads gitlab.com as a host. A first segment with a dot or a
+  colon is taken only as that host. Anything else, a project's number
+  among them, is denied, with the fix to give the project's full URL.
+  The words are read as pflag reads them (joined short options, `-R=x`,
+  `--repo=x`), and as for gh, a word not known that could become one of
+  these options is denied as unsure.
+- **A URL among the arguments** (with a scheme, or scp-like) must be the
+  origin's project or a page of it (`/-/merge_requests/N`, the older
+  `/merge_requests/N`). An `OWNER/REPO` is held to the origin only as an
+  argument of `glab repo` or `glab project`; elsewhere it is a branch's
+  name (`glab mr view feature/x`). A word not known that could be a URL
+  or a path (a `/`, `:` or `#`, or an expansion first) is denied as
+  unsure, as gh's is for a subcommand ghKnown does not list.
+- **Variables.** A glab command is denied, as `ghEnvRule` denies gh,
+  when the same command sets, exports or loops over a variable that
+  moves glab: any that moves gh (`ghRepoVar`, a remote's change, `set
+  -a`), and `GITLAB_*` (`GITLAB_HOST`, `GITLAB_REPO`, which glab reads
+  in place of -R, and the tokens), `GL_*`, `GLAB_*`, `CI_*`
+  (`CI_JOB_TOKEN`) and `OAUTH_TOKEN`. With `GITLAB_REPO` set in the
+  session's environment, a glab command must name the origin's project
+  with -R.
+- **Not built.** There is no twin of `ghKnown`: glab's arguments are not
+  read to a shape, so a word after an option that takes a value is read
+  as an argument, and a URL to another site in a separate word of `glab
+  mr create --description` is denied (`--description=…` in one word is
+  not read). There is no twin of `RepoOthers` either: glab's choice
+  among several remotes is not held. Both are follow-ups if agents on
+  GitLab need them.
+- **Tests.** `TestDecideGLab` holds each row of gitlab.md §7 through
+  options, wrappers, compound commands and a program's path, and also
+  nested and dotted origins, each form of -R and of a URL, the default
+  host by variable, mr create's options, and the variables set on the
+  command, exported, looped over and in the session's environment.
+  `TestDecideGLabFix` holds each fix, `TestGitLabOrigin` the origin's
+  forms, and `TestCoarse` the coarse copy.

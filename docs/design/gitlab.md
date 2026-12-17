@@ -463,3 +463,27 @@ floor's GitLab and Renovate paths, `openForge` returning a
 - **`dispatch run` on GitLab** refuses with its own message, that it
   works with GitHub alone and the kind is `gitlab`, read from the
   setting before glab is looked for.
+
+**Slice 4, 17 December 2026 (ar-p7uswwem).** The guard's glab denies,
+as §7 says, in `internal/guard/glab.go`, except:
+
+- **glab's aliases are denied too**: `glab mr accept`, mr merge's alias,
+  and `glab project create` and `fork`, `project` being repo's alias.
+  That makes nine coarse rules, not six, in the form `Bash(glab mr merge
+  *)` that `coarse.go` now writes.
+- **mr create's `--head` (`-H`) and `--target-project`**, which name a
+  project as -R does, are held to the origin with it.
+- **`GITLAB_REPO`**, which glab reads in place of -R, is denied on the
+  command with `GITLAB_HOST`, `GL_HOST` and the token variables (any
+  `GITLAB_`, `GL_`, `GLAB_` or `CI_` variable, and `OAUTH_TOKEN`).
+  Where the session's environment sets it, glab must name the origin's
+  project with -R.
+- **A path given to -R** (`group/sub/project`) is taken for the origin's
+  only where `GITLAB_HOST` or `GL_HOST` names the origin's host, or the
+  path begins with `gitlab.com/`: glab reads a path against a default
+  host that config.yml can set, and the guard does not read it. The
+  origin's full URL is always allowed.
+- **Not built**: a twin of gh's `RepoOthers` (glab's choice among
+  several remotes), beside the `ghKnown` twin.
+
+docs/design/guard.md (As built: glab) has the details.
