@@ -2959,3 +2959,27 @@ not known, and a relative one after a `cd` are unreadable.
   the verbs; `TestRefusedPolicy` `git checkout -- FILE` and `git rm`
   denied where origin's configuration is refused; `FuzzDecide` seeds
   each subcommand.
+
+**As built (env's assignments with a value not known, 17 December 2026;
+ar-rwejvgwq).** `env NAME=VALUE cmd` reads NAME when VALUE is not
+known before it runs, as `NAME=VALUE cmd` does: `env RSYNC_RSH="$X"
+rsync a h:b`, `env GIT_SSH_COMMAND="$X" git push` and `xargs -I{} env
+RSYNC_RSH={} rsync src h:dst` are denied by the rule on the name, under
+both policies, where before env's options stopped at the first word not
+known and the command was unreadable. A word is an assignment when
+`NAME=` is written out before its first expansion, glob or brace list;
+quotes do not matter to env. What stays as it was:
+
+- **A value not known** is not read: where no rule on the name denies
+  it (`env FOO="$X" ls`), the command stays unreadable under a policy
+  file and undecided built in, since an expansion the shell splits may
+  make words of the command. `FOO="$X" ls` in front of a command is
+  unchanged too. With no command (`env FOO="$X"`), env prints the
+  environment and is denied, as `env FOO=x` was.
+- **An expansion in front of the assignments** (`env "$X" NAME=V cmd`)
+  may be one of env's options (`-S`, `-u NAME`), and one in front of a
+  name (`env "$V"NAME=V cmd`) makes another name: both stay
+  unreadable.
+- **Tests.** `TestDecideEnvUnknownValue` holds each form to the decision
+  of the same assignment in front of the command, the forms through
+  xargs to the rule, and the forms above to their earlier decision.
