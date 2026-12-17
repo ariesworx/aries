@@ -2281,7 +2281,9 @@ got through.
   `rsync://`, which rsync matches without case (`RSYNC://`), up to its
   first slash or a port; after the last `@`; and a host in brackets
   where the host starts, closed by a `]` before a colon, a slash or the
-  end, without the brackets (`[-oX]:y`, `u@[-oX]:y`, `rsync://[-oX]/m`).
+  end, without the brackets (`[-oX]:y`, `u@[-oX]:y`, `rsync://[-oX]/m`);
+  and that host is split again after its last `@`, inside the brackets
+  too, as `start_client` splits it (`[a@-oX]:y` gives ssh `-l a -oX`).
   A host that begins with a dash is an option of ssh (`'u@-oProxyCommand=…:y'`
   ran a command in the review of #595, and the bracketed and upper-case
   forms in its second review) and is denied; a host, a part before it

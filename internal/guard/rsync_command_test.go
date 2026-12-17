@@ -119,6 +119,13 @@ func TestDecideRsyncShell(t *testing.T) {
 			{`rsync -e ssh x 'rsync://[-oX]/m/'`, true, false},
 			{`rsync -e ssh x 'rsync://[-oX]:873/m/'`, true, false},
 			{`rsync -a x "[$H]:y"`, true, true},
+			// rsync's start_client splits the host it read at its last @,
+			// brackets or not (the coordinator's third review).
+			{`rsync -e ssh x '[a@-oX]:y'`, true, false},
+			{`rsync -e ssh x 'u@[a@-oX]:y'`, true, false},
+			{`rsync -e ssh x '[a@-oX]::m'`, true, false},
+			{`rsync -e ssh x 'rsync://[a@-oX]/m/'`, true, false},
+			{`rsync -e ssh x 'RSYNC://u@[a@-oX]:1/m/'`, true, false},
 			// A user part not known may hold the colon itself:
 			// U='-oX:' makes the host -oX.
 			{`rsync -a -- x "$U"@h:y`, true, true},
@@ -241,7 +248,10 @@ func TestRsyncHostspec(t *testing.T) {
 		{"[-oX]:y", false, "-oX", true},
 		{"u@[-oX]:y", false, "-oX", true},
 		{"[::1]:p", false, "::1", true},
-		{"[h@-oX]:y", false, "h@-oX", true},
+		{"[h@-oX]:y", false, "-oX", true},
+		{"u@[a@-oX]:y", false, "-oX", true},
+		{"[a@b]:y", false, "b", true},
+		{"[a@-oX]/m/", true, "-oX", true},
 		{"a/b:c", false, "", false},
 		{"p", false, "", false},
 		{"[h]", false, "", false},

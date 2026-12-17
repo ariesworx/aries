@@ -191,12 +191,14 @@ func (ch *checker) rsyncHost(a Word, s string) bool {
 
 // rsyncHostspec reads the host of an operand as rsync's parse_hostspec
 // (main.c) does, s being what follows rsync:// for a URL: up to a colon
-// or a slash, after the last @, where a slash before any colon makes a
-// local path unless it is a URL; and a host in brackets where the host
-// starts, up to a ] followed by a colon, a slash or the end, without
-// them (an IPv6 address). Brackets anywhere else, or not closed so, make
-// it no host at all, a local path. end is where the host ends in s;
-// remote is false for a local path.
+// or a slash, from after the last @ before it, where a slash before any
+// colon makes a local path unless it is a URL; and a host in brackets
+// where the host starts, up to a ] followed by a colon, a slash or the
+// end, without them (an IPv6 address), whose @ and : parse_hostspec
+// skips. Brackets anywhere else, or not closed so, make it no host at
+// all, a local path. The host is then split as start_client splits it,
+// after its last @, inside the brackets too (rsyncLastAt). end is where
+// the host ends in s; remote is false for a local path.
 func rsyncHostspec(s string, url bool) (host string, end int, remote bool) {
 	start, end := 0, -1
 	for i := 0; ; i++ {
@@ -209,18 +211,18 @@ func rsyncHostspec(s string, url bool) (host string, end int, remote bool) {
 			}
 			break
 		}
-		switch c := s[i]; {
-		case c == ':' || c == '/':
+		switch c := s[i]; c {
+		case ':', '/':
 			if end < 0 {
 				end = i
 			}
 			if c == '/' && !url {
 				return "", 0, false
 			}
-			return s[start:end], end, true
-		case c == '@':
+			return rsyncLastAt(s[start:end]), end, true
+		case '@':
 			start = i + 1
-		case c == '[':
+		case '[':
 			if i != start {
 				return "", 0, false
 			}
@@ -235,7 +237,17 @@ func rsyncHostspec(s string, url bool) (host string, end int, remote bool) {
 			end, i = j, j
 		}
 	}
-	return s[start:end], end, true
+	return rsyncLastAt(s[start:end]), end, true
+}
+
+// rsyncLastAt is what follows a host's last @, as start_client (main.c)
+// splits the host parse_hostspec read, brackets' contents included:
+// [a@-oX]:y gives ssh `-l a -oX`.
+func rsyncLastAt(host string) string {
+	if i := strings.LastIndexByte(host, '@'); i >= 0 {
+		return host[i+1:]
+	}
+	return host
 }
 
 // rsyncConnectVar is the variable whose value rsync runs through the
