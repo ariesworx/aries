@@ -2156,8 +2156,9 @@ got through.
   under `~/.ssh` is denied; ports and bind addresses are left alone,
   and so are the forward's target and both sides of `-R` and
   `RemoteForward`, which ssh connects to and does not make here.
-  ssh removes double quotes from a keyword, so `-o
-  'Control"Path"=…'` is `ControlPath`. ssh-keygen also
+  The keyword is read as ssh reads it (below), so `-o
+  'Control"Path"=…'` and `-o '=ControlPath …'` are `ControlPath`.
+  ssh-keygen also
   writes a FIDO key's attestation (`-O write-attestation=PATH`,
   without case) and, with `-K`, the resident keys it downloads into
   the working directory, denied after `cd ~/.ssh` or from a session
@@ -2179,11 +2180,18 @@ got through.
   `exec` through the user's shell, which the guard never read: `ssh
   -o ProxyCommand='git push --force origin main' x` ran anything
   through an allowed ssh. Whatever the policy says, ssh, scp and sftp
-  are denied any of those keywords with `-o`, without case, with or
-  without double quotes in the keyword (ssh removes them:
-  `Proxy"Command"`, `"ProxyCommand"`), and in all four forms (`-oK=V`,
-  `-o K=V`, `-o "K V"`, `-o K V`), before ssh's destination and after
-  it up to its command; and a `Match` whose criteria hold `exec` or
+  are denied any of those keywords with `-o`, without case and in all
+  four forms (`-oK=V`, `-o K=V`, `-o "K V"`, `-o K V`), before ssh's
+  destination and after it up to its command. The keyword is read as
+  ssh's `process_config_line` and `strdelim` read it: trailing blanks
+  and form feeds dropped; a blank is a space, a tab, `\r` or `\n`; a
+  double quote is removed and the keyword runs on to the next one,
+  which ends it with no separator after it (`Proxy"Command"x`,
+  `"ProxyCommand"x`); one `=`, with blanks around it, separates; and a
+  leading blank or `=` gives an empty first token, so the keyword is
+  the next (`=ProxyCommand x`, `' = ProxyCommand = x'`).
+  `"Proxy"Command=x` is the keyword `Proxy`, which ssh refuses, and is
+  allowed. Also denied is a `Match` whose criteria hold `exec` or
   `!exec`, which is defensive, since ssh refuses `Match` (and
   `Include`) with `-o`. The value is not read as a command, as `sh
   -c`'s is: any value is denied, `ProxyCommand=none` included, and
@@ -2193,11 +2201,15 @@ got through.
   as `git -c "$X"` is. So is a word not known before it runs that
   could begin with a dash where ssh reads options, since it may be an
   `-o` itself (`ssh "$X" host`, `ssh $OPTS host`, `ssh host "$X"`,
-  `ssh -"$X" host`): for ssh, before its destination and as the first
-  word after it, and for scp and sftp, any word; words after `--` are
-  not options, so `ssh -- "$HOST" cmd` is the fix, and `ssh "$HOST"
-  cmd` is a false denial accepted for it. `-F FILE` is denied for
-  ssh, scp and sftp unless it is `none` or `/dev/null`: a
+  `ssh -"$X" host`): before the first word that is not an option, and
+  for ssh also as the first word after its destination. scp and sftp
+  read options with getopt, which stops at the first word that is not
+  one, and scp passes the host to ssh after `--`, so `scp file
+  "$HOST":/tmp/` is allowed and `scp "$X" file host:` is not. Words
+  after `--` are not options, so `ssh -- "$HOST" cmd` is the fix, and
+  `ssh "$HOST" cmd` is a false denial accepted for it. `-F FILE` is
+  denied for ssh, scp and sftp unless it is `none` (without case) or
+  `/dev/null` (as written): a
   configuration may hold any of those keywords, and needs no file
   written (`echo 'ProxyCommand …' | ssh -F /dev/stdin`, `-F <(…)`,
   `-F /dev/fd/N`), which also closes a file written earlier. What ssh

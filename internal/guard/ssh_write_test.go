@@ -165,6 +165,11 @@ func TestDecideSSHWrites(t *testing.T) {
 			{`ssh -o 'Control"Path"=/home/alice/.ssh/cm' host`, true, "under `~/.ssh`"},
 			{`ssh -o '"UserKnownHostsFile" /home/alice/.ssh/kh' host`, true, "under `~/.ssh`"},
 			{`ssh -o "\"ControlPath\"=/home/alice/.ssh/cm" host`, true, "under `~/.ssh`"},
+			// Keywords as ssh's strdelim splits them.
+			{`ssh -o '=ControlPath ~/.ssh/cm' host`, true, "under `~/.ssh`"},
+			{`ssh -o '"ControlPath"/home/alice/.ssh/cm' host`, true, "under `~/.ssh`"},
+			{`ssh -o $'UserKnownHostsFile\n/home/alice/.ssh/kh' host`, true, "under `~/.ssh`"},
+			{`ssh -o '=LocalForward /home/alice/.ssh/s h:1' host`, true, "under `~/.ssh`"},
 			// The target of -L, and both sides of -R, are connected to,
 			// not made here.
 			{"ssh -L8080:/home/alice/.ssh/agent host", false, ""},

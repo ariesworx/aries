@@ -54,12 +54,22 @@ func TestDecideSSHCommands(t *testing.T) {
 			{`ssh -o 'localcommand id' host`, true, false},
 			{`ssh -o KnownHostsCommand=/tmp/x host`, true, false},
 			{`ssh -oKnownHostsCommand='/tmp/x %H' host`, true, false},
-			// ssh removes double quotes from a keyword.
+			// ssh splits the keyword as its strdelim does: a quoted part
+			// loses its quotes and ends the keyword, a leading = or blank
+			// gives an empty token and the keyword is the next, and \r
+			// and \n are blanks.
 			{`ssh -o 'Proxy"Command"=touch /tmp/p' host`, true, false},
 			{`ssh -o '"ProxyCommand" touch /tmp/p' host`, true, false},
 			{`ssh -o "\"ProxyCommand\"=x" host`, true, false},
 			{`sftp -o 'Local"Command" x' host`, true, false},
 			{`scp -o 'KnownHosts"Command"=x' a b:c`, true, false},
+			{`ssh -o '"ProxyCommand"touch /tmp/m' localhost true`, true, false},
+			{`ssh -o 'Proxy"Command"touch /tmp/m' localhost true`, true, false},
+			{`ssh -o '=ProxyCommand touch /tmp/m' localhost true`, true, false},
+			{`ssh -o ' = ProxyCommand = touch /tmp/m' localhost true`, true, false},
+			{`ssh -o "ProxyCommand"$'\n'"touch /tmp/m" localhost true`, true, false},
+			{`ssh -o $'ProxyCommand\rtouch /tmp/m' localhost true`, true, false},
+			{`ssh -o $'ProxyCommand\ttouch /tmp/m\f' localhost true`, true, false},
 			// An unknown word where ssh reads options may be one: before
 			// the destination and as the first word after it, and for
 			// scp and sftp anywhere.
@@ -69,8 +79,8 @@ func TestDecideSSHCommands(t *testing.T) {
 			{`ssh $(echo -oProxyCommand=x) host`, true, true},
 			{`ssh "$HOST" true`, true, true},
 			{`scp "$X" a host:b`, true, true},
-			{`scp a "$DEST":b`, true, true},
 			{`sftp "$X" host`, true, true},
+			{`sftp "$HOST"`, true, true},
 			{`ssh -"$X" host`, true, true},
 			{`ssh -v$X host`, true, true},
 			{`ssh -o"ProxyCommand=$X" host`, true, false},
@@ -83,6 +93,7 @@ func TestDecideSSHCommands(t *testing.T) {
 			{`ssh -F"$C" host`, true, true},
 			{`scp -F /tmp/cfg a b:c`, true, false},
 			{`sftp -F/tmp/cfg host`, true, false},
+			{`ssh -F /DEV/NULL host`, true, false},
 			// Match cannot be given with -o (ssh refuses it, as Include):
 			// its exec is denied all the same, defensively.
 			{`ssh -o 'Match exec "true"' host`, true, false},
@@ -123,6 +134,15 @@ func TestDecideSSHCommands(t *testing.T) {
 			{`ssh host echo "$X"`, false, false},
 			{`ssh -i "$KEY" host`, false, false},
 			{`scp -- "$X" host:b`, false, false},
+			// scp and sftp read options only up to the first word that
+			// is not one (getopt), and pass the host to ssh after --.
+			{`scp a "$DEST":b`, false, false},
+			{`scp file "$HOST":/tmp/`, false, false},
+			{`scp file "$HOST:/tmp/"`, false, false},
+			{`sftp host "$X"`, false, false},
+			// "Proxy"Command=x is the keyword Proxy to ssh, which it
+			// refuses.
+			{`ssh -o '"Proxy"Command=x' host`, false, false},
 			{`ssh host ProxyCommand=x`, false, false},
 			{`ssh host -- -o ProxyCommand=x`, false, false},
 			{`echo -o ProxyCommand=x`, false, false},
@@ -144,6 +164,44 @@ func TestDecideSSHCommands(t *testing.T) {
 			if got := strings.Contains(v.Reason, "cannot be ruled out"); got != tc.uncertain {
 				t.Errorf("%s: %q: %s; want uncertain: %v", p.Source, tc.cmd, v.Reason, tc.uncertain)
 			}
+		}
+	}
+}
+
+// sshOptKey reads an -o value's keyword as ssh's process_config_line
+// does, with strdelim splitting on blanks, a quote and one =.
+func TestSSHOptKey(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in, key, val string
+		ok           bool
+	}{
+		{"ProxyCommand=x", "proxycommand", "x", true},
+		{"ProxyCommand x y", "proxycommand", "x y", true},
+		{"ProxyCommand = x", "proxycommand", "x", true},
+		{"ProxyCommand", "proxycommand", "", false},
+		{" ProxyCommand x", "proxycommand", "x", true},
+		{"ProxyCommand x \t\r\n\f", "proxycommand", "x", true},
+		{`"ProxyCommand"touch /tmp/m`, "proxycommand", "touch /tmp/m", true},
+		{`Proxy"Command"touch /tmp/m`, "proxycommand", "touch /tmp/m", true},
+		{`Proxy"Command"=touch`, "proxycommand", "=touch", true},
+		{`"ProxyCommand" touch`, "proxycommand", "touch", true},
+		{"=ProxyCommand touch /tmp/m", "proxycommand", "touch /tmp/m", true},
+		{" = ProxyCommand = touch /tmp/m", "proxycommand", "touch /tmp/m", true},
+		{"ProxyCommand\ntouch /tmp/m", "proxycommand", "touch /tmp/m", true},
+		{"ProxyCommand\rtouch /tmp/m", "proxycommand", "touch /tmp/m", true},
+		{`"Proxy"Command=x`, "proxy", "Command=x", true},
+		{`"ProxyCommand x`, "", "", false}, // no closing quote: ssh ignores the line
+		{"=ControlPath ~/.ssh/cm", "controlpath", "~/.ssh/cm", true},
+		{`"ControlPath"/home/alice/.ssh/cm`, "controlpath", "/home/alice/.ssh/cm", true},
+		{"UserKnownHostsFile\n/home/alice/.ssh/kh", "userknownhostsfile", "/home/alice/.ssh/kh", true},
+		{"=LocalForward /home/alice/.ssh/s h:1", "localforward", "/home/alice/.ssh/s h:1", true},
+		{"", "", "", false},
+		{"=", "", "", false},
+	} {
+		key, val, ok := sshOptKey(tc.in)
+		if key != tc.key || val != tc.val || ok != tc.ok {
+			t.Errorf("sshOptKey(%q) = %q, %q, %v; want %q, %q, %v", tc.in, key, val, ok, tc.key, tc.val, tc.ok)
 		}
 	}
 }

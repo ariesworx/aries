@@ -50,7 +50,8 @@ func (ch *checker) sshProgCommands(prog string, args []Word) {
 	}
 	for i, o := range opts {
 		if o.flag == 'F' {
-			if v := strings.ToLower(o.val.Text); o.val.Known && (v == "none" || v == "/dev/null") {
+			// ssh compares none without case, and a path as it is.
+			if v := o.val.Text; o.val.Known && (strings.EqualFold(v, "none") || v == "/dev/null") {
 				continue
 			}
 			ch.deny(denial(ch.p, sshCommandRule, "`"+prog+" -F`, a configuration that may hold a command ssh runs,", !o.val.Known))
@@ -131,10 +132,12 @@ type sshOpt struct {
 // that are not options. ssh reads options again right after its
 // destination, and its command starts at the next word that is not
 // one: options are read no further. The others' words are all read,
-// which for ssh-keygen's files given to it only denies more. unknown
-// says a word that is not an option here may be one when it runs
-// (mayBeOption): for ssh, before its destination or the first word
-// after it, and for the others, any word before --.
+// which for scp's and sftp's options after a file or a host (getopt
+// stops at the first word that is not one) and ssh-keygen's files given
+// to it only denies more. unknown says a word that is not an option
+// here may be one when it runs (mayBeOption): before the first word
+// that is not an option, and for ssh also the first word after its
+// destination.
 func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word, unknown bool) {
 	valued := sshValueFlags[prog]
 	for i := 0; i < len(args); i++ {
@@ -150,7 +153,7 @@ func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word, unknown bool
 			s = a.pattern
 		}
 		if !strings.HasPrefix(s, "-") || s == "-" {
-			if mayBeOption(a) && (prog != "ssh" || len(rest) <= 1) {
+			if mayBeOption(a) && (len(rest) == 0 || prog == "ssh" && len(rest) == 1) {
 				unknown = true
 			}
 			if prog == "ssh" && len(rest) == 1 {
@@ -272,21 +275,51 @@ func (ch *checker) sshForward(spec Word) {
 
 // sshOptKey splits an -o value into its keyword, lowercased, and its
 // value: K=V, K = V or K V. ok is false when there is no value.
-// ssh removes double quotes from a keyword (`Proxy"Command"`,
-// `"ProxyCommand"`), so they are removed here too.
+// It reads the keyword as ssh's process_config_line does (readconf.c):
+// trailing blanks and form feeds dropped, then strdelim (misc.c) with
+// = as a separator, and a second token when the first is empty (" K",
+// "=K"). val is what strdelim leaves after the keyword. A line with an
+// unmatched quote, which ssh ignores, has no keyword.
 func sshOptKey(s string) (key, val string, ok bool) {
-	s = strings.TrimSpace(s)
-	i := strings.IndexAny(s, "= \t")
-	if i < 0 {
-		return sshKeyword(s), "", false
+	s = strings.TrimRight(s, sshBlank+"\f")
+	tok, rest, more, matched := sshDelim(s)
+	if matched && tok == "" && more {
+		tok, rest, more, matched = sshDelim(rest)
 	}
-	return sshKeyword(s[:i]), strings.TrimLeft(s[i:], "= \t"), true
+	if !matched {
+		return "", "", false
+	}
+	return strings.ToLower(tok), rest, more
 }
 
-// sshKeyword is a keyword as ssh compares it: without double quotes,
-// lowercased.
-func sshKeyword(k string) string {
-	return strings.ToLower(strings.ReplaceAll(k, `"`, ""))
+// sshBlank is ssh's whitespace in a configuration line.
+const sshBlank = " \t\r\n"
+
+// sshDelim is OpenSSH's strdelim with split_equals: the token up to the
+// first blank, double quote or =, and the rest after it. A quote is
+// removed and the token runs on to the next quote, which ends it with
+// no separator needed (Proxy"Command"x is ProxyCommand, then x); after
+// a blank, one = with blanks around it is skipped too. more is false
+// when s held no separator; matched is false when a quote has no
+// closing one.
+func sshDelim(s string) (tok, rest string, more, matched bool) {
+	i := strings.IndexAny(s, sshBlank+`"=`)
+	if i < 0 {
+		return s, "", false, true
+	}
+	if s[i] == '"' {
+		after := s[i+1:]
+		j := strings.IndexByte(after, '"')
+		if j < 0 {
+			return "", "", false, false
+		}
+		return s[:i] + after[:j], strings.TrimLeft(after[j+1:], sshBlank), true, true
+	}
+	rest = strings.TrimLeft(s[i+1:], sshBlank)
+	if s[i] != '=' && strings.HasPrefix(rest, "=") {
+		rest = strings.TrimLeft(rest[1:], sshBlank)
+	}
+	return s[:i], rest, true, true
 }
 
 // sshKeygenNoWrite are ssh-keygen's modes that, with no -f, write none
