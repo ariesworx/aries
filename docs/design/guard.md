@@ -2352,11 +2352,22 @@ got through.
   blanks and the prefixes `-` and `@` in any order, with quotes and
   backslashes dropped, begins with `!` or is `lls` with anything after
   it, without case. Each `-b` is read, attached (`-bFILE`) or not, as
-  scp's `-S` is, by `sshOpts`; sftp has no long options. The file must
-  be named in the first command of its line, since an earlier one
-  (`printf '!x\n' > b; sftp -b b h`, a pipe's first command included)
-  could write it after the guard read it, and a relative one with no
-  `cd` before it; a file not known before it runs (`-b "$F"`, `-b
+  scp's `-S` is, by `sshOpts`; sftp has no long options. The path is
+  followed through its links, and one under `/proc`, `/dev` or `/sys`,
+  by its name or where it leads, is denied: there a file names the
+  process that reads it, so `/proc/self/cmdline` is the guard's argv
+  when the guard reads it and sftp's when sftp does (`exec -a -x sftp
+  -i $'\n!gh pr merge 1\n' -b /proc/self/cmdline h` ran the command in
+  the review of #599); and a file must hold as many bytes as its size
+  says, which procfs gives as 0. sftp opens the file at its start and
+  reads its lines once connected, so `-b FILE` is allowed only when
+  sftp, with its wrappers and the shells they run, is the line's only
+  command, in the foreground: any other command before, beside or
+  after it (`;`, `&&`, `||`, `&`, a pipe, a command substitution) could
+  write the file after the guard read it (`sftp -b b h & sleep 2;
+  printf '!x\n' > b`, `sftp -b b h | { sleep 2; printf '!x\n' > b; }`,
+  `printf '!x\n' > b; sftp -b b h`). A relative file with a `cd` before
+  it is denied too; a file not known before it runs (`-b "$F"`, `-b
   ~/b`, `-b <(…)`) cannot be ruled out. `-b -` is denied anywhere, and
   so is sftp with no `-b`, which reads its commands from standard
   input, in a line that may feed it one: the parser keeps no
@@ -2367,11 +2378,16 @@ got through.
   session's standard input, is allowed. A command xargs runs has
   `/dev/null` for its standard input unless xargs reads its items from
   a file (`-a`) or opens the terminal (`-o`), so `echo h | xargs sftp
-  --` is allowed. **Known gaps:** the line-wide reading denies more
-  than it must (`sftp h; ls | wc -l`, `sftp h | cat`); and the file is
-  read when the guard decides, so a process already running that
-  rewrites it in between is beyond the guard, as any file a command
-  reads is.
+  --` is allowed. **Known gaps:** reading the file does not hold
+  against a writer already running: a background process an earlier
+  Bash call started (`(sleep 5; printf '!x\n' > b) &`) rewrites the
+  file after the guard read it and before sftp reads its lines, and
+  the guard, which reads one call at a time, cannot see it. `coproc`
+  is a route to a command's standard input that the built-in policy
+  does not deny; a repository's policy denies it as unreadable. The
+  line-wide reading denies more than it must: `sftp h; ls | wc -l`,
+  `sftp h | cat`, `-b FILE` with any other command in its line
+  (`sftp -b b h && echo done`), and `-b FILE` run by xargs.
 - **Writes to popt's alias files** (`poptRule`; 17 December 2026,
   ar-mglq7eid). rsync reads its options through popt, which reads
   aliases from `~/.popt`, `/etc/popt` and the files in `/etc/popt.d`:

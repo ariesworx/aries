@@ -31,14 +31,15 @@ const sftpBlank = " \t\r\n"
 
 // sftpBatch denies sftp's batch commands that may run a local command.
 // Each -b's file is read, and denied unless it is a regular file, known
-// before the command runs, in the first command of the line and with no
-// cd before it, that the guard reads in full with no line that runs one
-// (sftpRunsLocal). -b - reads them from standard input, and so does
+// before the command runs, outside /proc, /dev and /sys, given to an
+// sftp that is the line's only command (with its wrappers) in the
+// foreground and with no cd before it, that the guard reads in full
+// with no line that runs one (sftpRunsLocal). -b - reads them from standard input, and so does
 // sftp with no -b: either is denied where the line feeds it (a pipe or
 // a redirection that reads, Script.Stdin), and -b - wherever it is.
-// The file is read when the guard decides: a process already running
-// that rewrites it afterwards is beyond the guard, as any file a
-// command reads is.
+// The file is read when the guard decides: a process already running,
+// such as one an earlier call left in the background, that rewrites it
+// afterwards is beyond the guard, as any file a command reads is.
 func (ch *checker) sftpBatch(args []Word) {
 	opts, _, _ := sshOpts("sftp", args, false)
 	batch := false
@@ -64,8 +65,12 @@ func (ch *checker) sftpBatch(args []Word) {
 			}
 			path = filepath.Join(ch.c.Cwd, path)
 		}
-		if ch.later {
-			ch.deny(denial(ch.p, sftpBatchRule, sftpBatchSubject+" (`-b` after another command in the line, which may have written the file)", false))
+		if !ch.alone {
+			// sftp opens the file at its start and reads its lines once
+			// connected: a command before it, beside it or after it in
+			// the line may write the file between the guard's read and
+			// sftp's.
+			ch.deny(denial(ch.p, sftpBatchRule, sftpBatchSubject+" (`-b` in a line with another command, or in the background, which may write the file)", false))
 			return
 		}
 		if why := sftpBatchFile(path); why != "" {
@@ -78,10 +83,30 @@ func (ch *checker) sftpBatch(args []Word) {
 	}
 }
 
+// sftpPseudo are the trees whose files name the reading process or a
+// device: /proc/self/cmdline is the guard's own argv when the guard
+// reads it and sftp's when sftp does, and /dev/fd and /dev/stdin are
+// the reader's descriptors.
+var sftpPseudo = []string{"/proc", "/dev", "/sys"}
+
 // sftpBatchFile reads a batch file and says why it is denied, or "".
-// It opens no FIFO or device: the file must be regular before and once
-// opened (without blocking), and the same file.
+// The path is followed through its links first, and one under /proc,
+// /dev or /sys is denied, by its name and where it leads. It opens no
+// FIFO or device: the file must be regular before and once opened
+// (without blocking), the same file, and hold the bytes its size says
+// (procfs gives a size of 0).
 func sftpBatchFile(path string) string {
+	if sftpPseudoPath(path) {
+		return "is under /proc, /dev or /sys, which name the reading process or a device"
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "cannot be read"
+	}
+	if sftpPseudoPath(real) {
+		return "is under /proc, /dev or /sys, which name the reading process or a device"
+	}
+	path = real
 	fi, err := os.Stat(path)
 	switch {
 	case err != nil:
@@ -105,6 +130,8 @@ func sftpBatchFile(path string) string {
 		return "cannot be read"
 	case len(b) > sftpBatchMax:
 		return "is larger than 64 KiB"
+	case int64(len(b)) != fi.Size():
+		return "changed while it was read, or is not the size it says"
 	}
 	for line := range bytes.SplitSeq(b, []byte("\n")) {
 		if len(line) > sftpLineMax {
@@ -115,6 +142,18 @@ func sftpBatchFile(path string) string {
 		}
 	}
 	return ""
+}
+
+// sftpPseudoPath reports whether a path, cleaned, is one of sftpPseudo
+// or under one.
+func sftpPseudoPath(p string) bool {
+	p = filepath.ToSlash(filepath.Clean(p))
+	for _, root := range sftpPseudo {
+		if p == root || strings.HasPrefix(p, root+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // sftpRunsLocal reports whether sftp runs a batch line through the

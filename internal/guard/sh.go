@@ -99,6 +99,8 @@ type Script struct {
 	// that reads (<, <<, <<-, <<<, <>, <&) or names descriptor 0. The
 	// parser keeps no pipelines, so which command reads it is not known.
 	Stdin bool
+	// Background says a command in the line runs in the background (&).
+	Background bool
 }
 
 // Parse reads src as POSIX sh, with bash's [[ … ]], |&, &>, <<<, $'…' and
@@ -305,6 +307,7 @@ func (p *parser) list(depth int, inParen bool) {
 			needCmd = true
 			continue
 		case c == ';' || (c == '&' && !p.peek("&>")):
+			p.out.Background = p.out.Background || c == '&'
 			p.pos++
 		default:
 			at := p.pos
@@ -1065,6 +1068,7 @@ func (p *parser) backquote(depth int) {
 			}
 			p.out.Commands = append(p.out.Commands, inner.out.Commands...)
 			p.out.Stdin = p.out.Stdin || inner.out.Stdin
+			p.out.Background = p.out.Background || inner.out.Background
 			if inner.out.Unreadable != "" {
 				p.fail(inner.out.Unreadable)
 			}

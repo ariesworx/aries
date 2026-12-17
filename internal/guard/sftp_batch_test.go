@@ -53,6 +53,9 @@ func TestDecideSFTPBatch(t *testing.T) {
 	if err := os.Symlink("/dev/stdin", link); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("/proc/self/cmdline", filepath.Join(top, "proc.txt")); err != nil && runtime.GOOS != "windows" {
+		t.Fatal(err)
+	}
 	getenv := func(k string) string {
 		return map[string]string{"HOME": home, "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly"}[k]
 	}
@@ -125,11 +128,38 @@ func TestDecideSFTPBatch(t *testing.T) {
 			{`sftp -b /dev/stdin h`, true, false},
 			{`sftp -b stdin.txt h`, true, false},
 			{`sftp -b /dev/fd/0 h`, true, false},
+			// A path the guard would read in its own process, not
+			// sftp's: /proc's self names the guard, and procfs reports
+			// a size of 0 (the review of #599).
+			{`sftp -b /proc/self/cmdline h`, true, false},
+			{`sftp -b /proc/self/environ h`, true, false},
+			{`sftp -b /proc/thread-self/cmdline h`, true, false},
+			{`sftp -b /proc/1/cmdline h`, true, false},
+			{`sftp -b /dev/fd/3 h`, true, false},
+			{`sftp -b /sys/kernel/hostname h`, true, false},
+			{`sftp -b proc.txt h`, true, false},
+			{`exec -a -x sftp -i $'\n!gh pr merge 1\n' -b /proc/self/cmdline h`, true, false},
+			{`(exec -a -x sftp -b /proc/1/cmdline h)`, true, false},
+			{`env -i X=$'\n!x' sftp -b /proc/self/environ h`, true, false},
 			// A file an earlier command in the line may have written,
 			// or one whose directory changed.
 			{`printf '!x\n' > batch.txt; sftp -b batch.txt h`, true, false},
 			{`true && sftp -b batch.txt h`, true, false},
 			{`echo x | sftp -b batch.txt h`, true, false},
+			// Or a later one: sftp opens the file at its start and reads
+			// its lines once connected (the review of #599).
+			{`sftp -b batch.txt h & sleep 2; printf '!gh pr merge 1\n' > batch.txt; wait`, true, false},
+			{`sftp -b batch.txt h | { sleep 2; printf '!x\n' > batch.txt; }`, true, false},
+			{`sftp -b batch.txt h; true`, true, false},
+			{`sftp -b batch.txt h || true`, true, false},
+			{`sftp -b batch.txt h && true`, true, false},
+			{`sftp -b batch.txt h &`, true, false},
+			{`sftp -b batch.txt h | cat`, true, false},
+			{`sftp -b batch.txt h $(true)`, true, false},
+			{`sh -c 'sftp -b batch.txt h; true'`, true, false},
+			{`sh -c 'sftp -b batch.txt h &'`, true, false},
+			{`sh -c 'sftp -b batch.txt h' && true`, true, false},
+			{`timeout 9 sftp -b batch.txt h & wait`, true, false},
 			{`cd d && sftp -b inner.txt h`, true, true},
 			// A file not known before it runs.
 			{`sftp -b "$F" h`, true, true},
@@ -149,6 +179,9 @@ func TestDecideSFTPBatch(t *testing.T) {
 			{`timeout 5 sftp -b batch.txt h`, false, false},
 			{`env sftp -b batch.txt h`, false, false},
 			{`sftp -b batch.txt h < /dev/null`, false, false},
+			{`sftp -b batch.txt h > out.txt 2>&1`, false, false},
+			{`sh -c 'sftp -b batch.txt h'`, false, false},
+			{`{ sftp -b batch.txt h; }`, false, false},
 			{`ssh h sftp -b - x`, false, false},
 			// xargs gives the command /dev/null for standard input.
 			{`echo h | xargs sftp --`, false, false},
