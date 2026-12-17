@@ -645,11 +645,14 @@ func TestRememberOrgConcurrentCreates(t *testing.T) {
 
 // A create whose insert waits on another transaction's uncommitted row
 // of the same key, and finds the key taken once that commits, retries
-// (insertOrg's duplicate branch) and then refuses as a create of a live
-// key does. TestRememberOrgConcurrentCreates reaches that branch only
-// when its writers happen to race; here a transaction outside the store
-// holds the row until the store's insert waits on it, every run. With
-// one attempt, the store gives up on the duplicate instead.
+// and then refuses as a create of a live key does.
+// TestRememberOrgConcurrentCreates reaches insertOrg's duplicate branch
+// only when its writers happen to race; here a transaction outside the
+// store holds the row until the store's insert waits on it, every run.
+// The subtest "one attempt" is the one that pins that branch: with one
+// attempt the store gives up with the errRetry the branch wraps. The
+// subtest "retries" would pass without the branch, since retryable
+// retries any duplicate key; it checks what the retry then returns.
 func TestRememberOrgCreateRetriesOnATakenKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -663,6 +666,11 @@ func TestRememberOrgCreateRetriesOnATakenKey(t *testing.T) {
 			t.Parallel()
 			dsn := newDSNFrom(t, controlTemplate)
 			c := openControl(t, dsn, ControlOptions{MaxAttempts: tc.attempts, Admins: []string{"alice", "bob"}})
+			// The write below ends before the store closes, on every path:
+			// this cleanup runs after the held transaction's rollback, which
+			// frees the write if it still waits, and before the close.
+			var wg sync.WaitGroup
+			t.Cleanup(wg.Wait)
 			var retries atomic.Int32
 			// Set before the store's first write, so no attempt reads it unsynchronized.
 			c.s.beforeRetry = func(context.Context) error {
@@ -692,10 +700,10 @@ func TestRememberOrgCreateRetriesOnATakenKey(t *testing.T) {
 			}
 
 			done := make(chan error, 1)
-			go func() {
+			wg.Go(func() {
 				_, err := c.RememberOrg(t.Context(), orgAlice, NewOrgMemory{Key: "shared", Body: "alice's"})
 				done <- err
-			}()
+			})
 			waitBlockedBy(t, db, holder, done)
 			if err := tx.Commit(); err != nil {
 				t.Fatalf("commit the held key: %v", err)
@@ -703,8 +711,14 @@ func TestRememberOrgCreateRetriesOnATakenKey(t *testing.T) {
 			err = <-done
 
 			if tc.attempts == 1 {
-				if !errors.Is(err, ErrConflict) || !errors.Is(err, errRetry) || !isDuplicate(err) {
-					t.Fatalf("RememberOrg = %v, want ErrConflict giving up on the duplicate key", err)
+				if !errors.Is(err, ErrConflict) {
+					t.Errorf("RememberOrg = %v, want ErrConflict: the store gave up", err)
+				}
+				if !errors.Is(err, errRetry) {
+					t.Errorf("RememberOrg = %v, want errRetry: insertOrg's duplicate branch", err)
+				}
+				if !isDuplicate(err) {
+					t.Errorf("RememberOrg = %v, want the duplicate key's SQLSTATE 23505", err)
 				}
 				if n := retries.Load(); n != 0 {
 					t.Errorf("retried %d times with one attempt, want 0", n)
