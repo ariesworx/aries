@@ -334,7 +334,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, an ssh `-o ProxyCommand` and its kin denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -2151,16 +2151,47 @@ got through.
   and `ssh-keygen -lf`, `-y -f`, `-F` (with `-H` too), `-L` and `-Y
   verify` with files elsewhere, `ssh-keygen -R HOST -f FILE` outside
   `~/.ssh`, `ssh-keygen --help` and `ssh-add -l` stay as they were.
-  **Known gap:** ssh's `ProxyCommand`, `LocalCommand`,
-  `KnownHostsCommand` and `Match exec` run commands the guard never
-  reads, from an `-o` or a configuration file; that is filed as an
-  issue of its own (ar-2f3xnlr5). A read is still the secret rule's (§14), so the file
+  ssh also makes a forward's unix socket (a part of `-L`, `-R`,
+  `LocalForward` or `RemoteForward` with a slash in it), here or on
+  the destination, which may be this machine, so one named under
+  `~/.ssh` is denied; ports and hosts are left alone. ssh-keygen also
+  writes a FIDO key's attestation (`-O write-attestation=PATH`,
+  without case) and, with `-K`, the resident keys it downloads into
+  the working directory, denied after `cd ~/.ssh` or from a session
+  there (17 December 2026, ar-2f3xnlr5). `"$HOME/../alice"`,
+  `"$HOME/tmp/.."` and `"$HOME/../.."`, a `$HOME` whose `..`
+  segments climb to a home or above, read from a home in `/home` and
+  from the session's `$HOME`, are removing or replacing a directory
+  that holds `~/.ssh`, as `"$HOME"` is.
+  A read is still the secret rule's (§14), so the file
   tools' Read of it is denied as before and a write names this rule.
   The programs the guard does not read (As built: file arguments,
   Beyond its reach) are beyond this rule too, and so is a path the
   guard cannot see is under `~/.ssh` before the command runs (`"$f"`
   set earlier, or computed): with the built-in rules alone such a
   write gets no decision, as with git's files.
+- **Commands ssh runs** (`sshCommandRule`; 17 December 2026,
+  ar-2f3xnlr5). ssh runs the value of `ProxyCommand`, `LocalCommand`
+  (with `PermitLocalCommand`), `KnownHostsCommand` and a `Match`'s
+  `exec` through the user's shell, which the guard never read: `ssh
+  -o ProxyCommand='git push --force origin main' x` ran anything
+  through an allowed ssh. Whatever the policy says, ssh, scp and sftp
+  are denied any of those keywords with `-o`, without case and in all
+  four forms (`-oK=V`, `-o K=V`, `-o "K V"`, `-o K V`), before ssh's
+  destination and after it up to its command, and a `Match` whose
+  criteria hold `exec` or `!exec`. The value is not read as a
+  command, as `sh -c`'s is: any value is denied, `ProxyCommand=none`
+  included, and `-J` (`ProxyJump`), which runs ssh itself, is the jump
+  host's way. An `-o` whose keyword is not known before it runs
+  (`-o "$OPT"`), or a `Match` whose criteria are not, cannot be ruled
+  out and is denied, as `git -c "$X"` is. What ssh runs from a
+  configuration file already in place is the person's, as
+  `~/.gitconfig` is; writing one under `~/.ssh` is the rule above,
+  and `-F FILE`, a file the agent may have written elsewhere, is not
+  read. `GIT_SSH_COMMAND` and `core.sshCommand` are git's program
+  rules (As built: push to the origin). **Known gap:** scp's and
+  sftp's `-S PROGRAM`, and sftp's `-D`, run a program they name, which
+  the guard does not read either.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,
