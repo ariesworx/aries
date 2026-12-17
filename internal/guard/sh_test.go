@@ -81,6 +81,13 @@ func TestParseSplit(t *testing.T) {
 		{`"x$@y"`, false, true},
 		{"$'a b'", true, false},
 		{"{}", true, false},
+		{"-I{}", true, false},
+		{"{}x{}", true, false},
+		{"{{}", true, false},
+		{"{a,{}}", false, true},
+		{"{}{a,b}", false, true},
+		{`{a,\{}`, false, true},
+		{`{a,"{"}`, false, true},
 		{`"{a,b}"`, true, false},
 		{`a"}"`, true, false},
 
