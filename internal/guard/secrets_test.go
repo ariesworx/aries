@@ -99,6 +99,12 @@ func TestDecideDeniesSessionKey(t *testing.T) {
 		`cd ~/.ssh && base64 "$(pwd)/id_rsa"`,
 		`cd ~/.ssh; cat "$PWD/id_ed25519"`,
 		`pushd ~/.ssh && cat "$PWD/id_ed25519"`,
+		`cd ~/.ssh && cd - && cat "$OLDPWD/id_ed25519"`,
+		"cd ~/.ssh && cd /tmp && cat ~-/id_ed25519",
+		// Any file word not known before it runs is denied there, even
+		// one that names another directory: failing closed is intended,
+		// as for writes.
+		`cd ~/.ssh && wc -l "$(git rev-parse --show-toplevel)/README.md"`,
 		"cat < ~/.ssh/id_ed25519",
 		`cat <<< "$ARIES_PRIVATE_KEY"`,
 		"printenv $NAME",
