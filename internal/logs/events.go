@@ -11,8 +11,10 @@ type Event string
 
 // The events of ariesd's log.
 const (
-	// The daemon.
+	// The daemon. DaemonReload is a SIGHUP, which rereads the login
+	// providers' files.
 	DaemonServing Event = "daemon.serving"
+	DaemonReload  Event = "daemon.reload"
 	AdminCheck    Event = "admin.check_failed"
 	AdminWarning  Event = "admin.unvouched"
 	SystemdNotify Event = "systemd.notify_failed"
@@ -104,13 +106,16 @@ const (
 	// Sign-in (transport.md §6): a sign-in granted, a step of one refused
 	// (sampled per address before the provider, by code after it), a
 	// sign-in ended with the connections it closed, a provider that could
-	// not be reached or read, and a project whose inbox could not be told
-	// of a sign-in. None holds a token, a code or an address.
-	SignInGranted        Event = "signin.granted"
-	SignInRefused        Event = "signin.refused"
-	SignInEnded          Event = "signin.ended"
-	SignInProviderFailed Event = "signin.provider_failed"
-	SignInAnnounceFailed Event = "signin.announce_failed"
+	// not be reached or read, a provider's files read again at a SIGHUP or
+	// not, and a project whose inbox could not be told of a sign-in. None
+	// holds a token, a code or an address.
+	SignInGranted              Event = "signin.granted"
+	SignInRefused              Event = "signin.refused"
+	SignInEnded                Event = "signin.ended"
+	SignInProviderFailed       Event = "signin.provider_failed"
+	SignInProviderReloaded     Event = "signin.provider_reloaded"
+	SignInProviderReloadFailed Event = "signin.provider_reload_failed"
+	SignInAnnounceFailed       Event = "signin.announce_failed"
 
 	// The clock.
 	ClockBehind       Event = "clock.behind"
@@ -168,7 +173,7 @@ const (
 // events is every Event, in the order the guide lists them. A test
 // fails when a constant above is missing from it.
 var events = []Event{
-	DaemonServing, AdminCheck, AdminWarning, SystemdNotify, LogSuppressed,
+	DaemonServing, DaemonReload, AdminCheck, AdminWarning, SystemdNotify, LogSuppressed,
 	ConnAccept, ConnCapRefused, ConnPeerRefused, ConnOpened, ConnIdleClosed, ConnReadFailed, ConnWriteFailed, ConnAccessEnded,
 	ConnDropped, ConnKeyLookup, HandshakeFailed, AgentHarness, AgentRegister,
 	RequestDone, RequestRefused, RequestFailed, RequestPart, RequestUnknown,
@@ -177,7 +182,7 @@ var events = []Event{
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
-	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInAnnounceFailed,
+	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
 	DatabaseCheckFailed,
 	TelemetryOn, TelemetryOff, TelemetryStopFailed, TelemetryExportFailed, TelemetryExportRecovered, TelemetrySDKError,

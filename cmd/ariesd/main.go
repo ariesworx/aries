@@ -308,6 +308,13 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	if err := s.CheckServe(); err != nil {
 		return err
 	}
+	// A SIGHUP (the unit's ExecReload=) rereads the login providers' files
+	// once the daemon serves. Caught from here on, it never ends the
+	// daemon, which by default it would, and which systemd counts as a
+	// clean stop that Restart=on-failure does not undo.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
 	// A stand-in key that cannot be found, read or made never stops the
 	// daemon: its spans then say nothing about who, and its log and its
 	// status say why (telemetry.Config.KeyFile).
@@ -399,6 +406,13 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 		return errors.Join(err, d.Close())
 	}
 	srv.Store(d.srv)
+	// A SIGHUP that came during the start waits in hup, and is read now.
+	rctx, stopReload := context.WithCancel(ctx)
+	reloading := make(chan struct{})
+	go func() {
+		defer close(reloading)
+		reloadOnSignal(rctx, hup, d.srv, log)
+	}()
 	transports := strings.Join(s.Transports, " ")
 	if d.ctl != nil {
 		log.Info("ariesd serving", "event", logs.DaemonServing, "version", version.Version, "socket", s.Socket, "control_schema", s.ControlSchema,
@@ -416,7 +430,28 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	stopping := context.AfterFunc(ctx, func() { _ = note.Stopping() })
 	defer stopping()
 	err = d.srv.Serve(ctx, l)
+	stopReload()
+	<-reloading
 	return errors.Join(err, d.Close())
+}
+
+// reloader is what a SIGHUP reloads: the server's login providers.
+type reloader interface {
+	ReloadLogin(ctx context.Context) (providers, failed int)
+}
+
+// reloadOnSignal reads the login providers' files again (r.ReloadLogin)
+// at each signal hup receives, one at a time, until ctx is done.
+func reloadOnSignal(ctx context.Context, hup <-chan os.Signal, r reloader, log *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hup:
+			log.InfoContext(ctx, "SIGHUP: reading the login providers' files again", "event", logs.DaemonReload)
+			r.ReloadLogin(ctx)
+		}
+	}
 }
 
 // refusalLines is err as the lines main prints: what went wrong, then

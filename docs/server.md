@@ -439,6 +439,7 @@ WatchdogSec=120
 User=aries
 Group=aries
 ExecStart=/opt/aries/bin/ariesd serve
+ExecReload=+/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=75
@@ -467,6 +468,7 @@ WantedBy=multi-user.target
 | `WatchdogSec=120` | ariesd must say it is alive at least every 120 seconds, or systemd kills it and `Restart=on-failure` starts it again. ariesd says so every 60, half the interval, from the goroutine that runs its 30-second reaper, so a daemon whose reaper hangs is restarted. One tick of the reaper that takes longer than `WatchdogSec` is a hang too, and a database that has stopped answering can cause one: each of the reaper's writes waits up to a minute |
 | `postgresql.service` in `After=` and `Wants=` | Start Postgres with ariesd, and ariesd after it. On Ubuntu that unit is reached once each cluster's own unit (`postgresql@18-main.service`) has started, and that one only once the cluster accepts connections. Where Postgres is on another machine there is no such unit, and the two do nothing |
 | `Wants=time-sync.target` and `time-sync.target` in `After=` | Order ariesd after the clock is synchronized, on a machine where something provides that target. Stock Ubuntu, 24.04 or 26.04, reaches it at once, so there the lines wait for nothing ([Start ariesd after the clock is set](#start-ariesd-after-the-clock-is-set)) |
+| `ExecReload=+/bin/kill -HUP $MAINPID` | `systemctl reload ariesd` sends ariesd `SIGHUP`, which reads the login providers' files again with no restart ([Sign-in](#sign-in), Replacing a provider's files). The `+` runs `kill` outside the unit's sandbox: with the [AppArmor profiles](#confine-ariesd-with-apparmor) the unit's `AppArmorProfile=ariesd-serve` applies to every command it runs, and that profile runs no program, so a plain `ExecReload=` would be refused. ariesd from before this line ends at `SIGHUP`, and systemd does not start it again: upgrade ariesd before you install this unit |
 | `RestartPreventExitStatus=75` | Leaves ariesd stopped when it refuses to start because the clock is behind its own history, which no restart can correct ([The server's clock](#the-servers-clock)). It exits with that status 0.13 seconds after systemd starts it, before it would tell systemd it is ready, so the start fails then and not when `TimeoutStartSec` runs out. Every other failure is still restarted |
 
 Without the first four lines ariesd runs as before: it sends a
@@ -1010,6 +1012,20 @@ login:
   Under the profile, `ariesd serve` refuses at start a provider whose
   file it may not open, with a fix that names the profile and that
   directory; unconfined, it reads them anywhere.
+- **Replacing a provider's files** (a rotated client secret, a new CA,
+  a new key set) needs no restart, which would drop every connection:
+  replace the file, keeping its owner and mode, then `systemctl reload
+  ariesd`. At that `SIGHUP` ariesd reads every provider's files again
+  and logs `signin.provider_reloaded` for each that took them. A
+  provider one of whose files does not read (missing, empty, a secret
+  others may read, a CA or key set that does not parse) logs
+  `signin.provider_reload_failed` with the fix and keeps all the files
+  it had, those that did read included, so a mistake signs no one out;
+  correct the file and reload again. The next request to the provider
+  uses what was read, and a discovery or key fetch that failed is tried
+  again at once. The rest of the config file is not read again:
+  changing a provider's settings, or adding one, still takes a restart.
+  `workload:` providers' files are read at start alone.
 - **The provider's keys**: with `discovery: fetch`, the default, from
   the issuer's own discovery document, read at the first sign-in (so
   that a provider that cannot be reached at start delays nothing), and
@@ -1019,8 +1035,9 @@ login:
   route out. The code's exchange still calls `token_endpoint`, inside
   the network. Replace the file before the provider signs with a new key
   (Keycloak and AD FS publish the next key ahead); ariesd reads it again
-  at the first token of a key it does not hold, at most once a
-  `jwks_refetch`, and until then refuses such a token `unavailable`,
+  at `systemctl reload ariesd`, or at the first token of a key it does
+  not hold, at most once a `jwks_refetch`, and until then refuses such
+  a token `unavailable`,
   naming the file. Keycloak's key set is at
   `ISSUER/protocol/openid-connect/certs`.
 - **Every endpoint is https**, or http to `localhost`, a name under
@@ -3866,6 +3883,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | Event | Level | Logged when |
 |---|---|---|
 | `daemon.serving` | info | ariesd listens on its socket |
+| `daemon.reload` | info | ariesd got `SIGHUP` (`systemctl reload ariesd`) and reads the login providers' files again, each logging one of the two `signin.provider_reload…` lines ([Sign-in](#sign-in)). With no `login:` providers there is nothing to read |
 | `admin.unvouched` | warn | At start: a principal named under `admins:` has a row or a key that someone who is no server admin made. Check the key is theirs |
 | `admin.check_failed` | error | At start: that check could not read the control store |
 | `systemd.notify_failed` | warn | A notification could not be sent to systemd: ready, or the watchdog's |
@@ -3923,6 +3941,8 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `signin.ended` | info | A sign-in ended before its end (`grant`, `reason`: `logout`, `revoked`, `identity_removed`, `trust_rule_changed`, `trust_rule_removed`), with the `connections` it closed; or the reaper closed the `connections` of sign-ins no longer live, which no request had closed (`reason`: `swept`, no `grant`). A disabled principal's sign-ins end with its connections, which `conn.dropped` counts |
 | `signin.announce_failed` | error | A sign-in could not be announced in the inbox of one of its principal's projects (`principal`, `grant`, and `project` when it was one project's store), which could not be opened or written. The sign-in stands, and the audit stream has it |
 | `signin.provider_failed` | warn | A provider's discovery document, keys or token endpoint could not be reached or read (`provider`, `err`), sampled per provider. Sign-ins at it fail until it answers; `aries admin status` shows the failure |
+| `signin.provider_reloaded` | info | At a `SIGHUP`, a provider's files (`client_secret_file`, `ca_file`, `jwks_file`) were read again, and it uses them from its next request (`provider`) |
+| `signin.provider_reload_failed` | error | At a `SIGHUP`, one of a provider's files could not be read (`provider`, `err`, with the fix): it keeps all the files it had, those that did read included. Alert on it |
 | `tls.cert_reloaded` | info | The certificate files changed and were read again |
 | `tls.cert_reload_failed` | error | The certificate files changed and could not be read; the listener keeps the certificate it had. Alert on it |
 | `clock.behind` | error | The clock is behind the latest event of the database named, at start and every ten minutes while it lasts, with the fix ([The server's clock](#the-servers-clock)) |

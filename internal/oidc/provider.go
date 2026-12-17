@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,10 +122,12 @@ type Provider struct {
 	s      Settings
 	opts   Options
 	issuer string
-	secret string
-	client *http.Client
 
-	mu        sync.Mutex
+	mu sync.Mutex
+	// secret and client are what the files held at Open or the last
+	// Reload.
+	secret    string
+	client    *http.Client
 	endpoints *endpoints // nil until discovered, with DiscoveryFetch
 	verifier  *Verifier
 	tried     time.Time // the last discovery tried
@@ -285,6 +288,43 @@ func readSecret(path string) (string, error) {
 	return secret, nil
 }
 
+// Reload reads the provider's files again, as Open read them: the client
+// secret, the CA file and the key set file, so that an operator can
+// replace one without restarting the daemon. It takes all of them or,
+// when one does not read, none, and returns why: the provider then keeps
+// what it had. Its next request goes through the new CA, and a discovery
+// or key fetch that failed is tried again at once.
+func (p *Provider) Reload() error {
+	fail := func(err error) error { return fmt.Errorf("login: provider %s: %w", p.s.Name, err) }
+	var secret string
+	var err error
+	if p.s.ClientSecretFile != "" {
+		if secret, err = readSecret(p.s.ClientSecretFile); err != nil {
+			return fail(err)
+		}
+	}
+	client, err := HTTPClient(p.s.CAFile)
+	if err != nil {
+		return fail(err)
+	}
+	var keys map[string]crypto.PublicKey
+	if p.s.JWKSFile != "" {
+		if keys, err = readKeyFile(p.s.JWKSFile); err != nil {
+			return fail(err)
+		}
+	}
+	p.mu.Lock()
+	old := p.client
+	p.secret, p.client = secret, client
+	p.tried, p.lastErr = time.Time{}, nil
+	if p.verifier != nil {
+		p.verifier.reload(client, keys)
+	}
+	p.mu.Unlock()
+	old.CloseIdleConnections()
+	return nil
+}
+
 // Name is the provider's name in the settings.
 func (p *Provider) Name() string { return p.s.Name }
 
@@ -411,8 +451,11 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier, redirect string
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect},
 		"client_id": {p.s.ClientID}, "code_verifier": {verifier}}
-	if p.secret != "" {
-		form.Set("client_secret", p.secret)
+	p.mu.Lock()
+	secret, client := p.secret, p.client
+	p.mu.Unlock()
+	if secret != "" {
+		form.Set("client_secret", secret)
 	}
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
@@ -422,7 +465,7 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier, redirect string
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := p.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("%w: the token endpoint: %v", ErrUnavailable, err)
 	}

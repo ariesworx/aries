@@ -238,13 +238,14 @@ func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error
 	v.tried = now
 	reading := make(chan struct{})
 	v.reading = reading
+	client := v.client // reload may replace it meanwhile
 	v.mu.Unlock()
 	var keys map[string]crypto.PublicKey
 	var err error
 	if v.file != "" {
 		keys, err = readKeyFile(v.file)
 	} else {
-		keys, err = v.fetch(ctx)
+		keys, err = fetchKeys(ctx, client, v.url)
 	}
 	v.mu.Lock()
 	v.reading = nil
@@ -263,12 +264,28 @@ func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error
 	return nil, fmt.Errorf("%w: no key %q in %s", ErrUnavailable, kid, where)
 }
 
-func (v *Verifier) fetch(ctx context.Context) (map[string]crypto.PublicKey, error) {
-	b, err := get(ctx, v.client, v.url)
+func fetchKeys(ctx context.Context, c *http.Client, url string) (map[string]crypto.PublicKey, error) {
+	b, err := get(ctx, c, url)
 	if err != nil {
 		return nil, fmt.Errorf("fetch the key set: %w", err)
 	}
 	return parseKeys(b)
+}
+
+// reload gives the verifier what its provider's files hold now: for one
+// that fetches, the client c, which the next fetch goes through, and a
+// key it does not know may be fetched at once; for one that reads a
+// file, keys, which the caller read from it. A read or fetch under way
+// ends as it would have.
+func (v *Verifier) reload(c *http.Client, keys map[string]crypto.PublicKey) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.file != "" {
+		now := v.cfg.Now()
+		v.keys, v.readAt, v.tried, v.lastErr = keys, now, now, nil
+		return
+	}
+	v.client, v.tried = c, time.Time{}
 }
 
 // Claims are the registered claims every token is held to, and all of
