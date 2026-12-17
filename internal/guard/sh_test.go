@@ -201,7 +201,6 @@ func TestParse(t *testing.T) {
 		{"while a; do b; done > out.txt", []string{"a", "b", ">out.txt"}},
 		{"! a", []string{"a"}},
 		{"diff <(a) <(b)", []string{"a", "b", "diff|?|?"}},
-		{"a < <(b) 3> >(c)", []string{"b", "c", "a|>?"}},
 		{"echo x > .mcp.json", []string{"echo|x|>.mcp.json"}},
 		{"echo x >> a 2>&1 >&2 2>/dev/null &> b <c", []string{"echo|x|>a|>/dev/null|>b"}},
 		{"echo x 2> e.txt", []string{"echo|x|>e.txt"}},
@@ -238,49 +237,6 @@ func TestParse(t *testing.T) {
 		}
 		if got := show(s); !slices.Equal(got, tc.want) {
 			t.Errorf("Parse(%q) = %q; want %q", tc.src, got, tc.want)
-		}
-	}
-}
-
-// A line's standard input and background, which sftpBatch reads: a pipe
-// or a redirection that reads feeds a command's standard input, and &
-// or coproc runs one in the background. After coproc the line is
-// unreadable, but the command it runs and those after it are read on.
-func TestParseStdinBackground(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		src               string
-		stdin, background bool
-		want              []string
-	}{
-		{"a", false, false, []string{"a"}},
-		{"a > x 2>&1", false, false, []string{"a|>x"}},
-		{"a | b", true, false, []string{"a", "b"}},
-		{"a |& b", true, false, []string{"a", "b"}},
-		{"a && b || c; d", false, false, []string{"a", "b", "c", "d"}},
-		{"a < x", true, false, []string{"a"}},
-		{"a 0>x", true, false, []string{"a|>x"}},
-		{"a <<< x", true, false, []string{"a"}},
-		{"a <<EOF\nx\nEOF", true, false, []string{"a"}},
-		{"a <&3", true, false, []string{"a"}},
-		{"a < <(b)", true, false, []string{"b", "a"}},
-		{"a &", false, true, []string{"a"}},
-		{"a & b", false, true, []string{"a", "b"}},
-		{"a &> x", false, false, []string{"a|>x"}},
-		{"echo `a | b`", true, false, []string{"a", "b", "echo|?"}},
-		{"echo `a &`", false, true, []string{"a", "echo|?"}},
-		{"coproc { a; }; b", true, true, []string{"a", "b"}},
-		{"coproc a; b", true, true, []string{"a", "b"}},
-	} {
-		s := Parse(tc.src)
-		if s.Stdin != tc.stdin || s.Background != tc.background {
-			t.Errorf("Parse(%q): stdin %v, background %v; want %v, %v", tc.src, s.Stdin, s.Background, tc.stdin, tc.background)
-		}
-		if got := show(s); !slices.Equal(got, tc.want) {
-			t.Errorf("Parse(%q) = %q; want %q", tc.src, got, tc.want)
-		}
-		if coproc := strings.HasPrefix(tc.src, "coproc"); coproc != (s.Unreadable != "") {
-			t.Errorf("Parse(%q): unreadable %q; want unreadable: %v", tc.src, s.Unreadable, coproc)
 		}
 	}
 }

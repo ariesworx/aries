@@ -270,8 +270,8 @@ that needs the environment beyond the session's own variables.
 `|&`, `&` and newlines, and into the bodies of `( … )`, `{ …; }`,
 `if`/`then`/`else`, `for`, `while`, `until` and `case`. Command
 substitutions `$( … )` and `` `…` `` and process substitutions
-`<( … )` and `>( … )` are parsed as commands of their own wherever they
-appear, inside double quotes and as a redirection's target included. Every simple command is checked: one
+`<( … )` are parsed as commands of their own wherever they appear,
+inside double quotes included. Every simple command is checked: one
 denied part denies the whole, and the whole is allowed only when every
 part is.
 
@@ -661,9 +661,7 @@ G3 follow below. Where G1 departs from §3 to §11:
   expansion or quotes, and a here-document whose unquoted body holds a
   command substitution as unreadable, rather than reading into them:
   agents rarely write them, and unreadable is the conservative answer
-  §5 asks for (after `coproc`, the line stays unreadable but the parser
-  reads on, so that a rule may deny what it runs or what follows:
-  As built, sftp's batch commands). `if`, `while`, `until`, `for … in`, `{ }`, `( )`, `!` and
+  §5 asks for. `if`, `while`, `until`, `for … in`, `{ }`, `( )`, `!` and
   `[[ ]]` are read, their words checked as commands wherever they stand,
   without checking that the compound is well formed (a word in a place
   no command runs is checked all the same, which can only deny more).
@@ -2387,22 +2385,23 @@ got through.
   the guard, which reads one call at a time, cannot see it. Nor does
   it hold the other way: an sftp that outlives its call (`setsid -f
   sftp -b b h`, `watch -n1 sftp -b b h`) reads the file again, or late,
-  after a later call wrote it. The line-wide reading denies more than
+  after a later call wrote it. `coproc` is a route to a command's
+  standard input that the built-in policy does not deny; a
+  repository's policy denies it as unreadable. The line-wide reading denies more than
   it must: `sftp h; ls | wc -l`, `sftp h | cat`, `-b FILE` with any
   other command in its line (`sftp -b b h && echo done`), and `-b
-  FILE` run by xargs. A line the parser cannot read in full holds
-  commands it did not see, so `-b FILE` is never alone in one (`sftp
-  -b b h <<EOF` with a command substitution in the body); and an sftp
-  that `find` runs is alone only when it is find's one action (`find .
-  -exec sh -c 'W' \; -exec sftp -b b h \;` is denied, W writing `b`).
-  For this rule the parser reads on in two places it refused before:
-  a process substitution as a redirection's target (`sftp -b b h <
-  <(sleep 2; W)`, `3> >(…)`), whose commands are read as a word's are
-  and whose path is not known; and `coproc`, after which the line is
-  still unreadable but the command coproc runs, in the background with
-  a pipe to its standard input, and those after it are read
-  (`coproc { sleep 2; W; }; sftp -b b h` is denied by this rule under
-  either policy).
+  FILE` run by xargs. A writer in a part of the line the parser cannot
+  read is not among its commands, so `-b FILE` beside it counts as
+  alone, and the built-in policy, which gives an unreadable line no
+  decision, does not deny it (a repository's policy denies it as
+  unreadable): a process substitution as a redirection's target (`sftp
+  -b b h < <(sleep 2; W)`, `3> >(…)`), a command substitution in a
+  here-document's body fed to sftp, or a `coproc` before sftp (`coproc
+  { sleep 2; W; }; sftp -b b h`), W writing `b`. And `find` that runs
+  a writer and then sftp as two actions (`find . -exec sh -c 'W' \;
+  -exec sftp -b b h \;`) is read as sftp alone. The guard is a net for
+  an agent's mistakes, not a boundary against a hostile one (the
+  maintainer, 17 December 2026), and these are left as they are.
 - **Writes to popt's alias files** (`poptRule`; 17 December 2026,
   ar-mglq7eid). rsync reads its options through popt, which reads
   aliases from `~/.popt`, `/etc/popt` and the files in `/etc/popt.d`:

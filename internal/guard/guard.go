@@ -138,7 +138,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
 	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}, stdin: s.Stdin,
-		alone: len(s.Commands) == 1 && !s.Background && s.Unreadable == ""}
+		alone: len(s.Commands) == 1 && !s.Background}
 	ch.secretParams(s.Params)
 	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
@@ -1092,19 +1092,15 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	}
 	ok := files && (ch.allowRules(prog.Text, args) || api.ok() && ch.allowRules(prog.Text, api.porcelain))
 	if name == "find" {
-		actions := findActions(args)
-		for _, inner := range actions {
+		for _, inner := range findActions(args) {
 			// -execdir and -okdir run in each file's directory: a
 			// relative path in them names no file the guard knows.
-			// A command beside another action is not alone: find runs
-			// them one after the other (sftpBatch).
-			was, wasAlone := ch.dirChanged, ch.alone
+			was := ch.dirChanged
 			ch.dirChanged = was || inner.dir
-			ch.alone = wasAlone && len(actions) == 1
 			if !ch.words(inner.cmd, false, depth+1) {
 				ok = false
 			}
-			ch.dirChanged, ch.alone = was, wasAlone
+			ch.dirChanged = was
 		}
 	}
 	return ok
@@ -1130,7 +1126,7 @@ func (ch *checker) script(src Word, depth int) bool {
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
 	outer, outerStdin, outerAlone := ch.later, ch.stdin, ch.alone
 	ch.stdin = outerStdin || s.Stdin
-	ch.alone = outerAlone && len(s.Commands) == 1 && !s.Background && s.Unreadable == ""
+	ch.alone = outerAlone && len(s.Commands) == 1 && !s.Background
 	defer func() { ch.later, ch.stdin, ch.alone = outer, outerStdin, outerAlone }()
 	for i, cmd := range s.Commands {
 		ch.later = outer || i > 0
