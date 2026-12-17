@@ -588,6 +588,10 @@ lifts them:
 - Claude Code's auto-mode classifier has refused `aries lock acquire`,
   reads of CI logs through `gh api`, a read-only `gh pr checks`, and a
   cloud worker's message to its coordinator's session. It gives no fix.
+  A call that `permissions.allow` names is not sent to it: the
+  repository's maintainer adds a narrow rule by hand, as
+  [agents.md](agents.md#agents-in-claude-code-cloud-sessions) gives for
+  the CI reads and a worker's run slot.
 - A project whose guard policy denies `gh api` outright refuses the
   read-only reads of a pull request's checks and logs, and its fix
   suggests `gh pr` and `gh run` commands, which a cloud session

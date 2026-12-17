@@ -221,6 +221,12 @@ request, read its checks and their logs, take a lock.
 - Claude Code's auto-mode classifier has refused `aries lock acquire`,
   the CI log reads through `gh api`, a read-only `gh pr checks`, and a
   cloud worker's message to its coordinator session. It gives no fix.
+  It decides only what no rule names: a call a narrow
+  `permissions.allow` rule names resolves without it, in auto mode too,
+  so a repository's maintainer lifts a refusal by adding one by hand
+  (17 December 2026: the CI reads, and a cloud worker's run slot,
+  `aries lock acquire dispatch/runs/*`, ar-73ah6jma); setup still writes
+  none.
 - A project whose guard policy denies `gh api` outright refuses the
   read-only reads of a pull request's checks and logs, and its fix
   suggests `gh pr` and `gh run` commands, which a cloud session
