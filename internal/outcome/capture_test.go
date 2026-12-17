@@ -330,6 +330,11 @@ func TestCaptureMissing(t *testing.T) {
 			[]Missing{{"default_branch", "rewritten"}, {"harness", "none"}}},
 		{"commits not fetched", func(_ *fakeStore, h *fakeHost) Host { h.detail.Fetched = false; return h },
 			[]Missing{{"default_branch", "git"}, {"harness", "none"}}},
+		{"a force push not ruled out, with no catch-up merge", func(_ *fakeStore, h *fakeHost) Host {
+			h.detail.Fetched, h.detail.RewriteUnread = false, true
+			h.detail.Commits = slices.DeleteFunc(slices.Clone(h.detail.Commits), func(c forge.Commit) bool { return len(c.Parents) > 1 })
+			return h
+		}, []Missing{{"default_branch", "git"}, {"harness", "none"}}},
 		{"no brief", func(s *fakeStore, h *fakeHost) Host { s.comments = s.comments[1:]; return h },
 			[]Missing{{"brief", "none"}, {"harness", "none"}}},
 		{"no merged change", func(_ *fakeStore, h *fakeHost) Host { h.changes = nil; return h },

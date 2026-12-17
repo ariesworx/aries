@@ -482,12 +482,18 @@ note that they are missing; `--workflow` names pipeline sources. As
   cover that: with a branch named, every branch named or matched is
   read by its own filter and the list's entries are not used; with none
   named it refuses (`gitlab.ErrCut`), since the issue's own branch is
-  matched by name alone. A branch of the issue's that no handoff names
-  and that is past the newest 500 is not found, which a handoff naming
-  its branch prevents.
+  matched by name alone. One case is left: at the cap, when a handoff
+  names one branch and the issue's own branch is another, no handoff
+  names it, and all its merge requests are past the newest 500, that
+  branch's merge requests are not found. A handoff that names the
+  issue's branch prevents it. A list of exactly 500 is whole: the page
+  after it is read, and is empty.
 - **`Closed` refuses a window of more than 500** closed merge requests
   (`state=closed&updated_after=SINCE`, pages of 100), rather than
-  return part of it.
+  return part of it. It pages by `created_at`, which a later update
+  does not move, not by `updated_at`, which could carry a merge request
+  from one page to the next between reads, and keeps each merge request
+  once.
 - **A time GitLab did not give is refused**: a merge request with no
   `created_at`, merged with no `merged_at` or closed with no
   `closed_at` fails the read.
@@ -498,24 +504,37 @@ note that they are missing; `--workflow` names pipeline sources. As
   no longer has (404), or not a merge of two, stays on its own commit.
   A merge train's pipeline stays on its own, in the queue, as GitHub's
   merge queue runs.
-- **A pipeline's attempt** is its order among the pipelines on its
-  commit, in or out of the queue, by creation; a pipeline skipped is a
-  pass, as a run skipped is; `manual` and any status still going or
-  that GitLab adds is pending.
+- **A pipeline's attempt** is its order, by creation, among the
+  pipelines on its commit of its `source`, in or out of the queue, as a
+  GitHub workflow's reruns are numbered by workflow: a push pipeline and
+  a merged-results one on one commit are each its first attempt, so a
+  push that failed and a merged-results pipeline that passed are not
+  read as a flake. A pipeline skipped is a pass, as a run skipped is;
+  `manual` and any status still going or that GitLab adds is pending.
+- **A fork's pipelines**: a merge request's pipelines include those
+  that ran in its source fork, with the fork's `project_id`; a failed
+  one's jobs and bridges are read from `projects/PROJECT_ID/pipelines/…`.
+  Slice 1's `Change` and `Required` still read jobs from the target's
+  project, which is filed of its own.
 - **`FailedJobs` are the latest tries'**, the jobs and bridges of a
   failed pipeline that failed and are not allowed to fail, not
   `include_retried=true`: a retried job adds no attempt, and its latest
   try is what failed the pipeline. A failed pipeline whose failed jobs
   all failed for GitLab's own reasons (§3.2) is `infra`; one with no
   failed job (a `.gitlab-ci.yml` that does not parse) is a failure.
-- **Rewritten** is read once the head is fetched: each diff version's
-  head, oldest first, must be in the next one's history
-  (`gitx.IsAncestor`, `git merge-base --is-ancestor`); one that is not,
+- **Rewritten** is read once the head is fetched: every earlier diff
+  version's head must be in the newest version's history
+  (`gitx.IsAncestor`, `git merge-base --is-ancestor`). One that is not,
   or that the repository lacks once the newest head and its history are
-  fetched, is a force push. A git failure there is the fetch's
-  (`FetchErr`), and a shallow clone reads an older head past its depth
-  as dropped.
-- **Reviews**: a 404 from `reviewers` (a GitLab older than reviewers'
+  fetched (a push dropped it), is a force push; only the newest head
+  must be here. A fetch that failed, the newest head missing or any
+  other git failure leaves the push not ruled out (`FetchErr` and
+  `forge.Detail.RewriteUnread`), and the record marks `default_branch`
+  missing (`git`) whatever its catch-up merges, rather than count them
+  as all of them (the review of #607). A shallow clone reads an older
+  head past its depth as dropped.
+- **Reviews**: `reviewers` pages at 20, so it is read in pages of 100
+  with `--paginate`; a 404 there (a GitLab older than reviewers'
   states) fails `Detail`, so the record says the host's part is
   missing, rather than count no changes requested.
 - **Fails closed on what it does not know**: a commit without
@@ -523,7 +542,9 @@ note that they are missing; `--workflow` names pipeline sources. As
   or commit, a version head that is not hex, or an answer cut short
   (not JSON) fails the read; GitLab not reached is
   `forge.Unavailable`, as slice 1's reads.
-- **Not confirmed against GitLab's API reference**, as slice 1's: that
-  a merge request's commits carry `parent_ids` (GitLab's `Commit`
-  entity does; without them the read fails), that its pipelines carry
-  `source`, and the reviewers' `state` values.
+- **Confirmed against gitlab.com's API** (a public merge request of a
+  public project, read in the review of #607): a merge request's
+  commits carry `parent_ids` and `committed_date`; its pipelines carry
+  `project_id`, `source`, `ref`, `created_at` and `updated_at`; a merge
+  request list carries `created_at`, `merged_at` and `closed_at`; and
+  a reviewer carries `state`.

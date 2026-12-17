@@ -438,14 +438,25 @@ type glJob struct {
 }
 
 // jobs reads pipeline p's jobs, the latest try of each, and its
-// bridges.
+// bridges, of the checkout's project.
 func (g *GitLab) jobs(ctx context.Context, p int64) ([]glJob, error) {
-	id := strconv.FormatInt(p, 10)
+	return g.jobsIn(ctx, 0, p)
+}
+
+// jobsIn is jobs of the project whose id is project, 0 for the
+// checkout's: a merge request from a fork has pipelines that ran in the
+// fork, whose jobs are the fork's.
+func (g *GitLab) jobsIn(ctx context.Context, project, p int64) ([]glJob, error) {
+	proj := ":id"
+	if project != 0 {
+		proj = strconv.FormatInt(project, 10)
+	}
+	pre := "projects/" + proj + "/pipelines/" + strconv.FormatInt(p, 10)
 	var jobs, bridges []glJob
-	if err := g.api(ctx, &jobs, "projects/:id/pipelines/"+id+"/jobs?per_page=100", true); err != nil {
+	if err := g.api(ctx, &jobs, pre+"/jobs?per_page=100", true); err != nil {
 		return nil, err
 	}
-	if err := g.api(ctx, &bridges, "projects/:id/pipelines/"+id+"/bridges?per_page=100", true); err != nil {
+	if err := g.api(ctx, &bridges, pre+"/bridges?per_page=100", true); err != nil {
 		return nil, err
 	}
 	return append(jobs, bridges...), nil

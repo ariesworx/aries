@@ -97,13 +97,16 @@ func TestIsAncestor(t *testing.T) {
 		{"an earlier head this repository lacks", missing, second, false},
 	}
 	for _, tc := range tests {
-		got, err := IsAncestor(ctx, dir, tc.a, tc.b)
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-		if got != tc.want {
-			t.Errorf("%s: IsAncestor = %v, want %v", tc.name, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := IsAncestor(t.Context(), dir, tc.a, tc.b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("IsAncestor = %v, want %v", got, tc.want)
+			}
+		})
 	}
 	if _, err := IsAncestor(ctx, dir, first, missing); !IsUnknownCommit(err) {
 		t.Errorf("IsAncestor of a later head this repository lacks = %v; want an unknown commit", err)

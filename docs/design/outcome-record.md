@@ -629,8 +629,11 @@ Where the build departs from, or settles, the design:
   pipeline's `source`, `--workflow` naming sources; a merge train's
   `Queue`), reviewers who requested changes and diff notes, and fetches
   `refs/merge-requests/N/head`; a force push is read from its diff
-  versions and git's ancestry. Before it, `aries outcome` on a GitLab
-  project recorded the change, CI and reviews as missing.
+  versions and git's ancestry. Where it cannot be ruled out (the fetch
+  or git failed), `forge.Detail.RewriteUnread` has the record mark
+  `default_branch` missing (`git`) even with no catch-up merge counted.
+  Before it, `aries outcome` on a GitLab project recorded the change,
+  CI and reviews as missing.
 - Not yet built: the coordinator's sweep step in the memory `workflow`,
   the backfill run itself, and the share complete reported on the epic,
   which are the slice's operation, not its code.

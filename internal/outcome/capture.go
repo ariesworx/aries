@@ -540,7 +540,7 @@ func (c *Capture) record(ctx context.Context, show proto.ShowResult, events []pr
 		switch {
 		case d.Rewritten:
 			miss("default_branch", "rewritten")
-		case len(ups) > 0 && !gitOK:
+		case d.RewriteUnread || len(ups) > 0 && !gitOK:
 			miss("default_branch", "git")
 		}
 	}
