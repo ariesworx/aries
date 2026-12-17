@@ -521,10 +521,16 @@ rm {}.bak`), or a relative one after a `cd` or in what `find -execdir`
 runs, makes the command one the guard cannot read. So does a sed script
 that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
 FILE` or `s///e`), or one read from a file (`-f`), with or without
-`-i`: `sed -n` is allowed only for a script that does neither. Other
-programs that write files (`rsync`, `curl -o`, `perl -i`, an
-interpreter, `gcp` or `busybox rm`), and a path spelled in another case
-on a file system that ignores case, are not read this way.
+`-i`: `sed -n` is allowed only for a script that does neither. The
+files `rsync`, `sort -o`, `curl` (`-o`, `-O`), `wget` (`-O`, `-P`),
+`perl -i`, `patch`, `split`, `tar -x -C` and `unzip -d` write are read
+too, and a directory that receives names not known before it runs (an
+archive's, or a source's contents, `rsync -a src/ DIR`) is denied where
+a rule denies a name in it (`~/.ssh`, `.claude`), and where it is a
+home or `/etc`; the repository's top is not. Other
+programs that write files (an interpreter, `patch` with no file
+operand, `gcp` or `busybox rm`), and a path spelled in another case on
+a file system that ignores case, are not read this way.
 
 **git's paths.** The same check holds for the paths git's own commands
 change in the work tree, from the directory `git -C` leads to: `git
@@ -774,7 +780,12 @@ known before it runs where ssh reads options (`ssh "$X" host`, or
 before scp's or sftp's first file or host), which may be one: write
 `ssh -- "$HOST" …`, and use `-J` for a jump host. scp's and sftp's
 `-S` and `-D`, which name a program they run in place of ssh, are
-denied whatever their value. rsync's remote shell
+denied whatever their value. sftp runs a batch line that begins with
+`!`, or `lls` with arguments, through the local shell: `sftp -b FILE`
+is allowed only when FILE, written in a call of its own before and
+not under `/proc`, `/dev` or `/sys`, holds no such line and sftp is
+the only command of its line, in the foreground; `-b -`, or sftp with
+no `-b` in a line with a pipe or a redirection that reads, is denied. rsync's remote shell
 (`-e`, `--rsh` or `RSYNC_RSH`), which rsync runs as a program, is
 denied unless it is plain `ssh`, by that bare name, with options ssh's
 rules above allow: `rsync -e ssh` and `rsync -e 'ssh -p 2222'` are
