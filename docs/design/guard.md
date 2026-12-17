@@ -2202,7 +2202,10 @@ got through.
   could begin with a dash where ssh reads options, since it may be an
   `-o` itself (`ssh "$X" host`, `ssh $OPTS host`, `ssh host "$X"`,
   `ssh -"$X" host`): before the first word that is not an option, and
-  for ssh also as the first word after its destination. scp and sftp
+  for ssh also as the first word after its destination. The words
+  xargs appends are read so too: `echo -oProxyCommand=x h | xargs
+  ssh` and `echo -S /tmp/evil a b:c | xargs scp` are denied, and
+  `xargs ssh host true` and `xargs ssh --` are not. scp and sftp
   read options with getopt, which stops at the first word that is not
   one, and scp passes the host to ssh after `--`, so `scp file
   "$HOST":/tmp/` is allowed and `scp "$X" file host:` is not. Words

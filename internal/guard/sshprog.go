@@ -39,13 +39,18 @@ const sshForwardKey = "localforward"
 // hold any of them and needs no file written (/dev/stdin, <(…)), is
 // denied unless it is none or /dev/null. An -o whose keyword, or a
 // Match's criteria, are not known before it runs cannot be ruled out,
-// and nor can a word not known where ssh reads options (sshOpts).
-func (ch *checker) sshProgCommands(prog string, args []Word) {
-	opts, rest, unknown := sshOpts(prog, args)
+// and nor can a word not known where ssh reads options (sshOpts), the
+// words xargs appends (tail) included.
+func (ch *checker) sshProgCommands(prog string, args []Word, tail bool) {
+	opts, rest, unknown := sshOpts(prog, args, tail)
 	if unknown {
 		r := sshCommandRule
 		r.Fix = "write `" + prog + " -- \"$HOST\" …` so that no word is read as an option; " + r.Fix
-		ch.deny(denial(ch.p, r, "a word that may be an option of "+prog+", such as a command ssh runs,", true))
+		what := "a command ssh runs"
+		if prog != "ssh" {
+			what += " or a program it runs in place of ssh (-S, -D)"
+		}
+		ch.deny(denial(ch.p, r, "a word that may be an option of "+prog+", such as "+what+",", true))
 		return
 	}
 	for i, o := range opts {
@@ -137,12 +142,20 @@ type sshOpt struct {
 // to it only denies more. unknown says a word that is not an option
 // here may be one when it runs (mayBeOption): before the first word
 // that is not an option, and for ssh also the first word after its
-// destination.
-func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word, unknown bool) {
+// destination. tail says words not known follow args (xargs): unknown
+// too, where they would be read as options.
+func sshOpts(prog string, args []Word, tail bool) (opts []sshOpt, rest []Word, unknown bool) {
+	ended := false // by --, after which no word is an option
+	defer func() {
+		if tail && !ended && (len(rest) == 0 || prog == "ssh" && len(rest) == 1) {
+			unknown = true
+		}
+	}()
 	valued := sshValueFlags[prog]
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a.Text == "--" && a.Known {
+			ended = true
 			rest = append(rest, args[i+1:]...)
 			break
 		}
@@ -214,7 +227,7 @@ var sshWritesKeys = []string{"controlpath", "userknownhostsfile"}
 // -o K V; and a local forward's listener (-L, LocalForward). A file
 // they only read (-i, IdentityFile) is left alone.
 func (ch *checker) sshProgWrites(prog string, args []Word) {
-	opts, rest, _ := sshOpts(prog, args)
+	opts, rest, _ := sshOpts(prog, args, false)
 	for i, o := range opts {
 		switch {
 		case prog == "ssh" && (o.flag == 'S' || o.flag == 'E'):
@@ -334,7 +347,7 @@ const sshKeygenNoWrite = "ABDeFGiKkLlMQrsTUYy"
 // it is given under ~/.ssh (a key it signs gets its certificate beside
 // it), and with no -f, a mode that writes its default files.
 func (ch *checker) sshKeygenWrites(args []Word) {
-	opts, rest, _ := sshOpts("ssh-keygen", args)
+	opts, rest, _ := sshOpts("ssh-keygen", args, false)
 	var f *Word
 	has := func(flag byte) bool {
 		return slices.ContainsFunc(opts, func(o sshOpt) bool { return o.flag == flag })

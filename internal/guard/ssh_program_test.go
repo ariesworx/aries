@@ -65,6 +65,13 @@ func TestDecideSSHProgram(t *testing.T) {
 			{`scp -S"$P" a b:c`, true, true},
 			{`sftp -S $(command -v ssh) host`, true, true},
 			{`sftp -D"$X"`, true, true},
+			// xargs appends words that are read as options until the
+			// first operand.
+			{`echo -S /tmp/evil a b:c | xargs scp`, true, true},
+			{`echo -D /tmp/evil | xargs sftp`, true, true},
+			{`echo /tmp/evil a b:c | xargs scp -S`, true, true},
+			{`echo /tmp/evil | xargs sftp -q -D`, true, true},
+			{`echo -S x a b:c | xargs -0 scp -3`, true, true},
 			// What runs no program of the command's.
 			{`scp a b:c`, false, false},
 			{`scp -P 22 -i "$KEY" a b:c`, false, false},
@@ -77,6 +84,8 @@ func TestDecideSSHProgram(t *testing.T) {
 			{`ssh -D 1080 host`, false, false},
 			{`ssh host scp -S x a b:c`, false, false},
 			{`echo scp -S x`, false, false},
+			{`echo b:c | xargs scp a`, false, false},
+			{`echo host | xargs sftp --`, false, false},
 		} {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
 			v := p.Decide(c, Headless)
