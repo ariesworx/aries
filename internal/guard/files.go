@@ -502,7 +502,7 @@ func (ch *checker) fileArgsOK(name string, args []Word, tail bool) bool {
 // when it is not known, or relative after a cd; and allowed when it is
 // in the repository, outside .git.
 func (ch *checker) changes(t fileTarget) bool {
-	if ch.sshWrite(t.w, t.verb) {
+	if ch.sshWrite(t.w, t.verb) || ch.poptWrite(t.w, t.verb) {
 		return false
 	}
 	if t.holds && ch.sshHomeWord(t.w) {
@@ -585,6 +585,9 @@ func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 	}
 	if sshFile(dir) || ch.sshHome(dir) {
 		return sshWriteRule, sshWriteLabel, true
+	}
+	if poptFile(dir) || poptHolds(dir) {
+		return poptRule, poptLabel, true
 	}
 	return Rule{}, "", false
 }

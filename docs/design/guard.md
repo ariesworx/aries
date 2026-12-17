@@ -150,8 +150,9 @@ connection and starts no git process. The one file it writes is the
 denial count (§7). With no policy file, it applies its built-in denies
 (decision 4): `gh pr merge`, `gh api`, force pushes and pushes to
 `main`, the git identity, printing the session key or reading
-`~/.ssh` (§14), and writing git's files or under `~/.ssh` (§14, As
-built: push to the origin), each with its fix, and decides nothing
+`~/.ssh` (§14), and writing git's files, under `~/.ssh` or to popt's
+alias files (`~/.popt`, `/etc/popt`, `/etc/popt.d`) (§14, As built:
+push to the origin), each with its fix, and decides nothing
 else. Outside a git repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
@@ -334,7 +335,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, writing `~/.popt`, `/etc/popt` or `/etc/popt.d`, an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -2304,6 +2305,28 @@ got through.
   (`rsyncConnectRule`) set to any value, in front of a command,
   through `env` or for the rest of the line, as `GIT_SSH_COMMAND` is:
   `rsync -e ssh host::module` reaches a daemon over ssh.
+- **Writes to popt's alias files** (`poptRule`; 17 December 2026,
+  ar-mglq7eid). rsync reads its options through popt, which reads
+  aliases from `~/.popt`, `/etc/popt` and the files in `/etc/popt.d`:
+  after `echo 'rsync alias -a -e ./prog' >> ~/.popt`, a plain `rsync
+  -a a h:b` runs `./prog`, which the guard never read. Other programs
+  built on popt read the same files. Whatever the policy says, a write
+  to a file named `.popt` in any directory (a home is not always known
+  by its place), to `/etc/popt`, or to `/etc/popt.d` or a file in it
+  (with macOS's `/private/etc`), without case, is denied: a
+  redirection, `tee`, `cp`, `mv`, `install`, `ln` and the other file
+  arguments the guard reads, and the Edit and Write tools; by a path
+  that names it (`~/.popt`, `~user/.popt`, `"$HOME/.popt"`,
+  `/etc/popt.d/rsync`), a glob that could match it (`~/.pop?`,
+  `/etc/pop[t]`), a path whose links lead there, and a relative path
+  from each directory a `cd` may have left the command in (`cd /etc &&
+  … > popt`). So is replacing or removing a directory that holds
+  `/etc/popt` (`/`, `/etc`); a home that holds `~/.popt` also holds
+  `~/.ssh`, whose rule names it first. Reading them is allowed. A path
+  the guard cannot see is one of them before the command runs (`"$f"`
+  set earlier) gets no decision with the built-in rules alone, as with
+  `~/.ssh`, and `sudo`, which the guard does not unwrap, is the policy
+  file's.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,
