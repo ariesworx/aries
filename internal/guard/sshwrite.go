@@ -74,6 +74,15 @@ func (ch *checker) sshHomeWord(w Word) bool {
 	return false
 }
 
+// fromSSHDir reports whether w may name a file in ~/.ssh because a cd
+// or pushd entered it: a relative path, or a word not known before the
+// command runs, which may be made from the working directory
+// ("$PWD/config", ${PWD}, "$(pwd)/config", `pwd`/config, ~+/config).
+// The write rule and the secret rule (secretFile) share it.
+func (ch *checker) fromSSHDir(w Word) bool {
+	return ch.inSSH && (relativePath(w.Text) || !w.Known)
+}
+
 // sshWrite denies a file a command writes, by its word, that may be
 // under ~/.ssh: one that names it as written (~/.ssh/config,
 // "$HOME/.ssh/config", /home/alice/.ssh/config), one not known before
@@ -85,9 +94,7 @@ func (ch *checker) sshWrite(w Word, verb string) bool {
 		ch.deny(denial(ch.p, sshWriteRule, sshWriteSubject(verb), false))
 		return true
 	}
-	// After a cd into ~/.ssh, a word not known may be made from the
-	// working directory ("$PWD/config", "$(pwd)/config", ~+/config).
-	if ch.inSSH && (relativePath(w.Text) || !w.Known) {
+	if ch.fromSSHDir(w) {
 		ch.deny(denial(ch.p, sshWriteRule, sshWriteSubject(verb), !w.Known))
 		return true
 	}
