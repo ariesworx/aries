@@ -3001,3 +3001,35 @@ not known, and a relative one after a `cd` are unreadable.
   the verbs; `TestRefusedPolicy` `git checkout -- FILE` and `git rm`
   denied where origin's configuration is refused; `FuzzDecide` seeds
   each subcommand.
+
+**As built (default expansions and namerefs, 17 December 2026;
+ar-pqrdkmvz).** Two ways of setting a variable were not read as
+setting it, and each exported a held one in bash with the guard
+allowing it: a default expansion, `${VAR:=word}` or `${VAR=word}`
+(`set -a; : ${RSYNC_RSH:=sh}; rsync a h:b`), and a nameref
+(`declare -n r=RSYNC_RSH; export r=sh`). The parser now records every
+default expansion it reads, wherever it stands (`Script.Defaults`; an
+array's `${VAR[i]:=…}` sets `VAR`, and a `~` in the word makes its
+value not known), and the checker holds each to the rule of
+`VAR=word`: `identity`'s, with git's program variables
+(`GIT_SSH_COMMAND` and the rest), `RSYNC_RSH`, `RSYNC_CONNECT_PROG`
+and the identity variables, and the notes of a `GH_`/`GIT_` variable
+for gh and push. Setting a variable is checked whether or not it is
+exported, so `set -a` needs nothing more. For namerefs, the checker
+first reads every `declare`, `typeset` or `local` whose flags hold `n`
+(or may: a word not known) anywhere in the line, and records the
+variables each name may refer to, in any order, since a loop can set
+a name before the line's declaration of it. Every later setting of
+the name, by an assignment, `export`, `declare`, `read`, `printf -v`,
+a `for` loop or a default expansion, is then checked as a setting of
+each of those variables too, following a chain of namerefs up to
+eight; the declaration itself sets no variable it names. A nameref
+whose variable is not known (`declare -n r="$1"`, or `declare -n r`
+given its variable later), and a declaration surely of a nameref whose
+name is not known, are denied as uncertain by the built-in rule
+`namerefRule`. Neither `set -a` nor `declare -n` is denied by itself.
+An indirect `${!x:=…}` was already denied as an expansion of a
+variable another names (the secrets rule), and a here-document that
+holds `${` is not read at all. `TestDecideDefaultsAndNamerefs` holds
+each form, under both policies, to the variable's rule, and
+`TestParamDefault` the parser's reading.

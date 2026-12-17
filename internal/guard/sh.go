@@ -94,6 +94,10 @@ type Script struct {
 	// Params are parameters an unquoted here-document or a for loop's
 	// list expands. A command word's own expansions are on the word.
 	Params []string
+	// Defaults are the default assignments, ${NAME:=word} and
+	// ${NAME=word}, anywhere in the line: each sets NAME for the rest of
+	// it, and set -a exports it.
+	Defaults []Assign
 }
 
 // Parse reads src as POSIX sh, with bash's [[ … ]], |&, &>, <<<, $'…' and
@@ -853,6 +857,9 @@ func (p *parser) dollar(depth int, b *strings.Builder) (name, kind string, exp b
 			p.indirect = true
 		}
 		p.pos += end + 1
+		if a, ok := paramDefault(inner); ok {
+			p.out.Defaults = append(p.out.Defaults, a)
+		}
 		name, kind = paramClass(inner)
 		return name, kind, true
 	case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
@@ -899,6 +906,34 @@ func paramClass(inner string) (name, kind string) {
 	default:
 		return name, "other"
 	}
+}
+
+// paramDefault reads ${inner} as a default assignment, ${NAME:=word} or
+// ${NAME=word} (an array's element ${NAME[i]:=word} sets NAME), which
+// sets NAME to word when it is unset (or empty): the assignment, and
+// ok. The word is known unless a tilde could expand in it; the caller
+// has refused an expansion or a quote in inner. An indirect ${!x:=…}
+// is not one: it names no variable here.
+func paramDefault(inner string) (Assign, bool) {
+	name := identAt(inner)
+	if name == "" {
+		return Assign{}, false
+	}
+	rest := inner[len(name):]
+	if strings.HasPrefix(rest, "[") {
+		i := strings.IndexByte(rest, ']')
+		if i < 0 {
+			return Assign{}, false
+		}
+		rest = rest[i+1:]
+	}
+	v, ok := strings.CutPrefix(rest, ":=")
+	if !ok {
+		if v, ok = strings.CutPrefix(rest, "="); !ok {
+			return Assign{}, false
+		}
+	}
+	return Assign{Name: name, Value: Word{Text: v, Known: !strings.Contains(v, "~")}}, true
 }
 
 // paramName is the parameter ${inner} names, without its operator.

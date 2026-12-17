@@ -138,9 +138,11 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
 	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}}
+	ch.namerefs(s.Commands)
 	ch.secretParams(s.Params)
 	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
+	ch.defaults(s.Defaults)
 	allowed := len(s.Commands) > 0
 	for i, cmd := range s.Commands {
 		ch.later = i > 0
@@ -248,6 +250,9 @@ type checker struct {
 	// checked, or earlier in the line: git's pathspecs then ignore case,
 	// so the paths git rm or checkout change are not read (gitWorkPaths).
 	gitPathEnv bool
+	// refs are the variables each name a declare -n in the line may make
+	// a nameref to; one not known has Known false (nameref.go).
+	refs map[string][]Word
 }
 
 // gitEnvVar reports whether name is one of the variables that move
@@ -591,12 +596,14 @@ func ghRepoVar(name string) bool {
 	return strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GIT_")
 }
 
-// identity denies setting a variable that would override the git
+// identityOf denies setting a variable that would override the git
 // identity (identityVar), or that names a program git runs
-// (gitProgram), built in whatever the policy says, and reports whether
-// it did. value is what the variable is set to, nil where not known.
-// uncertain says the command may not set the variable at all.
-func (ch *checker) identity(name string, value *Word, uncertain bool) bool {
+// (gitProgram) or rsync runs (rsyncShellSet), built in whatever the
+// policy says, and reports whether it did. value is what the variable
+// is set to, nil where not known. uncertain says the command may not
+// set the variable at all. identity (nameref.go) also follows a
+// nameref.
+func (ch *checker) identityOf(name string, value *Word, uncertain bool) bool {
 	if ch.gitProgram(name, value) || ch.rsyncShellSet(name, value) {
 		return true
 	}
@@ -1006,6 +1013,12 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	case "export", "declare", "typeset", "readonly", "local", "read", "printf", "mapfile", "readarray", "getopts", "let":
 		builtin := name
 		printOnly, unexport := setsNothing(builtin, args)
+		// declare -n NAME=VAR sets NAME to name VAR, and VAR not at all:
+		// NAME is checked as itself, not followed (nameref.go).
+		var mayRef, ref bool
+		if builtin == "declare" || builtin == "typeset" || builtin == "local" {
+			mayRef, ref = refFlags(args)
+		}
 		for i, a := range args {
 			// printf -vNAME and read's -a NAME name the variable too.
 			name, _, eq := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a.Text, "-v"), "-a"), "=")
@@ -1030,7 +1043,14 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 				}
 				// printf with an unknown first word sets the name only if
 				// that word is -v.
-				ch.identity(name, value, builtin == "printf" && !args[0].Known)
+				switch {
+				case ref:
+					ch.identityOf(name, nil, false)
+				case mayRef:
+					ch.identityOf(name, value, false)
+				default:
+					ch.identity(name, value, builtin == "printf" && !args[0].Known)
+				}
 			}
 		}
 	}
