@@ -108,6 +108,21 @@ func TestDecideRsyncShell(t *testing.T) {
 			{`rsync -a -- "$SRC" "$DEST"`, true, true},
 			{`rsync -e ssh -a -- "$SRC" host:b`, true, true},
 			{`rsync -a -- x u@*:y`, true, true},
+			// rsync's parse_hostspec takes [...] for the host and drops
+			// the brackets, and matches rsync:// without case (the
+			// coordinator's re-review of #595).
+			{`rsync -e ssh src '[-oX]:y'`, true, false},
+			{`rsync -e ssh -- src '[-oX]:y'`, true, false},
+			{`rsync -e ssh src 'u@[-oX]:y'`, true, false},
+			{`rsync -e ssh x 'RSYNC://-oX/m/'`, true, false},
+			{`rsync -e ssh x 'Rsync://u@-oX:873/m/'`, true, false},
+			{`rsync -e ssh x 'rsync://[-oX]/m/'`, true, false},
+			{`rsync -e ssh x 'rsync://[-oX]:873/m/'`, true, false},
+			{`rsync -a x "[$H]:y"`, true, true},
+			// A user part not known may hold the colon itself:
+			// U='-oX:' makes the host -oX.
+			{`rsync -a -- x "$U"@h:y`, true, true},
+			{`rsync -a x u"$V"@h:y`, true, true},
 			// A host or a command in the remote shell's value: ssh would
 			// read the words rsync appends after it as options.
 			{`rsync -e 'ssh h' x 'u@-oProxyCommand=touch pwn:y'`, true, false},
@@ -176,6 +191,11 @@ func TestDecideRsyncShell(t *testing.T) {
 			{`rsync -a h::mod/ d`, false, false},
 			{`rsync -a 'rsync://u@h:873/m/' d`, false, false},
 			{`rsync -a a '[::1]:b'`, false, false},
+			{`rsync -a a 'u@[fe80::1]:b'`, false, false},
+			{`rsync -a 'rsync://[::1]:873/m/' d`, false, false},
+			{`rsync -a 'RSYNC://h/m/' d`, false, false},
+			{`rsync -a '[-oX:y' d`, false, false},
+			{`rsync -a '[-oX]z:y' d`, false, false},
 			{`rsync -a -- -x h:y`, false, false},
 			{`rsync -a a/b:c d`, false, false},
 			{`rsync -e 'ssh -l alice' a h:b`, false, false},
@@ -201,6 +221,43 @@ func TestDecideRsyncShell(t *testing.T) {
 			if got := strings.Contains(v.Reason, "cannot be ruled out"); got != tc.uncertain {
 				t.Errorf("%s: %q: %s; want uncertain: %v", p.Source, tc.cmd, v.Reason, tc.uncertain)
 			}
+		}
+	}
+}
+
+// rsyncHostspec reads an operand's host as rsync's parse_hostspec does.
+func TestRsyncHostspec(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in     string
+		url    bool
+		host   string
+		remote bool
+	}{
+		{"h:p", false, "h", true},
+		{"u@h:p", false, "h", true},
+		{"u@v@h:p", false, "h", true},
+		{"h::mod", false, "h", true},
+		{"[-oX]:y", false, "-oX", true},
+		{"u@[-oX]:y", false, "-oX", true},
+		{"[::1]:p", false, "::1", true},
+		{"[h@-oX]:y", false, "h@-oX", true},
+		{"a/b:c", false, "", false},
+		{"p", false, "", false},
+		{"[h]", false, "", false},
+		{"[-oX:y", false, "", false},
+		{"[-oX]z:y", false, "", false},
+		{"x[h]:y", false, "", false},
+		{"[]:y", false, "", false},
+		{"h/m/", true, "h", true},
+		{"h", true, "h", true},
+		{"u@-oX:873/m/", true, "-oX", true},
+		{"[-oX]/m/", true, "-oX", true},
+		{"[::1]:873/m", true, "::1", true},
+	} {
+		host, _, remote := rsyncHostspec(tc.in, tc.url)
+		if host != tc.host || remote != tc.remote {
+			t.Errorf("rsyncHostspec(%q, %v) = %q, %v; want %q, %v", tc.in, tc.url, host, remote, tc.host, tc.remote)
 		}
 	}
 }

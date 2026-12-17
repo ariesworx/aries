@@ -2275,13 +2275,19 @@ got through.
   be split into several, before `--` (`rsync -a "$SRC" dst`), as it may
   be `-e` itself (the maintainer's decision, 17 December 2026). rsync
   runs `ssh … HOST rsync --server …` with no `--` before HOST, so each
-  operand's host is read too, before `--` and after it: the part before
-  a colon that comes before any slash (`host:path`, `u@host:path`,
-  `host::module`) or before `rsync://`'s first slash, after its last
-  `@`. A host that begins with a dash is an option of ssh (`'u@-oProxyCommand=…:y'`
-  ran a command in the review of #595) and is denied; a host, or an
-  operand's start that may hold one, not known before it runs (`"$DST"`,
-  `u@"$H":y`, `"$H":y`) cannot be ruled out. A word whose known start
+  operand's host is read too, before `--` and after it, as rsync's
+  `parse_hostspec` reads it: the part before a colon that comes before
+  any slash (`host:path`, `u@host:path`, `host::module`), or after
+  `rsync://`, which rsync matches without case (`RSYNC://`), up to its
+  first slash or a port; after the last `@`; and a host in brackets
+  where the host starts, closed by a `]` before a colon, a slash or the
+  end, without the brackets (`[-oX]:y`, `u@[-oX]:y`, `rsync://[-oX]/m`).
+  A host that begins with a dash is an option of ssh (`'u@-oProxyCommand=…:y'`
+  ran a command in the review of #595, and the bracketed and upper-case
+  forms in its second review) and is denied; a host, a part before it
+  (a user part may hold the colon itself: `"$U"@h:y` with `U='-oX:'`),
+  or an operand's start that may hold one, not known before it runs
+  (`"$DST"`, `u@"$H":y`, `"$H":y`), cannot be ruled out. A word whose known start
   is `/` or `./` is a local path whatever it becomes, when it is one
   word or splits only by a glob (`./*.go`, `./"$SRC"`), and is allowed.
   The fix is `rsync -a -- ./"$SRC" host:"$DIR"`: local paths as `./…`

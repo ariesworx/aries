@@ -18,9 +18,9 @@ var rsyncShellRule = Rule{Fix: "rsync runs its remote shell (-e, --rsh, RSYNC_RS
 const rsyncShellVar = "RSYNC_RSH"
 
 // rsyncValueFlags are rsync's short options that take a value, besides
-// -e: --block-size, --filter, --remote-option and --temp-dir. A short
-// option missing here only has its value read as options, which denies
-// more.
+// -e: --block-size, --filter, --remote-option and --temp-dir. -@
+// (--modify-window) takes one too and is left out: a short option
+// missing here only has its value read as options, which denies more.
 const rsyncValueFlags = "BfMT"
 
 // rsyncUnknownFix is the fix of a word, or a host, not known before
@@ -142,48 +142,100 @@ func rsyncLocal(a Word) bool {
 	return (!a.Split || strings.IndexByte(t, expansion) < 0) && (strings.HasPrefix(t, "/") || strings.HasPrefix(t, "./"))
 }
 
+// rsyncURL is the prefix of an rsync daemon's URL, which rsync matches
+// without case (strncasecmp).
+const rsyncURL = "rsync://"
+
 // rsyncHost checks an operand's host, s being its text, or its pattern
-// where it is not known: the part before rsync://'s first slash, or
-// before a colon that comes before any slash (host:path, u@host:path,
-// host::module), after its last @. rsync runs `ssh … HOST rsync
-// --server …` with no -- before HOST, so a host that begins with a dash
-// is an option of ssh, ProxyCommand among them, whatever -e is. A host
-// not known before it runs, or an operand whose start is not known
-// whether it holds a host, cannot be ruled out. It reports whether the
-// command may go on.
+// where it is not known, read as rsync's parse_hostspec reads it
+// (rsyncHostspec): after rsync:// in any case (RSYNC://), or before a
+// colon that comes before any slash (host:path, u@host:path,
+// host::module); after the last @; and a host in brackets, where the
+// host starts, without them ([-oX]:y, u@[h]:y, rsync://[h]:873/m).
+// rsync runs `ssh … HOST rsync --server …` with no -- before HOST, so a
+// host that begins with a dash is an option of ssh, ProxyCommand among
+// them, whatever -e is. A host not known before it runs, or one after a
+// part not known (a user part may hold the colon itself: "$U"@h:y with
+// U='-oX:'), or an operand whose start is not known whether it holds a
+// host, cannot be ruled out. It reports whether the command may go on.
 func (ch *checker) rsyncHost(a Word, s string) bool {
-	head, rest, daemon := s, "", false
-	if after, ok := strings.CutPrefix(s, "rsync://"); ok {
-		head, _, _ = strings.Cut(after, "/")
-		daemon = true
-	} else if i := strings.IndexAny(s, ":/"); i >= 0 && s[i] == ':' {
-		head, rest = s[:i], s[i:]
-	} else if i >= 0 {
-		head = s[:i]
+	url := len(s) >= len(rsyncURL) && strings.EqualFold(s[:len(rsyncURL)], rsyncURL)
+	spec := s
+	if url {
+		spec = s[len(rsyncURL):]
 	}
-	if !daemon && rest == "" {
-		// A local path, unless its start may hold a host when it runs.
-		if a.Known || !strings.ContainsAny(head, "\x00*?[{") {
-			return true
-		}
-	}
-	if i := strings.LastIndexByte(head, '@'); i >= 0 {
-		head = head[i+1:]
-	}
-	if daemon {
-		head, _, _ = strings.Cut(head, ":") // a port
-	}
-	switch {
-	case strings.HasPrefix(head, "-"):
-		ch.deny(denial(ch.p, rsyncShellRule, "a host that begins with a dash, an option of the ssh rsync runs,", false))
-		return false
-	case !a.Known && strings.ContainsAny(head, "\x00*?[{"):
+	unknown := func(t string) bool { return !a.Known && strings.IndexByte(t, expansion) >= 0 }
+	uncertain := func() bool {
 		r := rsyncShellRule
 		r.Fix = rsyncUnknownFix + r.Fix
 		ch.deny(denial(ch.p, r, "a host that may begin with a dash, an option of the ssh rsync runs,", true))
 		return false
 	}
+	host, end, remote := rsyncHostspec(spec, url)
+	if !remote {
+		// A local path, unless its start may hold a host when it runs.
+		if head, _, _ := strings.Cut(spec, "/"); unknown(head) {
+			return uncertain()
+		}
+		return true
+	}
+	switch {
+	case strings.HasPrefix(host, "-"):
+		ch.deny(denial(ch.p, rsyncShellRule, "a host that begins with a dash, an option of the ssh rsync runs,", false))
+		return false
+	case unknown(spec[:end]):
+		return uncertain()
+	}
 	return true
+}
+
+// rsyncHostspec reads the host of an operand as rsync's parse_hostspec
+// (main.c) does, s being what follows rsync:// for a URL: up to a colon
+// or a slash, after the last @, where a slash before any colon makes a
+// local path unless it is a URL; and a host in brackets where the host
+// starts, up to a ] followed by a colon, a slash or the end, without
+// them (an IPv6 address). Brackets anywhere else, or not closed so, make
+// it no host at all, a local path. end is where the host ends in s;
+// remote is false for a local path.
+func rsyncHostspec(s string, url bool) (host string, end int, remote bool) {
+	start, end := 0, -1
+	for i := 0; ; i++ {
+		if i >= len(s) {
+			if !url {
+				return "", 0, false
+			}
+			if end < 0 {
+				end = i
+			}
+			break
+		}
+		switch c := s[i]; {
+		case c == ':' || c == '/':
+			if end < 0 {
+				end = i
+			}
+			if c == '/' && !url {
+				return "", 0, false
+			}
+			return s[start:end], end, true
+		case c == '@':
+			start = i + 1
+		case c == '[':
+			if i != start {
+				return "", 0, false
+			}
+			start++
+			j := i
+			for j < len(s) && s[j] != ']' && s[j] != '/' {
+				j++
+			}
+			if j >= len(s) || s[j] != ']' || j+1 < len(s) && s[j+1] != '/' && s[j+1] != ':' || j == start {
+				return "", 0, false
+			}
+			end, i = j, j
+		}
+	}
+	return s[start:end], end, true
 }
 
 // rsyncConnectVar is the variable whose value rsync runs through the
