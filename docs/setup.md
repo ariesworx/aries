@@ -488,11 +488,12 @@ forge:
   `aries` does not know stops that command with a fix, not every
   command; an older `aries` warns that `forge` is a key it does not know.
 - A brief's lines tagged `[github]` are kept only when the forge is
-  GitHub ([dispatcher.md §7](design/dispatcher.md#7-briefs)). A brief
-  takes the setting's kind alone, GitHub with no `forge:`, and needs no
-  `gh`. This `aries` refuses a `[gitlab]` tag, as any tag it
-  does not know: a GitLab project's brief keeps its untagged lines and
-  drops the `[github]` ones.
+  GitHub, and those tagged `[gitlab]` only when it is GitLab
+  ([dispatcher.md §7](design/dispatcher.md#7-briefs)). A brief
+  takes the setting's kind alone, GitHub with no `forge:`, and needs
+  neither `gh` nor `glab`; with `kind: none` it drops both. An `aries`
+  released before the tag (v0.12.0 and earlier) refuses a `[gitlab]`
+  tag, as any tag it does not know.
 
 ## When something fails
 

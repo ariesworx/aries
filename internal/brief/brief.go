@@ -57,10 +57,13 @@ func tags(tag string) string {
 
 // forgeTags is the forge kind that keeps a line of tag, or "" for no
 // forge tag: the forge: setting's kind (docs/design/forge.md §5). A
-// function, as tags is. GitLab and Bitbucket add theirs here.
+// function, as tags is. Bitbucket adds its own here.
 func forgeTags(tag string) string {
-	if tag == "[github]" {
+	switch tag {
+	case "[github]":
 		return "github"
+	case "[gitlab]":
+		return "gitlab"
 	}
 	return ""
 }
@@ -94,7 +97,7 @@ func lineTags(l string) (harness, forge, rest, bad, why string) {
 			// a misspelled or newer forge's is refused, not rendered.
 			return harness, forge, rest, "", ""
 		default:
-			return "", "", "", tag, "use [headless] or [desktop], and [github]"
+			return "", "", "", tag, "use [headless] or [desktop], and [github] or [gitlab]"
 		}
 		rest = after
 	}
@@ -221,7 +224,7 @@ func isWord(s string) bool {
 // returned it, the harness, and what the starter knows of the session.
 type Input struct {
 	Harness string
-	// Forge is the forge's kind ("github"), which keeps the lines tagged
+	// Forge is the forge's kind ("github", "gitlab"), which keeps the lines tagged
 	// for it; "" drops every forge-tagged line.
 	Forge    string
 	Issue    proto.Issue

@@ -548,3 +548,25 @@ note that they are missing; `--workflow` names pipeline sources. As
   `project_id`, `source`, `ref`, `created_at` and `updated_at`; a merge
   request list carries `created_at`, `merged_at` and `closed_at`; and
   a reviewer carries `state`.
+
+**Slice 3, 17 December 2026 (ar-frwfxfix).** `forgeTags` takes
+`[gitlab]`, kept when the setting's kind is `gitlab` and dropped
+otherwise, and the refusal of an unknown tag names `[headless]`,
+`[desktop]`, `[github]` and `[gitlab]`; `[github] [gitlab]` on one line
+is refused as two forge tags. As §6 said, except:
+
+- **The template keeps version 9**, not §6's 8: brief@9 came with #592
+  before this slice. This slice adds no `[gitlab]` line to it.
+- **The example's commands follow glab's documentation**
+  (`docs/source/` in gitlab-org/cli, read on 17 December 2026), which
+  docs/design/dispatcher.md §7 now gives: the MR's text from a file on
+  standard input with `glab mr create --description-file -`, glab's
+  own form, in place of §6's `--description "$(cat FILE)"`, a command
+  substitution, which the guard leaves undecided and the harness
+  denies; the pipeline
+  read with `glab ci status --branch {branch}`; a failed job's log
+  with `glab ci trace JOB`, by id or name. `--description-file` is
+  recent in glab: an older glab has `--description` alone.
+- **`aries dispatch brief` renders `[gitlab]` lines** for a GitLab
+  project, by the setting's kind alone, without `glab`; `dispatch run`
+  still refuses GitLab, so no headless run gets them yet.
