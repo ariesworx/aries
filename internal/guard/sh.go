@@ -50,6 +50,9 @@ type Word struct {
 	// none. subst says the word holds a command substitution.
 	pattern string
 	subst   bool
+	// line says xargs puts a line it reads in this word (-I): read as
+	// the arguments xargs appends are.
+	line bool
 }
 
 // Assign is a NAME=value in front of a command, or a command of its own.
@@ -647,6 +650,7 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	// and the main loop alone knows what is quoted: $'…', "…" with the
 	// substitutions in it.
 	bracket, brace := false, false
+	open := -1 // where the last unquoted { was
 	start := p.pos
 	if p.pos < len(p.src) && p.src[p.pos] == '~' {
 		known = false
@@ -723,11 +727,15 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 			p.pos++
 		case '[', '{':
 			bracket, brace = bracket || c == '[', brace || c == '{'
+			if c == '{' {
+				open = p.pos
+			}
 			b.WriteByte(c)
 			p.pos++
 		case ']', '}':
-			// find's {} alone is a word, not a brace list.
-			if c == ']' && bracket || c == '}' && brace && p.src[start:p.pos+1] != "{}" {
+			// An empty {} is no brace list: find's {}, and xargs's
+			// -I{}, are words as they are.
+			if c == ']' && bracket || c == '}' && brace && open != p.pos-1 {
 				known, split = false, true
 			}
 			b.WriteByte(c)
