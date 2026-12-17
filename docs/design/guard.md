@@ -1628,6 +1628,78 @@ the programs it does not list (below).
   `TestHookOutsideRepository` a Desktop session's snapshot and a
   headless run's policy by `cp`, `rm` and `mv` after a `cd`.
 
+**As built (more writers, 17 December 2026; ar-nt5m5f2e).** The review
+of ar-mglq7eid found that a user's setting that allows `Bash(rsync *)`
+let `rsync x ~/.ssh/authorized_keys` or `sort -o ~/.popt` through: the
+guard did not read those programs' write targets, so no path rule
+applied. It now reads them (`internal/guard/writers.go`), and every
+path rule applies to them as to `cp`'s (the built-in `~/.ssh`, popt and
+git rules, and the policy's `path:` rules). The commands whose targets
+are read, besides the programs above:
+
+- `rsync`: its last operand when it is local (not `host:`, `host::` or
+  `rsync://`), and each source's name under it, as `cp`'s; a source
+  whose contents it copies (`src/`, `.`, `host:`, a word not known, or
+  any with `-R`) puts names not known there, so the destination is
+  denied when it holds a protected path, even when it holds files
+  already (`rsync -a x/ ~`, and `rsync -a x/ .` at the top, which holds
+  `.git`). Also `--backup-dir`, `--partial-dir` and `--temp-dir` (`-T`),
+  read from the destination when relative; `--log-file`; and
+  `--write-batch` and `--only-write-batch`, the file and its `.sh`.
+  A remote destination writes nothing here.
+- `sort -o FILE` (`--output`).
+- `curl -o FILE` (`--output`), read from `--output-dir`, which is
+  itself written; with `-O` (`--remote-name`, `--remote-name-all`),
+  each URL's last element, without a query, for each name a brace list
+  makes (`{a,b}`); and `-D`, `-c`, `--trace`, `--trace-ascii`,
+  `--stderr`, `--libcurl`, `--etag-save`, `--hsts` and `--alt-svc`.
+- `wget -O FILE` (`--output-document`); with none, each URL's last
+  element under `-P DIR` (`--directory-prefix`), itself written, or the
+  working directory; and `-o`, `-a`, `--save-cookies`,
+  `--rejected-log` and `--hsts-file`.
+- `perl -i` (`-pi`, `-i.bak`): its operands after the script, which is
+  `-e`'s or `-E`'s or else the first operand, each switch cluster read
+  as perl reads it.
+- `patch`: its file operand, read from `-d DIR`, and `-o` and `-r`.
+- `split`: its prefix, the second operand.
+- `tar` with `-x` (`--extract`, `--get`, or an old-style `xf`): each
+  `-C DIR` (`--directory`), which receives names not known, as an
+  rsync destination does.
+- `unzip -d DIR`, as `tar -C`, unless it lists, tests or prints
+  (`-l`, `-t`, `-p`, `-c`, `-v`, `-z`, `-Z`).
+
+A value of `-` (standard output) is no file. A target not known before
+the command runs (`-o "$F"`, rsync's `./"$D"`) is unreadable, as `cp`'s
+is; an operand not known that is no target (a URL, a source, an
+archive) leaves the targets read and the decision as it was. An option
+whose name is not known (`-"$X"`) may name a target, and is unreadable.
+Words `xargs` appends are unreadable where they may be targets (rsync,
+`curl -O`, `wget` with no `-O`, `perl -i`, `patch`, `split` with no
+prefix).
+
+- **Read first.** rsync, sort and tar are among the secret rule's
+  readers (§14), so a word naming `~/.ssh`, or a home they read whole,
+  is denied as a read before its write is checked, as `cp`'s is.
+- **Beyond its reach:** `patch` with no file operand writes the files
+  its diff names (`patch -p1 < x.diff`), which the guard does not read;
+  `tar -x` with no `-C` and `unzip` with no `-d` write into the working
+  directory; `wget -r` and `-m` write a tree; `curl -J` takes its name
+  from the server; `curl -K` and `wget -e` or a configuration file
+  (`~/.curlrc`, `~/.wgetrc`) can set a target; the options of
+  `tar --to-command`, `split --filter` and `perl`'s script run programs
+  the guard does not read; and a word not known that is an option
+  (`curl $OPTS`, with `-o ~/.popt` set earlier).
+- **Tests.** `TestDecideWriterTargets` holds a write to `~/.ssh` and
+  to popt's files through each, denied by the path rule under the
+  built-in rules, the starting file and a policy that allows each
+  program, in both modes; those the read rule denies first; the
+  policy's `.claude/**` and the top's `.git` through `tar -C`, `sort
+  -o`, `curl -o`, `rsync` and `unzip -d`; and ordinary uses (rsync into
+  the repository, `sort -o out.txt`, `tar -C build/`) allowed where a
+  policy allows them and with no decision otherwise.
+  `TestWriterTargets` holds each program's targets and the words xargs
+  appends.
+
 **As built (Cursor, 10 December 2026).** `aries guard --hook=cursor`
 reads Cursor's hook payloads and prints Cursor's permission JSON. The
 same policy decides. Where this departs from §9, which had not read
@@ -2362,11 +2434,12 @@ got through.
   destination that climbs to `/etc`. So is replacing or removing a
   directory that holds `/etc/popt` (`/`, `/etc`); a home that holds
   `~/.popt` also holds `~/.ssh`, whose rule names it first (`mv
-  x/.popt ~`). Reading them is allowed. The rule covers only the
-  writers whose targets the guard reads: a program that writes a file
-  the guard does not read as a target (rsync's destination, `sort -o`,
-  `curl -o`, `wget -O`, `patch`, `tar -C`, `unzip -d`) gets no
-  decision from it. A path the guard cannot tell is one of them before
+  x/.popt ~`). Reading them is allowed. The rule covers the writers
+  whose targets the guard reads, rsync's destination, `sort -o`,
+  `curl -o`, `wget -O`, `perl -i`, `patch`, `split`, `tar -x -C` and
+  `unzip -d` among them (As built: more writers, ar-nt5m5f2e); a
+  program whose target it does not read gets no decision from it. A
+  path the guard cannot tell is one of them before
   the command runs (`"$f"` set earlier) gets no decision with the
   built-in rules alone, as with `~/.ssh`, and `sudo`, which the guard
   does not unwrap, is the policy file's.

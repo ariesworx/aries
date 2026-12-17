@@ -201,6 +201,9 @@ func fileTargets(name string, args []Word, tail bool) (ts []fileTarget, why stri
 	if name == "find" {
 		return findTargets(args), ""
 	}
+	if ts, why, ok := writerTargets(name, args, tail); ok {
+		return ts, why
+	}
 	spec, ok := fileProgram(name)
 	if !ok {
 		return nil, ""

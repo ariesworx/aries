@@ -521,10 +521,15 @@ rm {}.bak`), or a relative one after a `cd` or in what `find -execdir`
 runs, makes the command one the guard cannot read. So does a sed script
 that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
 FILE` or `s///e`), or one read from a file (`-f`), with or without
-`-i`: `sed -n` is allowed only for a script that does neither. Other
-programs that write files (`rsync`, `curl -o`, `perl -i`, an
-interpreter, `gcp` or `busybox rm`), and a path spelled in another case
-on a file system that ignores case, are not read this way.
+`-i`: `sed -n` is allowed only for a script that does neither. The
+files `rsync`, `sort -o`, `curl` (`-o`, `-O`), `wget` (`-O`, `-P`),
+`perl -i`, `patch`, `split`, `tar -x -C` and `unzip -d` write are read
+too, and a directory that receives names not known before it runs (an
+archive's, or a source's contents, `rsync -a src/ DIR`) is denied when
+it holds a protected path, even when it holds files already. Other
+programs that write files (an interpreter, `patch` with no file
+operand, `gcp` or `busybox rm`), and a path spelled in another case on
+a file system that ignores case, are not read this way.
 
 **git's paths.** The same check holds for the paths git's own commands
 change in the work tree, from the directory `git -C` leads to: `git
