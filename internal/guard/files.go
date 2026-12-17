@@ -502,6 +502,9 @@ func (ch *checker) fileArgsOK(name string, args []Word, tail bool) bool {
 // when it is not known, or relative after a cd; and allowed when it is
 // in the repository, outside .git.
 func (ch *checker) changes(t fileTarget) bool {
+	if ch.sshWrite(t.w, t.verb) {
+		return false
+	}
 	if !t.w.Known {
 		ch.unread("a file it changes is not known before it runs")
 		return false
@@ -573,6 +576,9 @@ func (ch *checker) holdsRule(abs string) (Rule, string, bool) {
 	// first: git's configuration and the git directories (push.go).
 	if ch.gitPathHit(dir, true) {
 		return gitPathRule, gitPathLabel, true
+	}
+	if sshFile(dir) || ch.sshHome(dir) {
+		return sshWriteRule, sshWriteLabel, true
 	}
 	return Rule{}, "", false
 }

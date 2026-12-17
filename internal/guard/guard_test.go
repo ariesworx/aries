@@ -317,6 +317,14 @@ func TestDecideBuiltin(t *testing.T) {
 		{"eval x", None},
 		{"echo x > .mcp.json", None},
 		{"echo x > .aries/guard.yaml", Deny},
+		// Writes under ~/.ssh (TestDecideSSHWrites has the rest).
+		{"echo 'Host *' > ~/.ssh/config", Deny},
+		{"echo 'Host *' >> /home/alice/.ssh/config", Deny},
+		{"echo 'Host *' | tee -a /home/alice/.ssh/config", Deny},
+		{"cp /tmp/c /home/alice/.ssh/config", Deny},
+		{"mv /tmp/c /home/alice/.ssh/config", Deny},
+		{"ln -s /tmp/c /home/alice/.ssh/config", Deny},
+		{`mkdir -p "$HOME/.ssh"`, None},
 	} {
 		v := p.Decide(bash(top, tc.cmd), Headless)
 		if v.Answer != tc.answer {
@@ -368,6 +376,8 @@ func TestDecideFiles(t *testing.T) {
 		{"Edit", ".aries/guard.yaml", BuiltinPolicy(), Deny, "builtin"},
 		{"Edit", ".mcp.json", BuiltinPolicy(), None, ""},
 		{"NotebookEdit", ".claude/x.ipynb", p, Deny, "deny 11"},
+		{"Write", "/home/alice/.ssh/config", BuiltinPolicy(), Deny, "builtin"},
+		{"Edit", "/home/alice/.ssh/known_hosts", p, Deny, "builtin"},
 	} {
 		path := tc.path
 		if !filepath.IsAbs(path) {

@@ -149,9 +149,10 @@ It never calls the server, reads no `.aries.yaml`, opens no network
 connection and starts no git process. The one file it writes is the
 denial count (§7). With no policy file, it applies its built-in denies
 (decision 4): `gh pr merge`, `gh api`, force pushes and pushes to
-`main`, the git identity, and printing the session key or reading
-`~/.ssh` (§14), each with its fix, and decides nothing else. Outside a git
-repository it prints nothing, as `aries prime --hook` does outside an
+`main`, the git identity, printing the session key or reading
+`~/.ssh` (§14), and writing git's files or under `~/.ssh` (§14, As
+built: push to the origin), each with its fix, and decides nothing
+else. Outside a git repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
 ## 4. The policy file
@@ -333,7 +334,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key and reading `~/.ssh` denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -2106,6 +2107,25 @@ got through.
   Edit and Write tools, is denied, and so is removing a directory that
   holds one. The check runs after the policy's path rules, so theirs
   name a denial first, and the reason names no path.
+- **Writes under `~/.ssh`** (`sshWriteRule`; 17 December 2026,
+  ar-hrn7y4gf). The
+  configured read of origin and a push keep the user's ssh
+  configuration, which host aliases need, so a `Host` block for
+  origin's host written to `~/.ssh/config` (a `HostName`, `Port` or
+  `ProxyCommand` of an sshd the agent runs) let another session read
+  the agent's policy and push there, and a `Port 1` made origin look
+  unreached. Whatever the policy says, a write under `~/.ssh`, any
+  user's home as the session sees it, is denied: a redirection (`>`,
+  `>>`), `tee`, `cp`, `mv`, `install`, `ln`, `rm`, `truncate` and the
+  other file arguments the guard reads, and the Edit and Write tools,
+  by a path that names it (`~/.ssh`, `~user/.ssh`, `$HOME/.ssh`, a
+  path with a `.ssh` segment, without case, or a glob that could match
+  one), by a path whose links lead there, and by a relative path after
+  `cd ~/.ssh`; and so is replacing or removing a directory that holds
+  one (`$HOME`, a home directory, `/home`, `/`). `mkdir -p ~/.ssh`
+  stays allowed, and a read is still the secret rule's (§14), so the
+  file tools' Read of it is denied as before and a write names this
+  rule.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,
@@ -2443,10 +2463,11 @@ trust no local name (decided 14 December 2026).
   not, and its error says which failure it was, as `gitx.Classify`
   finds it. Its base branch came from the local `origin/HEAD` until
   ar-h4nr66as, which reads it from the same commit.
-- **Known gap.** A write to `~/.ssh/config` (a `Host` entry for
-  origin's host) can still redirect the configured read of an ssh
-  origin, and its pushes: the guard denies no write under `~/.ssh`.
-  It predates this change and is ar-hrn7y4gf.
+- **A gap since closed.** A write to `~/.ssh/config` (a `Host` entry
+  for origin's host) could still redirect the configured read of an
+  ssh origin, and its pushes. It predated this change, and ar-hrn7y4gf
+  denies every write under `~/.ssh` (As built: push to the origin,
+  writes under `~/.ssh`).
 - **Not changed.** `aries doctor` still reads the checkout's
   `origin/<default>` for its check of the policy against an agent's
   needs, which decides nothing the guard allows. A session's snapshot
