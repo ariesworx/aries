@@ -134,7 +134,7 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 
 func (p *Policy) decideBash(c Call, m Mode) Verdict {
 	s := Parse(c.Command)
-	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}}
+	ch := &checker{p: p, c: c, dirs: []string{c.Cwd}, stdin: s.Stdin}
 	ch.secretParams(s.Params)
 	ch.secretLoop(s.LoopWords)
 	ch.loops(s.LoopNames)
@@ -231,6 +231,9 @@ type checker struct {
 	// line: one before it may have changed the names its paths go
 	// through (laterDotDot).
 	later bool
+	// stdin says the line, or one a shell it runs was given, may feed
+	// a command's standard input (Script.Stdin).
+	stdin bool
 	// gitPathList are gitPaths, once gitPathsRead.
 	gitPathList  []string
 	gitPathsRead bool
@@ -1056,6 +1059,9 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.sshProgCommands(g, args, tail)
 		ch.sshProgPrograms(g, args)
 		ch.sshProgWrites(g, args)
+		if g == "sftp" {
+			ch.sftpBatch(args)
+		}
 	case g == "ssh-keygen":
 		ch.sshKeygenWrites(args)
 	case g == "rsync":
@@ -1103,8 +1109,9 @@ func (ch *checker) script(src Word, depth int) bool {
 		ch.unread(s.Unreadable)
 	}
 	ok := len(s.Commands) > 0 && s.Unreadable == ""
-	outer := ch.later
-	defer func() { ch.later = outer }()
+	outer, outerStdin := ch.later, ch.stdin
+	ch.stdin = outerStdin || s.Stdin
+	defer func() { ch.later, ch.stdin = outer, outerStdin }()
 	for i, cmd := range s.Commands {
 		ch.later = outer || i > 0
 		ch.secretArgs(cmd)

@@ -2328,6 +2328,40 @@ got through.
   (`rsyncConnectRule`) set to any value, in front of a command,
   through `env` or for the rest of the line, as `GIT_SSH_COMMAND` is:
   `rsync -e ssh host::module` reaches a daemon over ssh.
+- **sftp's batch commands** (`sftpBatchRule`; 17 December 2026,
+  ar-jp3adv6x). sftp runs a batch line that begins with `!` through the
+  local shell, and `lls` with the rest of its line too (`/bin/ls ARGS`
+  through `sh -c`), so `sftp -b - h <<< '!gh pr merge 1'` ran a command
+  the guard never read through an allowed sftp. Whatever the policy
+  says, by the maintainer's decision (17 December 2026), `-b FILE` is
+  allowed only when the guard reads the file when it decides and finds
+  no such line: a regular file, opened without blocking so that a FIFO
+  swapped in cannot hold the hook, at most 64 KiB, with no line over
+  1,000 bytes (sftp reads a line into 2,048 bytes with `fgets`, so a
+  longer one's tail is a line of its own), and no line that, after
+  blanks and the prefixes `-` and `@` in any order, with quotes and
+  backslashes dropped, begins with `!` or is `lls` with anything after
+  it, without case. Each `-b` is read, attached (`-bFILE`) or not, as
+  scp's `-S` is, by `sshOpts`; sftp has no long options. The file must
+  be named in the first command of its line, since an earlier one
+  (`printf '!x\n' > b; sftp -b b h`, a pipe's first command included)
+  could write it after the guard read it, and a relative one with no
+  `cd` before it; a file not known before it runs (`-b "$F"`, `-b
+  ~/b`, `-b <(…)`) cannot be ruled out. `-b -` is denied anywhere, and
+  so is sftp with no `-b`, which reads its commands from standard
+  input, in a line that may feed it one: the parser keeps no
+  pipelines, so any `|` or `|&`, or a redirection that reads (`<`,
+  `<<`, `<<-`, `<<<`, `<>`, `<&`) or names descriptor 0, anywhere in
+  the line or in a shell's script that line runs (`echo '!x' | sh -c
+  'sftp h'`), counts (`Script.Stdin`). `sftp h` alone, with the
+  session's standard input, is allowed. A command xargs runs has
+  `/dev/null` for its standard input unless xargs reads its items from
+  a file (`-a`) or opens the terminal (`-o`), so `echo h | xargs sftp
+  --` is allowed. **Known gaps:** the line-wide reading denies more
+  than it must (`sftp h; ls | wc -l`, `sftp h | cat`); and the file is
+  read when the guard decides, so a process already running that
+  rewrites it in between is beyond the guard, as any file a command
+  reads is.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,
