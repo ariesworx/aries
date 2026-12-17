@@ -753,15 +753,26 @@ and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
 `~/.ssh` is denied too, by any path that names it or whose links lead
 there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
 `rm`, `chmod`, Edit, Write, and ssh's `-S`, `-E`, `-o ControlPath`
-and `-o UserKnownHostsFile` and `ssh-keygen`'s `-f`, a file given to
-it, and with no `-f`, `-R`, `-H`, `-p`, `-c` and key generation; a
+and `-o UserKnownHostsFile`, a local forward's unix socket (`-L`,
+`LocalForward`), and `ssh-keygen`'s `-f`, a file
+given to it, `-O write-attestation=`, `-K` in `~/.ssh`, and with no
+`-f`, `-R`, `-H`, `-p`, `-c` and key generation; a
 program it does not read, such as `curl
 -o`, `tar -x` or an interpreter, is beyond its reach, as
 [docs/design/guard.md](design/guard.md) lists), and so is removing or
 replacing a home directory: origin's read and a push keep your ssh
 configuration, so a `Host` block there would move them. `mkdir -p
 ~/.ssh` stays allowed, `chmod 700 ~/.ssh` after it does not, and a
-person changes that configuration. Origin's url is also recorded at
+person changes that configuration. ssh, scp and sftp's `-o
+ProxyCommand`, `LocalCommand` and `KnownHostsCommand`, whose value
+ssh runs through the shell, are denied in each `-o` form, the keyword
+read as ssh splits it (quotes, a leading `=` or blank, `\r` and `\n`
+included), whatever the value, and so is
+`Match exec`, defensively, since ssh refuses `Match` with `-o`. So
+are `-F` with any file but `none` or `/dev/null`, and a word not
+known before it runs where ssh reads options (`ssh "$X" host`, or
+before scp's or sftp's first file or host), which may be one: write
+`ssh -- "$HOST" …`, and use `-J` for a jump host. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own
@@ -892,8 +903,9 @@ session's next start. Without a policy file, the guard applies its
 built-in denies (`gh pr merge`, `gh api` but for the calls above, `gh
 alias`, force pushes, pushes to `main`, pushes to anything but
 origin, `gh repo create` and `fork`, overrides of the git
-identity, printing the session key or reading `~/.ssh`, and writing
-git's files or under `~/.ssh`) and decides nothing else. When it
+identity, printing the session key or reading `~/.ssh`, writing
+git's files or under `~/.ssh`, and an ssh `-o` that runs a command)
+and decides nothing else. When it
 cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
 in one line, and in a repository that uses the guard, one with

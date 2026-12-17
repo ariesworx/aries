@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -56,9 +57,14 @@ func (ch *checker) sshHomeWord(w Word) bool {
 	if pattern == "" {
 		pattern = w.Text
 	}
-	if len(w.params) > 0 && w.params[0] == "HOME" && strings.HasPrefix(pattern, string(rune(expansion))) &&
-		strings.Trim(pattern[1:], "/") == "" {
-		return true
+	if len(w.params) > 0 && w.params[0] == "HOME" && strings.HasPrefix(pattern, string(rune(expansion))) {
+		rest := pattern[1:]
+		if strings.Trim(rest, "/") == "" {
+			return true
+		}
+		if ch.homeDotDot(rest) {
+			return true
+		}
 	}
 	alts, ok := braces(strings.ReplaceAll(pattern, "\\", "/"))
 	if !ok {
@@ -72,6 +78,28 @@ func (ch *checker) sshHomeWord(w Word) bool {
 		}
 	}
 	return false
+}
+
+// homeDotDot reports whether $HOME followed by rest, a path whose ..
+// segments climb out of it ("/../alice", "/tmp/..", "/../.."), could be
+// a home directory or one above it: from a home in /home, and from the
+// session's $HOME where it is known. A rest with another expansion in
+// it is left to the ordinary rules.
+func (ch *checker) homeDotDot(rest string) bool {
+	if !strings.HasPrefix(rest, "/") || strings.ContainsRune(rest, expansion) || !strings.Contains(rest, "..") {
+		return false
+	}
+	if atOrAboveHome(path.Clean("/home/user" + rest)) {
+		return true
+	}
+	if ch.c.Getenv == nil {
+		return false
+	}
+	home := ch.c.Getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		return false
+	}
+	return ch.sshHome(filepath.Clean(filepath.Join(home, filepath.FromSlash(rest))))
 }
 
 // fromSSHDir reports whether w may name a file in ~/.ssh because a cd
