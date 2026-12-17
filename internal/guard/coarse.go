@@ -53,9 +53,10 @@ func Coarse(p *Policy) []string {
 // Glob, and // is an absolute path, so these keep ~/.ssh and a
 // process's environ out of those tools wherever the directory sits. The
 // Edit rule, which Claude Code also applies to Write, keeps those tools
-// out of ~/.ssh where the hook is not run. A Bash rule cannot name the same denies: a prefix cannot tell printenv
-// PATH from printenv of the key, or set -e from set. They lead Coarse,
-// ahead of the policy's rules.
+// out of ~/.ssh where the hook is not run. A Bash rule cannot name the
+// same denies: a prefix cannot tell printenv PATH from printenv of the
+// key, or set -e from set. They lead Coarse, ahead of the policy's
+// rules.
 var secretCoarse = []string{
 	"Read(//**/.ssh/**)",
 	"Edit(//**/.ssh/**)",
