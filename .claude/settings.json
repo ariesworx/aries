@@ -71,6 +71,7 @@
     ],
     "deny": [
       "Read(//**/.ssh/**)",
+      "Edit(//**/.ssh/**)",
       "Read(//proc/**/environ)",
       "Bash(gh pr merge *)",
       "Bash(gh api -*)",

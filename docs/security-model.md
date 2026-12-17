@@ -381,7 +381,9 @@ which keys `aries` offers decides who you are.
   Read, Grep and Glob tools to the hook. The coarse copy denies
   `Read(//**/.ssh/**)` and `Read(//proc/**/environ)`, which Claude
   Code also applies to Grep and Glob, so those tools stay out of
-  `~/.ssh` and a process's environ. The rules live in the guard's
+  `~/.ssh` and a process's environ, and `Edit(//**/.ssh/**)`, which it
+  also applies to Write, so Edit and Write stay out of `~/.ssh` even
+  where the hook does not run. The rules live in the guard's
   policy, so Claude Code's hook and the Cursor adapter decide them
   the same way ([The guard](design/guard.md)).
 - **`aries whoami` says who you are**: the principal the server took the
