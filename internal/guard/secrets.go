@@ -611,6 +611,9 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 	case "declare", "typeset", "export", "readonly", "local":
 		ch.declareCmd(name, args, tail)
 		return
+	case "source", ".":
+		ch.secretSource(args)
+		return
 	case "git":
 		dirs, sub := gitArgs(args)
 		if len(dirs) > 0 {
@@ -624,6 +627,10 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 			}
 		}
 		args = sub
+	}
+	if shells[name] {
+		ch.secretShell(args)
+		return
 	}
 	files, cwd := ch.readerFiles(name, args)
 	if files == nil && !cwd {
@@ -652,6 +659,34 @@ func (ch *checker) secretProgram(name string, args []Word, tail bool) {
 		if subject, hit := ch.aboveSSH(f); hit {
 			ch.deny(denial(ch.p, secretRule, subject, !f.Known))
 		}
+	}
+}
+
+// secretShell checks the files a shell reads as its commands: the
+// script it runs and the files --rcfile and --init-file name. A shell
+// run on a private key prints its lines in "command not found" errors.
+// The -c string is checked as the command it is (shell), and its
+// operands are only $0 and the positional parameters.
+func (ch *checker) secretShell(args []Word) {
+	s := readShellArgs(args)
+	for _, rc := range s.rc {
+		ch.secretFile(rc, false)
+	}
+	if f, ok := s.script(args); ok {
+		ch.secretFile(f, false)
+	}
+}
+
+// secretSource checks the file source and . run in the shell: the first
+// operand, after an optional --. Without a slash the shell looks for it
+// in PATH and then in the current directory, so after a cd into ~/.ssh
+// it is denied as a relative path is.
+func (ch *checker) secretSource(args []Word) {
+	if len(args) > 0 && args[0].Known && args[0].Text == "--" {
+		args = args[1:]
+	}
+	if len(args) > 0 {
+		ch.secretFile(args[0], false)
 	}
 }
 
