@@ -774,7 +774,19 @@ known before it runs where ssh reads options (`ssh "$X" host`, or
 before scp's or sftp's first file or host), which may be one: write
 `ssh -- "$HOST" …`, and use `-J` for a jump host. scp's and sftp's
 `-S` and `-D`, which name a program they run in place of ssh, are
-denied whatever their value. Origin's url is also recorded at
+denied whatever their value. rsync's remote shell
+(`-e`, `--rsh` or `RSYNC_RSH`), which rsync runs as a program, is
+denied unless it is plain `ssh`, by that bare name, with options ssh's
+rules above allow: `rsync -e ssh` and `rsync -e 'ssh -p 2222'` are
+allowed, `rsync -e 'sh -c …'`, `-e /usr/bin/ssh` and a host in the
+value (`-e 'ssh h'`) are not, and neither is a value not known before
+it runs. rsync gives ssh the operand's host with no `--` before it, so
+a host that begins with a dash (`u@-oProxyCommand=…:dir`) is denied,
+and so are a host, or a word before `--`, not known before it runs
+(`rsync -a "$SRC" "$DST"`, `u@"$H":dir`), and an rsync that `xargs`
+runs: write local paths as `./…` or `/…` and the host out, as `rsync
+-a -- ./"$SRC" host:"$DIR"`; `./*.go` is allowed. Setting `RSYNC_CONNECT_PROG`, which rsync runs through the
+shell for an `rsync://` daemon, is denied whatever its value. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own
