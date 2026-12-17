@@ -37,6 +37,9 @@ func TestDecideDeniesSecretScriptOperand(t *testing.T) {
 		"bash -o posix ~/.ssh/id_ed25519",
 		"bash +o posix ~/.ssh/id_ed25519",
 		"bash -- ~/.ssh/id_ed25519",
+		// -i with an operand runs the operand as a script.
+		"bash -i ~/.ssh/id_ed25519",
+		"dash -i ~/.ssh/id_ed25519",
 		"bash - ~/.ssh/id_ed25519",
 		"bash --rcfile ~/.ssh/config -i",
 		"bash --init-file ~/.ssh/config",
@@ -52,6 +55,7 @@ func TestDecideDeniesSecretScriptOperand(t *testing.T) {
 		"cd ~/.ssh && bash config",
 		"cd ~/.ssh && sh -e id_ed25519",
 		"cd ~/.ssh && bash -o posix id_ed25519",
+		"cd ~/.ssh && bash -i id_ed25519",
 		"cd ~/.ssh && env bash id_ed25519",
 		"cd ~/.ssh && timeout 5 sh id_ed25519",
 		`cd ~/.ssh && source "$PWD/x"`,

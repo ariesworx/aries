@@ -496,15 +496,15 @@ func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 }
 
 // shellArgs are a shell's options: i is the index of its first operand
-// (the -c string, or the script file), cmode and stdin say -c and -s or
-// -i were given, and rc are the files --rcfile and --init-file name.
-// why says why the options could not be read.
+// (the -c string, or the script file), cmode, stdin and interactive say
+// -c, -s and -i were given, and rc are the files --rcfile and
+// --init-file name. why says why the options could not be read.
 type shellArgs struct {
-	i            int
-	cmode, stdin bool
-	rc           []Word
-	why          string
-	unknown      bool // args[i] is a word not known before it runs
+	i                         int
+	cmode, stdin, interactive bool
+	rc                        []Word
+	why                       string
+	unknown                   bool // args[i] is a word not known before it runs
 }
 
 // readShellArgs reads a shell's options from its arguments.
@@ -542,8 +542,10 @@ loop:
 				switch f {
 				case 'c':
 					s.cmode = true
-				case 's', 'i':
+				case 's':
 					s.stdin = true
+				case 'i':
+					s.interactive = true
 				case 'o', 'O':
 					s.i++ // the option's name
 				}
@@ -556,7 +558,8 @@ loop:
 }
 
 // script is the file a shell may run: its first operand, unless -c or
-// -s gave it its commands. A word not known before it runs that does
+// -s gave it its commands. With -i and an operand, bash and dash run the
+// operand. A word not known before it runs that does
 // not begin as an option (~/.ssh/id_ed25519, "$PWD/x") may be that file.
 func (s shellArgs) script(args []Word) (Word, bool) {
 	if s.cmode || s.stdin || s.i >= len(args) {
@@ -575,7 +578,7 @@ func (s shellArgs) script(args []Word) (Word, bool) {
 	return args[s.i], true
 }
 
-// shell checks what sh, bash, zsh, dash or ksh runs: the string after
+// shell checks what sh, bash, zsh, dash, ksh or ash runs: the string after
 // -c, or a script file with its arguments. A shell that reads its
 // commands from standard input cannot be read.
 func (ch *checker) shell(args []Word, depth int) bool {
@@ -588,7 +591,7 @@ func (ch *checker) shell(args []Word, depth int) bool {
 	switch {
 	case s.cmode && i < len(args):
 		return ch.script(args[i], depth+1)
-	case s.cmode, s.stdin, i >= len(args):
+	case s.cmode, s.stdin, s.interactive, i >= len(args):
 		ch.unread("a shell reads its commands from standard input")
 		return false
 	}
