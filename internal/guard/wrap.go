@@ -35,8 +35,6 @@ var wrappers = sync.OnceValue(func() map[string]optSpec {
 		"stdbuf":  {values: []string{"-i", "-o", "-e", "--input", "--output", "--error"}},
 		"ionice":  {flags: []string{"-t", "--ignore"}, values: []string{"-c", "-n", "--class", "--classdata"}},
 		"setsid":  {flags: []string{"-c", "-f", "-w", "--ctty", "--fork", "--wait"}},
-		"xargs": {flags: []string{"-0", "-r", "-t", "-p", "-x", "-o", "--null", "--no-run-if-empty", "--verbose", "--interactive", "--exit", "--open-tty"},
-			values: []string{"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var", "--replace"}},
 		"flock": {flags: []string{"-s", "-x", "-u", "-n", "-o", "-F", "--shared", "--exclusive", "--unlock", "--nonblock", "--nb", "--close", "--verbose", "--no-fork"},
 			values: []string{"-w", "-E", "--timeout", "--wait", "--conflict-exit-code"}, operands: 1},
 		"watch": {flags: []string{"-d", "-t", "-b", "-e", "-g", "-c", "-x", "-p", "-r", "-w", "--differences", "--no-title", "--beep", "--errexit", "--chgexit", "--color", "--exec", "--precise", "--no-rerun", "--no-wrap"},
@@ -143,6 +141,9 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 	if shells[name] {
 		return ch.shell(args, depth), true
 	}
+	if name == "xargs" {
+		return ch.xargs(args, depth), true
+	}
 	spec, ok := wrappers()[name]
 	if !ok {
 		return false, false
@@ -189,26 +190,225 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 			}
 			return ch.script(Word{Text: b.String(), Known: true}, depth+1), true
 		}
-	case "xargs":
-		if f, ok := has(opts, "-a", "--arg-file"); ok {
-			ch.secretFile(f, false)
-		}
-		if len(rest) == 0 {
-			return false, true // echo
-		}
-		ok := ch.words(rest, true, depth+1)
-		if xargsReader(rest) {
-			// What it reads comes from its input, which the guard does
-			// not see: no decision.
-			ch.xargsReads = true
-			return false, true
-		}
-		return ok, true
 	}
 	if len(rest) == 0 {
 		return false, true
 	}
 	return ch.words(rest, tail, depth+1), true
+}
+
+// xargs checks the command xargs runs. Without a replace string, what
+// it reads from its input is appended to the words given (tail); with
+// one, each word that holds it is not known before it runs, and may be
+// an option.
+func (ch *checker) xargs(args []Word, depth int) bool {
+	x, why := xargsSplit(args)
+	if why != "" {
+		ch.unread(why)
+		return false
+	}
+	if f, ok := has(x.opts, "-a"); ok {
+		ch.secretFile(f, false)
+	}
+	if len(x.rest) == 0 {
+		return false // echo
+	}
+	ok := ch.words(x.rest, x.tail, depth+1)
+	if xargsReader(x.rest) {
+		// What it reads comes from its input, which the guard does not
+		// see: no decision.
+		ch.xargsReads = true
+		return false
+	}
+	return ok
+}
+
+// xargsArg is how an option of xargs takes its value: none, one it
+// requires, or one it takes only attached (-iSTR, --replace=STR).
+type xargsArg int
+
+const (
+	xargsNone xargsArg = iota
+	xargsRequired
+	xargsOptional
+)
+
+// xargsShort are GNU xargs's short options, as its getopt string has
+// them ("+0a:E:e::I:i::l::L:n:oprP:s:txd:").
+var xargsShort = map[byte]xargsArg{
+	'0': xargsNone, 'o': xargsNone, 'p': xargsNone, 'r': xargsNone, 't': xargsNone, 'x': xargsNone,
+	'a': xargsRequired, 'd': xargsRequired, 'E': xargsRequired, 'I': xargsRequired, 'L': xargsRequired,
+	'n': xargsRequired, 'P': xargsRequired, 's': xargsRequired,
+	'e': xargsOptional, 'i': xargsOptional, 'l': xargsOptional,
+}
+
+// xargsLong are its long options, each with the short option it stands
+// for ("" for one that has none).
+var xargsLong = map[string]struct {
+	short string
+	arg   xargsArg
+}{
+	"null":             {"-0", xargsNone},
+	"open-tty":         {"-o", xargsNone},
+	"interactive":      {"-p", xargsNone},
+	"no-run-if-empty":  {"-r", xargsNone},
+	"verbose":          {"-t", xargsNone},
+	"exit":             {"-x", xargsNone},
+	"show-limits":      {"", xargsNone},
+	"help":             {"", xargsNone},
+	"version":          {"", xargsNone},
+	"arg-file":         {"-a", xargsRequired},
+	"delimiter":        {"-d", xargsRequired},
+	"max-args":         {"-n", xargsRequired},
+	"max-procs":        {"-P", xargsRequired},
+	"max-chars":        {"-s", xargsRequired},
+	"process-slot-var": {"", xargsRequired},
+	"eof":              {"-e", xargsOptional},
+	"replace":          {"-i", xargsOptional},
+	"max-lines":        {"-l", xargsOptional},
+}
+
+// xargsWords is what xargsSplit read of xargs's words: its options,
+// by their short names, its replace string (-I, -i, --replace), and the
+// command it runs, with each word that holds the replace string made
+// one not known. tail says what xargs reads may be appended to it.
+type xargsWords struct {
+	opts    []opt
+	replace string
+	rest    []Word
+	tail    bool
+}
+
+// xargsSplit reads xargs's words as GNU xargs's getopt_long does:
+// options until the first word that is not one, short ones together
+// (-0rI{}), a value attached or the next word, a value that is optional
+// only attached, and a long option by a prefix of its name that names
+// it alone. why says why they could not be read. With a replace string,
+// xargs puts each whole line it reads into every word that holds it and
+// appends nothing; a later -L, -l or -n may turn that off, and then both
+// are assumed.
+func xargsSplit(args []Word) (x xargsWords, why string) {
+	cancelled, unknown := false, false
+	set := func(name string, v Word) {
+		x.opts = append(x.opts, opt{name: name, value: v})
+		switch name {
+		case "-I", "-i":
+			x.replace, cancelled, unknown = v.Text, false, !v.Known
+			if name == "-i" && v.Text == "" {
+				x.replace = "{}"
+			}
+		case "-L", "-l", "-n":
+			cancelled = cancelled || x.replace != ""
+		}
+	}
+	i := 0
+	for ; i < len(args); i++ {
+		a := args[i]
+		if !a.Known {
+			return x, "an option of xargs is not known before it runs"
+		}
+		t := a.Text
+		if t == "--" {
+			i++
+			break
+		}
+		if !strings.HasPrefix(t, "-") || t == "-" {
+			break
+		}
+		if strings.HasPrefix(t, "--") {
+			name, val, eq := strings.Cut(t[2:], "=")
+			long, ok := xargsLong[name]
+			if !ok {
+				found := 0
+				for n, l := range xargsLong {
+					if strings.HasPrefix(n, name) {
+						long, found = l, found+1
+					}
+				}
+				if found != 1 {
+					return x, "an option of xargs it does not know"
+				}
+			}
+			var v Word
+			switch {
+			case long.arg == xargsOptional:
+				v = Word{Text: val, Known: true}
+			case eq && long.arg == xargsNone:
+				return x, "an option of xargs given a value it does not take"
+			case eq:
+				v = Word{Text: val, Known: true}
+			case long.arg == xargsRequired:
+				if i+1 >= len(args) {
+					return x, "an option of xargs has no value"
+				}
+				i++
+				v = args[i]
+			}
+			if long.short == "-i" && eq {
+				set("-I", v) // --replace=STR, even empty, as -I STR
+			} else {
+				set(long.short, v)
+			}
+			continue
+		}
+		for j := 1; j < len(t); j++ {
+			arg, ok := xargsShort[t[j]]
+			if !ok {
+				return x, "an option of xargs it does not know"
+			}
+			name := "-" + t[j:j+1]
+			if arg == xargsNone {
+				set(name, Word{})
+				continue
+			}
+			v := Word{Text: t[j+1:], Known: true}
+			if j+1 == len(t) && arg == xargsRequired {
+				if i+1 >= len(args) {
+					return x, "an option of xargs has no value"
+				}
+				i++
+				v = args[i]
+			}
+			if name == "-i" && v.Text != "" {
+				name = "-I"
+			}
+			set(name, v)
+			break
+		}
+	}
+	if _, ok := has(x.opts, "-I", "-i"); ok {
+		switch {
+		case unknown:
+			return x, "xargs's replace string is not known before it runs"
+		case x.replace == "":
+			return x, "xargs's replace string is empty"
+		}
+	}
+	x.tail = x.replace == "" || cancelled
+	x.rest = args[i:]
+	if x.replace != "" && len(x.rest) > 1 {
+		// Not in the program's name, which xargs runs as given.
+		x.rest = slices.Clone(x.rest)
+		for k, w := range x.rest[1:] {
+			x.rest[k+1] = replaced(w, x.replace)
+		}
+	}
+	return x, ""
+}
+
+// replaced is w with each r in it standing for a line xargs reads: a
+// word not known before it runs, with an expansion where r was.
+func replaced(w Word, r string) Word {
+	text := w.Text
+	if !w.Known && w.pattern != "" {
+		text = w.pattern
+	}
+	if !strings.Contains(text, r) {
+		return w
+	}
+	pattern := strings.ReplaceAll(text, r, string(rune(expansion)))
+	return Word{Text: strings.ReplaceAll(pattern, string(rune(expansion)), ""), pattern: pattern, line: true,
+		Split: w.Split, param: w.param, subst: w.subst, params: w.params, uses: w.uses}
 }
 
 // xargsReader reports whether the command xargs runs, through the
@@ -224,6 +424,14 @@ func xargsReader(rest []Word) bool {
 		name := path.Base(filepath.ToSlash(rest[0].Text))
 		if reader(name) {
 			return true
+		}
+		if name == "xargs" {
+			x, why := xargsSplit(rest[1:])
+			if why != "" {
+				return true
+			}
+			rest = x.rest
+			continue
 		}
 		spec, ok := wrappers()[name]
 		if !ok {

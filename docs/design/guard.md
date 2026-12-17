@@ -291,7 +291,7 @@ at most, then unreadable):
 | `command`, `builtin`, `exec`, `nohup`, `time`, `noglob` | what follows (`command -v` runs nothing) |
 | `timeout [opts] DURATION cmd`, `nice [-n N] cmd`, `stdbuf -o… cmd`, `ionice`, `setsid`, `flock FILE cmd`, `watch [opts] cmd` | `cmd` |
 | `sh`, `bash`, `zsh`, `dash` with `-c STRING` (and `-lc`, `-ec`) | `STRING`, parsed as a command |
-| `xargs [opts] cmd args` | `cmd args`, with unknown arguments appended |
+| `xargs [opts] cmd args` | `cmd args`, with unknown arguments appended; with `-I STR`, `-i` or `--replace` (STR `{}` by default), each word holding STR unknown and nothing appended |
 | `find … -exec cmd … ;` (and `+`, `-execdir`, `-ok`, `-okdir`) | `cmd …`, with `{}` an unknown argument; and the find itself matches the `find` deny rule's `flags:` |
 | `git -c alias.…`, `git` with an alias | a `config:` rule (above) |
 | Each of the policy file's `wrappers:` | what follows its own options |
@@ -312,6 +312,30 @@ arguments, so where some are unknown the guard denies: `… | xargs git
 push origin` is denied with "write the arguments out". A rule of words
 alone needs no arguments: `… | xargs gh pr merge` matches it as
 written.
+
+**xargs's replace string.** xargs's options are read as GNU xargs's
+getopt reads them: short options together (`-0rI{}`), a value attached
+or the next word, the values of `-i`, `-e`, `-l`, `--replace`, `--eof`
+and `--max-lines` only attached, since they are optional, and a long
+option by any prefix that names it alone (`--repl=XX`). An option it
+does not know, or one not known before it runs, leaves xargs
+unreadable. With `-I STR`, `-i[STR]` or `--replace[=STR]` (STR `{}`
+when not given), xargs appends nothing and puts each whole line it
+reads, unsplit, inside every word after the program's name that holds
+STR. The program's name is never replaced, as GNU xargs does and BSD
+and macOS xargs document (-I replaces "in arguments to utility"):
+`xargs -I X X -c …` is read with `X` as the program. Such a word is read
+as one not known, with an expansion where STR was, so that it may be an
+option (`echo -oProxyCommand=x | xargs -I XX ssh XX host` is denied as
+`ssh "$X" host` is), and otherwise as an argument xargs appends is
+(`ls | xargs -I{} git add {}` is decided as `ls | xargs git add`); and
+the words given are all the command has (`echo x | xargs -I XX ssh
+host` is `ssh host`). A `-L`, `-l` or `-n`
+after it may turn the replace string off, so then both are assumed:
+the words holding STR unknown and unknown arguments appended. An empty
+STR, or one not known before it runs, is unreadable. The shell's
+parser reads an empty `{}` inside any word as itself, as bash does, so
+`-I{}` is read, not taken for a brace list (ar-mwcn4zwg).
 
 **Rows for the table test.** The code session's table test holds these,
 and every command form the brief template and AGENTS.md's Test tiers
