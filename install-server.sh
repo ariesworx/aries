@@ -742,7 +742,7 @@ EOF
 # file: /etc/sudoers.d/aries
 sudoers() {
 	cat <<'EOF'
-aries ALL=(root) NOPASSWD: /usr/bin/systemctl restart ariesd.service
+aries ALL=(root) NOPASSWD: /usr/bin/systemctl restart ariesd.service, /usr/bin/systemctl stop ariesd.service
 EOF
 }
 

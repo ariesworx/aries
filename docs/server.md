@@ -518,10 +518,11 @@ printf '[Service]\nReadWritePaths=/var/lib/aries/telemetry\n' > /etc/systemd/sys
 - **The directory comes first:** systemd starts no unit whose
   `ReadWritePaths` is not there.
 
-Then let `ariesd upgrade` restart the unit, and start it:
+Then let `ariesd upgrade` restart the unit, and stop it before it
+restores a dump ([Upgrades](#upgrades)), and start it:
 
 ```sh
-echo 'aries ALL=(root) NOPASSWD: /usr/bin/systemctl restart ariesd.service' > /etc/sudoers.d/aries
+echo 'aries ALL=(root) NOPASSWD: /usr/bin/systemctl restart ariesd.service, /usr/bin/systemctl stop ariesd.service' > /etc/sudoers.d/aries
 chmod 0440 /etc/sudoers.d/aries
 visudo -cf /etc/sudoers.d/aries
 systemctl daemon-reload
@@ -5210,17 +5211,53 @@ one has already migrated, since migrations only go forward. So after an
 upgrade that failed partway, the restored version may not serve the
 schemas the new one reached: its `migrations applied:` lines name them,
 and `ariesd status --schema`, run by the restored binary, marks each
-`newer than this ariesd`. To go back all the way, stop ariesd,
-restore the dump upgrade took or checked in step 3, whose path it
-printed on a line starting `dump:` ([Restore](#restore)), and run
-`sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restart'`.
-A dump upgrade took is the `aries` user's, in a directory `postgres`
-cannot read: copy it into `postgres`'s first, then restore that copy,
-`/var/backups/aries/before-upgrade.dump`:
+`newer than this ariesd`. To go back all the way, give `--rollback`
+the dump upgrade took or checked in step 3, whose path it printed on a
+line starting `dump:`:
 
 ```sh
-sudo install -o postgres -g postgres -m 0600 /var/lib/aries/upgrade-dumps/ariesd-TIME-FROM-to-TO.dump /var/backups/aries/before-upgrade.dump
+sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restore-dump /var/lib/aries/upgrade-dumps/ariesd-TIME-FROM-to-TO.dump'
 ```
+
+**Rolling back with a restore** does in one step what
+[Restore](#restore) and `--rollback --restart` do by hand:
+
+1. Checks, changing nothing: that there is a previous binary to put
+   back; that the file is a dump in `pg_dump`'s custom format, read with
+   `pg_restore --list`; and that it holds every schema the daemon
+   serves, read as step 3 reads them: the project's, or the control
+   store's and every active and archived project's. A dump that lacks
+   one, such as a dump of another database or one taken before a
+   project was made, is refused, naming the schema, with the fix to give
+   the dump taken before the upgrade or to restore by hand. There is no
+   limit on the dump's age: it is the one taken before the upgrade, and
+   what was written since is lost, as the line starting `restore:`
+   says, with the schemas it replaces.
+2. Stops the unit, `systemd_unit`, or `ariesd` without one, through the
+   sudo rule's `systemctl stop`. A server whose rule predates it is
+   refused here, with that line as the fix, and nothing has changed:
+   the installer writes the rule only where there is none, so add
+   `, /usr/bin/systemctl stop ariesd.service` to the line in
+   `/etc/sudoers.d/aries` by hand, then `visudo -cf
+   /etc/sudoers.d/aries`.
+3. Restores the dump as ariesd's role, in one transaction: each schema
+   the dump holds is dropped with all it holds, a table a later
+   migration added among them, and made again from the dump, owned by
+   the role. It runs the dump's script, written by `pg_restore`, with
+   the `psql` of the server's major version from
+   `/usr/lib/postgresql/MAJOR/bin`, as step 3 runs `pg_dump`. If the
+   restore fails, nothing of it is kept: upgrade starts the daemon
+   again as it was, the new binary on the database it had, and says so.
+   A schema the dump does not hold, such as one of a project removed
+   since, is left as it is.
+4. Puts the previous binary back, as `--rollback` does.
+5. Restarts the unit and checks that the daemon answers within 30
+   seconds, as step 5 does.
+
+It takes the `aries` user's own dump where upgrade wrote it, with no
+copy for `postgres`, and needs no superuser: ariesd's role owns every
+schema in its database. As with any [restore](#restore), access is as
+it was when the dump was taken.
 
 **Keys and the upgrade.** sshd runs nothing of Aries's to find a key
 ([Keys from the store](#keys-from-the-store)), so an upgrade has no
@@ -5233,7 +5270,8 @@ installed, run each of these through `aa-exec -p ariesd-admin --`.
 It refuses to run as root, except with `--check`. `--to vX.Y.Z` installs a given release, but
 never an older one, because migrations only go forward. `--rollback`
 restores the binary the last upgrade replaced; it does not touch the
-database, so a release that migrated it needs the dump as well.
+database, so a release that migrated it needs the dump as well:
+`--rollback --restore-dump FILE` restores both, above.
 
 Under the [AppArmor profiles](#confine-ariesd-with-apparmor), the dump
 runs the `pg_dump` and `pg_restore` of `/usr/lib/postgresql`, under
@@ -5519,10 +5557,20 @@ The commands below restore `/var/backups/aries/aries-Mon.dump`: a file
 of the [daily dump](#the-daily-dump), named by its weekday. Name the
 one you restore instead. With that timer, the newest is first in
 `sudo ls -lt /var/backups/aries`; a backup job of your own names its
-files its own way; and a dump `ariesd upgrade` took is the `aries`
-user's, which [Upgrades](#upgrades) copies to
-`/var/backups/aries/before-upgrade.dump` first. `postgres` must be able
-to read the file, and `cd /` gives it a directory it can.
+files its own way. `postgres` must be able to read the file, and `cd
+/` gives it a directory it can.
+
+**After an upgrade that migrated the database,** restore the dump
+`ariesd upgrade` took or checked with `ariesd upgrade --rollback
+--restore-dump FILE` instead ([Upgrades](#upgrades)): it stops ariesd,
+restores the dump as ariesd's role in one transaction, puts the
+previous binary back and restarts it. That dump is the `aries` user's,
+in a directory `postgres` cannot read; to restore it by hand with the
+commands below, copy it into `postgres`'s first and restore that copy:
+
+```sh
+sudo install -o postgres -g postgres -m 0600 /var/lib/aries/upgrade-dumps/ariesd-TIME-FROM-to-TO.dump /var/backups/aries/before-upgrade.dump
+```
 
 **The whole database:**
 
@@ -5819,7 +5867,7 @@ outside it.
 | `control init --name NAME [--authorized-keys FILE]` | Once, after setting `control_schema`: make the control store, adopt the schema `dsn` names as the first project and import principals and keys from `authorized_keys` ([Serving many projects](#serving-many-projects)). Safe to run again |
 | `import-bd [--project UUID] [--principal NAME] [--dry-run] [--json] FILE` | Import a bd export (`-` for stdin); see [Moving from bd](migrate-from-bd.md). `--project` picks a project on a server of many |
 | `export-bd [--project UUID] [-o FILE]` | Write the store in bd's JSONL format |
-| `upgrade [--check] [--to vX.Y.Z] [--rollback] [--restart]` | Replace the binary with a verified release ([Upgrades](#upgrades)) |
+| `upgrade [--check] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
 | `status [--json] [--config FILE] [--socket PATH]` | Print the running daemon's [status report](#ariesd-status), as the user ariesd runs as |
 | `version` | Print the version |
 

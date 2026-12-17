@@ -113,9 +113,11 @@ operator's workstation with their yes.
 - **To go back by hand:** `ariesd upgrade --rollback --restart`,
   through `aa-exec` where confined, restores the binary the last upgrade
   replaced. The old binary refuses a schema the new one migrated: going
-  back all the way is the restore of the dump upgrade named on its
-  `dump:` line (docs/server.md#restore), a destructive step the
-  operator names, then the rollback.
+  back all the way is `ariesd upgrade --rollback --restore-dump FILE`,
+  FILE the dump upgrade named on its `dump:` line, which stops ariesd,
+  restores the dump, puts the old binary back and restarts it
+  (docs/server.md#upgrades). It loses what was written since the dump:
+  a destructive step the operator names.
 - **`sudo … a password is required`** from the restart: the sudo rule
   must name `ariesd.service` exactly as `systemd_unit` does
   (docs/server.md#5-run-ariesd-under-systemd).

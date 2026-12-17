@@ -64,8 +64,12 @@ type upgradeDeps struct {
 	dump func(ctx context.Context, s server.Settings, f *os.File) error
 	// now is the time a dump is named by and a --dump is judged fresh by.
 	now func() time.Time
-	// restart restarts the systemd unit.
-	restart func(ctx context.Context, unit string) error
+	// restart restarts the systemd unit, and stop stops it.
+	restart, stop func(ctx context.Context, unit string) error
+	// readTOC reads what a dump given to --restore-dump holds, and
+	// restore replaces the schemas of a plan with it, in one transaction.
+	readTOC func(ctx context.Context, s server.Settings, f *os.File) (dumpTOC, error)
+	restore func(ctx context.Context, s server.Settings, f *os.File, plan []restoreSchema) error
 	// probe handshakes with the daemon and returns its version.
 	probe func(ctx context.Context, socket, project string) (string, error)
 	// healthWait is how long to keep probing after a restart, and
@@ -92,6 +96,9 @@ func osUpgradeDeps() upgradeDeps {
 		dump:       pgDump,
 		now:        time.Now,
 		restart:    systemctlRestart,
+		stop:       systemctlStop,
+		readTOC:    pgTOC,
+		restore:    pgRestore,
 		probe: func(ctx context.Context, socket, project string) (string, error) {
 			return server.Probe(ctx, socket, project, version.Version)
 		},
@@ -100,10 +107,10 @@ func osUpgradeDeps() upgradeDeps {
 }
 
 // upgradeCmd runs `ariesd upgrade [--check [--since D]] [--to vX.Y.Z]
-// [--rollback] [--restart] [--dump FILE]`.
+// [--rollback [--restore-dump FILE]] [--restart] [--dump FILE]`.
 func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string) error {
 	var fl server.Settings
-	var cfgPath, to, dumpFile, sinceFlag string
+	var cfgPath, to, dumpFile, restoreFile, sinceFlag string
 	var check, rollback, restart bool
 	fs, err := adminFlags("upgrade", args, &fl, &cfgPath, func(fs *flag.FlagSet) {
 		fs.StringVar(&fl.Socket, "socket", "", "unix socket path")
@@ -112,6 +119,7 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 		fs.BoolVar(&rollback, "rollback", false, "restore the binary the last upgrade replaced")
 		fs.BoolVar(&restart, "restart", false, "restart the systemd unit (systemd_unit, default ariesd) and health-check it")
 		fs.StringVar(&dumpFile, "dump", "", "a dump taken in the last hour, which upgrade checks instead of taking its own before migrations")
+		fs.StringVar(&restoreFile, "restore-dump", "", "with --rollback, stop ariesd and restore this dump, taken before the upgrade, first")
 		fs.StringVar(&sinceFlag, "since", "", "with --check, the window of sessions to name those the release would refuse (default 7d)")
 	})
 	if err != nil {
@@ -132,7 +140,9 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 	case rollback && (check || to != ""):
 		return usageError("--rollback cannot be combined with --check or --to")
 	case dumpFile != "" && (check || rollback):
-		return usageError("--dump is for an upgrade; --check and --rollback take no dump")
+		return usageError("--dump is for an upgrade; --check and --rollback take no dump (--rollback restores one with --restore-dump)")
+	case restoreFile != "" && !rollback:
+		return usageError("--restore-dump is for --rollback")
 	case to != "" && !release.TagPattern.MatchString(to):
 		return usageError(fmt.Sprintf("--to %q is not a release version (vMAJOR.MINOR.PATCH)", to))
 	}
@@ -144,7 +154,8 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 		return err
 	}
 	unit := s.SystemdUnit
-	if restart && unit == "" {
+	// A restore stops the daemon and starts it again: it restarts.
+	if (restart || restoreFile != "") && unit == "" {
 		unit = "ariesd"
 	}
 	if !check && d.euid() == 0 {
@@ -156,6 +167,9 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 		if exe, err = release.Executable(); err != nil {
 			return fmt.Errorf("%w; fix: run the installed ariesd, not a temporary build", err)
 		}
+	}
+	if rollback && restoreFile != "" {
+		return rollbackRestore(ctx, env, d, fl, cfgPath, s, unit, exe, restoreFile)
 	}
 	if rollback {
 		return upgradeRollback(ctx, env, d, s, unit, exe)
@@ -449,15 +463,24 @@ func restartHealthy(ctx context.Context, d upgradeDeps, s server.Settings, unit,
 // user, so the restart goes through sudo -n, which fails rather than
 // prompting when no sudoers rule allows it.
 func systemctlRestart(ctx context.Context, unit string) error {
+	err := systemctl(ctx, "restart", unit)
+	if err != nil && server.UnitPattern.MatchString(unit) {
+		return fmt.Errorf("%w; fix: allow it in sudoers (USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart %s)", err, unit)
+	}
+	return err
+}
+
+// systemctl runs `sudo -n systemctl VERB UNIT`, verb being restart or
+// stop, and gives it two minutes.
+func systemctl(ctx context.Context, verb, unit string) error {
 	if !server.UnitPattern.MatchString(unit) {
 		return fmt.Errorf("%q is not a systemd unit name", unit)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "sudo", "-n", "systemctl", "restart", unit).CombinedOutput() //nolint:gosec // unit matches UnitPattern
+	out, err := exec.CommandContext(ctx, "sudo", "-n", "systemctl", verb, unit).CombinedOutput() //nolint:gosec // verb is ours, unit matches UnitPattern
 	if err != nil {
-		return fmt.Errorf("sudo -n systemctl restart %s: %w: %s; fix: allow it in sudoers (USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart %s)",
-			unit, err, strings.TrimSpace(string(out)), unit)
+		return fmt.Errorf("sudo -n systemctl %s %s: %w: %s", verb, unit, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
