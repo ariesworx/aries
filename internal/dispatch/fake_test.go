@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -577,6 +578,9 @@ type world struct {
 	now     time.Time
 	stop    string
 	saved   atomic.Int64
+	// sessions numbers the sessions of every dispatcher in the world, so
+	// that no two name the same one.
+	sessions atomic.Int64
 }
 
 func newWorld(t *testing.T) *world {
@@ -592,7 +596,6 @@ func newWorld(t *testing.T) *world {
 // has.
 func (w *world) dispatcher(cfg Config) (*Dispatcher, *fakeLauncher) {
 	l := newLauncher(w.calls, w.slots)
-	n := 0
 	d := &Dispatcher{
 		Cfg: cfg, RunsLock: "dispatch/runs/alice", Tracker: w.tracker, Launcher: l, Git: w.git, Forge: w.forge,
 		Out: w.out, Log: w.log, Now: func() time.Time { return w.now },
@@ -603,11 +606,34 @@ func (w *world) dispatcher(cfg Config) (*Dispatcher, *fakeLauncher) {
 		StopRequest: func() string { return w.stop },
 		Template:    repoTemplate(w.t),
 	}
+	// Numbered across the world, never by d's address: a dispatcher no
+	// longer referenced is collected, and the next may be allocated where
+	// it was (ar-rv42l3r3).
 	d.NewSession = func() string {
-		n++
-		return fmt.Sprintf("%p-%d", d, n)
+		return fmt.Sprintf("session-%d", w.sessions.Add(1))
 	}
 	return d, l
+}
+
+// The sessions a world's dispatchers name are unique across the world,
+// even once a dispatcher is collected and another is allocated at its
+// address: two dispatchers that named the same session would each take
+// the other's claim as its own (ar-rv42l3r3).
+func TestWorldSessionsUnique(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	seen := map[string]bool{}
+	for range 20 {
+		d, _ := w.dispatcher(DefaultConfig())
+		for range 2 {
+			s := d.NewSession()
+			if seen[s] {
+				t.Fatalf("session %s named twice", s)
+			}
+			seen[s] = true
+		}
+		runtime.GC() // frees d, whose address the next dispatcher may take
+	}
 }
 
 // syncBuffer is a bytes.Buffer safe for the goroutines of a dispatcher.
