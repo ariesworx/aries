@@ -593,8 +593,9 @@ func (ch *checker) changes(t fileTarget) bool {
 // receives checks a directory, abs, that receives names not known
 // before the command runs, and reports whether it may: not where a path
 // rule denies a name in it (~/.ssh, /etc/popt.d, a policy's
-// `.claude/**`), nor a home, which holds ~/.ssh and ~/.popt, nor a
-// directory that holds /etc/popt (/, /etc).
+// `.claude/**`), nor one below the top that holds a path a rule names
+// (.aries), nor a home, which holds ~/.ssh and ~/.popt, nor a directory
+// that holds /etc/popt (/, /etc).
 func (ch *checker) receives(t fileTarget, abs string) bool {
 	if r, pat, ok := ch.pathRule(joinRaw(abs, "x")); ok {
 		ch.deny(denial(ch.p, r, pathSubject(t.verb, pat), false))
@@ -603,6 +604,15 @@ func (ch *checker) receives(t fileTarget, abs string) bool {
 	dir, known := ch.physicalPath(abs)
 	if !known {
 		return true // pathRule above has said why
+	}
+	// A directory below the top that holds a path a rule names, by its
+	// leading words (.aries, which holds .aries/guard.yaml). The top
+	// itself, which holds them all, is not refused (fileTarget.names).
+	if _, below := relTo(ch.c.Top, dir); below {
+		if r, pat, ok := ch.holdsPolicyRule(ch.c.Top, dir, true); ok {
+			ch.deny(denial(ch.p, r, t.verb+" names not known into a directory that holds `"+pat+"`", false))
+			return false
+		}
 	}
 	switch {
 	case ch.sshHome(dir):

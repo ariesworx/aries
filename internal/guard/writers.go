@@ -23,10 +23,34 @@ import (
 // writerSpec is how a program's options are read: the short options
 // that take a value, written apart or attached (-o FILE, -oFILE, -so
 // FILE), and the long ones that take one, after = or apart (--output
-// FILE), abbreviated as getopt_long takes them.
+// FILE). With abbrev, a long option may be abbreviated as getopt_long
+// takes it: to a prefix that names one option alone, among long and
+// flags, its long options that take no value. rsync's popt and curl
+// take none, so --partial is never --partial-dir.
 type writerSpec struct {
-	short string
-	long  []string
+	short  string
+	long   []string
+	abbrev bool
+	flags  []string
+}
+
+// means reports whether a long option as written, name, is opt: the same,
+// or, with abbrev, a prefix of opt and of no other option.
+func (s writerSpec) means(name, opt string) bool {
+	if name == opt {
+		return true
+	}
+	if !s.abbrev || !abbreviates(name, opt) {
+		return false
+	}
+	for _, list := range [][]string{s.long, s.flags} {
+		for _, o := range list {
+			if o != opt && abbreviates(name, o) {
+				return false // another option, a flag among them
+			}
+		}
+	}
+	return true
 }
 
 // The programs' options that take a value. A short option missing here
@@ -52,6 +76,12 @@ var (
 		"--key", "--output", "--field-separator", "--buffer-size",
 		"--temporary-directory", "--batch-size", "--compress-program",
 		"--files0-from", "--parallel", "--random-source", "--sort",
+	}, abbrev: true, flags: []string{
+		"--ignore-leading-blanks", "--dictionary-order", "--ignore-case",
+		"--general-numeric-sort", "--ignore-nonprinting", "--month-sort",
+		"--human-numeric-sort", "--numeric-sort", "--random-sort",
+		"--reverse", "--version-sort", "--check", "--debug", "--merge",
+		"--stable", "--unique", "--zero-terminated", "--help", "--version",
 	}}
 	curlSpec = writerSpec{short: "AbcCdDeEFHKmoPQrtTuUwxXyYz", long: []string{
 		"--output", "--output-dir", "--dump-header", "--cookie-jar",
@@ -98,16 +128,46 @@ var (
 		"--retry-on-http-error", "--crl-file", "--pinnedpubkey",
 		"--random-file", "--egd-file", "--ciphers", "--compression",
 		"--start-pos", "--prefer-family", "--max-redirect",
+	}, abbrev: true, flags: []string{
+		"--version", "--help", "--background", "--quiet", "--verbose",
+		"--no-verbose", "--debug", "--force-html", "--continue",
+		"--timestamping", "--server-response", "--spider", "--no-clobber",
+		"--no-directories", "--force-directories", "--no-host-directories",
+		"--protocol-directories", "--recursive", "--mirror",
+		"--page-requisites", "--convert-links", "--convert-file-only",
+		"--backup-converted", "--adjust-extension", "--no-parent",
+		"--span-hosts", "--relative", "--follow-ftp",
+		"--no-check-certificate", "--content-disposition",
+		"--trust-server-names", "--no-cookies", "--keep-session-cookies",
+		"--ignore-length", "--no-cache", "--inet4-only", "--inet6-only",
+		"--retry-connrefused", "--ask-password", "--no-proxy",
+		"--delete-after", "--no-dns-cache", "--ignore-case", "--random-wait",
+		"--no-http-keep-alive", "--auth-no-challenge", "--save-headers",
+		"--content-on-error", "--no-glob", "--passive-ftp", "--no-passive-ftp",
+		"--preserve-permissions", "--retr-symlinks", "--strict-comments",
+		"--no-remove-listing", "--https-only", "--show-progress", "--unlink",
+		"--xattr", "--no-config", "--no-netrc", "--iri", "--no-iri",
+		"--no-hsts", "--no-use-server-timestamps", "--no-if-modified-since",
 	}}
 	patchSpec = writerSpec{short: "BDdFgioprVYz", long: []string{
 		"--prefix", "--ifdef", "--directory", "--fuzz", "--get", "--input",
 		"--output", "--strip", "--reject-file", "--version-control",
 		"--basename-prefix", "--suffix", "--quoting-style", "--reject-format",
 		"--read-only",
+	}, abbrev: true, flags: []string{
+		"--backup", "--batch", "--binary", "--dry-run", "--forward",
+		"--force", "--ignore-whitespace", "--merge", "--normal", "--context",
+		"--ed", "--unified", "--remove-empty-files", "--reverse", "--silent",
+		"--quiet", "--set-time", "--set-utc", "--verbose", "--posix",
+		"--follow-symlinks", "--backup-if-mismatch",
+		"--no-backup-if-mismatch", "--help", "--version",
 	}}
 	splitSpec = writerSpec{short: "abClnt", long: []string{
 		"--suffix-length", "--bytes", "--line-bytes", "--lines", "--number",
 		"--separator", "--additional-suffix", "--filter",
+	}, abbrev: true, flags: []string{
+		"--elide-empty-files", "--unbuffered", "--verbose", "--help",
+		"--version", "--numeric-suffixes", "--hex-suffixes",
 	}}
 	tarSpec = writerSpec{short: "bCfFgHIKLNTVX", long: []string{
 		"--directory", "--file", "--blocking-factor", "--info-script",
@@ -119,12 +179,43 @@ var (
 		"--transform", "--xform", "--strip-components", "--suffix",
 		"--to-command", "--rsh-command", "--record-size", "--volno-file",
 		"--index-file", "--level", "--owner-map", "--group-map",
+	}, abbrev: true, flags: []string{
+		"--extract", "--get", "--create", "--list", "--append", "--update",
+		"--concatenate", "--catenate", "--delete", "--diff", "--compare",
+		"--test-label", "--gzip", "--gunzip", "--ungzip", "--bzip2", "--xz",
+		"--zstd", "--lzip", "--lzma", "--lzop", "--compress", "--uncompress",
+		"--auto-compress", "--no-auto-compress", "--verbose", "--verify",
+		"--keep-old-files", "--keep-newer-files", "--keep-directory-symlink",
+		"--skip-old-files", "--overwrite", "--overwrite-dir",
+		"--no-overwrite-dir", "--unlink-first", "--recursive-unlink",
+		"--remove-files", "--preserve-permissions", "--same-permissions",
+		"--no-same-permissions", "--preserve-order", "--same-order",
+		"--same-owner", "--no-same-owner", "--numeric-owner",
+		"--absolute-names", "--dereference", "--hard-dereference",
+		"--one-file-system", "--sparse", "--ignore-zeros",
+		"--ignore-failed-read", "--to-stdout", "--totals", "--wildcards",
+		"--no-wildcards", "--wildcards-match-slash",
+		"--no-wildcards-match-slash", "--anchored", "--no-anchored",
+		"--ignore-case", "--no-ignore-case", "--recursion", "--no-recursion",
+		"--null", "--no-null", "--verbatim-files-from",
+		"--no-verbatim-files-from", "--unquote", "--no-unquote",
+		"--interactive", "--confirmation", "--block-number", "--check-links",
+		"--multi-volume", "--show-defaults", "--show-omitted-dirs",
+		"--show-transformed-names", "--show-stored-names", "--exclude-vcs",
+		"--exclude-vcs-ignores", "--exclude-backups", "--exclude-caches",
+		"--exclude-caches-under", "--exclude-caches-all", "--touch",
+		"--delay-directory-restore", "--no-delay-directory-restore",
+		"--seek", "--no-seek", "--utc", "--full-time", "--acls", "--no-acls",
+		"--xattrs", "--no-xattrs", "--selinux", "--no-selinux",
+		"--check-device", "--no-check-device", "--incremental", "--posix",
+		"--help", "--usage", "--version",
 	}}
 	unzipSpec = writerSpec{short: "dPIO"}
 )
 
 // writerArgs are a program's arguments as a writerSpec reads them.
 type writerArgs struct {
+	spec     writerSpec
 	opts     []opt
 	operands []Word
 	// why says an option's name was not known before it runs: it may be
@@ -140,10 +231,10 @@ const writerOptionWhy = "an option it is given is not known before it runs, and 
 // expansion, and an expansion where an option's name would be leaves it
 // unread.
 func (s writerSpec) read(args []Word) writerArgs {
-	var a writerArgs
+	a := writerArgs{spec: s}
 	takes := func(name string) bool {
 		for _, l := range s.long {
-			if abbreviates(name, l) {
+			if s.means(name, l) {
 				return true
 			}
 		}
@@ -218,12 +309,13 @@ func (s writerSpec) read(args []Word) writerArgs {
 }
 
 // values are the values of every option given among names, in order: a
-// short one by its letter (-o), a long one written out or abbreviated.
+// short one by its letter (-o), a long one written out or abbreviated
+// (means).
 func (a writerArgs) values(names ...string) []Word {
 	var ws []Word
 	for _, o := range a.opts {
 		for _, n := range names {
-			if o.name == n || strings.HasPrefix(n, "--") && abbreviates(o.name, n) {
+			if o.name == n || strings.HasPrefix(n, "--") && a.spec.means(o.name, n) {
 				ws = append(ws, o.value)
 				break
 			}
@@ -540,7 +632,8 @@ func urlBases(u Word, glob bool) []string {
 // script, which is -e's or -E's value or else the first operand. Each
 // switch cluster is read as perl reads it: -e and -E take the rest of
 // the word or the next; -i takes the rest as a backup's suffix; -I, -M,
-// -m, -x, -d, -D, -C, -F and -V take the rest; -l and -0 take digits.
+// -m, -x, -d, -D, -C, -F and -V take the rest; -l and -0 take octal
+// digits, and -0x hex ones.
 // unknownOpt says a switch was not known before it runs.
 func perlFiles(args []Word) (files []Word, inPlace, unknownOpt bool) {
 	script := false
@@ -583,10 +676,13 @@ loop:
 			case strings.IndexByte("IMmxdDCFV", c) >= 0:
 				j = len(t)
 			case c == 'l' || c == '0':
+				// Octal digits; hex ones only after -0x (-0x1F).
+				digits := "01234567"
 				if c == '0' && j+1 < len(t) && (t[j+1] == 'x' || t[j+1] == 'X') {
 					j++
+					digits = "0123456789abcdefABCDEF"
 				}
-				for j+1 < len(t) && strings.IndexByte("0123456789abcdefABCDEF", t[j+1]) >= 0 {
+				for j+1 < len(t) && strings.IndexByte(digits, t[j+1]) >= 0 {
 					j++
 				}
 			}

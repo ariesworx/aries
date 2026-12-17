@@ -172,6 +172,17 @@ func TestDecideWriterTargets(t *testing.T) {
 		{"curl -o .claude/settings.json https://h.example/x", []*Policy{policy}},
 		{"rsync -a /tmp/x/ .claude", []*Policy{policy}},
 		{"unzip -d .claude/x x.zip", []*Policy{policy}},
+		// A directory below the top that holds the policy file.
+		{"unzip -d .aries x.zip", []*Policy{policy, allowing}},
+		{"tar -xf a.tar -C .aries", []*Policy{policy, allowing}},
+		{"rsync -a src/ .aries", []*Policy{policy, allowing}},
+		// A flag that begins as an option that takes a value does not take
+		// the next word: the target is still read.
+		{"rsync -a --partial /tmp/a .git/config", []*Policy{policy, allowing}},
+		{"rsync --checksum --compress /tmp/a .git/config", []*Policy{policy, allowing}},
+		{"curl --netrc -o .git/config https://h.example/x", []*Policy{policy, allowing}},
+		{"curl --head -o .git/config https://h.example/x", []*Policy{policy, allowing}},
+		{"curl --parallel -o .git/config https://h.example/x", []*Policy{policy, allowing}},
 	} {
 		for _, p := range tc.policies {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
@@ -255,6 +266,10 @@ func TestWriterTargets(t *testing.T) {
 		{"rsync --log-file=l x build", "l, build into, build/x", ""},
 		{"rsync --read-batch=b build", "build names", ""},
 		{"rsync x", "", ""},
+		{"rsync --partial x build", "build into, build/x", ""},
+		{"rsync --partial-dir=p x build", "build into, build/x, build/p", ""},
+		{"rsync --backup --group x build", "build into, build/x", ""},
+		{"rsync --part=p x build", "build into, build/x", ""},
 		{`rsync -a ./"$S" build`, "build names", ""},
 		{`rsync -a x ./"$D"`, "./? holds into, ./x? holds", ""},
 
@@ -262,6 +277,10 @@ func TestWriterTargets(t *testing.T) {
 		{"sort -o out.txt -k 2 x", "out.txt", ""},
 		{"sort --out=out.txt x", "out.txt", ""},
 		{"sort -k -o x", "", ""},
+		{"sort --out out.txt x", "out.txt", ""},
+		{"sort --s out.txt x", "", ""},
+		{"curl --netrc -o out https://h.example/x", "out", ""},
+		{"curl --out out https://h.example/x", "", ""},
 		{"sort -u x", "", ""},
 
 		{"curl -sSLo out https://h.example/x", "out", ""},
@@ -286,6 +305,10 @@ func TestWriterTargets(t *testing.T) {
 		{"perl -lane 1 a", "", ""},
 		{"perl -e 1 a", "", ""},
 		{"perl -0777 -pi -e 1 a", "a", ""},
+		{"perl -le'print 1' a b", "", ""},
+		{"perl -l -ne 1 a", "", ""},
+		{"perl -0x1F -pi -e 1 a", "a", ""},
+		{"perl -00 -ni -e 1 a", "a", ""},
 		{"perl -I lib -pi -e 1 a", "a", ""},
 		{"perl -pi -- x.pl a", "a", ""},
 		{`perl -"$O" -e 1 a`, "", optionWhy},
@@ -306,6 +329,9 @@ func TestWriterTargets(t *testing.T) {
 		{"tar -tf a.tar -C build", "", ""},
 		{"tar -x -C a -C b -f a.tar", "a names, b names", ""},
 		{"tar --extract --directory=out -f a.tar", "out names", ""},
+		{"tar --ext --dir out -f a.tar", "out names", ""},
+		{"tar -x --exclude-vcs -C out -f a.tar", "out names", ""},
+		{"tar -x --exclude x -C out -f a.tar", "out names", ""},
 
 		{"unzip -d out a.zip", "out names", ""},
 		{"unzip -dout a.zip", "out names", ""},

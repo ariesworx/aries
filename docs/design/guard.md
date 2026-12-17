@@ -1641,8 +1641,9 @@ are read, besides the programs above:
   `rsync://`), and each source's name under it, as `cp`'s; a source
   whose contents it copies (`src/`, `.`, `host:`, a word not known, or
   any with `-R`) puts names not known there, so the destination is
-  read as a directory that receives them (below). Also `--backup-dir`, `--partial-dir` and `--temp-dir` (`-T`),
-  read from the destination when relative; `--log-file`; and
+  read as a directory that receives them (below). Also `--backup-dir`,
+  `--partial-dir` and `--temp-dir` (`-T`), read from the destination
+  when relative; `--log-file`; and
   `--write-batch` and `--only-write-batch`, the file and its `.sh`.
   A remote destination writes nothing here.
 - `sort -o FILE` (`--output`).
@@ -1667,14 +1668,25 @@ are read, besides the programs above:
   (`-l`, `-t`, `-p`, `-c`, `-v`, `-z`, `-Z`).
 
 A directory that receives names not known before the command runs is
-denied where a path rule would deny a name in it (`~/.ssh`,
-`/etc/popt.d`, a policy's `.claude/**`), where it is a home, which
-holds `~/.ssh` and `~/.popt` (`-C ~`, `-d /home/alice`, `/`), and where
-it holds `/etc/popt` (`/etc`), even when it holds files already. One
-that holds a protected path only deeper down keeps its decision (the
-coordinator's call, so that an ordinary extract is not refused): `tar
--xf a.tar -C .`, `unzip -d .` and `rsync -a x/ .` at the repository's
-top, which holds `.git`, are read as writing inside the repository.
+denied, even when it holds files already: where a path rule would deny
+a name in it (`~/.ssh`, `/etc/popt.d`, a policy's `.claude/**`); below
+the repository's top, where it holds a path a rule names by its
+leading words (`.aries`, which holds `.aries/guard.yaml`); where it is
+a home, which holds `~/.ssh` and `~/.popt` (`-C ~`, `-d /home/alice`,
+`/`); and where it holds `/etc/popt` (`/etc`). The top itself keeps
+its decision (the maintainer's decision, 17 Dec 2026): `tar -xf a.tar
+-C .`, `unzip -d .` and `rsync -a x/ .` there, though the top holds
+`.git`, are read as writing inside the repository, as `tar -xzf x.tgz`
+with no `-C` is.
+
+Options are read as each program reads them. sort, wget, patch, split
+and tar take a long option abbreviated, as `getopt_long` does, only to
+a prefix that names one option alone, their options that take no value
+among them (`--out` is sort's `--output`; `--s` is none). rsync's popt
+and curl take none abbreviated, so `--partial` is never
+`--partial-dir` and `--netrc` never `--netrc-file`, and neither takes
+the next word.
+
 A value of `-` (standard output) is no file. A target not known before
 the command runs (`-o "$F"`, rsync's `./"$D"`) is unreadable, as `cp`'s
 is; an operand not known that is no target (a URL, a source, an
@@ -1688,14 +1700,16 @@ prefix).
   readers (§14), so a word naming `~/.ssh`, or a home they read whole,
   is denied as a read before its write is checked, as `cp`'s is.
 - **Beyond its reach:** an archive or a source's contents unpacked into
-  the repository's top or another directory that holds a protected
-  path deeper down, which may write `.git/hooks` or a policy's
+  the repository's top, which may write `.git/hooks` or a policy's
   `.claude/settings.json` (`tar -xf a.tar -C .`); `patch` with no file
   operand writes the files its diff names (`patch -p1 < x.diff`),
-  which the guard does not read;
-  `tar -x` with no `-C` and `unzip` with no `-d` write into the working
-  directory; `wget -r` and `-m` write a tree; `curl -J` takes its name
-  from the server; `curl -K` and `wget -e` or a configuration file
+  which the guard does not read; `tar -x` with no `-C` and `unzip`
+  with no `-d` write into the working directory; `wget -r` and `-m`
+  write a tree, `wget -x` (with `-nH` or not) a path made from the URL,
+  and `wget -i LIST -P DIR` the names of URLs read from a file; curl
+  names its output from the URL with `#N` in `-o` (`-o '#1.txt'`) and
+  with `--expand-output`; `curl -J` takes its name from the server;
+  `curl -K` and `wget -e` or a configuration file
   (`~/.curlrc`, `~/.wgetrc`) can set a target; the options of
   `tar --to-command`, `split --filter` and `perl`'s script run programs
   the guard does not read; and a word not known that is an option
@@ -1705,9 +1719,12 @@ prefix).
   built-in rules, the starting file and a policy that allows each
   program, in both modes; those the read rule denies first; the
   policy's `.claude/**` through `tar -C`, `sort -o`, `curl -o`, `rsync`
-  and `unzip -d`; and ordinary uses (rsync into the repository, `sort
-  -o out.txt`, `tar -C build/`, and an extract into the top) allowed
-  where a policy allows them and with no decision otherwise.
+  and `unzip -d`, `.aries` as a directory that receives names, and
+  `.git/config` past a flag that begins as an option that takes a
+  value (`rsync --partial`, `curl --netrc`); and ordinary uses (rsync
+  into the repository, `sort -o out.txt`, `tar -C build/`, and an
+  extract into the top) allowed where a policy allows them and with no
+  decision otherwise.
   `TestWriterTargets` holds each program's targets and the words xargs
   appends.
 
