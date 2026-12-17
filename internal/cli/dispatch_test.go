@@ -356,6 +356,71 @@ func TestDispatchSlot(t *testing.T) {
 	}
 }
 
+// dispatch slot --hook, through aries's wiring: another tool gets no
+// decision, and a worker's start that cannot read the locks (no
+// .aries.yaml here) is refused, with exit 0 either way, as a hook. Its
+// settings go with --hook alone. internal/dispatch's TestSlotHook has
+// each decision.
+func TestDispatchSlotHook(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook refuses every worker start off macOS and Linux")
+	}
+	start := `{"session_id":"s1","tool_name":"mcp__claude-code-remote__create_session","tool_input":{"tags":["aries-worker"]}}`
+	tests := []struct {
+		name  string
+		args  []string
+		stdin string
+		// deny: the reason holds it; "" is no output.
+		deny string
+	}{
+		{name: "the locks cannot be read", args: []string{"--principal", "bob-worker"}, stdin: start,
+			deny: "could not read the lock dispatch/pause"},
+		{name: "no principal", stdin: start, deny: "needs --principal"},
+		{name: "input that is not JSON", args: []string{"--principal", "bob-worker"}, stdin: "{", deny: "not Claude Code's PreToolUse JSON"},
+		{name: "another tool", args: []string{"--principal", "bob-worker"}, stdin: `{"tool_name":"Bash","tool_input":{"command":"ls"}}`},
+		{name: "another start", args: []string{"--principal", "bob-worker"},
+			stdin: `{"tool_name":"mcp__claude-code-remote__create_session","tool_input":{"tags":["frontend"]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newDispatchEnv(t)
+			e.dir = t.TempDir()                             // no .aries.yaml: no server to read
+			if err := os.Chmod(e.data, 0o700); err != nil { //nolint:gosec // a directory: the data directory is the user's alone
+				t.Fatal(err)
+			}
+			e.stdin = tt.stdin
+			code, out, errb := e.run(t, append([]string{"dispatch", "slot", "--hook"}, tt.args...)...)
+			if code != ExitOK {
+				t.Fatalf("exit %d, stderr %q", code, errb)
+			}
+			if tt.deny == "" {
+				if out != "" {
+					t.Fatalf("stdout %q, want nothing", out)
+				}
+				return
+			}
+			var d struct {
+				Specific struct {
+					Decision string `json:"permissionDecision"`
+					Reason   string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal([]byte(out), &d); err != nil {
+				t.Fatalf("stdout %q: %v", out, err)
+			}
+			if d.Specific.Decision != "deny" || !strings.Contains(d.Specific.Reason, tt.deny) || !strings.Contains(d.Specific.Reason, "\nfix: ") {
+				t.Errorf("decision %+v, want a deny saying %q with a fix", d.Specific, tt.deny)
+			}
+		})
+	}
+	e := newDispatchEnv(t)
+	if code, _, errb := e.run(t, "dispatch", "slot", "--principal", "bob-worker"); code != ExitUsage || !strings.Contains(errb, "go with --hook") {
+		t.Errorf("--principal without --hook: exit %d, stderr %q", code, errb)
+	}
+}
+
 // A dry run, end to end through aries's wiring: it reads ready, each
 // issue, the cost, the pause lock and the slots, says what it would
 // start and skip and why, and claims, makes, writes and starts nothing,

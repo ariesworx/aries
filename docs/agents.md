@@ -2072,6 +2072,47 @@ so does a change to this section.
   there, a worker the classifier refuses does not rephrase or retry the
   command; it works without a slot and says so in its handoff, and the
   coordinator counts it against the principal's slots itself.
+
+  A coordinator's own check before each start is a hook, `aries dispatch
+  slot --hook`, a PreToolUse hook on `mcp__claude-code-remote__create_session`
+  (macOS and Linux). A coordinator cannot take a slot for the worker it
+  starts, since a lock's hold is its session's, so the hook only counts.
+  For a session start tagged `aries-worker` (`--tag`), it adds the slots
+  held in the workers' run-slot lock, `dispatch/runs/PRINCIPAL` for
+  `--principal`, which is the workers' principal, not the coordinator's,
+  and the starts it let through in the last 15 minutes (`--window`),
+  since a worker takes its slot some minutes after its session is made.
+  It refuses the start when that sum reaches the lock's capacity (the
+  lock's own while anyone holds it, else `--capacity`, default 4), or
+  while `dispatch/pause` is held. Every other call, and a start without
+  the tag, it leaves to the harness's own permissions. It fails closed:
+  a server it cannot reach, a starts file or data directory it cannot
+  trust, or input it cannot read is a refusal, each with a `fix:` line.
+  It keeps the starts it let through, the time and the coordinator's
+  session id alone, in `dispatch/starts/PRINCIPAL.jsonl` under the data
+  directory, 0600 in a directory of the user's alone, at most 64 and none
+  older than the window; two starts at once take the file's lock in turn,
+  so both cannot take the last slot. A worker that has taken its slot is
+  counted twice until its start leaves the window, which errs toward
+  refusing. `aries setup` does not write it: it goes in the coordinator's
+  own settings, user or project, with the directory of a checkout whose
+  `.aries.yaml` names the project:
+
+  ```json
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__claude-code-remote__create_session",
+        "hooks": [
+          {"type": "command", "command": "aries -C DIR dispatch slot --hook --principal PRINCIPAL"}
+        ]
+      }
+    ]
+  }
+  ```
+
+  A start over the cap that the person approves is theirs to make,
+  without the hook.
 - **Queued writes die with the container.** A write made while the
   server is away waits in the outbox, a folder in the container
   ([When the server cannot be reached](#when-the-server-cannot-be-reached)),

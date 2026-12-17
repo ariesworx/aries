@@ -243,6 +243,27 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
 - **Not per principal:** `dispatch/pause` still stops every dispatcher
   of the project (the kill switch, §12), and `pgtest/HOST` still bounds
   one machine's test suites.
+- **A coordinator's starts** (As built, 17 December 2026, ar-kvjpf3jz).
+  A coordinator session started 13 cloud workers against a cap of 4: the
+  rule that whoever starts a session counts it lived only in a memory.
+  `aries dispatch slot --hook --principal PRINCIPAL` is a PreToolUse hook
+  on Claude Code's `mcp__claude-code-remote__create_session`
+  (`internal/dispatch/slothook.go`). The starter cannot hold a slot for
+  the worker, since a lock's hold is its session's and the worker runs
+  as another principal, so it counts: for a start tagged `aries-worker`
+  (`--tag`), the holders of `dispatch/runs/PRINCIPAL` and the starts it
+  let through in the last 15 minutes (`--window`), against the lock's
+  capacity, or `--capacity` (default 4) while no one holds it. It refuses
+  at the cap and while `dispatch/pause` is held, and fails closed on what
+  it cannot read: the locks, never answered from the cache, its input,
+  and its starts file, `dispatch/starts/PRINCIPAL.jsonl` in the data
+  directory (0600, at most 64 starts, the time and the starter's session
+  id alone), whose lock it holds from its read to its write. A worker
+  that has taken its slot counts twice until its start leaves the
+  window: the new session's id, which would tie the two, reaches only a
+  PostToolUse hook. `aries setup` does not write it, since it is a
+  coordinator's and not every session's (docs/agents.md, Run slots).
+  Off macOS and Linux it refuses every worker start.
 - **A project-wide bound on spend** is none today beyond the budget stop
   (§6), which each dispatcher reads for the whole project's Opus output,
   and the provider's spend limit on the key (§11). Runs at once now grow
