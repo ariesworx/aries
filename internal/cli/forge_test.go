@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestOpenForge(t *testing.T) {
 				}
 				return "", errors.New("not found")
 			}}}
-			f, err := r.openForge(t.Context(), dir, nil)
+			f, err := r.openForge(t.Context(), dir, []string{"ci"})
 			if tc.refuse != "" {
 				var pe *proto.Error
 				if !errors.As(err, &pe) || pe.Code != proto.CodeInvalid || pe.Fix == "" || !strings.Contains(pe.Message, tc.refuse) {
@@ -89,11 +90,11 @@ func TestOpenForge(t *testing.T) {
 			}
 			switch g := f.(type) {
 			case *github.GitHub:
-				if tc.kind != "" || g.Host != tc.host || g.Dir != dir {
+				if tc.kind != "" || g.Host != tc.host || g.Dir != dir || !slices.Equal(g.Workflows, []string{"ci"}) {
 					t.Errorf("openForge = %+v; want %q in %s with host %q", g, tc.kind, dir, tc.host)
 				}
 			case *gitlab.GitLab:
-				if tc.kind != "gitlab" || g.Host != tc.host || g.Dir != dir {
+				if tc.kind != "gitlab" || g.Host != tc.host || g.Dir != dir || !slices.Equal(g.Workflows, []string{"ci"}) {
 					t.Errorf("openForge = %+v; want %q in %s with host %q", g, tc.kind, dir, tc.host)
 				}
 			default:

@@ -47,8 +47,20 @@ type GitLab struct {
 	// Policy is each call's timeout and retries; the zero value is
 	// forge.Default.
 	Policy forge.Policy
+	// Remote is the git remote a merge request's head is fetched from;
+	// "" is origin.
+	Remote string
+	// Workflows, when set, are the only pipeline sources (push,
+	// merge_request_event, …) whose pipelines count as CI runs.
+	Workflows []string
+	// Fetch fetches a ref and Ancestor reads git's ancestry; tests
+	// replace them, and nil runs git.
+	Fetch    func(ctx context.Context, dir, remote, refspec string) error
+	Ancestor func(ctx context.Context, dir, a, b string) (bool, error)
 
 	project *glProject
+	// recent is the newest merge requests, once read (Changes).
+	recent []glMR
 }
 
 var _ forge.Forge = (*GitLab)(nil)
@@ -59,10 +71,6 @@ const MaxOpen = forge.MaxOpen
 
 // perPage is the page size of a list Open reads.
 const perPage = 100
-
-// ErrNotBuilt is a read this aries does not make of GitLab yet: aries
-// outcome's (docs/design/gitlab.md §8, slice 2).
-var ErrNotBuilt = errors.New("aries does not read this of GitLab yet: upgrade aries when a release says it does")
 
 // Name is the forge's name in a record.
 func (g *GitLab) Name() string { return string(forge.GitLab) }
@@ -149,7 +157,10 @@ type glMR struct {
 	} `json:"head_pipeline"`
 	// ChangesCount is how many files GitLab stored of the diff, as a
 	// string: "1000+" past its limits, when it stored a cut list.
-	ChangesCount string `json:"changes_count"`
+	ChangesCount string     `json:"changes_count"`
+	CreatedAt    time.Time  `json:"created_at"`
+	MergedAt     *time.Time `json:"merged_at"`
+	ClosedAt     *time.Time `json:"closed_at"`
 }
 
 // headPipeline reports whether m's head pipeline ran on its head: on
@@ -500,19 +511,4 @@ func (g *GitLab) statusChecks(ctx context.Context, n int) ([]forge.Check, error)
 		out = append(out, c)
 	}
 	return out, nil
-}
-
-// Changes is not read of GitLab yet (ErrNotBuilt).
-func (g *GitLab) Changes(context.Context, string, []string) ([]forge.Change, error) {
-	return nil, ErrNotBuilt
-}
-
-// Closed is not read of GitLab yet (ErrNotBuilt).
-func (g *GitLab) Closed(context.Context, time.Time) ([]forge.Change, error) {
-	return nil, ErrNotBuilt
-}
-
-// Detail is not read of GitLab yet (ErrNotBuilt).
-func (g *GitLab) Detail(context.Context, forge.Change) (forge.Detail, error) {
-	return forge.Detail{}, ErrNotBuilt
 }

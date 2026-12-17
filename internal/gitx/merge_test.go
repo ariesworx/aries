@@ -69,3 +69,43 @@ func TestMergeConflicts(t *testing.T) {
 		t.Errorf("the worktree changed: %q", st)
 	}
 }
+
+// IsAncestor says whether a branch's earlier head is in its later
+// head's history; an earlier head this repository lacks, once the
+// later one is here, is not, and a later head it lacks is an error.
+func TestIsAncestor(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	ctx := t.Context()
+	first := writeCommit(t, dir, "a.txt", "one\n", "first")
+	second := writeCommit(t, dir, "a.txt", "two\n", "second")
+	if _, err := git(ctx, dir, "switch", "-q", "-c", "other", first); err != nil {
+		t.Fatal(err)
+	}
+	apart := writeCommit(t, dir, "b.txt", "b\n", "apart")
+	const missing = "0123456789abcdef0123456789abcdef01234567"
+
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"an earlier commit", first, second, true},
+		{"the same commit", second, second, true},
+		{"a later commit", second, first, false},
+		{"another line", apart, second, false},
+		{"an earlier head this repository lacks", missing, second, false},
+	}
+	for _, tc := range tests {
+		got, err := IsAncestor(ctx, dir, tc.a, tc.b)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got != tc.want {
+			t.Errorf("%s: IsAncestor = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if _, err := IsAncestor(ctx, dir, first, missing); !IsUnknownCommit(err) {
+		t.Errorf("IsAncestor of a later head this repository lacks = %v; want an unknown commit", err)
+	}
+}

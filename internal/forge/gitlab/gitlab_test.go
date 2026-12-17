@@ -217,19 +217,9 @@ func TestPipelineConclusion(t *testing.T) {
 	}
 }
 
-func TestNotBuilt(t *testing.T) {
+func TestName(t *testing.T) {
 	t.Parallel()
-	g := &GitLab{}
-	if g.Name() != "gitlab" {
+	if g := (&GitLab{}); g.Name() != "gitlab" {
 		t.Errorf("Name() = %q", g.Name())
-	}
-	if _, err := g.Changes(t.Context(), "ar-1", nil); !errors.Is(err, ErrNotBuilt) {
-		t.Errorf("Changes = %v; want ErrNotBuilt", err)
-	}
-	if _, err := g.Closed(t.Context(), time.Time{}); !errors.Is(err, ErrNotBuilt) {
-		t.Errorf("Closed = %v; want ErrNotBuilt", err)
-	}
-	if _, err := g.Detail(t.Context(), forge.Change{}); !errors.Is(err, ErrNotBuilt) {
-		t.Errorf("Detail = %v; want ErrNotBuilt", err)
 	}
 }
