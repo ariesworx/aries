@@ -1950,6 +1950,14 @@ of the key. `aries setup claude-code --write` writes the two rules at
 the front of `permissions.deny`, and the repository's
 `.claude/settings.json` holds them there.
 
+**As built (17 December 2026; ar-alnsewzm).** The coarse copy also
+denies `Edit(//**/.ssh/**)`, right after the Read rule, so it now starts
+with three rules. Claude Code applies an Edit rule to the Write tool
+too, so Edit and Write stay out of `~/.ssh` where the guard's hook is
+not run. `aries setup claude-code --write` writes all three at the
+front of `permissions.deny`, and the repository's
+`.claude/settings.json` holds them there.
+
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
 writer renders it in a project's `.codex/hooks.json` beside SessionStart
