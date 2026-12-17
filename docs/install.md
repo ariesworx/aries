@@ -244,6 +244,15 @@ starts an agent's session, includes it. To upgrade the server, see
 from](#where-releases-are-read-from)), and asks your Aries server
 nothing, so it works when the server refuses your `aries` as too old.
 
+**Installed by a package.** `aries upgrade` and `--rollback` refuse to
+replace an `aries` that a package installed, and say what to do: on
+macOS, one that a package's receipt lists (`pkgutil --file-info`), unless
+run as root (`sudo aries upgrade`); on Windows, one in
+`%LOCALAPPDATA%\Programs\Aries` or `%ProgramFiles%\Aries`, where the
+`.msi` installs it. Download the new `.pkg` or `.msi` from the releases
+page instead, so the package's records name the version you run.
+`--check` still answers.
+
 **When the server is newer, or older.** A release that changes the
 protocol keeps accepting the one before it, so the server is upgraded
 first and each `aries` after, at its own pace. An `aries` the server no

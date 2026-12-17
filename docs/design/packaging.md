@@ -270,6 +270,14 @@ Windows). Windows Installer would then hold a stale version and may
 "repair" the old file back; so, as on macOS, `aries upgrade` should
 refuse on an install it did not make and name the new `.msi` (§3.4).
 
+**As built (K2, December 2026).** `aries upgrade` and `--rollback`
+refuse on macOS when `pkgutil --file-info` finds a receipt listing the
+binary, whatever the package's id, unless run as root; and on Windows
+when the binary is in `%LOCALAPPDATA%\Programs\Aries` or
+`%ProgramFiles%\Aries` (or `%ProgramFiles(x86)%\Aries`), by path alone,
+always (`internal/cli/upgrade_package.go`). K4's `.msi` installs into
+one of those directories, or that list changes with it.
+
 ## 5. How it fits the release
 
 ### 5.1 The workflow
