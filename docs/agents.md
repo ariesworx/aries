@@ -1974,7 +1974,12 @@ so does a change to this section.
   repository's guard policy denies, and never a script of your own
   around the switch, which Claude Code's auto mode refuses. If that
   command is refused too, leave the Postgres tests to CI and say so in
-  the handoff.
+  the handoff. A cloud session is the one agent on its machine, so it
+  runs a whole suite as `as-tester scripts/gate.sh --quick`, never with
+  `--pgtest-lock`, as the brief's step 4 says: that lock guards one
+  machine's shared memory against agents testing in parallel on it, and
+  `tester`'s `aries` would refuse the checkout's `.aries.yaml`, which
+  root owns.
 - **Briefing a worker.** A cloud session has no id until it exists, so
   a coordinator records the brief without `--session` before it starts
   the worker ([Briefs](#briefs)): `aries dispatch brief ID --record
