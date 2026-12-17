@@ -235,13 +235,13 @@ func (ch *checker) rsyncShell(v Word, what string) bool {
 	for _, w := range words[1:] {
 		args = append(args, Word{Text: w, Known: true})
 	}
-	if _, rest, _ := sshOpts("ssh", args); len(rest) > 0 {
+	if _, rest, _ := sshOpts("ssh", args, false); len(rest) > 0 {
 		// -e 'ssh h': ssh takes h for its host and reads the host rsync
 		// appends as an option again.
 		ch.deny(denial(ch.p, rsyncShellRule, "a host or a command in `"+what+"`, which rsync runs ssh with,", false))
 		return true
 	}
-	ch.sshProgCommands("ssh", args)
+	ch.sshProgCommands("ssh", args, false)
 	ch.sshProgWrites("ssh", args)
 	return ch.denied != before
 }

@@ -772,7 +772,9 @@ included), whatever the value, and so is
 are `-F` with any file but `none` or `/dev/null`, and a word not
 known before it runs where ssh reads options (`ssh "$X" host`, or
 before scp's or sftp's first file or host), which may be one: write
-`ssh -- "$HOST" …`, and use `-J` for a jump host. rsync's remote shell
+`ssh -- "$HOST" …`, and use `-J` for a jump host. scp's and sftp's
+`-S` and `-D`, which name a program they run in place of ssh, are
+denied whatever their value. rsync's remote shell
 (`-e`, `--rsh` or `RSYNC_RSH`), which rsync runs as a program, is
 denied unless it is plain `ssh`, by that bare name, with options ssh's
 rules above allow: `rsync -e ssh` and `rsync -e 'ssh -p 2222'` are
