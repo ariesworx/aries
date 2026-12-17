@@ -751,9 +751,13 @@ and `git maintenance register`, `start` and their undoing,
 and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
 `SSL_CERT_FILE`, `LD_PRELOAD`) in front of a push or gh. Writing under
 `~/.ssh` is denied too, by any path that names it or whose links lead
-there, with any tool (`>`, `tee`, `cp`, `mv`, `ln`, `rm`, Edit, Write):
-origin's read and a push keep your ssh configuration, so a `Host`
-block there would move them; `mkdir -p ~/.ssh` stays allowed, and a
+there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
+`rm`, `chmod`, Edit, Write; a program it does not read, such as `curl
+-o`, `tar -x` or an interpreter, is beyond its reach, as
+[docs/design/guard.md](design/guard.md) lists), and so is removing or
+replacing a home directory: origin's read and a push keep your ssh
+configuration, so a `Host` block there would move them. `mkdir -p
+~/.ssh` stays allowed, `chmod 700 ~/.ssh` after it does not, and a
 person changes that configuration. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.

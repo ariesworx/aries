@@ -2120,12 +2120,21 @@ got through.
   other file arguments the guard reads, and the Edit and Write tools,
   by a path that names it (`~/.ssh`, `~user/.ssh`, `$HOME/.ssh`, a
   path with a `.ssh` segment, without case, or a glob that could match
-  one), by a path whose links lead there, and by a relative path after
-  `cd ~/.ssh`; and so is replacing or removing a directory that holds
-  one (`$HOME`, a home directory, `/home`, `/`). `mkdir -p ~/.ssh`
-  stays allowed, and a read is still the secret rule's (§14), so the
-  file tools' Read of it is denied as before and a write names this
-  rule.
+  one), by a path whose links lead there, and after `cd ~/.ssh` by a
+  relative path or any path not known before the command runs
+  (`"$PWD/config"`, `"$(pwd)/config"`, `~+/config`); and so is
+  replacing or removing a directory that holds one, by its path
+  (`/home/alice`, `/home`, `/`, `$HOME` resolved) or by a word not
+  known before it runs that could name one (`~`, `~alice`, `"$HOME"`,
+  `/home/*`). `mkdir -p ~/.ssh` stays allowed, but `chmod 700 ~/.ssh`
+  after it is denied, since `chmod` is one of the file arguments the
+  guard reads. A read is still the secret rule's (§14), so the file
+  tools' Read of it is denied as before and a write names this rule.
+  The programs the guard does not read (As built: file arguments,
+  Beyond its reach) are beyond this rule too, and so is a path the
+  guard cannot see is under `~/.ssh` before the command runs (`"$f"`
+  set earlier, or computed): with the built-in rules alone such a
+  write gets no decision, as with git's files.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,

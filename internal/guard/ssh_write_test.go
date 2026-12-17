@@ -67,10 +67,30 @@ func TestDecideSSHWrites(t *testing.T) {
 			{"truncate -s 0 " + cfg, true, "~/.ssh"},
 			{"mv /tmp/home /home/bob", true, "holds `~/.ssh`"},
 			{"mv /tmp/k ~/.ssh", true, "~/.ssh"},
-			{"mv /tmp/home " + home, false, ""}, // into the home, beside its .ssh
-			{"rm -rf " + home, true, ""},
+			{"mv /tmp/home " + home, false, ""},                    // into the home, beside its .ssh
+			{"rm -rf " + home, true, "holds `git's configuration"}, // ~/.config/git, named first
 			{"rm -rf /home/alice", true, "holds `~/.ssh`"},
 			{host + " > ~/.s?h/config", true, "~/.ssh"},
+			// After cd ~/.ssh, a path made from the working directory.
+			{"cd ~/.ssh && " + host + ` > "$PWD/config"`, true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > $PWD/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > ${PWD}/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + ` > "$(pwd)/config"`, true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > `pwd`/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + " > ~+/config", true, "~/.ssh"},
+			{"cd ~/.ssh && " + host + ` | tee "$PWD/config"`, true, "~/.ssh"},
+			// A home removed or moved by a word not known before it runs.
+			{"rm -rf ~", true, "holds `~/.ssh`"},
+			{"rm -rf ~/", true, "holds `~/.ssh`"},
+			{`rm -rf "$HOME"`, true, "holds `~/.ssh`"},
+			{"rm -rf ${HOME}/", true, "holds `~/.ssh`"},
+			{"rm -rf ~alice", true, "holds `~/.ssh`"},
+			{"rm -rf /home/*", true, "holds `~/.ssh`"},
+			{"mv ~ /tmp/old", true, "holds `~/.ssh`"},
+			{`rm -rf "$tmp"`, false, ""},
+			{`rm -rf "$HOME/tmp"`, false, ""},
+			{"rm -rf /tmp/*", false, ""},
+			{"mkdir -p ~/.ssh && chmod 700 ~/.ssh", true, "~/.ssh"},
 			// Writes elsewhere, and what the secret rule allows, stay
 			// as they were.
 			{host + " > notes.txt", false, ""},
@@ -85,7 +105,10 @@ func TestDecideSSHWrites(t *testing.T) {
 		} {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
 			v := p.Decide(c, Headless)
-			if (v.Answer == Deny) != tc.deny {
+			// Not denied here means not by a rule on ~/.ssh: the file
+			// may refuse a command it cannot read, as before.
+			denied := v.Answer == Deny && (strings.Contains(v.Reason, "~/.ssh") || tc.why != "" && strings.Contains(v.Reason, tc.why))
+			if denied != tc.deny {
 				t.Errorf("%s: %q: %s (%s): %s; want denied: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
 				continue
 			}

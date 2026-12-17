@@ -505,6 +505,12 @@ func (ch *checker) changes(t fileTarget) bool {
 	if ch.sshWrite(t.w, t.verb) {
 		return false
 	}
+	if t.holds && ch.sshHomeWord(t.w) {
+		r := sshWriteRule
+		r.Fix = "name the other files in it instead; " + r.Fix
+		ch.deny(denial(ch.p, r, t.verb+" a directory that holds `"+sshWriteLabel+"`", true))
+		return false
+	}
 	if !t.w.Known {
 		ch.unread("a file it changes is not known before it runs")
 		return false
