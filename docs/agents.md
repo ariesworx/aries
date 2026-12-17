@@ -797,7 +797,12 @@ and so are a host, or a word before `--`, not known before it runs
 (`rsync -a "$SRC" "$DST"`, `u@"$H":dir`), and an rsync that `xargs`
 runs: write local paths as `./…` or `/…` and the host out, as `rsync
 -a -- ./"$SRC" host:"$DIR"`; `./*.go` is allowed. Setting `RSYNC_CONNECT_PROG`, which rsync runs through the
-shell for an `rsync://` daemon, is denied whatever its value. So is
+shell for an `rsync://` daemon, is denied whatever its value. A
+default expansion sets its variable (`: ${RSYNC_RSH:=sh}`, which
+`set -a` exports), and so does a nameref (`declare -n r=RSYNC_RSH;
+export r=sh`): each is held to the variable's rule, here and for git's
+programs and identity below, and setting a nameref whose variable is
+not known before it runs is denied. So is
 writing popt's alias files, `~/.popt` (any file named `.popt`),
 `/etc/popt` and `/etc/popt.d`, by the same tools and paths as
 `~/.ssh`: rsync, and other programs built on popt, read aliases there,
