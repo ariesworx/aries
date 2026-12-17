@@ -506,16 +506,12 @@ func checkDump(path string, now time.Time) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	if err := dumpFormat(f); err != nil {
+		return err
+	}
 	fi, err := f.Stat()
 	if err != nil {
 		return err
-	}
-	if !fi.Mode().IsRegular() {
-		return errors.New("not a regular file")
-	}
-	head := make([]byte, len(pgdmpMagic))
-	if _, err := io.ReadFull(f, head); err != nil || string(head) != pgdmpMagic {
-		return errors.New("not a dump in pg_dump's custom format")
 	}
 	if age := now.Sub(fi.ModTime()); age > freshDump {
 		return fmt.Errorf("written %s ago, more than %s", age.Round(time.Minute), freshDump)
@@ -539,39 +535,9 @@ func pgDump(ctx context.Context, s server.Settings, f *os.File) error {
 // contents back from the start of f with pg_restore --list, so that a
 // dump that cannot be restored is not taken for one.
 func pgDumpTo(ctx context.Context, s server.Settings, f *os.File, schema string) error {
-	uri, password, err := store.DumpTarget(s.DSN)
+	uri, run, err := pgRun(ctx, s)
 	if err != nil {
 		return err
-	}
-	db, err := store.OpenDB(ctx, s.DSN, store.DBOptions{Conns: 1})
-	if err != nil {
-		return err
-	}
-	major, err := db.ServerMajor(ctx)
-	if cerr := db.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	env := os.Environ()
-	if password != "" {
-		env = append(env, "PGPASSWORD="+password)
-	}
-	run := func(stdin io.Reader, stdout io.Writer, name string, args ...string) error {
-		bin := pgBin(name, major)
-		cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // a Postgres client program, with arguments of ours
-		cmd.Env = env
-		var errOut bytes.Buffer
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &errOut
-		if err := cmd.Run(); err != nil {
-			msg := strings.TrimSpace(errOut.String())
-			if password != "" {
-				msg = strings.ReplaceAll(msg, password, "REDACTED")
-			}
-			return fmt.Errorf("%s: %w: %s", bin, err, msg)
-		}
-		return nil
 	}
 	args := []string{"--format=custom", "--dbname=" + uri}
 	if schema != "" {

@@ -7,7 +7,7 @@
 //	ariesd import-bd [--config FILE] [--dsn DSN] [--project UUID] [--principal NAME] [--dry-run] [--json] FILE|-
 //	ariesd export-bd [--config FILE] [--dsn DSN] [--project UUID] [-o FILE]
 //	ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
-//	ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
+//	ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
 //	ariesd migrations
 //	ariesd protocols
 //	ariesd status [--json] [--config FILE] [--socket PATH]
@@ -34,7 +34,9 @@
 // --restart is given; when the release would migrate a schema, it first
 // takes a dump of the database, or checks the fresh one --dump names,
 // and refuses without one. A migration that fails leaves the schema as
-// it was; one that succeeds is undone only from that dump. migrations
+// it was; one that succeeds is undone only from that dump, which
+// --rollback --restore-dump restores, stopping the daemon first and
+// restarting it on the previous binary after. migrations
 // lists the migrations this binary carries, which upgrade asks of the
 // release it is about to install; after a restart, upgrade reads each
 // schema again and prints the migrations it records as run. status
@@ -87,7 +89,7 @@ const usage = `usage:
   ariesd import-bd [--config FILE] [--dsn DSN] [--project UUID] [--principal NAME] [--dry-run] [--json] FILE|-
   ariesd export-bd [--config FILE] [--dsn DSN] [--project UUID] [-o FILE]
   ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
-  ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
+  ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
   ariesd migrations
   ariesd protocols
   ariesd status [--json] [--config FILE] [--socket PATH]

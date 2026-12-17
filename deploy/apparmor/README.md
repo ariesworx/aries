@@ -298,6 +298,7 @@ enforcing kernel.
 | Writes the dump | `owner @{ariesd_dumps}/ rw,` and `owner @{ariesd_dumps}/* rw,`, with the tunable at `/var/lib/aries/upgrade-dumps`. With `upgrade_dumps:` set elsewhere, change the tunable |
 | `ariesd export -o FILE` runs the same two and writes its dump | Nothing new where FILE is in the top of the home directory (`owner @{ariesd_home}/* rw,`) or in that directory; anywhere else needs a rule in `local/ariesd-admin` |
 | Reads a dump given with `--dump FILE` | Nothing new where it is in that directory or the top of the home directory; anywhere else needs a rule in `local/ariesd-admin` |
+| Restores a dump given with `--rollback --restore-dump FILE`: `pg_restore --file=-` into `psql --single-transaction`, and `sudo -n systemctl stop` first | `/usr/lib/postgresql/*/bin/psql mrix,`; the dump is read where `--dump`'s is; the stop is sudo's, as the restart is. Not run on a confined server |
 
 ## The bridge's profile, with SSH alone
 
