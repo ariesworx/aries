@@ -15,7 +15,7 @@ import (
 // runs through the user's shell, which the guard never reads: `ssh -o
 // ProxyCommand='git push --force origin main' x` would run anything
 // through an allowed ssh (ar-2f3xnlr5).
-var sshCommandRule = Rule{Fix: "ssh runs that value through the shell, which the guard does not read: set no ProxyCommand, LocalCommand, KnownHostsCommand or Match exec with -o; run the command as one of its own, and use -J for a jump host"}
+var sshCommandRule = Rule{Fix: "ssh runs that value through the shell, which the guard does not read: set no ProxyCommand, LocalCommand, KnownHostsCommand or Match exec with -o, and give no -F but none; run the command as one of its own, and use -J for a jump host"}
 
 // sshRunsKeys are ssh's -o keywords, lowercased, whose value ssh runs
 // as a command, with the names a denial gives them. Match runs one only
@@ -26,20 +26,36 @@ var sshRunsKeys = map[string]string{
 	"knownhostscommand": "KnownHostsCommand",
 }
 
-// sshForwardKeys are ssh's -o keywords, lowercased, whose value may
-// name a unix socket ssh makes: a forward's, on this machine or on the
-// destination, which may be this machine too.
-var sshForwardKeys = []string{"localforward", "remoteforward"}
+// sshForwardKey is ssh's -o keyword, lowercased, whose value may name a
+// unix socket ssh makes on this machine: a local forward's listener.
+const sshForwardKey = "localforward"
 
 // sshProgCommands denies, for ssh, scp and sftp, an -o keyword whose
 // value ssh runs as a command: ProxyCommand, LocalCommand,
-// KnownHostsCommand, and Match with an exec criterion, without case, as
-// -oK=V, -o K=V, -o "K V" or -o K V. The value is not read as a command:
-// any value is denied, none included. An -o whose keyword, or a Match's
-// criteria, are not known before it runs cannot be ruled out.
+// KnownHostsCommand, and Match with an exec criterion, without case and
+// double quotes, as -oK=V, -o K=V, -o "K V" or -o K V. The value is not
+// read as a command: any value is denied, none included. ssh refuses
+// Match with -o, so its deny is defensive. -F, a configuration that may
+// hold any of them and needs no file written (/dev/stdin, <(…)), is
+// denied unless it is none or /dev/null. An -o whose keyword, or a
+// Match's criteria, are not known before it runs cannot be ruled out,
+// and nor can a word not known where ssh reads options (sshOpts).
 func (ch *checker) sshProgCommands(prog string, args []Word) {
-	opts, rest := sshOpts(prog, args)
+	opts, rest, unknown := sshOpts(prog, args)
+	if unknown {
+		r := sshCommandRule
+		r.Fix = "write `" + prog + " -- \"$HOST\" …` so that no word is read as an option; " + r.Fix
+		ch.deny(denial(ch.p, r, "a word that may be an option of "+prog+", such as a command ssh runs,", true))
+		return
+	}
 	for i, o := range opts {
+		if o.flag == 'F' {
+			if v := strings.ToLower(o.val.Text); o.val.Known && (v == "none" || v == "/dev/null") {
+				continue
+			}
+			ch.deny(denial(ch.p, sshCommandRule, "`"+prog+" -F`, a configuration that may hold a command ssh runs,", !o.val.Known))
+			return
+		}
 		if o.flag != 'o' {
 			continue
 		}
@@ -86,7 +102,7 @@ func (ch *checker) sshProgCommands(prog string, args []Word) {
 // not, without case.
 func sshMatchExec(criteria string) bool {
 	for _, f := range strings.Fields(criteria) {
-		f = strings.TrimPrefix(strings.ToLower(strings.Trim(f, `"'`)), "!")
+		f = strings.TrimPrefix(strings.ToLower(strings.NewReplacer(`"`, "", "'", "").Replace(f)), "!")
 		if f == "exec" {
 			return true
 		}
@@ -115,32 +131,50 @@ type sshOpt struct {
 // that are not options. ssh reads options again right after its
 // destination, and its command starts at the next word that is not
 // one: options are read no further. The others' words are all read,
-// which for ssh-keygen's files given to it only denies more.
-func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word) {
+// which for ssh-keygen's files given to it only denies more. unknown
+// says a word that is not an option here may be one when it runs
+// (mayBeOption): for ssh, before its destination or the first word
+// after it, and for the others, any word before --.
+func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word, unknown bool) {
 	valued := sshValueFlags[prog]
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a.Text == "--" {
+		if a.Text == "--" && a.Known {
 			rest = append(rest, args[i+1:]...)
 			break
 		}
-		if !strings.HasPrefix(a.Text, "-") || a.Text == "-" {
+		// A word not known is read by its pattern, where each expansion
+		// is a NUL: -F"$C" holds its value, and -"$X" unknown flags.
+		s := a.Text
+		if !a.Known && a.pattern != "" {
+			s = a.pattern
+		}
+		if !strings.HasPrefix(s, "-") || s == "-" {
+			if mayBeOption(a) && (prog != "ssh" || len(rest) <= 1) {
+				unknown = true
+			}
 			if prog == "ssh" && len(rest) == 1 {
-				return opts, append(rest, args[i:]...) // the command
+				return opts, append(rest, args[i:]...), unknown // the command
 			}
 			rest = append(rest, a)
 			continue
 		}
-		for j := 1; j < len(a.Text); j++ {
-			f := a.Text[j]
+		for j := 1; j < len(s); j++ {
+			f := s[j]
+			if f == expansion || strings.IndexByte("*?[{", f) >= 0 && !a.Known {
+				unknown = true // flags not known before it runs
+				break
+			}
 			if strings.IndexByte(valued, f) < 0 {
 				opts = append(opts, sshOpt{flag: f})
 				continue
 			}
 			var v Word
 			switch {
-			case j+1 < len(a.Text):
-				v = Word{Text: a.Text[j+1:], Known: a.Known}
+			case j+1 < len(s) && a.Known:
+				v = Word{Text: s[j+1:], Known: true}
+			case j+1 < len(s):
+				v = Word{Text: strings.ReplaceAll(s[j+1:], "\x00", ""), pattern: s[j+1:]}
 			case i+1 < len(args):
 				i++
 				v = args[i]
@@ -149,7 +183,21 @@ func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word) {
 			break
 		}
 	}
-	return opts, rest
+	return opts, rest, unknown
+}
+
+// mayBeOption reports whether a word not known before the command runs
+// could begin with a dash: one that begins with an expansion, a command
+// substitution, a glob or a brace list ("$X", $OPTS, $(…), *, {-o…,x}).
+func mayBeOption(w Word) bool {
+	if w.Known {
+		return false
+	}
+	t := w.pattern
+	if t == "" {
+		t = w.Text
+	}
+	return t == "" || t[0] == expansion || strings.IndexByte("*?[{", t[0]) >= 0
 }
 
 // sshWritesKeys are ssh's -o keywords, lowercased, whose value names a
@@ -160,18 +208,19 @@ var sshWritesKeys = []string{"controlpath", "userknownhostsfile"}
 // sshProgWrites checks what ssh, scp and sftp write by their options:
 // ssh's -S (its control socket) and -E (its log, appended), and -o
 // ControlPath and UserKnownHostsFile, as -oK=V, -o K=V, -o "K V" or
-// -o K V. A file they only read (-i, IdentityFile) is left alone.
+// -o K V; and a local forward's listener (-L, LocalForward). A file
+// they only read (-i, IdentityFile) is left alone.
 func (ch *checker) sshProgWrites(prog string, args []Word) {
-	opts, rest := sshOpts(prog, args)
+	opts, rest, _ := sshOpts(prog, args)
 	for i, o := range opts {
 		switch {
 		case prog == "ssh" && (o.flag == 'S' || o.flag == 'E'):
 			ch.sshFileWrite(o.val, true)
-		case prog == "ssh" && (o.flag == 'L' || o.flag == 'R'):
+		case prog == "ssh" && o.flag == 'L':
 			ch.sshForward(o.val)
 		case o.flag == 'o':
 			key, val, ok := sshOptKey(o.val.Text)
-			forward := slices.Contains(sshForwardKeys, key)
+			forward := key == sshForwardKey
 			if !forward && !slices.Contains(sshWritesKeys, key) {
 				continue
 			}
@@ -203,30 +252,41 @@ func (ch *checker) sshProgWrites(prog string, args []Word) {
 	}
 }
 
-// sshForward checks a forward's spec (-L, -R, LocalForward,
-// RemoteForward) for a unix socket under ~/.ssh: ssh reads a part with
-// a slash as a socket's path, and makes it on this machine, or on the
-// destination, which may be this machine. Ports and hosts are left
-// alone, and so is a socket's path not known before it runs.
+// sshForward checks a local forward's spec (-L, LocalForward) for a
+// listener that is a unix socket under ~/.ssh: ssh reads its first part
+// as a socket's path when it has a slash, and makes it on this machine.
+// The forward's target is connected to on the destination, and -R's
+// local part is connected to, so neither makes a file here. A port, a
+// bind address and a socket's path not known before it runs are left
+// alone.
 func (ch *checker) sshForward(spec Word) {
-	for _, f := range strings.Fields(spec.Text) {
-		for _, part := range strings.Split(f, ":") {
-			if strings.Contains(part, "/") {
-				ch.sshFileWrite(Word{Text: part, Known: spec.Known}, false)
-			}
-		}
+	f := strings.Fields(spec.Text)
+	if len(f) == 0 {
+		return
+	}
+	listen, _, _ := strings.Cut(f[0], ":")
+	if strings.Contains(listen, "/") {
+		ch.sshFileWrite(Word{Text: listen, Known: spec.Known}, false)
 	}
 }
 
 // sshOptKey splits an -o value into its keyword, lowercased, and its
 // value: K=V, K = V or K V. ok is false when there is no value.
+// ssh removes double quotes from a keyword (`Proxy"Command"`,
+// `"ProxyCommand"`), so they are removed here too.
 func sshOptKey(s string) (key, val string, ok bool) {
 	s = strings.TrimSpace(s)
 	i := strings.IndexAny(s, "= \t")
 	if i < 0 {
-		return strings.ToLower(s), "", false
+		return sshKeyword(s), "", false
 	}
-	return strings.ToLower(s[:i]), strings.TrimLeft(s[i:], "= \t"), true
+	return sshKeyword(s[:i]), strings.TrimLeft(s[i:], "= \t"), true
+}
+
+// sshKeyword is a keyword as ssh compares it: without double quotes,
+// lowercased.
+func sshKeyword(k string) string {
+	return strings.ToLower(strings.ReplaceAll(k, `"`, ""))
 }
 
 // sshKeygenNoWrite are ssh-keygen's modes that, with no -f, write none
@@ -241,7 +301,7 @@ const sshKeygenNoWrite = "ABDeFGiKkLlMQrsTUYy"
 // it is given under ~/.ssh (a key it signs gets its certificate beside
 // it), and with no -f, a mode that writes its default files.
 func (ch *checker) sshKeygenWrites(args []Word) {
-	opts, rest := sshOpts("ssh-keygen", args)
+	opts, rest, _ := sshOpts("ssh-keygen", args)
 	var f *Word
 	has := func(flag byte) bool {
 		return slices.ContainsFunc(opts, func(o sshOpt) bool { return o.flag == flag })

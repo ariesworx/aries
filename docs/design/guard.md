@@ -2151,10 +2151,13 @@ got through.
   and `ssh-keygen -lf`, `-y -f`, `-F` (with `-H` too), `-L` and `-Y
   verify` with files elsewhere, `ssh-keygen -R HOST -f FILE` outside
   `~/.ssh`, `ssh-keygen --help` and `ssh-add -l` stay as they were.
-  ssh also makes a forward's unix socket (a part of `-L`, `-R`,
-  `LocalForward` or `RemoteForward` with a slash in it), here or on
-  the destination, which may be this machine, so one named under
-  `~/.ssh` is denied; ports and hosts are left alone. ssh-keygen also
+  ssh also makes a local forward's listener, a unix socket when the
+  first part of `-L` or `LocalForward` has a slash in it, so one named
+  under `~/.ssh` is denied; ports and bind addresses are left alone,
+  and so are the forward's target and both sides of `-R` and
+  `RemoteForward`, which ssh connects to and does not make here.
+  ssh removes double quotes from a keyword, so `-o
+  'Control"Path"=…'` is `ControlPath`. ssh-keygen also
   writes a FIDO key's attestation (`-O write-attestation=PATH`,
   without case) and, with `-K`, the resident keys it downloads into
   the working directory, denied after `cd ~/.ssh` or from a session
@@ -2176,22 +2179,37 @@ got through.
   `exec` through the user's shell, which the guard never read: `ssh
   -o ProxyCommand='git push --force origin main' x` ran anything
   through an allowed ssh. Whatever the policy says, ssh, scp and sftp
-  are denied any of those keywords with `-o`, without case and in all
-  four forms (`-oK=V`, `-o K=V`, `-o "K V"`, `-o K V`), before ssh's
-  destination and after it up to its command, and a `Match` whose
-  criteria hold `exec` or `!exec`. The value is not read as a
-  command, as `sh -c`'s is: any value is denied, `ProxyCommand=none`
-  included, and `-J` (`ProxyJump`), which runs ssh itself, is the jump
-  host's way. An `-o` whose keyword is not known before it runs
-  (`-o "$OPT"`), or a `Match` whose criteria are not, cannot be ruled
-  out and is denied, as `git -c "$X"` is. What ssh runs from a
-  configuration file already in place is the person's, as
-  `~/.gitconfig` is; writing one under `~/.ssh` is the rule above,
-  and `-F FILE`, a file the agent may have written elsewhere, is not
-  read. `GIT_SSH_COMMAND` and `core.sshCommand` are git's program
+  are denied any of those keywords with `-o`, without case, with or
+  without double quotes in the keyword (ssh removes them:
+  `Proxy"Command"`, `"ProxyCommand"`), and in all four forms (`-oK=V`,
+  `-o K=V`, `-o "K V"`, `-o K V`), before ssh's destination and after
+  it up to its command; and a `Match` whose criteria hold `exec` or
+  `!exec`, which is defensive, since ssh refuses `Match` (and
+  `Include`) with `-o`. The value is not read as a command, as `sh
+  -c`'s is: any value is denied, `ProxyCommand=none` included, and
+  `-J` (`ProxyJump`), which runs ssh itself, is the jump host's way.
+  An `-o` whose keyword is not known before it runs (`-o "$OPT"`), or
+  a `Match` whose criteria are not, cannot be ruled out and is denied,
+  as `git -c "$X"` is. So is a word not known before it runs that
+  could begin with a dash where ssh reads options, since it may be an
+  `-o` itself (`ssh "$X" host`, `ssh $OPTS host`, `ssh host "$X"`,
+  `ssh -"$X" host`): for ssh, before its destination and as the first
+  word after it, and for scp and sftp, any word; words after `--` are
+  not options, so `ssh -- "$HOST" cmd` is the fix, and `ssh "$HOST"
+  cmd` is a false denial accepted for it. `-F FILE` is denied for
+  ssh, scp and sftp unless it is `none` or `/dev/null`: a
+  configuration may hold any of those keywords, and needs no file
+  written (`echo 'ProxyCommand …' | ssh -F /dev/stdin`, `-F <(…)`,
+  `-F /dev/fd/N`), which also closes a file written earlier. What ssh
+  runs from its own configuration already in place is the person's,
+  as `~/.gitconfig` is; writing one under `~/.ssh` is the rule above.
+  `GIT_SSH_COMMAND` and `core.sshCommand` are git's program
   rules (As built: push to the origin). **Known gaps:** scp's and
   sftp's `-S PROGRAM`, and sftp's `-D`, run a program they name, which
-  the guard does not read either; and after `cd ~/.ssh && cd /tmp` a
+  the guard does not read either (ar-7uih6vrf); loading a library is
+  running its code, and the guard decides nothing of it, as of running
+  `./x`: `ssh-keygen -D` and `-w`, ssh's `-I`, `PKCS11Provider` and
+  `SecurityKeyProvider`, and `SSH_SK_PROVIDER`; and after `cd ~/.ssh && cd /tmp` a
   relative path is still taken for one in `~/.ssh`, a false denial
   kept on purpose: the parser keeps no connectors or subshells, so a
   cd that may have failed or run in a subshell (`cd ~/.ssh; cd

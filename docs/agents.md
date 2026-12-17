@@ -753,8 +753,8 @@ and a proxy's, a CA's or a library's variable (`HTTPS_PROXY`,
 `~/.ssh` is denied too, by any path that names it or whose links lead
 there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
 `rm`, `chmod`, Edit, Write, and ssh's `-S`, `-E`, `-o ControlPath`
-and `-o UserKnownHostsFile`, a forward's unix socket (`-L`, `-R`,
-`LocalForward`, `RemoteForward`), and `ssh-keygen`'s `-f`, a file
+and `-o UserKnownHostsFile`, a local forward's unix socket (`-L`,
+`LocalForward`), and `ssh-keygen`'s `-f`, a file
 given to it, `-O write-attestation=`, `-K` in `~/.ssh`, and with no
 `-f`, `-R`, `-H`, `-p`, `-c` and key generation; a
 program it does not read, such as `curl
@@ -764,9 +764,14 @@ replacing a home directory: origin's read and a push keep your ssh
 configuration, so a `Host` block there would move them. `mkdir -p
 ~/.ssh` stays allowed, `chmod 700 ~/.ssh` after it does not, and a
 person changes that configuration. ssh, scp and sftp's `-o
-ProxyCommand`, `LocalCommand`, `KnownHostsCommand` and `Match exec`,
-whose value ssh runs through the shell, are denied in every form,
-whatever the value; use `-J` for a jump host. Origin's url is also recorded at
+ProxyCommand`, `LocalCommand` and `KnownHostsCommand`, whose value
+ssh runs through the shell, are denied in each `-o` form, with or
+without quotes in the keyword and whatever the value, and so is
+`Match exec`, defensively, since ssh refuses `Match` with `-o`. So
+are `-F` with any file but `none` or `/dev/null`, and a word not
+known before it runs where ssh reads options (`ssh "$X" host`),
+which may be one: write `ssh -- "$HOST" …`, and use `-J` for a jump
+host. Origin's url is also recorded at
 the session's start, and a push is denied once it has changed. An option before
 git's subcommand that the guard does not know denies a push after it.
 `git send-pack`, `git http-push`, `git subtree push`, git's own
