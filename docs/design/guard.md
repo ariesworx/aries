@@ -2133,16 +2133,24 @@ got through.
   origin. So the guard reads `ssh`, `scp`, `sftp` and `ssh-keygen` for
   these writes and nothing more (`sshprog.go`): ssh's `-S` and `-E`,
   and `-o ControlPath` and `UserKnownHostsFile` in all four forms
-  (`-oK=V`, `-o K=V`, `-o "K V"`, `-o K V`), named under `~/.ssh`;
+  (`-oK=V`, `-o K=V`, `-o "K V"`, and `-o K V`, which ssh refuses
+  but which is denied all the same), named under `~/.ssh`, and up to
+  ssh's command, whose words are not ssh's options;
   `ssh-keygen -f` under `~/.ssh` in any mode, and a file it is given
   there (a key it signs gets its certificate beside it); and, with no
   `-f`, the modes that write its default files under `~/.ssh`: `-R`
   and `-H` (known_hosts), `-p` and `-c` (the default identity) and key
-  generation. Files those programs only read (`-i`, `IdentityFile`,
-  `GlobalKnownHostsFile`) are left alone, and `ssh-keygen -lf`, `-y
-  -f`, `-F`, `-L` and `-Y verify` with files elsewhere, `ssh-keygen
-  -R HOST -f FILE` outside `~/.ssh` and `ssh-add -l` stay as they
-  were. A read is still the secret rule's (§14), so the file
+  generation. Such a file not known before the command runs
+  (`ControlPath=$CP`, `-f "$K"` where the mode writes it) leaves the
+  command unread, as any other write does. Files those programs only
+  read (`-i`, `IdentityFile`, `GlobalKnownHostsFile`) are left alone,
+  and `ssh-keygen -lf`, `-y -f`, `-F` (with `-H` too), `-L` and `-Y
+  verify` with files elsewhere, `ssh-keygen -R HOST -f FILE` outside
+  `~/.ssh`, `ssh-keygen --help` and `ssh-add -l` stay as they were.
+  **Known gap:** ssh's `ProxyCommand`, `LocalCommand`,
+  `KnownHostsCommand` and `Match exec` run commands the guard never
+  reads, from an `-o` or a configuration file; that is filed as an
+  issue of its own (ar-2f3xnlr5). A read is still the secret rule's (§14), so the file
   tools' Read of it is denied as before and a write names this rule.
   The programs the guard does not read (As built: file arguments,
   Beyond its reach) are beyond this rule too, and so is a path the
@@ -2486,11 +2494,12 @@ trust no local name (decided 14 December 2026).
   not, and its error says which failure it was, as `gitx.Classify`
   finds it. Its base branch came from the local `origin/HEAD` until
   ar-h4nr66as, which reads it from the same commit.
-- **A gap since closed.** A write to `~/.ssh/config` (a `Host` entry
-  for origin's host) could still redirect the configured read of an
-  ssh origin, and its pushes. It predated this change, and ar-hrn7y4gf
-  denies every write under `~/.ssh` (As built: push to the origin,
-  writes under `~/.ssh`).
+- **A gap narrowed.** A write to `~/.ssh/config` (a `Host` entry for
+  origin's host) could still redirect the configured read of an ssh
+  origin, and its pushes. It predated this change, and ar-hrn7y4gf
+  denies the writes under `~/.ssh` the guard can read (As built: push
+  to the origin, writes under `~/.ssh`); a program it does not read,
+  and the commands ssh's own options run, remain beyond it.
 - **Not changed.** `aries doctor` still reads the checkout's
   `origin/<default>` for its check of the policy against an agent's
   needs, which decides nothing the guard allows. A session's snapshot

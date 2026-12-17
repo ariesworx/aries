@@ -133,6 +133,16 @@ func TestDecideSSHWrites(t *testing.T) {
 			{"ssh-keygen -L -f /tmp/k-cert.pub", false, ""},
 			{"ssh-keygen -Y verify -f /tmp/allowed -I alice -n file -s /tmp/x.sig", false, ""},
 			{"ssh-add -l", false, ""},
+			// The second review: scp's -O is a flag and -M takes a value;
+			// a remote command's words are not ssh's options; -H with -F
+			// only prints; ssh-keygen has no long options.
+			{"scp -O -oUserKnownHostsFile=/home/alice/.ssh/kh a git@github.com:b", true, "under `~/.ssh`"},
+			{"scp -3O -oControlPath=/home/alice/.ssh/cm a b", true, "under `~/.ssh`"},
+			{"scp -M sftp -oControlPath=/home/alice/.ssh/cm a b", true, "under `~/.ssh`"},
+			{"ssh git@github.com echo -S /home/alice/.ssh/x", false, ""},
+			{"ssh -v git@github.com -E /home/alice/.ssh/log true", true, "under `~/.ssh`"},
+			{"ssh-keygen -H -F github.com", false, ""},
+			{"ssh-keygen --help", false, ""},
 			// Writes elsewhere, and what the secret rule allows, stay
 			// as they were.
 			{host + " > notes.txt", false, ""},
@@ -158,6 +168,25 @@ func TestDecideSSHWrites(t *testing.T) {
 			if tc.deny && (v.Rule != "builtin" || !strings.Contains(v.Reason, tc.why)) {
 				t.Errorf("%s: %q: %s: %s; want the built-in rule, naming %q", p.Source, tc.cmd, v.Rule, v.Reason, tc.why)
 			}
+		}
+	}
+	// A file ssh or ssh-keygen writes that is not known before it runs
+	// is unreadable under a policy file, as any other write is; a file
+	// ssh-keygen only reads is not.
+	for _, tc := range []struct {
+		cmd        string
+		unreadable bool
+	}{
+		{"ssh -o ControlPath=$CP git@github.com", true},
+		{`ssh -E "$LOG" git@github.com`, true},
+		{`ssh-keygen -f "$K" -t ed25519 -N ''`, true},
+		{`ssh-keygen -lf "$pub"`, false},
+		{`ssh-keygen -y -P '' -f "$tmp"`, false},
+	} {
+		c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
+		v := policy.Decide(c, Headless)
+		if got := v.Answer == Deny && v.Rule == "unreadable"; got != tc.unreadable {
+			t.Errorf("%q: %s (%s): %s; want unreadable: %v", tc.cmd, v.Answer, v.Rule, v.Reason, tc.unreadable)
 		}
 	}
 	// The file tools: a write is this rule's, a read the secret rule's.

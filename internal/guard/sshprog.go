@@ -15,7 +15,7 @@ import (
 // tells a value from the next option.
 var sshValueFlags = map[string]string{
 	"ssh":        "BbcDEeFIiJLlmOoPpQRSWw",
-	"scp":        "cDFiJlOoPSX",
+	"scp":        "cDFiJlMoPSX",
 	"sftp":       "BbcDFiJloPRSsX",
 	"ssh-keygen": "abCDEfFIJMmNnOPrRsStVwYzZ",
 }
@@ -28,8 +28,10 @@ type sshOpt struct {
 
 // sshOpts reads args as getopt would for prog: each short option, with
 // its value in the same word (-oX, -fPATH) or the next, and the words
-// that are not options. Every word is read, the destination's and
-// after: ssh reads options after its destination.
+// that are not options. ssh reads options again right after its
+// destination, and its command starts at the next word that is not
+// one: options are read no further. The others' words are all read,
+// which for ssh-keygen's files given to it only denies more.
 func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word) {
 	valued := sshValueFlags[prog]
 	for i := 0; i < len(args); i++ {
@@ -39,6 +41,9 @@ func sshOpts(prog string, args []Word) (opts []sshOpt, rest []Word) {
 			break
 		}
 		if !strings.HasPrefix(a.Text, "-") || a.Text == "-" {
+			if prog == "ssh" && len(rest) == 1 {
+				return opts, append(rest, args[i:]...) // the command
+			}
 			rest = append(rest, a)
 			continue
 		}
@@ -77,22 +82,28 @@ func (ch *checker) sshProgWrites(prog string, args []Word) {
 	for i, o := range opts {
 		switch {
 		case prog == "ssh" && (o.flag == 'S' || o.flag == 'E'):
-			ch.sshFileWrite(o.val)
+			ch.sshFileWrite(o.val, true)
 		case o.flag == 'o':
 			key, val, ok := sshOptKey(o.val.Text)
 			if !slices.Contains(sshWritesKeys, key) {
 				continue
 			}
 			if !ok {
-				// -o K V: ssh takes V as its destination; the guard
-				// reads it as the value, which only denies more.
+				// -o K V: ssh refuses -o K with no value, so this form
+				// never runs; the guard reads the next word as the value
+				// all the same, which only denies more.
 				if i+1 < len(opts) || len(rest) == 0 {
 					continue
 				}
 				val = rest[0].Text
 			}
 			for _, f := range strings.Fields(val) {
-				ch.sshFileWrite(Word{Text: f, Known: o.val.Known})
+				ch.sshFileWrite(Word{Text: f, Known: o.val.Known}, true)
+			}
+			if !o.val.Known {
+				// ControlPath=$CP: the expansion is not in the text, so
+				// the file is not known even where no field is left.
+				ch.unread("a file it writes is not known before it runs")
 			}
 		}
 	}
@@ -122,35 +133,56 @@ const sshKeygenNoWrite = "ABDeFGiKkLlMQrsTUYy"
 // it), and with no -f, a mode that writes its default files.
 func (ch *checker) sshKeygenWrites(args []Word) {
 	opts, rest := sshOpts("ssh-keygen", args)
-	hasF, writesDefault, noWrite := false, false, false
-	for _, o := range opts {
+	var f *Word
+	has := func(flag byte) bool {
+		return slices.ContainsFunc(opts, func(o sshOpt) bool { return o.flag == flag })
+	}
+	writesDefault, noWrite := false, false
+	for i, o := range opts {
 		switch {
+		case o.flag == '-':
+			// A long option (--help): ssh-keygen has none, so getopt
+			// refuses it and ssh-keygen prints its usage and exits.
+			return
 		case o.flag == 'f':
-			hasF = true
-			ch.sshFileWrite(o.val)
+			f = &opts[i].val
+		case o.flag == 'H' && has('F'):
+			// -H with -F hashes what it prints, and writes nothing.
 		case strings.IndexByte("RHpc", o.flag) >= 0:
 			writesDefault = true
 		case strings.IndexByte(sshKeygenNoWrite, o.flag) >= 0:
 			noWrite = true
 		}
 	}
-	for _, w := range rest {
-		ch.sshFileWrite(w)
+	if f != nil {
+		// Unreadable only where the mode may write it: -lf "$pub" reads.
+		ch.sshFileWrite(*f, writesDefault || !noWrite)
 	}
-	if !hasF && (writesDefault || !noWrite) {
+	for _, w := range rest {
+		ch.sshFileWrite(w, false)
+	}
+	if f == nil && (writesDefault || !noWrite) {
 		ch.deny(denial(ch.p, sshWriteRule, "`ssh-keygen` with no -f, "+sshWriteSubject(verbWrite)+" by default,", false))
 	}
 }
 
 // sshFileWrite denies a file a program's option writes, when it is under
-// ~/.ssh by its word or, known in full, after its links. Any other file
-// is left as it was: the guard does not read these programs' writes
-// elsewhere.
-func (ch *checker) sshFileWrite(w Word) {
+// ~/.ssh by its word or, known in full, after its links. A word not
+// known before it runs makes the command unreadable when writes says
+// the program writes it, as any other write's does under a policy
+// file. Any other file is left as it was: the guard does not read these
+// programs' writes elsewhere.
+func (ch *checker) sshFileWrite(w Word, writes bool) {
 	if w.Text == "" && w.Known {
 		return
 	}
-	if ch.sshWrite(w, verbWrite) || !w.Known {
+	if ch.sshWrite(w, verbWrite) {
+		return
+	}
+	if !w.Known {
+		if writes {
+			ch.unread("a file it writes is not known before it runs")
+		}
 		return
 	}
 	abs := w.Text
