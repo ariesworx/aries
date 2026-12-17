@@ -934,7 +934,12 @@ project's `.claude/settings.json`, the PreToolUse hook
 and a coarse copy of the policy's denies in `permissions.deny`, in
 Claude Code's own form (`Bash(gh pr merge *)`, `Bash(git push * --force*)`,
 `Edit(.mcp.json)`), which Claude Code applies even when the guard does
-not run and in a folder it does not trust. A hook's allow cannot loosen
+not run and in a folder it does not trust. It starts with
+`Read(//**/.ssh/**)`, `Edit(//**/.ssh/**)` and
+`Read(//proc/**/environ)`: Claude Code applies a Read rule to Read,
+Grep and Glob, which it does not send to the hook, and an Edit rule to
+Edit and Write, so those tools stay out of `~/.ssh`, and the reading
+ones out of a process's environ, wherever the directory sits. A hook's allow cannot loosen
 a deny rule, so `gh api` is not `Bash(gh api *)` there but every form
 that can write and those the guard never allows: an option first,
 `graphql`, `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field`, `-H`,

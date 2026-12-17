@@ -51,12 +51,14 @@ func Coarse(p *Policy) []string {
 // secretCoarse is the coarse copy of the session-key path denies
 // (secrets.go). Claude Code matches a Read rule against Read, Grep and
 // Glob, and // is an absolute path, so these keep ~/.ssh and a
-// process's environ out of those tools wherever the directory sits. A
-// Bash rule cannot name the same denies: a prefix cannot tell printenv
+// process's environ out of those tools wherever the directory sits. The
+// Edit rule, which Claude Code also applies to Write, keeps those tools
+// out of ~/.ssh where the hook is not run. A Bash rule cannot name the same denies: a prefix cannot tell printenv
 // PATH from printenv of the key, or set -e from set. They lead Coarse,
 // ahead of the policy's rules.
 var secretCoarse = []string{
 	"Read(//**/.ssh/**)",
+	"Edit(//**/.ssh/**)",
 	"Read(//proc/**/environ)",
 }
 
