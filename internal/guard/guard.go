@@ -252,7 +252,7 @@ type checker struct {
 	gitPathEnv bool
 	// refs are the variables each name a declare -n in the line may make
 	// a nameref to; one not known has Known false (nameref.go).
-	refs map[string][]Word
+	refs map[string][]ref
 }
 
 // gitEnvVar reports whether name is one of the variables that move

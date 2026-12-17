@@ -3017,7 +3017,10 @@ and the identity variables, and the notes of a `GH_`/`GIT_` variable
 for gh and push. Setting a variable is checked whether or not it is
 exported, so `set -a` needs nothing more. For namerefs, the checker
 first reads every `declare`, `typeset` or `local` whose flags hold `n`
-(or may: a word not known) anywhere in the line, and records the
+(`-n`, `-rn`; `+n` takes the attribute away), or may (a flag word not
+known: one that could begin with `-` or `+`; a word that begins
+`NAME=`, `NAME+=` or `NAME[` is an assignment), anywhere in the line,
+and records the
 variables each name may refer to, in any order, since a loop can set
 a name before the line's declaration of it. Every later setting of
 the name, by an assignment, `export`, `declare`, `read`, `printf -v`,
@@ -3030,6 +3033,11 @@ name is not known, are denied as uncertain by the built-in rule
 `namerefRule`. Neither `set -a` nor `declare -n` is denied by itself.
 An indirect `${!x:=…}` was already denied as an expansion of a
 variable another names (the secrets rule), and a here-document that
-holds `${` is not read at all. `TestDecideDefaultsAndNamerefs` holds
+holds `${` is not read at all. A declaration with a flag word not
+known is also denied by the secrets rule, since the word could be
+`-p`, which prints the environment. Known gaps: `unset -n r`, which
+makes `r` an ordinary variable again, is not followed, so a later
+setting of `r` is still checked as one of its old variable, which only
+denies more. `TestDecideDefaultsAndNamerefs` holds
 each form, under both policies, to the variable's rule, and
 `TestParamDefault` the parser's reading.

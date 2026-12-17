@@ -89,6 +89,9 @@ func TestDecideDefaultsAndNamerefs(t *testing.T) {
 			{`declare -n r="$1"; r=sh`, nameref, true},
 			{`declare -n r; r=RSYNC_RSH; r=sh`, nameref, true},
 			{`declare -n "$x"=y`, nameref, true},
+			// A flag word not known may be -n, or -p, which prints the
+			// environment: the secrets rule denies it first.
+			{`declare "$o" r=RSYNC_RSH; r=sh`, "the session's key stays", true},
 			{`: ${!x:=sh}`, "a variable another names", true},
 			// What sets no guarded variable.
 			{`: ${FOO:=bar}; rsync -a a h:b`, "", false},
@@ -99,22 +102,30 @@ func TestDecideDefaultsAndNamerefs(t *testing.T) {
 			{`declare -n r=RSYNC_RSH; echo "$r"`, "", false},
 			{`declare -n r=GIT_PAGER; r=cat`, "", false},
 			{`declare -n r=RSYNC_RSH; export r='ssh -p 2222'; rsync a h:b`, "", false},
+			// An assignment word not known is no flag (the review of #604),
+			// and +n takes the attribute away.
+			{`declare x="$y"; x=1`, "", false},
+			{`typeset v=$PWD; v=a`, "", false},
+			{`declare -i n=$1; n=n+1`, "", false},
+			{`declare +n r=RSYNC_RSH; r=sh`, "", false},
 		} {
-			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Push: originURLForTests, PushDefault: true}
-			v := p.Decide(c, Headless)
-			if tc.rule == "" {
-				if v.Answer == Deny {
-					t.Errorf("%s: %q: %s (%s): %s; want not denied", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason)
+			t.Run(p.Source+"/"+tc.cmd, func(t *testing.T) {
+				t.Parallel()
+				c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Push: originURLForTests, PushDefault: true}
+				v := p.Decide(c, Headless)
+				if tc.rule == "" {
+					if v.Answer == Deny {
+						t.Errorf("%s (%s): %s; want not denied", v.Answer, v.Rule, v.Reason)
+					}
+					return
 				}
-				continue
-			}
-			if v.Answer != Deny || v.Rule != "builtin" || !strings.Contains(v.Reason, tc.rule) {
-				t.Errorf("%s: %q: %s (%s): %s; want denied by the built-in rule saying %q", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.rule)
-				continue
-			}
-			if got := strings.Contains(v.Reason, "cannot be ruled out"); got != tc.uncertain {
-				t.Errorf("%s: %q: %s; want uncertain: %v", p.Source, tc.cmd, v.Reason, tc.uncertain)
-			}
+				if v.Answer != Deny || v.Rule != "builtin" || !strings.Contains(v.Reason, tc.rule) {
+					t.Fatalf("%s (%s): %s; want denied by the built-in rule saying %q", v.Answer, v.Rule, v.Reason, tc.rule)
+				}
+				if got := strings.Contains(v.Reason, "cannot be ruled out"); got != tc.uncertain {
+					t.Errorf("%s; want uncertain: %v", v.Reason, tc.uncertain)
+				}
+			})
 		}
 	}
 }

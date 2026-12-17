@@ -16,24 +16,48 @@ var namerefRule = Rule{Fix: "a nameref (declare, typeset or local -n) to a varia
 // a loop of them.
 const maxRefs = 8
 
+// ref is a variable a name may be a nameref to. sure says the name is
+// one where its declaration stands: its flags held n, not only a flag
+// word not known. (A declaration with a word not known is denied by
+// the secrets rule as well: it could be -p, which prints the
+// environment.)
+type ref struct {
+	target Word
+	sure   bool
+}
+
 // refFlags reports whether a declare, typeset or local with these
 // arguments may make namerefs, and whether it surely does: a flag word
-// holding n (-n, -rn), or a word not known, which could be one.
+// holding n (-n, -rn), or a flag word not known (unknownFlag), which
+// could be one. +n takes the attribute away.
 func refFlags(args []Word) (may, sure bool) {
 	for _, a := range args {
 		t := a.Text
 		switch {
 		case !a.Known:
-			may = true
+			if unknownFlag(a) {
+				may = true
+			}
 		case t == "--":
 			return may, sure
-		case len(t) > 1 && (t[0] == '-' || t[0] == '+'):
+		case len(t) > 1 && t[0] == '-':
 			if strings.ContainsRune(t[1:], 'n') {
 				may, sure = true, true
 			}
 		}
 	}
 	return may, sure
+}
+
+// unknownFlag reports whether a word not known could be a flag: it
+// could begin with - or +, as one that begins with an expansion could.
+// One that begins NAME=, NAME+= or NAME[ is an assignment.
+func unknownFlag(w Word) bool {
+	s := w.Text
+	if w.pattern != "" {
+		s = w.pattern // a NUL where an expansion was
+	}
+	return s == "" || s[0] == 0 || s[0] == '-' || s[0] == '+'
 }
 
 // refArg reads a word of a nameref's declaration as NAME or NAME=VAR:
@@ -74,13 +98,20 @@ func (ch *checker) namerefs(cmds []Command) {
 				if a.Known && len(a.Text) > 1 && (a.Text[0] == '-' || a.Text[0] == '+') {
 					continue
 				}
+				if !a.Known && unknownFlag(a) {
+					// A flag, or a name not known.
+					if sure {
+						ch.deny(denial(ch.p, namerefRule, "a nameref whose name is not known", true))
+					}
+					continue
+				}
 				name, target, ok := refArg(a)
 				switch {
 				case ok:
 					if ch.refs == nil {
-						ch.refs = map[string][]Word{}
+						ch.refs = map[string][]ref{}
 					}
-					ch.refs[name] = append(ch.refs[name], target)
+					ch.refs[name] = append(ch.refs[name], ref{target, sure})
 				case sure:
 					ch.deny(denial(ch.p, namerefRule, "a nameref whose name is not known", true))
 				}
@@ -91,7 +122,8 @@ func (ch *checker) namerefs(cmds []Command) {
 
 // identity denies setting a variable as identityOf does, and setting a
 // nameref to one, with value as the variable's, and reports whether it
-// denied. A nameref whose variable is not known is denied as uncertain.
+// denied. A nameref whose variable is not known is denied as uncertain,
+// and a setting through a name that may not be a nameref is uncertain.
 func (ch *checker) identity(name string, value *Word, uncertain bool) bool {
 	return ch.identityRef(name, value, uncertain, 0)
 }
@@ -99,16 +131,16 @@ func (ch *checker) identity(name string, value *Word, uncertain bool) bool {
 func (ch *checker) identityRef(name string, value *Word, uncertain bool, depth int) bool {
 	denied := ch.identityOf(name, value, uncertain)
 	n, plus := strings.CutSuffix(name, "+")
-	for _, t := range ch.refs[n] {
-		v := identAt(t.Text)
-		if !t.Known || v == "" || depth >= maxRefs {
+	for _, r := range ch.refs[n] {
+		v := identAt(r.target.Text)
+		if !r.target.Known || v == "" || depth >= maxRefs {
 			ch.deny(denial(ch.p, namerefRule, "setting a variable through a nameref (`"+n+"`)", true))
 			return true
 		}
 		if plus {
 			v += "+"
 		}
-		if ch.identityRef(v, value, uncertain, depth+1) {
+		if ch.identityRef(v, value, uncertain || !r.sure, depth+1) {
 			denied = true
 		}
 	}
