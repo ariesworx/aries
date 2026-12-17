@@ -123,6 +123,9 @@ func Parse(src string) Script {
 	if p.out.Unreadable == "" && len(p.pending) > 0 {
 		p.fail("a here-document has no end")
 	}
+	if p.out.Unreadable == "" {
+		p.out.Unreadable = p.soft
+	}
 	// A nameref to an array's [@] (declare -n r='a[@]'), or an indirect
 	// ${!x} with x=@, makes a quoted "$r" several words. Where the script
 	// could do either, every quoted parameter splits.
@@ -177,6 +180,9 @@ type parser struct {
 	pending []heredoc
 	// indirect says the script expands ${!…} somewhere.
 	indirect bool
+	// soft is why the script cannot be read where the parser read on
+	// past it (coproc): Parse makes it Unreadable at the end.
+	soft string
 }
 
 func (p *parser) fail(why string) {
@@ -371,6 +377,21 @@ func (p *parser) command(depth int) {
 			return // a command follows, which list reads
 		case closers[w.Text]:
 			p.simple(depth, nil, true) // redirections of the compound command
+			return
+		case w.Text == "coproc":
+			// The line is not read, but the command coproc runs, in the
+			// background with pipes to the shell, is read on: a rule may
+			// deny it, or a command beside it.
+			if p.soft == "" {
+				p.soft = "coproc is not read"
+			}
+			p.out.Background, p.out.Stdin = true, true
+			p.blanks()
+			if p.pos >= len(p.src) || isMeta(p.src[p.pos]) {
+				p.fail("coproc is not read")
+				return
+			}
+			p.command(depth)
 			return
 		case refused[w.Text] != "":
 			p.fail(refused[w.Text] + " is not read")
@@ -598,6 +619,19 @@ func (p *parser) redirect(depth int, cmd *Command) bool {
 	}
 	p.pos = i + len(op)
 	p.blanks()
+	if op != "<<" && op != "<<-" && (p.peek("<(") || p.peek(">(")) {
+		// A process substitution's path (/dev/fd/N), not known before it
+		// runs; its commands are read as a word's are.
+		p.pos += 2
+		p.list(depth+1, true)
+		if !p.closeParen() {
+			return false
+		}
+		r := Redir{Op: op, Target: Word{}}
+		r.Write = op != "<" && op != "<<<" && op != "<&"
+		cmd.Redirs = append(cmd.Redirs, r)
+		return true
+	}
 	if p.pos >= len(p.src) || isMeta(p.src[p.pos]) {
 		p.fail("a redirection without a file")
 		return false
@@ -1065,6 +1099,9 @@ func (p *parser) backquote(depth int) {
 			inner.list(depth+1, false)
 			if inner.out.Unreadable == "" && len(inner.pending) > 0 {
 				inner.fail("a here-document has no end")
+			}
+			if inner.out.Unreadable == "" {
+				inner.out.Unreadable = inner.soft
 			}
 			p.out.Commands = append(p.out.Commands, inner.out.Commands...)
 			p.out.Stdin = p.out.Stdin || inner.out.Stdin

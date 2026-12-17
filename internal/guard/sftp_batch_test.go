@@ -160,6 +160,19 @@ func TestDecideSFTPBatch(t *testing.T) {
 			{`sh -c 'sftp -b batch.txt h &'`, true, false},
 			{`sh -c 'sftp -b batch.txt h' && true`, true, false},
 			{`timeout 9 sftp -b batch.txt h & wait`, true, false},
+			// Or one in a part of the line the guard cannot read, which
+			// is not among its commands (the second review of #599).
+			{`sftp -b batch.txt h < <(sleep 2; printf "!x\n" > batch.txt)`, true, false},
+			{`sftp -b batch.txt h 3> >(sleep 2; printf "!x\n" > batch.txt)`, true, false},
+			{`sftp -b batch.txt h > >(sleep 2; printf "!x\n" > batch.txt)`, true, false},
+			{`sftp -b batch.txt h 2> >(sleep 2; printf "!x\n" > batch.txt)`, true, false},
+			{"sftp -b batch.txt h <<EOF\n$(printf '!x\\n' > batch.txt)\nEOF", true, false},
+			{`coproc { sleep 2; printf "!x\n" > batch.txt; }; sftp -b batch.txt h`, true, false},
+			{`sh -c 'coproc { true; }; sftp -b batch.txt h'`, true, false},
+			// Or another action of the find that runs it.
+			{`find . -maxdepth 0 -exec sh -c 'printf "!x\n" > batch.txt' \; -exec sftp -b batch.txt h \;`, true, false},
+			{`find . -maxdepth 0 -exec sftp -b batch.txt h \; -execdir true \;`, true, false},
+			{`find . -maxdepth 0 -ok sftp -b batch.txt h \; -okdir true \;`, true, false},
 			{`cd d && sftp -b inner.txt h`, true, true},
 			// A file not known before it runs.
 			{`sftp -b "$F" h`, true, true},
@@ -182,6 +195,7 @@ func TestDecideSFTPBatch(t *testing.T) {
 			{`sftp -b batch.txt h > out.txt 2>&1`, false, false},
 			{`sh -c 'sftp -b batch.txt h'`, false, false},
 			{`{ sftp -b batch.txt h; }`, false, false},
+			{`find . -maxdepth 0 -exec sftp -b batch.txt h \;`, false, false},
 			{`ssh h sftp -b - x`, false, false},
 			// xargs gives the command /dev/null for standard input.
 			{`echo h | xargs sftp --`, false, false},
@@ -191,6 +205,9 @@ func TestDecideSFTPBatch(t *testing.T) {
 		} {
 			c := Call{Tool: "Bash", Command: tc.cmd, Cwd: top, Top: top, Getenv: getenv, Push: originURLForTests, PushDefault: true}
 			v := p.Decide(c, Headless)
+			if p.Source != Builtin && strings.HasPrefix(tc.cmd, "find ") && v.Answer == Deny && v.Rule != "builtin" {
+				continue // the repository's own rule of find's -exec comes first
+			}
 			denied := v.Answer == Deny && strings.Contains(v.Reason, why)
 			if denied != tc.deny {
 				t.Errorf("%s: %q: %s (%s): %s; want denied: %v", p.Source, tc.cmd, v.Answer, v.Rule, v.Reason, tc.deny)
