@@ -756,7 +756,12 @@ there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
 and `-o UserKnownHostsFile`, a local forward's unix socket (`-L`,
 `LocalForward`), and `ssh-keygen`'s `-f`, a file
 given to it, `-O write-attestation=`, `-K` in `~/.ssh`, and with no
-`-f`, `-R`, `-H`, `-p`, `-c` and key generation; a
+`-f`, `-R`, `-H`, `-p`, `-c` and key generation, each of ssh's paths
+read as ssh expands it: quotes inside an `-o` value are removed,
+`%d` is the home and `%r` the user the command names, and a path
+another token could put under a `.ssh` (`%d/.%u/cm`) is denied, as is
+any path with a `${VAR}`, such as `${XDG_RUNTIME_DIR}/cm-%C`, which
+is a false denial: write the directory out (`/tmp/cm-%C` is allowed); a
 program it does not read, such as `curl
 -o`, `tar -x` or an interpreter, is beyond its reach, as
 [docs/design/guard.md](design/guard.md) lists), and so is removing or

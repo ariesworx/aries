@@ -2200,6 +2200,31 @@ got through.
   `RemoteForward`, which ssh connects to and does not make here.
   The keyword is read as ssh reads it (below), so `-o
   'Control"Path"=…'` and `-o '=ControlPath …'` are `ControlPath`.
+  The path is read as ssh will use it (17 December 2026,
+  ar-z3bkbpvg; `sshexpand.go`), not as written. An `-o` value is
+  split into words as OpenSSH's `argv_split` splits a configuration
+  line: blanks are spaces and tabs, a single or double quote starts a
+  quoted run that the same quote ends and neither is kept
+  (`~/.s"s"h/kh` is `~/.ssh/kh`), a backslash before a quote, a
+  backslash or, outside quotes, a space is removed, and a `#` that
+  starts a word ends the line; an unmatched quote makes ssh refuse the
+  option. `-S` and `-L` are ssh's own arguments and are not split.
+  ssh then expands `~`, `${VAR}` and its `%`-tokens in `ControlPath`,
+  `-S`, `UserKnownHostsFile` and a forward's socket (not in `-E`'s
+  log): `%%` is `%`, `%d` at the start is the home, `%C`, `%i` and
+  `%p` are hex or digits, and `%r` is the user the command line names
+  (ssh's `-l`, `-o User`, the `user@` of its destination), where
+  every one it names agrees. Any other token (`%h`, `%u`, `%n`, `%r`
+  with no user named) matches any text without a slash, read as an
+  expansion is in a glob (§14): `%d/.%r/cm` with `-l ssh` is
+  `~/.ssh/cm`, and `/tmp/x/.%h` or `%d/.%u/cm` could be under a
+  `.ssh`, so all three are denied, by this rule and not as unreadable,
+  as is a path whose directory before its first unknown token is
+  under `~/.ssh` by its links. `/tmp/cm-%C`, `/tmp/ssh-%r@%h:%p` and
+  `~/.cache/cm-%C` stay allowed. A `${VAR}` may hold any text,
+  slashes included, and ssh reads it from its own environment, so a
+  path with one is denied whatever it names: `${XDG_RUNTIME_DIR}/cm`
+  is a false denial accepted for it.
   ssh-keygen also
   writes a FIDO key's attestation (`-O write-attestation=PATH`,
   without case) and, with `-K`, the resident keys it downloads into
@@ -2230,8 +2255,9 @@ got through.
   double quote is removed and the keyword runs on to the next one,
   which ends it with no separator after it (`Proxy"Command"x`,
   `"ProxyCommand"x`); one `=`, with blanks around it, separates; and a
-  leading blank or `=` gives an empty first token, so the keyword is
-  the next (`=ProxyCommand x`, `' = ProxyCommand = x'`).
+  leading blank, `=` or `""` gives an empty first token, so the
+  keyword is the next (`=ProxyCommand x`, `' = ProxyCommand = x'`,
+  `'"" ProxyCommand x'`, `'""ProxyCommand x'`).
   `"Proxy"Command=x` is the keyword `Proxy`, which ssh refuses, and is
   allowed. Also denied is a `Match` whose criteria hold `exec` or
   `!exec`, which is defensive, since ssh refuses `Match` (and

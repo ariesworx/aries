@@ -216,6 +216,8 @@ func TestSSHOptKey(t *testing.T) {
 		{`"ProxyCommand" touch`, "proxycommand", "touch", true},
 		{"=ProxyCommand touch /tmp/m", "proxycommand", "touch /tmp/m", true},
 		{" = ProxyCommand = touch /tmp/m", "proxycommand", "touch /tmp/m", true},
+		{`"" ProxyCommand touch /tmp/m`, "proxycommand", "touch /tmp/m", true},
+		{`""ProxyCommand touch /tmp/m`, "proxycommand", "touch /tmp/m", true},
 		{"ProxyCommand\ntouch /tmp/m", "proxycommand", "touch /tmp/m", true},
 		{"ProxyCommand\rtouch /tmp/m", "proxycommand", "touch /tmp/m", true},
 		{`"Proxy"Command=x`, "proxy", "Command=x", true},

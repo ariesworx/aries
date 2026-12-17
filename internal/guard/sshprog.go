@@ -229,26 +229,27 @@ var sshWritesKeys = []string{"controlpath", "userknownhostsfile"}
 // ssh's -S (its control socket) and -E (its log, appended), and -o
 // ControlPath and UserKnownHostsFile, as -oK=V, -o K=V, -o "K V" or
 // -o K V; and a local forward's listener (-L, LocalForward). A file
-// they only read (-i, IdentityFile) is left alone.
+// they only read (-i, IdentityFile) is left alone. An -o value is split
+// into words as ssh splits it (sshArgvSplit), and every path but -E's
+// is read as ssh expands it (sshExpandedWrite).
 func (ch *checker) sshProgWrites(prog string, args []Word) {
 	opts, rest, _ := sshOpts(prog, args, false)
+	user := sshUser(prog, opts, rest)
 	for i, o := range opts {
 		switch {
-		case prog == "ssh" && (o.flag == 'S' || o.flag == 'E'):
+		case prog == "ssh" && o.flag == 'S':
+			ch.sshExpandedWrite(o.val, true, user)
+		case prog == "ssh" && o.flag == 'E':
 			ch.sshFileWrite(o.val, true)
 		case prog == "ssh" && o.flag == 'L':
-			ch.sshForward(o.val)
+			// -L's text is ssh's own argument: no words, no quotes.
+			if f := strings.Fields(o.val.Text); len(f) > 0 {
+				ch.sshForward(Word{Text: f[0], Known: o.val.Known}, user)
+			}
 		case o.flag == 'o':
 			key, val, ok := sshOptKey(o.val.Text)
 			forward := key == sshForwardKey
 			if !forward && !slices.Contains(sshWritesKeys, key) {
-				continue
-			}
-			if forward {
-				if !ok && i+1 == len(opts) && len(rest) > 0 {
-					val = rest[0].Text
-				}
-				ch.sshForward(Word{Text: val, Known: o.val.Known})
 				continue
 			}
 			if !ok {
@@ -260,33 +261,38 @@ func (ch *checker) sshProgWrites(prog string, args []Word) {
 				}
 				val = rest[0].Text
 			}
-			for _, f := range strings.Fields(val) {
-				ch.sshFileWrite(Word{Text: f, Known: o.val.Known}, true)
+			// An unmatched quote makes ssh refuse the option, and exit.
+			words, _ := sshArgvSplit(val)
+			if forward {
+				// LocalForward's listener is its first word.
+				if len(words) > 0 {
+					ch.sshForward(Word{Text: words[0], Known: o.val.Known}, user)
+				}
+				continue
+			}
+			for _, f := range words {
+				ch.sshExpandedWrite(Word{Text: f, Known: o.val.Known}, true, user)
 			}
 			if !o.val.Known {
 				// ControlPath=$CP: the expansion is not in the text, so
-				// the file is not known even where no field is left.
+				// the file is not known even where no word is left.
 				ch.unread("a file it writes is not known before it runs")
 			}
 		}
 	}
 }
 
-// sshForward checks a local forward's spec (-L, LocalForward) for a
-// listener that is a unix socket under ~/.ssh: ssh reads its first part
-// as a socket's path when it has a slash, and makes it on this machine.
-// The forward's target is connected to on the destination, and -R's
-// local part is connected to, so neither makes a file here. A port, a
-// bind address and a socket's path not known before it runs are left
-// alone.
-func (ch *checker) sshForward(spec Word) {
-	f := strings.Fields(spec.Text)
-	if len(f) == 0 {
-		return
-	}
-	listen, _, _ := strings.Cut(f[0], ":")
-	if strings.Contains(listen, "/") {
-		ch.sshFileWrite(Word{Text: listen, Known: spec.Known}, false)
+// sshForward checks a local forward's listener (-L, LocalForward) for
+// a unix socket under ~/.ssh: ssh reads it as a socket's path when the
+// part before its first colon has a slash, and makes it on this
+// machine, after expanding it as a ControlPath. The forward's target is
+// connected to on the destination, and -R's local part is connected
+// to, so neither makes a file here. A port, a bind address and a
+// socket's path not known before it runs are left alone.
+func (ch *checker) sshForward(listen Word, user string) {
+	l, _, _ := strings.Cut(listen.Text, ":")
+	if strings.Contains(l, "/") {
+		ch.sshExpandedWrite(Word{Text: l, Known: listen.Known}, false, user)
 	}
 }
 
