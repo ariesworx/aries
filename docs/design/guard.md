@@ -1992,6 +1992,31 @@ the guard's rule reads a path after its links and Claude Code's
 matching may not. `TestCoarsePopt` holds the patterns to a home's
 `.popt` and the `/etc` paths as Claude Code documents its matching.
 
+**As built (a script run from `~/.ssh`, 17 December 2026;
+ar-kabqtuxj).** A shell run on a file prints its lines in "command
+not found" errors, and `source` and `.` run it in the shell, so both
+read the file, and the secret rule now reads it as `cat` would. For
+`sh`, `bash`, `zsh`, `dash`, `ksh` and `ash`, the file is the first
+operand after the shell's options (`bash -x`, `--norc`, `sh -e`,
+`bash -o posix`, `--`), and the files `--rcfile` and `--init-file`
+name; for `source` and `.`, the first operand after an optional `--`.
+Each is denied under `~/.ssh` by its path (`~/.ssh/config`,
+`"$HOME/.ssh/…"`) and, after `cd ~/.ssh` or `pushd ~/.ssh`, as a
+relative path (`source config`, `bash id_ed25519`, `. ./config`) or
+one not known before the command runs (`"$PWD/x"`, `~+/config`).
+The shell reached through `env`, `timeout`, `nohup` or `command` is
+read the same way; through `xargs` it was already denied, as a read
+that cannot be ruled out. A shell's `-c` string is still checked as
+the command it is, and its operands (`$0` and the positional
+parameters) are not reads; `-s` reads standard input. `source` and
+`.` otherwise stay unread (§5), and a script elsewhere is the program
+it was (`bash script.sh`, `cd /tmp && bash config`).
+`TestDecideDeniesSecretScriptOperand` holds the denials, with the
+built-in rules and the starting file in both modes, each of them
+given no secret denial before; `TestDecideAllowsScriptOperandElsewhere`
+holds `bash -c 'echo hi'`, `bash -s`, scripts elsewhere and `echo`
+of a path, none of them the secret rule's.
+
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
 writer renders it in a project's `.codex/hooks.json` beside SessionStart

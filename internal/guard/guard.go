@@ -999,6 +999,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 	args := ws[1:]
 	switch name {
 	case "eval", "source", ".":
+		ch.secretProgram(name, args, tail) // the file source reads
 		ch.unread(name + " runs text the guard cannot see")
 		return false
 	case "cd", "pushd", "popd":
