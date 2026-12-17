@@ -1983,6 +1983,15 @@ not run. `aries setup claude-code --write` writes all three at the
 front of `permissions.deny`, and the repository's
 `.claude/settings.json` holds them there.
 
+**As built (17 December 2026; ar-mglq7eid).** After
+`Edit(//**/.ssh/**)` the coarse copy denies Edit and Write on popt's
+alias files (the maintainer's decision): `Edit(//**/.popt)`,
+`Edit(//etc/popt)`, `Edit(//etc/popt.d/**)`, and macOS's
+`Edit(//private/etc/popt)` and `Edit(//private/etc/popt.d/**)`, since
+the guard's rule reads a path after its links and Claude Code's
+matching may not. `TestCoarsePopt` holds the patterns to a home's
+`.popt` and the `/etc` paths as Claude Code documents its matching.
+
 **As built (Codex, 10 December 2026; ar-zxkh2bfu).** `aries guard
 --hook=codex` reads Codex's PreToolUse input, Claude Code's shape. The
 writer renders it in a project's `.codex/hooks.json` beside SessionStart

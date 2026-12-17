@@ -971,7 +971,10 @@ not run and in a folder it does not trust. It starts with
 `Read(//proc/**/environ)`: Claude Code applies a Read rule to Read,
 Grep and Glob, which it does not send to the hook, and an Edit rule to
 Edit and Write, so those tools stay out of `~/.ssh`, and the reading
-ones out of a process's environ, wherever the directory sits. A hook's
+ones out of a process's environ, wherever the directory sits. Then
+`Edit(//**/.popt)`, `Edit(//etc/popt)`, `Edit(//etc/popt.d/**)` and
+their `//private/etc` twins keep Edit and Write off popt's alias
+files. A hook's
 allow cannot loosen a deny rule, so `gh api` is not `Bash(gh api *)`
 there but every form that can write and those the guard never allows:
 an option first, `graphql`, `-X`, `--method`, `-f`, `-F`, `--field`,
