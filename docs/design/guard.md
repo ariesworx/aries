@@ -2189,9 +2189,14 @@ got through.
   `~/.gitconfig` is; writing one under `~/.ssh` is the rule above,
   and `-F FILE`, a file the agent may have written elsewhere, is not
   read. `GIT_SSH_COMMAND` and `core.sshCommand` are git's program
-  rules (As built: push to the origin). **Known gap:** scp's and
+  rules (As built: push to the origin). **Known gaps:** scp's and
   sftp's `-S PROGRAM`, and sftp's `-D`, run a program they name, which
-  the guard does not read either.
+  the guard does not read either; and after `cd ~/.ssh && cd /tmp` a
+  relative path is still taken for one in `~/.ssh`, a false denial
+  kept on purpose: the parser keeps no connectors or subshells, so a
+  cd that may have failed or run in a subshell (`cd ~/.ssh; cd
+  /nonexistent; cat id_ed25519`, `cd ~/.ssh && (cd /tmp) && cat
+  id_ed25519`) cannot be told from one that took effect.
 - **Paths resolved as the kernel does** (`physical`). A fifth review
   wrote a hook through `lnk/../../…/.git/hooks/pre-push`: the guard
   cleaned the path as text, dropping `lnk/..`, before following links,
