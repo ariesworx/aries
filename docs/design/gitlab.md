@@ -484,20 +484,26 @@ as §7 says, in `internal/guard/glab.go`, except:
   Where the session's environment sets it, glab must name the origin's
   project with -R.
 - **A path given to -R** (`group/sub/project`) is read against glab's
-  default host: `GITLAB_HOST` or `GL_HOST`, else gitlab.com. config.yml
-  can set another default host, and the guard does not read it: a known
-  gap. The origin's full URL is always allowed.
-- **Known gaps** (guard.md, As built: glab): a variable that holds an
-  option or a URL; config.yml's default host; and glab's choice among
-  several remotes, a twin of gh's `RepoOthers` that is not built, as the
-  `ghKnown` twin is not (the coordinator files the follow-up).
+  default host. That is `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST`, else,
+  in a checkout, the base remote's host, origin's where it is the only
+  remote. The origin's full URL is always allowed.
+- **`GITLAB_HEAD_REPO`**, which mr create reads in place of `--head`, is
+  treated as `GITLAB_REPO` is for -R.
+- **Known gaps** (guard.md, As built: glab):
+  - a variable that holds an option, a URL or a project;
+  - a -R URL on the origin's host with another port;
+  - glab's choice of a base remote other than origin in a checkout with
+    several, a twin of gh's `RepoOthers` that is not built, as the
+    `ghKnown` twin is not (ar-tku7cfkg).
 
 Each deny beyond §7's table was read from glab's source
 (gitlab-org/cli): the `accept` alias in `mr/merge/mr_merge.go`, the
 `project` alias in `project/repo.go`, mr create's `head` and
 `target-project` options in `mr/create/mr_create.go`, `GITLAB_REPO` in
-`cmdutils/repo_override.go`, and the reading of a path against the
-default host in `glrepo/repo.go`. Decided by the maintainer through the
+`cmdutils/repo_override.go`, `GITLAB_HEAD_REPO` in
+`mr/create/mr_create.go`, the reading of a path against the default
+host in `glrepo/repo.go`, that host set to the base remote's in
+`cmdutils/factory.go`, and `GITLAB_URI` in `config/schema.go`. Decided by the maintainer through the
 coordinator, 17 December 2026.
 
 docs/design/guard.md (As built: glab) has the details.

@@ -141,9 +141,11 @@ func glabPath(p string) bool {
 }
 
 // glabURLish reports whether an argument of glab is read as a URL: one
-// word with no space that begins with a scheme, or is scp-like, a host
-// with a dot or a user before a colon. Text with a URL inside it (`glab
-// mr create --description "see https://…"`) is not one.
+// word with no space that begins with a scheme, or is scp-like, a user
+// before a colon (git@host:group/project), or a host with a dot and a
+// path after it (host.example:group/project). Text with a URL inside it
+// (`glab mr create --description "see https://…"`) is not one, nor is a
+// job's name with a colon (`glab ci trace build.linux:amd64`).
 func glabURLish(t string) bool {
 	if strings.ContainsAny(t, " \t\n") {
 		return false
@@ -151,23 +153,45 @@ func glabURLish(t string) bool {
 	if scheme, _, ok := strings.Cut(t, "://"); ok {
 		return scheme != "" && asciiLetter(scheme[0]) && ghOnly(scheme, "+.-")
 	}
-	h, _, cut := strings.Cut(t, ":")
-	return cut && !strings.Contains(h, "/") && strings.ContainsAny(h, ".@")
+	h, p, cut := strings.Cut(t, ":")
+	return cut && !strings.Contains(h, "/") &&
+		(strings.Contains(h, "@") || strings.Contains(h, ".") && strings.Contains(p, "/"))
 }
 
+// glabNoProject reports whether a glab command reads no project, so
+// that GITLAB_REPO in the session's environment does not move it: glab
+// auth, version, config, completion, check-update and help, and glab
+// with no command.
+func glabNoProject(cmd []string) bool {
+	if len(cmd) == 0 {
+		return true
+	}
+	switch cmd[0] {
+	case "auth", "version", "config", "completion", "check-update", "help":
+		return true
+	}
+	return false
+}
+
+// glabHeadEnvRule is glabRepoEnvRule's for GITLAB_HEAD_REPO, which glab
+// mr create reads in place of --head.
+var glabHeadEnvRule = Rule{Fix: "add --head with the origin's project as its full URL (git remote get-url origin), since GITLAB_HEAD_REPO would otherwise name the merge request's source project"}
+
 // glabDefaultHost is the host glab reads a project's path against, as
-// far as the guard knows it: GITLAB_HOST or GL_HOST in the session's
-// environment, in lower case, else gitlab.com, glab's own default; ""
-// when the two variables differ. glab's config.yml may name another
-// host, and the guard does not read it (guard.md, As built: glab, Known
-// gaps).
-func (ch *checker) glabDefaultHost() string {
+// far as the guard knows it: GITLAB_HOST, GITLAB_URI or GL_HOST in the
+// session's environment, a bare host in lower case, and "" when they
+// differ; else origin, the origin's host. In a checkout glab's factory
+// sets its default host to the base remote's (cmdutils/factory.go), and
+// the base remote is origin where origin is the only one; a checkout
+// with several, where glab may take another, is a known gap (guard.md,
+// As built: glab).
+func (ch *checker) glabDefaultHost(origin string) string {
 	if ch.c.Getenv == nil {
-		return "gitlab.com"
+		return origin
 	}
 	host := ""
-	for _, name := range [...]string{"GITLAB_HOST", "GL_HOST"} {
-		v := strings.ToLower(ch.c.Getenv(name))
+	for _, name := range [...]string{"GITLAB_HOST", "GITLAB_URI", "GL_HOST"} {
+		v := glabHostOf(ch.c.Getenv(name))
 		switch {
 		case v == "":
 		case host == "":
@@ -177,9 +201,28 @@ func (ch *checker) glabDefaultHost() string {
 		}
 	}
 	if host == "" {
-		return "gitlab.com"
+		return origin
 	}
 	return host
+}
+
+// glabHostOf is the host a GITLAB_HOST-like value names, in lower case,
+// without a scheme, a path or a port; "" for an empty value.
+func glabHostOf(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return ""
+	}
+	if strings.Contains(v, "://") {
+		u, err := url.Parse(v)
+		if err != nil || u.Hostname() == "" {
+			return "?"
+		}
+		return u.Hostname()
+	}
+	v, _, _ = strings.Cut(v, "/")
+	v, _, _ = strings.Cut(v, ":")
+	return v
 }
 
 // glabOwn reports whether a -R, --repo or --head value names the
@@ -204,7 +247,7 @@ func (ch *checker) glabOwn(v string) bool {
 	if !glabPath(v) {
 		return false
 	}
-	def := ch.glabDefaultHost()
+	def := ch.glabDefaultHost(oh)
 	segs := strings.Split(v, "/")
 	if first := segs[0]; len(segs) >= 3 && (first == "gitlab.com" || first == def || strings.ContainsAny(first, ".:")) {
 		return (first == "gitlab.com" || first == def) && first == oh && strings.Join(segs[1:], "/") == op
@@ -323,7 +366,7 @@ func (ch *checker) glabRepoFlag(args []Word) {
 		}
 		return "R"
 	}
-	endOpts, ownR := false, false
+	endOpts, ownR, ownHead, repoArg := false, false, false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.Known {
@@ -359,9 +402,14 @@ func (ch *checker) glabRepoFlag(args []Word) {
 					other("a glab argument")
 					return
 				}
-			case repoCmd() && strings.Contains(t, "/") && !ch.glabOwn(t):
-				other("a glab argument")
-				return
+			case repoCmd() && !repoArg:
+				// glab repo view P, clone P: the first argument after the
+				// subcommand names a project.
+				repoArg = true
+				if strings.Contains(t, "/") && !ch.glabOwn(t) {
+					other("a glab argument")
+					return
+				}
 			}
 			continue
 		}
@@ -400,6 +448,10 @@ func (ch *checker) glabRepoFlag(args []Word) {
 			}
 		}
 		if name == "" {
+			// glab repo view -b BRANCH: a branch's name, not a project.
+			if repoCmd() && (t == "-b" || t == "--branch") && i+1 < len(args) {
+				i++
+			}
 			continue
 		}
 		if !hasValue {
@@ -418,11 +470,20 @@ func (ch *checker) glabRepoFlag(args []Word) {
 			other("glab's `" + name + "`")
 			return
 		}
-		if name == "--repo" || name == "-R" {
+		switch name {
+		case "--repo", "-R":
 			ownR = true
+		case "--head", "-H":
+			ownHead = true
 		}
 	}
-	if ch.c.Getenv != nil && ch.c.Getenv("GITLAB_REPO") != "" && !ownR {
+	if ch.c.Getenv == nil {
+		return
+	}
+	switch {
+	case ch.c.Getenv("GITLAB_REPO") != "" && !ownR && !glabNoProject(cmd):
 		ch.deny(denial(ch.p, glabRepoEnvRule, "glab with GITLAB_REPO set in the session's environment and no `-R` naming the origin's project", false))
+	case ch.c.Getenv("GITLAB_HEAD_REPO") != "" && !ownHead && mrCreate():
+		ch.deny(denial(ch.p, glabHeadEnvRule, "glab mr create with GITLAB_HEAD_REPO set in the session's environment and no `--head` naming the origin's project", false))
 	}
 }

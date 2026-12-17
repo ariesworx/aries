@@ -3022,13 +3022,15 @@ touches neither `ghrepo.go` nor `ghapi.go`:
   scheme rewrites) gives none, and then every `-R` is denied.
 - **-R and --repo, and mr create's --head (-H) and --target-project**
   are held to the origin's project. A URL (https, ssh or scp-like) must
-  name its host and path. A path is read as glab reads it: against its
-  default host, which is `GITLAB_HOST` or `GL_HOST` in the session's
-  environment, else gitlab.com. So `group/project` is the origin's on
-  gitlab.com, and on another host only where those variables name it.
-  `gitlab.com/GROUP/PROJECT` counts too, since glab always reads
-  gitlab.com as a host. A first segment with a dot or a colon is taken
-  only as that host. Anything else, a project's number among them, is
+  name its host and path. A path is read as glab reads it, against its
+  default host. That host is `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST` in
+  the session's environment. Without them, in a checkout, it is the base
+  remote's host (glab's `NewFactory`), which is origin's when origin is
+  the only remote. So `group/sub/project` is the origin's on any host.
+  `gitlab.com/GROUP/PROJECT` and `HOST/GROUP/PROJECT` count too, the
+  first because glab always reads gitlab.com as a host, the second where
+  HOST is the default host. A first segment with a dot or a colon is
+  taken only as that host. Anything else, a project's number among them, is
   denied, with the fix to give the project's full URL. The words are
   read as pflag reads them (joined short options, `-R=x`, `--repo=x`). A
   word not known before the command runs is denied only where it is
@@ -3041,8 +3043,12 @@ touches neither `ghrepo.go` nor `ghapi.go`:
   `/merge_requests/N`). A URL is a word with no space that begins with a
   scheme, or an scp-like `[USER@]HOST:PATH`; text with a URL in it, such
   as a description, is not one. An `OWNER/REPO` is held to the origin
-  only as an argument of `glab repo` or `glab project`; elsewhere it is
-  a branch's name (`glab mr view feature/x`).
+  only as the first argument after `glab repo` or `glab project`'s
+  subcommand (`glab repo view P`), and `-b` or `--branch`'s value there
+  is a branch's; elsewhere it is a branch's name (`glab mr view
+  feature/x`). A job's name with a colon (`glab ci trace
+  build.linux:amd64`) is not read as scp-like, which needs a user, or a
+  host with a dot and a path.
 - **Variables.** A glab command is denied, as `ghEnvRule` denies gh,
   when the same command sets, exports or loops over a variable that
   moves glab: any that moves gh (`ghRepoVar`, a remote's change, `set
@@ -3050,17 +3056,24 @@ touches neither `ghrepo.go` nor `ghapi.go`:
   in place of -R, and the tokens), `GL_*`, `GLAB_*`, `CI_*`
   (`CI_JOB_TOKEN`) and `OAUTH_TOKEN`. With `GITLAB_REPO` set in the
   session's environment, a glab command must name the origin's project
-  with -R.
+  with -R, except the commands that read no project (`glab auth`,
+  `version`, `config`, `completion`, `check-update`, `help`). With
+  `GITLAB_HEAD_REPO` set there, which `glab mr create` reads in place of
+  `--head`, mr create must name the origin's project with `--head`.
 - **Known gaps.** The guard is a net for an agent's mistakes, not a
   boundary against an agent that sets out to get past it (the
   maintainer, 17 December 2026). These routes are left open, and named
   here:
   - A variable that holds an option or a URL (`X='-R other/p'; glab mr
-    view $X`, or `glab mr view "$URL"`).
-  - glab's config.yml naming a default host other than gitlab.com, so
-    that a bare path given to -R names a project on that host.
-  - glab's choice among several remotes. No twin of `RepoOthers` is
-    built: the coordinator files the follow-up.
+    view $X`, `glab mr view "$URL"`), or a project (`glab repo view
+    "$P"`).
+  - glab's choice of a base remote other than origin in a checkout with
+    several. glab then reads a bare path against that remote's host, and
+    acts on that remote's project with no -R. No twin of `RepoOthers` is
+    built (ar-tku7cfkg).
+  - A -R URL on the origin's host with another port
+    (`https://host:8443/group/project`) is taken for the origin's: the
+    guard compares hosts without their ports.
   - No twin of `ghKnown`: no argument is read to a shape. A word after
     an option that takes a value is read as an argument, so a
     description that is one URL alone, of another site, is denied.

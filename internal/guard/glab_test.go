@@ -76,18 +76,21 @@ func TestDecideGLab(t *testing.T) {
 		{"glab ci status --branch feature/x", nested, nil, false},
 		{"glab mr view 12 -R https://gitlab.example.com/group/sub/aries", "", nil, true},
 
-		// A path resolves against glab's default host: GITLAB_HOST or
-		// GL_HOST, else gitlab.com (config.yml's is not read: a known
-		// gap). Only where that is the origin's host.
+		// A path resolves against glab's default host: GITLAB_HOST,
+		// GITLAB_URI or GL_HOST, else, in a checkout, the base remote's
+		// host, origin's where it is the only remote.
 		{"glab mr view 12 -R group/aries", dotcom, nil, false},
 		{"glab mr view 12 -R group/aries", dotcom, map[string]string{"GITLAB_HOST": "gitlab.com"}, false},
 		{"glab mr view 12 -R Group/Aries", dotcom, map[string]string{"GITLAB_HOST": "GitLab.com"}, false},
 		{"glab mr view 12 -R gitlab.com/group/aries", dotcom, nil, false},
 		{"glab mr view 12 -R GitLab.com/Group/Aries", dotcom, nil, false},
 		{"glab mr view 12 -R alice/aries", dotcom, nil, true},
-		{"glab mr view 12 -R group/sub/aries", nested, nil, true},
-		{"glab mr view 12 -R gitlab.example.com/group/sub/aries", nested, nil, true},
-		{"glab mr view 12 -R group/sub/aries", nested, map[string]string{"GITLAB_HOST": "gitlab.example.com"}, false},
+		{"glab mr view 12 -R group/sub/aries", nested, nil, false},
+		{"glab mr view 12 -R gitlab.example.com/group/sub/aries", nested, nil, false},
+		{"glab mr view 12 -R gitlab.com/group/sub/aries", nested, nil, true},
+		{"glab mr view 12 -R group/sub/other", nested, nil, true},
+		{"glab mr view 12 -R group/sub/aries", nested, map[string]string{"GITLAB_URI": "https://gitlab.example.com/"}, false},
+		{"glab mr view 12 -R group/sub/aries", nested, map[string]string{"GITLAB_URI": "https://gitlab.com"}, true},
 		{"glab mr view 12 -R gitlab.example.com/group/sub/aries", nested, map[string]string{"GITLAB_HOST": "gitlab.example.com"}, false},
 		{"glab mr view 12 -R group/sub/aries", nested, map[string]string{"GL_HOST": "gitlab.example.com"}, false},
 		{"glab mr view 12 -R group/aries", dotcom, map[string]string{"GITLAB_HOST": "gitlab.example.com"}, true},
@@ -120,6 +123,11 @@ func TestDecideGLab(t *testing.T) {
 		{"glab repo view alice/aries", dotcom, nil, true},
 		{"glab project view alice/aries", dotcom, nil, true},
 		{"glab repo view gitlab.com/group/aries", dotcom, nil, false},
+		{"glab repo view -b feature/x", dotcom, nil, false},
+		{"glab repo view --branch feature/x", dotcom, nil, false},
+		{"glab repo view group/aries -b feature/x", dotcom, nil, false},
+		{"glab repo view alice/aries -b feature/x", dotcom, nil, true},
+		{"glab ci trace build.linux:amd64", dotcom, nil, false},
 		{"glab repo clone git@gitlab.example.com:alice/aries.git", nested, nil, true},
 		{"glab mr view feature/x", nested, nil, false},
 		{"glab mr view 12 --comments", nested, nil, false},
@@ -145,18 +153,30 @@ func TestDecideGLab(t *testing.T) {
 		// origin's project.
 		{"glab mr view 12", nested, map[string]string{"GITLAB_REPO": "alice/aries"}, true},
 		{"glab mr view 12 -R https://gitlab.example.com/group/sub/aries", nested, map[string]string{"GITLAB_REPO": "alice/aries"}, false},
+		{"glab auth status", nested, map[string]string{"GITLAB_REPO": "alice/aries"}, false},
+		{"glab version", nested, map[string]string{"GITLAB_REPO": "alice/aries"}, false},
+
+		// GITLAB_HEAD_REPO in the session's environment: mr create's
+		// --head must name the origin's project.
+		{"glab mr create --title x", dotcom, map[string]string{"GITLAB_HEAD_REPO": "alice/aries"}, true},
+		{"glab mr create --title x --head https://gitlab.com/group/aries", dotcom, map[string]string{"GITLAB_HEAD_REPO": "alice/aries"}, false},
+		{"glab mr view 12", dotcom, map[string]string{"GITLAB_HEAD_REPO": "alice/aries"}, false},
+		{"GITLAB_HEAD_REPO=alice/aries glab mr create --title x", dotcom, nil, true},
 	} {
-		c := bash(top, tc.cmd)
-		c.GitLab = tc.origin
-		env := tc.env
-		c.Getenv = func(name string) string { return env[name] }
-		v := p.Decide(c, Headless)
-		if (v.Answer == Deny) != tc.deny {
-			t.Errorf("%q (origin %q, env %v): %s (%s): %s; want deny %v", tc.cmd, tc.origin, tc.env, v.Answer, v.Rule, v.Reason, tc.deny)
-			continue
-		}
-		if v.Answer == Deny {
-			checkReason(t, tc.cmd, v.Reason)
+		// The repository's policy, and the built-in rules alone.
+		for _, pol := range []*Policy{p, BuiltinPolicy()} {
+			c := bash(top, tc.cmd)
+			c.GitLab = tc.origin
+			env := tc.env
+			c.Getenv = func(name string) string { return env[name] }
+			v := pol.Decide(c, Headless)
+			if (v.Answer == Deny) != tc.deny {
+				t.Errorf("%q (origin %q, env %v, %s): %s (%s): %s; want deny %v", tc.cmd, tc.origin, tc.env, pol.Source, v.Answer, v.Rule, v.Reason, tc.deny)
+				continue
+			}
+			if v.Answer == Deny {
+				checkReason(t, tc.cmd, v.Reason)
+			}
 		}
 	}
 }
