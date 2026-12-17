@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -637,5 +640,129 @@ func TestRememberOrgConcurrentCreates(t *testing.T) {
 	got, _, err := cs[0].RecallOrg(t.Context(), OrgMemoryQuery{Key: "shared"})
 	if err != nil || len(got) != 1 || got[0].Rev != 1 {
 		t.Fatalf("RecallOrg(shared) = %+v, %v; want the one row at rev 1", got, err)
+	}
+}
+
+// A create whose insert waits on another transaction's uncommitted row
+// of the same key, and finds the key taken once that commits, retries
+// and then refuses as a create of a live key does.
+// TestRememberOrgConcurrentCreates reaches insertOrg's duplicate branch
+// only when its writers happen to race; here a transaction outside the
+// store holds the row until the store's insert waits on it, every run.
+// The subtest "one attempt" is the one that pins that branch: with one
+// attempt the store gives up with the errRetry the branch wraps. The
+// subtest "retries" would pass without the branch, since retryable
+// retries any duplicate key; it checks what the retry then returns.
+func TestRememberOrgCreateRetriesOnATakenKey(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		attempts int
+	}{
+		{"retries", 0},
+		{"one attempt", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dsn := newDSNFrom(t, controlTemplate)
+			c := openControl(t, dsn, ControlOptions{MaxAttempts: tc.attempts, Admins: []string{"alice", "bob"}})
+			// The write below ends before the store closes, on every path:
+			// this cleanup runs after the held transaction's rollback, which
+			// frees the write if it still waits, and before the close.
+			var wg sync.WaitGroup
+			t.Cleanup(wg.Wait)
+			var retries atomic.Int32
+			// Set before the store's first write, so no attempt reads it unsynchronized.
+			c.s.beforeRetry = func(context.Context) error {
+				retries.Add(1)
+				return nil
+			}
+
+			db, err := sql.Open("pgx", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			tx, err := db.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = tx.Rollback() })
+			var holder int
+			if err := tx.QueryRowContext(t.Context(), `SELECT pg_backend_pid()`).Scan(&holder); err != nil {
+				t.Fatal(err)
+			}
+			at := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO org_memories
+  (id, scope_kind, scope_id, mem_key, body, kind, author, updated_by, created_at, updated_at, rev)
+  VALUES ('m-held', 'server', '', 'shared', 'held', 'note', 'bob', 'bob', $1, $1, 1)`, at); err != nil {
+				t.Fatalf("hold the key: %v", err)
+			}
+
+			done := make(chan error, 1)
+			wg.Go(func() {
+				_, err := c.RememberOrg(t.Context(), orgAlice, NewOrgMemory{Key: "shared", Body: "alice's"})
+				done <- err
+			})
+			waitBlockedBy(t, db, holder, done)
+			if err := tx.Commit(); err != nil {
+				t.Fatalf("commit the held key: %v", err)
+			}
+			err = <-done
+
+			if tc.attempts == 1 {
+				if !errors.Is(err, ErrConflict) {
+					t.Errorf("RememberOrg = %v, want ErrConflict: the store gave up", err)
+				}
+				if !errors.Is(err, errRetry) {
+					t.Errorf("RememberOrg = %v, want errRetry: insertOrg's duplicate branch", err)
+				}
+				if !isDuplicate(err) {
+					t.Errorf("RememberOrg = %v, want the duplicate key's SQLSTATE 23505", err)
+				}
+				if n := retries.Load(); n != 0 {
+					t.Errorf("retried %d times with one attempt, want 0", n)
+				}
+			} else {
+				var conflict *OrgMemoryConflictError
+				if !errors.As(err, &conflict) || conflict.Current != 1 || conflict.By != "bob" {
+					t.Fatalf("RememberOrg = %v, want an *OrgMemoryConflictError at rev 1 by bob", err)
+				}
+				if n := retries.Load(); n != 1 {
+					t.Errorf("retried %d times, want 1", n)
+				}
+			}
+			got, _, err := c.RecallOrg(t.Context(), OrgMemoryQuery{Key: "shared"})
+			if err != nil || len(got) != 1 || got[0].ID != "m-held" || got[0].Body != "held" {
+				t.Fatalf("RecallOrg(shared) = %+v, %v; want only the held row", got, err)
+			}
+		})
+	}
+}
+
+// waitBlockedBy waits until a backend waits on a lock that holder's
+// backend holds, as pg_stat_activity shows it. It fails the test if done
+// receives first: the write it waits for ended without waiting.
+func waitBlockedBy(t *testing.T, db *sql.DB, holder int, done <-chan error) {
+	t.Helper()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	for {
+		var waiting bool
+		if err := db.QueryRowContext(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+  WHERE wait_event_type = 'Lock' AND $1 = ANY (pg_blocking_pids(pid)))`, holder).Scan(&waiting); err != nil {
+			t.Fatalf("read pg_stat_activity: %v", err)
+		}
+		if waiting {
+			return
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the write ended without waiting on the held key: %v", err)
+		case <-timeout:
+			t.Fatal("no backend waited on the held key within 30s")
+		case <-tick.C:
+		}
 	}
 }
