@@ -1690,8 +1690,9 @@ the next word.
 A value of `-` (standard output) is no file. A target not known before
 the command runs (`curl -o "$OUT"`, `tar -C "$TMPDIR"`, `perl -pi -e …
 $(git ls-files)`, rsync's `./"$D"`) is unreadable, as `cp`'s is (the
-maintainer's decision, 17 Dec 2026); an operand not known that is no target (a URL, a source, an
-archive) leaves the targets read and the decision as it was. An option
+maintainer's decision, 17 Dec 2026); an operand not known that is no
+target (a URL, a source, an archive) leaves the targets read and the
+decision as it was. An option
 whose name is not known (`-"$X"`) may name a target, and is unreadable.
 Words `xargs` appends are unreadable where they may be targets (rsync,
 `curl -O`, `wget` with no `-O`, `perl -i`, `patch`, `split` with no
