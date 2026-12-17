@@ -72,6 +72,11 @@
     "deny": [
       "Read(//**/.ssh/**)",
       "Edit(//**/.ssh/**)",
+      "Edit(//**/.popt)",
+      "Edit(//etc/popt)",
+      "Edit(//etc/popt.d/**)",
+      "Edit(//private/etc/popt)",
+      "Edit(//private/etc/popt.d/**)",
       "Read(//proc/**/environ)",
       "Bash(gh pr merge *)",
       "Bash(gh api -*)",

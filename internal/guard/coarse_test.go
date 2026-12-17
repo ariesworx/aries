@@ -31,6 +31,11 @@ deny:
 	want := []string{
 		"Read(//**/.ssh/**)",
 		"Edit(//**/.ssh/**)",
+		"Edit(//**/.popt)",
+		"Edit(//etc/popt)",
+		"Edit(//etc/popt.d/**)",
+		"Edit(//private/etc/popt)",
+		"Edit(//private/etc/popt.d/**)",
 		"Read(//proc/**/environ)",
 		"Bash(gh pr merge *)",
 		"Bash(gh api -*)", "Bash(gh api graphql*)",
@@ -76,8 +81,66 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:86]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:91]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
+	}
+}
+
+// The coarse Edit rules on popt's alias files match a home's .popt and
+// the absolute /etc paths, and not files beside them, matched as Claude
+// Code documents its path rules: // is the root, ** any directories
+// (none included), * any text within one (ar-mglq7eid).
+func TestCoarsePopt(t *testing.T) {
+	t.Parallel()
+	toRegexp := func(rule string) *regexp.Regexp {
+		body := strings.TrimSuffix(strings.TrimPrefix(rule, "Edit(/"), ")")
+		var b strings.Builder
+		for i := 0; i < len(body); i++ {
+			switch {
+			case strings.HasPrefix(body[i:], "**/"):
+				b.WriteString("(?:.*/)?")
+				i += 2
+			case strings.HasPrefix(body[i:], "**"):
+				b.WriteString(".*")
+				i++
+			case body[i] == '*':
+				b.WriteString("[^/]*")
+			default:
+				b.WriteString(regexp.QuoteMeta(body[i : i+1]))
+			}
+		}
+		return regexp.MustCompile("^" + b.String() + "$")
+	}
+	var rules []*regexp.Regexp
+	for _, r := range Coarse(BuiltinPolicy()) {
+		if strings.HasPrefix(r, "Edit(") {
+			rules = append(rules, toRegexp(r))
+		}
+	}
+	denied := func(p string) bool {
+		for _, re := range rules {
+			if re.MatchString(p) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, p := range []string{
+		"/home/alice/.popt", "/root/.popt", "/Users/alice/.popt",
+		"/etc/popt", "/etc/popt.d/rsync", "/etc/popt.d/a/b",
+		"/private/etc/popt", "/private/etc/popt.d/rsync",
+	} {
+		if !denied(p) {
+			t.Errorf("%s: no coarse Edit rule denies it", p)
+		}
+	}
+	for _, p := range []string{
+		"/home/alice/.popt.bak", "/home/alice/popt", "/etc/poptx",
+		"/etc/popt.dx/rsync", "/home/alice/repo/notes.txt",
+	} {
+		if denied(p) {
+			t.Errorf("%s: a coarse Edit rule denies it", p)
+		}
 	}
 }
 
