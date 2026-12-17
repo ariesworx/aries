@@ -54,6 +54,18 @@ func TestDecideXargsReplace(t *testing.T) {
 			{`echo x | xargs --eof ssh -oProxyCommand=x host`, true},
 			{`echo x | xargs -e ssh -oProxyCommand=x host`, true},
 			{`echo x | xargs --max-l=2 ssh -oProxyCommand=x host`, true},
+			// scp's and sftp's -S and sftp's -D (ar-7uih6vrf) through
+			// the replace string, and given literally behind it.
+			{`echo -S/tmp/evil | xargs -i scp {} a b:c`, true},
+			{`echo /tmp/evil | xargs -I XX scp -S XX a b:c`, true},
+			{`echo /tmp/evil | xargs -I XX scp -SXX a b:c`, true},
+			{`echo -S/tmp/evil | xargs -I XX sftp XX host`, true},
+			{`echo -D/tmp/evil | xargs -iXX sftp XX host`, true},
+			{`echo /tmp/evil | xargs -I XX sftp -D XX host`, true},
+			{`echo x | xargs -I{} scp -S/tmp/evil a b:c`, true},
+			{`echo x | xargs -iXX sftp -D/tmp/evil host`, true},
+			{`echo x | xargs -I XX scp a b:c`, false},
+			{`echo x | xargs -i sftp host`, false},
 			// With the string, nothing is appended.
 			{`echo x | xargs -I XX ssh host`, false},
 			{`echo x | xargs -I {} ssh host`, false},
