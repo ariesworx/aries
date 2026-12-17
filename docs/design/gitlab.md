@@ -463,3 +463,23 @@ floor's GitLab and Renovate paths, `openForge` returning a
 - **`dispatch run` on GitLab** refuses with its own message, that it
   works with GitHub alone and the kind is `gitlab`, read from the
   setting before glab is looked for.
+
+**Slice 3, 17 December 2026 (ar-frwfxfix).** `forgeTags` takes
+`[gitlab]`, kept when the setting's kind is `gitlab` and dropped
+otherwise, and the refusal of an unknown tag names `[headless]`,
+`[desktop]`, `[github]` and `[gitlab]`; `[github] [gitlab]` on one line
+is refused as two forge tags. This repository's template keeps version
+8 with no `[gitlab]` line. As §6 said, except:
+
+- **The example's commands follow glab's documentation**
+  (`docs/source/` in gitlab-org/cli, read on 17 December 2026), which
+  docs/design/dispatcher.md §7 now gives: the MR's text from a file on
+  standard input with `glab mr create --description-file -`, glab's
+  own form, in place of §6's `--description "$(cat FILE)"`, which the
+  guard and the harness would refuse as a substitution; the pipeline
+  read with `glab ci status --branch {branch}`; a failed job's log
+  with `glab ci trace JOB`, by id or name. `--description-file` is
+  recent in glab: an older glab has `--description` alone.
+- **`aries dispatch brief` renders `[gitlab]` lines** for a GitLab
+  project, by the setting's kind alone, without `glab`; `dispatch run`
+  still refuses GitLab, so no headless run gets them yet.

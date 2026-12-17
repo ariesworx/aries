@@ -65,10 +65,13 @@ func TestParseRefuses(t *testing.T) {
 		{"no body", "version: 1\n\n", "empty"},
 		{"unknown slot", "version: 1\n\nhello {name}\n", "{name}"},
 		{"unknown tag", "version: 1\n\n[codex] hello\n", "[codex]"},
-		{"unknown second tag", "version: 1\n\n[headless] [gitlab] hello\n", "[gitlab]"},
+		{"unknown second tag", "version: 1\n\n[headless] [bitbucket] hello\n", "[bitbucket]"},
 		{"misspelled second tag", "version: 1\n\n[desktop] [gihtub] hello\n", "[gihtub]"},
+		{"misspelled gitlab", "version: 1\n\n[gitlba] hello\n", "[gitlba]"},
 		{"two harness tags", "version: 1\n\n[headless] [desktop] hello\n", "one harness tag"},
 		{"two forge tags", "version: 1\n\n[github] [github] hello\n", "one forge tag"},
+		{"github and gitlab", "version: 1\n\n[github] [gitlab] hello\n", "one forge tag"},
+		{"gitlab and github", "version: 1\n\n[gitlab] [headless] [github] hello\n", "one forge tag"},
 		{"not utf-8", "version: 1\n\n\xff\n", "UTF-8"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,6 +80,14 @@ func TestParseRefuses(t *testing.T) {
 			var pe *proto.Error
 			if !errors.As(err, &pe) || pe.Code != proto.CodeInvalid || pe.Fix == "" || !strings.Contains(pe.Message, tc.want) {
 				t.Fatalf("got %v, want an invalid error naming %q with a fix", err, tc.want)
+			}
+			// An unknown tag's refusal names every tag a line may take.
+			if strings.HasPrefix(tc.want, "[") {
+				for _, tag := range []string{"[headless]", "[desktop]", "[github]", "[gitlab]"} {
+					if !strings.Contains(pe.Message, tag) {
+						t.Errorf("the refusal %q does not name %s", pe.Message, tag)
+					}
+				}
 			}
 		})
 	}
@@ -163,7 +174,9 @@ func TestRender(t *testing.T) {
 func TestRenderForge(t *testing.T) {
 	t.Parallel()
 	tp, err := Parse([]byte("version: 1\n\nWork on {id}.\n[github] Open a PR with gh pr create.\n" +
-		"[desktop] [github] Turn on Auto-fix.\n[github] [headless] Say the sweep watches CI.\n[headless] Hand off.\n" +
+		"[gitlab] Open an MR with glab mr create.\n" +
+		"[desktop] [github] Turn on Auto-fix.\n[github] [headless] Say the sweep watches CI.\n" +
+		"[headless] [gitlab] Read the pipeline with glab ci status.\n[desktop] [gitlab] Watch the MR.\n[headless] Hand off.\n" +
 		"[headless] [NOTE] Text after a known tag.\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +187,8 @@ func TestRenderForge(t *testing.T) {
 	}{
 		{Headless, "github", "Work on ar-1.\nOpen a PR with gh pr create.\nSay the sweep watches CI.\nHand off.\n[NOTE] Text after a known tag.\n"},
 		{Desktop, "github", "Work on ar-1.\nOpen a PR with gh pr create.\nTurn on Auto-fix.\n"},
+		{Headless, "gitlab", "Work on ar-1.\nOpen an MR with glab mr create.\nRead the pipeline with glab ci status.\nHand off.\n[NOTE] Text after a known tag.\n"},
+		{Desktop, "gitlab", "Work on ar-1.\nOpen an MR with glab mr create.\nWatch the MR.\n"},
 		{Headless, "", "Work on ar-1.\nHand off.\n[NOTE] Text after a known tag.\n"},
 		{Desktop, "none", "Work on ar-1.\n"},
 	} {
