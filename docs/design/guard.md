@@ -2216,9 +2216,17 @@ got through.
   runs from its own configuration already in place is the person's,
   as `~/.gitconfig` is; writing one under `~/.ssh` is the rule above.
   `GIT_SSH_COMMAND` and `core.sshCommand` are git's program
-  rules (As built: push to the origin). **Known gaps:** scp's and
-  sftp's `-S PROGRAM`, and sftp's `-D`, run a program they name, which
-  the guard does not read either (ar-7uih6vrf); loading a library is
+  rules (As built: push to the origin).
+  scp's and sftp's `-S PROGRAM`, the program run for the connection,
+  and `-D PROGRAM`, a server run in place of one (sftp's, and scp's,
+  which its manual leaves out), run a program the guard does not read
+  (`sshProgramRule`; ar-7uih6vrf): `scp -S /tmp/evil a b:c` ran one
+  the agent wrote. Whatever the policy says, both are denied with any
+  value, `ssh` and `/usr/bin/ssh` included, since scp and sftp run ssh
+  without one, and a value not known before it runs as one that
+  cannot be ruled out. They are read as `-o` is, by `sshOpts`, so
+  after a file or a host too, which only denies more. **Known
+  gaps:** loading a library is
   running its code, and the guard decides nothing of it, as of running
   `./x`: `ssh-keygen -D` and `-w`, ssh's `-I`, `PKCS11Provider` and
   `SecurityKeyProvider`, and `SSH_SK_PROVIDER`; and after `cd ~/.ssh && cd /tmp` a

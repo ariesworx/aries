@@ -1054,6 +1054,7 @@ func (ch *checker) words(ws []Word, tail bool, depth int) bool {
 		ch.deny(denial(ch.p, gitCredentialRule, "`"+g+"`", false))
 	case g == "ssh" || g == "scp" || g == "sftp":
 		ch.sshProgCommands(g, args)
+		ch.sshProgPrograms(g, args)
 		ch.sshProgWrites(g, args)
 	case g == "ssh-keygen":
 		ch.sshKeygenWrites(args)
