@@ -534,6 +534,10 @@ func (d *Dispatcher) snapshot(ctx context.Context, session, dir string, pin Pin)
 	return path, pol, nil
 }
 
+// ghTokenVars are the variables gh reads a token from, which runEnv
+// leaves out of a run's environment.
+var ghTokenVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+
 // runEnv is a run's environment: the dispatcher's, without a session or
 // a key of its own or the marks of a Claude Code session around it, and
 // without any ANTHROPIC_ variable, which would move the run's endpoint,
@@ -552,7 +556,11 @@ func (d *Dispatcher) snapshot(ctx context.Context, session, dir string, pin Pin)
 // the shell's), so that a run exports nothing but what agenttel.Env sets,
 // and never content (ar-iy5q6555, ar-i2fxody6); the run's --settings pins
 // every one of agenttel.Vars to agenttel.Env's value or empty, so that no
-// settings file sets one either (ar-i2fxody6).
+// settings file sets one either (ar-i2fxody6). None of gh's token
+// variables passes (ghTokenVars, ar-qeuzucwc): a run could read them,
+// and gh would send an enterprise one to any host its hosts.yml lists,
+// which the run's user can write; a run's gh uses gh's stored sign-in,
+// whose login and files the guard keeps from it.
 // It has the run's session and the key, and the Go variables
 // the gate sets (AGENTS.md, Commands), so that no command needs them
 // written in front:
@@ -568,7 +576,8 @@ func (d *Dispatcher) runEnv(session, issue, pgDir string) []string {
 		switch {
 		case k == "ARIES_SESSION", k == proto.LockEpochEnv, k == "CLAUDECODE",
 			strings.HasPrefix(k, "ANTHROPIC_"), strings.HasPrefix(k, "CLAUDE_CODE_"),
-			strings.HasPrefix(k, "OTEL_"), slices.Contains(agenttel.Vars, k):
+			strings.HasPrefix(k, "OTEL_"), slices.Contains(agenttel.Vars, k),
+			slices.Contains(ghTokenVars, k):
 			continue
 		}
 		env = append(env, kv)
