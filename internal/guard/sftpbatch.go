@@ -99,14 +99,14 @@ func sftpBatchFile(path string) string {
 	if sftpPseudoPath(path) {
 		return "is under /proc, /dev or /sys, which name the reading process or a device"
 	}
-	real, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "cannot be read"
 	}
-	if sftpPseudoPath(real) {
+	if sftpPseudoPath(resolved) {
 		return "is under /proc, /dev or /sys, which name the reading process or a device"
 	}
-	path = real
+	path = resolved
 	fi, err := os.Stat(path)
 	switch {
 	case err != nil:
