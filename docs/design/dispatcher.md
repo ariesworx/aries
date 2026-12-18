@@ -256,8 +256,8 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
   capacity, or `--capacity` (default 4) while no one holds it, and at
   most 64. It refuses at the cap and while `dispatch/pause` is held, and
   fails closed on what it cannot read: the locks, never answered from
-  the cache, its input, its settings (a flag error refuses a tagged
-  start rather than exit 2, which Claude Code would take as refusing
+  the cache, its input, its settings (a flag error refuses any start
+  with a tag rather than exit 2, which Claude Code would take as refusing
   every start), and its starts file, `dispatch/PROJECT/starts/PRINCIPAL.jsonl`
   in the data directory, one for each project as each has its own lock
   (0600, at most 64 starts, the time and the starter's session id alone,

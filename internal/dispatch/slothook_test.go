@@ -118,6 +118,19 @@ func TestSlotHook(t *testing.T) {
 		{name: "a lock's capacity past the most counts as the most", input: workerStart,
 			locks: fakeLocks{holders: map[string]int{workerLock: MaxSlotCapacity}, capacity: map[string]int{workerLock: 100}},
 			deny:  []string{fmt.Sprintf("%d of %d", MaxSlotCapacity, MaxSlotCapacity)}},
+		{name: "a start dated within a window ahead counts", input: workerStart,
+			locks: fakeLocks{holders: map[string]int{workerLock: 3}, capacity: map[string]int{workerLock: 4}},
+			ages:  []time.Duration{-5 * time.Minute},
+			deny:  []string{"4 of 4", "3 held, 1 started"}},
+		{name: "a settings error refuses a start with any tag", // the tag's own flag may not have parsed
+			input: `{"session_id":"s1","tool_name":"` + createTool + `","tool_input":{"tags":["my-worker"]}}`,
+			setup: func(_ *testing.T, h *SlotHook) { h.Invalid = errors.New("flag provided but not defined: -windo") },
+			deny:  []string{"settings", "-windo", "fix: "}},
+		{name: "a .aries.yaml that does not load", input: workerStart,
+			setup: func(_ *testing.T, h *SlotHook) {
+				h.Project, h.ProjectErr = "", errors.New(".aries.yaml: project is not a UUID")
+			},
+			deny: []string{"project is not a UUID", "fix: "}},
 		{name: "the hook's settings are wrong", input: workerStart,
 			setup: func(_ *testing.T, h *SlotHook) { h.Invalid = errors.New("flag provided but not defined: -windo") },
 			deny:  []string{"settings", "-windo", "fix: "}},
@@ -206,6 +219,8 @@ func TestSlotHook(t *testing.T) {
 			ages:    []time.Duration{-time.Hour, -24 * time.Hour},
 			records: true},
 		{name: "a settings error passes another tool", input: `{"tool_name":"Bash","tool_input":{"command":"ls"}}`,
+			setup: func(_ *testing.T, h *SlotHook) { h.Invalid = errors.New("bad flag") }},
+		{name: "a settings error passes a start with no tags", input: `{"tool_name":"` + createTool + `","tool_input":{"title":"t"}}`,
 			setup: func(_ *testing.T, h *SlotHook) { h.Invalid = errors.New("bad flag") }},
 		{name: "a paused lock of another name does not stop it", input: workerStart,
 			locks:   fakeLocks{holders: map[string]int{"dispatch/runs/alice": 4}},
@@ -415,7 +430,7 @@ func TestSlotHookLockWait(t *testing.T) {
 	}
 	defer unlock()
 	out := h.Run(t.Context(), []byte(workerStart))
-	if !strings.Contains(string(out), `"deny"`) || !strings.Contains(string(out), "cannot be locked") {
+	if !strings.Contains(string(out), `"deny"`) || !strings.Contains(string(out), "another start held it past 200ms") {
 		t.Errorf("Run printed %s, want a deny for the lock", out)
 	}
 }

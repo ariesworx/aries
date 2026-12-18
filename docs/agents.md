@@ -2090,8 +2090,9 @@ so does a change to this section.
   it cannot reach, an answer that takes longer than 20 seconds in all, a
   project it cannot name, a starts file or data directory it cannot
   trust, or input it cannot read is a refusal, each with a `fix:` line.
-  A flag that does not parse refuses a tagged start, naming the error,
-  and passes everything else: the hook always exits 0, since Claude Code
+  A flag that does not parse refuses any session start that carries a
+  tag, since `--tag` may be among the flags left unread, naming the
+  error, and passes everything else: the hook always exits 0, since Claude Code
   takes exit 2 as a refusal of every session start.
 
   It keeps the starts it let through, the time and the coordinator's

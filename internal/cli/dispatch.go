@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/agenttel"
@@ -369,10 +370,14 @@ func dispatchSlot(ctx context.Context, r *runner, args []string) error {
 }
 
 // isHookFlag says whether a is dispatch slot's --hook, in any form the
-// flag package takes.
+// flag package takes, and not --hook=false.
 func isHookFlag(a string) bool {
-	name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
-	return strings.HasPrefix(a, "-") && name == "hook"
+	name, value, valued := strings.Cut(strings.TrimLeft(a, "-"), "=")
+	if !strings.HasPrefix(a, "-") || name != "hook" {
+		return false
+	}
+	on, err := strconv.ParseBool(value)
+	return !valued || err != nil || on
 }
 
 // slotHook is `aries dispatch slot --hook` (dispatch.SlotHook): the
@@ -390,8 +395,11 @@ func (r *runner) slotHook(ctx context.Context, h dispatch.SlotHook) {
 	h.Now = r.env.Now
 	// Each project has its own run-slot lock, so its own starts: without
 	// a project, a worker's start is refused.
-	if cfg, err := client.LoadConfig(r.dir); err == nil {
+	switch cfg, err := client.LoadConfig(r.dir); {
+	case err == nil:
 		h.Project = cfg.Project
+	case !errors.Is(err, client.ErrNoConfig):
+		h.ProjectErr = err // a .aries.yaml found and refused
 	}
 	h.Locks = func(ctx context.Context, name string) (int, int, error) {
 		var out proto.LocksResult

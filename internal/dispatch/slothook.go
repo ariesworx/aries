@@ -65,6 +65,9 @@ type SlotHook struct {
 	// Project is the project's id, as .aries.yaml names it: each project
 	// has its own run-slot lock, so each counts its own starts.
 	Project string
+	// ProjectErr is why a .aries.yaml that was found did not load or
+	// validate: a worker's start is refused, saying so.
+	ProjectErr error
 	// DataDir is aries's data directory; "" for none, which refuses.
 	DataDir string
 	// Locks reads a lock: its live holders, and its capacity, 0 when no
@@ -137,9 +140,9 @@ func (h SlotHook) Run(ctx context.Context, in []byte) []byte {
 				"give tags as a list of strings")
 		}
 	}
-	// A tag that did not parse is the default's: a worker's start is
-	// refused for the settings either way.
-	worker := slices.Contains(ti.Tags, h.Tag) || (h.Invalid != nil && slices.Contains(ti.Tags, DefaultWorkerTag))
+	// With settings that did not parse, --tag may be one of the flags the
+	// parse never reached, so any start with a tag may be a worker's.
+	worker := slices.Contains(ti.Tags, h.Tag) || (h.Invalid != nil && len(ti.Tags) > 0)
 	if !worker {
 		return nil
 	}
@@ -170,6 +173,10 @@ func (h SlotHook) decide(ctx context.Context, session string, timeout time.Durat
 		return slotDeny("the hook's settings are wrong: "+safetext.CleanLine(settings.Error()),
 			"stop, and tell the person: the hook's command in the settings needs fixing (`aries help dispatch`)")
 	}
+	if h.ProjectErr != nil {
+		return slotDeny("no project to count the starts of: "+safetext.CleanLine(h.ProjectErr.Error()),
+			"stop, and tell the person: the checkout's .aries.yaml needs fixing (`aries doctor` says how)")
+	}
 	if !validProject(h.Project) {
 		return slotDeny("no project to count the starts of: the hook runs in a checkout whose .aries.yaml names the project",
 			"stop, and tell the person: the hook's command needs `aries -C DIR`, DIR a checkout of the project")
@@ -191,6 +198,10 @@ func (h SlotHook) decide(ctx context.Context, session string, timeout time.Durat
 	}
 	unlock, err := lockStarts(ctx, h.startsPath()+".lock")
 	if err != nil {
+		if ctx.Err() != nil {
+			return slotDeny(fmt.Sprintf("the starts file cannot be locked: another start held it past %s", timeout),
+				"try the start again; if this goes on, stop and tell the person")
+		}
 		return slotDeny("the starts file cannot be locked: "+why(err), fixRead)
 	}
 	defer unlock()
@@ -246,7 +257,12 @@ func (h SlotHook) decide(ctx context.Context, session string, timeout time.Durat
 
 // readLock is Locks bounded by ctx, even for a call that does not heed
 // it: past the deadline it returns ctx's error, and the call is left to
-// end with the process.
+// end with the process. That goroutine leaks on purpose: the hook is a
+// process of one decision, which exits once it prints. Until then the
+// leaked call may still use whatever Locks closes over (aries's runner:
+// its connection, the outbox's replay, its stderr) beside the printing
+// of the decision; nothing it does there changes the decision, and a
+// panic in it exits 2, which Claude Code takes as a refusal.
 func (h SlotHook) readLock(ctx context.Context, name string) (held, capacity int, err error) {
 	type answer struct {
 		held, capacity int
