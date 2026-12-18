@@ -2,12 +2,50 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/forge/gitlab"
 	"github.com/ariesworx/aries/internal/outcome"
 )
+
+// outcome reads a GitLab checkout's merge requests through glab, with
+// --workflow's pipeline sources and no note that anything is missing;
+// with no forge it says what is.
+func TestOutcomeHost(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	const base = "project: 0f6e5c1a-1111-4222-8333-444455556666\nserver:\n  url: https://aries.example.com\n"
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".aries.yaml"), base+"forge:\n  kind: gitlab\n")
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "remote", "add", "origin", "git@gitlab.com:acme/app.git")
+	var stderr bytes.Buffer
+	r := &runner{dir: dir, env: Env{Stderr: &stderr, LookPath: func(name string) (string, error) {
+		if name == "glab" {
+			return "/usr/bin/glab", nil
+		}
+		return "", errors.New("not found")
+	}}}
+	h, err := r.outcomeHost(t.Context(), []string{"push"})
+	if g, ok := h.(*gitlab.GitLab); err != nil || !ok || g.Dir != dir || !slices.Equal(g.Workflows, []string{"push"}) || stderr.Len() > 0 {
+		t.Errorf("outcomeHost = %#v, %v, note %q; want GitLab in %s with the workflows and no note", h, err, stderr.String(), dir)
+	}
+
+	none := t.TempDir()
+	writeFile(t, filepath.Join(none, ".aries.yaml"), base+"forge:\n  kind: none\n")
+	r.dir = none
+	if h, err := r.outcomeHost(t.Context(), nil); h != nil || err != nil || !strings.Contains(stderr.String(), "recorded as missing") {
+		t.Errorf("outcomeHost with no forge = %#v, %v, note %q; want none, saying what is missing", h, err, stderr.String())
+	}
+}
 
 // outcome refuses a mistake on its command line before it connects.
 func TestOutcomeUsage(t *testing.T) {
