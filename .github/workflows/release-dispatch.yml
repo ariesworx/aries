@@ -1,0 +1,69 @@
+# Tells a downstream repository that a release was published, with the
+# repository_dispatch aries-release and client_payload.version the tag,
+# sent through a GitHub App (RELEASING.md, "Dispatching a release
+# downstream"). The release is published with GITHUB_TOKEN, whose events
+# start no workflow, so this follows the release workflow's runs instead;
+# release.yml and its signing steps are not touched (AGENTS.md, rule 3).
+#
+# check, with no secret, passes the tag on only for the hand-started run
+# (sign-and-publish) that succeeded, whose release is published, not a
+# prerelease, tagged vMAJOR.MINOR.PATCH and carries checksums.txt.sig;
+# that run's head_branch is the tag it was started at (--ref). With the
+# repository variables RELEASE_DISPATCH_REPO and RELEASE_DISPATCH_APP_ID
+# unset it says so and succeeds, so a fork, or a copy nobody set up,
+# dispatches nothing and names no one. dispatch alone reads the App's key,
+# from the environment release-dispatch, which admits main alone; a
+# workflow_run runs on the default branch. scripts/release-dispatch.sh
+# does both, and scripts/releasedispatch_test.go holds it and this file.
+name: release-dispatch
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: release-dispatch-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # the checkout, and the release
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the run and the release
+        id: check
+        env:
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_DISPATCH_REPO: ${{ vars.RELEASE_DISPATCH_REPO }}
+          RELEASE_DISPATCH_APP_ID: ${{ vars.RELEASE_DISPATCH_APP_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release-dispatch.sh check
+
+  dispatch:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-dispatch
+    permissions:
+      contents: read # the checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dispatch aries-release
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          RELEASE_DISPATCH_REPO: ${{ vars.RELEASE_DISPATCH_REPO }}
+          RELEASE_DISPATCH_APP_ID: ${{ vars.RELEASE_DISPATCH_APP_ID }}
+          RELEASE_DISPATCH_APP_KEY: ${{ secrets.RELEASE_DISPATCH_APP_KEY }}
+        run: sh scripts/release-dispatch.sh dispatch
