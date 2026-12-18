@@ -274,8 +274,6 @@ func TestDecideNone(t *testing.T) {
 		"make test",
 		// Left to Claude Code: they write files or run commands the guard
 		// does not follow, or reach past the session on a person's machine.
-		"tar -C .claude -xf x.tar",
-		"sort -o .claude/settings.json x",
 		"python3 -c 1",
 		"kill -9 -1",
 		"printenv GH_TOKEN",

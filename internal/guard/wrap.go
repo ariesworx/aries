@@ -113,6 +113,21 @@ func (s optSpec) split(args []Word) (opts []opt, operands, rest []Word, why stri
 	return opts, args[i : i+s.operands], args[i+s.operands:], ""
 }
 
+// splitValue is the reason a command is unreadable when one of opts has
+// a value not known before it runs that the shell may make several
+// words of, or none (an unquoted `env -u $X`): the words after the first
+// are read by the wrapper as more options or as the command it runs
+// (ar-2dyvn6zd). It is empty when there is none. The rest is still
+// checked as written, so that a rule that denies it still does.
+func splitValue(opts []opt) string {
+	for _, o := range opts {
+		if !o.value.Known && o.value.Split {
+			return "a wrapper's option has a value not known before it runs that may be split into more words"
+		}
+	}
+	return ""
+}
+
 func has(opts []opt, names ...string) (Word, bool) {
 	for _, o := range opts {
 		for _, n := range names {
@@ -158,6 +173,9 @@ func (ch *checker) wrapper(name, prog string, args []Word, tail bool, depth int)
 	if why != "" {
 		ch.unread(why)
 		return false, true
+	}
+	if why := splitValue(opts); why != "" {
+		ch.unread(why)
 	}
 	switch name {
 	case "command":
@@ -213,11 +231,24 @@ func (ch *checker) xargs(args []Word, depth int) bool {
 		ch.unread(why)
 		return false
 	}
+	if why := splitValue(x.opts); why != "" {
+		ch.unread(why)
+	}
 	if f, ok := has(x.opts, "-a"); ok {
 		ch.secretFile(f, false)
 	}
 	if len(x.rest) == 0 {
 		return false // echo
+	}
+	// xargs gives the command /dev/null for its standard input, unless
+	// it reads its items from a file (-a), which leaves the command its
+	// own, or opens the terminal (-o).
+	_, file := has(x.opts, "-a")
+	_, tty := has(x.opts, "-o")
+	if !file && !tty {
+		was := ch.stdin
+		ch.stdin = false
+		defer func() { ch.stdin = was }()
 	}
 	ok := ch.words(x.rest, x.tail, depth+1)
 	if xargsReader(x.rest) {
@@ -533,54 +564,103 @@ func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 	return ch.words(rest, tail, depth+1) && ok
 }
 
-// shell checks what sh, bash, zsh, dash or ksh runs: the string after
-// -c, or a script file with its arguments. A shell that reads its
-// commands from standard input cannot be read.
-func (ch *checker) shell(args []Word, depth int) bool {
-	cmode, stdin := false, false
-	i := 0
+// shellArgs are a shell's options: i is the index of its first operand
+// (the -c string, or the script file), cmode, stdin and interactive say
+// -c, -s and -i were given, and rc are the files --rcfile and
+// --init-file name. why says why the options could not be read.
+type shellArgs struct {
+	i                         int
+	cmode, stdin, interactive bool
+	rc                        []Word
+	why                       string
+	unknown                   bool // args[i] is a word not known before it runs
+}
+
+// readShellArgs reads a shell's options from its arguments.
+func readShellArgs(args []Word) shellArgs {
+	var s shellArgs
 loop:
-	for i < len(args) {
-		a := args[i]
+	for s.i < len(args) {
+		a := args[s.i]
 		if !a.Known {
-			ch.unread("a shell's option is not known before it runs")
-			return false
+			s.why = "a shell's option is not known before it runs"
+			s.unknown = true
+			return s
 		}
 		t := a.Text
 		switch {
 		case t == "--" || t == "-":
-			i++
+			s.i++
 			break loop
 		case t == "--rcfile" || t == "--init-file":
-			i += 2
+			if s.i+1 < len(args) {
+				s.rc = append(s.rc, args[s.i+1])
+			}
+			s.i += 2
 		case strings.HasPrefix(t, "--"):
 			switch t {
 			case "--login", "--norc", "--noprofile", "--posix", "--restricted", "--noediting", "--verbose":
-				i++
+				s.i++
 			default:
-				ch.unread("a shell's option it does not know")
-				return false
+				s.why = "a shell's option it does not know"
+				return s
 			}
 		case len(t) > 1 && (t[0] == '-' || t[0] == '+'):
-			i++
+			s.i++
 			for _, f := range t[1:] {
 				switch f {
 				case 'c':
-					cmode = true
-				case 's', 'i':
-					stdin = true
+					s.cmode = true
+				case 's':
+					s.stdin = true
+				case 'i':
+					s.interactive = true
 				case 'o', 'O':
-					i++ // the option's name
+					s.i++ // the option's name
 				}
 			}
 		default:
 			break loop
 		}
 	}
+	return s
+}
+
+// script is the file a shell may run: its first operand, unless -c or
+// -s gave it its commands. With -i and an operand, bash and dash run the
+// operand. A word not known before it runs that does
+// not begin as an option (~/.ssh/id_ed25519, "$PWD/x") may be that file.
+func (s shellArgs) script(args []Word) (Word, bool) {
+	if s.cmode || s.stdin || s.i >= len(args) {
+		return Word{}, false
+	}
+	if s.unknown {
+		w := args[s.i]
+		if strings.HasPrefix(w.Text, "-") || strings.HasPrefix(w.Text, "+") {
+			return Word{}, false
+		}
+		return w, true
+	}
+	if s.why != "" {
+		return Word{}, false
+	}
+	return args[s.i], true
+}
+
+// shell checks what sh, bash, zsh, dash, ksh or ash runs: the string after
+// -c, or a script file with its arguments. A shell that reads its
+// commands from standard input cannot be read.
+func (ch *checker) shell(args []Word, depth int) bool {
+	s := readShellArgs(args)
+	if s.why != "" {
+		ch.unread(s.why)
+		return false
+	}
+	i := s.i
 	switch {
-	case cmode && i < len(args):
+	case s.cmode && i < len(args):
 		return ch.script(args[i], depth+1)
-	case cmode, stdin, i >= len(args):
+	case s.cmode, s.stdin, s.interactive, i >= len(args):
 		ch.unread("a shell reads its commands from standard input")
 		return false
 	}

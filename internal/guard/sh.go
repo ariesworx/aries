@@ -94,6 +94,17 @@ type Script struct {
 	// Params are parameters an unquoted here-document or a for loop's
 	// list expands. A command word's own expansions are on the word.
 	Params []string
+	// Stdin says some command in the line may read a standard input the
+	// line gives it: the line has a pipe (| or |&), or a redirection
+	// that reads (<, <<, <<-, <<<, <>, <&) or names descriptor 0. The
+	// parser keeps no pipelines, so which command reads it is not known.
+	Stdin bool
+	// Background says a command in the line runs in the background (&).
+	Background bool
+	// Defaults are the default assignments, ${NAME:=word} and
+	// ${NAME=word}, anywhere in the line: each sets NAME for the rest of
+	// it, and set -a exports it.
+	Defaults []Assign
 }
 
 // Parse reads src as POSIX sh, with bash's [[ … ]], |&, &>, <<<, $'…' and
@@ -286,6 +297,7 @@ func (p *parser) list(depth int, inParen bool) {
 				p.fail("an operator has no command before it")
 				return
 			}
+			p.out.Stdin = p.out.Stdin || p.peek("|&")
 			p.pos += 2
 			needCmd = true
 			continue
@@ -295,9 +307,11 @@ func (p *parser) list(depth int, inParen bool) {
 				return
 			}
 			p.pos++
+			p.out.Stdin = true
 			needCmd = true
 			continue
 		case c == ';' || (c == '&' && !p.peek("&>")):
+			p.out.Background = p.out.Background || c == '&'
 			p.pos++
 		default:
 			at := p.pos
@@ -583,6 +597,9 @@ func (p *parser) redirect(depth int, cmd *Command) bool {
 	if op == "" || (i > p.pos && op[0] == '&') {
 		return false
 	}
+	if op[0] == '<' || (i > p.pos && strings.TrimLeft(p.src[p.pos:i], "0") == "") {
+		p.out.Stdin = true
+	}
 	p.pos = i + len(op)
 	p.blanks()
 	if p.pos >= len(p.src) || isMeta(p.src[p.pos]) {
@@ -853,6 +870,9 @@ func (p *parser) dollar(depth int, b *strings.Builder) (name, kind string, exp b
 			p.indirect = true
 		}
 		p.pos += end + 1
+		if a, ok := paramDefault(inner); ok {
+			p.out.Defaults = append(p.out.Defaults, a)
+		}
 		name, kind = paramClass(inner)
 		return name, kind, true
 	case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
@@ -899,6 +919,34 @@ func paramClass(inner string) (name, kind string) {
 	default:
 		return name, "other"
 	}
+}
+
+// paramDefault reads ${inner} as a default assignment, ${NAME:=word} or
+// ${NAME=word} (an array's element ${NAME[i]:=word} sets NAME), which
+// sets NAME to word when it is unset (or empty): the assignment, and
+// ok. The word is known unless a tilde could expand in it; the caller
+// has refused an expansion or a quote in inner. An indirect ${!x:=…}
+// is not one: it names no variable here.
+func paramDefault(inner string) (Assign, bool) {
+	name := identAt(inner)
+	if name == "" {
+		return Assign{}, false
+	}
+	rest := inner[len(name):]
+	if strings.HasPrefix(rest, "[") {
+		i := strings.IndexByte(rest, ']')
+		if i < 0 {
+			return Assign{}, false
+		}
+		rest = rest[i+1:]
+	}
+	v, ok := strings.CutPrefix(rest, ":=")
+	if !ok {
+		if v, ok = strings.CutPrefix(rest, "="); !ok {
+			return Assign{}, false
+		}
+	}
+	return Assign{Name: name, Value: Word{Text: v, Known: !strings.Contains(v, "~")}}, true
 }
 
 // paramName is the parameter ${inner} names, without its operator.
@@ -1054,6 +1102,8 @@ func (p *parser) backquote(depth int) {
 				inner.fail("a here-document has no end")
 			}
 			p.out.Commands = append(p.out.Commands, inner.out.Commands...)
+			p.out.Stdin = p.out.Stdin || inner.out.Stdin
+			p.out.Background = p.out.Background || inner.out.Background
 			if inner.out.Unreadable != "" {
 				p.fail(inner.out.Unreadable)
 			}

@@ -366,6 +366,22 @@ the CLI and `aries outcome` share one statement of each.
   forge it starts on, and `kind: none` drops the forge-tagged lines. Version 8 moves
   the sentences that name `gh` or Auto-fix to `[github]` lines of their
   own (4b, 6a, 7, 12a), so the steps around them stay for any forge.
+  **`[gitlab]` (17 December 2026, ar-frwfxfix, docs/design/gitlab.md
+  §6):** a line beginning `[gitlab] ` is kept only when the forge is
+  GitLab, by the same rules; a line takes `[github]` or `[gitlab]`, not
+  both, and the refusal of an unknown tag names the four tags. This
+  repository is on GitHub and its template has no `[gitlab]` line; a
+  GitLab project's own template writes the counterparts of 4b, 6a and
+  12a, for example (glab's documentation, `gitlab-org/cli`):
+
+  ```text
+  [headless] [gitlab] 4b. Pass MR text with `glab mr create --draft --title T --description-file - --yes < FILE`, from a file you wrote with Write.
+  [gitlab] 6a. Open one draft MR with `glab mr create`; never `glab mr merge` or `glab mr approve`, which are the maintainer's.
+  [gitlab] 12a. Read the head pipeline with `glab ci status --branch {branch}`, and a failed job's log with `glab ci trace JOB`, JOB the job's id or name.
+  ```
+
+  Auto-fix stays `[desktop] [github]`: Claude Code documents it for
+  GitHub alone.
 - **Where it is found.** Both commands read `.aries/brief.txt` at the
   top of the main checkout of the repository they run in (the parent of
   `git rev-parse --git-common-dir`, where the dispatcher already keeps

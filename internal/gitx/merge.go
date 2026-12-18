@@ -26,6 +26,26 @@ func MergeConflicts(ctx context.Context, dir, a, b string) (bool, error) {
 	return false, err
 }
 
+// IsAncestor reports whether commit a is b or in b's history, as `git
+// merge-base --is-ancestor` finds it. b must be in the repository; an a
+// that is not, once b's history is, is not in it: a change's earlier
+// head that a force push dropped (docs/design/gitlab.md §3.4). In a
+// shallow clone that holds only part of b's history, an a past its
+// depth reads as dropped.
+func IsAncestor(ctx context.Context, dir, a, b string) (bool, error) {
+	if _, err := git(ctx, dir, "rev-parse", "--quiet", "--verify", b+"^{commit}"); err != nil {
+		return false, &unknownCommit{rev: b}
+	}
+	if _, err := git(ctx, dir, "rev-parse", "--quiet", "--verify", a+"^{commit}"); err != nil {
+		return false, nil
+	}
+	_, err := git(ctx, dir, "merge-base", "--is-ancestor", a, b)
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok && ee.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // Fetch fetches refspec from remote into the object store alone, with no
 // tags and no ref updated: what a check of a change's commits needs
 // when its branch is gone but the host keeps a ref for it.

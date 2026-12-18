@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestOpenForge(t *testing.T) {
 				}
 				return "", errors.New("not found")
 			}}}
-			f, err := r.openForge(t.Context(), dir, nil)
+			f, err := r.openForge(t.Context(), dir, []string{"ci"})
 			if tc.refuse != "" {
 				var pe *proto.Error
 				if !errors.As(err, &pe) || pe.Code != proto.CodeInvalid || pe.Fix == "" || !strings.Contains(pe.Message, tc.refuse) {
@@ -89,11 +90,11 @@ func TestOpenForge(t *testing.T) {
 			}
 			switch g := f.(type) {
 			case *github.GitHub:
-				if tc.kind != "" || g.Host != tc.host || g.Dir != dir {
+				if tc.kind != "" || g.Host != tc.host || g.Dir != dir || !slices.Equal(g.Workflows, []string{"ci"}) {
 					t.Errorf("openForge = %+v; want %q in %s with host %q", g, tc.kind, dir, tc.host)
 				}
 			case *gitlab.GitLab:
-				if tc.kind != "gitlab" || g.Host != tc.host || g.Dir != dir {
+				if tc.kind != "gitlab" || g.Host != tc.host || g.Dir != dir || !slices.Equal(g.Workflows, []string{"ci"}) {
 					t.Errorf("openForge = %+v; want %q in %s with host %q", g, tc.kind, dir, tc.host)
 				}
 			default:
@@ -105,7 +106,8 @@ func TestOpenForge(t *testing.T) {
 
 // A brief's forge is the setting's kind alone: with no forge: key and
 // no gh, the repository's template still renders its [github] lines;
-// kind none drops them.
+// kind gitlab keeps a template's [gitlab] lines instead, and kind none
+// drops both.
 func TestBriefForge(t *testing.T) {
 	t.Parallel()
 	tmpl, err := os.ReadFile(filepath.Join("..", "..", ".aries", "brief.txt"))
@@ -116,15 +118,22 @@ func TestBriefForge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A GitLab project's own template: its [gitlab] line renders for kind
+	// gitlab alone, with no glab on PATH either.
+	glTmpl, err := brief.Parse([]byte("version: 1\n\n[gitlab] Read the pipeline with glab ci status.\n[github] Read the checks with gh pr checks.\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	const base = "project: 0f6e5c1a-1111-4222-8333-444455556666\nserver:\n  url: https://aries.example.com\n"
 	for _, tc := range []struct {
 		name, forge string
 		lines       bool
+		gitlab      bool
 		refuse      string
 	}{
 		{name: "no key", lines: true},
 		{name: "github", forge: "forge:\n  kind: github\n", lines: true},
-		{name: "gitlab", forge: "forge:\n  kind: gitlab\n"},
+		{name: "gitlab", forge: "forge:\n  kind: gitlab\n", gitlab: true},
 		{name: "none", forge: "forge:\n  kind: none\n"},
 		{name: "a kind written wrong", forge: "forge:\n  kind: GitHub\n", refuse: "not a forge this aries knows"},
 		{name: "a url with no kind", forge: "forge:\n  url: https://git.example.com\n", refuse: "forge.kind is not set"},
@@ -146,6 +155,13 @@ func TestBriefForge(t *testing.T) {
 		text := tp.Render(in)
 		if got := strings.Contains(text, "gh pr checks --required") && strings.Contains(text, "turn on Auto-fix"); got != tc.lines {
 			t.Errorf("%s: the [github] lines rendered %v; want %v\n%s", tc.name, got, tc.lines, text)
+		}
+		gl := glTmpl.Render(brief.Input{Harness: brief.Desktop, Forge: kind, Issue: proto.Issue{ID: "ar-1"}})
+		if got := strings.Contains(gl, "glab ci status"); got != tc.gitlab {
+			t.Errorf("%s: the [gitlab] line rendered %v; want %v\n%s", tc.name, got, tc.gitlab, gl)
+		}
+		if got := strings.Contains(gl, "gh pr checks"); got != tc.lines {
+			t.Errorf("%s: a GitLab template's [github] line rendered %v; want %v\n%s", tc.name, got, tc.lines, gl)
 		}
 	}
 }

@@ -5,7 +5,8 @@
 #
 # Lines beginning # are dropped. A line beginning [headless] or [desktop]
 # is kept only for that harness, without the tag; one beginning [github]
-# only when the forge is GitHub (.aries.yaml's forge:, docs/design/forge.md),
+# only when the forge is GitHub, and [gitlab] only when it is GitLab
+# (.aries.yaml's forge:, docs/design/forge.md),
 # and a harness tag and a forge tag combine, in either order. The slots are {id},
 # {session}, {worktree}, {branch}, {issue} and {handwritten}; a line that
 # is only a slot rendering empty is dropped.

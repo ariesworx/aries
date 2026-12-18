@@ -360,10 +360,10 @@ floor's GitLab and Renovate paths, `openForge` returning a
   (`forge.FixFor`), and `forge.Unavailable` names the command whose
   sign-in was refused; glab's `401 Unauthorized` and its `glab auth
   login` hint read as a refused sign-in, not retried.
-- **`Changes`, `Closed` and `Detail` return `gitlab.ErrNotBuilt`**, and
-  `aries outcome` on a GitLab project says it does not read an outcome
-  from GitLab yet and records the change, CI and reviews as missing,
-  until slice 2.
+- **`Changes`, `Closed` and `Detail` returned `gitlab.ErrNotBuilt`**,
+  and `aries outcome` on a GitLab project said it did not read an
+  outcome from GitLab yet and recorded the change, CI and reviews as
+  missing, until slice 2 (below).
 - **Every diff entry GitLab left empty is `Binary`**, a rename, a
   deletion, an added file or a mode change alike: GitLab blanks a diff
   past its size limit and gives the missing side mode `0`, so none of
@@ -463,3 +463,110 @@ floor's GitLab and Renovate paths, `openForge` returning a
 - **`dispatch run` on GitLab** refuses with its own message, that it
   works with GitHub alone and the kind is `gitlab`, read from the
   setting before glab is looked for.
+
+**Slice 2, 17 December 2026 (ar-5lfr646z).** `Changes`, `Closed` and
+`Detail` (`detail.go`), so `aries outcome` reads a GitLab project's
+merge requests, pipelines and reviews as it reads GitHub's, with no
+note that they are missing; `--workflow` names pipeline sources. As
+§3 and §3.4 say, except:
+
+- **`Changes` reads the newest merge requests, not one list per
+  branch.** The issue's own branch is matched by name
+  (`gitx.BranchFor`), which GitLab cannot filter on, so, as GitHub's
+  does, it reads the newest 500 merge requests of every state, newest
+  first in pages of 100 by `page=`, once per command, and keeps those
+  whose source branch is the issue's or one its handoffs named; a named
+  branch the list lacks is read by its own `source_branch=` filter.
+  Oldest first. When the list reaches 500, an older merge request of
+  the issue's may be past it, so it fails closed unless the exact reads
+  cover that: with a branch named, every branch named or matched is
+  read by its own filter and the list's entries are not used; with none
+  named it refuses (`gitlab.ErrCut`), since the issue's own branch is
+  matched by name alone. One case is left: at the cap, when a handoff
+  names one branch and the issue's own branch is another, no handoff
+  names it, and all its merge requests are past the newest 500, that
+  branch's merge requests are not found. A handoff that names the
+  issue's branch prevents it. A list of exactly 500 is whole: the page
+  after it is read, and is empty.
+- **`Closed` refuses a window of more than 500** closed merge requests
+  (`state=closed&updated_after=SINCE`, pages of 100), rather than
+  return part of it. It pages by `created_at`, which a later update
+  does not move, not by `updated_at`, which could carry a merge request
+  from one page to the next between reads, and keeps each merge request
+  once.
+- **A time GitLab did not give is refused**: a merge request with no
+  `created_at`, merged with no `merged_at` or closed with no
+  `closed_at` fails the read.
+- **A merged-results pipeline is on the head it merged**: its commit is
+  GitLab's merge of the target and the head, so, as `Required` reads
+  it, the merge's second parent (`repository/commits/SHA`) is the run's
+  commit, and its attempts line up with the change's commits. One GitLab
+  no longer has (404), or not a merge of two, stays on its own commit.
+  A merge train's pipeline stays on its own, in the queue, as GitHub's
+  merge queue runs.
+- **A pipeline's attempt** is its order, by creation, among the
+  pipelines on its commit of its `source`, in or out of the queue, as a
+  GitHub workflow's reruns are numbered by workflow: a push pipeline and
+  a merged-results one on one commit are each its first attempt, so a
+  push that failed and a merged-results pipeline that passed are not
+  read as a flake. A pipeline skipped is a pass, as a run skipped is;
+  `manual` and any status still going or that GitLab adds is pending.
+- **A fork's pipelines**: a merge request's pipelines include those
+  that ran in its source fork, with the fork's `project_id`; a failed
+  one's jobs and bridges are read from `projects/PROJECT_ID/pipelines/…`.
+  Slice 1's `Change` and `Required` still read jobs from the target's
+  project, which is filed of its own.
+- **`FailedJobs` are the latest tries'**, the jobs and bridges of a
+  failed pipeline that failed and are not allowed to fail, not
+  `include_retried=true`: a retried job adds no attempt, and its latest
+  try is what failed the pipeline. A failed pipeline whose failed jobs
+  all failed for GitLab's own reasons (§3.2) is `infra`; one with no
+  failed job (a `.gitlab-ci.yml` that does not parse) is a failure.
+- **Rewritten** is read once the head is fetched: every earlier diff
+  version's head must be in the newest version's history
+  (`gitx.IsAncestor`, `git merge-base --is-ancestor`). One that is not,
+  or that the repository lacks once the newest head and its history are
+  fetched (a push dropped it), is a force push; only the newest head
+  must be here. A fetch that failed, the newest head missing or any
+  other git failure leaves the push not ruled out (`FetchErr` and
+  `forge.Detail.RewriteUnread`), and the record marks `default_branch`
+  missing (`git`) whatever its catch-up merges, rather than count them
+  as all of them (the review of #607). A shallow clone reads an older
+  head past its depth as dropped.
+- **Reviews**: `reviewers` pages at 20, so it is read in pages of 100
+  with `--paginate`; a 404 there (a GitLab older than reviewers'
+  states) fails `Detail`, so the record says the host's part is
+  missing, rather than count no changes requested.
+- **Fails closed on what it does not know**: a commit without
+  `parent_ids` or with an id that is not hex, a pipeline without its id
+  or commit, a version head that is not hex, or an answer cut short
+  (not JSON) fails the read; GitLab not reached is
+  `forge.Unavailable`, as slice 1's reads.
+- **Confirmed against gitlab.com's API** (a public merge request of a
+  public project, read in the review of #607): a merge request's
+  commits carry `parent_ids` and `committed_date`; its pipelines carry
+  `project_id`, `source`, `ref`, `created_at` and `updated_at`; a merge
+  request list carries `created_at`, `merged_at` and `closed_at`; and
+  a reviewer carries `state`.
+
+**Slice 3, 17 December 2026 (ar-frwfxfix).** `forgeTags` takes
+`[gitlab]`, kept when the setting's kind is `gitlab` and dropped
+otherwise, and the refusal of an unknown tag names `[headless]`,
+`[desktop]`, `[github]` and `[gitlab]`; `[github] [gitlab]` on one line
+is refused as two forge tags. As §6 said, except:
+
+- **The template keeps version 9**, not §6's 8: brief@9 came with #592
+  before this slice. This slice adds no `[gitlab]` line to it.
+- **The example's commands follow glab's documentation**
+  (`docs/source/` in gitlab-org/cli, read on 17 December 2026), which
+  docs/design/dispatcher.md §7 now gives: the MR's text from a file on
+  standard input with `glab mr create --description-file -`, glab's
+  own form, in place of §6's `--description "$(cat FILE)"`, a command
+  substitution, which the guard leaves undecided and the harness
+  denies; the pipeline
+  read with `glab ci status --branch {branch}`; a failed job's log
+  with `glab ci trace JOB`, by id or name. `--description-file` is
+  recent in glab: an older glab has `--description` alone.
+- **`aries dispatch brief` renders `[gitlab]` lines** for a GitLab
+  project, by the setting's kind alone, without `glab`; `dispatch run`
+  still refuses GitLab, so no headless run gets them yet.

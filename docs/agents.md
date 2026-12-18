@@ -521,10 +521,16 @@ rm {}.bak`), or a relative one after a `cd` or in what `find -execdir`
 runs, makes the command one the guard cannot read. So does a sed script
 that may write a file or run a command (`w FILE`, `W`, `e`, `s///w
 FILE` or `s///e`), or one read from a file (`-f`), with or without
-`-i`: `sed -n` is allowed only for a script that does neither. Other
-programs that write files (`rsync`, `curl -o`, `perl -i`, an
-interpreter, `gcp` or `busybox rm`), and a path spelled in another case
-on a file system that ignores case, are not read this way.
+`-i`: `sed -n` is allowed only for a script that does neither. The
+files `rsync`, `sort -o`, `curl` (`-o`, `-O`), `wget` (`-O`, `-P`),
+`perl -i`, `patch`, `split`, `tar -x -C` and `unzip -d` write are read
+too, and a directory that receives names not known before it runs (an
+archive's, or a source's contents, `rsync -a src/ DIR`) is denied where
+a rule denies a name in it (`~/.ssh`, `.claude`), and where it is a
+home or `/etc`; the repository's top is not. Other
+programs that write files (an interpreter, `patch` with no file
+operand, `gcp` or `busybox rm`), and a path spelled in another case on
+a file system that ignores case, are not read this way.
 
 **git's paths.** The same check holds for the paths git's own commands
 change in the work tree, from the directory `git -C` leads to: `git
@@ -756,7 +762,12 @@ there, with the tools the guard reads (`>`, `tee`, `cp`, `mv`, `ln`,
 and `-o UserKnownHostsFile`, a local forward's unix socket (`-L`,
 `LocalForward`), and `ssh-keygen`'s `-f`, a file
 given to it, `-O write-attestation=`, `-K` in `~/.ssh`, and with no
-`-f`, `-R`, `-H`, `-p`, `-c` and key generation; a
+`-f`, `-R`, `-H`, `-p`, `-c` and key generation, each of ssh's paths
+read as ssh expands it: quotes inside an `-o` value are removed,
+`%d` is the home and `%r` the user the command names, and a path
+another token could put under a `.ssh` (`%d/.%u/cm`) is denied, as is
+any path with a `${VAR}`, such as `${XDG_RUNTIME_DIR}/cm-%C`, which
+is a false denial: write the directory out (`/tmp/cm-%C` is allowed); a
 program it does not read, such as `curl
 -o`, `tar -x` or an interpreter, is beyond its reach, as
 [docs/design/guard.md](design/guard.md) lists), and so is removing or
@@ -774,7 +785,12 @@ known before it runs where ssh reads options (`ssh "$X" host`, or
 before scp's or sftp's first file or host), which may be one: write
 `ssh -- "$HOST" …`, and use `-J` for a jump host. scp's and sftp's
 `-S` and `-D`, which name a program they run in place of ssh, are
-denied whatever their value. rsync's remote shell
+denied whatever their value. sftp runs a batch line that begins with
+`!`, or `lls` with arguments, through the local shell: `sftp -b FILE`
+is allowed only when FILE, written in a call of its own before and
+not under `/proc`, `/dev` or `/sys`, holds no such line and sftp is
+the only command of its line, in the foreground; `-b -`, or sftp with
+no `-b` in a line with a pipe or a redirection that reads, is denied. rsync's remote shell
 (`-e`, `--rsh` or `RSYNC_RSH`), which rsync runs as a program, is
 denied unless it is plain `ssh`, by that bare name, with options ssh's
 rules above allow: `rsync -e ssh` and `rsync -e 'ssh -p 2222'` are
@@ -786,7 +802,12 @@ and so are a host, or a word before `--`, not known before it runs
 (`rsync -a "$SRC" "$DST"`, `u@"$H":dir`), and an rsync that `xargs`
 runs: write local paths as `./…` or `/…` and the host out, as `rsync
 -a -- ./"$SRC" host:"$DIR"`; `./*.go` is allowed. Setting `RSYNC_CONNECT_PROG`, which rsync runs through the
-shell for an `rsync://` daemon, is denied whatever its value. So is
+shell for an `rsync://` daemon, is denied whatever its value. A
+default expansion sets its variable (`: ${RSYNC_RSH:=sh}`, which
+`set -a` exports), and so does a nameref (`declare -n r=RSYNC_RSH;
+export r=sh`): each is held to the variable's rule, here and for git's
+programs and identity below, and setting a nameref whose variable is
+not known before it runs is denied. So is
 writing popt's alias files, `~/.popt` (any file named `.popt`),
 `/etc/popt` and `/etc/popt.d`, by the same tools and paths as
 `~/.ssh`: rsync, and other programs built on popt, read aliases there,
