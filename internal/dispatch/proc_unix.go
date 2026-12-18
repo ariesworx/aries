@@ -4,6 +4,7 @@ package dispatch
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ariesworx/aries/internal/proto"
 )
@@ -60,6 +62,35 @@ func LockInstance(path string) (func(), error) {
 	_ = f.Truncate(0)
 	_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
 	return func() { _ = f.Close() }, nil
+}
+
+// lockStarts holds the run-slot hook's lock file at path, flock(2)'s,
+// which belongs to this open file, so two hooks of one process exclude
+// each other as two processes do, and returns the function that lets it
+// go. It waits while ctx lasts, so a hook never hangs its harness, and
+// opens no symbolic link.
+func lockStarts(ctx context.Context, path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // the hook's own lock file, in aries's data directory
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // a file descriptor fits an int
+		switch {
+		case err == nil:
+			return func() { _ = f.Close() }, nil
+		case errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EINTR):
+			select {
+			case <-ctx.Done():
+				_ = f.Close()
+				return nil, ctx.Err()
+			case <-time.After(10 * time.Millisecond):
+			}
+		default:
+			_ = f.Close()
+			return nil, err
+		}
+	}
 }
 
 // Running reports whether the dispatcher whose pid the state names still

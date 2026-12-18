@@ -356,6 +356,97 @@ func TestDispatchSlot(t *testing.T) {
 	}
 }
 
+// dispatch slot --hook, through aries's wiring: another tool gets no
+// decision, and a worker's start that cannot read the locks (no
+// .aries.yaml here) is refused, with exit 0 either way, as a hook. Its
+// settings go with --hook alone. internal/dispatch's TestSlotHook has
+// each decision.
+func TestDispatchSlotHook(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook refuses every worker start off macOS and Linux")
+	}
+	start := `{"session_id":"s1","tool_name":"mcp__claude-code-remote__create_session","tool_input":{"tags":["aries-worker"]}}`
+	tests := []struct {
+		name  string
+		args  []string
+		stdin string
+		// server: the .aries.yaml's server URL; "" writes no .aries.yaml.
+		server string
+		// config: the .aries.yaml's whole text, in place of server's.
+		config string
+		// deny: the reason holds it; "" is no output.
+		deny string
+	}{
+		{name: "the locks cannot be read", args: []string{"--principal", "bob-worker"}, stdin: start,
+			server: "https://127.0.0.1:1", deny: "could not read the lock dispatch/pause"},
+		{name: "no project to count", args: []string{"--principal", "bob-worker"}, stdin: start,
+			deny: "no project to count the starts of"},
+		{name: "no principal", stdin: start, deny: "needs --principal"},
+		{name: "a flag that does not parse", args: []string{"--principal", "bob-worker", "--windo", "5m"}, stdin: start,
+			deny: "settings are wrong"},
+		{name: "an argument", args: []string{"--principal", "bob-worker", "extra"}, stdin: start,
+			deny: "takes no arguments"},
+		{name: "a flag that does not parse passes a start with no tags", args: []string{"--principal", "bob-worker", "--windo", "5m"},
+			stdin: `{"tool_name":"mcp__claude-code-remote__create_session","tool_input":{"title":"t"}}`},
+		{name: "a tag after a flag that does not parse", args: []string{"--principal", "bob-worker", "--windo", "5m", "--tag", "my-worker"},
+			stdin: `{"tool_name":"mcp__claude-code-remote__create_session","tool_input":{"tags":["my-worker"]}}`, deny: "settings are wrong"},
+		{name: "a .aries.yaml that does not load", args: []string{"--principal", "bob-worker"}, stdin: start,
+			config: "project: [\n", deny: ".aries.yaml"},
+		{name: "input that is not JSON", args: []string{"--principal", "bob-worker"}, stdin: "{", deny: "not Claude Code's PreToolUse JSON"},
+		{name: "another tool", args: []string{"--principal", "bob-worker"}, stdin: `{"tool_name":"Bash","tool_input":{"command":"ls"}}`},
+		{name: "another start", args: []string{"--principal", "bob-worker"},
+			stdin: `{"tool_name":"mcp__claude-code-remote__create_session","tool_input":{"tags":["frontend"]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newDispatchEnv(t)
+			e.dir = t.TempDir()
+			switch {
+			case tt.config != "":
+				writeFile(t, filepath.Join(e.dir, ".aries.yaml"), tt.config)
+			case tt.server != "": // a server that refuses every connection
+				writeFile(t, filepath.Join(e.dir, ".aries.yaml"), "project: 0f6e5c1a-1111-4222-8333-444455556666\nserver:\n  url: "+tt.server+"\n")
+			}
+			if err := os.Chmod(e.data, 0o700); err != nil { //nolint:gosec // a directory: the data directory is the user's alone
+				t.Fatal(err)
+			}
+			e.stdin = tt.stdin
+			code, out, errb := e.run(t, append([]string{"dispatch", "slot", "--hook"}, tt.args...)...)
+			if code != ExitOK {
+				t.Fatalf("exit %d, stderr %q", code, errb)
+			}
+			if tt.deny == "" {
+				if out != "" {
+					t.Fatalf("stdout %q, want nothing", out)
+				}
+				return
+			}
+			var d struct {
+				Specific struct {
+					Decision string `json:"permissionDecision"`
+					Reason   string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal([]byte(out), &d); err != nil {
+				t.Fatalf("stdout %q: %v", out, err)
+			}
+			if d.Specific.Decision != "deny" || !strings.Contains(d.Specific.Reason, tt.deny) || !strings.Contains(d.Specific.Reason, "\nfix: ") {
+				t.Errorf("decision %+v, want a deny saying %q with a fix", d.Specific, tt.deny)
+			}
+		})
+	}
+	e := newDispatchEnv(t)
+	if code, _, errb := e.run(t, "dispatch", "slot", "--principal", "bob-worker"); code != ExitUsage || !strings.Contains(errb, "go with --hook") {
+		t.Errorf("--principal without --hook: exit %d, stderr %q", code, errb)
+	}
+	// --hook=false is no hook, so a flag error is a usage error.
+	if code, out, errb := e.run(t, "dispatch", "slot", "--hook=false", "--windo", "5m"); code != ExitUsage || out != "" {
+		t.Errorf("--hook=false with a bad flag: exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+}
+
 // A dry run, end to end through aries's wiring: it reads ready, each
 // issue, the cost, the pause lock and the slots, says what it would
 // start and skip and why, and claims, makes, writes and starts nothing,

@@ -243,6 +243,34 @@ by itself. So the maintainer decided on a lock per principal, 4 each:
 - **Not per principal:** `dispatch/pause` still stops every dispatcher
   of the project (the kill switch, §12), and `pgtest/HOST` still bounds
   one machine's test suites.
+- **A coordinator's starts** (As built, 17 December 2026, ar-kvjpf3jz).
+  A coordinator session started 13 cloud workers against a cap of 4: the
+  rule that whoever starts a session counts it lived only in a memory.
+  `aries dispatch slot --hook --principal PRINCIPAL` is a PreToolUse hook
+  on Claude Code's `mcp__claude-code-remote__create_session`
+  (`internal/dispatch/slothook.go`). The starter cannot hold a slot for
+  the worker, since a lock's hold is its session's and the worker runs
+  as another principal, so it counts: for a start tagged `aries-worker`
+  (`--tag`), the holders of `dispatch/runs/PRINCIPAL` and the starts it
+  let through in the last 15 minutes (`--window`), against the lock's
+  capacity, or `--capacity` (default 4) while no one holds it, and at
+  most 64. It refuses at the cap and while `dispatch/pause` is held, and
+  fails closed on what it cannot read: the locks, never answered from
+  the cache, its input, its settings (a flag error refuses any start
+  with a tag rather than exit 2, which Claude Code would take as refusing
+  every start), and its starts file, `dispatch/PROJECT/starts/PRINCIPAL.jsonl`
+  in the data directory, one for each project as each has its own lock
+  (0600, at most 64 starts, the time and the starter's session id alone,
+  a start dated more than a window ahead dropped), whose lock it holds
+  from its read to its write. The whole decision, the wait for that lock
+  included, has 20 seconds: past them it refuses, inside the harness's
+  own timeout, which would let the start through. A worker that has
+  taken its slot counts twice until its start leaves the window: the
+  new session's id, which would tie the two, reaches only a PostToolUse
+  hook. `aries setup` does not write it, since it is a coordinator's and
+  not every session's (docs/agents.md, Run slots). Off macOS and Linux it
+  refuses every worker start. What a hook cannot refuse it does not: a
+  command not found, or the harness's timeout, lets the start through.
 - **A project-wide bound on spend** is none today beyond the budget stop
   (§6), which each dispatcher reads for the whole project's Opus output,
   and the provider's spend limit on the key (§11). Runs at once now grow
@@ -853,6 +881,30 @@ endpoint and the issue's id now also appear in the run's argv, in
 name or password (`agenttel.CheckEndpoint`), without quoting it, with
 `otelHeadersHelper` as its fix; `agenttel.Env` sets no header or token
 (rule 2).
+
+**As built: the run's environment drops gh's tokens (17 December 2026,
+ar-qeuzucwc).** `runEnv` passed `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` from the
+dispatcher's environment to every run, so a worker could read them, and
+gh sends an enterprise token to any host its `hosts.yml` lists, which
+the run's user can write (#500's review, finding 1). It now drops all
+four (`ghTokenVars`), and the run's `--settings` pins each of them
+empty, as it pins `pinnedEnv`, so a user, project or local settings
+file's `env` cannot hand them back; gh takes an empty token variable
+for unset and falls back to its stored sign-in (go-gh's
+`pkg/auth/auth.go`, `tokenForHost`, read at 23185deb). `GH_HOST`,
+`GH_CONFIG_DIR` and gh's other settings pass. A run's gh uses gh's stored sign-in, so a dispatcher whose gh is
+signed in only through a token variable leaves its runs unable to push
+or open a pull request: sign gh in (`gh auth login`) on the machine the
+dispatcher runs on. The dispatcher's own reads of the forge still see
+its environment. The guard's built-in rules keep a run from changing
+that sign-in: `gh auth login`, `gh auth token`, `gh config set` and
+writes to gh's configuration directory are denied (guard.md §14, As
+built: gh's sign-in). `TestRunEnvDropsGHTokens` holds a launched run's
+`Spec.Env` to it, and `TestClaudeSettingsPinProviderVariables` the
+pins. A token exported in a shell's rc file still reaches a run's shell
+commands; the guard does not see it (guard.md §14, As built: gh's
+sign-in).
 
 **As built: brief version 3 (22 October 2026, aries-4sxq3drd).** Four
 runs (aries-ierget3t, aries-6ypz4szb, aries-bxhvim3i headless, and

@@ -16,6 +16,9 @@ type optSpec struct {
 	operands      int
 	// numeric allows -N (nice -10).
 	numeric bool
+	// assigns says a NAME=value ends the options (env's), its value
+	// known or not (envAssign).
+	assigns bool
 }
 
 // wrappers are the programs that run the command after their options
@@ -40,7 +43,7 @@ var wrappers = sync.OnceValue(func() map[string]optSpec {
 		"watch": {flags: []string{"-d", "-t", "-b", "-e", "-g", "-c", "-x", "-p", "-r", "-w", "--differences", "--no-title", "--beep", "--errexit", "--chgexit", "--color", "--exec", "--precise", "--no-rerun", "--no-wrap"},
 			values: []string{"-n", "-q", "--interval", "--equexit"}},
 		"env": {flags: []string{"-i", "-", "-0", "-v", "--ignore-environment", "--null", "--debug"},
-			values: []string{"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}},
+			values: []string{"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, assigns: true},
 	}
 })
 
@@ -68,6 +71,9 @@ func (s optSpec) split(args []Word) (opts []opt, operands, rest []Word, why stri
 	for i < len(args) {
 		a := args[i]
 		if !a.Known {
+			if _, ok := envAssign(a); ok && s.assigns {
+				break
+			}
 			return nil, nil, nil, "a wrapper's option is not known before it runs"
 		}
 		t := a.Text
@@ -472,8 +478,8 @@ func xargsReader(rest []Word) bool {
 		if why != "" {
 			return true
 		}
-		for name == "env" && len(next) > 0 && next[0].Known {
-			if _, ok := assignName(next[0].Text); !ok {
+		for name == "env" && len(next) > 0 {
+			if _, ok := envAssign(next[0]); !ok {
 				break
 			}
 			next = next[1:]
@@ -483,8 +489,27 @@ func xargsReader(rest []Word) bool {
 	return true
 }
 
+// envAssign is the NAME (or NAME+) of a word env takes as NAME=value:
+// one that begins NAME= as env receives it, which a word not known
+// before it runs does when NAME= is written out in front of its first
+// expansion, glob or brace list. Quotes do not matter to env.
+func envAssign(w Word) (string, bool) {
+	if w.Known {
+		return assignName(w.Text)
+	}
+	lit := w.Text
+	if w.pattern != "" {
+		lit = w.pattern
+	}
+	if i := strings.IndexAny(lit, "\x00*?[{"); i >= 0 {
+		lit = lit[:i]
+	}
+	return assignName(lit)
+}
+
 // env checks env's assignments and the command it runs; -S's string is
-// read as a command.
+// read as a command. An assignment is read by its name, its value known
+// or not, as one in front of a command is (ar-rwejvgwq).
 func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 	ok := true
 	if _, cd := has(opts, "-C", "--chdir"); cd {
@@ -497,14 +522,27 @@ func (ch *checker) env(opts []opt, rest []Word, tail bool, depth int) bool {
 		}
 		return ch.script(s, depth+1)
 	}
-	for len(rest) > 0 && rest[0].Known {
-		name, ok2 := assignName(rest[0].Text)
+	for len(rest) > 0 {
+		w := rest[0]
+		name, ok2 := envAssign(w)
 		if !ok2 || strings.HasSuffix(name, "+") {
 			break
 		}
-		value := Word{Text: rest[0].Text[len(name)+1:], Known: true}
+		// As a NAME=value in front of a command (Parse): the value as
+		// the word has it after NAME=, known or not.
+		value := w
+		value.Text = w.Text[len(name)+1:]
+		if value.pattern != "" {
+			value.pattern = value.pattern[len(name)+1:]
+		}
 		if !ch.assign(Assign{Name: name, Value: value}) {
 			ok = false
+		}
+		if !w.Known {
+			// The value is not read, and an expansion the shell splits
+			// may make words of the command: a rule on the name denies it
+			// above, and otherwise it stays unreadable.
+			ch.unread("a value env sets is not known before it runs")
 		}
 		if gitPathspecVar(name) {
 			saved := ch.gitPathEnv

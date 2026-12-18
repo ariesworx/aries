@@ -120,6 +120,10 @@ var builtinDeny = []Rule{
 	{Words: []string{"git", "subtree", "push"}, Fix: pushFix},
 	{Words: []string{"gh", "repo", "create"}, Fix: ghRepoMakeFix},
 	{Words: []string{"gh", "repo", "fork"}, Fix: ghRepoMakeFix},
+	// gh's sign-in is the person's (ghconfig.go).
+	{Words: []string{"gh", "auth", "login"}, Fix: ghSignInFix},
+	{Words: []string{"gh", "auth", "token"}, Fix: ghSignInFix},
+	{Words: []string{"gh", "config", "set"}, Fix: ghSignInFix},
 	// glab's twins (glab.go, docs/design/gitlab.md §7), with glab's
 	// aliases: mr accept is mr merge, project is repo.
 	{Words: []string{"glab", "mr", "merge"}, Fix: glabMergeFix},

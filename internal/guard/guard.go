@@ -125,6 +125,9 @@ func (p *Policy) Decide(c Call, m Mode) Verdict {
 		if c.Tool != "Read" && poptFile(c.FilePath) {
 			return denial(p, poptRule, poptSubject(verbWrite), false)
 		}
+		if c.Tool != "Read" && (&checker{p: p, c: c}).ghConfigFile(c.FilePath) {
+			return denial(p, ghConfigRule, ghConfigSubject(verbWrite), false)
+		}
 		if secretPath(c.FilePath) {
 			return denial(p, secretRule, secretPathSubject(c.FilePath), false)
 		}
@@ -359,7 +362,7 @@ func (ch *checker) assign(a Assign) bool {
 // is allowed: a file in the repository no rule denies, or a device that
 // is not a file.
 func (ch *checker) writes(target Word) bool {
-	if ch.sshWrite(target, verbWrite) || ch.poptWrite(target, verbWrite) {
+	if ch.sshWrite(target, verbWrite) || ch.poptWrite(target, verbWrite) || ch.ghConfigWrite(target, verbWrite, false) {
 		return false
 	}
 	if !target.Known {
@@ -431,8 +434,8 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 		}
 	}
 	// Built in, inside the checkout or out: git's configuration and the
-	// git directories (push.go), ~/.ssh (sshwrite.go) and popt's alias
-	// files (popt.go).
+	// git directories (push.go), ~/.ssh (sshwrite.go), popt's alias
+	// files (popt.go) and gh's configuration directory (ghconfig.go).
 	if ch.gitPathHit(file, false) {
 		return gitPathRule, gitPathLabel, true
 	}
@@ -441,6 +444,9 @@ func (ch *checker) pathRule(abs string) (Rule, string, bool) {
 	}
 	if poptFile(file) {
 		return poptRule, poptLabel, true
+	}
+	if ch.ghConfigFile(file) {
+		return ghConfigRule, ghConfigLabel, true
 	}
 	return ch.gitUnderRule(file)
 }
@@ -867,6 +873,9 @@ func pathSubject(verb, pat string) string {
 	}
 	if pat == poptLabel {
 		return poptSubject(verb)
+	}
+	if pat == ghConfigLabel {
+		return ghConfigSubject(verb)
 	}
 	if pat == gitPathLabel || pat == procLabel || pat == dotdotLabel || pat == gitUnderLabel {
 		return verb + " " + pat

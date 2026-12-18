@@ -36,6 +36,8 @@ deny:
 		"Edit(//etc/popt.d/**)",
 		"Edit(//private/etc/popt)",
 		"Edit(//private/etc/popt.d/**)",
+		"Edit(//**/.config/gh/**)",
+		"Edit(//**/GitHub CLI/**)",
 		"Read(//proc/**/environ)",
 		"Bash(gh pr merge *)",
 		"Bash(gh api -*)", "Bash(gh api graphql*)",
@@ -75,6 +77,7 @@ deny:
 		"Bash(git commit -S*)", "Bash(git commit * -S*)",
 		"Bash(git send-pack *)", "Bash(git http-push *)", "Bash(git subtree push *)",
 		"Bash(gh repo create *)", "Bash(gh repo fork *)",
+		"Bash(gh auth login *)", "Bash(gh auth token *)", "Bash(gh config set *)",
 		"Bash(glab mr merge *)", "Bash(glab mr accept *)", "Bash(glab mr approve *)",
 		"Bash(glab api *)", "Bash(glab alias *)",
 		"Bash(glab repo create *)", "Bash(glab repo fork *)",
@@ -85,7 +88,7 @@ deny:
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:100]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:105]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }
@@ -93,7 +96,8 @@ deny:
 // The coarse Edit rules on popt's alias files match a home's .popt and
 // the absolute /etc paths, and not files beside them, matched as Claude
 // Code documents its path rules: // is the root, ** any directories
-// (none included), * any text within one (ar-mglq7eid).
+// (none included), * any text within one (ar-mglq7eid); and gh's
+// configuration directory by its place (ar-qeuzucwc).
 func TestCoarsePopt(t *testing.T) {
 	t.Parallel()
 	toRegexp := func(rule string) *regexp.Regexp {
@@ -133,6 +137,8 @@ func TestCoarsePopt(t *testing.T) {
 		"/home/alice/.popt", "/root/.popt", "/Users/alice/.popt",
 		"/etc/popt", "/etc/popt.d/rsync", "/etc/popt.d/a/b",
 		"/private/etc/popt", "/private/etc/popt.d/rsync",
+		"/home/alice/.config/gh/hosts.yml", "/root/.config/gh/config.yml",
+		"/C:/Users/alice/AppData/Roaming/GitHub CLI/hosts.yml",
 	} {
 		if !denied(p) {
 			t.Errorf("%s: no coarse Edit rule denies it", p)
@@ -141,6 +147,7 @@ func TestCoarsePopt(t *testing.T) {
 	for _, p := range []string{
 		"/home/alice/.popt.bak", "/home/alice/popt", "/etc/poptx",
 		"/etc/popt.dx/rsync", "/home/alice/repo/notes.txt",
+		"/home/alice/.config/ghx/hosts.yml", "/home/alice/.config/ghostty/config", "/home/alice/.config/git/config", "/home/alice/repo/gh/hosts.yml",
 	} {
 		if denied(p) {
 			t.Errorf("%s: a coarse Edit rule denies it", p)

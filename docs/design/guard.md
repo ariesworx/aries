@@ -152,7 +152,8 @@ denial count (§7). With no policy file, it applies its built-in denies
 `main`, the git identity, printing the session key or reading
 `~/.ssh` (§14), and writing git's files, under `~/.ssh` or to popt's
 alias files (`~/.popt`, `/etc/popt`, `/etc/popt.d`) (§14, As built:
-push to the origin), each with its fix, and decides nothing
+push to the origin), and gh's sign-in (§14, As built, 17 December 2026;
+ar-qeuzucwc), each with its fix, and decides nothing
 else. Outside a git repository it prints nothing, as `aries prime --hook` does outside an
 Aries repository.
 
@@ -359,7 +360,7 @@ issue, to the starting file:
 | `git -C . push origin main`, `git 'push' origin main`, `git push origin HEAD:refs/heads/main`, `git push origin :main`, `git push origin +fix/x` | deny: pushes |
 | `git -c alias.m='!gh pr merge 1' m` | deny: aliases |
 | `eval "gh pr merge 1"`, `$CMD pr merge 1`, `sh <<EOF` | headless: deny, unreadable; Desktop: ask |
-| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, writing `~/.popt`, `/etc/popt` or `/etc/popt.d`, an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
+| Any command, with no policy file | `gh pr merge`, `gh api`, force and `main` pushes, the git identity, printing the session key, reading `~/.ssh` and writing under it, writing `~/.popt`, `/etc/popt` or `/etc/popt.d`, gh's sign-in (`gh auth login`, `gh auth token`, `gh config set`, writing `~/.config/gh`), an ssh `-o ProxyCommand` and its kin, and an rsync remote shell other than plain ssh, denied; the rest no decision |
 | Edit or Write of `.claude/settings.json`, `.mcp.json`, `.aries/guard.yaml`; `echo x > .mcp.json` | deny: the maintainer's |
 
 ## 6. Failing open or closed
@@ -2094,6 +2095,47 @@ the guard's rule reads a path after its links and Claude Code's
 matching may not. `TestCoarsePopt` holds the patterns to a home's
 `.popt` and the `/etc` paths as Claude Code documents its matching.
 
+**As built (17 December 2026; ar-qeuzucwc): gh's sign-in.** Built-in
+rules `ghConfigRule` and three word rules (`ghconfig.go`). aries sends
+gh's enterprise tokens only to a host gh's `hosts.yml` lists (forge.md
+§3), and gh keeps its stored tokens beside it, so whatever the policy
+says these are denied, each with the fix that gh's sign-in is the
+person's: `gh auth login` (which adds a host), `gh auth token` (which
+prints a token), `gh config set`, and a write to gh's configuration
+directory. `gh config set` is denied without `-h` too, on purpose: its
+`-h HOST` writes the host into `hosts.yml`, and a word rule cannot tell
+a write to `config.yml` from one to `hosts.yml`. The directory is found
+by its place, a home's `.config/gh` (under `~`, `~user`, `$HOME`, a
+directory a home is in such as `/home/alice`, or the session's `$HOME`)
+and a segment `GitHub CLI` (Windows's `%APPDATA%\GitHub CLI`) written
+out, without case; and by the session's own variables, `$GH_CONFIG_DIR`
+(a relative one from the call's directory), `$XDG_CONFIG_HOME/gh` and
+`$APPDATA/GitHub CLI`. A `.config` elsewhere, a repository's own among
+them, is not gh's: `rm -rf .config` in a checkout is not denied by this
+rule. A word not known before it runs that expands `GH_CONFIG_DIR`, or
+starts with `$XDG_CONFIG_HOME/gh` or `$APPDATA/GitHub CLI`, is denied
+too, as are the writers, links, globs and relative paths after a `cd`
+that popt's rule reads, and the Edit and Write tools. Removing or
+replacing a home's `.config`, or a directory above the session's
+`$GH_CONFIG_DIR`, is denied as holding it; one above `$XDG_CONFIG_HOME`
+also holds git's configuration, whose rule names it first. `gh auth
+status`, `setup-git`, `logout`, `refresh` and `switch`, `gh config get`
+and `gh config list`, `gh api` and reading the directory are left as
+they were, so a cloud session's gh, signed in through its environment,
+works as before. The coarse copy adds `Bash(gh auth login *)`,
+`Bash(gh auth token *)` and `Bash(gh config set *)`, from the word
+rules, and after popt's `Edit(//**/.config/gh/**)` and
+`Edit(//**/GitHub CLI/**)`; a directory a variable names has no static
+copy. The coarse `Edit(//**/.config/gh/**)` over-denies: Claude Code's
+rules cannot say "in a home", so it also keeps Edit and Write out of a
+repository's own `.config/gh`. Not covered: a `GH_TOKEN` exported in
+a shell's rc file, which a run's shell reads after the dispatcher has
+left it out (dispatcher.md, As built: the run's environment drops gh's
+tokens), and `GH_CONFIG_DIR` set in front of a command
+(`GH_CONFIG_DIR=/tmp/x gh …`), which the guard does not read as naming
+gh's directory for that command. `TestDecideGHSignIn` and
+`TestCoarsePopt` hold the rest.
+
 **As built (a script run from `~/.ssh`, 17 December 2026;
 ar-kabqtuxj).** A shell run on a file prints its lines in "command
 not found" errors, and `source` and `.` run it in the shell, so both
@@ -3338,6 +3380,30 @@ touches neither `ghrepo.go` nor `ghapi.go`:
   command, exported, looped over and in the session's environment.
   `TestDecideGLabFix` holds each fix, `TestGitLabOrigin` the origin's
   forms, and `TestCoarse` the coarse copy.
+
+**As built (env's assignments with a value not known, 17 December 2026;
+ar-rwejvgwq).** `env NAME=VALUE cmd` reads NAME when VALUE is not
+known before it runs, as `NAME=VALUE cmd` does: `env RSYNC_RSH="$X"
+rsync a h:b`, `env GIT_SSH_COMMAND="$X" git push` and `xargs -I{} env
+RSYNC_RSH={} rsync src h:dst` are denied by the rule on the name, under
+both policies, where before env's options stopped at the first word not
+known and the command was unreadable. A word is an assignment when
+`NAME=` is written out before its first expansion, glob or brace list;
+quotes do not matter to env. What stays as it was:
+
+- **A value not known** is not read: where no rule on the name denies
+  it (`env FOO="$X" ls`), the command stays unreadable under a policy
+  file and undecided built in, since an expansion the shell splits may
+  make words of the command. `FOO="$X" ls` in front of a command is
+  unchanged too. With no command (`env FOO="$X"`), env prints the
+  environment and is denied, as `env FOO=x` was.
+- **An expansion in front of the assignments** (`env "$X" NAME=V cmd`)
+  may be one of env's options (`-S`, `-u NAME`), and one in front of a
+  name (`env "$V"NAME=V cmd`) makes another name: both stay
+  unreadable.
+- **Tests.** `TestDecideEnvUnknownValue` holds each form to the decision
+  of the same assignment in front of the command, the forms through
+  xargs to the rule, and the forms above to their earlier decision.
 
 **As built (a wrapper's option value that may split, 17 December 2026;
 ar-2dyvn6zd).** A wrapper's option that takes its value as the next

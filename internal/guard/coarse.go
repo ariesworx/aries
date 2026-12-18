@@ -54,8 +54,10 @@ func Coarse(p *Policy) []string {
 // process's environ out of those tools wherever the directory sits. The
 // Edit rule, which Claude Code also applies to Write, keeps those tools
 // out of ~/.ssh, and out of popt's alias files (a .popt, /etc/popt and
-// /etc/popt.d, with macOS's /private/etc, popt.go), where the hook is
-// not run. A Bash rule cannot name the
+// /etc/popt.d, with macOS's /private/etc, popt.go) and gh's
+// configuration directory by its place (~/.config/gh in any home, and
+// Windows's GitHub CLI, ghconfig.go; a directory a variable names has
+// no copy), where the hook is not run. A Bash rule cannot name the
 // same denies: a prefix cannot tell printenv PATH from printenv of the
 // key, or set -e from set. They lead Coarse, ahead of the policy's
 // rules.
@@ -67,6 +69,8 @@ var secretCoarse = []string{
 	"Edit(//etc/popt.d/**)",
 	"Edit(//private/etc/popt)",
 	"Edit(//private/etc/popt.d/**)",
+	"Edit(//**/.config/gh/**)",
+	"Edit(//**/GitHub CLI/**)",
 	"Read(//proc/**/environ)",
 }
 
