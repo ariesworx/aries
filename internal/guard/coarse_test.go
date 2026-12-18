@@ -78,13 +78,17 @@ deny:
 		"Bash(git send-pack *)", "Bash(git http-push *)", "Bash(git subtree push *)",
 		"Bash(gh repo create *)", "Bash(gh repo fork *)",
 		"Bash(gh auth login *)", "Bash(gh auth token *)", "Bash(gh config set *)",
+		"Bash(glab mr merge *)", "Bash(glab mr accept *)", "Bash(glab mr approve *)",
+		"Bash(glab api *)", "Bash(glab alias *)",
+		"Bash(glab repo create *)", "Bash(glab repo fork *)",
+		"Bash(glab project create *)", "Bash(glab project fork *)",
 		"Bash(find -exec*)", "Bash(find * -exec*)",
 		"Edit(.mcp.json)", "Edit(.claude/**)",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Coarse =\n%q\nwant\n%q", got, want)
 	}
-	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:96]) {
+	if b := Coarse(BuiltinPolicy()); !slices.Equal(b, want[:105]) {
 		t.Errorf("Coarse(builtin) = %q; want the built-in rules alone", b)
 	}
 }

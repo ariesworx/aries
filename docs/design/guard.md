@@ -3297,6 +3297,90 @@ not known, and a relative one after a `cd` are unreadable.
   denied where origin's configuration is refused; `FuzzDecide` seeds
   each subcommand.
 
+**As built (glab, 17 December 2026; ar-p7uswwem).** glab's built-in
+denies, docs/design/gitlab.md §7, in `internal/guard/glab.go`, which
+touches neither `ghrepo.go` nor `ghapi.go`:
+
+- **Word rules** (`builtinDeny`): `glab mr merge`, `glab mr approve`,
+  `glab api` (no allowance for reads, unlike `gh api`), `glab alias`,
+  `glab repo create` and `glab repo fork`, with glab's aliases read from
+  its source: `glab mr accept` (mr merge's) and `glab project create`
+  and `glab project fork` (`project` is repo's). `builtinOptions` gains
+  `"glab": {"-R", "--repo"}`, so `glab -R P mr merge` is read as a
+  merge. The coarse copy gains each as `Bash(glab … *)`, nine rules.
+- **The origin** is `Call.GitLab`, read by `GitLabOrigin` from the
+  checkout's origin url as host and full path, `HOST/GROUP/…/PROJECT` in
+  lower case, whatever the host, the host without a user or a port:
+  https, http, ssh and scp-like urls, two path segments or more, each
+  of letters, digits and `. _ -`. It reads the configuration as
+  `Origin` does, so an include or an `insteadOf` (other than GitHub's
+  scheme rewrites) gives none, and then every `-R` is denied.
+- **-R and --repo, and mr create's --head (-H) and --target-project**
+  are held to the origin's project. A URL (https, ssh or scp-like) must
+  name its host and path. A path is read as glab reads it, against its
+  default host. That host is `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST` in
+  the session's environment. Without them, in a checkout, it is the base
+  remote's host (glab's `NewFactory`), which is origin's when origin is
+  the only remote. So `group/sub/project` is the origin's on any host.
+  `gitlab.com/GROUP/PROJECT` and `HOST/GROUP/PROJECT` count too, the
+  first because glab always reads gitlab.com as a host, the second where
+  HOST is the default host. A first segment with a dot or a colon is
+  taken only as that host. Anything else, a project's number among them, is
+  denied, with the fix to give the project's full URL. The words are
+  read as pflag reads them (joined short options, `-R=x`, `--repo=x`). A
+  word not known before the command runs is denied only where it is
+  written as one of these options (`-R"$X"`, `--repo=$X`, `--re$X`), or
+  as a URL (`"https://host/$G/p/-/merge_requests/1"`), or is such an
+  option's value. A word that begins with an expansion (`glab mr create
+  --title "$T"`, `glab mr view "$MR"`) is allowed.
+- **A URL among the arguments** (with a scheme, or scp-like) must be the
+  origin's project or a page of it (`/-/merge_requests/N`, the older
+  `/merge_requests/N`). A URL is a word with no space that begins with a
+  scheme, or an scp-like `[USER@]HOST:PATH`; text with a URL in it, such
+  as a description, is not one. An `OWNER/REPO` is held to the origin
+  only as the first argument after `glab repo` or `glab project`'s
+  subcommand (`glab repo view P`), and `-b` or `--branch`'s value there
+  is a branch's; elsewhere it is a branch's name (`glab mr view
+  feature/x`). A job's name with a colon (`glab ci trace
+  build.linux:amd64`) is not read as scp-like, which needs a user, or a
+  host with a dot and a path.
+- **Variables.** A glab command is denied, as `ghEnvRule` denies gh,
+  when the same command sets, exports or loops over a variable that
+  moves glab: any that moves gh (`ghRepoVar`, a remote's change, `set
+  -a`), and `GITLAB_*` (`GITLAB_HOST`, `GITLAB_REPO`, which glab reads
+  in place of -R, and the tokens), `GL_*`, `GLAB_*`, `CI_*`
+  (`CI_JOB_TOKEN`) and `OAUTH_TOKEN`. With `GITLAB_REPO` set in the
+  session's environment, a glab command must name the origin's project
+  with -R, except the commands that read no project (`glab auth`,
+  `version`, `config`, `completion`, `check-update`, `help`). With
+  `GITLAB_HEAD_REPO` set there, which `glab mr create` reads in place of
+  `--head`, mr create must name the origin's project with `--head`.
+- **Known gaps.** The guard is a net for an agent's mistakes, not a
+  boundary against an agent that sets out to get past it (the
+  maintainer, 17 December 2026). These routes are left open, and named
+  here:
+  - A variable that holds an option or a URL (`X='-R other/p'; glab mr
+    view $X`, `glab mr view "$URL"`), or a project (`glab repo view
+    "$P"`).
+  - glab's choice of a base remote other than origin in a checkout with
+    several. glab then reads a bare path against that remote's host, and
+    acts on that remote's project with no -R. No twin of `RepoOthers` is
+    built (ar-tku7cfkg).
+  - A -R URL on the origin's host with another port
+    (`https://host:8443/group/project`) is taken for the origin's: the
+    guard compares hosts without their ports.
+  - No twin of `ghKnown`: no argument is read to a shape. A word after
+    an option that takes a value is read as an argument, so a
+    description that is one URL alone, of another site, is denied.
+
+- **Tests.** `TestDecideGLab` holds each row of gitlab.md §7 through
+  options, wrappers, compound commands and a program's path, and also
+  nested and dotted origins, each form of -R and of a URL, the default
+  host by variable, mr create's options, and the variables set on the
+  command, exported, looped over and in the session's environment.
+  `TestDecideGLabFix` holds each fix, `TestGitLabOrigin` the origin's
+  forms, and `TestCoarse` the coarse copy.
+
 **As built (env's assignments with a value not known, 17 December 2026;
 ar-rwejvgwq).** `env NAME=VALUE cmd` reads NAME when VALUE is not
 known before it runs, as `NAME=VALUE cmd` does: `env RSYNC_RSH="$X"

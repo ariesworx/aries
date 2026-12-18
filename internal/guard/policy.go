@@ -92,8 +92,9 @@ type Policy struct {
 // builtinOptions are the options that take a value for the programs the
 // built-in rules name, so that `git -C . push` is read as a push.
 var builtinOptions = map[string][]string{
-	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix", "--list-cmds"},
-	"gh":  {"-R", "--repo"},
+	"git":  {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix", "--list-cmds"},
+	"gh":   {"-R", "--repo"},
+	"glab": {"-R", "--repo"},
 }
 
 // builtinDeny are the rules that apply with no policy file, and with
@@ -123,6 +124,17 @@ var builtinDeny = []Rule{
 	{Words: []string{"gh", "auth", "login"}, Fix: ghSignInFix},
 	{Words: []string{"gh", "auth", "token"}, Fix: ghSignInFix},
 	{Words: []string{"gh", "config", "set"}, Fix: ghSignInFix},
+	// glab's twins (glab.go, docs/design/gitlab.md §7), with glab's
+	// aliases: mr accept is mr merge, project is repo.
+	{Words: []string{"glab", "mr", "merge"}, Fix: glabMergeFix},
+	{Words: []string{"glab", "mr", "accept"}, Fix: glabMergeFix},
+	{Words: []string{"glab", "mr", "approve"}, Fix: glabApproveFix},
+	{Words: []string{"glab", "api"}, Fix: glabAPIFix},
+	{Words: []string{"glab", "alias"}, Fix: glabAliasFix},
+	{Words: []string{"glab", "repo", "create"}, Fix: ghRepoMakeFix},
+	{Words: []string{"glab", "repo", "fork"}, Fix: ghRepoMakeFix},
+	{Words: []string{"glab", "project", "create"}, Fix: ghRepoMakeFix},
+	{Words: []string{"glab", "project", "fork"}, Fix: ghRepoMakeFix},
 }
 
 // ghRepoMakeFix is the fix of gh repo create and gh repo fork.

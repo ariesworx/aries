@@ -150,9 +150,7 @@ func (ch *checker) identityRef(name string, value *Word, uncertain bool, depth i
 // defaults checks the line's default assignments as NAME=VALUE.
 func (ch *checker) defaults(as []Assign) {
 	for _, a := range as {
-		if ghRepoVar(a.Name) {
-			ch.ghEnv = true
-		}
+		ch.repoVar(a.Name)
 		if gitEnvVar(a.Name) {
 			ch.gitEnvSet = true
 		}

@@ -262,6 +262,11 @@ gh's subcommand-shape reads (`ghKnown`, which holds each argument of
 the denies above fail closed. A twin is a follow-up if agents on GitLab
 are refused too often.
 
+**As built (17 December 2026; ar-p7uswwem).** Built as above, plus
+glab's aliases (`mr accept`, `project`), mr create's `--head` and
+`--target-project`, and `GITLAB_REPO`, each read from glab's source;
+nine coarse rules. The As built section's Slice 4 note has the details.
+
 ## 8. Slices
 
 Each its own pull request, in order; 1 and 2 before a release.
@@ -570,3 +575,42 @@ is refused as two forge tags. As §6 said, except:
 - **`aries dispatch brief` renders `[gitlab]` lines** for a GitLab
   project, by the setting's kind alone, without `glab`; `dispatch run`
   still refuses GitLab, so no headless run gets them yet.
+
+**Slice 4, 17 December 2026 (ar-p7uswwem).** The guard's glab denies,
+as §7 says, in `internal/guard/glab.go`, except:
+
+- **glab's aliases are denied too**: `glab mr accept`, mr merge's alias,
+  and `glab project create` and `fork`, `project` being repo's alias.
+  That makes nine coarse rules, not six, in the form `Bash(glab mr merge
+  *)` that `coarse.go` now writes.
+- **mr create's `--head` (`-H`) and `--target-project`**, which name a
+  project as -R does, are held to the origin with it.
+- **`GITLAB_REPO`**, which glab reads in place of -R, is denied on the
+  command with `GITLAB_HOST`, `GL_HOST` and the token variables (any
+  `GITLAB_`, `GL_`, `GLAB_` or `CI_` variable, and `OAUTH_TOKEN`).
+  Where the session's environment sets it, glab must name the origin's
+  project with -R.
+- **A path given to -R** (`group/sub/project`) is read against glab's
+  default host. That is `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST`, else,
+  in a checkout, the base remote's host, origin's where it is the only
+  remote. The origin's full URL is always allowed.
+- **`GITLAB_HEAD_REPO`**, which mr create reads in place of `--head`, is
+  treated as `GITLAB_REPO` is for -R.
+- **Known gaps** (guard.md, As built: glab):
+  - a variable that holds an option, a URL or a project;
+  - a -R URL on the origin's host with another port;
+  - glab's choice of a base remote other than origin in a checkout with
+    several, a twin of gh's `RepoOthers` that is not built, as the
+    `ghKnown` twin is not (ar-tku7cfkg).
+
+Each deny beyond §7's table was read from glab's source
+(gitlab-org/cli): the `accept` alias in `mr/merge/mr_merge.go`, the
+`project` alias in `project/repo.go`, mr create's `head` and
+`target-project` options in `mr/create/mr_create.go`, `GITLAB_REPO` in
+`cmdutils/repo_override.go`, `GITLAB_HEAD_REPO` in
+`mr/create/mr_create.go`, the reading of a path against the default
+host in `glrepo/repo.go`, that host set to the base remote's in
+`cmdutils/factory.go`, and `GITLAB_URI` in `config/schema.go`. Decided
+by the maintainer through the coordinator, 17 December 2026.
+
+docs/design/guard.md (As built: glab) has the details.
