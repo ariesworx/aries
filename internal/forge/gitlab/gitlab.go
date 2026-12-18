@@ -47,8 +47,22 @@ type GitLab struct {
 	// Policy is each call's timeout and retries; the zero value is
 	// forge.Default.
 	Policy forge.Policy
+	// Remote is the git remote a merge request's head is fetched from;
+	// "" is origin.
+	Remote string
+	// Workflows, when set, are the only pipeline sources (push,
+	// merge_request_event, …) whose pipelines count as CI runs.
+	Workflows []string
+	// Fetch fetches a ref and Ancestor reads git's ancestry; tests
+	// replace them, and nil runs git.
+	Fetch    func(ctx context.Context, dir, remote, refspec string) error
+	Ancestor func(ctx context.Context, dir, a, b string) (bool, error)
 
 	project *glProject
+	// recent is the newest merge requests, once read (Changes), and
+	// recentCut whether they reached maxMRs.
+	recent    []glMR
+	recentCut bool
 }
 
 var _ forge.Forge = (*GitLab)(nil)
@@ -59,10 +73,6 @@ const MaxOpen = forge.MaxOpen
 
 // perPage is the page size of a list Open reads.
 const perPage = 100
-
-// ErrNotBuilt is a read this aries does not make of GitLab yet: aries
-// outcome's (docs/design/gitlab.md §8, slice 2).
-var ErrNotBuilt = errors.New("aries does not read this of GitLab yet: upgrade aries when a release says it does")
 
 // Name is the forge's name in a record.
 func (g *GitLab) Name() string { return string(forge.GitLab) }
@@ -149,7 +159,10 @@ type glMR struct {
 	} `json:"head_pipeline"`
 	// ChangesCount is how many files GitLab stored of the diff, as a
 	// string: "1000+" past its limits, when it stored a cut list.
-	ChangesCount string `json:"changes_count"`
+	ChangesCount string     `json:"changes_count"`
+	CreatedAt    time.Time  `json:"created_at"`
+	MergedAt     *time.Time `json:"merged_at"`
+	ClosedAt     *time.Time `json:"closed_at"`
 }
 
 // headPipeline reports whether m's head pipeline ran on its head: on
@@ -425,14 +438,25 @@ type glJob struct {
 }
 
 // jobs reads pipeline p's jobs, the latest try of each, and its
-// bridges.
+// bridges, of the checkout's project.
 func (g *GitLab) jobs(ctx context.Context, p int64) ([]glJob, error) {
-	id := strconv.FormatInt(p, 10)
+	return g.jobsIn(ctx, 0, p)
+}
+
+// jobsIn is jobs of the project whose id is project, 0 for the
+// checkout's: a merge request from a fork has pipelines that ran in the
+// fork, whose jobs are the fork's.
+func (g *GitLab) jobsIn(ctx context.Context, project, p int64) ([]glJob, error) {
+	proj := ":id"
+	if project != 0 {
+		proj = strconv.FormatInt(project, 10)
+	}
+	pre := "projects/" + proj + "/pipelines/" + strconv.FormatInt(p, 10)
 	var jobs, bridges []glJob
-	if err := g.api(ctx, &jobs, "projects/:id/pipelines/"+id+"/jobs?per_page=100", true); err != nil {
+	if err := g.api(ctx, &jobs, pre+"/jobs?per_page=100", true); err != nil {
 		return nil, err
 	}
-	if err := g.api(ctx, &bridges, "projects/:id/pipelines/"+id+"/bridges?per_page=100", true); err != nil {
+	if err := g.api(ctx, &bridges, pre+"/bridges?per_page=100", true); err != nil {
 		return nil, err
 	}
 	return append(jobs, bridges...), nil
@@ -500,19 +524,4 @@ func (g *GitLab) statusChecks(ctx context.Context, n int) ([]forge.Check, error)
 		out = append(out, c)
 	}
 	return out, nil
-}
-
-// Changes is not read of GitLab yet (ErrNotBuilt).
-func (g *GitLab) Changes(context.Context, string, []string) ([]forge.Change, error) {
-	return nil, ErrNotBuilt
-}
-
-// Closed is not read of GitLab yet (ErrNotBuilt).
-func (g *GitLab) Closed(context.Context, time.Time) ([]forge.Change, error) {
-	return nil, ErrNotBuilt
-}
-
-// Detail is not read of GitLab yet (ErrNotBuilt).
-func (g *GitLab) Detail(context.Context, forge.Change) (forge.Detail, error) {
-	return forge.Detail{}, ErrNotBuilt
 }

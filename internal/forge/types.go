@@ -155,8 +155,11 @@ type Detail struct {
 	ChangesRequested int
 	Comments         int
 	// Rewritten says the change's branch was force-pushed, so its
-	// catch-up merges may be gone.
-	Rewritten bool
+	// catch-up merges may be gone. RewriteUnread says a force push could
+	// not be ruled out (the commits it is read from could not be fetched
+	// or read), so the merges counted may not be all of them.
+	Rewritten     bool
+	RewriteUnread bool
 	// Fetched says the commits are in the local repository, for
 	// gitx.MergeConflicts; FetchErr says why not.
 	Fetched  bool

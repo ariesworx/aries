@@ -623,6 +623,17 @@ Where the build departs from, or settles, the design:
   and the host's pull requests closed unmerged in the window, matched to
   issues by branch (`gitx.IDFromBranch`); a project whose prefix has a
   hyphen is captured by id.
+- **GitLab** (17 December 2026, ar-5lfr646z; [gitlab.md](gitlab.md),
+  As built, slice 2): `internal/forge/gitlab/detail.go` reads a
+  merge request's commits, its pipelines as runs (`Workflow` the
+  pipeline's `source`, `--workflow` naming sources; a merge train's
+  `Queue`), reviewers who requested changes and diff notes, and fetches
+  `refs/merge-requests/N/head`; a force push is read from its diff
+  versions and git's ancestry. Where it cannot be ruled out (the fetch
+  or git failed), `forge.Detail.RewriteUnread` has the record mark
+  `default_branch` missing (`git`) even with no catch-up merge counted.
+  Before it, `aries outcome` on a GitLab project recorded the change,
+  CI and reviews as missing.
 - Not yet built: the coordinator's sweep step in the memory `workflow`,
   the backfill run itself, and the share complete reported on the epic,
   which are the slice's operation, not its code.

@@ -17,7 +17,8 @@ import (
 // for no setting with no gh on PATH. A setting written wrong is refused
 // with its fix, and so is a url other than the kind's own that is not
 // the host of the checkout's origin. workflows, when set, are the only
-// workflows whose runs a change's Detail counts (GitHub's). It is the
+// workflows whose runs a change's Detail counts: GitHub's workflows by
+// name, GitLab's pipelines by source. It is the
 // one place a command chooses its forge.
 func (r *runner) openForge(ctx context.Context, top string, workflows []string) (forge.Forge, error) {
 	var s *forge.Settings
@@ -41,7 +42,7 @@ func (r *runner) openForge(ctx context.Context, top string, workflows []string) 
 		}
 	}
 	if res.Kind == forge.GitLab {
-		return &gitlab.GitLab{Dir: top, Host: res.Host}, nil
+		return &gitlab.GitLab{Dir: top, Host: res.Host, Workflows: workflows}, nil
 	}
 	return &github.GitHub{Dir: top, Host: res.Host, Workflows: workflows}, nil
 }
