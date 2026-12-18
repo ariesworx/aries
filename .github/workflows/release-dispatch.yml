@@ -5,9 +5,10 @@
 # start no workflow, so this follows the release workflow's runs instead;
 # release.yml and its signing steps are not touched (AGENTS.md, rule 3).
 #
-# check, with no secret, passes the tag on only for the hand-started run
-# (sign-and-publish) that succeeded, whose release is published, not a
-# prerelease, tagged vMAJOR.MINOR.PATCH and carries checksums.txt.sig;
+# check, with no secret, passes the tag on only for release.yml's
+# hand-started run (sign-and-publish) that succeeded, whose release is
+# published, not a prerelease, tagged vMAJOR.MINOR.PATCH, carries
+# checksums.txt.sig and is the repository's latest release;
 # that run's head_branch is the tag it was started at (--ref). With the
 # repository variables RELEASE_DISPATCH_REPO and RELEASE_DISPATCH_APP_ID
 # unset it says so and succeeds, so a fork, or a copy nobody set up,
@@ -42,6 +43,7 @@ jobs:
         env:
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
           TAG: ${{ github.event.workflow_run.head_branch }}
           RELEASE_DISPATCH_REPO: ${{ vars.RELEASE_DISPATCH_REPO }}
           RELEASE_DISPATCH_APP_ID: ${{ vars.RELEASE_DISPATCH_APP_ID }}

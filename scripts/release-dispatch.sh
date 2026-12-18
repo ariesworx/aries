@@ -8,11 +8,12 @@
 #   release-dispatch.sh check     decide, with no secret of the App's
 #   release-dispatch.sh dispatch  send the dispatch
 #
-# check reads the run (RUN_EVENT, RUN_CONCLUSION, TAG) and the release
-# (GET /repos/GITHUB_REPOSITORY/releases/tags/TAG, with GH_TOKEN), and
-# writes tag=TAG to GITHUB_OUTPUT only for a successful hand-started run
-# whose release is published, not a prerelease, tagged vMAJOR.MINOR.PATCH
-# and signed (checksums.txt.sig). Anything else is a notice, and so are
+# check reads the run (RUN_EVENT, RUN_CONCLUSION, RUN_PATH, TAG) and the
+# release (GET /repos/GITHUB_REPOSITORY/releases/tags/TAG and
+# /releases/latest, with GH_TOKEN), and writes tag=TAG to GITHUB_OUTPUT
+# only for a successful hand-started run of release.yml whose release is
+# published, not a prerelease, tagged vMAJOR.MINOR.PATCH, signed
+# (checksums.txt.sig) and the latest. Anything else is a notice, and so are
 # RELEASE_DISPATCH_REPO and RELEASE_DISPATCH_APP_ID unset: a fork, or a
 # copy nobody set up, dispatches nothing and succeeds.
 #
@@ -50,9 +51,24 @@ fail() {
 	exit 1
 }
 
+nl='
+'
+
+# matches VALUE ERE: VALUE, one line, is ERE whole. grep matches line by
+# line, so a value with a newline is refused before it is asked.
+matches() {
+	case $1 in *"$nl"* | '') return 1 ;; esac
+	printf '%s\n' "$1" | grep -Eqx "$2"
+}
+
 # is_release_tag TAG: vMAJOR.MINOR.PATCH, no prerelease, no leading zero.
 is_release_tag() {
-	printf '%s\n' "$1" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+	matches "$1" 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+}
+
+# lower TEXT: TEXT in lowercase, as GitHub compares owners and names.
+lower() {
+	printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
 api=${GITHUB_API_URL:-https://api.github.com}
@@ -123,9 +139,9 @@ check_settings() {
 	if [ -z "$repo" ] || [ -z "$app_id" ]; then
 		notice "the repository variables RELEASE_DISPATCH_REPO and RELEASE_DISPATCH_APP_ID are not both set"
 	fi
-	printf '%s\n' "$repo" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' ||
+	matches "$repo" '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' ||
 		fail "RELEASE_DISPATCH_REPO is not owner/name" "set the repository variable RELEASE_DISPATCH_REPO to the target's owner/name ($fix_doc)"
-	printf '%s\n' "$app_id" | grep -Eqx '[0-9]+' ||
+	matches "$app_id" '[0-9]+' ||
 		fail "RELEASE_DISPATCH_APP_ID is not a number" "set the repository variable RELEASE_DISPATCH_APP_ID to the App's ID from its settings page ($fix_doc)"
 }
 
@@ -135,6 +151,8 @@ do_check() {
 		notice "release's run was started by ${RUN_EVENT:-nothing}, not by hand (workflow_dispatch, which signs and publishes)"
 	[ "${RUN_CONCLUSION:-}" = success ] ||
 		notice "release's run concluded ${RUN_CONCLUSION:-nothing}, not success"
+	[ "${RUN_PATH:-}" = .github/workflows/release.yml ] ||
+		notice "the run is not .github/workflows/release.yml's"
 	check_settings
 	is_release_tag "$tag" || notice "the run's ref is not a vMAJOR.MINOR.PATCH tag"
 	[ -n "${GITHUB_REPOSITORY:-}" ] || fail "GITHUB_REPOSITORY is not set" "run it on GitHub Actions"
@@ -152,6 +170,16 @@ do_check() {
 	[ "$(jq -r '.prerelease' "$tmp/response")" = false ] || notice "$tag is a prerelease"
 	[ "$(jq -r '[.assets[]?.name] | index("checksums.txt.sig") != null' "$tmp/response")" = true ] ||
 		notice "$tag has no checksums.txt.sig"
+	# A signing run re-run for an older release, after a newer one shipped,
+	# would otherwise send the target back to it.
+	call GET "/repos/$GITHUB_REPOSITORY/releases/latest"
+	case $status in
+	200) ;;
+	404) notice "the repository has no latest release" ;;
+	*) fail "$(api_error "reading the latest release")" "rerun the workflow once GitHub answers" ;;
+	esac
+	latest=$(jq -r '.tag_name' "$tmp/response")
+	[ "$latest" = "$tag" ] || notice "$tag is not the latest release"
 	[ -n "${GITHUB_OUTPUT:-}" ] || fail "GITHUB_OUTPUT is not set" "run it on GitHub Actions"
 	printf 'tag=%s\n' "$tag" >>"$GITHUB_OUTPUT"
 	printf 'release-dispatch: %s is published and signed; dispatching it to %s\n' "$tag" "$repo"
@@ -193,7 +221,7 @@ do_dispatch() {
 	*) fail "$(api_error "finding the App's installation on $repo")" "check RELEASE_DISPATCH_APP_ID and the key, then rerun ($fix_doc)" ;;
 	esac
 	installation=$(jq -r '.id' "$tmp/response")
-	printf '%s\n' "$installation" | grep -Eqx '[0-9]+' || fail "the installation's id is not a number" "rerun; if it persists, reinstall the App on $repo"
+	matches "$installation" '[0-9]+' || fail "the installation's id is not a number" "rerun; if it persists, reinstall the App on $repo"
 
 	body=$(jq -cn --arg name "${repo#*/}" '{repositories: [$name], permissions: {contents: "write"}}')
 	call POST "/app/installations/$installation/access_tokens" "$body"
@@ -209,7 +237,7 @@ do_dispatch() {
 	[ -z "$extra" ] || fail "the token has permissions beyond contents: write ($extra)" "give the App Contents: read and write alone ($fix_doc)"
 	[ "$(jq -r '.permissions.contents // empty' "$tmp/response")" = write ] ||
 		fail "the token lacks contents: write" "give the App Contents: read and write, and accept it on $repo ($fix_doc)"
-	[ "$(jq -r '[.repositories[]?.full_name] | join(",")' "$tmp/response")" = "$repo" ] ||
+	[ "$(lower "$(jq -r '[.repositories[]?.full_name] | join(",")' "$tmp/response")")" = "$(lower "$repo")" ] ||
 		fail "the token is not for $repo alone" "install the App on $repo alone ($fix_doc)"
 
 	headers "$token"

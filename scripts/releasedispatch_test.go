@@ -31,7 +31,9 @@ const fakeAPI = "https://api.example.test"
 // the Authorization header from the file -H @FILE names, the body it read
 // from stdin, and its whole argv) to $FAKE_LOG, and answers from
 // $FAKE_RESPONSES, a file per "METHOD PATH" with the status on its first
-// line and the body after it. A call it has no file for is a 404.
+// line and the body after it. A call it has no file for is a 404. A call
+// that is $FAKE_BLOCK touches $FAKE_BLOCKED and hangs, as a request in
+// flight does.
 const fakeCurl = `#!/bin/sh
 printf 'argv curl %s\n' "$*" >>"$FAKE_LOG"
 method=GET out= hdr= data= url=
@@ -55,6 +57,10 @@ if [ -n "$hdr" ]; then
 fi
 if [ -n "$data" ]; then
 	printf 'body %s\n' "$(cat)" >>"$FAKE_LOG"
+fi
+if [ -n "${FAKE_BLOCK:-}" ] && [ "$method $path" = "$FAKE_BLOCK" ]; then
+	: >"$FAKE_BLOCKED"
+	sleep 60
 fi
 f="$FAKE_RESPONSES/$(printf '%s %s' "$method" "$path" | tr ' /' '__')"
 if [ -f "$f" ]; then
@@ -134,6 +140,13 @@ func (r releaseDispatch) respond(t *testing.T, method, path string, status int, 
 // succeeded and the stand-ins' log.
 func (r releaseDispatch) run(t *testing.T, mode string, env map[string]string) (out string, ok bool, log []string) {
 	t.Helper()
+	b, err := r.command(mode, env).CombinedOutput()
+	log = r.finished(t)
+	return string(b), err == nil, log
+}
+
+// command is the script's mode with env, against the stand-ins.
+func (r releaseDispatch) command(mode string, env map[string]string) *exec.Cmd {
 	cmd := exec.Command("sh", releaseDispatchScript, mode) //nolint:gosec // the repository's script
 	cmd.Env = []string{
 		"PATH=" + r.dir + string(os.PathListSeparator) + os.Getenv("PATH"),
@@ -147,15 +160,20 @@ func (r releaseDispatch) run(t *testing.T, mode string, env map[string]string) (
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	b, err := cmd.CombinedOutput()
-	if b, rerr := os.ReadFile(r.log); rerr == nil {
+	return cmd
+}
+
+// finished checks the script took its temporary files with it, whatever
+// happened, and returns the stand-ins' log.
+func (r releaseDispatch) finished(t *testing.T) (log []string) {
+	t.Helper()
+	if b, err := os.ReadFile(r.log); err == nil {
 		log = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
-	// The script's own temporary files go with it, whatever happened.
 	if left, _ := os.ReadDir(r.tmp); len(left) > 0 {
 		t.Errorf("the script left %d entries in TMPDIR, the first %s", len(left), left[0].Name())
 	}
-	return string(b), err == nil, log
+	return log
 }
 
 // calls are the log's API calls, as "METHOD PATH".
@@ -223,6 +241,7 @@ func TestReleaseDispatchCheck(t *testing.T) {
 	base := map[string]string{
 		"RUN_EVENT":               "workflow_dispatch",
 		"RUN_CONCLUSION":          "success",
+		"RUN_PATH":                ".github/workflows/release.yml",
 		"TAG":                     tag,
 		"RELEASE_DISPATCH_REPO":   "example/deploy",
 		"RELEASE_DISPATCH_APP_ID": "12345",
@@ -239,17 +258,33 @@ func TestReleaseDispatchCheck(t *testing.T) {
 		}
 		return m
 	}
+	const (
+		tagPath    = "/repos/example/aries/releases/tags/" + tag
+		latestPath = "/repos/example/aries/releases/latest"
+	)
+	newer := releaseJSON("v1.3.0", false, false, "checksums.txt", "checksums.txt.sig")
 	tests := []struct {
-		name    string
-		env     map[string]string
-		status  int
-		body    string
-		ok      bool
-		pass    bool   // the tag is passed on to the dispatch job
-		want    string // in the output
-		readAPI bool   // the release is read
+		name         string
+		env          map[string]string
+		status       int
+		body         string
+		latestStatus int
+		latest       string // releases/latest's body, if latestStatus is set
+		ok           bool
+		pass         bool   // the tag is passed on to the dispatch job
+		want         string // in the output
+		readAPI      bool   // the release is read
+		readLatest   bool   // and then the latest release
 	}{
-		{name: "published and signed", env: base, status: 200, body: signed, ok: true, pass: true, readAPI: true},
+		{name: "published and signed", env: base, status: 200, body: signed, latestStatus: 200, latest: signed, ok: true, pass: true, readAPI: true, readLatest: true},
+		{name: "not the latest release", env: base, status: 200, body: signed, latestStatus: 200, latest: newer, ok: true, want: "::notice::", readAPI: true, readLatest: true},
+		{name: "no latest release", env: base, status: 200, body: signed, latestStatus: 404, latest: `{"message":"Not Found"}`, ok: true, want: "::notice::", readAPI: true, readLatest: true},
+		{name: "latest fails", env: base, status: 200, body: signed, latestStatus: 502, latest: `{"message":"Bad Gateway"}`, want: "::error::", readAPI: true, readLatest: true},
+		{name: "another workflow", env: with("RUN_PATH", ".github/workflows/other.yml"), ok: true, want: "::notice::"},
+		{name: "no workflow path", env: with("RUN_PATH", ""), ok: true, want: "::notice::"},
+		{name: "tag with a newline", env: with("TAG", "v1.2.3\nv9.9.9"), ok: true, want: "::notice::"},
+		{name: "repo with a newline", env: with("RELEASE_DISPATCH_REPO", "example/deploy\nexample/other"), want: "fix:"},
+		{name: "app id with a newline", env: with("RELEASE_DISPATCH_APP_ID", "12345\n6"), want: "fix:"},
 		{name: "tag build run", env: with("RUN_EVENT", "push"), ok: true, want: "::notice::"},
 		{name: "failed run", env: with("RUN_CONCLUSION", "failure"), ok: true, want: "::notice::"},
 		{name: "cancelled run", env: with("RUN_CONCLUSION", "cancelled"), ok: true, want: "::notice::"},
@@ -273,7 +308,10 @@ func TestReleaseDispatchCheck(t *testing.T) {
 			t.Parallel()
 			r := newReleaseDispatch(t)
 			if tt.status != 0 {
-				r.respond(t, "GET", "/repos/example/aries/releases/tags/"+tag, tt.status, tt.body)
+				r.respond(t, "GET", tagPath, tt.status, tt.body)
+			}
+			if tt.latestStatus != 0 {
+				r.respond(t, "GET", latestPath, tt.latestStatus, tt.latest)
 			}
 			out, ok, log := r.run(t, "check", tt.env)
 			if ok != tt.ok {
@@ -295,11 +333,17 @@ func TestReleaseDispatchCheck(t *testing.T) {
 				}
 				return
 			}
-			if want := []string{"GET /repos/example/aries/releases/tags/" + tag}; !slices.Equal(c, want) {
+			want := []string{"GET " + tagPath}
+			if tt.readLatest {
+				want = append(want, "GET "+latestPath)
+			}
+			if !slices.Equal(c, want) {
 				t.Errorf("calls %v, want %v", c, want)
 			}
-			if a := dispatchLogged(log, "auth"); len(a) != 1 || a[0] != "Bearer "+readToken {
-				t.Errorf("Authorization %q, want the workflow's token", a)
+			for _, a := range dispatchLogged(log, "auth") {
+				if a != "Bearer "+readToken {
+					t.Errorf("Authorization %q, want the workflow's token", a)
+				}
 			}
 			for _, a := range dispatchLogged(log, "argv") {
 				if strings.Contains(a, readToken) {
@@ -489,6 +533,8 @@ func TestReleaseDispatchFails(t *testing.T) {
 		{name: "key not PEM", env: dispatchEnv("RELEASE_DISPATCH_APP_KEY", "not a key"), want: "RELEASE_DISPATCH_APP_KEY"},
 		{name: "repo unset", env: dispatchEnv("RELEASE_DISPATCH_REPO", ""), want: "RELEASE_DISPATCH_REPO"},
 		{name: "tag not vX.Y.Z", env: dispatchEnv("TAG", "v1.2.3-rc.1"), want: "::error::"},
+		{name: "tag with a newline", env: dispatchEnv("TAG", "v1.2.3\nv0.1.0"), want: "::error::"},
+		{name: "repo with a newline", env: dispatchEnv("RELEASE_DISPATCH_REPO", "example/deploy\nexample/other"), want: "fix:"},
 		{name: "key refused by openssl", env: dispatchEnv(), signFn: true, want: "fix:"},
 		{
 			name: "App not installed", env: dispatchEnv(), want: "fix:",
@@ -576,6 +622,27 @@ func TestReleaseDispatchFails(t *testing.T) {
 	}
 }
 
+// TestReleaseDispatchRepoCase holds the repository's name to GitHub's
+// rule, that case does not matter: a variable spelled otherwise than
+// GitHub spells the repository still dispatches.
+func TestReleaseDispatchRepoCase(t *testing.T) {
+	t.Parallel()
+	skipReleaseDispatch(t)
+	r := newReleaseDispatch(t)
+	r.respond(t, "GET", "/repos/Example/Deploy/installation", 200, `{"id":42}`)
+	r.respond(t, "POST", "/app/installations/42/access_tokens", 201,
+		`{"token":"`+installToken+`","permissions":{"contents":"write","metadata":"read"},"repositories":[{"full_name":"example/deploy"}]}`)
+	r.respond(t, "POST", "/repos/Example/Deploy/dispatches", 204, "")
+	r.respond(t, "DELETE", "/installation/token", 204, "")
+	out, ok, log := r.run(t, "dispatch", dispatchEnv("RELEASE_DISPATCH_REPO", "Example/Deploy"))
+	if !ok {
+		t.Fatalf("failed:\n%s", out)
+	}
+	if c := dispatchCalls(log); len(c) != 4 || c[2] != "POST /repos/Example/Deploy/dispatches" || c[3] != "DELETE /installation/token" {
+		t.Errorf("calls %v, want the dispatch sent and the token revoked", c)
+	}
+}
+
 // TestReleaseDispatchWorkflow holds release-dispatch.yml to the issue's
 // shape: it follows release's completed runs, reads nothing it is not
 // given, runs the script's check unprivileged and its dispatch alone in
@@ -660,6 +727,9 @@ func TestReleaseDispatchWorkflow(t *testing.T) {
 			}
 			if strings.Contains(s.Run, "scripts/release-dispatch.sh") {
 				ran[name] = true
+				if want := "${{ github.event.workflow_run.path }}"; name == "check" && s.Env["RUN_PATH"] != want {
+					t.Errorf("check gives RUN_PATH %q, want %q", s.Env["RUN_PATH"], want)
+				}
 				if mode := name; !strings.HasSuffix(strings.TrimSpace(s.Run), " "+mode) {
 					t.Errorf("%s runs %q, want the script's %s", name, s.Run, mode)
 				}

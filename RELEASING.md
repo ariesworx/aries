@@ -221,7 +221,7 @@ It has two jobs, both running `scripts/release-dispatch.sh`:
 
 | Job | Secrets | Does |
 |---|---|---|
-| `check` | none | Passes the tag on only for a run that was started by hand (`workflow_dispatch`, `sign-and-publish`) and succeeded, whose `head_branch` is a `vMAJOR.MINOR.PATCH` tag, and whose release, read from the API, is published, not a prerelease and carries `checksums.txt.sig`. Anything else (the tag's build run, a failure, a draft, a prerelease, an unsigned release) is a notice, and nothing is dispatched |
+| `check` | none | Passes the tag on only for a run of `.github/workflows/release.yml` that was started by hand (`workflow_dispatch`, `sign-and-publish`) and succeeded, whose `head_branch` is a `vMAJOR.MINOR.PATCH` tag, and whose release, read from the API, is published, not a prerelease, carries `checksums.txt.sig` and is the repository's latest release. Anything else (the tag's build run, a failure, a draft, a prerelease, an unsigned release, an older release's signing run re-run after a newer one shipped) is a notice, and nothing is dispatched |
 | `dispatch` | `RELEASE_DISPATCH_APP_KEY`, in the `release-dispatch` environment | Signs the App's JWT with `openssl` (RS256, `iat` a minute back, `exp` nine minutes on); finds the App's installation on the target (`GET /repos/OWNER/NAME/installation`); takes an installation token for that one repository with `contents: write` alone, and refuses one wider; sends the dispatch (`POST /repos/OWNER/NAME/dispatches`); and revokes the token (`DELETE /installation/token`) whatever happened. The JWT and the token are masked, and reach `curl` in a 0600 file, never in an argv |
 
 **Unset is off.** With either repository variable,
@@ -280,6 +280,8 @@ workflow treats `client_payload.version` as untrusted text:
 
 - it accepts only `vMAJOR.MINOR.PATCH`, and passes it to a shell in an
   environment variable, never as an expression in a `run:` line;
+- it refuses a version older than the one it runs: `check` sends only the
+  latest release, but a dispatch from anyone else need not be;
 - it reads the release itself and acts only on one that is published and
   not a prerelease, and installs only what verifies against the release
   key: `ariesd upgrade --to VERSION` and `aries upgrade` verify
