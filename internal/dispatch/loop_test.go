@@ -1164,6 +1164,41 @@ func TestRunEnvDropsEndpointAndModelVariables(t *testing.T) {
 	}
 }
 
+// A dispatched run gets none of gh's token variables from the
+// dispatcher's environment (ar-qeuzucwc), so that a worker cannot read
+// them; its gh uses gh's stored sign-in. gh's other settings pass.
+func TestRunEnvDropsGHTokens(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.tracker.add("ar-1", "feature", "model:opus")
+	d, l := w.dispatcher(DefaultConfig())
+	d.Environ = []string{"PATH=/usr/bin", "HOME=/home/alice", "GH_HOST=git.example.com", "GH_CONFIG_DIR=/home/alice/.config/gh"}
+	for _, k := range ghTokenVars {
+		d.Environ = append(d.Environ, k+"=from-the-shell")
+	}
+	if err := d.Wake(t.Context(), WakeStart); err != nil {
+		t.Fatal(err)
+	}
+	sessions := l.sessions()
+	if len(sessions) != 1 {
+		t.Fatalf("launched %d runs; want 1", len(sessions))
+	}
+	env := l.spec(sessions[0]).Env
+	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"} {
+		if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, k+"=") }) {
+			t.Errorf("the run's environment has %s", k)
+		}
+	}
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.Contains(kv, "from-the-shell") }) {
+		t.Errorf("the run's environment keeps a token: %q", env)
+	}
+	for _, want := range []string{"GH_HOST=git.example.com", "GH_CONFIG_DIR=/home/alice/.config/gh"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("the run's environment lacks %s: %q", want, env)
+		}
+	}
+}
+
 // A run exports no content (ar-iy5q6555): no variable of agenttel's
 // ContentVars, and no OTEL_ variable, from the dispatcher's environment
 // reaches it, so that its only telemetry settings are agenttel.Env's,

@@ -122,9 +122,16 @@ forge:
   unchanged. **`hosts.yml` is a trust root its user can write**, and so
   can an agent that runs as that user: an agent that writes the host
   into it gets the tokens sent there. This check is defense in depth
-  against a moved `url`, not a boundary; and the dispatcher's runs
-  receive the dispatcher's environment, its `GH_*` and `GITHUB_*` tokens
-  included (#500's review, finding 1, which the maintainer decides).
+  against a moved `url`, not a boundary. Two things narrow it
+  (ar-qeuzucwc, from #500's review): the dispatcher's runs get none of
+  `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and
+  `GITHUB_ENTERPRISE_TOKEN` (dispatcher.md, As built: the run's
+  environment drops gh's tokens), so a run's gh uses its stored sign-in
+  alone; and the guard's built-in rules deny `gh auth login`, `gh auth
+  token`, `gh config set` and writes to gh's configuration directory
+  (guard.md §14, As built: gh's sign-in), so an agent under the guard
+  cannot add a host to `hosts.yml` or read gh's token. An agent with no
+  guard, or a program the guard does not read, still can.
 - **It is read where a command needs the forge, not when the file is.**
   A kind a newer aries knows, or a URL this one refuses, does not stop a
   teammate's older aries reaching the server; the command that needs the

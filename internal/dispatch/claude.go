@@ -95,7 +95,11 @@ var pinnedEnv = []string{
 	"ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION", "CLAUDE_CODE_SUBAGENT_MODEL",
 }
 
-// runSettings is the --settings of a run: pinnedEnv, each empty; the
+// runSettings is the --settings of a run: pinnedEnv, each empty; gh's
+// token variables (ghTokenVars), each empty, so that a settings file's
+// env cannot hand a run the token runEnv keeps out of its environment
+// (ar-qeuzucwc), and gh, which takes an empty one for unset, uses its
+// stored sign-in; the
 // telemetry variables of agenttel.Vars, each at its value in telemetry
 // (agenttel.Env's for the run) or empty (agenttel.Pins, ar-i2fxody6), so
 // that a settings file can neither turn the export on, route it, nor add
@@ -114,6 +118,9 @@ func runSettings(aries string, telemetry []string) string {
 	}
 	env := agenttel.Pins(telemetry)
 	for _, k := range pinnedEnv {
+		env[k] = ""
+	}
+	for _, k := range ghTokenVars {
 		env[k] = ""
 	}
 	b, _ := json.Marshal(map[string]any{"env": env, "hooks": map[string][]group{"PreToolUse": {{Matcher: GuardMatcher,

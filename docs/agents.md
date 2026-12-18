@@ -945,7 +945,9 @@ alias`, force pushes, pushes to `main`, pushes to anything but
 origin, `gh repo create` and `fork`, overrides of the git
 identity, printing the session key or reading `~/.ssh`, writing
 git's files, under `~/.ssh` or to popt's alias files (`~/.popt`,
-`/etc/popt`, `/etc/popt.d`), and an ssh `-o` that runs a command)
+`/etc/popt`, `/etc/popt.d`), gh's sign-in (`gh auth login`, `gh
+auth token`, `gh config set`, writing gh's configuration directory),
+and an ssh `-o` that runs a command)
 and decides nothing else. When it
 cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
