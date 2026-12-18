@@ -3,11 +3,14 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/agenttel"
@@ -25,7 +28,7 @@ import (
 )
 
 const dispatchUsage = "dispatch run [--dry-run] [--once] [--capacity N] [--cap TOKENS] [--max-budget-usd USD] [--models M[,M]] [--labels L[,L]] [--clear]" +
-	" | dispatch status | dispatch stop [--now] | dispatch slot | dispatch key set|remove" +
+	" | dispatch status | dispatch stop [--now] | dispatch slot [--hook --principal P [--tag T] [--window D] [--capacity N]] | dispatch key set|remove" +
 	" | dispatch brief ID [--harness claude-code-desktop|claude-code] [--note TEXT] [--session S] [--worktree DIR] [--record --model M [--effort E] [--text TEXT|- [--template brief@N]]]"
 
 // cmdDispatch is the client-side dispatcher (docs/design/dispatcher.md,
@@ -313,12 +316,31 @@ func runsLockOf(ctx context.Context, t *dispatch.Exec) (principal, lock string, 
 // dispatcher running: read only, it takes nothing.
 func dispatchSlot(ctx context.Context, r *runner, args []string) error {
 	fs := r.newFlags("dispatch slot")
+	var hook bool
+	h := dispatch.SlotHook{Tag: dispatch.DefaultWorkerTag, Window: dispatch.DefaultStartWindow, Capacity: dispatch.DefaultConfig().Capacity}
+	fs.BoolVar(&hook, "hook", false, "run as Claude Code's PreToolUse hook on "+dispatch.CreateSessionTool+
+		": refuse a worker's start past the workers' run-slot cap or while "+dispatch.PauseLock+" is held; never fails")
+	fs.StringVar(&h.Principal, "principal", "", "with --hook: the workers' `principal`, whose run-slot lock is counted")
+	fs.StringVar(&h.Tag, "tag", h.Tag, "with --hook: the session tag that marks a worker's start")
+	fs.DurationVar(&h.Window, "window", h.Window, "with --hook: how long a start counts as a slot about to be taken")
+	fs.IntVar(&h.Capacity, "capacity", h.Capacity, "with --hook: the cap while no one holds the lock, which otherwise has its own")
 	pos, err := parse(fs, args, dispatchUsage)
+	if err == nil && len(pos) > 0 {
+		err = usagef(dispatchUsage, "dispatch slot takes no arguments")
+	}
+	// As a hook it never exits 2, which Claude Code takes as a refusal of
+	// every session start: a worker's start is refused, naming the error,
+	// and any other call passes (SlotHook.Invalid).
+	if hook || (err != nil && slices.ContainsFunc(args, isHookFlag)) {
+		h.Invalid = err
+		r.slotHook(ctx, h)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if len(pos) > 0 {
-		return usagef(dispatchUsage, "dispatch slot takes no arguments")
+	if set(fs, "principal") || set(fs, "tag") || set(fs, "window") || set(fs, "capacity") {
+		return usagef(dispatchUsage, "--principal, --tag, --window and --capacity go with --hook")
 	}
 	aries, err := r.env.Executable()
 	if err != nil {
@@ -345,6 +367,62 @@ func dispatchSlot(ctx context.Context, r *runner, args []string) error {
 	r.notef("%s's run-slot lock; a session started by hand takes a slot with `aries lock acquire %s --capacity %d --for 4h` and releases it at its handoff",
 		esc(principal), lock, capacity)
 	return nil
+}
+
+// isHookFlag says whether a is dispatch slot's --hook, in any form the
+// flag package takes, and not --hook=false.
+func isHookFlag(a string) bool {
+	name, value, valued := strings.Cut(strings.TrimLeft(a, "-"), "=")
+	if !strings.HasPrefix(a, "-") || name != "hook" {
+		return false
+	}
+	on, err := strconv.ParseBool(value)
+	return !valued || err != nil || on
+}
+
+// slotHook is `aries dispatch slot --hook` (dispatch.SlotHook): the
+// call's JSON on stdin, the decision as JSON. It always exits 0, as a
+// hook does: what it cannot do it refuses in its output. It reads the
+// locks over its own connection, in the caller's session, and a server
+// it cannot reach is a refusal: the locks are never answered from the
+// cache.
+func (r *runner) slotHook(ctx context.Context, h dispatch.SlotHook) {
+	r.hook = true
+	data, err := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
+	if err == nil {
+		h.DataDir = data
+	}
+	h.Now = r.env.Now
+	// Each project has its own run-slot lock, so its own starts: without
+	// a project, a worker's start is refused.
+	switch cfg, err := client.LoadConfig(r.dir); {
+	case err == nil:
+		h.Project = cfg.Project
+	case !errors.Is(err, client.ErrNoConfig):
+		h.ProjectErr = err // a .aries.yaml found and refused
+	}
+	h.Locks = func(ctx context.Context, name string) (int, int, error) {
+		var out proto.LocksResult
+		if err := r.call(ctx, proto.OpLocks, proto.LocksArgs{Name: name}, &out); err != nil {
+			return 0, 0, err
+		}
+		for _, l := range out.Locks {
+			if l.Name == name {
+				return len(l.Holders), l.Capacity, nil
+			}
+		}
+		return 0, 0, nil
+	}
+	var in []byte
+	if r.env.Stdin != nil {
+		in, err = io.ReadAll(io.LimitReader(r.env.Stdin, 1<<20+1))
+		if err != nil || len(in) > 1<<20 {
+			in = nil // decided as input that is not JSON: refused
+		}
+	}
+	if out := h.Run(ctx, in); out != nil {
+		r.emit(json.RawMessage(out))
+	}
 }
 
 // checkPolicy refuses a repository whose checkout has no policy for the
