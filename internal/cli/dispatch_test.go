@@ -371,12 +371,22 @@ func TestDispatchSlotHook(t *testing.T) {
 		name  string
 		args  []string
 		stdin string
+		// server: the .aries.yaml's server URL; "" writes no .aries.yaml.
+		server string
 		// deny: the reason holds it; "" is no output.
 		deny string
 	}{
 		{name: "the locks cannot be read", args: []string{"--principal", "bob-worker"}, stdin: start,
-			deny: "could not read the lock dispatch/pause"},
+			server: "https://127.0.0.1:1", deny: "could not read the lock dispatch/pause"},
+		{name: "no project to count", args: []string{"--principal", "bob-worker"}, stdin: start,
+			deny: "no project to count the starts of"},
 		{name: "no principal", stdin: start, deny: "needs --principal"},
+		{name: "a flag that does not parse", args: []string{"--principal", "bob-worker", "--windo", "5m"}, stdin: start,
+			deny: "settings are wrong"},
+		{name: "an argument", args: []string{"--principal", "bob-worker", "extra"}, stdin: start,
+			deny: "takes no arguments"},
+		{name: "a flag that does not parse passes another start", args: []string{"--principal", "bob-worker", "--windo", "5m"},
+			stdin: `{"tool_name":"mcp__claude-code-remote__create_session","tool_input":{"tags":["frontend"]}}`},
 		{name: "input that is not JSON", args: []string{"--principal", "bob-worker"}, stdin: "{", deny: "not Claude Code's PreToolUse JSON"},
 		{name: "another tool", args: []string{"--principal", "bob-worker"}, stdin: `{"tool_name":"Bash","tool_input":{"command":"ls"}}`},
 		{name: "another start", args: []string{"--principal", "bob-worker"},
@@ -386,7 +396,10 @@ func TestDispatchSlotHook(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newDispatchEnv(t)
-			e.dir = t.TempDir()                             // no .aries.yaml: no server to read
+			e.dir = t.TempDir()
+			if tt.server != "" { // a server that refuses every connection
+				writeFile(t, filepath.Join(e.dir, ".aries.yaml"), "project: 0f6e5c1a-1111-4222-8333-444455556666\nserver:\n  url: "+tt.server+"\n")
+			}
 			if err := os.Chmod(e.data, 0o700); err != nil { //nolint:gosec // a directory: the data directory is the user's alone
 				t.Fatal(err)
 			}

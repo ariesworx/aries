@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/agenttel"
@@ -324,21 +324,21 @@ func dispatchSlot(ctx context.Context, r *runner, args []string) error {
 	fs.DurationVar(&h.Window, "window", h.Window, "with --hook: how long a start counts as a slot about to be taken")
 	fs.IntVar(&h.Capacity, "capacity", h.Capacity, "with --hook: the cap while no one holds the lock, which otherwise has its own")
 	pos, err := parse(fs, args, dispatchUsage)
-	if err != nil {
-		return err
+	if err == nil && len(pos) > 0 {
+		err = usagef(dispatchUsage, "dispatch slot takes no arguments")
 	}
-	if len(pos) > 0 {
-		return usagef(dispatchUsage, "dispatch slot takes no arguments")
-	}
-	if hook {
+	// As a hook it never exits 2, which Claude Code takes as a refusal of
+	// every session start: a worker's start is refused, naming the error,
+	// and any other call passes (SlotHook.Invalid).
+	if hook || (err != nil && slices.ContainsFunc(args, isHookFlag)) {
+		h.Invalid = err
 		r.slotHook(ctx, h)
 		return nil
 	}
-	set := false
-	fs.Visit(func(f *flag.Flag) {
-		set = set || f.Name == "principal" || f.Name == "tag" || f.Name == "window" || f.Name == "capacity"
-	})
-	if set {
+	if err != nil {
+		return err
+	}
+	if set(fs, "principal") || set(fs, "tag") || set(fs, "window") || set(fs, "capacity") {
 		return usagef(dispatchUsage, "--principal, --tag, --window and --capacity go with --hook")
 	}
 	aries, err := r.env.Executable()
@@ -368,6 +368,13 @@ func dispatchSlot(ctx context.Context, r *runner, args []string) error {
 	return nil
 }
 
+// isHookFlag says whether a is dispatch slot's --hook, in any form the
+// flag package takes.
+func isHookFlag(a string) bool {
+	name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
+	return strings.HasPrefix(a, "-") && name == "hook"
+}
+
 // slotHook is `aries dispatch slot --hook` (dispatch.SlotHook): the
 // call's JSON on stdin, the decision as JSON. It always exits 0, as a
 // hook does: what it cannot do it refuses in its output. It reads the
@@ -381,6 +388,11 @@ func (r *runner) slotHook(ctx context.Context, h dispatch.SlotHook) {
 		h.DataDir = data
 	}
 	h.Now = r.env.Now
+	// Each project has its own run-slot lock, so its own starts: without
+	// a project, a worker's start is refused.
+	if cfg, err := client.LoadConfig(r.dir); err == nil {
+		h.Project = cfg.Project
+	}
 	h.Locks = func(ctx context.Context, name string) (int, int, error) {
 		var out proto.LocksResult
 		if err := r.call(ctx, proto.OpLocks, proto.LocksArgs{Name: name}, &out); err != nil {

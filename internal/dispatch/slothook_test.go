@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -50,9 +51,14 @@ func newSlotHook(t *testing.T, locks *fakeLocks, now time.Time) SlotHook {
 	if err := os.Mkdir(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return SlotHook{Principal: "bob-worker", Tag: DefaultWorkerTag, Window: DefaultStartWindow,
+	return SlotHook{Principal: "bob-worker", Project: projectA, Tag: DefaultWorkerTag, Window: DefaultStartWindow,
 		Capacity: 4, DataDir: data, Locks: locks.read, Now: func() time.Time { return now }}
 }
+
+const (
+	projectA = "0f6e5c1a-1111-4222-8333-444455556666"
+	projectB = "7d2b9e40-2222-4333-8444-555566667777"
+)
 
 // recordStarts writes n starts at the given ages before now.
 func recordStarts(t *testing.T, h SlotHook, now time.Time, ages ...time.Duration) {
@@ -109,6 +115,38 @@ func TestSlotHook(t *testing.T) {
 			locks: fakeLocks{holders: map[string]int{workerLock: 3}, capacity: map[string]int{workerLock: 4}},
 			ages:  []time.Duration{-time.Minute},
 			deny:  []string{"4 of 4"}},
+		{name: "a lock's capacity past the most counts as the most", input: workerStart,
+			locks: fakeLocks{holders: map[string]int{workerLock: MaxSlotCapacity}, capacity: map[string]int{workerLock: 100}},
+			deny:  []string{fmt.Sprintf("%d of %d", MaxSlotCapacity, MaxSlotCapacity)}},
+		{name: "the hook's settings are wrong", input: workerStart,
+			setup: func(_ *testing.T, h *SlotHook) { h.Invalid = errors.New("flag provided but not defined: -windo") },
+			deny:  []string{"settings", "-windo", "fix: "}},
+		{name: "no project", input: workerStart,
+			setup: func(_ *testing.T, h *SlotHook) { h.Project = "" },
+			deny:  []string{".aries.yaml", "fix: "}},
+		{name: "a project id that is not one", input: workerStart,
+			setup: func(_ *testing.T, h *SlotHook) { h.Project = "../x" },
+			deny:  []string{"project", "fix: "}},
+		{name: "a starts file others may read", input: workerStart,
+			setup: func(t *testing.T, h *SlotHook) {
+				if err := os.MkdirAll(filepath.Dir(h.startsPath()), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(h.startsPath(), nil, 0o644); err != nil { //nolint:gosec // made unfit on purpose
+					t.Fatal(err)
+				}
+			},
+			deny: []string{"not a regular file of the user's alone", "fix: "}},
+		{name: "a starts directory others may read", input: workerStart,
+			setup: func(t *testing.T, h *SlotHook) {
+				if err := os.MkdirAll(filepath.Dir(h.startsPath()), 0o755); err != nil { //nolint:gosec // made unfit on purpose
+					t.Fatal(err)
+				}
+				if err := os.Chmod(filepath.Dir(h.startsPath()), 0o755); err != nil { //nolint:gosec // made unfit on purpose
+					t.Fatal(err)
+				}
+			},
+			deny: []string{"other users", "fix: "}},
 		{name: "the lock cannot be read", input: workerStart,
 			locks: fakeLocks{err: errors.New("the server cannot be reached")},
 			deny:  []string{"could not read", "the server cannot be reached", "fix: "}},
@@ -163,6 +201,12 @@ func TestSlotHook(t *testing.T) {
 			locks:   fakeLocks{holders: map[string]int{workerLock: 3}, capacity: map[string]int{workerLock: 4}},
 			ages:    []time.Duration{16 * time.Minute, time.Hour},
 			records: true},
+		{name: "a start dated more than a window ahead is dropped", input: workerStart,
+			locks:   fakeLocks{holders: map[string]int{workerLock: 3}, capacity: map[string]int{workerLock: 4}},
+			ages:    []time.Duration{-time.Hour, -24 * time.Hour},
+			records: true},
+		{name: "a settings error passes another tool", input: `{"tool_name":"Bash","tool_input":{"command":"ls"}}`,
+			setup: func(_ *testing.T, h *SlotHook) { h.Invalid = errors.New("bad flag") }},
 		{name: "a paused lock of another name does not stop it", input: workerStart,
 			locks:   fakeLocks{holders: map[string]int{"dispatch/runs/alice": 4}},
 			records: true},
@@ -178,7 +222,7 @@ func TestSlotHook(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(t, &h)
 			}
-			out := h.Run(context.Background(), []byte(tt.input))
+			out := h.Run(t.Context(), []byte(tt.input))
 			if len(tt.deny) == 0 {
 				if out != nil {
 					t.Fatalf("Run printed %s, want nothing", out)
@@ -203,10 +247,11 @@ func TestSlotHook(t *testing.T) {
 			starts := readStartsFile(t, h)
 			want := len(tt.ages)
 			if tt.records {
-				// Only those within the window are kept, with this one.
+				// Only those within a window either side of now are kept,
+				// with this one.
 				want = 1
 				for _, a := range tt.ages {
-					if a < DefaultStartWindow {
+					if a < DefaultStartWindow && a > -DefaultStartWindow {
 						want++
 					}
 				}
@@ -253,12 +298,15 @@ func TestSlotHookFileMode(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	h := newSlotHook(t, &fakeLocks{}, now)
-	if out := h.Run(context.Background(), []byte(workerStart)); out != nil {
+	if out := h.Run(t.Context(), []byte(workerStart)); out != nil {
 		t.Fatalf("Run printed %s, want nothing", out)
 	}
+	dir := filepath.Dir(h.startsPath())
 	for path, want := range map[string]os.FileMode{
-		h.startsPath():               0o600,
-		filepath.Dir(h.startsPath()): 0o700 | os.ModeDir,
+		h.startsPath():                       0o600,
+		dir:                                  0o700 | os.ModeDir,
+		filepath.Dir(dir):                    0o700 | os.ModeDir,
+		filepath.Join(h.DataDir, "dispatch"): 0o700 | os.ModeDir,
 	} {
 		fi, err := os.Stat(path)
 		if err != nil {
@@ -286,7 +334,7 @@ func TestSlotHookCapsStarts(t *testing.T) {
 		ages[i] = time.Duration(maxStarts-i) * time.Minute
 	}
 	recordStarts(t, h, now, ages...)
-	out := h.Run(context.Background(), []byte(workerStart))
+	out := h.Run(t.Context(), []byte(workerStart))
 	if out == nil {
 		t.Fatal("Run allowed a start past the most it counts")
 	}
@@ -308,7 +356,7 @@ func TestSlotHookConcurrent(t *testing.T) {
 	const n = 12
 	allowed := make(chan bool, n)
 	for range n {
-		go func() { allowed <- h.Run(context.Background(), []byte(workerStart)) == nil }()
+		go func() { allowed <- h.Run(t.Context(), []byte(workerStart)) == nil }()
 	}
 	got := 0
 	for range n {
@@ -318,6 +366,77 @@ func TestSlotHookConcurrent(t *testing.T) {
 	}
 	if got != h.Capacity {
 		t.Errorf("%d of %d starts at once were allowed, want %d", got, n, h.Capacity)
+	}
+}
+
+// TestSlotHookDeadline: a server that never answers is a refusal within
+// the hook's own deadline, well inside the harness's timeout, which would
+// let the start through.
+func TestSlotHookDeadline(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook refuses every worker start off macOS and Linux")
+	}
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	h := newSlotHook(t, &fakeLocks{}, now)
+	h.Timeout = 200 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	h.Locks = func(context.Context, string) (int, int, error) {
+		<-release // a call that does not heed its context
+		return 0, 0, nil
+	}
+	began := time.Now()
+	out := h.Run(t.Context(), []byte(workerStart))
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("Run took %s, past its deadline of %s", took, h.Timeout)
+	}
+	if !strings.Contains(string(out), `"deny"`) || !strings.Contains(string(out), "did not answer within 200ms") {
+		t.Errorf("Run printed %s, want a deny for the deadline", out)
+	}
+}
+
+// TestSlotHookLockWait: another start that holds the starts file's lock
+// past the deadline is a refusal.
+func TestSlotHookLockWait(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook refuses every worker start off macOS and Linux")
+	}
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	h := newSlotHook(t, &fakeLocks{}, now)
+	h.Timeout = 200 * time.Millisecond
+	if err := os.MkdirAll(filepath.Dir(h.startsPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockStarts(t.Context(), h.startsPath()+".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	out := h.Run(t.Context(), []byte(workerStart))
+	if !strings.Contains(string(out), `"deny"`) || !strings.Contains(string(out), "cannot be locked") {
+		t.Errorf("Run printed %s, want a deny for the lock", out)
+	}
+}
+
+// TestSlotHookProjects: each project counts its own starts, as each has
+// its own run-slot lock.
+func TestSlotHookProjects(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook refuses every worker start off macOS and Linux")
+	}
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	a := newSlotHook(t, &fakeLocks{}, now)
+	recordStarts(t, a, now, time.Minute, 2*time.Minute, 3*time.Minute, 4*time.Minute)
+	if out := a.Run(t.Context(), []byte(workerStart)); out == nil {
+		t.Fatal("project A allowed a fifth start")
+	}
+	b := a
+	b.Project = projectB
+	if out := b.Run(t.Context(), []byte(workerStart)); out != nil {
+		t.Errorf("project B refused its first start: %s", out)
 	}
 }
 

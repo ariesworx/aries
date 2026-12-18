@@ -2084,19 +2084,31 @@ so does a change to this section.
   since a worker takes its slot some minutes after its session is made.
   It refuses the start when that sum reaches the lock's capacity (the
   lock's own while anyone holds it, else `--capacity`, default 4), or
-  while `dispatch/pause` is held. Every other call, and a start without
-  the tag, it leaves to the harness's own permissions. It fails closed:
-  a server it cannot reach, a starts file or data directory it cannot
+  while `dispatch/pause` is held. A capacity above 64, the most it
+  counts, counts as 64. Every other call, and a start without the tag,
+  it leaves to the harness's own permissions. It fails closed: a server
+  it cannot reach, an answer that takes longer than 20 seconds in all, a
+  project it cannot name, a starts file or data directory it cannot
   trust, or input it cannot read is a refusal, each with a `fix:` line.
+  A flag that does not parse refuses a tagged start, naming the error,
+  and passes everything else: the hook always exits 0, since Claude Code
+  takes exit 2 as a refusal of every session start.
+
   It keeps the starts it let through, the time and the coordinator's
-  session id alone, in `dispatch/starts/PRINCIPAL.jsonl` under the data
-  directory, 0600 in a directory of the user's alone, at most 64 and none
-  older than the window; two starts at once take the file's lock in turn,
-  so both cannot take the last slot. A worker that has taken its slot is
-  counted twice until its start leaves the window, which errs toward
-  refusing. `aries setup` does not write it: it goes in the coordinator's
-  own settings, user or project, with the directory of a checkout whose
-  `.aries.yaml` names the project:
+  session id alone, in `dispatch/PROJECT/starts/PRINCIPAL.jsonl` under
+  the data directory, one file for each project, as each has its own
+  run-slot lock. The file is 0600 in directories of the user's alone,
+  and holds at most 64 starts, none older than the window and none dated
+  more than a window ahead, which a clock that ran fast would have
+  written. Two starts at once take the file's lock in turn, so both
+  cannot take the last slot. A worker that has taken its slot is counted
+  twice until its start leaves the window, which errs toward refusing.
+
+  `aries setup` does not write it: it goes in the coordinator's own
+  settings, user or project, with the directory of a checkout whose
+  `.aries.yaml` names the project. The `timeout`, in seconds, stays above
+  the hook's own 20, so the hook's refusal, not the harness's timeout,
+  ends a slow call:
 
   ```json
   "hooks": {
@@ -2104,15 +2116,17 @@ so does a change to this section.
       {
         "matcher": "mcp__claude-code-remote__create_session",
         "hooks": [
-          {"type": "command", "command": "aries -C DIR dispatch slot --hook --principal PRINCIPAL"}
+          {"type": "command", "command": "aries -C DIR dispatch slot --hook --principal PRINCIPAL", "timeout": 30}
         ]
       }
     ]
   }
   ```
 
-  A start over the cap that the person approves is theirs to make,
-  without the hook.
+  What it cannot refuse: Claude Code lets a start through when the
+  hook's command is not found (`aries` not on `PATH`, exit 127) or runs
+  past the `timeout`, as for any hook that ends in an error. A start over
+  the cap that the person approves is theirs to make, without the hook.
 - **Queued writes die with the container.** A write made while the
   server is away waits in the outbox, a folder in the container
   ([When the server cannot be reached](#when-the-server-cannot-be-reached)),
