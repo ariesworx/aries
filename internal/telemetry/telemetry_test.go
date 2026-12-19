@@ -291,6 +291,10 @@ var wantKeys = map[string][]string{
 	"aries.gate.wait.duration":          {"project", "kind"},
 	"aries.claims.held":                 {"project"},
 	"aries.issues.ready":                {"project"},
+	"aries.eventbus.published":          nil,
+	"aries.eventbus.dropped":            nil,
+	"aries.eventbus.errors":             nil,
+	"aries.eventbus.queue_depth":        nil,
 }
 
 // hostile are strings a client might choose, none of them a value any
@@ -575,6 +579,10 @@ func TestPrometheusNames(t *testing.T) {
 		"aries.gate.wait.duration":          "aries_gate_wait_duration_seconds",
 		"aries.claims.held":                 "aries_claims_held",
 		"aries.issues.ready":                "aries_issues_ready",
+		"aries.eventbus.published":          "aries_eventbus_published_total",
+		"aries.eventbus.dropped":            "aries_eventbus_dropped_total",
+		"aries.eventbus.errors":             "aries_eventbus_errors_total",
+		"aries.eventbus.queue_depth":        "aries_eventbus_queue_depth",
 	}
 	promType := map[Kind]string{Counter: "counter", UpDownCounter: "gauge", Gauge: "gauge", Histogram: "histogram"}
 	for _, d := range Instruments() {

@@ -73,6 +73,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ariesworx/aries/internal/eventbus"
+	"github.com/ariesworx/aries/internal/eventbus/natspub"
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/sdnotify"
 	"github.com/ariesworx/aries/internal/server"
@@ -329,6 +331,15 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	}
 	// The journal names people by the same handle a span does. Until the
 	// key exists, a line leaves the name out rather than writing it.
+	bus, err := openEventBus(s, tel)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.Background(), time.Duration(s.NATS.DrainTimeout))
+		defer cancel()
+		_ = bus.Close(cctx)
+	}()
 	server.BindJournal(log, tel)
 	// With OTEL_LOGS_EXPORTER=otlp every line the journal gets from here
 	// on is also exported (design §16.4). The journal never depends on
@@ -542,6 +553,30 @@ type hooks struct {
 
 // daemon is what serve runs: the server, and what it must close when
 // the server has stopped.
+// natsMetrics records the NATS publisher's counters on ariesd's
+// instruments. A nil Telemetry records nothing.
+type natsMetrics struct{ tel *telemetry.Telemetry }
+
+func (m natsMetrics) Published()       { m.tel.Record(telemetry.EventbusPublished, 1) }
+func (m natsMetrics) Dropped()         { m.tel.Record(telemetry.EventbusDropped, 1) }
+func (m natsMetrics) Error()           { m.tel.Record(telemetry.EventbusErrors, 1) }
+func (m natsMetrics) QueueDepth(n int) { m.tel.Record(telemetry.EventbusQueueDepth, float64(n)) }
+
+// openEventBus returns the NATS publisher s configures, or
+// eventbus.NopPublisher when nats.url is empty.
+func openEventBus(s server.Settings, tel *telemetry.Telemetry) (eventbus.Publisher, error) {
+	n := s.NATS
+	return natspub.Open(natspub.Config{
+		URL: n.URL, SubjectPrefix: n.SubjectPrefix, JetStream: n.JetStream,
+		IncludeArgSummaries: n.IncludeArgSummaries,
+		UsernameFile:        n.UsernameFile, PasswordFile: n.PasswordFile,
+		CredsFile: n.CredsFile, NKeyFile: n.NKeyFile, TokenFile: n.TokenFile,
+		TLSCAFile: n.TLSCAFile, TLSCertFile: n.TLSCertFile, TLSKeyFile: n.TLSKeyFile,
+		BufferSize: n.BufferSize, PublishTimeout: time.Duration(n.PublishTimeout),
+		DrainTimeout: time.Duration(n.DrainTimeout), Metrics: natsMetrics{tel},
+	})
+}
+
 type daemon struct {
 	srv *server.Server
 	// db is the pool every store is opened from. st is the store of a

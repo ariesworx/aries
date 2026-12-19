@@ -57,6 +57,10 @@ instrument aries.control.writes aries_control_writes_total
 instrument aries.db.pool.conns aries_db_pool_conns
 instrument aries.db.pool.in_use aries_db_pool_in_use
 instrument aries.db.pool.waits aries_db_pool_waits_total
+instrument aries.eventbus.dropped aries_eventbus_dropped_total
+instrument aries.eventbus.errors aries_eventbus_errors_total
+instrument aries.eventbus.published aries_eventbus_published_total
+instrument aries.eventbus.queue_depth aries_eventbus_queue_depth
 instrument aries.gate.wait.duration aries_gate_wait_duration_seconds
 instrument aries.gates aries_gates_total
 instrument aries.handshakes aries_handshakes_total
