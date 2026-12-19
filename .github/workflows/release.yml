@@ -2,12 +2,14 @@ name: release
 # A pushed vMAJOR.MINOR.PATCH tag first runs the full CI gate on the tagged
 # commit (gate: ci.yml, the same lint, tests and builds a pull request
 # runs). Only then does it build every archive and checksums.txt and
-# attest their provenance (build, no secrets). That run stops there.
+# attest their provenance (build, no secrets), and build the multi-arch
+# ariesd image without publishing it (container, no secrets). That run
+# stops there.
 #
 # Signing is a second run, which the maintainer starts by hand at the same
 # tag and which names the first: sign-and-publish signs checksums.txt with
-# the release key and publishes the GitHub release. Starting it is the
-# approval. It used to be a required reviewer on the `release` environment,
+# the release key and publishes the GitHub release, then publish-container
+# pushes the image to GHCR and attests it. Starting it is the approval. It used to be a required reviewer on the `release` environment,
 # which GitHub enforces on a private repository only for its Enterprise
 # plan; a run that one named person must start holds on every plan.
 # `aries upgrade` and `ariesd upgrade` refuse a release whose
@@ -145,6 +147,33 @@ jobs:
             echo "\`gh workflow run release.yml --ref $TAG -f build_run=$GITHUB_RUN_ID\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Builds linux/amd64 and linux/arm64 after the gate, and publishes
+  # nothing: GHCR is written only in the signing run.
+  container:
+    if: github.event_name == 'push'
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]{1,32})?$ ]]; then
+            echo "::error::tag $TAG is not vMAJOR.MINOR.PATCH[-pre]"
+            exit 1
+          fi
+      - name: Build the ariesd image
+        env:
+          VERSION: ${{ github.ref_name }}
+          REVISION: ${{ github.sha }}
+        run: scripts/ariesd-image.sh build
+
   sign-and-publish:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -240,3 +269,55 @@ jobs:
           notes="Tested with Postgres ${postgres}. \`aries upgrade\` and \`ariesd upgrade\` verify these files; to check a manual download, see README, Install."
           gh release create "$TAG" "$RUNNER_TEMP"/dist/* --verify-tag --title "$TAG" \
             --notes "$notes" --generate-notes "${pre[@]}"
+
+  # After the GitHub release is published: the multi-arch image to GHCR,
+  # its provenance, and the digest a Helm chart pins. It waits for
+  # sign-and-publish, so a tag push never writes the registry.
+  publish-container:
+    if: github.event_name == 'workflow_dispatch'
+    needs: sign-and-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]] ||
+            ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]{1,32})?$ ]]; then
+            echo "::error::run this at a vMAJOR.MINOR.PATCH[-pre] tag (--ref), not $GITHUB_REF_TYPE $TAG"
+            exit 1
+          fi
+      - name: Push the ariesd image
+        id: push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+          REVISION: ${{ github.sha }}
+        run: scripts/ariesd-image.sh push
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Say the digest
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "## $TAG image"
+            echo
+            echo "\`$IMAGE:$TAG\`"
+            echo
+            echo "Digest for Helm pinning: \`$IMAGE@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

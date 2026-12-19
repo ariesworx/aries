@@ -66,8 +66,11 @@ func TestReleaseRunsGate(t *testing.T) {
 	if got := needs(rel.Jobs["build"].Needs); !slices.Contains(got, "gate") {
 		t.Errorf("release.yml build needs %v, want gate", got)
 	}
+	if got := needs(rel.Jobs["container"].Needs); !slices.Contains(got, "gate") {
+		t.Errorf("release.yml container needs %v, want gate", got)
+	}
 	const onPush = "github.event_name == 'push'"
-	for _, job := range []string{"gate", "build"} {
+	for _, job := range []string{"gate", "build", "container"} {
 		if got := rel.Jobs[job].If; got != onPush {
 			t.Errorf("release.yml %s runs if %q, want %q: it belongs to the run a pushed tag starts", job, got, onPush)
 		}

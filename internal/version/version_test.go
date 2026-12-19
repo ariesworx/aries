@@ -34,6 +34,7 @@ const (
 	vulnFile         = "../../.github/workflows/vuln.yml"
 	toolsModFile     = "../../internal/tools/pin/go.mod"
 	dockerFile       = "../../deploy/docker/Dockerfile"
+	ariesdDockerFile = "../../deploy/docker/ariesd.Dockerfile"
 )
 
 // TestPostgresMajor keeps PostgresMajor the major version of the pinned
@@ -135,6 +136,7 @@ func TestToolchainPin(t *testing.T) {
 		{toolsModFile, `(?m)^toolchain go(\S+)$`},
 		{miseFile, `(?m)^go = "([^"]+)"$`},
 		{dockerFile, `(?m)^# golang:([0-9.]+)-`},
+		{ariesdDockerFile, `(?m)^# golang:([0-9.]+)-`},
 	} {
 		if got := setting(t, c.path, c.pattern); got != want {
 			t.Errorf("%s names Go %s, go.mod's toolchain line go%s; change them together", c.path, got, want)

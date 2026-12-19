@@ -24,7 +24,7 @@
 |---|---|
 | The Go module `github.com/ariesworx/aries`: `aries` and `ariesd`, their 50 modules, the Go toolchain and the tools CI runs | Bearings, which is developed separately |
 | The release pipeline: `ci.yml`, `release.yml`, `internal/release`, `internal/tools/releasekey` and `releaseindex`, `install.sh`, `install-server.sh` | The web UI's TypeScript front end (Bearings): npm, Node, the embedded assets |
-| What a deployment takes from elsewhere: Postgres from the PostgreSQL project's apt repository or a built source archive, the Docker test server's images, the AppArmor profiles | Container images of `ariesd` for production, which do not exist (`deploy/docker` is a test fixture) |
+| What a deployment takes from elsewhere: Postgres from the PostgreSQL project's apt repository or a built source archive, the Docker test server's images, the production `ariesd` image (`deploy/docker/ariesd.Dockerfile`, published to GHCR on a release), the AppArmor profiles | The web UI's container, which does not exist |
 | What agents can introduce: a dependency, an instruction in an issue or a memory, an MCP server or a harness plugin | Aries as the enforcement point for other repositories' dependencies (SC9) |
 
 **Non-goals.** Writing a System Security Plan or a C-SCRM plan; assessing the identity providers, clouds or model gateways a deployment uses; hardware; the security of the harnesses (Claude Code, Codex, Gemini CLI) themselves beyond what `aries setup` writes into them.
@@ -87,7 +87,7 @@ The direct list is: the MCP SDK and its JSON schema module (the agent interface)
 
 - Rule 4 confines the OpenTelemetry SDK to `internal/telemetry`; `TestAriesLinksNoSDK`, `TestAriesdLinksTheSDK` and `TestOnlyTelemetryImportsTheSDK` (`internal/telemetry/boundary_test.go`) enforce it. `internal/server/boundary_test.go` holds pgx to the store and `cmd/ariesd`.
 - `internal/version` pins the Postgres release and its source archive's SHA-256 (`postgres.sha256`); `scripts/install-postgres.sh` verifies the archive before building it; tests keep CI's major version, the installer's, the guide's and the compose file's digest in step (RELEASING.md, Changing the Postgres pin).
-- `deploy/docker`: the `golang` build image, `ubuntu:24.04`, `postgres`, the Collector, Prometheus and Keycloak are each pinned by digest with a comment naming the release. The test server builds from the checkout and is "for testing only, never for production".
+- `deploy/docker`: the `golang` build image, `ubuntu:24.04`, `postgres`, the Collector, Prometheus and Keycloak are each pinned by digest with a comment naming the release. The test server builds from the checkout and is "for testing only, never for production". The production image, `ariesd.Dockerfile`, uses the same pinned Go image and copies a static `ariesd` onto `scratch`.
 - `deploy/apparmor` confines `ariesd` on Ubuntu; CI checks the profiles' syntax.
 - Rule 2 keeps text out of telemetry; `internal/secretscan` lints memories and the outbox for credentials.
 - `internal/lazyregexp` and `TestInitAllocations` bound what the binary does at start.

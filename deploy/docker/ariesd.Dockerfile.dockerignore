@@ -1,0 +1,6 @@
+# The production image needs the module, nothing else.
+*
+!go.mod
+!go.sum
+!cmd
+!internal

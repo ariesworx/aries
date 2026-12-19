@@ -36,6 +36,8 @@ infrastructure code can own.
 
 To try Aries, or test a branch, on any machine with Docker, use the
 [Docker test server](docker.md). It is for testing, not a deployment.
+A release also publishes a [production ariesd image](ariesd-image.md)
+for `linux/amd64` and `linux/arm64`.
 
 ## What every deployment shares
 

@@ -4,7 +4,10 @@
 from a Mac or any machine with Docker, without touching a real server.
 
 **Not for production.** It keeps no backups, and the
-[deployment examples](README.md) are how to run Aries for real.
+[deployment examples](README.md) are how to run Aries for real. The
+production image a release publishes is a different file,
+[`ariesd.Dockerfile`](../../deploy/docker/ariesd.Dockerfile)
+([Production ariesd image](ariesd-image.md)).
 
 ```text
 your machine
