@@ -156,10 +156,14 @@ func TestAriesdImageScript(t *testing.T) {
 		"ariesd",
 		"--read-only",
 		"65532",
+		"--load",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("%s does not contain %q", ariesdImageSh, want)
 		}
+	}
+	if strings.Contains(script, "type=oci") {
+		t.Errorf("%s exports an OCI layout; GitHub's docker driver cannot", ariesdImageSh)
 	}
 	if strings.Contains(script, "docker/login-action") || strings.Contains(script, "docker/build-push-action") {
 		t.Errorf("%s uses a Docker Action; the runner's docker is enough and needs no new deps.allow line", ariesdImageSh)

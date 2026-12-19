@@ -87,44 +87,13 @@ check_read_only() {
 	rm -f "$out"
 }
 
-check_index() {
-	oci=$1
-	dir=$(mktemp -d)
-	tar -xf "$oci" -C "$dir"
-	index="$dir/index.json"
-	[ -f "$index" ] || die "OCI layout has no index.json"
-	# buildx writes a top-level index whose one entry is the multi-arch
-	# index; the platforms are on that nested index.
-	python3 - "$dir" <<'PY' || die "OCI index is not linux/amd64 and linux/arm64"
-import json, os, sys
-root = sys.argv[1]
-
-def load_digest(digest):
-    algo, hexdigest = digest.split(":", 1)
-    return json.load(open(os.path.join(root, "blobs", algo, hexdigest)))
-
-def walk(idx, arches):
-    for m in idx.get("manifests", []):
-        p = m.get("platform") or {}
-        if p.get("os") == "linux" and p.get("architecture") in ("amd64", "arm64"):
-            arches.add(p["architecture"])
-        media = m.get("mediaType") or ""
-        if media.endswith("image.index.v1+json") or media.endswith("manifest.list.v2+json"):
-            walk(load_digest(m["digest"]), arches)
-
-arches = set()
-walk(json.load(open(os.path.join(root, "index.json"))), arches)
-if arches != {"amd64", "arm64"}:
-    sys.stderr.write("platforms: %s\n" % sorted(arches))
-    sys.exit(1)
-PY
-	rm -rf "$dir"
-}
-
 do_build() {
 	need_docker
 	amd=ariesd-prod:amd64
 	arm=ariesd-prod:arm64
+	# Load each platform on its own. GitHub's default docker driver
+	# cannot export a multi-arch OCI layout; --load of one platform
+	# works, and push writes the manifest list.
 	build_one linux/amd64 "$amd"
 	build_one linux/arm64 "$arm"
 	check_image "$amd" amd64
@@ -134,15 +103,6 @@ do_build() {
 	x86_64 | amd64) check_read_only "$amd" ;;
 	aarch64 | arm64) check_read_only "$arm" ;;
 	esac
-	oci=$(mktemp)
-	docker buildx build --platform "$platforms" \
-		-f "$dockerfile" \
-		--build-arg "VERSION=$VERSION" \
-		--build-arg "REVISION=$REVISION" \
-		--output "type=oci,dest=$oci" \
-		.
-	check_index "$oci"
-	rm -f "$oci"
 	echo "built ariesd for $platforms"
 }
 
