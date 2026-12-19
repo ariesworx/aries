@@ -10,7 +10,9 @@ naming the first, and it is `sign-and-publish`:
 |---|---|---|
 | `gate` | none | Runs the full CI gate (`ci.yml`, called as a reusable workflow) on the tagged commit: lint, `go mod verify`, govulncheck, the cross-platform builds, and every test with `-race -shuffle=on` against Postgres at the pinned major version, which must be present (`ARIES_REQUIRE_POSTGRES=1`). It restores no Go cache: it downloads every module and compiles everything. A tag whose commit fails it is never built or signed |
 | `build` | none | Checks that setup-go installed the Go of `go.mod`'s `toolchain` line, which builds the archives; downloads and verifies the modules (`go mod verify`), the tools module's (`internal/tools/pin`) too, into a clean cache and runs `govulncheck` as that module pins it, failing on a known vulnerability; builds `aries` for linux, darwin and windows on amd64 and arm64, and `ariesd` for linux on amd64 and arm64 (`CGO_ENABLED=0`, `-trimpath`, `-ldflags "-s -w -X …version.Version=<tag>"`); packs each into `<bin>_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) with the LICENSE and README; writes `checksums.txt` (sha256); attests build provenance for every archive; uploads them as a workflow artifact |
+| `container` | none | After the gate, builds the production `ariesd` image for `linux/amd64` and `linux/arm64` (`deploy/docker/ariesd.Dockerfile`) and checks it; publishes nothing |
 | `sign-and-publish` | `ARIES_RELEASE_KEY`, in the `release` environment | Runs only when started by hand (`workflow_dispatch`), and first refuses anyone but the release approver, any ref but a release tag, and any build run that is not this workflow's own for this tag and commit, and green. Then it downloads that run's archives; checks them against `checksums.txt`; signs it into `checksums.txt.sig` with `internal/tools/releasekey`; creates the GitHub release with every file |
+| `publish-container` | none: `GITHUB_TOKEN` with `packages: write`, in the `release` environment | After `sign-and-publish`, pushes `ghcr.io/ariesworx/ariesd` tagged `vX.Y.Z` and, for a plain release, `vX.Y`; attests the image's provenance; writes the digest the Helm chart pins ([Production ariesd image](docs/deploy/ariesd-image.md)) |
 
 **Starting the second run is the approval.** It was once a required
 reviewer on the `release` environment. GitHub enforces required
@@ -188,6 +190,10 @@ prerelease.
    another tag or commit, or one that failed.
 5. Check the release page lists eight archives, `checksums.txt` and
    `checksums.txt.sig`, then on any machine: `aries upgrade --check`.
+   The same signing run's `publish-container` job pushes the image;
+   its summary gives `ghcr.io/ariesworx/ariesd@sha256:…`. The first
+   publish creates the GHCR package: set its visibility if pulls should
+   need no token.
 6. Put the release notes on the release page; the workflow writes only
    a line and GitHub's generated list. Read them from the tag, not the
    working tree, which may not have pulled the notes' merge:
