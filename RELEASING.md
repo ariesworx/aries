@@ -205,6 +205,97 @@ release (not the tag) and start the signing run again with the same
 `build_run`. The archives are kept with the build run for 7 days; after
 that, re-run the build run first and sign the new one.
 
+## Dispatching a release downstream
+
+A project that runs its own server can have its upgrade start when a
+release is published. The `release-dispatch` workflow
+(`.github/workflows/release-dispatch.yml`) follows the `release`
+workflow's completed runs, and sends a `repository_dispatch` of type
+`aries-release`, with `client_payload.version` the tag, to one
+repository the maintainer names. It sends it through a GitHub App, with a
+token that can do nothing else. `release.yml` is not changed: a release
+is published with `GITHUB_TOKEN`, whose events start no workflow, so a
+`release: published` trigger would never fire.
+
+It has two jobs, both running `scripts/release-dispatch.sh`:
+
+| Job | Secrets | Does |
+|---|---|---|
+| `check` | none | Passes the tag on only for a run of `.github/workflows/release.yml` that was started by hand (`workflow_dispatch`, `sign-and-publish`) and succeeded, whose `head_branch` is a `vMAJOR.MINOR.PATCH` tag, and whose release, read from the API, is published, not a prerelease, carries `checksums.txt.sig` and is the repository's latest release. Anything else (the tag's build run, a failure, a draft, a prerelease, an unsigned release, an older release's signing run re-run after a newer one shipped) is a notice, and nothing is dispatched |
+| `dispatch` | `RELEASE_DISPATCH_APP_KEY`, in the `release-dispatch` environment | Signs the App's JWT with `openssl` (RS256, `iat` a minute back, `exp` nine minutes on); finds the App's installation on the target (`GET /repos/OWNER/NAME/installation`); takes an installation token for that one repository with `contents: write` alone, and refuses one wider; sends the dispatch (`POST /repos/OWNER/NAME/dispatches`); and revokes the token (`DELETE /installation/token`) whatever happened. The JWT and the token are masked, and reach `curl` in a 0600 file, never in an argv |
+
+**Unset is off.** With either repository variable,
+`RELEASE_DISPATCH_REPO` or `RELEASE_DISPATCH_APP_ID`, unset, `check`
+says so in a notice and succeeds, and `dispatch` does not run: a fork,
+or a copy nobody set up, does nothing and names no one. With both set
+and the secret missing, `dispatch` fails and says how to add it.
+
+To set it up, the maintainer does these by hand, once. `example/deploy`
+stands for the target repository.
+
+1. **Create the App** under the account that owns the target (Settings →
+   Developer settings → GitHub Apps → New GitHub App): any name and
+   homepage URL; Webhook off (no URL, *Active* unticked); Repository
+   permissions: **Contents: Read and write**, and nothing else (Metadata:
+   Read-only comes with every App); *Only on this account*. Note its App
+   ID, and generate a private key, which downloads a `.pem` file.
+2. **Install the App on the target alone**: Install App → *Only select
+   repositories* → `example/deploy`. A token is narrowed to that
+   repository anyway, and the dispatch refuses a token for any other;
+   installing it nowhere else keeps the key from reaching more.
+3. **Create the `release-dispatch` environment**, which only `main` may
+   deploy to. A `workflow_run` runs on the default branch, so the key is
+   read only by the workflow as `main` has it:
+
+   ```sh
+   gh api -X PUT repos/ariesworx/aries/environments/release-dispatch --input - <<'JSON'
+   {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   JSON
+   gh api -X POST repos/ariesworx/aries/environments/release-dispatch/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+4. **Store the key** as the environment's secret, then delete the file:
+
+   ```sh
+   gh secret set RELEASE_DISPATCH_APP_KEY --env release-dispatch < app.private-key.pem
+   shred -u app.private-key.pem   # rm -P on macOS
+   ```
+
+   If it is lost, generate another on the App's page and delete the old
+   one there; nothing else holds it.
+5. **Set the repository variables**, last, which turns it on:
+
+   ```sh
+   gh variable set RELEASE_DISPATCH_REPO --body example/deploy
+   gh variable set RELEASE_DISPATCH_APP_ID --body 123456
+   ```
+
+   Deleting either turns it off again.
+
+**What the target checks itself.** The dispatch says that a release is
+published; it proves nothing. Anyone who can write to the target's
+contents can send the same event with any version, so the target's
+workflow treats `client_payload.version` as untrusted text:
+
+- it accepts only `vMAJOR.MINOR.PATCH`, and passes it to a shell in an
+  environment variable, never as an expression in a `run:` line;
+- it refuses a version older than the one it runs: `check` sends only the
+  latest release, but a dispatch from anyone else need not be;
+- it reads the release itself and acts only on one that is published and
+  not a prerelease, and installs only what verifies against the release
+  key: `ariesd upgrade --to VERSION` and `aries upgrade` verify
+  `checksums.txt.sig` against the keys built into them, and so does
+  `install.sh --require-signature`;
+- it waits for a person's approval before it changes a server, in an
+  environment of its own with a required reviewer, or a run a person
+  starts.
+
+A dispatch that did not arrive is recovered by hand: the target's own
+workflow, started with the version, or the failed `release-dispatch`
+run re-run from its own page (Re-run all jobs), which reads the same
+`release` run again.
+
 ## Publishing to a static host
 
 `aries upgrade`, `ariesd upgrade` and `install.sh` can read releases from
