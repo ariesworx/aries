@@ -239,24 +239,93 @@ func TestCoarseGHAPI(t *testing.T) {
 			t.Errorf("%q: no coarse rule denies it", cmd)
 		}
 	}
-	for _, cmd := range []string{
-		"gh run view --job 99 --log-failed",
-		"gh run view 123 --log-failed",
-		"gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs' --jq .total_count",
-		"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs",
-		"gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha",
-		"gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'",
-		"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
-		"gh api 'repos/{owner}/{repo}/rules/branches/main'",
-		"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'",
-		"gh api 'repos/{owner}/{repo}/pulls/12/files' --paginate --slurp",
-		"gh api 'repos/{owner}/{repo}/actions/runs/1/jobs' -q .jobs --silent",
-	} {
-		if denied(cmd) {
-			t.Errorf("%q: a coarse rule denies a read", cmd)
+	// The reads, which pass under either reading of Claude Code's rules
+	// (claudeReadings): the endpoint unquoted, a filter a path written
+	// out.
+	for _, cmd := range ghAPIReads {
+		for _, reading := range claudeReadings {
+			if r := coarseMatch(ghAPICoarse, cmd, reading); r != "" {
+				t.Errorf("%q: the coarse rule %q denies a read (%s reading)", cmd, r, reading)
+			}
 		}
 	}
 }
+
+// ghAPIReads are the gh api reads docs/agents.md gives (The guard, gh api
+// and Reading CI), with others of the same form: the endpoint unquoted,
+// which bash and zsh leave as it is ({owner} is no brace list, having no
+// comma or ..), and a --jq filter a path written out.
+var ghAPIReads = []string{
+	"gh run view --job 99 --log-failed",
+	"gh run view 123 --log-failed",
+	"gh api repos/{owner}/{repo}/commits/0123abc/check-runs --jq .total_count",
+	"gh api repos/{owner}/{repo}/actions/runs/123/jobs --jq .jobs",
+	"gh api repos/{owner}/{repo}/pulls/12 --jq .head.sha",
+	"gh api repos/{owner}/{repo}/commits/{branch}/check-runs",
+	"gh api repos/{owner}/{repo}/rules/branches/main",
+	"gh api repos/{owner}/{repo}/actions/jobs/99/logs",
+	"gh api repos/{owner}/{repo}/actions/jobs/456/logs",
+	"gh api repos/{owner}/{repo}/pulls/12/files --paginate --slurp",
+	"gh api repos/{owner}/{repo}/actions/runs/1/jobs -q .jobs --silent",
+}
+
+// The quoted reads docs/agents.md gave before ar-rsml2u5f, which a cloud
+// worker's Claude Code (2.1.358) refused by a permission rule. Claude
+// Code's documentation (code.claude.com/docs/en/permissions) says a *
+// matches any text and a trailing " *" also matches the bare command
+// when it is the rule's only wildcard; it says nothing of a " *" before
+// another *. Read literally, as that page reads, no coarse rule matches
+// them, so Claude Code does what the page does not say; the reading
+// that fits both the page and the refusal is that "* *" acts as "*",
+// and under it the rule that matches is Bash(gh api * *'*), which then
+// denies a single quote anywhere. Each coarse rule is held against each
+// of them under each reading: that one rule, under the collapsed
+// reading alone, and Bash(gh api * *?*) besides for a query, which
+// docs/agents.md names a known casualty.
+func TestCoarseGHAPIQuotedReads(t *testing.T) {
+	t.Parallel()
+	const quote, query = "Bash(gh api * *'*)", "Bash(gh api * *?*)"
+	for _, tc := range []struct {
+		cmd       string
+		collapsed []string // the rules that match it under the collapsed reading
+	}{
+		{"gh api 'repos/{owner}/{repo}/rules/branches/main'", []string{quote}},
+		{"gh api 'repos/{owner}/{repo}/commits/SHA/check-runs' --jq .check_runs", []string{quote}},
+		{"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'", []string{quote}},
+		{"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs", []string{quote}},
+		{"gh api 'repos/{owner}/{repo}/actions/jobs/456/logs'", []string{quote}},
+		{"gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha", []string{quote}},
+		{"gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'", []string{query, quote}},
+		{"gh api repos/{owner}/{repo}/pulls?head={owner}:feature/x", []string{query}},
+	} {
+		for _, reading := range claudeReadings {
+			var got []string
+			for _, r := range ghAPICoarse {
+				if claudeMatchesAs(r, tc.cmd, reading) {
+					got = append(got, r)
+				}
+			}
+			want := []string(nil)
+			if reading == collapsedReading {
+				want = tc.collapsed
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%q, %s reading: matched by %q; want %q", tc.cmd, reading, got, want)
+			}
+		}
+	}
+}
+
+// The two readings of Claude Code's Bash rules the tests hold the
+// coarse copy to (TestCoarseGHAPIQuotedReads): literalReading, as its
+// documentation describes it, and collapsedReading, the same with "* *"
+// read as "*", which is what a refusal in Claude Code 2.1.358 shows.
+const (
+	literalReading   = "literal"
+	collapsedReading = "collapsed"
+)
+
+var claudeReadings = []string{literalReading, collapsedReading}
 
 // claudeMatches models Claude Code's matching of a Bash rule against a
 // command, as its documentation describes it: * stands for any text,
@@ -264,16 +333,40 @@ func TestCoarseGHAPI(t *testing.T) {
 // these tests, not Claude Code's matcher, which also splits compound
 // commands and reads past some prefixes.
 func claudeMatches(rule, cmd string) bool {
+	return claudeMatchesAs(rule, cmd, literalReading)
+}
+
+// claudeMatchesAs is claudeMatches under a reading of claudeReadings.
+// The collapsed reading matches whatever the literal one does, and more,
+// so a command that must be denied is held to the literal reading and
+// one that must pass to both.
+func claudeMatchesAs(rule, cmd, reading string) bool {
 	body, ok := strings.CutPrefix(rule, "Bash(")
 	if !ok {
 		return false
 	}
 	body = strings.TrimSuffix(body, ")")
+	if reading == collapsedReading {
+		for strings.Contains(body, "* *") {
+			body = strings.ReplaceAll(body, "* *", "*")
+		}
+	}
 	if strings.HasSuffix(body, " *") && cmd == strings.TrimSuffix(body, " *") {
 		return true
 	}
 	re := "(?s)^" + strings.ReplaceAll(regexp.QuoteMeta(body), `\*`, ".*") + "$"
 	return regexp.MustCompile(re).MatchString(cmd)
+}
+
+// coarseMatch is the first of rules that matches cmd under reading, or
+// "".
+func coarseMatch(rules []string, cmd, reading string) string {
+	for _, r := range rules {
+		if claudeMatchesAs(r, cmd, reading) {
+			return r
+		}
+	}
+	return ""
 }
 
 // The CI reads a session's settings allow (CIReads) let through the
@@ -286,12 +379,7 @@ func TestCIReads(t *testing.T) {
 	top, p := repo(t)
 	coarse := Coarse(p)
 	allowedBy := func(rules []string, cmd string) string {
-		for _, r := range rules {
-			if claudeMatches(r, cmd) {
-				return r
-			}
-		}
-		return ""
+		return coarseMatch(rules, cmd, literalReading)
 	}
 	decide := func(cmd string) Verdict {
 		c := bash(top, cmd)
@@ -304,22 +392,24 @@ func TestCIReads(t *testing.T) {
 		"gh run view --job 99 --log-failed",
 		"gh run view --job 99 --log",
 		"gh run view 123 --log-failed --repo example/aries",
-		"gh api 'repos/{owner}/{repo}/actions/runs/123'",
-		"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs'",
-		"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs",
-		"gh api 'repos/{owner}/{repo}/actions/jobs/99'",
-		"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'",
-		"gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs'",
-		"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
-		"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs' --jq .total_count",
-		"gh api 'repos/{owner}/{repo}/commits/0123abc/status'",
-		"gh api 'repos/{owner}/{repo}/rules/branches/main'",
+		"gh api repos/{owner}/{repo}/actions/runs/123",
+		"gh api repos/{owner}/{repo}/actions/runs/123/jobs",
+		"gh api repos/{owner}/{repo}/actions/runs/123/jobs --jq .jobs",
+		"gh api repos/{owner}/{repo}/actions/jobs/99",
+		"gh api repos/{owner}/{repo}/actions/jobs/99/logs",
+		"gh api repos/{owner}/{repo}/commits/0123abc/check-runs",
+		"gh api repos/{owner}/{repo}/commits/{branch}/check-runs",
+		"gh api repos/{owner}/{repo}/commits/{branch}/check-runs --jq .total_count",
+		"gh api repos/{owner}/{repo}/commits/0123abc/status",
+		"gh api repos/{owner}/{repo}/rules/branches/main",
 	} {
 		if allowedBy(CIReads, cmd) == "" {
 			t.Errorf("%q: no CI read allows it", cmd)
 		}
-		if r := allowedBy(coarse, cmd); r != "" {
-			t.Errorf("%q: the coarse rule %q denies it", cmd, r)
+		for _, reading := range claudeReadings {
+			if r := coarseMatch(coarse, cmd, reading); r != "" {
+				t.Errorf("%q: the coarse rule %q denies it (%s reading)", cmd, r, reading)
+			}
 		}
 		if v := decide(cmd); v.Answer != Allow {
 			t.Errorf("%q: guard %s (%s): %s; want allow", cmd, v.Answer, v.Rule, v.Reason)
@@ -359,14 +449,18 @@ func TestCIReads(t *testing.T) {
 		"gh run view 1 -j -j \"${X:--Ralice/aries}\"",
 		"GH_REPO=alice/aries gh run view 1 --log",
 	} {
-		if allowedBy(CIReads, cmd) == "" {
-			continue // the classifier, not these rules, decides it
-		}
-		if allowedBy(coarse, cmd) != "" {
-			continue
-		}
-		if v := decide(cmd); v.Answer != Deny {
-			t.Errorf("%q: a CI read allows it, and neither the coarse copy nor the guard denies it (guard: %s)", cmd, v.Answer)
+		// Each as written, and with its endpoint unquoted, the form the
+		// CI reads allow.
+		for _, cmd := range []string{cmd, strings.Replace(strings.Replace(cmd, "'repos/", "repos/", 1), "' ", " ", 1)} {
+			if allowedBy(CIReads, cmd) == "" {
+				continue // the classifier, not these rules, decides it
+			}
+			if allowedBy(coarse, cmd) != "" {
+				continue
+			}
+			if v := decide(cmd); v.Answer != Deny {
+				t.Errorf("%q: a CI read allows it, and neither the coarse copy nor the guard denies it (guard: %s)", cmd, v.Answer)
+			}
 		}
 	}
 }

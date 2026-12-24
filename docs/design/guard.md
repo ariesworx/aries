@@ -1114,6 +1114,32 @@ runs, even `gh --version`), though the guard allowed them.
   the issue's text is, and tells a worker to leave `--repo` off (step
   6).
 
+**As built (the CI reads unquoted, 24 December 2026; ar-rsml2u5f).**
+In a cloud worker, Claude Code 2.1.358 refused the quoted CI reads
+(`gh api 'repos/{owner}/{repo}/rules/branches/main'`) by a permission
+rule, though no coarse rule matches them as Claude Code's documentation
+reads a rule (code.claude.com/docs/en/permissions: `*` is any text, and
+a trailing ` *` also matches the bare command when it is the rule's
+only wildcard). The page says nothing of a ` *` before another `*`;
+the reading that fits both it and the refusal is that `* *` acts as
+`*`, so that `Bash(gh api * *'*)` denies a single quote anywhere and
+`Bash(gh api * *?*)` a `?` anywhere. `TestCoarseGHAPIQuotedReads` holds
+each coarse rule against each quoted read under both readings, and the
+reads (`ghAPIReads`, `TestCIReads`) must pass under both.
+- **The reads are unquoted**: `gh api repos/{owner}/{repo}/…`, in
+  docs/agents.md and `guard.CIReads`, and so in this repository's
+  `.claude/settings.json`. The coarse copy is unchanged.
+- **The guard reads an unquoted `{owner}`**: a `{…}` with no comma or
+  `..` in it is no brace list in bash or zsh, so the parser
+  (`sh.go`'s `word`) keeps the word known; one with either, quoted or
+  not, is still unknown. fish expands `{owner}` to `owner`, which gh
+  then reads as an owner's name; Claude Code's Bash tool runs bash or
+  zsh.
+- **A query** (`pulls?head=…`) needs its quotes, since `?` is a glob,
+  and the coarse copy denies it under the collapsed reading either way:
+  where the copy is in force, listing pull requests by head is the
+  coordinator's.
+
 **As built (the hook fails closed, 6 December 2026; ar-fpg7aoum).**
 The coarse copy cannot be complete (a wrapper hides any command from
 it, and each review of ar-hzav63zy found another spelling), so the

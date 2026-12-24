@@ -24,13 +24,13 @@ var briefCommands = []string{
 // where gh pr fails (The guard, gh api), which the brief template points
 // to; each must stay in that guide as written.
 var ghAPICommands = []string{
-	"gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha",
+	"gh api repos/{owner}/{repo}/pulls/12 --jq .head.sha",
 	"gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'",
-	"gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'",
-	"gh api 'repos/{owner}/{repo}/rules/branches/main'",
-	"gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'",
-	"gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs",
-	"gh api 'repos/{owner}/{repo}/actions/jobs/456/logs'",
+	"gh api repos/{owner}/{repo}/commits/{branch}/check-runs",
+	"gh api repos/{owner}/{repo}/rules/branches/main",
+	"gh api repos/{owner}/{repo}/actions/jobs/99/logs",
+	"gh api repos/{owner}/{repo}/actions/runs/123/jobs --jq .jobs",
+	"gh api repos/{owner}/{repo}/actions/jobs/456/logs",
 	"gh run view --job 456 --log-failed",
 	"gh run view 123 --log-failed",
 	"gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \\\n  -F 'head={branch}' -F body=@- < pr.md",

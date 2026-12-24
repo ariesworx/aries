@@ -588,26 +588,35 @@ alone and `gh pr` fails (a cloud session), and the guard decides each
 as the command it stands for: a policy that allows `gh pr view` allows
 reading a pull request through `gh api`, and one that denies `gh pr
 create` denies opening one. Every other `gh api` call is denied. It
-reads only this form: the endpoint first, quoted, under
+reads only this form: the endpoint first, quoted or not, under
 `repos/{owner}/{repo}/`, which gh fills from the repository of the
-session's directory; no `-X` or `--method`, since fields alone make a
+session's directory (bash and zsh leave `{owner}` unquoted as it is,
+since it holds no comma or `..`; fish would expand it, and a brace
+list or range in any word is denied); no `-X` or `--method`, since fields alone make a
 post; and of the options only `--jq` (`-q`), with a filter written out
 that does not read the environment (`env`, `$ENV`), `--paginate`,
 `--slurp` and `--silent`. Opening a pull request this way is the
 guard's reading alone: Claude Code's copy of the rules (below) denies
 every `gh api` call with a field, so where that copy is in force, as
 in this repository, a session reads through `gh api` and leaves opening
-the pull request to its coordinator:
+the pull request to its coordinator. Write the endpoint unquoted, as
+here: Claude Code's copy also denies a quote, and may deny one anywhere
+(below):
 
 ```sh
-gh api 'repos/{owner}/{repo}/pulls/12' --jq .head.sha            # gh pr view
-gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'       # gh pr list
-gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'        # gh pr checks
-gh api 'repos/{owner}/{repo}/rules/branches/main'                # the required checks
-gh api 'repos/{owner}/{repo}/actions/jobs/99/logs'               # gh run view
+gh api repos/{owner}/{repo}/pulls/12 --jq .head.sha              # gh pr view
+gh api 'repos/{owner}/{repo}/pulls?head={owner}:feature/x'       # gh pr list, the guard only
+gh api repos/{owner}/{repo}/commits/{branch}/check-runs          # gh pr checks
+gh api repos/{owner}/{repo}/rules/branches/main                  # the required checks
+gh api repos/{owner}/{repo}/actions/jobs/99/logs                 # gh run view
 gh api 'repos/{owner}/{repo}/pulls' -f title='fix: x' -f base=main \
   -F 'head={branch}' -F body=@- < pr.md                          # gh pr create, the guard only
 ```
+
+A query (`pulls?head=…`) needs its quotes, since `?` is a glob, and
+Claude Code's copy denies both the quote and the `?`, so where that
+copy is in force a session lists pull requests some other way, or
+leaves it to its coordinator.
 
 Reads may also name `pulls/N/commits`, `files`, `comments` and
 `reviews`, `issues/N/comments`, a commit's `check-suites`, `status` and
@@ -849,10 +858,10 @@ print the person's forge credentials.
 which need no `gh pr` and so work where GitHub answers REST alone:
 
 ```sh
-gh api 'repos/{owner}/{repo}/rules/branches/main'                       # the required checks' names
-gh api 'repos/{owner}/{repo}/commits/{branch}/check-runs'               # each check's run on the branch's head
-gh api 'repos/{owner}/{repo}/actions/runs/123/jobs' --jq .jobs          # a run's jobs, and which failed
-gh api 'repos/{owner}/{repo}/actions/jobs/456/logs'                     # a job's log
+gh api repos/{owner}/{repo}/rules/branches/main                         # the required checks' names
+gh api repos/{owner}/{repo}/commits/{branch}/check-runs                 # each check's run on the branch's head
+gh api repos/{owner}/{repo}/actions/runs/123/jobs --jq .jobs            # a run's jobs, and which failed
+gh api repos/{owner}/{repo}/actions/jobs/456/logs                       # a job's log
 gh run view --job 456 --log-failed                                      # the failed steps of a job's log
 gh run view 123 --log-failed                                            # of a run, a merge group's included
 ```
@@ -870,10 +879,10 @@ to `permissions.allow` in `.claude/settings.json`:
 ```json
 "allow": [
   "Bash(gh run view *)",
-  "Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",
-  "Bash(gh api 'repos/{owner}/{repo}/actions/jobs/*)",
-  "Bash(gh api 'repos/{owner}/{repo}/commits/*)",
-  "Bash(gh api 'repos/{owner}/{repo}/rules/branches/main')"
+  "Bash(gh api repos/{owner}/{repo}/actions/runs/*)",
+  "Bash(gh api repos/{owner}/{repo}/actions/jobs/*)",
+  "Bash(gh api repos/{owner}/{repo}/commits/*)",
+  "Bash(gh api repos/{owner}/{repo}/rules/branches/main)"
 ]
 ```
 
@@ -887,9 +896,9 @@ how a policy that allows `git remote` lets that move): the deny rules
 below, which Claude Code applies before an allow rule, refuse every `gh
 api` form that writes or could name another repository, and the guard,
 which runs before both, holds `gh api` to the endpoints above and `-R`
-to the origin. Keep a `--jq` filter to a path written out (`.jobs`,
-`.total_count`): a quote, a bracket or a comma after the endpoint is
-denied.
+to the origin. Write the endpoint unquoted and keep a `--jq` filter to
+a path written out (`.jobs`, `.total_count`): a quote, a bracket or a
+comma is denied.
 
 **The git identity.** An agent's git identity is its session's: the
 environment sets the author (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`), and
@@ -1015,8 +1024,13 @@ Claude Code reads the text before the shell expands it, whatever could
 become an option once expanded or unquoted: `$`, a backquote, a comma
 or `..` (a brace list or range), a quote, `?` or `[` in a word after
 the first, a double quote, a backslash, a first word opening with a
-quote and a dash, and a tab. So write a read as the guide does, the endpoint alone
-in single quotes and a `--jq` filter unquoted. Reads stay open to the
+quote and a dash, and a tab. Claude Code's documentation says a `*`
+matches any text and a trailing ` *` also matches the bare command; it
+says nothing of a ` *` before another `*`, and Claude Code 2.1.358
+reads `* *` as `*`, so that `Bash(gh api * *'*)` denies a single quote
+anywhere, the endpoint's included, and `Bash(gh api * *?*)` a `?`
+anywhere (ar-rsml2u5f). So write a read as the guide does, with nothing
+quoted: the endpoint bare and a `--jq` filter a path. Reads stay open to the
 guard's check; a post, opening a pull request included, is denied.
 The copy is a second layer, not a complete one: Claude Code matches a
 rule from the start of the command's text, so a wrapper in front
@@ -2064,7 +2078,7 @@ so does a change to this section.
 - **Reading CI.** A worker reads its own pull request's checks and a
   failed job's log itself, with the reads in [Reading
   CI](#the-guard-claude-code): `gh run view --job N --log-failed`, or
-  `gh api 'repos/{owner}/{repo}/actions/jobs/N/logs'`, for a job's log,
+  `gh api repos/{owner}/{repo}/actions/jobs/N/logs`, for a job's log,
   and the required checks' runs on `{branch}` for `gh pr checks
   --required`. In auto mode the permission classifier refuses gh
   outright, even `gh --version`, unless `permissions.allow` names the

@@ -90,6 +90,15 @@ func TestParseSplit(t *testing.T) {
 		{`{a,"{"}`, false, true},
 		{`"{a,b}"`, true, false},
 		{`a"}"`, true, false},
+		// No comma or .., no brace list: bash and zsh leave it as
+		// written (ar-rsml2u5f).
+		{"repos/{owner}/{repo}/pulls/12", true, false},
+		{"{owner}", true, false},
+		{"{a}{b,c}", false, true},
+		{"{1..3}", false, true},
+		{"x{a..c}y", false, true},
+		{"{a{b,c}}", false, true},
+		{`{a","b}`, false, true},
 
 		// The third review of PR 419: quoting inside a brace list, a
 		// bracket whose dash is quoted or escaped, and indirection.
@@ -299,6 +308,7 @@ func TestParseAgainstSh(t *testing.T) {
 		`'a'"'"'b'`,
 		`"don't"`,
 		`a=b`,
+		`repos/{owner}/{repo}/pulls/12 {x}`,
 	} {
 		s := Parse("printf %s\\\\0 " + args)
 		if s.Unreadable != "" || len(s.Commands) != 1 {

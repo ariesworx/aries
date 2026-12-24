@@ -598,7 +598,7 @@ lifts them:
   read-only reads of a pull request's checks and logs, and its fix
   suggests `gh pr` and `gh run` commands, which a cloud session
   refuses; [the guard](agents.md#the-guard-claude-code) lets the
-  `gh api 'repos/{owner}/{repo}/…'` form through.
+  `gh api repos/{owner}/{repo}/…` form through.
 - A cloud session reaches GitHub through REST alone: `gh pr` and GraphQL
   are refused.
 

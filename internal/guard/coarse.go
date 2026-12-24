@@ -132,7 +132,10 @@ func coarseRule(r Rule) []string {
 // splits a command at one, and inside quotes it is no separator. The
 // copy covers these forms, not every one: the guard is the exact check,
 // and its hook fails closed (ar-fpg7aoum).
-// The reads docs/agents.md gives use none of these; a bare * glob in a
+// Claude Code may read a " *" before another * as matching nothing, so
+// that Bash(gh api * *'*) denies a quote anywhere and Bash(gh api *
+// *?*) a ? anywhere (TestCoarseGHAPIQuotedReads): the reads
+// docs/agents.md gives therefore quote nothing. They use none of these; a bare * glob in a
 // later word, which could match a file named like an option, is the one
 // form Claude Code's * cannot name, and the guard's to deny. Opening a
 // pull request through gh api is denied here too, though the guard
@@ -169,15 +172,19 @@ var ghAPICoarse = []string{
 // repository (a method, a field, a header, .., a quote after the
 // endpoint), and the guard's hook, which runs before both, holds the
 // endpoint to ghAPIEndpoints and gh's -R and --repo to the origin's
-// (ghrepo.go). aries setup writes no allow rule, so a project that has
-// the hook and the deny rules adds these by hand; scripts/guard_test.go
-// holds the repository's settings to them.
+// (ghrepo.go). The endpoint is unquoted (ar-rsml2u5f): Claude Code
+// 2.1.358 refused the quoted form by the coarse rule Bash(gh api *
+// *'*), reading its "* *" as "*" (coarse_test.go,
+// TestCoarseGHAPIQuotedReads), and bash and zsh leave {owner} as written,
+// since it has no comma or ... aries setup writes no allow rule, so a
+// project that has the hook and the deny rules adds these by hand;
+// scripts/guard_test.go holds the repository's settings to them.
 var CIReads = []string{
 	"Bash(gh run view *)",
-	"Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",
-	"Bash(gh api 'repos/{owner}/{repo}/actions/jobs/*)",
-	"Bash(gh api 'repos/{owner}/{repo}/commits/*)",
-	"Bash(gh api 'repos/{owner}/{repo}/rules/branches/main')",
+	"Bash(gh api repos/{owner}/{repo}/actions/runs/*)",
+	"Bash(gh api repos/{owner}/{repo}/actions/jobs/*)",
+	"Bash(gh api repos/{owner}/{repo}/commits/*)",
+	"Bash(gh api repos/{owner}/{repo}/rules/branches/main)",
 }
 
 // Allowed is the policy's allow list as Claude Code's rules, for the

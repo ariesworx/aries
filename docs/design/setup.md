@@ -277,7 +277,7 @@ for these:
 - `access` dials the server itself and asks `who` for the time over
   SSH, rather than through the connection every command opens, which
   first sends what waits in the outbox: `doctor` writes nothing.
-- `guard` counts the `gh api 'repos/{owner}/{repo}/…'` form the guard
+- `guard` counts the `gh api repos/{owner}/{repo}/…` form, quoted or not, the guard
   lets past a `gh api` deny, which it checks as the `gh pr` or `gh run`
   command it stands for. So a policy that denies only `gh api`, as this
   repository's does, leaves each need an allowed way, even in a cloud

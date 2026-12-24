@@ -55,7 +55,7 @@ func (a ghAPICall) ok() bool { return a.api && a.why == "" && !a.unsure }
 
 // ghAPIFix is the fix of the built-in rule that denies gh api.
 const ghAPIFix = "gh api may only read a pull request, its checks and its runs, or open your own: " +
-	"gh api 'repos/{owner}/{repo}/pulls/N' to read one, " +
+	"gh api repos/{owner}/{repo}/pulls/N to read one, " +
 	"gh api 'repos/{owner}/{repo}/pulls' -f title=T -f base=main -F 'head={branch}' -F body=@- < FILE to open one"
 
 // ghEnvRule denies a gh command, gh api or another, when the same

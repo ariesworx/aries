@@ -49,6 +49,34 @@ func TestDecideGHAPI(t *testing.T) {
 		{"timeout 30 gh api 'repos/{owner}/{repo}/pulls/12'", Allow, ""},
 		{"scripts/leftovers.sh gh api 'repos/{owner}/{repo}/pulls/12'", Allow, ""},
 
+		// The endpoint unquoted, the form docs/agents.md gives
+		// (ar-rsml2u5f): {owner} has no comma or .., so the shell
+		// leaves it as it is, and it is read as the quoted form is.
+		{"gh api repos/{owner}/{repo}/rules/branches/main", Allow, ""},
+		{"gh api repos/{owner}/{repo}/commits/{branch}/check-runs", Allow, ""},
+		{"gh api repos/{owner}/{repo}/commits/0123abc/check-runs --jq .check_runs", Allow, ""},
+		{"gh api repos/{owner}/{repo}/actions/runs/123/jobs --jq .jobs", Allow, ""},
+		{"gh api repos/{owner}/{repo}/actions/jobs/456/logs", Allow, ""},
+		{"gh api repos/{owner}/{repo}/pulls/12 --jq .head.sha", Allow, ""},
+		{"gh api /repos/{owner}/{repo}/pulls/12", Allow, ""},
+		{"gh api repos/{owner}/{repo}/pulls" + open, Allow, ""},
+		{"gh api repos/{owner}/{repo}/pulls -f title=x -f base=main -F head={branch} -F body=@-", Allow, ""},
+		{"gh api repos/{owner}/{repo}/pulls/1/merge -X PUT", Deny, "-X or --method"},
+		{"gh api repos/{owner}/{repo}/pulls/1 --method=PATCH", Deny, "-X or --method"},
+		{"gh api repos/{owner}/{repo}/pulls/12/reviews -f event=APPROVE", Deny, "posting fields"},
+		{"gh api repos/{owner}/{repo}/actions/runs/1/rerun -F x=1", Deny, ""},
+		{"gh api repos/{owner}/{repo}/pulls/12 --hostname example.com", Deny, "option the guard does not read"},
+		{"gh api repos/{owner}/{repo}/pulls/12 -i", Deny, "option the guard does not read"},
+		{"gh api repos/{owner}/{repo}/pulls/12 --input body.json", Deny, "--input"},
+		{"gh api repos/{owner}/{repo}/pulls/12 repos/alice/aries/pulls/1", Deny, "second endpoint"},
+		{"gh api repos/alice/aries/pulls/12", Deny, "outside repos/{owner}/{repo}/"},
+		// A brace list is one the shell expands, into other words.
+		{"gh api repos/{owner,alice}/{repo}/pulls/12", Deny, ""},
+		{"gh api repos/{owner}/{repo}/pulls/{1..2}", Deny, ""},
+		{"gh api repos/{owner}/{repo}/pulls/12 {-XPUT,}", Deny, ""},
+		{"gh api repos/{owner}/{repo}/pulls/12 -{X,}PUT", Deny, ""},
+		{"gh api repos/{owner}/{repo}/pulls/{a{1,2}}", Deny, ""},
+
 		// Opening one's own pull request: fields make it a post.
 		{"gh api " + repoPulls + open, Allow, ""},
 		{"gh api " + repoPulls + open + " -F body=@pr.md", Deny, "standard input"},
@@ -116,7 +144,6 @@ func TestDecideGHAPI(t *testing.T) {
 		{"gh api user", Deny, "outside repos/{owner}/{repo}/"},
 
 		// What the guard cannot read.
-		{"gh api repos/{owner}/{repo}/pulls/12", Deny, "cannot be ruled out"}, // unquoted braces
 		{"gh api \"repos/{owner}/{repo}/pulls/$n\"", Deny, "cannot be ruled out"},
 		{"gh api " + repoPulls + open + " -f body=\"$(cat pr.md)\"", Deny, "cannot be ruled out"},
 		{"echo 12 | xargs gh api", Deny, "cannot be ruled out"},
