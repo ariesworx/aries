@@ -135,8 +135,9 @@ func coarseRule(r Rule) []string {
 // Claude Code may read a " *" before another * as matching nothing, so
 // that Bash(gh api * *'*) denies a quote anywhere and Bash(gh api *
 // *?*) a ? anywhere (TestCoarseGHAPIQuotedReads): the reads
-// docs/agents.md gives therefore quote nothing. They use none of these; a bare * glob in a
-// later word, which could match a file named like an option, is the one
+// docs/agents.md gives therefore quote nothing. They use none of
+// these; a bare * glob in a later word, which could match a file
+// named like an option, is the one
 // form Claude Code's * cannot name, and the guard's to deny. Opening a
 // pull request through gh api is denied here too, though the guard
 // reads it: a hook's allow cannot loosen a deny rule.
@@ -175,8 +176,9 @@ var ghAPICoarse = []string{
 // (ghrepo.go). The endpoint is unquoted (ar-rsml2u5f): Claude Code
 // 2.1.358 refused the quoted form by the coarse rule Bash(gh api *
 // *'*), reading its "* *" as "*" (coarse_test.go,
-// TestCoarseGHAPIQuotedReads), and bash and zsh leave {owner} as written,
-// since it has no comma or ... aries setup writes no allow rule, so a
+// TestCoarseGHAPIQuotedReads), and bash and zsh leave {owner} as
+// written, since it holds neither a comma nor two dots. aries setup
+// writes no allow rule, so a
 // project that has the hook and the deny rules adds these by hand;
 // scripts/guard_test.go holds the repository's settings to them.
 var CIReads = []string{

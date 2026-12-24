@@ -353,6 +353,20 @@ func claudeMatchesAs(rule, cmd, reading string) bool {
 	return regexp.MustCompile(re).MatchString(cmd)
 }
 
+// unquoteEndpoint is cmd with the quotes of its first 'repos/…' word
+// taken off, both of them, or cmd as it is.
+func unquoteEndpoint(cmd string) string {
+	before, rest, ok := strings.Cut(cmd, "'repos/")
+	if !ok {
+		return cmd
+	}
+	word, after, ok := strings.Cut(rest, "'")
+	if !ok {
+		return cmd
+	}
+	return before + "repos/" + word + after
+}
+
 // coarseMatch is the first of rules that matches cmd under reading, or
 // "".
 func coarseMatch(rules []string, cmd, reading string) string {
@@ -446,7 +460,7 @@ func TestCIReads(t *testing.T) {
 	} {
 		// Each as written, and with its endpoint unquoted, the form the
 		// CI reads allow.
-		for _, cmd := range []string{cmd, strings.Replace(strings.Replace(cmd, "'repos/", "repos/", 1), "' ", " ", 1)} {
+		for _, cmd := range []string{cmd, unquoteEndpoint(cmd)} {
 			if allowedBy(CIReads, cmd) == "" {
 				continue // the classifier, not these rules, decides it
 			}
