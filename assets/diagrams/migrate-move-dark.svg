@@ -1,0 +1,45 @@
+<svg width="960" height="480" viewBox="0 0 960 480" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="479" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="479" rx="7.5" stroke="#535460"/>
+<rect x="32" y="32" width="288" height="224" rx="8" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="44" y="51.8636">a repository that uses bd</tspan></text>
+<rect x="48" y="72" width="256" height="56" rx="6" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="167.592" y="96.438">bd</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="89.5156" y="116.661">1. bd export -o bd.jsonl</tspan></text>
+<path d="M176 128H175.25V161.25H176H176.75V128H176ZM176 168L180.33 160.5H171.67L176 168Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="184" y="151.864">writes</tspan></text>
+<rect x="48" y="168" width="256" height="56" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="142.367" y="192.438">bd.jsonl</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="122.662" y="211.864">bd&#39;s JSONL export</tspan></text>
+<rect x="352" y="32" width="576" height="416" rx="8" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="364" y="51.8636">the server, as the aries user</tspan></text>
+<path d="M336 188V188.75H336.75V188H336ZM336 140V139.25H335.25V140H336ZM304 188V188.75H336V188V187.25H304V188ZM336 188H336.75V140H336H335.25V188H336ZM336 140V140.75H377.25V140V139.25H336V140ZM384 140L376.5 135.67V144.33L384 140Z" fill="#F4F5F9"/>
+<path d="M336 204H336.75V203.25H336V204ZM336 252H335.25V252.75H336V252ZM304 204V204.75H336V204V203.25H304V204ZM336 204H335.25V252H336H336.75V204H336ZM336 252V252.75H377.25V252V251.25H336V252ZM384 252L376.5 247.67V256.33L384 252Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="344" y="161.864">copy</tspan></text>
+<rect x="384" y="112" width="288" height="56" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="418.693" y="136.438">ariesd import-bd --dry-run</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="450.381" y="155.864">2. reads only, beside ariesd</tspan></text>
+<rect x="384" y="224" width="288" height="56" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="460.734" y="248.438">ariesd import-bd</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="444.053" y="267.864">3. writes, with ariesd stopped</tspan></text>
+<path d="M744 116C744 109.372 779.824 104 824 104C868.176 104 904 109.372 904 116V276C904 282.628 868.176 288 824 288C779.824 288 744 282.628 744 276V116Z" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M744 116C744 122.628 779.824 128 824 128C868.176 128 904 122.628 904 116" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="794.776" y="145.591">Postgres</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="764.938" y="165.864">the project&#39;s schema</tspan></text>
+<path d="M672 140V140.75H737.25V140V139.25H672V140ZM744 140L736.5 135.67V144.33L744 140Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="680" y="131.864">reads</tspan></text>
+<path d="M672 252V252.75H737.25V252V251.25H672V252ZM744 252L736.5 247.67V256.33L744 252Z" fill="#979AF4"/>
+<text fill="#979AF4" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="680" y="243.864">writes</tspan></text>
+<rect x="384" y="352" width="288" height="56" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="477.551" y="376.438">ariesd serve</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="463.928" y="395.864">stopped for the import</tspan></text>
+<path d="M528 352H528.75V286.75H528H527.25V352H528ZM528 280L523.67 287.5H532.33L528 280Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="540" y="311.864">refused while ariesd serves </tspan><tspan x="540" y="326.864">it: one writer</tspan></text>
+<path d="M824 380V380.75H824.75V380H824ZM672 380V380.75H824V380V379.25H672V380ZM824 380H824.75V294.75H824H823.25V380H824ZM824 288L819.67 295.5H828.33L824 288Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="680" y="371.864">serves</tspan></text>
+<rect x="48" y="352" width="256" height="56" rx="6" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="154.979" y="376.438">aries</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="97.0039" y="395.864">4. each repository connects</tspan></text>
+<path d="M304 380V380.75H377.25V380V379.25H304V380ZM384 380L376.5 375.67V384.33L384 380Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="312" y="371.864">connects</tspan></text>
+</svg>

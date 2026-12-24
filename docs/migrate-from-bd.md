@@ -7,6 +7,11 @@ time.
 
 ## Move a backlog
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/migrate-move-dark.svg">
+  <img src="../assets/diagrams/migrate-move.svg" alt="bd export writes bd.jsonl in the repository, and the operator copies it to the server. There ariesd import-bd --dry-run reads the project's schema beside the running ariesd and writes nothing. With ariesd stopped, ariesd import-bd writes the backlog into the project's schema in Postgres, and is refused while ariesd serves it. ariesd is then started again and each repository connects with .aries.yaml.">
+</picture>
+
 1. Export from bd, in the repository that uses it:
 
    ```sh
@@ -58,6 +63,11 @@ warnings.
 
 ## What carries over
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/migrate-carry-over-dark.svg">
+  <img src="../assets/diagrams/migrate-carry-over.svg" alt="Each record of bd.jsonl goes one of four ways. IDs, fields, the five types, core statuses, dependencies, labels and comments are kept as they are. Other types and statuses, parent-child, relates-to and kv.memory records are mapped, and the original is kept as a bd-type: or bd-status: label. Control and bidirectional characters are removed with a text warning. What Aries has no place for is reported as a warning naming the IDs, never dropped silently.">
+</picture>
+
 | bd | Aries |
 |---|---|
 | IDs, including dotted child IDs such as `bd-a3f.2` | The same IDs. An ID Aries cannot store is reported and its issue skipped, never renamed |
@@ -99,6 +109,11 @@ and when the key itself looks like a secret it names only the line.
 
 ## Rerunning safely
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/migrate-rerun-dark.svg">
+  <img src="../assets/diagrams/migrate-rerun.svg" alt="On a rerun, an issue not yet stored is created and an identical one is left alone. A changed issue is overwritten only when the file's updated_at is later, so an edit made in Aries after the export is kept. An overwrite that takes a started issue out of in_progress with its holder ends their claim and tells their session. Labels merge, and dependencies, comments and memories are never rewritten.">
+</picture>
+
 - An issue already stored is overwritten only when the file's `updated_at`
   is later. An issue edited in Aries after the export keeps the edit.
 - An overwrite applies whoever holds the issue. One that leaves an issue
@@ -110,8 +125,14 @@ and when the key itself looks like a secret it names only the line.
 
 ## Going back
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/migrate-back-dark.svg">
+  <img src="../assets/diagrams/migrate-back.svg" alt="ariesd export-bd reads the project's schema and writes back.jsonl in bd's format, for bd or for a later import. bd-type: and bd-status: labels become bd's types and statuses again, and a handoff becomes a plain comment. Accounts and memories are left out, and re-importing the file reports each issue unchanged.">
+</picture>
+
 `ariesd export-bd -o back.jsonl` writes the store in bd's JSONL format,
-for bd or for a later import. A handoff note exports as a plain comment,
+for bd or for a later import. It only reads, so it runs beside ariesd.
+A handoff note exports as a plain comment,
 because bd has no comment kinds. An issue's account is not exported,
 because bd has no field for it. Importing the file again keeps each
 issue's account and reports the issue unchanged. Memories are not

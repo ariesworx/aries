@@ -1,0 +1,45 @@
+<svg width="960" height="528" viewBox="0 0 960 528" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="527" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="527" rx="7.5" stroke="#535460"/>
+<rect x="64.75" y="24.75" width="350.5" height="54.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="206.367" y="48.438">bd.jsonl</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="185.273" y="67.8636">one issue in the file</tspan></text>
+<path d="M240 80H239.25V105.25H240H240.75V80H240ZM240 112L244.33 104.5H235.67L240 112Z" fill="#F4F5F9"/>
+<rect x="64.75" y="112.75" width="350.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="188.881" y="141.591">already stored?</tspan></text>
+<path d="M240 160H239.25V185.25H240H240.75V160H240ZM240 192L244.33 184.5H235.67L240 192Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="248" y="179.864">yes</tspan></text>
+<rect x="64.75" y="192.75" width="350.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="149.697" y="221.591">identical to the stored row?</tspan></text>
+<path d="M240 240H239.25V265.25H240H240.75V240H240ZM240 272L244.33 264.5H235.67L240 272Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="248" y="259.864">no</tspan></text>
+<rect x="64.75" y="272.75" width="350.5" height="54.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="183.631" y="295.591">newer in the file?</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="178.934" y="314.864">its updated_at is later</tspan></text>
+<path d="M240 328H239.25V353.25H240H240.75V328H240ZM240 360L244.33 352.5H235.67L240 360Z" fill="#979AF4"/>
+<text fill="#979AF4" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="248" y="347.864">yes</tspan></text>
+<rect x="64.75" y="360.75" width="350.5" height="46.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="143.846" y="389.591">overwritten, whoever holds it</tspan></text>
+<path d="M240 408H239.25V433.25H240H240.75V408H240ZM240 440L244.33 432.5H235.67L240 440Z" fill="#F4F5F9"/>
+<rect x="64.75" y="440.75" width="350.5" height="54.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="117.732" y="463.591">takes a started issue from its holder?</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="139.922" y="482.864">anything but in_progress with them</tspan></text>
+<rect x="512.75" y="112.75" width="414.5" height="46.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="694.659" y="141.591">created</tspan></text>
+<path d="M416 136V136.75H505.25V136V135.25H416V136ZM512 136L504.5 131.67V140.33L512 136Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="424" y="127.864">no</tspan></text>
+<rect x="512.75" y="192.75" width="414.5" height="46.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="689.279" y="221.591">left alone</tspan></text>
+<path d="M416 216V216.75H505.25V216V215.25H416V216ZM512 216L504.5 211.67V220.33L512 216Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="424" y="207.864">yes</tspan></text>
+<rect x="512.75" y="276.75" width="414.5" height="46.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="591.997" y="305.591">kept as it is: an edit made in Aries wins</tspan></text>
+<path d="M416 300V300.75H505.25V300V299.25H416V300ZM512 300L504.5 295.67V304.33L512 300Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="424" y="291.864">no</tspan></text>
+<rect x="512.75" y="444.75" width="414.5" height="46.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="565.604" y="473.591">the claim ends, and the holder&#39;s session is told</tspan></text>
+<path d="M416 468V468.75H505.25V468V467.25H416V468ZM512 468L504.5 463.67V472.33L512 468Z" fill="#F97066"/>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="424" y="459.864">yes</tspan></text>
+<rect x="512.5" y="352.5" width="415" height="71" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="528" y="375.864">Labels merge. Dependencies, comments and memories are never </tspan><tspan x="528" y="390.864">rewritten: a memory key already held is kept, with a stale warning.</tspan></text>
+</svg>

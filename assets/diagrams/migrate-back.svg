@@ -1,0 +1,30 @@
+<svg width="960" height="400" viewBox="0 0 960 400" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="399" rx="7.5" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="399" rx="7.5" stroke="#D1D9E0"/>
+<path d="M32 76C32 69.3724 67.824 64 112 64C156.176 64 192 69.3724 192 76V228C192 234.628 156.176 240 112 240C67.824 240 32 234.628 32 228V76Z" fill="#F4F5F9" stroke-width="1.5" stroke="#0E0E25"/>
+<path d="M32 76C32 82.6276 67.824 88 112 88C156.176 88 192 82.6276 192 76" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="82.7764" y="105.591">Postgres</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52.9375" y="125.864">the project&#39;s schema</tspan></text>
+<path d="M192 152V152.75H233.25V152V151.25H192V152ZM240 152L232.5 147.67V156.33L240 152Z" fill="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="196" y="143.864">reads</tspan></text>
+<rect x="240.75" y="120.75" width="350.5" height="62.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="289.877" y="148.438">ariesd export-bd -o back.jsonl</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="345.354" y="167.864">reads only, beside ariesd</tspan></text>
+<path d="M592 152V152.75H649.25V152V151.25H592V152ZM656 152L648.5 147.67V156.33L656 152Z" fill="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="600" y="143.864">writes</tspan></text>
+<rect x="656.75" y="120.75" width="174.5" height="62.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="701.959" y="148.438">back.jsonl</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="690.545" y="167.864">bd&#39;s JSONL format</tspan></text>
+<path d="M696 184H695.25V289.25H696H696.75V184H696ZM696 296L700.33 288.5H691.67L696 296Z" fill="#0E0E25"/>
+<rect x="560.75" y="296.75" width="158.5" height="54.5" rx="5.25" fill="#F1F1F6" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="631.592" y="320.438">bd</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="609.701" y="339.864">bd reads it</tspan></text>
+<path d="M792 184H791.25V186.024H792H792.75V184H792ZM792 190.072H791.25V194.12H792H792.75V190.072H792ZM792 198.168H791.25V202.216H792H792.75V198.168H792ZM792 206.264H791.25V210.312H792H792.75V206.264H792ZM792 214.361H791.25V218.409H792H792.75V214.361H792ZM792 222.457H791.25V226.505H792H792.75V222.457H792ZM792 230.553H791.25V234.601H792H792.75V230.553H792ZM792 238.649H791.25V242.697H792H792.75V238.649H792ZM792 246.745H791.25V250.793H792H792.75V246.745H792ZM792 254.841H791.25V258.889H792H792.75V254.841H792ZM792 262.938H791.25V266.986H792H792.75V262.938H792ZM792 271.034H791.25V275.082H792H792.75V271.034H792ZM792 279.13H791.25V283.178H792H792.75V279.13H792ZM792 287.226H791.25V289.25H792H792.75V287.226H792ZM792 296L796.33 288.5H787.67L792 296Z" fill="#535460"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="800" y="243.864">a later import</tspan></text>
+<rect x="728.75" y="296.75" width="198.5" height="54.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="760.734" y="320.438">ariesd import-bd</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="764.525" y="339.864">each issue unchanged</tspan></text>
+<rect x="200.5" y="216.5" width="351" height="111" rx="7.5" stroke="#D1D9E0"/>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="212" y="235.864">what changes on the way out</tspan></text>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="216" y="259.864">bd-type:, bd-status: labels &#x2192; bd&#39;s types, statuses&#10;</tspan><tspan x="216" y="274.864">a handoff &#x2192; a plain comment&#10;</tspan><tspan x="216" y="289.864">an issue&#39;s account: left out, kept on re-import&#10;</tspan><tspan x="216" y="304.864">memories: not exported</tspan></text>
+</svg>
