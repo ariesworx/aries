@@ -173,6 +173,10 @@ type Settings struct {
 	// Workload is how service principals sign in with their platform's
 	// token (docs/design/identity.md §7), on a server of many projects.
 	Workload WorkloadSettings `yaml:"workload"`
+	// NATS is the optional event bus. An empty URL disables it: serve
+	// uses eventbus.NopPublisher and neither dials nor starts a
+	// goroutine. Secrets are file paths only.
+	NATS NATSSettings `yaml:"nats"`
 }
 
 // LoginSettings are the login: settings: invitations (slice N1), and
@@ -612,6 +616,25 @@ const (
 	EnvClockBehind = "ARIESD_CLOCK_BEHIND"
 	// EnvTelemetryListen sets Telemetry.Listen.
 	EnvTelemetryListen = "ARIESD_TELEMETRY_LISTEN"
+	// The optional NATS event bus (nats:).
+	EnvNATSURL                 = "ARIESD_NATS_URL"
+	EnvNATSSubjectPrefix       = "ARIESD_NATS_SUBJECT_PREFIX"
+	EnvNATSJetStream           = "ARIESD_NATS_JETSTREAM"
+	EnvNATSIncludeArgSummaries = "ARIESD_NATS_INCLUDE_ARG_SUMMARIES"
+	EnvNATSUsernameFile        = "ARIESD_NATS_USERNAME_FILE"
+	//nolint:gosec // G101: the environment variable's name, not a password
+	EnvNATSPasswordFile = "ARIESD_NATS_PASSWORD_FILE"
+	//nolint:gosec // G101: the environment variable's name, not credentials
+	EnvNATSCredsFile = "ARIESD_NATS_CREDS_FILE"
+	EnvNATSNKeyFile  = "ARIESD_NATS_NKEY_FILE"
+	//nolint:gosec // G101: the environment variable's name, not a token
+	EnvNATSTokenFile      = "ARIESD_NATS_TOKEN_FILE"
+	EnvNATSTLSCAFile      = "ARIESD_NATS_TLS_CA_FILE"
+	EnvNATSTLSCertFile    = "ARIESD_NATS_TLS_CERT_FILE"
+	EnvNATSTLSKeyFile     = "ARIESD_NATS_TLS_KEY_FILE"
+	EnvNATSBufferSize     = "ARIESD_NATS_BUFFER_SIZE"
+	EnvNATSPublishTimeout = "ARIESD_NATS_PUBLISH_TIMEOUT"
+	EnvNATSDrainTimeout   = "ARIESD_NATS_DRAIN_TIMEOUT"
 )
 
 // ResolveSettings merges, highest precedence first: flags, the environment,
@@ -694,6 +717,10 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 		return Settings{}, err
 	}
 	if out.Workload, err = resolveWorkload(file.Workload); err != nil {
+		return Settings{}, err
+	}
+	out.NATS = file.NATS
+	if err := out.resolveNATS(getenv); err != nil {
 		return Settings{}, err
 	}
 	out.Login.InviteTTL = cmp.Or(out.Login.InviteTTL, Duration(store.DefaultInviteTTL))

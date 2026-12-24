@@ -136,6 +136,11 @@ profile ariesd-serve flags=(attach_disconnected) {
   @{ariesd_login}/ r,
   @{ariesd_login}/** r,
 
+  # The optional NATS event bus (docs/server.md, Settings): auth and TLS
+  # files. Reaching the server is network inet stream, above.
+  @{ariesd_nats}/ r,
+  @{ariesd_nats}/** r,
+
   # The keys file: a temporary file beside it, written, synced and
   # renamed over it, and removed when SSH is off. authorized_keys is
   # only ever read.

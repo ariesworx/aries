@@ -3303,6 +3303,16 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `telemetry.principals` | How a person appears on a span and on a log record exported over OTLP ([Traces](#traces), People): `pseudonym`, a stable stand-in; `name`; or `omit`, nothing. The log on stderr and the audit stream always use the stand-in, the same `p_` handle, whatever this is set to. Any other value is refused | `pseudonym` | |
 | `telemetry.audit_log` | Whether each access change in the control store's log is also written as a log line with `audit=true` ([The audit stream](#the-audit-stream)). `false` writes none; the event log is the record either way | `true` | |
 | `telemetry.principals_key` | The file that holds the key the stand-ins are made with, which the journal and traces name principals and sessions by. ariesd makes it, mode 0600, at start, with telemetry on or off, in a directory it does not make: [step 5](#5-run-ariesd-under-systemd) and the installer make the default one, `/var/lib/aries/telemetry`, with its drop-in. A relative path is under the home directory of the user ariesd runs as. A file that cannot be read or made does not stop ariesd, whether the path is this default or one you set: its journal then writes `unavailable` for every principal and session, its spans say nothing about who, and its log and status say why ([Traces](#traces), People) | `telemetry/principals.key` | |
+| `nats.url` | The optional NATS server: `nats://HOST:PORT`, `tls://HOST:PORT` or `HOST:PORT`. Empty disables the bus: ariesd uses a no-op publisher and neither dials nor starts a goroutine. A URL with a username or password is refused | none: disabled | `ARIESD_NATS_URL` |
+| `nats.subject_prefix` | The first token of every subject (`PREFIX.v1.PROJECT.KIND`) | `aries` | `ARIESD_NATS_SUBJECT_PREFIX` |
+| `nats.jetstream` | `true` publishes with JetStream `PublishAsync` and a `Nats-Msg-Id` header. `false` uses Core NATS publish, which a JetStream stream on `PREFIX.v1.>` still captures | `false` | `ARIESD_NATS_JETSTREAM` |
+| `nats.include_arg_summaries` | Attach a redacted argument summary to tool events. Off, payloads stay metadata-only | `false` | `ARIESD_NATS_INCLUDE_ARG_SUMMARIES` |
+| `nats.username_file`, `nats.password_file` | Files of a username and password, each mode 0600. Each requires the other. Never an inline secret | none | `ARIESD_NATS_USERNAME_FILE`, `ARIESD_NATS_PASSWORD_FILE` |
+| `nats.creds_file`, `nats.nkey_file`, `nats.token_file` | Alternate auth files, mode 0600. At most one auth method | none | `ARIESD_NATS_CREDS_FILE`, `ARIESD_NATS_NKEY_FILE`, `ARIESD_NATS_TOKEN_FILE` |
+| `nats.tls_ca_file`, `nats.tls_cert_file`, `nats.tls_key_file` | Optional TLS. Unset, the connection is plain TCP. Cert and key must be set together | none | `ARIESD_NATS_TLS_CA_FILE`, `ARIESD_NATS_TLS_CERT_FILE`, `ARIESD_NATS_TLS_KEY_FILE` |
+| `nats.buffer_size` | The publisher's bounded queue. A full queue drops the newest event | 1024 | `ARIESD_NATS_BUFFER_SIZE` |
+| `nats.publish_timeout` | How long one publish may take | `2s` | `ARIESD_NATS_PUBLISH_TIMEOUT` |
+| `nats.drain_timeout` | How long `Close` drains queued events | `5s` | `ARIESD_NATS_DRAIN_TIMEOUT` |
 
 - **A clock tolerance is more than zero, and has a ceiling.** Zero, a
   negative duration and a value past the range are refused at start
@@ -3521,7 +3531,7 @@ as a user that owns its own binary, its config file and its
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
 | `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
-| `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, and write to systemd's notify socket ([Observability](#observability)). No program |
+| `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and when `nats.url` is set reach NATS and read its auth and TLS files in `/etc/aries/nats`. No program |
 | `ariesd-admin` | `control init`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
@@ -4308,6 +4318,10 @@ seconds and `_total` to a counter, and gives a histogram `_bucket`,
 | `aries.gate.wait.duration` | `aries_gate_wait_duration_seconds` | histogram, seconds | `project`, `kind` |
 | `aries.claims.held` | `aries_claims_held` | gauge | `project` |
 | `aries.issues.ready` | `aries_issues_ready` | gauge | `project` |
+| `aries.eventbus.published` | `aries_eventbus_published_total` | counter | none |
+| `aries.eventbus.dropped` | `aries_eventbus_dropped_total` | counter | none |
+| `aries.eventbus.errors` | `aries_eventbus_errors_total` | counter | none |
+| `aries.eventbus.queue_depth` | `aries_eventbus_queue_depth` | gauge | none |
 | `aries.control.writes` | `aries_control_writes_total` | counter | `op`, `result` |
 | `aries.keys_file.writes` | `aries_keys_file_writes_total` | counter | `result` |
 | `aries.keys_file.last_write.time` | `aries_keys_file_last_write_time_seconds` | gauge, Unix seconds | none |

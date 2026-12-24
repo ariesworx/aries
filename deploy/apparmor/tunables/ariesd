@@ -73,6 +73,10 @@
 # for a site with no route out.
 @{ariesd_login}=/etc/aries/login
 
+# The optional NATS event bus (`nats:`): username, password, credentials,
+# NKey, token and TLS files. Secrets are never inline in the config.
+@{ariesd_nats}=/etc/aries/nats
+
 # With SSH off, the file the installer writes the first admin's key
 # line to, which `control init` reads and no sshd does.
 @{ariesd_admin_keys}=/etc/aries/admin.keys

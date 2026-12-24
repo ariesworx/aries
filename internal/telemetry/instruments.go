@@ -152,6 +152,17 @@ const (
 	// project. It is watched ([Telemetry.WatchSeries]), from a count the
 	// server keeps for each open project for a bounded time.
 	IssuesReady
+	// EventbusPublished counts events the optional NATS publisher sent.
+	EventbusPublished
+	// EventbusDropped counts events dropped because the publisher's
+	// buffer was full or the publisher was closed.
+	EventbusDropped
+	// EventbusErrors counts publishes that failed to marshal, name a
+	// subject, or reach NATS.
+	EventbusErrors
+	// EventbusQueueDepth is how many events wait in the publisher's
+	// buffer.
+	EventbusQueueDepth
 
 	numInstruments
 )
@@ -507,6 +518,10 @@ var specs = [numInstruments]spec{
 	GateWaitDuration:     {name: "aries.gate.wait.duration", unit: "s", kind: Histogram, attrs: []attr{attrProject, attrGateKind}, desc: "Time a gate was open, from its add or last rearm to its pass or waiver."},
 	ClaimsHeld:           {name: "aries.claims.held", kind: Gauge, watched: true, attrs: []attr{attrProject}, desc: "Live claims (held, not expired) by project, counted at each collection from the open projects."},
 	IssuesReady:          {name: "aries.issues.ready", kind: Gauge, watched: true, attrs: []attr{attrProject}, desc: "Ready issues by project, from a count of each open project kept for at most a minute."},
+	EventbusPublished:    {name: "aries.eventbus.published", kind: Counter, desc: "Events the optional NATS publisher sent."},
+	EventbusDropped:      {name: "aries.eventbus.dropped", kind: Counter, desc: "Events dropped because the NATS publisher's buffer was full or the publisher was closed."},
+	EventbusErrors:       {name: "aries.eventbus.errors", kind: Counter, desc: "NATS publishes that failed to marshal, name a subject, or reach the server."},
+	EventbusQueueDepth:   {name: "aries.eventbus.queue_depth", kind: Gauge, desc: "Events waiting in the NATS publisher's buffer."},
 }
 
 // Description is one instrument as the documentation and the tests list

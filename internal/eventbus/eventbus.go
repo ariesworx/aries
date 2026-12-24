@@ -8,8 +8,9 @@
 // package bounds and redacts that summary so it never carries secrets,
 // raw credentials, or unbounded tool arguments.
 //
-// This package imports the standard library alone. A NATS adapter
-// belongs in a later slice and must not leak into this port.
+// This package imports the standard library alone. The NATS adapter
+// lives in internal/eventbus/natspub so this port stays free of that
+// client.
 package eventbus
 
 import "context"
