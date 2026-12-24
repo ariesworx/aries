@@ -327,17 +327,12 @@ const (
 
 var claudeReadings = []string{literalReading, collapsedReading}
 
-// claudeMatches models Claude Code's matching of a Bash rule against a
-// command, as its documentation describes it: * stands for any text,
-// and a trailing " *" also matches the bare command. It is a model for
-// these tests, not Claude Code's matcher, which also splits compound
-// commands and reads past some prefixes.
-func claudeMatches(rule, cmd string) bool {
-	return claudeMatchesAs(rule, cmd, literalReading)
-}
-
-// claudeMatchesAs is claudeMatches under a reading of claudeReadings.
-// The collapsed reading matches whatever the literal one does, and more,
+// claudeMatchesAs models Claude Code's matching of a Bash rule against a
+// command under a reading of claudeReadings: * stands for any text, and
+// a trailing " *" also matches the bare command. It is a model for these
+// tests, not Claude Code's matcher, which also splits compound commands
+// and reads past some prefixes. The collapsed reading matches whatever
+// the literal one does, and more,
 // so a command that must be denied is held to the literal reading and
 // one that must pass to both.
 func claudeMatchesAs(rule, cmd, reading string) bool {
