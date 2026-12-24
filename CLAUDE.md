@@ -18,3 +18,9 @@
   outside an Aries repository, and otherwise prints one JSON document in
   the harness's format (`Agent.HookOutput`), turning any error into a
   one-line note. Keep it that way (`internal/cli/agent.go`).
+
+<!-- aries:begin -->
+## Issue tracking: aries
+Track work with the `aries` MCP tools, never the `aries` command in a shell: a tool call needs no permission prompt, returns typed results and carries this session's identity. They load only in a session started in this repository's checkout (or set up with `aries setup claude-code --global --dir`). No aries tools? Run `aries doctor`; if aries works, use `aries --json` (`aries help agent`); else stop, relay its fix.
+Call `prime` when a session starts, unless its output is already in context; then `start` takes an issue. End with `handoff` and state `done`; use `finish` only where nothing waits on a check, a review or a person.
+<!-- aries:end -->

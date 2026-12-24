@@ -62,10 +62,10 @@
   "permissions": {
     "allow": [
       "Bash(gh run view *)",
-      "Bash(gh api 'repos/{owner}/{repo}/actions/runs/*)",
-      "Bash(gh api 'repos/{owner}/{repo}/actions/jobs/*)",
-      "Bash(gh api 'repos/{owner}/{repo}/commits/*)",
-      "Bash(gh api 'repos/{owner}/{repo}/rules/branches/main')",
+      "Bash(gh api repos/{owner}/{repo}/actions/runs/*)",
+      "Bash(gh api repos/{owner}/{repo}/actions/jobs/*)",
+      "Bash(gh api repos/{owner}/{repo}/commits/*)",
+      "Bash(gh api repos/{owner}/{repo}/rules/branches/main)",
       "Bash(aries lock acquire dispatch/runs/*)",
       "Bash(aries lock release dispatch/runs/*)"
     ],
