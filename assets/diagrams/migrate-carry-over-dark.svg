@@ -1,0 +1,48 @@
+<svg width="960" height="560" viewBox="0 0 960 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="559" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="559" rx="7.5" stroke="#535460"/>
+<rect x="32.75" y="96.75" width="214.5" height="350.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="106.367" y="122.438">bd.jsonl</tspan></text>
+<rect x="48.5" y="136.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="132.793" y="155.661">id</tspan></text>
+<rect x="48.5" y="172.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="118.379" y="191.661">fields</tspan></text>
+<rect x="48.5" y="208.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="103.965" y="227.661">issue_type</tspan></text>
+<rect x="48.5" y="244.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="118.379" y="263.661">status</tspan></text>
+<rect x="48.5" y="280.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="96.7578" y="299.661">dependencies</tspan></text>
+<rect x="48.5" y="316.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="118.379" y="335.661">labels</tspan></text>
+<rect x="48.5" y="352.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="111.172" y="371.661">comments</tspan></text>
+<rect x="48.5" y="388.5" width="183" height="27" rx="3.5" fill="#161628" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="100.361" y="407.661">kv.memory.*</tspan></text>
+<path d="M248 272V272.75H281.25V272V271.25H248V272ZM288 272L280.5 267.67V276.33L288 272Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="252" y="263.864">reads</tspan></text>
+<rect x="288.75" y="240.75" width="206.5" height="62.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="324.734" y="268.438">ariesd import-bd</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="335" y="287.864">one record at a time</tspan></text>
+<path d="M392 304H391.25V385.25H392H392.75V304H392ZM392 392L396.33 384.5H387.67L392 392Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="400" y="351.864">prints</tspan></text>
+<rect x="288.75" y="392.75" width="206.5" height="86.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="358.805" y="417.591">the report</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="309.201" y="437.864">warnings name the IDs; exit 1 </tspan><tspan x="320.662" y="452.864">only when a record failed</tspan></text>
+<rect x="552.75" y="24.75" width="374.5" height="110.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="568" y="49.5909">kept as is</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="568" y="71.8636">the same IDs, such as bd-a3f.2&#10;</tspan><tspan x="568" y="86.8636">fields: description becomes the body&#10;</tspan><tspan x="568" y="101.864">the five types and core statuses&#10;</tspan><tspan x="568" y="116.864">dependencies, labels, comments with authors</tspan></text>
+<path d="M524 272V272.75H524.75V272H524ZM524 80V79.25H523.25V80H524ZM496 272V272.75H524V272V271.25H496V272ZM524 272H524.75V80H524H523.25V272H524ZM524 80V80.75H545.25V80V79.25H524V80ZM552 80L544.5 75.6699V84.3301L552 80Z" fill="#F4F5F9"/>
+<rect x="552.75" y="152.75" width="374.5" height="158.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="568" y="177.591">mapped, the original kept as a label</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="568" y="200.661">spike, story, &#x2026; &#x2192; task, bd-type:NAME&#10;</tspan><tspan x="568" y="216.661">pinned &#x2192; open, with the pinned flag&#10;</tspan><tspan x="568" y="232.661">hooked &#x2192; in_progress, bd-status:hooked&#10;</tspan><tspan x="568" y="248.661">custom &#x2192; closed|open, bd-status:NAME&#10;</tspan><tspan x="568" y="264.661">parent-child &#x2192; the child&#39;s parent&#10;</tspan><tspan x="568" y="280.661">relates-to &#x2192; related&#10;</tspan><tspan x="568" y="296.661">kv.memory.KEY &#x2192; project memory KEY</tspan></text>
+<path d="M524 272V272.75H524.75V272H524ZM524 232V231.25H523.25V232H524ZM496 272V272.75H524V272V271.25H496V272ZM524 272H524.75V232H524H523.25V272H524ZM524 232V232.75H545.25V232V231.25H524V232ZM552 232L544.5 227.67V236.33L552 232Z" fill="#F4F5F9"/>
+<rect x="552.75" y="328.75" width="374.5" height="78.5" rx="5.25" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="568" y="353.591">cleaned</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="568" y="375.864">control and bidi characters removed,&#10;</tspan><tspan x="568" y="390.864">with a text warning naming the field</tspan></text>
+<path d="M524 272H524.75V271.25H524V272ZM524 368H523.25V368.75H524V368ZM496 272V272.75H524V272V271.25H496V272ZM524 272H523.25V368H524H524.75V272H524ZM524 368V368.75H545.25V368V367.25H524V368ZM552 368L544.5 363.67V372.33L552 368Z" fill="#F4F5F9"/>
+<rect x="552.75" y="424.75" width="374.5" height="110.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#535460"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="568" y="449.591">reported as a warning, not imported</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="568" y="471.864">other dependency types, and external: ones&#10;</tspan><tspan x="568" y="486.864">fields with no column, such as started_at&#10;</tspan><tspan x="568" y="501.864">tombstones, and labels it cannot store&#10;</tspan><tspan x="568" y="516.864">invalid IDs, and memories that look like secrets</tspan></text>
+<path d="M524 272H524.75V271.25H524V272ZM524 480H523.25V480.75H524V480ZM496 272V272.75H524V272V271.25H496V272ZM524 272H523.25V480H524H524.75V272H524ZM524 480V480.75H545.25V480V479.25H524V480ZM552 480L544.5 475.67V484.33L552 480Z" fill="#F4F5F9"/>
+</svg>
