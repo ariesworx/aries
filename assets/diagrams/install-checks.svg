@@ -50,8 +50,6 @@
 <text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="488" y="339.864">missing, or differs</tspan></text>
 <rect x="52.75" y="368.75" width="558.5" height="46.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#B42318"/>
 <text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="68" y="395.591">Refused: nothing is installed</tspan></text>
-<path d="M52 448V448.75H54.0781V448V447.25H52V448ZM58.2344 448V448.75H62.3906V448V447.25H58.2344V448ZM66.5469 448V448.75H70.7031V448V447.25H66.5469V448ZM74.8594 448V448.75H79.0156V448V447.25H74.8594V448ZM83.1719 448V448.75H85.25V448V447.25H83.1719V448ZM92 448L84.5 443.67V452.33L92 448Z" fill="#535460"/>
-<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="100" y="452.864">without OpenSSL 3: a warning, and the sha256 checked alone; with</tspan></text>
-<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="487.6" y="453.661">--require-signature</tspan></text>
-<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="624.6" y="452.864">: refused</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="52" y="444.661">--require-signature</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="189" y="443.864"> refuses when OpenSSL 3 cannot check the signature; without it, install.sh warns and checks the sha256 alone</tspan></text>
 </svg>

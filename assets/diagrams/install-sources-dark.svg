@@ -38,12 +38,9 @@
 <text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="648" y="376.438">ariesd upgrade</tspan></text>
 <text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="648" y="395.864">also reads the config&#39;s</tspan></text>
 <text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="779.6" y="396.661">releases:</tspan></text>
-<path d="M56 448V448.75H89.25V448V447.25H56V448ZM96 448L88.5 443.67V452.33L96 448Z" fill="#F97066"/>
-<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="104" y="452.864">refused: any other file, whatever the source serves</tspan></text>
-<path d="M56 472V472.75H58.0781V472V471.25H56V472ZM62.2344 472V472.75H66.3906V472V471.25H62.2344V472ZM70.5469 472V472.75H74.7031V472V471.25H70.5469V472ZM78.8594 472V472.75H83.0156V472V471.25H78.8594V472ZM87.1719 472V472.75H89.25V472V471.25H87.1719V472ZM96 472L88.5 467.67V476.33L96 472Z" fill="#A9AAC0"/>
-<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="104" y="476.864">a source can withhold: an old</tspan></text>
-<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="273.6" y="477.661">index.json</tspan></text>
-<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="346.6" y="476.864"> keeps</tspan></text>
-<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="388.2" y="477.661">aries upgrade</tspan></text>
-<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="482.2" y="476.864"> up to date; aries never installs an older release</tspan></text>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="56" y="451.864">Refused: any other file, whatever the source serves</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="56" y="474.661">index.json</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="129" y="473.864">: a source that serves an old one keeps</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="354.6" y="474.661">aries upgrade</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="448.6" y="473.864"> up to date; aries never installs an older release</tspan></text>
 </svg>
