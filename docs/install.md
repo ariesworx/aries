@@ -24,6 +24,11 @@ edits your shell files. Before it installs anything, it checks:
   warns and checks only the sha256);
 - the archive's sha256.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/install-checks-dark.svg">
+  <img src="../assets/diagrams/install-checks.svg" alt="install.sh reads releases from where ARIES_RELEASES names, or else from GitHub, picks the release (--version, or else the latest), and downloads checksums.txt, checksums.txt.sig and the archive to a temporary directory. It checks the Ed25519 signature on checksums.txt against the key written in the script, then the archive's sha256 against checksums.txt; if either fails, nothing is installed. Otherwise it unpacks aries beside the target and renames it over ~/.local/bin/aries; without OpenSSL 3 it warns and checks the sha256 alone, and with --require-signature it refuses instead.">
+</picture>
+
 Where the install must be repeatable, as in a cloud environment's setup
 script or CI, pin it: fetch the script at a release's tag, not from
 `main`, and name the same release:
@@ -136,6 +141,11 @@ else is refused. Over HTTP the address must be `https://`; plain `http://`
 is accepted only to `127.0.0.1` or `[::1]`. No redirect is followed, and
 the address may hold no user name, password or query.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/install-sources-dark.svg">
+  <img src="../assets/diagrams/install-sources.svg" alt="ARIES_RELEASES names one source: GitHub, a static tree served over HTTPS, or the same tree in a directory. The source only carries checksums.txt, checksums.txt.sig and the archive: install.sh, aries upgrade and ariesd upgrade each install a release only when the signature on checksums.txt verifies against the release key built into the reader and the archive's sha256 is listed there, and refuse any other file. A source can still withhold a newer release, but aries never installs an older one.">
+</picture>
+
 What a mirror, like any source, can do is withhold: one that goes on
 serving an old `index.json` keeps `aries upgrade` saying `up to date`.
 `aries` never installs a release older than the one it is. `install.sh`
@@ -233,6 +243,11 @@ the trade-offs.
 | `aries upgrade --check` | Print one line: your version, the latest, and whether to upgrade. Changes nothing |
 | `aries upgrade` | Replace `aries` with the latest release, after checking its signature and checksum |
 | `aries upgrade --rollback` | Restore the binary the last upgrade replaced |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/install-upgrade-dark.svg">
+  <img src="../assets/diagrams/install-upgrade.svg" alt="aries upgrade reads the latest release from the source and stops if it is not newer, and refuses with a fix if a package installed aries. Otherwise it fetches the release, checking its signature and sha256, stages the new binary beside aries and runs it to check that its version is the tag, copies aries to aries.prev and renames the new binary over aries. aries upgrade --rollback moves aries.prev back over aries, once; ariesd upgrade swaps its binary the same way, with more checks and a restart.">
+</picture>
 
 `aries upgrade` never runs by itself. When the server runs a newer version
 than your `aries`, each command prints a one-line notice, and `prime`, which
