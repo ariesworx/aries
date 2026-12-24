@@ -31,9 +31,9 @@ type need struct {
 // no rule tells one repository from another.
 var needs = []need{
 	{"push a branch", []string{"git push -u origin doctor-check"}},
-	{"read a pull request", []string{"gh api repos/example/example/pulls/1", "gh api 'repos/{owner}/{repo}/pulls/1'", "gh pr view 1"}},
-	{"read CI checks", []string{"gh api repos/example/example/commits/0123abc/check-runs", "gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs'", "gh pr checks 1"}},
-	{"read a job's log", []string{"gh api repos/example/example/actions/jobs/1/logs", "gh api 'repos/{owner}/{repo}/actions/jobs/1/logs'", "gh run view --job 1 --log"}},
+	{"read a pull request", []string{"gh api repos/example/example/pulls/1", "gh api repos/{owner}/{repo}/pulls/1", "gh api 'repos/{owner}/{repo}/pulls/1'", "gh pr view 1"}},
+	{"read CI checks", []string{"gh api repos/example/example/commits/0123abc/check-runs", "gh api repos/{owner}/{repo}/commits/0123abc/check-runs", "gh api 'repos/{owner}/{repo}/commits/0123abc/check-runs'", "gh pr checks 1"}},
+	{"read a job's log", []string{"gh api repos/example/example/actions/jobs/1/logs", "gh api repos/{owner}/{repo}/actions/jobs/1/logs", "gh api 'repos/{owner}/{repo}/actions/jobs/1/logs'", "gh run view --job 1 --log"}},
 	{"take a lock", []string{"aries lock acquire doctor-check"}},
 }
 

@@ -667,7 +667,8 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	// and the main loop alone knows what is quoted: $'…', "…" with the
 	// substitutions in it.
 	bracket, brace := false, false
-	open := -1 // where the last unquoted { was
+	open := -1  // where the last unquoted { was
+	first := -1 // where the first unquoted { was
 	start := p.pos
 	if p.pos < len(p.src) && p.src[p.pos] == '~' {
 		known = false
@@ -746,13 +747,21 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 			bracket, brace = bracket || c == '[', brace || c == '{'
 			if c == '{' {
 				open = p.pos
+				if first < 0 {
+					first = p.pos
+				}
 			}
 			b.WriteByte(c)
 			p.pos++
 		case ']', '}':
 			// An empty {} is no brace list: find's {}, and xargs's
-			// -I{}, are words as they are.
-			if c == ']' && bracket || c == '}' && brace && open != p.pos-1 {
+			// -I{}, are words as they are. Nor is a {} with no comma
+			// or .. in it, which bash and zsh leave as written: gh
+			// api's repos/{owner}/{repo}/ (ar-rsml2u5f). The comma or
+			// .. is looked for in the word's text as written from its
+			// first {, quotes and all, so a quoted one, which the
+			// shell would not count, makes the word unknown too.
+			if c == ']' && bracket || c == '}' && brace && open != p.pos-1 && mayBeBraceList(p.src[first:p.pos]) {
 				known, split = false, true
 			}
 			b.WriteByte(c)
@@ -775,6 +784,13 @@ func (p *parser) word(depth int) (w Word, plain, ok bool) {
 	}
 	return Word{Text: text, Known: known, Split: split && !known, param: param, params: params,
 		uses: uses, pattern: pattern, subst: subst}, plain, true
+}
+
+// mayBeBraceList says whether a word's text as written, from its first
+// unquoted { to an unquoted } that closes one, could be a brace list:
+// it holds a comma or .., quoted or not.
+func mayBeBraceList(src string) bool {
+	return strings.Contains(src, ",") || strings.Contains(src, "..")
 }
 
 // doubleQuoted reads the inside of "…" after its opening quote into b,
