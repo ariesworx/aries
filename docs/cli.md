@@ -50,6 +50,25 @@ key (`aries: warning: .aries.yaml has keys this aries does not know,
 ignored: …`), and `prime` gives the same line to an agent as a notice.
 A key it knows is still checked, and a bad value is still refused.
 
+A command that connects does three things in order, each in a section
+below: it finds the file ([Where aries looks for the
+file](#where-aries-looks-for-the-file)), chooses the transport ([HTTPS
+or SSH](#https-or-ssh)), and chooses what to present ([Your key is your
+identity](#your-key-is-your-identity)). The server's side is drawn in
+[The HTTPS listener](server.md#the-https-listener).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/cli-connect-dark.svg">
+  <img src="../assets/diagrams/cli-connect.svg" alt="aries finds .aries.yaml in the working directory or a parent up to
+  the repository's top, or in the main worktree for a linked one. It
+  reaches the server over HTTPS when server.url is set and over SSH
+  otherwise, unless ARIES_TRANSPORT says which, through HTTPS_PROXY or an
+  IAP tunnel where set. Over HTTPS a kept sign-in comes first; then it
+  offers ARIES_PRIVATE_KEY, ARIES_KEY_FILE or key: alone, or else the
+  default identities and ssh-agent's keys, five at most, and ariesd
+  takes the first it knows.">
+</picture>
+
 ### HTTPS or SSH
 
 `aries` and `aries mcp` reach the server over HTTPS when `server.url`
@@ -1041,15 +1060,27 @@ with the events below; narrower, it is one.
 | `?` | Show the keys and marks |
 | `q`, `Ctrl-C` | Quit |
 
-The board rides the same SSH connection as every other command, so the
-server opens no port for it. It asks the server to push every change to
-an issue, and reads the lists again only when a change can alter them,
-once per burst; an open issue is read again when a change names it. It
+The board rides the same connection as every other command, HTTPS or
+SSH, so the server opens no port for it. It asks the server to push
+every change to an issue, and reads the lists again only when a change
+can alter them, once per burst; an open issue is read again when a
+change names it. It
 never polls: the only timer redraws relative times each second. If the
 connection drops, the header says `reconnecting`, and the board redials
 and reads everything afresh. Each redial waits a random time up to a
 limit that starts at 1 s and doubles to 30 s; the limit starts over only
 once a new connection has read the lists. The board is read-only.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/cli-live-board-dark.svg">
+  <img src="../assets/diagrams/cli-live-board.svg" alt="aries tui asks ariesd to push every event, then reads ready, blocked
+  and held issues and the open one. Each pushed event shows at once, and
+  a burst that can change the board is read again once, 250 ms after its
+  first event; a resync reads everything again. When the connection
+  drops the header says reconnecting, and the board redials after a
+  random wait whose limit doubles from 1 s to 30 s, then watches and
+  reads afresh.">
+</picture>
 
 `aries tui` needs a terminal on standard input and output, and one that
 does not say `TERM=dumb`. Anywhere else it refuses and points at
@@ -1065,7 +1096,11 @@ write cannot reach the server, `aries` keeps it in an **outbox** on your
 machine and sends it later: `create`, `comment`, `handoff`, `remember`,
 `hours` (logging hours), `finish`, `update`, `label add` and `label remove`,
 `dep add`, `accept`, and token usage. Each carries a key that lets the
-server apply it once however often it is sent.
+server apply it once however often it is sent. The agent guide draws
+what is queued, what is answered from the cache and what is refused
+([When the server cannot be
+reached](agents.md#when-the-server-cannot-be-reached)); this section
+follows one queued write to its end, under **Delivery** below.
 
 **When sshd hangs up.** A server that accepts the connection and closes
 it before the SSH handshake is not reachable either, and a write made
@@ -1209,6 +1244,18 @@ stderr says so:
 ```text
 aries: outbox: delivered 3, refused 1 (see `aries outbox`)
 ```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/cli-outbox-dark.svg">
+  <img src="../assets/diagrams/cli-outbox.svg" alt="A write that cannot reach the server waits in the outbox, unless the
+  outbox refuses it and the command exits 1. The next command that
+  connects from a session of the same kind sends what waits first, in
+  order: an applied entry is gone, a refused one moves to the refused
+  list with the server's fix, and one not answered or answered busy
+  stays. An entry older than 7 days is refused as stale; aries outbox
+  retry N makes a refused entry wait again, and aries outbox drop N
+  removes one for good.">
+</picture>
 
 The server judges a write by the session of the connection that sends
 it, so each entry is sent only by a session of the kind that queued it:
