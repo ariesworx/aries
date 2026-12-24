@@ -40,6 +40,17 @@ right: `cost` and `prices` are a member's ops. Give it a principal of
 its own, so that what it reads is recorded as its, and nothing else
 holds its key.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/sextant-signin-dark.svg">
+  <img src="../assets/diagrams/sextant-signin.svg" alt="sextant reads each project
+  from ariesd serve through the prices and cost ops, one connection per
+  project, as the principal sextant: a member with no admin right. It
+  signs in either with the one key its config names, and no other key or
+  ssh-agent, or as a service principal, trading its platform's token at
+  ariesd's /oauth/token for a sign-in that it keeps in data_dir and
+  renews two minutes before it ends. It never connects to Postgres.">
+</picture>
+
 **By key**, over HTTPS or SSH. Make a key that only Sextant's account
 can read, and add it:
 
@@ -129,7 +140,30 @@ Each poll of a project sends `prices`, then `cost --group-by model` and
 `limits.models` groups: what one person running `aries cost` sends. Sextant keeps one connection to each
 project open between polls and makes a new one when it is lost.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/sextant-poll-dark.svg">
+  <img src="../assets/diagrams/sextant-poll.svg" alt="Every interval Sextant signs
+  in again if a workload's sign-in is near its end, then reads each
+  project in turn on its open connection or a new one: prices, then cost
+  by model and by account, and sets the project's figures. A failure at
+  any step adds one to sextant.scrape.errors with the project, the op and
+  the error's code, clears that project's figures so that a dashboard
+  shows a gap, drops a lost connection and logs a warning, and Sextant
+  goes on to the next project.">
+</picture>
+
 ## What it exports
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/sextant-exports-dark.svg">
+  <img src="../assets/diagrams/sextant-exports.svg" alt="Sextant's gauges and its
+  counter of failures are on a meter provider of its own. It pushes them
+  over OTLP/HTTP to a Collector when its environment names an endpoint,
+  and serves them on a loopback listener at 127.0.0.1:9466, where
+  Prometheus scrapes /metrics for the alert rules and the dashboard. It
+  exports no traces or logs and none of ariesd's instruments, keeps no
+  history, has no label for a person and stops no spend.">
+</picture>
 
 | Metric | Prometheus | Kind | Labels | What it is |
 |---|---|---|---|---|

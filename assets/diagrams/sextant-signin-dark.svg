@@ -1,0 +1,47 @@
+<svg width="960" height="496" viewBox="0 0 960 496" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="495" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="495" rx="7.5" stroke="#535460"/>
+<rect x="448" y="40" width="472" height="400" rx="8" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="460" y="59.8636">the server&#39;s machine</tspan></text>
+<rect x="40" y="80" width="280" height="64" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="151" y="109.438">sextant</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="58" y="126.864">principal sextant: a member, no admin right</tspan></text>
+<rect x="488" y="80" width="224" height="328" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="550" y="110.438">ariesd serve</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="516" y="135.864">checks the key or the sign-in,</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="515" y="153.864">then answers a member&#39;s ops</tspan></text>
+<rect x="504" y="332" width="192" height="48" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="550" y="362.438">/oauth/token</tspan></text>
+<path d="M768 116V188C768 194.628 796.653 200 832 200C867.347 200 896 194.628 896 188V116C896 109.372 867.347 104 832 104C796.653 104 768 109.372 768 116Z" fill="#0E0E25" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M768 116C768 122.628 796.653 128 832 128C867.347 128 896 122.628 896 116" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="803" y="165.591">Postgres</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="772" y="223.864">a schema per project</tspan></text>
+<path d="M712 152H760" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M760 148L768 152L760 156V148Z" fill="#F4F5F9"/>
+<path d="M320 112H480" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M480 108L488 112L480 116V108Z" fill="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="354" y="102.438">prices, cost</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="360" y="131.864">one connection</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="373" y="147.864">per project</tspan></text>
+<rect x="40" y="184" width="352" height="240" rx="8" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="52" y="203.864">it signs in one of two ways</tspan></text>
+<path d="M180 184V152" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M176 152L180 144L184 152H176Z" fill="#F4F5F9"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="192" y="167.864">presents the key or the sign-in</tspan></text>
+<rect x="56" y="216" width="320" height="72" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="72" y="239.591">by key</tspan></text>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="72" y="258.661">key: /etc/sextant/id_ed25519</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="275.864">the one key it offers; no ~/.ssh, no ssh-agent</tspan></text>
+<rect x="56" y="304" width="320" height="104" rx="6" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="72" y="325.591">as a service principal</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="343.864">its platform&#39;s token, traded for a sign-in,</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="361.864">on Google Cloud, Azure or GitHub Actions;</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="379.864">kept in data_dir and renewed two minutes</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="397.864">before it ends; over HTTPS only</tspan></text>
+<path d="M384 356H496" stroke-width="1.5" stroke="#F4F5F9"/>
+<path d="M496 352L504 356L496 360V352Z" fill="#F4F5F9"/>
+<path d="M384 352L376 356L384 360V352Z" fill="#F4F5F9"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="408" y="333.864">token, then</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="416" y="349.864">a sign-in</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="40" y="471.864">sextant never connects to Postgres: it reads through ariesd, with its principal&#39;s rights, as aries would.</tspan></text>
+</svg>
