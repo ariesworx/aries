@@ -1,0 +1,55 @@
+<svg width="960" height="480" viewBox="0 0 960 480" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="479" rx="7.5" fill="white"/>
+<rect x="0.5" y="0.5" width="959" height="479" rx="7.5" stroke="#D1D9E0"/>
+<rect x="52.75" y="40.75" width="262.5" height="94.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="68" y="67.5909">Where releases are read from</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="68" y="92.6611">ARIES_RELEASES</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="169" y="91.8636">, when it is set,</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="68" y="108.864">else the default: GitHub</tspan></text>
+<rect x="348.75" y="40.75" width="262.5" height="94.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="364" y="67.5909">Which release</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="364" y="92.6611">--version</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="429" y="91.8636">, else the latest:</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="364" y="108.864">GitHub&#39;s, or the highest tag in</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="364" y="126.661">index.json</tspan></text>
+<rect x="644.75" y="40.75" width="262.5" height="94.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="660" y="67.5909">Download to a temporary directory</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="660" y="92.6611">checksums.txt</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="660" y="109.661">checksums.txt.sig</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="660" y="126.661">aries_V_OS_ARCH.tar.gz</tspan></text>
+<path d="M316 88V88.75H341.25V88V87.25H316V88ZM348 88L340.5 83.6699V92.3301L348 88Z" fill="#0E0E25"/>
+<path d="M612 88V88.75H637.25V88V87.25H612V88ZM644 88L636.5 83.6699V92.3301L644 88Z" fill="#0E0E25"/>
+<path d="M776 172V172.75H776.75V172H776ZM184 172V171.25H183.25V172H184ZM776 136H775.25V172H776H776.75V136H776ZM776 172V171.25H184V172V172.75H776V172ZM184 172H183.25V201.25H184H184.75V172H184ZM184 208L188.33 200.5H179.67L184 208Z" fill="#0E0E25"/>
+<rect x="52.75" y="208.75" width="262.5" height="94.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="68" y="235.591">1. Check the signature</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="68" y="259.864">Ed25519, on</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="142.6" y="260.661">checksums.txt</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="236.6" y="259.864">,</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="68" y="276.864">against the key written in</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="68" y="294.661">install.sh</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="141" y="293.864">, with OpenSSL 3</tspan></text>
+<rect x="348.75" y="208.75" width="262.5" height="94.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="364" y="235.591">2. Check the sha256</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="364" y="259.864">of the archive, against its line</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="364" y="276.864">in</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="377.6" y="277.661">checksums.txt</tspan></text>
+<rect x="644.75" y="208.75" width="262.5" height="94.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#0E0E25"/>
+<text fill="#0E0E25" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="660" y="235.591">Put it in place</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="259.864">unpack</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="705.6" y="260.661">aries</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="742.6" y="259.864">, write</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="782.2" y="260.661">.aries.tmp</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="660" y="276.864">beside it, and rename it over</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="660" y="294.661">~/.local/bin/aries</tspan></text>
+<path d="M316 256V256.75H341.25V256V255.25H316V256ZM348 256L340.5 251.67V260.33L348 256Z" fill="#0E0E25"/>
+<path d="M612 256V256.75H637.25V256V255.25H612V256ZM644 256L636.5 251.67V260.33L644 256Z" fill="#0E0E25"/>
+<text fill="#1A7F37" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="644" y="327.864">installed: it prints the version and the path</tspan></text>
+<path d="M184 304H183.25V361.25H184H184.75V304H184ZM184 368L188.33 360.5H179.67L184 368Z" fill="#B42318"/>
+<path d="M480 304H479.25V361.25H480H480.75V304H480ZM480 368L484.33 360.5H475.67L480 368Z" fill="#B42318"/>
+<text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="192" y="339.864">does not verify</tspan></text>
+<text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="488" y="339.864">missing, or differs</tspan></text>
+<rect x="52.75" y="368.75" width="558.5" height="46.5" rx="5.25" fill="white" stroke-width="1.5" stroke="#B42318"/>
+<text fill="#B42318" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="68" y="395.591">Refused: nothing is installed</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="52" y="444.661">--require-signature</tspan></text>
+<text fill="#535460" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="189" y="443.864"> refuses when OpenSSL 3 cannot check the signature; without it, install.sh warns and checks the sha256 alone</tspan></text>
+</svg>

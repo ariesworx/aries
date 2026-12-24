@@ -1,0 +1,54 @@
+<svg width="960" height="456" viewBox="0 0 960 456" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="959" height="455" rx="7.5" fill="#161628"/>
+<rect x="0.5" y="0.5" width="959" height="455" rx="7.5" stroke="#535460"/>
+<rect x="40.5" y="24.5" width="879" height="263" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="52" y="44.6611">aries upgrade</tspan></text>
+<rect x="56.75" y="56.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="72" y="83.5909">Read the latest</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="107.864">release from the source</tspan></text>
+<rect x="276.75" y="56.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="292" y="83.5909">Newer than this?</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="292" y="107.864">no: up to date, and stop</tspan></text>
+<rect x="496.75" y="56.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="512" y="83.5909">Not from a package?</tspan></text>
+<rect x="716.75" y="56.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="732" y="83.5909">Fetch and check</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="732" y="107.864">the signature and sha256</tspan></text>
+<path d="M244 96V96.75H269.25V96V95.25H244V96ZM276 96L268.5 91.6699V100.33L276 96Z" fill="#F4F5F9"/>
+<path d="M464 96V96.75H489.25V96V95.25H464V96ZM496 96L488.5 91.6699V100.33L496 96Z" fill="#F4F5F9"/>
+<path d="M684 96V96.75H709.25V96V95.25H684V96ZM716 96L708.5 91.6699V100.33L716 96Z" fill="#F4F5F9"/>
+<path d="M810 160V160.75H810.75V160H810ZM150 160V159.25H149.25V160H150ZM810 136H809.25V160H810H810.75V136H810ZM810 160V159.25H150V160V160.75H810V160ZM150 160H149.25V177.25H150H150.75V160H150ZM150 184L154.33 176.5H145.67L150 184Z" fill="#F4F5F9"/>
+<rect x="56.75" y="184.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="72" y="211.591">Stage it beside aries</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="235.864">run it: its version must</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="72" y="252.864">be the tag</tspan></text>
+<rect x="276.75" y="184.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="292" y="211.591">Keep the old one</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="292" y="235.864">copy</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="323.6" y="236.661">aries</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="360.6" y="235.864"> to</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="379.2" y="236.661">aries.prev</tspan></text>
+<rect x="496.75" y="184.75" width="186.5" height="78.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0em"><tspan x="512" y="211.591">Rename the new one</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="512" y="235.864">over</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="540.6" y="236.661">aries</tspan></text>
+<path d="M244 224V224.75H269.25V224V223.25H244V224ZM276 224L268.5 219.67V228.33L276 224Z" fill="#F4F5F9"/>
+<path d="M464 224V224.75H489.25V224V223.25H464V224ZM496 224L488.5 219.67V228.33L496 224Z" fill="#F4F5F9"/>
+<path d="M684 224V224.75H709.25V224V223.25H684V224ZM716 224L708.5 219.67V228.33L716 224Z" fill="#3FB950"/>
+<text fill="#3FB950" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="724" y="220.864">upgraded</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="724" y="240.864">prints how to roll back</tspan></text>
+<rect x="40.5" y="312.5" width="879" height="95" rx="7.5" stroke="#535460"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="52" y="332.661">aries upgrade --rollback</tspan></text>
+<rect x="56.75" y="344.75" width="186.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="72" y="373.438">aries.prev</tspan></text>
+<rect x="356.75" y="344.75" width="186.5" height="46.5" rx="5.25" fill="#161628" stroke-width="1.5" stroke="#F4F5F9"/>
+<text fill="#F4F5F9" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="14" letter-spacing="0em"><tspan x="372" y="373.438">aries</tspan></text>
+<path d="M244 368V368.75H349.25V368V367.25H244V368ZM356 368L348.5 363.67V372.33L356 368Z" fill="#F4F5F9"/>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="260" y="359.864">moved over</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="568" y="362.661">aries.prev</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="641" y="361.864"> is used up: a second rollback</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="568" y="379.864">finds nothing to roll back</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Menlo, Consolas, monospace" font-size="12" letter-spacing="0em"><tspan x="52" y="436.661">ariesd upgrade</tspan></text>
+<text fill="#A9AAC0" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="153" y="435.864"> swaps its binary the same way, with more checks and a restart (Upgrades, in the server guide)</tspan></text>
+<text fill="#F97066" style="white-space: pre" xml:space="preserve" font-family="Helvetica, Arial, sans-serif" font-size="12" letter-spacing="0em"><tspan x="512" y="107.864">no: refused, with the fix</tspan></text>
+</svg>
