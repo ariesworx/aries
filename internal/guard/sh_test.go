@@ -308,7 +308,6 @@ func TestParseAgainstSh(t *testing.T) {
 		`'a'"'"'b'`,
 		`"don't"`,
 		`a=b`,
-		`repos/{owner}/{repo}/pulls/12 {x}`,
 	} {
 		s := Parse("printf %s\\\\0 " + args)
 		if s.Unreadable != "" || len(s.Commands) != 1 {
@@ -329,6 +328,55 @@ func TestParseAgainstSh(t *testing.T) {
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("words of %q: sh %q, Parse %q", args, got, want)
+		}
+	}
+}
+
+// A word with braces that Parse knows is the one word bash makes of it,
+// and one bash expands into other words, or changes, Parse does not
+// know (ar-rsml2u5f). sh is dash on Debian and Ubuntu, which expands no
+// braces, so these run through bash.
+func TestParseBracesAgainstBash(t *testing.T) {
+	t.Parallel()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash on PATH")
+	}
+	for _, tc := range []struct {
+		word  string
+		known bool
+	}{
+		{"repos/{owner}/{repo}/pulls/12", true},
+		{"{owner}", true},
+		{"{x}", true},
+		{"{}", true},
+		{"-I{}", true},
+		{"{a}{b,c}", false},
+		{"x{a..c}y", false},
+		{"{a{b,c}}", false},
+		{"{a,b}", false},
+		{"{1..3}", false},
+	} {
+		s := Parse("printf %s\\\\0 " + tc.word)
+		if s.Unreadable != "" || len(s.Commands) != 1 || len(s.Commands[0].Words) != 3 {
+			t.Errorf("Parse(%q): unreadable %q or not one word", tc.word, s.Unreadable)
+			continue
+		}
+		w := s.Commands[0].Words[2]
+		if w.Known != tc.known {
+			t.Errorf("Parse(%q): known %v; want %v", tc.word, w.Known, tc.known)
+		}
+		out, err := exec.Command(bash, "--norc", "--noprofile", "-c", "printf '%s\\0' "+tc.word).Output() //nolint:gosec // the test's own words
+		if err != nil {
+			t.Fatalf("bash: %v", err)
+		}
+		got := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+		same := len(got) == 1 && got[0] == tc.word
+		if same != tc.known {
+			t.Errorf("bash makes %q of %q; Parse says known %v", got, tc.word, w.Known)
+		}
+		if tc.known && w.Text != got[0] {
+			t.Errorf("Parse(%q) = %q; bash %q", tc.word, w.Text, got[0])
 		}
 	}
 }

@@ -1127,14 +1127,17 @@ the reading that fits both it and the refusal is that `* *` acts as
 each coarse rule against each quoted read under both readings, and the
 reads (`ghAPIReads`, `TestCIReads`) must pass under both.
 - **The reads are unquoted**: `gh api repos/{owner}/{repo}/…`, in
-  docs/agents.md and `guard.CIReads`, and so in this repository's
-  `.claude/settings.json`. The coarse copy is unchanged.
+  docs/agents.md and `guard.CIReads`; this repository's
+  `.claude/settings.json` takes them by the maintainer's own change,
+  which `TestSettingsAllowOnlyCIReads` waits for. The coarse copy is
+  unchanged.
 - **The guard reads an unquoted `{owner}`**: a `{…}` with no comma or
   `..` in it is no brace list in bash or zsh, so the parser
   (`sh.go`'s `word`) keeps the word known; one with either, quoted or
   not, is still unknown. fish expands `{owner}` to `owner`, which gh
-  then reads as an owner's name; Claude Code's Bash tool runs bash or
-  zsh.
+  then reads as an owner's name, and so does zsh with its `BRACE_CCL`
+  option set, which is off by default; Claude Code's Bash tool runs
+  bash or zsh.
 - **A query** (`pulls?head=…`) needs its quotes, since `?` is a glob,
   and the coarse copy denies it under the collapsed reading either way:
   where the copy is in force, listing pull requests by head is the

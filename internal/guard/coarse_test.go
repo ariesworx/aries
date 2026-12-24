@@ -327,17 +327,12 @@ const (
 
 var claudeReadings = []string{literalReading, collapsedReading}
 
-// claudeMatches models Claude Code's matching of a Bash rule against a
-// command, as its documentation describes it: * stands for any text,
-// and a trailing " *" also matches the bare command. It is a model for
-// these tests, not Claude Code's matcher, which also splits compound
-// commands and reads past some prefixes.
-func claudeMatches(rule, cmd string) bool {
-	return claudeMatchesAs(rule, cmd, literalReading)
-}
-
-// claudeMatchesAs is claudeMatches under a reading of claudeReadings.
-// The collapsed reading matches whatever the literal one does, and more,
+// claudeMatchesAs models Claude Code's matching of a Bash rule against a
+// command under a reading of claudeReadings: * stands for any text, and
+// a trailing " *" also matches the bare command. It is a model for these
+// tests, not Claude Code's matcher, which also splits compound commands
+// and reads past some prefixes. The collapsed reading matches whatever
+// the literal one does, and more,
 // so a command that must be denied is held to the literal reading and
 // one that must pass to both.
 func claudeMatchesAs(rule, cmd, reading string) bool {
@@ -356,6 +351,20 @@ func claudeMatchesAs(rule, cmd, reading string) bool {
 	}
 	re := "(?s)^" + strings.ReplaceAll(regexp.QuoteMeta(body), `\*`, ".*") + "$"
 	return regexp.MustCompile(re).MatchString(cmd)
+}
+
+// unquoteEndpoint is cmd with the quotes of its first 'repos/…' word
+// taken off, both of them, or cmd as it is.
+func unquoteEndpoint(cmd string) string {
+	before, rest, ok := strings.Cut(cmd, "'repos/")
+	if !ok {
+		return cmd
+	}
+	word, after, ok := strings.Cut(rest, "'")
+	if !ok {
+		return cmd
+	}
+	return before + "repos/" + word + after
 }
 
 // coarseMatch is the first of rules that matches cmd under reading, or
@@ -451,7 +460,7 @@ func TestCIReads(t *testing.T) {
 	} {
 		// Each as written, and with its endpoint unquoted, the form the
 		// CI reads allow.
-		for _, cmd := range []string{cmd, strings.Replace(strings.Replace(cmd, "'repos/", "repos/", 1), "' ", " ", 1)} {
+		for _, cmd := range []string{cmd, unquoteEndpoint(cmd)} {
 			if allowedBy(CIReads, cmd) == "" {
 				continue // the classifier, not these rules, decides it
 			}
