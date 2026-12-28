@@ -34,15 +34,19 @@ publisher and is on hold; §8 says what it becomes.
 - **The event log.** Every mutation of a project appends an event in
   the same transaction (rule 7): issues, comments, dependencies,
   labels, claims, acceptance, gates, locks, memories, messages
-  (`message.send`), briefs, conflicts and `usage.add` (which records a
-  batch's counts, `added`, `duplicates`, `from` and `to`, not its
-  tokens). `seq` is gapless, so a reader can tell it missed nothing
+  (`message.send`), briefs, conflicts, hours, prices, plans, the
+  workflow, coordinators, organization memory's grants (`memory.grant`
+  on an audience target), admin overrides, clock steps and
+  `usage.add` (which records a batch's counts, `added`, `duplicates`,
+  `from` and `to`, not its tokens). `seq` is gapless, so a reader can tell it missed nothing
   (`store.Store.Events(after, limit)`).
 - **The push.** `watch` with `events: true` pushes, to that connection,
   every event committed on an *issue*, without its states
   (`proto.EvEvent`); `aries tui` uses it. It starts at "now", has no
-  position to resume from, carries no event on a memory, a lock, a
-  message or usage, and when the client reads too slowly it sends
+  position to resume from, carries no event whose target is not an
+  issue (a memory, a lock, a message, usage, hours, a price, a plan,
+  the workflow, a coordinator, an audience, a clock step), and when the
+  client reads too slowly it sends
   `resync` and stops. No op reads a project's log by `seq`: `history`
   reads one issue's, and the control store's audit stream reads its own
   log inside the daemon.
@@ -105,8 +109,8 @@ Each event's attributes (proposed names, §9 question 3):
 | Attribute | Value |
 |---|---|
 | `specversion` | `1.0` |
-| `id` | The event's id: a random 128-bit id for a request or usage event; `PROJECT:SEQ` for a log event, so a target that deduplicates by id sees a log event once |
-| `source` | `aries/ariesd/SERVER`, SERVER the server's id from the control store (never a host name) |
+| `id` | The event's id: a random 128-bit id for a request or usage event; `PROJECT:EPOCH:SEQ` for a log event (§4.1, The log's epoch), so a target that deduplicates by id sees a log event once, and a log restored from an older dump never reuses an id |
+| `source` | `events.source`, set by the operator (`aries/ariesd/NAME`, NAME of their choosing, never a host name by default); without it, `aries/ariesd`. No server id exists to put here: the control store has no such column, and a server of one project has no control store |
 | `type` | `aries.v1.KIND`: `aries.v1.request.completed`, `aries.v1.usage.recorded`, `aries.v1.log.event` |
 | `subject` | The project's UUID, or `control` for an admin op |
 | `time` | When it happened, RFC 3339 in UTC, from the store's clock for a log event (rule 19) |
@@ -126,17 +130,24 @@ One worker takes from the queue, fills a batch up to `batch_events` or
 `timeout`. Then:
 
 - **2xx**: sent.
-- **429 or 5xx, or no answer**: retried with backoff, honoring
-  `Retry-After`, up to `retries` times within `timeout` each; then the
-  batch is dropped and counted as `error`. Retries never block
-  `Publish`: while the worker retries, the queue fills and drops.
+- **429 or 5xx, or no answer**: retried up to `retries` times with
+  exponential backoff and full jitter, all within one `timeout` for
+  the batch, the first attempt and every retry included. A
+  `Retry-After` is honored up to the budget left, and past it the
+  batch is dropped. A dropped batch is counted as `error`. Retries
+  never block `Publish`: while the worker retries, the queue fills and
+  drops.
 - **Any other 4xx**: dropped at once and counted as `refused`, with one
   log line a minute naming the status, never the body (a target's
   words are text from outside, `safetext.Outside`).
+- **The response body** is read through a limit (4 KiB) and thrown
+  away, so a target cannot make the worker hold an unbounded answer.
 - **A redirect** is not followed (as `internal/release` does with a
   static tree): it is `refused`.
-- **Close** stops taking events, sends what is queued until
-  `drain_timeout`, then drops the rest and counts them as `closed`.
+- **Close** stops taking events and sends what is queued until
+  `drain_timeout`. At that deadline it cancels the POST in flight,
+  even one with budget left under `timeout`, and drops the rest,
+  counted as `closed`.
 
 The worker is the only goroutine, started only when `events.url` is
 set; unset, `ariesd` uses `NopPublisher`, dials nothing and starts
@@ -150,22 +161,26 @@ Proposed, under `events:` in `ariesd.yaml`, each with an
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `events.url` | Where to POST. `https://` only; `http://` only to a loopback address (a relay on the same machine). A URL with userinfo is refused | none: off |
+| `events.url` | Where to POST. `https://` only; `http://` only to a literal loopback IP, `127.0.0.1` or `[::1]` (a relay on the same machine), never a name such as `localhost` that resolves elsewhere. A URL with userinfo is refused | none: off |
+| `events.source` | The CloudEvents `source` (§3.1) | `aries/ariesd` |
 | `events.mode` | `batched` or `structured` | `batched` |
-| `events.header` | The name of the header that carries the credential, such as `Authorization` or `aeg-sas-key` | none |
-| `events.header_file` | The file whose content is that header's value: mode 0600, absolute path, read at start. Never inline, never in argv (rule 2) | none |
+| `events.header` | The name of the header that carries the credential, such as `Authorization` or `aeg-sas-key`. `Host`, `Content-Type` and `Content-Length` are refused, as is any name that is not an HTTP token | none |
+| `events.header_file` | The file whose content is that header's value: mode 0600, absolute path, read at start, one line with its trailing newline trimmed; a value with a CR, an LF or another control is refused. Never inline, never in argv (rule 2) | none |
 | `events.ca_file` | A CA bundle added to the system's roots, for a private target | none |
 | `events.kinds` | Which classes to send: any of `requests`, `usage`, `log` | all three |
 | `events.buffer` | The queue, in events | 4096 (1 to 65,536) |
 | `events.batch_events` | Events in one POST | 100 (1 to 1,000) |
-| `events.batch_bytes` | Bytes in one POST | 1 MiB (4 KiB to 1 MiB) |
+| `events.batch_bytes` | Bytes in one POST | 1,000,000 (4,096 to 1,000,000: Event Grid's limit of 1 MB a request) |
 | `events.flush_interval` | How long a part batch waits | `1s` |
 | `events.rate` | Events a second the sink takes; past it, drops counted as `rate` | 1,000 (1 to 100,000) |
-| `events.timeout` | One POST, retries included | `10s` |
+| `events.timeout` | One batch's delivery, the first attempt and every retry included | `10s` |
 | `events.retries` | Retries of one POST | 3 (0 to 10) |
 | `events.drain_timeout` | How long `Close` sends what is queued | `5s` |
 
-`header` and `header_file` go together or not at all. A target that
+`header` and `header_file` go together or not at all. The sink
+honors `HTTPS_PROXY` and `NO_PROXY` by Go's standard reading of them
+(`http.ProxyFromEnvironment`), which never sends a loopback `url`
+through a proxy. A target that
 signs requests instead of taking a header (AWS's `PutEvents`, with
 SigV4) is not a target of the sink; §3.6.
 
@@ -174,7 +189,9 @@ the caps on what clients can make the sink hold or send. They are
 settings of the sink rather than `server.Limits`, since no principal
 adds to them directly; each still gets a default, a ceiling, a
 table-driven test and a row in docs/server.md's Settings table, and
-the Limits table points to them. **This is a new limit (rule 18).**
+the Limits table points to them. **This is a new limit (rule 18)**,
+and putting it outside `limits:` departs from the rule's letter:
+§10 question 6 asks the maintainer.
 
 ### 3.4 The payloads and the redaction rule
 
@@ -188,21 +205,30 @@ a memory's key or a path. The payloads:
   `other`), `result` (`ok`, or the `proto.Error` code), `duration_ms`,
   `project`, `principal`, `session`, `harness` (from a fixed list, else
   `other`), and the trace and span ids.
-- **`usage.recorded`**: `harness`, `model` (a label from
-  `.aries/models.yaml` or the server's price list, else `other`),
-  `input_tokens`, `output_tokens`, `cache_read_tokens`,
-  `cache_write_tokens`, `records`, `principal`, `session`.
-- **`log.event`**: `seq`, `op` (the event's op), `target_kind`
-  (`issue`, `memory`, `lock`, `inbox`, `usage`, `gate`, `brief`,
-  `conflict`), `issue` (the issue's id, only when the target is an
+- **`usage.recorded`**: one event for each (harness, model) in a
+  committed `AddUsage` batch, summing that batch's new records
+  (duplicates left out): `harness`, `model` (a model the server's price
+  list names, else `(other)`, as telemetry's `ModelOther` is; the
+  server never reads `.aries/models.yaml`), `input_tokens`,
+  `output_tokens`, `cache_read_tokens`, `cache_write_tokens` (five
+  minutes), `cache_write_1h_tokens`, `records`, `principal`, `session`.
+- **`log.event`**: `seq`, `epoch` (§4.1), `op` (the event's op, from
+  `store`'s fixed set), `target_kind` (`issue`, `memory`, `lock`,
+  `inbox`, `usage`, `gate`, `brief`, `conflict`, `hours`, `price`,
+  `plan`, `workflow`, `coordinator`, `audience`, `clock`, else
+  `other`), `issue` (the issue's id, only when the target is an
   issue), `principal`, `session`. Never `before` or `after`, which hold
   text; never a target that is not an issue's id, since a lock's name
   or a memory's key is chosen by people and can carry a name.
 
 `principal` and `session` follow `telemetry.principals`: the `p_`
-stand-in by default, the name if the operator chose `name`, absent with
-`omit`. One setting governs every export, spans, log records and
-events alike.
+stand-in with `pseudonym` (the default), the name with `name`, absent
+with `omit`. One setting governs every export, spans, log records and
+events alike. With `pseudonym` and no stand-in key (a key file that
+could not be read or made, which spans already treat as "nothing about
+who"), events and the sink omit `principal` and `session` rather than
+write a name. The redaction is the export's: a member's own `history`
+still shows names, as it does today.
 
 `ArgSummary` and `NewArgSummary`, on `main`, are removed: a redacted
 summary of arguments is still text, which rule 2 keeps out of
@@ -235,9 +261,11 @@ Each is as its documentation describes it; none was tried for this
 design.
 
 - **Azure Event Grid** (namespace topics and custom topics) takes
-  CloudEvents 1.0 batches over HTTPS, with a key in a header
-  (`aeg-sas-key`, or `Authorization: SharedAccessKey …`). The sink's
-  `header` and `header_file` cover it; a key that rotates is a new
+  CloudEvents 1.0 batches over HTTPS, up to 1 MB a request (hence
+  `batch_bytes`' ceiling). A custom topic must be created with the
+  CloudEvents v1.0 input schema, and takes its key in `aeg-sas-key`; a
+  namespace topic takes `Authorization: SharedAccessKey …`. The sink's
+  `header` and `header_file` cover both; a key that rotates is a new
   file and a restart (reading it again without one is a later
   refinement). Entra ID tokens are not covered in v1 of the
   sink.
@@ -283,10 +311,15 @@ under AGPL-3.0-only, as `sextant` is (decision 98): `cmd/aries-relay`,
 Each adapter's modules join the relay's link set alone, under a new
 `deps.allow` scope, `relay`, so a line that admits `nats.go` admits it
 to the relay and nowhere else. Sextant has no scope of its own because
-it links only what `ariesd` may; the relay needs one because it links
-what `ariesd` must not. **This changes `internal/depcheck` and
-`deps.allow`'s scopes**; the line for `nats.go` is the maintainer's to
-add (rule 4), in the relay's slice.
+it links only what `ariesd` may (`linksAs` maps it to `ariesd`'s); the
+relay links `internal/client` and `internal/telemetry` as Sextant does,
+so its scope is **what `ariesd` may link, plus the lines scoped
+`relay`**. `both` and `ariesd` lines then permit the relay too, and a
+`relay` line permits neither `aries` nor `ariesd`. **This changes
+`internal/depcheck`**: `entry.linked` and `entry.permits`
+(`allow_test.go`) learn the scope, `linksAs` gives way to that rule
+for the relay, and `deps.allow`'s header lists it. The line for
+`nats.go` is the maintainer's to add (rule 4), in the relay's slice.
 
 Adapters: NATS, core and JetStream, first (Bearings' use). Others
 (Kafka, Google Pub/Sub, EventBridge, MQTT) only when someone asks for
@@ -299,20 +332,52 @@ For each project in its config, the relay signs in as a service
 principal, as Sextant does (a workload sign-in or a key file), with
 the rights of a member and no more, and:
 
-1. reads its cursor, the last `seq` it delivered, from its state file
-   (0600, in its data directory);
+1. reads its cursor, the log's epoch and the last `seq` it delivered,
+   from its state file (0600, in its data directory);
 2. reads events after the cursor a page at a time with the new op
    `events` (below), and publishes each, waiting for the bus's
    acknowledgment (JetStream's `PubAck`) before it moves the cursor;
 3. at the log's head, sends `watch` with `events: true` and treats each
    push as a doorbell: it reads by `seq` from the cursor again, so the
-   push's gaps, its missing kinds and its `resync` do not matter;
+   push's gaps and its `resync` do not matter. The doorbell rings only
+   for an issue's events, so the relay also reads `events` every
+   `poll_interval` (default 30s, 5s to 10m) whatever rings: an event
+   on a memory, a lock, a message, usage or anything else whose target
+   is not an issue waits at most that long. A `watch` that rings on
+   every commit would end the wait; it is a separate change, not part
+   of this design;
 4. on a restart, a lost connection or a bus that was down, goes back
    to 1.
 
-Delivery is at least once. The message id is `PROJECT:SEQ`
+Delivery is at least once. The message id is `PROJECT:EPOCH:SEQ`
 (`Nats-Msg-Id`), so JetStream's duplicate window drops a replay of
 what it already holds, and a consumer can drop the rest by `seq`.
+
+**The log's epoch.** `seq` alone does not name an event for good: a
+project restored from an older dump numbers its next events with
+`seq`s already delivered, and a consumer that deduplicates by id would
+drop new events silently. So each project's schema holds an epoch: a
+random id written once when the schema is created, and written again
+after a restore, so that a restored log is a new one. A restore is the
+operator's `pg_restore` (docs/server.md, Backups and restore), which
+`ariesd` does not see, so the restore steps there (and the installer's
+and the operations skill's copies of them) gain one: a proposed admin
+command, `ariesd control new-epoch`, run before `ariesd` starts again,
+which writes a new epoch to every restored schema. A restore that
+skips it is caught by the relay's check below whenever the restored
+head is behind its cursor, and not otherwise; the guide says so.
+`events` returns the epoch with each page. The relay:
+
+- with the same epoch and `head` below its cursor (a log that went
+  back without a restore the epoch saw), refuses to move, alerts
+  (`relay.cursor_ahead`, and a gauge an alert rule watches), and
+  waits for an operator: it never silently skips or replays;
+- with a new epoch, logs it, alerts, and starts the new log from its
+  first `seq`, so a consumer sees the restored history again under new
+  ids, and decides itself what to do with it.
+
+**This adds a column or a row to a project's schema**: a migration, in
+E3.
 
 The relay's events are the sink's `log.event` payload (§3.4), with the
 same redaction, so a consumer sees one shape whichever route an event
@@ -323,31 +388,49 @@ this as it is: it has no position, so a reader that was down loses what
 happened meanwhile. Proposed:
 
 ```
-events  EventsArgs{after int64, limit int}  →  EventsResult{events []Event, head int64}
+events  EventsArgs{after int64, limit int}  →  EventsResult{events []Event, epoch string, head int64}
 ```
 
 - `events` is `Store.Events` served to a member: the events after
   `after`, oldest first, `limit` 100 by default and 1,000 at most (the
   store's own clamp, so no new cap), each without `before` and `after`;
-  `head` is the log's last `seq`, so a reader knows its lag.
-- **Visibility.** A member reads only what it could read otherwise: an
-  issue's events (as `history` gives them), a project memory's, a lock's
-  and a gate's; a user-scoped memory's only for its owner, and a
-  message's only for its sender and its recipients. An event a member
-  may not see is returned as a stub with its `seq` and `op` alone, so
-  `seq` stays gapless for the reader without saying what was there.
+  `head` is the log's last `seq`, so a reader knows its lag, and
+  `epoch` is the log's (above).
+- **Visibility: an allowlist by op, failing closed.** Each `store.Op`
+  is listed with who may see its events whole: every member for an
+  issue's, a gate's, a claim's, a lock's, a project memory's and the
+  workflow's; the owner alone for a user-scoped memory's; the sender
+  alone for a message's (its after state holds `to` and a count, not
+  the recipients, and inbox items are pruned, so who received it
+  cannot be decided later). Every other op (team- and org-scoped
+  memory, `memory.grant`, hours, `price.set`, `plan.set`,
+  `coordinator.*`, `org_admin.*`, `conflict.*`, `admin.override`,
+  `clock.step`, and any op added later until it is listed) is a stub
+  for everyone: its `seq` and `op` alone, so `seq` stays gapless for
+  the reader without saying what was there. A test holds every
+  `store.Op` constant to the list by a parse of the package, as
+  `internal/offline`'s `ops_test.go` holds every `proto` op to its
+  lists, so a new op fails the test until it is classified.
 - `principal` and `session` are returned as `telemetry.principals`
-  sets them (the stand-in by default). The relay then never holds the
-  stand-ins' key, and one setting governs every export. This is the
-  read op sextant.md §4 asked for to put a stand-in on a metric, so
-  Sextant can use it too.
+  sets them (§3.4: the stand-in with `pseudonym`, absent without the
+  stand-ins' key). The relay then never holds the key, and one setting
+  governs every export.
+- **Scopes and offline.** In `internal/server/scopes.go`, `events` is
+  open to `cli` and `ci` (`ciOnly`), not `mcp`: a relay with a workload
+  sign-in holds scope `ci`. In `internal/offline`'s lists it is not
+  cached, refused offline and never queued, since a feed served from a
+  cache would skip what it never saw.
 - Not an MCP tool (rule 12). `aries events --after N --json` prints a
   page, for an operator checking a feed.
-- New argument types and a new op: it joins the protocol of the next
-  release (14 as this is written), raising `Proto` and `ProtoMax` if a
-  release has shipped meanwhile. An older server refuses it at the
+- New argument types and a new op: it joins protocol 15, the next
+  release's on `main` (`Proto = ProtoMax = 15`, `ProtoMin = 14`), or the
+  protocol of the first release after the one that ships 15, raising
+  `Proto` and `ProtoMax` then. An older server refuses it at the
   handshake's version check, so a relay needs a server of that release
   or later, and says so.
+- sextant.md §6, recommendation 4, and decision 100's "or an event
+  feed" name such a feed as a later need; Sextant can read this op
+  too.
 
 ### 4.2 The receiver: best effort
 
@@ -366,8 +449,11 @@ to the relay, which needs no protocol change.
 
 `PREFIX.v1.PROJECT.KIND`, PREFIX `aries` by default, PROJECT the
 project's UUID, KIND the type's last part (`request.completed`,
-`usage.recorded`, `log.event`), each token sanitized as
-`eventbus.Subject` does today. `Subject` moves from `internal/eventbus`
+`usage.recorded`, `log.event`). PREFIX and PROJECT are sanitized as
+`eventbus.Subject` does today; KIND is not sanitized but held to the
+fixed list, and since each kind holds a dot, a subject has five
+tokens, not four (`aries.v1.PROJECT.log.event`), which a consumer's
+wildcards must allow for. `Subject` moves from `internal/eventbus`
 to the relay's NATS adapter, since only a bus has subjects. A
 JetStream stream on `aries.v1.>` captures everything; a consumer of
 mutations alone filters on `aries.v1.*.log.event`.
@@ -378,7 +464,7 @@ mutations alone filters on `aries.v1.*.log.event`.
 path, as Sextant's config is: the server's URL and the projects; the
 sign-in; the receiver's address, TLS files and header file; the bus
 (`nats.url`, the auth files 614 designed, TLS, `jetstream`); and the
-caps: pages per second against the server, the receiver's buffer and
+caps: `poll_interval` (§4.1), pages per second against the server, the receiver's buffer and
 batch, the bus's publish timeout. The relay exports its own metrics on
 its own meter provider (as `internal/telemetry`'s `Sextant` does):
 events read, published, duplicated, dropped by reason, lag in `seq`
@@ -407,7 +493,7 @@ stored as records whose `usage.add` event holds counts, not tokens.
 
 | Option | What it costs | Durable |
 |---|---|---|
-| **A. The sink alone carries them, best effort, as telemetry** | **Nothing new on the wire; `ariesd` publishes from `observeRequest` and after `AddUsage` commits** | **No; drops are counted** |
+| **A. The sink alone carries them, best effort, as telemetry** | **Nothing new on the wire; `ariesd` publishes where each request is answered and after `AddUsage` commits (§7, E2)** | **No; drops are counted** |
 | B. A new op or stream exposes them | A protocol change, and a store or buffer of every request on the server to serve it from, which rule 18 must bound | Only as far as that store |
 | C. They stay OpenTelemetry spans and metrics only | Nothing; a consumer reads a Collector, which can forward to a bus itself | As the Collector is |
 
@@ -443,7 +529,9 @@ design of its own.
 - **No text** leaves the server in an event (§3.4), so a compromised
   target learns ids, ops, codes and counts, and stand-ins for people.
 - **TLS** by the system's roots and an optional CA; `http://` only to
-  loopback.
+  a literal loopback IP; a header that could smuggle another (CR or LF
+  in its value, or `Host` and the framing headers as its name) is
+  refused at start.
 - **The relay reads as a member**, through the same checks as a
   person, never the database (rule 5), and `events` returns only what
   the member could read otherwise (§4.1).
@@ -456,9 +544,9 @@ design of its own.
 
 | Slice | What | Protocol | New dependency |
 |---|---|---|---|
-| E1 | The sink: `internal/eventbus`'s port trimmed (`ArgSummary` and `Subject` out, `request.completed` in), an HTTPS CloudEvents publisher on the standard library, `events:` settings, the instruments and log events, docs/server.md, AppArmor | No | No |
-| E2 | `ariesd` publishes `request.completed` from `observeRequest`, `usage.recorded` after `AddUsage` commits, and `log.event` from each committed write | No | No |
-| E3 | The op `events` with its visibility rule, `aries events`, docs | Yes, rule 10 | No |
+| E1 | The sink: `internal/eventbus`'s port trimmed (`ArgSummary` and `Subject` out, `request.completed` in), an HTTPS CloudEvents publisher on the standard library, `events:` settings, the instruments and log events, docs/server.md, AppArmor, and AGENTS.md's `internal/eventbus` row (it names a NATS adapter as a later slice) | No | No |
+| E2 | `ariesd` publishes `request.completed` where each request is answered, outside `observeRequest`'s early return with telemetry off (`internal/server/observe.go`), so the sink works whether or not telemetry does; `usage.recorded` after `AddUsage` commits; and `log.event` from each write's events after its final commit, never inside the write closure, which may run again (rule 8) | No | No |
+| E3 | The op `events` with its visibility allowlist and its test, its scopes and offline classification, the log's epoch (a migration) and `ariesd control new-epoch` with the restore steps, `aries events`, docs | Yes, rule 10 | No |
 | E4 | `aries-relay`: the binary, its config, the log reader and the receiver, with a stdout adapter for tests; its link set and the `relay` scope in `internal/depcheck` | No | No |
 | E5 | The relay's NATS adapter, core and JetStream, carrying 614's auth and TLS settings; tests against a `nats-server` on `PATH`, skipped without it as Postgres's are; a deploy guide with example hosts only (rule 1) | No | `nats.go`, the relay's scope, the maintainer's line |
 
@@ -489,12 +577,14 @@ document changes none of them.
   names a need for the guard's decisions.
 - **ar-e3ewjeam**: rescoped to E5, its in-cluster and LAN hosts
   replaced by `example.com` names (rule 1).
-- **New**: E3 (the op `events`) and E4 (`aries-relay`), E4 depending
-  on E3 and E5 on E4.
+- **New**: E3 (the op `events`, the log's epoch and
+  `ariesd control new-epoch`) and E4 (`aries-relay`), E4 depending on
+  E3 and E5 on E4.
 
 ## 9. Proposed decision
 
-For the maintainer to record in aries.md §14, with the next number:
+For the maintainer to record in aries.md §14, as decision 107 (the
+next number as this is written):
 
 > Aries exports its activity without a bus in `ariesd` or `aries`, from
 > 28 Dec 2026 ([event-export.md](event-export.md), ar-ikhhnhaf).
@@ -508,8 +598,9 @@ For the maintainer to record in aries.md §14, with the next number:
 > Sextant is (decision 98), which `aries` and `ariesd` do not link, with
 > a `deps.allow` scope of its own; NATS and JetStream first, others on
 > request. The relay reads each project's event log durably through a
-> new op, `events` (a protocol change), resuming from the last `seq` it
-> delivered, and receives the sink's events for what no log holds.
+> new op, `events` (a protocol change), with a visibility allowlist by
+> op that fails closed, resuming from the last `seq` it delivered under
+> the log's epoch, which a restore renews, and receives the sink's events for what no log holds.
 > Client-side events are not exported for now. PR 614 is closed
 > unmerged and its parts carried over by hand; the epic ar-ps5j3rn5 and
 > its children are rescoped as event-export.md §8 says.
@@ -532,3 +623,14 @@ Each has a recommendation; the doc assumes it.
    best effort in the guide.
 5. **`ArgSummary`** (§3.4): removed from the port, so no argument text
    is ever exported? Recommended: yes.
+6. **Where the sink's caps live** (§3.3): `buffer`, `batch_events`,
+   `batch_bytes` and `rate` as `events:` settings rather than
+   `server.Limits` and `limits:`, which departs from rule 18's letter
+   (each cap still has a default, a ceiling, a test and a row in the
+   Limits table)? Recommended: yes, since no principal adds to them
+   directly and they belong with the sink's other settings; the
+   alternative is `limits: events_*` beside the others.
+7. **The log's epoch** (§4.1): a per-schema epoch written at creation
+   and by a new `ariesd control new-epoch` after a restore, with the
+   relay refusing to move when the head is behind its cursor?
+   Recommended: yes.
