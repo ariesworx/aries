@@ -15,6 +15,13 @@ import (
 // on every push to the default branch.
 const landedSection = "## Landed from CI on every push"
 
+// dataDirStep is the first step of a GitHub Actions job of the guide's
+// that signs in: it keeps the sign-in in the runner's temporary
+// directory, emptied after the job, for every later step. It is a step,
+// not the job's env, because GitHub gives a job's env no runner context
+// and refuses the whole workflow file that uses one there (ar-rx4cld2p).
+const dataDirStep = `echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV"`
+
 // landedWorkflow is the part of a GitHub Actions workflow the test reads.
 type landedWorkflow struct {
 	Name        string                                 `yaml:"name"`
@@ -130,12 +137,14 @@ func TestCILandedExample(t *testing.T) {
 		if !maps.Equal(job.Permissions, map[string]string{"contents": "read", "id-token": "write"}) {
 			t.Errorf("job %s permissions = %v; want contents: read and id-token: write", name, job.Permissions)
 		}
-		if !strings.HasPrefix(job.Env["ARIES_DATA_DIR"], "${{ runner.temp }}/") {
-			t.Errorf("job %s ARIES_DATA_DIR = %q; want under the runner's temporary directory", name, job.Env["ARIES_DATA_DIR"])
+		if _, ok := job.Env["ARIES_DATA_DIR"]; ok {
+			t.Errorf("job %s sets ARIES_DATA_DIR in its env; want it written to $GITHUB_ENV by its first step: a job's env has no runner context", name)
 		}
-		login, land, logout, checkout := -1, -1, -1, -1
+		login, land, logout, checkout, dataDir := -1, -1, -1, -1, -1
 		for i, s := range job.Steps {
 			switch {
+			case s.Run == dataDirStep:
+				dataDir = i
 			case strings.HasPrefix(s.Uses, "actions/checkout@"):
 				checkout = i
 				if !regexp.MustCompile(`^actions/checkout@[0-9a-f]{40}$`).MatchString(s.Uses) || !strings.Contains(raw, s.Uses+" # v") {
@@ -159,9 +168,9 @@ func TestCILandedExample(t *testing.T) {
 				}
 			}
 		}
-		if checkout < 0 || login < checkout || land < login || logout != len(job.Steps)-1 {
-			t.Errorf("job %s steps: checkout %d, login %d, land %d, logout %d of %d; want them in that order, logout last",
-				name, checkout, login, land, logout, len(job.Steps))
+		if dataDir != 0 || checkout < 0 || login < checkout || land < login || logout != len(job.Steps)-1 {
+			t.Errorf("job %s steps: data directory %d, checkout %d, login %d, land %d, logout %d of %d; want them in that order, the data directory first and logout last",
+				name, dataDir, checkout, login, land, logout, len(job.Steps))
 		}
 	}
 

@@ -236,9 +236,9 @@ jobs:
     permissions:
       contents: read
       id-token: write # the job's OIDC token, which aries exchanges
-    env:
-      ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
     steps:
+      - name: Keep the sign-in in the runner's temporary directory
+        run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Sign in to aries
         run: |
@@ -273,7 +273,10 @@ presents. It lasts the rule's lifetime, an hour by default, and
 `aries logout` ends it at the job's end, so that a matrix of jobs does
 not fill the rule's `grants_per_trust_rule`. The sign-in and its key
 are kept in `ARIES_DATA_DIR`, in the runner's temporary directory,
-emptied after each job; `aries login --workload github-actions` refuses
+emptied after each job, which the job's first step writes to
+`GITHUB_ENV` for every later step (a job's `env` cannot name it:
+GitHub gives it no `runner` context, and refuses a workflow whose job's
+`env` uses one, running none of its jobs); `aries login --workload github-actions` refuses
 to run on a runner without it, since a self-hosted runner's home
 outlives the job. `id-token: write` is the report job's alone, and
 nothing is stored in the repository's secrets. GitHub gives a pull
@@ -377,9 +380,9 @@ merged closes, landed, minutes after the merge, whoever is away.
        permissions:
          contents: read
          id-token: write # the job's OIDC token, which aries exchanges
-       env:
-         ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
        steps:
+         - name: Keep the sign-in in the runner's temporary directory
+           run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
            with:
              fetch-depth: 0 # the history back to the push's before

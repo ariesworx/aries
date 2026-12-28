@@ -344,12 +344,12 @@ key in its secret store ([CI gates](ci.md),
 On GitHub Actions, the job keeps the sign-in in the runner's temporary
 directory, which `aries login --workload github-actions` requires where
 `RUNNER_TEMP` is set, since a self-hosted runner's home outlives the
-job, and ends it at the job's end:
+job, and ends it at the job's end. Its first step sets `ARIES_DATA_DIR`
+for every later step, since a job's `env` has no `runner` context:
 
 ```yaml
-env:
-  ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
 steps:
+  - run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
   - run: aries login --workload github-actions
   - run: aries whoami
   # … the job's work …

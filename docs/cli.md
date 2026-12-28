@@ -185,8 +185,9 @@ signed out of https://aries.example.com (sign-in g-7f3a2c9d1e4b5a60)
   sign-in of scope `ci` as the service a trust rule names, kept as
   yours would be. `--provider NAME` chooses among providers of one
   kind. GitHub Actions needs the job's `permissions: id-token: write`,
-  and `ARIES_DATA_DIR` in `${{ runner.temp }}`, which `aries` asks for
-  on a runner ([CI gates](ci.md#github-actions)); Google Cloud reads the
+  and `ARIES_DATA_DIR` in the runner's temporary directory, written to
+  `GITHUB_ENV` by the job's first step, which `aries` asks for on a
+  runner ([CI gates](ci.md#github-actions)); Google Cloud reads the
   metadata server (`GCE_METADATA_HOST` names another); Azure, a managed
   identity, from the instance metadata service or `IDENTITY_ENDPOINT`
   and `IDENTITY_HEADER`. It prints `signed in as ci-example by trust

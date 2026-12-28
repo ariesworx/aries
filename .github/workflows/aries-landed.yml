@@ -24,9 +24,9 @@ jobs:
     permissions:
       contents: read
       id-token: write # the job's OIDC token, which aries exchanges
-    env:
-      ARIES_DATA_DIR: ${{ runner.temp }}/aries # the sign-in, gone with the job
     steps:
+      - name: Keep the sign-in in the runner's temporary directory
+        run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the history back to the push's before
