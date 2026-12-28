@@ -1,11 +1,12 @@
 github.com/beorn7/perks
-github.com/cenkalti/backoff/v5
+github.com/cenkalti/backoff/v7
 github.com/cespare/xxhash/v2
 github.com/go-logr/logr
 github.com/go-logr/stdr
 github.com/google/uuid
 github.com/grpc-ecosystem/grpc-gateway/v2
 github.com/munnerz/goautoneg
+github.com/pandatix/go-abnf
 github.com/prometheus/client_golang
 github.com/prometheus/client_model
 github.com/prometheus/common
@@ -21,11 +22,13 @@ go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
 go.opentelemetry.io/otel/exporters/prometheus
 go.opentelemetry.io/otel/log
 go.opentelemetry.io/otel/metric
+go.opentelemetry.io/otel/metric/x
 go.opentelemetry.io/otel/sdk
 go.opentelemetry.io/otel/sdk/log
 go.opentelemetry.io/otel/sdk/metric
 go.opentelemetry.io/otel/trace
 go.opentelemetry.io/proto/otlp
+go.opentelemetry.io/proto/slim/otlp
 go.yaml.in/yaml/v3
 golang.org/x/crypto
 golang.org/x/net
