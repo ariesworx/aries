@@ -17,7 +17,8 @@ const landedSection = "## Landed from CI on every push"
 
 // dataDirStep is the first step of a GitHub Actions job of the guide's
 // that signs in: it keeps the sign-in in the runner's temporary
-// directory, emptied after the job, for every later step. It is a step,
+// directory, emptied after the job, for every later step, in bash on any
+// runner (shell: bash). It is a step,
 // not the job's env, because GitHub gives a job's env no runner context
 // and refuses the whole workflow file that uses one there (ar-rx4cld2p).
 const dataDirStep = `echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV"`
@@ -33,12 +34,13 @@ type landedWorkflow struct {
 		Permissions    map[string]string `yaml:"permissions"`
 		Env            map[string]string `yaml:"env"`
 		Steps          []struct {
-			Name string            `yaml:"name"`
-			Uses string            `yaml:"uses"`
-			If   string            `yaml:"if"`
-			Run  string            `yaml:"run"`
-			With map[string]any    `yaml:"with"`
-			Env  map[string]string `yaml:"env"`
+			Name  string            `yaml:"name"`
+			Uses  string            `yaml:"uses"`
+			If    string            `yaml:"if"`
+			Run   string            `yaml:"run"`
+			Shell string            `yaml:"shell"`
+			With  map[string]any    `yaml:"with"`
+			Env   map[string]string `yaml:"env"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
@@ -145,6 +147,9 @@ func TestCILandedExample(t *testing.T) {
 			switch {
 			case s.Run == dataDirStep:
 				dataDir = i
+				if s.Shell != "bash" {
+					t.Errorf("the data directory step's shell = %q; want bash, which a Windows runner, whose default is pwsh, runs it in too", s.Shell)
+				}
 			case strings.HasPrefix(s.Uses, "actions/checkout@"):
 				checkout = i
 				if !regexp.MustCompile(`^actions/checkout@[0-9a-f]{40}$`).MatchString(s.Uses) || !strings.Contains(raw, s.Uses+" # v") {

@@ -349,7 +349,8 @@ for every later step, since a job's `env` has no `runner` context:
 
 ```yaml
 steps:
-  - run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
+  - shell: bash
+    run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
   - run: aries login --workload github-actions
   - run: aries whoami
   # … the job's work …

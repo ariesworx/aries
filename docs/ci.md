@@ -238,6 +238,7 @@ jobs:
       id-token: write # the job's OIDC token, which aries exchanges
     steps:
       - name: Keep the sign-in in the runner's temporary directory
+        shell: bash
         run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Sign in to aries
@@ -382,6 +383,7 @@ merged closes, landed, minutes after the merge, whoever is away.
          id-token: write # the job's OIDC token, which aries exchanges
        steps:
          - name: Keep the sign-in in the runner's temporary directory
+           shell: bash
            run: echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" # gone with the job
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
            with:
