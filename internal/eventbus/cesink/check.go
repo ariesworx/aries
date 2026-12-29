@@ -108,7 +108,7 @@ func CheckURL(raw string) error {
 		return fmt.Errorf("events: url is not a URL; fix: set events: url: to https://HOST/PATH")
 	}
 	if u.User != nil {
-		return fmt.Errorf("events: url holds userinfo, and a credential never goes in the URL; fix: remove it, and put the credential in events: header_file:")
+		return fmt.Errorf("events: url holds userinfo, and a credential never goes in the URL; fix: remove it, and put the credential in the file events.header_file names")
 	}
 	if u.Host == "" || u.Opaque != "" {
 		return fmt.Errorf("events: url has no host; fix: set events: url: to https://HOST/PATH")

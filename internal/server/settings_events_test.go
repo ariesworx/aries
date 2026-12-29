@@ -70,7 +70,7 @@ func TestResolveSettingsEvents(t *testing.T) {
 
 		{name: "an inline secret", body: url + "  header_value: secret\n", err: "header_value"},
 		{name: "a token key", body: url + "  token: secret\n", err: "token"},
-		{name: "userinfo", body: "events:\n  url: https://alice:hunter2@example.com/\n", err: "holds userinfo"},
+		{name: "userinfo", body: "events:\n  url: https://alice:hunter2@example.com/\n", err: "holds userinfo"}, //nolint:gosec // G101: an invented credential, which must be refused
 		{name: "plain http", body: "events:\n  url: http://example.com/\n", err: "literal loopback IP; fix:"},
 		{name: "localhost", body: "events:\n  url: http://localhost:8080/\n", err: "literal loopback IP; fix:"},
 		{name: "another scheme", body: "events:\n  url: nats://example.com:4222\n", err: "not https; fix:"},

@@ -34,7 +34,7 @@ func TestOpenEventsOff(t *testing.T) {
 func TestOpenEventsRefusesAnOpenHeaderFile(t *testing.T) {
 	t.Parallel()
 	f := filepath.Join(t.TempDir(), "key")
-	if err := os.WriteFile(f, []byte("k\n"), 0o644); err != nil {
+	if err := os.WriteFile(f, []byte("k\n"), 0o644); err != nil { //nolint:gosec // G306: the mode under test, which must be refused
 		t.Fatal(err)
 	}
 	_, err := openEvents(server.EventsSettings{URL: "https://example.com/", Header: "Authorization", HeaderFile: f},

@@ -437,7 +437,7 @@ func TestRetries(t *testing.T) {
 		t.Parallel()
 		release := make(chan struct{})
 		t.Cleanup(func() { close(release) })
-		tg := newTarget(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+		tg := newTarget(t, func(_ int, _ http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
 			case <-release:
@@ -521,7 +521,7 @@ func TestLargeAnswer(t *testing.T) {
 func TestBackpressure(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
-	tg := newTarget(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+	tg := newTarget(t, func(_ int, _ http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -660,7 +660,7 @@ func TestTLSWithCAFile(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ca := filepath.Join(t.TempDir(), "ca.pem")
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	if err := os.WriteFile(ca, pemBytes, 0o644); err != nil {
+	if err := os.WriteFile(ca, pemBytes, 0o644); err != nil { //nolint:gosec // G306: a CA bundle is public
 		t.Fatal(err)
 	}
 	s := openTest(t, Config{URL: srv.URL, CAFile: ca})
@@ -688,7 +688,7 @@ func TestOpenRefuses(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	open := filepath.Join(dir, "open")
-	if err := os.WriteFile(open, []byte("v\n"), 0o644); err != nil {
+	if err := os.WriteFile(open, []byte("v\n"), 0o644); err != nil { //nolint:gosec // G306: the mode under test, which must be refused
 		t.Fatal(err)
 	}
 	good := filepath.Join(dir, "good")
@@ -697,7 +697,7 @@ func TestOpenRefuses(t *testing.T) {
 	}
 	for name, cfg := range map[string]Config{
 		"http to a name":      {URL: "http://localhost:8080/"},
-		"userinfo":            {URL: "https://u:p@example.com/"},
+		"userinfo":            {URL: "https://u:p@example.com/"}, //nolint:gosec // G101: an invented credential, which must be refused
 		"header without file": {URL: "https://example.com/", Header: "Authorization"},
 		"file without header": {URL: "https://example.com/", HeaderFile: good},
 		"Host header":         {URL: "https://example.com/", Header: "Host", HeaderFile: good},
