@@ -155,6 +155,13 @@ type Status struct {
 	Sent, Dropped int64
 }
 
+// Takes reports whether the sink sends events of kind, as events.kinds
+// has it, so that a publisher need not build what would be thrown away.
+func (p *Sink) Takes(kind string) bool {
+	c, ok := classOf(kind)
+	return ok && p.classes[c]
+}
+
 // Status reports the sink now.
 func (p *Sink) Status() Status {
 	return Status{Host: hostOf(p.cfg.URL), Queued: p.Queued(), Sent: p.sent.Load(), Dropped: p.dropped.Load()}

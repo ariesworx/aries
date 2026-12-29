@@ -676,14 +676,15 @@ func (w *wtx) issueEvents() []Event {
 	return evs
 }
 
-// loggedEvents returns every event w recorded, for the observer once it
-// commits: its seq, time, actor, op and target, and never its states.
-func (w *wtx) loggedEvents() []Event {
-	evs := make([]Event, len(w.pending))
+// loggedEvents yields every event w recorded, for the observer once it
+// commits: its seq, time, actor, op and target, and never its states. It
+// builds nothing an observer does not read.
+func (w *wtx) loggedEvents(yield func(Event) bool) {
 	for i, e := range w.pending {
-		evs[i] = Event{Seq: w.firstSeq + int64(i), At: w.now, Actor: w.actor, Op: e.op, Target: e.target}
+		if !yield(Event{Seq: w.firstSeq + int64(i), At: w.now, Actor: w.actor, Op: e.op, Target: e.target}) {
+			return
+		}
 	}
-	return evs
 }
 
 // lastEventSeq returns the highest event seq, or 0.
@@ -1009,7 +1010,7 @@ func (s *Store) committed(ctx context.Context, actor Actor, w *wtx) (changed boo
 			}
 		}
 		if len(w.pending) > 0 {
-			o.Logged(ctx, w.loggedEvents())
+			o.Logged(ctx, w.loggedEvents)
 		}
 	}
 	// Counted after the commit: every watch subscribed before it is

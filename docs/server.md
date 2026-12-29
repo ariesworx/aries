@@ -4990,7 +4990,9 @@ telemetry is on:
   `conflict`, `hours`, `price`, `plan`, `workflow`, `coordinator`,
   `audience`, `clock`, else `other`), the issue's id when the target is
   an issue, and who. Its `epoch` is empty, and its `id` random, until
-  the log's epoch is built (event-export.md §4.1).
+  the log's epoch is built (event-export.md §4.1). One write's events
+  arrive in `seq` order; two writes' may arrive in either, so sort by
+  `seq` where the order matters.
 
 `aries admin status` and `ariesd status` show the sink in one line:
 the URL's host and port, never its path or query, what waits in the

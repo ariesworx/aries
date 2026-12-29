@@ -361,7 +361,7 @@ func (w *world) startDaemon() error {
 	}
 	st, err := db.Open(ctx, d.Schema, store.Options{Prefix: "ar", Now: o.now, Clock: clk, Admins: o.admins,
 		Limits: o.limits.Limits, Logger: o.logger, IdemWindow: time.Duration(o.limits.IdemWindow), AwayMax: time.Duration(o.limits.AwayMax),
-		Observer: server.StoreObserver(o.telemetry, o.logger, nil, project), Tracer: server.StoreTracer(o.telemetry, project)})
+		Observer: server.StoreObserver(server.StoreHooks{Telemetry: o.telemetry}, o.logger, project), Tracer: server.StoreTracer(o.telemetry, project)})
 	if err != nil {
 		cancel()
 		return errors.Join(err, db.Close())
@@ -509,7 +509,7 @@ func (w *world) startMany() error {
 		return fail(err)
 	}
 	srv, err := server.New(server.Config{Control: ctl, Version: "v0.2.0", Postgres: db, HTTPS: web, Login: login, Workload: wl,
-		Open:     server.ProjectOpener(db, ctl, store.Options{Now: o.now, Clock: clk, Limits: o.limits.Limits, Logger: o.logger, IdemWindow: time.Duration(o.limits.IdemWindow), AwayMax: time.Duration(o.limits.AwayMax)}, o.telemetry, nil),
+		Open:     server.ProjectOpener(db, ctl, store.Options{Now: o.now, Clock: clk, Limits: o.limits.Limits, Logger: o.logger, IdemWindow: time.Duration(o.limits.IdemWindow), AwayMax: time.Duration(o.limits.AwayMax)}, server.StoreHooks{Telemetry: o.telemetry}),
 		ProtoMin: o.protoMin, ProtoMax: o.protoMax, ReapInterval: o.reap, Limits: o.limits, Logger: o.logger,
 		KeysFile: w.keysFile, AuthorizedKeys: w.handFile, Clock: clk, AcceptHistory: w.acceptHistory, Telemetry: o.telemetry})
 	if err != nil {
@@ -526,7 +526,7 @@ func (w *world) startMany() error {
 		return fail(err)
 	}
 	if err := srv.ReleaseArchived(ctx, server.ProjectOpener(db, ctl,
-		store.Options{Now: o.now, Clock: clk, Limits: o.limits.Limits, Logger: o.logger, NoMigrate: true}, o.telemetry, nil)); err != nil {
+		store.Options{Now: o.now, Clock: clk, Limits: o.limits.Limits, Logger: o.logger, NoMigrate: true}, server.StoreHooks{Telemetry: o.telemetry})); err != nil {
 		return fail(err)
 	}
 	l, err := server.Listen(w.socket)

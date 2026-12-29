@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
 	"time"
 )
 
@@ -71,11 +72,15 @@ type Observer interface {
 	IssueReopened(issueType IssueType, why string)
 	// Logged reports the events a write that committed recorded, in the
 	// order of their seq, under the context of the request that made
-	// it: once for each write, after its final commit, never for an
-	// attempt that was rerun or rolled back (rule 8). Each event has its
-	// seq, time, actor, op and target, and never its before or after
-	// state, which hold text.
-	Logged(ctx context.Context, evs []Event)
+	// it: once for each write that recorded any, after its final commit,
+	// never for an attempt that was rerun or rolled back (rule 8), nor
+	// for a quiet write. Each event has its seq, time, actor, op and
+	// target, and never its before or after state, which hold text. evs
+	// is built only as it is read, so an observer that wants none reads
+	// none and costs nothing; it must be read before Logged returns.
+	// Writes commit one at a time but are reported after the writer is
+	// free, so two writes' calls may come in either order.
+	Logged(ctx context.Context, evs iter.Seq[Event])
 	// CommitUnresolved reports a write whose COMMIT got no answer and whose
 	// outcome the store could not find within its bound (ErrCommitUnknown,
 	// resolveCommit). The write may have committed, and if it did, nothing

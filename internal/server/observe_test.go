@@ -51,7 +51,7 @@ func newServerTel(t *testing.T, lim Limits, tel *telemetry.Telemetry) *Server {
 	t.Helper()
 	dsn := newDatabase(t)
 	st, err := store.Open(t.Context(), dsn, store.Options{Prefix: "ar", Admins: []string{dana.Principal},
-		Limits: lim.Limits, Observer: StoreObserver(tel, nil, nil, project), Tracer: StoreTracer(tel, project)})
+		Limits: lim.Limits, Observer: StoreObserver(StoreHooks{Telemetry: tel}, nil, project), Tracer: StoreTracer(tel, project)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -832,7 +832,7 @@ func TestMetricsAndLogsOfGates(t *testing.T) {
 	buf := &syncBuffer{}
 	log := slogTo(buf)
 	st, err := store.Open(t.Context(), newDatabase(t), store.Options{Prefix: "ar", Admins: []string{dana.Principal},
-		Observer: StoreObserver(tel, log, nil, project)})
+		Observer: StoreObserver(StoreHooks{Telemetry: tel}, log, project)})
 	if err != nil {
 		t.Fatal(err)
 	}

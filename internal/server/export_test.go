@@ -3,6 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"log/slog"
 	"maps"
 	"net"
@@ -10,6 +13,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -83,7 +87,7 @@ func newServerEvents(t *testing.T, tel *telemetry.Telemetry, pub eventbus.Publis
 	t.Helper()
 	ex := NewExporter(pub, tel)
 	st, err := store.Open(t.Context(), newDatabase(t), store.Options{Prefix: "ar", Admins: []string{dana.Principal},
-		Observer: StoreObserver(tel, nil, ex, project)})
+		Observer: StoreObserver(StoreHooks{Telemetry: tel, Events: ex}, nil, project)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +256,8 @@ func TestExportLogAndUsage(t *testing.T) {
 	}
 	mustAsk[proto.UsageResult](c, proto.OpUsage, proto.UsageArgs{Records: []proto.UsageRecord{
 		rec("r1", "claude-code", 1, 2, 10, 4, 100), rec("r2", "claude-code", 3, 4, 20, 0, 200), rec("r3", "someone-elses", 5, 6, 7, 7, 8),
+		// Two harnesses no event names, with one model: one event, other.
+		rec("r4", "another-one", 1, 1, 3, 1, 2),
 	}})
 	all := func() []eventbus.Event {
 		pub.mu.Lock()
@@ -273,8 +279,8 @@ func TestExportLogAndUsage(t *testing.T) {
 	want := []eventbus.UsageRecorded{
 		{Harness: "claude-code", Model: store.UsageOther, InputTokens: 4, OutputTokens: 6, CacheReadTokens: 300,
 			CacheWriteTokens: 26, CacheWrite1hTokens: 4, Records: 2},
-		{Harness: telemetry.Other, Model: store.UsageOther, InputTokens: 5, OutputTokens: 6, CacheReadTokens: 8,
-			CacheWriteTokens: 0, CacheWrite1hTokens: 7, Records: 1},
+		{Harness: telemetry.Other, Model: store.UsageOther, InputTokens: 6, OutputTokens: 7, CacheReadTokens: 10,
+			CacheWriteTokens: 2, CacheWrite1hTokens: 8, Records: 2},
 	}
 	if !slices.Equal(usage, want) {
 		t.Errorf("usage.recorded = %+v, want %+v", usage, want)
@@ -310,39 +316,74 @@ func TestExportPrincipals(t *testing.T) {
 		{"omit", quietTel(t, telemetry.PrincipalsOmit, true), "", ""},
 		{"no telemetry", nil, "", ""},
 	} {
-		pub := &caught{}
-		s := newServerEvents(t, tc.tel, pub)
-		c := dialPipe(t, s, alice)
-		pub.take("")
-		mustAsk[proto.CreateResult](c, proto.OpCreate, proto.CreateArgs{Title: "a"})
-		pub.mu.Lock()
-		evs := slices.Clone(pub.evs)
-		pub.mu.Unlock()
-		if len(evs) != 2 {
-			t.Fatalf("%s: %d events, want a log event and a request's: %+v", tc.name, len(evs), evs)
-		}
-		for _, e := range evs {
-			var p, ss string
-			switch e.Kind {
-			case eventbus.KindLogEvent:
-				p, ss = e.Log.Principal, e.Log.Session
-			case eventbus.KindRequestCompleted:
-				p, ss = e.Request.Principal, e.Request.Session
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pub := &caught{}
+			s := newServerEvents(t, tc.tel, pub)
+			c := dialPipe(t, s, alice)
+			pub.take("")
+			mustAsk[proto.CreateResult](c, proto.OpCreate, proto.CreateArgs{Title: "a"})
+			pub.mu.Lock()
+			evs := slices.Clone(pub.evs)
+			pub.mu.Unlock()
+			if len(evs) != 2 {
+				t.Fatalf("%d events, want a log event and a request's: %+v", len(evs), evs)
 			}
-			if p != tc.principal || ss != tc.session {
-				t.Errorf("%s: %s says principal %q session %q, want %q %q", tc.name, e.Kind, p, ss, tc.principal, tc.session)
+			for _, e := range evs {
+				var p, ss string
+				switch e.Kind {
+				case eventbus.KindLogEvent:
+					p, ss = e.Log.Principal, e.Log.Session
+				case eventbus.KindRequestCompleted:
+					p, ss = e.Request.Principal, e.Request.Session
+				}
+				if p != tc.principal || ss != tc.session {
+					t.Errorf("%s says principal %q session %q, want %q %q", e.Kind, p, ss, tc.principal, tc.session)
+				}
 			}
-		}
-		// No name anywhere, unless the setting asks for names.
-		if tc.principal != alice.Principal {
-			b, err := json.Marshal(evs)
-			if err != nil {
-				t.Fatal(err)
+			// No name anywhere, unless the setting asks for names.
+			if tc.principal != alice.Principal {
+				b, err := json.Marshal(evs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(b), `"`+alice.Principal+`"`) || strings.Contains(string(b), `"`+alice.Session+`"`) {
+					t.Errorf("an event names alice or her session: %s", b)
+				}
 			}
-			if strings.Contains(string(b), `"`+alice.Principal+`"`) || strings.Contains(string(b), `"`+alice.Session+`"`) {
-				t.Errorf("%s: an event names alice or her session: %s", tc.name, b)
-			}
-		}
+		})
+	}
+}
+
+// takesOnly is a Publisher whose sink takes only kind, as cesink's
+// events.kinds can have it.
+type takesOnly struct {
+	caught
+	kind string
+}
+
+func (p *takesOnly) Takes(kind string) bool { return kind == p.kind }
+
+// An event of a kind the sink does not take is never built: with
+// events.kinds naming requests alone, a write publishes no log event and
+// a usage write no usage, and the requests are published as ever.
+func TestExportKinds(t *testing.T) {
+	t.Parallel()
+	pub := &takesOnly{kind: eventbus.KindRequestCompleted}
+	s := newServerEvents(t, nil, pub)
+	c := dialPipe(t, s, alice)
+	mustAsk[proto.CreateResult](c, proto.OpCreate, proto.CreateArgs{Title: "a"})
+	n := int64(1)
+	mustAsk[proto.UsageResult](c, proto.OpUsage, proto.UsageArgs{Records: []proto.UsageRecord{{Harness: "claude-code", RequestID: "r1",
+		Model: "m", At: time.Now().UTC(), Granularity: "request", Tokens: proto.Tokens{Input: &n}}}})
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	var kinds []string
+	for _, e := range pub.evs {
+		kinds = append(kinds, e.Kind)
+	}
+	if want := []string{eventbus.KindRequestCompleted, eventbus.KindRequestCompleted}; !slices.Equal(kinds, want) {
+		t.Errorf("published %v, want only the two requests", kinds)
 	}
 }
 
@@ -469,10 +510,69 @@ func TestTargetKind(t *testing.T) {
 		{store.OpCoordinatorGrant, "p/alice", "coordinator"},
 		{store.OpConflictPark, "ar-abcd1234", "conflict"},
 		{store.OpClockStep, store.ClockTarget, "clock"},
+		{store.OpAdminOverride, "ar-abcd1234", "issue"},
+		// An issue's op whose target is not an issue's id names none.
 		{store.OpAdminOverride, "alice", telemetry.Other},
+		// An op the list does not know is other, whatever its target.
+		{"made.up", "ar-abcd1234", telemetry.Other},
+		{store.OpMemberSet, "p/alice", telemetry.Other},
 	} {
 		if got := targetKind(tc.op, tc.target); got != tc.want {
 			t.Errorf("targetKind(%s, %q) = %q, want %q", tc.op, tc.target, got, tc.want)
+		}
+	}
+}
+
+// Every op of internal/store's events.go is classified, in opTargets or
+// otherOps and not both, by a parse of the file: an op added there fails
+// this until it is, and is exported as other meanwhile.
+func TestTargetKindsCoverEveryOp(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join("..", "store", "events.go")
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ops []store.Op
+	for _, d := range file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, sp := range gd.Specs {
+			vs := sp.(*ast.ValueSpec)
+			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Op" {
+				continue
+			}
+			for _, v := range vs.Values {
+				lit, ok := v.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					t.Fatalf("an Op constant of %s is no string literal; change this test to read it", path)
+				}
+				op, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ops = append(ops, store.Op(op))
+			}
+		}
+	}
+	if len(ops) < 60 {
+		t.Fatalf("found %d ops in %s, fewer than the store has; the parse is wrong", len(ops), path)
+	}
+	for _, op := range ops {
+		_, listed := opTargets[op]
+		other := slices.Contains(otherOps, op)
+		switch {
+		case !listed && !other:
+			t.Errorf("store op %s is in neither opTargets nor otherOps (internal/server/export.go): give it its target's kind", op)
+		case listed && other:
+			t.Errorf("store op %s is in both opTargets and otherOps", op)
+		}
+	}
+	for op := range opTargets {
+		if !slices.Contains(ops, op) {
+			t.Errorf("opTargets names %s, which is no op of %s", op, path)
 		}
 	}
 }

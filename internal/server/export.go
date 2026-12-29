@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"iter"
 	"slices"
 	"sync"
 	"time"
@@ -33,18 +34,43 @@ import (
 type Exporter struct {
 	pub eventbus.Publisher
 	tel *telemetry.Telemetry
+	// takeRequests, takeUsage and takeLog say whether the sink takes
+	// each kind (events.kinds): an event of a kind it does not take is
+	// not built.
+	takeRequests, takeUsage, takeLog bool
 }
 
 // NewExporter returns the exporter that publishes to pub, saying who as
 // tel's telemetry: principals: does, or nil when pub is unset or
 // eventbus.NopPublisher, so that a daemon without a sink builds no
-// event. tel may be nil: events then say nothing about who.
+// event. tel may be nil: events then say nothing about who. A sink that
+// says which kinds it takes (cesink's events.kinds) is given only those.
 func NewExporter(pub eventbus.Publisher, tel *telemetry.Telemetry) *Exporter {
 	pub = eventbus.Of(pub)
 	if _, ok := pub.(eventbus.NopPublisher); ok {
 		return nil
 	}
-	return &Exporter{pub: pub, tel: tel}
+	takes := func(string) bool { return true }
+	if t, ok := pub.(interface{ Takes(kind string) bool }); ok {
+		takes = t.Takes
+	}
+	x := &Exporter{pub: pub, tel: tel, takeRequests: takes(eventbus.KindRequestCompleted),
+		takeUsage: takes(eventbus.KindUsageRecorded), takeLog: takes(eventbus.KindLogEvent)}
+	return x
+}
+
+// wantsRequests, wantsUsage and wantsLog say whether x publishes each
+// kind; a nil x publishes none.
+func (x *Exporter) wantsRequests() bool { return x != nil && x.takeRequests }
+func (x *Exporter) wantsUsage() bool    { return x != nil && x.takeUsage }
+func (x *Exporter) wantsLog() bool      { return x != nil && x.takeLog }
+
+// StoreHooks are what a project store's observer reports to
+// ([StoreObserver], [ProjectOpener]): the daemon's telemetry, and its
+// event sink. Either may be nil.
+type StoreHooks struct {
+	Telemetry *telemetry.Telemetry
+	Events    *Exporter
 }
 
 // status is the sink for the status report, or nil when the server has
@@ -118,7 +144,7 @@ func envelope(ctx context.Context, subject string, at time.Time) eventbus.Envelo
 // its trace. An admin op's subject is control; any other's is the
 // connection's project.
 func (x *Exporter) request(ctx context.Context, sess *session, op string, perr *proto.Error, start, end time.Time) {
-	if x == nil {
+	if !x.wantsRequests() {
 		return
 	}
 	subject := sess.proj.id
@@ -135,20 +161,38 @@ func (x *Exporter) request(ctx context.Context, sess *session, op string, perr *
 // usage publishes usage.recorded for each harness and model of a usage
 // write to project that committed, by actor; the sink dates it. The
 // store names a model only when it has a price for it, and
-// store.UsageOther, which is "(other)", for any other.
+// store.UsageOther, which is "(other)", for any other. The store groups
+// by the harness the records gave; harnesses an event says alike, such
+// as two that are not listed and are both other, are one event, their
+// counts summed, in the order the store gave.
 func (x *Exporter) usage(ctx context.Context, project string, actor store.Actor, u []store.UsageTokens) {
-	if x == nil {
+	if !x.wantsUsage() {
 		return
+	}
+	type group struct{ harness, model string }
+	var order []group
+	sums := map[group]*eventbus.UsageRecorded{}
+	for _, t := range u {
+		g := group{cmp.Or(harnessOf(t.Harness), telemetry.Other), t.Model}
+		s := sums[g]
+		if s == nil {
+			s = &eventbus.UsageRecorded{Harness: g.harness, Model: g.model}
+			sums[g] = s
+			order = append(order, g)
+		}
+		s.InputTokens += t.Input
+		s.OutputTokens += t.Output
+		s.CacheReadTokens += t.CacheRead
+		s.CacheWriteTokens += t.CacheWrite - t.CacheWrite1h
+		s.CacheWrite1hTokens += t.CacheWrite1h
+		s.Records += t.Records
 	}
 	principal, session := x.who(actor.Principal, actor.Session)
 	env := envelope(ctx, project, time.Time{})
-	for _, t := range u {
-		x.pub.Publish(ctx, eventbus.NewUsageRecorded(env, eventbus.UsageRecorded{
-			Harness: cmp.Or(harnessOf(t.Harness), telemetry.Other), Model: t.Model,
-			InputTokens: t.Input, OutputTokens: t.Output, CacheReadTokens: t.CacheRead,
-			CacheWriteTokens: t.CacheWrite - t.CacheWrite1h, CacheWrite1hTokens: t.CacheWrite1h,
-			Records: t.Records, Principal: principal, Session: session,
-		}))
+	for _, g := range order {
+		s := sums[g]
+		s.Principal, s.Session = principal, session
+		x.pub.Publish(ctx, eventbus.NewUsageRecorded(env, *s))
 	}
 }
 
@@ -156,13 +200,21 @@ func (x *Exporter) usage(ctx context.Context, project string, actor store.Actor,
 // committed. The event's states are never read: they hold text. Its
 // epoch, and with it the event's id PROJECT:EPOCH:SEQ, come with the
 // log's epoch (event-export.md §4.1, slice E3); until then both are
-// empty, and the sink makes a random id.
-func (x *Exporter) logged(ctx context.Context, project string, evs []store.Event) {
-	if x == nil {
+// empty, and the sink makes a random id. evs is read only when the sink
+// takes log events. A write's events share its actor, so who is worked
+// out once for each actor in a row.
+func (x *Exporter) logged(ctx context.Context, project string, evs iter.Seq[store.Event]) {
+	if !x.wantsLog() {
 		return
 	}
-	for _, e := range evs {
-		principal, session := x.who(e.Actor.Principal, e.Actor.Session)
+	var last store.Actor
+	var principal, session string
+	first := true
+	for e := range evs {
+		if first || e.Actor.Principal != last.Principal || e.Actor.Session != last.Session {
+			principal, session = x.who(e.Actor.Principal, e.Actor.Session)
+			last, first = e.Actor, false
+		}
 		kind := targetKind(e.Op, e.Target)
 		p := eventbus.LogEvent{Seq: e.Seq, Op: string(e.Op), TargetKind: kind, Principal: principal, Session: session}
 		if kind == targetIssue {
@@ -191,10 +243,20 @@ const (
 	targetClock       = "clock"
 )
 
-// opTargets is the kind of target of each op whose kind the op settles.
-// An op not listed has an issue's target when its target is an issue's
-// id, and any other is telemetry.Other.
+// opTargets is the kind of target of each op of a project's log. An op
+// not listed, as one added later is until it is, is telemetry.Other, and
+// so is an issue's op whose target is not an issue's id: the list fails
+// closed. TestTargetKindsCoverEveryOp holds every store.Op to opTargets
+// or otherOps.
 var opTargets = map[store.Op]string{
+	store.OpIssueCreate: targetIssue, store.OpIssueUpdate: targetIssue, store.OpIssueClose: targetIssue,
+	store.OpIssueReopen: targetIssue, store.OpIssueImport: targetIssue, store.OpIssuePaths: targetIssue,
+	store.OpIssueKept: targetIssue, store.OpAdminOverride: targetIssue,
+	store.OpDepAdd: targetIssue, store.OpDepRemove: targetIssue, store.OpLabelAdd: targetIssue,
+	store.OpLabelRemove: targetIssue, store.OpCommentAdd: targetIssue,
+	store.OpClaimTake: targetIssue, store.OpClaimExpire: targetIssue, store.OpClaimRelease: targetIssue,
+	store.OpClaimAway: targetIssue, store.OpClaimLapsed: targetIssue,
+	store.OpAcceptTick: targetIssue, store.OpAcceptUntick: targetIssue, store.OpAcceptWaive: targetIssue,
 	store.OpGateAdd: targetGate, store.OpGatePass: targetGate, store.OpGateWaive: targetGate,
 	store.OpGateRearm: targetGate, store.OpGateFail: targetGate,
 	store.OpLockAcquire: targetLock, store.OpLockWait: targetLock, store.OpLockGrant: targetLock,
@@ -214,16 +276,29 @@ var opTargets = map[store.Op]string{
 	store.OpClockStep: targetClock,
 }
 
-// targetKind is the kind of an event's target: the op's, when the op
-// settles it; else an issue, when the target is an issue's id; else
-// telemetry.Other. Nothing of a target but an issue's id is exported: a
-// lock's name or a memory's key is chosen by people.
+// otherOps are the ops whose target is of no kind an event names, and so
+// telemetry.Other: organization admins', whose target names a principal,
+// and the control store's own, which no project's log holds.
+var otherOps = []store.Op{
+	store.OpOrgAdminGrant, store.OpOrgAdminRevoke,
+	store.OpProjectAdd, store.OpProjectActivate, store.OpProjectArchive,
+	store.OpPrincipalAdd, store.OpPrincipalDisable, store.OpPrincipalEnable, store.OpPrincipalSet,
+	store.OpKeyAdd, store.OpKeyRemove, store.OpMemberSet, store.OpMemberRemove,
+	store.OpIdentityInvite, store.OpIdentityRemove, store.OpIdentityBind, store.OpSignInGrant, store.OpSignInEnd,
+	store.OpTrustAdd, store.OpTrustSet, store.OpTrustRemove,
+}
+
+// targetKind is the kind of an event's target, by its op (opTargets);
+// an issue's op is an issue only when its target is an issue's id, and
+// anything else is telemetry.Other. Nothing of a target but an issue's
+// id is exported: a lock's name or a memory's key is chosen by people.
 func targetKind(op store.Op, target string) string {
-	if k, ok := opTargets[op]; ok {
-		return k
+	k, ok := opTargets[op]
+	switch {
+	case !ok:
+		return telemetry.Other
+	case k == targetIssue && store.IssueID(target).Validate() != nil:
+		return telemetry.Other
 	}
-	if store.IssueID(target).Validate() == nil {
-		return targetIssue
-	}
-	return telemetry.Other
+	return k
 }

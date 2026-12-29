@@ -977,10 +977,10 @@ func TestStatus(t *testing.T) {
 	for range 3 {
 		s.Publish(t.Context(), reqEvent("show"))
 	}
-	waitUntil(t, func() bool { return s.Status().Sent == 3 })
+	waitFor(t, "three events sent", func() bool { return s.Status().Sent == 3 })
 	refuse.Store(true)
 	s.Publish(t.Context(), reqEvent("show"))
-	waitUntil(t, func() bool { return s.Status().Dropped == 1 })
+	waitFor(t, "the refused event dropped", func() bool { return s.Status().Dropped == 1 })
 	// Close writes events.dropped once more, which resets its own counts.
 	if err := s.Close(t.Context()); err != nil {
 		t.Fatal(err)
@@ -991,14 +991,15 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// waitUntil waits up to ten seconds for ok.
-func waitUntil(t *testing.T, ok func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out")
+// Takes says which kinds events.kinds sends, so that a publisher builds
+// no event the sink would throw away.
+func TestTakes(t *testing.T) {
+	t.Parallel()
+	s := openTest(t, Config{URL: "https://example.com/", Kinds: []string{ClassRequests, ClassLog}})
+	for kind, want := range map[string]bool{eventbus.KindRequestCompleted: true, eventbus.KindLogEvent: true,
+		eventbus.KindUsageRecorded: false, eventbus.KindToolStarted: false, "made.up": false} {
+		if got := s.Takes(kind); got != want {
+			t.Errorf("Takes(%q) = %t, want %t", kind, got, want)
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }

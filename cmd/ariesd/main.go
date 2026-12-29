@@ -552,6 +552,12 @@ type hooks struct {
 	progress func()
 }
 
+// stores is what each project store reports to: the telemetry and the
+// event sink.
+func (h hooks) stores() server.StoreHooks {
+	return server.StoreHooks{Telemetry: h.tel, Events: h.events}
+}
+
 // daemon is what serve runs: the server, and what it must close when
 // the server has stopped.
 type daemon struct {
@@ -643,7 +649,7 @@ func daemonOfOne(ctx context.Context, s server.Settings, db *store.DB, cfg serve
 		return nil, err
 	}
 	opts.Prefix, opts.Admins, opts.Coordinators = s.Prefix, s.Admins, s.Coordinators
-	opts.Observer = server.StoreObserver(h.tel, opts.Logger, h.events, s.Project)
+	opts.Observer = server.StoreObserver(h.stores(), opts.Logger, s.Project)
 	opts.Tracer = server.StoreTracer(h.tel, s.Project)
 	if h.https != nil {
 		// A server of one project has no store of keys: a key proof over
@@ -674,7 +680,7 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 			s.ControlSchema)
 	}
 	warnOfAdmins(ctx, ctl, s.Admins, log)
-	cfg.Control, cfg.Open = ctl, server.ProjectOpener(db, ctl, opts, h.tel, h.events)
+	cfg.Control, cfg.Open = ctl, server.ProjectOpener(db, ctl, opts, h.stores())
 	cfg.Bridge = s.Bridge
 	var err error
 	if cfg.KeysFile, cfg.AuthorizedKeys, err = keyFiles(s); err != nil {
@@ -719,7 +725,7 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 	// could open; here each is opened as it is.
 	asIs := opts
 	asIs.NoMigrate = true
-	if err := srv.ReleaseArchived(ctx, server.ProjectOpener(db, ctl, asIs, h.tel, h.events)); err != nil {
+	if err := srv.ReleaseArchived(ctx, server.ProjectOpener(db, ctl, asIs, h.stores())); err != nil {
 		return nil, fmt.Errorf("%w; fix: check that Postgres is running", err)
 	}
 	return srv, nil

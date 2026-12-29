@@ -243,7 +243,7 @@ func TestSweep(t *testing.T) {
 // asIs opens a project's database without migrating it, as a daemon
 // opens an archived project's at its start.
 func (m *multi) asIs() func(context.Context, store.Project) (Store, error) {
-	return ProjectOpener(m.db, m.ctl, store.Options{NoMigrate: true}, m.tel, nil)
+	return ProjectOpener(m.db, m.ctl, store.Options{NoMigrate: true}, StoreHooks{Telemetry: m.tel})
 }
 
 // inStore opens the database of the project named name directly, as the

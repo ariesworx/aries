@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"iter"
 	"log/slog"
 	"maps"
 	"slices"
@@ -193,18 +194,18 @@ type storeObserver struct {
 
 // StoreObserver returns the observer to open project's store with
 // (store.Options.Observer), so that its writes, retries, claims, locks
-// and gates are measured by tel, the changes of its gates logged to
-// log, and its usage and its log's events published by ex once each
-// write commits. tel, log and ex may each be nil; with all three, it
-// returns nil, and the store then calls nothing.
-func StoreObserver(tel *telemetry.Telemetry, log *slog.Logger, ex *Exporter, project string) store.Observer {
-	if !tel.Enabled() && log == nil && ex == nil {
+// and gates are measured by h.Telemetry, the changes of its gates logged
+// to log, and its usage and its log's events published by h.Events once
+// each write commits. Each may be nil; with all three, it returns nil,
+// and the store then calls nothing.
+func StoreObserver(h StoreHooks, log *slog.Logger, project string) store.Observer {
+	if !h.Telemetry.Enabled() && log == nil && h.Events == nil {
 		return nil
 	}
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return storeObserver{tel: tel, log: log, ex: ex, project: project}
+	return storeObserver{tel: h.Telemetry, log: log, ex: h.Events, project: project}
 }
 
 func (o storeObserver) Wrote(took time.Duration) {
@@ -256,8 +257,9 @@ func (o storeObserver) GateChanged(ctx context.Context, actor store.Actor, g sto
 	}
 }
 
-// Logged exports the events of a write that committed, as log.event.
-func (o storeObserver) Logged(ctx context.Context, evs []store.Event) {
+// Logged exports the events of a write that committed, as log.event; it
+// reads none when the sink takes no log events.
+func (o storeObserver) Logged(ctx context.Context, evs iter.Seq[store.Event]) {
 	o.ex.logged(ctx, o.project, evs)
 }
 

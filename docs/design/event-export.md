@@ -362,8 +362,18 @@ maintainer accepted on 29 December 2026:
   caller's. `usage.recorded` and `log.event` come from the store's
   `Observer`, which `committed` calls once each write's transaction has
   committed: it gains `Logged`, given each write's events with their
-  seq, time, actor, op and target and never their states, and its usage
-  is grouped by harness as well as model, with a record count.
+  seq, time, actor, op and target and never their states, as an
+  `iter.Seq` that builds nothing unless the sink takes log events; and
+  its usage is grouped by harness as well as model, with a record count.
+  The observer reports to `server.StoreHooks` (the telemetry and the
+  exporter), which `StoreObserver` and `ProjectOpener` take, so that E3
+  adds the epoch without another sweep of their callers. An event of a
+  kind `events.kinds` leaves out is never built (`cesink.Sink.Takes`).
+- **Order.** Within a write, `log.event`s are published in `seq` order.
+  Across writes they are not: writes commit one at a time, but each is
+  reported after the writer is free, so two writes' events may reach
+  the sink in either order. A consumer that needs the log's order sorts
+  by `seq`, or reads the log through the relay (§4.1).
 - **People** come from `Telemetry.Who`, which applies
   `telemetry.principals` as a span's `SetWho` does: with `pseudonym`
   and no key, or no telemetry at all, an event names nobody. `ariesd`
@@ -373,13 +383,18 @@ maintainer accepted on 29 December 2026:
   a harness is one of `aries setup`'s agents (`server.Harnesses`, which
   a test holds to `internal/agentsetup`), else `other`, for a request's
   hello and a usage record alike; a usage record with an unlisted
-  harness is `other`, never left out. A log event's `target_kind` is
-  the op's where the op settles it (`gate.*`, `lock.*`, `memory.*`, with
-  `memory.grant` and `memory.revoke` as `audience`, `message.send` as
-  `inbox`, `usage.add`, `brief.bind`, `conflict.*`, `hours.*`,
-  `price.set`, `plan.set`, `workflow.set`, `coordinator.*`,
-  `clock.step`), else `issue` for a target that is an issue's id, else
-  `other`.
+  harness is `other`, never left out, and the store's groups that an
+  event names alike (two unlisted harnesses with one model) are one
+  event, their counts summed. A log event's `target_kind` is listed for
+  every op of a project's log, failing closed: `issue` for the issue,
+  claim and acceptance ops when the target is an issue's id; `gate.*`,
+  `lock.*`, `memory.*` (with `memory.grant` and `memory.revoke` as
+  `audience`), `message.send` as `inbox`, `usage.add`, `brief.bind`,
+  `conflict.*`, `hours.*`, `price.set`, `plan.set`, `workflow.set`,
+  `coordinator.*` and `clock.step` as their own kinds; and `other` for
+  an op the list does not know, or an issue's op whose target is not an
+  issue's id. A test parses the store's `events.go` and fails for an
+  op in neither `opTargets` nor `otherOps`.
 - **The epoch** waits for E3: until a log has one, `log.event`'s
   `epoch` is empty and its id the sink's random one.
 - **Only projects' logs.** The control store's events are not

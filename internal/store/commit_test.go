@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -155,8 +156,9 @@ func TestCommitCutOffResolved(t *testing.T) {
 		events     int           // claim.take events in the log in the end
 		claims     []string
 		unresolved int
+		logged     int // calls of Logged
 	}{
-		{name: "committed", trigger: nap, events: 1, claims: []string{"take"}},
+		{name: "committed", trigger: nap, events: 1, claims: []string{"take"}, logged: 1},
 		// It fails only well after pgx has let go, so that its error
 		// reaches no client and the commit is unknown, not refused.
 		{name: "aborted", trigger: nap + nap + `RAISE EXCEPTION 'abort at commit';`, events: 0},
@@ -173,6 +175,7 @@ func TestCommitCutOffResolved(t *testing.T) {
 			is := mustCreate(t, s, NewIssue{Title: "cut off", Type: TypeTask})
 			plantCommitTrigger(t, s, string(OpClaimTake), tc.trigger)
 			obs.take()
+			obs.takeLoggedCalls()
 
 			wctx, cancel := context.WithCancel(ctx)
 			defer cancel()
@@ -192,6 +195,12 @@ func TestCommitCutOffResolved(t *testing.T) {
 			if wrote != wantWrote || !slices.Equal(claims, tc.claims) || unresolved != tc.unresolved {
 				t.Errorf("observed %d writes, claims %v, %d unresolved; want %d, %v, %d",
 					wrote, claims, unresolved, wantWrote, tc.claims, tc.unresolved)
+			}
+			// Its events are told once when the commit applied, and never
+			// when it aborted or is unresolved.
+			if calls, logged := obs.takeLoggedCalls(); calls != tc.logged ||
+				(tc.logged > 0 && !slices.ContainsFunc(logged, func(l string) bool { return strings.Contains(l, " "+string(OpClaimTake)+" ") })) {
+				t.Errorf("Logged called %d times with %q, want %d, with the claim.take", calls, logged, tc.logged)
 			}
 			// The log, once the commit is done.
 			if n := waitEvents(t, s, OpClaimTake, max(tc.events, 1)); n != tc.events {

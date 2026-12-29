@@ -358,7 +358,7 @@ func benchStuck(b *testing.B, sd seeded, mode string) (stop func()) {
 		}
 	}
 	st, err := store.Open(b.Context(), sd.dsn, store.Options{Prefix: "ar", Admins: []string{dana.Principal}, Logger: log,
-		Observer: StoreObserver(tel, nil, nil, project), Tracer: StoreTracer(tel, project)})
+		Observer: StoreObserver(StoreHooks{Telemetry: tel}, nil, project), Tracer: StoreTracer(tel, project)})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func newBenchMulti(b *testing.B, n int) *benchMulti {
 		}
 		m.ids = append(m.ids, id)
 	}
-	open := ProjectOpener(db, ctl, store.Options{}, nil, nil)
+	open := ProjectOpener(db, ctl, store.Options{}, StoreHooks{})
 	m.s, err = New(Config{Control: ctl, Postgres: db, Version: "v0.2.0", ReapInterval: -1, Limits: benchLimits, Open: open,
 		PeerCheck: func(net.Conn) error { return nil }})
 	if err != nil {

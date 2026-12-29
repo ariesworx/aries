@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -24,8 +25,10 @@ type seen struct {
 	gates      []string // "change:kind:gate"
 	usage      []string // "harness model in= out= cw= c1h= cr= n="
 	logged     []string // "seq op target principal"
-	cycles     []string // "type took"
-	stages     []string // "queue type took", "landing type took" or "gate kind took"
+	// loggedCalls counts Logged.
+	loggedCalls int
+	cycles      []string // "type took"
+	stages      []string // "queue type took", "landing type took" or "gate kind took"
 	// outcomes are "closed|reopened type why".
 	outcomes []string
 }
@@ -579,10 +582,11 @@ func (o *seen) UsageAdded(_ context.Context, _ Actor, u []UsageTokens) {
 
 // Logged is the observer's: each event of a committed write, as
 // "seq op target principal".
-func (o *seen) Logged(_ context.Context, evs []Event) {
+func (o *seen) Logged(_ context.Context, evs iter.Seq[Event]) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for _, e := range evs {
+	o.loggedCalls++
+	for e := range evs {
 		if e.Before != nil || e.After != nil {
 			panic("the observer was given an event's states") // a test's fault, which the test catches
 		}
@@ -590,13 +594,14 @@ func (o *seen) Logged(_ context.Context, evs []Event) {
 	}
 }
 
-// takeLogged returns the events seen since the last take.
-func (o *seen) takeLogged() []string {
+// takeLoggedCalls returns how many times Logged was called since the
+// last take of either, and the events it was given.
+func (o *seen) takeLoggedCalls() (int, []string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	out := o.logged
-	o.logged = nil
-	return out
+	n, out := o.loggedCalls, o.logged
+	o.loggedCalls, o.logged = 0, nil
+	return n, out
 }
 
 // takeUsage returns the token counts seen since the last take.
@@ -709,9 +714,9 @@ func TestObserverLogged(t *testing.T) {
 		}
 		return out
 	}
-	logSince()
-	obs.takeLogged()
 	is := mustCreate(t, s, NewIssue{Title: "a", Type: TypeBug})
+	logSince()
+	obs.takeLoggedCalls()
 	attempts := 0
 	steps := []struct {
 		name  string
@@ -734,6 +739,13 @@ func TestObserverLogged(t *testing.T) {
 			_, _, err := s.StartIssue(ctx, alice, is.ID, 0, false)
 			return err
 		}, false},
+		{"a lease renewal, which is quiet", func() error {
+			claims, err := s.RenewClaims(ctx, alice, time.Hour, false, nil)
+			if err == nil && len(claims) == 0 {
+				err = errors.New("renewed no claim")
+			}
+			return err
+		}, true},
 		{"a refused write", func() error {
 			if _, err := s.AddComment(ctx, alice, "ar-zzzzzzzz", "hello", ""); err == nil {
 				return errors.New("a comment on no issue was stored")
@@ -746,11 +758,15 @@ func TestObserverLogged(t *testing.T) {
 			t.Fatalf("%s: %v", st.name, err)
 		}
 		want := logSince()
-		if got := obs.takeLogged(); !slices.Equal(got, want) {
+		calls, got := obs.takeLoggedCalls()
+		if !slices.Equal(got, want) {
 			t.Errorf("%s: observed %q, want the log's %q", st.name, got, want)
 		}
 		if st.empty != (len(want) == 0) {
 			t.Errorf("%s: the log gained %q", st.name, want)
+		}
+		if wantCalls := min(len(want), 1); calls != wantCalls {
+			t.Errorf("%s: Logged called %d times, want %d", st.name, calls, wantCalls)
 		}
 	}
 }
