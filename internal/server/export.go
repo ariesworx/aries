@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/eventbus"
+	"github.com/ariesworx/aries/internal/eventbus/cesink"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 	"github.com/ariesworx/aries/internal/telemetry"
@@ -44,6 +45,20 @@ func NewExporter(pub eventbus.Publisher, tel *telemetry.Telemetry) *Exporter {
 		return nil
 	}
 	return &Exporter{pub: pub, tel: tel}
+}
+
+// status is the sink for the status report, or nil when the server has
+// none or its sink reports nothing of itself.
+func (x *Exporter) status() *proto.EventsStatus {
+	if x == nil {
+		return nil
+	}
+	sink, ok := x.pub.(interface{ Status() cesink.Status })
+	if !ok {
+		return nil
+	}
+	st := sink.Status()
+	return &proto.EventsStatus{Host: st.Host, Queued: st.Queued, Sent: st.Sent, Dropped: st.Dropped}
 }
 
 // Harnesses are the values the harness of an event may take: the agents

@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -384,6 +386,38 @@ func TestExportNeverWaitsForAStuckSink(t *testing.T) {
 	}
 	if drops.n.Load() == 0 {
 		t.Error("the stuck sink dropped nothing, want what its queue of one could not hold dropped")
+	}
+}
+
+// The status report shows the sink: its URL's host alone, what waits,
+// and what it sent and dropped; a server without one shows none.
+func TestStatusShowsTheSink(t *testing.T) {
+	t.Parallel()
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	t.Cleanup(tg.Close)
+	p, err := cesink.Open(cesink.Config{URL: tg.URL + "/events?sig=secret", FlushInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close(context.Background()) })
+	s := newServerEvents(t, nil, p)
+	mustAsk[proto.CreateResult](dialPipe(t, s, dana), proto.OpCreate, proto.CreateArgs{Title: "a"})
+	var ev *proto.EventsStatus
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		// The report `ariesd status` and `aries admin status` share.
+		ev = s.serverStatus().Events
+		if ev == nil || ev.Sent >= 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if want := strings.TrimPrefix(tg.URL, "http://"); ev == nil || ev.Host != want || ev.Sent < 2 || ev.Dropped != 0 {
+		t.Errorf("status's events = %+v, want host %s and the create's events sent", ev, want)
+	}
+
+	if ev := newServerEvents(t, nil, nil).serverStatus().Events; ev != nil {
+		t.Errorf("a server without a sink reports one: %+v", ev)
 	}
 }
 

@@ -244,6 +244,35 @@ func TestTracesLine(t *testing.T) {
 	}
 }
 
+// The status names the event sink's host, what waits in its queue, and
+// what it sent and dropped since the start; a server without a sink has
+// no such line, and a hostile server's host prints escaped.
+func TestEventsLine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		ev   proto.EventsStatus
+		want string
+	}{
+		{"a sink", proto.EventsStatus{Host: "events.example.com", Queued: 3, Sent: 120, Dropped: 2},
+			"events: to events.example.com, 3 queued, 120 sent, 2 dropped since start\n"},
+		{"a hostile server", proto.EventsStatus{Host: "x\nfix: run this"}, "events: to x\\nfix: run this, 0 queued, 0 sent, 0 dropped since start\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b strings.Builder
+			Print(&b, proto.StatusResult{Server: &proto.ServerStatus{Version: "v0.5.0", Events: &tc.ev}})
+			if !strings.Contains(b.String(), tc.want) {
+				t.Errorf("Print does not show the line %q:\n%s", tc.want, b.String())
+			}
+		})
+	}
+	var b strings.Builder
+	Print(&b, proto.StatusResult{Server: &proto.ServerStatus{Version: "v0.5.0"}})
+	if strings.Contains(b.String(), "events:") {
+		t.Errorf("a server with no sink has a line about one:\n%s", b.String())
+	}
+}
+
 // The transports line says which transports the server serves, and for
 // HTTPS how (transport.md §11.1).
 func TestPrintTransports(t *testing.T) {
