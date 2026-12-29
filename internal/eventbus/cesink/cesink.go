@@ -252,21 +252,39 @@ func withDefaults(cfg Config) Config {
 // enforce, so that a caller other than ariesd's settings cannot pass
 // what they would refuse.
 func checkConfig(cfg Config) error {
-	switch {
-	case cfg.Mode != ModeBatched && cfg.Mode != ModeStructured:
-		return fmt.Errorf("events: mode is not %s or %s; fix: set one of them", ModeBatched, ModeStructured)
-	case cfg.Buffer < 1 || cfg.Buffer > MaxBuffer:
-		return fmt.Errorf("events: buffer must be from 1 to %d", MaxBuffer)
-	case cfg.BatchEvents < 1 || cfg.BatchEvents > MaxBatchEvents:
-		return fmt.Errorf("events: batch_events must be from 1 to %d", MaxBatchEvents)
-	case cfg.BatchBytes < MinBatchBytes || cfg.BatchBytes > MaxBatchBytes:
-		return fmt.Errorf("events: batch_bytes must be from %d to %d", MinBatchBytes, MaxBatchBytes)
-	case cfg.Rate < 1 || cfg.Rate > MaxRate:
-		return fmt.Errorf("events: rate must be from 1 to %d", MaxRate)
-	case cfg.Retries < 0 || cfg.Retries > MaxRetries:
-		return fmt.Errorf("events: retries must be from 0 to %d", MaxRetries)
-	case cfg.FlushInterval < 0 || cfg.Timeout < 0 || cfg.DrainTimeout < 0:
-		return errors.New("events: a duration must be more than zero")
+	if err := CheckSource(cfg.Source); err != nil {
+		return err
+	}
+	if cfg.Mode != ModeBatched && cfg.Mode != ModeStructured {
+		return fmt.Errorf("events: mode is not %s or %s; fix: set it to one of them, or leave it out for %s", ModeBatched, ModeStructured, ModeBatched)
+	}
+	for _, c := range []struct {
+		key               string
+		v, low, high, def int
+	}{
+		{"buffer", cfg.Buffer, 1, MaxBuffer, DefaultBuffer},
+		{"batch_events", cfg.BatchEvents, 1, MaxBatchEvents, DefaultBatchEvents},
+		{"batch_bytes", cfg.BatchBytes, MinBatchBytes, MaxBatchBytes, DefaultBatchBytes},
+		{"rate", cfg.Rate, 1, MaxRate, DefaultRate},
+		{"retries", cfg.Retries, 0, MaxRetries, DefaultRetries},
+	} {
+		if c.v < c.low || c.v > c.high {
+			return fmt.Errorf("events: %s is %d; it must be from %d to %d; fix: set it within that, or leave it out for %d",
+				c.key, c.v, c.low, c.high, c.def)
+		}
+	}
+	for _, d := range []struct {
+		key          string
+		v, high, def time.Duration
+	}{
+		{"flush_interval", cfg.FlushInterval, MaxFlushInterval, DefaultFlushInterval},
+		{"timeout", cfg.Timeout, MaxTimeout, DefaultTimeout},
+		{"drain_timeout", cfg.DrainTimeout, MaxDrainTimeout, DefaultDrainTimeout},
+	} {
+		if d.v <= 0 || d.v > d.high {
+			return fmt.Errorf("events: %s is %s; it must be more than zero and at most %s; fix: set it within that, or leave it out for %s",
+				d.key, d.v, d.high, d.def)
+		}
 	}
 	return nil
 }

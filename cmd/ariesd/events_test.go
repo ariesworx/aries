@@ -54,8 +54,7 @@ func TestCloseEventsDrains(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	s := server.EventsSettings{URL: srv.URL, Mode: cesink.ModeStructured, Buffer: 16, BatchEvents: 1, BatchBytes: cesink.MinBatchBytes,
-		Rate: 100, FlushInterval: server.Duration(cesink.DefaultFlushInterval), Timeout: server.Duration(cesink.DefaultTimeout),
-		DrainTimeout: server.Duration(cesink.DefaultDrainTimeout)}
+		Rate: 100}
 	p, err := openEvents(s, slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		t.Fatal(err)

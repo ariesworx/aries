@@ -3304,21 +3304,25 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `telemetry.audit_log` | Whether each access change in the control store's log is also written as a log line with `audit=true` ([The audit stream](#the-audit-stream)). `false` writes none; the event log is the record either way | `true` | |
 | `telemetry.principals_key` | The file that holds the key the stand-ins are made with, which the journal and traces name principals and sessions by. ariesd makes it, mode 0600, at start, with telemetry on or off, in a directory it does not make: [step 5](#5-run-ariesd-under-systemd) and the installer make the default one, `/var/lib/aries/telemetry`, with its drop-in. A relative path is under the home directory of the user ariesd runs as. A file that cannot be read or made does not stop ariesd, whether the path is this default or one you set: its journal then writes `unavailable` for every principal and session, its spans say nothing about who, and its log and status say why ([Traces](#traces), People) | `telemetry/principals.key` | |
 | `events.url` | Where [event export](#event-export) POSTs CloudEvents. `https://` only, or `http://` to a literal loopback IP (`127.0.0.1`, `[::1]`) for a relay on the same machine, never a name such as `localhost`. A URL with a username or password is refused. Unset, nothing is exported: ariesd reads no file of `events:`, dials nothing and starts no goroutine for it | none: off | `ARIESD_EVENTS_URL` |
-| `events.source` | Each event's CloudEvents `source`: `aries/ariesd/NAME`, a name of your choosing; never a host name by default | `aries/ariesd` | `ARIESD_EVENTS_SOURCE` |
+| `events.source` | Each event's CloudEvents `source`: `aries/ariesd/NAME`, a name of your choosing; never a host name by default. A URI-reference of at most 256 bytes, with no space or control character | `aries/ariesd` | `ARIESD_EVENTS_SOURCE` |
 | `events.mode` | `batched`, a JSON array of events in each POST (`application/cloudevents-batch+json`), or `structured`, one event a POST (`application/cloudevents+json`), for a target that takes no batch | `batched` | `ARIESD_EVENTS_MODE` |
-| `events.header` | The name of the header that carries the target's credential, such as `Authorization` or `aeg-sas-key`. `Host`, `Content-Type`, `Content-Length`, `Transfer-Encoding` and a name that is not an HTTP token are refused. Set with `events.header_file` or not at all | none | `ARIESD_EVENTS_HEADER` |
+| `events.header` | The name of the header that carries the target's credential, such as `Authorization` or `aeg-sas-key`. The headers ariesd sets itself (`Host`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `User-Agent`), the hop-by-hop headers HTTP/2 forbids (`Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade`, `TE`) and a name that is not an HTTP token are refused. Set with `events.header_file` or not at all | none | `ARIESD_EVENTS_HEADER` |
 | `events.header_file` | The file whose content is that header's value, by absolute path: mode 0600, read at start, one line with its newline trimmed. A CR, an LF or another control in it is refused. The credential is never inline, and never on the command line. A new key is a new file and a restart | none | `ARIESD_EVENTS_HEADER_FILE` |
 | `events.ca_file` | A PEM bundle, by absolute path, added to the system's roots, for a target with a private CA | none | `ARIESD_EVENTS_CA_FILE` |
 | `events.kinds` | Which events to send, any of `requests`, `usage` and `log`; the variable takes them comma-separated | all three | `ARIESD_EVENTS_KINDS` |
 | `events.buffer` | The queue, in events. A full queue drops the newest event, counted as `full` | 4096 (1 to 65536) | `ARIESD_EVENTS_BUFFER` |
 | `events.batch_events` | Events in one POST | 100 (1 to 1000) | `ARIESD_EVENTS_BATCH_EVENTS` |
 | `events.batch_bytes` | Bytes in one POST. The ceiling is Azure Event Grid's limit of 1 MB a request | 1000000 (4096 to 1000000) | `ARIESD_EVENTS_BATCH_BYTES` |
-| `events.flush_interval` | How long a part batch waits for more events | `1s` | `ARIESD_EVENTS_FLUSH_INTERVAL` |
+| `events.flush_interval` | How long a part batch waits for more events | `1s` (at most `1m`) | `ARIESD_EVENTS_FLUSH_INTERVAL` |
 | `events.rate` | Events a second the sink takes; past it, drops counted as `rate` | 1000 (1 to 100000) | `ARIESD_EVENTS_RATE` |
-| `events.timeout` | One batch's delivery, its first POST and every retry included | `10s` | `ARIESD_EVENTS_TIMEOUT` |
+| `events.timeout` | One batch's delivery, its first POST and every retry included | `10s` (at most `5m`) | `ARIESD_EVENTS_TIMEOUT` |
 | `events.retries` | Retries of one batch's POST after a 429, a 5xx or no answer | 3 (0 to 10) | `ARIESD_EVENTS_RETRIES` |
-| `events.drain_timeout` | How long a stop sends what is queued before it drops the rest | `5s` | `ARIESD_EVENTS_DRAIN_TIMEOUT` |
+| `events.drain_timeout` | How long a stop sends what is queued before it drops the rest. Past a minute, the stop would outlast systemd's and lose telemetry's last export | `5s` (at most `1m`) | `ARIESD_EVENTS_DRAIN_TIMEOUT` |
 
+- **`events:` is checked whether or not `events.url` is set:** a cap,
+  a duration or a source out of range is refused at start with a fix,
+  so it does not wait for the day the sink is turned on. Zero is
+  refused, never taken as the default; leaving the key out takes it.
 - **A clock tolerance is more than zero, and has a ceiling.** Zero, a
   negative duration and a value past the range are refused at start
   with a fix; leaving the key out takes the default. No value turns a

@@ -19,8 +19,8 @@ func openEvents(s server.EventsSettings, log *slog.Logger, tel *telemetry.Teleme
 	p, err := cesink.Open(cesink.Config{
 		URL: s.URL, Source: s.Source, Mode: s.Mode, Header: s.Header, HeaderFile: s.HeaderFile, CAFile: s.CAFile,
 		Kinds: s.Kinds, Buffer: s.Buffer, BatchEvents: s.BatchEvents, BatchBytes: s.BatchBytes, Rate: s.Rate,
-		FlushInterval: time.Duration(s.FlushInterval), Timeout: time.Duration(s.Timeout), Retries: s.RetriesOrDefault(),
-		DrainTimeout: time.Duration(s.DrainTimeout), Metrics: eventsMetrics{tel}, Log: log,
+		FlushInterval: s.Flush(), Timeout: s.PostTimeout(), Retries: s.RetriesOrDefault(),
+		DrainTimeout: s.Drain(), Metrics: eventsMetrics{tel}, Log: log,
 	})
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func openEvents(s server.EventsSettings, log *slog.Logger, tel *telemetry.Teleme
 // closeEvents drains the sink for at most its drain_timeout. What is
 // left is dropped and counted, and its events.dropped line says so.
 func closeEvents(p eventbus.Publisher, s server.EventsSettings) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(s.DrainTimeout)+time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), s.Drain()+time.Second)
 	defer cancel()
 	_ = p.Close(ctx)
 }

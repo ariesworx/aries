@@ -26,15 +26,15 @@ func TestResolveSettingsEvents(t *testing.T) {
 		err   string
 	}{
 		{name: "off", check: func(t *testing.T, e EventsSettings) {
-			if e.URL != "" || e.Buffer != 0 {
-				t.Errorf("events = %+v, want nothing set", e)
+			if e.URL != "" {
+				t.Errorf("events = %+v, want no URL", e)
 			}
 		}},
 		{name: "defaults", body: url, check: func(t *testing.T, e EventsSettings) {
 			if e.Source != cesink.DefaultSource || e.Mode != cesink.ModeBatched || !slices.Equal(e.Kinds, cesink.Classes()) ||
 				e.Buffer != 4096 || e.BatchEvents != 100 || e.BatchBytes != 1_000_000 || e.Rate != 1000 ||
-				time.Duration(e.FlushInterval) != time.Second || time.Duration(e.Timeout) != 10*time.Second ||
-				time.Duration(e.DrainTimeout) != 5*time.Second || e.RetriesOrDefault() != 3 {
+				e.Flush() != time.Second || e.PostTimeout() != 10*time.Second ||
+				e.Drain() != 5*time.Second || e.RetriesOrDefault() != 3 {
 				t.Errorf("events = %+v, want event-export.md §3.3's defaults", e)
 			}
 		}},
@@ -46,8 +46,8 @@ func TestResolveSettingsEvents(t *testing.T) {
 				if e.Source != "aries/ariesd/one" || e.Mode != cesink.ModeStructured || e.Header != "aeg-sas-key" ||
 					e.HeaderFile != "/etc/aries/events/key" || e.CAFile != "/etc/aries/events/ca.pem" ||
 					!slices.Equal(e.Kinds, []string{"requests", "log"}) || e.Buffer != 65536 || e.BatchEvents != 1000 ||
-					e.BatchBytes != 4096 || e.Rate != 100000 || time.Duration(e.FlushInterval) != 250*time.Millisecond ||
-					time.Duration(e.Timeout) != 30*time.Second || e.RetriesOrDefault() != 0 || time.Duration(e.DrainTimeout) != time.Second {
+					e.BatchBytes != 4096 || e.Rate != 100000 || e.Flush() != 250*time.Millisecond ||
+					e.PostTimeout() != 30*time.Second || e.RetriesOrDefault() != 0 || e.Drain() != time.Second {
 					t.Errorf("events = %+v", e)
 				}
 			}},
@@ -57,7 +57,7 @@ func TestResolveSettingsEvents(t *testing.T) {
 			EnvEventsRetries: "5", EnvEventsHeader: "Authorization", EnvEventsHeaderFile: "/etc/aries/events/token",
 		}, check: func(t *testing.T, e EventsSettings) {
 			if e.URL != "http://[::1]:9000/" || e.Buffer != 20 || !slices.Equal(e.Kinds, []string{"usage", "log"}) ||
-				time.Duration(e.Timeout) != 3*time.Second || e.RetriesOrDefault() != 5 || e.Header != "Authorization" {
+				e.PostTimeout() != 3*time.Second || e.RetriesOrDefault() != 5 || e.Header != "Authorization" {
 				t.Errorf("events = %+v", e)
 			}
 		}},
@@ -78,7 +78,7 @@ func TestResolveSettingsEvents(t *testing.T) {
 			err: "url is not; fix:"},
 		{name: "header without a file", body: url + "  header: Authorization\n", err: "go together; fix:"},
 		{name: "file without a header", body: url + "  header_file: /etc/aries/events/key\n", err: "go together; fix:"},
-		{name: "Host", body: url + "  header: Host\n  header_file: /etc/aries/events/key\n", err: "sets itself; fix:"},
+		{name: "Host", body: url + "  header: Host\n  header_file: /etc/aries/events/key\n", err: "sets itself, or a hop-by-hop header; fix:"},
 		{name: "a header that is no token", body: url + "  header: \"X Key\"\n  header_file: /etc/aries/events/key\n",
 			err: "not an HTTP header name; fix:"},
 		{name: "a relative header file", body: url + "  header: Authorization\n  header_file: key\n", err: "absolute path; fix:"},
@@ -94,6 +94,20 @@ func TestResolveSettingsEvents(t *testing.T) {
 		{name: "rate past its ceiling", body: url + "  rate: 100001\n", err: "rate is 100001"},
 		{name: "retries past its ceiling", body: url + "  retries: 11\n", err: "retries is 11; it must be from 0 to 10; fix:"},
 		{name: "a negative timeout", body: url + "  timeout: -1s\n", err: "not a duration"},
+		// Zero is refused, never taken as the default.
+		{name: "a zero timeout", body: url + "  timeout: 0s\n", err: "not a duration"},
+		{name: "a zero flush interval", body: url + "  flush_interval: 0s\n", err: "not a duration"},
+		{name: "a zero drain from the environment", body: url, env: map[string]string{EnvEventsDrain: "0s"}, err: "drain_timeout: ARIESD_EVENTS_DRAIN_TIMEOUT is not a duration; fix:"},
+		{name: "timeout past its ceiling", body: url + "  timeout: 6m\n", err: "timeout is 6m0s; it must be more than zero and at most 5m0s; fix:"},
+		{name: "flush_interval past its ceiling", body: url + "  flush_interval: 2m\n", err: "flush_interval is 2m0s; it must be more than zero and at most 1m0s"},
+		{name: "drain_timeout past its ceiling", body: url + "  drain_timeout: 1d\n", err: "drain_timeout is 24h0m0s; it must be more than zero and at most 1m0s"},
+		{name: "a cap out of range with no url", body: "events:\n  buffer: 999999\n", err: "buffer is 999999"},
+		{name: "a drain past its ceiling with no url", body: "events:\n  drain_timeout: 1h\n", err: "drain_timeout is 1h0m0s"},
+		{name: "an empty-looking source", body: url + "  source: \" \"\n", err: "source holds a space or a control character; fix:"},
+		{name: "a source with a space", body: url + "  source: aries ariesd\n", err: "source holds a space"},
+		{name: "a source that is no URI-reference", body: url + "  source: \"%zz\"\n", err: "source is not a URI-reference; fix:"},
+		{name: "a hop-by-hop header", body: url + "  header: Connection\n  header_file: /etc/aries/events/key\n", err: "hop-by-hop header; fix:"},
+		{name: "the User-Agent", body: url + "  header: user-agent\n  header_file: /etc/aries/events/key\n", err: "sets itself"},
 		{name: "a buffer from the environment that is no number", body: url, env: map[string]string{EnvEventsBuffer: "lots"},
 			err: "not a whole number; fix:"},
 		{name: "a timeout from the environment that is no duration", body: url, env: map[string]string{EnvEventsDrain: "soon"},

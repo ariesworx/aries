@@ -42,6 +42,17 @@ const (
 	DefaultTimeout       = 10 * time.Second
 	DefaultDrainTimeout  = 5 * time.Second
 
+	// The ceilings of the durations: a part batch held past a minute is
+	// no longer live, a batch's delivery is bounded, and a drain past a
+	// minute would hold ariesd's stop past systemd's kill and lose
+	// telemetry's last export.
+	MaxFlushInterval = time.Minute
+	MaxTimeout       = 5 * time.Minute
+	MaxDrainTimeout  = time.Minute
+
+	// maxSource is the longest CloudEvents source taken.
+	maxSource = 256
+
 	// maxHeaderFile is the most of a header file read: a credential is
 	// a line, never more.
 	maxHeaderFile = 8 << 10
@@ -110,7 +121,7 @@ func CheckURL(raw string) error {
 	if u.User != nil {
 		return fmt.Errorf("events: url holds userinfo, and a credential never goes in the URL; fix: remove it, and put the credential in the file events.header_file names")
 	}
-	if u.Host == "" || u.Opaque != "" {
+	if u.Hostname() == "" || u.Opaque != "" {
 		return fmt.Errorf("events: url has no host; fix: set events: url: to https://HOST/PATH")
 	}
 	switch u.Scheme {
@@ -126,12 +137,35 @@ func CheckURL(raw string) error {
 	}
 }
 
+// CheckSource refuses a CloudEvents source that is not a non-empty
+// URI-reference of at most 256 bytes with no space or control
+// character, such as aries/ariesd/NAME.
+func CheckSource(s string) error {
+	const fix = "; fix: set events: source: to a URI-reference such as aries/ariesd/NAME, or leave it out for " + DefaultSource
+	if s == "" || len(s) > maxSource {
+		return errors.New("events: source is empty or longer than 256 bytes" + fix)
+	}
+	for _, c := range []byte(s) {
+		if c <= ' ' || c == 0x7f {
+			return errors.New("events: source holds a space or a control character" + fix)
+		}
+	}
+	if _, err := url.Parse(s); err != nil {
+		return errors.New("events: source is not a URI-reference" + fix)
+	}
+	return nil
+}
+
 // refusedHeaders are the names a credential header may not take: the
-// target's host and the request's framing, which the sink sets itself.
-var refusedHeaders = []string{"Host", "Content-Type", "Content-Length", "Transfer-Encoding"}
+// target's host, the request's framing and the User-Agent, which the
+// sink sets itself, and the hop-by-hop headers, which HTTP/2 forbids
+// (Go's transport fails every request that carries one).
+var refusedHeaders = []string{"Host", "Content-Type", "Content-Length", "Transfer-Encoding", "User-Agent",
+	"Connection", "Keep-Alive", "Proxy-Connection", "Upgrade", "TE"}
 
 // CheckHeaderName refuses a credential header's name that is not an
-// HTTP token, or one of the headers the sink sets itself.
+// HTTP token, one of the headers the sink sets itself, or a hop-by-hop
+// header.
 func CheckHeaderName(name string) error {
 	if name == "" {
 		return fmt.Errorf("events: header is empty; fix: name the header that carries the credential, such as Authorization")
@@ -143,7 +177,7 @@ func CheckHeaderName(name string) error {
 	}
 	for _, r := range refusedHeaders {
 		if strings.EqualFold(name, r) {
-			return fmt.Errorf("events: header %s is one the sink sets itself; fix: name the header that carries the credential, such as Authorization", r)
+			return fmt.Errorf("events: header %s is one the sink sets itself, or a hop-by-hop header; fix: name the header that carries the credential, such as Authorization", r)
 		}
 	}
 	return nil

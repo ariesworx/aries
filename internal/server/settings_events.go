@@ -41,12 +41,36 @@ type EventsSettings struct {
 	Rate        int `yaml:"rate"`
 	// FlushInterval is how long a part batch waits; Timeout one batch's
 	// delivery, every retry included; DrainTimeout how long Close sends
-	// what is queued.
-	FlushInterval Duration `yaml:"flush_interval"`
-	Timeout       Duration `yaml:"timeout"`
-	DrainTimeout  Duration `yaml:"drain_timeout"`
+	// what is queued. Each is more than zero and has a ceiling; nil, left
+	// out, takes the default, and resolveEvents leaves none nil.
+	FlushInterval *Duration `yaml:"flush_interval"`
+	Timeout       *Duration `yaml:"timeout"`
+	DrainTimeout  *Duration `yaml:"drain_timeout"`
 	// Retries of one POST. Nil is cesink.DefaultRetries; 0 is none.
 	Retries *int `yaml:"retries"`
+}
+
+// Flush is FlushInterval, or its default when unset. PostTimeout and
+// Drain are the same of Timeout and DrainTimeout.
+func (e EventsSettings) Flush() time.Duration {
+	return orDuration(e.FlushInterval, cesink.DefaultFlushInterval)
+}
+
+// PostTimeout is Timeout, or its default; see Flush.
+func (e EventsSettings) PostTimeout() time.Duration {
+	return orDuration(e.Timeout, cesink.DefaultTimeout)
+}
+
+// Drain is DrainTimeout, or its default; see Flush.
+func (e EventsSettings) Drain() time.Duration {
+	return orDuration(e.DrainTimeout, cesink.DefaultDrainTimeout)
+}
+
+func orDuration(d *Duration, def time.Duration) time.Duration {
+	if d == nil {
+		return def
+	}
+	return time.Duration(*d)
 }
 
 // RetriesOrDefault is Retries, or cesink.DefaultRetries when unset.
@@ -79,11 +103,12 @@ const (
 
 // resolveEvents applies the environment's overrides to e and then the
 // defaults, and refuses, each with a fix: a URL the sink will not POST
-// to, settings given with no URL, a mode or kind it does not know, a
-// header name it refuses, a header without its file or the other way
-// round, a path that is not absolute, a cap out of its range and a
-// duration that is not more than zero. The files themselves are read
-// when the sink opens, at start.
+// to, a file given with no URL, a source that is no URI-reference, a
+// mode or kind it does not know, a header name it refuses, a header
+// without its file or the other way round, a path that is not absolute,
+// a cap out of its range and a duration that is zero or past its
+// ceiling. All but the URL's own checks run with no URL too. The files
+// themselves are read when the sink opens, at start.
 func resolveEvents(e EventsSettings, getenv func(string) string) (EventsSettings, error) {
 	for _, o := range []struct {
 		dst *string
@@ -127,7 +152,7 @@ func resolveEvents(e EventsSettings, getenv func(string) string) (EventsSettings
 		e.Retries = &n
 	}
 	for _, o := range []struct {
-		dst      *Duration
+		dst      **Duration
 		env, key string
 	}{
 		{&e.FlushInterval, EnvEventsFlush, "flush_interval"}, {&e.Timeout, EnvEventsTimeout, "timeout"},
@@ -138,21 +163,27 @@ func resolveEvents(e EventsSettings, getenv func(string) string) (EventsSettings
 			if err != nil {
 				return e, fmt.Errorf("events: %s: %s is not a duration; fix: set it to one such as 5s, or unset it", o.key, o.env)
 			}
-			*o.dst = Duration(d)
+			dd := Duration(d)
+			*o.dst = &dd
 		}
 	}
 
-	if e.URL == "" {
-		if e.Header != "" || e.HeaderFile != "" || e.CAFile != "" {
-			return e, fmt.Errorf("events: header, header_file or ca_file is set and url is not; fix: set events: url: (or %s), or remove them", EnvEventsURL)
-		}
-		return e, nil
+	// Everything but the URL and its files is checked whether or not the
+	// URL is set, so that a value out of range waits for no one to turn
+	// the sink on.
+	if e.URL == "" && (e.Header != "" || e.HeaderFile != "" || e.CAFile != "") {
+		return e, fmt.Errorf("events: header, header_file or ca_file is set and url is not; fix: set events: url: (or %s), or remove them", EnvEventsURL)
 	}
-	if err := cesink.CheckURL(e.URL); err != nil {
-		return e, err
+	if e.URL != "" {
+		if err := cesink.CheckURL(e.URL); err != nil {
+			return e, err
+		}
 	}
 	if e.Source == "" {
 		e.Source = cesink.DefaultSource
+	}
+	if err := cesink.CheckSource(e.Source); err != nil {
+		return e, err
 	}
 	if e.Mode == "" {
 		e.Mode = cesink.ModeBatched
@@ -209,20 +240,21 @@ func resolveEvents(e EventsSettings, getenv func(string) string) (EventsSettings
 			r, cesink.MaxRetries, cesink.DefaultRetries)
 	}
 	for _, d := range []struct {
-		v   *Duration
-		key string
-		def time.Duration
+		v         **Duration
+		key       string
+		def, high time.Duration
 	}{
-		{&e.FlushInterval, "flush_interval", cesink.DefaultFlushInterval},
-		{&e.Timeout, "timeout", cesink.DefaultTimeout},
-		{&e.DrainTimeout, "drain_timeout", cesink.DefaultDrainTimeout},
+		{&e.FlushInterval, "flush_interval", cesink.DefaultFlushInterval, cesink.MaxFlushInterval},
+		{&e.Timeout, "timeout", cesink.DefaultTimeout, cesink.MaxTimeout},
+		{&e.DrainTimeout, "drain_timeout", cesink.DefaultDrainTimeout, cesink.MaxDrainTimeout},
 	} {
-		if *d.v == 0 {
-			*d.v = Duration(d.def)
+		if *d.v == nil {
+			v := Duration(d.def)
+			*d.v = &v
 		}
-		if *d.v < 0 {
-			return e, fmt.Errorf("events: %s is %s; it must be more than zero; fix: set it to a duration such as %s, or leave it out for that",
-				d.key, time.Duration(*d.v), d.def)
+		if v := time.Duration(**d.v); v <= 0 || v > d.high {
+			return e, fmt.Errorf("events: %s is %s; it must be more than zero and at most %s; fix: set it within that, or leave it out for %s",
+				d.key, v, d.high, d.def)
 		}
 	}
 	return e, nil

@@ -130,9 +130,6 @@ func (tg *target) events(t *testing.T) []map[string]any {
 
 func openTest(t *testing.T, cfg Config) *Sink {
 	t.Helper()
-	if cfg.Retries == 0 {
-		cfg.Retries = DefaultRetries
-	}
 	if cfg.jitter == nil {
 		cfg.jitter = func(time.Duration) time.Duration { return time.Millisecond }
 	}
@@ -191,7 +188,7 @@ func TestBatched(t *testing.T) {
 	tg := newTarget(t, nil)
 	m := newMetrics()
 	s := openTest(t, Config{URL: tg.srv.URL + "/in", Source: "aries/ariesd/one", Header: "aeg-sas-key", HeaderFile: cred,
-		FlushInterval: 20 * time.Millisecond, Metrics: m})
+		FlushInterval: MaxFlushInterval, Metrics: m}) // Close sends the part batch
 	s.Publish(t.Context(), reqEvent("start"))
 	s.Publish(t.Context(), eventbus.NewUsageRecorded(eventbus.Envelope{Subject: "p"}, eventbus.UsageRecorded{Model: "(other)", Records: 1}))
 	s.Publish(t.Context(), eventbus.NewLogEvent(eventbus.Envelope{EventID: "p:e:7", Subject: "p"}, eventbus.LogEvent{Seq: 7, Op: "issue.create"}))
@@ -276,7 +273,7 @@ func TestBatchCaps(t *testing.T) {
 	t.Run("events", func(t *testing.T) {
 		t.Parallel()
 		tg := newTarget(t, nil)
-		s := openTest(t, Config{URL: tg.srv.URL, BatchEvents: 2, FlushInterval: time.Hour})
+		s := openTest(t, Config{URL: tg.srv.URL, BatchEvents: 2, FlushInterval: MaxFlushInterval})
 		for range 5 {
 			s.Publish(t.Context(), reqEvent("show"))
 		}
@@ -299,7 +296,7 @@ func TestBatchCaps(t *testing.T) {
 		t.Parallel()
 		tg := newTarget(t, nil)
 		m := newMetrics()
-		s := openTest(t, Config{URL: tg.srv.URL, BatchBytes: MinBatchBytes, FlushInterval: time.Hour, Metrics: m})
+		s := openTest(t, Config{URL: tg.srv.URL, BatchBytes: MinBatchBytes, FlushInterval: MaxFlushInterval, Metrics: m})
 		for range 40 {
 			s.Publish(t.Context(), reqEvent("show"))
 		}
@@ -368,7 +365,7 @@ func TestRetries(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		})
 		m := newMetrics()
-		s := openTest(t, Config{URL: tg.srv.URL, Metrics: m})
+		s := openTest(t, Config{URL: tg.srv.URL, Retries: DefaultRetries, Metrics: m})
 		s.Publish(t.Context(), reqEvent("show"))
 		if err := s.Close(t.Context()); err != nil {
 			t.Fatal(err)
@@ -390,6 +387,19 @@ func TestRetries(t *testing.T) {
 			t.Errorf("%d POSTs, posts %v, dropped %v; want 3, the last an error, the event dropped", len(tg.got()), m.posts, m.dropped)
 		}
 	})
+	t.Run("retries 0 is none", func(t *testing.T) {
+		t.Parallel()
+		tg := newTarget(t, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+		m := newMetrics()
+		s := openTest(t, Config{URL: tg.srv.URL, Retries: 0, Metrics: m})
+		s.Publish(t.Context(), reqEvent("show"))
+		if err := s.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(tg.got()) != 1 || m.get(m.posts, PostRetried) != 0 || m.get(m.posts, PostError) != 1 {
+			t.Errorf("%d POSTs, posts %v; want one, an error, no retry", len(tg.got()), m.posts)
+		}
+	})
 	t.Run("retry-after past the budget", func(t *testing.T) {
 		t.Parallel()
 		tg := newTarget(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
@@ -397,7 +407,7 @@ func TestRetries(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 		})
 		m := newMetrics()
-		s := openTest(t, Config{URL: tg.srv.URL, Timeout: 2 * time.Second, Metrics: m})
+		s := openTest(t, Config{URL: tg.srv.URL, Retries: DefaultRetries, Timeout: 2 * time.Second, Metrics: m})
 		start := time.Now()
 		s.Publish(t.Context(), reqEvent("show"))
 		if err := s.Close(t.Context()); err != nil {
@@ -424,7 +434,7 @@ func TestRetries(t *testing.T) {
 			gap.Store(int64(time.Since(first)))
 			w.WriteHeader(http.StatusOK)
 		})
-		s := openTest(t, Config{URL: tg.srv.URL, Timeout: 5 * time.Second})
+		s := openTest(t, Config{URL: tg.srv.URL, Retries: 1, Timeout: 5 * time.Second})
 		s.Publish(t.Context(), reqEvent("show"))
 		if err := s.Close(t.Context()); err != nil {
 			t.Fatal(err)
@@ -575,7 +585,7 @@ func TestCloseDrains(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	m := newMetrics()
-	s := openTest(t, Config{URL: tg.srv.URL, BatchEvents: 3, FlushInterval: time.Hour, Metrics: m})
+	s := openTest(t, Config{URL: tg.srv.URL, BatchEvents: 3, FlushInterval: MaxFlushInterval, Metrics: m})
 	for range 20 {
 		s.Publish(t.Context(), reqEvent("show"))
 	}
@@ -640,7 +650,7 @@ func TestCloseDeadline(t *testing.T) {
 func TestCloseContext(t *testing.T) {
 	t.Parallel()
 	tg := newTarget(t, func(_ int, _ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
-	s := openTest(t, Config{URL: tg.srv.URL, BatchEvents: 1, DrainTimeout: time.Hour})
+	s := openTest(t, Config{URL: tg.srv.URL, BatchEvents: 1, DrainTimeout: MaxDrainTimeout})
 	s.Publish(t.Context(), reqEvent("show"))
 	waitFor(t, "the POST", func() bool { return len(tg.got()) == 1 })
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -706,11 +716,18 @@ func TestOpenRefuses(t *testing.T) {
 		"buffer":              {URL: "https://example.com/", Buffer: MaxBuffer + 1},
 		"batch bytes":         {URL: "https://example.com/", BatchBytes: 10},
 		"retries":             {URL: "https://example.com/", Retries: -1},
+		"rate":                {URL: "https://example.com/", Rate: MaxRate + 1},
+		"batch events":        {URL: "https://example.com/", BatchEvents: MaxBatchEvents + 1},
+		"timeout":             {URL: "https://example.com/", Timeout: MaxTimeout + 1},
+		"flush":               {URL: "https://example.com/", FlushInterval: -time.Second},
+		"drain":               {URL: "https://example.com/", DrainTimeout: time.Hour},
+		"source":              {URL: "https://example.com/", Source: "a b"},
+		"Connection header":   {URL: "https://example.com/", Header: "Connection", HeaderFile: good},
 		"ca":                  {URL: "https://example.com/", CAFile: good},
 	} {
 		if _, err := Open(cfg); err == nil {
 			t.Errorf("%s: Open = nil error", name)
-		} else if !strings.Contains(err.Error(), "fix:") && !strings.Contains(err.Error(), "must be") {
+		} else if !strings.Contains(err.Error(), "; fix: ") {
 			t.Errorf("%s: %v names no fix", name, err)
 		}
 	}
@@ -737,6 +754,9 @@ func TestCheckURL(t *testing.T) {
 		{"example.com", false},
 		{"", false},
 		{"https://exa mple.com/", false},
+		{"https://:443/", false},
+		{"https://:/", false},
+		{"http://:8080/", false},
 	} {
 		err := CheckURL(tc.url)
 		if (err == nil) != tc.ok {
@@ -768,10 +788,93 @@ func TestCheckHeaderName(t *testing.T) {
 		{"X Key", false},
 		{"X-Key:", false},
 		{"X-Key\r\nHost", false},
+		{"User-Agent", false},
+		{"connection", false},
+		{"Keep-Alive", false},
+		{"Proxy-Connection", false},
+		{"Upgrade", false},
+		{"TE", false},
 	} {
 		if err := CheckHeaderName(tc.name); (err == nil) != tc.ok {
 			t.Errorf("CheckHeaderName(%q) = %v, want ok %v", tc.name, err, tc.ok)
 		}
+	}
+}
+
+func TestCheckSource(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source string
+		ok     bool
+	}{
+		{"aries/ariesd", true},
+		{"aries/ariesd/one", true},
+		{"urn:example:aries", true},
+		{"https://example.com/aries", true},
+		{"", false},
+		{"aries ariesd", false},
+		{"aries/\tariesd", false},
+		{"aries\x00", false},
+		{"%zz", false},
+		{strings.Repeat("a", 257), false},
+	} {
+		err := CheckSource(tc.source)
+		if (err == nil) != tc.ok {
+			t.Errorf("CheckSource(%q) = %v, want ok %v", tc.source, err, tc.ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "; fix: ") {
+			t.Errorf("CheckSource(%q) = %v, names no fix", tc.source, err)
+		}
+	}
+}
+
+// TestPublishRacesClose: publishers on many goroutines while Close is
+// called twice at once; nothing panics, Close returns on both, and every
+// event published is sent or counted as dropped.
+func TestPublishRacesClose(t *testing.T) {
+	t.Parallel()
+	tg := newTarget(t, nil)
+	m := newMetrics()
+	s := openTest(t, Config{URL: tg.srv.URL, Buffer: 64, BatchEvents: 7, Rate: MaxRate, FlushInterval: time.Millisecond, Metrics: m})
+	const pubs, each = 8, 300
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range pubs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for range each {
+				s.Publish(context.Background(), reqEvent("show"))
+			}
+		}()
+	}
+	var closers sync.WaitGroup
+	for range 2 {
+		closers.Add(1)
+		go func() {
+			defer closers.Done()
+			<-start
+			time.Sleep(time.Millisecond)
+			_ = s.Close(context.Background())
+		}()
+	}
+	close(start)
+	wg.Wait()
+	closers.Wait()
+	m.mu.Lock()
+	total := m.sent[ClassRequests]
+	for _, v := range m.dropped {
+		total += v
+	}
+	m.mu.Unlock()
+	if total != pubs*each {
+		t.Errorf("sent and dropped add to %d, want %d published", total, pubs*each)
+	}
+	select {
+	case <-s.done:
+	default:
+		t.Error("the worker is still running after Close")
 	}
 }
 

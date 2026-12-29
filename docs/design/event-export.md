@@ -328,8 +328,17 @@ maintainer accepted on 29 December 2026:
   again; `refused` another 4xx or a redirect; `error` the last try
   failed, or a `Retry-After` past the budget; `timeout` the batch's
   `timeout` ran out. An event bigger than `batch_bytes` alone is
-  dropped as `error`. `Transfer-Encoding` is refused as a header's name
-  beside the three of §3.3.
+  dropped as `error`.
+- **Header names refused** beside the three of §3.3: `Transfer-Encoding`
+  and `User-Agent`, which the sink sets, and the hop-by-hop headers
+  (`Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade`, `TE`),
+  with which Go's HTTP/2 transport fails every request.
+- **More checks:** a URL with no host name (`https://:443/`) is
+  refused; `source` must be a URI-reference of at most 256 bytes with
+  no space or control; `flush_interval` and `drain_timeout` are at most
+  a minute and `timeout` at most five, since a long drain would hold
+  ariesd's stop past systemd's kill. `events:` is checked whether or
+  not `url` is set, and zero is refused, never the default.
 - **The log events'** fields: `events.post_failed` has `status` (the
   HTTP status, 0 for no answer) and `result`; `events.dropped` has
   `full`, `rate`, `refused`, `error` and `closed`, counts since its
@@ -488,12 +497,13 @@ to the relay, which needs no protocol change.
 
 `PREFIX.v1.PROJECT.KIND`, PREFIX `aries` by default, PROJECT the
 project's UUID, KIND the type's last part (`request.completed`,
-`usage.recorded`, `log.event`). PREFIX and PROJECT are sanitized as
-`eventbus.Subject` does today; KIND is not sanitized but held to the
-fixed list, and since each kind holds a dot, a subject has five
-tokens, not four (`aries.v1.PROJECT.log.event`), which a consumer's
-wildcards must allow for. `Subject` moves from `internal/eventbus`
-to the relay's NATS adapter, since only a bus has subjects. A
+`usage.recorded`, `log.event`). PREFIX and PROJECT are sanitized to
+`[A-Za-z0-9_-]`, as the port's `Subject` did until E1 removed it; KIND
+is not sanitized but held to the fixed list, and since each kind holds
+a dot, a subject has five tokens, not four
+(`aries.v1.PROJECT.log.event`), which a consumer's wildcards must allow
+for. That sanitizing belongs in the relay's NATS adapter, since only a
+bus has subjects. A
 JetStream stream on `aries.v1.>` captures everything; a consumer of
 mutations alone filters on `aries.v1.*.log.event`.
 
