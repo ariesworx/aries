@@ -73,6 +73,10 @@
 # for a site with no route out.
 @{ariesd_login}=/etc/aries/login
 
+# Event export's files (`events: header_file:` and `ca_file:`): the
+# target's credential and its CA. Never inline in the config.
+@{ariesd_events}=/etc/aries/events
+
 # With SSH off, the file the installer writes the first admin's key
 # line to, which `control init` reads and no sshd does.
 @{ariesd_admin_keys}=/etc/aries/admin.keys

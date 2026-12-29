@@ -173,6 +173,10 @@ type Settings struct {
 	// Workload is how service principals sign in with their platform's
 	// token (docs/design/identity.md §7), on a server of many projects.
 	Workload WorkloadSettings `yaml:"workload"`
+	// Events is the event sink (docs/design/event-export.md §3). An
+	// empty URL, the default, leaves it off: serve uses
+	// eventbus.NopPublisher, which dials nothing and starts nothing.
+	Events EventsSettings `yaml:"events"`
 }
 
 // LoginSettings are the login: settings: invitations (slice N1), and
@@ -694,6 +698,9 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 		return Settings{}, err
 	}
 	if out.Workload, err = resolveWorkload(file.Workload); err != nil {
+		return Settings{}, err
+	}
+	if out.Events, err = resolveEvents(file.Events, getenv); err != nil {
 		return Settings{}, err
 	}
 	out.Login.InviteTTL = cmp.Or(out.Login.InviteTTL, Duration(store.DefaultInviteTTL))

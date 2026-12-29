@@ -47,6 +47,8 @@ event control.reload_failed
 event daemon.reload
 event daemon.serving
 event database.check_failed
+event events.dropped
+event events.post_failed
 event gate.added
 event gate.failed
 event gate.passed
@@ -121,6 +123,7 @@ field cause
 field check
 field claims
 field clock
+field closed
 field code
 field connections
 field control_schema
@@ -131,6 +134,7 @@ field dur_ms
 field effect
 field epoch
 field err
+field error
 field event
 field extended
 field failed
@@ -140,6 +144,7 @@ field fix
 field flow
 field forward_since_start
 field from
+field full
 field gate
 field grant
 field handles
@@ -176,8 +181,11 @@ field pull
 field push
 field push_headers
 field push_interval
+field rate
 field reason
+field refused
 field req
+field result
 field results
 field resumed
 field role
@@ -192,6 +200,7 @@ field signins
 field since
 field socket
 field span_id
+field status
 field step
 field steps
 field subject

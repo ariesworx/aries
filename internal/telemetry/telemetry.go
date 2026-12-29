@@ -423,7 +423,7 @@ func (t *Telemetry) Since(i Instrument, start time.Time, vals ...string) {
 // Watch has fn read instrument i whenever the instruments are collected:
 // at each export and each scrape. fn must be fast and safe for
 // concurrent use. Only the watched instruments are read so, the gauges
-// [StoresOpen], [DBPoolConns] and [DBPoolInUse] and the counter
+// [StoresOpen], [DBPoolConns], [DBPoolInUse] and [EventsQueued] and the counter
 // [DBPoolWaits], whose fn returns a total that only grows; any other
 // instrument is ignored.
 func (t *Telemetry) Watch(i Instrument, fn func() float64) {

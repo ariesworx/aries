@@ -300,6 +300,45 @@ name changes. Log events, at most one a minute each:
 minutes. `aries admin status` gets one line: the sink's URL host,
 queued, sent and dropped since start.
 
+### 3.8 As built: E1 (29 December 2026, ar-bjikocpd)
+
+The sink as §3 gives it, with these names and choices, which the
+maintainer accepted on 29 December 2026:
+
+- **The package** is `internal/eventbus/cesink`, on the standard
+  library, the port and `internal/logs`; ariesd adapts its `Metrics` to
+  the instruments in `cmd/ariesd/events.go`. ariesd opens it from
+  `events:` at start and drains it at the stop, before telemetry
+  stops. Nothing publishes to it until E2.
+- **The port.** `Event` is an `Envelope` (`EventID`, `OccurredAt`,
+  `Subject`, `TraceID`, `SpanID`), a `Kind` and one payload:
+  `RequestCompleted`, `UsageRecorded` (its `count` is `records`, and it
+  gains `cache_write_1h_tokens`) or `LogEvent`, each the event's
+  CloudEvents `data` with §3.4's fields, the ids as `trace_id` and
+  `span_id`. `log.event`'s payload is in the port now, since the sink's
+  `kinds: log` encodes it. `tool.started` and `guard.decided` stay as
+  reserved kinds with no payload, and the sink drops one, counted as
+  `error`. The port's own JSON envelope (`schema_version`, `payload`)
+  and `Source` are gone: the sink writes CloudEvents.
+- **An empty `EventID`** is a random 128-bit id in hex, made by the sink.
+- **The variables** are `ARIESD_EVENTS_` and the key in capitals, for
+  every key; `ARIESD_EVENTS_KINDS` takes a comma-separated list.
+  `header`, `header_file` or `ca_file` set without `url` is refused.
+- **`posts`' results:** `ok` a 2xx; `retried` a failure that is tried
+  again; `refused` another 4xx or a redirect; `error` the last try
+  failed, or a `Retry-After` past the budget; `timeout` the batch's
+  `timeout` ran out. An event bigger than `batch_bytes` alone is
+  dropped as `error`. `Transfer-Encoding` is refused as a header's name
+  beside the three of §3.3.
+- **The log events'** fields: `events.post_failed` has `status` (the
+  HTTP status, 0 for no answer) and `result`; `events.dropped` has
+  `full`, `rate`, `refused`, `error` and `closed`, counts since its
+  last line, and writes once more at the stop.
+- **The alert** is `AriesEventsDropped`, on
+  `rate(aries_events_dropped_total[5m]) > 0` by reason for ten minutes.
+- **`aries admin status`'s line** moves to E2 (ar-jmh4il54): it changes
+  the status report.
+
 ## 4. aries-relay
 
 A binary of its own, `aries-relay` (proposed name), in this repository

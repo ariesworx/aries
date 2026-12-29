@@ -3,6 +3,7 @@ package telemetry
 import (
 	"slices"
 
+	"github.com/ariesworx/aries/internal/eventbus/cesink"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -152,6 +153,19 @@ const (
 	// project. It is watched ([Telemetry.WatchSeries]), from a count the
 	// server keeps for each open project for a bounded time.
 	IssuesReady
+	// EventsSent counts the events the sink delivered with a 2xx
+	// (docs/design/event-export.md §3.7): kind.
+	EventsSent
+	// EventsDropped counts the events the sink dropped: kind, reason.
+	EventsDropped
+	// EventsPosts counts the sink's POSTs: result.
+	EventsPosts
+	// EventsPostDuration is how long one of the sink's POSTs took:
+	// result.
+	EventsPostDuration
+	// EventsQueued is how many events wait in the sink's queue; it is
+	// watched ([Telemetry.Watch]).
+	EventsQueued
 
 	numInstruments
 )
@@ -446,6 +460,11 @@ var (
 	attrProof    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed, ProofInvalid, ProofURL, ProofUnknownKey, ProofKeyEnded, ProofBadProof, ProofDisabled}, fallback: Other}
 	attrToken    = attr{key: KeyResult, values: []string{ResultOK, TokenScheme, TokenMissing, TokenUnknown, TokenEnded, TokenBearer, TokenNoLogin,
 		DPoPMissing, DPoPMalformed, DPoPSignature, DPoPRequest, DPoPToken, DPoPTime, DPoPReplayed, DPoPBusy, DPoPKey}, fallback: Other}
+	// The event sink's: the class of an event, why it was dropped, and
+	// how a POST ended, each the sink's own fixed list.
+	attrEvKind = attr{key: KeyKind, values: cesink.Classes(), fallback: Other}
+	attrEvDrop = attr{key: KeyReason, values: cesink.Reasons(), fallback: Other}
+	attrEvPost = attr{key: KeyResult, values: cesink.PostResults(), fallback: Other}
 )
 
 // spec declares one instrument.
@@ -507,6 +526,12 @@ var specs = [numInstruments]spec{
 	GateWaitDuration:     {name: "aries.gate.wait.duration", unit: "s", kind: Histogram, attrs: []attr{attrProject, attrGateKind}, desc: "Time a gate was open, from its add or last rearm to its pass or waiver."},
 	ClaimsHeld:           {name: "aries.claims.held", kind: Gauge, watched: true, attrs: []attr{attrProject}, desc: "Live claims (held, not expired) by project, counted at each collection from the open projects."},
 	IssuesReady:          {name: "aries.issues.ready", kind: Gauge, watched: true, attrs: []attr{attrProject}, desc: "Ready issues by project, from a count of each open project kept for at most a minute."},
+
+	EventsSent:         {name: "aries.events.sent", kind: Counter, attrs: []attr{attrEvKind}, desc: "Events the event sink delivered with a 2xx."},
+	EventsDropped:      {name: "aries.events.dropped", kind: Counter, attrs: []attr{attrEvKind, attrEvDrop}, desc: "Events the event sink dropped: queue full, past the rate, refused, failed, or left at the drain's end."},
+	EventsPosts:        {name: "aries.events.posts", kind: Counter, attrs: []attr{attrEvPost}, desc: "POSTs of the event sink, by how they ended."},
+	EventsPostDuration: {name: "aries.events.post.duration", unit: "s", kind: Histogram, attrs: []attr{attrEvPost}, desc: "Time for one POST of the event sink."},
+	EventsQueued:       {name: "aries.events.queued", kind: Gauge, watched: true, desc: "Events waiting in the event sink's queue."},
 }
 
 // Description is one instrument as the documentation and the tests list

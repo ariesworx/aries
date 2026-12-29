@@ -276,6 +276,21 @@ groups:
             than the queue of `OTEL_BLRP_MAX_QUEUE_SIZE` drained. Logging
             is not slowed (docs/server.md, When the collector is down).
 
+      - alert: AriesEventsDropped
+        expr: sum by (reason) (rate(aries_events_dropped_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: ariesd's event sink is dropping events ({{ $labels.reason }}).
+          description: >-
+            Event export is best effort: a dropped event is gone. full
+            and rate mean the target is slower than ariesd's events, or
+            down; refused, a 4xx or a redirect, often a credential or a
+            URL that is wrong; error, a target that fails or does not
+            answer within events.timeout. Requests are not slowed
+            (docs/server.md, Event export).
+
       # No rule here matches a log line's `event`. These are rules over
       # metrics, and nothing in this directory turns a log record into
       # one: the Collector's core distribution has no component that

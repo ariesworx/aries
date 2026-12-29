@@ -142,6 +142,12 @@ const (
 	TelemetryKeyFound        Event = "telemetry.key_found"
 	TelemetryKeyUnavailable  Event = "telemetry.key_unavailable"
 
+	// The event sink (docs/design/event-export.md §3.7), each at most
+	// once a minute: a POST that failed, with its status and result,
+	// and the events dropped since the last line.
+	EventsPostFailed Event = "events.post_failed"
+	EventsDropped    Event = "events.dropped"
+
 	// The audit stream (decision 30): one line for each event of the
 	// control store's log that changes who has access to what, named
 	// for the event's op. AuditReadFailed is the stream's own failure:
@@ -188,6 +194,7 @@ var events = []Event{
 	TelemetryOn, TelemetryOff, TelemetryStopFailed, TelemetryExportFailed, TelemetryExportRecovered, TelemetrySDKError,
 	TelemetryScrapeFailed, TelemetryListening, TelemetryListenerError, TelemetryListenerStopped,
 	TelemetryKeyMade, TelemetryKeyFound, TelemetryKeyUnavailable,
+	EventsPostFailed, EventsDropped,
 	AuditProjectAdd, AuditProjectArchive, AuditProjectActivate, AuditPrincipalAdd, AuditPrincipalDisable, AuditPrincipalEnable,
 	AuditPrincipalSet, AuditKeyAdd, AuditKeyRemove, AuditMemberSet, AuditMemberRemove, AuditIdentityInvite, AuditIdentityRemove,
 	AuditIdentityBind, AuditSignInGrant, AuditSignInEnd, AuditTrustAdd, AuditTrustSet, AuditTrustRemove,
