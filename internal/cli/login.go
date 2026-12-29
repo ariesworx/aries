@@ -66,8 +66,9 @@ func cmdLogin(ctx context.Context, r *runner, args []string) error {
 	}
 	if *workload == client.WorkloadGitHubActions && r.env.Getenv("ARIES_DATA_DIR") == "" && r.env.Getenv("RUNNER_TEMP") != "" {
 		// A self-hosted runner keeps its home from job to job; the
-		// runner's temporary directory is emptied after each.
-		return proto.Errf(proto.CodeInvalid, "set ARIES_DATA_DIR: ${{ runner.temp }}/aries in the job's env, so that every step finds the sign-in and none outlives the job (docs/ci.md)",
+		// runner's temporary directory is emptied after each. The fix is a
+		// step, not the job's env, which GitHub gives no runner context.
+		return proto.Errf(proto.CodeInvalid, `run echo "ARIES_DATA_DIR=$RUNNER_TEMP/aries" >> "$GITHUB_ENV" as the job's first step, so that every later step finds the sign-in and none outlives the job (docs/ci.md)`,
 			"ARIES_DATA_DIR is not set, and a runner's home may outlive the job")
 	}
 	if *workload == client.WorkloadGitLab && r.env.Getenv("ARIES_DATA_DIR") == "" && r.env.Getenv("GITLAB_CI") != "" {
