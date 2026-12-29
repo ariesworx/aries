@@ -1,348 +1,144 @@
 package eventbus
 
 import (
-	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
 )
 
-// SchemaVersion is the version of the event envelope this package
-// writes. Consumers refuse a version they do not know.
-const SchemaVersion = 1
-
-// MaxArgSummary is the longest redacted argument summary an event may
-// carry, in bytes.
-const MaxArgSummary = 256
-
-// Source names the process that emitted an event.
-type Source string
-
-// Sources an event may name.
+// Event kinds: the last part of a CloudEvents type, aries.v1.KIND
+// (event-export.md §3.1). A field may be added to a v1 payload; none is
+// renamed, retyped or removed (§3.5).
 const (
-	SourceAriesd    Source = "ariesd"
-	SourceAriesMCP  Source = "aries-mcp"
-	SourceAriesHook Source = "aries-hook"
+	KindRequestCompleted = "request.completed"
+	KindUsageRecorded    = "usage.recorded"
+	KindLogEvent         = "log.event"
 )
 
-// Event kinds, also used as NATS subject suffixes.
+// Kinds reserved and sent by nothing (event-export.md §3.4): a start
+// event for an op, and the guard's decisions, which stay client-side
+// (§5.3). A publisher drops an event of either.
 const (
-	KindToolStarted   = "tool.started"
-	KindToolCompleted = "tool.completed"
-	KindUsageRecorded = "usage.recorded"
-	KindGuardDecided  = "guard.decided"
+	KindToolStarted  = "tool.started"
+	KindGuardDecided = "guard.decided"
 )
 
-// Envelope is the identity and tracing metadata every event carries.
+// SubjectControl is the subject of an event of an admin op, which no
+// project holds; any other event's subject is its project's UUID.
+const SubjectControl = "control"
+
+// Envelope is what every event carries besides its payload.
 type Envelope struct {
-	EventID    string
+	// EventID is the event's CloudEvents id: PROJECT:EPOCH:SEQ for a
+	// log event, so a target that deduplicates sees it once. Empty, the
+	// sink makes a random 128-bit id, as for a request or usage event.
+	EventID string
+	// OccurredAt is when it happened; for a log event the store's time
+	// (rule 19). The sink writes it in UTC.
 	OccurredAt time.Time
-	Source     Source
-	ProjectID  string
-	Principal  string
-	SessionID  string
-	Harness    string
-	TraceID    string
-	SpanID     string
+	// Subject is the project's UUID, or SubjectControl.
+	Subject string
+	// TraceID and SpanID are the request's span, in lowercase hex, or
+	// empty. With both, the sink sends a traceparent.
+	TraceID, SpanID string
 }
 
-// Event is a versioned v1 bus event. Exactly one payload pointer is set,
-// matching EventType.
+// Event is one event to export. Exactly one payload is set, the one
+// Kind names.
 type Event struct {
-	SchemaVersion int
-	EventID       string
-	EventType     string
-	OccurredAt    time.Time
-	Source        Source
-	ProjectID     string
-	Principal     string
-	SessionID     string
-	Harness       string
-	TraceID       string
-	SpanID        string
+	Envelope
+	Kind string
 
-	Started   *ToolCallStarted
-	Completed *ToolCallCompleted
-	Usage     *UsageRecorded
-	Guard     *GuardDecided
+	Request *RequestCompleted
+	Usage   *UsageRecorded
+	Log     *LogEvent
 }
 
-// ToolCallStarted is the payload of a tool.started event. Args is
-// omitted unless a later slice's opt-in flag is set.
-type ToolCallStarted struct {
-	CallID   string      `json:"call_id"`
-	ToolOrOp string      `json:"tool_or_op"`
-	Kind     string      `json:"kind"`
-	Args     *ArgSummary `json:"args,omitempty"`
+// RequestCompleted is the data of a request.completed event: one
+// request for an op, answered. Op is one of proto's ops, else "other";
+// Result is "ok" or the proto.Error code; Harness is from a fixed list,
+// else "other". Principal and Session are as telemetry.principals sets
+// them, and absent rather than a name when no stand-in can be made.
+type RequestCompleted struct {
+	Op         string `json:"op"`
+	Result     string `json:"result"`
+	DurationMS int64  `json:"duration_ms"`
+	Project    string `json:"project,omitempty"`
+	Principal  string `json:"principal,omitempty"`
+	Session    string `json:"session,omitempty"`
+	Harness    string `json:"harness,omitempty"`
+	TraceID    string `json:"trace_id,omitempty"`
+	SpanID     string `json:"span_id,omitempty"`
 }
 
-// ToolCallCompleted is the payload of a tool.completed event.
-type ToolCallCompleted struct {
-	CallID     string      `json:"call_id"`
-	ToolOrOp   string      `json:"tool_or_op"`
-	Kind       string      `json:"kind"`
-	ResultCode string      `json:"result_code"`
-	DurationMS int64       `json:"duration_ms"`
-	Cached     bool        `json:"cached"`
-	Queued     bool        `json:"queued"`
-	Args       *ArgSummary `json:"args,omitempty"`
-}
-
-// UsageRecorded is the payload of a usage.recorded event.
+// UsageRecorded is the data of a usage.recorded event: one (harness,
+// model) of a committed batch of usage records, summing the batch's new
+// records, duplicates left out. Model is one the server's price list
+// names, else "(other)".
 type UsageRecorded struct {
-	Harness          string `json:"harness"`
-	Model            string `json:"model"`
-	InputTokens      int64  `json:"input_tokens"`
-	OutputTokens     int64  `json:"output_tokens"`
-	CacheReadTokens  int64  `json:"cache_read_tokens"`
-	CacheWriteTokens int64  `json:"cache_write_tokens"`
-	Count            int64  `json:"count"`
+	Harness            string `json:"harness"`
+	Model              string `json:"model"`
+	InputTokens        int64  `json:"input_tokens"`
+	OutputTokens       int64  `json:"output_tokens"`
+	CacheReadTokens    int64  `json:"cache_read_tokens"`
+	CacheWriteTokens   int64  `json:"cache_write_tokens"`
+	CacheWrite1hTokens int64  `json:"cache_write_1h_tokens"`
+	Records            int64  `json:"records"`
+	Principal          string `json:"principal,omitempty"`
+	Session            string `json:"session,omitempty"`
 }
 
-// GuardDecided is the payload of a guard.decided event.
-type GuardDecided struct {
-	Harness  string `json:"harness"`
-	Tool     string `json:"tool"`
-	Decision string `json:"decision"`
-	Rule     string `json:"rule"`
+// LogEvent is the data of a log.event event: one event of a project's
+// log. Op is from the store's fixed set; TargetKind from the fixed list
+// of event-export.md §3.4, else "other"; Issue the issue's id, only
+// when the target is an issue. Never the event's before or after
+// states, which hold text.
+type LogEvent struct {
+	Seq        int64  `json:"seq"`
+	Epoch      string `json:"epoch"`
+	Op         string `json:"op"`
+	TargetKind string `json:"target_kind"`
+	Issue      string `json:"issue,omitempty"`
+	Principal  string `json:"principal,omitempty"`
+	Session    string `json:"session,omitempty"`
 }
 
-// ArgSummary is a bounded, redacted view of a tool call's arguments.
-// Default events leave it unset. [NewArgSummary] is the only constructor
-// that should fill it: it truncates, strips controls, and replaces
-// credential-like text.
-type ArgSummary struct {
-	Summary string `json:"summary"`
-}
-
-// NewArgSummary returns a summary safe to put on an event. raw is never
-// stored unbounded or with secret-looking text.
-func NewArgSummary(raw string) (ArgSummary, error) {
-	s := redactArgSummary(raw)
-	return ArgSummary{Summary: s}, nil
-}
-
-func redactArgSummary(raw string) string {
-	var b strings.Builder
-	b.Grow(min(len(raw), MaxArgSummary))
-	for _, r := range raw {
-		if r == '\n' || r == '\t' {
-			r = ' '
-		}
-		if unicode.IsControl(r) {
-			continue
-		}
-		b.WriteRune(r)
-		if b.Len() >= MaxArgSummary {
-			break
-		}
-	}
-	s := strings.TrimSpace(b.String())
-	if len(s) > MaxArgSummary {
-		s = s[:MaxArgSummary]
-	}
-	if looksLikeSecret(s) || looksLikeSecret(raw) {
-		return "[redacted]"
-	}
-	return s
-}
-
-func looksLikeSecret(s string) bool {
-	lower := strings.ToLower(s)
-	switch {
-	case strings.Contains(lower, "password="),
-		strings.Contains(lower, "passwd="),
-		strings.Contains(lower, "secret="),
-		strings.Contains(lower, "token="),
-		strings.Contains(lower, "api_key="),
-		strings.Contains(lower, "authorization:"),
-		strings.Contains(lower, "bearer "),
-		strings.Contains(s, "BEGIN ") && strings.Contains(s, "PRIVATE KEY"),
-		strings.Contains(s, "ghp_"),
-		strings.Contains(s, "gho_"),
-		strings.Contains(s, "github_pat_"),
-		strings.Contains(lower, "-----begin"):
-		return true
-	}
-	return false
-}
-
-func newEvent(env Envelope, eventType string) Event {
-	at := env.OccurredAt
-	if at.IsZero() {
-		at = time.Unix(0, 0).UTC()
-	} else {
-		at = at.UTC()
-	}
-	return Event{
-		SchemaVersion: SchemaVersion,
-		EventID:       env.EventID,
-		EventType:     eventType,
-		OccurredAt:    at,
-		Source:        env.Source,
-		ProjectID:     env.ProjectID,
-		Principal:     env.Principal,
-		SessionID:     env.SessionID,
-		Harness:       env.Harness,
-		TraceID:       env.TraceID,
-		SpanID:        env.SpanID,
-	}
-}
-
-// NewToolStarted builds a tool.started event. The payload is copied.
-func NewToolStarted(env Envelope, p ToolCallStarted) Event {
-	e := newEvent(env, KindToolStarted)
-	cp := p
-	e.Started = &cp
-	return e
-}
-
-// NewToolCompleted builds a tool.completed event. The payload is copied.
-func NewToolCompleted(env Envelope, p ToolCallCompleted) Event {
-	e := newEvent(env, KindToolCompleted)
-	cp := p
-	e.Completed = &cp
-	return e
+// NewRequestCompleted builds a request.completed event. The payload is
+// copied, and takes the envelope's trace and span ids.
+func NewRequestCompleted(env Envelope, p RequestCompleted) Event {
+	p.TraceID, p.SpanID = env.TraceID, env.SpanID
+	return Event{Envelope: env, Kind: KindRequestCompleted, Request: &p}
 }
 
 // NewUsageRecorded builds a usage.recorded event. The payload is copied.
 func NewUsageRecorded(env Envelope, p UsageRecorded) Event {
-	e := newEvent(env, KindUsageRecorded)
-	cp := p
-	e.Usage = &cp
-	return e
+	return Event{Envelope: env, Kind: KindUsageRecorded, Usage: &p}
 }
 
-// NewGuardDecided builds a guard.decided event. The payload is copied.
-func NewGuardDecided(env Envelope, p GuardDecided) Event {
-	e := newEvent(env, KindGuardDecided)
-	cp := p
-	e.Guard = &cp
-	return e
+// NewLogEvent builds a log.event event. The payload is copied.
+func NewLogEvent(env Envelope, p LogEvent) Event {
+	return Event{Envelope: env, Kind: KindLogEvent, Log: &p}
 }
 
-type eventJSON struct {
-	SchemaVersion int             `json:"schema_version"`
-	EventID       string          `json:"event_id"`
-	EventType     string          `json:"event_type"`
-	OccurredAt    string          `json:"occurred_at"`
-	Source        Source          `json:"source"`
-	ProjectID     string          `json:"project_id"`
-	Principal     string          `json:"principal"`
-	SessionID     string          `json:"session_id"`
-	Harness       string          `json:"harness,omitempty"`
-	TraceID       string          `json:"trace_id,omitempty"`
-	SpanID        string          `json:"span_id,omitempty"`
-	Payload       json.RawMessage `json:"payload"`
-}
-
-// MarshalJSON writes the v1 envelope with occurred_at in RFC3339Nano UTC.
-func (e Event) MarshalJSON() ([]byte, error) {
-	payload, err := e.marshalPayload()
-	if err != nil {
-		return nil, err
-	}
-	ver := e.SchemaVersion
-	if ver == 0 {
-		ver = SchemaVersion
-	}
-	return json.Marshal(eventJSON{
-		SchemaVersion: ver,
-		EventID:       e.EventID,
-		EventType:     e.EventType,
-		OccurredAt:    e.OccurredAt.UTC().Format(time.RFC3339Nano),
-		Source:        e.Source,
-		ProjectID:     e.ProjectID,
-		Principal:     e.Principal,
-		SessionID:     e.SessionID,
-		Harness:       e.Harness,
-		TraceID:       e.TraceID,
-		SpanID:        e.SpanID,
-		Payload:       payload,
-	})
-}
-
-func (e Event) marshalPayload() ([]byte, error) {
-	switch e.EventType {
-	case KindToolStarted:
-		if e.Started == nil {
-			return nil, fmt.Errorf("event %s missing tool.started payload", e.EventID)
-		}
-		return json.Marshal(e.Started)
-	case KindToolCompleted:
-		if e.Completed == nil {
-			return nil, fmt.Errorf("event %s missing tool.completed payload", e.EventID)
-		}
-		return json.Marshal(e.Completed)
+// Data returns the payload Kind names, which is the event's CloudEvents
+// data, or an error when Kind is not a kind a publisher sends or its
+// payload is missing.
+func (e Event) Data() (any, error) {
+	var (
+		data any
+		ok   bool
+	)
+	switch e.Kind {
+	case KindRequestCompleted:
+		data, ok = e.Request, e.Request != nil
 	case KindUsageRecorded:
-		if e.Usage == nil {
-			return nil, fmt.Errorf("event %s missing usage.recorded payload", e.EventID)
-		}
-		return json.Marshal(e.Usage)
-	case KindGuardDecided:
-		if e.Guard == nil {
-			return nil, fmt.Errorf("event %s missing guard.decided payload", e.EventID)
-		}
-		return json.Marshal(e.Guard)
+		data, ok = e.Usage, e.Usage != nil
+	case KindLogEvent:
+		data, ok = e.Log, e.Log != nil
 	default:
-		return nil, fmt.Errorf("event %s has unknown type %q", e.EventID, e.EventType)
+		return nil, fmt.Errorf("event kind %q is not sent", e.Kind)
 	}
-}
-
-// UnmarshalJSON reads a v1 envelope and its typed payload.
-func (e *Event) UnmarshalJSON(b []byte) error {
-	var w eventJSON
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
+	if !ok {
+		return nil, fmt.Errorf("event of kind %s has no payload", e.Kind)
 	}
-	at, err := time.Parse(time.RFC3339Nano, w.OccurredAt)
-	if err != nil {
-		at, err = time.Parse(time.RFC3339, w.OccurredAt)
-		if err != nil {
-			return fmt.Errorf("occurred_at: %w", err)
-		}
-	}
-	*e = Event{
-		SchemaVersion: w.SchemaVersion,
-		EventID:       w.EventID,
-		EventType:     w.EventType,
-		OccurredAt:    at.UTC(),
-		Source:        w.Source,
-		ProjectID:     w.ProjectID,
-		Principal:     w.Principal,
-		SessionID:     w.SessionID,
-		Harness:       w.Harness,
-		TraceID:       w.TraceID,
-		SpanID:        w.SpanID,
-	}
-	switch w.EventType {
-	case KindToolStarted:
-		var p ToolCallStarted
-		if err := json.Unmarshal(w.Payload, &p); err != nil {
-			return err
-		}
-		e.Started = &p
-	case KindToolCompleted:
-		var p ToolCallCompleted
-		if err := json.Unmarshal(w.Payload, &p); err != nil {
-			return err
-		}
-		e.Completed = &p
-	case KindUsageRecorded:
-		var p UsageRecorded
-		if err := json.Unmarshal(w.Payload, &p); err != nil {
-			return err
-		}
-		e.Usage = &p
-	case KindGuardDecided:
-		var p GuardDecided
-		if err := json.Unmarshal(w.Payload, &p); err != nil {
-			return err
-		}
-		e.Guard = &p
-	default:
-		return fmt.Errorf("unknown event_type %q", w.EventType)
-	}
-	return nil
+	return data, nil
 }

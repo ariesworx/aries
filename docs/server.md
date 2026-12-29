@@ -3303,7 +3303,26 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `telemetry.principals` | How a person appears on a span and on a log record exported over OTLP ([Traces](#traces), People): `pseudonym`, a stable stand-in; `name`; or `omit`, nothing. The log on stderr and the audit stream always use the stand-in, the same `p_` handle, whatever this is set to. Any other value is refused | `pseudonym` | |
 | `telemetry.audit_log` | Whether each access change in the control store's log is also written as a log line with `audit=true` ([The audit stream](#the-audit-stream)). `false` writes none; the event log is the record either way | `true` | |
 | `telemetry.principals_key` | The file that holds the key the stand-ins are made with, which the journal and traces name principals and sessions by. ariesd makes it, mode 0600, at start, with telemetry on or off, in a directory it does not make: [step 5](#5-run-ariesd-under-systemd) and the installer make the default one, `/var/lib/aries/telemetry`, with its drop-in. A relative path is under the home directory of the user ariesd runs as. A file that cannot be read or made does not stop ariesd, whether the path is this default or one you set: its journal then writes `unavailable` for every principal and session, its spans say nothing about who, and its log and status say why ([Traces](#traces), People) | `telemetry/principals.key` | |
+| `events.url` | Where [event export](#event-export) POSTs CloudEvents. `https://` only, or `http://` to a literal loopback IP (`127.0.0.1`, `[::1]`) for a relay on the same machine, never a name such as `localhost`. A URL with a username or password is refused. Unset, nothing is exported: ariesd reads no file of `events:`, dials nothing and starts no goroutine for it | none: off | `ARIESD_EVENTS_URL` |
+| `events.source` | Each event's CloudEvents `source`: `aries/ariesd/NAME`, a name of your choosing; never a host name by default. A URI-reference of at most 256 bytes, with no space or control character | `aries/ariesd` | `ARIESD_EVENTS_SOURCE` |
+| `events.mode` | `batched`, a JSON array of events in each POST (`application/cloudevents-batch+json`), or `structured`, one event a POST (`application/cloudevents+json`), for a target that takes no batch | `batched` | `ARIESD_EVENTS_MODE` |
+| `events.header` | The name of the header that carries the target's credential, such as `Authorization` or `aeg-sas-key`. The headers ariesd sets itself (`Host`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `User-Agent`), the hop-by-hop headers HTTP/2 forbids (`Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade`, `TE`) and a name that is not an HTTP token are refused. Set with `events.header_file` or not at all | none | `ARIESD_EVENTS_HEADER` |
+| `events.header_file` | The file whose content is that header's value, by absolute path: mode 0600, read at start, one line with its newline trimmed. A CR, an LF or another control in it is refused. The credential is never inline, and never on the command line. A new key is a new file and a restart | none | `ARIESD_EVENTS_HEADER_FILE` |
+| `events.ca_file` | A PEM bundle, by absolute path, added to the system's roots, for a target with a private CA | none | `ARIESD_EVENTS_CA_FILE` |
+| `events.kinds` | Which events to send, any of `requests`, `usage` and `log`; the variable takes them comma-separated | all three | `ARIESD_EVENTS_KINDS` |
+| `events.buffer` | The queue, in events. A full queue drops the newest event, counted as `full` | 4096 (1 to 65536) | `ARIESD_EVENTS_BUFFER` |
+| `events.batch_events` | Events in one POST | 100 (1 to 1000) | `ARIESD_EVENTS_BATCH_EVENTS` |
+| `events.batch_bytes` | Bytes in one POST. The ceiling is Azure Event Grid's limit of 1 MB a request | 1000000 (4096 to 1000000) | `ARIESD_EVENTS_BATCH_BYTES` |
+| `events.flush_interval` | How long a part batch waits for more events | `1s` (at most `1m`) | `ARIESD_EVENTS_FLUSH_INTERVAL` |
+| `events.rate` | Events a second the sink takes; past it, drops counted as `rate` | 1000 (1 to 100000) | `ARIESD_EVENTS_RATE` |
+| `events.timeout` | One batch's delivery, its first POST and every retry included | `10s` (at most `5m`) | `ARIESD_EVENTS_TIMEOUT` |
+| `events.retries` | Retries of one batch's POST after a 429, a 5xx or no answer | 3 (0 to 10) | `ARIESD_EVENTS_RETRIES` |
+| `events.drain_timeout` | How long a stop sends what is queued before it drops the rest. Past a minute, the stop would outlast systemd's and lose telemetry's last export | `5s` (at most `1m`) | `ARIESD_EVENTS_DRAIN_TIMEOUT` |
 
+- **`events:` is checked whether or not `events.url` is set:** a cap,
+  a duration or a source out of range is refused at start with a fix,
+  so it does not wait for the day the sink is turned on. Zero is
+  refused, never taken as the default; leaving the key out takes it.
 - **A clock tolerance is more than zero, and has a ceiling.** Zero, a
   negative duration and a value past the range are refused at start
   with a fix; leaving the key out takes the default. No value turns a
@@ -3428,6 +3447,12 @@ limits:
 | `dpop_proofs_per_server` | 100000 | With `login:` or `workload:` providers: the DPoP proofs the daemon remembers, each for two minutes, so that none is used twice. Only a proof whose request has earned it is remembered: at `/oauth/token`, one that comes with a live code and its PKCE verifier; at `/v1/connect`, one by the key of a live sign-in's token. Past it a proof is refused `busy` until the oldest age out |
 | `workload_tokens_per_server` | 10000 | With `workload:` providers: the workload tokens the daemon remembers as exchanged, each for `workload: fresh` and five minutes more, so that none signs in twice. Only a token that verified is remembered. Past it an exchange is refused `busy` until the oldest age out |
 
+[Event export](#event-export) has caps of its own, under `events:`
+rather than `limits:`, since no principal adds to them directly:
+`events.buffer`, `events.batch_events`, `events.batch_bytes` and
+`events.rate`, each with a default and a ceiling in
+[Settings](#settings).
+
 On a server of [many projects](#serving-many-projects), every limit above
 that is per principal is per principal in each project: `conns_per_principal`,
 the write bucket, `refusal_logs_per_minute` and the limits on rows a principal owns.
@@ -3521,7 +3546,7 @@ as a user that owns its own binary, its config file and its
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
 | `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
-| `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, and write to systemd's notify socket ([Observability](#observability)). No program |
+| `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and with `events.url` set read its header and CA files in `/etc/aries/events` and POST to the target ([Event export](#event-export)). No program |
 | `ariesd-admin` | `control init`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
@@ -3877,6 +3902,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles (a comma-separated string is split into names), and the listener's address |
 | `push`, `push_interval`, `push_headers`, `pull`, `per_project`, `traces`, `trace_headers`, `sampler`, `logs`, `log_headers`, `principals`, `service` | What telemetry is on ([Observability](#observability)). Header counts, never their names or values |
 | `signal`, `failed`, `failures_not_logged` | An export that failed or recovered: `metrics`, `traces` or `logs`, and how many failures |
+| `status`, `result`, `full`, `rate`, `refused`, `error`, `closed` | [Event export](#event-export): a POST's HTTP status (0 for no answer) and how it ended (`refused`, `error` or `timeout`), and how many events were dropped since the last line for each reason. Never the target's words |
 
 ### Events
 
@@ -3961,6 +3987,8 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `telemetry.stop_failed` | warn | The last export at the stop did not finish in its 5 seconds |
 | `telemetry.key_made`, `telemetry.key_found` | info | The key of the stand-ins was made, or was found on a later look |
 | `telemetry.key_unavailable` | error | That key cannot be read or made, so spans and exported log records say nothing about who. A line each for the file, the `cause` and every `fix` |
+| `events.post_failed` | warn | A POST of [event export](#event-export) was refused, failed after its retries or ran out of time, with its `status` and `result`: at most once a minute |
+| `events.dropped` | warn | Events were dropped, with how many for each reason since the last line: at most once a minute, and once more when ariesd stops |
 | `audit.project.add`, `audit.project.archive`, `audit.project.activate`, `audit.principal.add`, `audit.principal.disable`, `audit.principal.enable`, `audit.principal.set`, `audit.key.add`, `audit.key.remove`, `audit.member.set`, `audit.member.remove`, `audit.identity.invite`, `audit.identity.remove`, `audit.identity.bind`, `audit.signin.grant`, `audit.signin.end`, `audit.trust.add`, `audit.trust.set`, `audit.trust.remove`, `audit.coordinator.grant`, `audit.coordinator.revoke` | info | [The audit stream](#the-audit-stream): one line for each access change |
 | `audit.read_failed` | error | The audit stream could not read the control store's log. Its lines follow when a read succeeds; the event log has lost nothing |
 
@@ -4308,6 +4336,11 @@ seconds and `_total` to a counter, and gives a histogram `_bucket`,
 | `aries.gate.wait.duration` | `aries_gate_wait_duration_seconds` | histogram, seconds | `project`, `kind` |
 | `aries.claims.held` | `aries_claims_held` | gauge | `project` |
 | `aries.issues.ready` | `aries_issues_ready` | gauge | `project` |
+| `aries.events.sent` | `aries_events_sent_total` | counter | `kind` |
+| `aries.events.dropped` | `aries_events_dropped_total` | counter | `kind`, `reason` |
+| `aries.events.posts` | `aries_events_posts_total` | counter | `result` |
+| `aries.events.post.duration` | `aries_events_post_duration_seconds` | histogram, seconds | `result` |
+| `aries.events.queued` | `aries_events_queued` | gauge | none |
 | `aries.control.writes` | `aries_control_writes_total` | counter | `op`, `result` |
 | `aries.keys_file.writes` | `aries_keys_file_writes_total` | counter | `result` |
 | `aries.keys_file.last_write.time` | `aries_keys_file_last_write_time_seconds` | gauge, Unix seconds | none |
@@ -4398,6 +4431,9 @@ number of series cannot grow with what clients send:
 | `reason` of a claim | `membership`, `disabled` or `archived` for a release that ended with the holder's access; `none` for every other change |
 | `signal` | `metrics`, `traces`, `logs` |
 | `direction` | `forward`, `backward` |
+| `kind` of an exported event | `requests`, `usage`, `log` ([Event export](#event-export)) |
+| `reason` of an exported event dropped | `full` (the queue), `rate` (past `events.rate`), `refused` (a 4xx or a redirect), `error` (failed after its retries, out of time, or one bigger than `events.batch_bytes`), `closed` (left at the drain's end, or published after it) |
+| `result` of an event POST | `ok` (a 2xx), `retried` (a failure tried again), `refused`, `error` (the last try failed), `timeout` (the batch's `events.timeout` ran out) |
 
 - **Nothing a client chooses is an attribute:** no principal, session,
   machine or issue id, no project the server does not serve, and over
@@ -4881,6 +4917,7 @@ against your server's own history.
 | `AriesWriteLatencyHigh`, `AriesWritesQueueing` | One write in a hundred takes over a second; more than one in five is retried |
 | `AriesWritesRateLimited`, `AriesConnectionCapReached`, `AriesStoreCapReached` | Requests are refused at `writes_per_second`, at a connection limit (`https_conns_per_server` among them), or at `open_stores_per_server` ([Limits](#limits)) |
 | `AriesTelemetryMetricsExportFailing`, `AriesTelemetrySpansDropped`, `AriesTelemetryLogRecordsDropped` | ariesd counts failed pushes of metrics, spans it lost, or log records it lost from the export, whose lines the journal still has ([When the collector is down](#when-the-collector-is-down)) |
+| `AriesEventsDropped` | The event sink has dropped events for ten minutes, by reason ([Event export](#event-export)) |
 | `AriesDatabasePoolExhausted` | Requests waited for a connection of ariesd's pool, every one in use, for 10 minutes: raise `db_conns_per_server`, with Postgres's `max_connections` above it ([Sizing Postgres](#sizing-postgres)) |
 
 - **No rule asks `/readyz`,** because no metric says what it answers.
@@ -4924,6 +4961,70 @@ example and the backend's exporter were only checked by the Collector's
 a server, beside the [AppArmor profiles](#confine-ariesd-with-apparmor),
 which confine ariesd and not a collector; a hosted backend; and any
 alert against days of real traffic.
+
+### Event export
+
+ariesd can POST what happens on it to one URL as
+[CloudEvents 1.0](https://github.com/cloudevents/spec) in JSON: Azure
+Event Grid, an HTTP gateway, a webhook, or a relay that puts them on a
+bus ([event-export.md](design/event-export.md)). It is off until
+`events.url` is set, and its settings are `events.*` in
+[Settings](#settings). Nothing is sent yet: the requests, usage and
+event log that feed it are a later slice, and this release builds the
+sink alone.
+
+```yaml
+events:
+  url: https://example.com/api/events
+  source: aries/ariesd/one
+  header: aeg-sas-key
+  header_file: /etc/aries/events/key
+```
+
+**Best effort, like telemetry.** ariesd puts each event on a bounded
+queue and goes on; a full queue, or one past `events.rate`, drops the
+newest event and counts it. One worker sends a batch when it holds
+`events.batch_events` events or `events.batch_bytes` bytes, or when
+`events.flush_interval` has passed since its first event. Then:
+
+- **A 2xx** is sent.
+- **A 429, a 5xx or no answer** is retried up to `events.retries`
+  times, with exponential backoff and full jitter, all within one
+  `events.timeout` for the batch. A `Retry-After` is honored up to the
+  time left; past it the batch is dropped. While the worker retries,
+  the queue fills and drops: a request never waits on the target.
+- **Any other 4xx, and a redirect**, which is never followed, drops the
+  batch as refused.
+- **The answer's body** is read up to 4 KiB and thrown away, and never
+  logged: a target's words are not ariesd's.
+- **At a stop**, ariesd sends what is queued for `events.drain_timeout`,
+  then cancels the POST in flight and drops the rest, counted as
+  `closed`.
+
+A target that is down for longer than the queue lasts loses events,
+and `aries.events.dropped` says how many and why ([What is
+measured](#what-is-measured)); `events.dropped` and
+`events.post_failed` log lines say so too, at most once a minute each.
+The alert `AriesEventsDropped` in
+[deploy/observability](../deploy/observability) fires when events have
+been dropped for ten minutes. A consumer that must not miss a change
+reads the event log through a relay instead (event-export.md §4).
+
+**What an event holds** is what a span may carry: ids, codes, fixed
+words and small numbers, never an issue's, a comment's, a memory's or a
+message's text, a tool's arguments, an error's message, a key, a token,
+a lock's name or a path. People are as `telemetry.principals` has them.
+Each event's `type` is `aries.v1.request.completed`,
+`aries.v1.usage.recorded` or `aries.v1.log.event`, its `subject` the
+project's UUID (or `control` for an admin op), and a request's
+`traceparent` its span. These names are kept once they ship ([Names
+that are kept](#names-that-are-kept)).
+
+**The connection** honors `HTTPS_PROXY` and `NO_PROXY` as Go reads them,
+which never sends a loopback URL through a proxy, and trusts the
+system's roots and `events.ca_file`. Under AppArmor, the header and CA
+files go in `/etc/aries/events`, which `ariesd-serve` may read
+([Confine ariesd with AppArmor](#confine-ariesd-with-apparmor)).
 
 ### ariesd status
 

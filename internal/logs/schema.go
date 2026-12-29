@@ -161,6 +161,10 @@ var keys = map[string]Kind{
 	"push": KindLocal, "push_interval": KindWord, "push_headers": KindWord, "pull": KindWord, "per_project": KindWord, "traces": KindLocal,
 	"trace_headers": KindWord, "sampler": KindLocal, "principals": KindWord, "logs": KindLocal, "log_headers": KindWord, "service": KindLocal,
 	"failed": KindWord, "failures_not_logged": KindWord, "signal": KindWord,
+	// The event sink: a POST's HTTP status and how it ended, and the
+	// events dropped since the last line, by reason.
+	"status": KindWord, "result": KindWord,
+	"full": KindWord, "rate": KindWord, "refused": KindWord, "error": KindWord, "closed": KindWord,
 }
 
 // Keys returns every field a line may have, sorted.

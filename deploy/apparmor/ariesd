@@ -136,6 +136,12 @@ profile ariesd-serve flags=(attach_disconnected) {
   @{ariesd_login}/ r,
   @{ariesd_login}/** r,
 
+  # Event export (docs/server.md, Event export): the credential header's
+  # file and the target's CA, read at start. POSTing to the target is
+  # network inet stream, DNS and abstractions/ssl_certs, above.
+  @{ariesd_events}/ r,
+  @{ariesd_events}/** r,
+
   # The keys file: a temporary file beside it, written, synced and
   # renamed over it, and removed when SSH is off. authorized_keys is
   # only ever read.

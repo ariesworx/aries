@@ -348,6 +348,14 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 			log.Warn("telemetry did not stop cleanly", "event", logs.TelemetryStopFailed, "err", err)
 		}
 	}()
+	// The event sink, off without events.url (docs/design/event-export.md
+	// §3). It is drained before telemetry stops, so its last counts are
+	// exported. Nothing publishes to it yet (slice E2).
+	events, err := openEvents(s.Events, log, tel)
+	if err != nil {
+		return err
+	}
+	defer closeEvents(events, s.Events)
 	// srv is the server once it is built; /readyz asks it.
 	var srv atomic.Pointer[server.Server]
 	if s.Telemetry.Listen != "" {

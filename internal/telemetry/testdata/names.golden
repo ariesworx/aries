@@ -6,6 +6,11 @@ attribute aries.connections project
 attribute aries.connections.dropped reason
 attribute aries.control.writes op
 attribute aries.control.writes result
+attribute aries.events.dropped kind
+attribute aries.events.dropped reason
+attribute aries.events.post.duration result
+attribute aries.events.posts result
+attribute aries.events.sent kind
 attribute aries.gate.wait.duration kind
 attribute aries.gate.wait.duration project
 attribute aries.gates event
@@ -57,6 +62,11 @@ instrument aries.control.writes aries_control_writes_total
 instrument aries.db.pool.conns aries_db_pool_conns
 instrument aries.db.pool.in_use aries_db_pool_in_use
 instrument aries.db.pool.waits aries_db_pool_waits_total
+instrument aries.events.dropped aries_events_dropped_total
+instrument aries.events.post.duration aries_events_post_duration_seconds
+instrument aries.events.posts aries_events_posts_total
+instrument aries.events.queued aries_events_queued
+instrument aries.events.sent aries_events_sent_total
 instrument aries.gate.wait.duration aries_gate_wait_duration_seconds
 instrument aries.gates aries_gates_total
 instrument aries.handshakes aries_handshakes_total
@@ -143,6 +153,27 @@ value aries.control.writes result ok
 value aries.control.writes result stale
 value aries.control.writes result unavailable
 value aries.control.writes result version
+value aries.events.dropped kind log
+value aries.events.dropped kind requests
+value aries.events.dropped kind usage
+value aries.events.dropped reason closed
+value aries.events.dropped reason error
+value aries.events.dropped reason full
+value aries.events.dropped reason rate
+value aries.events.dropped reason refused
+value aries.events.post.duration result error
+value aries.events.post.duration result ok
+value aries.events.post.duration result refused
+value aries.events.post.duration result retried
+value aries.events.post.duration result timeout
+value aries.events.posts result error
+value aries.events.posts result ok
+value aries.events.posts result refused
+value aries.events.posts result retried
+value aries.events.posts result timeout
+value aries.events.sent kind log
+value aries.events.sent kind requests
+value aries.events.sent kind usage
 value aries.gate.wait.duration kind ci
 value aries.gate.wait.duration kind human
 value aries.gates event added
