@@ -147,6 +147,11 @@ type Config struct {
 	// records none. A store the caller opens itself is measured when it
 	// is opened with [StoreObserver].
 	Telemetry *telemetry.Telemetry
+	// Events publishes request.completed for each request answered, to
+	// the event sink (docs/design/event-export.md §3), whether or not
+	// Telemetry is on. Nil publishes none. A store's usage and log
+	// events are published by its observer ([StoreObserver]).
+	Events *Exporter
 	// Heartbeat, when set, is called every HeartbeatEvery by the reaper's
 	// goroutine, between its ticks, so it stops being called when that
 	// goroutine hangs: what feeds systemd's watchdog. It needs a
@@ -1119,6 +1124,7 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 			// The write may stand, so no refusal is sent for it: the
 			// connection closes, and the client takes the request as lost.
 			s.observeRequest(sess, f.Op, perr, start)
+			s.cfg.Events.request(rctx, sess, f.Op, perr, start, time.Now())
 			s.endRequest(span, sess, perr)
 			return
 		}
@@ -1129,6 +1135,9 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, given *proto.Frame, 
 			perr = &named
 		}
 		s.observeRequest(sess, f.Op, perr, start)
+		// Exported whether or not telemetry is on, before the span ends,
+		// whose ids it carries.
+		s.cfg.Events.request(rctx, sess, f.Op, perr, start, time.Now())
 		s.endRequest(span, sess, perr)
 		if p := sess.push; p != nil {
 			s.flush(sess, p) // what was committed before this answer goes first

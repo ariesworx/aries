@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -216,7 +217,7 @@ func (s *Store) AddUsage(ctx context.Context, actor Actor, recs []UsageRecord, i
 		// RETURNING tells which rows are new: a record the store had is
 		// not counted, here or by the observer.
 		added, err := w.insertUsage(ctx, `INSERT INTO token_usage (`+usageCols+`) VALUES `+strings.Join(rows, ", ")+
-			` ON CONFLICT DO NOTHING RETURNING model, input, output, cache_write, cache_write_1h, cache_read`, p.args...)
+			` ON CONFLICT DO NOTHING RETURNING harness, model, input, output, cache_write, cache_write_1h, cache_read`, p.args...)
 		if err != nil {
 			return fmt.Errorf("insert usage: %w", err)
 		}
@@ -247,7 +248,7 @@ func (s *Store) AddUsage(ctx context.Context, actor Actor, recs []UsageRecord, i
 }
 
 // insertUsage runs the insert q and returns the rows it stored, with
-// their model and counts.
+// their harness, model and counts.
 func (w *wtx) insertUsage(ctx context.Context, q string, args ...any) ([]UsageRecord, error) {
 	rs, err := w.tx.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -258,7 +259,7 @@ func (w *wtx) insertUsage(ctx context.Context, q string, args ...any) ([]UsageRe
 	for rs.Next() {
 		var r UsageRecord
 		var in, o, cw, cw1, cr sql.NullInt64
-		if err := rs.Scan(&r.Model, &in, &o, &cw, &cw1, &cr); err != nil {
+		if err := rs.Scan(&r.Harness, &r.Model, &in, &o, &cw, &cw1, &cr); err != nil {
 			return nil, err
 		}
 		r.Input, r.Output, r.CacheWrite, r.CacheWrite1h, r.CacheRead = nullInt(in), nullInt(o), nullInt(cw), nullInt(cw1), nullInt(cr)
@@ -275,7 +276,7 @@ func nullInt(n sql.NullInt64) *int64 {
 }
 
 // countUsage notes, for the store's observer, the tokens of the rows
-// just stored, summed for each model. A model without a price in the
+// just stored, summed for each harness and model. A model without a price in the
 // store is counted as [UsageOther]: the table is the server's, so the
 // models counted are bounded by it and not by what a client reports.
 func (w *wtx) countUsage(ctx context.Context, added []UsageRecord) error {
@@ -305,25 +306,30 @@ func (w *wtx) countUsage(ctx context.Context, added []UsageRecord) error {
 	if err := rs.Err(); err != nil {
 		return fmt.Errorf("read priced models: %w", err)
 	}
-	byModel := map[string]*UsageTokens{}
+	type group struct{ harness, model string }
+	byGroup := map[group]*UsageTokens{}
 	for _, r := range added {
 		m := r.Model
 		if !priced[m] {
 			m = UsageOther
 		}
-		u := byModel[m]
+		g := group{r.Harness, m}
+		u := byGroup[g]
 		if u == nil {
-			u = &UsageTokens{Model: m}
-			byModel[m] = u
+			u = &UsageTokens{Harness: r.Harness, Model: m}
+			byGroup[g] = u
 		}
+		u.Records++
 		u.Input += val(r.Input)
 		u.Output += val(r.Output)
 		u.CacheWrite += val(r.CacheWrite)
 		u.CacheRead += val(r.CacheRead)
 		u.CacheWrite1h += val(r.CacheWrite1h)
 	}
-	for _, m := range slices.Sorted(maps.Keys(byModel)) {
-		w.usage = append(w.usage, *byModel[m])
+	for _, g := range slices.SortedFunc(maps.Keys(byGroup), func(a, b group) int {
+		return cmp.Or(cmp.Compare(a.harness, b.harness), cmp.Compare(a.model, b.model))
+	}) {
+		w.usage = append(w.usage, *byGroup[g])
 	}
 	return nil
 }

@@ -69,6 +69,13 @@ type Observer interface {
 	// given type, and why as a closed list ([ReopenCheckFailed] or
 	// [ReopenOther]).
 	IssueReopened(issueType IssueType, why string)
+	// Logged reports the events a write that committed recorded, in the
+	// order of their seq, under the context of the request that made
+	// it: once for each write, after its final commit, never for an
+	// attempt that was rerun or rolled back (rule 8). Each event has its
+	// seq, time, actor, op and target, and never its before or after
+	// state, which hold text.
+	Logged(ctx context.Context, evs []Event)
 	// CommitUnresolved reports a write whose COMMIT got no answer and whose
 	// outcome the store could not find within its bound (ErrCommitUnknown,
 	// resolveCommit). The write may have committed, and if it did, nothing
@@ -284,12 +291,15 @@ func (w *wtx) gated(g Gate, change GateChange) {
 // this, which starts with a letter or digit (proto.UsageModel).
 const UsageOther = "(other)"
 
-// UsageTokens are the tokens of a usage write's new rows for one model,
-// as an [Observer] is told of them. A count that a record did not
-// report adds nothing. CacheWrite includes the part written for an
-// hour, which CacheWrite1h counts alone.
+// UsageTokens are the tokens of a usage write's new rows for one harness
+// and model, as an [Observer] is told of them. A count that a record did
+// not report adds nothing. CacheWrite includes the part written for an
+// hour, which CacheWrite1h counts alone. Harness is as the records gave
+// it, a client's word held only to its pattern.
 type UsageTokens struct {
-	Model                                string
+	Harness, Model string
+	// Records is how many new rows the tokens are of.
+	Records                              int64
 	Input, Output, CacheWrite, CacheRead int64
 	// CacheWrite1h is the part of CacheWrite written for an hour.
 	CacheWrite1h int64
