@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -22,9 +23,12 @@ type seen struct {
 	claims     []string // "change" or "change:reason"
 	locks      []string // "change", or "grant:waited"
 	gates      []string // "change:kind:gate"
-	usage      []string // "model in= out= cw= cr="
-	cycles     []string // "type took"
-	stages     []string // "queue type took", "landing type took" or "gate kind took"
+	usage      []string // "harness model in= out= cw= c1h= cr= n="
+	logged     []string // "seq op target principal"
+	// loggedCalls counts Logged.
+	loggedCalls int
+	cycles      []string // "type took"
+	stages      []string // "queue type took", "landing type took" or "gate kind took"
 	// outcomes are "closed|reopened type why".
 	outcomes []string
 }
@@ -565,14 +569,39 @@ func TestObserverGates(t *testing.T) {
 	}
 }
 
-// UsageAdded is the observer's: the tokens each model of a committed
-// usage write added, by kind.
+// UsageAdded is the observer's: the tokens each harness and model of a
+// committed usage write added, by kind, and how many records.
 func (o *seen) UsageAdded(_ context.Context, _ Actor, u []UsageTokens) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for _, t := range u {
-		o.usage = append(o.usage, fmt.Sprintf("%s in=%d out=%d cw=%d cr=%d", t.Model, t.Input, t.Output, t.CacheWrite, t.CacheRead))
+		o.usage = append(o.usage, fmt.Sprintf("%s %s in=%d out=%d cw=%d c1h=%d cr=%d n=%d",
+			t.Harness, t.Model, t.Input, t.Output, t.CacheWrite, t.CacheWrite1h, t.CacheRead, t.Records))
 	}
+}
+
+// Logged is the observer's: each event of a committed write, as
+// "seq op target principal".
+func (o *seen) Logged(_ context.Context, evs iter.Seq[Event]) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.loggedCalls++
+	for e := range evs {
+		if e.Before != nil || e.After != nil {
+			panic("the observer was given an event's states") // a test's fault, which the test catches
+		}
+		o.logged = append(o.logged, fmt.Sprintf("%d %s %s %s", e.Seq, e.Op, e.Target, e.Actor.Principal))
+	}
+}
+
+// takeLoggedCalls returns how many times Logged was called since the
+// last take of either, and the events it was given.
+func (o *seen) takeLoggedCalls() (int, []string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n, out := o.loggedCalls, o.logged
+	o.loggedCalls, o.logged = 0, nil
+	return n, out
 }
 
 // takeUsage returns the token counts seen since the last take.
@@ -603,7 +632,9 @@ func TestObserverUsage(t *testing.T) {
 		r.CacheWrite, r.CacheRead = n64(in*10), n64(in*100)
 		return r
 	}
-	batch := []UsageRecord{rec("r1", "claude-opus-4-1", 1, 2), rec("r2", "claude-opus-4-1", 3, 4), rec("r3", "made-up-model", 5, 6)}
+	codex := rec("r8", "claude-opus-4-1", 9, 9)
+	codex.Harness, codex.CacheWrite1h = "codex", n64(30)
+	batch := []UsageRecord{rec("r1", "claude-opus-4-1", 1, 2), rec("r2", "claude-opus-4-1", 3, 4), rec("r3", "made-up-model", 5, 6), codex}
 	attempts := 0
 	steps := []struct {
 		name string
@@ -611,16 +642,17 @@ func TestObserverUsage(t *testing.T) {
 		want []string
 	}{
 		{"a batch of a priced and an unpriced model", func() error { _, err := s.AddUsage(ctx, alice, batch, ""); return err },
-			[]string{"claude-opus-4-1 in=4 out=6 cw=40 cr=400", "(other) in=5 out=6 cw=50 cr=500"}},
+			[]string{"claude-code claude-opus-4-1 in=4 out=6 cw=40 c1h=0 cr=400 n=2", "claude-code (other) in=5 out=6 cw=50 c1h=0 cr=500 n=1",
+				"codex claude-opus-4-1 in=9 out=9 cw=90 c1h=30 cr=900 n=1"}},
 		{"the same batch sent again", func() error { _, err := s.AddUsage(ctx, alice, batch, ""); return err }, nil},
 		{"one new record among old", func() error {
 			_, err := s.AddUsage(ctx, alice, []UsageRecord{batch[0], rec("r4", "claude-opus-4-1", 7, 8)}, "")
 			return err
-		}, []string{"claude-opus-4-1 in=7 out=8 cw=70 cr=700"}},
+		}, []string{"claude-code claude-opus-4-1 in=7 out=8 cw=70 c1h=0 cr=700 n=1"}},
 		{"a batch under a key", func() error {
 			_, err := s.AddUsage(ctx, bob, []UsageRecord{rec("r5", "claude-opus-4-1", 1, 1)}, "k1")
 			return err
-		}, []string{"claude-opus-4-1 in=1 out=1 cw=10 cr=100"}},
+		}, []string{"claude-code claude-opus-4-1 in=1 out=1 cw=10 c1h=0 cr=100 n=1"}},
 		{"the key again, from another session", func() error {
 			_, err := s.AddUsage(ctx, Actor{Principal: bob.Principal, Session: "other", Machine: bob.Machine}, []UsageRecord{rec("r5", "claude-opus-4-1", 1, 1)}, "k1")
 			return err
@@ -635,7 +667,7 @@ func TestObserverUsage(t *testing.T) {
 			defer func() { s.beforeCommit = nil }()
 			_, err := s.AddUsage(ctx, alice, []UsageRecord{rec("r6", "claude-opus-4-1", 2, 2)}, "")
 			return err
-		}, []string{"claude-opus-4-1 in=2 out=2 cw=20 cr=200"}},
+		}, []string{"claude-code claude-opus-4-1 in=2 out=2 cw=20 c1h=0 cr=200 n=1"}},
 		{"a refused batch", func() error {
 			bad := rec("r7", "claude-opus-4-1", 1, 1)
 			bad.Harness = ""
@@ -655,6 +687,86 @@ func TestObserverUsage(t *testing.T) {
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: observed %v, want %v", st.name, got, want)
+		}
+	}
+}
+
+// The observer is told of each event a write recorded, once the write
+// has committed, with its seq, op, target and actor and never its
+// states: what it is told is the log, event for event. A write lost to a
+// concurrent one and rerun tells it once, and a refused write nothing.
+func TestObserverLogged(t *testing.T) {
+	t.Parallel()
+	obs := &seen{}
+	s := openStore(t, newDSN(t), Options{Observer: obs})
+	ctx := t.Context()
+	var after int64
+	logSince := func() []string {
+		t.Helper()
+		evs, err := s.Events(ctx, after, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range evs {
+			out = append(out, fmt.Sprintf("%d %s %s %s", e.Seq, e.Op, e.Target, e.Actor.Principal))
+			after = e.Seq
+		}
+		return out
+	}
+	is := mustCreate(t, s, NewIssue{Title: "a", Type: TypeBug})
+	logSince()
+	obs.takeLoggedCalls()
+	attempts := 0
+	steps := []struct {
+		name  string
+		do    func() error
+		empty bool
+	}{
+		{"a create", func() error { _, err := s.CreateIssue(ctx, bob, NewIssue{Title: "b", Type: TypeTask}); return err }, false},
+		{"a comment lost to a concurrent write and rerun", func() error {
+			s.beforeCommit = func(context.Context) error {
+				if attempts++; attempts == 1 {
+					return errRetry
+				}
+				return nil
+			}
+			defer func() { s.beforeCommit = nil }()
+			_, err := s.AddComment(ctx, alice, is.ID, "hello", "")
+			return err
+		}, false},
+		{"a start, which writes more than one event", func() error {
+			_, _, err := s.StartIssue(ctx, alice, is.ID, 0, false)
+			return err
+		}, false},
+		{"a lease renewal, which is quiet", func() error {
+			claims, err := s.RenewClaims(ctx, alice, time.Hour, false, nil)
+			if err == nil && len(claims) == 0 {
+				err = errors.New("renewed no claim")
+			}
+			return err
+		}, true},
+		{"a refused write", func() error {
+			if _, err := s.AddComment(ctx, alice, "ar-zzzzzzzz", "hello", ""); err == nil {
+				return errors.New("a comment on no issue was stored")
+			}
+			return nil
+		}, true},
+	}
+	for _, st := range steps {
+		if err := st.do(); err != nil {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		want := logSince()
+		calls, got := obs.takeLoggedCalls()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: observed %q, want the log's %q", st.name, got, want)
+		}
+		if st.empty != (len(want) == 0) {
+			t.Errorf("%s: the log gained %q", st.name, want)
+		}
+		if wantCalls := min(len(want), 1); calls != wantCalls {
+			t.Errorf("%s: Logged called %d times, want %d", st.name, calls, wantCalls)
 		}
 	}
 }

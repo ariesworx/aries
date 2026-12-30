@@ -348,6 +348,64 @@ maintainer accepted on 29 December 2026:
 - **`aries admin status`'s line** moves to E2 (ar-jmh4il54): it changes
   the status report.
 
+### 3.9 As built: E2 (29 December 2026, ar-jmh4il54)
+
+`ariesd` publishes to the sink, with these choices:
+
+- **Where.** `internal/server/export.go` holds `Exporter`, which
+  `ariesd` builds from the sink and its telemetry, and which is nil
+  without `events.url`, so that no event is built. `request.completed`
+  is published in the request loop beside `observeRequest`, outside its
+  early return, for every request answered, `errUnanswered`'s included;
+  its `time` is when it was answered, and its trace and span ids are
+  the log line's (`LogIDs`): the server's span when it traces, else the
+  caller's. `usage.recorded` and `log.event` come from the store's
+  `Observer`, which `committed` calls once each write's transaction has
+  committed: it gains `Logged`, given each write's events with their
+  seq, time, actor, op and target and never their states, as an
+  `iter.Seq` that builds nothing unless the sink takes log events; and
+  its usage is grouped by harness as well as model, with a record count.
+  The observer reports to `server.StoreHooks` (the telemetry and the
+  exporter), which `StoreObserver` and `ProjectOpener` take, so that E3
+  adds the epoch without another sweep of their callers. An event of a
+  kind `events.kinds` leaves out is never built (`cesink.Sink.Takes`).
+- **Order.** Within a write, `log.event`s are published in `seq` order.
+  Across writes they are not: writes commit one at a time, but each is
+  reported after the writer is free, so two writes' events may reach
+  the sink in either order. A consumer that needs the log's order sorts
+  by `seq`, or reads the log through the relay (§4.1).
+- **People** come from `Telemetry.Who`, which applies
+  `telemetry.principals` as a span's `SetWho` does: with `pseudonym`
+  and no key, or no telemetry at all, an event names nobody. `ariesd`
+  makes the key at its start whether or not it exports telemetry,
+  since its journal wants it.
+- **The fixed lists.** An op is one the server answers, else `other`;
+  a harness is one of `aries setup`'s agents (`server.Harnesses`, which
+  a test holds to `internal/agentsetup`), else `other`, for a request's
+  hello and a usage record alike; a usage record with an unlisted
+  harness is `other`, never left out, and the store's groups that an
+  event names alike (two unlisted harnesses with one model) are one
+  event, their counts summed. A log event's `target_kind` is listed for
+  every op of a project's log, failing closed: `issue` for the issue,
+  claim and acceptance ops when the target is an issue's id; `gate.*`,
+  `lock.*`, `memory.*` (with `memory.grant` and `memory.revoke` as
+  `audience`), `message.send` as `inbox`, `usage.add`, `brief.bind`,
+  `conflict.*`, `hours.*`, `price.set`, `plan.set`, `workflow.set`,
+  `coordinator.*` and `clock.step` as their own kinds; and `other` for
+  an op the list does not know, or an issue's op whose target is not an
+  issue's id. A test parses the store's `events.go` and fails for an
+  op in neither `opTargets` nor `otherOps`.
+- **The epoch** waits for E3: until a log has one, `log.event`'s
+  `epoch` is empty and its id the sink's random one.
+- **Only projects' logs.** The control store's events are not
+  published; the audit stream copies its access changes to the log.
+- **`usage.recorded` has no store time**: the observer is not given
+  one, so the sink dates it when it takes it.
+- **The status line**: `proto.ServerStatus` gains `events`, with
+  `host` (the URL's host and port), `queued`, `sent` and `dropped`
+  since the start, from `cesink.Sink.Status`. A result field: no
+  protocol change (rule 10).
+
 ## 4. aries-relay
 
 A binary of its own, `aries-relay` (proposed name), in this repository

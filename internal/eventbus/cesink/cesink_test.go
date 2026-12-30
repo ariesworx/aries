@@ -954,3 +954,52 @@ func TestTraceParent(t *testing.T) {
 		}
 	}
 }
+
+// Status is what `aries admin status` says of the sink: its URL's host
+// and nothing else of the URL, what waits in the queue, and what was
+// sent and dropped since it opened, which its log lines' counts since
+// their last line do not reset.
+func TestStatus(t *testing.T) {
+	t.Parallel()
+	refuse := atomic.Bool{}
+	tg := newTarget(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
+		if refuse.Load() {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	s := openTest(t, Config{URL: tg.srv.URL + "/api/events?sig=secret", Mode: ModeStructured, BatchEvents: 1, FlushInterval: time.Millisecond})
+	host := strings.TrimPrefix(tg.srv.URL, "http://")
+	if got := s.Status(); got != (Status{Host: host}) {
+		t.Errorf("Status before any event = %+v, want only the host %q", got, host)
+	}
+	for range 3 {
+		s.Publish(t.Context(), reqEvent("show"))
+	}
+	waitFor(t, "three events sent", func() bool { return s.Status().Sent == 3 })
+	refuse.Store(true)
+	s.Publish(t.Context(), reqEvent("show"))
+	waitFor(t, "the refused event dropped", func() bool { return s.Status().Dropped == 1 })
+	// Close writes events.dropped once more, which resets its own counts.
+	if err := s.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.Publish(t.Context(), reqEvent("late"))
+	if got, want := s.Status(), (Status{Host: host, Sent: 3, Dropped: 2}); got != want {
+		t.Errorf("Status = %+v, want %+v", got, want)
+	}
+}
+
+// Takes says which kinds events.kinds sends, so that a publisher builds
+// no event the sink would throw away.
+func TestTakes(t *testing.T) {
+	t.Parallel()
+	s := openTest(t, Config{URL: "https://example.com/", Kinds: []string{ClassRequests, ClassLog}})
+	for kind, want := range map[string]bool{eventbus.KindRequestCompleted: true, eventbus.KindLogEvent: true,
+		eventbus.KindUsageRecorded: false, eventbus.KindToolStarted: false, "made.up": false} {
+		if got := s.Takes(kind); got != want {
+			t.Errorf("Takes(%q) = %t, want %t", kind, got, want)
+		}
+	}
+}

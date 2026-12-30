@@ -605,6 +605,20 @@ type ServerStatus struct {
 	// SignIn is the server's sign-in at providers; nil when it signs no
 	// one in.
 	SignIn *SignInStatus `json:"signin,omitempty"`
+	// Events is the event sink; nil when the server has none, and from
+	// a server from before it.
+	Events *EventsStatus `json:"events,omitempty"`
+}
+
+// EventsStatus is the event sink (docs/design/event-export.md §3.7):
+// its target's host and port, never the URL's path or query, which may
+// carry a credential; the events waiting to be sent; and the events
+// sent and dropped since the daemon started.
+type EventsStatus struct {
+	Host    string `json:"host"`
+	Queued  int    `json:"queued"`
+	Sent    int64  `json:"sent"`
+	Dropped int64  `json:"dropped"`
 }
 
 // SignInStatus is the server's sign-in (transport.md §8.2): how many

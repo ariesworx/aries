@@ -50,6 +50,9 @@ func Print(w io.Writer, res proto.StatusResult) {
 		if tr := s.Traces; tr != nil {
 			p("%s", tracesLine(*tr))
 		}
+		if ev := s.Events; ev != nil {
+			p("%s", eventsLine(*ev))
+		}
 		p("ariesd's memory %d MiB in use, %d MiB from the system; %d goroutines\n", mib(s.HeapBytes), mib(s.SysBytes), s.Goroutines)
 		if pg := s.Postgres; pg != nil {
 			p("%s", postgresLines(*pg))
@@ -270,6 +273,13 @@ func tracesLine(tr proto.TracesStatus) string {
 			esc(tr.KeyFile), state, esc(tr.Cause))
 	}
 	return "traces: " + esc(tr.People) + "\n"
+}
+
+// eventsLine says where the event sink sends, what waits in its queue,
+// and what it sent and dropped since the daemon started; ariesd's log
+// says why it dropped any (events.dropped).
+func eventsLine(ev proto.EventsStatus) string {
+	return fmt.Sprintf("events: to %s, %d queued, %d sent, %d dropped since start\n", esc(ev.Host), ev.Queued, ev.Sent, ev.Dropped)
 }
 
 func clockLines(c proto.ClockStatus) string {

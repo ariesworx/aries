@@ -29,6 +29,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -138,6 +139,41 @@ type Sink struct {
 	drops    [numReasons]atomic.Int64
 	lastDrop time.Time
 	lastFail time.Time
+
+	// sent and dropped count every event sent and dropped since Open,
+	// for Status.
+	sent, dropped atomic.Int64
+}
+
+// Status is the sink as `aries admin status` shows it
+// (docs/design/event-export.md §3.7): the URL's host and port alone,
+// never its path or query, which may carry a credential; the events
+// waiting in the queue; and the events sent and dropped since it opened.
+type Status struct {
+	Host          string
+	Queued        int
+	Sent, Dropped int64
+}
+
+// Takes reports whether the sink sends events of kind, as events.kinds
+// has it, so that a publisher need not build what would be thrown away.
+func (p *Sink) Takes(kind string) bool {
+	c, ok := classOf(kind)
+	return ok && p.classes[c]
+}
+
+// Status reports the sink now.
+func (p *Sink) Status() Status {
+	return Status{Host: hostOf(p.cfg.URL), Queued: p.Queued(), Sent: p.sent.Load(), Dropped: p.dropped.Load()}
+}
+
+// hostOf is the host and port of the URL u, which CheckURL has passed.
+func hostOf(u string) string {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return ""
+	}
+	return pu.Host
 }
 
 const (
@@ -477,6 +513,7 @@ func (p *Sink) send(b *batch) {
 	case ok:
 		for c, n := range b.counts {
 			if n > 0 {
+				p.sent.Add(int64(n))
 				p.metrics().Sent(classNames[c], n)
 			}
 		}
@@ -591,6 +628,7 @@ func retryAfter(v string, now time.Time) time.Duration {
 
 func (p *Sink) drop(class string, reason, n int) {
 	p.drops[reason].Add(int64(n))
+	p.dropped.Add(int64(n))
 	p.metrics().Dropped(class, reasonNames[reason], n)
 }
 

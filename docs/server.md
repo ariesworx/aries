@@ -2656,6 +2656,7 @@ old      archived  closed  600 KiB   0      -        -         -           -    
 | keys file | The file ariesd writes for sshd ([Keys from the store](#keys-from-the-store)): its path, how many keys ariesd last put in it, and when it was last written. `THE LAST WRITE FAILED` means sshd may be reading an older list than the control store holds; ariesd's log says why |
 | `clock:` | Shown once the clock has been set while ariesd ran: how many times, in which direction, and the last step's size and time. Each is a `clock stepped` line in the log ([The server's clock](#the-servers-clock)) |
 | `CLOCK BEHIND HISTORY` | The clock is behind the latest event of the database named, by how much and since when. ariesd's time runs on from the history at half speed until the clock has caught up. With `clock_behind: stop` it adds that ariesd will not start again until the clock is corrected: check `timedatectl` on the server before any restart |
+| `events:` | Shown when the [event sink](#event-export) is on: the host and port it sends to, never the URL's path or query; the events waiting in its queue; and the events sent and dropped since ariesd started. ariesd's log says why any were dropped (`events.dropped`). `--json` has them as `events` with `host`, `queued`, `sent` and `dropped` |
 | ariesd's memory | The Go heap in use and all the memory ariesd has from the operating system (`HeapAlloc` and `Sys`). Not Postgres's |
 | `postgres` | What Postgres says of itself, read with ariesd's own role, which needs no `pg_monitor`: its version; the client connections on the whole server against its `max_connections`, and those in ariesd's database; ariesd's [pool](#one-writer-for-each-project), its connections in use and held against `db_conns_per_server`, and how often a request waited for one; the database's size; and, since Postgres last reset its statistics, its commits, rollbacks, deadlocks, conflicts (queries a standby canceled) and what its queries wrote to temporary files. `postgres: unknown` says why Postgres did not answer, with the pool's figures alone |
 | projects, principals, identities | The control store's rows, by state; identities, shown once there are any, as `bound`, and invitations `pending` or `lapsed` ([Identities and invitations](#identities-and-invitations)) |
@@ -4969,9 +4970,33 @@ ariesd can POST what happens on it to one URL as
 Event Grid, an HTTP gateway, a webhook, or a relay that puts them on a
 bus ([event-export.md](design/event-export.md)). It is off until
 `events.url` is set, and its settings are `events.*` in
-[Settings](#settings). Nothing is sent yet: the requests, usage and
-event log that feed it are a later slice, and this release builds the
-sink alone.
+[Settings](#settings). With it set, ariesd sends, whether or not its
+telemetry is on:
+
+- **`aries.v1.request.completed`** for each request it answers, a
+  refusal included: the op (`other` for one it does not know), the
+  result (`ok` or the refusal's code), how long it took in
+  milliseconds, the project, the harness the client named (one of
+  `aries setup`'s agents, else `other`), who, and the request's trace
+  and span ids when it has them.
+- **`aries.v1.usage.recorded`** once a usage write has committed, one
+  for each harness and model of its new records, duplicates left out:
+  the tokens by kind (input, output, cache reads, five-minute and
+  one-hour cache writes) and how many records. A model without a price
+  on the server is `(other)`.
+- **`aries.v1.log.event`** for each event of a project's event log,
+  once its write has committed: its `seq`, its op, the kind of its
+  target (`issue`, `memory`, `lock`, `inbox`, `usage`, `gate`, `brief`,
+  `conflict`, `hours`, `price`, `plan`, `workflow`, `coordinator`,
+  `audience`, `clock`, else `other`), the issue's id when the target is
+  an issue, and who. Its `epoch` is empty, and its `id` random, until
+  the log's epoch is built (event-export.md §4.1). One write's events
+  arrive in `seq` order; two writes' may arrive in either, so sort by
+  `seq` where the order matters.
+
+`aries admin status` and `ariesd status` show the sink in one line:
+the URL's host and port, never its path or query, what waits in the
+queue, and what was sent and dropped since ariesd started.
 
 ```yaml
 events:
@@ -5013,7 +5038,9 @@ reads the event log through a relay instead (event-export.md §4).
 **What an event holds** is what a span may carry: ids, codes, fixed
 words and small numbers, never an issue's, a comment's, a memory's or a
 message's text, a tool's arguments, an error's message, a key, a token,
-a lock's name or a path. People are as `telemetry.principals` has them.
+a lock's name or a path. People are as `telemetry.principals` has them:
+stand-ins by default, and nobody at all while the stand-ins' key is
+unavailable, never a name in a stand-in's place.
 Each event's `type` is `aries.v1.request.completed`,
 `aries.v1.usage.recorded` or `aries.v1.log.event`, its `subject` the
 project's UUID (or `control` for an admin op), and a request's

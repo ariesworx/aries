@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"iter"
 	"log/slog"
 	"maps"
 	"slices"
@@ -182,27 +183,29 @@ func (pr *served) observeLimit(op string, err error) {
 }
 
 // storeObserver is a project store's [store.Observer]: it records the
-// store's writes, retries and changes of a claim, a lock or a gate, and
-// logs the changes of a gate.
+// store's writes, retries and changes of a claim, a lock or a gate, logs
+// the changes of a gate, and exports its usage and its log's events.
 type storeObserver struct {
 	tel     *telemetry.Telemetry
 	log     *slog.Logger
+	ex      *Exporter
 	project string
 }
 
 // StoreObserver returns the observer to open project's store with
 // (store.Options.Observer), so that its writes, retries, claims, locks
-// and gates are measured by tel, and the changes of its gates logged to
-// log. tel and log may each be nil; with both, it returns nil, and the
-// store then calls nothing.
-func StoreObserver(tel *telemetry.Telemetry, log *slog.Logger, project string) store.Observer {
-	if !tel.Enabled() && log == nil {
+// and gates are measured by h.Telemetry, the changes of its gates logged
+// to log, and its usage and its log's events published by h.Events once
+// each write commits. Each may be nil; with all three, it returns nil,
+// and the store then calls nothing.
+func StoreObserver(h StoreHooks, log *slog.Logger, project string) store.Observer {
+	if !h.Telemetry.Enabled() && log == nil && h.Events == nil {
 		return nil
 	}
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return storeObserver{tel: tel, log: log, project: project}
+	return storeObserver{tel: h.Telemetry, log: log, ex: h.Events, project: project}
 }
 
 func (o storeObserver) Wrote(took time.Duration) {
@@ -254,11 +257,18 @@ func (o storeObserver) GateChanged(ctx context.Context, actor store.Actor, g sto
 	}
 }
 
-// UsageAdded counts the tokens of the records a usage write stored. The
-// store names a model only when the server has a price for it, and says
-// UsageOther for any other, so the series are bounded by the price
-// table and not by what clients report.
-func (o storeObserver) UsageAdded(_ context.Context, _ store.Actor, u []store.UsageTokens) {
+// Logged exports the events of a write that committed, as log.event; it
+// reads none when the sink takes no log events.
+func (o storeObserver) Logged(ctx context.Context, evs iter.Seq[store.Event]) {
+	o.ex.logged(ctx, o.project, evs)
+}
+
+// UsageAdded counts the tokens of the records a usage write stored, and
+// exports them as usage.recorded. The store names a model only when the
+// server has a price for it, and says UsageOther for any other, so the
+// series are bounded by the price table and not by what clients report.
+func (o storeObserver) UsageAdded(ctx context.Context, actor store.Actor, u []store.UsageTokens) {
+	o.ex.usage(ctx, o.project, actor, u)
 	for _, t := range u {
 		if t.Model != store.UsageOther {
 			o.tel.AdmitModel(t.Model)
