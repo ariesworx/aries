@@ -3547,7 +3547,7 @@ as a user that owns its own binary, its config file and its
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
 | `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and with `events.url` set read its header and CA files in `/etc/aries/events` and POST to the target ([Event export](#event-export)). No program |
-| `ariesd-admin` | `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
+| `ariesd-admin` | `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -5394,8 +5394,16 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restore
    A schema the dump does not hold, such as one of a project removed
    since, is left as it is.
 4. Puts the previous binary back, as `--rollback` does.
-5. Restarts the unit and checks that the daemon answers within 30
-   seconds, as step 5 does.
+5. Gives each restored project's event log a new epoch, with the
+   previous binary's own `ariesd control new-epoch`, the unit still
+   stopped, as a [restore](#restore) by hand does: the restored log
+   numbers its next events with seqs already handed out. A previous
+   binary that keeps no epoch, one from before the op `events`, has
+   none to renew, and says so. If the renewal fails, the database and
+   the binary are restored and the unit stays stopped; the fix is to
+   run `ariesd control new-epoch` as ariesd's user, then start it.
+6. Restarts the unit and checks that the daemon answers within 30
+   seconds, as the upgrade's own step 5 does.
 
 It takes the `aries` user's own dump where upgrade wrote it, with no
 copy for `postgres`, and needs no superuser: ariesd's role owns every
@@ -5707,7 +5715,8 @@ files its own way. `postgres` must be able to read the file, and `cd
 `ariesd upgrade` took or checked with `ariesd upgrade --rollback
 --restore-dump FILE` instead ([Upgrades](#upgrades)): it stops ariesd,
 restores the dump as ariesd's role in one transaction, puts the
-previous binary back and restarts it. That dump is the `aries` user's,
+previous binary back, renews the log's epoch with it and restarts it.
+That dump is the `aries` user's,
 in a directory `postgres` cannot read; to restore it by hand with the
 commands below, copy it into `postgres`'s first and restore that copy:
 

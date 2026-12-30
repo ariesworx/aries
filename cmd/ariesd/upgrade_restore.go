@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ariesworx/aries/internal/release"
 	"github.com/ariesworx/aries/internal/server"
@@ -162,10 +163,55 @@ func rollbackRestore(ctx context.Context, env adminEnv, d upgradeDeps, fl server
 		return fmt.Errorf("restored the database from %s, but restoring the previous binary failed: %w; %s is stopped; fix: copy %s over %s by hand, then restart %s",
 			file, err, unit, swap.Prev(), exe, unit)
 	}
+	if err := renewEpochs(ctx, env, d, exe, cfgPath); err != nil {
+		return fmt.Errorf("restored the database from %s and the previous ariesd, but renewing the log's epoch failed: %w; %s is stopped; "+
+			"fix: run `ariesd control new-epoch` as ariesd's user (docs/server.md, Restore), then start %s", file, err, unit, unit)
+	}
 	if err := restartHealthy(ctx, d, s, unit, ""); err != nil {
 		return fmt.Errorf("restored the database from %s and the previous ariesd, but it is not healthy: %w; fix: check `journalctl -u %s`", file, err, unit)
 	}
 	_, _ = fmt.Fprintf(env.stdout, "restored the database from %s and the previous ariesd; %s restarted and healthy\n", file, unit)
+	return nil
+}
+
+// epochMigration is the project migration that gives a log its epoch: a
+// binary that carries it keeps one, and has `ariesd control new-epoch`.
+const epochMigration = "0013_log_epoch"
+
+// renewEpochs gives each restored project's log a new epoch
+// (event-export.md §4.1), as an operator's `ariesd control new-epoch`
+// does after a restore by hand: the restored log numbers its next events
+// with seqs a reader of the op events may already hold. It runs the
+// restored binary at exe, ariesd stopped, so that the schemas it writes
+// are at its own migrations; one that carries no epoch has none to
+// renew, and the next upgrade's migration writes one.
+func renewEpochs(ctx context.Context, env adminEnv, d upgradeDeps, exe, cfgPath string) error {
+	ms, err := d.migrations(ctx, exe)
+	if err != nil {
+		return fmt.Errorf("read the restored binary's migrations: %w", err)
+	}
+	if !slices.Contains(ms.project, epochMigration) {
+		_, _ = fmt.Fprintln(env.stdout, "epoch: the restored ariesd keeps no log epoch, so there is none to renew")
+		return nil
+	}
+	return d.newEpoch(ctx, exe, cfgPath, env.stdout)
+}
+
+// runNewEpoch runs `PATH control new-epoch`, with --config cfgPath when
+// it is set, its stdout to stdout; its stderr is part of an error.
+func runNewEpoch(ctx context.Context, path, cfgPath string, stdout io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	args := []string{"control", "new-epoch"}
+	if cfgPath != "" {
+		args = append(args, "--config", cfgPath)
+	}
+	var errOut bytes.Buffer
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path is the binary the rollback just restored
+	cmd.Stdout, cmd.Stderr = stdout, &errOut
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s control new-epoch: %w: %s", path, err, strings.TrimSpace(errOut.String()))
+	}
 	return nil
 }
 

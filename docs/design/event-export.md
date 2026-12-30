@@ -513,7 +513,13 @@ names and choices, which the maintainer accepted on 29 December 2026:
 - **The restore steps** in docs/server.md#restore and the operations
   skill's two copies (`references/backup.md`, `references/database.md`)
   run it before ariesd starts again. The installer has no copy of them,
-  only a pointer to the guide.
+  only a pointer to the guide. `ariesd upgrade --rollback --restore-dump`
+  renews the epoch itself, the maintainer's choice of 30 December 2026:
+  after it puts the previous binary back, and before it restarts the
+  unit, it runs that binary's `ariesd control new-epoch`, so that the
+  binary writes to schemas at its own migrations; a previous binary
+  without migration 0013 keeps no epoch and is skipped. A renewal that
+  fails leaves the unit stopped, with the fix.
 - **Scopes and offline.** `events` is `ciOnly` in `scopes.go`, a read in
   `readOps`, and `RefusedOffline` in `internal/offline`: a read has one
   offline rule, and refused is the one that neither caches nor queues.
