@@ -713,9 +713,9 @@ and choices ([docs/relay.md](../relay.md) is the guide):
   (`internal/e2e`) against a real daemon over SSH and HTTPS: the whole
   log, a restart, the doorbell, the refusal, and a new epoch written as
   `ariesd control new-epoch` writes it.
-- **The release** builds `aries-relay` for Linux on amd64 and arm64
-  beside `ariesd`; its archives are in `checksums.txt`, which the
-  signing step signs, so the signing steps are unchanged.
+- **No release yet.** The maintainer chose (30 December 2026) to leave
+  `aries-relay` out of the release until E5, as Sextant is: it is built
+  from a checkout.
 
 ## 5. The open choices
 

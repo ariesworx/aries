@@ -32,9 +32,9 @@ or later; an older one refuses it at the handshake.
 
 ## Build it
 
-A release has `aries-relay_<version>_linux_<arch>.tar.gz` for amd64 and
-arm64, listed and signed in its `checksums.txt` as `ariesd`'s archives
-are. Or, from a checkout of the repository, on the Go its `go.mod` names:
+Until the NATS adapter (slice E5), `aries-relay` has no release, as
+Sextant has none: build it from a checkout of the repository, on the Go
+its `go.mod` names:
 
 ```sh
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o aries-relay ./cmd/aries-relay
@@ -222,10 +222,9 @@ Prometheus's `rule_files`.
 
 ## What it does not do
 
-- It has no bus adapter yet. A release has its archives for Linux on
-  amd64 and arm64, beside `ariesd`'s, signed in the same
-  `checksums.txt`; there is no installer line, systemd unit or AppArmor
-  profile for it yet.
+- It has no bus adapter yet, and no release until E5: build it from a
+  checkout. There is no installer line, systemd unit or AppArmor profile
+  for it yet.
 - It does not deduplicate: a restart redelivers the page that was in
   flight. A bus that drops by message id (JetStream's) or a consumer
   that drops by `seq` sees each event once.
