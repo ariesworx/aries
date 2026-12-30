@@ -252,6 +252,12 @@ const (
 // how many were. Its target is [ClockTarget].
 const OpClockStep Op = "clock.step"
 
+// OpLogEpoch is the event `ariesd control new-epoch` records when it
+// gives the log a new epoch after a restore (docs/design/event-export.md
+// §4.1): its before state is the epoch replaced, its after state the new
+// one. Its target is [LogTarget].
+const OpLogEpoch Op = "log.epoch"
+
 // History returns every event recorded against an issue, oldest first,
 // however many there are; [Store.HistoryPage] reads them a page at a
 // time.

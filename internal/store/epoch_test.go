@@ -42,3 +42,43 @@ func TestEpochWrittenAtCreation(t *testing.T) {
 		t.Errorf("second read = %q, %v; want %q", again, err, ea)
 	}
 }
+
+func TestNewEpoch(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	mustCreate(t, s, NewIssue{Title: "before the restore"})
+	old, err := s.Epoch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := Actor{Principal: OperatorPrincipal, Session: "control-new-epoch-1", Machine: "server"}
+	got, err := s.NewEpoch(ctx, op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validEpoch(got.Epoch) || got.Epoch == old || got.Previous != old {
+		t.Fatalf("NewEpoch = %+v, want a new epoch after %q", got, old)
+	}
+	if now, err := s.Epoch(ctx); err != nil || now != got.Epoch {
+		t.Errorf("Epoch after = %q, %v; want %q", now, err, got.Epoch)
+	}
+	// It is history: the log's last event says what changed, with no
+	// issue as its target.
+	evs, err := s.Events(ctx, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := evs[len(evs)-1]
+	if last.Op != OpLogEpoch || last.Target != LogTarget {
+		t.Fatalf("last event = %+v, want %s on %s", last, OpLogEpoch, LogTarget)
+	}
+	if string(last.Before) != `{"epoch":"`+old+`"}` || string(last.After) != `{"epoch":"`+got.Epoch+`"}` {
+		t.Errorf("states = %s, %s; want the old epoch and the new", last.Before, last.After)
+	}
+	// A second renewal moves it again.
+	again, err := s.NewEpoch(ctx, op)
+	if err != nil || again.Epoch == got.Epoch || again.Previous != got.Epoch {
+		t.Errorf("second NewEpoch = %+v, %v", again, err)
+	}
+}

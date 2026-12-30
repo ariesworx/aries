@@ -47,6 +47,8 @@ var eventViews = map[store.Op]eventView{
 	store.OpGateAdd: viewMembers, store.OpGatePass: viewMembers, store.OpGateWaive: viewMembers,
 	store.OpGateRearm: viewMembers, store.OpGateFail: viewMembers,
 	store.OpWorkflowSet: viewMembers,
+	// The log's own epoch.
+	store.OpLogEpoch: viewMembers,
 	// Locks.
 	store.OpLockAcquire: viewMembers, store.OpLockWait: viewMembers, store.OpLockGrant: viewMembers,
 	store.OpLockRelease: viewMembers, store.OpLockExpire: viewMembers, store.OpLockLeave: viewMembers,
