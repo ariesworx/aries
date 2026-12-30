@@ -4,6 +4,7 @@
 //	ariesd stdio --principal NAME [--key FINGERPRINT] [--config FILE] [--socket PATH]
 //	ariesd control init --name NAME [--authorized-keys FILE] [--restore-removed-access] [--config FILE] [--dsn DSN]
 //	ariesd control invite --provider P [--config FILE] [--dsn DSN] NAME ADDRESS
+//	ariesd control new-epoch [--config FILE] [--dsn DSN] [--project UUID]
 //	ariesd import-bd [--config FILE] [--dsn DSN] [--project UUID] [--principal NAME] [--dry-run] [--json] FILE|-
 //	ariesd export-bd [--config FILE] [--dsn DSN] [--project UUID] [-o FILE]
 //	ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
@@ -86,6 +87,7 @@ const usage = `usage:
   ariesd stdio --principal NAME [--key FINGERPRINT] [--config FILE] [--socket PATH]
   ariesd control init --name NAME [--authorized-keys FILE] [--restore-removed-access] [--config FILE] [--dsn DSN]
   ariesd control invite --provider P [--config FILE] [--dsn DSN] NAME ADDRESS
+  ariesd control new-epoch [--config FILE] [--dsn DSN] [--project UUID]
   ariesd import-bd [--config FILE] [--dsn DSN] [--project UUID] [--principal NAME] [--dry-run] [--json] FILE|-
   ariesd export-bd [--config FILE] [--dsn DSN] [--project UUID] [-o FILE]
   ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
@@ -127,6 +129,11 @@ NAME, as aries admin invite add does; NAME's first aries login there binds
 it. Nobody invites onto their own principal, so it is how a server whose
 only admin is one person gives that person an identity. Like control init,
 it writes as the operator and runs beside serve.
+
+control new-epoch gives a project's event log a new epoch, after a restore
+from a dump: run it with serve stopped, before serve starts again, so that
+a reader of the op events sees the restored log as a new one. It renews
+every project of a server of many, or the one --project names.
 
 serve refuses to start, with exit status 75, when the server's clock is
 behind the latest event of a project it serves by more than

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/exectest"
 	"github.com/ariesworx/aries/internal/server"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -27,6 +29,10 @@ type restoreRig struct {
 	restoreErr error
 	// restored is what the restore was asked to replace.
 	restored []restoreSchema
+	// newEpochErr fails the renewal of the log's epoch, and newEpochFlags
+	// are the flags it was given.
+	newEpochErr   error
+	newEpochFlags []string
 }
 
 func newRestoreRig(t *testing.T) *restoreRig {
@@ -63,7 +69,110 @@ func newRestoreRig(t *testing.T) *restoreRig {
 		r.restored = schemas
 		return r.restoreErr
 	}
+	r.d.newEpoch = func(_ context.Context, path string, flags []string, stdout io.Writer) error {
+		b, err := os.ReadFile(path) //nolint:gosec // the rig's own binary
+		if err != nil {
+			return err
+		}
+		r.events = append(r.events, "new-epoch "+string(b))
+		r.newEpochFlags = flags
+		if r.newEpochErr != nil {
+			return r.newEpochErr
+		}
+		_, _ = io.WriteString(stdout, "new epoch 0123456789abcdef0123456789abcdef (was fedcba9876543210fedcba9876543210)\n")
+		return nil
+	}
 	return r
+}
+
+// withEpoch has the restored binary carry the log's epoch: its
+// migrations include 0013.
+func (r *restoreRig) withEpoch() {
+	r.d.migrations = func(context.Context, string) (migrationSet, error) {
+		return migrationSet{project: []string{"0001_init", "0013_log_epoch"}, control: []string{"0001_init"}}, nil
+	}
+}
+
+// runNewEpoch runs the binary's `control new-epoch` with the config file,
+// its lines to stdout, and puts what it said on stderr in the error when
+// it fails.
+func TestRunNewEpoch(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ok, bad := filepath.Join(dir, "ok"), filepath.Join(dir, "bad")
+	if err := exectest.WriteFile(ok, []byte("#!/bin/sh\necho \"ran $*\"\n"), 0o755); err != nil { //nolint:gosec // an executable fixture
+		t.Fatal(err)
+	}
+	if err := exectest.WriteFile(bad, []byte("#!/bin/sh\necho 'schema project_web is being written' >&2\nexit 1\n"), 0o755); err != nil { //nolint:gosec // an executable fixture
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	flags := newEpochFlags(server.Settings{}, "/etc/aries/ariesd.yaml")
+	if err := runNewEpoch(t.Context(), ok, flags, &out); err != nil || out.String() != "ran control new-epoch --config /etc/aries/ariesd.yaml\n" {
+		t.Errorf("runNewEpoch = %v, printed %q", err, out.String())
+	}
+	out.Reset()
+	if err := runNewEpoch(t.Context(), ok, newEpochFlags(server.Settings{}, ""), &out); err != nil || out.String() != "ran control new-epoch\n" {
+		t.Errorf("runNewEpoch with no config = %v, printed %q", err, out.String())
+	}
+	if err := runNewEpoch(t.Context(), bad, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "schema project_web is being written") {
+		t.Errorf("a failing new-epoch = %v, want its stderr in the error", err)
+	}
+}
+
+// A restore renews the log's epoch with the restored binary, as
+// `ariesd control new-epoch` does after a restore by hand
+// (event-export.md §4.1), before ariesd starts again; a binary that keeps
+// no epoch has nothing to renew; and a renewal that fails leaves ariesd
+// stopped, with the fix.
+func TestUpgradeRollbackRestoreNewEpoch(t *testing.T) {
+	t.Parallel()
+	r := newRestoreRig(t)
+	r.withEpoch()
+	out, err := r.run(t, "--rollback", "--restore-dump", r.dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"stop ariesd.service", "restore " + r.dump, "new-epoch v0.2.0", "restart ariesd.service"}
+	if !slices.Equal(r.events, want) {
+		t.Errorf("events %v, want %v", r.events, want)
+	}
+	if !strings.Contains(out, "new epoch 0123456789abcdef0123456789abcdef") {
+		t.Errorf("stdout lacks the new epoch:\n%s", out)
+	}
+	if want := []string{"--config", r.cfg}; !slices.Equal(r.newEpochFlags, want) {
+		t.Errorf("new-epoch's flags = %q, want %q", r.newEpochFlags, want)
+	}
+
+	// Upgrade's own --dsn, and --dev with --allow-unsafe-account, reach
+	// the database new-epoch renews: without them it would read the
+	// config file's, or none.
+	r = newRestoreRig(t)
+	r.withEpoch()
+	const dsn = "postgres://aries@localhost/aries?host=/run/postgresql"
+	if _, err := r.run(t, "--rollback", "--restore-dump", r.dump, "--dsn", dsn, "--dev", "--allow-unsafe-account"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"--config", r.cfg, "--dsn", dsn, "--dev", "--allow-unsafe-account"}; !slices.Equal(r.newEpochFlags, want) {
+		t.Errorf("new-epoch's flags with --dsn and --dev = %q, want %q", r.newEpochFlags, want)
+	}
+
+	r = newRestoreRig(t)
+	if out, err := r.run(t, "--rollback", "--restore-dump", r.dump); err != nil ||
+		!strings.Contains(out, "epoch: the restored ariesd keeps no log epoch, so there is none to renew\n") || slices.Contains(r.events, "new-epoch v0.2.0") {
+		t.Errorf("a binary with no epoch: %v, events %v\n%s", err, r.events, out)
+	}
+
+	r = newRestoreRig(t)
+	r.withEpoch()
+	r.newEpochErr = errors.New("schema project_web is being written by another process")
+	_, err = r.run(t, "--rollback", "--restore-dump", r.dump)
+	if err == nil || !strings.Contains(err.Error(), "renewing the log's epoch failed") || !strings.Contains(err.Error(), "ariesd control new-epoch") {
+		t.Errorf("a failed renewal: %v", err)
+	}
+	if want := []string{"stop ariesd.service", "restore " + r.dump, "new-epoch v0.2.0"}; !slices.Equal(r.events, want) {
+		t.Errorf("a failed renewal ran %v, want %v and no restart", r.events, want)
+	}
 }
 
 func TestUpgradeRollbackRestore(t *testing.T) {

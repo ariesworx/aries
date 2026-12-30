@@ -28,8 +28,10 @@ import (
 // digest --label` repeat (docs/design/cli-review.md, P3). The single tag
 // and label are still taken, and join the lists. A protocol 14 server
 // refuses either field as unknown, and a protocol 14 client never sends
-// them. It moves ProtoMin to 14, v0.12.0's: v0.11.0's clients, which
-// speak protocol 13, are no longer served.
+// them. The op events reads a project's event log by seq (EventsArgs,
+// docs/design/event-export.md §4.1), which a protocol 14 server refuses
+// as an unknown op. It moves ProtoMin to 14, v0.12.0's: v0.11.0's
+// clients, which speak protocol 13, are no longer served.
 //
 // Protocol 14 was v0.12.0's: the op send delivers a
 // message to a session as inbox items (SendArgs,

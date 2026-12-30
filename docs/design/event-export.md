@@ -395,8 +395,10 @@ maintainer accepted on 29 December 2026:
   an op the list does not know, or an issue's op whose target is not an
   issue's id. A test parses the store's `events.go` and fails for an
   op in neither `opTargets` nor `otherOps`.
-- **The epoch** waits for E3: until a log has one, `log.event`'s
-  `epoch` is empty and its id the sink's random one.
+- **The epoch** waited for E3, which fills it: `log.event`'s `epoch` is
+  the log's and its id `PROJECT:EPOCH:SEQ` (§4.1, As built: E3); a
+  schema from before migration 0013, which none served is, would give
+  none and the sink's random id.
 - **Only projects' logs.** The control store's events are not
   published; the audit stream copies its access changes to the log.
 - **`usage.recorded` has no store time**: the observer is not given
@@ -537,6 +539,64 @@ events  EventsArgs{after int64, limit int}  →  EventsResult{events []Event, ep
 - sextant.md §6, recommendation 4, and decision 100's "or an event
   feed" name such a feed as a later need; Sextant can read this op
   too.
+
+**As built: E3 (30 December 2026, ar-67udnx63).** As above, with these
+names and choices, which the maintainer accepted on 29 December 2026:
+
+- **The wire.** `EventsArgs{after, limit}` and `EventsResult{events,
+  epoch, head}` (`internal/proto/events.go`), in protocol 15 with no
+  further bump. Each event is `proto.LogEvent`: §3.4's `log.event`
+  payload (`seq`, `epoch`, `op`, `target_kind`, `issue`, `principal`,
+  `session`) and `at`, so a relay passes it through unchanged. A stub
+  is `{seq, op}` alone.
+- **The allowlist** is `eventViews` (`internal/server/events_view.go`):
+  whole for every member, an issue's, its dependencies', labels',
+  comments', claims', brief's and acceptance items' events, a gate's,
+  a lock's, the workflow's and `log.epoch`; a memory's by the scope its
+  state names, every member for `project`, the event's own principal
+  for `user`, and a stub for any other (team, organization); a
+  message's for its sender, the event's own principal. The rest are
+  stubs, usage among them; the control store's ops, which no project's
+  log holds, are listed as stubs so that the list names every op.
+  `TestEveryStoreOpHasAView` parses `internal/store` for every exported
+  `Op` constant; `opOrgMemory`, unexported, names a refusal and is
+  never recorded.
+- **The epoch** is the `settings` row `log_epoch`, a JSON string of 32
+  lowercase hex digits, from `gen_random_uuid()` in migration 0013 and
+  from 128 random bits in `Store.NewLogEpoch` (`Store.LogEpoch` reads
+  it; "log epoch" in the API and the glossary, since a claim's or a
+  lock's epoch is another thing). A rerun of 0013 keeps the
+  epoch there. `ariesd control new-epoch [--project UUID]` renews every
+  project of a server of many, archived ones too, or the one named, or
+  the one schema of a server of one; it opens each store to write, so
+  the writer's lock refuses a schema the daemon serves, and records
+  `log.epoch` (target `log`, the old epoch before and the new after),
+  which every member sees. It writes as the operator, `import`.
+- **The restore steps** in docs/server.md#restore and the operations
+  skill's two copies (`references/backup.md`, `references/database.md`)
+  run it before ariesd starts again. The installer has no copy of them,
+  only a pointer to the guide. `ariesd upgrade --rollback --restore-dump`
+  renews the epoch itself, the maintainer's choice of 30 December 2026:
+  after it puts the previous binary back, and before it restarts the
+  unit, it runs that binary's `ariesd control new-epoch`, so that the
+  binary writes to schemas at its own migrations; a previous binary
+  without migration 0013 keeps no epoch and is skipped. A renewal that
+  fails leaves the unit stopped, with the fix.
+- **Scopes and offline.** `events` is `ciOnly` in `scopes.go`, a read in
+  `readOps`, and `RefusedOffline` in `internal/offline`: a read has one
+  offline rule, and refused is the one that neither caches nor queues.
+- **`aries events [--after N] [--limit N] [--json]`**, under
+  Coordination in `aries help`. No MCP tool.
+- **The sink's `log.event`** now carries the epoch and the id
+  `PROJECT:EPOCH:SEQ` (`eventbus.LogEventID`). E2's `store.Observer.Logged`
+  gains the epoch: the store reads it once, in its first write that has
+  events to report, and keeps it. NewLogEpoch's write forgets it while
+  it still holds the writer, so the next write reads the new one.
+- **Two findings.** The page's query is written apart from
+  `Store.Events`': the control store's `events.target` is wider than a
+  project's, and Postgres refused a plan cached on a shared connection
+  ("cached plan must not change result type"). And the allowlist is
+  built at its first use, which `TestInitAllocations` asked for.
 
 ### 4.2 The receiver: best effort
 

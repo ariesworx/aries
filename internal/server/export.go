@@ -197,13 +197,13 @@ func (x *Exporter) usage(ctx context.Context, project string, actor store.Actor,
 }
 
 // logged publishes log.event for each event of a write to project that
-// committed. The event's states are never read: they hold text. Its
-// epoch, and with it the event's id PROJECT:EPOCH:SEQ, come with the
-// log's epoch (event-export.md §4.1, slice E3); until then both are
-// empty, and the sink makes a random id. evs is read only when the sink
-// takes log events. A write's events share its actor, so who is worked
-// out once for each actor in a row.
-func (x *Exporter) logged(ctx context.Context, project string, evs iter.Seq[store.Event]) {
+// committed, in the log's epoch. The event's states are never read: they
+// hold text. Its id is PROJECT:EPOCH:SEQ, which names it for good, as
+// the op events does (event-export.md §4.1); a schema with no epoch, an
+// old one, gives none, and the sink makes a random id. evs is read only
+// when the sink takes log events. A write's events share its actor, so
+// who is worked out once for each actor in a row.
+func (x *Exporter) logged(ctx context.Context, project, epoch string, evs iter.Seq[store.Event]) {
 	if !x.wantsLog() {
 		return
 	}
@@ -216,11 +216,15 @@ func (x *Exporter) logged(ctx context.Context, project string, evs iter.Seq[stor
 			last, first = e.Actor, false
 		}
 		kind := targetKind(e.Op, e.Target)
-		p := eventbus.LogEvent{Seq: e.Seq, Op: string(e.Op), TargetKind: kind, Principal: principal, Session: session}
+		p := eventbus.LogEvent{Seq: e.Seq, Epoch: epoch, Op: string(e.Op), TargetKind: kind, Principal: principal, Session: session}
 		if kind == targetIssue {
 			p.Issue = e.Target
 		}
-		x.pub.Publish(ctx, eventbus.NewLogEvent(envelope(ctx, project, e.At), p))
+		env := envelope(ctx, project, e.At)
+		if epoch != "" {
+			env.EventID = eventbus.LogEventID(project, epoch, e.Seq)
+		}
+		x.pub.Publish(ctx, eventbus.NewLogEvent(env, p))
 	}
 }
 
@@ -278,9 +282,11 @@ var opTargets = map[store.Op]string{
 
 // otherOps are the ops whose target is of no kind an event names, and so
 // telemetry.Other: organization admins', whose target names a principal,
-// and the control store's own, which no project's log holds.
+// the log's own epoch (log.epoch, whose target is the log), and the
+// control store's own, which no project's log holds.
 var otherOps = []store.Op{
 	store.OpOrgAdminGrant, store.OpOrgAdminRevoke,
+	store.OpLogEpoch,
 	store.OpProjectAdd, store.OpProjectActivate, store.OpProjectArchive,
 	store.OpPrincipalAdd, store.OpPrincipalDisable, store.OpPrincipalEnable, store.OpPrincipalSet,
 	store.OpKeyAdd, store.OpKeyRemove, store.OpMemberSet, store.OpMemberRemove,

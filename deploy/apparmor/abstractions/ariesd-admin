@@ -58,10 +58,12 @@ owner @{ariesd_home}/* rw,
 # upgrade finds its own file through the links that lead to it, stages
 # the new binary beside it and runs `version` in it under this same
 # profile, keeps the old binary as ariesd.prev, and renames.
-# --rollback renames ariesd.prev back.
+# --rollback renames ariesd.prev back; with --restore-dump it then runs
+# the restored binary's `migrations` and `control new-epoch` under this
+# same profile, before the restart.
 @{ariesd_bin_above}/ r,
 @{ariesd_bin}/ r,
-@{ariesd_bin}/ariesd mr,
+@{ariesd_bin}/ariesd mrix,
 owner @{ariesd_bin}/ariesd rw,
 owner @{ariesd_bin}/ariesd.prev rw,
 owner @{ariesd_bin}/.ariesd.prev-* rw,

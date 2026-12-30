@@ -79,8 +79,11 @@ type Observer interface {
 	// is built only as it is read, so an observer that wants none reads
 	// none and costs nothing; it must be read before Logged returns.
 	// Writes commit one at a time but are reported after the writer is
-	// free, so two writes' calls may come in either order.
-	Logged(ctx context.Context, evs iter.Seq[Event])
+	// free, so two writes' calls may come in either order. epoch is the
+	// log's epoch the events are in (epoch.go), which with the project
+	// and an event's seq names it for good; empty for a schema that has
+	// none.
+	Logged(ctx context.Context, epoch string, evs iter.Seq[Event])
 	// CommitUnresolved reports a write whose COMMIT got no answer and whose
 	// outcome the store could not find within its bound (ErrCommitUnknown,
 	// resolveCommit). The write may have committed, and if it did, nothing

@@ -356,7 +356,7 @@ var readOps = map[string]bool{
 	proto.OpHistory: true, proto.OpDigest: true, proto.OpWho: true, proto.OpInbox: true, proto.OpWatch: true,
 	proto.OpClaims: true, proto.OpRecall: true, proto.OpPrices: true, proto.OpCost: true,
 	proto.OpHours: true, proto.OpPlans: true, proto.OpConflicts: true, proto.OpGates: true, proto.OpDates: true, proto.OpLocks: true,
-	proto.OpWorkflow: true, proto.OpOrg: true,
+	proto.OpWorkflow: true, proto.OpOrg: true, proto.OpEvents: true,
 	proto.OpProjects: true, proto.OpPrincipals: true, proto.OpMembers: true, proto.OpKeys: true,
 	proto.OpStatus: true, proto.OpPrincipalWhois: true,
 	proto.OpPrincipalShow: true, proto.OpInvites: true, proto.OpIdentities: true, proto.OpSignIns: true,

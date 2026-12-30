@@ -72,9 +72,10 @@ func TestControlInitRewritesTheAdoptedLog(t *testing.T) {
 			if tc.rewind {
 				// Back to before 0008: the migrations after it go too, and
 				// 0011's index and 0012's table with their rows, so that
-				// they all run again.
+				// they all run again; 0013's epoch stays, which its rerun
+				// keeps.
 				if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations
-  WHERE name LIKE '%_handles' OR name IN ('0010_state_lists', '0011_idem_results', '0012_subscriptions')`); err != nil {
+  WHERE name LIKE '%_handles' OR name IN ('0010_state_lists', '0011_idem_results', '0012_subscriptions', '0013_log_epoch')`); err != nil {
 					t.Fatal(err)
 				}
 				for _, q := range []string{`DROP INDEX events_idem_kept`, `DROP TABLE subscriptions`} {

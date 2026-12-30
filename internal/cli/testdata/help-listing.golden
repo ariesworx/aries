@@ -24,6 +24,7 @@ Coordination:
   send
   subscribe
   watch
+  events
   who
   digest
   tui

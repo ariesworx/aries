@@ -173,10 +173,12 @@ func AnsweredOffline(op string) bool {
 // server cannot be reached, rather than answered from the cache: an
 // answer about what everyone is doing now, which from a copy would be
 // wrong in the way that has two sessions take the same work (design
-// §18.6).
+// §18.6). events is refused too: a feed served from a copy would skip
+// what the copy never saw.
 func RefusedOffline(op string) bool {
 	switch op {
-	case proto.OpReady, proto.OpBlocked, proto.OpList, proto.OpWho, proto.OpClaims, proto.OpGates, proto.OpDates, proto.OpLocks, proto.OpOrg:
+	case proto.OpReady, proto.OpBlocked, proto.OpList, proto.OpWho, proto.OpClaims, proto.OpGates, proto.OpDates, proto.OpLocks, proto.OpOrg,
+		proto.OpEvents:
 		return true
 	}
 	return false

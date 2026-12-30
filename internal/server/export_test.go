@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -239,6 +240,15 @@ func TestExportLogAndUsage(t *testing.T) {
 	if l := evs[0].Log; l.Op != string(store.OpIssueCreate) || l.TargetKind != "issue" || l.Issue != string(is.ID) || l.Seq <= 0 ||
 		evs[0].Subject != project || evs[0].OccurredAt.IsZero() {
 		t.Errorf("create's log event = %+v at %v, want issue.create of issue %s", l, evs[0].OccurredAt, is.ID)
+	}
+	// The log's epoch, and the id that names the event for good, as the
+	// op events gives them (event-export.md §4.1).
+	epoch, err := s.single.store.(*store.Store).LogEpoch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := evs[0].Log; l.Epoch != epoch || evs[0].EventID != fmt.Sprintf("%s:%s:%d", project, epoch, l.Seq) {
+		t.Errorf("create's log event has epoch %q and id %q, want %q and PROJECT:EPOCH:SEQ", l.Epoch, evs[0].EventID, epoch)
 	}
 
 	if _, perr := ask[proto.WriteResult](c, proto.OpCreate, proto.CreateArgs{}); perr == nil {

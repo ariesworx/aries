@@ -1620,7 +1620,7 @@ store on each request. A client cannot choose it.
 
 - **Name rules:** lowercase, starting with a letter, then letters, digits,
   `.`, `_` or `-`, up to 64 characters. `ariesd` (the claim reaper and
-  the daemon's own changes), `import` (the bd importer, `control init` and `control invite`),
+  the daemon's own changes), `import` (the bd importer, `control init`, `control invite` and `control new-epoch`),
   `ariesd-upgrade` (the health check of `ariesd upgrade`) and
   `ariesd-status` ([`ariesd status`](#ariesd-status)) are reserved.
 - **Agents on someone's machine** that still use that person's key are
@@ -3546,9 +3546,9 @@ as a user that owns its own binary, its config file and its
 | Profile | Runs | May |
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
-| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
+| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and with `events.url` set read its header and CA files in `/etc/aries/events` and POST to the target ([Event export](#event-export)). No program |
-| `ariesd-admin` | `control init`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin`, and run `sudo` |
+| `ariesd-admin` | `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -4989,8 +4989,9 @@ telemetry is on:
   target (`issue`, `memory`, `lock`, `inbox`, `usage`, `gate`, `brief`,
   `conflict`, `hours`, `price`, `plan`, `workflow`, `coordinator`,
   `audience`, `clock`, else `other`), the issue's id when the target is
-  an issue, and who. Its `epoch` is empty, and its `id` random, until
-  the log's epoch is built (event-export.md §4.1). One write's events
+  an issue, and who. Its `epoch` is the log's, and its `id`
+  `PROJECT:EPOCH:SEQ`, as the op `events` names it (below), so a target
+  that drops duplicates by id sees each once. One write's events
   arrive in `seq` order; two writes' may arrive in either, so sort by
   `seq` where the order matters.
 
@@ -5052,6 +5053,31 @@ which never sends a loopback URL through a proxy, and trusts the
 system's roots and `events.ca_file`. Under AppArmor, the header and CA
 files go in `/etc/aries/events`, which `ariesd-serve` may read
 ([Confine ariesd with AppArmor](#confine-ariesd-with-apparmor)).
+
+**The log, read by seq.** A reader that must not miss a change, such as
+a relay that puts the log on a bus, reads it with the op `events`
+instead (event-export.md §4.1): the events after a seq, oldest first,
+100 a page by default and 1,000 at most, with the log's `epoch` and its
+`head`, the last seq. A member reads it, by key or by a sign-in of
+scope `cli` or `ci`, a workload's among them ([Scopes](#scopes)); an
+agent's MCP tools do not. Each event is what the sink's
+`aries.v1.log.event` holds, and its time: `seq`, `epoch`, `at`, `op`,
+`target_kind`, `issue` (an issue's id, only when that is the target),
+`principal` and `session` as `telemetry.principals` has them. An event
+of an op whose events the reader may not see whole is its `seq` and
+`op` alone, so the seqs stay gapless:
+
+| Seen whole by | Ops |
+|---|---|
+| Every member | An issue's, its dependencies', labels', comments', claims', brief's and acceptance items'; a gate's; a lock's; the workflow's; `log.epoch`; a project memory's |
+| The event's own principal | A user memory's; a message's (`message.send`), its sender's |
+| Nobody | Every other: team and organization memory, memory audiences and organization admins, `coordinator.*`, `conflict.*`, `admin.override`, `clock.step`, usage, prices, plans and hours, and any op added later until it is listed |
+
+An event is named for good by the project's UUID, the epoch and its
+seq, `PROJECT:EPOCH:SEQ`. The epoch is written when a project's schema
+is made, and again by `ariesd control new-epoch` after a restore
+([Restore](#restore)). `aries events --after N --json` prints a page,
+for an operator checking a feed ([See what is happening](cli.md#see-what-is-happening)).
 
 ### ariesd status
 
@@ -5396,8 +5422,17 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restore
    A schema the dump does not hold, such as one of a project removed
    since, is left as it is.
 4. Puts the previous binary back, as `--rollback` does.
-5. Restarts the unit and checks that the daemon answers within 30
-   seconds, as step 5 does.
+5. Gives each restored project's event log a new epoch, with the
+   previous binary's own `ariesd control new-epoch`, given upgrade's
+   own `--config`, `--dsn` and `--dev` flags where they were given, the
+   unit still stopped, as a [restore](#restore) by hand does: the restored log
+   numbers its next events with seqs already handed out. A previous
+   binary that keeps no epoch, one from before the op `events`, has
+   none to renew, and says so. If the renewal fails, the database and
+   the binary are restored and the unit stays stopped; the fix is to
+   run `ariesd control new-epoch` as ariesd's user, then start it.
+6. Restarts the unit and checks that the daemon answers within 30
+   seconds, as the upgrade's own step 5 does.
 
 It takes the `aries` user's own dump where upgrade wrote it, with no
 copy for `postgres`, and needs no superuser: ariesd's role owns every
@@ -5709,7 +5744,8 @@ files its own way. `postgres` must be able to read the file, and `cd
 `ariesd upgrade` took or checked with `ariesd upgrade --rollback
 --restore-dump FILE` instead ([Upgrades](#upgrades)): it stops ariesd,
 restores the dump as ariesd's role in one transaction, puts the
-previous binary back and restarts it. That dump is the `aries` user's,
+previous binary back, renews the log's epoch with it and restarts it.
+That dump is the `aries` user's,
 in a directory `postgres` cannot read; to restore it by hand with the
 commands below, copy it into `postgres`'s first and restore that copy:
 
@@ -5724,6 +5760,7 @@ sudo systemctl stop ariesd
 cd /
 sudo -u postgres dropdb aries
 sudo -u postgres pg_restore --create --dbname postgres /var/backups/aries/aries-Mon.dump
+sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd control new-epoch'
 sudo systemctl start ariesd
 sudo -u aries -H ariesd status
 ```
@@ -5740,14 +5777,27 @@ sudo systemctl stop ariesd
 cd /
 sudo -u postgres psql -d aries -c 'DROP SCHEMA project_web CASCADE' -c 'CREATE SCHEMA project_web AUTHORIZATION aries'
 sudo -u postgres pg_restore --dbname aries --schema project_web /var/backups/aries/aries-Mon.dump
+sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd control new-epoch --project UUID'
 sudo systemctl start ariesd
 ```
+
+`UUID` is `web`'s, as `aries admin project list` names it.
 
 `pg_restore --schema` restores what is in the schema and not the schema
 itself, which the second statement makes again, owned by `aries`.
 Without it, every statement of the restore fails on `schema
 "project_web" does not exist`.
 
+- **`ariesd control new-epoch` gives each restored project's event log
+  a new epoch**, before ariesd starts again. A restored log numbers its
+  next events with seqs already handed out before the restore, and a
+  reader of the op `events`, such as an event relay, names an event by
+  its project, epoch and seq: the new epoch tells it the log is a new
+  one. Without `--project` it renews every project, which is what a
+  restore of the whole database needs; on a server of one project, it
+  renews that one. It is refused while ariesd runs, and is safe to run
+  again. A restore that skips it is caught by a reader only when the
+  restored log ends before what it last read.
 - **After a restore ariesd compares the clock with the restored
   history**, like at every start. A dump from this server's own past is
   behind the clock and starts as usual. One written by a machine whose
@@ -5774,7 +5824,10 @@ admin status` reported no fault. A restore of `web` alone from the
 whole dump brought `web` back to the dump and left `first` as it was.
 The same, from dumps of the whole database and of one schema, was run
 in the [Docker test server](deploy/docker.md). Not run: a restore on a
-new machine, and one on a confined server.
+new machine, and one on a confined server. `ariesd control new-epoch`
+came after that run: its tests run it against a real Postgres, on a
+server of one project and on one of many, and refused beside a daemon
+that serves the schema; it was not run on a machine after a restore.
 
 ### Point-in-time recovery
 

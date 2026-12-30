@@ -115,8 +115,11 @@ operator's workstation with their yes.
   replaced. The old binary refuses a schema the new one migrated: going
   back all the way is `ariesd upgrade --rollback --restore-dump FILE`,
   FILE the dump upgrade named on its `dump:` line, which stops ariesd,
-  restores the dump, puts the old binary back and restarts it
-  (docs/server.md#upgrades). It loses what was written since the dump:
+  restores the dump, puts the old binary back, renews each restored
+  project's log epoch with that binary's `ariesd control new-epoch`,
+  and restarts it (docs/server.md#upgrades). If the renewal fails,
+  ariesd stays stopped: run `ariesd control new-epoch` as ariesd's user,
+  then start it. It loses what was written since the dump:
   a destructive step the operator names.
 - **`sudo … a password is required`** from the restart: the sudo rule
   must name `ariesd.service` exactly as `systemd_unit` does

@@ -114,6 +114,15 @@ func NewUsageRecorded(env Envelope, p UsageRecorded) Event {
 	return Event{Envelope: env, Kind: KindUsageRecorded, Usage: &p}
 }
 
+// LogEventID is the id that names an event of a project's log for good:
+// PROJECT:EPOCH:SEQ (event-export.md §4.1), the CloudEvents id of its
+// log.event and a relay's message id, so that a target that drops
+// duplicates by id sees it once, and a restore, which renews the epoch,
+// gives its next events new ids.
+func LogEventID(project, epoch string, seq int64) string {
+	return fmt.Sprintf("%s:%s:%d", project, epoch, seq)
+}
+
 // NewLogEvent builds a log.event event. The payload is copied.
 func NewLogEvent(env Envelope, p LogEvent) Event {
 	return Event{Envelope: env, Kind: KindLogEvent, Log: &p}

@@ -26,15 +26,17 @@ const defaultAuthorizedKeys = "/var/lib/aries/.ssh/authorized_keys"
 // The control store's default caps allow far fewer keys than fit in it.
 const maxAuthorizedKeys = 16 << 20
 
-// controlCmd runs `ariesd control COMMAND`; init is the only command.
+// controlCmd runs `ariesd control COMMAND`: init, invite or new-epoch.
 func controlCmd(ctx context.Context, env adminEnv, args []string) error {
 	switch {
 	case len(args) > 0 && args[0] == "init":
 		return controlInit(ctx, env, args[1:])
 	case len(args) > 0 && args[0] == "invite":
 		return controlInvite(ctx, env, args[1:])
+	case len(args) > 0 && args[0] == "new-epoch":
+		return controlNewEpoch(ctx, env, args[1:])
 	}
-	return usageError("control takes one command: init or invite")
+	return usageError("control takes one command: init, invite or new-epoch")
 }
 
 // openControl opens the control store's schema s names, which must name

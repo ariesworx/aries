@@ -52,6 +52,8 @@ type Issues interface {
 	RecordBrief(ctx context.Context, actor store.Actor, id store.IssueID, f store.BriefFields, text, idem string) (store.Brief, error)
 	CommentsPage(ctx context.Context, id store.IssueID, before store.Cursor, limit int) (store.CommentPage, error)
 	HistoryPage(ctx context.Context, id store.IssueID, before store.Cursor, limit int) (store.EventPage, error)
+	// LogPage is the project's whole log by seq, for the op events.
+	LogPage(ctx context.Context, after int64, limit int) (store.LogPage, error)
 	AcceptanceItems(ctx context.Context, id store.IssueID) ([]store.AcceptanceItem, error)
 	Accept(ctx context.Context, actor store.Actor, id store.IssueID, a store.Acceptance) ([]store.AcceptanceItem, error)
 	SimilarClosed(ctx context.Context, title string, exclude store.IssueID, limit int) ([]store.SimilarIssue, error)
