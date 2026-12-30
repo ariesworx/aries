@@ -133,7 +133,7 @@ func newMultiWith(t *testing.T, lim Limits, ck *clock, tel *telemetry.Telemetry,
 	}
 	m := &multi{ctl: ctl, dsn: dsn, db: db, log: &syncBuffer{}, opens: map[string]int{}, tel: tel,
 		keysFile: filepath.Join(sshDir, "aries_keys"), byHand: filepath.Join(sshDir, "authorized_keys")}
-	open := ProjectOpener(db, ctl, store.Options{Limits: lim.Limits, Now: now}, tel)
+	open := ProjectOpener(db, ctl, store.Options{Limits: lim.Limits, Now: now}, StoreHooks{Telemetry: tel})
 	cfg := Config{Control: ctl, Postgres: db, Version: "v0.2.0", PeerCheck: func(net.Conn) error { return nil }, Limits: lim,
 		KeysFile: m.keysFile, AuthorizedKeys: m.byHand, Telemetry: tel,
 		ReapInterval: -1, Logger: slogTo(m.log),
@@ -820,7 +820,7 @@ func TestSecondDaemonRefusedAServedProject(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ctl.Close() })
 	second, err := New(Config{Control: ctl, Postgres: db, Version: "v0.2.0", PeerCheck: func(net.Conn) error { return nil },
-		ReapInterval: -1, Open: ProjectOpener(db, ctl, store.Options{}, nil)})
+		ReapInterval: -1, Open: ProjectOpener(db, ctl, store.Options{}, StoreHooks{})})
 	if err != nil {
 		t.Fatal(err)
 	}

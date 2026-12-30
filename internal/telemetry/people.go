@@ -383,6 +383,19 @@ func (p *people) session(id string) string {
 	return ""
 }
 
+// Who is what an export other than a span says of a principal and a
+// session, as telemetry: principals: sets it, which governs every
+// export alike (docs/design/event-export.md §3.4): the stand-ins with
+// pseudonym, the name and the id with name, and nothing with omit. With
+// pseudonym and no key, and on a nil Telemetry, it says nothing: never
+// a name in a stand-in's place.
+func (t *Telemetry) Who(principal, session string) (string, string) {
+	if t == nil {
+		return "", ""
+	}
+	return t.who.principal(principal), t.who.session(session)
+}
+
 // ValidStandIn reports whether s has the form of a principal's
 // stand-in: p_ and 16 lowercase hex digits.
 func ValidStandIn(s string) bool { return handle.Valid(s) }

@@ -349,8 +349,9 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 		}
 	}()
 	// The event sink, off without events.url (docs/design/event-export.md
-	// §3). It is drained before telemetry stops, so its last counts are
-	// exported. Nothing publishes to it yet (slice E2).
+	// §3). It is drained after the server has stopped, so what the last
+	// requests published is sent, and before telemetry stops, so its
+	// last counts are exported.
 	events, err := openEvents(s.Events, log, tel)
 	if err != nil {
 		return err
@@ -397,7 +398,7 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	}
 	note := sdnotify.New(getenv, os.Getpid())
 	progress := &startProgress{note: note, log: log}
-	d, err := openDaemonWith(ctx, s, log, hooks{tel: tel, https: web, heartbeatEvery: note.WatchdogEvery(), heartbeat: func() {
+	d, err := openDaemonWith(ctx, s, log, hooks{tel: tel, events: server.NewExporter(events, tel), https: web, heartbeatEvery: note.WatchdogEvery(), heartbeat: func() {
 		if err := note.Watchdog(); err != nil {
 			log.Warn("could not feed systemd's watchdog", "event", logs.SystemdNotify, "err", err)
 		}
@@ -537,6 +538,9 @@ func (p *startProgress) started() {
 type hooks struct {
 	// tel measures the server and its stores.
 	tel *telemetry.Telemetry
+	// events publishes the server's requests, and its stores' usage and
+	// log events, to the event sink; nil publishes none.
+	events *server.Exporter
 	// https is the HTTPS listener the server serves, when HTTPS is on.
 	https *server.HTTPS
 	// heartbeat is called every heartbeatEvery from the server's reaper,
@@ -546,6 +550,12 @@ type hooks struct {
 	// progress is called as a long migration goes (store.Options.Progress),
 	// to tell systemd the start needs longer; nil calls nothing.
 	progress func()
+}
+
+// stores is what each project store reports to: the telemetry and the
+// event sink.
+func (h hooks) stores() server.StoreHooks {
+	return server.StoreHooks{Telemetry: h.tel, Events: h.events}
 }
 
 // daemon is what serve runs: the server, and what it must close when
@@ -588,7 +598,7 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 	clk := store.NewClock(store.ClockOptions{StepTolerance: time.Duration(s.ClockStepTolerance)})
 	cfg := server.Config{Version: version.Version, Logger: log, Limits: s.Limits, Account: s.Account,
 		ConflictAge: time.Duration(s.ConflictAge), DueSoon: time.Duration(s.DueSoon),
-		Telemetry: h.tel, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
+		Telemetry: h.tel, Events: h.events, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
 		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine}
 	// What a schema's machine names from before record_machine become
@@ -639,7 +649,7 @@ func daemonOfOne(ctx context.Context, s server.Settings, db *store.DB, cfg serve
 		return nil, err
 	}
 	opts.Prefix, opts.Admins, opts.Coordinators = s.Prefix, s.Admins, s.Coordinators
-	opts.Observer = server.StoreObserver(h.tel, opts.Logger, s.Project)
+	opts.Observer = server.StoreObserver(h.stores(), opts.Logger, s.Project)
 	opts.Tracer = server.StoreTracer(h.tel, s.Project)
 	if h.https != nil {
 		// A server of one project has no store of keys: a key proof over
@@ -670,7 +680,7 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 			s.ControlSchema)
 	}
 	warnOfAdmins(ctx, ctl, s.Admins, log)
-	cfg.Control, cfg.Open = ctl, server.ProjectOpener(db, ctl, opts, h.tel)
+	cfg.Control, cfg.Open = ctl, server.ProjectOpener(db, ctl, opts, h.stores())
 	cfg.Bridge = s.Bridge
 	var err error
 	if cfg.KeysFile, cfg.AuthorizedKeys, err = keyFiles(s); err != nil {
@@ -715,7 +725,7 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 	// could open; here each is opened as it is.
 	asIs := opts
 	asIs.NoMigrate = true
-	if err := srv.ReleaseArchived(ctx, server.ProjectOpener(db, ctl, asIs, h.tel)); err != nil {
+	if err := srv.ReleaseArchived(ctx, server.ProjectOpener(db, ctl, asIs, h.stores())); err != nil {
 		return nil, fmt.Errorf("%w; fix: check that Postgres is running", err)
 	}
 	return srv, nil

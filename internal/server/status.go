@@ -178,6 +178,7 @@ func (s *Server) serverStatus() *proto.ServerStatus {
 		Clock:      s.clockStatus(),
 		Traces:     s.tracesStatus(),
 		Transports: s.transportsStatus(),
+		Events:     s.cfg.Events.status(),
 	}
 	if s.cfg.Control == nil {
 		out.OpenStoresMax = 1
