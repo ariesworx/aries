@@ -347,9 +347,12 @@ maintainer accepted on 29 December 2026:
 - **Why no answer** (ar-73kmt5ui, 30 December 2026):
   `events.post_failed`'s `reason` is a fixed word, read from the
   error's types and never its text: `tls`, `dns`, `dial`, `timeout` or
-  `other`, set only when there was no answer. Every failure with no
-  answer is still retried alike. `aries.events.posts` has no such
-  attribute.
+  `other`, set only when there was no answer. A certificate that does
+  not verify (not trusted, invalid or for another host) is not
+  retried, since it will not heal within the timeout: the batch is
+  dropped as `error` at once. Another failure with no answer, another
+  TLS handshake failure included, is retried as before.
+  `aries.events.posts` has no such attribute.
 - **The alert** is `AriesEventsDropped`, on
   `rate(aries_events_dropped_total[5m]) > 0` by reason for ten minutes.
 - **`aries admin status`'s line** moves to E2 (ar-jmh4il54): it changes

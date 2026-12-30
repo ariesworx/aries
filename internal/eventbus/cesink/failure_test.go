@@ -149,5 +149,54 @@ func TestPostFailedLine(t *testing.T) {
 		if m.get(m.dropped, ClassRequests+"/"+ReasonError) != 1 {
 			t.Errorf("dropped = %v, want the batch as error", m.dropped)
 		}
+		if m.get(m.posts, PostRetried) != 0 || m.get(m.posts, PostError) != 1 {
+			t.Errorf("posts = %v, want one attempt, an error, no retry", m.posts)
+		}
 	})
+	t.Run("another handshake failure retries", func(t *testing.T) {
+		t.Parallel()
+		// https:// to a target that speaks plain HTTP: the handshake
+		// fails, but no certificate was refused. net/http replaces the
+		// tls.RecordHeaderError with an error of text alone, so the
+		// line says other.
+		tg := newTarget(t, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		l := &lines{}
+		m := newMetrics()
+		s := openTest(t, Config{URL: "https://" + tg.srv.Listener.Addr().String(), Retries: 2, Metrics: m, Log: slog.New(l)})
+		s.Publish(t.Context(), reqEvent("show"))
+		if err := s.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if m.get(m.posts, PostRetried) != 2 || m.get(m.posts, PostError) != 1 {
+			t.Errorf("posts = %v, want two retried and a last error", m.posts)
+		}
+		want := map[string]any{logs.KeyEvent: string(logs.EventsPostFailed), "status": int64(0), "result": PostError, logs.KeyReason: FailureOther}
+		if got := l.failed(); len(got) != 1 || fmt.Sprint(got[0]) != fmt.Sprint(want) {
+			t.Errorf("lines = %v, want one %v", got, want)
+		}
+	})
+}
+
+// TestUnverified: only a certificate that did not verify ends a batch
+// at once.
+func TestUnverified(t *testing.T) {
+	t.Parallel()
+	cert := &x509.Certificate{}
+	for _, c := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"verification", &url.Error{Op: "Post", Err: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{Cert: cert}}}, true},
+		{"unknown authority", x509.UnknownAuthorityError{Cert: cert}, true},
+		{"expired", x509.CertificateInvalidError{Cert: cert, Reason: x509.Expired}, true},
+		{"wrong host", x509.HostnameError{Certificate: cert, Host: "sink.example.com"}, true},
+		{"alert", tls.AlertError(40), false},
+		{"not tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, false},
+		{"refused", &net.OpError{Op: "dial", Err: errors.New("connection refused")}, false},
+	} {
+		if got := unverified(c.err); got != c.want {
+			t.Errorf("%s: unverified = %v, want %v", c.name, got, c.want)
+		}
+	}
 }

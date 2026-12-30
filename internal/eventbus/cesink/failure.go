@@ -51,3 +51,16 @@ func noAnswer(err error) string {
 	}
 	return failureOf(err)
 }
+
+// unverified reports whether err is the target's certificate failing
+// verification: not trusted, invalid or for another host. Another
+// failure of the TLS handshake is retried as any no answer is.
+func unverified(err error) bool {
+	var (
+		verify   *tls.CertificateVerificationError
+		unknown  x509.UnknownAuthorityError
+		invalid  x509.CertificateInvalidError
+		hostname x509.HostnameError
+	)
+	return errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &hostname)
+}

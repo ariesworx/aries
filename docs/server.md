@@ -3317,7 +3317,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `events.flush_interval` | How long a part batch waits for more events | `1s` (at most `1m`) | `ARIESD_EVENTS_FLUSH_INTERVAL` |
 | `events.rate` | Events a second the sink takes; past it, drops counted as `rate` | 1000 (1 to 100000) | `ARIESD_EVENTS_RATE` |
 | `events.timeout` | One batch's delivery, its first POST and every retry included | `10s` (at most `5m`) | `ARIESD_EVENTS_TIMEOUT` |
-| `events.retries` | Retries of one batch's POST after a 429, a 5xx or no answer | 3 (0 to 10) | `ARIESD_EVENTS_RETRIES` |
+| `events.retries` | Retries of one batch's POST after a 429, a 5xx or no answer (but a certificate that does not verify) | 3 (0 to 10) | `ARIESD_EVENTS_RETRIES` |
 | `events.drain_timeout` | How long a stop sends what is queued before it drops the rest. Past a minute, the stop would outlast systemd's and lose telemetry's last export | `5s` (at most `1m`) | `ARIESD_EVENTS_DRAIN_TIMEOUT` |
 
 - **`events:` is checked whether or not `events.url` is set:** a cap,
@@ -5020,6 +5020,11 @@ newest event and counts it. One worker sends a batch when it holds
   `events.timeout` for the batch. A `Retry-After` is honored up to the
   time left; past it the batch is dropped. While the worker retries,
   the queue fills and drops: a request never waits on the target.
+- **A certificate that does not verify** (not trusted, invalid or for
+  another host) is not retried: it would not heal within the timeout.
+  The batch is dropped as `error` at once, and `events.post_failed`
+  says `reason=tls`; set `events.ca_file` for a private CA. Another
+  failure of the TLS handshake is retried as no answer is.
 - **Any other 4xx, and a redirect**, which is never followed, drops the
   batch as refused.
 - **The answer's body** is read up to 4 KiB and thrown away, and never
