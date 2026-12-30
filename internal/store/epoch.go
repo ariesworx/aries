@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -62,6 +63,36 @@ func (s *Store) NewEpoch(ctx context.Context, actor Actor) (EpochChange, error) 
 		return EpochChange{}, fmt.Errorf("new epoch: %w", err)
 	}
 	return out, nil
+}
+
+// LogPage is one page of the log as the op events serves it: the events
+// after a seq, the log's epoch and its head, its last seq.
+type LogPage struct {
+	Events []Event
+	Epoch  string
+	Head   int64
+}
+
+// LogPage reads the events after seq after, as [Store.Events] does (limit
+// 0 takes 100, and it is capped at 1,000), with the log's epoch and head,
+// all in one read, so that the head is never behind the page.
+func (s *Store) LogPage(ctx context.Context, after int64, limit int) (LogPage, error) {
+	tx, err := s.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return LogPage{}, fmt.Errorf("events: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // read-only: nothing to keep
+	var p LogPage
+	if p.Epoch, err = readEpoch(ctx, tx); err != nil {
+		return LogPage{}, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&p.Head); err != nil {
+		return LogPage{}, fmt.Errorf("events: %w", err)
+	}
+	if p.Events, err = queryEvents(ctx, tx, s.names, `WHERE seq > $1 ORDER BY seq LIMIT $2`, after, clampLimit(limit, 100, 1000)); err != nil {
+		return LogPage{}, err
+	}
+	return p, nil
 }
 
 func readEpoch(ctx context.Context, q querier) (string, error) {

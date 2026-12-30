@@ -43,6 +43,40 @@ func TestEpochWrittenAtCreation(t *testing.T) {
 	}
 }
 
+func TestLogPage(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	for range 3 {
+		mustCreate(t, s, NewIssue{Title: "an event"})
+	}
+	all, err := s.Events(ctx, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := all[len(all)-1].Seq
+	epoch, err := s.Epoch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.LogPage(ctx, all[0].Seq, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Events) != 1 || p.Events[0].Seq != all[1].Seq || p.Head != head || p.Epoch != epoch {
+		t.Errorf("LogPage after %d, 1 = %d events from %v, head %d, epoch %q; want seq %d, head %d, epoch %q",
+			all[0].Seq, len(p.Events), p.Events, p.Head, p.Epoch, all[1].Seq, head, epoch)
+	}
+	// At the head, the page is empty and still says where the head is.
+	if p, err := s.LogPage(ctx, head, 0); err != nil || len(p.Events) != 0 || p.Head != head {
+		t.Errorf("LogPage at the head = %+v, %v; want no events and head %d", p, err, head)
+	}
+	// The store's clamp: 1,000 at most.
+	if p, err := s.LogPage(ctx, 0, 5000); err != nil || len(p.Events) != len(all) {
+		t.Errorf("LogPage of 5,000 = %d events, %v; want all %d", len(p.Events), err, len(all))
+	}
+}
+
 func TestNewEpoch(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
