@@ -200,6 +200,7 @@ func init() {
 		{"send", sendUsage, "message the sessions at work that TO names: a session id, @admins, @coordinators, @harness:NAME, issue:ID or epic:ID", cmdSend},
 		{"subscribe", subscribeUsage, "follow topics, issue:ID or epic:ID, whose messages then reach this session; --drop stops; none lists them", cmdSubscribe},
 		{"watch", "watch [--events]", "print inbox items as they arrive, until interrupted", cmdWatch},
+		{"events", eventsUsage, "print a page of the project's event log after a seq, as a feed reads it: ids and ops, never text", cmdEvents},
 		{"tui", "tui", "show a live board: ready, held and blocked issues and recent events, until q", cmdTUI},
 		{"away", "away DURATION", "extend all your claims, e.g. before going offline (1m to the server's away_max, 7d by default)", cmdAway},
 		{"digest", "digest [--since 24h|7d|DATE|TIME] [--by PRINCIPAL] [--label L]...", "summarize what closed, started, stalled, is blocked and was handed off", cmdDigest},

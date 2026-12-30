@@ -56,6 +56,7 @@ var helpGroups = []helpGroup{
 		{"send", "message a session, a role or an issue's sessions"},
 		{"subscribe", "follow an issue's or an epic's messages in this session"},
 		{"watch", "print inbox items and, with --events, issue events"},
+		{"events", "print the project's event log after a seq, as a feed reads it"},
 		{"who", "list the agents at work and the issues each holds"},
 		{"digest", "summarize what closed, started, stalled and was handed off"},
 		{"tui", "show a live board of ready, held and blocked issues"},
@@ -247,6 +248,10 @@ var examples = [...]struct {
 	{"history", []example{
 		{"All of an issue's changes", "aries history ar-a1b2c3d4"},
 		{"The newest ten", "aries history ar-a1b2c3d4 -n 10"},
+	}},
+	{"events", []example{
+		{"The log's first hundred events", "aries events"},
+		{"A feed's next page, after the seq it last delivered", "aries events --after 4200 --limit 1000 --json"},
 	}},
 	{"prime", []example{
 		{"Orient yourself at the start of a session", "aries prime"},

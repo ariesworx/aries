@@ -55,6 +55,10 @@ var opScopes = sync.OnceValue(func() map[string][]string {
 		// checks it against the repository's file; a project admin sets
 		// it, at a terminal (design §21.3).
 		proto.OpWorkflow: both, proto.OpWorkflowSet: none,
+		// The event log, read by seq: a relay's or Sextant's feed, which
+		// signs in as a workload (scope ci), and a person checking one at
+		// a terminal; not an agent's tool (event-export.md §4.1).
+		proto.OpEvents: ciOnly,
 		// Briefs: recorded by whoever starts a session, at a terminal or
 		// from the dispatcher, never by an agent's tool or a CI job, so that
 		// a worker cannot record its own (design §22.4).

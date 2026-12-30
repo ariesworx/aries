@@ -124,6 +124,8 @@ func TestScopeRules(t *testing.T) {
 			t.Errorf("%s is open to scope mcp; an agent adds and lists gates, and never decides one (decision 68)", op)
 		case strings.HasPrefix(op, "lock.") && mcp:
 			t.Errorf("%s is open to scope mcp; locks are taken over the CLI only (decision 70)", op)
+		case op == proto.OpEvents && (mcp || !ci):
+			t.Errorf("%s is open to %q; a relay's workload sign-in (ci) reads it, and no agent's tool (event-export.md §4.1)", op, scopes)
 		}
 	}
 }
