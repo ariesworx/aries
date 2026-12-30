@@ -31,7 +31,12 @@ func (f *fakeNATS) publish(ctx context.Context, msgs []*nats.Msg) error {
 	return ctx.Err()
 }
 
-func (f *fakeNATS) close(context.Context) error { f.mu.Lock(); f.closed = true; f.mu.Unlock(); return nil }
+func (f *fakeNATS) close(context.Context) error {
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	return nil
+}
 
 // The adapter publishes each event, in order, to PREFIX.v1.PROJECT.KIND
 // with its id as Nats-Msg-Id and the CloudEvent unchanged.
@@ -122,7 +127,7 @@ func newFakeAck() *fakeAck {
 	return &fakeAck{ok: make(chan *jetstream.PubAck, 1), err: make(chan error, 1)}
 }
 func (f *fakeAck) Ok() <-chan *jetstream.PubAck { return f.ok }
-func (f *fakeAck) Err() <-chan error           { return f.err }
+func (f *fakeAck) Err() <-chan error            { return f.err }
 
 // awaitAcks succeeds only once every message has its PubAck, a
 // duplicate's included, and fails on any error, on an acknowledgment
