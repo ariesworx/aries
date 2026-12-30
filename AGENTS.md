@@ -557,9 +557,13 @@ and what a test that passes there does not do.
     the protocol is raised once per release: the first change after a
     release raises `Proto` and `ProtoMax`, and later changes before that
     release ships join it, with `ProtoMin` at the last released version.
-    Protocol 14 is the next release's (`Proto = ProtoMax = 14`,
-    `ProtoMin = 13`): the ops `send` and `subscribe`, and the admin ops
-    `coordinator.grant`, `coordinator.revoke` and `coordinator.list`.
+    Protocol 15 is the next release's (`Proto = ProtoMax = 15`,
+    `ProtoMin = 14`): `recall` takes `tags` and `digest` takes
+    `labels`, and the op `events` reads a project's event log by seq.
+    Protocol 14 was v0.12.0's: the ops `send` and `subscribe`, and the
+    admin ops `coordinator.grant`, `coordinator.revoke` and
+    `coordinator.list`. `scripts/protorule_test.go` holds this paragraph
+    to `internal/proto`'s constants, so a bump updates it.
     Protocol 13 was v0.11.0's: `start`
     takes `force`. Protocol 12 was v0.10.0's:
     the op `org` and organization memory's admin writes. Protocol 11
