@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 
+	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
+	"github.com/ariesworx/aries/internal/telemetry"
 )
 
 // eventView says who may see an event of a project's log whole through
@@ -83,6 +86,38 @@ var eventViews = sync.OnceValue(func() map[store.Op]eventView {
 		store.OpTrustAdd: viewStub, store.OpTrustSet: viewStub, store.OpTrustRemove: viewStub,
 	}
 })
+
+// eventsOp serves the op events: a page of the project's log after a seq,
+// with its epoch and head, each event as an export carries it, or a stub
+// where a.Principal may not see it whole.
+func eventsOp(ctx context.Context, pr *served, a store.Actor, in proto.EventsArgs) (any, *proto.Error) {
+	page, err := pr.store.LogPage(ctx, in.After, in.Limit)
+	if err != nil {
+		return nil, pr.mapErr(ctx, proto.OpEvents, "", 0, err)
+	}
+	out := proto.EventsResult{Events: make([]proto.LogEvent, 0, len(page.Events)), Epoch: page.Epoch, Head: page.Head}
+	for _, e := range page.Events {
+		out.Events = append(out.Events, logEvent(e, page.Epoch, a.Principal, pr.tel))
+	}
+	return out, nil
+}
+
+// logEvent is e as the op events gives it to caller: the sink's log.event
+// payload and the event's time, its people as tel says them; or a stub,
+// its seq and op alone. Its states are never read but for a memory's
+// scope: they hold text.
+func logEvent(e store.Event, epoch, caller string, tel *telemetry.Telemetry) proto.LogEvent {
+	if !eventVisible(e, caller) {
+		return proto.LogEvent{Seq: e.Seq, Op: string(e.Op)}
+	}
+	at := e.At.UTC()
+	out := proto.LogEvent{Seq: e.Seq, Epoch: epoch, At: &at, Op: string(e.Op), TargetKind: targetKind(e.Op, e.Target)}
+	if out.TargetKind == targetIssue {
+		out.Issue = e.Target
+	}
+	out.Principal, out.Session = tel.Who(e.Actor.Principal, e.Actor.Session)
+	return out
+}
 
 // eventVisible reports whether caller, a member of the project, may see
 // e whole. The names compared are as the log shows them.

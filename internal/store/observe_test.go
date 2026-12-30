@@ -25,8 +25,9 @@ type seen struct {
 	gates      []string // "change:kind:gate"
 	usage      []string // "harness model in= out= cw= c1h= cr= n="
 	logged     []string // "seq op target principal"
-	// loggedCalls counts Logged.
+	// loggedCalls counts Logged, and epochs are the epochs it was given.
 	loggedCalls int
+	epochs      []string
 	cycles      []string // "type took"
 	stages      []string // "queue type took", "landing type took" or "gate kind took"
 	// outcomes are "closed|reopened type why".
@@ -582,10 +583,11 @@ func (o *seen) UsageAdded(_ context.Context, _ Actor, u []UsageTokens) {
 
 // Logged is the observer's: each event of a committed write, as
 // "seq op target principal".
-func (o *seen) Logged(_ context.Context, evs iter.Seq[Event]) {
+func (o *seen) Logged(_ context.Context, epoch string, evs iter.Seq[Event]) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.loggedCalls++
+	o.epochs = append(o.epochs, epoch)
 	for e := range evs {
 		if e.Before != nil || e.After != nil {
 			panic("the observer was given an event's states") // a test's fault, which the test catches

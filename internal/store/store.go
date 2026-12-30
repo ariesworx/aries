@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -160,6 +161,10 @@ type Store struct {
 	watch watchers
 	// similar caches closed titles for SimilarClosed (similar.go).
 	similar similarCache
+	// logEpoch is the log's epoch as the observer is told it (epoch.go):
+	// read by the first write that has events to report, and set by
+	// NewEpoch's once it commits. Nil until then.
+	logEpoch atomic.Pointer[string]
 	// stats counts the writes that committed (stats.go).
 	stats writeStats
 	// clock is the server clock, and tm the store's own time, which the
@@ -509,6 +514,9 @@ type wtx struct {
 	// usage are the tokens the attempt added, for the observer once it
 	// commits.
 	usage []UsageTokens
+	// epoch is the log's epoch the observer is told with the attempt's
+	// events, and newEpoch the one NewEpoch wrote, which it then is.
+	epoch, newEpoch string
 	// cycles are the start-to-close times of the issues the attempt
 	// closed, for the observer once it commits.
 	cycles []cycle
@@ -928,6 +936,11 @@ func (s *Store) writeOnce(ctx context.Context, actor Actor, settle bool, fn func
 	if err := w.flush(ctx); err != nil {
 		return false, errors.Join(err, rollback(tx))
 	}
+	if s.opts.Observer != nil && len(w.pending) > 0 {
+		if err := s.epochOf(ctx, w); err != nil {
+			return false, errors.Join(err, rollback(tx))
+		}
+	}
 	if w.xid == "" && (w.mutated || w.touched) {
 		// A quiet write has no events, so flush did not read its id: one
 		// more round trip, for a write that changed a row and no other.
@@ -1009,8 +1022,12 @@ func (s *Store) committed(ctx context.Context, actor Actor, w *wtx) (changed boo
 				o.GateWaited(GateKind(st.typ), st.took)
 			}
 		}
+		if w.newEpoch != "" {
+			e := w.newEpoch
+			s.logEpoch.Store(&e)
+		}
 		if len(w.pending) > 0 {
-			o.Logged(ctx, w.loggedEvents)
+			o.Logged(ctx, w.epoch, w.loggedEvents)
 		}
 	}
 	// Counted after the commit: every watch subscribed before it is

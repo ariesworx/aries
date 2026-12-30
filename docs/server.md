@@ -4989,8 +4989,9 @@ telemetry is on:
   target (`issue`, `memory`, `lock`, `inbox`, `usage`, `gate`, `brief`,
   `conflict`, `hours`, `price`, `plan`, `workflow`, `coordinator`,
   `audience`, `clock`, else `other`), the issue's id when the target is
-  an issue, and who. Its `epoch` is empty, and its `id` random, until
-  the log's epoch is built (event-export.md §4.1). One write's events
+  an issue, and who. Its `epoch` is the log's, and its `id`
+  `PROJECT:EPOCH:SEQ`, as the op `events` names it (below), so a target
+  that drops duplicates by id sees each once. One write's events
   arrive in `seq` order; two writes' may arrive in either, so sort by
   `seq` where the order matters.
 

@@ -257,10 +257,10 @@ func (o storeObserver) GateChanged(ctx context.Context, actor store.Actor, g sto
 	}
 }
 
-// Logged exports the events of a write that committed, as log.event; it
-// reads none when the sink takes no log events.
-func (o storeObserver) Logged(ctx context.Context, evs iter.Seq[store.Event]) {
-	o.ex.logged(ctx, o.project, evs)
+// Logged exports the events of a write that committed, in the log's
+// epoch, as log.event; it reads none when the sink takes no log events.
+func (o storeObserver) Logged(ctx context.Context, epoch string, evs iter.Seq[store.Event]) {
+	o.ex.logged(ctx, o.project, epoch, evs)
 }
 
 // UsageAdded counts the tokens of the records a usage write stored, and

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -74,6 +75,32 @@ func TestLogPage(t *testing.T) {
 	// The store's clamp: 1,000 at most.
 	if p, err := s.LogPage(ctx, 0, 5000); err != nil || len(p.Events) != len(all) {
 		t.Errorf("LogPage of 5,000 = %d events, %v; want all %d", len(p.Events), err, len(all))
+	}
+}
+
+// The observer is told each write's events with the log's epoch, the
+// new one from NewEpoch's own write on.
+func TestEpochObserved(t *testing.T) {
+	t.Parallel()
+	obs := &seen{}
+	s := openStore(t, newDSN(t), Options{Observer: obs})
+	ctx := t.Context()
+	mustCreate(t, s, NewIssue{Title: "one"})
+	old, err := s.Epoch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := s.NewEpoch(ctx, Actor{Principal: OperatorPrincipal, Session: "control-new-epoch-1", Machine: "server"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, s, NewIssue{Title: "two"})
+	obs.mu.Lock()
+	got := slices.Clone(obs.epochs)
+	obs.mu.Unlock()
+	// The open's own writes, if any, come first.
+	if n := len(got); n < 3 || got[n-3] != old || got[n-2] != ch.Epoch || got[n-1] != ch.Epoch {
+		t.Errorf("epochs observed = %q, want ..., %s, then %s twice", got, old, ch.Epoch)
 	}
 }
 

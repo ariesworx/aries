@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -57,6 +58,7 @@ func (s *Store) NewEpoch(ctx context.Context, actor Actor) (EpochChange, error) 
 			return fmt.Errorf("write the log's epoch: %w", err)
 		}
 		out = EpochChange{Previous: old, Epoch: e}
+		w.newEpoch = e
 		return w.event(ctx, OpLogEpoch, LogTarget, map[string]any{"epoch": old}, map[string]any{"epoch": e})
 	})
 	if err != nil {
@@ -96,6 +98,32 @@ func (s *Store) LogPage(ctx context.Context, after int64, limit int) (LogPage, e
 		return LogPage{}, err
 	}
 	return p, nil
+}
+
+// epochOf sets the epoch the observer is told with w's events: the one
+// NewEpoch wrote in w, else the store's, read once in w's transaction and
+// kept. A schema with no epoch, which only an old one before migration
+// 0013 is, is told none, and is not read again.
+func (s *Store) epochOf(ctx context.Context, w *wtx) error {
+	if w.newEpoch != "" {
+		w.epoch = w.newEpoch
+		return nil
+	}
+	if e := s.logEpoch.Load(); e != nil {
+		w.epoch = *e
+		return nil
+	}
+	e, err := readEpoch(ctx, w.tx)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		e = ""
+	case err != nil:
+		return err
+	}
+	// Kept as read; a write that reads it beside this one keeps the same.
+	s.logEpoch.CompareAndSwap(nil, &e)
+	w.epoch = e
+	return nil
 }
 
 func readEpoch(ctx context.Context, q querier) (string, error) {

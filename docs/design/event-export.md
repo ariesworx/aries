@@ -395,8 +395,10 @@ maintainer accepted on 29 December 2026:
   an op the list does not know, or an issue's op whose target is not an
   issue's id. A test parses the store's `events.go` and fails for an
   op in neither `opTargets` nor `otherOps`.
-- **The epoch** waits for E3: until a log has one, `log.event`'s
-  `epoch` is empty and its id the sink's random one.
+- **The epoch** waited for E3, which fills it: `log.event`'s `epoch` is
+  the log's and its id `PROJECT:EPOCH:SEQ` (§4.1, As built: E3); a
+  schema from before migration 0013, which none served is, would give
+  none and the sink's random id.
 - **Only projects' logs.** The control store's events are not
   published; the audit stream copies its access changes to the log.
 - **`usage.recorded` has no store time**: the observer is not given
@@ -583,6 +585,15 @@ names and choices, which the maintainer accepted on 29 December 2026:
   offline rule, and refused is the one that neither caches nor queues.
 - **`aries events [--after N] [--limit N] [--json]`**, under
   Coordination in `aries help`. No MCP tool.
+- **The sink's `log.event`** now carries the epoch and the id
+  `PROJECT:EPOCH:SEQ` (`eventbus.LogEventID`). E2's `store.Observer.Logged`
+  gains the epoch: the store reads it once, in its first write that has
+  events to report, keeps it, and takes NewEpoch's once that commits.
+- **Two findings.** The page's query is written apart from
+  `Store.Events`': the control store's `events.target` is wider than a
+  project's, and Postgres refused a plan cached on a shared connection
+  ("cached plan must not change result type"). And the allowlist is
+  built at its first use, which `TestInitAllocations` asked for.
 
 ### 4.2 The receiver: best effort
 
