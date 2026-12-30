@@ -151,6 +151,7 @@ func TestParseRefuses(t *testing.T) {
 		{"receiver batch bytes", base + "receiver:\n  batch_bytes: 100\n", "receiver.batch_bytes: 100 is not from 4096"},
 		{"receiver buffer", base + "receiver:\n  buffer: 65537\n", "receiver.buffer"},
 		{"receiver rate", base + "receiver:\n  rate: -1\n", "receiver.rate"},
+		{"receiver buffer under a batch", base + "receiver:\n  buffer: 99\n", "receiver.buffer: 99 is less than receiver.batch_events (100)"},
 	}
 	if runtime.GOOS != "windows" {
 		tests = append(tests, struct{ name, yaml, want string }{"receiver header readable", base + "receiver:\n  listen: 127.0.0.1:9468\n  header_file: " + open + "\n", "which others can read"})

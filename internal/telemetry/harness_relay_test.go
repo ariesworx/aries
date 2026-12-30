@@ -78,8 +78,9 @@ func TestRelaySeriesAreTheExporters(t *testing.T) {
 
 // Every rule of alerts-relay.yaml names series, labels and values that
 // the relay exports and says what to do; and the rules cover what the
-// design asks for: the head behind the cursor, a new epoch, lag, and the
-// receiver dropping.
+// design asks for: the head behind the cursor, a new epoch, lag, the
+// receiver dropping, and the relay unable to read the log or to publish
+// it.
 func TestRelayAlertRules(t *testing.T) {
 	t.Parallel()
 	rules := readAlertsFile(t, alertsRelayFile)
@@ -101,7 +102,8 @@ func TestRelayAlertRules(t *testing.T) {
 			}
 		}
 	}
-	for _, s := range []string{"relay_cursor_ahead", "relay_epoch_changes_total", "relay_log_lag", "relay_events_dropped_total"} {
+	for _, s := range []string{"relay_cursor_ahead", "relay_epoch_changes_total", "relay_log_lag", "relay_events_dropped_total",
+		"relay_read_errors_total", "relay_publish_errors_total"} {
 		if !selects(rules, s, "", "") {
 			t.Errorf("%s has no rule that selects %s", alertsRelayFile, s)
 		}

@@ -103,7 +103,7 @@ limits:
 | `receiver.tls_cert`, `receiver.tls_key` | PEM files by absolute path; required off loopback | none |
 | `receiver.header` | The header that carries the sink's credential | `Authorization` |
 | `receiver.header_file` | The credential's value: an absolute path, mode 0600, one line; required when the receiver listens | none |
-| `receiver.buffer` | Events in flight across POSTs | 4096 (1 to 65,536) |
+| `receiver.buffer` | Events in flight across POSTs, and so POSTs in flight: as many as hold a whole batch each, `buffer` ÷ `batch_events` rounded up, a cap taken before a body is read; at least `batch_events` | 4096 (1 to 65,536) |
 | `receiver.batch_events` | Events in one POST | 100 (1 to 1,000) |
 | `receiver.batch_bytes` | Bytes in one POST | 1,000,000 (4,096 to 1,000,000) |
 | `receiver.rate` | Events a second taken; a batch within `batch_events` is always taken in time | 1,000 (1 to 100,000) |
@@ -133,8 +133,8 @@ For each project, the relay:
    `watch` with events), and every `poll_interval` it reads whatever
    rang, so an event of a memory, a lock or a message waits at most
    that long;
-4. on a restart, a lost connection or an adapter that failed, starts at
-   1 again.
+4. on a restart, a lost connection or an adapter that failed, goes
+   back to step 1, from its cursor.
 
 Each event is a CloudEvent of the sink's `log.event` shape:
 
@@ -173,7 +173,11 @@ and the credential header. Each event's envelope is checked
 (`specversion` 1.0, a type `aries.v1.request.completed`,
 `aries.v1.usage.recorded` or `aries.v1.log.event`, an id, a source, and
 a subject that is a project's id, or `control` for an admin op's
-request); the event itself goes to the adapter unchanged.
+request); the event itself goes to the adapter unchanged, on one line.
+Its keys are read exactly: a key given twice, or one that is not
+lowercase letters, digits and underscores, as CloudEvents names its
+attributes, is refused, so that no event reads one way here and
+another downstream. `data` must be an object, as the sink's is.
 
 | Answer | When |
 |---|---|
@@ -182,15 +186,19 @@ request); the event itself goes to the adapter unchanged.
 | 405, 415 | Not a POST, or another content type |
 | 400 | Not JSON, or an event that fails the check |
 | 413 | More than `batch_bytes` or `batch_events` |
-| 429 | Past `rate`, with `Retry-After: 1` |
-| 503 | `buffer` is full, or the adapter failed |
+| 429 | Past `rate`, with `Retry-After` the seconds until the batch's events fit |
+| 503 | Every POST slot is taken (the body is not read), `buffer` is full, the adapter failed, or the relay is stopping; with `Retry-After: 1` |
 
 The sink retries a 429 and a 503 and drops the rest, counting each.
+At the stop, the POSTs in flight have five seconds to finish; then
+what is left is cancelled and answered 503, and the relay stops only
+once every one has returned.
 
 ## Watching it
 
 `listen:` serves `/metrics` in Prometheus's format, `/healthz`, and
-`/readyz`, which is ready once every project's log was read once; the
+`/readyz`, which is ready once every project's log was read to its
+head once (or refused for a head behind its cursor); the
 `OTEL_*` variables push the same over OTLP, under the service name
 `aries-relay`. Its log is text on standard error, each line with an
 `event`.
@@ -216,8 +224,9 @@ The sink retries a 429 and a 503 and drops the rest, counting each.
 | `relay.receiver.refused` | The receiver refused a POST, at most once a minute, never with its body |
 
 [alerts-relay.yaml](../deploy/observability/alerts-relay.yaml) has
-rules for the head behind the cursor, a new epoch, lag and the
-receiver dropping, for a scrape job named `aries-relay`; add it to a
+rules for the head behind the cursor, a new epoch, lag, a log that
+cannot be read or published, and the receiver dropping, for a scrape
+job named `aries-relay`; add it to a
 Prometheus's `rule_files`.
 
 ## What it does not do

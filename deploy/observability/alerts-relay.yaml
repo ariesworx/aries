@@ -38,6 +38,24 @@ groups:
           summary: "The relay is far behind a project's log"
           description: "Project {{ $labels.project }}'s cursor is {{ $value }} events behind its head. The relay's log says whether it cannot read the server (relay.read.failed) or the bus (relay.publish.failed)."
 
+      - alert: AriesRelayReadFailing
+        expr: sum by (project, op, code) (increase(relay_read_errors_total{job="aries-relay",op!="watch"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The relay cannot read a project's log, so nothing of it is delivered"
+          description: "The relay's {{ $labels.op }} for project {{ $labels.project }} fails with {{ $labels.code }}, and its lag cannot be measured until a read succeeds. The relay's log (relay.read.failed) says why: auth is its key or its workload sign-in, forbidden its membership, unavailable or other the server."
+
+      - alert: AriesRelayPublishFailing
+        expr: sum by (route) (increase(relay_publish_errors_total{job="aries-relay",route="log"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The relay's adapter keeps failing to take a project's log"
+          description: "Pages of the log are read and not taken, so the cursors hold and the log is read again from them. The relay's log (relay.publish.failed) names the adapter's failure; nothing is lost while the server keeps the log."
+
       - alert: AriesRelayDropping
         expr: sum by (reason) (rate(relay_events_dropped_total{job="aries-relay"}[5m])) > 0
         for: 10m

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/ariesworx/aries/internal/telemetry"
@@ -143,6 +144,70 @@ type receiving struct {
 	srv *http.Server
 	l   net.Listener
 	tls bool
+	// drain is how long the POSTs in flight may finish at the stop;
+	// then base, every request's context, is cancelled, which ends a
+	// Publish in flight, and serve waits for every handler to return,
+	// so that the adapter is not used once Run closes it.
+	drain      time.Duration
+	cancelBase context.CancelFunc
+	handlers   *tracker
+}
+
+// tracker counts the handlers running, and once closed refuses more.
+type tracker struct {
+	mu     sync.Mutex
+	n      int
+	closed bool
+	idle   *sync.Cond
+}
+
+func newTracker() *tracker {
+	t := &tracker{}
+	t.idle = sync.NewCond(&t.mu)
+	return t
+}
+
+// enter counts a handler in, or reports false once closed.
+func (t *tracker) enter() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return false
+	}
+	t.n++
+	return true
+}
+
+func (t *tracker) leave() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.n--
+	if t.n == 0 {
+		t.idle.Broadcast()
+	}
+}
+
+// closeAndWait refuses new handlers and waits for those running.
+func (t *tracker) closeAndWait() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
+	for t.n > 0 {
+		t.idle.Wait()
+	}
+}
+
+// wrap counts h's calls in t; a call after the stop is answered 503.
+func (t *tracker) wrap(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !t.enter() {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		defer t.leave()
+		h.ServeHTTP(w, req)
+	})
 }
 
 // receiverServer opens the receiver's listener, or returns nil when
@@ -153,8 +218,11 @@ func receiverServer(ctx context.Context, cfg *Config, env RunEnv, h http.Handler
 	if l == nil && r.Listen == Off {
 		return nil, nil
 	}
+	handlers := newTracker()
+	base, cancelBase := context.WithCancel(context.WithoutCancel(ctx))
 	srv := &http.Server{
-		Handler:           h,
+		Handler:           handlers.wrap(h),
+		BaseContext:       func(net.Listener) context.Context { return base },
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30*time.Second + cfg.Limits.PublishTimeout,
@@ -166,6 +234,7 @@ func receiverServer(ctx context.Context, cfg *Config, env RunEnv, h http.Handler
 	if useTLS {
 		cert, err := tls.LoadX509KeyPair(r.TLSCert, r.TLSKey)
 		if err != nil {
+			cancelBase()
 			return nil, fmt.Errorf("relay: receiver: read tls_cert and tls_key: %w; fix: give a PEM certificate and its key", err)
 		}
 		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
@@ -174,15 +243,22 @@ func receiverServer(ctx context.Context, cfg *Config, env RunEnv, h http.Handler
 		var lc net.ListenConfig
 		var err error
 		if l, err = lc.Listen(ctx, "tcp", r.Listen); err != nil {
+			cancelBase()
 			return nil, fmt.Errorf("relay: receiver: %w; fix: set receiver.listen to a free address of this machine", err)
 		}
 	}
-	return &receiving{srv: srv, l: l, tls: useTLS}, nil
+	return &receiving{srv: srv, l: l, tls: useTLS, drain: stopWait, cancelBase: cancelBase, handlers: handlers}, nil
 }
 
 // serve answers on the listener until ctx ends, then lets the POSTs in
-// flight finish for stopWait. A listener that fails cancels the relay.
+// flight finish for drain, cancels what is left, and returns once every
+// handler has. A listener that fails cancels the relay.
 func (r *receiving) serve(ctx context.Context, cancel context.CancelFunc) error {
+	defer func() {
+		r.cancelBase()
+		_ = r.srv.Close()
+		r.handlers.closeAndWait()
+	}()
 	errc := make(chan error, 1)
 	go func() {
 		var err error
@@ -205,8 +281,13 @@ func (r *receiving) serve(ctx context.Context, cancel context.CancelFunc) error 
 		return nil
 	case <-ctx.Done():
 	}
-	stop, done := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
+	stop, done := context.WithTimeout(context.WithoutCancel(ctx), r.drain)
 	defer done()
 	err := r.srv.Shutdown(stop)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// POSTs still in flight are cancelled, answered 503 by the
+		// adapter's failure, and the sink retries or drops them.
+		err = nil
+	}
 	return errors.Join(err, <-errc)
 }

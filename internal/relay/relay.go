@@ -56,6 +56,17 @@ type Relay struct {
 	mu      sync.Mutex
 	pending map[string]bool // projects not yet read once
 	ready   chan struct{}
+
+	// dial and signInFn are client.Dial and signIn; tests replace them.
+	dial     func(ctx context.Context, project string, onPush func(proto.Push)) (conn, error)
+	signInFn func(ctx context.Context) (int, error)
+}
+
+// conn is what the relay uses of a *client.Conn.
+type conn interface {
+	Call(ctx context.Context, op string, args, result any) error
+	Err() error
+	Close() error
 }
 
 // New makes the relay of cfg, opening its cursors.
@@ -85,14 +96,16 @@ func New(cfg *Config, env Env) (*Relay, error) {
 	for _, p := range cfg.Projects {
 		pending[p] = true
 	}
-	return &Relay{cfg: cfg, env: env, log: log, metrics: m, cursors: cursors, pending: pending, ready: make(chan struct{})}, nil
+	rl := &Relay{cfg: cfg, env: env, log: log, metrics: m, cursors: cursors, pending: pending, ready: make(chan struct{})}
+	rl.dial, rl.signInFn = rl.dialClient, rl.signIn
+	return rl, nil
 }
 
 // Cursors are the relay's cursors.
 func (rl *Relay) Cursors() *Cursors { return rl.cursors }
 
-// Ready is "" once every project's log was read once, whatever it
-// found, and otherwise what /readyz says.
+// Ready is "" once every project's log was read once to its head, or
+// refused for a head behind its cursor, and otherwise what /readyz says.
 func (rl *Relay) Ready(context.Context) string {
 	select {
 	case <-rl.ready:
@@ -131,14 +144,16 @@ func (rl *Relay) runProject(ctx context.Context, project string) {
 	src := &connSource{rl: rl, project: project, bell: make(chan struct{}, 1)}
 	defer src.close()
 	r := NewReader(ReaderConfig{Project: project, Source: rl.cfg.Source, Page: rl.cfg.Limits.Page, PublishTimeout: rl.cfg.Limits.PublishTimeout,
-		Src: src, Adapter: rl.env.Adapter, Cursors: rl.cursors, Metrics: rl.metrics, Logger: rl.log, Pace: rl.pace.wait})
+		Src: src, Adapter: rl.env.Adapter, Cursors: rl.cursors, Metrics: rl.metrics, Logger: rl.log, Pace: rl.pace.wait, Now: rl.env.Now})
 	var failing time.Time
 	for {
 		err := src.ready(ctx)
 		if err == nil {
 			err = r.CatchUp(ctx)
 		}
-		rl.readOnce(project)
+		if err == nil || errors.Is(err, ErrCursorAhead) {
+			rl.readOnce(project)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -179,7 +194,7 @@ func (rl *Relay) report(project string, err error, failing time.Time) time.Time 
 		}
 		rl.metrics.ReadError(project, op, code)
 	}
-	now := time.Now()
+	now := rl.env.Now()
 	if !failing.IsZero() && now.Sub(failing) < errEvery {
 		return failing
 	}
@@ -203,13 +218,13 @@ type connSource struct {
 	rl      *Relay
 	project string
 	bell    chan struct{}
-	conn    *client.Conn
+	conn    conn
 	gen     int
 }
 
 // ready makes the connection if it is missing.
 func (s *connSource) ready(ctx context.Context) error {
-	gen, err := s.rl.signIn(ctx)
+	gen, err := s.rl.signInFn(ctx)
 	if err != nil {
 		return &readError{op: OpConnect, err: err}
 	}
@@ -217,16 +232,7 @@ func (s *connSource) ready(ctx context.Context) error {
 		return nil
 	}
 	s.close()
-	cc, err := s.rl.cfg.Client(s.project)
-	if err != nil {
-		return &readError{op: OpConnect, err: err}
-	}
-	opts := client.Options{Version: s.rl.env.Version, Machine: s.rl.env.Machine, Getenv: s.rl.getenv, UserHomeDir: noHome,
-		Timeout: s.rl.cfg.Limits.RequestTimeout, Now: s.rl.env.Now, OnPush: s.ring}
-	if s.rl.cfg.Workload != nil {
-		opts.DataDir = s.rl.cfg.DataDir
-	}
-	conn, err := client.Dial(ctx, cc, opts)
+	conn, err := s.rl.dial(ctx, s.project, s.ring)
 	if err != nil {
 		return &readError{op: OpConnect, err: err}
 	}
@@ -241,6 +247,24 @@ func (s *connSource) ready(ctx context.Context) error {
 			"project", s.project, "op", OpWatch, "code", codeOf(err), "err", err.Error())
 	}
 	return nil
+}
+
+// dialClient connects to project's server as the relay's principal.
+func (rl *Relay) dialClient(ctx context.Context, project string, onPush func(proto.Push)) (conn, error) {
+	cc, err := rl.cfg.Client(project)
+	if err != nil {
+		return nil, err
+	}
+	opts := client.Options{Version: rl.env.Version, Machine: rl.env.Machine, Getenv: rl.getenv, UserHomeDir: noHome,
+		Timeout: rl.cfg.Limits.RequestTimeout, Now: rl.env.Now, OnPush: onPush}
+	if rl.cfg.Workload != nil {
+		opts.DataDir = rl.cfg.DataDir
+	}
+	c, err := client.Dial(ctx, cc, opts)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // ring is the doorbell: any push says that something was committed.

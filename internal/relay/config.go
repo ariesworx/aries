@@ -287,6 +287,9 @@ func (c *Config) check() error {
 			return err
 		}
 	}
+	if r.Buffer < r.BatchEvents {
+		return refuse("receiver.buffer: %d is less than receiver.batch_events (%d), so a whole batch would never be taken", "raise receiver.buffer to batch_events or more, or lower batch_events", r.Buffer, r.BatchEvents)
+	}
 	if len(c.Projects) > l.Projects {
 		return refuse("projects: lists %d projects, more than limits.projects (%d)", "list fewer, or raise limits.projects", len(c.Projects), l.Projects)
 	}

@@ -8,9 +8,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +53,10 @@ type Receiver struct {
 	inflight int
 	logged   time.Time
 	now      func() time.Time
+	// posts holds a slot for each POST whose body is read or published:
+	// as many as buffer holds whole batches, so that what POSTs in
+	// flight hold is bounded before any body is read.
+	posts chan struct{}
 }
 
 // NewReceiver makes the receiver of cfg's receiver: settings, which
@@ -65,7 +71,13 @@ func NewReceiver(cfg *Config, adapter Adapter, metrics Metrics, log *slog.Logger
 	r := cfg.Receiver
 	return &Receiver{header: r.Header, want: cfg.header, batchEvents: r.BatchEvents, batchBytes: r.BatchBytes, buffer: r.Buffer,
 		publishTimeout: cfg.Limits.PublishTimeout, adapter: adapter, metrics: metrics, log: log,
-		rate: newBucket(r.Rate, r.BatchEvents, time.Now), now: time.Now}
+		rate: newBucket(r.Rate, r.BatchEvents, time.Now), now: time.Now, posts: make(chan struct{}, postSlots(r.Buffer, r.BatchEvents))}
+}
+
+// postSlots is how many POSTs may be in flight at once: the whole
+// batches buffer holds, at least one.
+func postSlots(buffer, batch int) int {
+	return max(1, (buffer+batch-1)/batch)
 }
 
 // envelope is what the receiver reads of an event.
@@ -98,6 +110,14 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	media, _, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
 	if err != nil || (media != mediaBatch && media != mediaStructured) {
 		rc.refuse(w, http.StatusUnsupportedMediaType, DropInvalid, 1, "content_type")
+		return
+	}
+	select {
+	case rc.posts <- struct{}{}:
+		defer func() { <-rc.posts }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		rc.refuse(w, http.StatusServiceUnavailable, DropFull, 1, "posts")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, int64(rc.batchBytes)))
@@ -137,20 +157,22 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if !rc.rate.take(n) {
-		w.Header().Set("Retry-After", "1")
-		rc.refuse(w, http.StatusTooManyRequests, DropRate, n, "rate")
-		return
-	}
 	if !rc.reserve(n) {
+		w.Header().Set("Retry-After", "1")
 		rc.refuse(w, http.StatusServiceUnavailable, DropFull, n, "buffer")
 		return
 	}
 	defer rc.release(n)
+	if wait, ok := rc.rate.take(n); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(wait))
+		rc.refuse(w, http.StatusTooManyRequests, DropRate, n, "rate")
+		return
+	}
 	ctx, cancel := context.WithTimeout(req.Context(), rc.publishTimeout)
 	defer cancel()
 	if err := rc.adapter.Publish(ctx, msgs); err != nil {
 		rc.metrics.PublishError(RouteReceiver)
+		w.Header().Set("Retry-After", "1")
 		rc.refuse(w, http.StatusServiceUnavailable, DropError, n, "adapter")
 		return
 	}
@@ -159,16 +181,30 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 // message checks raw's envelope and returns it as the adapter takes it,
-// compacted onto one line.
+// compacted onto one line. Its keys are read exactly: encoding/json
+// matches a struct's fields without regard to case and keeps the last of
+// a duplicate, while the event is forwarded as it came, so a key that
+// differs in case from an attribute, or one given twice, could pass the
+// check and be read otherwise downstream. CloudEvents names attributes in
+// lowercase letters and digits (and data_base64), so any other key, and
+// any key twice, is refused.
 func message(raw json.RawMessage) (Message, bool) {
-	var e envelope
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&e); err != nil {
+	attrs, ok := topLevel(raw)
+	if !ok {
 		return Message{}, false
 	}
+	var e envelope
+	for key, dst := range map[string]*string{"specversion": &e.SpecVersion, "id": &e.ID, "source": &e.Source, "type": &e.Type, "subject": &e.Subject} {
+		if v, ok := attrs[key]; ok && json.Unmarshal(v, dst) != nil {
+			return Message{}, false
+		}
+	}
+	e.Data = attrs["data"]
 	kind, ok := strings.CutPrefix(e.Type, typePrefix)
 	switch {
-	case e.SpecVersion != "1.0", !ok, !slices.Contains(kinds, kind), e.Source == "", len(e.Data) == 0:
+	case e.SpecVersion != "1.0", !ok, !slices.Contains(kinds, kind), e.Source == "", len(e.Data) == 0 || e.Data[0] != '{':
+		// The sink's data is always an object; null or any other is not
+		// an event of its.
 		return Message{}, false
 	case e.ID == "" || len(e.ID) > maxID || !printable(e.ID):
 		return Message{}, false
@@ -182,6 +218,52 @@ func message(raw json.RawMessage) (Message, bool) {
 		return Message{}, false
 	}
 	return Message{ID: e.ID, Project: e.Subject, Kind: kind, Event: buf.Bytes()}, true
+}
+
+// topLevel reads raw's top-level object, refusing a key given twice or
+// one that is not lowercase letters, digits and underscores.
+func topLevel(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	out := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isKey := tok.(string)
+		if err != nil || !isKey || !attrName(key) {
+			return nil, false
+		}
+		if _, dup := out[key]; dup {
+			return nil, false
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, false
+		}
+		out[key] = v
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, false // something after the object
+	}
+	return out, true
+}
+
+// attrName reports whether k is a CloudEvents attribute's name, as the
+// JSON format writes them: lowercase letters and digits, and data_base64.
+func attrName(k string) bool {
+	if k == "" || len(k) > 64 {
+		return false
+	}
+	for _, c := range []byte(k) {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // printable reports whether s has no space or control character.
@@ -245,16 +327,17 @@ func newBucket(rate, batch int, now func() time.Time) *bucket {
 	return &bucket{rate: float64(rate), burst: burst, tokens: burst, last: now(), now: now}
 }
 
-// take takes n tokens, or none and false when there are not n.
-func (b *bucket) take(n int) bool {
+// take takes n tokens, or none and false with the seconds until there
+// are n, at least one.
+func (b *bucket) take(n int) (int, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
 	b.tokens = min(b.burst, b.tokens+now.Sub(b.last).Seconds()*b.rate)
 	b.last = now
 	if b.tokens < float64(n) {
-		return false
+		return max(1, int(math.Ceil((float64(n)-b.tokens)/b.rate))), false
 	}
 	b.tokens -= float64(n)
-	return true
+	return 0, true
 }

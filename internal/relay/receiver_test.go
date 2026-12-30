@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -150,6 +151,12 @@ func TestReceiverRefuses(t *testing.T) {
 		{"a subject that is no project", "POST", ReceiverPath, mediaBatch, cred, "[" + event("a4", "aries.v1.request.completed", "ar-xyz") + "]", 400, DropInvalid, 1},
 		{"an id with a space", "POST", ReceiverPath, mediaBatch, cred, "[" + event("a b", "aries.v1.request.completed", projectA) + "]", 400, DropInvalid, 1},
 		{"another spec version", "POST", ReceiverPath, mediaStructured, cred, strings.Replace(good, `"1.0"`, `"0.3"`, 1), 400, DropInvalid, 1},
+		{"a type twice", "POST", ReceiverPath, mediaStructured, cred, strings.Replace(good, `"type":"aries.v1.request.completed"`, `"type":"com.example.evil","type":"aries.v1.request.completed"`, 1), 400, DropInvalid, 1},
+		{"a type in capitals", "POST", ReceiverPath, mediaStructured, cred, strings.Replace(good, `"type":"aries.v1.request.completed"`, `"type":"com.example.evil","TYPE":"aries.v1.request.completed"`, 1), 400, DropInvalid, 1},
+		{"a subject twice", "POST", ReceiverPath, mediaStructured, cred, strings.Replace(good, `"subject":"`+projectA+`"`, `"subject":"evil.>","subject":"`+projectA+`"`, 1), 400, DropInvalid, 1},
+		{"a subject in another case", "POST", ReceiverPath, mediaStructured, cred, strings.Replace(good, `"subject":"`+projectA+`"`, `"subject":"evil.>","Subject":"`+projectA+`"`, 1), 400, DropInvalid, 1},
+		{"data null", "POST", ReceiverPath, mediaStructured, cred, strings.Replace(good, `"data":{"op":"show"}`, `"data":null`, 1), 400, DropInvalid, 1},
+		{"something after the event", "POST", ReceiverPath, mediaStructured, cred, good + "{}", 400, DropInvalid, 1},
 		{"too many events", "POST", ReceiverPath, mediaBatch, cred, "[" + good + "," + good + "," + good + "]", 413, DropRefused, 3},
 		{"too many bytes", "POST", ReceiverPath, mediaBatch, cred, "[" + strings.Repeat(" ", 5000) + good + "]", 413, DropRefused, 1},
 	}
@@ -206,28 +213,61 @@ func TestReceiverRateBufferAndAdapter(t *testing.T) {
 	if w := post(t, rated, "POST", ReceiverPath, mediaBatch, cred, body); w.Code != 204 {
 		t.Errorf("a second later: %d", w.Code)
 	}
+	// Retry-After is the seconds until the batch's tokens are there.
+	slow := NewReceiver(receiverConfig(t, cred, "  rate: 1\n  batch_events: 2\n"), &capture{}, m, nil)
+	slow.rate = newBucket(1, 2, func() time.Time { return now })
+	_ = post(t, slow, "POST", ReceiverPath, mediaBatch, cred, body)
+	if w := post(t, slow, "POST", ReceiverPath, mediaBatch, cred, body); w.Code != 429 || w.Header().Get("Retry-After") != "2" {
+		t.Errorf("at one event a second: %d, Retry-After %q; want 429 and 2", w.Code, w.Header().Get("Retry-After"))
+	}
 
+	// The buffer of events in flight: two POSTs may be in flight, and the
+	// second's events do not fit beside the first's.
 	block := &blocking{entered: make(chan struct{}), release: make(chan struct{})}
-	full := NewReceiver(receiverConfig(t, cred, "  buffer: 2\n"), block, m, nil)
+	full := NewReceiver(receiverConfig(t, cred, "  buffer: 3\n  batch_events: 2\n  rate: 3\n"), block, m, nil)
 	done := make(chan int)
 	go func() { done <- post(t, full, "POST", ReceiverPath, mediaBatch, cred, body).Code }()
 	<-block.entered
-	if w := post(t, full, "POST", ReceiverPath, mediaBatch, cred, body); w.Code != 503 || m.dropped[DropFull] != 2 {
+	// The buffer is checked before the rate, whose one token left would
+	// refuse the batch with a 429, and spends none of it.
+	tokens := full.rate.tokens
+	if w := post(t, full, "POST", ReceiverPath, mediaBatch, cred, body); w.Code != 503 || m.dropped[DropFull] != 2 || w.Header().Get("Retry-After") != "1" {
 		t.Errorf("with the buffer full: %d, dropped %v", w.Code, m.dropped)
+	}
+	if full.rate.tokens < tokens {
+		t.Errorf("a full buffer spent the rate's tokens: %v, then %v", tokens, full.rate.tokens)
 	}
 	close(block.release)
 	if code := <-done; code != 204 {
 		t.Errorf("the batch in flight: %d", code)
 	}
+
+	// POSTs in flight are capped before a body is read: buffer holds one
+	// whole batch, so a second POST is refused unread.
+	block = &blocking{entered: make(chan struct{}), release: make(chan struct{})}
+	one := &dropCounts{}
+	single := NewReceiver(receiverConfig(t, cred, "  buffer: 2\n  batch_events: 2\n"), block, one, nil)
+	go func() { done <- post(t, single, "POST", ReceiverPath, mediaBatch, cred, body).Code }()
+	<-block.entered
+	if w := post(t, single, "POST", ReceiverPath, mediaBatch, cred, body); w.Code != 503 || one.dropped[DropFull] != 1 {
+		t.Errorf("with every POST slot taken: %d, dropped %v; want 503 and one unread", w.Code, one.dropped)
+	}
+	close(block.release)
+	if code := <-done; code != 204 {
+		t.Errorf("the POST in flight: %d", code)
+	}
 }
 
-// blocking is an adapter that holds each Publish until released.
+// blocking is an adapter that holds each Publish until released, or
+// until its context ends; returned counts the calls that returned.
 type blocking struct {
 	entered, release chan struct{}
 	once             sync.Once
+	returned         atomic.Int32
 }
 
 func (b *blocking) Publish(ctx context.Context, _ []Message) error {
+	defer b.returned.Add(1)
 	b.once.Do(func() { close(b.entered) })
 	select {
 	case <-b.release:
@@ -271,5 +311,52 @@ func TestReceiverServes(t *testing.T) {
 	cancel()
 	if err := <-served; err != nil {
 		t.Errorf("serve = %v", err)
+	}
+}
+
+// At the stop, a POST still inside the adapter after the drain is
+// cancelled, and serve returns only once its handler has, so that Run
+// never closes the adapter under a Publish.
+func TestReceiverStopWaitsForHandlers(t *testing.T) {
+	t.Parallel()
+	cfg := receiverConfig(t, "Bearer s3cret", "")
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := &blocking{entered: make(chan struct{}), release: make(chan struct{})}
+	rcv, err := receiverServer(t.Context(), cfg, RunEnv{ReceiverListener: l}, NewReceiver(cfg, block, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcv.drain = 50 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- rcv.serve(ctx, cancel) }()
+	answered := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequestWithContext(context.Background(), "POST", "http://"+l.Addr().String()+ReceiverPath,
+			strings.NewReader("["+event("a1", "aries.v1.request.completed", projectA)+"]"))
+		req.Header.Set("Content-Type", mediaBatch)
+		req.Header.Set("Authorization", "Bearer s3cret")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- 0 // the connection closed under it
+			return
+		}
+		_ = resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+	<-block.entered
+	cancel()
+	if err := <-served; err != nil {
+		t.Errorf("serve = %v", err)
+	}
+	if block.returned.Load() != 1 {
+		t.Errorf("serve returned with a Publish still running")
+	}
+	if code := <-answered; code != 0 && code != http.StatusServiceUnavailable {
+		t.Errorf("the POST cancelled at the stop = %d, want 503 or a closed connection", code)
 	}
 }

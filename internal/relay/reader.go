@@ -46,6 +46,7 @@ type Reader struct {
 	pace func(context.Context) error
 	// publishTimeout bounds the adapter's taking a page; 0 bounds it not.
 	publishTimeout time.Duration
+	now            func() time.Time
 
 	// ahead is when the reader last said it refuses to move, zero while
 	// it moves.
@@ -65,6 +66,8 @@ type ReaderConfig struct {
 	Metrics Metrics
 	Logger  *slog.Logger
 	Pace    func(context.Context) error
+	// Now is the clock the refusal's log is paced by; nil is time.Now.
+	Now func() time.Time
 }
 
 // NewReader makes a reader of rc.Project's log.
@@ -81,8 +84,12 @@ func NewReader(rc ReaderConfig) *Reader {
 	if page <= 0 {
 		page = DefaultPage
 	}
+	now := rc.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &Reader{project: rc.Project, source: rc.Source, page: page, src: rc.Src, adapter: rc.Adapter, cursors: rc.Cursors,
-		metrics: m, log: log, pace: rc.Pace, publishTimeout: rc.PublishTimeout}
+		metrics: m, log: log, pace: rc.Pace, publishTimeout: rc.PublishTimeout, now: now}
 }
 
 // CatchUp delivers the log from the cursor to its head, a page at a
@@ -176,7 +183,7 @@ func (r *Reader) publish(ctx context.Context, msgs []Message) error {
 // refuseAhead counts and says that the reader refuses to move.
 func (r *Reader) refuseAhead(cur Cursor, head int64) {
 	r.metrics.CursorAhead(r.project, true)
-	now := time.Now()
+	now := r.now()
 	if !r.ahead.IsZero() && now.Sub(r.ahead) < aheadEvery {
 		return
 	}

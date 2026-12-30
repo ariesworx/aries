@@ -687,12 +687,25 @@ and choices ([docs/relay.md](../relay.md) is the guide):
 - **The receiver** serves `POST /v1/events` with the sink's two content
   types; it checks the credential header in constant time before it
   reads the body, then each event's envelope (§4.2), and hands the
-  events to the adapter compacted onto a line each. Its answers are
-  204, 401, 405, 415, 400, 413, 429 (with `Retry-After: 1`) and 503.
-  `rate` is a token bucket whose burst is a second's events or one
-  batch, whichever is more, so that a batch within `batch_events` is
-  always taken in time; `buffer` caps the events in flight across POSTs.
-  Off loopback it needs TLS, and its address is a literal IP.
+  events to the adapter compacted onto a line each. The envelope's keys
+  are read exactly, by a token reader, since `encoding/json` matches a
+  field without regard to case and keeps the last of a duplicate while
+  the event is forwarded as it came: a key twice, or one that is not
+  lowercase letters, digits and underscores, is refused, and `data`
+  must be an object. Its answers are 204, 401, 405, 415, 400, 413, 429
+  (with `Retry-After` the seconds until the batch fits the rate) and 503
+  (with `Retry-After: 1`). POSTs in flight are capped before a body is
+  read, at `buffer` ÷ `batch_events` rounded up, and `buffer` must be at
+  least `batch_events`; `buffer` then caps their events, checked before
+  `rate`, so a full buffer spends no rate. `rate` is a token bucket
+  whose burst is a second's events or one batch, whichever is more, so
+  that a batch within `batch_events` is always taken in time. Off
+  loopback it needs TLS, and its address is a literal IP. At the stop
+  the POSTs in flight have five seconds; then every request's context
+  (the server's `BaseContext`) is cancelled, the server closed, and the
+  relay waits for every handler before it closes the adapter.
+- **Ready** is every project read to its head once, or refused for a
+  head behind its cursor; a first read that fails is not ready.
 - **Metrics**, on a meter provider of their own in
   `internal/telemetry/relay.go`, service name `aries-relay`:
   `relay.events.read`, `relay.events.published` (`route`),
@@ -701,12 +714,15 @@ and choices ([docs/relay.md](../relay.md) is the guide):
   (`op`, `code`) and `relay.publish.errors`. `relay.events.duplicated`
   waits for a bus that can see a duplicate (E5). Sextant's and the
   relay's provider setup is one function, `ownMeterProvider`.
-  `deploy/observability/alerts-relay.yaml` has four rules, held to the
+  `deploy/observability/alerts-relay.yaml` has six rules, held to the
   series by `internal/telemetry`'s harness; `prometheus.yaml` does not
   load it, so the Docker test server is unchanged.
 - **Log events** are the relay's own (`relay/events.go`), as Sextant's
   are, not `internal/logs`'s, which holds ariesd's.
-- **Tests**: the reader against a fake log (delivery in pages, resume
+- **Tests**: the project loop in a `testing/synctest` bubble against a
+  fake connection (a push mid-read gives one more round at once, a lost
+  connection and a new sign-in redial, readiness, no goroutine left);
+  the reader against a fake log (delivery in pages, resume
   after a restart, the cursor held while the adapter fails, the head
   behind the cursor, a new epoch), the receiver against the real sink
   in both modes and each refusal, and `TestRelayDeliversTheLog`

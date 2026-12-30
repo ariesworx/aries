@@ -140,6 +140,9 @@ func syncDir(dir string) error {
 		return nil //nolint:nilerr // nothing to sync on a system that cannot open one
 	}
 	defer d.Close() //nolint:errcheck // read only
+	// A failed sync is ignored: the rename is then lost only to a crash
+	// in the next moments, which leaves the previous cursor, and the
+	// cost is a page delivered again, never one skipped.
 	_ = d.Sync()
 	return nil
 }
