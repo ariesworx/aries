@@ -545,7 +545,7 @@ func (p *Sink) deliver(body []byte) (int, bool) {
 			return 0, true
 		case err == nil && status != http.StatusTooManyRequests && status < 500:
 			p.metrics().Posted(PostRefused, took)
-			p.logFail(status, PostRefused)
+			p.logFail(status, PostRefused, "")
 			return reasonRefused, false
 		}
 		if p.ctx.Err() != nil {
@@ -554,7 +554,7 @@ func (p *Sink) deliver(body []byte) (int, bool) {
 		}
 		if ctx.Err() != nil {
 			p.metrics().Posted(PostTimeout, took)
-			p.logFail(status, PostTimeout)
+			p.logFail(status, PostTimeout, noAnswer(err))
 			return reasonError, false
 		}
 		left := time.Until(deadline(ctx))
@@ -564,7 +564,7 @@ func (p *Sink) deliver(body []byte) (int, bool) {
 		}
 		if attempt >= p.cfg.Retries || wait >= left {
 			p.metrics().Posted(PostError, took)
-			p.logFail(status, PostError)
+			p.logFail(status, PostError, noAnswer(err))
 			return reasonError, false
 		}
 		p.metrics().Posted(PostRetried, took)
@@ -576,7 +576,7 @@ func (p *Sink) deliver(body []byte) (int, bool) {
 			if p.ctx.Err() != nil {
 				return reasonClosed, false
 			}
-			p.logFail(status, PostTimeout)
+			p.logFail(status, PostTimeout, noAnswer(err))
 			return reasonError, false
 		}
 	}
@@ -646,15 +646,21 @@ func (nopMetrics) Dropped(string, string, int)  {}
 func (nopMetrics) Posted(string, time.Duration) {}
 
 // logFail writes events.post_failed, at most once a minute: the status
-// (0 for no answer) and the result, never the target's words.
-func (p *Sink) logFail(status int, result string) {
+// (0 for no answer), the result and, for no answer, why (failureOf):
+// reason, which is "" for an answer. Never the target's words.
+func (p *Sink) logFail(status int, result, reason string) {
 	now := p.cfg.now()
 	if !p.lastFail.IsZero() && now.Sub(p.lastFail) < logEvery {
 		return
 	}
 	p.lastFail = now
+	if reason == "" {
+		p.cfg.Log.Warn("events: a POST to the sink's target failed", "event", logs.EventsPostFailed,
+			"status", status, "result", result)
+		return
+	}
 	p.cfg.Log.Warn("events: a POST to the sink's target failed", "event", logs.EventsPostFailed,
-		"status", status, "result", result)
+		"status", status, "result", result, logs.KeyReason, reason)
 }
 
 // logDrops writes events.dropped with what was dropped since its last

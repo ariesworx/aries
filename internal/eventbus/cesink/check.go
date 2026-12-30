@@ -104,6 +104,22 @@ const (
 	PostTimeout = "timeout"
 )
 
+// Why a POST got no answer, on events.post_failed's reason: the
+// target's certificate or the TLS handshake, its name, the connection,
+// a timeout, or anything else. A POST that was answered has none.
+const (
+	FailureTLS     = "tls"
+	FailureDNS     = "dns"
+	FailureDial    = "dial"
+	FailureTimeout = "timeout"
+	FailureOther   = "other"
+)
+
+// Failures lists every reason a POST got no answer.
+func Failures() []string {
+	return []string{FailureTLS, FailureDNS, FailureDial, FailureTimeout, FailureOther}
+}
+
 // PostResults lists every result of a POST.
 func PostResults() []string {
 	return []string{PostOK, PostRetried, PostRefused, PostError, PostTimeout}

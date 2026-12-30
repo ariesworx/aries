@@ -340,9 +340,16 @@ maintainer accepted on 29 December 2026:
   ariesd's stop past systemd's kill. `events:` is checked whether or
   not `url` is set, and zero is refused, never the default.
 - **The log events'** fields: `events.post_failed` has `status` (the
-  HTTP status, 0 for no answer) and `result`; `events.dropped` has
+  HTTP status, 0 for no answer), `result` and `reason` (below);
+  `events.dropped` has
   `full`, `rate`, `refused`, `error` and `closed`, counts since its
   last line, and writes once more at the stop.
+- **Why no answer** (ar-73kmt5ui, 30 December 2026):
+  `events.post_failed`'s `reason` is a fixed word, read from the
+  error's types and never its text: `tls`, `dns`, `dial`, `timeout` or
+  `other`, set only when there was no answer. Every failure with no
+  answer is still retried alike. `aries.events.posts` has no such
+  attribute.
 - **The alert** is `AriesEventsDropped`, on
   `rate(aries_events_dropped_total[5m]) > 0` by reason for ten minutes.
 - **`aries admin status`'s line** moves to E2 (ar-jmh4il54): it changes

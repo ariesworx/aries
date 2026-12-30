@@ -3903,7 +3903,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles (a comma-separated string is split into names), and the listener's address |
 | `push`, `push_interval`, `push_headers`, `pull`, `per_project`, `traces`, `trace_headers`, `sampler`, `logs`, `log_headers`, `principals`, `service` | What telemetry is on ([Observability](#observability)). Header counts, never their names or values |
 | `signal`, `failed`, `failures_not_logged` | An export that failed or recovered: `metrics`, `traces` or `logs`, and how many failures |
-| `status`, `result`, `full`, `rate`, `refused`, `error`, `closed` | [Event export](#event-export): a POST's HTTP status (0 for no answer) and how it ended (`refused`, `error` or `timeout`), and how many events were dropped since the last line for each reason. Never the target's words |
+| `status`, `result`, `full`, `rate`, `refused`, `error`, `closed` | [Event export](#event-export): a POST's HTTP status (0 for no answer), how it ended (`refused`, `error` or `timeout`) and, as `reason`, why it got no answer, and how many events were dropped since the last line for each reason. Never the target's words |
 
 ### Events
 
@@ -3988,7 +3988,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `telemetry.stop_failed` | warn | The last export at the stop did not finish in its 5 seconds |
 | `telemetry.key_made`, `telemetry.key_found` | info | The key of the stand-ins was made, or was found on a later look |
 | `telemetry.key_unavailable` | error | That key cannot be read or made, so spans and exported log records say nothing about who. A line each for the file, the `cause` and every `fix` |
-| `events.post_failed` | warn | A POST of [event export](#event-export) was refused, failed after its retries or ran out of time, with its `status` and `result`: at most once a minute |
+| `events.post_failed` | warn | A POST of [event export](#event-export) was refused, failed after its retries or ran out of time, with its `status`, `result` and `reason`: at most once a minute |
 | `events.dropped` | warn | Events were dropped, with how many for each reason since the last line: at most once a minute, and once more when ariesd stops |
 | `audit.project.add`, `audit.project.archive`, `audit.project.activate`, `audit.principal.add`, `audit.principal.disable`, `audit.principal.enable`, `audit.principal.set`, `audit.key.add`, `audit.key.remove`, `audit.member.set`, `audit.member.remove`, `audit.identity.invite`, `audit.identity.remove`, `audit.identity.bind`, `audit.signin.grant`, `audit.signin.end`, `audit.trust.add`, `audit.trust.set`, `audit.trust.remove`, `audit.coordinator.grant`, `audit.coordinator.revoke` | info | [The audit stream](#the-audit-stream): one line for each access change |
 | `audit.read_failed` | error | The audit stream could not read the control store's log. Its lines follow when a read succeeds; the event log has lost nothing |
@@ -4435,6 +4435,7 @@ number of series cannot grow with what clients send:
 | `kind` of an exported event | `requests`, `usage`, `log` ([Event export](#event-export)) |
 | `reason` of an exported event dropped | `full` (the queue), `rate` (past `events.rate`), `refused` (a 4xx or a redirect), `error` (failed after its retries, out of time, or one bigger than `events.batch_bytes`), `closed` (left at the drain's end, or published after it) |
 | `result` of an event POST | `ok` (a 2xx), `retried` (a failure tried again), `refused`, `error` (the last try failed), `timeout` (the batch's `events.timeout` ran out) |
+| `reason` of `events.post_failed` | Only when there was no answer (`status` 0): `tls` (its certificate was not trusted or did not match, or the TLS handshake failed: check `events.ca_file`), `dns` (its name did not resolve), `dial` (no connection: refused, unreachable, or it timed out), `timeout` (connected, but no answer in time) or `other` |
 
 - **Nothing a client chooses is an attribute:** no principal, session,
   machine or issue id, no project the server does not serve, and over
