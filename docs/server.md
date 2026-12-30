@@ -5423,8 +5423,9 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --rollback --restore
    since, is left as it is.
 4. Puts the previous binary back, as `--rollback` does.
 5. Gives each restored project's event log a new epoch, with the
-   previous binary's own `ariesd control new-epoch`, the unit still
-   stopped, as a [restore](#restore) by hand does: the restored log
+   previous binary's own `ariesd control new-epoch`, given upgrade's
+   own `--config`, `--dsn` and `--dev` flags where they were given, the
+   unit still stopped, as a [restore](#restore) by hand does: the restored log
    numbers its next events with seqs already handed out. A previous
    binary that keeps no epoch, one from before the op `events`, has
    none to renew, and says so. If the renewal fails, the database and

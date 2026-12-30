@@ -13,11 +13,11 @@ import (
 // epochSetting is the log's epoch's row in settings (migration 0013).
 const epochSetting = "log_epoch"
 
-// Epoch returns the log's epoch (docs/design/event-export.md §4.1): a
+// LogEpoch returns the log's epoch (docs/design/event-export.md §4.1): a
 // random id of 32 lowercase hex digits, written when the schema was made
 // and again by `ariesd control new-epoch` after a restore, so that
 // project, epoch and seq name an event for good.
-func (s *Store) Epoch(ctx context.Context) (string, error) {
+func (s *Store) LogEpoch(ctx context.Context) (string, error) {
 	return readEpoch(ctx, s.r)
 }
 
@@ -25,19 +25,19 @@ func (s *Store) Epoch(ctx context.Context) (string, error) {
 // be.
 const LogTarget = "log"
 
-// EpochChange is what [Store.NewEpoch] did: the epoch it replaced and
+// LogEpochChange is what [Store.NewLogEpoch] did: the epoch it replaced and
 // the one it wrote.
-type EpochChange struct {
+type LogEpochChange struct {
 	Previous string
 	Epoch    string
 }
 
-// NewEpoch gives the log a new epoch, recording log.epoch. It is
+// NewLogEpoch gives the log a new epoch, recording log.epoch. It is
 // `ariesd control new-epoch`'s, after a restore: the restored log then
 // numbers its next events with seqs a reader may already have seen, and
 // a new epoch tells it that this is a new log.
-func (s *Store) NewEpoch(ctx context.Context, actor Actor) (EpochChange, error) {
-	var out EpochChange
+func (s *Store) NewLogEpoch(ctx context.Context, actor Actor) (LogEpochChange, error) {
+	var out LogEpochChange
 	err := s.write(ctx, actor, func(w *wtx) error {
 		old, err := readEpoch(ctx, w.tx)
 		if err != nil {
@@ -57,12 +57,12 @@ func (s *Store) NewEpoch(ctx context.Context, actor Actor) (EpochChange, error) 
 			v, w.now, epochSetting); err != nil {
 			return fmt.Errorf("write the log's epoch: %w", err)
 		}
-		out = EpochChange{Previous: old, Epoch: e}
+		out = LogEpochChange{Previous: old, Epoch: e}
 		w.newEpoch = e
 		return w.event(ctx, OpLogEpoch, LogTarget, map[string]any{"epoch": old}, map[string]any{"epoch": e})
 	})
 	if err != nil {
-		return EpochChange{}, fmt.Errorf("new epoch: %w", err)
+		return LogEpochChange{}, fmt.Errorf("new epoch: %w", err)
 	}
 	return out, nil
 }
@@ -91,22 +91,27 @@ func (s *Store) LogPage(ctx context.Context, after int64, limit int) (LogPage, e
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&p.Head); err != nil {
 		return LogPage{}, fmt.Errorf("events: %w", err)
 	}
-	// Not Events' text: the control store's audit stream sends that one
-	// on the pool's connections, and its events.target is wider than a
-	// project's, so a plan cached there would not fit here (db.go).
-	if p.Events, err = queryEvents(ctx, tx, s.names, `WHERE seq > $1 ORDER BY seq ASC LIMIT $2`, after, clampLimit(limit, 100, 1000)); err != nil {
+	if p.Events, err = queryEvents(ctx, tx, s.names, eventsAfter, after, clampLimit(limit, 100, 1000)); err != nil {
 		return LogPage{}, err
 	}
 	return p, nil
 }
 
 // epochOf sets the epoch the observer is told with w's events: the one
-// NewEpoch wrote in w, else the store's, read once in w's transaction and
+// NewLogEpoch wrote in w, else the store's, read once in w's transaction and
 // kept. A schema with no epoch, which only an old one before migration
 // 0013 is, is told none, and is not read again.
+//
+// NewLogEpoch's write forgets the kept one here, while it still holds the
+// writer: a write that follows it, before or after its commit is told,
+// or after a commit whose outcome was never found, reads the epoch again.
+// Keeping the new one only once the commit is told would leave a window,
+// between the writer's release and the telling, in which the next write
+// is told the old one.
 func (s *Store) epochOf(ctx context.Context, w *wtx) error {
 	if w.newEpoch != "" {
 		w.epoch = w.newEpoch
+		s.logEpoch.Store(nil)
 		return nil
 	}
 	if e := s.logEpoch.Load(); e != nil {

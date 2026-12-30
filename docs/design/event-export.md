@@ -563,7 +563,9 @@ names and choices, which the maintainer accepted on 29 December 2026:
   never recorded.
 - **The epoch** is the `settings` row `log_epoch`, a JSON string of 32
   lowercase hex digits, from `gen_random_uuid()` in migration 0013 and
-  from 128 random bits in `Store.NewEpoch`. A rerun of 0013 keeps the
+  from 128 random bits in `Store.NewLogEpoch` (`Store.LogEpoch` reads
+  it; "log epoch" in the API and the glossary, since a claim's or a
+  lock's epoch is another thing). A rerun of 0013 keeps the
   epoch there. `ariesd control new-epoch [--project UUID]` renews every
   project of a server of many, archived ones too, or the one named, or
   the one schema of a server of one; it opens each store to write, so
@@ -588,7 +590,8 @@ names and choices, which the maintainer accepted on 29 December 2026:
 - **The sink's `log.event`** now carries the epoch and the id
   `PROJECT:EPOCH:SEQ` (`eventbus.LogEventID`). E2's `store.Observer.Logged`
   gains the epoch: the store reads it once, in its first write that has
-  events to report, keeps it, and takes NewEpoch's once that commits.
+  events to report, and keeps it. NewLogEpoch's write forgets it while
+  it still holds the writer, so the next write reads the new one.
 - **Two findings.** The page's query is written apart from
   `Store.Events`': the control store's `events.target` is wider than a
   project's, and Postgres refused a plan cached on a shared connection

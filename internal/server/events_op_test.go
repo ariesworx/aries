@@ -36,7 +36,7 @@ func TestRouteEvents(t *testing.T) {
 	mustCall[proto.WriteResult](t, s, alice, proto.OpRemember, proto.RememberArgs{Scope: "project", Key: "ours", Body: "a fact"})
 	mustCall[proto.SendResult](t, s, alice, proto.OpSend, proto.SendArgs{To: bob.Session, Text: "hello"})
 
-	epoch, err := s.single.store.(*store.Store).Epoch(t.Context())
+	epoch, err := s.single.store.(*store.Store).LogEpoch(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,20 @@ func TestRouteEvents(t *testing.T) {
 	}
 	if end := mustCall[proto.EventsResult](t, s, bob, proto.OpEvents, proto.EventsArgs{After: asBob.Head}); len(end.Events) != 0 || end.Events == nil || end.Head != asBob.Head {
 		t.Errorf("events at the head = %+v, want an empty list and the head", end)
+	}
+
+	// The operator's new epoch, after a restore, is every member's to
+	// see, and the page after it is in the new epoch.
+	ch, err := s.single.store.(*store.Store).NewLogEpoch(t.Context(), store.Actor{Principal: store.OperatorPrincipal, Session: "control-new-epoch-1", Machine: "server"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed := mustCall[proto.EventsResult](t, s, bob, proto.OpEvents, proto.EventsArgs{After: asBob.Head})
+	if renewed.Epoch != ch.Epoch || len(renewed.Events) != 1 {
+		t.Fatalf("events after the renewal = %+v, want the log.epoch event in epoch %s", renewed, ch.Epoch)
+	}
+	if e := renewed.Events[0]; e.Op != string(store.OpLogEpoch) || !whole(e) || e.Epoch != ch.Epoch || e.TargetKind != telemetry.Other || e.Issue != "" {
+		t.Errorf("log.epoch as bob reads it = %+v, want it whole, of kind other, in the new epoch", e)
 	}
 }
 

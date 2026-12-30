@@ -272,12 +272,18 @@ func (s *Store) History(ctx context.Context, id IssueID) ([]Event, error) {
 // limit 0 means 100, and it is capped at 1,000. Sequence numbers are
 // gapless, so a reader can tell it missed nothing.
 func (s *Store) Events(ctx context.Context, after int64, limit int) ([]Event, error) {
-	return s.events(ctx, `WHERE seq > $1 ORDER BY seq LIMIT $2`, after, clampLimit(limit, 100, 1000))
+	return s.events(ctx, eventsAfter, after, clampLimit(limit, 100, 1000))
 }
 
+// eventsAfter selects the events after a seq, at most a limit of them.
+const eventsAfter = `WHERE seq > $1 ORDER BY seq LIMIT $2`
+
 // eventSelect reads the columns queryEvents scans; a WHERE or ORDER BY
-// clause follows it.
-const eventSelect = `SELECT seq, at, principal, session, machine, op, target,
+// clause follows it. target is read as text: the control store's column
+// is wider than a project's, and one query text sent to both schemas on
+// a shared connection must have one result type, or Postgres refuses the
+// plan it cached in the other (db.go).
+const eventSelect = `SELECT seq, at, principal, session, machine, op, target::text,
   before_state, after_state, idem_key FROM events `
 
 func (s *Store) events(ctx context.Context, where string, args ...any) ([]Event, error) {

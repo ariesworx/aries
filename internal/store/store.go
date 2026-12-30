@@ -162,8 +162,8 @@ type Store struct {
 	// similar caches closed titles for SimilarClosed (similar.go).
 	similar similarCache
 	// logEpoch is the log's epoch as the observer is told it (epoch.go):
-	// read by the first write that has events to report, and set by
-	// NewEpoch's once it commits. Nil until then.
+	// read by the first write that has events to report, and forgotten by
+	// NewLogEpoch's, while it holds the writer. Nil until read.
 	logEpoch atomic.Pointer[string]
 	// stats counts the writes that committed (stats.go).
 	stats writeStats
@@ -515,7 +515,7 @@ type wtx struct {
 	// commits.
 	usage []UsageTokens
 	// epoch is the log's epoch the observer is told with the attempt's
-	// events, and newEpoch the one NewEpoch wrote, which it then is.
+	// events, and newEpoch the one NewLogEpoch wrote, which it then is.
 	epoch, newEpoch string
 	// cycles are the start-to-close times of the issues the attempt
 	// closed, for the observer once it commits.
@@ -1021,10 +1021,6 @@ func (s *Store) committed(ctx context.Context, actor Actor, w *wtx) (changed boo
 			case "gate":
 				o.GateWaited(GateKind(st.typ), st.took)
 			}
-		}
-		if w.newEpoch != "" {
-			e := w.newEpoch
-			s.logEpoch.Store(&e)
 		}
 		if len(w.pending) > 0 {
 			o.Logged(ctx, w.epoch, w.loggedEvents)

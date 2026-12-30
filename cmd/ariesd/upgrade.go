@@ -72,10 +72,10 @@ type upgradeDeps struct {
 	readTOC func(ctx context.Context, s server.Settings, f *os.File) (dumpTOC, error)
 	restore func(ctx context.Context, s server.Settings, f *os.File, plan []restoreSchema) error
 	// newEpoch runs the binary at path's `ariesd control new-epoch` with
-	// the config file cfgPath ("" for its default), its lines to stdout:
-	// the restored binary's, so that it writes to schemas at its own
-	// migrations.
-	newEpoch func(ctx context.Context, path, cfgPath string, stdout io.Writer) error
+	// flags, upgrade's own as newEpochFlags gives them, its lines to
+	// stdout: the restored binary's, so that it writes to schemas at its
+	// own migrations.
+	newEpoch func(ctx context.Context, path string, flags []string, stdout io.Writer) error
 	// probe handshakes with the daemon and returns its version.
 	probe func(ctx context.Context, socket, project string) (string, error)
 	// healthWait is how long to keep probing after a restart, and

@@ -29,8 +29,10 @@ type restoreRig struct {
 	restoreErr error
 	// restored is what the restore was asked to replace.
 	restored []restoreSchema
-	// newEpochErr fails the renewal of the log's epoch.
-	newEpochErr error
+	// newEpochErr fails the renewal of the log's epoch, and newEpochFlags
+	// are the flags it was given.
+	newEpochErr   error
+	newEpochFlags []string
 }
 
 func newRestoreRig(t *testing.T) *restoreRig {
@@ -67,15 +69,13 @@ func newRestoreRig(t *testing.T) *restoreRig {
 		r.restored = schemas
 		return r.restoreErr
 	}
-	r.d.newEpoch = func(_ context.Context, path, cfg string, stdout io.Writer) error {
+	r.d.newEpoch = func(_ context.Context, path string, flags []string, stdout io.Writer) error {
 		b, err := os.ReadFile(path) //nolint:gosec // the rig's own binary
 		if err != nil {
 			return err
 		}
 		r.events = append(r.events, "new-epoch "+string(b))
-		if cfg != r.cfg {
-			return errors.New("new-epoch was given the config " + cfg)
-		}
+		r.newEpochFlags = flags
 		if r.newEpochErr != nil {
 			return r.newEpochErr
 		}
@@ -107,14 +107,15 @@ func TestRunNewEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	if err := runNewEpoch(t.Context(), ok, "/etc/aries/ariesd.yaml", &out); err != nil || out.String() != "ran control new-epoch --config /etc/aries/ariesd.yaml\n" {
+	flags := newEpochFlags(server.Settings{}, "/etc/aries/ariesd.yaml")
+	if err := runNewEpoch(t.Context(), ok, flags, &out); err != nil || out.String() != "ran control new-epoch --config /etc/aries/ariesd.yaml\n" {
 		t.Errorf("runNewEpoch = %v, printed %q", err, out.String())
 	}
 	out.Reset()
-	if err := runNewEpoch(t.Context(), ok, "", &out); err != nil || out.String() != "ran control new-epoch\n" {
+	if err := runNewEpoch(t.Context(), ok, newEpochFlags(server.Settings{}, ""), &out); err != nil || out.String() != "ran control new-epoch\n" {
 		t.Errorf("runNewEpoch with no config = %v, printed %q", err, out.String())
 	}
-	if err := runNewEpoch(t.Context(), bad, "", io.Discard); err == nil || !strings.Contains(err.Error(), "schema project_web is being written") {
+	if err := runNewEpoch(t.Context(), bad, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "schema project_web is being written") {
 		t.Errorf("a failing new-epoch = %v, want its stderr in the error", err)
 	}
 }
@@ -138,6 +139,22 @@ func TestUpgradeRollbackRestoreNewEpoch(t *testing.T) {
 	}
 	if !strings.Contains(out, "new epoch 0123456789abcdef0123456789abcdef") {
 		t.Errorf("stdout lacks the new epoch:\n%s", out)
+	}
+	if want := []string{"--config", r.cfg}; !slices.Equal(r.newEpochFlags, want) {
+		t.Errorf("new-epoch's flags = %q, want %q", r.newEpochFlags, want)
+	}
+
+	// Upgrade's own --dsn, and --dev with --allow-unsafe-account, reach
+	// the database new-epoch renews: without them it would read the
+	// config file's, or none.
+	r = newRestoreRig(t)
+	r.withEpoch()
+	const dsn = "postgres://aries@localhost/aries?host=/run/postgresql"
+	if _, err := r.run(t, "--rollback", "--restore-dump", r.dump, "--dsn", dsn, "--dev", "--allow-unsafe-account"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"--config", r.cfg, "--dsn", dsn, "--dev", "--allow-unsafe-account"}; !slices.Equal(r.newEpochFlags, want) {
+		t.Errorf("new-epoch's flags with --dsn and --dev = %q, want %q", r.newEpochFlags, want)
 	}
 
 	r = newRestoreRig(t)

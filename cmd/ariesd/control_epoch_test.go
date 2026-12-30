@@ -16,7 +16,7 @@ func epochOf(t *testing.T, dsn string) string {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	e, err := st.Epoch(t.Context())
+	e, err := st.LogEpoch(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,16 +70,44 @@ func TestControlNewEpochManyProjects(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, "")
 	initSite(t, s)
-	before := epochOf(t, s.dsn)
+	// An archived project, whose restored log is renewed as an active
+	// one's: a restore of the whole database brings both back.
+	c := s.control(t)
+	dana := store.Actor{Principal: "dana", Session: "s", Machine: "m"}
+	const shelved = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	if _, err := c.AddProject(t.Context(), dana, store.NewProject{ID: shelved, Name: "shelved", Prefix: "sh", Account: "internal", Schema: "aries_shelved"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CreateSchema(t.Context(), dana, shelved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ArchiveProject(t.Context(), dana, shelved); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shelvedDSN, err := store.SchemaDSN(s.dsn, "aries_shelved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := store.Open(t.Context(), shelvedDSN, store.Options{Prefix: "sh"}); err != nil { // made as a daemon makes it
+		t.Fatal(err)
+	} else if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	before, shelvedBefore := epochOf(t, s.dsn), epochOf(t, shelvedDSN)
 	got := s.run(t, "", controlCmd, "new-epoch")
 	if got.err != nil {
 		t.Fatalf("new-epoch: %v\n%s", got.err, got.stderr)
 	}
-	after := epochOf(t, s.dsn)
-	if after == before {
-		t.Fatalf("new-epoch left the epoch at %s", before)
+	after, shelvedAfter := epochOf(t, s.dsn), epochOf(t, shelvedDSN)
+	if after == before || shelvedAfter == shelvedBefore {
+		t.Fatalf("new-epoch left an epoch: %s to %s, and the archived %s to %s", before, after, shelvedBefore, shelvedAfter)
 	}
-	if want := "project " + adopted + ": new epoch " + after + " (was " + before + ")\n"; got.stdout != want {
+	if want := "project " + adopted + ": new epoch " + after + " (was " + before + ")\n" +
+		"project " + shelved + ": new epoch " + shelvedAfter + " (was " + shelvedBefore + ")\n"; got.stdout != want {
 		t.Errorf("stdout = %q, want %q", got.stdout, want)
 	}
 	one := s.run(t, "", controlCmd, "new-epoch", "--project", adopted)

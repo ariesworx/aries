@@ -1024,6 +1024,7 @@ changes this table too.
 | **Lease** | How long a claim or a lock grant lasts unless renewed | `internal/store/claims.go` `DefaultLease` |
 | **Lesson** | A note about how the agent factory works, posted as a comment beginning `lesson:` at handoff | `internal/outcome/record.go` `Lessons` |
 | **Lock** | A named mutex or semaphore with a first-in-first-out queue, in a project | `internal/store/locks.go` `Lock` |
+| **Log epoch** | A random id of a project's event log, written when its schema is made and again after a restore, so that the project, it and an event's seq name the event for good; not a claim's or a lock's epoch | `internal/store/epoch.go` `LogEpoch` `NewLogEpoch` |
 | **Memory** | A keyed note that outlasts sessions, in a scope | `internal/store/memory.go` `Memory` |
 | **Merge rule** | The classifier that says which pull requests may be queued without a person | `internal/merges/classify.go` `Classify` `Verdict` |
 | **Outbox** | The queue of writes made while the server could not be reached | `internal/outbox/outbox.go` `Outbox` |

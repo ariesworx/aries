@@ -243,7 +243,7 @@ func TestExportLogAndUsage(t *testing.T) {
 	}
 	// The log's epoch, and the id that names the event for good, as the
 	// op events gives them (event-export.md §4.1).
-	epoch, err := s.single.store.(*store.Store).Epoch(t.Context())
+	epoch, err := s.single.store.(*store.Store).LogEpoch(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

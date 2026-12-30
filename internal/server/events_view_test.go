@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -13,6 +14,13 @@ import (
 
 	"github.com/ariesworx/aries/internal/store"
 )
+
+// unrecorded are the store's unexported ops, which this package cannot
+// name in eventViews, each with why no event of it is ever recorded. An
+// unexported op not listed here fails TestEveryStoreOpHasAView.
+var unrecorded = map[string]string{
+	"opOrgMemory": "the op a refusal of an organization memory write names, never an event's",
+}
 
 // storeOps reads every constant of type store.Op the store declares, by
 // parsing the package, so that an op added there fails
@@ -33,37 +41,107 @@ func storeOps(t *testing.T) map[string]store.Op {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, d := range file.Decls {
-			g, ok := d.(*ast.GenDecl)
-			if !ok || g.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range g.Specs {
-				vs := spec.(*ast.ValueSpec)
-				typ, ok := vs.Type.(*ast.Ident)
-				if !ok || typ.Name != "Op" {
-					continue
-				}
-				for i, name := range vs.Names {
-					// An unexported op (opOrgMemory) names a refusal and
-					// is never recorded.
-					if i >= len(vs.Values) || !name.IsExported() {
-						continue
-					}
-					lit, ok := vs.Values[i].(*ast.BasicLit)
-					if !ok || lit.Kind != token.STRING {
-						continue
-					}
-					v, _ := strconv.Unquote(lit.Value)
-					ops[name.Name] = store.Op(v)
-				}
-			}
+		for _, p := range opsIn(file, ops) {
+			t.Errorf("%s: %s", f, p)
 		}
 	}
 	if len(ops) < 60 {
 		t.Fatalf("found %d ops in internal/store, fewer than the store records; the parse is wrong", len(ops))
 	}
 	return ops
+}
+
+// opsIn adds to ops the exported constants of type Op file declares,
+// whether typed (`OpX Op = "x"`) or converted (`OpX = Op("x")`), and
+// returns what is wrong: an unexported op unrecorded does not list, or a
+// constant named Op… without the type in a group of typed ops, which is a
+// plain string a reader of the log would never see named.
+func opsIn(file *ast.File, ops map[string]store.Op) []string {
+	var problems []string
+	for _, d := range file.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST {
+			continue
+		}
+		typedGroup := false
+		for _, spec := range g.Specs {
+			if typ, ok := spec.(*ast.ValueSpec).Type.(*ast.Ident); ok && typ.Name == "Op" {
+				typedGroup = true
+			}
+		}
+		for _, spec := range g.Specs {
+			vs := spec.(*ast.ValueSpec)
+			typ, _ := vs.Type.(*ast.Ident)
+			for i, name := range vs.Names {
+				if i >= len(vs.Values) {
+					continue
+				}
+				v, typed, ok := opValue(vs.Values[i])
+				typed = typed || (typ != nil && typ.Name == "Op")
+				switch {
+				case !ok:
+				case !typed:
+					if typedGroup && strings.HasPrefix(strings.ToLower(name.Name), "op") {
+						problems = append(problems, name.Name+" is a string among typed ops: give it the type Op")
+					}
+				case !name.IsExported():
+					if _, ok := unrecorded[name.Name]; !ok {
+						problems = append(problems, "the unexported op "+name.Name+" is in neither eventViews nor unrecorded: export it and list it, or say in unrecorded why no event of it is recorded")
+					}
+				default:
+					ops[name.Name] = store.Op(v)
+				}
+			}
+		}
+	}
+	return problems
+}
+
+// opValue is the string a constant's value gives, and whether it is
+// converted to Op: a literal, or Op("…").
+func opValue(e ast.Expr) (v string, converted, ok bool) {
+	if c, isCall := e.(*ast.CallExpr); isCall {
+		fn, isIdent := c.Fun.(*ast.Ident)
+		if !isIdent || fn.Name != "Op" || len(c.Args) != 1 {
+			return "", false, false
+		}
+		e, converted = c.Args[0], true
+	}
+	lit, isLit := e.(*ast.BasicLit)
+	if !isLit || lit.Kind != token.STRING {
+		return "", false, false
+	}
+	v, err := strconv.Unquote(lit.Value)
+	return v, converted, err == nil
+}
+
+// The parse sees every form an op takes, and reports an op a reader
+// could not classify.
+func TestOpsInSeesEveryForm(t *testing.T) {
+	t.Parallel()
+	const src = `package store
+const OpTyped Op = "a.typed"
+const OpConverted = Op("a.converted")
+const (
+	OpInGroup Op = "a.group"
+	OpUntyped = "a.untyped"
+)
+const opHidden Op = "a.hidden"
+const opOrgMemory Op = "memory.set"
+const notAnOp = "x"
+`
+	file, err := parser.ParseFile(token.NewFileSet(), "planted.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := map[string]store.Op{}
+	problems := opsIn(file, ops)
+	if want := map[string]store.Op{"OpTyped": "a.typed", "OpConverted": "a.converted", "OpInGroup": "a.group"}; !maps.Equal(ops, want) {
+		t.Errorf("ops = %v, want %v", ops, want)
+	}
+	if len(problems) != 2 || !strings.Contains(problems[0], "OpUntyped") || !strings.Contains(problems[1], "opHidden") {
+		t.Errorf("problems = %q, want OpUntyped's and opHidden's", problems)
+	}
 }
 
 // unviewed returns the names of the ops in ops that eventViews does not

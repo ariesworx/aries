@@ -74,15 +74,15 @@ func controlNewEpoch(ctx context.Context, env adminEnv, args []string) (err erro
 
 // newEpoch renews the epoch of project's store, as openAdminStore opens
 // it to write.
-func newEpoch(ctx context.Context, env adminEnv, fl server.Settings, cfgPath, project string, actor store.Actor) (_ store.EpochChange, err error) {
+func newEpoch(ctx context.Context, env adminEnv, fl server.Settings, cfgPath, project string, actor store.Actor) (_ store.LogEpochChange, err error) {
 	st, err := openAdminStore(ctx, env, fl, cfgPath, project, false)
 	if err != nil {
-		return store.EpochChange{}, err
+		return store.LogEpochChange{}, err
 	}
 	defer func() { err = closeStore(err, st) }()
-	ch, err := st.NewEpoch(ctx, actor)
+	ch, err := st.NewLogEpoch(ctx, actor)
 	if err != nil {
-		return store.EpochChange{}, fmt.Errorf("%w; fix: check that Postgres is running and run it again (it is safe to rerun)", err)
+		return store.LogEpochChange{}, fmt.Errorf("%w; fix: check that Postgres is running and run it again (it is safe to rerun)", err)
 	}
 	return ch, nil
 }
