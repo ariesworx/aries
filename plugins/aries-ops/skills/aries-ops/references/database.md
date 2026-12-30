@@ -79,8 +79,10 @@ The workflow, and what to tell the operator, is references/backup.md.
 The commands are docs/server.md#restore, each shown and run with a yes:
 the whole database (`dropdb`, then `pg_restore --create`), or one
 project (its schema dropped and made again, then `pg_restore
---schema`), always with ariesd stopped. After it: `sudo -n -u aries -H
-ariesd status`, and `aries -C REPO admin status` and `aries -C REPO
+--schema`), always with ariesd stopped. Before ariesd starts again:
+`sudo -n -u aries -H sh -c 'cd /var/lib/aries && ariesd control
+new-epoch'`, with `--project UUID` after one project's restore. After
+it: `sudo -n -u aries -H ariesd status`, and `aries -C REPO admin status` and `aries -C REPO
 ready` from the workstation.
 
 ## Sizing and settings

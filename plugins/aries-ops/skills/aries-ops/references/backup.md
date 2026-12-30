@@ -46,6 +46,12 @@ reply.
 3. **Restore** as docs/server.md#restore says, each command shown first
    (references/database.md, "Restore"): the whole database, or one
    project's schema, made again before `pg_restore --schema`.
+   Then, still with ariesd stopped, **renew the log's epoch**: `sudo -n
+   -u aries -H sh -c 'cd /var/lib/aries && ariesd control new-epoch'`
+   for the whole database, or with `--project UUID` for one project
+   (docs/server.md#restore). A reader of the op `events` names an event
+   by project, epoch and seq, and a restored log reuses seqs; the new
+   epoch tells it the log is a new one. Shown first, run with a yes.
 4. **Start it**: `sudo -n systemctl start ariesd`. ariesd compares
    the clock with the restored history; a dump from a clock that ran
    ahead is refused, with the flag that starts it once

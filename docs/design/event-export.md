@@ -480,6 +480,46 @@ events  EventsArgs{after int64, limit int}  →  EventsResult{events []Event, ep
   feed" name such a feed as a later need; Sextant can read this op
   too.
 
+**As built: E3 (30 December 2026, ar-67udnx63).** As above, with these
+names and choices, which the maintainer accepted on 29 December 2026:
+
+- **The wire.** `EventsArgs{after, limit}` and `EventsResult{events,
+  epoch, head}` (`internal/proto/events.go`), in protocol 15 with no
+  further bump. Each event is `proto.LogEvent`: §3.4's `log.event`
+  payload (`seq`, `epoch`, `op`, `target_kind`, `issue`, `principal`,
+  `session`) and `at`, so a relay passes it through unchanged. A stub
+  is `{seq, op}` alone.
+- **The allowlist** is `eventViews` (`internal/server/events_view.go`):
+  whole for every member, an issue's, its dependencies', labels',
+  comments', claims', brief's and acceptance items' events, a gate's,
+  a lock's, the workflow's and `log.epoch`; a memory's by the scope its
+  state names, every member for `project`, the event's own principal
+  for `user`, and a stub for any other (team, organization); a
+  message's for its sender, the event's own principal. The rest are
+  stubs, usage among them; the control store's ops, which no project's
+  log holds, are listed as stubs so that the list names every op.
+  `TestEveryStoreOpHasAView` parses `internal/store` for every exported
+  `Op` constant; `opOrgMemory`, unexported, names a refusal and is
+  never recorded.
+- **The epoch** is the `settings` row `log_epoch`, a JSON string of 32
+  lowercase hex digits, from `gen_random_uuid()` in migration 0013 and
+  from 128 random bits in `Store.NewEpoch`. A rerun of 0013 keeps the
+  epoch there. `ariesd control new-epoch [--project UUID]` renews every
+  project of a server of many, archived ones too, or the one named, or
+  the one schema of a server of one; it opens each store to write, so
+  the writer's lock refuses a schema the daemon serves, and records
+  `log.epoch` (target `log`, the old epoch before and the new after),
+  which every member sees. It writes as the operator, `import`.
+- **The restore steps** in docs/server.md#restore and the operations
+  skill's two copies (`references/backup.md`, `references/database.md`)
+  run it before ariesd starts again. The installer has no copy of them,
+  only a pointer to the guide.
+- **Scopes and offline.** `events` is `ciOnly` in `scopes.go`, a read in
+  `readOps`, and `RefusedOffline` in `internal/offline`: a read has one
+  offline rule, and refused is the one that neither caches nor queues.
+- **`aries events [--after N] [--limit N] [--json]`**, under
+  Coordination in `aries help`. No MCP tool.
+
 ### 4.2 The receiver: best effort
 
 The relay listens for the sink's POSTs on one address (loopback by
