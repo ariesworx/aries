@@ -13,10 +13,8 @@ import (
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/proto"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/resource"
 )
 
 // Sextant's metrics (docs/design/sextant.md §3). Sextant is a binary of
@@ -203,41 +201,13 @@ func NewSextant(ctx context.Context, cfg SextantConfig) (*Sextant, error) {
 		}
 		return s, nil
 	}
-	var readers []sdkmetric.Reader
-	if env.endpoint != "" {
-		opts := []otlpmetrichttp.Option{
-			otlpmetrichttp.WithEndpointURL(env.endpoint),
-			otlpmetrichttp.WithTimeout(env.requestTimeout),
-			// As ariesd's: the next export carries what a failed one did.
-			otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{Enabled: false}),
-		}
-		if len(env.headers) > 0 {
-			opts = append(opts, otlpmetrichttp.WithHeaders(env.headers))
-		}
-		exp, err := otlpmetrichttp.New(ctx, opts...)
-		if err != nil {
-			return nil, fmt.Errorf("telemetry: %s; fix: correct the OTEL_EXPORTER_OTLP_* variables in sextant's environment, or unset %s to push nothing",
-				t.errs.redact(err.Error()), envEndpoint)
-		}
-		readers = append(readers, sdkmetric.NewPeriodicReader(&guarded{Exporter: exp, t: t},
-			sdkmetric.WithInterval(env.interval), sdkmetric.WithTimeout(env.exportTimeout)))
+	mp, err := ownMeterProvider(ctx, t, env, cfg.Version, cfg.Pull, "sextant")
+	if err != nil {
+		return nil, err
 	}
-	if cfg.Pull {
-		pull, reader, err := newPull(t.errs)
-		if err != nil {
-			return nil, err
-		}
-		t.pull = pull
-		readers = append(readers, reader)
-	}
-	if len(readers) == 0 {
+	if mp == nil {
 		return s, nil
 	}
-	opts := []sdkmetric.Option{sdkmetric.WithResource(resource.NewSchemaless(env.resource(cfg.Version)...))}
-	for _, r := range readers {
-		opts = append(opts, sdkmetric.WithReader(r))
-	}
-	mp := sdkmetric.NewMeterProvider(opts...)
 	meter := mp.Meter(sextantScope)
 	errs, err := meter.Int64Counter(SextantScrapeErrorsName, metric.WithDescription("Sextant's failures to read the server, by project, op and code."))
 	var gaugeErr error

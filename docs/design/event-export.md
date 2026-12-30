@@ -637,6 +637,86 @@ its own meter provider (as `internal/telemetry`'s `Sextant` does):
 events read, published, duplicated, dropped by reason, lag in `seq`
 per project, and the bus's errors.
 
+### 4.5 As built: E4 (30 December 2026, ar-zijie6am)
+
+The relay as §4 gives it, with one adapter, `stdout`, and these names
+and choices ([docs/relay.md](../relay.md) is the guide):
+
+- **The packages** are `cmd/aries-relay` and `internal/relay`, as
+  Sextant's are; the relay links `internal/client`, `internal/eventbus`
+  and its sink's checks, and `internal/telemetry`. Its link set,
+  `links-aries-relay.golden`, is Sextant's today. In
+  `internal/depcheck` the scope `relay` is linked (its licenses are
+  held to the linkable ones), `linksAs` gives each binary that is not
+  `aries` or `ariesd` a list of scopes, the relay's `ariesd` and
+  `relay`, so that a `both` or `ariesd` line permits it and a `relay`
+  line permits neither `aries` nor `ariesd` nor Sextant, and
+  `TestNoneLinksTheRelay` holds `aries` and `ariesd` to none of its
+  packages. `deps.allow` gains no line, only the scope in its header.
+- **`relay.yaml`** takes Sextant's `server:`, `key:`, `workload:` and
+  `data_dir:` as they are, `data_dir:` required always since it holds
+  the cursors; `projects`, `poll_interval` (30s, 5s to 10m), `source`
+  (`aries/aries-relay`), `adapter`, `listen` (`127.0.0.1:9467`, beside
+  Sextant's 9466), `receiver:` and `limits:` (`projects`, `page`,
+  `pages_per_second`, `request_timeout`, `publish_timeout`). Each cap
+  has a default, a ceiling and a table-driven test; they are the
+  relay's settings, not `server.Limits`, as the sink's are (§3.3).
+- **The cursor** is `DATA_DIR/cursors/PROJECT.json`, 0600, `{v, epoch,
+  seq}`, written to a temporary file that is synced and renamed, the
+  directory 0700 and the relay's user's alone, as the outbox's is. A
+  file of another version, or one that does not parse, is refused with
+  a fix rather than guessed at. A log never read is delivered from its
+  first seq.
+- **A page** is handed to the adapter whole, `Publish(ctx, msgs)`,
+  bounded by `publish_timeout`, and the cursor moves to its last seq
+  only when that returns nil. A stub is delivered too, with no `time`,
+  so a consumer sees the seqs gapless. Each event is a CloudEvent whose
+  `data` is the port's `eventbus.LogEvent`, the sink's shape, with the
+  page's epoch.
+- **The head behind the cursor** under the same epoch: the reader
+  returns `ErrCursorAhead`, logs `relay.cursor_ahead` with the fix at
+  most every ten minutes, sets `relay.cursor.ahead` to 1, and tries
+  again at each round, moving on (and logging `relay.cursor_moves`)
+  once the log passes the cursor or its epoch changes. A new epoch logs
+  `relay.epoch_new`, counts `relay.epoch.changes`, and saves a cursor
+  at seq 0 of the new epoch before it reads.
+- **The doorbell.** Each project has its own connection and goroutine;
+  after each dial it sends `watch` with events, and any push rings a
+  channel of one. A `watch` that fails is counted and the poll goes on.
+  `pages_per_second` is one ticker that every project's reads share.
+- **The receiver** serves `POST /v1/events` with the sink's two content
+  types; it checks the credential header in constant time before it
+  reads the body, then each event's envelope (§4.2), and hands the
+  events to the adapter compacted onto a line each. Its answers are
+  204, 401, 405, 415, 400, 413, 429 (with `Retry-After: 1`) and 503.
+  `rate` is a token bucket whose burst is a second's events or one
+  batch, whichever is more, so that a batch within `batch_events` is
+  always taken in time; `buffer` caps the events in flight across POSTs.
+  Off loopback it needs TLS, and its address is a literal IP.
+- **Metrics**, on a meter provider of their own in
+  `internal/telemetry/relay.go`, service name `aries-relay`:
+  `relay.events.read`, `relay.events.published` (`route`),
+  `relay.events.dropped` (`reason`), `relay.log.lag`,
+  `relay.cursor.ahead`, `relay.epoch.changes`, `relay.read.errors`
+  (`op`, `code`) and `relay.publish.errors`. `relay.events.duplicated`
+  waits for a bus that can see a duplicate (E5). Sextant's and the
+  relay's provider setup is one function, `ownMeterProvider`.
+  `deploy/observability/alerts-relay.yaml` has four rules, held to the
+  series by `internal/telemetry`'s harness; `prometheus.yaml` does not
+  load it, so the Docker test server is unchanged.
+- **Log events** are the relay's own (`relay/events.go`), as Sextant's
+  are, not `internal/logs`'s, which holds ariesd's.
+- **Tests**: the reader against a fake log (delivery in pages, resume
+  after a restart, the cursor held while the adapter fails, the head
+  behind the cursor, a new epoch), the receiver against the real sink
+  in both modes and each refusal, and `TestRelayDeliversTheLog`
+  (`internal/e2e`) against a real daemon over SSH and HTTPS: the whole
+  log, a restart, the doorbell, the refusal, and a new epoch written as
+  `ariesd control new-epoch` writes it.
+- **The release** builds `aries-relay` for Linux on amd64 and arm64
+  beside `ariesd`; its archives are in `checksums.txt`, which the
+  signing step signs, so the signing steps are unchanged.
+
 ## 5. The open choices
 
 ### 5.1 Mutation events

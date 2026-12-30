@@ -1,6 +1,6 @@
 # Observability examples
 
-Seven files to start from when wiring an Aries server into what you
+Eight files to start from when wiring an Aries server into what you
 already monitor with. **They are examples that are tested, not a
 product.** [Running a server](../../docs/server.md#a-collector-alert-rules-and-a-dashboard)
 says how to use each, and lists the alerts.
@@ -9,6 +9,7 @@ says how to use each, and lists the alerts.
 |---|---|
 | [collector.yaml](collector.yaml) | An OpenTelemetry Collector's configuration: OTLP in from ariesd, a scrape of ariesd's `/metrics`, and one exporter to replace with your backend's |
 | [alerts.yaml](alerts.yaml) | Alert rules in Prometheus's rule format |
+| [alerts-relay.yaml](alerts-relay.yaml) | aries-relay's alert rules, for a scrape job named `aries-relay` ([Running aries-relay](../../docs/relay.md#watching-it)); `prometheus.yaml` does not load them |
 | [prometheus.yaml](prometheus.yaml) | A Prometheus configuration that scrapes ariesd and loads the rules |
 | [dashboard.json](dashboard.json) | The server's dashboard, in Grafana's format |
 | [dashboard-requests.json](dashboard-requests.json) | Requests by op, in Grafana's format |
