@@ -4968,8 +4968,9 @@ alert against days of real traffic.
 
 ariesd can POST what happens on it to one URL as
 [CloudEvents 1.0](https://github.com/cloudevents/spec) in JSON: Azure
-Event Grid, an HTTP gateway, a webhook, or a relay that puts them on a
-bus ([event-export.md](design/event-export.md)). It is off until
+Event Grid, an HTTP gateway, a webhook, or `aries-relay`'s receiver,
+which puts them on a bus ([Running aries-relay](relay.md),
+[event-export.md](design/event-export.md)). It is off until
 `events.url` is set, and its settings are `events.*` in
 [Settings](#settings). With it set, ariesd sends, whether or not its
 telemetry is on:

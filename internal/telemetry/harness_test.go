@@ -28,6 +28,7 @@ const (
 
 	jobAriesd  = "ariesd"
 	jobSextant = "sextant"
+	jobRelay   = "aries-relay"
 )
 
 // runtimeSeries are the Go runtime's metrics on ariesd's /metrics, as
@@ -192,6 +193,12 @@ func checkExpr(expr string) []string {
 			labels, isOurs = l, true
 			if job != jobSextant {
 				problems = append(problems, fmt.Sprintf(`%s must be held to job=%q`, sel.name, jobSextant))
+			}
+		}
+		if l, ok := relaySeries()[sel.name]; ok && !isOurs {
+			labels, isOurs = l, true
+			if job != jobRelay {
+				problems = append(problems, fmt.Sprintf(`%s must be held to job=%q`, sel.name, jobRelay))
 			}
 		}
 		switch {

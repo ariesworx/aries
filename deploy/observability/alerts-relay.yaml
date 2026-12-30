@@ -1,0 +1,66 @@
+# Alert rules for aries-relay, which carries Aries's events to a bus
+# (docs/relay.md, docs/design/event-export.md §4), in Prometheus's rule
+# format. An example that is tested, as alerts.yaml is: a test in
+# internal/telemetry fails if a rule names a series, a label or a value
+# that the relay does not export.
+#
+# What they assume: the relay's /metrics is scraped as job "aries-relay",
+# at its default listen address, 127.0.0.1:9467 (docs/relay.md,
+# Watching it). prometheus.yaml beside this file does not load it: add
+# it to rule_files, and the job to scrape_configs, where a relay runs.
+
+groups:
+  - name: aries-relay
+    rules:
+      - alert: AriesRelayCursorAhead
+        expr: max by (project) (relay_cursor_ahead{job="aries-relay"}) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The relay refuses to move a project's log: its head is behind the relay's cursor"
+          description: "Project {{ $labels.project }}'s log went back under the same epoch, so the relay delivers nothing of it until an operator acts. If the project was restored from a dump, run `ariesd control new-epoch` on the server; otherwise remove the project's cursor from the relay's data_dir to deliver its log from the first seq (docs/relay.md, When the log goes back)."
+
+      - alert: AriesRelayEpochChanged
+        expr: increase(relay_epoch_changes_total{job="aries-relay"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A project's log has a new epoch: it was restored, and its events are delivered again"
+          description: "The relay delivers project {{ $labels.project }}'s log again from its first seq, under new ids. Tell the bus's consumers, which decide what to do with the restored history."
+
+      - alert: AriesRelayLagging
+        expr: max by (project) (relay_log_lag{job="aries-relay"}) > 10000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The relay is far behind a project's log"
+          description: "Project {{ $labels.project }}'s cursor is {{ $value }} events behind its head. The relay's log says whether it cannot read the server (relay.read.failed) or the bus (relay.publish.failed)."
+
+      - alert: AriesRelayReadFailing
+        expr: sum by (project, op, code) (increase(relay_read_errors_total{job="aries-relay",op!="watch"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The relay cannot read a project's log, so nothing of it is delivered"
+          description: "The relay's {{ $labels.op }} for project {{ $labels.project }} fails with {{ $labels.code }}, and its lag cannot be measured until a read succeeds. The relay's log (relay.read.failed) says why: auth is its key or its workload sign-in, forbidden its membership, unavailable or other the server."
+
+      - alert: AriesRelayPublishFailing
+        expr: sum by (route) (increase(relay_publish_errors_total{job="aries-relay",route="log"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The relay's adapter keeps failing to take a project's log"
+          description: "Pages of the log are read and not taken, so the cursors hold and the log is read again from them. The relay's log (relay.publish.failed) names the adapter's failure; nothing is lost while the server keeps the log."
+
+      - alert: AriesRelayDropping
+        expr: sum by (reason) (rate(relay_events_dropped_total{job="aries-relay"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The relay's receiver is not taking the sink's events"
+          description: "The receiver refuses events for {{ $labels.reason }}: refused (the sink's credential or a batch past its caps), invalid, rate, full (raise receiver.rate or buffer) or error (the bus). The sink counts them too, as aries_events_dropped_total."

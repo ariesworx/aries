@@ -23,6 +23,7 @@ const (
 	scopeAries   = "aries"
 	scopeAriesd  = "ariesd"
 	scopeBoth    = "both"
+	scopeRelay   = "relay"
 	scopeTools   = "tools"
 	scopeActions = "actions"
 )
@@ -42,12 +43,16 @@ type entry struct {
 
 // linked reports whether the entry's scope is a binary's.
 func (e entry) linked() bool {
-	return e.scope == scopeAries || e.scope == scopeAriesd || e.scope == scopeBoth
+	return e.scope == scopeAries || e.scope == scopeAriesd || e.scope == scopeBoth || e.scope == scopeRelay
 }
 
-// permits reports whether the entry may be linked into the binary bin.
-func (e entry) permits(bin string) bool {
-	return e.scope == scopeBoth || e.scope == bin
+// permits reports whether the entry may be linked into a binary whose
+// scope is scope. both is aries's and ariesd's; relay is aries-relay's
+// alone, which links under ariesd's scope too (linksAs), so that a both
+// or ariesd line permits it and a relay line permits neither aries nor
+// ariesd.
+func (e entry) permits(scope string) bool {
+	return e.scope == scopeBoth || e.scope == scope
 }
 
 // allowlist is deps.allow, by path.
@@ -96,7 +101,7 @@ func parseEntry(line string) (entry, error) {
 	}
 	e := entry{path: f[0], scope: f[1], licenses: strings.Split(f[2], ","), reason: strings.Join(f[4:], " ")}
 	switch e.scope {
-	case scopeAries, scopeAriesd, scopeBoth, scopeTools:
+	case scopeAries, scopeAriesd, scopeBoth, scopeRelay, scopeTools:
 		if !strings.Contains(strings.Split(e.path, "/")[0], ".") {
 			return entry{}, fmt.Errorf("%s is scoped %s but is not a module path", e.path, e.scope)
 		}
@@ -105,7 +110,7 @@ func parseEntry(line string) (entry, error) {
 			return entry{}, fmt.Errorf("%s is scoped actions but is not an owner/repo", e.path)
 		}
 	default:
-		return entry{}, fmt.Errorf("%s has scope %q, want aries, ariesd, both, tools or actions", e.path, e.scope)
+		return entry{}, fmt.Errorf("%s has scope %q, want aries, ariesd, both, relay, tools or actions", e.path, e.scope)
 	}
 	for _, l := range e.licenses {
 		if l == "" {
@@ -170,6 +175,7 @@ func TestParseAllow(t *testing.T) {
 example.com/a  aries  MIT  2026-10-16  the reason, in words
 
 example.com/b  both  MIT,Apache-2.0  2026-10-16  two licenses
+example.com/bus  relay  Apache-2.0  2026-10-16  a bus's client, the relay's alone
 example.com/tool  tools  GPL-3.0  2026-10-16  a tool may carry another license
 owner/repo  actions  MIT  2026-10-16  an Action
 `)
@@ -182,8 +188,11 @@ owner/repo  actions  MIT  2026-10-16  an Action
 	if got := good["example.com/b"].licenses; !slices.Equal(got, []string{"MIT", "Apache-2.0"}) {
 		t.Errorf("parseAllow(good lines)[example.com/b].licenses = %q, want MIT and Apache-2.0", got)
 	}
-	if len(good) != 4 {
-		t.Errorf("parseAllow(good lines) has %d entries, want 4", len(good))
+	if len(good) != 5 {
+		t.Errorf("parseAllow(good lines) has %d entries, want 5", len(good))
+	}
+	if got := good["example.com/bus"]; got.scope != scopeRelay || !got.linked() {
+		t.Errorf("parseAllow(good lines)[example.com/bus] = %+v, want scope relay, linked", got)
 	}
 
 	tests := []struct {
@@ -192,6 +201,7 @@ owner/repo  actions  MIT  2026-10-16  an Action
 		{"no reason", "example.com/a  aries  MIT  2026-10-16\n", "deps.allow:1: "},
 		{"unknown scope", "example.com/a  tests  MIT  2026-10-16  why\n", `scope "tests"`},
 		{"linked under another license", "example.com/a  ariesd  GPL-3.0  2026-10-16  why\n", "carries GPL-3.0"},
+		{"the relay's, under another license", "example.com/a  relay  GPL-3.0  2026-10-16  why\n", "carries GPL-3.0"},
 		{"one of two licenses not linkable", "example.com/a  both  MIT,SSPL-1.0  2026-10-16  why\n", "carries SSPL-1.0"},
 		{"empty license", "example.com/a  both  MIT,  2026-10-16  why\n", "empty identifier"},
 		{"bad date", "example.com/a  aries  MIT  16 Oct  why\n", "want YYYY-MM-DD"},

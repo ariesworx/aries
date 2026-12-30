@@ -2,10 +2,12 @@
 # tool the gate runs, and every GitHub Action a workflow uses (AGENTS.md,
 # rule 4; docs/design/supply-chain.md, §7.2). internal/depcheck fails
 # when go.mod, internal/tools/pin/go.mod, the link sets of aries,
-# ariesd and sextant or the workflows name something this file does not,
-# or this file names something they do not. sextant has no scope of its
-# own: it runs beside ariesd and links ariesd's telemetry, so it may link
-# what ariesd may (internal/depcheck, linksAs).
+# ariesd, sextant and aries-relay or the workflows name something this
+# file does not, or this file names something they do not. sextant has no
+# scope of its own: it runs beside ariesd and links ariesd's telemetry,
+# so it may link what ariesd may (internal/depcheck, linksAs).
+# aries-relay may link what ariesd may, and what is scoped relay: a bus's
+# client, which neither aries nor ariesd may link (event-export.md §4).
 #
 # One line each, fields separated by spaces:
 #
@@ -14,10 +16,11 @@
 # path     a module's path, or an Action's owner/repo (a subpath, such as
 #          actions/cache/restore, is the same repository at the same commit)
 # scope    which may link or run it: aries, ariesd, both (the binaries),
-#          tools (the gate's tools and tests only) or actions (workflows)
+#          relay (aries-relay alone), tools (the gate's tools and tests
+#          only) or actions (workflows)
 # license  the SPDX identifier of the license its files carry; several,
 #          separated by commas, when each covers some of its files. What
-#          aries or ariesd links is Apache-2.0, BSD-2-Clause, BSD-3-Clause,
+#          aries, ariesd or aries-relay links is Apache-2.0, BSD-2-Clause, BSD-3-Clause,
 #          ISC, MIT or MPL-2.0 (decision 82)
 # since    the day it was first taken, YYYY-MM-DD
 # reason   why the standard library would not do, to the end of the line

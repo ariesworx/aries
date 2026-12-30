@@ -44,6 +44,7 @@ var defaultNav = []section{
 		"docs/agents.md",
 		"docs/ci.md",
 		"docs/sextant.md",
+		"docs/relay.md",
 	}},
 	{Title: "Running a server", Pages: []string{
 		"docs/server.md",

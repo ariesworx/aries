@@ -16,12 +16,18 @@ var update = flag.Bool("update", false, "rewrite testdata/links-*.golden from go
 // ariesd's telemetry, so it may link what ariesd may (linksAs).
 const binSextant = "sextant"
 
-// bins are the binaries whose link sets are recorded.
-var bins = []string{scopeAries, scopeAriesd, binSextant}
+// binRelay is aries-relay's binary (docs/design/event-export.md §4),
+// which links ariesd's telemetry as Sextant does, and a bus's client
+// that neither aries nor ariesd may: it may link what ariesd may, and
+// what deps.allow scopes relay.
+const binRelay = "aries-relay"
 
-// linksAs is, for a binary with no scope of its own, the scope whose
+// bins are the binaries whose link sets are recorded.
+var bins = []string{scopeAries, scopeAriesd, binSextant, binRelay}
+
+// linksAs is, for a binary that is not aries or ariesd, the scopes whose
 // modules it may link.
-var linksAs = map[string]string{binSextant: scopeAriesd}
+var linksAs = map[string][]string{binSextant: {scopeAriesd}, binRelay: {scopeAriesd, scopeRelay}}
 
 // targets are the systems the release builds each binary for
 // (.github/workflows/release.yml), and Sextant's the systems ariesd's
@@ -32,6 +38,7 @@ var targets = map[string][]string{
 	scopeAries:  {"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"},
 	scopeAriesd: {"linux/amd64", "linux/arm64"},
 	binSextant:  {"linux/amd64", "linux/arm64"},
+	binRelay:    {"linux/amd64", "linux/arm64"},
 }
 
 // linkedModules returns the third-party modules ./cmd/BIN links on its
@@ -57,16 +64,16 @@ func linkedModules(t *testing.T, bin string) []string {
 }
 
 // checkLinks refuses a module the binary bin links whose deps.allow line
-// scopes it to the other binary, or to tools or actions. A module with
-// no line is indirect, and held to the golden file instead.
+// scopes it to another binary, or to tools or actions. A module with no
+// line is indirect, and held to the golden file instead.
 func checkLinks(bin string, linked []string, allow allowlist) []error {
-	scope := bin
+	scopes := []string{bin}
 	if s, ok := linksAs[bin]; ok {
-		scope = s
+		scopes = s
 	}
 	var errs []error
 	for _, m := range linked {
-		if e, ok := allow[m]; ok && !e.permits(scope) {
+		if e, ok := allow[m]; ok && !slices.ContainsFunc(scopes, e.permits) {
 			errs = append(errs, fmt.Errorf("%s links %s, which deps.allow scopes %s (line %d); change the scope, in a pull request a person reviews, or stop linking it", bin, m, e.scope, e.line))
 		}
 	}
@@ -119,6 +126,7 @@ example.com/client  aries  MIT  2026-10-16  aries only
 example.com/server  ariesd  MIT  2026-10-16  ariesd only
 example.com/shared  both  MIT  2026-10-16  both
 example.com/tool  tools  MIT  2026-10-16  a tool
+example.com/bus  relay  MIT  2026-10-16  the relay's alone
 `)
 	if err != nil {
 		t.Fatal(err)
@@ -135,10 +143,19 @@ example.com/tool  tools  MIT  2026-10-16  a tool
 		{name: "the other binary's, the other way", bin: scopeAriesd, linked: []string{"example.com/client"},
 			want: []string{"ariesd links example.com/client, which deps.allow scopes aries (line 2)"}},
 		{name: "sextant links what ariesd may", bin: binSextant, linked: []string{"example.com/server", "example.com/shared"}},
-		{name: "and nothing of aries's alone", bin: binSextant, linked: []string{"example.com/server", "example.com/client"},
+		{name: "and nothing of aries's alone, sextant", bin: binSextant, linked: []string{"example.com/server", "example.com/client"},
 			want: []string{"sextant links example.com/client, which deps.allow scopes aries (line 2)"}},
 		{name: "a tool", bin: scopeAriesd, linked: []string{"example.com/server", "example.com/tool"},
 			want: []string{"ariesd links example.com/tool, which deps.allow scopes tools (line 5)"}},
+		{name: "the relay links what ariesd may and its own", bin: binRelay, linked: []string{"example.com/server", "example.com/shared", "example.com/bus"}},
+		{name: "and nothing of aries's alone", bin: binRelay, linked: []string{"example.com/bus", "example.com/client"},
+			want: []string{"aries-relay links example.com/client, which deps.allow scopes aries (line 2)"}},
+		{name: "ariesd links nothing of the relay's", bin: scopeAriesd, linked: []string{"example.com/bus"},
+			want: []string{"ariesd links example.com/bus, which deps.allow scopes relay (line 6)"}},
+		{name: "nor aries", bin: scopeAries, linked: []string{"example.com/bus"},
+			want: []string{"aries links example.com/bus, which deps.allow scopes relay (line 6)"}},
+		{name: "nor sextant", bin: binSextant, linked: []string{"example.com/bus"},
+			want: []string{"sextant links example.com/bus, which deps.allow scopes relay (line 6)"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,7 +170,7 @@ example.com/tool  tools  MIT  2026-10-16  a tool
 // aries links nothing of Sextant's, on any system it is built for:
 // neither its packages nor, through them, ariesd's telemetry (decision
 // 98). The link sets above hold third-party modules; this holds the
-// module's own packages.
+// module's own packages. TestNoneLinksTheRelay holds the relay's.
 func TestAriesLinksNoSextant(t *testing.T) {
 	t.Parallel()
 	main := strings.TrimSpace(string(goCmd(t, nil, "list", "-m")))
@@ -175,5 +192,31 @@ func TestAriesLinksNoSextant(t *testing.T) {
 	out := string(goCmd(t, []string{"GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"}, "list", "-deps", "./cmd/sextant"))
 	if !strings.Contains(out, main+"/internal/sextant\n") || !strings.Contains(out, main+"/internal/telemetry\n") {
 		t.Errorf("go list -deps ./cmd/sextant lists neither internal/sextant nor internal/telemetry:\n%s", out)
+	}
+}
+
+// Neither aries nor ariesd links any of aries-relay's packages, on any
+// system each is built for (event-export.md §4); and the relay does.
+func TestNoneLinksTheRelay(t *testing.T) {
+	t.Parallel()
+	main := strings.TrimSpace(string(goCmd(t, nil, "list", "-m")))
+	for _, bin := range []string{scopeAries, scopeAriesd} {
+		for _, target := range targets[bin] {
+			goos, goarch, _ := strings.Cut(target, "/")
+			out := goCmd(t, []string{"GOOS=" + goos, "GOARCH=" + goarch, "CGO_ENABLED=0"}, "list", "-deps", "./cmd/"+bin)
+			pkgs := strings.Fields(string(out))
+			if !slices.Contains(pkgs, main+"/cmd/"+bin) {
+				t.Fatalf("go list -deps ./cmd/%s (%s) did not list cmd/%s: the test reads nothing", bin, target, bin)
+			}
+			for _, p := range pkgs {
+				if strings.HasPrefix(p, main+"/internal/relay") || strings.HasPrefix(p, main+"/cmd/aries-relay") {
+					t.Errorf("%s links %s on %s: aries-relay is a binary of its own, which %s links nothing of", bin, p, target, bin)
+				}
+			}
+		}
+	}
+	out := string(goCmd(t, []string{"GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"}, "list", "-deps", "./cmd/aries-relay"))
+	if !strings.Contains(out, main+"/internal/relay\n") || !strings.Contains(out, main+"/internal/telemetry\n") {
+		t.Errorf("go list -deps ./cmd/aries-relay lists neither internal/relay nor internal/telemetry:\n%s", out)
 	}
 }
