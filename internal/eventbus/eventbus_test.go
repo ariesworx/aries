@@ -194,6 +194,14 @@ func TestConstructorsCopy(t *testing.T) {
 	}
 }
 
+func TestLogEventID(t *testing.T) {
+	t.Parallel()
+	const project, epoch = "0f9c2a8e-1111-4222-8333-944455556666", "0123456789abcdef0123456789abcdef"
+	if got, want := LogEventID(project, epoch, 42), project+":"+epoch+":42"; got != want {
+		t.Errorf("LogEventID = %q, want %q", got, want)
+	}
+}
+
 func sampleEnvelope() Envelope {
 	return Envelope{
 		OccurredAt: time.Date(2026, 12, 29, 17, 0, 0, 123456789, time.UTC),

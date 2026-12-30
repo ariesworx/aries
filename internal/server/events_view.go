@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"sync"
 
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -31,58 +32,62 @@ const (
 
 // eventViews lists every store.Op with its view; TestEveryStoreOpHasAView
 // holds it to the store's ops. An op added to the store is a stub until
-// it is listed here.
-var eventViews = map[store.Op]eventView{
-	// An issue's and what hangs on it.
-	store.OpIssueCreate: viewMembers, store.OpIssueUpdate: viewMembers, store.OpIssueClose: viewMembers,
-	store.OpIssueReopen: viewMembers, store.OpIssueImport: viewMembers, store.OpIssuePaths: viewMembers,
-	store.OpDepAdd: viewMembers, store.OpDepRemove: viewMembers,
-	store.OpLabelAdd: viewMembers, store.OpLabelRemove: viewMembers,
-	store.OpCommentAdd: viewMembers,
-	store.OpClaimTake:  viewMembers, store.OpClaimExpire: viewMembers, store.OpClaimRelease: viewMembers,
-	store.OpClaimAway: viewMembers, store.OpClaimLapsed: viewMembers, store.OpIssueKept: viewMembers,
-	store.OpBriefBind:  viewMembers,
-	store.OpAcceptTick: viewMembers, store.OpAcceptUntick: viewMembers, store.OpAcceptWaive: viewMembers,
-	// Gates and the workflow.
-	store.OpGateAdd: viewMembers, store.OpGatePass: viewMembers, store.OpGateWaive: viewMembers,
-	store.OpGateRearm: viewMembers, store.OpGateFail: viewMembers,
-	store.OpWorkflowSet: viewMembers,
-	// The log's own epoch.
-	store.OpLogEpoch: viewMembers,
-	// Locks.
-	store.OpLockAcquire: viewMembers, store.OpLockWait: viewMembers, store.OpLockGrant: viewMembers,
-	store.OpLockRelease: viewMembers, store.OpLockExpire: viewMembers, store.OpLockLeave: viewMembers,
-	// A project's memories, by scope.
-	store.OpMemoryCreate: viewMemory, store.OpMemoryUpdate: viewMemory, store.OpMemoryForget: viewMemory,
-	store.OpMemoryPin: viewMemory, store.OpMemoryUnpin: viewMemory, store.OpMemoryImport: viewMemory,
-	// Messages.
-	store.OpMessageSend: viewSender,
-	// Stubs for everyone: organization memory's roles and audiences,
-	// the role @coordinators, conflicts, an admin's override, the clock,
-	// and cost.
-	store.OpOrgAdminGrant: viewStub, store.OpOrgAdminRevoke: viewStub,
-	store.OpMemoryGrant: viewStub, store.OpMemoryRevoke: viewStub,
-	store.OpCoordinatorGrant: viewStub, store.OpCoordinatorRevoke: viewStub,
-	store.OpConflictPark: viewStub, store.OpConflictPropose: viewStub, store.OpConflictResolve: viewStub,
-	store.OpAdminOverride: viewStub, store.OpClockStep: viewStub,
-	store.OpUsageAdd: viewStub, store.OpPriceSet: viewStub, store.OpPlanSet: viewStub,
-	store.OpHoursLog: viewStub, store.OpHoursDelete: viewStub,
-	// The control store's, which no project's log holds; listed so that
-	// the list names every op.
-	store.OpProjectAdd: viewStub, store.OpProjectActivate: viewStub, store.OpProjectArchive: viewStub,
-	store.OpPrincipalAdd: viewStub, store.OpPrincipalDisable: viewStub, store.OpPrincipalEnable: viewStub,
-	store.OpPrincipalSet: viewStub,
-	store.OpKeyAdd:       viewStub, store.OpKeyRemove: viewStub,
-	store.OpMemberSet: viewStub, store.OpMemberRemove: viewStub,
-	store.OpIdentityInvite: viewStub, store.OpIdentityRemove: viewStub, store.OpIdentityBind: viewStub,
-	store.OpSignInGrant: viewStub, store.OpSignInEnd: viewStub,
-	store.OpTrustAdd: viewStub, store.OpTrustSet: viewStub, store.OpTrustRemove: viewStub,
-}
+// it is listed here. It is made at its first use, not as ariesd starts:
+// sshd starts an `ariesd stdio` for every connection, which never reads
+// it (TestInitAllocations).
+var eventViews = sync.OnceValue(func() map[store.Op]eventView {
+	return map[store.Op]eventView{
+		// An issue's and what hangs on it.
+		store.OpIssueCreate: viewMembers, store.OpIssueUpdate: viewMembers, store.OpIssueClose: viewMembers,
+		store.OpIssueReopen: viewMembers, store.OpIssueImport: viewMembers, store.OpIssuePaths: viewMembers,
+		store.OpDepAdd: viewMembers, store.OpDepRemove: viewMembers,
+		store.OpLabelAdd: viewMembers, store.OpLabelRemove: viewMembers,
+		store.OpCommentAdd: viewMembers,
+		store.OpClaimTake:  viewMembers, store.OpClaimExpire: viewMembers, store.OpClaimRelease: viewMembers,
+		store.OpClaimAway: viewMembers, store.OpClaimLapsed: viewMembers, store.OpIssueKept: viewMembers,
+		store.OpBriefBind:  viewMembers,
+		store.OpAcceptTick: viewMembers, store.OpAcceptUntick: viewMembers, store.OpAcceptWaive: viewMembers,
+		// Gates and the workflow.
+		store.OpGateAdd: viewMembers, store.OpGatePass: viewMembers, store.OpGateWaive: viewMembers,
+		store.OpGateRearm: viewMembers, store.OpGateFail: viewMembers,
+		store.OpWorkflowSet: viewMembers,
+		// The log's own epoch.
+		store.OpLogEpoch: viewMembers,
+		// Locks.
+		store.OpLockAcquire: viewMembers, store.OpLockWait: viewMembers, store.OpLockGrant: viewMembers,
+		store.OpLockRelease: viewMembers, store.OpLockExpire: viewMembers, store.OpLockLeave: viewMembers,
+		// A project's memories, by scope.
+		store.OpMemoryCreate: viewMemory, store.OpMemoryUpdate: viewMemory, store.OpMemoryForget: viewMemory,
+		store.OpMemoryPin: viewMemory, store.OpMemoryUnpin: viewMemory, store.OpMemoryImport: viewMemory,
+		// Messages.
+		store.OpMessageSend: viewSender,
+		// Stubs for everyone: organization memory's roles and audiences,
+		// the role @coordinators, conflicts, an admin's override, the clock,
+		// and cost.
+		store.OpOrgAdminGrant: viewStub, store.OpOrgAdminRevoke: viewStub,
+		store.OpMemoryGrant: viewStub, store.OpMemoryRevoke: viewStub,
+		store.OpCoordinatorGrant: viewStub, store.OpCoordinatorRevoke: viewStub,
+		store.OpConflictPark: viewStub, store.OpConflictPropose: viewStub, store.OpConflictResolve: viewStub,
+		store.OpAdminOverride: viewStub, store.OpClockStep: viewStub,
+		store.OpUsageAdd: viewStub, store.OpPriceSet: viewStub, store.OpPlanSet: viewStub,
+		store.OpHoursLog: viewStub, store.OpHoursDelete: viewStub,
+		// The control store's, which no project's log holds; listed so that
+		// the list names every op.
+		store.OpProjectAdd: viewStub, store.OpProjectActivate: viewStub, store.OpProjectArchive: viewStub,
+		store.OpPrincipalAdd: viewStub, store.OpPrincipalDisable: viewStub, store.OpPrincipalEnable: viewStub,
+		store.OpPrincipalSet: viewStub,
+		store.OpKeyAdd:       viewStub, store.OpKeyRemove: viewStub,
+		store.OpMemberSet: viewStub, store.OpMemberRemove: viewStub,
+		store.OpIdentityInvite: viewStub, store.OpIdentityRemove: viewStub, store.OpIdentityBind: viewStub,
+		store.OpSignInGrant: viewStub, store.OpSignInEnd: viewStub,
+		store.OpTrustAdd: viewStub, store.OpTrustSet: viewStub, store.OpTrustRemove: viewStub,
+	}
+})
 
 // eventVisible reports whether caller, a member of the project, may see
 // e whole. The names compared are as the log shows them.
 func eventVisible(e store.Event, caller string) bool {
-	switch eventViews[e.Op] {
+	switch eventViews()[e.Op] {
 	case viewMembers:
 		return true
 	case viewSender:

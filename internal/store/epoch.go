@@ -89,7 +89,10 @@ func (s *Store) LogPage(ctx context.Context, after int64, limit int) (LogPage, e
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&p.Head); err != nil {
 		return LogPage{}, fmt.Errorf("events: %w", err)
 	}
-	if p.Events, err = queryEvents(ctx, tx, s.names, `WHERE seq > $1 ORDER BY seq LIMIT $2`, after, clampLimit(limit, 100, 1000)); err != nil {
+	// Not Events' text: the control store's audit stream sends that one
+	// on the pool's connections, and its events.target is wider than a
+	// project's, so a plan cached there would not fit here (db.go).
+	if p.Events, err = queryEvents(ctx, tx, s.names, `WHERE seq > $1 ORDER BY seq ASC LIMIT $2`, after, clampLimit(limit, 100, 1000)); err != nil {
 		return LogPage{}, err
 	}
 	return p, nil

@@ -23,8 +23,13 @@ import (
 // takes it, and left so: a store that takes back a connection it had
 // last sets nothing. A statement Postgres prepared under one schema is
 // planned again when it runs under another (PREPARE's documentation),
-// and the schemas of one binary have the same tables, so a statement's
-// result has the same columns in any of them.
+// and the projects' schemas of one binary have the same tables, so a
+// statement's result has the same columns in any of them. The control
+// store's tables are not a project's, and a column of the same name may
+// be of another type there (events.target is wider): a statement sent to
+// both must select the same types from each, or be written apart, or
+// Postgres refuses the plan it cached ("cached plan must not change
+// result type").
 
 // DefaultConns is the most connections a [DB] holds by default.
 const DefaultConns = 32

@@ -81,7 +81,7 @@ func unviewed(ops map[string]store.Op, views map[store.Op]eventView) []string {
 
 func TestEveryStoreOpHasAView(t *testing.T) {
 	t.Parallel()
-	if missing := unviewed(storeOps(t), eventViews); len(missing) > 0 {
+	if missing := unviewed(storeOps(t), eventViews()); len(missing) > 0 {
 		t.Errorf("store ops with no view in eventViews (internal/server/events_view.go): %v; list each, as viewStub unless every member, the owner or the sender may see it", missing)
 	}
 }
@@ -91,7 +91,7 @@ func TestEveryStoreOpHasAView(t *testing.T) {
 func TestEveryStoreOpHasAViewFails(t *testing.T) {
 	t.Parallel()
 	views := map[store.Op]eventView{}
-	for op, v := range eventViews {
+	for op, v := range eventViews() {
 		views[op] = v
 	}
 	delete(views, store.OpLockAcquire)
