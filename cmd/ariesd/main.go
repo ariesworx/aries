@@ -168,7 +168,7 @@ the same and exits 0 when this binary would run no migration at its
 start, 10 when it would (take a dump first), and 11 when a schema is
 newer than it, which it refuses. probe live|ready GETs /healthz or
 /readyz on the telemetry listener and exits 0 on a 200, 1 otherwise or
-with no answer within --timeout (default 1s).
+with no answer within --timeout (default 800ms).
 
 Every command that opens the store refuses a server older than Postgres
 16, and a database role that is a superuser or holds rights beyond its

@@ -6,13 +6,15 @@
 # so that a command run without aa-exec is confined the same way. Install
 # this file as /etc/apparmor.d/abstractions/ariesd-admin.
 #
-# The commands are control init, import-bd, export-bd, status, and
-# upgrade with --check, --to, --dump and --rollback. They open the store
-# as the daemon does; upgrade also downloads a release, runs it to list
-# its migrations, dumps the database before them, replaces the binary,
-# asks systemd for a restart through sudo, and asks the daemon whether it
-# is healthy. Rules of your own go in /etc/apparmor.d/local/ariesd-admin,
-# which both profiles read, and a deny rule here wins over them.
+# The commands are control init, import-bd, export-bd, status,
+# migrations --plan, probe, and upgrade with --check, --to, --dump and
+# --rollback. They open the store as the daemon does, but probe, which
+# reads the config file and GETs the loopback telemetry listener; upgrade
+# also downloads a release, runs it to list its migrations, dumps the
+# database before them, replaces the binary, asks systemd for a restart
+# through sudo, and asks the daemon whether it is healthy. Rules of your
+# own go in /etc/apparmor.d/local/ariesd-admin, which both profiles read,
+# and a deny rule here wins over them.
 
 include <abstractions/base>
 # The certificate authorities that vouch for the release's host.

@@ -4369,11 +4369,14 @@ listener stays loopback-only, and the probe runs in the pod's network
 namespace, where loopback is the listener's. It reads the address from
 the settings `serve` reads (`telemetry: listen:`, or
 `$ARIESD_TELEMETRY_LISTEN`), prints the answer's first line, and exits 0
-on a 200 and 1 otherwise: on a 503, on no answer within `--timeout`
-(default 1s, kubelet's own default, at most 1m), on nothing listening,
-or with no address set, each of the last three with a `fix:`. It
-follows no redirect and uses no proxy. Give kubelet's `timeoutSeconds`
-at least `--timeout`. With SSH on, run it under the operator's profile
+on a 200 and 1 otherwise: on any other status, a redirect included,
+which it does not follow; on no whole answer within `--timeout`
+(default 800ms, at most 1m); on nothing listening; or with no address
+set, each of the last three with a `fix:`. It uses no proxy. The
+timeout starts once the process has read its settings, so kubelet's
+`timeoutSeconds` must be more than `--timeout`, or kubelet kills the
+probe before it says why: the default leaves room under kubelet's
+default of 1s. With SSH on, run it under the operator's profile
 (`aa-exec -p ariesd-admin -- ariesd probe ready`), since the bridge's,
 on the binary's path, reaches no network.
 
@@ -5269,7 +5272,8 @@ ariesd v0.13.0 runs 1 migration at its start: take a dump first
 | 2 | A mistake on the command line | The usage |
 
 `--json` prints one document, `status --schema --json`'s with `plan`
-added (`none`, `migrate` or `newer`), and exits as the table says; one
+added (`none`, `migrate` or `newer`), and with `newer` the `fix` too,
+and exits as the table says; one
 that could not read the database prints `{"error": …}` and exits 1.
 
 ## Upgrades
@@ -6185,7 +6189,7 @@ outside it.
 | `upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--socket PATH]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
 | `migrations` | Print the migrations this binary carries; `upgrade` asks a staged release this |
 | `migrations --plan [--json] [--config FILE] [--dsn DSN]` | Compare this binary's migrations with each schema's (the control store's and every active or archived project's), read only and beside the running daemon, and say by the exit status what this binary would do at its start: 0 runs no migration, so no dump is needed; 10 runs migrations, printed by schema, so take a dump first; 11 refuses a schema newer than this binary, with a fix; 1 could not read the database. A Job that runs a new image before it replaces the old one decides on it ([ariesd status](#ariesd-status)) |
-| `probe live\|ready [--config FILE] [--timeout D]` | GET `/healthz` or `/readyz` on the telemetry listener that `telemetry: listen:` (or `$ARIESD_TELEMETRY_LISTEN`) names, through no proxy, and print the answer's first line: exit 0 on a 200, and 1 on any other answer, on none within `--timeout` (default 1s, at most 1m) or with no listen address set. An exec probe for a container whose image has no shell, where the listener stays loopback-only ([Observability](#observability)) |
+| `probe live\|ready [--config FILE] [--timeout D]` | GET `/healthz` or `/readyz` on the telemetry listener that `telemetry: listen:` (or `$ARIESD_TELEMETRY_LISTEN`) names, through no proxy, and print the answer's first line: exit 0 on a 200, and 1 on any other answer, on none within `--timeout` (default 800ms, at most 1m; kubelet's `timeoutSeconds` must be more) or with no listen address set. An exec probe for a container whose image has no shell, where the listener stays loopback-only ([Observability](#observability)) |
 | `protocols` | Print the protocols this binary accepts; `upgrade --check` asks a staged release this |
 | `status [--json] [--config FILE] [--socket PATH]` | Print the running daemon's [status report](#ariesd-status), as the user ariesd runs as |
 | `status --schema [--json] [--config FILE] [--dsn DSN]` | Read from the database how far each schema has migrated ([ariesd status](#ariesd-status)) |

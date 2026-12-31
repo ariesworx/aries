@@ -40,13 +40,15 @@ const (
 )
 
 // newerFix is the plan's fix for a schema newer than the binary.
-const newerFix = "fix: run the release that migrated it, or restore the dump taken before that release (docs/server.md, Restore)"
+const newerFix = "run the release that migrated it, or restore the dump taken before that release (docs/server.md, Restore)"
 
 // planReport is `migrations --plan --json`: status --schema's document
 // and the plan made of it.
 type planReport struct {
 	schemasReport
 	Plan string `json:"plan"`
+	// Fix is what to do, with plan newer, which this binary refuses.
+	Fix string `json:"fix,omitempty"`
 	// carries is this binary's migrations, for the text's refusal.
 	carries migrationSet
 }
@@ -98,7 +100,7 @@ func planDoc(v string, carries migrationSet, schemas []schemaAt) planReport {
 	for _, r := range doc.Schemas {
 		switch {
 		case r.Newer:
-			doc.Plan = planNewer
+			doc.Plan, doc.Fix = planNewer, newerFix
 		case len(r.ToRun) > 0 && doc.Plan == planNone:
 			doc.Plan = planMigrate
 		}
@@ -162,7 +164,7 @@ func printPlan(env adminEnv, doc planReport, asJSON bool) error {
 			_, _ = fmt.Fprintf(env.stderr, "ariesd: %s (schema %s) is at %s, newer than this ariesd %s, which runs to %s and refuses it\n",
 				r.Label, r.Schema, r.Last, doc.Version, to)
 		}
-		_, _ = fmt.Fprintf(env.stderr, "ariesd: %s\n", newerFix)
+		_, _ = fmt.Fprintf(env.stderr, "ariesd: fix: %s\n", newerFix)
 	}
 	return code
 }

@@ -23,9 +23,11 @@ import (
 // image has no shell and no curl, only ariesd.
 
 // defaultProbeTimeout is how long a probe waits for its answer, from
-// the dial to the body: kubelet's own default timeoutSeconds, so that
-// the probe ends with a reason before kubelet kills it.
-const defaultProbeTimeout = time.Second
+// the dial to the body. It starts once the process has started and
+// read its settings, so it is under kubelet's default timeoutSeconds,
+// 1s, to leave that time; kubelet's timeoutSeconds must be more than
+// --timeout for the probe's reason to reach kubelet's events.
+const defaultProbeTimeout = 800 * time.Millisecond
 
 // maxProbeTimeout caps --timeout: a probe must never hang kubelet,
 // whatever it is given.
@@ -35,8 +37,18 @@ const maxProbeTimeout = time.Minute
 // line it prints: the listener's answers are a word or one line.
 const probeLine = 256
 
-// probePaths are the paths of `ariesd probe live|ready`.
-var probePaths = map[string]string{"live": "/healthz", "ready": "/readyz"}
+// probePath is the path `ariesd probe WHICH` asks for. A switch, not a
+// package map, so that nothing is allocated at init (TestInitAllocations):
+// a probe starts a process every few seconds.
+func probePath(which string) (string, bool) {
+	switch which {
+	case "live":
+		return "/healthz", true
+	case "ready":
+		return "/readyz", true
+	}
+	return "", false
+}
 
 // probeCmd runs `ariesd probe live|ready [--config FILE] [--timeout D]`:
 // a GET of /healthz or /readyz on the telemetry listener the settings
@@ -48,7 +60,7 @@ func probeCmd(ctx context.Context, env adminEnv, args []string) error {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return usageError("probe needs live or ready")
 	}
-	path, ok := probePaths[args[0]]
+	path, ok := probePath(args[0])
 	if !ok {
 		return usageError(fmt.Sprintf("probe %q: want live or ready", args[0]))
 	}
@@ -82,6 +94,9 @@ func probeCmd(ctx context.Context, env adminEnv, args []string) error {
 	url := "http://" + net.JoinHostPort(host, port) + path
 	code, line, err := probe(ctx, url, timeout)
 	switch {
+	case errors.Is(err, context.Canceled):
+		// Stopped by a signal (kubelet's, or a person's): nothing to fix.
+		return fmt.Errorf("probe %s canceled", url)
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("no answer from %s within %s; fix: check that ariesd serve is running and not stalled (`ariesd status`), "+
 			"or give the probe longer with --timeout and kubelet's timeoutSeconds", url, timeout)

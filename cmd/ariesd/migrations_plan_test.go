@@ -2,13 +2,16 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/server"
 	"github.com/ariesworx/aries/internal/store"
 )
 
@@ -81,6 +84,10 @@ func TestPrintPlan(t *testing.T) {
 			if jerr := json.Unmarshal(out.Bytes(), &got); jerr != nil || got.Plan != tt.plan || len(got.Schemas) != len(tt.schemas) || errOut.Len() != 0 {
 				t.Errorf("--json: %q, stderr %q, %v", out.String(), errOut.String(), jerr)
 			}
+			// A Job that reads the document alone sees the fix too.
+			if wantFix := tt.plan == planNewer; (got.Fix == newerFix) != wantFix || !wantFix && strings.Contains(out.String(), `"fix"`) {
+				t.Errorf("--json fix %q in %q, want it only with plan newer", got.Fix, out.String())
+			}
 		})
 	}
 }
@@ -137,6 +144,118 @@ func TestMigrationsPlanRefusesPasswordInArgv(t *testing.T) {
 		if !strings.Contains(msg, "--dsn holds a password") || !strings.Contains(msg, "fix:") || strings.Contains(msg, secret) {
 			t.Errorf("json %v: %q", asJSON, msg)
 		}
+	}
+}
+
+// TestMigrationsPlanArchivedProject: an archived project's schema is
+// migrated at the start as an active one's, so one behind is a plan to
+// migrate.
+func TestMigrationsPlanArchivedProject(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, "")
+	initSite(t, s)
+	c := s.control(t)
+	dana := store.Actor{Principal: "dana", Session: "s", Machine: "m"}
+	const shelved = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	if _, err := c.AddProject(t.Context(), dana, store.NewProject{ID: shelved, Name: "shelved", Prefix: "sh", Account: "internal", Schema: "aries_shelved"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CreateSchema(t.Context(), dana, shelved); err != nil {
+		t.Fatal(err)
+	}
+	shelvedDSN, err := store.SchemaDSN(s.dsn, "aries_shelved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := store.Open(t.Context(), shelvedDSN, store.Options{Prefix: "sh"}); err != nil { // migrated as a daemon migrates it
+		t.Fatal(err)
+	} else if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ArchiveProject(t.Context(), dana, shelved); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.run(t, "", migrationsCmd, "--plan"); got.err != nil {
+		t.Fatalf("migrated: %v\n%s%s", got.err, got.stdout, got.stderr)
+	}
+	if _, err := s.superuser(t).ExecContext(t.Context(), `DELETE FROM aries_shelved.schema_migrations
+  WHERE version = (SELECT MAX(version) FROM aries_shelved.schema_migrations)`); err != nil {
+		t.Fatal(err)
+	}
+	got := s.run(t, "", migrationsCmd, "--plan")
+	checkPlanExit(t, got.err, exitPlanMigrate)
+	if !strings.Contains(got.stdout, "  project shelved (schema aries_shelved): ") {
+		t.Errorf("archived and behind: %q, %q", got.stdout, got.stderr)
+	}
+}
+
+// TestMigrationsPlanOneProject: a server of one project, with no
+// control store, plans for its one schema.
+func TestMigrationsPlanOneProject(t *testing.T) {
+	t.Parallel()
+	dsn := newDSN(t)
+	st, err := store.Open(t.Context(), dsn, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg := probeConfig(t, "")
+	env := func(out, errOut io.Writer) adminEnv {
+		return adminEnv{stdout: out, stderr: errOut, getenv: func(k string) string {
+			if k == server.EnvDSN {
+				return dsn
+			}
+			return ""
+		}}
+	}
+	var out, errOut bytes.Buffer
+	err = migrationsCmd(t.Context(), env(&out, &errOut), []string{"--plan", "--config", cfg})
+	checkPlanExit(t, err, 0)
+	if !strings.Contains(out.String(), "no dump is needed") {
+		t.Errorf("migrated: %q, %q", out.String(), errOut.String())
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)`); err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = migrationsCmd(t.Context(), env(&out, &errOut), []string{"--plan", "--config", cfg})
+	checkPlanExit(t, err, exitPlanMigrate)
+	if !strings.Contains(out.String(), "  project "+upgradeProject+" (schema "+d.Schema+"): ") {
+		t.Errorf("behind: %q", out.String())
+	}
+}
+
+// TestMigrationsPlanUnreachableJSON: with no database to read there is
+// no plan, and --json says why in one document and exits 1.
+func TestMigrationsPlanUnreachableJSON(t *testing.T) {
+	t.Parallel()
+	dsn := "postgres://aries@/aries?host=" + filepath.Join(t.TempDir(), "no-postgres") + "&connect_timeout=2"
+	var out, errOut bytes.Buffer
+	env := adminEnv{stdout: &out, stderr: &errOut, getenv: func(k string) string {
+		if k == server.EnvDSN {
+			return dsn
+		}
+		return ""
+	}}
+	err := migrationsCmd(t.Context(), env, []string{"--plan", "--json", "--config", probeConfig(t, "")})
+	checkPlanExit(t, err, 1)
+	var doc map[string]map[string]string
+	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || !strings.Contains(doc["error"]["m"], "fix: check that Postgres is running") || strings.Count(out.String(), "\n") != 1 {
+		t.Errorf("%q, %v", out.String(), jerr)
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("stderr %q", errOut.String())
 	}
 }
 

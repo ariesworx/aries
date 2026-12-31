@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,13 +50,12 @@ func liveListener(t *testing.T, why func() string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	// t.Context ends before the cleanups run, which stops Serve.
 	done := make(chan error, 1)
 	go func() {
-		done <- (*telemetry.Telemetry)(nil).Serve(ctx, l, telemetry.ServeOptions{Ready: func(context.Context) string { return why() }})
+		done <- (*telemetry.Telemetry)(nil).Serve(t.Context(), l, telemetry.ServeOptions{Ready: func(context.Context) string { return why() }})
 	}()
 	t.Cleanup(func() {
-		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
@@ -185,33 +185,115 @@ func TestProbeUsage(t *testing.T) {
 // to one line of safe text, however long or odd the body.
 func TestProbeAnswerIsOneSafeLine(t *testing.T) {
 	t.Parallel()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = l.Close() })
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			// The request first, so the answer is not one before it.
-			if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
-				_ = c.Close()
-				continue
-			}
-			body := "not ready: \x1b[31mred\x1b[0m\nsecond line\n" + strings.Repeat("x", 4096)
-			_, _ = c.Write([]byte("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n" + body))
-			_ = c.Close()
-		}
-	}()
+	addr, _ := rawServer(t, func(c net.Conn, _ *http.Request, _ <-chan struct{}) {
+		body := "not ready: \x1b[31mred\x1b[0m\nsecond line\n" + strings.Repeat("x", 4096)
+		_, _ = c.Write([]byte("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n" + body))
+	})
 	var out bytes.Buffer
-	err = probeCmd(t.Context(), probeEnv(&out, &out, l.Addr().String()), []string{"ready", "--config", probeConfig(t, "")})
+	err := probeCmd(t.Context(), probeEnv(&out, &out, addr), []string{"ready", "--config", probeConfig(t, "")})
 	if err == nil {
 		t.Fatal("ok on a 503")
 	}
 	if strings.Count(out.String(), "\n") != 1 || strings.Contains(out.String(), "\x1b") || strings.Contains(out.String(), "second line") || out.Len() > 300 {
 		t.Errorf("printed %q", out.String())
 	}
+}
+
+// TestProbeFollowsNoRedirect: a 302 to a path that answers 200 fails the
+// probe, and the probe asks nothing more.
+func TestProbeFollowsNoRedirect(t *testing.T) {
+	t.Parallel()
+	addr, requests := rawServer(t, func(c net.Conn, r *http.Request, _ <-chan struct{}) {
+		if r.URL.Path == "/elsewhere" {
+			_, _ = c.Write([]byte("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 6\r\n\r\nready\n"))
+			return
+		}
+		_, _ = c.Write([]byte("HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"))
+	})
+	var out bytes.Buffer
+	err := probeCmd(t.Context(), probeEnv(&out, &out, addr), []string{"ready", "--config", probeConfig(t, "")})
+	var code exitError
+	if !errors.As(err, &code) || code != 1 {
+		t.Errorf("%v, want exit status 1 on a 302", err)
+	}
+	if out.String() != "302 Found\n" {
+		t.Errorf("printed %q, want the 302's status", out.String())
+	}
+	if n := requests.Load(); n != 1 {
+		t.Errorf("%d requests, want 1: the redirect was followed", n)
+	}
+}
+
+// TestProbeStalledBody: an answer whose headers come and whose body
+// stalls fails within the timeout, as one that never answers does.
+func TestProbeStalledBody(t *testing.T) {
+	t.Parallel()
+	addr, _ := rawServer(t, func(c net.Conn, _ *http.Request, stop <-chan struct{}) {
+		_, _ = c.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nre"))
+		<-stop
+	})
+	var out bytes.Buffer
+	start := time.Now()
+	err := probeCmd(t.Context(), probeEnv(&out, &out, addr), []string{"live", "--config", probeConfig(t, ""), "--timeout", "200ms"})
+	if err == nil || !strings.Contains(err.Error(), "within 200ms") || !strings.Contains(err.Error(), "fix:") {
+		t.Errorf("%v, want no answer within 200ms, with a fix", err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %s with a timeout of 200ms", took)
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q", out.String())
+	}
+}
+
+// TestProbeCanceled: a probe stopped by a signal says so, with no fix
+// that blames the daemon.
+func TestProbeCanceled(t *testing.T) {
+	t.Parallel()
+	addr := clienttest.SilentPort(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	var out bytes.Buffer
+	err := probeCmd(ctx, probeEnv(&out, &out, addr), []string{"ready", "--config", probeConfig(t, ""), "--timeout", "10s"})
+	if err == nil || !strings.HasSuffix(err.Error(), " canceled") || strings.Contains(err.Error(), "fix:") {
+		t.Errorf("%v, want a plain cancellation", err)
+	}
+}
+
+// rawServer answers each connection on loopback with respond, after
+// reading its request, so that the answer is never one before it. It
+// counts the requests. respond may block on stop, which closes when the
+// test ends; the cleanup waits for every goroutine it started.
+func rawServer(t *testing.T, respond func(c net.Conn, r *http.Request, stop <-chan struct{})) (string, *atomic.Int32) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	wg.Go(func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			wg.Go(func() {
+				defer func() { _ = c.Close() }()
+				r, err := http.ReadRequest(bufio.NewReader(c))
+				if err != nil {
+					return
+				}
+				requests.Add(1)
+				respond(c, r, stop)
+			})
+		}
+	})
+	t.Cleanup(func() {
+		close(stop)
+		_ = l.Close()
+		wg.Wait()
+	})
+	return l.Addr().String(), &requests
 }
