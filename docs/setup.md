@@ -589,10 +589,10 @@ The names are kept from one release to the next.
 | `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down |
 | `config-file` | The file is valid and, on Linux and macOS, writable by no one else |
 | `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` |
-| `reach` | DNS, TCP and, over HTTPS, TLS with `server.ca`, each on its own; over HTTPS, the route, directly or through the proxy `HTTPS_PROXY` names, and behind one its `CONNECT` and TLS through the tunnel; over IAP, `gcloud` on `PATH` |
+| `reach` | DNS, TCP and, over HTTPS, TLS with `server.ca`, each on its own; over HTTPS, the route, directly or through the proxy `HTTPS_PROXY` names, and behind one its `CONNECT` and TLS through the tunnel; over IAP, `gcloud` on `PATH`. Over HTTPS it names TLS's key exchange, and warns when it is no post-quantum hybrid (`X25519MLKEM768` is ariesd's default, so a proxy that ends TLS before it is the likely cause) |
 | `sign-in-methods` | Over HTTPS, the transports, sign-in methods and providers `/.well-known/aries` offers, against a sign-in kept here |
 | `credential` | What `aries` would present, in its order: a sign-in kept here, then `ARIES_PRIVATE_KEY`, `ARIES_KEY_FILE`, `key:`, the default identities and ssh-agent, by fingerprint or sign-in id alone |
-| `access` | The handshake: the principal, the project and membership, and the protocol; a refusal is the server's, quoted |
+| `access` | The handshake: the principal, the project and membership, and the protocol; a refusal is the server's, quoted. Over SSH it names the key exchange, and warns when it is no post-quantum hybrid (`mlkem768x25519-sha256`, OpenSSH 9.9 and later): classical SSH is warned until 31 March 2027 and refused after |
 | `clock` | The server's time against this machine's |
 | `mcp` | An `aries` entry the harness reads from the start directory, with `-C` where that is not in a checkout |
 | `approval` | The harness's record that the project's MCP server is approved, where it keeps one |

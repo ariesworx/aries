@@ -205,6 +205,9 @@ func greet(ctx context.Context, ws *wsconn.Conn, cfg *Config, opts Options) (*Co
 	s := wsconn.Stream(ws)
 	c := newConn(proto.NewEncoder(s), proto.NewDecoder(s), ws.Close, opts.OnPush)
 	c.trace, c.overHTTPS = opts.Trace, true
+	if cs := ws.TLS(); cs != nil {
+		c.keyExchange = cs.CurveID.String()
+	}
 	if err := c.enc.Encode(&proto.Frame{T: proto.FrameHello, Version: opts.Version, Proto: proto.Proto,
 		Project: cfg.Project, Session: opts.Session, Machine: opts.Machine, Harness: opts.Harness}); err != nil {
 		// The server may have refused and closed before reading the

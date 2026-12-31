@@ -76,7 +76,7 @@ func (r *runner) doctorConnect(ctx context.Context, cfg *client.Config) (doctor.
 		return doctor.Access{}, err
 	}
 	defer func() { _ = c.Close() }()
-	a := doctor.Access{Principal: c.Principal(), Session: c.Session()}
+	a := doctor.Access{Principal: c.Principal(), Session: c.Session(), KeyExchange: c.KeyExchange()}
 	if via, _ := cfg.Transport(r.env.Getenv); via == client.TransportSSH {
 		// A server that took the handshake and never answers must not
 		// hold doctor: the time is a nicety, and clock says when it is

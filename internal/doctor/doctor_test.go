@@ -551,10 +551,14 @@ func TestWords(t *testing.T) {
 // TestTextBudget holds a typical run's text to about 800 tokens, 24
 // lines, as the design's token figures are held (§4). The test's paths
 // are counted as if its temporary directory were /tmp: a machine's, as
-// long as macOS's, is not the typical run's.
+// long as macOS's, is not the typical run's. So is GOTMPDIR, where go
+// test makes each t.TempDir when it is set, as CI sets it.
 func TestTextBudget(t *testing.T) {
 	t.Parallel()
-	tmp := filepath.Clean(os.TempDir())
+	tmps := []string{filepath.Clean(os.TempDir())}
+	if d := os.Getenv("GOTMPDIR"); d != "" {
+		tmps = append([]string{filepath.Clean(d)}, tmps...)
+	}
 	for scenario, f := range scenarios(t) {
 		// Each scenario as an agent's session prints it and as a person
 		// with no agent sees it, its notes and the result's setup tail.
@@ -566,7 +570,9 @@ func TestTextBudget(t *testing.T) {
 				f.env["CLAUDECODE"] = "1"
 			}
 			_, text, _ := f.run()
-			text = strings.ReplaceAll(text, tmp, "/tmp")
+			for _, tmp := range tmps {
+				text = strings.ReplaceAll(text, tmp, "/tmp")
+			}
 			if n := (len(text) + 2) / 3; n > 800 {
 				t.Errorf("%s: text is about %d tokens, want at most 800:\n%s", name, n, text)
 			}

@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Postgres's own figures, for the status report (design §15.4): what it
@@ -34,6 +38,29 @@ type DBStats struct {
 	Commits, Rollbacks, Deadlocks, Conflicts, TempBytes int64
 	// DatabaseBytes is the database's size on disk.
 	DatabaseBytes int64
+	// Link is how a connection of the pool reaches Postgres: LinkUnix,
+	// LinkTCP (no TLS) or LinkTLS; TLSGroup, with LinkTLS, the key
+	// exchange it negotiated as crypto/tls names it (X25519MLKEM768).
+	Link, TLSGroup string
+}
+
+// How a connection of the pool reaches Postgres (DBStats.Link).
+const (
+	LinkUnix = "unix"
+	LinkTCP  = "tcp"
+	LinkTLS  = "tls"
+)
+
+// linkOf says how nc, a connection to Postgres, reaches it, and with TLS
+// the group its key exchange negotiated.
+func linkOf(nc net.Conn) (link, group string) {
+	if tc, ok := nc.(*tls.Conn); ok {
+		return LinkTLS, tc.ConnectionState().CurveID.String()
+	}
+	if nc.RemoteAddr().Network() == "unix" {
+		return LinkUnix, ""
+	}
+	return LinkTCP, ""
 }
 
 // PoolStats is what a [DB]'s pool holds, from memory: Conns is how many
@@ -54,18 +81,24 @@ func (db *DB) Pool() PoolStats {
 		Waits: max(0, ps.EmptyAcquireCount()-ps.NewConnsCount())}
 }
 
-// Stats reads Postgres's figures for db's database, in one query. When
-// that fails, the pool's figures, which are the DB's own, are set all the
+// Stats reads Postgres's figures for db's database, in one query on one
+// connection of the pool, which also says how the pool reaches Postgres:
+// TLS is settled at connect, so any connection says it for all. When that
+// fails, the pool's figures, which are the DB's own, are set all the
 // same.
 func (db *DB) Stats(ctx context.Context) (DBStats, error) {
 	st := DBStats{Pool: db.Pool()}
-	if err := db.pool.QueryRow(ctx, `SELECT current_setting('server_version'),
+	err := db.pool.AcquireFunc(ctx, func(c *pgxpool.Conn) error {
+		st.Link, st.TLSGroup = linkOf(c.Conn().PgConn().Conn())
+		return c.QueryRow(ctx, `SELECT current_setting('server_version'),
   (SELECT COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend'),
   current_setting('max_connections')::int,
   d.numbackends, d.xact_commit, d.xact_rollback, d.deadlocks, d.conflicts, d.temp_bytes,
   pg_database_size(d.datid)
 FROM pg_stat_database d WHERE d.datname = current_database()`).Scan(&st.Version, &st.Conns, &st.ConnsMax,
-		&st.DatabaseConns, &st.Commits, &st.Rollbacks, &st.Deadlocks, &st.Conflicts, &st.TempBytes, &st.DatabaseBytes); err != nil {
+			&st.DatabaseConns, &st.Commits, &st.Rollbacks, &st.Deadlocks, &st.Conflicts, &st.TempBytes, &st.DatabaseBytes)
+	})
+	if err != nil {
 		return DBStats{Pool: st.Pool}, fmt.Errorf("read Postgres's figures: %w", err)
 	}
 	return st, nil

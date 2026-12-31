@@ -212,6 +212,7 @@ func guideFiles(t *testing.T) map[string]string {
 		"/etc/systemd/system/ariesd.service.d/stand-ins.conf": printed("/etc/systemd/system/ariesd.service.d/stand-ins.conf"),
 		"/etc/sudoers.d/aries":                                match(t, g, "the sudo rule", `echo '([^']*)' > /etc/sudoers\.d/aries`) + "\n",
 		"/etc/ssh/sshd_config.d/00-aries.conf":                global + block,
+		"/etc/ssh/sshd_config.d/00-aries-kex.conf":            saved("/etc/ssh/sshd_config.d/00-aries-kex.conf", "text"),
 	}
 }
 
