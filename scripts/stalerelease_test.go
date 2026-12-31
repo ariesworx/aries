@@ -119,6 +119,28 @@ func TestShippedFile(t *testing.T) {
 	}
 }
 
+// TestSecuritySupportedVersion holds SECURITY.md's Supported versions to
+// CHANGELOG.md's newest release: only its minor version gets fixes, so
+// the release notes' pull request bumps the table too (RELEASING.md).
+func TestSecuritySupportedVersion(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("../SECURITY.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest := newestRelease(t)
+	major, rest, _ := strings.Cut(strings.TrimPrefix(newest, "v"), ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	for _, row := range []string{
+		fmt.Sprintf("| %s.%s.x | Yes |", major, minor),
+		fmt.Sprintf("| Earlier than %s.%s | No", major, minor),
+	} {
+		if !strings.Contains(string(b), row) {
+			t.Errorf("SECURITY.md, Supported versions has no row %q for the newest release, %s: update the table with the release notes", row, newest)
+		}
+	}
+}
+
 // TestNoStaleRelease fails on a shipped file that names a release as the
 // latest or current other than CHANGELOG.md's newest, or waits on one
 // that has shipped (ar-6j542hyo): install-server.sh kept "the latest
