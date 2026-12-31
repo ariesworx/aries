@@ -63,6 +63,10 @@ golang.org/x/crypto  both  BSD-3-Clause  2026-10-06  SSH, client and server; the
 golang.org/x/sys  both  BSD-3-Clause  2026-10-06  the Windows console's modes for aries tui (internal/board), which syscall lacks; x/crypto and others link it in both
 golang.org/x/term  aries  BSD-3-Clause  2026-10-08  raw mode and the terminal's size, for aries tui and prompts
 
+# aries-relay's bus clients, which neither aries nor ariesd links
+# (event-export.md §4).
+github.com/nats-io/nats.go  relay  Apache-2.0  2026-12-31  aries-relay's NATS adapter: core publish and JetStream's async publish with PubAck, with NKey/JWT auth (event-export.md §4, E5)
+
 # Tools the gate runs.
 golang.org/x/vuln  tools  BSD-3-Clause  2026-10-06  govulncheck, pinned by internal/tools/pin/go.mod and its go.sum
 # The one tool go.sum does not cover: golangci-lint/golangci-lint-action

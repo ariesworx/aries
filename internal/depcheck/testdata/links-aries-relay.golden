@@ -5,7 +5,11 @@ github.com/go-logr/logr
 github.com/go-logr/stdr
 github.com/google/uuid
 github.com/grpc-ecosystem/grpc-gateway/v2
+github.com/klauspost/compress
 github.com/munnerz/goautoneg
+github.com/nats-io/nats.go
+github.com/nats-io/nkeys
+github.com/nats-io/nuid
 github.com/pandatix/go-abnf
 github.com/prometheus/client_golang
 github.com/prometheus/client_model
