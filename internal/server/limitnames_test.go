@@ -247,7 +247,10 @@ func TestSettingsTable(t *testing.T) {
 		}
 	}
 
-	// The variables, from the package's source.
+	// The variables, from the package's source: Settings reads every
+	// ARIESD_ variable (Resolve); cmd/ariesd names only ARIESD_DSN, which
+	// is one of them.
+	ariesdVar := regexp.MustCompile(`"ARIESD_[A-Z_]+"`)
 	vars := map[string]bool{}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -279,8 +282,6 @@ func TestSettingsTable(t *testing.T) {
 		}
 	}
 }
-
-var ariesdVar = regexp.MustCompile(`"ARIESD_[A-Z_]+"`)
 
 // TestResolveSettingsThresholds: conflict_age and due_soon are read at
 // the top of the config file, and telemetry: max_requests under

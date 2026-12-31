@@ -840,8 +840,11 @@ restored from a snapshot; a provider's time service.
 HTTPS is the transport a fresh server serves; SSH is a second one, off
 until an operator turns it on ([SSH on and off](#ssh-on-and-off);
 design: [transport.md](design/transport.md)). The listener is part of
-`ariesd serve`, beside its unix socket. It serves these paths, and with `login:` or `workload:` providers those of
-[Sign-in](#sign-in), and answers 404 for every other:
+`ariesd serve`, beside its unix socket. It serves these paths, and with `login:` providers those of
+[Sign-in](#sign-in), and answers 404 for every other. With `workload:`
+providers alone it serves the authorization server's metadata,
+`/oauth/token` and `/oauth/revoke`, but not `/oauth/authorize` or
+`/auth/callback`, which only sign people in:
 
 | Path | Serves |
 |---|---|
@@ -1297,7 +1300,7 @@ since a token goes to the provider its issuer names.
 | Scope | Allows |
 |---|---|
 | `cli` | Every op the principal's role allows, the session `cli` among them: admin ops, deciding a gate, locks |
-| `mcp` | The ops behind the MCP tools: never an admin op, never deciding a gate, never a lock, never the event log, hours, prices or plans, never the session `cli` |
+| `mcp` | Only the ops behind the MCP tools: never an admin op, deciding a gate, a lock, the event log, or the session `cli` |
 | `ci` | A member's ops from a CI job, and reporting or rearming a ci gate's check from the session `ci`, locks around a deploy, logging and reading hours, reading prices and plans, and the event log read by seq (`aries-relay`, Sextant); never a waive, a brief, resolving a conflict, setting prices, plans or the workflow, or an admin op. Issued by a workload's token exchange ([Service principals](#service-principals)) |
 
 `aries login` asks for `cli mcp`. A connection that proved a key is held

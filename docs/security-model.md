@@ -1447,7 +1447,7 @@ caps, their settings and what a refusal past each one says.
   tokens and webhook URLs, Stripe keys and webhook secrets, Discord webhook URLs, Telegram bot tokens, JSON web tokens, bearer tokens, passwords in a URL
   (`scheme://user:password@host`) or after `mysql -p`, assignments to a
   name such as `password`, `secret`, `token`, `api_key`, `private_key` or
-  `credentials` (or `pwd` and `pass` after a separator, as `SMTP_PASS`),
+  `credentials` (or `pwd` and `pass`, alone or after a separator, as `SMTP_PASS`),
   with `=` or `:` and a real-looking value (a quoted
   passphrase after `=` included), and long random tokens (32 or more
   characters mixing cases and digits, at high entropy). The refusal names
