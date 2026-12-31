@@ -172,6 +172,10 @@ type Input struct {
 	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
 	// it from the environment.
 	Harness string
+	// Ancestry names the CLI agent harness among this process's
+	// ancestors, "" for none (client.HarnessAncestor). Nil walks none.
+	// It is called only when no variable names or signals a harness.
+	Ancestry func() string
 }
 
 func (in Input) withDefaults() Input {
@@ -229,6 +233,9 @@ type Report struct {
 	// setup and only are Input's.
 	setup bool
 	only  string
+	// noHarness says no harness was found and mcp or hook, which setup
+	// mends, became a note, so the result line says how to set one up.
+	noHarness bool
 }
 
 // Run runs the steps, those aries needs in order until one fails, then
@@ -250,6 +257,17 @@ func Run(ctx context.Context, in Input) *Report {
 		switch {
 		case s.Kind == Agent:
 			r = stepFunc(s.Name)(ctx, st)
+			if st.noAgent && in.Step == "" && readsHarness(s.Name) && (r.Status == Fail || r.Status == Warn) {
+				// No harness runs here, so what its files lack keeps no
+				// agent from aries: a person without one is told how to
+				// set one up, on the result line, not that aries failed.
+				// --step NAME is a recheck of NAME, which prints no result
+				// line, so it reports the step as an agent's session would.
+				r.Status = Note
+				r.Found = noHarness + r.Found
+				r.Fixes = nil
+				rep.noHarness = rep.noHarness || s.Name == "mcp" || s.Name == "hook"
+			}
 		case failed != "":
 			r = Result{Status: Skip, Found: "(needs " + failed + ")"}
 		case in.Setup && (s.Name == "credential" || s.Name == "access"):
@@ -347,7 +365,25 @@ func (r *Report) result() string {
 	if len(notSet) > 0 {
 		text += "; not set up for this harness: " + strings.Join(notSet, ", ")
 	}
+	if r.noHarness {
+		text += "; no agent harness found: to set one up, run aries setup AGENT --write in the checkout, as aries setup claude-code --write"
+	}
 	return text
+}
+
+// noHarness leads what a step that reads the harness's files found when
+// no harness was found. Short, so that capFound keeps the path after it.
+const noHarness = "no harness found, not needed: "
+
+// readsHarness reports whether the agent's step named name checks the
+// harness's own files or settings, which matter only to a harness: git
+// and gh check the machine, and loaded is always a note.
+func readsHarness(name string) bool {
+	switch name {
+	case "mcp", "approval", "hook", "guard", "permissions":
+		return true
+	}
+	return false
 }
 
 func kindOf(name string) Kind {
@@ -431,6 +467,10 @@ type state struct {
 	// cloud says a Claude Code cloud session.
 	harness string
 	cloud   bool
+	// noAgent says nothing signals an agent: no harness was found, no
+	// variable of client.HarnessSignal's is set and no ancestor is a
+	// harness. Only then are the harness's files' steps notes.
+	noAgent bool
 
 	// cfg is the config config found, cfgErr why it was refused, and
 	// cfgPath its file.
