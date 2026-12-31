@@ -1,0 +1,189 @@
+{{- if ne (int .Values.replicas) 1 -}}
+{{- fail "replicas must be 1: ariesd is the one writer of each schema, and a second replica fails at start (docs/design/kubernetes.md §2)" -}}
+{{- end -}}
+{{- if not .Values.dsn.secretName -}}
+{{- fail "dsn.secretName is required: a Secret whose key dsn.key holds the postgres:// URL" -}}
+{{- end -}}
+{{- if not .Values.principalsKey.secretName -}}
+{{- fail "principalsKey.secretName is required: make it with `kubectl create secret generic NAME --from-file=principals.key=<(openssl rand -hex 32)` (docs/deploy/kubernetes.md)" -}}
+{{- end -}}
+{{- if and .Values.appArmor.enabled (eq .Values.appArmor.type "Localhost") (not .Values.appArmor.localhostProfile) -}}
+{{- fail "appArmor.localhostProfile is required with appArmor.type Localhost: a profile the nodes have loaded" -}}
+{{- end -}}
+{{- /* secretsWatch.interval as ariesd takes it, 1s to 1h: 0 would copy once and exit, which kubelet restarts forever, and past an hour is refused, so the sidecar would crash-loop and renewals stop. */ -}}
+{{- $iv := toString .Values.secretsWatch.interval -}}
+{{- if not (regexMatch "^[0-9]+(s|m|h)$" $iv) -}}
+{{- fail (printf "secretsWatch.interval %q: want a whole number of s, m or h, from 1s to 1h" $iv) -}}
+{{- end -}}
+{{- $unit := substr (int (sub (len $iv) 1)) (len $iv) $iv -}}
+{{- $secs := mul (atoi (trimSuffix $unit $iv)) (get (dict "s" 1 "m" 60 "h" 3600) $unit) -}}
+{{- if or (lt (int $secs) 1) (gt (int $secs) 3600) -}}
+{{- fail (printf "secretsWatch.interval %s: want from 1s to 1h, or the sidecar crash-loops and a renewal never reaches ariesd" $iv) -}}
+{{- end -}}
+{{- $secrets := include "aries.secretsDir" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aries.fullname" . }}
+  labels:
+    {{- include "aries.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # The new pod starts once the old one has stopped and freed the
+  # writer's lock; a rolling update would start it beside the old one.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "aries.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "aries.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "aries.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false   # ariesd calls no Kubernetes API
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Makes the Secret volumes readable by the init container; ariesd
+        # itself reads only the copies, which are 0600 and its own.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The copy mode (D3): each Secret's file into a memory emptyDir
+        # at 0600, since ariesd refuses a key others may read. This one
+        # finishes before anything else starts, so ariesd starts on the
+        # copies.
+        - name: secrets
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{ include "aries.secretsCopyArgs" (list . "") }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "aries.secretsMounts" . | nindent 12 }}
+        # A native sidecar, for the pod's life: it reads the Secrets again
+        # each interval and replaces a copy that changed, and ariesd reads
+        # the pair again when its files change, so a renewal needs no
+        # restart. A pass that fails keeps the last copies.
+        - name: secrets-watch
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          restartPolicy: Always
+          args: {{ include "aries.secretsCopyArgs" (list . .Values.secretsWatch.interval) }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "aries.secretsMounts" . | nindent 12 }}
+      containers:
+        - name: ariesd
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve, --config, /etc/aries/ariesd.yaml]
+          env:
+            - name: ARIESD_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.dsn.secretName }}
+                  key: {{ .Values.dsn.key }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          # Exec probes: the listener answers on loopback alone
+          # (docs/design/kubernetes.md §5).
+          startupProbe:
+            exec:
+              command: {{ include "aries.probeCommand" (list . "live") }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+          livenessProbe:
+            exec:
+              command: {{ include "aries.probeCommand" (list . "live") }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+          readinessProbe:
+            exec:
+              command: {{ include "aries.probeCommand" (list . "ready") }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/aries
+              readOnly: true
+            - name: run
+              mountPath: /run/pod
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "aries.fullname" . }}
+        # The socket's directory and the copies, each a directory ariesd
+        # makes 0700 below this mount, which is root's and 0777.
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+            defaultMode: 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+        - name: stand-in
+          secret:
+            secretName: {{ .Values.principalsKey.secretName }}
+            defaultMode: 0440
+            items:
+              - {key: {{ .Values.principalsKey.key | quote }}, path: principals.key}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

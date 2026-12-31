@@ -15,6 +15,7 @@
 //	ariesd status [--json] [--config FILE] [--socket PATH]
 //	ariesd status --schema [--json] [--config FILE] [--dsn DSN]
 //	ariesd probe live|ready [--config FILE] [--timeout D]
+//	ariesd secrets copy --to DIR [--watch D] SRC...
 //	ariesd version
 //
 // serve is the long-running daemon: it owns the Postgres store and serves
@@ -106,6 +107,7 @@ const usage = `usage:
   ariesd status [--json] [--config FILE] [--socket PATH]
   ariesd status --schema [--json] [--config FILE] [--dsn DSN]
   ariesd probe live|ready [--config FILE] [--timeout D]
+  ariesd secrets copy --to DIR [--watch D] SRC...
   ariesd version
 
 The database DSN, a postgres:// URL, comes from --dsn (no password
@@ -250,6 +252,8 @@ func run(ctx context.Context, args []string) error {
 		return protocolsCmd(osEnv(), args[1:])
 	case "probe":
 		return probeCmd(ctx, osEnv(), args[1:])
+	case "secrets":
+		return secretsCmd(ctx, osEnv(), args[1:])
 	case "version", "--version":
 		fmt.Printf("ariesd %s\n", version.Version)
 		return nil

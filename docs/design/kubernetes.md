@@ -405,6 +405,36 @@ copies (`https.tls.files`, `telemetry.principals_key`, the DSN's
 Slice 2 still records `stat` on kind before anything else, to confirm
 the two outcomes on the versions it runs.
 
+**As built (D3, 31 Dec 2026).** `ariesd secrets copy --to DIR [--watch
+D] SRC...` (`cmd/ariesd/secrets_copy.go`). The chart runs it twice from
+the same image. First as an init container, which copies once and
+finishes before ariesd starts. Then, with `--watch`, as a native
+sidecar (an init container with `restartPolicy: Always`), because a
+copy taken once would never see cert-manager's renewal; that was found
+in review. The watch reads every source again each D (1s to 1h, 30s in
+the chart; polling, so no inotify and no new dependency), and writes
+a new pass when a source changed. DIR is laid out as kubelet lays out
+a Secret volume: each pass's files, 0600, in a directory `..N` of their
+own, `..data` a link to it swapped by one rename, and each name a link
+through `..data`, which ariesd's checks follow. A pass that a kubelet
+update crossed between two reads (the sources' `..data` links read
+before and after differ) is dropped, so a certificate is never copied
+with another's key; review found that copying file by file could, which
+would log `tls.cert_reload_failed` and fire its alert on a healthy
+renewal. ariesd then reads the pair again at the next handshake, so
+§4's renewal with no restart holds; kind.sh checks it by a handshake
+through the Service. A pass that fails is one fixed line on stderr
+(`copy failed; will retry`) and is tried again: one that fails before
+the swap leaves the last pass current, and the swap is the only step
+that changes what a reader sees. A run beside copies of the same
+sources writes no pass, so the sidecar's first pass after the init
+copy is no false renewal, and the pass before the current one is kept
+until the next, for a reader that went through `..data` just before a
+swap. It ends cleanly on SIGTERM. Each source is read through an `os.Root` of its
+own directory and stat'ed before it is opened, so kubelet's `..data`
+links resolve, and a link out of the volume, a FIFO, a file that is not
+regular and an unreadable file are each refused with their own fix.
+
 ## 7. The security context, and AppArmor's place
 
 The pod meets the Pod Security Standards' `restricted` profile:
@@ -927,6 +957,35 @@ The epic's, with what this design adds to each:
 | 5 | CI jobs and agents in pods | The `aries` image (D10), and the example Job with `ARIES_SESSION`, `ARIES_DATA_DIR`, `ARIES_NO_QUEUE` and the projected token (§12) |
 | 6 | The dispatcher in the cluster | Deferred to Bearings' B0 (D11) |
 | 7 | Docs | docs/deploy/kubernetes.md whole, server.md's table of deployments, the README's map |
+
+**As built (slice 2, part 1, 31 Dec 2026).** The chart is at
+`deploy/helm/aries` (chart `aries`, 0.1.0, no appVersion): a Deployment of
+one `Recreate` replica by digest, `replicas` held to 1 by
+`values.schema.json` and the template, a Service for HTTPS, the
+top-level values with `config:` merged under the settings the chart
+owns, which it refuses there (D12), the startup, liveness and readiness
+exec probes of §5 with `timeoutSeconds` 2 over `--timeout` 800ms, and
+§7's security context. The copy mode (D3) is `ariesd secrets copy --to
+DIR SRC...` (`cmd/ariesd/secrets_copy.go`): each source read through an
+`os.Root` of its own directory, so kubelet's `..data` links resolve and
+a link out of the volume is refused; a regular file of at most 256 KiB,
+16 at most; DIR made 0700 and refused if others may enter it or another
+user owns it; every source read before anything is written; each copy
+written 0600 and renamed into place, so a rerun replaces it, and
+`--watch` copies again as a sidecar (§6's As built note). The init
+container copies the TLS pair and the stand-in key from Secret volumes
+mounted 0440 under `fsGroup` 65532 into `/run/pod/secrets`, and the
+socket is `/run/pod/aries/ariesd.sock`, both below one memory
+`emptyDir`. `.github/workflows/kubernetes.yml`, not a required check,
+runs `deploy/helm/ci/kind.sh`: kind and helm downloaded and checked by
+SHA-256 (`deps.allow`, `internal/depcheck`'s `checksumPinned`), the
+node image by digest, the image built from the checkout and loaded,
+Postgres from a fixture with `sslmode=disable`, `control init` as a
+plain Job, and a wait on readiness. The rest of slice 2 is still to
+come: the `control init` hook (D13), the dump Job (D5), `proxy` with
+its NetworkPolicy (D14), the Collector sidecar (D2), the Postgres
+example and `up.sh` (D8, §11), and the measurements of §2 and §6 on
+kind.
 
 Slice 2 ships on its own, as the epic says, and needs none of 3 to 7.
 Each slice that adds an image or an Action admits it by `deps.allow`

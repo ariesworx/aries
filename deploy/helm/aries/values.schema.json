@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["image", "host", "tls", "dsn", "principalsKey", "controlSchema"],
+  "additionalProperties": false,
+  "definitions": {
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "periodSeconds": {"type": "integer", "minimum": 1},
+        "failureThreshold": {"type": "integer", "minimum": 1},
+        "timeoutSeconds": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "properties": {
+    "global": {"type": "object"},
+    "replicas": {
+      "const": 1,
+      "description": "ariesd is the one writer of each schema: a second replica fails at start"
+    },
+    "image": {
+      "type": "object",
+      "required": ["repository", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "digest": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"},
+        "pullPolicy": {"enum": ["IfNotPresent", "Always", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array"},
+    "host": {"type": "string"},
+    "publicUrls": {"type": "array", "items": {"type": "string", "pattern": "^https://"}},
+    "tls": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["files"]},
+        "secretName": {"type": "string"}
+      }
+    },
+    "dsn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretName": {"type": "string"},
+        "key": {"type": "string", "minLength": 1}
+      }
+    },
+    "principalsKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretName": {"type": "string"},
+        "key": {"type": "string", "minLength": 1}
+      }
+    },
+    "secretsWatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interval": {"type": "string", "pattern": "^[0-9]+(s|m|h)$"},
+        "resources": {"type": "object"}
+      }
+    },
+    "admins": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "controlSchema": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"},
+    "config": {"type": "object", "description": "free-form: ariesd.yaml's other settings, which ariesd checks at start"},
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["ClusterIP", "LoadBalancer"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "annotations": {"type": "object"}
+      }
+    },
+    "probeTimeout": {"type": "string", "pattern": "^[0-9]+(ms|s)$"},
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "startup": {"$ref": "#/definitions/probe"},
+        "liveness": {"$ref": "#/definitions/probe"},
+        "readiness": {"$ref": "#/definitions/probe"}
+      }
+    },
+    "resources": {"type": "object"},
+    "terminationGracePeriodSeconds": {"type": "integer", "minimum": 0},
+    "appArmor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "type": {"enum": ["RuntimeDefault", "Localhost"]},
+        "localhostProfile": {"type": "string"}
+      }
+    },
+    "env": {"type": "array"},
+    "envFrom": {"type": "array"},
+    "podAnnotations": {"type": "object"},
+    "podLabels": {"type": "object"},
+    "nodeSelector": {"type": "object"},
+    "tolerations": {"type": "array"},
+    "affinity": {"type": "object"}
+  }
+}

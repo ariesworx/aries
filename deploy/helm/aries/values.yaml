@@ -1,0 +1,125 @@
+# Values of the aries chart (docs/deploy/kubernetes.md, docs/design/kubernetes.md).
+# A few values at the top for what a first install needs; every other
+# setting of ariesd.yaml goes under config:, which ariesd checks at start.
+# Nothing here names a real host, principal or secret: the required
+# values have no default, and the install refuses without them.
+
+# One writer per schema: a second replica is no standby, it fails at
+# start (docs/design/kubernetes.md §2). The schema holds this to 1.
+replicas: 1
+
+image:
+  repository: ghcr.io/ariesworx/ariesd
+  # Required: the image's digest, sha256:…. The chart names no tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Required: the host clients reach, which gives https.public_urls as
+# https://HOST, with :PORT when service.port is not 443.
+host: ""
+# Replaces the URLs host gives, for a server reached by more than one.
+publicUrls: []
+
+tls:
+  # files is the one mode the chart offers today; proxy waits for its
+  # NetworkPolicy (docs/design/kubernetes.md §4, D14), and ACME is never
+  # offered.
+  mode: files
+  # Required: a Secret of type kubernetes.io/tls, which cert-manager
+  # fills (privateKey ECDSA, size 384) or the operator makes.
+  secretName: ""
+
+dsn:
+  # Required: a Secret whose key holds the whole postgres:// URL, given
+  # to ariesd as ARIESD_DSN. Never put the DSN in values or config:.
+  secretName: ""
+  key: dsn
+
+# Required: a Secret holding the key the stand-ins are made with, which
+# must outlive the pod (docs/design/kubernetes.md §6, D15). The install
+# notes print the command that makes one.
+principalsKey:
+  secretName: ""
+  key: principals.key
+
+# The sidecar that copies the Secrets again when kubelet updates them, so
+# that a renewed certificate reaches ariesd with no restart
+# (`ariesd secrets copy --watch`). kubelet itself updates a Secret volume
+# within about a minute of the Secret's change.
+secretsWatch:
+  interval: 30s           # 1s to 1h
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+
+# Server admins: principals' names.
+admins: []
+
+# The control store's schema: the chart serves many projects only (D13).
+controlSchema: aries_control
+
+# Every other setting of ariesd.yaml (docs/server.md, Settings). The
+# chart owns transports, socket, control_schema, dsn, admins,
+# https.listen, https.public_urls, https.tls.mode, https.tls.files,
+# telemetry.listen and telemetry.principals_key, and refuses them here.
+config: {}
+
+service:
+  # ClusterIP or LoadBalancer.
+  type: ClusterIP
+  port: 443
+  annotations: {}
+
+# Exec probes: `ariesd probe live|ready`, which asks the loopback
+# listener (docs/design/kubernetes.md §5). kubelet's timeoutSeconds must
+# be more than probeTimeout, or kubelet kills the probe before it says
+# why.
+probeTimeout: 800ms
+probes:
+  startup:
+    periodSeconds: 10
+    failureThreshold: 60      # ten minutes, for a start that migrates many projects
+    timeoutSeconds: 2
+  liveness:
+    periodSeconds: 20
+    failureThreshold: 3
+    timeoutSeconds: 2
+  readiness:
+    periodSeconds: 10
+    failureThreshold: 3
+    timeoutSeconds: 2
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
+
+# Above events.drain_timeout and telemetry's last export.
+terminationGracePeriodSeconds: 90
+
+appArmor:
+  # A node whose kernel has no AppArmor rejects a pod that asks for a
+  # profile ("Cannot enforce AppArmor"); set enabled: false there, and
+  # the pod asks for none.
+  enabled: true
+  # RuntimeDefault, or Localhost with localhostProfile, a profile the
+  # nodes have loaded. The chart loads none.
+  type: RuntimeDefault
+  localhostProfile: ""
+
+# OTLP push: OTEL_* variables, and envFrom a Secret for a backend's
+# token, never in values.
+env: []
+envFrom: []
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
