@@ -43,7 +43,7 @@ func moduleFiles(t *testing.T, suffix string) []string {
 		}
 		if d.IsDir() {
 			switch filepath.ToSlash(p) {
-			case "../.git", "../spike", "../.claude":
+			case "../.git", "../spike", "../.claude", "../wt": // wt: agents' worktrees in a main checkout
 				return filepath.SkipDir
 			}
 			return nil

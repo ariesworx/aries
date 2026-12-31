@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestEveryConnectingPackageIsIsolated(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if name := d.Name(); name == ".git" || name == "spike" || name == "testdata" {
+			if skipDir(root, path, d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -82,7 +83,7 @@ func TestEveryTestIsParallelOrSaysWhyNot(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if name := d.Name(); name == ".git" || name == "spike" || name == "testdata" {
+			if skipDir(root, path, d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -121,6 +122,14 @@ func TestEveryTestIsParallelOrSaysWhyNot(t *testing.T) {
 	if parallel < 500 || serial < 10 {
 		t.Fatalf("found %d parallel tests and %d serial ones, want hundreds and tens: the search is broken", parallel, serial)
 	}
+}
+
+// skipDir reports whether the walks of the module's tests leave out the
+// directory at path, named name: git's, the spikes, test data, and at
+// the top wt, where agents' worktrees of a main checkout are, whose
+// tests are another branch's.
+func skipDir(root, path, name string) bool {
+	return name == ".git" || name == "spike" || name == "testdata" || path == filepath.Join(root, "wt")
 }
 
 // startsParallel reports whether fn's first statement is t.Parallel().
@@ -249,6 +258,281 @@ func TestIsolateGit(t *testing.T) {
 	if got := os.Getenv("GIT_CONFIG_NOSYSTEM"); got != "" {
 		t.Errorf("GIT_CONFIG_NOSYSTEM after restore = %q, want what it was", got)
 	}
+}
+
+// Under Isolate and IsolateGit the git a test starts still trusts the
+// directories the user's own git trusts (safe.directory), and nothing
+// else of that configuration: a checkout owned by another user, as a
+// cloud worker's tests run as a user of their own, stays readable. The
+// entries go after those already in GIT_CONFIG_COUNT, an empty value
+// first, which resets what git reads from the files, then the list as
+// git would read it from them; restore takes them away again. Each case
+// runs under both functions.
+func TestIsolateKeepsSafeDirectory(t *testing.T) {
+	// Serial: sets the process's environment (t.Setenv, Isolate, IsolateGit).
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	const user = "[user]\n\tname = Somebody Else\n"
+	for _, tc := range []struct {
+		name     string
+		global   string            // ~/.gitconfig, after user
+		system   string            // the system file; none when empty
+		files    map[string]string // more files in the home, by name
+		noSystem string            // GIT_CONFIG_NOSYSTEM
+		count    string            // GIT_CONFIG_COUNT before, with core.abbrev as entry 0 when "1"
+		cmd      []string          // safe.directory values already in the command scope, after core.abbrev
+		noGit    bool              // PATH holds no git
+		// want is what is carried: nil for nothing, so GIT_CONFIG_COUNT
+		// stays as it was, and otherwise the list after the reset, which
+		// raises it by one more than the list's length.
+		want func(home string) []string
+	}{
+		{name: "the command scope's own, after the files'",
+			cmd: []string{"/srv/cmd"}, global: "[safe]\n\tdirectory = /srv/global\n",
+			want: func(string) []string { return []string{"/srv/global", "/srv/cmd"} }},
+		{name: "a reset in the command scope leaves none",
+			cmd: []string{""}, global: "[safe]\n\tdirectory = /srv/global\n",
+			want: func(string) []string { return []string{} }},
+		{name: "a global list ending in a reset leaves none",
+			system: "[safe]\n\tdirectory = /srv/system\n", global: "[safe]\n\tdirectory = /srv/global\n\tdirectory =\n",
+			want: func(string) []string { return []string{} }},
+		{name: "GIT_CONFIG_COUNT past its keys", count: "5",
+			global: "[safe]\n\tdirectory = /srv/global\n", want: func(string) []string { return nil }},
+		{name: "global, after a reset", count: "1",
+			global: "[safe]\n\tdirectory = /dropped/by/the/reset\n\tdirectory =\n\tdirectory = /srv/checkout\n\tdirectory = *\n",
+			want:   func(string) []string { return []string{"/srv/checkout", "*"} }},
+		{name: "system, then global",
+			system: "[safe]\n\tdirectory = /srv/system\n", global: "[safe]\n\tdirectory = /srv/global\n",
+			want: func(string) []string { return []string{"/srv/system", "/srv/global"} }},
+		{name: "GIT_CONFIG_NOSYSTEM leaves out the system's", noSystem: "yes",
+			system: "[safe]\n\tdirectory = /srv/system\n", global: "[safe]\n\tdirectory = /srv/global\n",
+			want: func(string) []string { return []string{"/srv/global"} }},
+		{name: "a global reset drops the system's",
+			system: "[safe]\n\tdirectory = /srv/system\n", global: "[safe]\n\tdirectory =\n\tdirectory = /srv/global\n",
+			want: func(string) []string { return []string{"/srv/global"} }},
+		{name: "an included file",
+			global: "[include]\n\tpath = more.gitconfig\n", files: map[string]string{"more.gitconfig": "[safe]\n\tdirectory = /srv/included\n"},
+			want: func(string) []string { return []string{"/srv/included"} }},
+		{name: "a ~/ value, against the home it was read under",
+			global: "[safe]\n\tdirectory = ~/src/app\n\tdirectory = ~\n",
+			want:   func(home string) []string { return []string{home + "/src/app", home} }},
+		{name: "a value with a newline stays one",
+			global: "[safe]\n\tdirectory = \"/srv/a\\nb\"\n",
+			want:   func(string) []string { return []string{"/srv/a\nb"} }},
+		{name: "nothing trusted", want: func(string) []string { return nil }},
+		{name: "GIT_CONFIG_COUNT not a count", count: "x",
+			global: "[safe]\n\tdirectory = /srv/global\n", want: func(string) []string { return nil }},
+		{name: "no git on PATH", noGit: true,
+			global: "[safe]\n\tdirectory = /srv/global\n", want: func(string) []string { return nil }},
+	} {
+		for _, iso := range []struct {
+			name string
+			fn   func() func()
+		}{{"Isolate", Isolate}, {"IsolateGit", IsolateGit}} {
+			t.Run(tc.name+"/"+iso.name, func(t *testing.T) {
+				// Serial: sets the process's environment, as its parent does.
+				home := gitHome(t, user+tc.global, tc.system, tc.files, tc.noSystem, tc.count, tc.cmd)
+				if tc.noGit {
+					t.Setenv("PATH", t.TempDir())
+				}
+				before := os.Getenv("GIT_CONFIG_COUNT")
+				restore := once(iso.fn())
+				t.Cleanup(restore) // a failure or panic below still restores
+				want := tc.want(home)
+				rise := 0
+				if want != nil {
+					rise = 1 + len(want)
+				}
+				if b, _ := strconv.Atoi(before); before != "x" {
+					if got := os.Getenv("GIT_CONFIG_COUNT"); got != strconv.Itoa(b+rise) && (rise > 0 || got != before) {
+						t.Errorf("GIT_CONFIG_COUNT under %s = %q, want %d (it was %q)", iso.name, got, b+rise, before)
+					}
+				}
+				got := carried(t, before)
+				if strings.Join(got, "\x00") != strings.Join(want, "\x00") || len(got) != len(want) {
+					t.Errorf("safe.directory entries under %s = %q, want %q", iso.name, got, want)
+				}
+				if want != nil {
+					if got := gitTrusts(t, home); strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+						t.Errorf("git trusts %q under %s, want %q", got, iso.name, want)
+					}
+				}
+				if !tc.noGit {
+					if got := gitGet(t, home, "user.name"); got != "" {
+						t.Errorf("user.name under %s = %q, want none of the user's own configuration", iso.name, got)
+					}
+				}
+				if tc.count == "1" && !tc.noGit {
+					if got := gitGet(t, home, "core.abbrev"); got != "12" {
+						t.Errorf("core.abbrev under %s = %q, want the GIT_CONFIG_COUNT entry already there kept", iso.name, got)
+					}
+				}
+				restore()
+				if got := os.Getenv("GIT_CONFIG_COUNT"); got != before {
+					t.Errorf("GIT_CONFIG_COUNT after restore = %q, want %q", got, before)
+				}
+				for i := 1 + len(tc.cmd); i < 8; i++ {
+					for _, k := range []string{"GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"} {
+						if v, ok := os.LookupEnv(k + strconv.Itoa(i)); ok {
+							t.Errorf("%s%d = %q after restore, want it unset", k, i, v)
+						}
+					}
+				}
+				if isolations != 0 {
+					t.Errorf("isolations = %d after restore, want 0", isolations)
+				}
+			})
+		}
+	}
+}
+
+// Isolate then IsolateGit, as several packages' TestMain call them, add
+// the entries once: the second reads none, so the system's are not put
+// again after a global reset that dropped them.
+func TestIsolateThenIsolateGitCarryOnce(t *testing.T) {
+	// Serial: sets the process's environment (t.Setenv, Isolate, IsolateGit).
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	gitHome(t, "[safe]\n\tdirectory =\n\tdirectory = /srv/global\n", "[safe]\n\tdirectory = /srv/system\n", nil, "", "", nil)
+	restore := once(Isolate())
+	t.Cleanup(restore)
+	restoreGit := once(IsolateGit())
+	t.Cleanup(restoreGit)
+	if got := carried(t, ""); len(got) != 1 || got[0] != "/srv/global" {
+		t.Errorf("safe.directory entries under Isolate and IsolateGit = %q, want only /srv/global", got)
+	}
+	restoreGit()
+	restore()
+	if v, ok := os.LookupEnv("GIT_CONFIG_COUNT"); ok || isolations != 0 {
+		t.Errorf("after both restores GIT_CONFIG_COUNT = %q (set %v), isolations %d; want unset and 0", v, ok, isolations)
+	}
+}
+
+// once is restore, run the first time it is called only, so that a
+// test can both call it and leave it to t.Cleanup.
+func once(restore func()) func() {
+	var done bool
+	return func() {
+		if !done {
+			done = true
+			restore()
+		}
+	}
+}
+
+// gitHome gives the test a home whose .gitconfig is global, files beside
+// it, a system file holding system (the null device when empty), and
+// GIT_CONFIG_NOSYSTEM and GIT_CONFIG_COUNT as given, with core.abbrev=12
+// as entry 0 when count is "1", then a safe.directory entry for each of
+// cmd, with the count raised to match, and no other entry: a cloud
+// session sets entries of its own. It returns the home.
+func gitHome(t *testing.T, global, system string, files map[string]string, noSystem, count string, cmd []string) string {
+	t.Helper()
+	home := t.TempDir()
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if global != "" {
+		write(".gitconfig", global)
+	}
+	for name, text := range files {
+		write(name, text)
+	}
+	sys := os.DevNull
+	if system != "" {
+		write("system.gitconfig", system)
+		sys = filepath.Join(home, "system.gitconfig")
+	}
+	set := func(k, v string) {
+		t.Setenv(k, v)
+		if v == "" {
+			_ = os.Unsetenv(k)
+		}
+	}
+	set("HOME", home)
+	set("USERPROFILE", home)
+	set("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	set("GIT_CONFIG_GLOBAL", "") // ~/.gitconfig, as a person has it
+	set("GIT_CONFIG_SYSTEM", sys)
+	set("GIT_CONFIG_NOSYSTEM", noSystem)
+	base := 0
+	if count == "1" {
+		base = 1
+	}
+	if len(cmd) > 0 {
+		count = strconv.Itoa(base + len(cmd))
+	}
+	set("GIT_CONFIG_COUNT", count)
+	for i := range 8 {
+		key, value := "", ""
+		if i == 0 && base == 1 {
+			key, value = "core.abbrev", "12"
+		}
+		set("GIT_CONFIG_KEY_"+strconv.Itoa(i), key)
+		set("GIT_CONFIG_VALUE_"+strconv.Itoa(i), value)
+	}
+	for j, v := range cmd {
+		t.Setenv("GIT_CONFIG_KEY_"+strconv.Itoa(base+j), "safe.directory")
+		t.Setenv("GIT_CONFIG_VALUE_"+strconv.Itoa(base+j), v) // an empty value too: a reset
+	}
+	return home
+}
+
+// carried is the safe.directory values in the environment's
+// GIT_CONFIG_COUNT entries past the count the test began with, after the
+// empty value that must come first; nil when there are none.
+func carried(t *testing.T, before string) []string {
+	t.Helper()
+	from, _ := strconv.Atoi(before)
+	n, err := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	if err != nil || n <= from {
+		return nil
+	}
+	var got []string
+	for i := from; i < n; i++ {
+		if k := os.Getenv("GIT_CONFIG_KEY_" + strconv.Itoa(i)); k != "safe.directory" {
+			t.Errorf("GIT_CONFIG_KEY_%d = %q, want safe.directory", i, k)
+		}
+		got = append(got, os.Getenv("GIT_CONFIG_VALUE_"+strconv.Itoa(i)))
+	}
+	if got[0] != "" {
+		t.Errorf("the first entry carried is %q, want the empty value that resets the files' list", got[0])
+	}
+	return got[1:]
+}
+
+// gitTrusts is the directories git trusts, as it reads safe.directory
+// from home (not the checkout, whose own repository git would read
+// first): every value in order, from the last empty one on.
+func gitTrusts(t *testing.T, home string) []string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", "config", "-z", "--get-all", "safe.directory")
+	cmd.Dir = home
+	out, _ := cmd.Output() // git config exits 1 when the key is not set
+	if len(out) == 0 {
+		return nil
+	}
+	vs := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	for i := len(vs) - 1; i >= 0; i-- {
+		if vs[i] == "" {
+			return vs[i+1:]
+		}
+	}
+	return vs
+}
+
+// gitGet is every value git reads for key, one a line, from home.
+func gitGet(t *testing.T, home, key string) string {
+	t.Helper()
+	// git config exits 1 when the key is not set.
+	cmd := exec.CommandContext(t.Context(), "git", "config", "--get-all", key) //nolint:gosec // key is one of the test's literals
+	cmd.Dir = home
+	out, _ := cmd.Output()
+	return strings.TrimSuffix(string(out), "\n")
 }
 
 // DeadPort fails every connection and keeps its port to itself until the
