@@ -1,9 +1,10 @@
 # Organization memory
 
 **Design, 3 December 2026, proposed for v0.10.0 (aries-iakie56e).
-The maintainer answered §8 the same day.** Built and shipped in
-v0.10.0, with W5's server workflow: §9, As built, says where the build
-departs from the design and what is not built.
+The maintainer answered §8 the same day.** Nothing in it is built.
+(31 Dec 2026: built and shipped in v0.10.0, with W5's server workflow;
+§9, As built, says where the build departs from the design and what is
+not built.)
 
 Organization memory is guidance written once and read by many projects
 on one server. Decision 93 pulled it forward into the minor releases
@@ -1047,7 +1048,7 @@ build departs from the sections above:
 - **A refused grant hides whether the project exists**: one who may
   not grant is told `forbidden`, never `not_found`.
 - **Since v0.10.0.** The MCP tool-schema budget is 3,200 estimated
-  tokens, raised from §4's 3,100 in v0.12.0 (decision 76); protocol 15
+  tokens, raised from §4's 3,100 in v0.12.0 (messages.md, slice B); protocol 15
   on `main` accepts 14, so v0.10.0's protocol 12 clients are refused.
 - **Not built:** the memory kind `lesson` (the check admits `note`
   alone), a scope between the server and a project, the `policy` role,

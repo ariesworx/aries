@@ -5,10 +5,10 @@ name decision 80 reserved for observability: metrics, monitoring,
 tracing, cost and usage reporting. This is its first slice. The
 maintainer answered §7 on 19 October 2026 (decision 98), and decided
 the same day that it starts before v1.0.0 (decision 100), not after it
-as decision 90 had it. X0 is built (§5, As built), and shipped in
-v0.6.0; X1, without amortized cost, and X3, without the rules that wait
-on flow, are built (§5, As built: X1 and X3) and shipped in v0.7.0. X2,
-X4 and X5 are not.
+as decision 90 had it. X0 is built (§5, As built); X1 to X5 are not.
+(31 Dec 2026: X0 shipped in v0.6.0; X1, without amortized cost, and X3,
+without the rules that wait on flow, are built too (§5, As built: X1
+and X3) and shipped in v0.7.0. X2, X4 and X5 are not.)
 [docs/sextant.md](../sextant.md) is the guide to running it.
 
 ## 1. Why
