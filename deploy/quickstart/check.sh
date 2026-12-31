@@ -92,6 +92,9 @@ run_block() {
 }
 
 run_block "paste:"
+# The agent's block: Claude Code's files written here, then all of
+# doctor, the agent's steps included.
+run_block "Using an agent?"
 
 log "a second start keeps the project and the key"
 key_before=$(sha256sum "aries-quickstart/$user.key")

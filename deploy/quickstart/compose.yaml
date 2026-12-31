@@ -472,13 +472,22 @@ configs:
       In this directory (the one with compose.yaml), paste:
 
         curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh
-        aries doctor
+        aries doctor --step clock
         aries create "Try aries" -t task
         aries ready
 
       The first line installs aries into ~/.local/bin, and says what to add
-      to your PATH if that is not on it. .aries.yaml here names the server,
-      its CA and your key, so aries works in this directory and below it.
+      to your PATH if that is not on it. The second checks that aries reaches
+      the server and signs in. .aries.yaml here names the server, its CA and
+      your key, so aries works in this directory and below it.
+
+      Using an agent? Set Claude Code up in this directory, then check all of it:
+
+        aries setup claude-code --write
+        aries doctor
+
+      Another agent: aries setup codex --write, for example, or
+      aries setup --all --write for every one aries knows.
       EOF
         if identity_on; then
           cat <<EOF

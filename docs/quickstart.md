@@ -76,7 +76,7 @@ them, and are never printed.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh
-aries doctor
+aries doctor --step clock
 aries create "Try aries" -t task
 aries ready
 ```
@@ -84,15 +84,29 @@ aries ready
 The first line installs `aries` into `~/.local/bin` and checks its
 signature ([Installing Aries](install.md)). If it says that directory is
 not on your `PATH`, run the line it prints, then the rest. `aries
-doctor` checks that everything is in place, `aries create` files your
+doctor --step clock` checks that `aries` reaches the server, trusts its
+certificate and signs in with your key, `aries create` files your
 first issue, and `aries ready` lists what is ready to work on.
+
+Plain `aries doctor` also checks an agent's setup, so it reports a
+failure until one is set up. If you use an agent, `next.txt` has a
+second block for it, which sets Claude Code up in this folder and then
+checks everything:
+
+```sh
+aries setup claude-code --write
+aries doctor
+```
+
+For another agent, use its name (`aries setup codex --write`, for
+example), or `aries setup --all --write` for every agent `aries` knows
+([Agents](agents.md#set-up-an-agent)).
 
 From here:
 
 - [How Aries works](concepts.md): issues, claims, handoffs and memories.
 - [The `aries` command](cli.md), and [working on an issue](cli.md#work-on-an-issue).
-- Connect an agent: run `aries setup claude-code` (or your agent's) in
-  a folder with `.aries.yaml` ([Agents](agents.md#set-up-an-agent)).
+- [Agents](agents.md): what an agent does with Aries once it is set up.
 - Admin commands work too, since you are the server's admin:
   `aries admin project add NAME` makes another project, and `aries
   admin principal add NAME --pubkey FILE` adds a person
@@ -166,7 +180,8 @@ A port is set on every start, so give the same value each time.
 | `port is already allocated` | Something else uses that port: pick another with `QUICKSTART_PORT` (or the profile's variable) |
 | `.aries.yaml is not the quickstart's` in `docker compose logs setup` | The folder already had a `.aries.yaml`: start the quickstart in a new, empty folder |
 | `docker compose up --wait` fails | `docker compose logs setup init aries` shows what the start did; each error ends with a `fix:` line |
-| `aries doctor` fails | It prints a fix for each failure ([When something fails](setup.md#when-something-fails)) |
+| `aries doctor` reports `FAIL mcp` and you use no agent | Expected: plain `doctor` checks an agent's setup too. `aries doctor --step clock` checks `aries` alone |
+| `aries doctor` fails otherwise | It prints a fix for each failure ([When something fails](setup.md#when-something-fails)) |
 | `aries` is not found after the install | Run the `export PATH=…` line the installer printed, or open a new terminal |
 
 ## Before the first release
