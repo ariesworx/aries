@@ -715,6 +715,7 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 	}
 	// The providers' files are read now, and nothing is fetched: a
 	// provider's discovery waits for the first sign-in.
+	s.Login.TLS = server.PeerTLS("login", s.Login.KeyExchange, s.Login.Profile, log)
 	if cfg.Login, err = server.OpenLogin(s.Login, ctl.Now); err != nil {
 		return nil, err
 	}

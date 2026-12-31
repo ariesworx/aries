@@ -76,6 +76,9 @@ type Config struct {
 	Header, HeaderFile string
 	// CAFile is a PEM bundle added to the system's roots.
 	CAFile string
+	// TLS, when set, is applied to the sink's TLS: events: key_exchange
+	// (docs/design/pqc.md §5.3).
+	TLS func(*tls.Config)
 	// Kinds are the classes sent; nil is all of them.
 	Kinds         []string
 	Buffer        int
@@ -226,10 +229,14 @@ func open(cfg Config) (*Sink, error) {
 		}
 		roots = pool
 	}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	if cfg.TLS != nil {
+		cfg.TLS(tc)
+	}
 	p.client = &http.Client{
 		Transport: &http.Transport{
 			Proxy:             http.ProxyFromEnvironment,
-			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
+			TLSClientConfig:   tc,
 			ForceAttemptHTTP2: true,
 			MaxIdleConns:      2,
 			IdleConnTimeout:   90 * time.Second,

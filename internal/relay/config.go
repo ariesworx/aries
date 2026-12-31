@@ -18,6 +18,7 @@ import (
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/eventbus/cesink"
 	"github.com/ariesworx/aries/internal/lazyregexp"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/telemetry"
 	"go.yaml.in/yaml/v3"
 )
@@ -145,6 +146,10 @@ type ReceiverConfig struct {
 	BatchEvents int `yaml:"batch_events"`
 	BatchBytes  int `yaml:"batch_bytes"`
 	Rate        int `yaml:"rate"`
+	// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid,
+	// which refuses a sink that offers no post-quantum hybrid and
+	// implies TLS 1.3 (docs/design/pqc.md §5.3). It needs TLSCert.
+	KeyExchange string `yaml:"key_exchange"`
 }
 
 // Limits bound what the relay asks of the server and of its adapter.
@@ -358,11 +363,17 @@ func checkSource(s string) error {
 // file. Off, nothing else of it may be set but the caps.
 func (c *Config) checkReceiver() error {
 	r := c.Receiver
+	if _, err := pqtls.Parse(r.KeyExchange, ""); err != nil {
+		return fmt.Errorf("relay: receiver.%w", err)
+	}
 	if r.Listen == Off {
-		if r.TLSCert != "" || r.TLSKey != "" || r.HeaderFile != "" {
-			return refuse("receiver: names files and receiver.listen is off", "set receiver.listen to the address the sink POSTs to, or remove the files")
+		if r.TLSCert != "" || r.TLSKey != "" || r.HeaderFile != "" || r.KeyExchange != "" {
+			return refuse("receiver: names files or key_exchange and receiver.listen is off", "set receiver.listen to the address the sink POSTs to, or remove them")
 		}
 		return nil
+	}
+	if r.KeyExchange != "" && r.TLSCert == "" {
+		return refuse("receiver.key_exchange is set and the receiver has no TLS", "set receiver.tls_cert and tls_key, or remove key_exchange for a loopback receiver without TLS")
 	}
 	host, port, err := net.SplitHostPort(r.Listen)
 	if n, perr := strconv.Atoi(port); err != nil || perr != nil || n < 1 || n > 65535 {

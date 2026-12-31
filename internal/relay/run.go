@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/telemetry"
 )
 
@@ -240,6 +241,12 @@ func receiverServer(ctx context.Context, cfg *Config, env RunEnv, h http.Handler
 			return nil, fmt.Errorf("relay: receiver: read tls_cert and tls_key: %w; fix: give a PEM certificate and its key", err)
 		}
 		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		kex, _ := pqtls.Parse(r.KeyExchange, "") // checked when read
+		kex.Apply(srv.TLSConfig)
+		if !kex.IsHybrid() && env.Logger != nil {
+			env.Logger.Warn("relay: receiver.key_exchange is any, so a sink that offers no post-quantum hybrid gets a classical key exchange; a later release makes hybrid the default, and one by "+pqtls.Removal+" removes any; fix: set receiver.key_exchange: hybrid (docs/relay.md)",
+				"event", EventReceiverKeyExchangeAny)
+		}
 	}
 	if l == nil {
 		var lc net.ListenConfig

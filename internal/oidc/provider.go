@@ -3,6 +3,7 @@ package oidc
 import (
 	"context"
 	"crypto"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,6 +114,9 @@ type Options struct {
 	Now func() time.Time
 	// Skew, MaxAge and Refetch are VerifierConfig's.
 	Skew, MaxAge, Refetch time.Duration
+	// TLS, when set, is applied to the TLS of every request to the
+	// provider: login: key_exchange (docs/design/pqc.md §5.3).
+	TLS func(*tls.Config)
 }
 
 // Provider is one configured provider: where to send a person to sign
@@ -170,7 +174,7 @@ func Open(s Settings, o Options) (*Provider, error) {
 			return fail("%w", err) // the caller tells a file it may not read
 		}
 	}
-	if p.client, err = HTTPClient(s.CAFile); err != nil {
+	if p.client, err = HTTPClientWith(s.CAFile, o.TLS); err != nil {
 		return fail("%w", err)
 	}
 	vc := VerifierConfig{Issuer: iss, Audience: s.ClientID, IDToken: true, Skew: o.Skew, MaxAge: o.MaxAge, Refetch: o.Refetch, Now: o.Now}
@@ -303,7 +307,7 @@ func (p *Provider) Reload() error {
 			return fail(err)
 		}
 	}
-	client, err := HTTPClient(p.s.CAFile)
+	client, err := HTTPClientWith(p.s.CAFile, p.opts.TLS)
 	if err != nil {
 		return fail(err)
 	}

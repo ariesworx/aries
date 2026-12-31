@@ -428,19 +428,27 @@ func (v *Verifier) check(c *Claims, want Expect) error {
 // redirect followed, FetchTimeout per request, TLS 1.2 at least, and,
 // when caFile is set, the certificate authorities in it alone, for a
 // provider whose certificate is from an internal authority.
-func HTTPClient(caFile string) (*http.Client, error) {
-	if caFile == "" {
-		return noRedirects(nil), nil
+func HTTPClient(caFile string) (*http.Client, error) { return HTTPClientWith(caFile, nil) }
+
+// HTTPClientWith is HTTPClient with edit, when it is not nil, applied
+// to its TLS (Options.TLS).
+func HTTPClientWith(caFile string, edit func(*tls.Config)) (*http.Client, error) {
+	tc := &tls.Config{MinVersion: tls.VersionTLS12}
+	if caFile != "" {
+		pem, err := os.ReadFile(caFile) //nolint:gosec // the operator's ca_file
+		if err != nil {
+			return nil, fmt.Errorf("ca_file: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("ca_file %s holds no certificate", caFile)
+		}
+		tc.RootCAs = pool
 	}
-	pem, err := os.ReadFile(caFile) //nolint:gosec // the operator's ca_file
-	if err != nil {
-		return nil, fmt.Errorf("ca_file: %w", err)
+	if edit != nil {
+		edit(tc)
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, fmt.Errorf("ca_file %s holds no certificate", caFile)
-	}
-	return noRedirects(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}), nil
+	return noRedirects(tc), nil
 }
 
 func noRedirects(tc *tls.Config) *http.Client {

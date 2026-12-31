@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -223,6 +224,14 @@ type LoginSettings struct {
 	// Providers are where people sign in. None signs no one in; a
 	// connection over HTTPS then proves a key.
 	Providers []oidc.Settings `yaml:"providers"`
+	// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid,
+	// for the server's requests to its sign-in and workload providers
+	// (docs/design/pqc.md §5.3); Profile is crypto: profile:, copied
+	// here. TLS, when set, is applied to those requests' TLS (PeerTLS):
+	// the caller sets it, with the log its warnings go to.
+	KeyExchange string            `yaml:"key_exchange"`
+	Profile     string            `yaml:"-"`
+	TLS         func(*tls.Config) `yaml:"-"`
 }
 
 // The defaults and bounds of login:'s times.
@@ -297,7 +306,7 @@ func openLogin(l LoginSettings, now func() time.Time, profile string) (*Login, e
 	out := &Login{TokenLifetime: time.Duration(l.TokenLifetime), FreshAuth: time.Duration(l.FreshAuth), PruneAfter: time.Duration(l.PruneAfter)}
 	for _, ps := range l.Providers {
 		p, err := oidc.Open(ps, oidc.Options{Now: now, Skew: time.Duration(l.Skew), MaxAge: time.Duration(l.MaxTokenAge),
-			Refetch: time.Duration(l.JWKSRefetch)})
+			Refetch: time.Duration(l.JWKSRefetch), TLS: l.tls()})
 		if fix := providerFileFix(err, profile); fix != "" {
 			return nil, fmt.Errorf("%w%s", err, fix)
 		}
@@ -735,12 +744,20 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if err != nil {
 		return Settings{}, err
 	}
+	if out.Login.KeyExchange, err = resolveKeyExchange("login", out.Login.KeyExchange, out.Crypto.Profile); err != nil {
+		return Settings{}, err
+	}
+	out.Login.Profile = out.Crypto.Profile
 	if out.Workload, err = resolveWorkload(file.Workload); err != nil {
 		return Settings{}, err
 	}
 	if out.Events, err = resolveEvents(file.Events, getenv); err != nil {
 		return Settings{}, err
 	}
+	if out.Events.KeyExchange, err = resolveKeyExchange("events", out.Events.KeyExchange, out.Crypto.Profile); err != nil {
+		return Settings{}, err
+	}
+	out.Events.Profile = out.Crypto.Profile
 	out.Login.InviteTTL = cmp.Or(out.Login.InviteTTL, Duration(store.DefaultInviteTTL))
 	if d := time.Duration(out.Login.InviteTTL); d < store.MinInviteTTL || d > store.MaxInviteTTL {
 		return Settings{}, fmt.Errorf("login: invite_ttl is %s; it must be from %s to %s; fix: set it within that in the config file, or leave it out for the default, %s",

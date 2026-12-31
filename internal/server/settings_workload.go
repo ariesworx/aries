@@ -103,7 +103,7 @@ func OpenWorkload(w WorkloadSettings, login LoginSettings, audience string, now 
 	audience = cmp.Or(w.Audience, audience)
 	for _, ps := range w.Providers {
 		p, err := oidc.OpenWorkload(ps, audience, oidc.Options{Now: now, Skew: time.Duration(login.Skew), MaxAge: out.Fresh,
-			Refetch: time.Duration(login.JWKSRefetch)})
+			Refetch: time.Duration(login.JWKSRefetch), TLS: login.tls()})
 		if fix := providerFileFix(err, appArmorProfile()); fix != "" {
 			return nil, fmt.Errorf("%w%s", err, fix)
 		}

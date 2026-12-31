@@ -185,6 +185,34 @@ func TestHybridRefusesClassicalClient(t *testing.T) {
 	}
 }
 
+// Client tells of a classical group once for each group, however many
+// handshakes negotiate it, and of no hybrid.
+func TestClientOnClassical(t *testing.T) {
+	t.Parallel()
+	cert := selfSigned(t)
+	var (
+		mu  sync.Mutex
+		got []tls.CurveID
+	)
+	ccfg := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a test of the key exchange alone
+	Default.Client(ccfg, func(id tls.CurveID) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, id)
+	})
+	for _, groups := range [][]tls.CurveID{nil, {tls.X25519}, {tls.X25519}, {tls.CurveP256}, nil, {tls.X25519}} {
+		scfg := &tls.Config{Certificates: []tls.Certificate{cert}, CurvePreferences: groups}
+		if _, err := handshake(t, scfg, ccfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(got, []tls.CurveID{tls.X25519, tls.CurveP256}) {
+		t.Errorf("told of %v; want X25519 and P-256, once each", got)
+	}
+}
+
 func TestRefused(t *testing.T) {
 	t.Parallel()
 	if Refused(errors.New("dial tcp: connection refused")) {

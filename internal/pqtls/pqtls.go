@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"sync"
 )
 
 // The values of key_exchange:. Any is the default until a later
@@ -109,6 +110,41 @@ func (p Policy) Apply(cfg *tls.Config) {
 	}
 	if p.IsHybrid() {
 		cfg.MinVersion = tls.VersionTLS13
+	}
+}
+
+// Client applies p to cfg, a client's, and, when onClassical is set,
+// tells it of each handshake that negotiated no post-quantum group,
+// once for each group: so it is called at most as many times as
+// crypto/tls has classical groups, however many peers and handshakes
+// there are. It chains any VerifyConnection cfg had.
+func (p Policy) Client(cfg *tls.Config, onClassical func(tls.CurveID)) {
+	p.Apply(cfg)
+	if onClassical == nil {
+		return
+	}
+	var (
+		mu   sync.Mutex
+		seen = map[tls.CurveID]bool{}
+	)
+	next := cfg.VerifyConnection
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if next != nil {
+			if err := next(cs); err != nil {
+				return err
+			}
+		}
+		if PostQuantum(cs.CurveID) {
+			return nil
+		}
+		mu.Lock()
+		first := !seen[cs.CurveID]
+		seen[cs.CurveID] = true
+		mu.Unlock()
+		if first {
+			onClassical(cs.CurveID)
+		}
+		return nil
 	}
 }
 
