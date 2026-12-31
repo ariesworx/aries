@@ -457,6 +457,7 @@ print_plan() {
 		say "  $authorized"
 		say "  /etc/systemd/system/ariesd.service.d/keys.conf"
 		say "  /etc/ssh/sshd_config.d/00-aries.conf"
+		say "  /etc/ssh/sshd_config.d/00-aries-kex.conf (where ssh -Q kex lists mlkem768x25519-sha256)"
 		say "  ($keys_file)"
 	else
 		say "  $admin_keys"
@@ -478,6 +479,7 @@ print_plan() {
 	if [ "$disable_ssh" = 1 ]; then
 		say "removes, where they are:"
 		say "  /etc/ssh/sshd_config.d/00-aries.conf"
+		say "  /etc/ssh/sshd_config.d/00-aries-kex.conf"
 		say "  $authorized (its keys imported into the control store first)"
 		say "  $keys_file"
 		say "  $home/.ssh/ (when nothing else is in it)"
@@ -760,6 +762,13 @@ Match User aries
     AuthorizedKeysCommand none
     TrustedUserCAKeys none
     AuthorizedPrincipalsFile none
+EOF
+}
+
+# file: /etc/ssh/sshd_config.d/00-aries-kex.conf
+sshd_kex_dropin() {
+	cat <<'EOF'
+KexAlgorithms mlkem768x25519-sha256,curve25519-sha256
 EOF
 }
 
@@ -1449,25 +1458,35 @@ serve_ssh() {
 	fi
 	put /etc/ssh/sshd_config.d/00-aries.conf 644 root root sshd_dropin
 	_sshd_new=$wrote
+	# The post-quantum hybrid where this OpenSSH has it, 9.9 and later
+	# (docs/design/pqc.md §5.2, PQ-4); 24.04's 9.6 has not.
+	_kex_new=0
+	if ssh -Q kex 2>/dev/null | grep -qx mlkem768x25519-sha256; then
+		put /etc/ssh/sshd_config.d/00-aries-kex.conf 644 root root sshd_kex_dropin
+		_kex_new=$wrote
+	else
+		note "warning: this OpenSSH has no mlkem768x25519-sha256 (ssh -Q kex; it is in 9.9 and later), so SSH's key exchange is classical: aries warns of it until 31 March 2027 and refuses it after; update OpenSSH, or use HTTPS, the default transport"
+	fi
 	if [ -d /run/sshd ]; then
 		ok /run/sshd
 	else
 		act install -d -m 0755 /run/sshd
 	fi
 	if [ "$dry" = 1 ]; then
-		[ "$_sshd_new" = 0 ] || say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
+		[ "$_sshd_new" = 0 ] && [ "$_kex_new" = 0 ] || say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
 		return 0
 	fi
 	if ! /usr/sbin/sshd -t; then
-		if [ "$_sshd_new" = 1 ]; then
-			rm -f /etc/ssh/sshd_config.d/00-aries.conf
-			die "sshd -t refuses the configuration with 00-aries.conf; the file was removed again and sshd was not reloaded" \
+		if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
+			[ "$_sshd_new" = 0 ] || rm -f /etc/ssh/sshd_config.d/00-aries.conf
+			[ "$_kex_new" = 0 ] || rm -f /etc/ssh/sshd_config.d/00-aries-kex.conf
+			die "sshd -t refuses the configuration with the files this run wrote; they were removed again and sshd was not reloaded" \
 				"correct what sshd says above, and run this again"
 		fi
 		die "sshd -t refuses the configuration; sshd was not reloaded" "correct what sshd says above, and run this again"
 	fi
 	ok "sshd -t"
-	if [ "$_sshd_new" = 1 ]; then
+	if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
 		act systemctl try-reload-or-restart ssh
 	fi
 }
@@ -1608,7 +1627,10 @@ turn_ssh_off() {
 	fi
 	# sshd first: from its reload on, it lets no key in for aries.
 	drop /etc/ssh/sshd_config.d/00-aries.conf sshd_dropin
-	if [ "$dropped" = 1 ]; then
+	_dropped=$dropped
+	drop /etc/ssh/sshd_config.d/00-aries-kex.conf sshd_kex_dropin
+	[ "$dropped" = 0 ] || _dropped=1
+	if [ "$_dropped" = 1 ]; then
 		if [ "$dry" = 1 ]; then
 			say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
 		else

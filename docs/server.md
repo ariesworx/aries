@@ -599,6 +599,27 @@ refused. Checked again on 14 October 2026 with OpenSSH 10.2 on Ubuntu
 trusted for every account, one certificate for two principals let in
 the machine's own user and was refused for `aries`.
 
+Where `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9 and
+later: Ubuntu 26.04's 10.2 does, 24.04's 9.6 does not), have sshd offer
+the post-quantum hybrid first, which `aries` negotiates, with
+`curve25519-sha256` kept for older clients
+([docs/design/pqc.md](design/pqc.md) §5.2). Save this as
+`/etc/ssh/sshd_config.d/00-aries-kex.conf`:
+
+```text
+KexAlgorithms mlkem768x25519-sha256,curve25519-sha256
+```
+
+`KexAlgorithms` is a global setting, so it applies to every account's
+connections, not only `aries`'s; sshd takes the first value it reads,
+and this file sorts before `00-aries.conf` and the machine's own. Where
+the hybrid is not listed, write nothing: the exchange is then
+classical, which `aries doctor` warns of until 31 March 2027, and which
+is refused after; update OpenSSH, or use HTTPS, the default transport.
+After the reload below, `sshd -T | grep ^kexalgorithms` shows what sshd
+offers, and `aries doctor`'s `access` step names the exchange a client
+negotiated.
+
 ```sh
 install -d -m 0755 /run/sshd
 sshd -t
@@ -1521,6 +1542,8 @@ run with SSH on does, so that each still signs in over HTTPS; then
 
 - `/etc/ssh/sshd_config.d/00-aries.conf`, if it is this guide's; then
   it checks `sshd -t` and reloads sshd
+- `/etc/ssh/sshd_config.d/00-aries-kex.conf`, if it is this guide's,
+  before that check and reload
 - `/var/lib/aries/.ssh/authorized_keys`, and with it the forced command
   of each of its lines
 - `/var/lib/aries/.ssh/aries_keys`, if ariesd wrote it
