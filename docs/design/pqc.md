@@ -242,7 +242,7 @@ as keys (`internal/server/keys.go`) and, with the installer, a drop-in
 
 | What | Where | Algorithm | Who chooses | Threat | Listed |
 |---|---|---|---|---|---|
-| Client key exchange | `internal/client/conn.go:217-235` (no `KeyExchanges`) | x/crypto's default list, in order: `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp256`, `-nistp384`, `-nistp521`, `diffie-hellman-group14-sha256`, `diffie-hellman-group14-sha1` (`ssh/common.go:98-106`) | Library default; the server's sshd picks from it | Now, unless the hybrid is negotiated | X25519, P-256, DH groups |
+| Client key exchange | `internal/client/conn.go:164-170` (`keyExchanges`), set at `conn.go:243` | As built by P0: `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp384`, `-nistp521`, `-nistp256`, no finite-field group; before P0, x/crypto's default, with `diffie-hellman-group14-sha256` and `diffie-hellman-group14-sha1` last (`ssh/common.go:98-106`) | Aries's list; the server's sshd picks from it | Now, unless the hybrid is negotiated | X25519, P-256, DH groups |
 | Server key exchange | the operator's sshd | sshd's `KexAlgorithms`. **Ubuntu 24.04 LTS, which the installer supports, ships OpenSSH 9.6p1** (Launchpad, noble, `1:9.6p1-3ubuntu13.21`); its `ssh -Q kex`, run in this session on 24.04.5, lists no `mlkem768x25519-sha256`, and its only post-quantum exchange is `sntrup761x25519-sha512@openssh.com`, which x/crypto v0.61.0 does not implement. Against a 24.04 sshd, Aries's client therefore negotiates `curve25519-sha256`, classical. Ubuntu 26.04's OpenSSH is **not checked here** | Operator (installer sets none) | **Now**, on every 24.04 server with SSH on | X25519 |
 | Host key accepted by the client | `internal/client/conn.go:220` | `ssh-ed25519` only, pinned by SHA-256 fingerprint (`server.host_keys`, `conn.go:221-233`) | Aries | Later (an impersonated server) | Ed25519 |
 | Host key the installer requires | `install-server.sh:864-865`, fingerprint read at `:1699` | sshd's Ed25519 host key | Aries's installer | Later | Ed25519 |
@@ -471,6 +471,16 @@ in it.
 - **Operator:** nothing. The release notes say the client no longer
   offers the groups.
 - **Target (decided):** R1, the next release.
+
+**As built (P0, 31 December 2026).** `keyExchanges` in
+`internal/client/conn.go` is the list above, held by
+`TestKeyExchanges`. A server that offers none of it is refused by
+`kexRefused`, a setup error, never `Unreachable`, so nothing is queued
+for it; its fix asks for `KexAlgorithms +curve25519-sha256`, and
+`mlkem768x25519-sha256` where `ssh -Q kex` lists it, since adding the
+hybrid to an sshd before 9.9 fails `sshd -t`. Ubuntu 24.04 was checked
+with `ssh -Q kex` and 26.04 from its source (`myproposal.h`), not run:
+neither is refused. The MACs are unchanged.
 
 ### 5.2 P1: hybrid key exchange wherever traffic can be recorded
 
