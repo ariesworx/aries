@@ -765,7 +765,10 @@ It needs `curl` and `openssl` on your machine; its requests to the
 server's HTTPS port as a browser run curl in the `proxy` profile's
 nginx image instead, since the listener takes hybrid key exchange
 alone by default and an OpenSSL older than 3.5, such as Ubuntu 24.04's,
-has none ([Key exchange](../server.md#key-exchange)). It prints the claims of
+has none ([Key exchange](../server.md#key-exchange)). That container
+reaches the server on `localhost` by the host's network (`--network
+host`), which needs Docker on Linux, or Docker Desktop with host
+networking turned on. It prints the claims of
 the tokens it gets and never a password, a secret, a code or a token,
 which go from Keycloak's volume to each request through pipes. 197
 checks passed on 16 October 2026, on Postgres, over HTTPS, 34 of them

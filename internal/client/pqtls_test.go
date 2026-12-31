@@ -136,6 +136,9 @@ func TestDialHTTPSKeyExchange(t *testing.T) {
 				if !strings.Contains(pe.Message, "post-quantum") {
 					t.Errorf("message %q does not say why", pe.Message)
 				}
+				if got := strings.Contains(pe.Message, "the default"); got != (tc.extra == "") {
+					t.Errorf("message %q names the default %v; want %v", pe.Message, got, tc.extra == "")
+				}
 				return
 			}
 			if err != nil {
@@ -206,6 +209,32 @@ func TestSSHKeyExchangesByPolicy(t *testing.T) {
 	}
 }
 
+// server.key_exchange: hybrid written in .aries.yaml offers SSH the
+// hybrid alone, so Dial to an sshd that offers curve25519-sha256 alone
+// is refused, a setup error that is not Unreachable, with the fix
+// naming HTTPS and the opt-out; nothing is warned of.
+func TestDialSSHHybridWrittenRefusesClassical(t *testing.T) {
+	t.Parallel()
+	var w warnings
+	_, err := dialOneServerWith(t, &ssh.ServerConfig{Config: ssh.Config{KeyExchanges: []string{ssh.KeyExchangeCurve25519}}},
+		func(c *Config, o *Options) { c.Server.KeyExchange = pqtls.Hybrid; o.Warn = w.warn })
+	pe, ok := errors.AsType[*proto.Error](err)
+	if !ok || Unreachable(err) {
+		t.Fatalf("Dial = %v; want a refusal that is not Unreachable", err)
+	}
+	for _, s := range []string{"server.url", "server.key_exchange: any"} {
+		if !strings.Contains(pe.Fix, s) {
+			t.Errorf("fix %q does not name %q", pe.Fix, s)
+		}
+	}
+	if !strings.Contains(pe.Message, "server.key_exchange: hybrid offers mlkem768x25519-sha256 alone") {
+		t.Errorf("message %q does not say why", pe.Message)
+	}
+	if said := w.all(); len(said) != 0 {
+		t.Errorf("warned %q; want a refusal alone", said)
+	}
+}
+
 // Under hybrid, an sshd without the hybrid is refused with a fix that
 // names HTTPS, sshd's upgrade and the opt-out, not curve25519.
 func TestKexRefusedHybrid(t *testing.T) {
@@ -226,8 +255,9 @@ func TestKexRefusedHybrid(t *testing.T) {
 	}
 }
 
-// Over SSH, a classical exchange is warned of once per Dial under any,
-// naming HTTPS and the date it is refused.
+// Over SSH, a classical exchange is warned of once per Dial with
+// server.key_exchange left out, the default, which keeps P0's list
+// until R3 (PQ-4), naming HTTPS and the date it is refused.
 func TestDialSSHWarnsClassical(t *testing.T) {
 	t.Parallel()
 	var w warnings

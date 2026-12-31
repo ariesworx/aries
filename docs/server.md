@@ -1502,9 +1502,12 @@ dates, `hybrid` by default: `login:`'s, for its requests to the
 sign-in and workload providers, and `events:`'s, for the event sink.
 Their peers are an identity provider's and a collector's, whose TLS is
 not checked here. Under `hybrid` such a peer fails at the handshake,
-as a provider or a sink that cannot be reached; ask its operator to
-offer `X25519MLKEM768` and TLS 1.3, and meanwhile set that setting's
-`key_exchange: any`. Under `any`, ariesd logs each classical group such
+and ariesd says so: a sign-in or a workload's exchange is refused with
+a fix naming `login: key_exchange: any`, logged as
+`signin.provider_failed` with the fix, and the sink's
+`events.post_failed` names `events: key_exchange: any`, with no retry.
+Ask the peer's operator to offer `X25519MLKEM768` and TLS 1.3, and
+meanwhile set that setting's `key_exchange: any`. Under `any`, ariesd logs each classical group such
 a peer negotiated, once for each group (`tls.peer_classical`, with the
 setting and the group, never the peer's host). Go falls back to a
 classical curve under `any`, X25519 alone when a peer offers only it.

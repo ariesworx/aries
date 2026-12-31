@@ -58,7 +58,10 @@
 # 8180 is left alone. It needs curl and openssl, and pulls one more
 # image. Its requests to the server's HTTPS port run curl in the proxy
 # profile's nginx image (srv_curl), since the listener takes hybrid key
-# exchange alone by default and Ubuntu 24.04's curl has none.
+# exchange alone by default and Ubuntu 24.04's curl has none. That
+# container takes the host's network (--network host) to reach the
+# server on localhost, which needs Docker on Linux, or Docker Desktop
+# with host networking turned on.
 set -euo pipefail
 # A trace context from the caller (an agent harness exports one) would
 # reach every aries the test runs; the test sets its own per call.
@@ -80,8 +83,8 @@ work=$(mktemp -d)
 compose=(docker compose -p "${ARIES_SMOKE_PROJECT:-aries-smoke}" -f "$root/deploy/docker/compose.yaml")
 # The image srv_curl runs curl in: the proxy profile's nginx, pinned by
 # digest in compose.yaml, whose curl has OpenSSL 3.5.
-curl_image=$(sed -n 's/^ *image: \(nginx:[^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$root/deploy/docker/compose.yaml")
-if [[ -z $curl_image ]]; then
+curl_image=$(awk '/^  nginx:$/ { in_svc = 1; next } in_svc && /^  [^ #]/ { exit } in_svc && $1 == "image:" { print $2; exit }' "$root/deploy/docker/compose.yaml")
+if [[ ! $curl_image =~ ^nginx:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
   printf 'smoke: compose.yaml pins no nginx image for srv_curl\nfix: keep the proxy profile'"'"'s image: nginx:TAG@sha256:DIGEST line\n' >&2
   exit 2
 fi

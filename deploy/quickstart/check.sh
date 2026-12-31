@@ -14,12 +14,15 @@
 # the server's HTTPS port as a browser run curl and openssl in
 # deploy/docker's pinned nginx image (in_tls_image), whose OpenSSL 3.5
 # has the ML-KEM hybrids the listener takes alone by default; Ubuntu
-# 24.04's has none.
+# 24.04's has none. That container takes the host's network (--network
+# host) to reach the server on localhost, which needs Docker on Linux,
+# or Docker Desktop with host networking turned on.
 set -euo pipefail
 
 mode=${1:-https}
 here=$(cd "$(dirname "$0")" && pwd)
-tls_image=$(sed -n 's/^ *image: \(nginx:[^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$here/../docker/compose.yaml")
+# The proxy profile's nginx service's image, pinned by digest.
+tls_image=$(awk '/^  nginx:$/ { in_svc = 1; next } in_svc && /^  [^ #]/ { exit } in_svc && $1 == "image:" { print $2; exit }' "$here/../docker/compose.yaml")
 project=aries-quickstart-check
 port=${QUICKSTART_PORT:-8443}
 grafana_port=${QUICKSTART_GRAFANA_PORT:-3000}
@@ -32,13 +35,15 @@ fail() {
 }
 
 [[ -n ${QUICKSTART_ARIESD:-} ]] || fail "set QUICKSTART_ARIESD to the ariesd image to run"
-[[ -n $tls_image ]] || fail "deploy/docker/compose.yaml pins no nginx image for in_tls_image"
+[[ $tls_image =~ ^nginx:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || fail "deploy/docker/compose.yaml's nginx service pins no image by digest for in_tls_image: '$tls_image'"
 
 # in_tls_image CMD... runs CMD (curl or openssl) on this machine's
 # network in $tls_image, with the quickstart's CA at /ca.pem, from the
 # directory the quickstart runs in.
 in_tls_image() { docker run --rm -q --network host -v "$PWD/aries-quickstart/ca.pem:/ca.pem:ro" "$tls_image" "$@"; }
 command -v aries >/dev/null || fail "no aries on PATH"
+command -v openssl >/dev/null || fail "no openssl on PATH"
+command -v curl >/dev/null || fail "no curl on PATH"
 export QUICKSTART_ARIESD
 
 profiles=()
@@ -82,16 +87,25 @@ if compose logs setup | grep -q 'PRIVATE KEY'; then
   fail "setup's log holds a private key"
 fi
 
+# refused WHAT ALERT ARGS... runs this machine's openssl s_client
+# against the listener with ARGS, and fails unless the listener refused
+# the handshake with ALERT: a handshake that failed for another reason
+# (the listener not up, a flag openssl does not take) proves nothing.
+refused() {
+  local what=$1 alert=$2 out
+  shift 2
+  if out=$(openssl s_client -connect "127.0.0.1:$port" "$@" </dev/null 2>&1); then
+    fail "the listener took $what"
+  fi
+  grep -q "$alert" <<<"$out" || fail "the listener did not refuse $what with '$alert': $(tail -n 2 <<<"$out")"
+}
 log "the listener refuses TLS 1.2"
-if openssl s_client -connect "127.0.0.1:$port" -tls1_2 </dev/null >/dev/null 2>&1; then
-  fail "the listener took TLS 1.2"
-fi
+refused "TLS 1.2" "alert protocol version" -tls1_2
 log "the listener refuses a classical key exchange, and takes X25519MLKEM768"
-if openssl s_client -connect "127.0.0.1:$port" -tls1_3 -groups X25519:P-384:P-256 </dev/null >/dev/null 2>&1; then
-  fail "the listener took TLS 1.3 with a classical key exchange"
-fi
-in_tls_image openssl s_client -connect "127.0.0.1:$port" -tls1_3 -groups X25519MLKEM768 -CAfile /ca.pem -verify_return_error \
-  -servername localhost </dev/null >/dev/null 2>&1 || fail "TLS 1.3 with X25519MLKEM768 against the quickstart's CA"
+refused "TLS 1.3 with a classical key exchange" "alert handshake failure" -tls1_3 -groups X25519:P-384:P-256
+out=$(in_tls_image openssl s_client -connect "127.0.0.1:$port" -tls1_3 -groups X25519MLKEM768 -CAfile /ca.pem -verify_return_error \
+  -servername localhost </dev/null 2>&1) || fail "TLS 1.3 with X25519MLKEM768 against the quickstart's CA: $(tail -n 2 <<<"$out")"
+grep -q '^Negotiated TLS1.3 group: X25519MLKEM768$' <<<"$out" || fail "the listener did not negotiate X25519MLKEM768: $(grep -i group <<<"$out")"
 
 # run_block HEADING [SKIP] runs the indented lines that follow HEADING
 # in next.txt, up to the first blank line after them, but the install

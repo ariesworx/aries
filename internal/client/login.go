@@ -151,7 +151,7 @@ func unreached(cfg *Config, base string, p *httpproxy.Proxy, err error) error {
 		return e
 	}
 	if cfg.KeyExchange().IsHybrid() && pqtls.Refused(err) {
-		return hybridRefused(hostOf(base), err)
+		return hybridRefused(hostOf(base), cfg.Server.KeyExchange, err)
 	}
 	if tlsErr, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && p != nil {
 		return proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(fixHost(base)),

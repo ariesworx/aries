@@ -13,6 +13,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -84,9 +85,14 @@ type grant struct {
 type Option func(*options)
 
 type options struct {
-	path  string
-	es384 bool
+	path      string
+	es384     bool
+	classical bool
 }
+
+// Classical has the issuer's TLS offer X25519 alone, no post-quantum
+// hybrid, as a provider not yet moved would (docs/design/pqc.md §5.3).
+func Classical() Option { return func(o *options) { o.classical = true } }
 
 // Path serves the issuer under path, as Entra's is under its tenant and
 // version: https://127.0.0.1:PORT/PATH.
@@ -123,6 +129,9 @@ func New(t testing.TB, opts ...Option) *Issuer {
 	// A test that refuses the certificate makes a handshake fail on
 	// purpose; that is not for the test's output.
 	i.srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	if o.classical {
+		i.srv.TLS = &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519}, MinVersion: tls.VersionTLS12}
+	}
 	i.srv.StartTLS()
 	t.Cleanup(i.srv.Close)
 	i.URL = i.srv.URL + o.path

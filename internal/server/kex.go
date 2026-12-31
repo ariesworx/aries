@@ -21,6 +21,18 @@ func resolveKeyExchange(setting, kex, profile string) (string, error) {
 	return p.KeyExchange, nil
 }
 
+// peerKexFix is the fix for err, a request of the server's TLS client
+// to a provider under login: key_exchange kex, when its handshake was
+// refused for want of a post-quantum hybrid under hybrid, the default
+// (pqtls.Refused): the provider's operator, or the opt-out (rule 11).
+// It is "" for any other failure.
+func peerKexFix(kex string, err error) string {
+	if p, perr := pqtls.Parse(kex, ""); perr != nil || !p.IsHybrid() || !pqtls.Refused(err) {
+		return ""
+	}
+	return "have the provider's operator offer X25519MLKEM768 and TLS 1.3, which login: key_exchange: hybrid, the default, requires; or the server's admin sets login: key_exchange: any until a release by " + pqtls.Removal + " removes it (docs/server.md, Key exchange)"
+}
+
 // tls is l.TLS, or, when the caller set none, l's policy with no
 // warning.
 func (l LoginSettings) tls() func(*tls.Config) {

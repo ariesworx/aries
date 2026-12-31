@@ -441,7 +441,12 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 	}
 	// The transport step names the address; a report holds to a budget
 	// (TestTextBudget).
-	return named(Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS"), "; ")}, tc.ConnectionState().CurveID.String(), tlsHybridFix)
+	r := named(Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS"), "; ")}, tc.ConnectionState().CurveID.String(), tlsHybridFix)
+	if r.Status == Warn && st.cfg.KeyExchange().IsHybrid() {
+		// What the next steps' requests then meet (docs/design/pqc.md §5.3).
+		r.Found = strings.TrimSuffix(r.Found, ")") + ", refused under server.key_exchange: hybrid)"
+	}
+	return r
 }
 
 // The fixes of a key exchange with no post-quantum hybrid

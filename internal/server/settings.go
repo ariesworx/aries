@@ -307,7 +307,8 @@ func openLogin(l LoginSettings, now func() time.Time, profile string) (*Login, e
 	if len(l.Providers) == 0 {
 		return nil, nil
 	}
-	out := &Login{TokenLifetime: time.Duration(l.TokenLifetime), FreshAuth: time.Duration(l.FreshAuth), PruneAfter: time.Duration(l.PruneAfter)}
+	out := &Login{TokenLifetime: time.Duration(l.TokenLifetime), FreshAuth: time.Duration(l.FreshAuth), PruneAfter: time.Duration(l.PruneAfter),
+		KeyExchange: l.KeyExchange}
 	for _, ps := range l.Providers {
 		p, err := oidc.Open(ps, oidc.Options{Now: now, Skew: time.Duration(l.Skew), MaxAge: time.Duration(l.MaxTokenAge),
 			Refetch: time.Duration(l.JWKSRefetch), TLS: l.tls()})

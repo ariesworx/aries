@@ -176,6 +176,11 @@ func (a *authServer) verifyWorkload(ctx context.Context, subject, jkt string) (*
 	}
 	c, err := p.Verify(ctx, subject, jkt)
 	switch {
+	case errors.Is(err, oidc.ErrUnavailable) && a.workload != nil && peerKexFix(a.workload.KeyExchange, err) != "":
+		fix := peerKexFix(a.workload.KeyExchange, err)
+		a.providerKexRefused(ctx, p.Name(), fix)
+		return p, nil, proto.Errf(proto.CodeUnavailable, fix,
+			fmt.Sprintf("the server could not check the token of %s: its TLS offers no post-quantum key exchange", p.Name()))
 	case errors.Is(err, oidc.ErrUnavailable):
 		a.workloadFailed(ctx, p, err)
 		return p, nil, proto.Errf(proto.CodeUnavailable, "retry; if it persists, the server's admin checks the provider in `aries admin status`",

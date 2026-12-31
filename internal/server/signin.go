@@ -25,6 +25,7 @@ import (
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/oidc"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 	"github.com/ariesworx/aries/internal/store"
@@ -76,6 +77,10 @@ type Login struct {
 	// admin signin list`, before it is deleted. Zero takes
 	// DefaultSignInKeep.
 	PruneAfter time.Duration
+	// KeyExchange is login: key_exchange, which the providers' TLS
+	// takes: under pqtls.Hybrid a provider refused for want of a hybrid
+	// is told so, with the opt-out (peerKexFix).
+	KeyExchange string
 }
 
 // The defaults and bounds of Login.
@@ -509,6 +514,11 @@ func (a *authServer) verify(ctx context.Context, ps *pendingSignIn, code string)
 		return nil, proto.Errf(proto.CodeForbidden, "sign in with the account the server's settings ask for, or ask the server's admin",
 			fmt.Sprintf("%s: %v", p.Name(), err))
 	case errors.Is(err, oidc.ErrUnavailable):
+		if fix := peerKexFix(a.login.KeyExchange, err); fix != "" {
+			a.providerKexRefused(ctx, p.Name(), fix)
+			return nil, proto.Errf(proto.CodeUnavailable, fix,
+				fmt.Sprintf("the server could not check the sign-in at %s: its TLS offers no post-quantum key exchange", p.Name()))
+		}
 		a.providerFailed(ctx, p, err)
 		return nil, proto.Errf(proto.CodeUnavailable, "retry; if it persists, the server's admin checks the provider in `aries admin status`",
 			fmt.Sprintf("the server could not check the sign-in at %s", p.Name()))
@@ -844,6 +854,14 @@ func (a *authServer) refusedSignIn(ctx context.Context, provider string, e *prot
 func (a *authServer) providerFailed(ctx context.Context, p *oidc.Provider, err error) {
 	a.s.refusals.line(ctx, a.s.cfg.Logger, "provider:"+p.Name(), a.s.now(), slog.LevelWarn, logs.SignInProviderFailed,
 		"the provider could not be reached or read", "provider", p.Name(), "err", err)
+}
+
+// providerKexRefused logs, as providerFailed does, a provider whose TLS
+// offers no post-quantum key exchange under login: key_exchange:
+// hybrid, with fix, which names the setting and its opt-out.
+func (a *authServer) providerKexRefused(ctx context.Context, name, fix string) {
+	a.s.refusals.line(ctx, a.s.cfg.Logger, "provider:"+name, a.s.now(), slog.LevelWarn, logs.SignInProviderFailed,
+		"the provider's TLS offers no post-quantum key exchange or no TLS 1.3", "provider", name, "setting", "login", "key_exchange", pqtls.Hybrid, logs.KeyFix, fix)
 }
 
 // endGrant closes the connections of sign-in id, which ended for

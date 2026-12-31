@@ -29,34 +29,39 @@ func TestReceiverKeyExchange(t *testing.T) {
 	cert, key := receiverCert(t)
 	hybrids := []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}
 	for _, tc := range []struct {
-		kex     string
-		groups  []tls.CurveID
-		version uint16
-		warns   bool
+		name, kex string
+		groups    []tls.CurveID
+		version   uint16
+		warns     bool
 	}{
-		{"", hybrids, tls.VersionTLS13, false},
-		{"hybrid", hybrids, tls.VersionTLS13, false},
-		{"any", nil, tls.VersionTLS12, true},
+		{"the default", "", hybrids, tls.VersionTLS13, false},
+		{"hybrid", "hybrid", hybrids, tls.VersionTLS13, false},
+		{"any, the opt-out", "any", nil, tls.VersionTLS12, true},
 	} {
-		cfg := receiverConfig(t, "Bearer s3cret", "")
-		cfg.Receiver.TLSCert, cfg.Receiver.TLSKey, cfg.Receiver.KeyExchange = cert, key, tc.kex
-		var lc net.ListenConfig
-		l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var b bytes.Buffer
-		rcv, err := receiverServer(t.Context(), cfg, RunEnv{ReceiverListener: l, Logger: slog.New(slog.NewTextHandler(&b, nil))}, NewReceiver(cfg, &capture{}, nil, nil))
-		if err != nil {
-			t.Fatalf("receiverServer(%q) = %v", tc.kex, err)
-		}
-		_ = l.Close()
-		if c := rcv.srv.TLSConfig; !slices.Equal(c.CurvePreferences, tc.groups) || c.MinVersion != tc.version {
-			t.Errorf("key_exchange %q: groups %v, version %x; want %v, %x", tc.kex, c.CurvePreferences, c.MinVersion, tc.groups, tc.version)
-		}
-		if got := strings.Contains(b.String(), "event="+EventReceiverKeyExchangeAny); got != tc.warns {
-			t.Errorf("key_exchange %q: warned %v (%s); want %v", tc.kex, got, b.String(), tc.warns)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := receiverConfig(t, "Bearer s3cret", "")
+			cfg.Receiver.TLSCert, cfg.Receiver.TLSKey, cfg.Receiver.KeyExchange = cert, key, tc.kex
+			var lc net.ListenConfig
+			l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = l.Close() })
+			var b bytes.Buffer
+			rcv, err := receiverServer(t.Context(), cfg, RunEnv{ReceiverListener: l, Logger: slog.New(slog.NewTextHandler(&b, nil))}, NewReceiver(cfg, &capture{}, nil, nil))
+			if err != nil {
+				t.Fatalf("receiverServer = %v", err)
+			}
+			// Never served: what it holds is released when the test ends.
+			t.Cleanup(func() { rcv.cancelBase(); _ = rcv.srv.Close() })
+			if c := rcv.srv.TLSConfig; !slices.Equal(c.CurvePreferences, tc.groups) || c.MinVersion != tc.version {
+				t.Errorf("groups %v, version %x; want %v, %x", c.CurvePreferences, c.MinVersion, tc.groups, tc.version)
+			}
+			if got := strings.Contains(b.String(), "event="+EventReceiverKeyExchangeAny); got != tc.warns {
+				t.Errorf("warned %v (%s); want %v", got, b.String(), tc.warns)
+			}
+		})
 	}
 }
 

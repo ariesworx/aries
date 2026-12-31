@@ -34,7 +34,7 @@ func TestKeyExchangeNamed(t *testing.T) {
 		f.curves = []tls.CurveID{tls.X25519}
 		f.serveHTTPS()
 		r, text, _ := f.run()
-		check{status: Warn, found: []string{"(X25519, no post-quantum hybrid)"}}.test(t, r, "reach")
+		check{status: Warn, found: []string{"(X25519, no post-quantum hybrid, refused under server.key_exchange: hybrid)"}}.test(t, r, "reach")
 		if !strings.Contains(text, "server.key_exchange: any") {
 			t.Errorf("doctor's report does not name the opt-out:\n%s", text)
 		}
