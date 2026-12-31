@@ -443,8 +443,8 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 // which only a newer sshd offers, warned until 31 March 2027 and refused
 // after (PQ-4).
 const (
-	tlsHybridFix = "have the server's operator offer X25519MLKEM768: ariesd does by default, so a proxy or load balancer that ends TLS before it must offer it too"
-	sshHybridFix = "have the server's operator update sshd to OpenSSH 9.9 or later, which offers mlkem768x25519-sha256, or connect over HTTPS (server.url); classical SSH is refused after 31 March 2027"
+	tlsHybridFix = "have the server's operator offer X25519MLKEM768, ariesd's default, on any proxy that ends TLS before it"
+	sshHybridFix = "have the server's operator update sshd to OpenSSH 9.9 or later, or use HTTPS (server.url); classical SSH is refused after 31 March 2027"
 )
 
 // named adds to r the key exchange its connection negotiated, kex, and

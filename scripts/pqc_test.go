@@ -5,6 +5,8 @@ package scripts_test
 // take that away.
 
 import (
+	"cmp"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -133,13 +135,19 @@ func TestDependenciesKeepHybrid(t *testing.T) {
 	t.Parallel()
 	fset := token.NewFileSet()
 	for _, m := range tlsModules {
-		cmd := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", m) //nolint:gosec // m is one of tlsModules, a fixed list
+		// go mod download takes the version go.mod requires, checks it
+		// against go.sum and fetches it into the module cache when it is
+		// not there, as go test does not for a module it does not build.
+		cmd := exec.CommandContext(t.Context(), "go", "mod", "download", "-json", m) //nolint:gosec // m is one of tlsModules, a fixed list
 		cmd.Dir = ".."
 		out, err := cmd.Output()
-		dir := strings.TrimSpace(string(out))
-		if err != nil || dir == "" {
-			t.Fatalf("go list -m %s: %v; the module must be in go.mod and its cache (go mod download)", m, err)
+		var mod struct{ Version, Dir, Error string }
+		if jerr := json.Unmarshal(out, &mod); err != nil || jerr != nil || mod.Error != "" || mod.Dir == "" {
+			// No module proxy reachable (GOPROXY=off, no network) and the
+			// module not in the cache: its source cannot be read here.
+			t.Skipf("go mod download %s: %v %s; its source cannot be read without the module proxy or the cache", m, cmp.Or(err, jerr), mod.Error)
 		}
+		dir := mod.Dir
 		n := 0
 		err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
