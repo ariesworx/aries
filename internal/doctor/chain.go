@@ -97,6 +97,13 @@ func (st *state) detectHarness() {
 			st.harness = strings.TrimPrefix(s, client.AgentSessionPrefix)
 		}
 	}
+	// A variable that only signals a harness, as Codex's sandbox does, or
+	// a harness among the ancestors, names none whose files to read, but
+	// is an agent still, whose steps fail as they would in its session.
+	if st.harness == "" {
+		signal, _ := client.HarnessSignal(get)
+		st.noAgent = signal == "" && (st.in.Ancestry == nil || st.in.Ancestry() == "")
+	}
 }
 
 // files is the harness whose files the agent's steps read: Claude

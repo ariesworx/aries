@@ -280,6 +280,8 @@ An Aries access token is 256 random bits, base32 (52 characters), stored only as
 
 What DPoP does not do: an attacker who has the user's files has the key too. A key in the operating system's keystore that cannot be exported would close that, and is 1.x ([§6.6](#66-where-the-token-lives)).
 
+As built, 31 Dec 2026 (the post-quantum plan's P3, R1): the key is P-384 and its proofs ES384, since NIST disallows signing with P-256 after 2027. The server accepts ES384 and ES256 and names them, ES384 first, in `/.well-known/aries`'s `dpop_algs`, RFC 8414's `dpop_signing_alg_values_supported` and the `WWW-Authenticate` header; `aries` makes a P-384 key where `dpop_algs` lists ES384 and a P-256 key where it lists ES256 alone or nothing (a server older than ES384), and refuses a list with neither. The server logs an ES256 proof as `signin.legacy_alg` at a sign-in's grant, and at most once an hour a sign-in at its connections; R2 refuses them by default.
+
 ### 6.5 Lifetimes and renewal
 
 Decision 58 holds: a sign-in lasts `login.token_lifetime` (24 hours), at most `login.max_token_lifetime` (7 days), and nothing renews it.

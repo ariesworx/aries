@@ -58,6 +58,7 @@ func TestMCPStep(t *testing.T) {
 			f.in.Cwd = t.TempDir()
 		}, check{status: OK, found: []string{"user scope"}}},
 		{"Codex's config", func(t *testing.T, f *fixture) {
+			f.in.Harness = ""
 			f.env["CODEX_THREAD_ID"] = "t-1"
 			writeFile(t, f.repo, ".codex/config.toml", "[mcp_servers.aries]\ncommand = \"aries\"\nargs = [\"mcp\"]\n")
 		}, check{status: OK, found: []string{"config.toml"}}},
@@ -65,7 +66,7 @@ func TestMCPStep(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := newClaudeFixture(t)
 			f.writeConfig("project: " + testProject + "\nserver:\n  url: https://aries.example.com\n")
 			tc.set(t, f)
 			r, _, _ := f.run()
@@ -104,7 +105,7 @@ func TestApprovalStep(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := newClaudeFixture(t)
 			f.setUpClaude()
 			if tc.claude != "" {
 				writeFile(t, f.home, ".claude.json", `{"projects":{`+jsonString(f.repo)+`:`+tc.claude+`}}`)
@@ -117,7 +118,7 @@ func TestApprovalStep(t *testing.T) {
 
 func TestHookStep(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newClaudeFixture(t)
 	r, _, _ := f.run()
 	check{status: Warn, found: []string{"no SessionStart hook runs aries prime from " + strconv.Quote(f.repo)}, fixes: []string{"person restart"}}.test(t, r, "hook")
 
@@ -175,7 +176,7 @@ func TestHookStepDir(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := newClaudeFixture(t)
 			tc.set(t, f)
 			r, _, _ := f.run()
 			tc.want.found = replaceAll(tc.want.found, f0, f.repo)
@@ -266,7 +267,7 @@ func TestGuardStep(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := newClaudeFixture(t)
 			f.repo = gitRepo(t, tc.policy)
 			f.in.Dir, f.in.Cwd = f.repo, f.repo
 			for k, v := range tc.env {
@@ -281,14 +282,14 @@ func TestGuardStep(t *testing.T) {
 	}
 
 	// A pushurl makes the guard refuse every push: a person mends it.
-	pf := newFixture(t)
+	pf := newClaudeFixture(t)
 	pf.repo = gitRepo(t, "")
 	pf.in.Dir, pf.in.Cwd = pf.repo, pf.repo
 	gitIn(t, pf.repo, "config", "remote.origin.pushurl", "https://example.com/alice/other.git")
 	pr, _, _ := pf.run()
 	check{status: Warn, found: []string{"could send a push to origin somewhere else"}, fixes: []string{"person restart"}}.test(t, pr, "guard")
 
-	f := newFixture(t)
+	f := newClaudeFixture(t)
 	f.repo = gitRepo(t, "")
 	f.in.Dir, f.in.Cwd = f.repo, f.repo
 	gitIn(t, f.repo, "update-ref", "-d", "refs/remotes/origin/main")
@@ -324,7 +325,7 @@ func TestPermissionsStep(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := newClaudeFixture(t)
 			if tc.cloud {
 				f.env["CLAUDE_CODE_REMOTE"] = "true"
 			}
@@ -420,7 +421,7 @@ func TestGhFixCloud(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := newClaudeFixture(t)
 			if tc.cloud {
 				f.env["CLAUDE_CODE_REMOTE"] = "true"
 			}

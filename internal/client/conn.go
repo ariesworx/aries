@@ -157,6 +157,32 @@ func (c *Conn) Done() <-chan struct{} { return c.done }
 // command overrides it anyway.
 const RemoteCommand = "ariesd stdio"
 
+// keyExchanges are the SSH key exchanges the client offers, best first:
+// the ML-KEM hybrid, then the elliptic curves. No finite-field
+// Diffie-Hellman group is offered (docs/design/pqc.md §5.1), so an sshd
+// that offers only those is refused by [kexRefused].
+var keyExchanges = []string{
+	ssh.KeyExchangeMLKEM768X25519,
+	ssh.KeyExchangeCurve25519,
+	ssh.KeyExchangeECDHP384,
+	ssh.KeyExchangeECDHP521,
+	ssh.KeyExchangeECDHP256,
+}
+
+// kexRefused is the refusal of a server that offered no key exchange in
+// [keyExchanges], or nil when err is not that. No later attempt gets
+// past it, so it is never [Unreachable] and nothing is queued for it.
+func kexRefused(addr string, err error) error {
+	ne, ok := errors.AsType[*ssh.AlgorithmNegotiationError](err)
+	if !ok || ne.What != "key exchange" {
+		return nil
+	}
+	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
+		"ask the server's operator to add curve25519-sha256 to sshd's KexAlgorithms (`KexAlgorithms +curve25519-sha256`), and mlkem768x25519-sha256 where `ssh -Q kex` on that machine lists it (OpenSSH 9.9 and later); `sshd -T | grep kexalgorithms` shows what sshd offers",
+		fmt.Sprintf("%s offers no key exchange aries offers (it offers %s): aries offers %s, and no finite-field Diffie-Hellman group",
+			addr, safetext.From(strings.Join(ne.RequestedAlgorithms, ",")).Cut(maxStatus), strings.Join(keyExchanges, ",")))}
+}
+
 // Dial connects to the server named in cfg, verifies that its host key is
 // one of those pinned, authenticates, and completes the version
 // handshake, all within opts.Timeout. A refusal comes back as a
@@ -215,6 +241,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	// after that was not turned away before the handshake.
 	var shown bool
 	sc := &ssh.ClientConfig{
+		Config:            ssh.Config{KeyExchanges: keyExchanges},
 		User:              cfg.Server.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(id.signers...)},
 		HostKeyAlgorithms: hostKeyAlgorithms(),
@@ -250,6 +277,9 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		_ = tr.Close()
 		if hostKeyErr != nil {
 			return nil, hostKeyErr
+		}
+		if e := kexRefused(addr, err); e != nil {
+			return nil, e
 		}
 		if e := id.refusedKeys(addr, err); e != nil {
 			if cfg.Server.URL != "" {

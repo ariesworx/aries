@@ -120,6 +120,11 @@ const (
 	SignInProviderReloaded     Event = "signin.provider_reloaded"
 	SignInProviderReloadFailed Event = "signin.provider_reload_failed"
 	SignInAnnounceFailed       Event = "signin.announce_failed"
+	// A signature in an algorithm refused from R2 or 31 March 2027
+	// (docs/design/pqc.md §5.4): a DPoP proof in ES256, at a sign-in or
+	// a connection, or an ID or workload token a provider signed ES256.
+	// It names the principal, the provider and the sign-in by id.
+	SignInLegacyAlg Event = "signin.legacy_alg"
 
 	// The clock.
 	ClockBehind       Event = "clock.behind"
@@ -192,7 +197,7 @@ var events = []Event{
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, AuthorizedKeysKeyType, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
-	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed,
+	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
 	DatabaseCheckFailed,
 	TelemetryOn, TelemetryOff, TelemetryStopFailed, TelemetryExportFailed, TelemetryExportRecovered, TelemetrySDKError,

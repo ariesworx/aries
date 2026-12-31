@@ -357,7 +357,7 @@ parse_principals() {
     [[ -z $name || $name == \#* ]] && continue
     [[ $name =~ $name_re ]] ||
       die "principal name '$name' is not valid" "use lowercase letters, digits, '.', '_' or '-', starting with a letter"
-    case $name in ariesd | import | ariesd-upgrade)
+    case $name in ariesd | import | ariesd-upgrade | ariesd-status)
       die "principal name '$name' is reserved" "choose another name" ;;
     esac
     if ! [[ $type =~ $type_re && $blob =~ $blob_re ]] ||

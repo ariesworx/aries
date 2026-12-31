@@ -30,6 +30,7 @@ type link struct {
 // in the same pull request; the build names one that is missing.
 var defaultNav = []section{
 	{Title: "Get started", Pages: []string{
+		"docs/quickstart.md",
 		"docs/install.md",
 		"docs/setup.md",
 		"docs/claude-code-setup.md",

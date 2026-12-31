@@ -841,7 +841,7 @@ What holds, and what bounds it:
   someone's key cannot point their principal at an account it holds.
 - **The provider's token is checked by ariesd, never by aries.** The
   server exchanges the provider's code itself, with its client secret
-  in a 0600 file, and checks the ID token: RS256 or ES256 alone (`none`,
+  in a 0600 file, and checks the ID token: RS256, ES256 or ES384 alone (`none`,
   HMAC and `crit` refused), the issuer exactly, the client id among the
   audiences, `exp`, `iat` and `nbf` on the store's clock, the nonce the
   server sent, and `auth_time` within `fresh_auth`, with `prompt=login`
@@ -859,8 +859,10 @@ What holds, and what bounds it:
   request that is not aries's is answered with a page.
 - **The token** is 256 random bits and more, of which the server keeps
   only the SHA-256; it carries nothing, and ending it is a row at once.
-  It is bound to a P-256 key aries makes at each sign-in (DPoP, RFC
-  9449): each connection proves the key, by a proof for `/v1/connect` at
+  It is bound to a P-384 key aries makes at each sign-in (DPoP, RFC
+  9449; ES384, or a P-256 key and ES256 against a server older than
+  ES384, accepted until R2 of the post-quantum plan refuses it, as
+  [Moving off ES256](server.md#moving-off-es256) says): each connection proves the key, by a proof for `/v1/connect` at
   the server's configured URL, never the request's `Host`, made within a
   minute, for this token (`ath`), and used once. A token leaked alone,
   into a log or through a proxy, is useless without the key. What DPoP
