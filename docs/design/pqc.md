@@ -102,15 +102,85 @@ functions, or symmetric ciphers. This plan does not read more into it.
 | The 30 December 2026 statement | Yes, from the maintainer's paste on the issue |
 | The 2 December 2026 joint statement | No: only as the statement cites it |
 | Executive Order 14412 (June 2026) | No: only as the statement cites it |
-| NSA's CSA, "Immediate Actions Push Toward PQC" (media.defense.gov; its URL dates it 1 December 2026) | **Not yet**: media.defense.gov refuses this session. Asked of the coordinator; the dated milestones the statement defers to are expected here |
-| NIST's crypto-transitions page and IR 8547 (csrc.nist.gov) | **Not yet**: csrc.nist.gov refuses this session. Asked of the coordinator |
-| CNSA 2.0 | **Not yet**, as above |
+| NSA's CSA, "Immediate Actions Push Toward PQC" (media.defense.gov; its URL dates it 1 December 2026) | **Not yet**: media.defense.gov refuses cloud sessions. Its facts are **to cite**; nothing in this document comes from it |
+| NIST's crypto-transitions timelines (csrc.nist.gov/projects/crypto-transitions/timelines, "Last Updated: December 30, 2026") | Yes, as quoted on ar-orx3dsav by the coordinator on 31 December 2026 (csrc.nist.gov refuses this session). §1.1 |
+| NSA's "CNSA Suite 2.0 and Quantum Computing FAQ", Ver. 2.2, October 2026 (U/OO/6072712-26, PP-26-3194) | Yes, as quoted on ar-orx3dsav from the maintainer's copy on 31 December 2026. §1.2 |
+| NIST IR 8547, SP 800-131A | Not read: the timelines page says "The statuses and dates on this page supersede the transition guidelines in SP 800-131A and NIST IR 8547" |
 
-Until those are read, no date in this document comes from them. The
-dates in §5 are this plan's proposals, set against the statement's two
-speeds, and are the maintainer's to decide (PQ-2). When the CSA's or
-NIST's dates arrive, §5's targets are to be checked against them and
-moved earlier where they fall later.
+### 1.1 NIST's timelines: the dates that bind Aries
+
+The statement defers to "NIST's revised cryptographic algorithm
+guidelines". NIST's timelines page gives four milestones:
+
+> Now: elliptic-curve cryptography on curves smaller than 384 bits, including P-256 and Ed25519, is deprecated. NIST recommends migrating off these curves now. Finite-field Diffie-Hellman and MQV with FIPS 186-type parameters are disallowed.
+> After December 31, 2027: those elliptic curves are disallowed. The only exception is legacy use: verifying signatures and recomputing keys for information that is already protected.
+> After December 31, 2028: other quantum-vulnerable public-key algorithms, such as RSA and elliptic-curve cryptography on P-384 and larger curves, are deprecated.
+> After December 31, 2032: quantum-vulnerable public-key algorithms are planned to be generally disallowed.
+
+And, from its tables, as quoted on the issue:
+
+| Algorithm | Status |
+|---|---|
+| ECDSA on P-224/P-256; EdDSA on Ed25519 | Signing deprecated through 2027, disallowed from 2028. Verifying is legacy use, for signatures made while acceptable or deprecated; after that, one component of a dual signature "as long as at least one other component algorithm is approved for signature generation" |
+| ECDH/ECMQV on P-224/P-256 | New key establishment deprecated, disallowed from 2028. "After initiation is disallowed, the scheme can still be one input to an approved composite (hybrid) key-establishment technique, such as one that combines it with ML-KEM, as long as another input comes from an approved key-establishment scheme." |
+| ECDSA, ECDH on P-384/P-521 | Acceptable through 2028, deprecated from 2029, disallowed from 2033 |
+| RSA ≥ 2048, signatures and key establishment | Acceptable through 2028, then deprecated, disallowed from 2033 |
+| ML-KEM (FIPS 203) | Acceptable for all uses; ML-KEM-768 the recommended default |
+| ML-DSA (FIPS 204) | Acceptable; ML-DSA-65 the recommended default; TLS signature schemes 0x0904 to 0x0906 and JOSE identifiers ML-DSA-44/65/87 listed |
+| SLH-DSA (FIPS 205), LMS and XMSS | Listed (their rows not quoted here) |
+| SHA-224 and other 112-bit hashes | Deprecated, then disallowed for new protection |
+| AES, all key lengths | Acceptable |
+
+**X25519** is not in the rows quoted. Its own status is **to cite**
+(the page's footnotes, SP 800-186 or SP 800-56A). This plan reads the
+hybrid note above as keeping `X25519MLKEM768` and `SecP256r1MLKEM768`
+allowed after 2027, ML-KEM-768 being the approved input; that reading
+is to be confirmed with X25519's status. X25519 alone is treated as
+P-256 is: no new key establishment after 31 December 2027.
+
+**The deadline for Aries is 31 December 2027.** After it, nothing
+Aries makes may sign with Ed25519 or P-256, nor establish a key with
+X25519 or P-256 alone. P-384 and RSA buy time to the end of 2028
+(deprecated after it) and 2032 (disallowed after it), and are interim
+choices only.
+
+### 1.2 CNSA 2.0: the stricter reference
+
+CNSA 2.0 binds national security systems, which Aries is not; this
+plan uses it as the stricter option an operator can choose (§5.0). The
+FAQ's algorithms: AES-256; ML-KEM-1024 for key establishment; ML-DSA-87
+"in any use case, including signing firmware and software"; SHA-384 or
+SHA-512; LMS and XMSS (SP 800-208) for signing firmware and software,
+"LMS SHA-256/192 is recommended", without the multi-tree HSS and
+XMSS^MT. Its dates:
+
+> Starting on January 1, 2027, NSA expects new deployments to be compliant with CNSA 2.0, unless otherwise explicitly noted in profiles.
+> By December 31, 2030, all NSS equipment and services that cannot support CNSA 2.0 must be phased out unless otherwise granted an exception.
+> By December 31, 2031, CNSA 2.0 algorithms are mandated for use, unless otherwise noted, to achieve full QR for NSS.
+
+Of EO 14412: "The EO requires that directed FCEB systems use
+post-quantum confidentiality (i.e., key establishment) by the end of
+2030 and full QR (i.e., including digital signatures for
+authentication) by the end of 2031." Of hybrids: "NSA has confidence
+in CNSA 2.0 algorithms and will not require NSS developers to use
+hybrid certified products for security purposes. However, product
+availability and interoperability requirements may lead to adopting
+hybrid solutions in specific cases." And: "All appropriate system
+components should be configured to prefer CNSA 2.0 algorithms. As
+products mature, those components should be configured to accept only
+CNSA 2.0 algorithms." This plan takes that shape for every stage:
+prefer the stronger algorithm by default first, then a setting that
+accepts only it, then that setting as the default.
+
+### 1.3 The parameters differ by source
+
+| | Key establishment | Signatures | Hash |
+|---|---|---|---|
+| NIST's recommended defaults | ML-KEM-768 | ML-DSA-65 | not quoted |
+| CNSA 2.0 | ML-KEM-1024 | ML-DSA-87; LMS/XMSS for software | SHA-384/512 |
+| Go 1.27.5's TLS default | `X25519MLKEM768` first; `SecP384r1MLKEM1024` offered | ML-DSA-44/65/87 advertised | — |
+
+Which Aries defaults to is decision PQ-0 (§6).
 
 ## 2. What it asks of Aries
 
@@ -124,8 +194,16 @@ Read against §3's inventory:
 | Curves other than P-384/P-521 | **Throughout**: X25519 in every key exchange (alone or in a hybrid), Ed25519 SSH host and user keys, Ed25519 release signatures, P-256 in DPoP, the key proof (for P-256 keys), OIDC's ES256, ACME's account and certificate keys. §3 lists each |
 
 So the "immediately" items reduce to one: stop the SSH client offering
-finite-field groups (stage P0). The "quickly" items are most of the
-inventory, and are stages P1 to P4.
+finite-field groups (stage P0). NIST's page also disallows now
+"Finite-field Diffie-Hellman and MQV with FIPS 186-type parameters";
+x/crypto's group 14 is the Oakley group of its `oakleyGroup14`
+constant (`ssh/kex.go:430`), and whether that counts as FIPS 186-type
+is not settled here. P0 drops it either way.
+
+The "quickly" items are most of the inventory, and NIST's page puts a
+date on them: by 31 December 2027, nothing Aries makes may sign with
+Ed25519 or P-256 or establish a key with them alone (§1.1). That is
+stages P1 to P4, all of which this plan lands before that date.
 
 ## 3. The inventory
 
