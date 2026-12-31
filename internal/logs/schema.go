@@ -141,6 +141,10 @@ var keys = map[string]Kind{
 	// Sign-in: a provider's name, which is the operator's; a sign-in's
 	// id, random and no secret; how it came; and how many were pruned.
 	"provider": KindWord, "grant": KindWord, "flow": KindWord, "signins": KindWord,
+	// A signature in an algorithm to be refused: the algorithm, and what
+	// was signed (dpop, id_token or workload_token), each a word of the
+	// code's.
+	"alg": KindWord, "signed": KindWord,
 	// A service principal's sign-in: the trust rule it matched, a name
 	// an admin chose, so it stays in the journal (slice N5), where it is
 	// written as the rule's stand-in.

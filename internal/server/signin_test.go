@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -343,11 +344,48 @@ func TestSignIn(t *testing.T) {
 	if !strings.Contains(w.log.String(), "event=signin.granted") {
 		t.Errorf("the log has no signin.granted line:\n%s", w.log.String())
 	}
+	// The stand-in provider signs ES256, which is reported (PQ-5); the
+	// proofs are ES384, which are not.
+	if log := w.log.String(); !regexp.MustCompile(`event=signin.legacy_alg principal=alice provider=\S+ grant=g-\w+ signed=id_token alg=ES256`).MatchString(log) ||
+		strings.Contains(log, "signed=dpop") {
+		t.Errorf("the log has no signin.legacy_alg line for the provider's ES256 token, or has one for an ES384 proof:\n%s", log)
+	}
 	// The audit stream has the binding and the grant, each the person's.
 	for _, ev := range []string{"audit.identity.bind", "audit.signin.grant"} {
 		if !regexp.MustCompile(`event=` + regexp.QuoteMeta(ev) + ` audit=true .* principal=alice session=signin .* subject=alice`).MatchString(w.log.String()) {
 			t.Errorf("the audit stream has no %s line for alice, as subject:\n%s", ev, w.log.String())
 		}
+	}
+}
+
+// TestSignInP256: a sign-in an older aries makes with a P-256 key
+// (ES256) is granted and connects, until R2 refuses it
+// (docs/design/pqc.md §5.4), and is logged at its grant and at each
+// connection, by its principal, provider and sign-in, so that the
+// operator finds whom to have sign in again.
+func TestSignInP256(t *testing.T) {
+	t.Parallel()
+	w := newSignInWorld(t, nil)
+	a := newAttempt(t)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.key = k
+	ans := w.mustSignIn(t, a)
+	line := regexp.MustCompile(`level=WARN .*event=signin.legacy_alg principal=alice provider=\S+ grant=` + regexp.QuoteMeta(ans.Grant) + ` signed=dpop alg=ES256`)
+	if n := len(line.FindAllString(w.log.String(), -1)); n != 1 {
+		t.Errorf("the log has %d signin.legacy_alg lines for the ES256 proof at the grant, want 1:\n%s", n, w.log.String())
+	}
+	c, perr := w.connectWith(t, a, ans.AccessToken, "")
+	if perr != nil {
+		t.Fatalf("connect with a P-256 sign-in = %v, want it accepted until R2", perr)
+	}
+	if wel := helloAs(t, c, proto.CLISession); wel.Err != nil || wel.Principal != "alice" {
+		t.Fatalf("the welcome = %+v, %v; want alice's", wel, wel.Err)
+	}
+	if n := len(line.FindAllString(w.log.String(), -1)); n != 2 {
+		t.Errorf("the log has %d signin.legacy_alg lines for ES256 proofs after a connection, want 2:\n%s", n, w.log.String())
 	}
 }
 

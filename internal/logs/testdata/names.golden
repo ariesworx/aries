@@ -84,6 +84,7 @@ event request.refused
 event signin.announce_failed
 event signin.ended
 event signin.granted
+event signin.legacy_alg
 event signin.provider_failed
 event signin.provider_reload_failed
 event signin.provider_reloaded
@@ -114,6 +115,7 @@ field admin
 field admins
 field after
 field agents
+field alg
 field at
 field audit
 field backward_since_start
@@ -196,6 +198,7 @@ field seq
 field service
 field session
 field signal
+field signed
 field signins
 field since
 field socket

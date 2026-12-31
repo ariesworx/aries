@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ariesworx/aries/internal/jose"
 	"github.com/ariesworx/aries/internal/oidc/oidctest"
 )
 
@@ -110,8 +111,10 @@ func TestVerifyClaims(t *testing.T) {
 			t.Parallel()
 			got, err := v.Verify(t.Context(), iss.Sign(tc.claims), tc.want)
 			if tc.err == nil {
-				if err != nil || got.Sub != "alice-sub" {
-					t.Errorf("Verify(%s) = %+v, %v; want sub alice-sub", tc.name, got, err)
+				// The stand-in provider signs ES256, which the server
+				// reports (docs/design/pqc.md §5.4, PQ-5).
+				if err != nil || got.Sub != "alice-sub" || got.Alg != jose.AlgES256 {
+					t.Errorf("Verify(%s) = %+v, %v; want sub alice-sub, signed ES256", tc.name, got, err)
 				}
 				return
 			}

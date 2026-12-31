@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/dpop"
+	"github.com/ariesworx/aries/internal/jose"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/oidc"
@@ -253,7 +254,7 @@ func (a *authServer) metadata(rw http.ResponseWriter, _ *http.Request) {
 	b := a.base()
 	meta := map[string]any{
 		"issuer": b, "token_endpoint": b + pathToken, "revocation_endpoint": b + pathRevoke,
-		"token_endpoint_auth_methods_supported": []string{"none"}, "dpop_signing_alg_values_supported": []string{"ES256"},
+		"token_endpoint_auth_methods_supported": []string{"none"}, "dpop_signing_alg_values_supported": dpop.Algs,
 	}
 	var grants, scopes []string
 	if a.signsInPeople() {
@@ -599,11 +600,24 @@ func (a *authServer) token(rw http.ResponseWriter, r *http.Request) {
 		oauthError(rw, http.StatusBadRequest, "invalid_dpop_proof", proto.Errf(proto.CodeAuth, "run `aries login` again", err.Error()))
 		return
 	}
-	a.grant(rw, r, ic, proof.JKT)
+	a.grant(rw, r, ic, proof)
+}
+
+// legacyAlg logs a signature in ES256, which is refused for DPoP from
+// R2 and for providers' tokens from 31 March 2027 (docs/design/pqc.md
+// §5.4), so that an operator finds the sign-ins and providers to move:
+// signed says what was signed, dpop, id_token or workload_token.
+func (a *authServer) legacyAlg(ctx context.Context, signed, alg, principal, provider, grant string) {
+	if alg != jose.AlgES256 {
+		return
+	}
+	a.s.cfg.Logger.WarnContext(ctx, "signed with an algorithm to be refused", "event", logs.SignInLegacyAlg,
+		"principal", principal, "provider", provider, "grant", grant, "signed", signed, "alg", alg)
 }
 
 // grant has the store record the sign-in, and answers with its token.
-func (a *authServer) grant(rw http.ResponseWriter, r *http.Request, ic *issuedCode, jkt string) {
+func (a *authServer) grant(rw http.ResponseWriter, r *http.Request, ic *issuedCode, proof dpop.Verified) {
+	jkt := proof.JKT
 	f := r.PostForm
 	machine := cmp.Or(f.Get("machine"), "unknown")
 	if !validActorPart(machine) || len(machine) > 255 {
@@ -631,6 +645,8 @@ func (a *authServer) grant(rw http.ResponseWriter, r *http.Request, ic *issuedCo
 	a.s.Audit(r.Context())
 	a.s.cfg.Logger.InfoContext(r.Context(), "signed in", "event", logs.SignInGranted, "principal", g.Principal, "provider", g.Provider,
 		"grant", g.ID, "flow", g.Flow)
+	a.legacyAlg(r.Context(), "dpop", proof.Alg, g.Principal, g.Provider, g.ID)
+	a.legacyAlg(r.Context(), "id_token", ic.id.Alg, g.Principal, g.Provider, g.ID)
 	a.s.announceSignIn(r.Context(), g) // before the token is answered, so before it can be used
 	writeJSON(rw, http.StatusOK, map[string]any{
 		"access_token": tok, "token_type": "DPoP", "expires_in": int(g.EndsAt.Sub(a.now()).Seconds()),
@@ -728,7 +744,8 @@ func (a *authServer) admit(r *http.Request) (*proto.Frame, *signedIn, *proto.Err
 	}
 	// The grant's key goes into the check, so that a proof by another
 	// key is refused before it is remembered (issue #160).
-	if err := a.proofs.Verify(r.Header.Get("DPoP"), http.MethodGet, a.at(keyproof.ConnectPath), tok, g.JKT, now); err != nil {
+	proof, err := a.proofs.Verify(r.Header.Get("DPoP"), http.MethodGet, a.at(keyproof.ConnectPath), tok, g.JKT, now)
+	if err != nil {
 		e, _ := errors.AsType[*dpop.Error](err)
 		switch e.Reason {
 		case dpop.ReasonKey:
@@ -741,6 +758,7 @@ func (a *authServer) admit(r *http.Request) (*proto.Frame, *signedIn, *proto.Err
 		return nil, nil, proto.Errf(proto.CodeAuth, again+"; the token and its key on this machine no longer match, or this machine's clock is off",
 			err.Error()), "dpop_" + string(e.Reason)
 	}
+	a.legacyAlg(r.Context(), "dpop", proof.Alg, g.Principal, g.Provider, g.ID)
 	return &proto.Frame{T: proto.FrameBridge, Principal: g.Principal},
 		&signedIn{grant: g.ID, hash: hashOf(tok), identity: g.Identity, provider: g.Provider, scopes: g.Scopes, ends: g.EndsAt}, nil, ""
 }

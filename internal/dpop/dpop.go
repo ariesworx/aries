@@ -271,16 +271,20 @@ func (v *Verifier) Len() int {
 
 // Verify is Check, for a token bound to the key whose thumbprint is
 // jkt, and Spend: a proof by another key is refused (ReasonKey) before
-// it is remembered, so that a token without its key fills nothing.
-func (v *Verifier) Verify(proof, method string, htus []string, token, jkt string, now time.Time) error {
+// it is remembered, so that a token without its key fills nothing. It
+// returns the proof it passed.
+func (v *Verifier) Verify(proof, method string, htus []string, token, jkt string, now time.Time) (Verified, error) {
 	p, err := Check(proof, method, htus, token, now)
 	if err != nil {
-		return err
+		return Verified{}, err
 	}
 	if p.JKT != jkt {
-		return refuse(ReasonKey, "signed by another key than the token is bound to")
+		return Verified{}, refuse(ReasonKey, "signed by another key than the token is bound to")
 	}
-	return v.Spend(p, now)
+	if err := v.Spend(p, now); err != nil {
+		return Verified{}, err
+	}
+	return p, nil
 }
 
 // Spend remembers p, which Check passed, for Window from now: a proof

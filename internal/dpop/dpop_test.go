@@ -158,7 +158,7 @@ func TestVerifyKey(t *testing.T) {
 	jkt := Thumbprint(&k.PublicKey)
 	v := NewVerifier(1)
 	for range 3 {
-		err := v.Verify(proof(t, newKey(t), "GET", connect, token, t0), "GET", []string{connect}, token, jkt, t0)
+		_, err := v.Verify(proof(t, newKey(t), "GET", connect, token, t0), "GET", []string{connect}, token, jkt, t0)
 		if !isReason(err, ReasonKey) {
 			t.Errorf("Verify(a proof by another key) = %v, want reason %s", err, ReasonKey)
 		}
@@ -166,8 +166,8 @@ func TestVerifyKey(t *testing.T) {
 	if n := v.Len(); n != 0 {
 		t.Errorf("Len() = %d after proofs by another key, want 0", n)
 	}
-	if err := v.Verify(proof(t, k, "GET", connect, token, t0), "GET", []string{connect}, token, jkt, t0); err != nil {
-		t.Errorf("Verify(the token's key's proof) = %v", err)
+	if p, err := v.Verify(proof(t, k, "GET", connect, token, t0), "GET", []string{connect}, token, jkt, t0); err != nil || p.JKT != jkt || p.Alg != jose.AlgES384 {
+		t.Errorf("Verify(the token's key's proof) = %+v, %v; want its key and ES384", p, err)
 	}
 }
 
@@ -255,7 +255,10 @@ func TestReplay(t *testing.T) {
 	k := newKey(t)
 	jkt := Thumbprint(&k.PublicKey)
 	v := NewVerifier(2)
-	verify := func(p string, now time.Time) error { return v.Verify(p, "GET", []string{connect}, token, jkt, now) }
+	verify := func(p string, now time.Time) error {
+		_, err := v.Verify(p, "GET", []string{connect}, token, jkt, now)
+		return err
+	}
 	p := proof(t, k, "GET", connect, token, t0)
 	if err := verify(p, t0); err != nil {
 		t.Fatal(err)
