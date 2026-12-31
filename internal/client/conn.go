@@ -178,8 +178,8 @@ func kexRefused(addr string, err error) error {
 		return nil
 	}
 	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
-		"ask the server's operator to add mlkem768x25519-sha256,curve25519-sha256 to KexAlgorithms in sshd's configuration (`ssh -Q kex` lists what it supports)",
-		fmt.Sprintf("%s offers only key exchanges aries no longer uses (%s): aries offers %s and no finite-field Diffie-Hellman group",
+		"ask the server's operator to add curve25519-sha256 to sshd's KexAlgorithms (`KexAlgorithms +curve25519-sha256`), and mlkem768x25519-sha256 where `ssh -Q kex` on that machine lists it (OpenSSH 9.9 and later); `sshd -T | grep kexalgorithms` shows what sshd offers",
+		fmt.Sprintf("%s offers no key exchange aries offers (it offers %s): aries offers %s, and no finite-field Diffie-Hellman group",
 			addr, safetext.From(strings.Join(ne.RequestedAlgorithms, ",")).Cut(maxStatus), strings.Join(keyExchanges, ",")))}
 }
 
