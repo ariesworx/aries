@@ -217,7 +217,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	sc := &ssh.ClientConfig{
 		User:              cfg.Server.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(id.signers...)},
-		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
+		HostKeyAlgorithms: hostKeyAlgorithms(),
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			shown = true
 			// Which pinned key matched is not kept: any of them is the
