@@ -91,7 +91,7 @@ and signs in with your key, `aries create` files your first issue, and
 `aries ready` lists what is ready to work on.
 
 With no agent set up, `aries doctor` reports an agent's files as notes,
-beginning `no agent harness found, so not needed:`, and its last line
+beginning `no harness found, not needed:`, and its last line
 says how to set one up. If you use an agent, `next.txt` has a second
 block for it, which sets Claude Code up in this folder and then checks
 everything:

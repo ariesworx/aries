@@ -253,6 +253,13 @@ func (f *fixture) run() (*Report, string, string) {
 	return r, text.String(), string(b)
 }
 
+// runReport runs doctor and returns the report alone.
+func (f *fixture) runReport() *Report {
+	f.t.Helper()
+	r, _, _ := f.run()
+	return r
+}
+
 // step is the result of the step named name, failing the test when the
 // report has none.
 func step(t *testing.T, r *Report, name string) Result {

@@ -996,16 +996,22 @@ fix reads `stop and tell the user: …`. The last line is the result:
 does not work from here: STEP`, followed by `; not set up for this
 harness: STEP, …` for the agent's steps that failed. It exits 1 when any
 step failed and 0 otherwise, so with the tools not loaded it exits 1 and
-still says the CLI works. With no agent's harness found, as from a
-terminal or a CI job, nothing needs the harness's files: `mcp`,
-`approval`, `hook`, `guard` and `permissions` read Claude Code's, and
-where one would fail or warn it is a `note` beginning `no agent harness
-found, so not needed:`, with no fix. `doctor` then exits 0 when every
-step `aries` needs passed, and where `mcp` or `hook` found nothing set
-up, the result line ends `; no agent harness found: to set one up, run
-aries setup claude-code --write in the checkout`. A harness named by
-`ARIES_HARNESS` is found, so `ARIES_HARNESS=claude-code aries doctor`
-checks those files as an agent's session needs them.
+still says the CLI works. With no sign of an agent, as from a terminal
+or a CI job, nothing needs the harness's files: `mcp`, `approval`,
+`hook`, `guard` and `permissions` read Claude Code's, and where one
+would fail or warn it is a `note` beginning `no harness found, not
+needed:`, with no fix. `doctor` then exits 0 when every step `aries`
+needs passed, and where `mcp` or `hook` found nothing set up, the
+result line ends `; no agent harness found: to set one up, run aries
+setup AGENT --write in the checkout, as aries setup claude-code
+--write`; `--json` has no result line, so it carries no such hint, only
+the notes. A sign of an agent is a harness found (`ARIES_HARNESS`
+included), any variable that marks one (`CLAUDECODE`, `CODEX_SANDBOX`
+and the others that refuse the session `cli`), or a harness among the
+process's ancestors; with one, those steps fail or warn as in its
+session, so `ARIES_HARNESS=claude-code aries doctor` checks the files as
+an agent needs them. So does `--step` with one of the five, a recheck
+that prints no result line.
 
 `--json` prints one document:
 `{"doctor": 1, "usable": BOOL, "steps": [{"step", "status", "found",

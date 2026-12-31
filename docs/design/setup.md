@@ -330,15 +330,19 @@ for these:
 found, as from a terminal or a CI job, `mcp` failed for want of Claude
 Code's files and `doctor` exited 1 though `aries` worked, so a person
 without an agent, an evaluator above all, was told it failed. Now, with
-no harness found, the steps that read a harness's files (`mcp`,
-`approval`, `hook`, `guard`, `permissions`) report a `note` where they
-would fail or warn, beginning `no agent harness found, so not needed:`
-and with no fix, as no note has one; where `mcp` or `hook` was one, the
-result line ends `; no agent harness found: to set one up, run aries
-setup claude-code --write in the checkout`. `git` and `gh` check the
-machine and are unchanged, and a harness found, `ARIES_HARNESS`
-included, changes nothing. The JSON's fields are unchanged, so its
-version stays 1.
+no sign of an agent (no harness found, no variable of
+`client.HarnessSignal`'s and no harness among the ancestors,
+`client.HarnessAncestor`), the steps that read a harness's files
+(`mcp`, `approval`, `hook`, `guard`, `permissions`) report a `note`
+where they would fail or warn, beginning `no harness found, not
+needed:` and with no fix, as no note has one; where `mcp` or `hook` was
+one, the result line ends `; no agent harness found: to set one up, run
+aries setup AGENT --write in the checkout, as aries setup claude-code
+--write`. `--step` with one of the five is not demoted: it prints no
+result line, and a recheck must fail where an agent's would. `git` and
+`gh` check the machine and are unchanged, and any sign of an agent
+changes nothing. The JSON's fields are unchanged, so its version stays
+1; it carries the notes and no setup hint.
 
 **As built (16 December 2026, ar-mtnb76ja, v0.12.0).** The maintainer
 reversed "`aries` connects directly and does not use `HTTPS_PROXY`"

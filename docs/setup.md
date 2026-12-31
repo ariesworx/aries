@@ -69,13 +69,17 @@ committed setup files.
    aries doctor
    ```
 
-From a terminal, with no agent's harness found, `doctor` checks Claude
-Code's files and reports what they lack as notes, beginning `no agent
-harness found, so not needed:`: `mcp`, `approval`, `hook`, `guard` and
-`permissions`, where each would fail or warn. It exits 0 when every
-step `aries` needs passed, and where `mcp` or `hook` found nothing set
-up, the result line ends `; no agent harness found: to set one up, run
-aries setup claude-code --write in the checkout`. To check a harness's
+From a terminal, with no sign of an agent (no harness's variable, as
+`CLAUDECODE` or `CODEX_SANDBOX`, and no harness among the process's
+ancestors), `doctor` checks Claude Code's files and reports what they
+lack as notes, beginning `no harness found, not needed:`: `mcp`,
+`approval`, `hook`, `guard` and `permissions`, where each would fail or
+warn. It exits 0 when every step `aries` needs passed, and where `mcp`
+or `hook` found nothing set up, the result line ends `; no agent
+harness found: to set one up, run aries setup AGENT --write in the
+checkout, as aries setup claude-code --write`. `--step` with one of
+those steps reports it as an agent's session would, failing or
+warning, since it prints no result line. To check a harness's
 files as an agent needs them, name it: `ARIES_HARNESS=claude-code aries
 doctor`, or `ARIES_HARNESS=codex aries doctor` for another. With a
 harness named, `doctor` prints as it would to an agent: those steps
@@ -581,7 +585,7 @@ The names are kept from one release to the next.
 | Step | Checks |
 |---|---|
 | `version` | This `aries`'s version, and that it is the one first on `PATH` |
-| `harness` | The agent's harness, from its variables, and the directory it started in; never fails. With none found, Claude Code's files are read, and `mcp`, `approval`, `hook`, `guard` and `permissions` are notes where they would fail or warn |
+| `harness` | The agent's harness, from its variables, and the directory it started in; never fails. With none found, Claude Code's files are read, and with no other sign of an agent (a harness's variable, a harness among the ancestors) `mcp`, `approval`, `hook`, `guard` and `permissions` are notes where they would fail or warn, but under `--step` |
 | `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down |
 | `config-file` | The file is valid and, on Linux and macOS, writable by no one else |
 | `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` |

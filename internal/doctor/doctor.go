@@ -172,6 +172,10 @@ type Input struct {
 	// knows it, as a hook run with --hook=AGENT does; "" has doctor read
 	// it from the environment.
 	Harness string
+	// Ancestry names the CLI agent harness among this process's
+	// ancestors, "" for none (client.HarnessAncestor). Nil walks none.
+	// It is called only when no variable names or signals a harness.
+	Ancestry func() string
 }
 
 func (in Input) withDefaults() Input {
@@ -253,10 +257,12 @@ func Run(ctx context.Context, in Input) *Report {
 		switch {
 		case s.Kind == Agent:
 			r = stepFunc(s.Name)(ctx, st)
-			if st.harness == "" && readsHarness(s.Name) && (r.Status == Fail || r.Status == Warn) {
+			if st.noAgent && in.Step == "" && readsHarness(s.Name) && (r.Status == Fail || r.Status == Warn) {
 				// No harness runs here, so what its files lack keeps no
 				// agent from aries: a person without one is told how to
 				// set one up, on the result line, not that aries failed.
+				// --step NAME is a recheck of NAME, which prints no result
+				// line, so it reports the step as an agent's session would.
 				r.Status = Note
 				r.Found = noHarness + r.Found
 				r.Fixes = nil
@@ -360,14 +366,14 @@ func (r *Report) result() string {
 		text += "; not set up for this harness: " + strings.Join(notSet, ", ")
 	}
 	if r.noHarness {
-		text += "; no agent harness found: to set one up, run aries setup claude-code --write in the checkout"
+		text += "; no agent harness found: to set one up, run aries setup AGENT --write in the checkout, as aries setup claude-code --write"
 	}
 	return text
 }
 
 // noHarness leads what a step that reads the harness's files found when
-// no harness was found.
-const noHarness = "no agent harness found, so not needed: "
+// no harness was found. Short, so that capFound keeps the path after it.
+const noHarness = "no harness found, not needed: "
 
 // readsHarness reports whether the agent's step named name checks the
 // harness's own files or settings, which matter only to a harness: git
@@ -461,6 +467,10 @@ type state struct {
 	// cloud says a Claude Code cloud session.
 	harness string
 	cloud   bool
+	// noAgent says nothing signals an agent: no harness was found, no
+	// variable of client.HarnessSignal's is set and no ancestor is a
+	// harness. Only then are the harness's files' steps notes.
+	noAgent bool
 
 	// cfg is the config config found, cfgErr why it was refused, and
 	// cfgPath its file.
