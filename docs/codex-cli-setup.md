@@ -48,8 +48,8 @@ hook written before setup matched `fork` keeps its old matcher: add
 
 An agent signs in with a key. `aries login` is for a person.
 
-On this repository every cloud harness uses the principal
-`edward-cloud-worker`. Each vendor gets its own key on that principal.
+In this example every cloud harness uses one principal,
+`alice-cloud-worker`. Each vendor gets its own key on that principal.
 The Grok key stays the Grok environment's. An admin registers the
 Codex key. An agent cannot.
 
@@ -59,8 +59,8 @@ aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_codex.pub --expires 90d
 ```
 
-On this repository the principal already exists. Skip `principal add`
-and run `key add` for `edward-cloud-worker`.
+Where the principal already exists, skip `principal add`
+and run `key add` for `alice-cloud-worker`.
 
 Start Codex with `ARIES_KEY_FILE` set to that private key. Hooks do
 not read the MCP entry
@@ -194,5 +194,5 @@ the session that built it. No Codex session has run the hook yet.
 | `who` shows two sessions for one thread | The hook's process had no `CODEX_THREAD_ID`, so its prime used the root `session_id`, and the tools used the thread id | Expected where Codex gives the hook no thread id. Tool calls share the thread id |
 | Every call is refused, "PreToolUse hook failed" or `invalid boolean value "codex"` | The `aries` on `PATH` is missing or older than `guard --hook=codex` | `aries upgrade`, then `aries setup codex --write` and trust the hook in `/hooks` |
 | Every shell command is denied, "could not read its policy" | The session has no snapshot of the policy, and `origin`'s could not be read | Start a new session. `aries guard --check` shows what is wrong with `.aries/guard.yaml` |
-| The guard does not run | `CodexGuardHooksEnabled` is false, the PreToolUse hook is not trusted, or setup ran with `--global` | It is installed with the client pin. Then trust it in `/hooks` and run `aries setup codex --write` in the project |
+| The guard does not run | `CodexGuardHooksEnabled` is false, the PreToolUse hook is not trusted, or setup ran with `--global` | It is installed once a change of its own sets `CodexGuardHooksEnabled`; the pinned client already reads `--hook=codex`. Then trust it in `/hooks` and run `aries setup codex --write` in the project |
 | `ARIES_KEY_FILE` missing inside a command | `ignore_default_excludes` is false | Set it back to true, or put the variable in `[shell_environment_policy.set]` by hand. Setup writes only `ARIES_AGENT` there |
