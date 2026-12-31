@@ -47,14 +47,20 @@ type ecAlg struct {
 	hash  func([]byte) []byte
 }
 
-var ecAlgs = []ecAlg{
-	{AlgES256, elliptic.P256(), "P-256", 32, func(b []byte) []byte { h := sha256.Sum256(b); return h[:] }},
-	{AlgES384, elliptic.P384(), "P-384", 48, func(b []byte) []byte { h := sha512.Sum384(b); return h[:] }},
+// ecAlgs are the ECDSA algorithms accepted, built when first needed
+// rather than as a package variable, which would set up P-384 as every
+// binary that links this package starts (cmd/aries's
+// TestInitAllocations).
+func ecAlgs() [2]ecAlg {
+	return [2]ecAlg{
+		{AlgES256, elliptic.P256(), "P-256", 32, func(b []byte) []byte { h := sha256.Sum256(b); return h[:] }},
+		{AlgES384, elliptic.P384(), "P-384", 48, func(b []byte) []byte { h := sha512.Sum384(b); return h[:] }},
+	}
 }
 
 // ecByAlg returns the ECDSA algorithm named alg.
 func ecByAlg(alg string) (ecAlg, bool) {
-	for _, a := range ecAlgs {
+	for _, a := range ecAlgs() {
 		if a.alg == alg {
 			return a, true
 		}
@@ -64,7 +70,7 @@ func ecByAlg(alg string) (ecAlg, bool) {
 
 // ecByCurve returns the ECDSA algorithm of curve c.
 func ecByCurve(c elliptic.Curve) (ecAlg, bool) {
-	for _, a := range ecAlgs {
+	for _, a := range ecAlgs() {
 		if a.curve == c {
 			return a, true
 		}
@@ -74,7 +80,7 @@ func ecByCurve(c elliptic.Curve) (ecAlg, bool) {
 
 // ecByCrv returns the ECDSA algorithm of the JWK curve name crv.
 func ecByCrv(crv string) (ecAlg, bool) {
-	for _, a := range ecAlgs {
+	for _, a := range ecAlgs() {
 		if a.crv == crv {
 			return a, true
 		}

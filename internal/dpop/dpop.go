@@ -87,8 +87,17 @@ func refuse(r Reason, format string, a ...any) *Error {
 // prefers first: what it advertises.
 var Algs = []string{jose.AlgES384, jose.AlgES256}
 
-// curves are the curves of the algorithms accepted.
-var curves = map[string]elliptic.Curve{jose.AlgES384: elliptic.P384(), jose.AlgES256: elliptic.P256()}
+// curveOf is the curve of alg, an algorithm accepted; a function, not
+// a package variable, so that nothing is set up as a binary starts.
+func curveOf(alg string) (elliptic.Curve, bool) {
+	switch alg {
+	case jose.AlgES384:
+		return elliptic.P384(), true
+	case jose.AlgES256:
+		return elliptic.P256(), true
+	}
+	return nil, false
+}
 
 // NewKey makes a P-384 key for proofs (ES384).
 func NewKey() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P384(), rand.Reader) }
@@ -197,7 +206,7 @@ func Check(proof, method string, htus []string, token string, now time.Time) (Ve
 		return Verified{}, refuse(ReasonMalformed, "%v", err)
 	}
 	h := j.Header
-	curve, ok := curves[h.Alg]
+	curve, ok := curveOf(h.Alg)
 	if h.Typ != typ || !ok || h.JWK == nil || h.JWK.Kty != "EC" {
 		return Verified{}, refuse(ReasonMalformed, "typ, alg or key not accepted: dpop+jwt, and ES384 with a P-384 key or ES256 with a P-256 key")
 	}
