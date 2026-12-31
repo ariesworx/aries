@@ -101,7 +101,7 @@ and the names a dashboard or an alert relies on are kept. The
 | [v0.10.0](releases/v0.10.0.md) | Released 3 Dec 2026 | Protocol 12, which no longer accepts v0.7.0's `aries`, and control migration 0008: organization memory, the org-admin role and a project audience, and the server workflow floor merged into a new issue |
 | [v0.11.0](releases/v0.11.0.md) | Released 10 Dec 2026 | Protocol 13, which no longer accepts v0.8.0's and v0.9.x's `aries`, and project migrations 0005 and 0006: claim courtesy on `start --take`, per-session inbox acknowledgements, pseudonymous stand-ins in the journal ([decision 97](design/aries.md#14-decisions)), and guard adapters for Cursor, Gemini CLI and Codex that ship switched off |
 | [v0.12.0](releases/v0.12.0.md) | Released 16 Dec 2026; current | Protocol 14, which no longer accepts v0.10.0's `aries`, project migrations 0007 to 0012 and control migrations 0009 to 0014: messages between sessions (`send`, `subscribe`) and the coordinator role, handles and machine stand-ins in the event log ([decision 97](design/aries.md#14-decisions)), the guard's push rules, an HTTP `CONNECT` proxy for `aries`, and GitLab as a forge in `aries prs merges` |
-| The next minor release | In progress on `main`, unreleased | Protocol 15, which will no longer accept v0.11.0's `aries`: event export ([event-export.md](design/event-export.md)), with the CloudEvents sink in `ariesd` (E1, E2), the op `events` and the log's epoch (E3), and `aries-relay` (E4), its NATS adapter (E5) in progress; `recall` by tags and `digest` by labels; `ariesd`'s image on GHCR; GitLab in `aries outcome`; the dispatcher's run-slot hook |
+| The next minor release | In progress on `main`, unreleased | Protocol 15, which will no longer accept v0.11.0's `aries`: event export ([event-export.md](design/event-export.md)), with the CloudEvents sink in `ariesd` (E1, E2), the op `events` and the log's epoch (E3), and `aries-relay` (E4) with its NATS adapter (E5); `recall` by tags and `digest` by labels; `ariesd`'s image on GHCR; GitLab in `aries outcome`; the dispatcher's run-slot hook |
 | A later minor release | Planned, unreleased | ACME against a real CA (it has run only against a test CA) and the security review's other deferred findings ([Not in v0.6.0](releases/v0.6.0.md#not-in-this-release)) |
 | 1.x | Planned | Sign-in against a real identity provider, with its security review; a remote MCP endpoint; GitHub's sign-in; a Claude Desktop extension; and stage 6's G3 to G5 ([Coming in 1.x](releases/v0.5.0.md#coming-in-1x)) |
 
@@ -110,10 +110,8 @@ and the names a dashboard or an alert relies on are kept. The
 The open epics and issues in the project's own Aries, as of 31 December
 2026. Order within a line is not priority.
 
-- **Event export** ([event-export.md](design/event-export.md)): the
-  NATS/JetStream adapter of `aries-relay` with its deploy guide (E5, in
-  progress), its integration tests in CI against a pinned
-  `nats-server`, and the client's MCP tool calls and harness hooks as
+- **Event export** ([event-export.md](design/event-export.md)): `aries-relay`'s
+  NATS integration tests in CI against a pinned `nats-server`, and the client's MCP tool calls and harness hooks as
   events.
 - **Agent setup, cloud first** ([setup.md](design/setup.md)): `aries
   doctor` warns of a key in the environment where the harness says the

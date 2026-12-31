@@ -11,13 +11,13 @@ within that direction and does not argue it again. §9 has the decision
 proposed for the maintainer to record. Nothing in it is built beyond
 the port, `internal/eventbus`, on `main`.
 
-**Status, 31 December 2026.** E1 to E4 are built on `main`, for the
+**Status, 31 December 2026.** E1 to E5 are built on `main`, for the
 release after v0.12.0, which has not shipped: the sink (§3.8, As built:
 E1), the events `ariesd` publishes through it (§3.9, As built: E2), the
-op `events` with the log's epoch, protocol 15 (§4.1, As built: E3), and
+op `events` with the log's epoch, protocol 15 (§4.1, As built: E3),
 `aries-relay` with its log reader, receiver and stdout adapter (§4.5,
-As built: E4). E5, the NATS adapter, is in progress, and the decision of
-§9 is not yet recorded.
+As built: E4), and its NATS adapter, core or JetStream (§4.6, As built:
+E5). The decision of §9 is not yet recorded.
 
 It replaces the plan of the epic ar-ps5j3rn5, which put a NATS
 publisher in `ariesd` and in `aries`. PR 614 (ar-bjikocpd) built that
