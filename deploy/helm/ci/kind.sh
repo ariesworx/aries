@@ -218,10 +218,17 @@ docker exec -d "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf -n "$ns" 
 	port-forward --address 0.0.0.0 service/"$release" 8443:443
 addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$node")
 want=$(openssl x509 -in "$work/tls.crt" -noout -fingerprint -sha256)
+# The handshake is made by an OpenSSL that offers X25519MLKEM768, so that
+# it works whether ariesd's key_exchange is any or hybrid: the nginx
+# image deploy/docker pins (scripts/kubernetes_test.go holds the two
+# equal), whose OpenSSL is 3.5. The runner's 3.0 offers no ML-KEM.
+tls_client=nginx:1.31.10@sha256:a786635fd3c7b9a57ea089ab1c0713e510f3b548b65fe699ce3d59e4a926b37e
+docker pull -q "$tls_client" >/dev/null
 got=
 i=0
 while [ "$i" -lt 30 ]; do
-	got=$(openssl s_client -connect "$addr:8443" -servername aries.example.com </dev/null 2>/dev/null |
+	got=$(docker run --rm --network host --entrypoint openssl "$tls_client" \
+		s_client -connect "$addr:8443" -servername aries.example.com -tls1_3 </dev/null 2>/dev/null |
 		openssl x509 -noout -fingerprint -sha256 2>/dev/null || true)
 	[ "$got" = "$want" ] && break
 	sleep 2

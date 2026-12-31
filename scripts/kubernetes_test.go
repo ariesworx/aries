@@ -33,6 +33,25 @@ func TestKindPostgresPinned(t *testing.T) {
 	}
 }
 
+// The image kind.sh makes its TLS handshake with is deploy/docker's
+// nginx, pinned by digest, so that it adds no image to review.
+func TestKindTLSClientPinned(t *testing.T) {
+	t.Parallel()
+	m := regexp.MustCompile(`(?m)^tls_client=(\S+)$`).FindStringSubmatch(read(t, "deploy/helm/ci/kind.sh"))
+	if m == nil {
+		t.Fatal("deploy/helm/ci/kind.sh sets no tls_client=")
+	}
+	var nginx string
+	for _, img := range imageLines(t, "deploy/docker/compose.yaml") {
+		if strings.HasPrefix(img, "nginx:") {
+			nginx = img
+		}
+	}
+	if m[1] != nginx {
+		t.Errorf("kind.sh's tls_client is %s, want deploy/docker/compose.yaml's %q", m[1], nginx)
+	}
+}
+
 // The kind job's node image is pinned by digest (AGENTS.md, rule 4).
 func TestKindNodePinned(t *testing.T) {
 	t.Parallel()
