@@ -8,14 +8,14 @@ has to be true before v1.0.0.
 
 ## Status
 
-v0.11.0 is the current release, and Aries is not ready for production
+v0.12.0 is the current release, and Aries is not ready for production
 use yet. v1.0.0, the production release, is held as long as possible;
 until then releases are minor versions, and a security fix is a patch
 of the newest one ([decision 93](design/aries.md#14-decisions)).
 
 - **Works today:** issues, claims, handoffs, the inbox, the live board,
-  memory, token cost, people's hours, gates, locks, agent setup, and
-  import from bd (beads).
+  memory, token cost, people's hours, gates, locks, messages between
+  sessions, agent setup with `aries doctor`, and import from bd (beads).
 - **Built and passing its gates in the test stack:** many projects on
   one server, observability, work while the server cannot be reached,
   and a project's workflow, where *closed* means *landed*. None of the
@@ -31,6 +31,13 @@ of the newest one ([decision 93](design/aries.md#14-decisions)).
 Each release's notes have the whole of it; these are the points that
 decide the order of an upgrade.
 
+- **v0.12.0** speaks protocol 14 and accepts 13: v0.10.0's `aries` is
+  refused, and project migrations 0007 to 0012 and control migrations
+  0009 to 0014 run, so the upgrade takes a dump first. Make each
+  principal a CI job reports ci gates as a service before upgrading
+  `ariesd`; machine names become stand-ins unless `record_machine:
+  name`; rerun `aries setup AGENT --write` for the guard's push rules
+  ([notes](releases/v0.12.0.md)).
 - **v0.11.0** speaks protocol 13 and accepts 12: v0.8.0's and v0.9.x's
   `aries` are refused, and every project's schema migrates twice (0005
   and 0006), so the upgrade takes a dump first. `start --take` refuses a
@@ -92,10 +99,53 @@ and the names a dashboard or an alert relies on are kept. The
 | [v0.9.0](releases/v0.9.0.md) | Released 2 Dec 2026 | Protocol 11 unchanged and no migration: a dump before a release's migrations, `ariesd control invite`, and the dispatcher's sweep, experimental |
 | [v0.9.1](releases/v0.9.1.md) | Released 3 Dec 2026 | A security patch, protocol 11 unchanged and one control migration: human gates decided by the principal's kind, agent principals, and an installer that never runs what `aries` can replace as root |
 | [v0.10.0](releases/v0.10.0.md) | Released 3 Dec 2026 | Protocol 12, which no longer accepts v0.7.0's `aries`, and control migration 0008: organization memory, the org-admin role and a project audience, and the server workflow floor merged into a new issue |
-| [v0.11.0](releases/v0.11.0.md) | Released 10 Dec 2026; current | Protocol 13, which no longer accepts v0.8.0's and v0.9.x's `aries`, and project migrations 0005 and 0006: claim courtesy on `start --take`, per-session inbox acknowledgements, pseudonymous stand-ins in the journal ([decision 97](design/aries.md#14-decisions)), and guard adapters for Cursor, Gemini CLI and Codex that ship switched off |
-| [v0.12.0](releases/v0.12.0.md) | In progress, unreleased | Protocol 14, which no longer accepts v0.10.0's `aries`: messages between sessions (`send`, `subscribe`) and the coordinator role's admin ops |
+| [v0.11.0](releases/v0.11.0.md) | Released 10 Dec 2026 | Protocol 13, which no longer accepts v0.8.0's and v0.9.x's `aries`, and project migrations 0005 and 0006: claim courtesy on `start --take`, per-session inbox acknowledgements, pseudonymous stand-ins in the journal ([decision 97](design/aries.md#14-decisions)), and guard adapters for Cursor, Gemini CLI and Codex that ship switched off |
+| [v0.12.0](releases/v0.12.0.md) | Released 16 Dec 2026; current | Protocol 14, which no longer accepts v0.10.0's `aries`, project migrations 0007 to 0012 and control migrations 0009 to 0014: messages between sessions (`send`, `subscribe`) and the coordinator role, handles and machine stand-ins in the event log ([decision 97](design/aries.md#14-decisions)), the guard's push rules, an HTTP `CONNECT` proxy for `aries`, and GitLab as a forge in `aries prs merges` |
+| The next minor release | In progress on `main`, unreleased | Protocol 15, which will no longer accept v0.11.0's `aries`: event export ([event-export.md](design/event-export.md)), with the CloudEvents sink in `ariesd` (E1, E2), the op `events` and the log's epoch (E3), and `aries-relay` (E4), its NATS adapter (E5) in progress; `recall` by tags and `digest` by labels; `ariesd`'s image on GHCR; GitLab in `aries outcome`; the dispatcher's run-slot hook |
 | A later minor release | Planned, unreleased | ACME against a real CA (it has run only against a test CA) and the security review's other deferred findings ([Not in v0.6.0](releases/v0.6.0.md#not-in-this-release)) |
 | 1.x | Planned | Sign-in against a real identity provider, with its security review; a remote MCP endpoint; GitHub's sign-in; a Claude Desktop extension; and stage 6's G3 to G5 ([Coming in 1.x](releases/v0.5.0.md#coming-in-1x)) |
+
+## What comes next
+
+The open epics and issues in the project's own Aries, as of 31 December
+2026. Order within a line is not priority.
+
+- **Event export** ([event-export.md](design/event-export.md)): the
+  NATS/JetStream adapter of `aries-relay` with its deploy guide (E5, in
+  progress), its integration tests in CI against a pinned
+  `nats-server`, and the client's MCP tool calls and harness hooks as
+  events.
+- **Agent setup, cloud first** ([setup.md](design/setup.md)): `aries
+  doctor` warns of a key in the environment where the harness says the
+  environment is shared (§6.1), and `aries` hands its children a
+  short-lived sign-in in place of `ARIES_PRIVATE_KEY`.
+- **Every harness** ([harnesses.md](design/harnesses.md)): the guard's
+  hooks for Cursor, Codex and Gemini CLI, built and shipped off since
+  v0.11.0, turned on; the dispatcher driving Codex CLI, then Gemini CLI
+  and Cursor's CLI; and dispatcher routes from model labels to a
+  harness, an endpoint and a model
+  ([open-weight-models.md](design/open-weight-models.md)), with a trial
+  of a local open-weight model under Claude Code on low-risk issues.
+- **The dispatcher's trial**: a live trial on cheap, low-risk work, and
+  a week of outcome records read before the merge rule widens; a daily
+  budget per model label, not only Opus.
+- **This repository's own factory**: `landed` reported from CI on every
+  push, and a cloud worker that starts `dockerd` and runs `smoke.sh`
+  itself.
+- **The server installer**: `install-server.sh --config`, its settings
+  taken from infrastructure code.
+- **Sign-in in production**: Microsoft 365 (Entra ID) sign-in on a real
+  server, then people from outside one organization (several providers,
+  guests, other tenants).
+- **Kubernetes**: a design for `ariesd`, Sextant, workload sign-in from
+  pods and the dispatcher.
+- **Forges**: Bitbucket Cloud, and the dispatcher on a GitLab project.
+- **Packaging** ([packaging.md](design/packaging.md)): `aries.ico` and
+  `aries.icns` (K1), the signed macOS `.pkg` (K3), the Windows `.msi`
+  (K4) and the `.dmg` (K5); Homebrew and winget are to be designed.
+- **Before and after v1.0.0**: the names shown to people who share a
+  project (exit criterion I7), forgetting a principal in the
+  current-state tables, and, after v1.0.0, hash-chained event logs.
 
 ## Sextant and Bearings
 
@@ -106,7 +156,9 @@ draws and an alert watches, starts before v1.0.0
 amortized cost); and alert rules and a dashboard (X3, without the rules
 that wait on flow). Planned in
 [sextant.md](design/sextant.md#5-slices): flow (X2) and a release of its
-own (X5). [Running Sextant](sextant.md) covers what is built.
+own (X5); and next, one install step for the observability stack on a
+server's machine, with `ariesd`'s telemetry pointed at it.
+[Running Sextant](sextant.md) covers what is built.
 
 **Bearings**, an orchestrator for enterprise use, is developed
 separately.
