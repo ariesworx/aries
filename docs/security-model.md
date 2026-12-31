@@ -691,6 +691,16 @@ it:
   are not served over HTTPS. A test of a default install
   (`cmd/ariesd`, `TestDefaultInstallExposes`) holds both: no path
   reaches the protocol without a proof, and no SSH path is open.
+- **Key exchange.** By default the listener takes TLS 1.3 with a
+  post-quantum hybrid alone (`X25519MLKEM768`, `SecP256r1MLKEM768`,
+  `SecP384r1MLKEM1024`), so a recording of today's traffic cannot be
+  read later by breaking its elliptic curve alone, and `aries`, Sextant
+  and aries-relay refuse a server whose TLS negotiates no hybrid. The
+  opt-out, `key_exchange: any`, lets a classical curve and TLS 1.2
+  through with a warning until a release by 31 March 2027 removes it;
+  the ACME validator's challenge connections, which carry no Aries data,
+  are the one exception (PQ-3). SSH keeps a classical exchange, warned
+  of, until that date ([Key exchange](server.md#key-exchange)).
 - **The key proof** (decision 89), for a connection with no sign-in. The client offers its
   keys; the server challenges the first it knows with 32 random bytes,
   fresh for the connection; the key signs the challenge, the server's

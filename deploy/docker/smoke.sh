@@ -56,7 +56,9 @@
 # nobody invited, is refused (signin_checks). Keycloak is on
 # 127.0.0.1:ARIES_IDENTITY_PORT, 8181 by default, so a dev Keycloak on
 # 8180 is left alone. It needs curl and openssl, and pulls one more
-# image.
+# image. Its requests to the server's HTTPS port run curl in the proxy
+# profile's nginx image (srv_curl), since the listener takes hybrid key
+# exchange alone by default and Ubuntu 24.04's curl has none.
 set -euo pipefail
 # A trace context from the caller (an agent harness exports one) would
 # reach every aries the test runs; the test sets its own per call.
@@ -76,6 +78,13 @@ case ${ARIES_SMOKE_SSH:-} in
 esac
 work=$(mktemp -d)
 compose=(docker compose -p "${ARIES_SMOKE_PROJECT:-aries-smoke}" -f "$root/deploy/docker/compose.yaml")
+# The image srv_curl runs curl in: the proxy profile's nginx, pinned by
+# digest in compose.yaml, whose curl has OpenSSL 3.5.
+curl_image=$(sed -n 's/^ *image: \(nginx:[^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$root/deploy/docker/compose.yaml")
+if [[ -z $curl_image ]]; then
+  printf 'smoke: compose.yaml pins no nginx image for srv_curl\nfix: keep the proxy profile'"'"'s image: nginx:TAG@sha256:DIGEST line\n' >&2
+  exit 2
+fi
 # With SSH on, the override publishes sshd's port (compose.ssh.yaml).
 if [[ ${ssh:-} == 1 ]]; then
   compose+=(-f "$root/deploy/docker/compose.ssh.yaml")
@@ -346,7 +355,8 @@ proxy_checks() {
   echo "smoke: nginx limits the requests that start a key proof, per client address"
   local codes n_ok n429
   # In parallel, so that the bucket, which refills 10 a second, does not
-  # keep up with the flood.
+  # keep up with the flood. This machine's curl, not srv_curl's: nginx
+  # ends TLS here, and takes a classical key exchange.
   # shellcheck disable=SC2016 # the inner shell expands its arguments
   codes=$(seq 400 | xargs -P 50 -I{} sh -c 'curl -sS --max-time 20 --cacert "$1" -o /dev/null -w "%{http_code}\n" "https://localhost:$2/v1/connect" || echo 000' _ "$work/ca.pem" "$https_port")
   n429=$(grep -c '^429$' <<<"$codes" || true)
@@ -812,6 +822,16 @@ kc_curl() {
   curl -sS --max-time 20 --resolve "keycloak.localhost:$ARIES_IDENTITY_PORT:127.0.0.1" "$@"
 }
 
+# srv_curl ARGS... is curl to the server's HTTPS port on this machine,
+# as a browser, trusting the test CA: hybrid key exchange and TLS 1.3
+# are the listener's default (docs/design/pqc.md §5.3), and Ubuntu
+# 24.04's curl, on OpenSSL 3.0, has no ML-KEM, so it runs in
+# $curl_image on the host's network, whose curl has OpenSSL 3.5.
+srv_curl() {
+  docker run --rm -q --network host -v "$work/ca.pem:/ca.pem:ro" "$curl_image" \
+    curl -sS --max-time 20 --cacert /ca.pem "$@"
+}
+
 # kc_secret NAME writes the generated secret in NAME's file on
 # Keycloak's volume to stdout, for a pipe.
 kc_secret() { "${compose[@]}" exec -T keycloak cat "/opt/keycloak/data/aries/$1"; }
@@ -1015,7 +1035,7 @@ login_by_url() {
     sleep 0.2
   done
   [[ -n $authorize ]] || fail "aries login --url printed no URL" "$(cat "$errf")"
-  location=$(curl -sS --max-time 20 --cacert "$work/ca.pem" -o /dev/null -w '%{redirect_url}' "$authorize") ||
+  location=$(srv_curl -o /dev/null -w '%{redirect_url}' "$authorize") ||
     fail "the server's authorization endpoint did not answer"
   [[ $location == "$issuer/protocol/openid-connect/auth?"* ]] || fail "the server did not send the browser to Keycloak" "${location:-(no redirect)}"
   [[ $location == *"prompt=login"* && $location == *"code_challenge_method=S256"* && $location == *"nonce="* ]] ||
@@ -1029,7 +1049,7 @@ login_by_url() {
     --data-urlencode "username=$person" --data-urlencode 'password@-' "$action") || fail "Keycloak did not take the login form"
   rm -f "$jar" "$jar.cookie"
   [[ $location == "https://localhost:$https_port/auth/callback?"* ]] || fail "Keycloak did not send the browser back to the server" "${location:-(no redirect)}"
-  location=$(curl -sS --max-time 20 --cacert "$work/ca.pem" -o /dev/null -w '%{redirect_url}' "$location") ||
+  location=$(srv_curl -o /dev/null -w '%{redirect_url}' "$location") ||
     fail "the server's callback did not answer"
   [[ $location =~ ^http://127[.]0[.]0[.]1:[0-9]+/callback[?] ]] || fail "the server did not send the browser back to aries" "${location:-(no redirect)}"
   printf 'not an address\n%s\n' "$location" >&4
@@ -1048,7 +1068,7 @@ login_by_url() {
 signin_checks() {
   local issuer=http://keycloak.localhost:$ARIES_IDENTITY_PORT/realms/aries token tokenfile granted
   echo "smoke: sign-in: bob, invited at the server's provider, signs in by URL through the server"
-  last=$(curl -sS --max-time 20 --cacert "$work/ca.pem" "https://localhost:$https_port/.well-known/aries") || fail "no /.well-known/aries"
+  last=$(srv_curl "https://localhost:$https_port/.well-known/aries") || fail "no /.well-known/aries"
   grep -q '"auth":\["key","signin"\],"providers":\[{"name":"keycloak","kind":"oidc"}\]' <<<"$last" ||
     fail "/.well-known/aries does not name the sign-in and its provider" "$last"
   passed=$((passed + 1))
@@ -1374,9 +1394,9 @@ https_tls='files, certificate ends [0-9-]+'
 # With TLS at ariesd, the line ends with its TLS handshakes, every one a
 # post-quantum hybrid, since aries's are (docs/design/pqc.md §5.2); a
 # proxy ends TLS itself, and ariesd counts none. Then the listener's
-# key_exchange, any until a release makes hybrid the default
-# (docs/design/pqc.md §5.3); behind a proxy ariesd has none.
-https_handshakes='; [0-9]+ TLS handshakes?, 0 classical, key_exchange (any|hybrid)'
+# key_exchange, hybrid by default (docs/design/pqc.md §5.3; srv_curl's
+# handshakes are hybrid too); behind a proxy ariesd has none.
+https_handshakes='; [0-9]+ TLS handshakes?, 0 classical, key_exchange hybrid'
 if [[ -n $proxy ]]; then
   https_listen='127[.]0[.]0[.]1:8080'
   https_tls=proxy

@@ -21,7 +21,9 @@ func TestWarnKeyExchange(t *testing.T) {
 		profile    string
 		want       []string
 	}{
-		{"any, the default", []string{"https"}, "files", "any", "nist", []string{`"event":"tls.key_exchange_any"`}},
+		// R2: hybrid is the default, and any the opt-out that warns.
+		{"the default", []string{"https"}, "files", "", "nist", nil},
+		{"any, the opt-out", []string{"https"}, "files", "any", "nist", []string{`"event":"tls.key_exchange_any"`}},
 		{"hybrid", []string{"https"}, "files", "hybrid", "nist", nil},
 		{"behind a proxy", []string{"https"}, "proxy", "", "nist", nil},
 		{"SSH alone", []string{"ssh"}, "", "any", "nist", nil},

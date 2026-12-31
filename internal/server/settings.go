@@ -227,8 +227,9 @@ type LoginSettings struct {
 	// Providers are where people sign in. None signs no one in; a
 	// connection over HTTPS then proves a key.
 	Providers []oidc.Settings `yaml:"providers"`
-	// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid,
-	// for the server's requests to its sign-in and workload providers
+	// KeyExchange is pqtls.Hybrid, the default, or pqtls.Any, the
+	// opt-out until a release by pqtls.Removal removes it, for the
+	// server's requests to its sign-in and workload providers
 	// (docs/design/pqc.md §5.3); Profile is crypto: profile:, copied
 	// here. TLS, when set, is applied to those requests' TLS (PeerTLS):
 	// the caller sets it, with the log its warnings go to.
@@ -349,10 +350,12 @@ type HTTPSSettings struct {
 // TLSSettings are https: tls:. Mode is acme, files or proxy: a
 // certificate from an ACME server, one from the operator's files, or
 // plain HTTP behind the operator's proxy, which terminates TLS. Only the
-// mode's own block is read. MinVersion is "1.2", the default, or "1.3".
-// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid, which
-// refuses a client that offers no post-quantum hybrid and implies TLS
-// 1.3 (docs/design/pqc.md §5.3); it cannot apply behind a proxy.
+// mode's own block is read. MinVersion is "1.2" or "1.3": "1.3" by
+// default under hybrid, "1.2" under any and behind a proxy.
+// KeyExchange is pqtls.Hybrid, the default, which refuses a client that
+// offers no post-quantum hybrid and implies TLS 1.3, or pqtls.Any, the
+// opt-out that warns, until a release by pqtls.Removal removes it
+// (docs/design/pqc.md §5.3); it cannot be set behind a proxy.
 // Profile is crypto: profile:, copied here when the file is read.
 type TLSSettings struct {
 	Mode        string        `yaml:"mode"`
@@ -475,9 +478,11 @@ func (s *Settings) resolveTransports() error {
 	switch {
 	case tl.KeyExchange != "" && tl.Mode == TLSModeProxy:
 		return errors.New("https: tls: key_exchange cannot apply in mode proxy, where the proxy ends TLS and ariesd builds none; fix: remove it, and set the proxy's own TLS to offer X25519MLKEM768 and TLS 1.3 (docs/server.md, Behind a proxy)")
+	case tl.Mode == TLSModeProxy:
+		// The proxy's TLS is the proxy's: no default applies.
 	case kex.IsHybrid() && tl.MinVersion == "1.2":
-		return errors.New("https: tls: key_exchange: hybrid needs TLS 1.3, the only version with the hybrid groups, and min_version is \"1.2\"; fix: remove min_version, or set it to \"1.3\"")
-	case kex.IsHybrid():
+		return errors.New("https: tls: key_exchange: hybrid, the default, needs TLS 1.3, the only version with the hybrid groups, and min_version is \"1.2\"; fix: remove min_version, or set it to \"1.3\"; or set key_exchange: any, which allows TLS 1.2 and classical key exchange until a release by " + pqtls.Removal + " removes it")
+	case kex.IsHybrid() && tl.MinVersion == "":
 		tl.MinVersion = "1.3"
 	}
 	if tl.Mode != TLSModeProxy {
@@ -488,7 +493,7 @@ func (s *Settings) resolveTransports() error {
 		tl.MinVersion = "1.2"
 	case "1.2", "1.3":
 	default:
-		return fmt.Errorf("https: tls: min_version: %q is not 1.2 or 1.3; fix: leave it out for 1.2, or set \"1.3\"", tl.MinVersion)
+		return fmt.Errorf("https: tls: min_version: %q is not 1.2 or 1.3; fix: leave it out, or set \"1.3\"", tl.MinVersion)
 	}
 	switch tl.Mode {
 	case "":

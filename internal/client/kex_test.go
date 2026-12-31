@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -69,7 +68,8 @@ func TestKexRefused(t *testing.T) {
 		{"no common host key", fmt.Errorf("ssh: handshake failed: %w", &ssh.AlgorithmNegotiationError{What: "host key"}), false},
 		{"no common cipher", &ssh.AlgorithmNegotiationError{What: "client to server cipher"}, false},
 	} {
-		e := kexRefusedBy("aries.example.com:22", tc.err, pqtls.Default)
+		// The default over SSH keeps P0's list (SSHKeyExchange, PQ-4).
+		e := kexRefusedBy("aries.example.com:22", tc.err, (&Config{}).SSHKeyExchange())
 		if (e != nil) != tc.want {
 			t.Errorf("%s: kexRefusedBy = %v, want a refusal %v", tc.name, e, tc.want)
 		}

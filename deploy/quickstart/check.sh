@@ -10,11 +10,16 @@
 #
 # MODE is https (the default), identity or observe: the profile it
 # starts beside the server, and what it then checks of it. It needs
-# docker with Compose, curl, openssl, and aries on PATH.
+# docker with Compose, curl, openssl, and aries on PATH. Its requests to
+# the server's HTTPS port as a browser run curl and openssl in
+# deploy/docker's pinned nginx image (in_tls_image), whose OpenSSL 3.5
+# has the ML-KEM hybrids the listener takes alone by default; Ubuntu
+# 24.04's has none.
 set -euo pipefail
 
 mode=${1:-https}
 here=$(cd "$(dirname "$0")" && pwd)
+tls_image=$(sed -n 's/^ *image: \(nginx:[^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$here/../docker/compose.yaml")
 project=aries-quickstart-check
 port=${QUICKSTART_PORT:-8443}
 grafana_port=${QUICKSTART_GRAFANA_PORT:-3000}
@@ -27,6 +32,12 @@ fail() {
 }
 
 [[ -n ${QUICKSTART_ARIESD:-} ]] || fail "set QUICKSTART_ARIESD to the ariesd image to run"
+[[ -n $tls_image ]] || fail "deploy/docker/compose.yaml pins no nginx image for in_tls_image"
+
+# in_tls_image CMD... runs CMD (curl or openssl) on this machine's
+# network in $tls_image, with the quickstart's CA at /ca.pem, from the
+# directory the quickstart runs in.
+in_tls_image() { docker run --rm -q --network host -v "$PWD/aries-quickstart/ca.pem:/ca.pem:ro" "$tls_image" "$@"; }
 command -v aries >/dev/null || fail "no aries on PATH"
 export QUICKSTART_ARIESD
 
@@ -75,8 +86,12 @@ log "the listener refuses TLS 1.2"
 if openssl s_client -connect "127.0.0.1:$port" -tls1_2 </dev/null >/dev/null 2>&1; then
   fail "the listener took TLS 1.2"
 fi
-openssl s_client -connect "127.0.0.1:$port" -tls1_3 -CAfile aries-quickstart/ca.pem -verify_return_error \
-  -servername localhost </dev/null >/dev/null 2>&1 || fail "TLS 1.3 against the quickstart's CA"
+log "the listener refuses a classical key exchange, and takes X25519MLKEM768"
+if openssl s_client -connect "127.0.0.1:$port" -tls1_3 -groups X25519:P-384:P-256 </dev/null >/dev/null 2>&1; then
+  fail "the listener took TLS 1.3 with a classical key exchange"
+fi
+in_tls_image openssl s_client -connect "127.0.0.1:$port" -tls1_3 -groups X25519MLKEM768 -CAfile /ca.pem -verify_return_error \
+  -servername localhost </dev/null >/dev/null 2>&1 || fail "TLS 1.3 with X25519MLKEM768 against the quickstart's CA"
 
 # run_block HEADING [SKIP] runs the indented lines that follow HEADING
 # in next.txt, up to the first blank line after them, but the install
@@ -127,7 +142,7 @@ login_by_url() {
     sleep 0.2
   done
   [[ -n $authorize ]] || fail "aries login --url printed no URL: $(cat "$errf")"
-  location=$(curl -sS --max-time 20 --cacert aries-quickstart/ca.pem -o /dev/null -w '%{redirect_url}' "$authorize")
+  location=$(in_tls_image curl -sS --max-time 20 --cacert /ca.pem -o /dev/null -w '%{redirect_url}' "$authorize")
   [[ $location == "$issuer/protocol/openid-connect/auth?"* ]] || fail "the server did not send the browser to Keycloak: ${location:-no redirect}"
   jar=$(mktemp "$dir/jar.XXXXXX")
   page=$("${kc[@]}" -D "$jar" "$location") || fail "Keycloak's sign-in page did not load"
@@ -138,7 +153,7 @@ login_by_url() {
     "${kc[@]}" -H @"$jar.cookie" -o /dev/null -w '%{redirect_url}' \
       --data-urlencode username=bob --data-urlencode 'password@-' "$action") || fail "Keycloak did not take the login form"
   [[ $location == "https://localhost:$port/auth/callback?"* ]] || fail "Keycloak did not send the browser back to the server: ${location:-no redirect}"
-  location=$(curl -sS --max-time 20 --cacert aries-quickstart/ca.pem -o /dev/null -w '%{redirect_url}' "$location")
+  location=$(in_tls_image curl -sS --max-time 20 --cacert /ca.pem -o /dev/null -w '%{redirect_url}' "$location")
   [[ $location =~ ^http://127[.]0[.]0[.]1:[0-9]+/callback[?] ]] ||
     fail "the server did not exchange Keycloak's code and send the browser back to aries: ${location:-no redirect}"
   printf '%s\n' "$location" >&4
@@ -160,7 +175,7 @@ fi
 
 case $mode in
 identity)
-  curl -fsS --cacert aries-quickstart/ca.pem "https://localhost:$port/.well-known/aries" | grep -q keycloak ||
+  in_tls_image curl -fsS --cacert /ca.pem "https://localhost:$port/.well-known/aries" | grep -q keycloak ||
     fail "/.well-known/aries does not name the provider keycloak"
   # next.txt's sign-in block, with its interactive login done by
   # login_by_url and its password line, which prints the password, left

@@ -525,15 +525,15 @@ func listenHTTPS(ctx context.Context, s server.Settings, log *slog.Logger, tel *
 }
 
 // warnKeyExchange warns, at start, of what docs/design/pqc.md §5.3
-// announces: an HTTPS listener with TLS at ariesd whose key_exchange is
-// any, which serves a classical key exchange to a client that offers no
-// hybrid, until the next release makes hybrid the default and a release
-// by 31 March 2027 removes any; and crypto: profile: cnsa2 with SSH on,
-// whose exchange cannot be ML-KEM-1024 (PQ-0b).
+// refuses by default: an HTTPS listener with TLS at ariesd whose
+// key_exchange is any, the opt-out from hybrid, which serves a classical
+// key exchange to a client that offers no hybrid until a release by 31
+// March 2027 removes any; and crypto: profile: cnsa2 with SSH on, whose
+// exchange cannot be ML-KEM-1024 (PQ-0b).
 func warnKeyExchange(ctx context.Context, log *slog.Logger, s server.Settings) {
 	tl := s.HTTPS.TLS
-	if s.HTTPSOn() && tl.Mode != server.TLSModeProxy && tl.KeyExchange != pqtls.Hybrid {
-		log.WarnContext(ctx, "https: tls: key_exchange is any, so a client that offers no post-quantum hybrid gets a classical key exchange; the next release makes hybrid and TLS 1.3 the default, and a release by 31 March 2027 removes any; fix: set key_exchange: hybrid once aries admin status counts no classical TLS handshakes (docs/server.md, Key exchange)",
+	if s.HTTPSOn() && tl.Mode != server.TLSModeProxy && tl.KeyExchange == pqtls.Any {
+		log.WarnContext(ctx, "https: tls: key_exchange is any, so a client that offers no post-quantum hybrid gets a classical key exchange; hybrid and TLS 1.3 are the default, and a release by 31 March 2027 removes any; fix: remove key_exchange: any once aries admin status counts no classical TLS handshakes (docs/server.md, Key exchange)",
 			"event", logs.TLSKeyExchangeAny, "key_exchange", pqtls.Any)
 	}
 	if s.HTTPSOn() && tl.Mode == server.TLSModeProxy && s.Crypto.Profile == pqtls.CNSA2 {

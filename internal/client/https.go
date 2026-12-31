@@ -207,7 +207,7 @@ const tlsClassicalFix = "have the server's operator offer X25519MLKEM768 and TLS
 // (err, its alert). No later attempt gets past it, so it is never
 // [Unreachable] and nothing is queued for it.
 func hybridRefused(far string, err error) error {
-	msg := fmt.Sprintf("%s's TLS offers no post-quantum key exchange or no TLS 1.3, and server.key_exchange: hybrid refuses a classical one: %s", far, errText(err))
+	msg := fmt.Sprintf("%s's TLS offers no post-quantum key exchange or no TLS 1.3, and server.key_exchange: hybrid, the default, refuses a classical one: %s", far, errText(err))
 	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
 		tlsClassicalFix+"; or set server.key_exchange: any in "+ConfigFile+" to allow a classical exchange until a release by "+pqtls.Removal+" removes it", msg)}
 }

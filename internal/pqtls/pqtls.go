@@ -20,10 +20,10 @@ import (
 	"strings"
 )
 
-// The values of key_exchange:. Any is the default until a later
-// release makes Hybrid the default and then removes Any (pqc.md §5,
-// PQ-11: announced in R1, the default in R2, Any removed by 31 March
-// 2027).
+// The values of key_exchange:. Hybrid is the default, and Any the
+// opt-out that warns, until a release by 31 March 2027 removes Any
+// (pqc.md §5, PQ-11: announced in R1, the default in R2, Any removed in
+// R3).
 const (
 	// Hybrid allows only key exchanges that combine ML-KEM with an
 	// elliptic curve (or, under CNSA2, ML-KEM-1024 alone), and so TLS
@@ -44,6 +44,7 @@ const (
 )
 
 // Removal is the date by which a release removes Any (pqc.md §5, PQ-2),
+// and after which classical SSH is refused (PQ-4),
 // as warnings and fixes word it.
 const Removal = "31 March 2027"
 
@@ -55,7 +56,7 @@ type Policy struct {
 }
 
 // Default is the policy of a setting left out.
-var Default = Policy{KeyExchange: Any, Profile: NIST}
+var Default = Policy{KeyExchange: Hybrid, Profile: NIST}
 
 // Parse resolves kex and profile, each as a setting gives it, empty for
 // the default; the error names the setting and its fix, for the caller

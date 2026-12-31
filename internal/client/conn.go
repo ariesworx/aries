@@ -308,7 +308,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	// after that was not turned away before the handshake.
 	var shown bool
 	sc := &ssh.ClientConfig{
-		Config:            ssh.Config{KeyExchanges: sshKeyExchanges(cfg.KeyExchange())},
+		Config:            ssh.Config{KeyExchanges: sshKeyExchanges(cfg.SSHKeyExchange())},
 		User:              cfg.Server.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(id.signers...)},
 		HostKeyAlgorithms: hostKeyAlgorithms(),
@@ -345,7 +345,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		if hostKeyErr != nil {
 			return nil, hostKeyErr
 		}
-		if e := kexRefusedBy(addr, err, cfg.KeyExchange()); e != nil {
+		if e := kexRefusedBy(addr, err, cfg.SSHKeyExchange()); e != nil {
 			return nil, e
 		}
 		if e := id.refusedKeys(addr, err); e != nil {
@@ -408,7 +408,7 @@ func kexWarning(cfg *Config, transport, far, kex string) (Warning, bool) {
 	case kex == "":
 		return Warning{}, false
 	case transport == TransportHTTPS && !HybridKeyExchange(kex):
-		w.Text = fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
+		w.Text = fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses by default; fix: %s; server.key_exchange: any in %s, which allows it, is removed in a release by %s",
 			far, safetext.From(kex), tlsClassicalFix, ConfigFile, pqtls.Removal)
 	case transport == TransportSSH && kex != ssh.KeyExchangeMLKEM768X25519:
 		w.Text = fmt.Sprintf("the SSH key exchange with %s is %s, not post-quantum, which is refused after %s; fix: %s",

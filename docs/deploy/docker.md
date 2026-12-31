@@ -761,7 +761,11 @@ This runs the same checks with the `identity` profile of
 [Sign-in with a local identity provider](#sign-in-with-a-local-identity-provider),
 which pulls Keycloak, on `127.0.0.1:8181` (`ARIES_IDENTITY_PORT`) so
 that a Keycloak of your own on 8180 is left alone, and then checks it.
-It needs `curl` and `openssl` on your machine. It prints the claims of
+It needs `curl` and `openssl` on your machine; its requests to the
+server's HTTPS port as a browser run curl in the `proxy` profile's
+nginx image instead, since the listener takes hybrid key exchange
+alone by default and an OpenSSL older than 3.5, such as Ubuntu 24.04's,
+has none ([Key exchange](../server.md#key-exchange)). It prints the claims of
 the tokens it gets and never a password, a secret, a code or a token,
 which go from Keycloak's volume to each request through pipes. 197
 checks passed on 16 October 2026, on Postgres, over HTTPS, 34 of them
