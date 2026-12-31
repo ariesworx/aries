@@ -54,19 +54,32 @@ func TestParseConfigKeyExchange(t *testing.T) {
 // warnings collects what a Dial warned of.
 type warnings struct {
 	mu   sync.Mutex
+	got  []Warning
 	said []string
 }
 
-func (w *warnings) warn(s string) {
+func (w *warnings) warn(wn Warning) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.said = append(w.said, s)
+	w.got = append(w.got, wn)
+	w.said = append(w.said, wn.Text)
 }
 
+// all is the warnings' texts.
 func (w *warnings) all() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Clone(w.said)
+}
+
+// first is the first warning, or the zero Warning.
+func (w *warnings) first() Warning {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.got) == 0 {
+		return Warning{}
+	}
+	return w.got[0]
 }
 
 // Over HTTPS, a server that negotiates a classical group is warned of
@@ -131,8 +144,33 @@ func TestDialHTTPSKeyExchange(t *testing.T) {
 						t.Errorf("warning %q does not say %q", said[0], s)
 					}
 				}
+				if wn := w.first(); wn.Transport != TransportHTTPS || wn.KeyExchange != "X25519" || wn.Profile != "" {
+					t.Errorf("warning's fields %+v; want https and X25519", wn)
+				}
 			}
 		})
+	}
+}
+
+// aries login's requests, and a workload's sign-in, which Sextant and
+// aries-relay make, are refused under hybrid by a classical server as
+// the WebSocket is: never Unreachable, with the fix naming key_exchange.
+func TestLoginRequestsHybridRefused(t *testing.T) {
+	t.Parallel()
+	f := newFakeHTTPS(t, func(f *fakeHTTPS) { f.groups = []tls.CurveID{tls.X25519} })
+	cfg, getenv, _ := httpsUser(t, f, false, "  key_exchange: hybrid\n")
+	cfg.Getenv = getenv
+	_, err := FetchServerInfo(t.Context(), cfg)
+	pe, ok := errors.AsType[*proto.Error](err)
+	if !ok || Unreachable(err) {
+		t.Fatalf("FetchServerInfo = %v; want a refusal that is not Unreachable", err)
+	}
+	if !strings.Contains(pe.Fix, "key_exchange") || !strings.Contains(pe.Message, "post-quantum") {
+		t.Errorf("FetchServerInfo's refusal %q, fix %q; want it to say why and name key_exchange", pe.Message, pe.Fix)
+	}
+	cfg.Server.KeyExchange = ""
+	if _, err := FetchServerInfo(t.Context(), cfg); err != nil && !strings.Contains(err.Error(), "Aries server") {
+		t.Errorf("FetchServerInfo under any = %v; want the classical server reached", err)
 	}
 }
 
@@ -176,7 +214,7 @@ func TestKexRefusedHybrid(t *testing.T) {
 func TestDialSSHWarnsClassical(t *testing.T) {
 	t.Parallel()
 	var w warnings
-	_, _ = dialOneServerWith(t, &ssh.ServerConfig{Config: ssh.Config{KeyExchanges: []string{ssh.KeyExchangeCurve25519}}}, func(o *Options) { o.Warn = w.warn })
+	_, _ = dialOneServerWith(t, &ssh.ServerConfig{Config: ssh.Config{KeyExchanges: []string{ssh.KeyExchangeCurve25519}}}, func(_ *Config, o *Options) { o.Warn = w.warn })
 	said := w.all()
 	if len(said) != 1 {
 		t.Fatalf("warned %q; want one warning", said)
@@ -186,9 +224,19 @@ func TestDialSSHWarnsClassical(t *testing.T) {
 			t.Errorf("warning %q does not say %q", said[0], s)
 		}
 	}
+	if wn := w.first(); wn.Transport != TransportSSH || wn.KeyExchange != ssh.KeyExchangeCurve25519 || wn.Profile != "" {
+		t.Errorf("warning's fields %+v; want ssh and curve25519-sha256", wn)
+	}
 	var none warnings
-	_, _ = dialOneServerWith(t, &ssh.ServerConfig{}, func(o *Options) { o.Warn = none.warn })
+	_, _ = dialOneServerWith(t, &ssh.ServerConfig{}, func(_ *Config, o *Options) { o.Warn = none.warn })
 	if said := none.all(); len(said) != 0 {
 		t.Errorf("a hybrid exchange warned %q", said)
+	}
+	// crypto: profile: cnsa2 cannot apply over SSH, hybrid or not
+	// (PQ-0b): the client says so, as the server does.
+	var cnsa warnings
+	_, _ = dialOneServerWith(t, &ssh.ServerConfig{}, func(c *Config, o *Options) { c.Crypto.Profile = pqtls.CNSA2; o.Warn = cnsa.warn })
+	if wn := cnsa.first(); wn.Profile != pqtls.CNSA2 || wn.KeyExchange != ssh.KeyExchangeMLKEM768X25519 || !strings.Contains(wn.Text, "fix: connect over HTTPS") {
+		t.Errorf("cnsa2 over SSH warned %+v; want the profile named, with HTTPS as the fix", wn)
 	}
 }

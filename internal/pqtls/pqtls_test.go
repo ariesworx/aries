@@ -9,6 +9,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"slices"
@@ -90,31 +92,6 @@ func TestPostQuantum(t *testing.T) {
 	}
 }
 
-func TestAllowed(t *testing.T) {
-	t.Parallel()
-	hybrid := Policy{KeyExchange: Hybrid, Profile: NIST}
-	cnsa := Policy{KeyExchange: Hybrid, Profile: CNSA2}
-	anyp := Policy{KeyExchange: Any, Profile: NIST}
-	for _, tc := range []struct {
-		p    Policy
-		id   tls.CurveID
-		want bool
-	}{
-		{hybrid, tls.X25519MLKEM768, true},
-		{hybrid, tls.X25519, false},
-		{hybrid, tls.MLKEM1024, false},
-		{cnsa, tls.SecP384r1MLKEM1024, true},
-		{cnsa, tls.MLKEM1024, true},
-		{cnsa, tls.X25519MLKEM768, false},
-		{anyp, tls.X25519, true},
-		{anyp, tls.CurveP256, true},
-	} {
-		if got := tc.p.Allowed(tc.id); got != tc.want {
-			t.Errorf("%+v.Allowed(%v) = %v; want %v", tc.p, tc.id, got, tc.want)
-		}
-	}
-}
-
 // TestHandshake holds what Apply sets to what crypto/tls negotiates: a
 // hybrid client and a classical server do not meet, and two hybrid ends
 // negotiate a hybrid.
@@ -185,8 +162,8 @@ func TestHybridRefusesClassicalClient(t *testing.T) {
 	}
 }
 
-// Client tells of a classical group once for each group, however many
-// handshakes negotiate it, and of no hybrid.
+// Client tells of each handshake that negotiated a classical group, and
+// of no hybrid.
 func TestClientOnClassical(t *testing.T) {
 	t.Parallel()
 	cert := selfSigned(t)
@@ -208,27 +185,81 @@ func TestClientOnClassical(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Equal(got, []tls.CurveID{tls.X25519, tls.CurveP256}) {
-		t.Errorf("told of %v; want X25519 and P-256, once each", got)
+	if !slices.Equal(got, []tls.CurveID{tls.X25519, tls.X25519, tls.CurveP256, tls.X25519}) {
+		t.Errorf("told of %v; want each classical handshake", got)
 	}
 }
 
 func TestRefused(t *testing.T) {
 	t.Parallel()
-	if Refused(errors.New("dial tcp: connection refused")) {
-		t.Error("a dial error is not a key exchange refusal")
+	for err, want := range map[error]bool{
+		errors.New("dial tcp: connection refused"):                                                     false,
+		&net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}:                    true,
+		&net.OpError{Op: "remote error", Err: errors.New("tls: protocol version not supported")}:       true,
+		&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}:                      false,
+		fmt.Errorf("tls: %w", errors.New("tls: server selected unsupported protocol version 303")):     true,
+		errors.New("tls: failed to verify certificate: x509: certificate signed by unknown authority"): false,
+	} {
+		if got := Refused(err); got != want {
+			t.Errorf("Refused(%v) = %v; want %v", err, got, want)
+		}
 	}
-	if !Refused(tls.AlertError(40)) || !Refused(tls.AlertError(70)) {
-		t.Error("handshake_failure and protocol_version alerts are a key exchange refusal")
+}
+
+// Refused holds to what crypto/tls gives a hybrid client in real
+// handshakes: a Go server of TLS 1.2 alone, which alerts, and a server
+// that ignores the TLS 1.3-only hello and answers with TLS 1.2's
+// ServerHello, as a legacy server or a middlebox does, which the client
+// refuses itself.
+func TestRefusedByHandshake(t *testing.T) {
+	t.Parallel()
+	hybrid := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a test of the key exchange alone
+	Policy{Hybrid, NIST}.Apply(hybrid)
+	old := &tls.Config{Certificates: []tls.Certificate{selfSigned(t)}, MaxVersion: tls.VersionTLS12} //nolint:gosec // the old server under test
+	if got, err := handshake(t, old, hybrid); err == nil || !Refused(err) {
+		t.Errorf("against a TLS 1.2 server: %v, %v; want Refused", got, err)
 	}
-	if !Refused(&net.OpError{Op: "remote error", Err: tls.AlertError(40)}) {
-		t.Error("a wrapped alert is a key exchange refusal")
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if Refused(&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}) {
-		t.Error("a remote bad_certificate is not a key exchange refusal")
+	defer func() { _ = ln.Close() }()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		// Read the ClientHello's record, then answer with a TLS 1.2
+		// ServerHello that has no supported_versions.
+		hdr := make([]byte, 5)
+		if _, err := io.ReadFull(c, hdr); err != nil {
+			return
+		}
+		if _, err := io.ReadFull(c, make([]byte, int(hdr[3])<<8|int(hdr[4]))); err != nil {
+			return
+		}
+		// A ServerHello of 38 bytes: version, 32 bytes of random, no
+		// session id, a suite, no compression; 42 with its header.
+		body := append([]byte{0x03, 0x03}, make([]byte, 32)...)
+		body = append(body, 0x00, 0xc0, 0x2f, 0x00)
+		hs := append([]byte{0x02, 0x00, 0x00, 38}, body...)
+		_, _ = c.Write(append([]byte{0x16, 0x03, 0x03, 0x00, 42}, hs...))
+		_, _ = io.Copy(io.Discard, c)
+	})
+	defer wg.Wait()
+	nc, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if Refused(tls.AlertError(42)) {
-		t.Error("bad_certificate is not a key exchange refusal")
+	c := tls.Client(nc, hybrid)
+	err = c.HandshakeContext(t.Context())
+	_ = c.Close()
+	if err == nil || !Refused(err) {
+		t.Errorf("against a server answering TLS 1.2: %v; want Refused", err)
 	}
 }
 

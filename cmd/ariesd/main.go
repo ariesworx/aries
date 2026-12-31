@@ -521,6 +521,10 @@ func warnKeyExchange(ctx context.Context, log *slog.Logger, s server.Settings) {
 		log.WarnContext(ctx, "https: tls: key_exchange is any, so a client that offers no post-quantum hybrid gets a classical key exchange; the next release makes hybrid and TLS 1.3 the default, and a release by 31 March 2027 removes any; fix: set key_exchange: hybrid once aries admin status counts no classical TLS handshakes (docs/server.md, Key exchange)",
 			"event", logs.TLSKeyExchangeAny, "key_exchange", pqtls.Any)
 	}
+	if s.HTTPSOn() && tl.Mode == server.TLSModeProxy && s.Crypto.Profile == pqtls.CNSA2 {
+		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to the HTTPS listener in mode proxy, where the proxy ends TLS; fix: set the proxy's own groups to SecP384r1MLKEM1024 or MLKEM1024 (docs/server.md, Key exchange)",
+			"event", logs.CryptoProfileProxy, "profile", pqtls.CNSA2)
+	}
 	if s.SSH() && s.Crypto.Profile == pqtls.CNSA2 {
 		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to SSH, whose library offers no ML-KEM-1024 key exchange, only mlkem768x25519-sha256; fix: serve HTTPS alone (transports: [https]) to meet CNSA 2.0 (docs/server.md, Key exchange)",
 			"event", logs.CryptoProfileSSH, "profile", pqtls.CNSA2)

@@ -27,6 +27,7 @@ func TestWarnKeyExchange(t *testing.T) {
 		{"SSH alone", []string{"ssh"}, "", "any", "nist", nil},
 		{"cnsa2 with SSH", []string{"https", "ssh"}, "acme", "hybrid", "cnsa2", []string{`"event":"crypto.profile_ssh"`}},
 		{"cnsa2 with HTTPS alone", []string{"https"}, "acme", "hybrid", "cnsa2", nil},
+		{"cnsa2 behind a proxy", []string{"https"}, "proxy", "", "cnsa2", []string{`"event":"crypto.profile_proxy"`}},
 		{"any and cnsa2 with SSH", []string{"https", "ssh"}, "files", "any", "cnsa2", []string{`"event":"tls.key_exchange_any"`, `"event":"crypto.profile_ssh"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

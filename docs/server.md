@@ -1466,10 +1466,15 @@ the hybrids cannot sign in.
 `key_exchange` of the server to CNSA 2.0's ML-KEM-1024:
 `SecP384r1MLKEM1024`, or `MLKEM1024` alone. Under `hybrid` those are
 all it takes, so a client that offers only `X25519MLKEM768` is refused;
-under `any` they are what it prefers, beside the classical curves. SSH
-cannot meet the profile: its library has no ML-KEM-1024 exchange, so
-ariesd warns at start (`crypto.profile_ssh`) while `transports:` has
-`ssh`.
+under `any` they are enabled beside the classical curves, and the
+ML-KEM-768 hybrids are not. SSH cannot meet the profile: its library
+has no ML-KEM-1024 exchange, so ariesd warns at start
+(`crypto.profile_ssh`) and in `aries admin status` while `transports:`
+has `ssh`, and `aries` warns of it over SSH. In mode `proxy` the
+profile cannot apply to the listener, whose TLS is the proxy's, and
+ariesd warns at start (`crypto.profile_proxy`): set the proxy's groups
+to `SecP384r1MLKEM1024` or `MLKEM1024`. Sextant's and aries-relay's
+configs have no `crypto:`, so the profile does not reach them.
 
 ```yaml
 crypto:
@@ -3446,8 +3451,8 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `https` | The HTTPS listener: `listen`, `public_urls` and `tls` ([The HTTPS listener](#the-https-listener)). Required when `transports` names `https` | none | |
 | `https.tls.key_exchange` | `any`, Go's default groups, a classical curve where the client offers no hybrid, warned at start; or `hybrid`, the three ML-KEM hybrids alone and TLS 1.3 ([Key exchange](#key-exchange)). Refused in mode `proxy`, and beside `min_version: "1.2"` under `hybrid`. The next release makes `hybrid` the default; a release by 31 March 2027 removes `any` | `any` | |
 | `crypto.profile` | `nist`, or `cnsa2`, which narrows every `key_exchange` of the server to `SecP384r1MLKEM1024` or `MLKEM1024`, and warns while SSH is on, which cannot meet it ([Key exchange](#key-exchange)) | `nist` | |
-| `login.key_exchange` | `any` or `hybrid`, for the server's requests to its sign-in and workload providers, under `crypto.profile` ([Key exchange](#key-exchange)). Under `any`, a classical group a provider negotiates is logged once for each group | `any` | |
-| `events.key_exchange` | `any` or `hybrid`, for the event sink's TLS, under `crypto.profile` ([Key exchange](#key-exchange)) | `any` | |
+| `login.key_exchange` | `any` or `hybrid`, for the server's requests to its sign-in and workload providers, under `crypto.profile` ([Key exchange](#key-exchange)). Under `any`, a classical group a provider negotiates is logged once for each group. Refused when neither `login.providers` nor `workload.providers` names one | `any` | |
+| `events.key_exchange` | `any` or `hybrid`, for the event sink's TLS, under `crypto.profile` ([Key exchange](#key-exchange)). Refused without `events.url` | `any` | |
 | `https.refuse_key_proof_v1` | Refuse the key proof of `aries` of protocol 8 (v0.5.0), which is not bound to the TLS session ([How aries signs in over HTTPS](#how-aries-signs-in-over-https)). Set it once every client is v0.6.0 or later; it is off until `ProtoMin` moves to 9 | `false` | |
 | `keys_file` | With `control_schema` and SSH on: the file ariesd writes the control store's keys to, for sshd ([Keys from the store](#keys-from-the-store)). A relative path is under the home directory of the user ariesd runs as | `.ssh/aries_keys` | `ARIESD_KEYS_FILE` |
 | `authorized_keys` | With `control_schema`: the hand-maintained file sshd reads beside it. ariesd only reads it, to say which keys are in both. Never the same file as `keys_file` | `.ssh/authorized_keys` | `ARIESD_AUTHORIZED_KEYS` |
@@ -4153,6 +4158,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `tls.key_exchange_any` | warn | At start: the listener's `key_exchange` is `any`, so a client that offers no post-quantum hybrid gets a classical key exchange ([Key exchange](#key-exchange)) |
 | `tls.peer_classical` | warn | A peer of the server's TLS clients (`setting`: `login`'s providers or the `events` sink) negotiated a classical `group`, which `key_exchange: hybrid` would refuse; once for each group |
 | `crypto.profile_ssh` | warn | At start: `crypto.profile` is `cnsa2` and SSH is on, whose key exchange cannot be ML-KEM-1024 |
+| `crypto.profile_proxy` | warn | At start: `crypto.profile` is `cnsa2` and the listener is in mode `proxy`, whose TLS is the proxy's to set |
 | `clock.behind` | error | The clock is behind the latest event of the database named, at start and every ten minutes while it lasts, with the fix ([The server's clock](#the-servers-clock)) |
 | `clock.caught_up` | info | A clock that was behind has passed its history |
 | `clock.stepped` | warn | The clock was set, or the machine suspended: the direction, the size and what ariesd did about it |

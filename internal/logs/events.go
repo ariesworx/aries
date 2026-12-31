@@ -112,6 +112,9 @@ const (
 	TLSKeyExchangeAny Event = "tls.key_exchange_any"
 	TLSPeerClassical  Event = "tls.peer_classical"
 	CryptoProfileSSH  Event = "crypto.profile_ssh"
+	// CryptoProfileProxy: crypto: profile: cnsa2 with the listener in
+	// mode proxy, whose TLS is the proxy's, warned at start.
+	CryptoProfileProxy Event = "crypto.profile_proxy"
 
 	// Sign-in (transport.md §6): a sign-in granted, a step of one refused
 	// (sampled per address before the provider, by code after it), a
@@ -206,7 +209,7 @@ var events = []Event{
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
-	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH,
+	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH, CryptoProfileProxy,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
 	DatabaseCheckFailed, DatabaseTLSUnverified,

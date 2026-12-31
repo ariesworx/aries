@@ -75,10 +75,12 @@ type Poller struct {
 	kexWarned map[string]bool
 }
 
-// warnKex logs, once a process for project, a connection to its server
-// that negotiated no post-quantum key exchange (docs/design/pqc.md
-// §5.3): msg is the client's, with its fix.
-func (p *Poller) warnKex(project, msg string) {
+// warnKex logs, once a process for project, the client's warning of a
+// connection to its server that negotiated no post-quantum key exchange,
+// or a profile that cannot apply over SSH (docs/design/pqc.md §5.3):
+// a fixed message, and its transport, exchange and profile as fields,
+// never its text, which names the server's host.
+func (p *Poller) warnKex(project string, w client.Warning) {
 	p.kexMu.Lock()
 	defer p.kexMu.Unlock()
 	if p.kexWarned[project] {
@@ -88,7 +90,13 @@ func (p *Poller) warnKex(project, msg string) {
 		p.kexWarned = map[string]bool{}
 	}
 	p.kexWarned[project] = true
-	p.log.Warn("sextant: "+msg, "event", EventKeyExchangeClassical, "project", project)
+	if w.Profile != "" {
+		p.log.Warn("sextant: a project's crypto profile cannot apply over SSH, whose key exchange is not ML-KEM-1024; fix: connect over HTTPS",
+			"event", EventKeyExchangeClassical, "project", project, "transport", w.Transport, "key_exchange", w.KeyExchange, "profile", w.Profile)
+		return
+	}
+	p.log.Warn("sextant: a project's server negotiated no post-quantum key exchange, which a release by 31 March 2027 refuses; fix: have the server's operator offer X25519MLKEM768 over HTTPS, or OpenSSH 9.9 or later over SSH",
+		"event", EventKeyExchangeClassical, "project", project, "transport", w.Transport, "key_exchange", w.KeyExchange)
 }
 
 // NewPoller makes a Poller of cfg's projects that reports to sink.
@@ -282,7 +290,7 @@ func (p *Poller) conn(ctx context.Context, project string) (*client.Conn, error)
 		return nil, err
 	}
 	opts := client.Options{Version: p.env.Version, Machine: p.env.Machine, Getenv: p.getenv, UserHomeDir: noHome,
-		Timeout: p.cfg.Limits.RequestTimeout, Now: p.env.Now, Warn: func(msg string) { p.warnKex(project, msg) }}
+		Timeout: p.cfg.Limits.RequestTimeout, Now: p.env.Now, Warn: func(w client.Warning) { p.warnKex(project, w) }}
 	if p.cfg.Workload != nil {
 		opts.DataDir = p.cfg.DataDir
 	}

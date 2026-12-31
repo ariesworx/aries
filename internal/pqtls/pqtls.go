@@ -17,7 +17,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
-	"sync"
+	"strings"
 )
 
 // The values of key_exchange:. Any is the default until a later
@@ -114,19 +114,14 @@ func (p Policy) Apply(cfg *tls.Config) {
 }
 
 // Client applies p to cfg, a client's, and, when onClassical is set,
-// tells it of each handshake that negotiated no post-quantum group,
-// once for each group: so it is called at most as many times as
-// crypto/tls has classical groups, however many peers and handshakes
-// there are. It chains any VerifyConnection cfg had.
+// tells it of every handshake that negotiated no post-quantum group;
+// the caller keeps what it has said (server.PeerTLS warns once for each
+// group). It chains any VerifyConnection cfg had.
 func (p Policy) Client(cfg *tls.Config, onClassical func(tls.CurveID)) {
 	p.Apply(cfg)
 	if onClassical == nil {
 		return
 	}
-	var (
-		mu   sync.Mutex
-		seen = map[tls.CurveID]bool{}
-	)
 	next := cfg.VerifyConnection
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		if next != nil {
@@ -134,26 +129,11 @@ func (p Policy) Client(cfg *tls.Config, onClassical func(tls.CurveID)) {
 				return err
 			}
 		}
-		if PostQuantum(cs.CurveID) {
-			return nil
-		}
-		mu.Lock()
-		first := !seen[cs.CurveID]
-		seen[cs.CurveID] = true
-		mu.Unlock()
-		if first {
+		if !PostQuantum(cs.CurveID) {
 			onClassical(cs.CurveID)
 		}
 		return nil
 	}
-}
-
-// Allowed reports whether a handshake that negotiated id meets p.
-func (p Policy) Allowed(id tls.CurveID) bool {
-	if g := p.Groups(); g != nil {
-		return slices.Contains(g, id)
-	}
-	return true
 }
 
 // PostQuantum reports whether id is a post-quantum key exchange: a
@@ -162,26 +142,31 @@ func PostQuantum(id tls.CurveID) bool {
 	return slices.Contains(hybrids, id) || id == tls.MLKEM1024
 }
 
-// Refused reports whether err, from a TLS handshake, is the peer's
-// alert that it shares no group or version with this end:
-// handshake_failure (40), protocol_version (70) or
-// insufficient_security (71); or this end's own refusal of the same.
-// Under Hybrid that is what meeting a classical peer looks like.
+// Refused reports whether err, from a TLS handshake, says this end and
+// the peer share no group or version: the peer's alert,
+// handshake_failure, protocol_version or insufficient_security; or a
+// peer that ignored a TLS 1.3-only hello and answered with an older
+// version, which this end refuses itself. Under Hybrid that is what
+// meeting a classical peer looks like.
 //
-// crypto/tls returns a peer's alert as a *net.OpError whose Op is
-// "remote error", around an alert of a type it does not export, so the
-// alert is known by its text, which is crypto/tls's own and fixed.
+// crypto/tls returns a peer's alert over TCP as a *net.OpError whose
+// Op is "remote error", around an alert of a type it does not export
+// (tls.AlertError is QUIC's alone), and its own refusal of a version as
+// an unexported error, so both are known by their text, which is
+// crypto/tls's own and fixed; TestRefusedByHandshake holds it to real
+// handshakes.
 func Refused(err error) bool {
-	if a, ok := errors.AsType[tls.AlertError](err); ok {
-		return a == 40 || a == 70 || a == 71
-	}
-	op, ok := errors.AsType[*net.OpError](err)
-	if !ok || op.Op != "remote error" || op.Err == nil {
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "remote error" && op.Err != nil {
+		switch op.Err.Error() {
+		case "tls: handshake failure", "tls: protocol version not supported", "tls: insufficient security level":
+			return true
+		}
 		return false
 	}
-	switch op.Err.Error() {
-	case "tls: handshake failure", "tls: protocol version not supported", "tls: insufficient security level":
-		return true
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if strings.HasPrefix(e.Error(), "tls: server selected unsupported protocol version") {
+			return true
+		}
 	}
 	return false
 }

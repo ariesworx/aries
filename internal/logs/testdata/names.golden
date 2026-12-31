@@ -44,6 +44,7 @@ event conn.read_failed
 event conn.write_failed
 event control.index_stale
 event control.reload_failed
+event crypto.profile_proxy
 event crypto.profile_ssh
 event daemon.reload
 event daemon.serving

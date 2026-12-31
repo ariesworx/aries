@@ -45,6 +45,9 @@ func cmdTUI(ctx context.Context, r *runner, args []string) error {
 		}
 		opts := r.clientOptions()
 		opts.OnPush = onPush
+		// A line on stderr would land in the board's frame, the
+		// terminal in raw mode; `aries doctor` says it instead.
+		opts.Warn = nil
 		c, err := client.DialRepo(ctx, r.dir, opts)
 		if err != nil {
 			return nil, err // not a nil *RepoConn in a non-nil Conn

@@ -292,7 +292,7 @@ type runner struct {
 	// kexWarn is told of a connection that negotiated no post-quantum
 	// key exchange, and writes the first to stderr (client.OnceWarn):
 	// once a process, however often it connects.
-	kexWarn func(string)
+	kexWarn func(client.Warning)
 	// moved is the line that says the server took this connection's key
 	// for another principal than before, whose queued writes it leaves
 	// unsent; "" when it did not.

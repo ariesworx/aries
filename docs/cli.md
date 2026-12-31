@@ -40,8 +40,8 @@ server:
 | `server.host_key` | The server's ED25519 host key fingerprint, `SHA256:…` | required with `host`, or `host_keys` |
 | `server.host_keys` | A list of such fingerprints, in place of `host_key`, while the server's host key is rotated ([below](#the-host-key-is-pinned)) | none |
 | `server.iap` | Reach the server through Google Cloud IAP ([below](#servers-without-a-public-ip-google-cloud-iap)) | off |
-| `server.key_exchange` | `any`: a server whose TLS group or SSH exchange is not a post-quantum hybrid is let through, and `aries` says so once on standard error with the fix; or `hybrid`: it is refused, TLS offers only the ML-KEM hybrids and TLS 1.3, and SSH only `mlkem768x25519-sha256` ([Key exchange](server.md#key-exchange)). The next release makes `hybrid` the default; a release by 31 March 2027 removes `any` | `any` |
-| `crypto.profile` | `nist`, or `cnsa2`, which narrows TLS to CNSA 2.0's `SecP384r1MLKEM1024` or `MLKEM1024`; SSH keeps its one hybrid, `mlkem768x25519-sha256` | `nist` |
+| `server.key_exchange` | `any`: a server whose TLS group or SSH exchange is not a post-quantum hybrid is let through, and `aries` says so once on standard error with the fix (not in `aries doctor`, which reports it itself, nor in `aries tui`); or `hybrid`: it is refused, `aries login` included, TLS offers only the ML-KEM hybrids and TLS 1.3, and SSH only `mlkem768x25519-sha256` ([Key exchange](server.md#key-exchange)). The next release makes `hybrid` the default; a release by 31 March 2027 removes `any` | `any` |
+| `crypto.profile` | `nist`, or `cnsa2`, which narrows TLS to CNSA 2.0's `SecP384r1MLKEM1024` or `MLKEM1024`; SSH keeps its one hybrid, `mlkem768x25519-sha256`, and `aries` says once on standard error that the profile cannot apply over SSH | `nist` |
 | `key` | A key file inside the repository, relative to its root: the only key `aries` then offers ([below](#your-key-is-your-identity)). The file is committed and shared, so most people leave this out; set `ARIES_KEY_FILE` to name a key of your own | your default identities, then ssh-agent |
 
 Everyone on the team reads the same committed file, with whatever

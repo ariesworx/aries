@@ -255,10 +255,12 @@ func (s *connSource) ready(ctx context.Context) error {
 	return nil
 }
 
-// warnKex logs, once a process for project, a connection to its server
-// that negotiated no post-quantum key exchange (docs/design/pqc.md
-// §5.3): msg is the client's, with its fix.
-func (rl *Relay) warnKex(project, msg string) {
+// warnKex logs, once a process for project, the client's warning of a
+// connection to its server that negotiated no post-quantum key exchange,
+// or a profile that cannot apply over SSH (docs/design/pqc.md §5.3):
+// a fixed message, and its transport, exchange and profile as fields,
+// never its text, which names the server's host.
+func (rl *Relay) warnKex(project string, w client.Warning) {
 	rl.kexMu.Lock()
 	defer rl.kexMu.Unlock()
 	if rl.kexWarned[project] {
@@ -268,7 +270,13 @@ func (rl *Relay) warnKex(project, msg string) {
 		rl.kexWarned = map[string]bool{}
 	}
 	rl.kexWarned[project] = true
-	rl.log.Warn("relay: "+msg, "event", EventKeyExchangeClassical, "project", project)
+	if w.Profile != "" {
+		rl.log.Warn("relay: a project's crypto profile cannot apply over SSH, whose key exchange is not ML-KEM-1024; fix: connect over HTTPS",
+			"event", EventKeyExchangeClassical, "project", project, "transport", w.Transport, "key_exchange", w.KeyExchange, "profile", w.Profile)
+		return
+	}
+	rl.log.Warn("relay: a project's server negotiated no post-quantum key exchange, which a release by 31 March 2027 refuses; fix: have the server's operator offer X25519MLKEM768 over HTTPS, or OpenSSH 9.9 or later over SSH",
+		"event", EventKeyExchangeClassical, "project", project, "transport", w.Transport, "key_exchange", w.KeyExchange)
 }
 
 // dialClient connects to project's server as the relay's principal.
@@ -278,7 +286,7 @@ func (rl *Relay) dialClient(ctx context.Context, project string, onPush func(pro
 		return nil, err
 	}
 	opts := client.Options{Version: rl.env.Version, Machine: rl.env.Machine, Getenv: rl.getenv, UserHomeDir: noHome,
-		Timeout: rl.cfg.Limits.RequestTimeout, Now: rl.env.Now, OnPush: onPush, Warn: func(msg string) { rl.warnKex(project, msg) }}
+		Timeout: rl.cfg.Limits.RequestTimeout, Now: rl.env.Now, OnPush: onPush, Warn: func(w client.Warning) { rl.warnKex(project, w) }}
 	if rl.cfg.Workload != nil {
 		opts.DataDir = rl.cfg.DataDir
 	}

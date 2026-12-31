@@ -483,7 +483,7 @@ in it.
 **As built (P0, 31 December 2026).** `keyExchanges` in
 `internal/client/conn.go` is the list above, held by
 `TestKeyExchanges`. A server that offers none of it is refused by
-`kexRefused`, a setup error, never `Unreachable`, so nothing is queued
+`kexRefusedBy` (`kexRefused` before P2), a setup error, never `Unreachable`, so nothing is queued
 for it; its fix asks for `KexAlgorithms +curve25519-sha256`, and
 `mlkem768x25519-sha256` where `ssh -Q kex` lists it, since adding the
 hybrid to an sshd before 9.9 fails `sshd -t`. Ubuntu 24.04 was checked
@@ -680,24 +680,36 @@ classical curves, not put first, and the 768 hybrids are off.
   `GetConfigForClient` taken only by a ClientHello whose ALPN is
   `acme-tls/1` alone; net/http serves nothing on a connection of that
   protocol, which a test holds. `crypto: profile: cnsa2` with SSH on
-  warns at start (`crypto.profile_ssh`). The status line's word on
-  `any` waits for P1's handshake counts (PR 649), so it is not here.
+  warns at start (`crypto.profile_ssh`) and in `aries admin status`,
+  and in mode `proxy` warns at start (`crypto.profile_proxy`), the
+  proxy's TLS being the proxy's. `aries admin status` ends the
+  transports line, after P1's handshake counts, with the listener's
+  `key_exchange`.
 - The clients: `server.key_exchange` and `crypto: profile` in
   `.aries.yaml`, which Sextant's and aries-relay's `server:` blocks
-  take as they are (their own `crypto:` is not read). Under `any`, a
-  classical TLS group or SSH exchange is warned of once a process, on
-  stderr for `aries` (not under a hook) and once for each project in
-  Sextant's and the relay's logs. Under `hybrid` it is refused, a
-  setup error and never unreachable, so nothing is queued; the SSH
-  client then offers `mlkem768x25519-sha256` alone, which R1 makes an
-  opt-in rather than the R3 default. `aries login` holds its requests
-  to the same policy.
+  take as they are (their own `crypto:` is not read, so cnsa2 does not
+  reach them). Under `any`, a classical TLS group or SSH exchange is
+  warned of once a process: on stderr for `aries` (not under a hook,
+  nor in `aries doctor`, which reports it itself, nor in `aries tui`,
+  whose terminal is raw), and once for each project in Sextant's and
+  the relay's logs, with a fixed message and the transport and
+  exchange as fields. `crypto: profile: cnsa2` over SSH is warned of
+  the same way, as the server warns of it. Under `hybrid` it is
+  refused, a setup error and never unreachable, so nothing is queued:
+  the WebSocket, and `aries login`'s and a workload's sign-in requests
+  alike. `pqtls.Refused` takes the peer's alert and the client's own
+  refusal of a server that answers a TLS 1.3-only hello with TLS 1.2.
+  The SSH client then offers `mlkem768x25519-sha256` alone, which R1
+  makes an opt-in rather than the R3 default.
 - The other clients: `login: key_exchange` (the sign-in and workload
-  providers), `events: key_exchange` and the relay's
-  `receiver.key_exchange` (which needs its TLS). Under `any`, a
-  classical group is logged once for each group (`tls.peer_classical`,
-  naming the setting and the group, never the peer), a memory bounded
-  by the groups crypto/tls has.
+  providers) and `events: key_exchange`. Under `any`, a classical
+  group is logged once for each group (`tls.peer_classical`, naming
+  the setting and the group, never the peer), a memory bounded by the
+  groups crypto/tls has. Each is refused when it has nothing to apply
+  to: no providers, or no `events: url`. The relay's
+  `receiver.key_exchange`, which needs its TLS, is a server's: it
+  warns at start under `any` (`relay.receiver.key_exchange_any`), and
+  is held to `nist`, since relay.yaml has no `crypto:`.
 - Not built: the `//go:debug tlskex=pq` switch, which would land in R3
   if at all; the release download, OTLP exporters and the workload
   token's request to a platform keep Go's defaults.

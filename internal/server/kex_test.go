@@ -19,13 +19,17 @@ func TestResolveSettingsPeerKeyExchange(t *testing.T) {
 	if err != nil || s.Login.KeyExchange != "any" || s.Events.KeyExchange != "any" || s.Login.Profile != "nist" || s.Events.Profile != "nist" {
 		t.Fatalf("the defaults: login %q/%q, events %q/%q, %v; want any and nist", s.Login.KeyExchange, s.Login.Profile, s.Events.KeyExchange, s.Events.Profile, err)
 	}
-	s, err = resolveFile(t, "crypto:\n  profile: cnsa2\nlogin:\n  key_exchange: hybrid\nevents:\n  key_exchange: hybrid\n")
+	const provider = "  providers:\n    - name: corp\n      kind: oidc\n      issuer: https://sso.example.com/realms/example\n      client_id: aries\n"
+	s, err = resolveFile(t, "crypto:\n  profile: cnsa2\nlogin:\n  key_exchange: hybrid\n"+provider+"events:\n  url: https://events.example.com/\n  key_exchange: hybrid\n")
 	if err != nil || s.Login.KeyExchange != "hybrid" || s.Events.KeyExchange != "hybrid" || s.Login.Profile != "cnsa2" || s.Events.Profile != "cnsa2" {
 		t.Fatalf("hybrid under cnsa2: login %q/%q, events %q/%q, %v", s.Login.KeyExchange, s.Login.Profile, s.Events.KeyExchange, s.Events.Profile, err)
 	}
 	for body, want := range map[string]string{
 		"login:\n  key_exchange: pq\n":  `login: key_exchange: "pq"`,
 		"events:\n  key_exchange: no\n": `events: key_exchange: "no"`,
+		// Set with nothing to apply to.
+		"login:\n  key_exchange: hybrid\n":  "applies to nothing",
+		"events:\n  key_exchange: hybrid\n": "the event sink is off",
 	} {
 		if _, err := resolveFile(t, body); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "fix:") {
 			t.Errorf("ResolveSettings(%q) = %v; want an error naming %s, with a fix", body, err, want)

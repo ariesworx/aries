@@ -51,7 +51,7 @@ func Unreachable(err error) bool {
 // for the transport the config names, which no later attempt from here
 // gets past: this machine lacks gcloud, for a server behind IAP; over
 // SSH, sshd offers no key exchange aries offers, such as one with only
-// finite-field Diffie-Hellman groups (kexRefused); or,
+// finite-field Diffie-Hellman groups (kexRefusedBy); or,
 // over HTTPS, a proxy on the way answered the upgrade with a 4xx, as
 // one that does not pass WebSocket upgrades does, or the server's URL
 // has no /v1/connect. It is a *proto.Error through Unwrap, and never

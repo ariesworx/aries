@@ -757,6 +757,15 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if out.Events.KeyExchange, err = resolveKeyExchange("events", out.Events.KeyExchange, out.Crypto.Profile); err != nil {
 		return Settings{}, err
 	}
+	// A key_exchange with no TLS client to apply to is refused, as the
+	// relay's receiver.key_exchange is without its TLS: set, it says the
+	// operator expects one that does not run.
+	switch {
+	case file.Login.KeyExchange != "" && len(out.Login.Providers) == 0 && len(out.Workload.Providers) == 0:
+		return Settings{}, errors.New("login: key_exchange is set and neither login: providers nor workload: providers names one, so it applies to nothing; fix: remove it, or add the providers it is for")
+	case file.Events.KeyExchange != "" && out.Events.URL == "":
+		return Settings{}, errors.New("events: key_exchange is set and events: url is not, so the event sink is off and it applies to nothing; fix: remove it, or set events: url")
+	}
 	out.Events.Profile = out.Crypto.Profile
 	out.Login.InviteTTL = cmp.Or(out.Login.InviteTTL, Duration(store.DefaultInviteTTL))
 	if d := time.Duration(out.Login.InviteTTL); d < store.MinInviteTTL || d > store.MaxInviteTTL {

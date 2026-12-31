@@ -190,8 +190,8 @@ func openWS(ctx context.Context, cfg *Config, opts Options, header http.Header) 
 		return nil, nil, upgradeFailed(ctx, u, hostOf(u), p, resp, err, opts)
 	}
 	if cs := ws.TLS(); cs != nil && !pqtls.PostQuantum(cs.CurveID) {
-		opts.warn(fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
-			hostOf(u), cs.CurveID, tlsClassicalFix, ConfigFile, pqtls.Removal))
+		opts.warn(Warning{Transport: TransportHTTPS, KeyExchange: cs.CurveID.String(), Text: fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
+			hostOf(u), cs.CurveID, tlsClassicalFix, ConfigFile, pqtls.Removal)})
 	}
 	return ws, p, nil
 }

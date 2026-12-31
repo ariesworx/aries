@@ -125,7 +125,7 @@ and one at the end; never a key, a token or what the server holds.
 
 | Key | Default | Bounds | What it is |
 |---|---|---|---|
-| `server` | required | as `.aries.yaml`'s | The server; `ARIES_TRANSPORT=ssh` in Sextant's environment pins SSH, as for `aries`. `server.key_exchange: hybrid` refuses a server that negotiates no post-quantum hybrid; under `any`, the default for now, one is logged once for each project (`sextant.key_exchange.classical`) ([Key exchange](server.md#key-exchange)) |
+| `server` | required | as `.aries.yaml`'s | The server; `ARIES_TRANSPORT=ssh` in Sextant's environment pins SSH, as for `aries`. `server.key_exchange: hybrid` refuses a server that negotiates no post-quantum hybrid; under `any`, the default for now, one is logged once for each project (`sextant.key_exchange.classical`) ([Key exchange](server.md#key-exchange)). `sextant.yaml` has no `crypto:`, so `crypto.profile: cnsa2` is not read |
 | `key` | | a file | The key Sextant signs in with, absolute or relative to the config's directory. One of `key` and `workload` |
 | `workload.kind`, `.provider` | | `azure`, `github-actions`, `google` | A service principal's sign-in, over HTTPS; not `gitlab` or `oidc`, whose job's token signs in once, and Sextant signs in again |
 | `data_dir` | | required with `workload` | Where the sign-in is kept, 0700 |
