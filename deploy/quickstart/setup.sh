@@ -65,8 +65,15 @@ observe_on() { [[ ${QUICKSTART_OBSERVE:-} == 1 ]]; }
 
 # identity_on: Keycloak's container is on the network, which the
 # identity profile alone runs; the compose file starts this container
-# once Keycloak is healthy when it runs.
-identity_on() { getent hosts keycloak.localhost >/dev/null 2>&1; }
+# once Keycloak is healthy when it runs. Its alias answers with the
+# container's address. Without it the name may still resolve, to
+# loopback, where the host's resolver answers for every name under
+# .localhost (RFC 6761): that is not Keycloak.
+identity_on() {
+  local addr
+  addr=$(getent ahostsv4 keycloak.localhost 2>/dev/null | awk 'NR == 1 { print $1 }')
+  [[ -n $addr && $addr != 127.* ]]
+}
 
 check_settings() {
   [[ $user =~ $name_re ]] ||

@@ -11,6 +11,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/ariesworx/aries/internal/exectest"
 )
 
 const (
@@ -238,5 +240,45 @@ func TestQuickstartNamesNoOne(t *testing.T) {
 				t.Errorf("%s names the host %s: %s", f, m[1], m[0])
 			}
 		}
+	}
+}
+
+// setup.sh takes the identity profile as on when Keycloak's container
+// answers to its alias on the compose network. A name under .localhost
+// may resolve without it, to loopback, where the host's resolver
+// answers for every such name (RFC 6761), as a CI runner's does: that
+// is not Keycloak, and setup must not wait for it. getent is a stand-in
+// that answers as the resolver would.
+func TestQuickstartIdentityOnlyWithKeycloak(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "deploy", "quickstart", "setup.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, answer string
+		on           bool
+	}{
+		{"keycloak's container", "172.18.0.5      STREAM keycloak.localhost\n172.18.0.5      DGRAM\n", true},
+		{"loopback, from the host's resolver", "127.0.0.1       STREAM keycloak.localhost\n", false},
+		{"no answer", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bin := t.TempDir()
+			stub := "#!/bin/sh\nprintf '%s' '" + tc.answer + "'\n[ -n '" + strings.TrimSpace(tc.answer) + "' ]\n"
+			if err := exectest.WriteFile(filepath.Join(bin, "getent"), []byte(stub), 0o755); err != nil { //nolint:gosec // the test's stand-in, in its own directory
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", "-c", `source "$1" && identity_on`, "bash", script) //nolint:gosec // the repository's script
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			err := cmd.Run()
+			if got := err == nil; got != tc.on {
+				t.Errorf("identity_on is %v, want %v (%v)", got, tc.on, err)
+			}
+		})
 	}
 }
