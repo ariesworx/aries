@@ -244,7 +244,7 @@ func TestRecord(t *testing.T) {
 // allKeys is every attribute key an instrument may have. A new key is a
 // new dimension of every series: add it here only with a fixed list of
 // values (AGENTS.md rule 18).
-var allKeys = []string{"op", "result", "result_class", "project", "reason", "limit", "migrated", "event", "signal", "direction", "kind", "model", "type", "status"}
+var allKeys = []string{"op", "result", "result_class", "project", "reason", "limit", "migrated", "event", "signal", "direction", "kind", "model", "type", "status", "group"}
 
 // wantKeys is each instrument's attribute keys (design §16.4).
 var wantKeys = map[string][]string{

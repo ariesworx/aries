@@ -133,7 +133,7 @@ func TestDependenciesKeepHybrid(t *testing.T) {
 	t.Parallel()
 	fset := token.NewFileSet()
 	for _, m := range tlsModules {
-		cmd := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", m)
+		cmd := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", m) //nolint:gosec // m is one of tlsModules, a fixed list
 		cmd.Dir = ".."
 		out, err := cmd.Output()
 		dir := strings.TrimSpace(string(out))
