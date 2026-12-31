@@ -651,15 +651,21 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 }
 
 // warnUnverifiedTLS warns when dsn reaches Postgres over the network
-// without sslmode=verify-full, in it or in PGSSLMODE as pgx reads it:
-// pgx's default, prefer, may mean no TLS (docs/design/pqc.md §5.2,
-// PQ-12, which refuses it in a later release).
+// without sslmode=verify-full, reading the host and sslmode as pgx does,
+// from the DSN or else PGHOST and PGSSLMODE: pgx's default, prefer, may
+// mean no TLS (docs/design/pqc.md §5.2, PQ-12, which refuses it in a
+// later release). A service of pg_service.conf, named in the DSN or by
+// PGSERVICE, may name its own host, so it is warned of too.
 func warnUnverifiedTLS(ctx context.Context, log *slog.Logger, dsn string, getenv func(string) string) {
 	d, err := store.ParseDSN(dsn)
-	if err != nil || !d.OverNetwork || cmp.Or(d.SSLMode, getenv("PGSSLMODE")) == "verify-full" {
+	if err != nil || cmp.Or(d.SSLMode, getenv("PGSSLMODE")) == "verify-full" {
 		return
 	}
-	log.WarnContext(ctx, "the DSN reaches Postgres over the network without sslmode=verify-full, so the connection may be unencrypted or to a server it did not verify; fix: add sslmode=verify-full and sslrootcert to the DSN (docs/server.md, Managed services); a later release refuses it",
+	service := d.Service || getenv("PGSERVICE") != ""
+	if !store.OverNetwork(cmp.Or(d.Hosts, getenv("PGHOST"))) && !service {
+		return
+	}
+	log.WarnContext(ctx, "the DSN reaches Postgres over the network, or names a service that may, without sslmode=verify-full, so the connection may be unencrypted or to a server it did not verify; fix: add sslmode=verify-full and sslrootcert to the DSN (docs/server.md, Managed services); a later release refuses it",
 		"event", logs.DatabaseTLSUnverified)
 }
 

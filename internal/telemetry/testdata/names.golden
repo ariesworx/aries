@@ -19,7 +19,7 @@ attribute aries.handshakes result
 attribute aries.https.cert.reloads result
 attribute aries.https.connections.refused reason
 attribute aries.https.key_proofs result
-attribute aries.https.tls_handshakes group
+attribute aries.https.tls_handshakes.completed group
 attribute aries.https.tokens result
 attribute aries.https.upgrades reason
 attribute aries.https.upgrades result
@@ -75,7 +75,7 @@ instrument aries.https.cert.reloads aries_https_cert_reloads_total
 instrument aries.https.connections aries_https_connections
 instrument aries.https.connections.refused aries_https_connections_refused_total
 instrument aries.https.key_proofs aries_https_key_proofs_total
-instrument aries.https.tls_handshakes aries_https_tls_handshakes_total
+instrument aries.https.tls_handshakes.completed aries_https_tls_handshakes_completed_total
 instrument aries.https.tls_handshakes.failed aries_https_tls_handshakes_failed_total
 instrument aries.https.tokens aries_https_tokens_total
 instrument aries.https.upgrades aries_https_upgrades_total
@@ -212,13 +212,13 @@ value aries.https.key_proofs result key_ended
 value aries.https.key_proofs result ok
 value aries.https.key_proofs result unknown_key
 value aries.https.key_proofs result url
-value aries.https.tls_handshakes group secp256r1
-value aries.https.tls_handshakes group secp256r1mlkem768
-value aries.https.tls_handshakes group secp384r1
-value aries.https.tls_handshakes group secp384r1mlkem1024
-value aries.https.tls_handshakes group secp521r1
-value aries.https.tls_handshakes group x25519
-value aries.https.tls_handshakes group x25519mlkem768
+value aries.https.tls_handshakes.completed group secp256r1
+value aries.https.tls_handshakes.completed group secp256r1mlkem768
+value aries.https.tls_handshakes.completed group secp384r1
+value aries.https.tls_handshakes.completed group secp384r1mlkem1024
+value aries.https.tls_handshakes.completed group secp521r1
+value aries.https.tls_handshakes.completed group x25519
+value aries.https.tls_handshakes.completed group x25519mlkem768
 value aries.https.tokens result dpop_busy
 value aries.https.tokens result dpop_key
 value aries.https.tokens result dpop_malformed

@@ -167,7 +167,7 @@ type Server struct {
 	// Config.Workload, or nil.
 	auth *authServer
 	// tlsGroups counts the HTTPS listener's TLS handshakes by whether
-	// they negotiated a hybrid (countTLSGroup).
+	// they negotiated a hybrid (withGroupCount).
 	tlsGroups tlsGroups
 
 	mu sync.Mutex

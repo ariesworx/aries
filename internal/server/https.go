@@ -232,9 +232,12 @@ type tlsGroups struct {
 	hybrid, classical atomic.Int64
 }
 
-// withGroupCount is cfg, cloned, counting each handshake it completes
-// by its group: in tel (HTTPSTLSHandshakes) and in g. A resumed handshake
-// counts too, as it negotiates a key exchange of its own in TLS 1.3.
+// withGroupCount is cfg, cloned, counting each handshake that reaches
+// verification by its group: in tel (HTTPSTLSHandshakes) and in g.
+// VerifyConnection runs before the client's Finished, so a handshake
+// that fails after it is counted here and in HTTPSTLSFailures too. A
+// resumed handshake counts, as it negotiates a key exchange of its own
+// in TLS 1.3.
 func withGroupCount(cfg *tls.Config, tel *telemetry.Telemetry, g *tlsGroups) *tls.Config {
 	out := cfg.Clone()
 	next := cfg.VerifyConnection

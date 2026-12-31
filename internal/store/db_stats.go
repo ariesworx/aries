@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Postgres's own figures, for the status report (design §15.4): what it
@@ -61,18 +63,6 @@ func linkOf(nc net.Conn) (link, group string) {
 	return LinkTCP, ""
 }
 
-// link reads how a connection of the pool reaches Postgres: TLS is
-// settled at connect, so any connection the pool holds says it for all.
-func (db *DB) link(ctx context.Context) (link, group string, err error) {
-	c, err := db.pool.Acquire(ctx)
-	if err != nil {
-		return "", "", fmt.Errorf("take a connection: %w", err)
-	}
-	defer c.Release()
-	link, group = linkOf(c.Conn().PgConn().Conn())
-	return link, group, nil
-}
-
 // PoolStats is what a [DB]'s pool holds, from memory: Conns is how many
 // connections, InUse how many of them a store is using, and Max the most
 // it may hold (DBOptions.Conns). Waits counts the times a store waited
@@ -91,25 +81,26 @@ func (db *DB) Pool() PoolStats {
 		Waits: max(0, ps.EmptyAcquireCount()-ps.NewConnsCount())}
 }
 
-// Stats reads Postgres's figures for db's database, in one query. When
-// that fails, the pool's figures, which are the DB's own, are set all the
+// Stats reads Postgres's figures for db's database, in one query on one
+// connection of the pool, which also says how the pool reaches Postgres:
+// TLS is settled at connect, so any connection says it for all. When that
+// fails, the pool's figures, which are the DB's own, are set all the
 // same.
 func (db *DB) Stats(ctx context.Context) (DBStats, error) {
 	st := DBStats{Pool: db.Pool()}
-	if err := db.pool.QueryRow(ctx, `SELECT current_setting('server_version'),
+	err := db.pool.AcquireFunc(ctx, func(c *pgxpool.Conn) error {
+		st.Link, st.TLSGroup = linkOf(c.Conn().PgConn().Conn())
+		return c.QueryRow(ctx, `SELECT current_setting('server_version'),
   (SELECT COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend'),
   current_setting('max_connections')::int,
   d.numbackends, d.xact_commit, d.xact_rollback, d.deadlocks, d.conflicts, d.temp_bytes,
   pg_database_size(d.datid)
 FROM pg_stat_database d WHERE d.datname = current_database()`).Scan(&st.Version, &st.Conns, &st.ConnsMax,
-		&st.DatabaseConns, &st.Commits, &st.Rollbacks, &st.Deadlocks, &st.Conflicts, &st.TempBytes, &st.DatabaseBytes); err != nil {
-		return DBStats{Pool: st.Pool}, fmt.Errorf("read Postgres's figures: %w", err)
-	}
-	link, group, err := db.link(ctx)
+			&st.DatabaseConns, &st.Commits, &st.Rollbacks, &st.Deadlocks, &st.Conflicts, &st.TempBytes, &st.DatabaseBytes)
+	})
 	if err != nil {
 		return DBStats{Pool: st.Pool}, fmt.Errorf("read Postgres's figures: %w", err)
 	}
-	st.Link, st.TLSGroup = link, group
 	return st, nil
 }
 

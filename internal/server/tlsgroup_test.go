@@ -26,8 +26,8 @@ func TestTLSHandshakesByGroup(t *testing.T) {
 		_ = c.Close()
 	}
 	checkSoon(t, m, []want{
-		{"aries.https.tls_handshakes", []string{"group", "x25519mlkem768"}, 2},
-		{"aries.https.tls_handshakes", []string{"group", "x25519"}, 1},
+		{"aries.https.tls_handshakes.completed", []string{"group", "x25519mlkem768"}, 2},
+		{"aries.https.tls_handshakes.completed", []string{"group", "x25519"}, 1},
 	})
 	deadline := time.Now().Add(patience)
 	for {

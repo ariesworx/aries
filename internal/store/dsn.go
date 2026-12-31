@@ -48,16 +48,23 @@ type DSN struct {
 	// SSLMode is its sslmode parameter; empty when it names none, and pgx
 	// then reads PGSSLMODE, or takes prefer, which may mean no TLS.
 	SSLMode string
-	// OverNetwork reports whether it reaches Postgres over TCP at an
-	// address other than loopback: a host that is neither a unix
-	// socket's directory nor localhost, 127.0.0.0/8 or ::1. A DSN that
-	// names no host is not: pgx then takes the default socket.
+	// Hosts is the host it names, a comma-separated list as pgx reads
+	// it: its host parameter, else the URL's; empty when it names none,
+	// and pgx then reads PGHOST, or takes the default socket.
+	Hosts string
+	// OverNetwork reports whether Hosts reaches Postgres over the network
+	// ([OverNetwork]).
 	OverNetwork bool
+	// Service reports whether it names a service of pg_service.conf,
+	// which may name the host and sslmode itself.
+	Service bool
 }
 
-// overNetwork reports whether hosts, a comma-separated list as pgx reads
-// it, names a TCP address that is not loopback.
-func overNetwork(hosts string) bool {
+// OverNetwork reports whether hosts, a comma-separated list as pgx reads
+// it, names a TCP address that is not loopback: a host that is neither a
+// unix socket's directory nor localhost, 127.0.0.0/8 or ::1. An empty
+// list does not.
+func OverNetwork(hosts string) bool {
 	for h := range strings.SplitSeq(hosts, ",") {
 		h = strings.TrimSpace(h)
 		if host, _, err := net.SplitHostPort(h); err == nil {
@@ -95,7 +102,8 @@ func ParseDSN(dsn string) (DSN, error) {
 	d.Password = d.Password || q.Has("password")
 	d.Passfile, d.SSLKey, d.SSLMode = q.Get("passfile"), q.Get("sslkey"), q.Get("sslmode")
 	// A host parameter wins over the URL's host, as pgx reads them.
-	d.OverNetwork = overNetwork(cmp.Or(q.Get("host"), u.Host))
+	d.Hosts = cmp.Or(q.Get("host"), u.Host)
+	d.OverNetwork, d.Service = OverNetwork(d.Hosts), q.Has("service")
 	if sp := q.Get("search_path"); sp != "" {
 		first, _, _ := strings.Cut(sp, ",")
 		d.Schema = strings.Trim(strings.TrimSpace(first), `"`)

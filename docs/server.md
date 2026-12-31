@@ -599,30 +599,33 @@ refused. Checked again on 14 October 2026 with OpenSSH 10.2 on Ubuntu
 trusted for every account, one certificate for two principals let in
 the machine's own user and was refused for `aries`.
 
-Where `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9 and
-later: Ubuntu 26.04's 10.2 does, 24.04's 9.6 does not), have sshd offer
-the post-quantum hybrid first, which `aries` negotiates, with
-`curve25519-sha256` kept for older clients
-([docs/design/pqc.md](design/pqc.md) §5.2). Save this as
+`aries` offers `mlkem768x25519-sha256`, the post-quantum hybrid, first
+([docs/design/pqc.md](design/pqc.md) §5.2). In SSH the client's order
+decides (RFC 4253 §7.1): the exchange is the first of the client's that
+sshd offers too, so sshd needs only to offer the hybrid, in any place.
+OpenSSH 9.9 and later offer it by default, Ubuntu 26.04's 10.2 among
+them, so where `sshd -T | grep ^kexalgorithms` lists it, write nothing:
+a list of your own would only take away what other users' clients
+negotiate, such as `sntrup761x25519-sha512` for OpenSSH 8.5 to 9.8 or
+the NIST curves for FIPS clients. Only where `sshd -T` does not list it
+but `sshd -t -o 'KexAlgorithms=^mlkem768x25519-sha256'` passes (a list
+set elsewhere left it out) is a line needed. Save this as
 `/etc/ssh/sshd_config.d/00-aries-kex.conf`:
 
 ```text
-KexAlgorithms mlkem768x25519-sha256,curve25519-sha256
+KexAlgorithms ^mlkem768x25519-sha256
 ```
 
+The `^` puts the hybrid before sshd's default list and keeps the rest.
 `KexAlgorithms` is a global setting, so it applies to every account's
-connections, not only `aries`'s; sshd takes the first value it reads,
-and this file sorts before `00-aries.conf` and the machine's own. Where
-the hybrid is not listed, write nothing: the exchange is then
-classical, which `aries doctor` warns of until 31 March 2027, and which
-is refused after; update OpenSSH, or use HTTPS, the default transport.
-`ssh -Q kex` lists what the machine's ssh client supports, not sshd;
-on Ubuntu, `openssh-server` depends on an `openssh-client` of the same
-version, so it stands for sshd there, and `sshd -t` below refuses a
-line sshd does not know (the installer then removes the file again and
-does not reload sshd). After the reload below, `sshd -T | grep ^kexalgorithms` shows what sshd
-offers, and `aries doctor`'s `access` step names the exchange a client
-negotiated.
+connections, not only `aries`'s, and sshd takes the first value it
+reads: this file sorts before `00-aries.conf` and the machine's own.
+Where `sshd -t` refuses the line, as Ubuntu 24.04's OpenSSH 9.6 does,
+write nothing: the exchange is then classical, which `aries doctor`
+warns of until 31 March 2027, and which is refused after; update
+OpenSSH, or use HTTPS, the default transport. After the reload below,
+`sshd -T | grep ^kexalgorithms` shows what sshd offers, and
+`aries doctor`'s `access` step names the exchange a client negotiated.
 
 ```sh
 install -d -m 0755 /run/sshd
@@ -1547,7 +1550,9 @@ run with SSH on does, so that each still signs in over HTTPS; then
 - `/etc/ssh/sshd_config.d/00-aries.conf`, if it is this guide's; then
   it checks `sshd -t` and reloads sshd
 - `/etc/ssh/sshd_config.d/00-aries-kex.conf`, if it is this guide's,
-  before that check and reload
+  before that check and reload; both files are checked before either is
+  removed, so one that differs stops the run with sshd's configuration
+  as it was
 - `/var/lib/aries/.ssh/authorized_keys`, and with it the forced command
   of each of its lines
 - `/var/lib/aries/.ssh/aries_keys`, if ariesd wrote it
@@ -4017,7 +4022,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `clock.step_settled` | warn | For each database, a forward step was added to every live lease |
 | `clock.settle_failed` | error | A step could not be settled in the control store |
 | `database.check_failed` | error | A check of the database failed: the one for `/readyz`, or the one made before a connection's project store is opened, which is then not opened (`project`, `schema`) |
-| `database.tls_unverified` | warn | At start: the DSN reaches Postgres over the network, not a unix socket or loopback, without `sslmode=verify-full` (in the DSN or `PGSSLMODE`), so the connection may have no TLS, or TLS to a server it did not verify. Add `sslmode=verify-full` and `sslrootcert` ([Managed services](#managed-services)); a later release refuses such a DSN (docs/design/pqc.md §5.2) |
+| `database.tls_unverified` | warn | At start: the DSN reaches Postgres over the network, not a unix socket or loopback (its host, or else `PGHOST`), or names a service of `pg_service.conf` (`service=`, or `PGSERVICE`), which may, without `sslmode=verify-full` (in the DSN or `PGSSLMODE`), so the connection may have no TLS, or TLS to a server it did not verify. Add `sslmode=verify-full` and `sslrootcert` ([Managed services](#managed-services)); a later release refuses such a DSN (docs/design/pqc.md §5.2) |
 | `telemetry.on`, `telemetry.off` | info | At start: what is exported and where, or that `OTEL_SDK_DISABLED` turned it off |
 | `telemetry.listening` | info | The loopback listener serves |
 | `telemetry.listener_error` | warn | The listener's HTTP server reported an error |
@@ -4400,7 +4405,7 @@ seconds and `_total` to a counter, and gives a histogram `_bucket`,
 | `aries.https.tokens` | `aries_https_tokens_total` | counter | `result` |
 | `aries.https.tls_handshakes.failed` | `aries_https_tls_handshakes_failed_total` | counter | none |
 | `aries.https.cert.reloads` | `aries_https_cert_reloads_total` | counter | `result` |
-| `aries.https.tls_handshakes` | `aries_https_tls_handshakes_total` | counter | `group` |
+| `aries.https.tls_handshakes.completed` | `aries_https_tls_handshakes_completed_total` | counter | `group` |
 
 What each counts:
 
@@ -4446,7 +4451,7 @@ What each counts:
 | `https.tokens` | Each [sign-in](#sign-in)'s token presented to connect, with its DPoP proof: accepted, or refused and why; a refused one is also an upgrade refused with reason `token`. Counted before the refusal or the upgrade is answered. A connection that brought a token proves no key |
 | `https.tls_handshakes.failed` | With TLS at ariesd: each connection closed before its TLS handshake completed, whatever the cause: a client that does not trust the certificate, a scanner, plain HTTP sent to the port, a load balancer's TCP check. A steady rate is the internet's noise; a jump with complaints from clients is a certificate they do not trust |
 | `https.cert.reloads` | With `tls: mode: files`: each time the certificate's files changed and were read again, or could not be, once for each change. ACME's renewals are not counted |
-| `https.tls_handshakes` | With TLS at ariesd: each TLS handshake completed, a resumed one included, by the `group` of its key exchange: a post-quantum hybrid, `x25519mlkem768` (what `aries` and Go clients negotiate), `secp256r1mlkem768` or `secp384r1mlkem1024`; or a classical curve, `x25519`, `secp256r1`, `secp384r1` or `secp521r1`; `other` for any other (a TLS 1.2 handshake with no curve). The classical ones are the clients a hybrid-only listener would refuse ([docs/design/pqc.md](design/pqc.md) §5.3); `aries admin status` shows their share. Behind a proxy, which ends TLS itself, nothing is counted |
+| `https.tls_handshakes.completed` | With TLS at ariesd: each TLS handshake that reached verification, a resumed one included, counted when ariesd's TLS verifies the connection, before the client's last message, so a handshake that fails after that is also in `https.tls_handshakes.failed`; by the `group` of its key exchange: a post-quantum hybrid, `x25519mlkem768` (what `aries` and Go clients negotiate), `secp256r1mlkem768` or `secp384r1mlkem1024`; or a classical curve, `x25519`, `secp256r1`, `secp384r1` or `secp521r1`; `other` for any other (a TLS 1.2 handshake with no curve). The classical ones are the clients a hybrid-only listener would refuse ([docs/design/pqc.md](design/pqc.md) §5.3); `aries admin status` shows their share. Behind a proxy, which ends TLS itself, nothing is counted |
 
 Every attribute's values come from a fixed list in the code, so the
 number of series cannot grow with what clients send:
@@ -6025,8 +6030,9 @@ reached over the network with a password.
    ```
 
    A DSN that reaches Postgres over the network (not a unix socket or
-   loopback) without `sslmode=verify-full`, in it or in `PGSSLMODE`, is
-   warned of at start (`database.tls_unverified`): pgx's default,
+   loopback, by its host or else `PGHOST`), or names a service that may
+   (`service=` or `PGSERVICE`), without `sslmode=verify-full`, in it or
+   in `PGSSLMODE`, is warned of at start (`database.tls_unverified`): pgx's default,
    `prefer`, takes TLS only where the server offers it and verifies
    nothing, so the connection may be in the clear. A later release
    refuses such a DSN ([docs/design/pqc.md](design/pqc.md) §5.2,

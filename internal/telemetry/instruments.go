@@ -564,7 +564,7 @@ var specs = [numInstruments]spec{
 	HTTPSTokens:             {name: "aries.https.tokens", kind: Counter, attrs: []attr{attrToken}, desc: "Sign-ins' tokens presented to connect, by how their check ended."},
 	HTTPSTLSFailures:        {name: "aries.https.tls_handshakes.failed", kind: Counter, desc: "Connections to the HTTPS listener closed before their TLS handshake completed."},
 	HTTPSCertReloads:        {name: "aries.https.cert.reloads", kind: Counter, attrs: []attr{attrWrote}, desc: "Reads of the TLS certificate's files after they changed."},
-	HTTPSTLSHandshakes:      {name: "aries.https.tls_handshakes", kind: Counter, attrs: []attr{attrGroup}, desc: "TLS handshakes the HTTPS listener completed, by the key exchange negotiated."},
+	HTTPSTLSHandshakes:      {name: "aries.https.tls_handshakes.completed", kind: Counter, attrs: []attr{attrGroup}, desc: "TLS handshakes of the HTTPS listener that reached verification, by the key exchange negotiated."},
 
 	IssueCycleDuration: {name: "aries.issue.cycle.duration", unit: "s", kind: Histogram, attrs: []attr{attrProject, attrType}, desc: "Time from an issue's first start since it was last opened to its close; an issue closed unstarted has none."},
 	Issues:             {name: "aries.issues", kind: Gauge, watched: true, attrs: []attr{attrProject, attrStatus}, desc: "Issues by project and status, counted at each collection from the open projects."},

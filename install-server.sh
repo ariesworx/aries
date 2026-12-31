@@ -457,7 +457,7 @@ print_plan() {
 		say "  $authorized"
 		say "  /etc/systemd/system/ariesd.service.d/keys.conf"
 		say "  /etc/ssh/sshd_config.d/00-aries.conf"
-		say "  /etc/ssh/sshd_config.d/00-aries-kex.conf (where ssh -Q kex lists mlkem768x25519-sha256)"
+		say "  /etc/ssh/sshd_config.d/00-aries-kex.conf (only where sshd -T does not list mlkem768x25519-sha256 and sshd takes it)"
 		say "  ($keys_file)"
 	else
 		say "  $admin_keys"
@@ -768,7 +768,7 @@ EOF
 # file: /etc/ssh/sshd_config.d/00-aries-kex.conf
 sshd_kex_dropin() {
 	cat <<'EOF'
-KexAlgorithms mlkem768x25519-sha256,curve25519-sha256
+KexAlgorithms ^mlkem768x25519-sha256
 EOF
 }
 
@@ -1445,6 +1445,34 @@ first_admin() {
 	meta "$authorized" 600 aries aries
 }
 
+# kex_hybrid has sshd offer mlkem768x25519-sha256, the post-quantum
+# hybrid aries negotiates (docs/design/pqc.md §5.2, PQ-4). In SSH the
+# client's order decides, and OpenSSH 9.9 and later offers the hybrid by
+# default, so where sshd -T lists it nothing is written. Where it does
+# not, but this sshd takes it (sshd -t), 00-aries-kex.conf prepends it
+# to sshd's own list, keeping the rest; otherwise, as on 24.04's 9.6, the
+# exchange is classical, which aries warns of until 31 March 2027.
+kex_hybrid() {
+	_kex_new=0
+	_kex=/etc/ssh/sshd_config.d/00-aries-kex.conf
+	if [ -e "$_kex" ] || [ -L "$_kex" ]; then
+		put "$_kex" 644 root root sshd_kex_dropin
+		return 0
+	fi
+	if [ ! -x /usr/sbin/sshd ]; then
+		note "warning: no /usr/sbin/sshd to ask whether it offers mlkem768x25519-sha256"
+		return 0
+	fi
+	if /usr/sbin/sshd -T 2>/dev/null | grep -i '^kexalgorithms ' | grep -q 'mlkem768x25519-sha256'; then
+		ok "sshd offers mlkem768x25519-sha256 (sshd -T)"
+	elif /usr/sbin/sshd -t -o 'KexAlgorithms=^mlkem768x25519-sha256' 2>/dev/null; then
+		put "$_kex" 644 root root sshd_kex_dropin
+		_kex_new=$wrote
+	else
+		note "warning: this sshd has no mlkem768x25519-sha256 (it is in OpenSSH 9.9 and later), so SSH's key exchange is classical: aries warns of it until 31 March 2027 and refuses it after; update OpenSSH, or use HTTPS, the default transport"
+	fi
+}
+
 serve_ssh() {
 	step 9 'Have sshd read the keys file'
 	if [ "$ssh_on" = 0 ]; then
@@ -1458,20 +1486,12 @@ serve_ssh() {
 	fi
 	put /etc/ssh/sshd_config.d/00-aries.conf 644 root root sshd_dropin
 	_sshd_new=$wrote
-	# The post-quantum hybrid where this OpenSSH has it, 9.9 and later
-	# (docs/design/pqc.md §5.2, PQ-4); 24.04's 9.6 has not.
-	_kex_new=0
-	if ssh -Q kex 2>/dev/null | grep -qx mlkem768x25519-sha256; then
-		put /etc/ssh/sshd_config.d/00-aries-kex.conf 644 root root sshd_kex_dropin
-		_kex_new=$wrote
-	else
-		note "warning: this OpenSSH has no mlkem768x25519-sha256 (ssh -Q kex; it is in 9.9 and later), so SSH's key exchange is classical: aries warns of it until 31 March 2027 and refuses it after; update OpenSSH, or use HTTPS, the default transport"
-	fi
 	if [ -d /run/sshd ]; then
 		ok /run/sshd
 	else
 		act install -d -m 0755 /run/sshd
 	fi
+	kex_hybrid
 	if [ "$dry" = 1 ]; then
 		if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
 			say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
@@ -1610,6 +1630,18 @@ drop() {
 		ok "$1: not there"
 		return 0
 	fi
+	droppable "$1" "$2"
+	act rm -f "$1"
+	dropped=1
+}
+
+# droppable PATH GENERATOR stops the run, showing the difference, when a
+# file at PATH holds anything but what GENERATOR prints: what drop would
+# refuse, checked before anything is removed.
+droppable() {
+	if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+		return 0
+	fi
 	"$2" >"$tmp/new" || die "cannot make the text of $1" "report it at https://github.com/ariesworx/aries/issues"
 	if [ ! -f "$1" ] || [ -L "$1" ] || ! cmp -s "$tmp/new" "$1"; then
 		say "   $1 is not what this installer writes:"
@@ -1617,8 +1649,6 @@ drop() {
 		die "$1 differs from docs/server.md's; nothing in it was removed" \
 			"remove it by hand if nothing else needs it, and run this again"
 	fi
-	act rm -f "$1"
-	dropped=1
 }
 
 turn_ssh_off() {
@@ -1627,7 +1657,11 @@ turn_ssh_off() {
 		note "skipped: --disable-ssh removes it, from a server that served SSH (docs/server.md, SSH on and off)"
 		return 0
 	fi
-	# sshd first: from its reload on, it lets no key in for aries.
+	# sshd first: from its reload on, it lets no key in for aries. Both
+	# files are checked before either is removed, so a refusal leaves
+	# sshd's configuration as it was.
+	droppable /etc/ssh/sshd_config.d/00-aries.conf sshd_dropin
+	droppable /etc/ssh/sshd_config.d/00-aries-kex.conf sshd_kex_dropin
 	drop /etc/ssh/sshd_config.d/00-aries.conf sshd_dropin
 	_dropped=$dropped
 	drop /etc/ssh/sshd_config.d/00-aries-kex.conf sshd_kex_dropin
@@ -1636,7 +1670,7 @@ turn_ssh_off() {
 		if [ "$dry" = 1 ]; then
 			say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
 		else
-			/usr/sbin/sshd -t || die "sshd -t refuses the configuration without 00-aries.conf; sshd was not reloaded" \
+			/usr/sbin/sshd -t || die "sshd -t refuses the configuration without aries's drop-ins; sshd was not reloaded" \
 				"correct what sshd says above, then: systemctl try-reload-or-restart ssh"
 			ok "sshd -t"
 			act systemctl try-reload-or-restart ssh
