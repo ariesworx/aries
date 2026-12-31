@@ -232,6 +232,8 @@ func (s *Server) transportsStatus() *proto.Transports {
 	out := &proto.Transports{SSH: proto.SSHStatus{On: !s.cfg.NoSSH, Conns: by[TransportSSH]}}
 	if h := s.cfg.HTTPS; h != nil {
 		out.HTTPS = &proto.HTTPSStatus{Addr: h.Listener.Addr().String(), Mode: h.Mode, URLs: h.URLs, Conns: by[TransportHTTPS]}
+		classical := s.tlsGroups.classical.Load()
+		out.HTTPS.TLSHandshakes, out.HTTPS.TLSClassical = s.tlsGroups.hybrid.Load()+classical, classical
 		if h.NotAfter != nil {
 			if t := h.NotAfter(); !t.IsZero() {
 				t = t.UTC()
@@ -250,7 +252,7 @@ func (s *Server) postgresStatus(ctx, rctx context.Context, pg Postgres) *proto.P
 	out := &proto.PostgresStatus{Version: st.Version, Conns: st.Conns, ConnsMax: st.ConnsMax, DatabaseConns: st.DatabaseConns,
 		PoolConns: st.Pool.Conns, PoolInUse: st.Pool.InUse, PoolMax: st.Pool.Max, PoolWaits: st.Pool.Waits,
 		Commits: st.Commits, Rollbacks: st.Rollbacks, Deadlocks: st.Deadlocks, Conflicts: st.Conflicts,
-		TempBytes: st.TempBytes, DatabaseBytes: st.DatabaseBytes}
+		TempBytes: st.TempBytes, DatabaseBytes: st.DatabaseBytes, Link: st.Link, TLSGroup: st.TLSGroup}
 	switch {
 	case err == nil:
 	case rctx.Err() != nil && ctx.Err() == nil:

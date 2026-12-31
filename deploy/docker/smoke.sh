@@ -1350,15 +1350,20 @@ refuse "a disabled principal's key" "$([[ -n $ssh ]] && echo 'accepted no key' |
 # loopback in proxy mode, otherwise ariesd's own TLS from files.
 https_listen='[^ ]*:8443'
 https_tls='files, certificate ends [0-9-]+'
+# With TLS at ariesd, the line ends with its TLS handshakes, every one a
+# post-quantum hybrid, since aries's are (docs/design/pqc.md §5.2); a
+# proxy ends TLS itself, and ariesd counts none.
+https_handshakes='; [0-9]+ TLS handshakes?, 0 classical'
 if [[ -n $proxy ]]; then
   https_listen='127[.]0[.]0[.]1:8080'
   https_tls=proxy
+  https_handshakes=''
 fi
 if [[ -n $ssh ]]; then
-  expect "status shows the transports" "^transports: https on $https_listen for https://localhost:$https_port \\($https_tls\\), [0-9]+ connections?; ssh on, [0-9]+ connections?$" alice admin status
+  expect "status shows the transports" "^transports: https on $https_listen for https://localhost:$https_port \\($https_tls\\), [0-9]+ connections?; ssh on, [0-9]+ connections?$https_handshakes$" alice admin status
   expect "status shows the keys file" "^keys file $keys_file: 2 keys, written " alice admin status
 else
-  expect "status shows the transports" "^transports: https on $https_listen for https://localhost:$https_port \\($https_tls\\), [0-9]+ connections?; ssh off$" alice admin status
+  expect "status shows the transports" "^transports: https on $https_listen for https://localhost:$https_port \\($https_tls\\), [0-9]+ connections?; ssh off$https_handshakes$" alice admin status
   absent "status shows no keys file with SSH off" '^keys file '
 fi
 # A CI job reports a check, as the workflows of docs/ci.md run it: its

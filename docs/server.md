@@ -599,6 +599,34 @@ refused. Checked again on 14 October 2026 with OpenSSH 10.2 on Ubuntu
 trusted for every account, one certificate for two principals let in
 the machine's own user and was refused for `aries`.
 
+`aries` offers `mlkem768x25519-sha256`, the post-quantum hybrid, first
+([docs/design/pqc.md](design/pqc.md) §5.2). In SSH the client's order
+decides (RFC 4253 §7.1): the exchange is the first of the client's that
+sshd offers too, so sshd needs only to offer the hybrid, in any place.
+OpenSSH 9.9 and later offer it by default, Ubuntu 26.04's 10.2 among
+them, so where `sshd -T | grep ^kexalgorithms` lists it, write nothing:
+a list of your own would only take away what other users' clients
+negotiate, such as `sntrup761x25519-sha512` for OpenSSH 8.5 to 9.8 or
+the NIST curves for FIPS clients. Only where `sshd -T` does not list it
+but `sshd -t -o 'KexAlgorithms=^mlkem768x25519-sha256'` passes (a list
+set elsewhere left it out) is a line needed. Save this as
+`/etc/ssh/sshd_config.d/00-aries-kex.conf`:
+
+```text
+KexAlgorithms ^mlkem768x25519-sha256
+```
+
+The `^` puts the hybrid before sshd's default list and keeps the rest.
+`KexAlgorithms` is a global setting, so it applies to every account's
+connections, not only `aries`'s, and sshd takes the first value it
+reads: this file sorts before `00-aries.conf` and the machine's own.
+Where `sshd -t` refuses the line, as Ubuntu 24.04's OpenSSH 9.6 does,
+write nothing: the exchange is then classical, which `aries doctor`
+warns of until 31 March 2027, and which is refused after; update
+OpenSSH, or use HTTPS, the default transport. After the reload below,
+`sshd -T | grep ^kexalgorithms` shows what sshd offers, and
+`aries doctor`'s `access` step names the exchange a client negotiated.
+
 ```sh
 install -d -m 0755 /run/sshd
 sshd -t
@@ -1575,6 +1603,10 @@ run with SSH on does, so that each still signs in over HTTPS; then
 
 - `/etc/ssh/sshd_config.d/00-aries.conf`, if it is this guide's; then
   it checks `sshd -t` and reloads sshd
+- `/etc/ssh/sshd_config.d/00-aries-kex.conf`, if it is this guide's,
+  before that check and reload; both files are checked before either is
+  removed, so one that differs stops the run with sshd's configuration
+  as it was
 - `/var/lib/aries/.ssh/authorized_keys`, and with it the forced command
   of each of its lines
 - `/var/lib/aries/.ssh/aries_keys`, if ariesd wrote it
@@ -2700,10 +2732,10 @@ for a database that does not answer
 ```text
 ariesd v0.5.0, up 3d 4h
 stores 2 of 64, connections 14 of 1024
-transports: https on :443 for https://aries.example.com (files, certificate ends 2027-01-13), 12 connections; ssh on, 2 connections
+transports: https on :443 for https://aries.example.com (files, certificate ends 2027-01-13), 12 connections; ssh on, 2 connections; 4810 TLS handshakes, 37 classical (0.8%)
 keys file /var/lib/aries/.ssh/aries_keys: 31 keys, written 2026-10-11 09:12 UTC
 ariesd's memory 42 MiB in use, 78 MiB from the system; 112 goroutines
-postgres 18.6: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 0 times
+postgres 18.6, over a unix socket: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 0 times
 postgres's database 41.0 MiB; since its statistics were reset, 52340 commits, 12 rollbacks, 0 deadlocks, 0 conflicts, 0 KiB in temporary files
 projects: 2 active, 1 archived; principals: 12 active, 1 disabled; identities: 1 lapsed, 3 pending
 
@@ -2717,13 +2749,13 @@ BY HAND: connections sshd let in by the server's hand-maintained authorized_keys
 | Figure | What it is |
 |---|---|
 | stores, connections | How many are open, beside the limit that caps each (`open_stores_per_server`, `conns_per_server`) |
-| `transports:` | Each transport, on or off, with its connections; for HTTPS its address, URLs, TLS mode and the certificate's end ([The HTTPS listener](#the-https-listener)) |
+| `transports:` | Each transport, on or off, with its connections; for HTTPS its address, URLs, TLS mode and the certificate's end ([The HTTPS listener](#the-https-listener)). With TLS at ariesd, the line always ends with the TLS handshakes of the listener since ariesd started (`0 TLS handshakes, 0 classical` before the first), counted as `https.tls_handshakes.completed` counts them, and how many were classical, with their share when there are any: the clients a hybrid-only listener would refuse ([docs/design/pqc.md](design/pqc.md) §5.2). `--json` has them as `tls_handshakes` and `tls_classical` |
 | keys file | The file ariesd writes for sshd ([Keys from the store](#keys-from-the-store)): its path, how many keys ariesd last put in it, and when it was last written. `THE LAST WRITE FAILED` means sshd may be reading an older list than the control store holds; ariesd's log says why |
 | `clock:` | Shown once the clock has been set while ariesd ran: how many times, in which direction, and the last step's size and time. Each is a `clock stepped` line in the log ([The server's clock](#the-servers-clock)) |
 | `CLOCK BEHIND HISTORY` | The clock is behind the latest event of the database named, by how much and since when. ariesd's time runs on from the history at half speed until the clock has caught up. With `clock_behind: stop` it adds that ariesd will not start again until the clock is corrected: check `timedatectl` on the server before any restart |
 | `events:` | Shown when the [event sink](#event-export) is on: the host and port it sends to, never the URL's path or query; the events waiting in its queue; and the events sent and dropped since ariesd started. ariesd's log says why any were dropped (`events.dropped`). `--json` has them as `events` with `host`, `queued`, `sent` and `dropped` |
 | ariesd's memory | The Go heap in use and all the memory ariesd has from the operating system (`HeapAlloc` and `Sys`). Not Postgres's |
-| `postgres` | What Postgres says of itself, read with ariesd's own role, which needs no `pg_monitor`: its version; the client connections on the whole server against its `max_connections`, and those in ariesd's database; ariesd's [pool](#one-writer-for-each-project), its connections in use and held against `db_conns_per_server`, and how often a request waited for one; the database's size; and, since Postgres last reset its statistics, its commits, rollbacks, deadlocks, conflicts (queries a standby canceled) and what its queries wrote to temporary files. `postgres: unknown` says why Postgres did not answer, with the pool's figures alone |
+| `postgres` | What Postgres says of itself, read with ariesd's own role, which needs no `pg_monitor`: its version, and how the pool reaches it (a unix socket, TCP without TLS, or TLS with the key exchange it negotiated; [Managed services](#managed-services)); the client connections on the whole server against its `max_connections`, and those in ariesd's database; ariesd's [pool](#one-writer-for-each-project), its connections in use and held against `db_conns_per_server`, and how often a request waited for one; the database's size; and, since Postgres last reset its statistics, its commits, rollbacks, deadlocks, conflicts (queries a standby canceled) and what its queries wrote to temporary files. `postgres: unknown` says why Postgres did not answer, with the pool's figures alone |
 | projects, principals, identities | The control store's rows, by state; identities, shown once there are any, as `bound`, and invitations `pending` or `lapsed` ([Identities and invitations](#identities-and-invitations)) |
 | STORE | Whether the project's store is open. The figures after SIZE exist only while it is, and start from zero each time it opens |
 | SIZE | The project's schema on disk, its tables and indexes, whether its store is open or not; 0 KiB for one made and never migrated. Shown by a server that reads it |
@@ -4046,6 +4078,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `clock.step_settled` | warn | For each database, a forward step was added to every live lease |
 | `clock.settle_failed` | error | A step could not be settled in the control store |
 | `database.check_failed` | error | A check of the database failed: the one for `/readyz`, or the one made before a connection's project store is opened, which is then not opened (`project`, `schema`) |
+| `database.tls_unverified` | warn | At start: the DSN reaches Postgres over the network, not a unix socket or loopback (its host, or else `PGHOST`), or names a service of `pg_service.conf` (`service=`, or `PGSERVICE`), which may, without `sslmode=verify-full` (in the DSN or `PGSSLMODE`), so the connection may have no TLS, or TLS to a server it did not verify. Add `sslmode=verify-full` and `sslrootcert` ([Managed services](#managed-services)); a later release refuses such a DSN (docs/design/pqc.md §5.2) |
 | `telemetry.on`, `telemetry.off` | info | At start: what is exported and where, or that `OTEL_SDK_DISABLED` turned it off |
 | `telemetry.listening` | info | The loopback listener serves |
 | `telemetry.listener_error` | warn | The listener's HTTP server reported an error |
@@ -4428,6 +4461,7 @@ seconds and `_total` to a counter, and gives a histogram `_bucket`,
 | `aries.https.tokens` | `aries_https_tokens_total` | counter | `result` |
 | `aries.https.tls_handshakes.failed` | `aries_https_tls_handshakes_failed_total` | counter | none |
 | `aries.https.cert.reloads` | `aries_https_cert_reloads_total` | counter | `result` |
+| `aries.https.tls_handshakes.completed` | `aries_https_tls_handshakes_completed_total` | counter | `group` |
 
 What each counts:
 
@@ -4473,6 +4507,7 @@ What each counts:
 | `https.tokens` | Each [sign-in](#sign-in)'s token presented to connect, with its DPoP proof: accepted, or refused and why; a refused one is also an upgrade refused with reason `token`. Counted before the refusal or the upgrade is answered. A connection that brought a token proves no key |
 | `https.tls_handshakes.failed` | With TLS at ariesd: each connection closed before its TLS handshake completed, whatever the cause: a client that does not trust the certificate, a scanner, plain HTTP sent to the port, a load balancer's TCP check. A steady rate is the internet's noise; a jump with complaints from clients is a certificate they do not trust |
 | `https.cert.reloads` | With `tls: mode: files`: each time the certificate's files changed and were read again, or could not be, once for each change. ACME's renewals are not counted |
+| `https.tls_handshakes.completed` | With TLS at ariesd: each TLS handshake that reached verification, a resumed one included, counted when ariesd's TLS verifies the connection, before the client's last message, so a handshake that fails after that is also in `https.tls_handshakes.failed`; by the `group` of its key exchange: a post-quantum hybrid, `x25519mlkem768` (what `aries` and Go clients negotiate), `secp256r1mlkem768` or `secp384r1mlkem1024`; or a classical curve, `x25519`, `secp256r1`, `secp384r1` or `secp521r1`; `other` for any other (a TLS 1.2 handshake with no curve). The classical ones are the clients a hybrid-only listener would refuse ([docs/design/pqc.md](design/pqc.md) §5.3); `aries admin status` shows their share. Behind a proxy, which ends TLS itself, nothing is counted |
 
 Every attribute's values come from a fixed list in the code, so the
 number of series cannot grow with what clients send:
@@ -4486,6 +4521,7 @@ number of series cannot grow with what clients send:
 | `result` of a key proof | `ok`; `invalid` (no key offer, or a malformed proof), `url` (a proof for a URL `public_urls` does not name), `unknown_key` (no key offered is known), `key_ended` (a key offered is the server's and past its end, proved), `bad_proof` (the signature does not verify), `disabled` (a disabled principal's key, proved); `failed` (the client left, or said nothing within `upgrade_timeout`) |
 | `result` of a token | `ok`; the token: `token_scheme` (not presented as DPoP), `token_missing`, `token_unknown` (never issued, or its sign-in ended and was pruned), `token_ended`, `token_bearer` (bound to no key), `token_no_login` (the server has no `login:`); its DPoP proof: `dpop_missing`, `dpop_malformed`, `dpop_signature` (not signed by the key it carries), `dpop_request` (for another method or URL), `dpop_token` (for another token), `dpop_time` (too far from the server's time), `dpop_replayed`, `dpop_busy` (past `dpop_proofs_per_server`), `dpop_key` (signed by another key than the token's) |
 | `reason` of a connection the HTTPS listener refused | `untrusted`, `limit` |
+| `group` | The key exchange of a TLS handshake: the hybrids `x25519mlkem768`, `secp256r1mlkem768`, `secp384r1mlkem1024`; the classical curves `x25519`, `secp256r1`, `secp384r1`, `secp521r1`; `other` for any other |
 | `result_class` | `ok`; `error` for `unavailable`, which is the server's failure; `refused` for every other refusal, which is the request's |
 | `project` | The project's UUID, only for a project a connection was admitted to. At most as many as the `projects_per_server` limit, and `other` past that |
 | `reason` of a dropped connection | `membership`, `disabled`, `archived`, `key` (the access that let it in ended), `expired` (the key that signed it in reached its end), `idle` (`idle_timeout`), `limit` (a socket past twice `conns_per_server`), `access` (the access ended while the handshake ran), `signin` (its sign-in ended: at its end, a logout, or an admin's word) |
@@ -6048,6 +6084,21 @@ reached over the network with a password.
    ```yaml
    dsn: postgres://aries@db.example.com:5432/aries?sslmode=verify-full&sslrootcert=/etc/aries/postgres/root.crt&passfile=/etc/aries/postgres/pgpass
    ```
+
+   A DSN that reaches Postgres over the network (not a unix socket or
+   loopback, by its host or else `PGHOST`), or names a service that may
+   (`service=` or `PGSERVICE`), without `sslmode=verify-full`, in it or
+   in `PGSSLMODE`, is warned of at start (`database.tls_unverified`): pgx's default,
+   `prefer`, takes TLS only where the server offers it and verifies
+   nothing, so the connection may be in the clear. A later release
+   refuses such a DSN ([docs/design/pqc.md](design/pqc.md) §5.2,
+   PQ-12). `aries admin status` says how the pool reaches Postgres and,
+   over TLS, which key exchange it negotiated: ariesd offers
+   `X25519MLKEM768` first, so a service whose TLS offers it (OpenSSL 3.5
+   and later) negotiates the post-quantum hybrid, and an older one a
+   classical curve, which traffic recorded today could later be read
+   from. `ariesd upgrade` and `ariesd export` run `pg_dump` over the same
+   DSN, with libpq's TLS and the same `sslmode`.
 
 4. **No `CREATE` on the database: a schema made beforehand.** Where the
    role may not have a database of its own, the database's owner makes

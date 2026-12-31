@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -61,6 +62,8 @@ type fixture struct {
 	// fail names the programs, by their argv joined with spaces, that
 	// exit non-zero.
 	fail map[string]bool
+	// curves, when set, are the only groups serveHTTPS's server offers.
+	curves []tls.CurveID
 }
 
 // newFixture is a machine with aries on PATH, an empty home and a
@@ -191,6 +194,9 @@ func (f *fixture) serveHTTPS(providers ...string) *server {
 	})
 	srv := httptest.NewUnstartedServer(mux)
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	if f.curves != nil {
+		srv.TLS = &tls.Config{CurvePreferences: f.curves, MinVersion: tls.VersionTLS12}
+	}
 	srv.StartTLS()
 	f.t.Cleanup(srv.Close)
 	s.url = srv.URL

@@ -242,8 +242,8 @@ as keys (`internal/server/keys.go`) and, with the installer, a drop-in
 
 | What | Where | Algorithm | Who chooses | Threat | Listed |
 |---|---|---|---|---|---|
-| Client key exchange | `internal/client/conn.go:164-170` (`keyExchanges`), set at `conn.go:243` | As built by P0: `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp384`, `-nistp521`, `-nistp256`, no finite-field group; before P0, x/crypto's default, with `diffie-hellman-group14-sha256` and `diffie-hellman-group14-sha1` last (`ssh/common.go:98-106`) | Aries's list; the server's sshd picks from it | Now, unless the hybrid is negotiated | X25519, P-256, DH groups |
-| Server key exchange | the operator's sshd | sshd's `KexAlgorithms`. **Ubuntu 24.04 LTS, which the installer supports, ships OpenSSH 9.6p1** (Launchpad, noble, `1:9.6p1-3ubuntu13.21`); its `ssh -Q kex`, run in this session on 24.04.5, lists no `mlkem768x25519-sha256`, and its only post-quantum exchange is `sntrup761x25519-sha512@openssh.com`, which x/crypto v0.61.0 does not implement. Against a 24.04 sshd, Aries's client therefore negotiates `curve25519-sha256`, classical. Ubuntu 26.04's OpenSSH is **not checked here** | Operator (installer sets none) | **Now**, on every 24.04 server with SSH on | X25519 |
+| Client key exchange | `internal/client/conn.go:168-174` (`keyExchanges`), set at `conn.go:248` | As built by P0: `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp384`, `-nistp521`, `-nistp256`, no finite-field group; before P0, x/crypto's default, with `diffie-hellman-group14-sha256` and `diffie-hellman-group14-sha1` last (`ssh/common.go:98-106`) | Aries's list; the server's sshd picks from it | Now, unless the hybrid is negotiated | X25519, P-256, DH groups |
+| Server key exchange | the operator's sshd | sshd's `KexAlgorithms`. **Ubuntu 24.04 LTS, which the installer supports, ships OpenSSH 9.6p1** (Launchpad, noble, `1:9.6p1-3ubuntu13.21`); its `ssh -Q kex`, run in this session on 24.04.5, lists no `mlkem768x25519-sha256`, and its only post-quantum exchange is `sntrup761x25519-sha512@openssh.com`, which x/crypto v0.61.0 does not implement. Against a 24.04 sshd, Aries's client therefore negotiates `curve25519-sha256`, classical. Ubuntu 26.04's OpenSSH 10.2 offers `mlkem768x25519-sha256` first by default (from its source's `myproposal.h`, P0) | Operator; the installer adds `^mlkem768x25519-sha256` only where `sshd -T` lacks it and sshd takes it (P1, as built) | **Now**, on every 24.04 server with SSH on | X25519 |
 | Host key accepted by the client | `internal/client/conn.go:220` | `ssh-ed25519` only, pinned by SHA-256 fingerprint (`server.host_keys`, `conn.go:221-233`) | Aries | Later (an impersonated server) | Ed25519 |
 | Host key the installer requires | `install-server.sh:864-865`, fingerprint read at `:1699` | sshd's Ed25519 host key | Aries's installer | Later | Ed25519 |
 | User keys the client offers | `internal/client/conn.go:1097`, `:1221`, `:1287` (`ssh.ParsePrivateKey`), and ssh-agent's | Whatever the person has: RSA, ECDSA, Ed25519, and their security-key forms; the docs' examples are Ed25519 (`internal/server/errors.go:165`) | Person | Later (impersonation) | Ed25519, P-256 |
@@ -535,6 +535,39 @@ default; P1 makes that a fact Aries checks and reports, not an accident.
 - **Target (decided):** R1, with P0.
 - **Maintainer's decisions:** PQ-12, decided: a TCP DSN without
   `verify-full` warns in R1 and is refused in R3.
+
+**As built (P1, 31 December 2026).**
+`scripts/pqc_test.go` holds the module's code (tests left out, which
+may set classical curves to check the counts), its `go.mod` files and
+`//go:debug` lines, and also the modules that make TLS connections of
+their own, pgx, x/crypto (autocert) and nats.go, none of which sets
+`CurvePreferences`; that covers item 5's TLS, which goes through
+nats.go's own `tls.Config`. The listener counts in
+`aries.https.tls_handshakes` (attribute `group`, a new instrument),
+from a `VerifyConnection` on a clone of the listener's `tls.Config`,
+so a resumed handshake counts and a proxy's mode counts nothing.
+`aries doctor` names TLS's group in `reach` and SSH's exchange in
+`access`, which is where the SSH handshake happens, each a warning
+when classical. Item 3, as the maintainer decided on 31 December 2026
+after review: in SSH the client's order decides (RFC 4253 §7.1) and
+OpenSSH 9.9 and later offers the hybrid by default, so a list of
+Aries's would only take away other clients' exchanges (`sntrup761` for
+OpenSSH 8.5 to 9.8, the NIST curves for FIPS clients, DH-GEX). The
+installer therefore writes nothing where `sshd -T` lists
+`mlkem768x25519-sha256`; where it does not and
+`sshd -t -o 'KexAlgorithms=^mlkem768x25519-sha256'` passes, it writes
+`KexAlgorithms ^mlkem768x25519-sha256`, which prepends the hybrid and
+keeps the rest, to `/etc/ssh/sshd_config.d/00-aries-kex.conf`, a file of
+its own so that `00-aries.conf` is unchanged on servers set up before;
+otherwise, as on 24.04, it warns that the exchange is classical (PQ-4).
+`sshd -T` and `sshd -t` ask sshd itself, not the client `ssh -Q kex`
+lists. The DSN warning reads the host and sslmode as pgx does, from the
+DSN or else `PGHOST` and `PGSSLMODE`, warns of a service of
+`pg_service.conf` (in the DSN or `PGSERVICE`), which may name its own
+host, and exempts loopback, and "`aries doctor` on the server" is the status
+report instead: `aries admin status` and `ariesd status` say how the
+pool reaches Postgres (`unix`, `tcp` or `tls`) and, over TLS, its
+group, which pgx exposes through the connection.
 
 ### 5.3 P2: refuse classical-only key exchange, by a setting with a dated default
 
@@ -891,7 +924,7 @@ PQ-11; and then the rest, as this plan proposed them, in comment
 | PQ-1 | Hybrid as the end state, or a step to pure ML-KEM (Go's `MLKEM1024`, off by default)? Also whether `profile: cnsa2` uses `SecP384r1MLKEM1024` or `MLKEM1024`. NIST's page allows hybrids; CNSA 2.0's FAQ does not require them and warns of a second transition | **Decided** (5oegen3jov6dveox): hybrid by default; `SecP384r1MLKEM1024` under the profile, `MLKEM1024` allowed |
 | PQ-2 | The schedule | **Decided**: everything by 31 March 2027, with one release's notice; the table in §5, which needs three releases, R1 to R3, by that date |
 | PQ-3 | Exceptions for peers without a hybrid (§5.7) after 31 March 2027 | Dates **decided** (announced in R1; `hybrid` and TLS 1.3 the default in R2; `any` removed in R3); and (5oegen3jov6dveox): no per-peer exception after 31 March 2027, beyond the ACME validator's (§5.3) |
-| PQ-4 | SSH to a server without `mlkem768x25519-sha256`, such as Ubuntu 24.04's OpenSSH 9.6p1 | **Decided**: "Warn until 31 Mar". Classical SSH key exchange allowed with a warning until 31 March 2027, then refused; operators told to use HTTPS, the default transport, or to upgrade sshd. The installer writes `mlkem768x25519-sha256` where sshd lists it and nothing on 24.04, saying the exchange is classical |
+| PQ-4 | SSH to a server without `mlkem768x25519-sha256`, such as Ubuntu 24.04's OpenSSH 9.6p1 | **Decided**: "Warn until 31 Mar". Classical SSH key exchange allowed with a warning until 31 March 2027, then refused; operators told to use HTTPS, the default transport, or to upgrade sshd. The installer writes `mlkem768x25519-sha256` where sshd lists it and nothing on 24.04, saying the exchange is classical. **As built (P1, 31 December 2026, the maintainer's decision after review):** nothing where `sshd -T` already lists the hybrid (OpenSSH 9.9 and later), `KexAlgorithms ^mlkem768x25519-sha256` only where sshd takes it but its list leaves it out, and a warning otherwise (§5.2, As built) |
 | PQ-5 | ES256 ID and workload tokens from identity providers and platforms after 31 March 2027 | Dates for Aries's own keys **decided** (R1 accepts P-384 and ML-DSA; R2 refuses Ed25519 and P-256 by default; the allow setting gone in R3). **Decided** (5oegen3jov6dveox): providers' ES256 refused with the rest, the operator told in R1 which providers sign with it |
 | PQ-6 | P-384 or ML-DSA-65 as what Aries suggests for SSH keys and makes for host keys | **Decided** (5oegen3jov6dveox): P-384, which `ssh-keygen` and ssh-agent can make and hold today; ML-DSA-65 where the machine's OpenSSH takes it, once a private-key format exists (§4) |
 | PQ-7 | The release signature after 31 March 2027 | **Decided**: dual-signed Ed25519 and ML-DSA-87 from R1; `aries upgrade` requires ML-DSA in R3; ML-DSA-87 alone after 31 March 2027, with no Ed25519 component; old Ed25519 signatures verify-only. Rule 3: the maintainer makes the key and signs, and the secret, `releasekey` and the signing step are his to change or ask for |

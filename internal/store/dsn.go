@@ -3,6 +3,8 @@ package store
 import (
 	"cmp"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -43,6 +45,41 @@ type DSN struct {
 	// parameters name, which hold the role's password and the key of
 	// its client certificate; empty when it names none.
 	Passfile, SSLKey string
+	// SSLMode is its sslmode parameter; empty when it names none, and pgx
+	// then reads PGSSLMODE, or takes prefer, which may mean no TLS.
+	SSLMode string
+	// Hosts is the host it names, a comma-separated list as pgx reads
+	// it: its host parameter, else the URL's; empty when it names none,
+	// and pgx then reads PGHOST, or takes the default socket.
+	Hosts string
+	// OverNetwork reports whether Hosts reaches Postgres over the network
+	// ([OverNetwork]).
+	OverNetwork bool
+	// Service reports whether it names a service of pg_service.conf,
+	// which may name the host and sslmode itself.
+	Service bool
+}
+
+// OverNetwork reports whether hosts, a comma-separated list as pgx reads
+// it, names a TCP address that is not loopback: a host that is neither a
+// unix socket's directory nor localhost, 127.0.0.0/8 or ::1. An empty
+// list does not.
+func OverNetwork(hosts string) bool {
+	for h := range strings.SplitSeq(hosts, ",") {
+		h = strings.TrimSpace(h)
+		if host, _, err := net.SplitHostPort(h); err == nil {
+			h = host
+		}
+		h = strings.Trim(h, "[]")
+		if h == "" || strings.HasPrefix(h, "/") || strings.EqualFold(h, "localhost") {
+			continue
+		}
+		if ip, err := netip.ParseAddr(h); err == nil && ip.IsLoopback() {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // ParseDSN parses dsn, in the format [Open] takes. It reads only the URL:
@@ -63,7 +100,10 @@ func ParseDSN(dsn string) (DSN, error) {
 	d.User = cmp.Or(q.Get("user"), d.User)
 	d.Database = cmp.Or(q.Get("dbname"), d.Database)
 	d.Password = d.Password || q.Has("password")
-	d.Passfile, d.SSLKey = q.Get("passfile"), q.Get("sslkey")
+	d.Passfile, d.SSLKey, d.SSLMode = q.Get("passfile"), q.Get("sslkey"), q.Get("sslmode")
+	// A host parameter wins over the URL's host, as pgx reads them.
+	d.Hosts = cmp.Or(q.Get("host"), u.Host)
+	d.OverNetwork, d.Service = OverNetwork(d.Hosts), q.Has("service")
 	if sp := q.Get("search_path"); sp != "" {
 		first, _, _ := strings.Cut(sp, ",")
 		d.Schema = strings.Trim(strings.TrimSpace(first), `"`)
