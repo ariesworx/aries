@@ -235,8 +235,8 @@ shorten it:
   release and signing code.
 - **CI workflows**: `.github/workflows/**`, which hold the checks and
   the branch protection the queue relies on.
-- **Dependency files**: `go.mod`, `go.sum` and `deps.allow` (rule 4: an
-  agent never adds a dependency).
+- **Dependency files**: `go.mod`, `go.sum` and `deps.allow` (rule 4: the
+  maintainer's review admits a dependency, decision 108).
 - **What agents may run**: the guard policy (`.aries/guard.yaml`), the
   brief template (`.aries/brief.txt`), the model labels
   (`.aries/models.yaml`, which decide which model, at what cost, an

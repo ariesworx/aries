@@ -642,8 +642,9 @@ What the job holds, and where each part is kept:
 
 - **An allowlist.** Every dependency the manifests name directly has a
   line in a file of the repository that says its scope, license, date and
-  reason, and a person adds the line; an agent may propose a dependency
-  and never adds one. Aries's is `deps.allow`.
+  reason, added in the pull request that adds the dependency, by an
+  agent or a person, and a person's review of that pull request admits
+  it. Aries's is `deps.allow`.
 - **The manifests against the allowlist, both ways.** A dependency the
   manifests name that the file does not list fails, and so does a line
   for something no manifest names. Aries's tests also hold what each
