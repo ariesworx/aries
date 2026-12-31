@@ -16,21 +16,23 @@ import (
 )
 
 // server.key_exchange and crypto: profile in .aries.yaml
-// (docs/design/pqc.md §5.3): any and nist by default.
+// (docs/design/pqc.md §5.3): hybrid and nist by default from R2. Over
+// SSH, only a hybrid written in the file narrows the exchange; unset,
+// SSH keeps P0's list until a release by 31 March 2027 (PQ-4).
 func TestParseConfigKeyExchange(t *testing.T) {
 	t.Parallel()
 	const base = "project: " + testProject + "\nserver:\n  url: https://aries.example.com\n"
 	for _, tc := range []struct {
 		name, body string
-		want       pqtls.Policy
+		want, ssh  pqtls.Policy
 		err        string
 	}{
-		{"the default", base, pqtls.Policy{KeyExchange: "any", Profile: "nist"}, ""},
-		{"hybrid", base + "  key_exchange: hybrid\n", pqtls.Policy{KeyExchange: "hybrid", Profile: "nist"}, ""},
-		{"any", base + "  key_exchange: any\n", pqtls.Policy{KeyExchange: "any", Profile: "nist"}, ""},
-		{"cnsa2", base + "crypto:\n  profile: cnsa2\n", pqtls.Policy{KeyExchange: "any", Profile: "cnsa2"}, ""},
-		{"an unknown value", base + "  key_exchange: pq\n", pqtls.Policy{}, `server.key_exchange: "pq"`},
-		{"an unknown profile", base + "crypto:\n  profile: fips\n", pqtls.Policy{}, `crypto: profile: "fips"`},
+		{"the default", base, pqtls.Policy{KeyExchange: "hybrid", Profile: "nist"}, pqtls.Policy{KeyExchange: "any", Profile: "nist"}, ""},
+		{"hybrid", base + "  key_exchange: hybrid\n", pqtls.Policy{KeyExchange: "hybrid", Profile: "nist"}, pqtls.Policy{KeyExchange: "hybrid", Profile: "nist"}, ""},
+		{"any", base + "  key_exchange: any\n", pqtls.Policy{KeyExchange: "any", Profile: "nist"}, pqtls.Policy{KeyExchange: "any", Profile: "nist"}, ""},
+		{"cnsa2", base + "crypto:\n  profile: cnsa2\n", pqtls.Policy{KeyExchange: "hybrid", Profile: "cnsa2"}, pqtls.Policy{KeyExchange: "any", Profile: "cnsa2"}, ""},
+		{"an unknown value", base + "  key_exchange: pq\n", pqtls.Policy{}, pqtls.Policy{}, `server.key_exchange: "pq"`},
+		{"an unknown profile", base + "crypto:\n  profile: fips\n", pqtls.Policy{}, pqtls.Policy{}, `crypto: profile: "fips"`},
 	} {
 		c, err := ParseConfig([]byte(tc.body))
 		if tc.err != "" {
@@ -44,6 +46,9 @@ func TestParseConfigKeyExchange(t *testing.T) {
 		}
 		if got := c.KeyExchange(); got != tc.want {
 			t.Errorf("%s: KeyExchange() = %+v; want %+v", tc.name, got, tc.want)
+		}
+		if got := c.SSHKeyExchange(); got != tc.ssh {
+			t.Errorf("%s: SSHKeyExchange() = %+v; want %+v", tc.name, got, tc.ssh)
 		}
 		if len(c.Unknown) != 0 {
 			t.Errorf("%s: unknown keys %q", tc.name, c.Unknown)
@@ -82,23 +87,26 @@ func (w *warnings) first() Warning {
 	return w.got[0]
 }
 
-// Over HTTPS, a server that negotiates a classical group is warned of
-// under any, the default, and refused under hybrid, with a fix naming
-// the server's key_exchange and the opt-out; never Unreachable, so
-// nothing is queued for it. A server that offers a hybrid is neither.
+// Over HTTPS, a server that negotiates a classical group is refused
+// under hybrid, the default from R2, with a fix naming the server's
+// key_exchange and the opt-out, never Unreachable, so nothing is queued
+// for it; and warned of under any. A server that offers a hybrid is
+// neither.
 func TestDialHTTPSKeyExchange(t *testing.T) {
 	t.Parallel()
 	classical := []tls.CurveID{tls.X25519}
-	const hybrid = "  key_exchange: hybrid\n"
+	const hybrid, anyKex = "  key_exchange: hybrid\n", "  key_exchange: any\n"
 	for _, tc := range []struct {
 		name           string
 		groups         []tls.CurveID
 		extra, profile string
 		warns, refused bool
 	}{
-		{"a hybrid server, any", nil, "", "", false, false},
+		{"a hybrid server, the default", nil, "", "", false, false},
+		{"a hybrid server, any", nil, anyKex, "", false, false},
 		{"a hybrid server, hybrid", nil, hybrid, "", false, false},
-		{"a classical server, any", classical, "", "", true, false},
+		{"a classical server, the default", classical, "", "", false, true},
+		{"a classical server, any", classical, anyKex, "", true, false},
 		{"a classical server, hybrid", classical, hybrid, "", false, true},
 		{"a classical server, cnsa2", classical, hybrid, pqtls.CNSA2, false, true},
 		// Go's server takes SecP384r1MLKEM1024 when it is all the client
@@ -127,6 +135,9 @@ func TestDialHTTPSKeyExchange(t *testing.T) {
 				}
 				if !strings.Contains(pe.Message, "post-quantum") {
 					t.Errorf("message %q does not say why", pe.Message)
+				}
+				if got := strings.Contains(pe.Message, "the default"); got != (tc.extra == "") {
+					t.Errorf("message %q names the default %v; want %v", pe.Message, got, tc.extra == "")
 				}
 				return
 			}
@@ -163,17 +174,21 @@ func TestDialHTTPSKeyExchange(t *testing.T) {
 func TestLoginRequestsHybridRefused(t *testing.T) {
 	t.Parallel()
 	f := newFakeHTTPS(t, func(f *fakeHTTPS) { f.groups = []tls.CurveID{tls.X25519} })
-	cfg, getenv, _ := httpsUser(t, f, false, "  key_exchange: hybrid\n")
+	// The default, hybrid from R2, refuses it as hybrid written does.
+	cfg, getenv, _ := httpsUser(t, f, false, "")
 	cfg.Getenv = getenv
-	_, err := FetchServerInfo(t.Context(), cfg)
-	pe, ok := errors.AsType[*proto.Error](err)
-	if !ok || Unreachable(err) {
-		t.Fatalf("FetchServerInfo = %v; want a refusal that is not Unreachable", err)
+	for _, kex := range []string{"", pqtls.Hybrid} {
+		cfg.Server.KeyExchange = kex
+		_, err := FetchServerInfo(t.Context(), cfg)
+		pe, ok := errors.AsType[*proto.Error](err)
+		if !ok || Unreachable(err) {
+			t.Fatalf("FetchServerInfo under %q = %v; want a refusal that is not Unreachable", kex, err)
+		}
+		if !strings.Contains(pe.Fix, "key_exchange") || !strings.Contains(pe.Message, "post-quantum") {
+			t.Errorf("FetchServerInfo's refusal under %q %q, fix %q; want it to say why and name key_exchange", kex, pe.Message, pe.Fix)
+		}
 	}
-	if !strings.Contains(pe.Fix, "key_exchange") || !strings.Contains(pe.Message, "post-quantum") {
-		t.Errorf("FetchServerInfo's refusal %q, fix %q; want it to say why and name key_exchange", pe.Message, pe.Fix)
-	}
-	cfg.Server.KeyExchange = ""
+	cfg.Server.KeyExchange = pqtls.Any
 	if _, err := FetchServerInfo(t.Context(), cfg); err != nil && !strings.Contains(err.Error(), "Aries server") {
 		t.Errorf("FetchServerInfo under any = %v; want the classical server reached", err)
 	}
@@ -186,11 +201,37 @@ func TestSSHKeyExchangesByPolicy(t *testing.T) {
 	if got := sshKeyExchanges(pqtls.Policy{KeyExchange: pqtls.Hybrid, Profile: pqtls.NIST}); !slices.Equal(got, []string{ssh.KeyExchangeMLKEM768X25519}) {
 		t.Errorf("under hybrid: %q; want mlkem768x25519-sha256 alone", got)
 	}
-	if got := sshKeyExchanges(pqtls.Default); !slices.Equal(got, keyExchanges) {
+	if got := sshKeyExchanges(pqtls.Policy{KeyExchange: pqtls.Any, Profile: pqtls.NIST}); !slices.Equal(got, keyExchanges) {
 		t.Errorf("under any: %q; want %q", got, keyExchanges)
 	}
 	if got := sshKeyExchanges(pqtls.Policy{KeyExchange: pqtls.Hybrid, Profile: pqtls.CNSA2}); !slices.Equal(got, []string{ssh.KeyExchangeMLKEM768X25519}) {
 		t.Errorf("under hybrid and cnsa2: %q; want mlkem768x25519-sha256 alone, x/crypto's one hybrid", got)
+	}
+}
+
+// server.key_exchange: hybrid written in .aries.yaml offers SSH the
+// hybrid alone, so Dial to an sshd that offers curve25519-sha256 alone
+// is refused, a setup error that is not Unreachable, with the fix
+// naming HTTPS and the opt-out; nothing is warned of.
+func TestDialSSHHybridWrittenRefusesClassical(t *testing.T) {
+	t.Parallel()
+	var w warnings
+	_, err := dialOneServerWith(t, &ssh.ServerConfig{Config: ssh.Config{KeyExchanges: []string{ssh.KeyExchangeCurve25519}}},
+		func(c *Config, o *Options) { c.Server.KeyExchange = pqtls.Hybrid; o.Warn = w.warn })
+	pe, ok := errors.AsType[*proto.Error](err)
+	if !ok || Unreachable(err) {
+		t.Fatalf("Dial = %v; want a refusal that is not Unreachable", err)
+	}
+	for _, s := range []string{"server.url", "server.key_exchange: any"} {
+		if !strings.Contains(pe.Fix, s) {
+			t.Errorf("fix %q does not name %q", pe.Fix, s)
+		}
+	}
+	if !strings.Contains(pe.Message, "server.key_exchange: hybrid offers mlkem768x25519-sha256 alone") {
+		t.Errorf("message %q does not say why", pe.Message)
+	}
+	if said := w.all(); len(said) != 0 {
+		t.Errorf("warned %q; want a refusal alone", said)
 	}
 }
 
@@ -214,8 +255,9 @@ func TestKexRefusedHybrid(t *testing.T) {
 	}
 }
 
-// Over SSH, a classical exchange is warned of once per Dial under any,
-// naming HTTPS and the date it is refused.
+// Over SSH, a classical exchange is warned of once per Dial with
+// server.key_exchange left out, the default, which keeps P0's list
+// until R3 (PQ-4), naming HTTPS and the date it is refused.
 func TestDialSSHWarnsClassical(t *testing.T) {
 	t.Parallel()
 	var w warnings

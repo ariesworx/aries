@@ -244,7 +244,7 @@ func receiverServer(ctx context.Context, cfg *Config, env RunEnv, h http.Handler
 		kex, _ := pqtls.Parse(r.KeyExchange, "") // checked when read
 		kex.Apply(srv.TLSConfig)
 		if !kex.IsHybrid() && env.Logger != nil {
-			env.Logger.Warn("relay: receiver.key_exchange is any, so a sink that offers no post-quantum hybrid gets a classical key exchange; a later release makes hybrid the default, and one by "+pqtls.Removal+" removes any; fix: set receiver.key_exchange: hybrid (docs/relay.md)",
+			env.Logger.Warn("relay: receiver.key_exchange is any, so a sink that offers no post-quantum hybrid gets a classical key exchange; hybrid and TLS 1.3 are the default, and a release by "+pqtls.Removal+" removes any; fix: remove receiver.key_exchange: any once the sink offers X25519MLKEM768 and TLS 1.3 (docs/relay.md)",
 				"event", EventReceiverKeyExchangeAny)
 		}
 	}

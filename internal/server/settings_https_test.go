@@ -71,7 +71,7 @@ func TestResolveSettingsHTTPS(t *testing.T) {
 		{name: "files", body: files, check: func(s Settings) bool {
 			h := s.HTTPS
 			return h.Listen == ":443" && h.TLS.Mode == "files" && h.TLS.Files.Cert == "/etc/aries/tls/cert.pem" &&
-				slices.Equal(h.PublicURLs, []string{"https://aries.example.com"}) && h.TLS.MinVersion == "1.2" && !h.RefuseKeyProofV1
+				slices.Equal(h.PublicURLs, []string{"https://aries.example.com"}) && h.TLS.MinVersion == "1.3" && !h.RefuseKeyProofV1
 		}},
 		{name: "refusing the v1 key proof", body: files + "  refuse_key_proof_v1: true\n",
 			check: func(s Settings) bool { return s.HTTPS.RefuseKeyProofV1 }},
@@ -111,11 +111,19 @@ func TestResolveSettingsHTTPS(t *testing.T) {
 		{name: "proxy trusting a name", body: "https:\n  listen: 127.0.0.1:8443\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: proxy\n    proxy:\n      trusted: [proxy.example.com]\n", err: "proxy.example.com"},
 		{name: "an unknown TLS version", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    min_version: \"1.1\"\n", 1), err: "min_version"},
 		{name: "an unknown key", body: files + "  client_ca: /etc/aries/ca.pem\n", err: "client_ca"},
-		// key_exchange: (docs/design/pqc.md §5.3): any, the default for
-		// now; hybrid, which implies TLS 1.3; never behind a proxy.
+		// key_exchange: (docs/design/pqc.md §5.3): hybrid, the default
+		// from R2, which implies TLS 1.3; any, the opt-out, which keeps
+		// R1's TLS 1.2 floor; never set behind a proxy.
 		{name: "key_exchange's default", body: files, check: func(s Settings) bool {
-			return s.HTTPS.TLS.KeyExchange == "any" && s.HTTPS.TLS.Profile == "nist" && s.Crypto.Profile == "nist"
+			return s.HTTPS.TLS.KeyExchange == "hybrid" && s.HTTPS.TLS.MinVersion == "1.3" && s.HTTPS.TLS.Profile == "nist" && s.Crypto.Profile == "nist"
 		}},
+		{name: "key_exchange any", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: any\n", 1),
+			check: func(s Settings) bool { return s.HTTPS.TLS.KeyExchange == "any" && s.HTTPS.TLS.MinVersion == "1.2" }},
+		{name: "key_exchange any with TLS 1.3", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: any\n    min_version: \"1.3\"\n", 1),
+			check: func(s Settings) bool { return s.HTTPS.TLS.KeyExchange == "any" && s.HTTPS.TLS.MinVersion == "1.3" }},
+		{name: "TLS 1.2 under the default", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    min_version: \"1.2\"\n", 1), err: "key_exchange: any"},
+		{name: "the default behind a proxy", body: "https:\n  listen: 127.0.0.1:8443\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: proxy\n    min_version: \"1.2\"\n    proxy:\n      trusted: [127.0.0.1]\n",
+			check: func(s Settings) bool { return s.HTTPS.TLS.KeyExchange == "" && s.HTTPS.TLS.MinVersion == "1.2" }},
 		{name: "key_exchange hybrid", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: hybrid\n", 1),
 			check: func(s Settings) bool { return s.HTTPS.TLS.KeyExchange == "hybrid" && s.HTTPS.TLS.MinVersion == "1.3" }},
 		{name: "key_exchange hybrid with TLS 1.3", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: hybrid\n    min_version: \"1.3\"\n", 1),

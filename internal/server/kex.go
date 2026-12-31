@@ -21,6 +21,18 @@ func resolveKeyExchange(setting, kex, profile string) (string, error) {
 	return p.KeyExchange, nil
 }
 
+// peerKexFix is the fix for err, a request of the server's TLS client
+// to a provider under login: key_exchange kex, when its handshake was
+// refused for want of a post-quantum hybrid under hybrid, the default
+// (pqtls.Refused): the provider's operator, or the opt-out (rule 11).
+// It is "" for any other failure.
+func peerKexFix(kex string, err error) string {
+	if p, perr := pqtls.Parse(kex, ""); perr != nil || !p.IsHybrid() || !pqtls.Refused(err) {
+		return ""
+	}
+	return "have the provider's operator offer X25519MLKEM768 and TLS 1.3, which login: key_exchange requires unless it is any; or the server's admin sets login: key_exchange: any until a release by " + pqtls.Removal + " removes it (docs/server.md, Key exchange)"
+}
+
 // tls is l.TLS, or, when the caller set none, l's policy with no
 // warning.
 func (l LoginSettings) tls() func(*tls.Config) {
@@ -62,7 +74,7 @@ func PeerTLS(setting, kex, profile string, log *slog.Logger) func(*tls.Config) {
 			if !first {
 				return
 			}
-			log.WarnContext(context.Background(), "a peer of the server's TLS client negotiated a classical key exchange, which key_exchange: hybrid under the setting named would refuse; fix: have the peer's operator offer X25519MLKEM768 and TLS 1.3 before a release by 31 March 2027 refuses it (docs/server.md, Key exchange)",
+			log.WarnContext(context.Background(), "a peer of the server's TLS client negotiated a classical key exchange, which key_exchange: hybrid, the default, refuses, and which the setting named lets through as any; fix: have the peer's operator offer X25519MLKEM768 and TLS 1.3, then remove key_exchange: any, which a release by 31 March 2027 removes (docs/server.md, Key exchange)",
 				"event", logs.TLSPeerClassical, "setting", setting, "group", id.String(), "key_exchange", p.KeyExchange)
 		}
 	}

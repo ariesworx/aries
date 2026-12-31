@@ -667,7 +667,7 @@ What P1 reports, P2 refuses.
 makes `hybrid` and TLS 1.3 the default (R2), and ar-zw4yjsuc removes
 `any` and makes the SSH client hybrid-only (R3, by 31 March 2027).
 `internal/pqtls` holds the policy every end shares: `key_exchange:`'s
-`hybrid` or `any` (the default in R1), `crypto: profile:`'s `nist` or
+`hybrid` or `any` (the default in R1; `hybrid` from R2, below), `crypto: profile:`'s `nist` or
 `cnsa2`, the groups each enables, TLS 1.3 under `hybrid`, and the
 recognition of a handshake refused for want of a shared group.
 crypto/tls orders the groups itself, so a policy is a set: under
@@ -718,11 +718,68 @@ classical curves, not put first, and the 768 hybrids are off.
 - Not built: the `//go:debug tlskex=pq` switch, which would land in R3
   if at all; the release download, OTLP exporters and the workload
   token's request to a platform keep Go's defaults.
-- For R1's release notes: the setting, `any` its default and warned;
+- For R1's release notes, superseded by R2's below where the two ship
+  in one release (decided after R1 merged): the setting, `any` its default and warned;
   `hybrid` and TLS 1.3 the default in the next release, with `any` an
   opt-out; `any` removed, and classical SSH refused, in a release by
   31 March 2027; ACME's validator excepted; a TLS proxy before ariesd
   to be updated before the next release.
+
+**As built (P2's R2 part, 31 December 2026, ar-7laljxw5).** R2 changes
+defaults and wording, not machinery: `pqtls.Default` is `hybrid` with
+`nist`, so every `key_exchange` left out is `hybrid`: the listener's
+`https: tls:`, `login:`, `events:`, the relay's `receiver:` (with its
+TLS), and `server.key_exchange` in `.aries.yaml`, which aries, Sextant
+and aries-relay read. `any` stays as the opt-out, warned as R1 warns.
+The maintainer's decisions on the plan (31 December 2026):
+
+- The listener's `min_version` defaults to `"1.3"` under `hybrid`, and
+  `"1.2"` beside it is refused with a fix that also names `any`. Under
+  an explicit `any` with no `min_version` it stays `"1.2"`, so the
+  opt-out restores R1. In mode `proxy` no default applies: ariesd builds
+  no TLS there, `key_exchange` is still refused when set, and
+  `min_version` keeps its R1 default.
+- Over SSH, only a `server.key_exchange: hybrid` written in
+  `.aries.yaml` narrows the client to `mlkem768x25519-sha256`
+  (`Config.SSHKeyExchange`); left out, the SSH client keeps P0's list
+  and warns of a classical exchange as R1 does, until ar-zw4yjsuc
+  makes it hybrid-only in R3 (PQ-4). Nothing in SSH is refused in R2.
+- A client that meets a classical TLS server is refused with R1's fix
+  (`hybridRefused`, a setup error, never unreachable, so nothing is
+  queued): the WebSocket, `aries login`'s requests and a workload's
+  sign-in alike. `aries doctor`'s `reach` warns, and `sign-in-methods`
+  stops at the refusal.
+- `crypto: profile: cnsa2` and the ACME validator's exemption are as
+  R1 built them.
+- The test fixtures: Postgres (`sslmode=disable`) and Keycloak
+  (`http://`) in deploy/docker and the quickstart have no TLS, and the
+  proxy profile's nginx (Debian trixie, OpenSSL 3.5) offers
+  `X25519MLKEM768`, so none needs `any`. The CI runner's curl and
+  openssl (Ubuntu 24.04, OpenSSL 3.0) have no ML-KEM, so `smoke.sh`
+  (`srv_curl`) and `quickstart/check.sh` (`in_tls_image`) run the
+  requests they make to the listener as a browser in the proxy
+  profile's pinned nginx image, whose curl and openssl have OpenSSL
+  3.5; `check.sh` also holds that a classical TLS 1.3 hello is refused.
+  The nginx proxy flood in `smoke.sh` keeps the runner's curl, since
+  nginx ends that TLS.
+
+For R2's release notes: `key_exchange` (the listener's `https: tls:`,
+`server.key_exchange`, `login:`, `events:`, the relay's `receiver:`)
+defaults to `hybrid` with TLS 1.3; `aries`, Sextant and aries-relay
+refuse a server whose TLS negotiates no post-quantum hybrid, with a fix
+naming the opt-out; `key_exchange: any` is the opt-out, warned, and is
+removed in a release by 31 March 2027 (ar-zw4yjsuc), which also refuses
+classical SSH; SSH is unchanged until then, a classical exchange
+warned; before upgrading, check that every client and peer can
+negotiate a hybrid (Go 1.24 or later clients, OpenSSL 3.5 or later
+proxies, the identity providers and the event sink), or set
+`key_exchange: any` first and watch `aries admin status`'s classical
+handshakes.
+
+The maintainer decided on 31 Dec 2026 that R1 and R2 may ship in one
+release, which sets PQ-11's "announce in one release, flip in the next"
+aside for P2: an operator may come to R2 straight from v0.12.0, with no
+release of R1's warnings before it.
 
 ### 5.4 P3: authentication keys off P-256 and Ed25519
 

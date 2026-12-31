@@ -9,15 +9,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/pqtls"
 )
 
-// login: key_exchange and events: key_exchange are read, any by
-// default, under crypto: profile.
+// login: key_exchange and events: key_exchange are read, hybrid by
+// default from R2, under crypto: profile.
 func TestResolveSettingsPeerKeyExchange(t *testing.T) {
 	t.Parallel()
 	s, err := resolveFile(t, "")
-	if err != nil || s.Login.KeyExchange != "any" || s.Events.KeyExchange != "any" || s.Login.Profile != "nist" || s.Events.Profile != "nist" {
-		t.Fatalf("the defaults: login %q/%q, events %q/%q, %v; want any and nist", s.Login.KeyExchange, s.Login.Profile, s.Events.KeyExchange, s.Events.Profile, err)
+	if err != nil || s.Login.KeyExchange != "hybrid" || s.Events.KeyExchange != "hybrid" || s.Login.Profile != "nist" || s.Events.Profile != "nist" {
+		t.Fatalf("the defaults: login %q/%q, events %q/%q, %v; want hybrid and nist", s.Login.KeyExchange, s.Login.Profile, s.Events.KeyExchange, s.Events.Profile, err)
 	}
 	const provider = "  providers:\n    - name: corp\n      kind: oidc\n      issuer: https://sso.example.com/realms/example\n      client_id: aries\n"
 	s, err = resolveFile(t, "crypto:\n  profile: cnsa2\nlogin:\n  key_exchange: hybrid\n"+provider+"events:\n  url: https://events.example.com/\n  key_exchange: hybrid\n")
@@ -67,7 +69,9 @@ func TestPeerTLS(t *testing.T) {
 	if n := strings.Count(b.String(), `"event":"tls.peer_classical"`); n != 1 {
 		t.Errorf("warned %d times; want once: %s", n, b.String())
 	}
-	for _, s := range []string{`"setting":"events"`, `"group":"CurveP256"`, "fix:", `"level":"WARN"`} {
+	// The log message is a string literal (internal/logs), so its date
+	// is held to pqtls.Removal here.
+	for _, s := range []string{`"setting":"events"`, `"group":"CurveP256"`, "fix:", `"level":"WARN"`, pqtls.Removal} {
 		if !strings.Contains(b.String(), s) {
 			t.Errorf("the warning lacks %s: %s", s, b.String())
 		}

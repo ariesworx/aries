@@ -87,6 +87,10 @@ type Workload struct {
 	// one is remembered as spent; Skew is what is allowed between a
 	// platform's clock and the server's, login:'s.
 	Fresh, Skew time.Duration
+	// KeyExchange is login: key_exchange, which the providers' TLS
+	// takes: under pqtls.Hybrid a provider refused for want of a hybrid
+	// is told so, with the opt-out (peerKexFix).
+	KeyExchange string
 }
 
 // OpenWorkload opens the workload providers of w, which ResolveSettings
@@ -99,7 +103,8 @@ func OpenWorkload(w WorkloadSettings, login LoginSettings, audience string, now 
 	if len(w.Providers) == 0 {
 		return nil, nil
 	}
-	out := &Workload{TokenLifetime: time.Duration(w.TokenLifetime), MaxTokenLifetime: time.Duration(w.MaxTokenLifetime), Fresh: time.Duration(w.Fresh), Skew: time.Duration(login.Skew)}
+	out := &Workload{TokenLifetime: time.Duration(w.TokenLifetime), MaxTokenLifetime: time.Duration(w.MaxTokenLifetime), Fresh: time.Duration(w.Fresh), Skew: time.Duration(login.Skew),
+		KeyExchange: login.KeyExchange}
 	audience = cmp.Or(w.Audience, audience)
 	for _, ps := range w.Providers {
 		p, err := oidc.OpenWorkload(ps, audience, oidc.Options{Now: now, Skew: time.Duration(login.Skew), MaxAge: out.Fresh,

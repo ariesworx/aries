@@ -72,7 +72,7 @@ func TestTLSFiles(t *testing.T) {
 	cert, key := writeCert(t, dir, "aries.example.com", end)
 	log := &syncBuffer{}
 	tel, m := measured(t, false)
-	cfg, err := HTTPSSettings{TLS: TLSSettings{Mode: TLSModeFiles, MinVersion: "1.2", Files: TLSFiles{Cert: cert, Key: key}}}.TLSConfig(slogTo(log), tel)
+	cfg, err := HTTPSSettings{TLS: TLSSettings{Mode: TLSModeFiles, MinVersion: "1.2", KeyExchange: "any", Files: TLSFiles{Cert: cert, Key: key}}}.TLSConfig(slogTo(log), tel)
 	if err != nil {
 		t.Fatalf("TLSConfig(files) = %v", err)
 	}
@@ -186,7 +186,8 @@ func TestTLSKeyExchange(t *testing.T) {
 		{"any", "nist", "1.2", nil, tls.VersionTLS12},
 		{"hybrid", "nist", "1.3", []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}, tls.VersionTLS13},
 		{"hybrid", "cnsa2", "1.3", []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}, tls.VersionTLS13},
-		{"", "", "1.2", nil, tls.VersionTLS12},
+		// The default from R2 is hybrid, and TLS 1.3 with it.
+		{"", "", "", []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}, tls.VersionTLS13},
 	} {
 		cfg, err := HTTPSSettings{TLS: TLSSettings{Mode: TLSModeFiles, MinVersion: tc.min, KeyExchange: tc.kex, Profile: tc.profile,
 			Files: TLSFiles{Cert: cert, Key: key}}}.TLSConfig(slogTo(&syncBuffer{}), nil)

@@ -62,11 +62,13 @@ type Config struct {
 		// IAP, when set, reaches the server through Google Cloud IAP TCP
 		// forwarding instead of dialing Host directly.
 		IAP *IAP `yaml:"iap"`
-		// KeyExchange is pqtls.Any, the default for now, which warns of
-		// a server that negotiates no post-quantum hybrid, or
-		// pqtls.Hybrid, which refuses one, over HTTPS and SSH alike
-		// (docs/design/pqc.md §5.3). The next release makes Hybrid the
-		// default, and Any is removed by pqtls.Removal.
+		// KeyExchange is pqtls.Hybrid, the default, which refuses a
+		// server whose TLS negotiates no post-quantum hybrid, or
+		// pqtls.Any, the opt-out that warns of one, until a release by
+		// pqtls.Removal removes it (docs/design/pqc.md §5.3). Over SSH
+		// only a Hybrid written here narrows the exchange to the hybrid
+		// alone; unset, SSH offers P0's list and warns of a classical
+		// exchange until then (PQ-4, SSHKeyExchange).
 		KeyExchange string `yaml:"key_exchange"`
 	} `yaml:"server"`
 	// Crypto is crypto:. Profile is pqtls.NIST, the default, or
@@ -562,6 +564,19 @@ func (c *Config) KeyExchange() pqtls.Policy {
 	p, err := pqtls.Parse(c.Server.KeyExchange, c.Crypto.Profile)
 	if err != nil {
 		return pqtls.Default
+	}
+	return p
+}
+
+// SSHKeyExchange is the key exchange policy over SSH: pqtls.Hybrid
+// only when server.key_exchange says hybrid in the file, and otherwise
+// pqtls.Any, so that the default, hybrid over TLS, keeps P0's list over
+// SSH, a classical exchange warned of, until a release by
+// pqtls.Removal refuses it (docs/design/pqc.md §5.3 item 3, PQ-4).
+func (c *Config) SSHKeyExchange() pqtls.Policy {
+	p := c.KeyExchange()
+	if c.Server.KeyExchange != pqtls.Hybrid {
+		p.KeyExchange = pqtls.Any
 	}
 	return p
 }

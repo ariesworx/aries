@@ -370,13 +370,15 @@ func (p *Provider) discover(ctx context.Context) (*endpoints, *Verifier, error) 
 	}
 	now := p.opts.Now()
 	if !p.tried.IsZero() && now.Sub(p.tried) < p.opts.Refetch {
-		return nil, nil, fmt.Errorf("%w: the discovery document could not be read %s ago: %v", ErrUnavailable, now.Sub(p.tried).Round(time.Second), p.lastErr)
+		// The cause is kept in the chain, %w, so that a TLS handshake
+		// refused for want of a hybrid (pqtls.Refused) is told apart.
+		return nil, nil, fmt.Errorf("%w: the discovery document could not be read %s ago: %w", ErrUnavailable, now.Sub(p.tried).Round(time.Second), p.lastErr)
 	}
 	p.tried = now
 	e, err := p.fetchDiscovery(ctx)
 	p.lastErr = err
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	p.endpoints = e
 	p.verifier = NewFetchVerifier(VerifierConfig{Issuer: p.issuer, Audience: p.s.ClientID, IDToken: true,
@@ -471,7 +473,7 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier, redirect string
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: the token endpoint: %v", ErrUnavailable, err)
+		return "", fmt.Errorf("%w: the token endpoint: %w", ErrUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := readBody(resp, e.TokenEndpoint)

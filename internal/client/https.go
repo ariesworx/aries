@@ -185,7 +185,7 @@ func openWS(ctx context.Context, cfg *Config, opts Options, header http.Header) 
 	ws, resp, err := wsconn.DialWith(ctx, dialVia(p), keyproof.ConnectURL(u), tc, h, 0)
 	if err != nil {
 		if kex.IsHybrid() && pqtls.Refused(err) {
-			return nil, nil, hybridRefused(hostOf(u), err)
+			return nil, nil, hybridRefused(hostOf(u), cfg.Server.KeyExchange, err)
 		}
 		return nil, nil, upgradeFailed(ctx, u, hostOf(u), p, resp, err, opts)
 	}
@@ -205,9 +205,14 @@ const tlsClassicalFix = "have the server's operator offer X25519MLKEM768 and TLS
 // hybridRefused is the refusal, under server.key_exchange: hybrid, of a
 // server whose TLS shares no post-quantum group or TLS 1.3 with aries
 // (err, its alert). No later attempt gets past it, so it is never
-// [Unreachable] and nothing is queued for it.
-func hybridRefused(far string, err error) error {
-	msg := fmt.Sprintf("%s's TLS offers no post-quantum key exchange or no TLS 1.3, and server.key_exchange: hybrid refuses a classical one: %s", far, errText(err))
+// [Unreachable] and nothing is queued for it. written is the setting as
+// .aries.yaml has it, empty when it is left out and hybrid the default.
+func hybridRefused(far, written string, err error) error {
+	setting := "server.key_exchange: hybrid"
+	if written == "" {
+		setting += ", the default,"
+	}
+	msg := fmt.Sprintf("%s's TLS offers no post-quantum key exchange or no TLS 1.3, and %s refuses a classical one: %s", far, setting, errText(err))
 	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
 		tlsClassicalFix+"; or set server.key_exchange: any in "+ConfigFile+" to allow a classical exchange until a release by "+pqtls.Removal+" removes it", msg)}
 }

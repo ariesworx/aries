@@ -64,6 +64,8 @@ type fixture struct {
 	fail map[string]bool
 	// curves, when set, are the only groups serveHTTPS's server offers.
 	curves []tls.CurveID
+	// kex, when set, is serveHTTPS's config's server.key_exchange.
+	kex string
 }
 
 // newFixture is a machine with aries on PATH, an empty home and a
@@ -201,8 +203,12 @@ func (f *fixture) serveHTTPS(providers ...string) *server {
 	f.t.Cleanup(srv.Close)
 	s.url = srv.URL
 	s.ca = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
-	f.writeConfig(fmt.Sprintf("project: %s\nserver:\n  url: %s\n  ca: |\n    %s\nkey: id_ed25519\n",
-		testProject, s.url, strings.ReplaceAll(strings.TrimSpace(s.ca), "\n", "\n    ")))
+	var kex string
+	if f.kex != "" {
+		kex = "  key_exchange: " + f.kex + "\n"
+	}
+	f.writeConfig(fmt.Sprintf("project: %s\nserver:\n  url: %s\n%s  ca: |\n    %s\nkey: id_ed25519\n",
+		testProject, s.url, kex, strings.ReplaceAll(strings.TrimSpace(s.ca), "\n", "\n    ")))
 	newKey(f.t, filepath.Join(f.repo, "id_ed25519"))
 	return s
 }

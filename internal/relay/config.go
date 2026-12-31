@@ -146,9 +146,11 @@ type ReceiverConfig struct {
 	BatchEvents int `yaml:"batch_events"`
 	BatchBytes  int `yaml:"batch_bytes"`
 	Rate        int `yaml:"rate"`
-	// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid,
-	// which refuses a sink that offers no post-quantum hybrid and
-	// implies TLS 1.3 (docs/design/pqc.md §5.3). It needs TLSCert.
+	// KeyExchange is pqtls.Hybrid, the default with TLSCert, which
+	// refuses a sink that offers no post-quantum hybrid and implies TLS
+	// 1.3, or pqtls.Any, the opt-out that warns, until a release by
+	// pqtls.Removal removes it (docs/design/pqc.md §5.3). Setting it
+	// needs TLSCert.
 	KeyExchange string `yaml:"key_exchange"`
 }
 

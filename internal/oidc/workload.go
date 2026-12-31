@@ -289,13 +289,13 @@ func (w *Workload) verifierFor(ctx context.Context) (*Verifier, error) {
 	}
 	now := w.cfg.Now()
 	if !w.tried.IsZero() && now.Sub(w.tried) < w.cfg.Refetch {
-		return nil, fmt.Errorf("%w: the discovery document could not be read %s ago: %v", ErrUnavailable, now.Sub(w.tried).Round(time.Second), w.lastErr)
+		return nil, fmt.Errorf("%w: the discovery document could not be read %s ago: %w", ErrUnavailable, now.Sub(w.tried).Round(time.Second), w.lastErr)
 	}
 	w.tried = now
 	jwks, err := w.discover(ctx)
 	w.lastErr = err
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	w.verifier = NewFetchVerifier(w.cfg, jwks, w.client)
 	return w.verifier, nil

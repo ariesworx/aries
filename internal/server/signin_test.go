@@ -100,7 +100,12 @@ func newSignInWorldOf(t *testing.T, opts []oidctest.Option, lim Limits, edit fun
 	if edit != nil {
 		edit(iss, &ps, &login)
 	}
-	p, err := oidc.Open(ps, oidc.Options{Now: clk.now, Skew: 30 * time.Second, MaxAge: 10 * time.Minute, Refetch: time.Minute})
+	po := oidc.Options{Now: clk.now, Skew: 30 * time.Second, MaxAge: 10 * time.Minute, Refetch: time.Minute}
+	if login.KeyExchange != "" {
+		// The provider's TLS under login: key_exchange, as ariesd opens it.
+		po.TLS = PeerTLS("login", login.KeyExchange, "nist", nil)
+	}
+	p, err := oidc.Open(ps, po)
 	if err != nil {
 		t.Fatal(err)
 	}

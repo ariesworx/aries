@@ -105,7 +105,7 @@ limits:
 | `listen` | A loopback address for `/metrics`, `/healthz` and `/readyz`, or `off` | `127.0.0.1:9467` |
 | `receiver.listen` | `IP:PORT` for the sink's POSTs: a loopback IP, or any with TLS; or `off` | `off` |
 | `receiver.tls_cert`, `receiver.tls_key` | PEM files by absolute path; required off loopback | none |
-| `receiver.key_exchange` | `any`, warned at start, or `hybrid`, which takes the ML-KEM hybrids and TLS 1.3 alone, refusing a sink without them ([Key exchange](server.md#key-exchange)); only with `tls_cert`. The next release makes `hybrid` the default; a release by 31 March 2027 removes `any`. relay.yaml has no `crypto:`, so `cnsa2` is not read for it or for the projects' `server:` | `any` |
+| `receiver.key_exchange` | `hybrid`, the default with `tls_cert`, which takes the ML-KEM hybrids and TLS 1.3 alone, refusing a sink without them; or `any`, the opt-out, warned at start, which a release by 31 March 2027 removes ([Key exchange](server.md#key-exchange)). Set only with `tls_cert`. relay.yaml has no `crypto:`, so `cnsa2` is not read for it or for the projects' `server:` | `hybrid` |
 | `receiver.header` | The header that carries the sink's credential | `Authorization` |
 | `receiver.header_file` | The credential's value: an absolute path, mode 0600, one line; required when the receiver listens | none |
 | `receiver.buffer` | Events in flight across POSTs, and so POSTs in flight: as many as hold a whole batch each, `buffer` ÷ `batch_events` rounded up, a cap taken before a body is read; at least `batch_events` | 4096 (1 to 65,536) |
@@ -354,7 +354,7 @@ head once (or refused for a head behind its cursor); the
 | `relay.epoch_new` | A project's log has a new epoch |
 | `relay.receiver.refused` | The receiver refused a POST, at most once a minute, never with its body |
 | `relay.receiver.key_exchange_any` | At start: the receiver has TLS and its `key_exchange` is `any` |
-| `relay.key_exchange.classical` | A project's server negotiated no post-quantum key exchange, once a process for each project, with `project`, `transport` and `key_exchange`; `server.key_exchange: hybrid` in the project's `server:` refuses it instead ([Key exchange](server.md#key-exchange)) |
+| `relay.key_exchange.classical` | A project's server negotiated no post-quantum key exchange, under `server.key_exchange: any` in the project's `server:`, or over SSH, once a process for each project, with `project`, `transport` and `key_exchange`; over TLS, `hybrid`, the default, refuses it instead ([Key exchange](server.md#key-exchange)) |
 
 [alerts-relay.yaml](../deploy/observability/alerts-relay.yaml) has
 rules for the head behind the cursor, a new epoch, lag, a log that

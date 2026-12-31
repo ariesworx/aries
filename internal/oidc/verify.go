@@ -252,7 +252,7 @@ func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error
 	close(reading)
 	v.lastErr = err
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	v.keys, v.readAt = keys, now
 	if k, ok := keys[kid]; ok {

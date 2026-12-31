@@ -15,8 +15,9 @@
 // drops the rest. With no URL, [Open] returns [eventbus.NopPublisher]
 // and starts nothing.
 //
-// It imports the standard library, the port and internal/logs alone: no
-// bus client, and nothing of OpenTelemetry; ariesd hands it [Metrics].
+// It imports the standard library, the port, internal/logs and
+// internal/pqtls (standard library alone) and nothing else: no bus
+// client, and nothing of OpenTelemetry; ariesd hands it [Metrics].
 package cesink
 
 import (
@@ -38,6 +39,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/eventbus"
 	"github.com/ariesworx/aries/internal/logs"
+	"github.com/ariesworx/aries/internal/pqtls"
 )
 
 // maxBody is the most of a target's answer read, and thrown away.
@@ -79,6 +81,10 @@ type Config struct {
 	// TLS, when set, is applied to the sink's TLS: events: key_exchange
 	// (docs/design/pqc.md §5.3).
 	TLS func(*tls.Config)
+	// Hybrid says TLS refuses a classical key exchange (events:
+	// key_exchange: hybrid, the default): a target that offers none fails
+	// at once, and its line names the setting and the opt-out.
+	Hybrid bool
 	// Kinds are the classes sent; nil is all of them.
 	Kinds         []string
 	Buffer        int
@@ -561,6 +567,12 @@ func (p *Sink) deliver(body []byte) (int, bool) {
 			p.metrics().Posted(PostError, took)
 			p.logFail(status, PostError, FailureTLS)
 			return reasonError, false
+		case err != nil && p.cfg.Hybrid && pqtls.Refused(err):
+			// A target with no post-quantum key exchange will not have one
+			// within the timeout either.
+			p.metrics().Posted(PostError, took)
+			p.logKexRefused()
+			return reasonError, false
 		}
 		if p.ctx.Err() != nil {
 			p.metrics().Posted(PostError, took)
@@ -675,6 +687,20 @@ func (p *Sink) logFail(status int, result, reason string) {
 	}
 	p.cfg.Log.Warn("events: a POST to the sink's target failed", "event", logs.EventsPostFailed,
 		"status", status, "result", result, logs.KeyReason, reason)
+}
+
+// logKexRefused writes events.post_failed, at most once a minute, for a
+// target whose TLS offers no post-quantum key exchange under events:
+// key_exchange: hybrid, with the fix (rule 11): the target's operator,
+// or the opt-out.
+func (p *Sink) logKexRefused() {
+	now := p.cfg.now()
+	if !p.lastFail.IsZero() && now.Sub(p.lastFail) < logEvery {
+		return
+	}
+	p.lastFail = now
+	p.cfg.Log.Warn("events: the sink's target refused the TLS handshake, probably for want of a post-quantum key exchange or TLS 1.3, which events: key_exchange requires unless it is any; fix: have the target's operator offer X25519MLKEM768 and TLS 1.3, or set events: key_exchange: any until a release by 31 March 2027 removes it (docs/server.md, Key exchange)",
+		"event", logs.EventsPostFailed, "status", 0, "result", PostError, logs.KeyReason, FailureTLS, "setting", "events", "key_exchange", pqtls.Hybrid)
 }
 
 // logDrops writes events.dropped with what was dropped since its last

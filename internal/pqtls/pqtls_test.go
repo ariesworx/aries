@@ -27,7 +27,9 @@ func TestParse(t *testing.T) {
 		want         Policy
 		err          string
 	}{
-		{"", "", Policy{KeyExchange: Any, Profile: NIST}, ""},
+		// R2 (PQ-11): hybrid is the default, any the opt-out.
+		{"", "", Policy{KeyExchange: Hybrid, Profile: NIST}, ""},
+		{"any", "", Policy{KeyExchange: Any, Profile: NIST}, ""},
 		{"hybrid", "", Policy{KeyExchange: Hybrid, Profile: NIST}, ""},
 		{"any", "cnsa2", Policy{KeyExchange: Any, Profile: CNSA2}, ""},
 		{"hybrid", "nist", Policy{KeyExchange: Hybrid, Profile: NIST}, ""},
@@ -172,7 +174,7 @@ func TestClientOnClassical(t *testing.T) {
 		got []tls.CurveID
 	)
 	ccfg := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a test of the key exchange alone
-	Default.Client(ccfg, func(id tls.CurveID) {
+	Policy{KeyExchange: Any, Profile: NIST}.Client(ccfg, func(id tls.CurveID) {
 		mu.Lock()
 		defer mu.Unlock()
 		got = append(got, id)
@@ -199,6 +201,12 @@ func TestRefused(t *testing.T) {
 		&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}:                      false,
 		fmt.Errorf("tls: %w", errors.New("tls: server selected unsupported protocol version 303")):     true,
 		errors.New("tls: failed to verify certificate: x509: certificate signed by unknown authority"): false,
+		// Wrapped twice with %w, as oidc wraps a fetch's error beside its
+		// own sentinel: errors.Unwrap returns nil for such an error, so
+		// the walk takes Unwrap() []error too.
+		fmt.Errorf("%w: %w", errors.New("unavailable"), fmt.Errorf("get: %w", errors.New("tls: server selected unsupported protocol version 303"))): true,
+		fmt.Errorf("%w: %w", errors.New("unavailable"), &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}):                true,
+		fmt.Errorf("%w: %w", errors.New("unavailable"), errors.New("dial tcp: connection refused")):                                                 false,
 	} {
 		if got := Refused(err); got != want {
 			t.Errorf("Refused(%v) = %v; want %v", err, got, want)

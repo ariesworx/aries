@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/server"
 )
 
@@ -21,7 +22,9 @@ func TestWarnKeyExchange(t *testing.T) {
 		profile    string
 		want       []string
 	}{
-		{"any, the default", []string{"https"}, "files", "any", "nist", []string{`"event":"tls.key_exchange_any"`}},
+		// R2: hybrid is the default, and any the opt-out that warns.
+		{"the default", []string{"https"}, "files", "", "nist", nil},
+		{"any, the opt-out", []string{"https"}, "files", "any", "nist", []string{`"event":"tls.key_exchange_any"`}},
 		{"hybrid", []string{"https"}, "files", "hybrid", "nist", nil},
 		{"behind a proxy", []string{"https"}, "proxy", "", "nist", nil},
 		{"SSH alone", []string{"ssh"}, "", "any", "nist", nil},
@@ -43,6 +46,11 @@ func TestWarnKeyExchange(t *testing.T) {
 				t.Errorf("logged %d warnings, want %d: %s", got, len(tc.want), b.String())
 			}
 			for _, w := range tc.want {
+				// The message is a string literal (internal/logs): its date
+				// is held to pqtls.Removal here.
+				if w == `"event":"tls.key_exchange_any"` && !strings.Contains(b.String(), pqtls.Removal) {
+					t.Errorf("the warning does not name %s: %s", pqtls.Removal, b.String())
+				}
 				if !strings.Contains(b.String(), w) || !strings.Contains(b.String(), "fix:") || !strings.Contains(b.String(), `"level":"WARN"`) {
 					t.Errorf("want a warning %s with a fix; logged %s", w, b.String())
 				}
