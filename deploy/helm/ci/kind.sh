@@ -170,7 +170,11 @@ spec:
         - {name: tls, secret: {secretName: aries-tls, defaultMode: 0440}}
         - {name: stand-in, secret: {secretName: aries-stand-in, defaultMode: 0440}}
 EOF
-kubectl -n "$ns" wait --for=condition=complete job/aries-control-init --timeout=180s
+if ! kubectl -n "$ns" wait --for=condition=complete job/aries-control-init --timeout=180s; then
+	kubectl -n "$ns" describe pods -l job-name=aries-control-init | tail -n 40 || true
+	kubectl -n "$ns" logs -l job-name=aries-control-init --all-containers --prefix --tail=80 || true
+	die "control init did not complete within 180s" "read its log above"
+fi
 kubectl -n "$ns" logs job/aries-control-init -c control-init
 
 # The pod has been restarting while it waited; start it again now, so

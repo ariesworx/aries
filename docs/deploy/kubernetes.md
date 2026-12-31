@@ -34,6 +34,11 @@ publish it, signed, as an OCI artifact
   privilege escalation, and seccomp and AppArmor `RuntimeDefault`
   (`appArmor.type: Localhost` names a profile your nodes have loaded).
   No service account token is mounted: ariesd calls no Kubernetes API.
+  A node whose kernel has no AppArmor, such as a kind node on a host
+  without it, rejects the pod at admission with `Cannot enforce
+  AppArmor: AppArmor is not enabled on the host`, and its ReplicaSet
+  makes a new pod every second; there, set `appArmor.enabled: false`
+  and the pod asks for no profile.
 
 ## Before you install
 
@@ -130,6 +135,7 @@ other setting of `ariesd.yaml`:
 | `probeTimeout`, `probes.*` | The probes' budgets ([below](#probes)) | |
 | `resources` | Requests and limits | 50m and 64 MiB, at most 512 MiB |
 | `terminationGracePeriodSeconds` | Above `events.drain_timeout` and telemetry's last export | 90 |
+| `appArmor.enabled`, `appArmor.type`, `appArmor.localhostProfile` | Whether the containers ask for an AppArmor profile, and which: `RuntimeDefault`, or `Localhost` with a profile the nodes have loaded | `true`, `RuntimeDefault` |
 | `env`, `envFrom` | `OTEL_*` variables for OTLP push, and a Secret for a backend's token | `[]` |
 
 `config:` may not set what the chart owns: `transports`, `socket`,
@@ -182,7 +188,8 @@ runs, with `deploy/helm/ci/kind.sh`. It builds the image from the
 checkout and loads it into the node, starts a throwaway Postgres from
 `deploy/helm/ci/postgres.yaml`, makes the three Secrets, installs the
 chart, runs `control init` as a Job, and waits until the pod is ready by
-its probes. Then it puts a new certificate in the TLS Secret and waits
+its probes. It sets `appArmor.enabled: false`, since the kind node
+cannot enforce a profile. Then it puts a new certificate in the TLS Secret and waits
 until the sidecar has copied it, with ariesd not restarted. kind, helm
 and the node image are pinned by checksum and digest.
 

@@ -104,6 +104,10 @@ resources:
 terminationGracePeriodSeconds: 90
 
 appArmor:
+  # A node whose kernel has no AppArmor rejects a pod that asks for a
+  # profile ("Cannot enforce AppArmor"); set enabled: false there, and
+  # the pod asks for none.
+  enabled: true
   # RuntimeDefault, or Localhost with localhostProfile, a profile the
   # nodes have loaded. The chart loads none.
   type: RuntimeDefault

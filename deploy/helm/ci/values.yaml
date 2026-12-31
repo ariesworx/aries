@@ -11,6 +11,11 @@ dsn:
 principalsKey:
   secretName: aries-stand-in
 admins: [alice]
+# The kind node's kernel, the runner's, has no AppArmor that the node can
+# enforce, and kubelet rejects a pod that asks for a profile there
+# ("Cannot enforce AppArmor: AppArmor is not enabled on the host").
+appArmor:
+  enabled: false
 config:
   https:
     tls:

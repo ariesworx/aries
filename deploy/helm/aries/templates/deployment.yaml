@@ -7,7 +7,7 @@
 {{- if not .Values.principalsKey.secretName -}}
 {{- fail "principalsKey.secretName is required: make it with `kubectl create secret generic NAME --from-file=principals.key=<(openssl rand -hex 32)` (docs/deploy/kubernetes.md)" -}}
 {{- end -}}
-{{- if and (eq .Values.appArmor.type "Localhost") (not .Values.appArmor.localhostProfile) -}}
+{{- if and .Values.appArmor.enabled (eq .Values.appArmor.type "Localhost") (not .Values.appArmor.localhostProfile) -}}
 {{- fail "appArmor.localhostProfile is required with appArmor.type Localhost: a profile the nodes have loaded" -}}
 {{- end -}}
 {{- $secrets := include "aries.secretsDir" . -}}

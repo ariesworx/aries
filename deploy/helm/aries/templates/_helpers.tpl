@@ -62,11 +62,13 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities:
   drop: [ALL]
+{{- if .Values.appArmor.enabled }}
 appArmorProfile:
   type: {{ .Values.appArmor.type }}
   {{- if eq .Values.appArmor.type "Localhost" }}
   localhostProfile: {{ .Values.appArmor.localhostProfile }}
   {{- end }}
+{{- end }}
 {{- end -}}
 
 {{/* The paths the chart owns in the pod (docs/design/kubernetes.md §6). */}}

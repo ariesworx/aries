@@ -80,10 +80,14 @@ jobs:
         run: |
           node=aries-ci-control-plane
           k() { docker exec "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@" || true; }
-          # Bounded: a pod that loops repeats its events and its describe.
-          k -n aries get all -o wide
+          # Bounded: a ReplicaSet whose pods are refused makes a new one
+          # every second, so only the newest three pods and the Job's.
+          k -n aries get deployments,replicasets,jobs,services -o wide
+          k -n aries get pods --sort-by=.metadata.creationTimestamp | tail -n 5
           k -n aries get events --sort-by=.lastTimestamp | tail -n 40
-          for pod in $(k -n aries get pods -o name); do
+          pods=$(k -n aries get pods -l app.kubernetes.io/instance=aries --sort-by=.metadata.creationTimestamp -o name | tail -n 3)
+          pods="$pods $(k -n aries get pods -l job-name=aries-control-init -o name | tail -n 2)"
+          for pod in $pods; do
             echo "::group::$pod"
             k -n aries describe "$pod" | head -n 120
             k -n aries logs "$pod" --all-containers --tail=60
