@@ -1,12 +1,13 @@
 # Post-quantum cryptography: the inventory and the plan
 
-Research and design, 31 December 2026, proposed (ar-orx3dsav). It
-reads the US Government's follow-up joint statement on post-quantum
-cryptography of 30 December 2026, surveys every place Aries uses or
-accepts public-key cryptography, a key exchange or a hash, and proposes
-stages that do what the statement asks ahead of its timeline. It decides
-nothing and changes no code; the decisions it needs are the
-maintainer's, listed in §6.
+Research and design, 31 December 2026 (ar-orx3dsav); the parameters
+and the schedule decided by the maintainer the same day. It reads the
+US Government's follow-up joint statement on post-quantum cryptography
+of 30 December 2026, surveys every place Aries uses or accepts
+public-key cryptography, a key exchange or a hash, and sets out stages
+that do what the statement asks ahead of its timeline, all by 31 March
+2027. It changes no code; the decisions, made and open, are in §6.
+Nothing in it is built.
 
 Every fact about the statement is quoted from its text (§1, with the
 source of the text). Every fact about Go, `golang.org/x/crypto` and
@@ -147,7 +148,8 @@ alone after 31 December 2027. `X25519MLKEM768` and `SecP256r1MLKEM768`
 rest on the timelines' hybrid note, with ML-KEM-768 as the approved
 input. The statement names Ed25519 but not X25519.
 
-**The deadline for Aries is 31 December 2027.** After it, nothing
+**NIST's deadline is 31 December 2027**; the maintainer set Aries's
+nine months earlier, at 31 March 2027 (§5). After NIST's, nothing
 Aries makes may sign with Ed25519 or P-256, nor establish a key with
 X25519 or P-256 alone. P-384 and RSA buy time to the end of 2028
 (deprecated after it) and 2032 (disallowed after it), and are interim
@@ -189,7 +191,8 @@ accepts only it, then that setting as the default.
 | CNSA 2.0 | ML-KEM-1024 | ML-DSA-87; LMS/XMSS for software | SHA-384/512 |
 | Go 1.27.5's TLS default | `X25519MLKEM768` first; `SecP384r1MLKEM1024` offered | ML-DSA-44/65/87 advertised | — |
 
-Which Aries defaults to is decision PQ-0 (§6).
+Which Aries defaults to is decision PQ-0, decided 31 December 2026
+(§5.0, §6).
 
 ## 2. What it asks of Aries
 
@@ -212,7 +215,8 @@ is not settled here. P0 drops it either way.
 The "quickly" items are most of the inventory, and NIST's page puts a
 date on them: by 31 December 2027, nothing Aries makes may sign with
 Ed25519 or P-256 or establish a key with them alone (§1.1). That is
-stages P1 to P4, all of which this plan lands before that date.
+stages P1 to P4, which the maintainer's schedule finishes by 31 March
+2027 (§5).
 
 ## 3. The inventory
 
@@ -352,15 +356,28 @@ authentication keys (the release key first), long-term confidentiality
 transition (what Aries's two ends decide alone before what needs a
 peer). Each stage is one issue under the epic (§5.6).
 
-**The date every stage is planned against is 31 December 2027**
-(§1.1): by then nothing Aries makes signs with Ed25519 or P-256 or
-establishes a key with X25519 or P-256 alone, and the refusals are in
-force, not only announced. Each stage's target is a release ("the next
-release", "the release after next", "before 31 December 2027"); the
-calendar dates that pin them, and the parameters, are the maintainer's
-(§6), and appear there only as proposals pending the maintainer. The
-CSA (§1) is not yet read; when it is, a follow-up checks these targets
-against it and moves any earlier that it requires.
+**The deadline is 31 March 2027, decided by the maintainer on 31
+December 2026** ("Schedule is right. Yes, 31 March 2027 is our
+deadline.", ar-orx3dsav). Offered a schedule ending 30 September 2027,
+he chose "Everything by 31 Mar 2027 or sooner; operators get one
+release's notice." That leaves nine months before NIST's 31 December
+2027 (§1.1). The schedule of record, from the issue:
+
+| Stage | R1, the next release | R2, the release after | By 31 March 2027 |
+|---|---|---|---|
+| P0 | The SSH client drops finite-field Diffie-Hellman | | |
+| P1 | Go's hybrid TLS held by test; the negotiated group reported | | |
+| P2 | `key_exchange: hybrid\|any`, with hybrid-only and TLS 1.3 the default; `any` kept as an opt-out that warns | | `any` removed |
+| P3 | P-384 and ML-DSA accepted for DPoP, SSH host and user keys, and the refusal announced | Ed25519 and P-256 signing refused by default, with a setting that allows it | The allow setting removed |
+| P4 | Releases dual-signed Ed25519 and ML-DSA-87 (rule 3: the maintainer makes the key and signs) | | `aries upgrade` requires the ML-DSA signature |
+
+After 31 March 2027, Ed25519 and P-256 signing, X25519 alone and
+classical-only key exchange are refused; legacy verification is kept
+only for old release signatures. Where the pinned Go toolchain,
+x/crypto or a peer cannot do what a stage needs by its date, the
+stage's issue says what is missing and returns it to the maintainer
+as a decision, rather than letting the date slip (§5.7). The CSA (§1)
+is not yet read; a follow-up checks this schedule against it.
 
 Every stage takes the shape CNSA 2.0's FAQ gives (§1.2): first prefer
 the stronger algorithm by default, then a setting that accepts only it,
@@ -371,9 +388,14 @@ then that setting as the default.
 Where Aries chooses a post-quantum algorithm, it uses one set by
 default, and a setting, `crypto: profile:` in the server's settings and
 in `.aries.yaml`, narrows to CNSA 2.0's for an operator who must meet
-it. Which set is the default is PQ-0:
+it. **Decided (PQ-0), 31 December 2026:** the maintainer chose "NIST,
+CNSA release key", option 3 below: NIST's defaults on the wire
+(`X25519MLKEM768`, ML-DSA-65 wherever Aries chooses, classical P-384
+as the interim), `profile: cnsa2` narrowing to `SecP384r1MLKEM1024` or
+`MLKEM1024`, ML-DSA-87 and P-384 with SHA-384, and ML-DSA-87 for the
+release signing key alone. The options he chose from:
 
-| | Option 1: NIST's defaults (proposed) | Option 2: CNSA 2.0's | Option 3: NIST's, with the release key at CNSA's |
+| | Option 1: NIST's defaults | Option 2: CNSA 2.0's | Option 3: NIST's, with the release key at CNSA's |
 |---|---|---|---|
 | TLS key exchange | `X25519MLKEM768` first (Go's default), `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | `SecP384r1MLKEM1024`, or pure `MLKEM1024` (implemented, off by Go's default, `defaults.go:27-38`) | as option 1 |
 | SSH key exchange | `mlkem768x25519-sha256` (x/crypto has no other hybrid) | the same: x/crypto v0.61.0 offers no ML-KEM-1024 exchange | as option 1 |
@@ -405,8 +427,7 @@ in it.
 - **Dependencies:** none.
 - **Operator:** nothing. The release notes say the client no longer
   offers the groups.
-- **Target:** the next release.
-- **Maintainer's decision:** none needed beyond the target (PQ-2).
+- **Target (decided):** R1, the next release.
 
 ### 5.2 P1: hybrid key exchange wherever traffic can be recorded
 
@@ -443,9 +464,9 @@ default; P1 makes that a fact Aries checks and reports, not an accident.
 - **Dependencies:** none.
 - **Operator:** read the report; update OpenSSH where `ssh -Q kex`
   lacks the hybrid; check managed Postgres.
-- **Target:** the next release, with P0.
+- **Target (decided):** R1, with P0.
 - **Maintainer's decisions:** PQ-4 (the sshd list the installer
-  writes).
+  writes), open.
 
 ### 5.3 P2: refuse classical-only key exchange, by a setting with a dated default
 
@@ -454,11 +475,11 @@ What P1 reports, P2 refuses.
 1. **HTTPS listener.** A setting, `https: tls: key_exchange:` with
    `hybrid` (refuse a client that offers no hybrid group, by
    `CurvePreferences` set to the three hybrids) or `any`; it implies
-   TLS 1.3, since the hybrids exist only there. Its default is `any`
-   in the release that adds it, which warns at start and in
-   `aries admin status` while classical handshakes are seen, and
-   `hybrid` from the release named in the deprecation (PQ-3).
-   `min_version` defaults to `1.3` from the same release.
+   TLS 1.3, since the hybrids exist only there. Its default is
+   `hybrid` from the release that adds it (R1), and `min_version`
+   defaults to `1.3` there too; `any` is the opt-out, which warns at
+   start and in `aries admin status` while classical handshakes are
+   seen, and is removed by 31 March 2027.
 2. **Clients.** `aries`, Sextant and aries-relay refuse a server that
    negotiates no hybrid, with a fix that names the server's version and
    `key_exchange`; `server.key_exchange: any` in `.aries.yaml` is the
@@ -466,16 +487,17 @@ What P1 reports, P2 refuses.
 3. **SSH client.** `KeyExchanges` is `mlkem768x25519-sha256` alone
    unless `server.key_exchange: any`, on the same schedule.
 4. **The other clients Aries runs** (OIDC, the event sink, the
-   relay's receiver) follow a setting of their own each, defaulting to
-   `any` while the peers they talk to are not checked: an identity
-   provider's or a collector's TLS is not the operator's to fix. With
+   relay's receiver) follow a setting of their own each, on the same
+   dates as the listener's, though the peers they talk to are not
+   checked: an identity provider's or a collector's TLS is not the
+   operator's to fix, which is why it is a gap (below). With
    `any`, Go falls back to a classical group, which is X25519 alone when
    the peer offers it (`defaults.go:42-49`; X25519 comes after P-384 and
    P-521 in Go's order, but a peer that offers only X25519 gets it).
    After 31 December 2027 that fallback is a new key established with a
-   disallowed curve, so these settings default to `hybrid` before then
-   too, with the warning in `aries admin status` naming the peer that
-   would break.
+   disallowed curve; under the decided schedule it is refused from 31
+   March 2027, and until then the warning in `aries admin status` names
+   the peer that would break.
 
 - **Breaks:** any client or server that cannot do TLS 1.3 with ML-KEM:
   an `aries` older than the hybrids' default (all releases of Aries are
@@ -489,15 +511,16 @@ What P1 reports, P2 refuses.
 - **Dependencies:** none.
 - **Release notes:** the setting, its default, the date it flips, and
   what an operator sees before then.
-- **Operator:** update OpenSSH and any TLS proxy; set
-  `key_exchange: hybrid` early, or `any` to defer, past which the
-  setting is removed.
-- **Target:** the setting in the next release, with P1's report; the
-  default flips to `hybrid` and TLS 1.3 in a release before 31
-  December 2027, with at least one release of warnings before it; `any`
-  is gone by 31 December 2027, since what it allows is then disallowed.
-- **Maintainer's decisions:** PQ-3 (the flip's release, and when `any`
-  is removed).
+- **Operator:** update OpenSSH and any TLS proxy before upgrading to
+  R1, or set `key_exchange: any` to defer, until the release that
+  removes it.
+- **Target (decided):** the setting, with `hybrid` and TLS 1.3 the
+  default, in R1; `any` removed in a release by 31 March 2027. The
+  other clients' settings of item 4 follow the same dates.
+- **Gaps for the maintainer (§5.7):** peers Aries cannot fix, whose
+  hybrid support is not checked here: a managed Postgres's TLS, an
+  identity provider's or a collector's endpoint, a TLS proxy in front
+  of ariesd. After 31 March 2027 a peer without a hybrid is refused.
 
 ### 5.4 P3: authentication keys off P-256 and Ed25519
 
@@ -526,28 +549,30 @@ operator asks the peer to move.
    settings, lists the key types the control store takes and the keys
    file writes, default all that parse; `aries admin key list` shows
    each key's type, and `aries admin status` counts them by type. Its
-   default later drops `ssh-ed25519` and `ecdsa-sha2-nistp256` on a
-   dated deprecation (PQ-5), with the keys already stored kept until
-   the date and then left out of the keys file and the key proof, with
-   the holders told. The docs' examples move to the type PQ-5 names.
+   default drops `ssh-ed25519` and `ecdsa-sha2-nistp256` in R2, with
+   the keys already stored left out of the keys file and the key proof
+   and their holders told, unless the allow setting keeps them until
+   it is removed by 31 March 2027. The docs' examples move to the type
+   PQ-6 names.
 4. **ACME.** `autocert` chooses P-256 and cannot be told otherwise;
-   until it can, the guide says that an operator who needs P-384 uses
-   files mode with their own certificate. Propose upstream, do not fork
+   until it can, an operator who needs P-384 or ML-DSA uses files mode
+   with their own certificate (PQ-9). Propose upstream, do not fork
    (rule 4).
 5. **Identity providers and workloads.** `internal/jose` accepts ES384
    and RS256 as now; `aries admin status` reports which algorithms
    providers signed with, so an operator can ask theirs to move.
 
-- **Breaks:** at the user-key flip, every Ed25519 and P-256 key; that
-  is why it is dated, reported long before, and the maintainer's.
+- **Breaks:** in R2, every Ed25519 and P-256 key not covered by the
+  allow setting, and at its removal every one; R1's announcement and
+  counts give one release's notice, as decided.
 - **Protocol:** none for the frames. DPoP's algorithms are HTTP
-  metadata the server advertises; a new `aries` keeps ES256 for a
-  server that advertises only it, and an old `aries` keeps working
-  against a new server, which keeps accepting ES256 until a dated
-  refusal of its own (PQ-5).
+  metadata the server advertises; an R1 `aries` uses ES384 against a
+  server that advertises it and ES256 against an older one, and an
+  older `aries` keeps working against an R1 server, which accepts
+  ES256 until R2's default refusal.
 - **Store:** none: keys are stored as their `authorized_keys` line,
   type included (`control_keys.go:154-164`). Counting by type is a
-  read. If PQ-5 wants a key's type as a column, that is a migration
+  read. If a key's type is wanted as a column, that is a migration
   (rule 9), not needed for the plan.
 - **Dependencies:** none.
 - **Release notes:** each new algorithm, the setting, and the dated
@@ -562,32 +587,38 @@ operator asks the peer to move.
   refused from the flip, not kept until it ends, since each request
   makes a new proof; its holder runs `aries login` again. Existing
   access tokens are opaque and hashed (§3.3) and need nothing.
-- **Target:** ES384, the P-384 and ML-DSA host keys, and the
-  `keys: accept:` setting in the release after next; Ed25519 and P-256
-  refused by default for DPoP, the key proof, host and user keys in a
-  release before 31 December 2027, with at least one release of
-  warnings before it; no setting allows them after 31 December 2027.
-  ID tokens and workload tokens signed with ES256 are the providers'
-  signatures, not Aries's; Aries keeps verifying them, warns from the
-  flip, and refuses them after 31 December 2027 unless PQ-5 keeps them
-  as a setting.
-- **Maintainer's decisions:** PQ-5 (the user-key types, the flip's
-  release, and ES256 from identity providers after 2027), PQ-6 (P-384
-  as the interim, or straight to ML-DSA where built).
+- **Target (decided):** P-384 (ES384) and ML-DSA-65 accepted for
+  DPoP, the key proof, SSH host and user keys, the `keys: accept:`
+  setting, and the refusal announced, in R1; Ed25519 and P-256
+  signing refused by default in R2, with a setting that allows it;
+  that setting removed in a release by 31 March 2027. New keys Aries
+  makes (DPoP) are P-384 from R1, ML-DSA-65 once `internal/jose` has it
+  (PQ-8).
+- **Gaps for the maintainer (§5.7):** ID and workload tokens are the
+  providers' signatures, not Aries's: one signed with ES256 is refused
+  with the rest from 31 March 2027 unless the maintainer keeps a
+  setting for it (PQ-5); RS256 is acceptable to NIST through 2028.
+  ACME certificates are P-256 and cannot be otherwise (§3.2): from R2,
+  ACME mode serves a P-256 signature, so it is refused by default with
+  the rest, or kept under the allow setting until a library or a CA
+  offers P-384 or ML-DSA (PQ-9). OpenSSH's support of ML-DSA keys, and
+  ssh-agent's, are not checked here; P-384 is the fallback for SSH.
+- **Maintainer's decisions:** PQ-5 (providers' ES256 after 31 March
+  2027), PQ-9 (ACME), open.
 
 ### 5.5 P4: post-quantum signatures
 
-1. **The release key** (rule 3: proposed here, the maintainer acts).
-   The statement's "keys underpinning trust infrastructure" and the
-   longest-lived key Aries has. Proposed: `checksums.txt` signed by
-   both Ed25519 and ML-DSA (ML-DSA-87 under PQ-0's options 2 and 3,
-   Go's `crypto/mldsa`), in two files,
+1. **The release key** (rule 3: the maintainer makes the key and
+   signs; this plan proposes the mechanism). The statement's "keys
+   underpinning trust infrastructure" and the longest-lived key Aries
+   has. Decided: `checksums.txt` signed by both Ed25519 and ML-DSA-87
+   (PQ-0; Go's `crypto/mldsa`). Proposed mechanism: two files,
    `verify.go` accepting a release whose ML-DSA signature verifies by
    a key in `keys.go`, and later requiring it; `install.sh` checks the
    ML-DSA signature where the machine's OpenSSL can (**its support is
    not checked here**; the probe at `install.sh:210-220` is the
    pattern), and otherwise relies on the next `aries upgrade` to check
-   it. Whether to sign with both or switch is PQ-7. An `aries` already
+   it (PQ-7). An `aries` already
    installed verifies only Ed25519, so the dual signature must ship
    for at least one release before Ed25519 can end.
 2. **SSH keys.** ML-DSA host and user keys where sshd supports them
@@ -618,41 +649,76 @@ operator asks the peer to move.
   December 2027 is signed with both, and an `aries` that checks only
   Ed25519 still upgrades through it, since the Ed25519 signature is a
   component of a dual one; and ML-DSA becomes what `aries upgrade`
-  requires in a release before that date, so that every `aries`
-  installed by then checks it.
-- **Target:** the release key's dual signature from the next release
-  (it protects every install, and the longer it ships the more
-  installs check it); `aries upgrade` requiring ML-DSA in a release
-  before 31 December 2027; SSH ML-DSA keys and ML-DSA TLS certificates
-  as the peers allow, accepted before 31 December 2027 where they do.
-- **Maintainer's decisions:** PQ-7, PQ-8.
+  requires in a release by 31 March 2027, so that every `aries`
+  installed from then checks it.
+- **Target (decided):** releases dual-signed Ed25519 and ML-DSA-87
+  from R1 (rule 3: the maintainer makes the ML-DSA-87 key and signs;
+  an agent edits neither `keys.go` nor the signing steps); `aries
+  upgrade` requiring the ML-DSA signature in a release by 31 March
+  2027. SSH ML-DSA keys and ML-DSA TLS certificates are accepted from
+  R1 (P3) where the peers offer them.
+- **Gaps for the maintainer (§5.7):** `install.sh` verifies with
+  OpenSSL, whose ML-DSA support is not checked here; where it has none,
+  the installer warns and relies on the first `aries upgrade`, or
+  fails under `--require-signature` (PQ-7). ML-DSA in JOSE (DPoP) is
+  Aries's own work on `crypto/mldsa`, not a dependency (PQ-8). Under
+  Go's FIPS 140-3 module v1.0.0, `crypto/mldsa` is absent and x/crypto
+  builds no ML-DSA (§4), so a FIPS build cannot meet P3 or P4 by
+  ML-DSA; P-384 is its only path.
+- **Maintainer's decisions:** PQ-7, PQ-8, open.
 
 ### 5.6 The issues
 
 One epic, "Post-quantum migration", and one issue per stage, P0 to
 P4, each with its acceptance items and the decisions it waits on,
-filed once the maintainer has answered PQ-0 to PQ-8. Their ids are on
-ar-orx3dsav and in its pull request. A follow-up reads NSA's CSA when
-it can be reached and checks §5's targets against it.
+and a follow-up that reads NSA's CSA when it can be reached and checks
+the schedule against it, filed 31 December 2026:
+
+| Issue | Stage |
+|---|---|
+| ar-iwq6pede | The epic |
+| ar-pkig7goc | P0: the SSH client stops offering finite-field Diffie-Hellman |
+| ar-pmz3dad7 | P1: hybrid key exchange held by test and reported |
+| ar-pubsojrd | P2: hybrid-only and TLS 1.3 by default, `any` removed by 31 March 2027 |
+| ar-bbnl3x7e | P3: P-384 and ML-DSA keys, Ed25519 and P-256 refused |
+| ar-i52fyyfr | P4: releases dual-signed with ML-DSA-87 |
+| ar-xl22knnv | Read NSA's CSA and check the schedule against it |
+
+### 5.7 Gaps: what the pinned libraries and the peers cannot yet do
+
+Each goes back to the maintainer as a decision on its stage's issue,
+before its date, so that no date slips unannounced:
+
+| Gap | Stage | What is missing | Decision |
+|---|---|---|---|
+| Peers without a hybrid (managed Postgres, identity providers, collectors, TLS proxies) | P2 | Their support is not Aries's; not checked here | Refused from 31 March 2027 as decided, or a per-peer exception (PQ-3) |
+| ID and workload tokens signed ES256 | P3 | The provider chooses | PQ-5 |
+| ACME certificates | P3 | `autocert` makes P-256 or RSA 2048 only (`autocert.go:636-638`, `:940`) | PQ-9 |
+| OpenSSH and ssh-agent with ML-DSA keys | P3, P4 | Not checked here; x/crypto has them | P-384 as the SSH fallback (PQ-6) |
+| ML-DSA JWS | P3, P4 | Not in `internal/jose`; `crypto/mldsa` has the primitive | PQ-8 |
+| OpenSSL's ML-DSA for `install.sh` | P4 | Not checked here | PQ-7 |
+| A FIPS 140-3 v1.0.0 build | P3, P4 | No ML-DSA in that module | P-384 only |
+| CNSA 2.0's ML-KEM-1024 over SSH | `profile: cnsa2` | x/crypto v0.61.0 has only `mlkem768x25519-sha256` | Warn under the profile (PQ-0, decided) |
 
 ## 6. Decisions for the maintainer
 
-Every entry is **proposed, pending the maintainer**. The calendar
-dates in the last column are this plan's proposals for pinning the
-release targets of §5, all ahead of 31 December 2027; none is set
-until the maintainer sets it.
+**Decided** by the maintainer on 31 December 2026, recorded on
+ar-orx3dsav: PQ-0 (the parameters) and PQ-2 (the schedule, with the
+targets it fixes in PQ-3, PQ-5 and PQ-7). **Open**: the rest, each on
+its stage's issue, to be answered before the stage's date.
 
-| | Decision | Proposed |
+| | Decision | Status |
 |---|---|---|
-| PQ-0 | The parameter set Aries defaults to: NIST's recommended ML-KEM-768 and ML-DSA-65, CNSA 2.0's ML-KEM-1024 and ML-DSA-87, or NIST's with the release key at ML-DSA-87 (§5.0); and whether `profile: cnsa2` refuses SSH, which cannot meet it | Option 1, NIST's defaults, with option 3's release key at ML-DSA-87; `profile: cnsa2` for operators who need CNSA 2.0; SSH warned, not refused |
-| PQ-1 | Is a hybrid the end state, or a step to pure ML-KEM (Go's `MLKEM1024`, off by default)? NIST's page allows hybrids; CNSA 2.0's FAQ does not require them and warns of a second transition | Hybrid by default; pure `MLKEM1024` under `profile: cnsa2` |
-| PQ-2 | The release each stage targets | P0, P1 and P2's setting in the next release; P3's additions and the dual release signature from the release after next |
-| PQ-3 | When `key_exchange: hybrid` and TLS 1.3 become the default, and when `any` goes | Default in a release by 30 June 2027; `any` removed by 30 November 2027 |
-| PQ-4 | The `KexAlgorithms` line the installer writes for sshd | `mlkem768x25519-sha256,curve25519-sha256` until P2's flip, then `mlkem768x25519-sha256` alone |
-| PQ-5 | Which SSH user key types the server accepts after the flip, when Ed25519 and P-256 are refused for DPoP, the key proof, host and user keys, and what happens to ES256 ID and workload tokens after 2027 | P-384 and ML-DSA keys accepted by 31 March 2027; Ed25519 and P-256 refused by default from a release by 30 September 2027, allowed by a setting until 31 December 2027 and not after; providers' ES256 warned from the flip and refused after 31 December 2027 |
-| PQ-6 | P-384 as the interim for DPoP and host keys, or ML-DSA directly where built | P-384 first: every peer has it, and it is acceptable through 2028 |
-| PQ-7 | The release signature: Ed25519 and ML-DSA together, then ML-DSA alone, or a switch (rule 3: the maintainer acts) | Both from the next release; `aries upgrade` requires ML-DSA from a release by 30 September 2027; Ed25519 kept as a component for installs that check only it |
-| PQ-8 | ML-DSA in DPoP between Aries's own ends, under the JOSE identifiers NIST's page lists | Accept it as soon as `internal/jose` has it, after P3's ES384 |
+| PQ-0 | The parameter set (§5.0) | **Decided**: "NIST, CNSA release key". NIST's defaults on the wire (`X25519MLKEM768`, ML-DSA-65, interim P-384); `profile: cnsa2` for CNSA 2.0; the release key alone at ML-DSA-87. Open within it: whether `profile: cnsa2` warns about SSH (proposed) or refuses it |
+| PQ-1 | Hybrid as the end state, or a step to pure ML-KEM (Go's `MLKEM1024`, off by default)? NIST's page allows hybrids; CNSA 2.0's FAQ does not require them and warns of a second transition | Open. Proposed: hybrid by default; pure `MLKEM1024` allowed under `profile: cnsa2` |
+| PQ-2 | The schedule | **Decided**: everything by 31 March 2027, with one release's notice; the table in §5 |
+| PQ-3 | Exceptions for peers without a hybrid (§5.7) after 31 March 2027 | Dates **decided** (`hybrid` and TLS 1.3 the default in R1; `any` removed by 31 March 2027). Open: whether any per-peer exception survives that date. Proposed: none |
+| PQ-4 | The `KexAlgorithms` line the installer writes for sshd | Open. Proposed: `mlkem768x25519-sha256` from R1, where the machine's sshd lists it; the guide says what other SSH users of the machine then need |
+| PQ-5 | ES256 ID and workload tokens from identity providers and platforms after 31 March 2027 | Dates for Aries's own keys **decided** (R1 accepts P-384 and ML-DSA; R2 refuses Ed25519 and P-256 by default; the allow setting gone by 31 March 2027). Open: providers' ES256. Proposed: refused with the rest, the operator told in R1 which providers sign with it |
+| PQ-6 | P-384 or ML-DSA-65 as what Aries suggests for SSH keys and makes for host keys | Open. Proposed: ML-DSA-65 where the machine's OpenSSH takes it, P-384 otherwise |
+| PQ-7 | `install.sh` where OpenSSL cannot verify ML-DSA | Signing schedule **decided** (dual from R1; `aries upgrade` requires ML-DSA by 31 March 2027; rule 3: the maintainer makes the key and signs). Open: the installer. Proposed: warn, and fail under `--require-signature` |
+| PQ-8 | ML-DSA in DPoP between Aries's own ends, under the JOSE identifiers NIST's page lists | Open. Proposed: P-384 in R1; ML-DSA-65 as soon as `internal/jose` has it |
+| PQ-9 | ACME mode, whose certificates are P-256 (§3.2) | Open. Proposed: refused by default from R2 with the other P-256 signatures, files mode with the operator's own P-384 or ML-DSA certificate in its place, and upstream asked for P-384 |
 
 ## 7. What this does not cover
 
