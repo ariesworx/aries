@@ -68,13 +68,14 @@ const (
 	maxSecretFile = 8 << 10
 )
 
-// The adapters. E4 has stdout alone; a bus's adapter joins in its slice.
+// The adapters: stdout, and NATS, core or JetStream (nats:).
 const (
 	AdapterStdout = "stdout"
+	AdapterNATS   = "nats"
 )
 
 // adapters are the values adapter: takes.
-var adapters = []string{AdapterStdout}
+var adapters = []string{AdapterStdout, AdapterNATS}
 
 // Off is the value of a listen: that serves nothing.
 const Off = "off"
@@ -104,6 +105,8 @@ type Config struct {
 	Source string `yaml:"source"`
 	// Adapter is where the events go.
 	Adapter string `yaml:"adapter"`
+	// NATS is the NATS adapter's settings, set with adapter: nats alone.
+	NATS *NATSConfig `yaml:"nats"`
 	// Listen is the loopback address of /metrics, /healthz and /readyz;
 	// "off" serves none.
 	Listen   string         `yaml:"listen"`
@@ -310,6 +313,9 @@ func (c *Config) check() error {
 		}
 	}
 	if err := c.checkReceiver(); err != nil {
+		return err
+	}
+	if err := c.checkAdapter(); err != nil {
 		return err
 	}
 	if err := c.checkSignIn(); err != nil {

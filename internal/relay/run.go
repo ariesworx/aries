@@ -126,6 +126,8 @@ func newAdapter(cfg *Config, env RunEnv) (Adapter, error) {
 			return nil, errors.New("relay: the stdout adapter has no output")
 		}
 		return NewStdout(env.Stdout), nil
+	case AdapterNATS:
+		return NewNATS(cfg.NATS, env.Version, cfg.Limits.PublishTimeout)
 	}
 	return nil, fmt.Errorf("relay: adapter %q is not built in", cfg.Adapter)
 }

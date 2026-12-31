@@ -1,15 +1,16 @@
 # Releasing Aries
 
 A release is a pushed `vMAJOR.MINOR.PATCH` tag, and then the maintainer's
-word. The `release` workflow does it in three jobs over two runs. The
-pushed tag starts the first run, which is `gate` and then `build`, and
-stops there. The maintainer starts the second by hand at the same tag,
-naming the first, and it is `sign-and-publish`:
+word. The `release` workflow does it in five jobs over two runs. The
+pushed tag starts the first run, which is `gate` and then `build` and
+`container`, and stops there. The maintainer starts the second by hand
+at the same tag, naming the first, and it is `sign-and-publish`, then
+`publish-container`:
 
 | Job | Secrets | Does |
 |---|---|---|
 | `gate` | none | Runs the full CI gate (`ci.yml`, called as a reusable workflow) on the tagged commit: lint, `go mod verify`, govulncheck, the cross-platform builds, and every test with `-race -shuffle=on` against Postgres at the pinned major version, which must be present (`ARIES_REQUIRE_POSTGRES=1`). It restores no Go cache: it downloads every module and compiles everything. A tag whose commit fails it is never built or signed |
-| `build` | none | Checks that setup-go installed the Go of `go.mod`'s `toolchain` line, which builds the archives; downloads and verifies the modules (`go mod verify`), the tools module's (`internal/tools/pin`) too, into a clean cache and runs `govulncheck` as that module pins it, failing on a known vulnerability; builds `aries` for linux, darwin and windows on amd64 and arm64, and `ariesd` for linux on amd64 and arm64 (`CGO_ENABLED=0`, `-trimpath`, `-ldflags "-s -w -X …version.Version=<tag>"`); packs each into `<bin>_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) with the LICENSE and README; writes `checksums.txt` (sha256); attests build provenance for every archive; uploads them as a workflow artifact |
+| `build` | none | Checks that setup-go installed the Go of `go.mod`'s `toolchain` line, which builds the archives; downloads and verifies the modules (`go mod verify`), the tools module's (`internal/tools/pin`) too, into a clean cache and runs `govulncheck` as that module pins it, failing on a known vulnerability; builds `aries` for linux, darwin and windows on amd64 and arm64, and `ariesd` and `aries-relay` for linux on amd64 and arm64 (`CGO_ENABLED=0`, `-trimpath`, `-ldflags "-s -w -X …version.Version=<tag>"`); packs each into `<bin>_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) with the LICENSE and README; writes `checksums.txt` (sha256); attests build provenance for every archive; uploads them as a workflow artifact |
 | `container` | none | After the gate, builds the production `ariesd` image for `linux/amd64` and `linux/arm64` (`deploy/docker/ariesd.Dockerfile`) and checks it; publishes nothing |
 | `sign-and-publish` | `ARIES_RELEASE_KEY`, in the `release` environment | Runs only when started by hand (`workflow_dispatch`), and first refuses anyone but the release approver, any ref but a release tag, and any build run that is not this workflow's own for this tag and commit, and green. Then it downloads that run's archives; checks them against `checksums.txt`; signs it into `checksums.txt.sig` with `internal/tools/releasekey`; creates the GitHub release with every file |
 | `publish-container` | none: `GITHUB_TOKEN` with `packages: write`, in the `release` environment | After `sign-and-publish`, pushes `ghcr.io/ariesworx/ariesd` tagged `vX.Y.Z` and, for a plain release, `vX.Y`; attests the image's provenance; writes the digest the Helm chart pins ([Production ariesd image](docs/deploy/ariesd-image.md)) |
@@ -80,7 +81,7 @@ they agree:
 | `internal/version/postgres.sha256` | The one line: the SHA-256 of the source archive, named `vVERSION/postgresql-VERSION.tar.gz` |
 | `.github/workflows/ci.yml` | `POSTGRES_MAJOR`, when the major version changes |
 | `.github/workflows/soak.yml` | `POSTGRES_MAJOR`, with ci.yml's |
-| `CONTRIBUTING.md` | The release `scripts/install-postgres.sh` builds, and the major version under "What you need" |
+| `CONTRIBUTING.md` | The release `scripts/install-postgres.sh` builds, and the major version in the table of tools under "From a clone to a passing gate" |
 | `install-server.sh` | `pg_major`, the package the installer installs from the PostgreSQL project's apt repository, when the major version changes; and `pg_min` with `PostgresMin` |
 | `docs/server.md` | Step 1's `apt-get install -y postgresql-MAJOR`, and the cluster's name (`postgresql@MAJOR-main`) where the guide gives it, when the major version changes |
 | `deploy/docker/compose.yaml` | The `postgres` image: its tag, the new release, and its digest, from Docker's official image of that release. Dependabot proposes this one for a new minor release |
@@ -126,7 +127,7 @@ test](docs/deploy/docker.md#run-the-smoke-test) against the new image.
 When to cut the first one is the maintainer's call.
 
 Until v1.0.0, which is held as long as possible, every release is a
-plain minor version: v0.5.0 next, then v0.6.0 and on, not
+plain minor version, each the next after the last, not
 `v1.0.0-beta.N` or `-rc.N` (decision 93). The exception is a security
 fix, which ships as a patch of the newest minor release
 ([SECURITY.md](SECURITY.md#supported-versions)), such as v0.9.1.
@@ -159,7 +160,9 @@ prerelease.
    edit the changelog, so that the merge queue has nothing to conflict
    on. In it too, name the new minor release in the table of
    [SECURITY.md](SECURITY.md#supported-versions), which
-   `scripts/stalerelease_test.go` holds to the changelog's newest entry.
+   `scripts/stalerelease_test.go` holds to the changelog's newest entry,
+   and point the Release notes row of [docs/README.md](docs/README.md)
+   at the new notes, which `scripts/docsmap_test.go` holds to it too.
    `scripts/changelog_test.go` fails on a tag with no entry or no
    notes file, on entries out of order and on a link that does not
    resolve. Once the entry names the new release, `go test ./scripts/`
@@ -168,6 +171,13 @@ prerelease.
    the latest or current one, or waits on a release that has now
    shipped ("until v0.7.0", "with v0.7.0"): fix each in the same pull
    request (`scripts/stalerelease_test.go`).
+   In it as well, name the new release in README.md's status line
+   (`scripts/readme_test.go`), and update
+   [docs/roadmap.md](docs/roadmap.md): its status line, an Upgrading
+   bullet for the release, its row in the Releases table marked
+   "Released DATE; current" with the one before no longer current, and
+   the next release's row rewritten for what is then on `main`
+   (`scripts/roadmap_test.go`).
 2. Make sure the commit to tag is on `main` and its CI is green. The
    `gate` job runs the same checks again on the tag, so a red commit
    stops there, but finding out first saves a tag.
@@ -191,7 +201,8 @@ prerelease.
 
    Nobody else's run of it is accepted, and neither is a build run of
    another tag or commit, or one that failed.
-5. Check the release page lists eight archives, `checksums.txt` and
+5. Check the release page lists ten archives (`aries` on three systems,
+   `ariesd` and `aries-relay` on Linux), `checksums.txt` and
    `checksums.txt.sig`, then on any machine: `aries upgrade --check`.
    The same signing run's `publish-container` job pushes the image;
    its summary gives `ghcr.io/ariesworx/ariesd@sha256:…`. The first

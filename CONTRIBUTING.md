@@ -198,7 +198,7 @@ goes on from there.
 It is a server of [many projects](docs/server.md#serving-many-projects),
 and `alice` is its admin, so `aries admin` works against it with nothing
 more to set up: `aries admin project add web` makes a second project,
-`aries admin principal add bob --key FILE` adds a person with no restart,
+`aries admin principal add bob --pubkey FILE` adds a person with no restart,
 and `aries admin status` shows the server.
 
 `deploy/docker/smoke.sh` builds the image and `aries` from the checkout,
@@ -266,16 +266,16 @@ up in a Linux VM you can throw away.
 | Projects, principals, members, keys, the control store or the keys file | [Serving many projects](docs/server.md#serving-many-projects) in docs/server.md, and [Who can authenticate](docs/security-model.md#who-can-authenticate) |
 | A message an operator sees when something is wrong | [Troubleshooting](docs/server.md#troubleshooting) in docs/server.md |
 | A setup step in docs/server.md, or the Docker test server | [docs/deploy/docker.md](docs/deploy/docker.md), `deploy/docker`, and `smoke.sh` with its count of checks; and `install-server.sh` with the table of [With the installer](docs/server.md#with-the-installer), which `scripts/installserver_test.go` holds to the guide's steps and files |
-| An `aries` or `ariesd` command or flag, a step or a heading of the guides, or a change to what operators run | The operations skill, `plugins/aries-ops` ([Operate a server with Claude Code](docs/server.md#operate-a-server-with-claude-code)): `scripts/opsskill_test.go` fails until every command, flag and section it names exists. Its steps follow the guides, so a changed step changes its reference file too; anything specific to the database belongs in `references/database.md` alone, which holds no steps until the move to Postgres lands |
+| An `aries` or `ariesd` command or flag, a step or a heading of the guides, or a change to what operators run | The operations skill, `plugins/aries-ops` ([Operate a server with Claude Code](docs/server.md#operate-a-server-with-claude-code)): `scripts/opsskill_test.go` fails until every command, flag and section it names exists. Its steps follow the guides, so a changed step changes its reference file too; anything specific to the database belongs in `references/database.md` alone, which holds the Postgres steps, each citing the guide's section |
 | A file `ariesd` reads or writes, a socket or address it connects to, or a program it runs | `deploy/apparmor`, and a run on a machine with AppArmor ([deploy/apparmor/README.md](deploy/apparmor/README.md)) |
-| Sextant's config, limits, command, or a metric it exports | [docs/sextant.md](docs/sextant.md), and the design's [As built note for X0](docs/design/sextant.md#5-slices); its instruments are in `internal/telemetry/sextant.go`, apart from ariesd's |
+| Sextant's config, limits, command, or a metric it exports | [docs/sextant.md](docs/sextant.md), and the design's [As built notes](docs/design/sextant.md#5-slices); its instruments are in `internal/telemetry/sextant.go`, apart from ariesd's |
 | What a deployment needs or costs | The example under [docs/deploy](docs/deploy/README.md) |
 | How `aries` or `ariesd` is installed or upgraded, or `install.sh` | [docs/install.md](docs/install.md) |
 | bd import or export | [docs/migrate-from-bd.md](docs/migrate-from-bd.md) |
 | A security property, or a check CI makes | [docs/security-model.md](docs/security-model.md) |
 | The protocol (rule 10) | The version in `internal/proto`, and what the change is in the pull request |
 | The release process, or the Postgres pin | [RELEASING.md](RELEASING.md) |
-| Anything a user or an operator of the next release will notice: a feature, a break, a removal, a security property, a supported platform | The next release's notes in [docs/releases](docs/releases/v0.5.0.md); a planned item that lands drops its **(planned)** mark there and in [Upgrading to 0.5](docs/upgrade-to-0.5.md) |
+| Anything a user or an operator of the next release will notice: a feature, a break, a removal, a security property, a supported platform | The next release's notes, `docs/releases/vX.Y.Z.md` ([Cutting a release](RELEASING.md#cutting-a-release)); a planned item that lands drops its **(planned)** mark there and in any upgrade guide beside them |
 | A command of the gate | `scripts/gate.sh`, [Commands](AGENTS.md#commands) and `ci.yml` together; a test fails until the first two agree |
 | A release's entry in the changelog | [CHANGELOG.md](CHANGELOG.md), written at the cut ([RELEASING.md](RELEASING.md#cutting-a-release)), never by an ordinary pull request |
 | A tool's version | [Changing the Postgres pin](RELEASING.md#changing-the-postgres-pin) for Postgres; `ci.yml` and `mise.toml` for golangci-lint; `go.mod` and `mise.toml` for Go. Tests in `internal/version` fail until they agree |

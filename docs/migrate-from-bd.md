@@ -56,6 +56,8 @@ when you are ready.
 | `--dry-run` | Report what would change, and write nothing |
 | `--principal NAME` | Record the import's events as NAME (default `import`) |
 | `--json` | Print the report as one JSON document |
+| `--project UUID` | On a server of [many projects](server.md#serving-many-projects), the project to import into (default: the config file's); `export-bd` takes it too |
+| `--config FILE`, `--dsn DSN` | The config file and the database, as `ariesd serve` reads them |
 | `-` as the file | Read the export from stdin |
 
 The import exits 1 if any record failed, and 0 when there are only

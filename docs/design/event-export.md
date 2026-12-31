@@ -751,6 +751,61 @@ and choices ([docs/relay.md](../relay.md) is the guide):
   `aries-relay` out of the release until E5, as Sextant is: it is built
   from a checkout.
 
+### 4.6 As built: E5 (31 December 2026, ar-e3ewjeam)
+
+The NATS adapter as §4 and §4.3 give it ([docs/relay.md](../relay.md#the-nats-adapter)
+is the guide), with these names and choices, the maintainer's of 30
+December 2026:
+
+- **Settings**: `adapter: nats` and a top-level `nats:` block, so E4's
+  `adapter:` stays a scalar; `nats:` without `adapter: nats`, or the
+  reverse, is refused. Its keys are 614's: `url` (one server, `nats://`,
+  `tls://` or `HOST:PORT`, userinfo refused), `subject_prefix` (one
+  token of `[A-Za-z0-9_-]`, at most 64 bytes, refused rather than
+  sanitized), `jetstream`, `username_file` with `password_file`,
+  `creds_file`, `nkey_file`, `token_file` (one method), `tls_ca_file`,
+  `tls_cert_file` with `tls_key_file`. Every file is absolute, and those
+  holding a secret are 0600; the user, password and token are read at
+  start. A password or a token is refused over plain NATS, unless
+  `nats.url` is `tls://` or `tls_ca_file` is set (the maintainer, 31
+  December 2026); `creds_file` and `nkey_file` sign the server's nonce,
+  send no secret, and may go over `nats://`. Left out of 614's: `buffer_size` (the relay has no queue; a
+  page is at most `limits.page` messages), `publish_timeout` and
+  `drain_timeout` (`limits.publish_timeout` bounds a page and the
+  close), `include_arg_summaries` (§3.4) and the `ARIESD_NATS_*`
+  variables.
+- **Messages**: the CloudEvent unchanged, with `Nats-Msg-Id` (the id)
+  and `Content-Type: application/cloudevents+json`. The project is
+  sanitized to `[A-Za-z0-9_-]`; a kind outside the list fails the page.
+- **Delivery**: core NATS publishes a page in order and returns once a
+  flush is answered; JetStream publishes it asynchronously and returns
+  once every message has a `PubAck` naming a stream (a duplicate's
+  included), within `limits.publish_timeout`, which is also the stall
+  wait. The connection starts while NATS is down, reconnects for good,
+  and has no reconnect buffer (`ReconnectBufSize(-1)`), so a page fails
+  at once rather than seeming taken. After a failed page JetStream may
+  store one of its events after a later one; consumers order by `seq`.
+- **No new metric, log event or alert**: a failed page is
+  `relay.publish.errors` and `relay.publish.failed`, as for any adapter.
+  `relay.events.duplicated` (§4.5) is not built.
+- **Tests**: unit tests over a stand-in connection behind the adapter's
+  own interface (`natsConn`) and stand-in `PubAck`s; and tests against a
+  `nats-server` on `PATH`, skipped without one and failing under
+  `ARIES_REQUIRE_NATS=1`: a JetStream consumer reading subjects, the v1
+  envelope, ids and order, a redelivered log dropped by id, a stream
+  that is missing, the outage (cursor held, each page failing within
+  the timeout, caught up once NATS is back with nothing lost or stored
+  twice), core NATS, and the guide's `relay.yaml` and stream. CI does
+  not install `nats-server` yet, so they skip there; pinning one in CI
+  is a follow-up.
+- **The dependency**: `github.com/nats-io/nats.go` v1.56.0, linking
+  `nats-io/nkeys`, `nats-io/nuid` and `klauspost/compress` into the
+  relay alone (`links-aries-relay.golden`), with `deps.allow`'s line,
+  scoped `relay`, the maintainer's.
+- **Release**: `aries-relay` is built for Linux on amd64 and arm64
+  beside `ariesd`, ten archives in all, under the same signed
+  `checksums.txt`.
+
 ## 5. The open choices
 
 ### 5.1 Mutation events
