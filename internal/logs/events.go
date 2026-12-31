@@ -88,6 +88,10 @@ const (
 	// KeysFileRemoved is the keys file ariesd wrote, removed because SSH
 	// is off.
 	KeysFileRemoved Event = "keys_file.removed"
+	// AuthorizedKeysKeyType is a line of the hand-maintained
+	// authorized_keys file whose key is of a type the server does not
+	// take (keys: accept:): sshd still reads it, the key proof refuses it.
+	AuthorizedKeysKeyType Event = "authorized_keys.key_type"
 	// KeyExpired is a key of the control store that reached its end: its
 	// line is gone from the keys file, and the connections it signed in
 	// were closed.
@@ -186,7 +190,7 @@ var events = []Event{
 	ProjectAdded, ProjectOpened, ProjectOpenFailed, ProjectNotOpened, ProjectClosed, ProjectCloseFailed,
 	StoreSchemaTooNew, StoreUnsafeAccount, StoreLogRewritten, ControlReload, ControlIndexStale,
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
-	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, KeyExpired,
+	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, AuthorizedKeysKeyType, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,

@@ -277,7 +277,7 @@ func controlInit(ctx context.Context, env adminEnv, args []string) (err error) {
 		}
 	}
 
-	imp := importer{ctl: ctl, actor: actor, project: p.ID, restore: restore, seen: map[string]*imported{}, notes: problems, skipped: len(problems)}
+	imp := importer{ctl: ctl, actor: actor, project: p.ID, restore: restore, accept: s.Keys.Accept, seen: map[string]*imported{}, notes: problems, skipped: len(problems)}
 	for _, l := range lines {
 		if err := imp.line(ctx, l); err != nil {
 			return fmt.Errorf("import authorized_keys line %d: %w; fix: check that Postgres is running and run it again (it is safe to rerun)", l.n, err)
@@ -444,6 +444,9 @@ type importer struct {
 	actor   store.Actor
 	project string
 	restore bool
+	// accept is the config file's keys: accept:, which the import notes
+	// a key against (server.KeyTypeNote).
+	accept []string
 	// seen holds what is known of each principal a line has named.
 	seen map[string]*imported
 
@@ -530,6 +533,13 @@ func (im *importer) line(ctx context.Context, l keyLine) error {
 	}
 	st.fps[l.fingerprint] = true
 	im.keys.added++
+	// The import takes every key, as before; the operator is told of a
+	// type the server will not take, or what is coming for it.
+	if t, _, _ := strings.Cut(l.key, " "); t != "" {
+		if w := server.KeyTypeNote(im.accept, t, im.ctl.Now()); w != "" {
+			im.note(l, "key %s of %s: %s", l.fingerprint, l.principal, w)
+		}
+	}
 	if removed {
 		im.restored.keys++
 		im.note(l, "key %s of %s was removed %s; added again", l.fingerprint, l.principal, by)

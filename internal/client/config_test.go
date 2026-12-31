@@ -179,7 +179,7 @@ func TestParseConfigHostKeys(t *testing.T) {
 		{name: "a key listed twice", in: head + "  host_keys: [" + testFpr + ", " + testFprNew + ", " + testFpr + "]\n",
 			err: []string{"server.host_keys", "lists " + testFpr + " twice"}},
 		{name: "an entry that is no fingerprint", in: head + "  host_keys: [" + testFpr + ", SHA256:abc]\n",
-			err: []string{"server.host_keys[1]", "ED25519 fingerprint"}},
+			err: []string{"server.host_keys[1]", "the fingerprint of the host key the server presents first"}},
 		{name: "an empty list", in: head + "  host_keys: []\n", err: []string{"server.host_key"}},
 		{name: "neither", in: head, err: []string{"server.host_key"}},
 		{name: "host_key given a list", in: head + "  host_key: [" + testFpr + "]\n", err: []string{"host_key"}},

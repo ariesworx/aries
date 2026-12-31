@@ -224,9 +224,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			// server, and nothing else depends on which.
 			got := ssh.FingerprintSHA256(key)
 			if pinned := cfg.Pinned(); !slices.Contains(pinned, got) {
-				hostKeyErr = proto.Errf(proto.CodeAuth,
-					"if the server's host key was changed, confirm its new key with the admin out of band, then add it to server.host_keys; otherwise do not connect",
-					fmt.Sprintf("host key mismatch for %s: the server presented %s, but %s pins %s", cfg.Server.Host, got, ConfigFile, andList(pinned)))
+				hostKeyErr = hostKeyMismatch(cfg.Server.Host, key, pinned)
 				return hostKeyErr
 			}
 			return nil

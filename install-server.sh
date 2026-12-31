@@ -180,7 +180,7 @@ have() { _have=$(command -v "$1" 2>&1) && [ -n "$_have" ]; }
 admin='' admin_key='' host='' port='' project=first prefix='' version='' dry=0 apparmor=0
 dsn_opt='' db_password_file=''
 profile=internet enable_ssh=0 disable_ssh=0 plan=0 url='' listen='' tls='' cert_opt='' key_opt='' acme_email='' acme_directory='' trusted=''
-host_key='' serve_p384=0
+host_key='' serve_p384=0 sshd_dir=/etc/ssh
 releases=${ARIES_RELEASES:-}
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -479,7 +479,7 @@ print_plan() {
 		case $host_key in
 		p384) say "  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it" ;;
 		ed25519) ;;
-		*) say "  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it, where this run sets SSH up first" ;;
+		*) say "  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it with the default keys there are, on a machine this run installs first" ;;
 		esac
 	else
 		say "  $admin_keys"
@@ -786,14 +786,17 @@ Match User aries
 EOF
 }
 
-# file: /etc/ssh/sshd_config.d/00-aries-hostkeys.conf
+# sshd_hostkeys prints /etc/ssh/sshd_config.d/00-aries-hostkeys.conf
+# (docs/server.md, Adding a P-384 host key): a HostKey line for each of
+# Ubuntu's default host keys there is, in sshd's order, since any
+# HostKey line stops sshd loading them, and one for the P-384 key. A
+# default key an admin removed stays removed. sshd_dir is /etc/ssh, and
+# a test's directory in scripts/installserver_hostkeys_test.go.
 sshd_hostkeys() {
-	cat <<'EOF'
-HostKey /etc/ssh/ssh_host_rsa_key
-HostKey /etc/ssh/ssh_host_ecdsa_key
-HostKey /etc/ssh/ssh_host_ed25519_key
-HostKey /etc/ssh/ssh_host_ecdsa384_key
-EOF
+	for _k in rsa ecdsa ed25519; do
+		[ ! -f "$sshd_dir/ssh_host_${_k}_key" ] || printf 'HostKey %s\n' "$sshd_dir/ssh_host_${_k}_key"
+	done
+	printf 'HostKey %s\n' "$sshd_dir/ssh_host_ecdsa384_key"
 }
 
 # file: /etc/systemd/system/ariesd.service.d/apparmor.conf
@@ -870,6 +873,40 @@ the_dsn() {
 
 #############################################################################
 
+# decide_host_keys sets serve_p384, whether step 9 serves the P-384
+# host key (docs/server.md, Adding a P-384 host key), and says which
+# path this run takes. It is served on a machine this run installs
+# first, or once a run served it, or with --host-key p384; never added
+# unasked to a server whose clients may pin Ed25519 alone, which they
+# would then refuse. A server set up before may have served SSH and
+# been turned off since (--disable-ssh removes sshd's drop-in, the keys
+# files and the first project's pin), so anything an earlier run left,
+# the config file first, counts as set up before. Ed25519, the key
+# pinned beside P-384, is checked before it.
+decide_host_keys() {
+	serve_p384=0 _before=0
+	for _f in "$config" "$sshd_dir/sshd_config.d/00-aries.conf" "$keys_file" "$authorized"; do
+		[ ! -e "$_f" ] || _before=1
+	done
+	if [ -f "$first_project" ] && grep -q '^  host_key' "$first_project"; then
+		_before=1
+	fi
+	[ "$ssh_on" = 1 ] || return 0
+	[ ! -e "$sshd_dir/sshd_config.d/00-aries-hostkeys.conf" ] || serve_p384=1
+	case $host_key in
+	p384) serve_p384=1 ;;
+	ed25519) serve_p384=0 ;;
+	*) [ "$_before" = 1 ] || serve_p384=1 ;;
+	esac
+	if [ "$serve_p384" = 1 ]; then
+		ok "host keys: P-384 served beside Ed25519, and pinned first in .aries.yaml"
+	elif [ "$host_key" = ed25519 ]; then
+		ok "host keys: Ed25519 alone (--host-key ed25519)"
+	else
+		note "host keys left as they are: this server was set up before, and its clients may pin Ed25519 alone; to serve a P-384 key too, pin it first (docs/server.md, Adding a P-384 host key), then run this with --host-key p384"
+	fi
+}
+
 check_machine() {
 	step 1 'Check the machine'
 	ok "Ubuntu $os_version ($os_codename)"
@@ -897,31 +934,7 @@ check_machine() {
 	[ -f /etc/ssh/ssh_host_ed25519_key.pub ] ||
 		die "sshd has no ED25519 host key" "make the host keys: ssh-keygen -A"
 	ok "sshd's ED25519 host key"
-	# The P-384 host key (docs/server.md, Adding a P-384 host key): served
-	# where this run sets SSH up first, or once a run served it, or with
-	# --host-key p384; never added unasked to a server whose clients pin
-	# Ed25519 alone, which they would then refuse.
-	serve_p384=0
-	if [ "$ssh_on" = 1 ]; then
-		[ ! -e /etc/ssh/sshd_config.d/00-aries-hostkeys.conf ] || serve_p384=1
-		case $host_key in
-		p384) serve_p384=1 ;;
-		ed25519) serve_p384=0 ;;
-		*) [ -e /etc/ssh/sshd_config.d/00-aries.conf ] || serve_p384=1 ;;
-		esac
-		if [ "$serve_p384" = 1 ]; then
-			for _k in rsa ecdsa; do
-				[ -f "/etc/ssh/ssh_host_${_k}_key" ] ||
-					die "sshd has no /etc/ssh/ssh_host_${_k}_key, which 00-aries-hostkeys.conf names beside the P-384 key so that sshd keeps serving it" \
-						"make the host keys: ssh-keygen -A"
-			done
-			ok "host keys: P-384 served beside Ed25519, and pinned first in .aries.yaml"
-		elif [ "$host_key" = ed25519 ]; then
-			ok "host keys: Ed25519 alone (--host-key ed25519)"
-		else
-			note "host keys left as they are: this server served SSH before, and its clients pin Ed25519 alone; to serve a P-384 key too, pin it first (docs/server.md, Adding a P-384 host key), then run this with --host-key p384"
-		fi
-	fi
+	decide_host_keys
 	ssh-keygen -lf "$admin_key" >/dev/null 2>&1 ||
 		die "ssh-keygen cannot read --admin-key $admin_key" "name the admin's public key file, such as id_ed25519.pub"
 	ok "the admin's key: $(ssh-keygen -lf "$admin_key" | cut -d' ' -f2)"
@@ -1505,9 +1518,11 @@ serve_ssh() {
 		fi
 		return 0
 	fi
-	# The P-384 host key comes before 00-aries.conf, whose absence is what
-	# says this run sets SSH up first, so that a run stopped between them
-	# still serves it when run again.
+	# The P-384 host key's drop-in comes before 00-aries.conf, so that a
+	# run stopped between them serves it when run again: the drop-in's
+	# presence is what says a run served it. A first run stopped before
+	# this step leaves the config file, and a rerun then counts the
+	# server as set up before, and serves Ed25519 alone, which is safe.
 	_hostkeys_new=0
 	if [ "$serve_p384" = 1 ]; then
 		if [ -f /etc/ssh/ssh_host_ecdsa384_key ]; then

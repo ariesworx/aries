@@ -535,15 +535,16 @@ func (w *web) prove(c *wsconn.Conn, exporter []byte) (*proto.Frame, *proto.Error
 			fmt.Sprintf("this server is not %s, so a key proof for it is refused", offer.URL)), "url"
 	}
 	key, principal, fingerprint := -1, "", ""
-	// A store's key of a type the server does not take (keys: accept:,
-	// or a security key past SecurityKeysEnd) is passed over, as the
-	// keys file leaves it out, and told so once proved, as an ended key
-	// is, should no other key be taken.
+	// A key of a type the server does not take (keys: accept:, or a
+	// security key past SecurityKeysEnd), the store's or the
+	// hand-maintained file's, is passed over, as the keys file leaves the
+	// store's out, and told so once proved, as an ended key is, should no
+	// other key be taken.
 	var refusedType *proto.Error
 	refusedAt, now := -1, w.s.storeNow()
 	for i, k := range offer.Keys {
 		if p, fp, ok := w.s.keyOwner(k); ok {
-			if perr := w.s.keyTypeRefusal(k.Type(), now); perr != nil && fp != "" {
+			if perr := w.s.keyTypeRefusal(k.Type(), now); perr != nil {
 				if refusedAt < 0 {
 					refusedAt, refusedType = i, perr
 				}

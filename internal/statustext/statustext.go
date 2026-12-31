@@ -15,6 +15,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -260,8 +262,8 @@ func byState(counts map[string]int) string {
 // an R1 server says), and
 // security keys after 31 December 2027.
 var (
-	refusedFromR2 = []string{"ssh-ed25519", "ecdsa-sha2-nistp256"}
-	securityKeys  = []string{"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"}
+	refusedFromR2 = []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256}
+	securityKeys  = []string{ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256}
 )
 
 // keyTypesLines counts the store's keys by type, and says how many are
@@ -279,7 +281,7 @@ func keyTypesLines(types map[string]int) string {
 		out += fmt.Sprintf("keys refused by default from the next release: %d Ed25519 or P-256; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
 	}
 	if n := sum(securityKeys); n > 0 {
-		out += fmt.Sprintf("security keys, refused after 31 December 2027: %d\n", n)
+		out += fmt.Sprintf("security keys, refused from %s: %d\n", proto.SecurityKeysEnd.Format(time.DateOnly), n)
 	}
 	return out
 }

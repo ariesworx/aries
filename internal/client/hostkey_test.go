@@ -54,11 +54,17 @@ func hostSigner(t *testing.T, kind string) ssh.Signer {
 // server is still taken by any pinned fingerprint, as before.
 func TestHostKeyAlgorithms(t *testing.T) {
 	t.Parallel()
-	want := []string{ssh.KeyAlgoMLDSA87, ssh.KeyAlgoMLDSA65, ssh.KeyAlgoECDSA384, ssh.KeyAlgoED25519}
-	if got := hostKeyAlgorithms(); !slices.Equal(got, want) {
-		t.Errorf("hostKeyAlgorithms() = %q, want %q", got, want)
-	}
+	// The order is the decided one, with what this build's x/crypto does
+	// not support left out: ML-DSA under FIPS 140-3 module v1.0.0.
 	supported := ssh.SupportedAlgorithms().HostKeys
+	mldsa := slices.Contains(supported, ssh.KeyAlgoMLDSA65)
+	want := []string{ssh.KeyAlgoECDSA384, ssh.KeyAlgoED25519}
+	if mldsa {
+		want = append([]string{ssh.KeyAlgoMLDSA87, ssh.KeyAlgoMLDSA65}, want...)
+	}
+	if got := hostKeyAlgorithms(); !slices.Equal(got, want) {
+		t.Errorf("hostKeyAlgorithms() = %q, want %q (ML-DSA supported in this build: %v)", got, want, mldsa)
+	}
 	for _, a := range hostKeyAlgorithms() {
 		if !slices.Contains(supported, a) {
 			t.Errorf("hostKeyAlgorithms() has %s, which x/crypto does not support in this build", a)
@@ -69,16 +75,20 @@ func TestHostKeyAlgorithms(t *testing.T) {
 		name      string
 		kinds     []string // the server's host keys
 		presented int      // the index of the one presented
+		mldsa     bool     // needs ML-DSA in the build
 	}{
-		{"Ed25519 alone, as every server today", []string{"ed25519"}, 0},
-		{"Ubuntu's defaults, Ed25519 and P-256", []string{"p256", "ed25519"}, 1},
-		{"P-384 beside Ed25519, as the installer makes them", []string{"ed25519", "p384"}, 1},
-		{"P-384 alone", []string{"p384"}, 0},
-		{"ML-DSA-65 beside P-384 and Ed25519", []string{"ed25519", "p384", "mldsa65"}, 2},
-		{"ML-DSA-87 beside ML-DSA-65", []string{"mldsa65", "mldsa87", "ed25519"}, 1},
+		{"Ed25519 alone, as every server today", []string{"ed25519"}, 0, false},
+		{"Ubuntu's defaults, Ed25519 and P-256", []string{"p256", "ed25519"}, 1, false},
+		{"P-384 beside Ed25519, as the installer makes them", []string{"ed25519", "p384"}, 1, false},
+		{"P-384 alone", []string{"p384"}, 0, false},
+		{"ML-DSA-65 beside P-384 and Ed25519", []string{"ed25519", "p384", "mldsa65"}, 2, true},
+		{"ML-DSA-87 beside ML-DSA-65", []string{"mldsa65", "mldsa87", "ed25519"}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			if tc.mldsa && !mldsa {
+				t.Skip("this build's x/crypto has no ML-DSA host keys")
+			}
 			var keys []ssh.Signer
 			var fprs []string
 			for _, k := range tc.kinds {
@@ -135,9 +145,9 @@ func TestDialPinsAnyListedHostKey(t *testing.T) {
 		msg  []string
 	}{
 		{"one key, another", []string{testFpr},
-			[]string{"host key mismatch for 127.0.0.1: the server presented " + w.hostKey + ", but .aries.yaml pins " + testFpr}},
+			[]string{"host key mismatch for 127.0.0.1: the server presented " + w.hostKey + ", a ssh-ed25519 key, but .aries.yaml pins " + testFpr}},
 		{"two keys, neither", []string{testFpr, testFprNew},
-			[]string{"the server presented " + w.hostKey + ", but .aries.yaml pins " + testFpr + " and " + testFprNew}},
+			[]string{"the server presented " + w.hostKey + ", a ssh-ed25519 key, but .aries.yaml pins " + testFpr + " and " + testFprNew}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := w.dialPinned(t, tc.pins...)
@@ -150,8 +160,8 @@ func TestDialPinsAnyListedHostKey(t *testing.T) {
 					t.Errorf("Dial pinning %v: message %q, want it to say %q", tc.pins, pe.Message, m)
 				}
 			}
-			if !strings.Contains(pe.Fix, "server.host_keys") {
-				t.Errorf("Dial pinning %v: fix %q, want it to name server.host_keys", tc.pins, pe.Fix)
+			if !strings.Contains(pe.Fix, "server.host_keys") || !strings.Contains(pe.Fix, "docs/server.md, Adding a P-384 host key") {
+				t.Errorf("Dial pinning %v: fix %q, want it to name server.host_keys and the guide's section on adding a key", tc.pins, pe.Fix)
 			}
 		})
 	}

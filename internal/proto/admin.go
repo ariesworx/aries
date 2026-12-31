@@ -569,6 +569,13 @@ type StatusResult struct {
 	More     int             `json:"more,omitempty"`
 }
 
+// SecurityKeysEnd is when FIDO security keys (sk-ssh-ed25519,
+// sk-ecdsa-sha2-nistp256) stop being taken (docs/design/pqc.md §5.4,
+// PQ-10): what the server enforces, and what the status report says. It
+// is here so that the report's text, which aries prints, names it
+// without aries linking the server.
+var SecurityKeysEnd = time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC)
+
 // ServerStatus is the daemon as a whole. Each count stands beside the
 // limit that caps it. HeapBytes is the memory ariesd's own heap holds
 // in live and not yet collected objects, and SysBytes all the memory it
@@ -593,7 +600,8 @@ type ServerStatus struct {
 	Identities    map[string]int `json:"identities,omitempty"`
 	// KeyTypes counts the control store's live keys by type, as
 	// authorized_keys names it (docs/design/pqc.md §5.4); nil from a
-	// server from before it.
+	// server from before it. SecurityKeysEnd is when the security keys
+	// among them stop being taken.
 	KeyTypes map[string]int `json:"key_types,omitempty"`
 	KeysFile *KeysFile      `json:"keys_file,omitempty"`
 	Clock    *ClockStatus   `json:"clock,omitempty"`

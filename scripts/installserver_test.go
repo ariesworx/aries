@@ -212,7 +212,6 @@ func guideFiles(t *testing.T) map[string]string {
 		"/etc/systemd/system/ariesd.service.d/stand-ins.conf": printed("/etc/systemd/system/ariesd.service.d/stand-ins.conf"),
 		"/etc/sudoers.d/aries":                                match(t, g, "the sudo rule", `echo '([^']*)' > /etc/sudoers\.d/aries`) + "\n",
 		"/etc/ssh/sshd_config.d/00-aries.conf":                global + block,
-		"/etc/ssh/sshd_config.d/00-aries-hostkeys.conf":       saved("/etc/ssh/sshd_config.d/00-aries-hostkeys.conf", "text"),
 	}
 }
 
@@ -803,11 +802,11 @@ func TestInstallServerProfiles(t *testing.T) {
 		{name: "internet with SSH", args: []string{"--enable-ssh"},
 			want: []string{"transports: [https, ssh]", "  /var/lib/aries/.ssh/authorized_keys", "  /etc/ssh/sshd_config.d/00-aries.conf",
 				"  /etc/systemd/system/ariesd.service.d/keys.conf", "  (/var/lib/aries/.ssh/aries_keys)",
-				"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it, where this run sets SSH up first"},
+				"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it with the default keys there are, on a machine this run installs first"},
 			without: []string{"admin.keys"}},
 		{name: "SSH with the P-384 host key asked for", args: []string{"--enable-ssh", "--host-key", "p384"},
 			want:    []string{"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it"},
-			without: []string{"where this run sets SSH up first"}},
+			without: []string{"on a machine this run installs first"}},
 		{name: "SSH with Ed25519 alone", args: []string{"--enable-ssh", "--host-key", "ed25519"},
 			want: []string{"  /etc/ssh/sshd_config.d/00-aries.conf"}, without: []string{"00-aries-hostkeys.conf"}},
 		{name: "private, the company CA's files", args: []string{"--profile", "private", "--cert", "cert.pem", "--key", "key.pem"},

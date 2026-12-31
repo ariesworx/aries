@@ -23,8 +23,9 @@ var knownKeyTypes = [...]string{
 // sk-ecdsa-sha2-nistp256) stop being taken: NIST disallows signing with
 // Ed25519 and P-256 after 31 December 2027, and no security-key type of
 // another algorithm exists (PQ-10, decided 31 Dec 2026). Until then they
-// are taken with a warning, whatever keys: accept: says of the rest.
-var SecurityKeysEnd = time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC)
+// are taken with a warning, unless keys: accept: lists types and leaves
+// theirs out, which refuses them as any type it leaves out.
+var SecurityKeysEnd = proto.SecurityKeysEnd
 
 // securityKey reports whether t is a FIDO security key's type.
 func securityKey(t string) bool { return t == ssh.KeyAlgoSKED25519 || t == ssh.KeyAlgoSKECDSA256 }
@@ -61,12 +62,31 @@ func (k KeysSettings) resolve() error {
 // nil: a type keys: accept: does not list, or a security key after
 // SecurityKeysEnd.
 func (s *Server) keyTypeRefusal(t string, now time.Time) *proto.Error {
+	return keyTypeRefused(s.cfg.KeyTypes, t, now)
+}
+
+// KeyTypeNote is what the operator is told of a key of type t that
+// `ariesd control init` imports at now, under keys: accept: accept: why
+// the server will not take it, or "". The import takes every key it
+// reads, as before; the server decides at the keys file and the key
+// proof. What is coming for a type it takes (keyTypeWarning) is not
+// said for each line, which would be every line of most files today;
+// `aries admin status` counts them.
+func KeyTypeNote(accept []string, t string, now time.Time) string {
+	if perr := keyTypeRefused(accept, t, now); perr != nil {
+		return perr.Message + "; it is imported, and the keys file leaves it out and the key proof refuses it"
+	}
+	return ""
+}
+
+// keyTypeRefused is keyTypeRefusal under keys: accept: accept.
+func keyTypeRefused(accept []string, t string, now time.Time) *proto.Error {
 	if securityKey(t) && !now.Before(SecurityKeysEnd) {
 		return proto.Errf(proto.CodeForbidden, "make a key of another type, such as `ssh-keygen -t ecdsa -b 384`, and have an admin add it",
 			fmt.Sprintf("a security key (%s) is refused from %s: NIST disallows signing with Ed25519 and P-256 after 2027, and no security key of another algorithm exists",
 				t, SecurityKeysEnd.Format(time.DateOnly)))
 	}
-	if a := s.cfg.KeyTypes; len(a) > 0 && !slices.Contains(a, t) {
+	if a := accept; len(a) > 0 && !slices.Contains(a, t) {
 		return proto.Errf(proto.CodeForbidden, fmt.Sprintf("make a key of a type it takes (%s), such as `ssh-keygen -t ecdsa -b 384`, or ask the server's operator to add %s to keys: accept:", strings.Join(a, ", "), t),
 			fmt.Sprintf("this server takes no %s keys (keys: accept:)", t))
 	}

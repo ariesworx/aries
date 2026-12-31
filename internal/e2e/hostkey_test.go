@@ -55,7 +55,7 @@ func TestHostKeyRotation(t *testing.T) {
 		t.Errorf("alice's first command after the switch = exit %d, stderr %q; want her queued write delivered", r.code, r.stderr)
 	}
 	r := carol.run("v0.2.0", "ready")
-	if wantMsg := "host key mismatch for 127.0.0.1: the server presented " + nextFpr + ", but .aries.yaml pins " + old; r.code != cli.ExitFailure ||
+	if wantMsg := "host key mismatch for 127.0.0.1: the server presented " + nextFpr + ", a ssh-ed25519 key, but .aries.yaml pins " + old; r.code != cli.ExitFailure ||
 		!strings.Contains(r.stderr, wantMsg) || !strings.Contains(r.stderr, "server.host_keys") {
 		t.Errorf("carol, pinning the old key alone, after the switch = exit %d, stderr:\n%s\nwant refused with %q", r.code, r.stderr, wantMsg)
 	}
