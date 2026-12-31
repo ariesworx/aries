@@ -41,16 +41,22 @@ esac
 kubectl() { docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"; }
 
 # secret TYPE NAME KEY=FILE... applies a Secret from files, by stdin.
+# The manifest is built into a file first, each file's base64 checked
+# under set -e, so that a file that cannot be read stops the script
+# rather than applying a Secret without it.
 secret() {
 	type=$1
 	name=$2
 	shift 2
-	{
-		printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\ntype: %s\ndata:\n' "$name" "$ns" "$type"
-		for kv in "$@"; do
-			printf '  %s: %s\n' "${kv%%=*}" "$(base64 -w0 "${kv#*=}")"
-		done
-	} | kubectl apply -f -
+	manifest=$work/secret.yaml
+	printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\ntype: %s\ndata:\n' "$name" "$ns" "$type" >"$manifest"
+	for kv in "$@"; do
+		b64=$(base64 -w0 "${kv#*=}")
+		[ -n "$b64" ] || die "${kv#*=} is empty" "check the step that makes it"
+		printf '  %s: %s\n' "${kv%%=*}" "$b64" >>"$manifest"
+	done
+	kubectl apply -f - <"$manifest"
+	rm -f "$manifest"
 }
 
 kind create cluster --name "$cluster" --image "$KIND_NODE" --wait 120s

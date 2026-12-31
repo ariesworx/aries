@@ -1,6 +1,7 @@
 package depcheck
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -51,12 +52,53 @@ func TestChecksumPins(t *testing.T) {
 		case e.scope != scopeTools:
 			t.Errorf("deps.allow:%d scopes %s %s, want tools", e.line, path, e.scope)
 		}
-		env := workflowEnv(readFile(t, pin.workflow))
+		text := readFile(t, pin.workflow)
+		env := workflowEnv(text)
 		if v := env[pin.version]; !envVersion.MatchString(v) {
 			t.Errorf("%s: %s is %q, want the version of %s, such as v1.2.3", pin.workflow, pin.version, v, path)
 		}
 		if v := env[pin.sha256]; !envSHA256.MatchString(v) {
 			t.Errorf("%s: %s is %q, want the SHA-256 of %s's release file, 64 hex digits", pin.workflow, pin.sha256, v, path)
+		}
+		for _, err := range checkDownload(text, pin.version, pin.sha256) {
+			t.Errorf("%s, %s: %v", pin.workflow, path, err)
+		}
+	}
+}
+
+// checkDownload returns what is missing from a workflow's download of a
+// tool pinned by version and SHA-256: a curl of an https URL that names
+// $VERSION into a file, and a check of that file by `sha256sum -c`
+// against $SHA256, so that the pins are what the job runs.
+func checkDownload(text, version, sha string) []error {
+	var errs []error
+	m := regexp.MustCompile(`curl [^\n]*-[A-Za-z]*o (\S+) "?https://[^"\s]*\$` + regexp.QuoteMeta(version) + `\b`).FindStringSubmatch(text)
+	if m == nil {
+		return []error{fmt.Errorf("no curl -o FILE of an https URL that names $%s", version)}
+	}
+	check := `echo "$` + sha + `  ` + m[1] + `" | sha256sum -c -`
+	if !strings.Contains(text, check) {
+		errs = append(errs, fmt.Errorf("the download %s is not checked by `%s`", m[1], check))
+	}
+	return errs
+}
+
+func TestCheckDownload(t *testing.T) {
+	t.Parallel()
+	const good = "curl -fsSLo kind \"https://example.com/$V/kind\"\necho \"$S  kind\" | sha256sum -c -\n"
+	tests := []struct {
+		name, text string
+		bad        bool
+	}{
+		{"checked", good, false},
+		{"no check", "curl -fsSLo kind \"https://example.com/$V/kind\"\n", true},
+		{"another file checked", "curl -fsSLo kind \"https://example.com/$V/kind\"\necho \"$S  other\" | sha256sum -c -\n", true},
+		{"a literal URL", "curl -fsSLo kind \"https://example.com/v1.0.0/kind\"\necho \"$S  kind\" | sha256sum -c -\n", true},
+		{"plain http", "curl -fsSLo kind \"http://example.com/$V/kind\"\necho \"$S  kind\" | sha256sum -c -\n", true},
+	}
+	for _, tt := range tests {
+		if errs := checkDownload(tt.text, "V", "S"); (len(errs) > 0) != tt.bad {
+			t.Errorf("%s: checkDownload = %v, want bad %v", tt.name, errs, tt.bad)
 		}
 	}
 }

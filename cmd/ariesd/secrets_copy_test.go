@@ -179,7 +179,7 @@ func TestSecretsCopyRefuses(t *testing.T) {
 			setup: func(t *testing.T) (string, []string) {
 				return filepath.Join(t.TempDir(), "secrets"), []string{filepath.Join(t.TempDir(), "tls.key")}
 			},
-			want: "fix:",
+			want: "does not exist",
 		},
 		{
 			name: "a file too large",
@@ -223,7 +223,7 @@ func TestSecretsCopyRefuses(t *testing.T) {
 				vol := secretVolume(t, map[string]string{"tls.key": "k"})
 				return filepath.Join(t.TempDir(), "no", "secrets"), []string{filepath.Join(vol, "tls.key")}
 			},
-			want: "fix:",
+			want: "mount an emptyDir",
 		},
 		{
 			name: "two sources of one name",
@@ -266,47 +266,68 @@ func TestSecretsCopyRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			to, srcs := tt.setup(t)
-			out, errOut, err := runSecrets(append([]string{"copy", "--to", to}, srcs...)...)
-			if err == nil {
-				t.Fatalf("copy succeeded; want a refusal naming %q", tt.want)
-			}
-			if _, isUsage := errors.AsType[usageError](err); isUsage != tt.usage {
-				t.Errorf("usage error %v, want %v: %v", isUsage, tt.usage, err)
-			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("refusal %q does not say %q", err, tt.want)
-			}
-			if !tt.usage && !strings.Contains(err.Error(), "fix:") {
-				t.Errorf("refusal %q has no fix", err)
-			}
-			if out != "" || errOut != "" {
-				t.Errorf("a refusal printed %q %q", out, errOut)
-			}
-			// Nothing is written on a refusal, so a refused run leaves no
-			// copy for ariesd to start on.
-			if entries, err := os.ReadDir(to); err == nil {
-				for _, e := range entries {
-					t.Errorf("a refusal left %s in %s", e.Name(), to)
-				}
-			}
+			assertRefused(t, to, srcs, tt.usage, tt.want)
 		})
+	}
+}
+
+// assertRefused runs a copy of srcs into to and fails the test unless it
+// is refused, as a usage error if usage, saying want, with a fix if it
+// is not a usage error, printing nothing and writing nothing into to.
+func assertRefused(t *testing.T, to string, srcs []string, usage bool, want string) {
+	t.Helper()
+	out, errOut, err := runSecrets(append([]string{"copy", "--to", to}, srcs...)...)
+	if err == nil {
+		t.Fatalf("copy succeeded; want a refusal naming %q", want)
+	}
+	if _, isUsage := errors.AsType[usageError](err); isUsage != usage {
+		t.Errorf("usage error %v, want %v: %v", isUsage, usage, err)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("refusal %q does not say %q", err, want)
+	}
+	if !usage && !strings.Contains(err.Error(), "fix:") {
+		t.Errorf("refusal %q has no fix", err)
+	}
+	if out != "" || errOut != "" {
+		t.Errorf("a refusal printed %q %q", out, errOut)
+	}
+	// Nothing is written on a refusal, so a refused run leaves no copy
+	// for ariesd to start on.
+	if entries, err := os.ReadDir(to); err == nil {
+		for _, e := range entries {
+			t.Errorf("a refusal left %s in %s", e.Name(), to)
+		}
 	}
 }
 
 func TestSecretsUsage(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{
-		{},
-		{"paste"},
-		{"copy"},
-		{"copy", "--to", t.TempDir()},
-		{"copy", "/etc/aries/tls/tls.key"},
-		{"copy", "--to", "relative", "/x/tls.key"},
-		{"copy", "--to", t.TempDir(), "relative/tls.key"},
-	} {
-		_, _, err := runSecrets(args...)
-		if _, ok := errors.AsType[usageError](err); !ok {
-			t.Errorf("secrets %q: %v, want a usage error", args, err)
-		}
+	to := t.TempDir()
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no subcommand", nil, "needs copy"},
+		{"another subcommand", []string{"paste"}, "needs copy"},
+		{"no --to", []string{"copy", "/etc/aries/tls/tls.key"}, "needs --to"},
+		{"no source", []string{"copy", "--to", to}, "needs a file"},
+		{"a relative --to", []string{"copy", "--to", "relative", "/x/tls.key"}, "absolute"},
+		{"a relative source", []string{"copy", "--to", to, "relative/tls.key"}, "absolute"},
+		{"a source that is a directory's path", []string{"copy", "--to", to, "/etc/aries/tls/"}, "not a directory"},
+		{"an unknown flag", []string{"copy", "--from", "/x", "--to", to, "/x/tls.key"}, "-from"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, _, err := runSecrets(tt.args...)
+			if _, ok := errors.AsType[usageError](err); !ok {
+				t.Fatalf("secrets %q: %v, want a usage error", tt.args, err)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("secrets %q: %q does not say %q", tt.args, err, tt.want)
+			}
+		})
 	}
 }
