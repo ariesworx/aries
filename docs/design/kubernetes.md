@@ -43,9 +43,10 @@ the text says so and the slice that settles it.
   `ariesd` built `CGO_ENABLED=0` onto `scratch` with the CA
   certificates, for `linux/amd64` and `linux/arm64`, running as uid and
   gid 65532, with no shell and no sshd, `EXPOSE 8443`, `ENTRYPOINT
-  ["/usr/local/bin/ariesd"]`, `CMD ["serve"]`. Under a read-only root it
-  needs `/run/aries` (the socket), `/var/lib/aries` (the stand-in key)
-  and `/tmp` writable. A release publishes it to GHCR; the package is
+  ["/usr/local/bin/ariesd"]`, `CMD ["serve"]`. Under a read-only root
+  the image's guide names `/run/aries` (the socket), `/var/lib/aries`
+  (the stand-in key) and `/tmp` writable; in a pod the stand-in key
+  comes from a Secret instead (§6), which leaves two. A release publishes it to GHCR; the package is
   not yet pullable without a token, so a chart pinned by digest waits
   for the next release, as the quickstart's plan does.
 - **HTTPS is a fresh server's transport**, SSH off by default
@@ -157,8 +158,8 @@ Three ways, in the order the chart recommends them:
    restart ([server.md, Certificates](../server.md#certificates)), and a
    Secret mounted as a volume, not by `subPath`, is updated in place, so
    a renewal needs no restart. cert-manager's `Certificate` asks for
-   `privateKey.algorithm: ECDSA` and `size: 384`, the P-384 that PQ-6
-   and PQ-9 settle on. TLS ends at `ariesd`, so the key proof is bound
+   `privateKey.algorithm: ECDSA` and `size: 384`, the interim P-384 that
+   PQ-0 sets and PQ-9 puts in ACME's place. TLS ends at `ariesd`, so the key proof is bound
    to the TLS session as it is on a machine.
 2. **TLS passthrough**: a load balancer or a Gateway's `TLSRoute`, or an
    Ingress controller's passthrough mode, that forwards TLS unopened to
@@ -171,19 +172,25 @@ Three ways, in the order the chart recommends them:
    - **`trusted` cannot name the proxy alone.** An Ingress controller's
      pods have addresses from the pod network that change as they
      restart, so `trusted` names a CIDR, and any pod in it can claim to
-     be the proxy. The chart then requires a NetworkPolicy that admits
-     only the controller's pods to `ariesd`'s port, and refuses to
-     render `proxy` without one (a value turns the check off, for a
-     cluster without NetworkPolicy enforcement, with a warning in the
-     notes).
+     be the proxy. A NetworkPolicy that admits only the controller's
+     pods to `ariesd`'s port is what makes the CIDR safe. *Proposed*,
+     not decided (question 14): the chart renders that policy with
+     `proxy` and refuses to render `proxy` without it, unless a value
+     turns the check off for a cluster that enforces no NetworkPolicy,
+     with a warning in the notes.
    - **The per-address limits are the proxy's**, as server.md says;
      the chart's guide gives the ingress-nginx annotations that set the
      same limits as server.md's nginx block.
-   - **The proxy's TLS is the proxy's.** From R2 hybrid key exchange and
-     TLS 1.3 are the default and from 31 March 2027 classical exchange
-     is refused with no per-peer exception (PQ-3); an Ingress
-     controller in front of Aries must then offer `X25519MLKEM768`
-     itself, which Aries cannot check from behind it.
+   - **The proxy's TLS is the one clients check.** `aries`, Sextant and
+     aries-relay warn in R1, and from R2 refuse, a server that
+     negotiates no hybrid key exchange (pqc.md §5.3, item 2), and behind
+     an Ingress the server they handshake with is the Ingress. So from
+     R2 the Ingress controller must offer `X25519MLKEM768`, or every
+     client refuses it. `ariesd` itself builds no TLS in proxy mode, and
+     refuses `key_exchange` there as a setting that cannot apply
+     (pqc.md §5.3, item 1), so the chart sets neither `key_exchange`
+     nor `min_version` with `proxy`; the controller's own configuration
+     carries both.
 
 **ACME is not offered.** Its cache must survive restarts, so it would
 need a PersistentVolumeClaim; the ACME server must reach the pod's
@@ -191,8 +198,9 @@ port 443; and PQ-9 refuses ACME mode by default from R2, since
 `autocert` makes P-256 certificate keys. cert-manager does the same job
 with a P-384 key and is what a cluster already runs.
 
-TLS 1.3 alone, from R2's default, needs nothing of the chart: it is
-`ariesd`'s own setting, which the chart's `config:` passes through.
+TLS 1.3 alone needs nothing new of the chart: `https.tls.min_version:
+"1.3"` exists today ([server.md, The HTTPS listener](../server.md#the-https-listener)),
+R2 makes it the default, and the chart passes it through with `files`.
 
 ## 5. Probes, metrics and telemetry
 
@@ -218,9 +226,12 @@ and nothing new is exposed. The chart sets `telemetry.listen:
   that a start which migrates many projects is not killed; the listener
   starts before the database is opened, so `/healthz` answers at once.
 - **liveness**: `ariesd probe live` every 20 seconds. It says only that
-  the process answers: a daemon waiting for Postgres is alive, and is
-  not restarted for Postgres's sake, since it outlives a restart of
-  Postgres.
+  the process answers: a running daemon that loses Postgres is alive,
+  and is not restarted for Postgres's sake, since it outlives a restart
+  of Postgres. At start it is otherwise: `serve` exits when it cannot
+  open the store, so a pod started while Postgres is unreachable shows
+  as `CrashLoopBackOff` with the error in its log, and recovers by
+  itself once Postgres answers.
 - **readiness**: `ariesd probe ready` every 10 seconds, so the Service
   sends nothing to a pod that is starting, stopping or cannot reach
   Postgres.
@@ -228,7 +239,11 @@ and nothing new is exposed. The chart sets `telemetry.listen:
 An exec probe starts a process each time; `ariesd`'s start is bounded
 by `TestInitAllocations`, and one every ten seconds is little. A
 gRPC or TCP probe would need a listener on the pod's address, which is
-what this avoids. Question 1 asks whether to build the subcommand.
+what this avoids. The alternative that needs no new code is `ariesd
+status` over the status socket as the exec probe: it says the daemon
+answers, but not `/readyz`'s reasons, and its exit status would have to
+be held to readiness. Question 1 asks which, together with §8's other
+new subcommand.
 
 **Metrics: OTLP push by default.** `ariesd` already pushes metrics,
 traces and log records over OTLP/HTTP from the `OTEL_*` variables
@@ -262,8 +277,22 @@ is a binary of its own and would take Sextant's shape (§9).
 | Postgres's CA, a client certificate | Files under `/etc/aries/pg`, named by `sslrootcert=`, `sslcert=`, `sslkey=` | A Secret volume |
 | TLS pair (`files`) | `/etc/aries/tls/tls.crt`, `tls.key` | A `kubernetes.io/tls` Secret volume (§4) |
 | The stand-in key | `/var/lib/aries/telemetry/principals.key` | A Secret (below) |
-| The socket | `/run/aries` | An `emptyDir` with `medium: Memory` |
+| The socket | `socket: /run/pod/aries/ariesd.sock`, in a directory `ariesd` makes | An `emptyDir` with `medium: Memory` at `/run/pod` |
 | Temporary files | `/tmp` | An `emptyDir` |
+
+Those are the two writable mounts; `/var/lib/aries` needs no write once
+the stand-in key comes from a Secret.
+
+**The socket's directory is one level below the mount.** An `emptyDir`
+is mode 0777 and root's, and `ariesd` refuses a socket directory that
+group or others may enter or another user owns
+(`internal/server/listen.go`, with `peer_linux.go`). Mounted at
+`/run/aries` it would be refused. Mounted at `/run/pod`, with the socket
+at `/run/pod/aries/ariesd.sock`, `ariesd` makes `/run/pod/aries` itself,
+0700 and its own, which passes. The Docker image passes today only
+because `scripts/ariesd-image.sh` mounts a tmpfs with `uid=65532` and
+`mode=0700`, which Kubernetes' `emptyDir` cannot ask for. §12's data
+directory for `aries` takes the same shape.
 
 **The DSN from a Secret.** `ARIESD_DSN` may carry a password: only a
 DSN on the command line and a config file open to others are refused.
@@ -279,28 +308,60 @@ builds a DSN from parts.
 what `record_machine: hash` makes a machine's stand-in with: a new key
 makes every live claim and lock someone else's
 ([server.md, Settings](../server.md#settings), `record_machine`), and the
-journal's `p_` handles change. So the chart mounts it from a Secret:
-the operator's, or one the chart makes once with Helm's `lookup` (kept
-across upgrades, never regenerated) and marks with
-`helm.sh/resource-policy: keep`.
+journal's `p_` handles change. So the chart mounts it from a Secret.
+*Proposed*: the operator's Secret, required, which `up.sh` (§11) makes
+for an evaluator. A Secret the chart makes itself with Helm's `lookup`
+is the obvious alternative and is not proposed: `lookup` returns
+nothing under `helm template` and the GitOps tools that render with it,
+so the key would be made again at every render, which is the failure
+this is meant to prevent. Question 15.
 
-**Modes, which only a cluster can settle.** `ariesd` refuses a TLS key,
-a password file or a client key that group or others may read (mode
-`& 0o077`, `internal/server/tls.go`, `internal/server/settings.go`), as
-libpq does, and makes and expects its stand-in key 0600. Kubernetes
-documents Secret volumes with a `defaultMode` and, under a pod's
-`fsGroup`, files made readable by that group; without `fsGroup` the
-files are root's and a mode of 0400 or 0600 is unreadable by uid
-65532. If that is how the files appear, every mode check refuses them.
-Slice 2 runs this on kind before anything else, with `runAsUser`,
-`runAsGroup` and `fsGroup` of 65532 and `defaultMode: 0400`, and
-records what `stat` says. If it fails, question 3 chooses between:
-(a) an init container that copies each file into a memory `emptyDir`
-at 0600 (the image has no `cp`; it would be a mode of `ariesd`'s own),
-(b) taking a file that is read-only to the process, owned by root and
-readable by the process's own group alone, as a Secret volume's, or
-(c) the DSN's password and the like by environment only, and the TLS
-key by a projected volume whose owner Kubernetes sets.
+**A key that does not load fails quietly.** A stand-in key that cannot
+be read or made does not stop `ariesd`: its journal writes
+`unavailable` for every principal, and machines are recorded as under
+`record_machine: off` ([server.md, Settings](../server.md#settings)).
+So a pod that started has not shown its key loaded; slice 2's check is
+the log and `ariesd status`, which say why, not the pod's readiness.
+
+**Secret volumes fail every mode check as Aries stands.** Aries refuses
+a secret's file that group or others may read (mode `& 0o077`): the
+TLS key (`internal/server/tls.go`), the DSN's password file and client
+key (`internal/server/dbfiles.go`), the stand-in key
+(`internal/telemetry/people.go`), and on the client side `aries`'s key
+file (`internal/client/conn.go`), as libpq does. A Secret volume gives
+one of two outcomes, by Kubernetes' documented behavior, and neither
+passes:
+
+- **With `fsGroup`**, its files are made readable by that group, so
+  each is group-readable and refused.
+- **Without it**, they are root's, and a mode of 0400 or 0600 leaves
+  them unreadable by uid 65532.
+
+(The `..data` symlink a Secret volume is built of is harmless: the
+checks `stat` through it.) The client's `.aries.yaml` has a rule of its
+own: `aries` reads only one owned by its own user
+(`internal/client/config.go`), so a ConfigMap's, which is root's, is
+refused (§12).
+
+Only the DSN's password escapes it today, by `ARIESD_DSN` or
+`PGPASSWORD` from the environment. For the rest, question 3 chooses
+between:
+
+- **(a) A copy at start**: a mode of `ariesd`'s own (the image has no
+  `cp`) that an init container runs to copy each file from the Secret
+  volume into a memory `emptyDir` at 0600 and its own, beneath a
+  directory it makes 0700, as the socket's is.
+- **(b) A narrower check**: take a file that is read-only to the
+  process, owned by root and readable by the process's own group alone,
+  as a Secret volume under `fsGroup` is. A product change to every
+  check above, and to the security model's text.
+- **(c) The environment** for what can be given that way. It covers the
+  password and nothing that must be a file; the owner Kubernetes sets
+  for a projected file applies to service account tokens, not to
+  Secrets, so it is no way out for the TLS key.
+
+Slice 2 still records `stat` on kind before anything else, to confirm
+the two outcomes on the versions it runs.
 
 ## 7. The security context, and AppArmor's place
 
@@ -328,7 +389,7 @@ shares a kernel and a file system with sshd, Postgres and the
 operator's shell: which paths it reads and writes, which programs it
 runs (`pg_dump`, `pg_restore` for upgrade), and which sockets. In a pod
 most of that is the container's: its own file system, read-only but
-for three mounts, no other program in the image, no capability, and a
+for two mounts, no other program in the image, no capability, and a
 seccomp filter. What AppArmor would add is a second check on the
 mounts and on the network. So the chart uses `RuntimeDefault`, which
 the container runtime's own profile gives where the nodes run
@@ -372,15 +433,18 @@ and needs two things the image lacks today:
   database, but only after downloading a release. A flag or subcommand
   that compares the running binary's migrations with the database's
   (read only, beside the daemon, as `upgrade`'s check already is)
-  and exits 0 for none to run and 10 for some, printing them, would let
-  the Job decide. Slice 2 adds it.
+  and says by its exit status whether any are to run, printing them,
+  would let the Job decide. *Proposed*, a product change: question 1
+  asks it with `ariesd probe`.
 - **`pg_dump`.** The image is `scratch`, and `upgrade` takes its dump
   with the `pg_dump` of the server's major version. The Job's second
   container would be the official `postgres` image, pinned by digest
   as the Docker test server's is (`deploy/docker/compose.yaml`, held to
   `version.PostgresMajor` by a test in `scripts`), writing the dump in
   custom format to a PersistentVolumeClaim the operator names, mode
-  0600, and checking it with `pg_restore --list`. Or the operator's
+  0600, and checking it with `pg_restore --list`. Its DSN is
+  `ariesd`'s, held to `sslmode=verify-full` over TCP as `ariesd`'s is
+  (PQ-12), with the CA mounted for `sslrootcert=`. Or the operator's
   managed service takes a snapshot, and the Job only checks that a
   value says one was taken within the hour, as `--dump FILE` does.
 
@@ -459,11 +523,23 @@ meets none of them; TokenRequest meets all three. So:
   reaches the API server at `KUBERNETES_SERVICE_HOST` and
   `KUBERNETES_SERVICE_PORT`, checking it against the cluster's CA at
   `/var/run/secrets/kubernetes.io/serviceaccount/ca.crt`, on the
-  standard library: one HTTPS POST, no client library. The pod's
-  service account needs a Role allowing `create` on
-  `serviceaccounts/token` with `resourceNames` its own name; it can
-  then mint tokens for itself alone, and for no other account. The
-  example Job of slice 5 carries that Role.
+  standard library: one HTTPS POST, no client library.
+- **The Role, and what it gives.** *Proposed*, with its trade-off for
+  the maintainer to weigh: the pod's service account gets a Role
+  allowing `create` on `serviceaccounts/token` with `resourceNames` its
+  own name, so it mints tokens for itself alone, never for another
+  account. Two things come with it. The pod must have an API token
+  mounted, which §7 turns off for `ariesd` and which a Job of this kind
+  needs on. And Kubernetes does not limit the audience the pod asks
+  for, so the pod can also mint tokens for any other relying party
+  that trusts the same cluster's issuer for that service account; a
+  pod that holds its own projected token for that audience already
+  could, but one that holds none gains it. `aries` narrows what a
+  minted token is good for by asking for it bound to its own pod
+  (`boundObjectRef` naming the pod, from the downward API), so that it
+  dies with the pod, and for the shortest life; the Role cannot narrow
+  the audience. The example Job of slice 5 carries that Role. Question
+  16.
 - **Its claims**, from Kubernetes' documentation of bound tokens: `iss`
   the cluster's issuer, `sub` `system:serviceaccount:NS:NAME`, and a
   nested `kubernetes.io` with `namespace`, `serviceaccount.name` and
@@ -493,15 +569,21 @@ meets none of them; TokenRequest meets all three. So:
   repository's id is within one GitHub instance.
 - **Signatures.** Kubernetes signs these tokens with the API server's
   service account key, RS256 by default and ES256 where the operator
-  gave it an EC key. `internal/jose` verifies both. PQ-5 refuses
-  providers' ES256 with Aries's own P-256 after 31 March 2027 and says
-  nothing of RS256; question 7 asks how the `kubernetes` kind stands.
+  gave it an EC key. `internal/jose` verifies both. RS256 stands as it
+  does for every provider: pqc.md keeps accepting it, which NIST allows
+  through 2028 (pqc.md §5.3, §5.4). A cluster that signs with ES256
+  falls under PQ-5 as any provider does: refused with the rest from 31
+  March 2027, and named to the operator in R1.
 - **Until it is built**, the existing `oidc` kind takes a projected
   token from `ARIES_WORKLOAD_TOKEN` with `required:
   [kubernetes.io.namespace, kubernetes.io.serviceaccount.uid]`. It is
   bound to no key, so it is refused unless issued after the server
-  started and is spent once: it suits a Job that signs in once, at its
-  start, with a projected token of the shortest life, and does not suit
+  started and is spent once; and its `iat` must be within the server's
+  `fresh` (2 minutes by default, 10 at most), while a projected token's
+  `iat` may be up to 80% of its life old when kubelet has not yet
+  replaced it. So it suits a Job that signs in once, at its start, with
+  a projected token of the shortest life (600 seconds, which keeps its
+  age within `fresh: 10m` but not the default), and does not suit
   Sextant. The chart's guide may say so as configuration, untested, as
   identity.md proposed.
 
@@ -510,7 +592,8 @@ meets none of them; TokenRequest meets all three. So:
 `aries login --workload`; the exchange at `/oauth/token` and its
 arguments do not change. Slice 4 checks that against rule 10 and
 `internal/proto` before it is built, and decision 85 ("no Kubernetes in
-v1.0.0") is the maintainer's to revisit: question 8.
+v1.0.0") is the maintainer's to revisit: question 7. The slice itself is
+in scope, by the epic's decisions of 14 December 2026.
 
 ## 11. The evaluator's path: kind or k3d in one command
 
@@ -521,7 +604,7 @@ compose. Since the chart runs no Postgres, the evaluator's Postgres
 comes from a separate example, never the chart's default.
 
 **One script, `deploy/helm/aries/examples/kind/up.sh`** (POSIX shell,
-shellcheck'd like the rest), with `down.sh` beside it, needing `kind`
+checked by shellcheck like the rest), with `down.sh` beside it, needing `kind`
 or `k3d`, `kubectl`, `helm`, `openssl` and `ssh-keygen`, each checked
 first with the fix for a missing one:
 
@@ -534,19 +617,31 @@ first with the fix for a missing one:
    Docker test server pins it, one pod on an `emptyDir`, the superuser's
    and `aries`'s passwords generated into Secrets, the role and
    database made as server.md's step 2 makes them (the same SQL, held
-   to the guide by a test as `install-server.sh`'s is). Lost with the
-   cluster, and named a fixture in every comment, as
-   `deploy/docker` is.
+   to the guide by a test as `install-server.sh`'s is). It serves TLS
+   with a certificate from step 3's test CA, and `ariesd`'s DSN is
+   `sslmode=verify-full` with `sslrootcert=` that CA, since a TCP DSN
+   without it is warned in R1 and refused from R3 (PQ-12); the
+   pre-upgrade Job's `pg_dump` uses the same (§8). Lost with the
+   cluster, and named a fixture in every comment, as `deploy/docker`
+   is. Step 3 therefore runs first.
 3. **The certificate.** A test CA and a server certificate for
-   `localhost`, both P-384 (PQ-6, PQ-9), made by `openssl` into a
+   `localhost`, both P-384 (PQ-0, PQ-9), made by `openssl` into a
    directory under the user's data directory, mode 0700, and loaded as
    a `kubernetes.io/tls` Secret; the CA's file is what `server.ca`
    names. As the Docker entrypoint does, with the curve raised.
 4. **The first admin's key.** The evaluator's own P-384 key, made with
    `ssh-keygen -t ecdsa -b 384` in that directory if none is given;
-   its public half into a Secret as an `authorized_keys` line, for a
-   `post-install` hook Job that runs `ariesd control init
-   --authorized-keys` with it and adopts the first project.
+   its public half into a Secret as an `authorized_keys` line, and a Job
+   that runs `ariesd control init --authorized-keys` with it and adopts
+   the first project, **before** the chart is installed. It cannot be a
+   `post-install` hook: `serve` refuses a control store with no active
+   project (`cmd/ariesd/main.go`), so the pod is never ready,
+   `helm install --wait` never returns, and the hook never runs. In the
+   chart, *proposed*: a `pre-install` hook Job, ordered after the
+   Secrets it reads by a hook weight, that runs `control init` once and
+   is safe to rerun; the example's script uses it. Question 13 asks
+   whether the chart always serves many projects (`control_schema` set,
+   which workload sign-in needs) or offers a server of one project too.
 5. **The chart**, from the checkout, with `examples/kind/values.yaml`:
    `files` TLS from step 3's Secret, `public_urls:
    [https://localhost:8443]`, the DSN Secret of step 2, and the image.
@@ -566,8 +661,8 @@ live cloud, and its Actions are pinned by commit (rule 4).
 
 Where the Postgres example lives (beside the chart, or in
 `deploy/docker`'s fixtures), and whether the chart's repository
-publishing (an OCI chart in GHCR) is part of this, are question 9 and
-10.
+publishing (an OCI chart in GHCR) is part of this, are questions 8 and
+9.
 
 ## 12. CI jobs and agents in pods, and the dispatcher
 
@@ -575,26 +670,43 @@ publishing (an OCI chart in GHCR) is part of this, are question 9 and
 from an image that has it, signs in by §10 and works as in any CI job
 ([ci.md](../ci.md)). What a pod changes:
 
-- **`ARIES_SESSION`**: set per Job, from the Job's name or the pod's
-  uid through the downward API, so that two pods of one principal are
-  two sessions. A pod's host name is its own and random, so under
+- **`ARIES_SESSION`, for CI Jobs only**: set per Job, from the Job's
+  name or the pod's uid through the downward API, so that two pods of
+  one principal are two sessions. It wins over every other source of a
+  session id (`internal/client/session_identity.go`), a harness's
+  included, so an agent pod never sets it: the harness's own id is its
+  session, and the refusal's fix says to leave that as the harness set
+  it. The fallbacks, for a pod with neither `ARIES_SESSION` nor a
+  harness's id: `CI=true` gives the session `ci`, and without it the
+  session is `cli`. `cli` is refused under an agent harness, known by
+  its variables or by an ancestor process; `ci` is refused under a
+  strong harness signal unless `CI=true` is set, so a CI Job sets
+  `CI=true` whether or not it runs a harness. A pod's host name is its own and random, so under
   `record_machine: hash` each pod is a new machine, which is what one
   wants of jobs that do not share work.
-- **`ARIES_DATA_DIR`** on an `emptyDir`, which holds the sign-in, the
-  outbox and the cache, mode 0700. The outbox on an `emptyDir` dies with
+- **`ARIES_DATA_DIR` one level below an `emptyDir`**, as `ariesd`'s
+  socket is (§6): `aries` refuses a data directory that is not its own
+  and 0700 (`internal/offline`), and an `emptyDir` is root's and 0777,
+  so the mount is at, say, `/run/pod` and `ARIES_DATA_DIR` names
+  `/run/pod/aries`, which `aries` makes. It holds the sign-in, the
+  outbox and the cache. The outbox on an `emptyDir` dies with
   the pod, so a write queued and not yet replayed is lost; a Job sets
   `ARIES_NO_QUEUE=1` and fails loudly instead, and an agent pod that
   must survive the server's absence puts the data directory on a
   PersistentVolumeClaim of its own. The example takes `ARIES_NO_QUEUE`.
 - **An agent harness in a pod** (Claude Code headless) needs what
   setup.md lists for a cloud environment: `aries` on `PATH`, a
-  `.aries.yaml`, the MCP entry, the hooks and the guard. `aries doctor`
+  `.aries.yaml`, the MCP entry, the hooks and the guard. `aries` reads
+  only a `.aries.yaml` its own user owns (`internal/client/config.go`),
+  so one mounted from a ConfigMap, which is root's, is refused; the
+  pod's first step copies it into the checkout as its own, or the image
+  carries it (§6, question 3). `aries doctor`
   runs as the pod's first step and stops the Job at the first broken
   link. The provider's API key is a Secret in the environment, which
   setup.md §6 already treats as a key in a shared environment.
 - **The image** for such pods is the user's, not the release's: the
   release publishes no `aries` image. Whether it should, as a base for
-  CI and agent pods, is question 11.
+  CI and agent pods, is question 10.
 
 **The dispatcher in the cluster: deferred to Bearings.** The epic says
 to build it only if it survives Bearings' B0. It does not:
@@ -616,28 +728,36 @@ to build it only if it survives Bearings' B0. It does not:
 
 So slice 6 is recorded as deferred to Bearings, with this section as
 the reason, and the parts B0 reuses (workload sign-in, the agent pod,
-the run-slot lock) are built here as permanent Aries parts. Question 12
+the run-slot lock) are built here as permanent Aries parts. Question 11
 asks the maintainer to confirm.
 
 ## 13. Questions for the maintainer
 
 Each has a recommendation; none is decided.
 
-1. **Probes.** Add `ariesd probe live|ready`, an exec probe that reads
-   the loopback listener from inside the pod, and keep the listener
-   loopback-only (§5)? *Recommended:* yes.
+1. **Two new subcommands of `ariesd`.** `ariesd probe live|ready`, an
+   exec probe that reads the loopback listener from inside the pod so
+   the listener stays loopback-only (§5), and a read-only migration plan
+   from the binary in hand whose exit status says whether a dump is
+   needed (§8)? Or, for the probes, `ariesd status` over the status
+   socket, which needs no new code but reports no readiness reasons?
+   *Recommended:* both subcommands.
 2. **Prometheus scraping.** OTLP push by default; for a cluster that
    only scrapes, a Collector sidecar the chart pins, or a second opt-in
    `/metrics` listener on the pod's address behind a NetworkPolicy
    (§5)? *Recommended:* the sidecar, which changes no rule of the
    product.
-3. **Secret volumes and the 0600 checks.** If slice 2 finds Secret
-   files group-readable or root's (§6): copy them into a memory
-   `emptyDir` at 0600 by a mode of `ariesd`'s own, accept a read-only
-   file readable by the process's own group alone, or move the secrets
-   to the environment and projected volumes? *Recommended:* decide on
-   slice 2's evidence; the copy if a change to the checks is not
-   wanted.
+3. **Secret volumes and the 0600 checks.** A Secret volume's files are
+   group-readable under `fsGroup` and root's without it, so every mode
+   check refuses them (§6), and `aries` refuses a ConfigMap's
+   `.aries.yaml`, which is root's (§12). (a) Copy them at start into a
+   memory `emptyDir` at 0600, by a mode of `ariesd`'s own in an init
+   container; (b) accept a read-only file owned by root and readable by
+   the process's own group alone, a change to every check and to the
+   security model; or (c) the environment, which covers the DSN's
+   password alone? *Recommended:* (a), which changes no check, with (c)
+   for the password as today; and for `.aries.yaml`, a copy by the
+   pod's first step.
 4. **AppArmor.** `RuntimeDefault` in the chart, `Localhost` as a value,
    and no profile loaded by the chart; and a container variant of
    `ariesd`'s profile in `deploy/apparmor`, or none (§7)?
@@ -650,37 +770,53 @@ Each has a recommendation; none is decided.
 6. **A Sextant image.** Publish one with each release, built as
    `ariesd`'s (§9)? *Recommended:* yes, in slice 3, published only
    once it is turned on in the chart.
-7. **Kubernetes' RS256 tokens and PQ-5.** PQ-5 refuses providers' ES256
-   after 31 March 2027. Does that cover RS256, which clusters sign
-   service account tokens with by default (§10)? *Recommended:* treat
-   RS256 as PQ-5 treats ES256, named in R1's notes, since no cluster
-   signs these tokens post-quantum today; the `kubernetes` kind then
-   ships knowing its date.
-8. **The `kubernetes` workload kind, bound by TokenRequest, and
-   decision 85.** Build it in 1.x as designed in §10, or before v1.0.0,
-   revisiting decision 85's "no Kubernetes in v1.0.0"? *Recommended:*
-   after v1.0.0 unless a user asks first; the `oidc` kind covers a Job
-   that signs in once meanwhile.
-9. **The evaluator's Postgres.** An example manifest beside the chart
-   (`deploy/helm/aries/examples/kind/postgres.yaml`), never a
-   dependency or subchart, pinned as the Docker test server's is
-   (§11)? Or a subchart off by default, which the epic's "the chart runs
-   no Postgres" rules out? *Recommended:* the example manifest.
-10. **Publishing the chart.** As an OCI artifact in GHCR at each
-    release, signed and pinned by digest like the image, or only from
-    the repository at a tag? *Recommended:* from the repository at a
-    tag first; OCI once the image is public.
-11. **An `aries` image** for CI and agent pods (§12)? *Recommended:*
+7. **The `kubernetes` workload kind before v1.0.0?** Slice 4 is in
+   scope by the epic; build it before v1.0.0, revisiting decision 85's
+   "no Kubernetes in v1.0.0", or after (§10)? *Recommended:* after
+   v1.0.0 unless a user asks first; the `oidc` kind covers a Job that
+   signs in once meanwhile.
+8. **Where the evaluator's Postgres example lives.** Beside the chart
+   (`deploy/helm/aries/examples/kind/postgres.yaml`), or among
+   `deploy/docker`'s fixtures, pinned as the Docker test server's is
+   (§11)? *Recommended:* beside the chart, with the script that uses it.
+9. **Publishing the chart.** As an OCI artifact in GHCR at each
+   release, signed and pinned by digest like the image, or only from
+   the repository at a tag? *Recommended:* from the repository at a tag
+   first; OCI once the image is public.
+10. **An `aries` image** for CI and agent pods (§12)? *Recommended:*
     not now; the example Job installs the release with `install.sh`,
     verified, into the user's own image.
-12. **The dispatcher in the cluster.** Defer slice 6 to Bearings' B0,
+11. **The dispatcher in the cluster.** Defer slice 6 to Bearings' B0,
     as §12 argues? *Recommended:* yes.
-13. **The values schema and `ariesd.yaml`.** The chart renders the keys
+12. **The values schema and `ariesd.yaml`.** The chart renders the keys
     it owns (`transports`, `https`, `telemetry.listen`, `socket`) and
     passes a free-form `config:` block for the rest, which `ariesd`
     checks at start with its own refusals and fixes; or it models every
-    setting in its schema? *Recommended:* the pass-through, so that
-    the chart and server.md's Settings table cannot drift.
+    setting in its schema? *Recommended:* the pass-through, so that the
+    chart and server.md's Settings table cannot drift; with `proxy` it
+    sets neither `key_exchange`, which `ariesd` refuses there, nor
+    `min_version` (§4).
+13. **A server of many projects, and `control init`.** The chart always
+    sets `control_schema`, which workload sign-in needs, and runs
+    `ariesd control init` as a `pre-install` hook Job after the Secrets
+    it reads, since `serve` refuses a control store with no active
+    project (§11); or it offers a server of one project too?
+    *Recommended:* many projects only.
+14. **`proxy` without a NetworkPolicy.** The chart refuses to render
+    `proxy` without the policy that admits only the Ingress
+    controller's pods, unless a value turns the check off (§4)?
+    *Recommended:* yes.
+15. **The stand-in key's Secret.** Required of the operator, with
+    `up.sh` making it for an evaluator, rather than made by the chart
+    with Helm's `lookup`, which renders a new key under `helm template`
+    and GitOps (§6)? *Recommended:* required.
+16. **The TokenRequest Role.** A pod that signs in by the `kubernetes`
+    kind gets an API token mounted and a Role to mint tokens for its
+    own service account, of any audience, which can reach other relying
+    parties that trust the cluster's issuer; `aries` binds each to its
+    pod and asks the shortest life (§10). Accept that trade-off, or
+    keep pods to the `oidc` kind's projected token? *Recommended:*
+    accept it, with the Role documented in the example Job.
 
 ## 14. Slices
 
@@ -689,11 +825,11 @@ The epic's, with what this design adds to each:
 | Slice | What | Adds |
 |---|---|---|
 | 1 | This design | |
-| 2 | The `ariesd` chart, its install on kind in CI, the evaluator's script | `ariesd probe` (Q1), the migration plan from the binary in hand (§8), the pre-upgrade Job (Q5), the run of §6's modes first (Q3), the throwaway Postgres example (Q9), docs/deploy/kubernetes.md's first part |
+| 2 | The `ariesd` chart, its install on kind in CI, the evaluator's script | `ariesd probe` (Q1), the migration plan from the binary in hand (§8), the pre-upgrade Job (Q5), the run of §6's modes first (Q3), the throwaway Postgres example (Q8), the `control init` hook (Q13), docs/deploy/kubernetes.md's first part |
 | 3 | Sextant in the chart, off by default | Its image (Q6) and its probe |
-| 4 | The `kubernetes` workload kind | TokenRequest on the standard library, the Role, the claims (§10, Q7, Q8) |
+| 4 | The `kubernetes` workload kind | TokenRequest on the standard library, the Role, the claims (§10, Q7, Q16) |
 | 5 | CI jobs and agents in pods | The example Job with `ARIES_SESSION`, `ARIES_DATA_DIR` and `ARIES_NO_QUEUE` (§12) |
-| 6 | The dispatcher in the cluster | Deferred to Bearings' B0 (Q12) |
+| 6 | The dispatcher in the cluster | Deferred to Bearings' B0 (Q11) |
 | 7 | Docs | docs/deploy/kubernetes.md whole, server.md's table of deployments, the README's map |
 
 Slice 2 ships on its own, as the epic says, and needs none of 3 to 7.
