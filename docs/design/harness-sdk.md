@@ -149,17 +149,15 @@ token is presented. At the token endpoint there is no access token yet
 and no `ath`.
 
 **Target algorithm: ES384 with a P-384 key.** That is the PQC plan
-([pqc.md](pqc.md) §5, P3). **`main` accepts ES256 with a P-256 key
-only** (`internal/dpop`, `internal/jose`). ES384 exists today only on
-the unmerged P3 branch held as ar-bbnl3x7e. This page specifies ES384
-as the target and marks it as depending on that work. The fixtures
-record ES256 proof *inputs* (header, claims, JWK, thumbprint, `ath`)
-from `main`, and a TODO for ES384. No fixture is generated from
-unmerged code. ECDSA signatures are randomized, so the DPoP fixture
-holds inputs, not a signed proof.
+([pqc.md](pqc.md) §5, P3). `main` accepts ES384 and ES256
+(`internal/dpop`, `internal/jose`): aries makes a P-384 key when the
+server lists ES384, and a P-256 key for an older server that lists
+ES256 alone. The SDK does the same. The fixtures record proof *inputs*
+(header, claims, JWK, thumbprint, `ath`) for both, generated from
+`main`. ECDSA signatures are randomized, so the DPoP fixture holds
+inputs, not a signed proof.
 
-`dpop.json` has those inputs, the token-exchange form, and the ES384
-TODO.
+`dpop.json` has those inputs and the token-exchange form.
 
 ## 4. TLS and X25519MLKEM768
 
@@ -348,7 +346,7 @@ go test ./sdk/conformance/ -update
 |---|---|
 | `hello-welcome.json` | hello at protocols 14 and 15, SDK harness names, welcomes, version refusals |
 | `key-proof.json` | P-384 offer, challenges, v2 transcript bytes |
-| `dpop.json` | ES256 DPoP proof inputs from `main`; ES384 TODO |
+| `dpop.json` | ES384 and ES256 DPoP proof inputs from `main` |
 | `ops.json` | one request and result per op the SDK exposes |
 | `errors.json` | error codes and the `{c,m,fix}` shape |
 | `idempotency.json` | `sdk-` key format |
@@ -361,9 +359,6 @@ the same files unchanged.
 
 ## 13. What waits on other work
 
-- **ES384 DPoP and P-384 DPoP keys** wait on P3 (ar-bbnl3x7e). Until
-  that lands on `main`, a workload sign-in against a current server
-  uses ES256. Fixtures for ES384 are added only after P3 is on `main`.
 - **Export of the SDK harness names** waits on ar-ycqn6kic. The SDK
   still sends the names in hello and usage records.
 - **Python and TypeScript packages, `sdk/deps.allow`, packaging and

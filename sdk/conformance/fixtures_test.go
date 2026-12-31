@@ -67,6 +67,10 @@ func TestFixturesHoldP384AndHarnessNames(t *testing.T) {
 	if !strings.Contains(keyProof, "ecdsa-sha2-nistp384") {
 		t.Error("key-proof.json has no P-384 key-proof vector")
 	}
+	dpopFix := readFixture(t, "dpop.json")
+	if !strings.Contains(dpopFix, `"ES384"`) || !strings.Contains(dpopFix, `"P-384"`) {
+		t.Error("dpop.json has no ES384 P-384 proof inputs")
+	}
 	hello := readFixture(t, "hello-welcome.json")
 	harnesses := readFixture(t, "harnesses.json")
 	for _, h := range SDKHarnesses {
@@ -268,8 +272,18 @@ func (s *recordSigner) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
 
 func p384Key(t *testing.T) *ecdsa.PrivateKey {
 	t.Helper()
+	return parseP384(t, 0x42)
+}
+
+func p384DPoPKey(t *testing.T) *ecdsa.PrivateKey {
+	t.Helper()
+	return parseP384(t, 0x43)
+}
+
+func parseP384(t *testing.T, fill byte) *ecdsa.PrivateKey {
+	t.Helper()
 	// Deterministic test key: not a secret, not a production key.
-	raw := bytes.Repeat([]byte{0x42}, 48)
+	raw := bytes.Repeat([]byte{fill}, 48)
 	k, err := ecdsa.ParseRawPrivateKey(elliptic.P384(), raw)
 	if err != nil {
 		t.Fatal(err)
@@ -289,61 +303,17 @@ func p256Key(t *testing.T) *ecdsa.PrivateKey {
 
 func dpopInputs(t *testing.T) any {
 	t.Helper()
-	key := p256Key(t)
-	jwk, err := jose.PublicJWK(&key.PublicKey, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	token := "example-access-token"
 	sum := sha256.Sum256([]byte(token))
 	ath := base64.RawURLEncoding.EncodeToString(sum[:])
 	iat := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC).Unix()
 	connect := serverURL + keyproof.ConnectPath
 	tokenURL := serverURL + "/oauth/token"
-	thumb := dpop.Thumbprint(&key.PublicKey)
-	if thumb != jwk.Thumbprint() {
-		t.Fatalf("thumbprint %s, want JWK %s", thumb, jwk.Thumbprint())
-	}
 	return map[string]any{
-		"note": "Main accepts ES256 DPoP with a P-256 key. ES384 with a P-384 key is the SDK target and depends on P3 (ar-bbnl3x7e). Fixtures for ES384 are not generated from unmerged code. TODO: add ES384 DPoP inputs once P3 is on main.",
-		"main": map[string]any{
-			"alg":        jose.AlgES256,
-			"typ":        "dpop+jwt",
-			"curve":      "P-256",
-			"jwk":        jwk,
-			"thumbprint": thumb,
-			"proofs": []map[string]any{
-				{
-					"name":   "websocket_upgrade",
-					"htm":    "GET",
-					"htu":    connect,
-					"token":  token,
-					"ath":    ath,
-					"iat":    iat,
-					"jti":    "example-jti-connect",
-					"header": map[string]any{"typ": "dpop+jwt", "alg": "ES256", "jwk": jwk},
-					"claims": map[string]any{"jti": "example-jti-connect", "htm": "GET", "htu": connect, "iat": iat, "ath": ath},
-				},
-				{
-					"name":   "token_exchange",
-					"htm":    "POST",
-					"htu":    tokenURL,
-					"token":  "",
-					"ath":    "",
-					"iat":    iat,
-					"jti":    "example-jti-token",
-					"header": map[string]any{"typ": "dpop+jwt", "alg": "ES256", "jwk": jwk},
-					"claims": map[string]any{"jti": "example-jti-token", "htm": "POST", "htu": tokenURL, "iat": iat},
-				},
-			},
-		},
-		"es384": map[string]any{
-			"status":     "deferred",
-			"depends_on": "ar-bbnl3x7e",
-			"alg":        "ES384",
-			"curve":      "P-384",
-			"todo":       "Generate ES384 DPoP proof inputs from main once P3 lands. Do not generate them from the unmerged P3 branch.",
-		},
+		"note":               "Main accepts ES384 with a P-384 key and ES256 with a P-256 key. The SDK signs ES384 when the server lists it. ECDSA signatures are randomized, so the fixture holds proof inputs, not a signed proof.",
+		"algs":               dpop.Algs(),
+		"es384":              dpopAlgInputs(t, p384DPoPKey(t), jose.AlgES384, "P-384", token, ath, iat, connect, tokenURL),
+		"es256_older_server": dpopAlgInputs(t, p256Key(t), jose.AlgES256, "P-256", token, ath, iat, connect, tokenURL),
 		"workload_exchange": map[string]any{
 			"method": "POST",
 			"url":    tokenURL,
@@ -355,6 +325,49 @@ func dpopInputs(t *testing.T) any {
 				"machine":            machine,
 			},
 			"kinds": []string{"github-actions", "google", "azure"},
+		},
+	}
+}
+
+func dpopAlgInputs(t *testing.T, key *ecdsa.PrivateKey, alg, curve, token, ath string, iat int64, connect, tokenURL string) map[string]any {
+	t.Helper()
+	jwk, err := jose.PublicJWK(&key.PublicKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumb := dpop.Thumbprint(&key.PublicKey)
+	if thumb != jwk.Thumbprint() {
+		t.Fatalf("thumbprint %s, want JWK %s", thumb, jwk.Thumbprint())
+	}
+	return map[string]any{
+		"alg":        alg,
+		"typ":        "dpop+jwt",
+		"curve":      curve,
+		"jwk":        jwk,
+		"thumbprint": thumb,
+		"proofs": []map[string]any{
+			{
+				"name":   "websocket_upgrade",
+				"htm":    "GET",
+				"htu":    connect,
+				"token":  token,
+				"ath":    ath,
+				"iat":    iat,
+				"jti":    "example-jti-connect",
+				"header": map[string]any{"typ": "dpop+jwt", "alg": alg, "jwk": jwk},
+				"claims": map[string]any{"jti": "example-jti-connect", "htm": "GET", "htu": connect, "iat": iat, "ath": ath},
+			},
+			{
+				"name":   "token_exchange",
+				"htm":    "POST",
+				"htu":    tokenURL,
+				"token":  "",
+				"ath":    "",
+				"iat":    iat,
+				"jti":    "example-jti-token",
+				"header": map[string]any{"typ": "dpop+jwt", "alg": alg, "jwk": jwk},
+				"claims": map[string]any{"jti": "example-jti-token", "htm": "POST", "htu": tokenURL, "iat": iat},
+			},
 		},
 	}
 }
