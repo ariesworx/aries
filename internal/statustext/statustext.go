@@ -138,9 +138,12 @@ func Print(w io.Writer, res proto.StatusResult) {
 
 // transportsLine says which transports the server serves: HTTPS with
 // its address, URLs, TLS mode and the certificate's end when known, and
-// SSH on or off, each with its connections.
+// SSH on or off, each with its connections; then, after the rest, the
+// HTTPS listener's TLS handshakes and how many were classical, the
+// clients a hybrid-only listener would refuse (docs/design/pqc.md §5.2).
 func transportsLine(tr proto.Transports) string {
 	out := "transports: https off"
+	var handshakes string
 	if h := tr.HTTPS; h != nil {
 		urls := make([]string, len(h.URLs))
 		for i, u := range h.URLs {
@@ -151,11 +154,20 @@ func transportsLine(tr proto.Transports) string {
 			how += ", certificate ends " + h.CertNotAfter.UTC().Format(time.DateOnly)
 		}
 		out = fmt.Sprintf("transports: https on %s for %s (%s), %s", esc(h.Addr), strings.Join(urls, ", "), how, plural(int64(h.Conns), "connection"))
+		// With TLS at ariesd the tail is always there, none yet included,
+		// so the line's shape does not change; behind a proxy, which ends
+		// TLS, ariesd counts none and says nothing.
+		if h.Mode != "proxy" {
+			handshakes = fmt.Sprintf("; %s, %d classical", plural(h.TLSHandshakes, "TLS handshake"), h.TLSClassical)
+			if h.TLSClassical > 0 {
+				handshakes += fmt.Sprintf(" (%.1f%%)", 100*float64(h.TLSClassical)/float64(h.TLSHandshakes))
+			}
+		}
 	}
 	if !tr.SSH.On {
-		return out + "; ssh off\n"
+		return out + "; ssh off" + handshakes + "\n"
 	}
-	return out + "; ssh on, " + plural(int64(tr.SSH.Conns), "connection") + "\n"
+	return out + "; ssh on, " + plural(int64(tr.SSH.Conns), "connection") + handshakes + "\n"
 }
 
 // keysFile says what the server last did with the file of keys it
@@ -199,7 +211,16 @@ func postgresLines(pg proto.PostgresStatus) string {
 	if pg.Unknown != "" {
 		return fmt.Sprintf("postgres: unknown (%s); %s. Check Postgres on the server (docs/server.md, Troubleshooting)\n", esc(pg.Unknown), pool)
 	}
-	return fmt.Sprintf("postgres %s: connections %d of %d, %d in this database; %s\n", esc(pg.Version), pg.Conns, pg.ConnsMax, pg.DatabaseConns, pool) +
+	link := ""
+	switch pg.Link {
+	case "unix":
+		link = ", over a unix socket"
+	case "tcp":
+		link = ", over TCP without TLS"
+	case "tls":
+		link = ", over TLS (" + esc(pg.TLSGroup) + ")"
+	}
+	return fmt.Sprintf("postgres %s%s: connections %d of %d, %d in this database; %s\n", esc(pg.Version), link, pg.Conns, pg.ConnsMax, pg.DatabaseConns, pool) +
 		fmt.Sprintf("postgres's database %s; since its statistics were reset, %d commits, %s, %s, %s, %s in temporary files\n",
 			size(pg.DatabaseBytes), pg.Commits, plural(pg.Rollbacks, "rollback"), plural(pg.Deadlocks, "deadlock"), plural(pg.Conflicts, "conflict"), size(pg.TempBytes))
 }

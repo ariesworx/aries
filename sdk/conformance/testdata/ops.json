@@ -1,0 +1,391 @@
+{
+  "note": "One request and result per op the SDK exposes. prime is not a wire op: the SDK composes list, ready, inbox, subscribe, recall with prime, dates and workflow. No argument names a principal. Writes that take idem carry sdk- plus 32 hex digits.",
+  "ops": [
+    {
+      "op": "ready",
+      "req": {
+        "t": "req",
+        "id": 1,
+        "op": "ready",
+        "a": {
+          "limit": 5
+        },
+        "tp": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      },
+      "res": {
+        "t": "res",
+        "id": 1,
+        "ok": {
+          "issues": [
+            {
+              "id": "ar-a1b2c3d4",
+              "title": "Example issue",
+              "status": "open",
+              "priority": 2,
+              "type": "task"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "show",
+      "req": {
+        "t": "req",
+        "id": 2,
+        "op": "show",
+        "a": {
+          "id": "ar-a1b2c3d4"
+        },
+        "tp": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      },
+      "res": {
+        "t": "res",
+        "id": 2,
+        "ok": {
+          "issue": {
+            "id": "ar-a1b2c3d4",
+            "title": "Example issue",
+            "status": "open",
+            "priority": 2,
+            "type": "task",
+            "created_by": "alice",
+            "created_at": "2026-12-31T12:00:00Z",
+            "updated_at": "2026-12-31T12:00:00Z",
+            "rev": 1
+          }
+        }
+      }
+    },
+    {
+      "op": "list",
+      "req": {
+        "t": "req",
+        "id": 3,
+        "op": "list",
+        "a": {
+          "status": [
+            "in_progress"
+          ],
+          "limit": 5
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 3,
+        "ok": {
+          "issues": [
+            {
+              "id": "ar-a1b2c3d4",
+              "title": "Example issue",
+              "status": "open",
+              "priority": 2,
+              "type": "task"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "start",
+      "req": {
+        "t": "req",
+        "id": 4,
+        "op": "start",
+        "a": {
+          "id": "ar-a1b2c3d4"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 4,
+        "ok": {
+          "issue": {
+            "id": "ar-a1b2c3d4",
+            "title": "Example issue",
+            "status": "open",
+            "priority": 2,
+            "type": "task",
+            "created_by": "alice",
+            "created_at": "2026-12-31T12:00:00Z",
+            "updated_at": "2026-12-31T12:00:00Z",
+            "rev": 1
+          },
+          "claim": {
+            "issue": "ar-a1b2c3d4",
+            "by": "alice",
+            "session": "run-alice-1",
+            "machine": "harness",
+            "epoch": 1,
+            "claimed_at": "2026-12-31T12:00:00Z",
+            "expires_at": "2026-12-31T12:15:00Z"
+          }
+        }
+      }
+    },
+    {
+      "op": "renew",
+      "req": {
+        "t": "req",
+        "id": 5,
+        "op": "renew",
+        "a": {}
+      },
+      "res": {
+        "t": "res",
+        "id": 5,
+        "ok": {
+          "claims": [
+            {
+              "issue": "ar-a1b2c3d4",
+              "by": "alice",
+              "session": "run-alice-1",
+              "machine": "harness",
+              "epoch": 1,
+              "expires_at": "2026-12-31T12:15:00Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "comment",
+      "req": {
+        "t": "req",
+        "id": 6,
+        "op": "comment",
+        "a": {
+          "id": "ar-a1b2c3d4",
+          "body": "Progress on the example.",
+          "idem": "sdk-0123456789abcdef0123456789abcdef"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 6,
+        "ok": {
+          "id": "c-example"
+        }
+      }
+    },
+    {
+      "op": "handoff",
+      "req": {
+        "t": "req",
+        "id": 7,
+        "op": "handoff",
+        "a": {
+          "id": "ar-a1b2c3d4",
+          "note": "Handing back.",
+          "release": true,
+          "idem": "sdk-1123456789abcdef0123456789abcdef"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 7,
+        "ok": {
+          "id": "ar-a1b2c3d4",
+          "rev": 2
+        }
+      }
+    },
+    {
+      "op": "finish",
+      "req": {
+        "t": "req",
+        "id": 8,
+        "op": "finish",
+        "a": {
+          "id": "ar-a1b2c3d4",
+          "handoff": "Done.",
+          "idem": "sdk-2123456789abcdef0123456789abcdef"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 8,
+        "ok": {
+          "id": "ar-a1b2c3d4",
+          "rev": 3
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "req": {
+        "t": "req",
+        "id": 9,
+        "op": "accept",
+        "a": {
+          "id": "ar-a1b2c3d4",
+          "tick": [
+            1
+          ],
+          "idem": "sdk-3123456789abcdef0123456789abcdef"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 9,
+        "ok": {
+          "id": "ar-a1b2c3d4",
+          "items": [
+            {
+              "n": 1,
+              "text": "Example item",
+              "state": "ticked"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "remember",
+      "req": {
+        "t": "req",
+        "id": 10,
+        "op": "remember",
+        "a": {
+          "key": "example",
+          "body": "A fact for the next session.",
+          "idem": "sdk-4123456789abcdef0123456789abcdef"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 10,
+        "ok": {
+          "id": "example",
+          "rev": 1
+        }
+      }
+    },
+    {
+      "op": "recall",
+      "req": {
+        "t": "req",
+        "id": 11,
+        "op": "recall",
+        "a": {
+          "limit": 10,
+          "prime": true
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 11,
+        "ok": {
+          "memories": [
+            {
+              "id": "m1",
+              "scope": "project",
+              "key": "example",
+              "body": "A fact for the next session.",
+              "author": "alice",
+              "updated_by": "alice",
+              "created_at": "2026-12-31T12:00:00Z",
+              "updated_at": "2026-12-31T12:00:00Z",
+              "rev": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "inbox",
+      "req": {
+        "t": "req",
+        "id": 12,
+        "op": "inbox",
+        "a": {
+          "limit": 20
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 12,
+        "ok": {
+          "items": [],
+          "unread": 0
+        }
+      }
+    },
+    {
+      "op": "send",
+      "req": {
+        "t": "req",
+        "id": 13,
+        "op": "send",
+        "a": {
+          "to": "run-bob-1",
+          "text": "Ready for review."
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 13,
+        "ok": {
+          "id": 9,
+          "recipients": 1
+        }
+      }
+    },
+    {
+      "op": "gates",
+      "req": {
+        "t": "req",
+        "id": 14,
+        "op": "gates",
+        "a": {}
+      },
+      "res": {
+        "t": "res",
+        "id": 14,
+        "ok": {
+          "gates": []
+        }
+      }
+    },
+    {
+      "op": "usage",
+      "req": {
+        "t": "req",
+        "id": 15,
+        "op": "usage",
+        "a": {
+          "records": [
+            {
+              "harness": "sdk",
+              "request_id": "req-1",
+              "model": "example-model",
+              "at": "2026-12-31T12:00:00Z",
+              "granularity": "request",
+              "input": 10,
+              "output": 4
+            }
+          ],
+          "idem": "sdk-5123456789abcdef0123456789abcdef"
+        }
+      },
+      "res": {
+        "t": "res",
+        "id": 15,
+        "ok": {
+          "added": 1,
+          "duplicates": 0
+        }
+      }
+    }
+  ],
+  "prime_composition": [
+    "list",
+    "ready",
+    "inbox",
+    "subscribe",
+    "recall",
+    "dates",
+    "workflow"
+  ],
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+}

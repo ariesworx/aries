@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -93,9 +94,12 @@ type Conn struct {
 	// overHTTPS says the connection is a WebSocket (https.go), for the
 	// words of a failure: there is no sshd and no bridge on its way.
 	overHTTPS bool
-	enc       *proto.Encoder
-	dec       *proto.Decoder
-	stderr    *capBuffer
+	// keyExchange is the key exchange the connection negotiated: TLS's
+	// group, or SSH's exchange (KeyExchange).
+	keyExchange string
+	enc         *proto.Encoder
+	dec         *proto.Decoder
+	stderr      *capBuffer
 	// kill closes the transport, ending the reader and any call.
 	kill   func() error
 	onPush func(proto.Push)
@@ -314,11 +318,31 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		return nil, err
 	}
 	c.key, c.skipped = id.used(), id.skipped
+	if m, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
+		c.keyExchange = m.Algorithms().KeyExchange
+	}
 	return c, nil
 }
 
 // Key says which key signed this connection in.
 func (c *Conn) Key() KeyInfo { return c.key }
+
+// KeyExchange names the key exchange the connection negotiated: over
+// HTTPS, TLS's group as crypto/tls names it (X25519MLKEM768), with a
+// proxy that ends TLS, the proxy's; over SSH, the exchange
+// (mlkem768x25519-sha256). It is empty when it is not known.
+func (c *Conn) KeyExchange() string { return c.keyExchange }
+
+// hybridExchanges are the key exchanges that combine ML-KEM with an
+// elliptic curve: TLS's groups and SSH's exchange.
+var hybridExchanges = []string{
+	tls.X25519MLKEM768.String(), tls.SecP256r1MLKEM768.String(), tls.SecP384r1MLKEM1024.String(),
+	ssh.KeyExchangeMLKEM768X25519,
+}
+
+// HybridKeyExchange reports whether name, as [Conn.KeyExchange] gives
+// it, is a post-quantum hybrid (docs/design/pqc.md §5.2).
+func HybridKeyExchange(name string) bool { return slices.Contains(hybridExchanges, name) }
 
 // SignIn is the sign-in this connection presented in place of a key,
 // without its token or key, or nil when a key signed in.

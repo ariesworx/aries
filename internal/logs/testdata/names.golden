@@ -48,6 +48,7 @@ event control.reload_failed
 event daemon.reload
 event daemon.serving
 event database.check_failed
+event database.tls_unverified
 event events.dropped
 event events.post_failed
 event gate.added
