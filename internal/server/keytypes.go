@@ -30,7 +30,8 @@ var SecurityKeysEnd = time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC)
 func securityKey(t string) bool { return t == ssh.KeyAlgoSKED25519 || t == ssh.KeyAlgoSKECDSA256 }
 
 // refusedFromR2 reports whether t signs with Ed25519 or P-256, which
-// the release after next refuses by default (docs/design/pqc.md §5.4).
+// R2, the release after this one's (R1), refuses by default
+// (docs/design/pqc.md §5.4).
 func refusedFromR2(t string) bool { return t == ssh.KeyAlgoED25519 || t == ssh.KeyAlgoECDSA256 }
 
 // KeysSettings is the server's keys: section: which SSH key types the
@@ -74,14 +75,15 @@ func (s *Server) keyTypeRefusal(t string, now time.Time) *proto.Error {
 
 // keyTypeWarning is what the server says of a key of type t it takes
 // at now, or "": a security key until SecurityKeysEnd, and an Ed25519 or
-// P-256 key, which the release after next refuses by default.
+// P-256 key, which the next release, R2, refuses by default: this text
+// is what an R1 server says, so "the next release" is R2.
 func keyTypeWarning(t string, now time.Time) string {
 	switch {
 	case securityKey(t) && now.Before(SecurityKeysEnd):
 		return fmt.Sprintf("a security key (%s) is taken until %s and refused after it; add a key of another type before then, such as `ssh-keygen -t ecdsa -b 384`",
 			t, SecurityKeysEnd.Add(-time.Second).Format(time.DateOnly))
 	case refusedFromR2(t):
-		return fmt.Sprintf("%s keys are refused by default from the release after next (docs/server.md, Moving off Ed25519 and P-256); add a P-384 key, `ssh-keygen -t ecdsa -b 384`", t)
+		return fmt.Sprintf("%s keys are refused by default from the next release (docs/server.md, Moving off Ed25519 and P-256); add a P-384 key, `ssh-keygen -t ecdsa -b 384`", t)
 	}
 	return ""
 }

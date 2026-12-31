@@ -256,7 +256,8 @@ func byState(counts map[string]int) string {
 }
 
 // The key types the next releases refuse (docs/design/pqc.md §5.4):
-// Ed25519 and P-256 by default from the release after next, and
+// Ed25519 and P-256 by default from the next release (R2: this is what
+// an R1 server says), and
 // security keys after 31 December 2027.
 var (
 	refusedFromR2 = []string{"ssh-ed25519", "ecdsa-sha2-nistp256"}
@@ -275,7 +276,7 @@ func keyTypesLines(types map[string]int) string {
 		return n
 	}
 	if n := sum(refusedFromR2); n > 0 {
-		out += fmt.Sprintf("keys refused by default from the release after next: %d Ed25519 or P-256; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
+		out += fmt.Sprintf("keys refused by default from the next release: %d Ed25519 or P-256; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
 	}
 	if n := sum(securityKeys); n > 0 {
 		out += fmt.Sprintf("security keys, refused after 31 December 2027: %d\n", n)

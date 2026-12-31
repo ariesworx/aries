@@ -129,6 +129,7 @@ says how to change that key later without refusing every client.
 | `--acme-email ADDR`, `--acme-directory URL` | With `acme`: an address the ACME server may write to, and an internal ACME server's directory URL in place of Let's Encrypt's |
 | `--trusted ADDRS` | With `proxy`: the proxy's addresses or networks, comma-separated, which alone may connect. Default `127.0.0.1` |
 | `--port PORT` | With SSH on: sshd's port, for `.aries.yaml`, if not 22 |
+| `--host-key TYPE` | With SSH on: `p384` or `ed25519`. By default, a run that sets SSH up first makes a P-384 host key, serves it beside Ed25519 (`/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`) and pins both in `.aries.yaml`, P-384 first; a run on a server that served SSH before leaves its host keys as they are. `p384` serves it there, once it is pinned; `ed25519` serves Ed25519 alone ([Adding a P-384 host key](#adding-a-p-384-host-key)) |
 | `--plan` | Print what the options serve and which files the run would write, and stop: before it checks the machine, so it runs anywhere |
 | `--project NAME` | The name the first project is adopted under (`control init --name`). Default `first` |
 | `--prefix P` | What the first project's issue ids start with, written to the config file as `prefix:`. Default `ar`. An adopted project keeps its prefix: a rerun with another stops, and changes nothing |
@@ -151,7 +152,7 @@ Its steps, and the sections of this guide each one follows:
 | 6 | Set up TLS | [Certificates](#certificates): the files of `--cert` and `--key`, or ACME's cache; behind a proxy, nothing ([Behind a proxy](#behind-a-proxy)). Skipped with `ssh-only` |
 | 7 | Run ariesd under systemd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd), with the directory of the key for principals' stand-ins and its drop-in; the drop-ins of [Certificates](#certificates) for a port below 1024 and for ACME; with SSH, [Keys from the store](#keys-from-the-store) step 1. It lets the HTTPS port through `ufw` when `ufw` is active, except behind a proxy, and says so |
 | 8 | Let the first admin in | With SSH, [6. Let the first principal in](#6-let-the-first-principal-in); without, the line in `/etc/aries/admin.keys` ([SSH on and off](#ssh-on-and-off)) |
-| 9 | Have sshd read the keys file | With SSH, [Keys from the store](#keys-from-the-store) step 2, and step 6's drop-in; skipped without ([SSH on and off](#ssh-on-and-off)) |
+| 9 | Have sshd read the keys file | With SSH, [Keys from the store](#keys-from-the-store) step 2, step 6's drop-in, and on a new SSH server the P-384 host key ([Adding a P-384 host key](#adding-a-p-384-host-key)); skipped without ([SSH on and off](#ssh-on-and-off)) |
 | 10 | Confine ariesd with AppArmor | [Confine ariesd with AppArmor](#confine-ariesd-with-apparmor), with `--apparmor` |
 | 11 | Adopt the database as the first project | [Opt in](#opt-in) step 2, with the first admin's key from step 8's file; with `--disable-ssh`, also the keys of the `aries` account's `authorized_keys` |
 | 12 | Remove what served SSH | With `--disable-ssh`, [SSH on and off](#ssh-on-and-off): sshd's drop-in, `authorized_keys`, the keys file and its drop-in, and the bridge's AppArmor profile; skipped without |
@@ -5545,9 +5546,10 @@ Postgres it was tested with.
 
 ## Rotating the host key
 
-Every `.aries.yaml` pins the server's host key, Ed25519 or, from this
-release, also P-384 ([Adding a P-384 host key](#adding-a-p-384-host-key)),
-and `aries` refuses a server that presents another. To change the key without
+Every `.aries.yaml` pins the server's host key, Ed25519 or, from R1 of
+the post-quantum plan, also P-384 ([Adding a P-384 host
+key](#adding-a-p-384-host-key)), and `aries` refuses a server that
+presents another. To change the key without
 refusing every client at once, list the new key beside the old before
 sshd presents it, and remove the old one after. `aries` connects when the
 server presents any key the file pins (`server.host_keys`, [Connect a
@@ -5622,57 +5624,65 @@ move or drop.
 
 ### Adding a P-384 host key
 
-`aries` asks for an ML-DSA-87, ML-DSA-65, P-384 or Ed25519 host key, in
-that order, and sshd presents the first of them it holds ([Moving off
-Ed25519 and P-256](#moving-off-ed25519-and-p-256)). An sshd with
-Ubuntu's own keys (Ed25519, P-256 and RSA) presents Ed25519; one that
-also holds a P-384 key presents that to this release's `aries`, and
-Ed25519 to an older one, which asks for Ed25519 alone. So **pin the
-new key's fingerprint beside the Ed25519 key's before sshd serves it**,
-and keep both:
+From R1 of the post-quantum plan, `aries` asks for an ML-DSA-87,
+ML-DSA-65, P-384 or Ed25519 host key, in that order, and sshd presents
+the first of them it holds ([Moving off Ed25519 and
+P-256](#moving-off-ed25519-and-p-256)). An sshd with Ubuntu's own keys
+(Ed25519, P-256 and RSA) presents Ed25519; one that also holds a P-384
+key presents that to an R1 `aries`, and Ed25519 to an older one, which
+asks for Ed25519 alone. So **pin the new key's fingerprint beside the
+Ed25519 key's before sshd serves it**, and keep both.
 
-1. Make the key, which sshd does not serve yet, and print its
-   fingerprint:
+[The installer](#with-the-installer) does this on a server it sets SSH
+up on for the first time: it makes the P-384 key, serves it, and pins
+both fingerprints, P-384 first, in the first project's `.aries.yaml`;
+`--host-key ed25519` leaves it out. On a server that served SSH before,
+it leaves the host keys as they are, since its clients pin Ed25519
+alone: follow the steps below, then run it with `--host-key p384`, or
+not at all.
 
-   ```sh
-   ssh-keygen -q -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key
-   ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub
-   ```
+By hand, make the key, which sshd does not serve yet, and print its
+fingerprint:
 
-2. Pin it beside the Ed25519 key in every `.aries.yaml`, as step 2
-   above does, and wait for clients to pick it up, as step 3 does.
+```sh
+ssh-keygen -q -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key
+ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub
+```
 
-3. Serve it. Any `HostKey` line stops sshd loading its default keys, so
-   name them too, and other users of the machine's sshd see no change.
-   Save this as `/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`:
+Pin it beside the Ed25519 key in every `.aries.yaml`, as step 2 above
+does, and wait for clients to pick it up, as step 3 does. Then serve
+it. Any `HostKey` line stops sshd loading its default keys, so the file
+names them too, and other users of the machine's sshd see no change.
+Save this as `/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`:
 
-   ```text
-   HostKey /etc/ssh/ssh_host_rsa_key
-   HostKey /etc/ssh/ssh_host_ecdsa_key
-   HostKey /etc/ssh/ssh_host_ed25519_key
-   HostKey /etc/ssh/ssh_host_ecdsa384_key
-   ```
+```text
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa384_key
+```
 
-   ```sh
-   sshd -t && systemctl try-reload-or-restart ssh
-   ssh-keyscan -t ecdsa-sha2-nistp384 localhost | ssh-keygen -lf -
-   ```
+```sh
+sshd -t && systemctl try-reload-or-restart ssh
+ssh-keyscan -t ecdsa-sha2-nistp384 localhost | ssh-keygen -lf -
+```
 
-   The last command prints the P-384 fingerprint, the one this release's
-   `aries` now sees. Keep the Ed25519 pin while any `aries` older than
-   this release connects.
+The last command prints the P-384 fingerprint, the one an R1 `aries`
+now sees. Keep the Ed25519 pin while any `aries` older than R1
+connects. If a default key is missing, `ssh-keygen -A` makes it.
 
 ## Moving off Ed25519 and P-256
 
 NIST disallows signing with Ed25519 and P-256 after 31 December 2027,
 and Aries refuses them sooner, with one release's notice ([the
 post-quantum plan,
-§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)).
-This release takes every key type, as before, and says what is coming:
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)),
+in three releases the plan calls R1, R2 and R3. R1 takes every key type,
+as before, and says what is coming:
 
 - **User keys.** `aries admin key add` of an Ed25519 or P-256 key
-  takes it, with a warning that the release after next refuses those
-  types by default; `aries admin status` counts the store's keys by
+  takes it, with a warning that R2 refuses those types by default;
+  `aries admin status` counts the store's keys by
   type and says how many are of a type to be refused. A person makes a
   P-384 key with `ssh-keygen -t ecdsa -b 384` and has an admin add it.
   An ML-DSA key verifies, but OpenSSH writes none: `aries` reads one
@@ -5690,12 +5700,11 @@ This release takes every key type, as before, and says what is coming:
   (`expiry-time`), so that sshd refuses it on time, and `aries admin key
   add` and the key proof refuse them from 1 January 2028, on the
   store's clock.
-- **Host keys.** This release's `aries` asks for ML-DSA and P-384 host
-  keys before Ed25519 ([Adding a P-384 host
-  key](#adding-a-p-384-host-key)).
-- **The release after next** refuses Ed25519 and P-256 keys by
-  default, with a setting that allows them for one more release; the
-  release that ships by 31 March 2027 removes that setting.
+- **Host keys.** From R1, `aries` asks for ML-DSA and P-384 host keys
+  before Ed25519, and the installer serves a P-384 key on a new server
+  ([Adding a P-384 host key](#adding-a-p-384-host-key)).
+- **R2** refuses Ed25519 and P-256 keys by default, with a setting that
+  allows them until R3, which ships by 31 March 2027 and removes it.
 
 ## Backups and restore
 

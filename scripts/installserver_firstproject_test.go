@@ -168,21 +168,31 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	}
 	// A stand-in ssh-keygen prints the fingerprint the file FPR holds, or
 	// fails when it holds nothing.
+	// The P-384 key's fingerprint is the file FPR384's.
 	fprFile := filepath.Join(dir, "fpr")
-	keygen := "#!/bin/sh\nf=$(cat '" + fprFile + "')\n[ -n \"$f\" ] || { echo 'no key' >&2; exit 1; }\nprintf '256 %s root@example.com (ED25519)\\n' \"$f\"\n"
+	fpr384File := filepath.Join(dir, "fpr384")
+	keygen := "#!/bin/sh\nf=$(cat '" + fprFile + "')\ncase $2 in *ecdsa384*) f=$(cat '" + fpr384File + "') ;; esac\n" +
+		"[ -n \"$f\" ] || { echo 'no key' >&2; exit 1; }\nprintf '256 %s root@example.com (ED25519)\\n' \"$f\"\n"
 	if err := exectest.WriteFile(filepath.Join(bin, "ssh-keygen"), []byte(keygen), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "first-project.aries.yaml")
 	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
 	funcs := []string{"install_new", "the_aries_yaml", "write_aries_yaml"}
-	run := func(ssh, fpr string) (int, string) {
+	runP384 := func(ssh, fpr, serve, fpr384 string) (int, string) {
 		t.Helper()
 		if err := os.WriteFile(fprFile, []byte(fpr), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(fpr384File, []byte(fpr384), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		return runHarness(t, dir, env, funcs,
-			"tmp='"+dir+"'\nfirst_project='"+file+"'\nssh_on="+ssh+"\nport=''\nwrite_aries_yaml 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\necho \"changes $changes\"\n")
+			"tmp='"+dir+"'\nfirst_project='"+file+"'\nssh_on="+ssh+"\nserve_p384="+serve+"\ndry=0\nport=''\nwrite_aries_yaml 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\necho \"changes $changes\"\n")
+	}
+	run := func(ssh, fpr string) (int, string) {
+		t.Helper()
+		return runP384(ssh, fpr, "0", "")
 	}
 	const https = "project: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\nserver:\n  url: https://aries.example.com\n"
 	const fpr = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -224,5 +234,18 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	code, out = run("1", fpr)
 	if got, _ := os.ReadFile(file); code != 0 || string(got) != want || !strings.Contains(out, "changes 1") { //nolint:gosec // the test's own file
 		t.Errorf("with SSH on = exit %d:\n%s\nthe file holds\n%s\nwant\n%s", code, out, got, want)
+	}
+	// With the P-384 host key served, both are pinned, P-384 first: this
+	// release's aries sees it, and an older one Ed25519.
+	const fpr384 = "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+	want = https + "  host: aries.example.com\n  host_keys:\n    - " + fpr384 + "\n    - " + fpr + "\n"
+	code, out = runP384("1", fpr, "1", fpr384)
+	if got, _ := os.ReadFile(file); code != 0 || string(got) != want { //nolint:gosec // the test's own file
+		t.Errorf("with the P-384 host key served = exit %d:\n%s\nthe file holds\n%s\nwant\n%s", code, out, got, want)
+	}
+	// Its key unreadable: nothing is written.
+	code, out = runP384("1", fpr, "1", "")
+	if got, _ := os.ReadFile(file); code == 0 || !strings.Contains(out, "ssh_host_ecdsa384_key.pub") || string(got) != want { //nolint:gosec // the test's own file
+		t.Errorf("with no P-384 fingerprint = exit %d:\n%s\nthe file holds\n%s\nwant a refusal naming the P-384 key, and the file as it was", code, out, got)
 	}
 }

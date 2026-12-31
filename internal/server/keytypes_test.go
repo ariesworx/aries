@@ -111,7 +111,7 @@ func TestKeysAccept(t *testing.T) {
 	}
 	var b strings.Builder
 	statustext.Print(&b, st)
-	for _, want := range []string{"keys by type: 1 ecdsa-sha2-nistp384, 1 ssh-ed25519", "keys refused by default from the release after next: 1 Ed25519 or P-256"} {
+	for _, want := range []string{"keys by type: 1 ecdsa-sha2-nistp384, 1 ssh-ed25519", "keys refused by default from the next release: 1 Ed25519 or P-256"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("aries admin status says\n%s\nwant it to say %q", b.String(), want)
 		}
@@ -119,13 +119,13 @@ func TestKeysAccept(t *testing.T) {
 }
 
 // With no keys: accept:, an Ed25519 key is taken, with a warning that
-// the release after next refuses it by default.
+// the next release (R2) refuses it by default.
 func TestKeyAddWarnsOfR2(t *testing.T) {
 	t.Parallel()
 	m := adminWorld(t, Limits{})
 	d := mustDialTo(t, m.Server, dana, projA)
 	in := mustAsk[proto.KeyResult](d, proto.OpKeyAdd, proto.KeyAddArgs{Name: "bob", Key: keyLine(t, "bob")})
-	if in.Change != "added" || !strings.Contains(in.Warning, "refused by default from the release after next") || !strings.Contains(in.Warning, "ssh-keygen -t ecdsa -b 384") {
+	if in.Change != "added" || !strings.Contains(in.Warning, "refused by default from the next release") || !strings.Contains(in.Warning, "ssh-keygen -t ecdsa -b 384") {
 		t.Errorf("key.add of an Ed25519 key = %+v; want it added, warning of the refusal to come", in)
 	}
 	p := mustAsk[proto.KeyResult](d, proto.OpKeyAdd, proto.KeyAddArgs{Name: "frank", Key: p384Line(t, "frank@example.com")})

@@ -212,6 +212,7 @@ func guideFiles(t *testing.T) map[string]string {
 		"/etc/systemd/system/ariesd.service.d/stand-ins.conf": printed("/etc/systemd/system/ariesd.service.d/stand-ins.conf"),
 		"/etc/sudoers.d/aries":                                match(t, g, "the sudo rule", `echo '([^']*)' > /etc/sudoers\.d/aries`) + "\n",
 		"/etc/ssh/sshd_config.d/00-aries.conf":                global + block,
+		"/etc/ssh/sshd_config.d/00-aries-hostkeys.conf":       saved("/etc/ssh/sshd_config.d/00-aries-hostkeys.conf", "text"),
 	}
 }
 
@@ -724,6 +725,8 @@ func TestInstallServerOptions(t *testing.T) {
 		{"bad listen", append(slices.Clone(ok), "--listen", "443"), "--listen 443 is not HOST:PORT"},
 		{"bad url", append(slices.Clone(ok), "--url", "http://aries.example.com"), "is not an https:// URL of the server"},
 		{"sshd's port with SSH off", append(slices.Clone(ok), "--port", "2222"), "--port is sshd's, and SSH is off"},
+		{"an unknown host key type", append(slices.Clone(ok), "--enable-ssh", "--host-key", "rsa"), "--host-key rsa is not p384 or ed25519"},
+		{"a host key with SSH off", append(slices.Clone(ok), "--host-key", "p384"), "--host-key is sshd's, and SSH is off"},
 		{"SSH on and off at once", append(slices.Clone(ok), "--enable-ssh", "--disable-ssh"), "--enable-ssh and --disable-ssh"},
 		{"SSH off with SSH alone", append(slices.Clone(ok), "--profile", "ssh-only", "--disable-ssh"), "--profile ssh-only serves SSH alone"},
 		{"sshd's port while turning SSH off", append(slices.Clone(ok), "--disable-ssh", "--port", "2222"), "--port is sshd's, and SSH is off"},
@@ -799,8 +802,14 @@ func TestInstallServerProfiles(t *testing.T) {
 			without: sshFiles},
 		{name: "internet with SSH", args: []string{"--enable-ssh"},
 			want: []string{"transports: [https, ssh]", "  /var/lib/aries/.ssh/authorized_keys", "  /etc/ssh/sshd_config.d/00-aries.conf",
-				"  /etc/systemd/system/ariesd.service.d/keys.conf", "  (/var/lib/aries/.ssh/aries_keys)"},
+				"  /etc/systemd/system/ariesd.service.d/keys.conf", "  (/var/lib/aries/.ssh/aries_keys)",
+				"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it, where this run sets SSH up first"},
 			without: []string{"admin.keys"}},
+		{name: "SSH with the P-384 host key asked for", args: []string{"--enable-ssh", "--host-key", "p384"},
+			want:    []string{"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it"},
+			without: []string{"where this run sets SSH up first"}},
+		{name: "SSH with Ed25519 alone", args: []string{"--enable-ssh", "--host-key", "ed25519"},
+			want: []string{"  /etc/ssh/sshd_config.d/00-aries.conf"}, without: []string{"00-aries-hostkeys.conf"}},
 		{name: "private, the company CA's files", args: []string{"--profile", "private", "--cert", "cert.pem", "--key", "key.pem"},
 			want:    []string{"profile: private", "transports: [https]", "https: https://aries.example.com, listening on :443, TLS by files", "  /etc/aries/tls/cert.pem", "  /etc/aries/tls/key.pem"},
 			without: append([]string{"acme"}, sshFiles...)},
