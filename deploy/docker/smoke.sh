@@ -223,8 +223,14 @@ agent_add() {
 # check reads, and an id it keeps, is the command's own output; the
 # check after "driving aries" holds the hint itself.
 mcp_hint='hint: if the aries MCP tools are loaded, the MCP tool `'
+# kex_warn is the start of the line aries adds on stderr over SSH when
+# sshd negotiates no post-quantum exchange: the image's Ubuntu 24.04
+# OpenSSH 9.6p1 has no mlkem768x25519-sha256, so every SSH command here
+# prints it (docs/design/pqc.md §5.3, PQ-4). without_hint drops it too;
+# the check after "driving aries" holds it, and its absence over HTTPS.
+kex_warn='aries: the SSH key exchange with '
 without_hint() {
-  last=$(grep -vF -- "$mcp_hint" <<<"$last" || true)
+  last=$(grep -vF -e "$mcp_hint" -e "$kex_warn" <<<"$last" || true)
 }
 
 # expect NAME PATTERN WHO ARGS... runs aries as WHO, and fails unless it
@@ -1203,11 +1209,19 @@ a=$last
 # and never with --json.
 hint_out=$(aries_as alice show "$a" 2>&1 >/dev/null) || fail "show $a exited $?" "$hint_out"
 grep -qF -- "${mcp_hint}show\` does this" <<<"$hint_out" || fail "show in a session does not name the MCP tool on stderr" "$hint_out"
+# Over SSH to this sshd, the classical key exchange is warned of on
+# stderr with its date and fix; over HTTPS, a hybrid, it is not.
+if [[ -n $ssh ]]; then
+  grep -E -- "^${kex_warn}localhost:[0-9]+ is \"curve25519-sha256\", not post-quantum, which is refused after 31 March 2027; fix: connect over HTTPS" <<<"$hint_out" >/dev/null ||
+    fail "show over SSH does not warn of the classical key exchange on stderr" "$hint_out"
+elif grep -qF -- "not post-quantum" <<<"$hint_out"; then
+  fail "show over HTTPS warns of a classical key exchange" "$hint_out"
+fi
 hint_out=$(aries_as alice --json show "$a" 2>&1) || fail "show --json $a exited $?" "$hint_out"
 if grep -qF -- "$mcp_hint" <<<"$hint_out"; then
   fail "show --json names the MCP tool" "$hint_out"
 fi
-passed=$((passed + 2))
+passed=$((passed + 3))
 expect "create" '^ar-[a-z0-9]+$' alice create "Add a sign-out button" -p 2 -t feature
 b=$last
 expect "dep add" '' alice dep add "$b" "$a"
