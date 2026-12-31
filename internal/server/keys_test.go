@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -28,8 +26,7 @@ var sam = store.Actor{Principal: "sam", Session: "s-s", Machine: "laptop-s"}
 // its fingerprint and the key itself.
 func testKey(t *testing.T, owner string) (typ, blob, fingerprint string, pub ssh.PublicKey) {
 	t.Helper()
-	sum := sha256.Sum256([]byte(owner))
-	pub, err := ssh.NewPublicKey(ed25519.NewKeyFromSeed(sum[:]).Public())
+	pub, err := ssh.NewPublicKey(&p384Of(owner).PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +210,7 @@ func TestKeyRemoveDrops(t *testing.T) {
 	res := mustAsk[proto.KeyResult](d, proto.OpKeyRemove, proto.KeyRemoveArgs{Fingerprint: carols})
 	// carol's connection by the hand-maintained file stays. Nothing warns:
 	// that file does not hold this key.
-	if want := (proto.KeyResult{Fingerprint: carols, Principal: "carol", Type: "ssh-ed25519", Comment: "carol@example.com", Dropped: 2}); res != want {
+	if want := (proto.KeyResult{Fingerprint: carols, Principal: "carol", Type: ssh.KeyAlgoECDSA384, Comment: "carol@example.com", Dropped: 2}); res != want {
 		t.Errorf("key.remove = %+v\nwant %+v: carol's key, and 2 connections dropped", res, want)
 	}
 	if !byKeyA.dropped() || !byKeyB.dropped() {
@@ -351,8 +348,7 @@ func TestKeyOps(t *testing.T) {
 	add := mustAsk[proto.KeyResult](conns["alice"], proto.OpKeyAdd, proto.KeyAddArgs{Name: "bob", Key: keyLine(t, "bob")})
 	// An Ed25519 key is taken, with the warning that the release after
 	// next refuses it by default (keytypes.go).
-	if add != (proto.KeyResult{Fingerprint: bobs, Principal: "bob", Type: "ssh-ed25519", Comment: "bob@example.com", Change: "added",
-		Warning: keyTypeWarning("ssh-ed25519", time.Time{})}) {
+	if add != (proto.KeyResult{Fingerprint: bobs, Principal: "bob", Type: ssh.KeyAlgoECDSA384, Comment: "bob@example.com", Change: "added"}) {
 		t.Errorf("key.add bob by alice = %+v", add)
 	}
 	if again := mustAsk[proto.KeyResult](conns["dana"], proto.OpKeyAdd, proto.KeyAddArgs{Name: "bob", Key: keyLine(t, "bob")}); again.Change != "unchanged" || again.Fingerprint != bobs {
@@ -373,7 +369,7 @@ func TestKeyOps(t *testing.T) {
 		var fps []string
 		for _, k := range ks.Keys {
 			fps = append(fps, k.Fingerprint)
-			if k.Type != "ssh-ed25519" || k.AddedAt.IsZero() || k.AddedBy == "" {
+			if k.Type != ssh.KeyAlgoECDSA384 || k.AddedAt.IsZero() || k.AddedBy == "" {
 				t.Errorf("keys of bob for %s: %+v, want its type, who added it and when", who, k)
 			}
 		}

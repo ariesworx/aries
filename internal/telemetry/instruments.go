@@ -410,6 +410,9 @@ const (
 	DPoPReplayed  = "dpop_replayed"
 	DPoPBusy      = "dpop_busy"
 	DPoPKey       = "dpop_key"
+	// DPoPAlg is a proof signed ES256, refused unless crypto:
+	// legacy_signing: allow is set (docs/design/pqc.md §5.4, P3 R2).
+	DPoPAlg = "dpop_alg"
 )
 
 // The limits a refusal is counted under, by the name of the setting in
@@ -517,7 +520,7 @@ var (
 	attrUpgrade  = attr{key: KeyReason, values: []string{ReasonNone, UpgradeOrigin, UpgradeAuthFailures, UpgradeBadRequest, UpgradeToken}, fallback: Other}
 	attrProof    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed, ProofInvalid, ProofURL, ProofUnknownKey, ProofKeyEnded, ProofBadProof, ProofDisabled, ProofKeyType}, fallback: Other}
 	attrToken    = attr{key: KeyResult, values: []string{ResultOK, TokenScheme, TokenMissing, TokenUnknown, TokenEnded, TokenBearer, TokenNoLogin,
-		DPoPMissing, DPoPMalformed, DPoPSignature, DPoPRequest, DPoPToken, DPoPTime, DPoPReplayed, DPoPBusy, DPoPKey}, fallback: Other}
+		DPoPMissing, DPoPMalformed, DPoPSignature, DPoPRequest, DPoPToken, DPoPTime, DPoPReplayed, DPoPBusy, DPoPKey, DPoPAlg}, fallback: Other}
 	// The event sink's: the class of an event, why it was dropped, and
 	// how a POST ended, each the sink's own fixed list.
 	attrEvKind = attr{key: KeyKind, values: cesink.Classes(), fallback: Other}

@@ -191,9 +191,26 @@ type Settings struct {
 // pqtls.CNSA2, which narrows every key_exchange: of the server's to
 // CNSA 2.0's ML-KEM-1024 groups and warns while SSH is on, since the
 // SSH library has no ML-KEM-1024 exchange (PQ-0b).
+//
+// LegacySigning is empty, the default, which refuses Ed25519 and P-256
+// signatures (docs/design/pqc.md §5.4, P3 R2): SSH keys of those types
+// in the keys file and the key proof, DPoP proofs and providers' tokens
+// signed ES256, and ACME, whose certificates are P-256. Or it is
+// proto.LegacySigningAllow, which takes them as before, warned at start
+// and in `aries admin status`, until a release by
+// proto.LegacySigningRemoval removes it.
 type CryptoSettings struct {
-	Profile string `yaml:"profile"`
+	Profile       string `yaml:"profile"`
+	LegacySigning string `yaml:"legacy_signing"`
 }
+
+// AllowLegacySigning reports whether crypto: legacy_signing: allow is
+// set.
+func (c CryptoSettings) AllowLegacySigning() bool { return c.LegacySigning == proto.LegacySigningAllow }
+
+// legacySigningFix is the end of the fix of a refusal that the allow
+// setting would lift.
+const legacySigningFix = "or have the server's operator set crypto: legacy_signing: allow, which keeps it until a release by " + proto.LegacySigningRemoval + " removes the setting"
 
 // LoginSettings are the login: settings: invitations (slice N1), and
 // the providers people sign in at and what a sign-in gives (slice T2,
@@ -505,6 +522,12 @@ func (s *Settings) resolveTransports() error {
 			}
 		}
 	case TLSModeACME:
+		// ACME's certificates are P-256, which autocert cannot be told
+		// otherwise (docs/design/pqc.md §5.4, PQ-9).
+		if !s.Crypto.AllowLegacySigning() {
+			return errors.New("https: tls: mode: acme is refused: its certificates are P-256, and NIST disallows signing with P-256 after 2027; fix: set mode: files with a P-384 or ML-DSA certificate of your own (docs/server.md, Moving off ACME), " +
+				"or set crypto: legacy_signing: allow, which keeps ACME until a release by " + proto.LegacySigningRemoval + " removes the setting")
+		}
 		a := &tl.ACME
 		if len(a.Domains) == 0 {
 			return errors.New("https: tls: acme: domains: names none; fix: list the server's DNS names, those of public_urls")
@@ -739,6 +762,10 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 		return Settings{}, fmt.Errorf("crypto: %w", err)
 	}
 	out.Crypto.Profile = cmp.Or(out.Crypto.Profile, pqtls.NIST)
+	if l := out.Crypto.LegacySigning; l != "" && l != proto.LegacySigningAllow {
+		return Settings{}, fmt.Errorf("crypto: legacy_signing: %q is not allow; fix: leave it out, which refuses Ed25519 and P-256 signatures, or set it to allow until a release by %s removes it",
+			l, proto.LegacySigningRemoval)
+	}
 	if err := out.resolveTransports(); err != nil {
 		return Settings{}, err
 	}
@@ -830,7 +857,7 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if err := out.resolveCoordinators(file.Coordinators); err != nil {
 		return Settings{}, err
 	}
-	if err := file.Keys.resolve(); err != nil {
+	if err := file.Keys.resolve(out.Crypto.AllowLegacySigning()); err != nil {
 		return Settings{}, err
 	}
 	out.Keys = file.Keys

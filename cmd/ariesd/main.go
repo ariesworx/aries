@@ -544,6 +544,10 @@ func warnKeyExchange(ctx context.Context, log *slog.Logger, s server.Settings) {
 		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to the HTTPS listener in mode proxy, where the proxy ends TLS; fix: set the proxy's own groups to SecP384r1MLKEM1024 or MLKEM1024 (docs/server.md, Key exchange)",
 			"event", logs.CryptoProfileProxy, "profile", pqtls.CNSA2)
 	}
+	if s.Crypto.AllowLegacySigning() {
+		log.WarnContext(ctx, "crypto: legacy_signing: allow takes Ed25519 and P-256 signatures (SSH keys of those types, DPoP proofs and providers' tokens signed ES256, ACME), which NIST disallows after 2027; a release by 31 March 2027 removes the setting; fix: move keys, sign-ins, providers and certificates off them, then remove it (docs/server.md, Moving off Ed25519 and P-256)",
+			"event", logs.CryptoLegacySigning)
+	}
 	if s.SSH() && s.Crypto.Profile == pqtls.CNSA2 {
 		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to SSH, whose library offers no ML-KEM-1024 key exchange, only mlkem768x25519-sha256; fix: serve HTTPS alone (transports: [https]) to meet CNSA 2.0 (docs/server.md, Key exchange)",
 			"event", logs.CryptoProfileSSH, "profile", pqtls.CNSA2)
@@ -651,7 +655,8 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		ConflictAge: time.Duration(s.ConflictAge), DueSoon: time.Duration(s.DueSoon),
 		Telemetry: h.tel, Events: h.events, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
-		NoSSH: !s.SSH(), CryptoProfile: s.Crypto.Profile, HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine, KeyTypes: s.Keys.Accept}
+		NoSSH: !s.SSH(), CryptoProfile: s.Crypto.Profile, HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine, KeyTypes: s.Keys.Accept,
+		LegacySigning: s.Crypto.AllowLegacySigning()}
 	// What a schema's machine names from before record_machine become
 	// as it is migrated (exit criterion I4).
 	recordMachine := server.MachineRecorder(s.RecordMachine, h.tel.MachineHandle, h.tel.NoKey)

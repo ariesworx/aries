@@ -68,7 +68,11 @@ func Print(w io.Writer, res proto.StatusResult) {
 		}
 		p("projects: %s; principals: %s%s\n", byState(s.Projects), byState(s.Principals), ids)
 		if len(s.KeyTypes) > 0 {
-			p("%s", keyTypesLines(s.KeyTypes))
+			p("%s", keyTypesLines(s.KeyTypes, s.LegacySigning))
+		}
+		if s.LegacySigning == proto.LegacySigningAllowed {
+			p("crypto: legacy_signing: allow: Ed25519 and P-256 signatures are taken (SSH keys, DPoP proofs and providers' tokens signed ES256, ACME) until a release by %s removes the setting; move off them, then remove it (docs/server.md, Moving off Ed25519 and P-256)\n",
+				proto.LegacySigningRemoval)
 		}
 		p("\n")
 	}
@@ -289,18 +293,19 @@ func byState(counts map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-// The key types the next releases refuse (docs/design/pqc.md §5.4):
-// Ed25519 and P-256 by default from the next release (R2: this is what
-// an R1 server says), and
-// security keys after 31 December 2027.
+// The key types refused (docs/design/pqc.md §5.4): Ed25519 and P-256
+// unless crypto: legacy_signing: allow is set (P3 R2), and security
+// keys after 31 December 2027.
 var (
-	refusedFromR2 = []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256}
-	securityKeys  = []string{ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256}
+	legacyTypes  = []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256}
+	securityKeys = []string{ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256}
 )
 
 // keyTypesLines counts the store's keys by type, and says how many are
-// of a type to be refused, and when.
-func keyTypesLines(types map[string]int) string {
+// of a type refused, or to be refused, and when, by legacy, the
+// server's ServerStatus.LegacySigning: empty from a server from before
+// P3 R2, which took them and said the next release refuses them.
+func keyTypesLines(types map[string]int, legacy string) string {
 	out := "keys by type: " + byState(types) + "\n"
 	sum := func(of []string) int {
 		n := 0
@@ -309,8 +314,16 @@ func keyTypesLines(types map[string]int) string {
 		}
 		return n
 	}
-	if n := sum(refusedFromR2); n > 0 {
-		out += fmt.Sprintf("keys refused by default from the next release: %d Ed25519 or P-256; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
+	if n := sum(legacyTypes); n > 0 {
+		switch legacy {
+		case proto.LegacySigningRefused:
+			out += fmt.Sprintf("keys refused: %d Ed25519 or P-256, left out of the keys file and the key proof; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
+		case proto.LegacySigningAllowed:
+			out += fmt.Sprintf("keys taken only under crypto: legacy_signing: allow: %d Ed25519 or P-256; have their holders add a P-384 key before a release by %s removes the setting (docs/server.md, Moving off Ed25519 and P-256)\n",
+				n, proto.LegacySigningRemoval)
+		default:
+			out += fmt.Sprintf("keys refused by default from the next release: %d Ed25519 or P-256; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
+		}
 	}
 	if n := sum(securityKeys); n > 0 {
 		out += fmt.Sprintf("security keys, refused from %s: %d\n", proto.SecurityKeysEnd.Format(time.DateOnly), n)

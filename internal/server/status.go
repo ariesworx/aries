@@ -208,6 +208,10 @@ func (s *Server) serverStatus() *proto.ServerStatus {
 		t, _, _ := strings.Cut(k.Key, " ")
 		out.KeyTypes[t]++
 	}
+	out.LegacySigning = proto.LegacySigningRefused
+	if s.cfg.LegacySigning {
+		out.LegacySigning = proto.LegacySigningAllowed
+	}
 	if a := s.auth; a != nil {
 		out.SignIn = &proto.SignInStatus{Live: counts.SignIns, Providers: []proto.ProviderStatus{}}
 		for _, name := range a.names {

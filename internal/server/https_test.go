@@ -8,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -129,7 +130,21 @@ func handFile(t *testing.T, lines ...string) string {
 	return p
 }
 
-// ed25519Of is the private half of owner's test key (testKey).
+// p384Of is the private half of owner's test key (testKey): a P-384
+// key, the type the server takes by default (docs/design/pqc.md §5.4,
+// P3 R2), whose scalar is a hash of owner, so that the same owner gives
+// the same key.
+func p384Of(owner string) *ecdsa.PrivateKey {
+	for i := 0; ; i++ {
+		sum := sha512.Sum384(fmt.Appendf(nil, "p384 %d %s", i, owner))
+		if k, err := ecdsa.ParseRawPrivateKey(elliptic.P384(), sum[:]); err == nil {
+			return k
+		}
+	}
+}
+
+// ed25519Of is the private half of owner's Ed25519 key, for the tests
+// of a type refused by default (ed25519Line).
 func ed25519Of(owner string) ed25519.PrivateKey {
 	sum := sha256.Sum256([]byte(owner))
 	return ed25519.NewKeyFromSeed(sum[:])
@@ -139,7 +154,7 @@ func ed25519Of(owner string) ed25519.PrivateKey {
 func signerOf(t *testing.T, owner string) ssh.Signer {
 	t.Helper()
 	_, _, _, pub := testKey(t, owner)
-	s, err := ssh.NewSignerFromKey(ed25519Of(owner))
+	s, err := ssh.NewSignerFromKey(p384Of(owner))
 	if err != nil {
 		t.Fatal(err)
 	}

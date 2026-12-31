@@ -2,7 +2,9 @@
 // process and on loopback: a discovery document, a key set, an
 // authorization endpoint that signs in whoever the test says without a
 // page, and a token endpoint that checks the client's secret and PKCE
-// and returns an ID token signed ES256, or ES384 with the option ES384.
+// and returns an ID token signed ES384, or ES256 with the option ES256,
+// which a server refuses unless crypto: legacy_signing: allow is set
+// (docs/design/pqc.md §5.4, P3 R2).
 // It is what the verifier's tests,
 // the server's sign-in tests and the end-to-end sign-in run against;
 // Keycloak, in the Docker test server, is the real one (docs/deploy/docker.md).
@@ -86,7 +88,7 @@ type Option func(*options)
 
 type options struct {
 	path      string
-	es384     bool
+	es256     bool
 	classical bool
 }
 
@@ -100,9 +102,10 @@ func Classical() Option { return func(o *options) { o.classical = true } }
 // version: https://127.0.0.1:PORT/PATH.
 func Path(path string) Option { return func(o *options) { o.path = path } }
 
-// ES384 has the issuer sign with a P-384 key, ES384, and publish it
-// marked so, rather than ES256 with a P-256 key.
-func ES384() Option { return func(o *options) { o.es384 = true } }
+// ES256 has the issuer sign with a P-256 key, ES256, and publish it
+// marked so, rather than ES384 with a P-384 key: a provider the server
+// refuses by default (PQ-5).
+func ES256() Option { return func(o *options) { o.es256 = true } }
 
 // New starts a stand-in that signs alice@example.com in, and stops it
 // when the test ends.
@@ -112,9 +115,9 @@ func New(t testing.TB, opts ...Option) *Issuer {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	curve := elliptic.P256()
-	if o.es384 {
-		curve = elliptic.P384()
+	curve := elliptic.P384()
+	if o.es256 {
+		curve = elliptic.P256()
 	}
 	key, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {

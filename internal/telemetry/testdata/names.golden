@@ -221,6 +221,7 @@ value aries.https.tls_handshakes.completed group secp384r1mlkem1024
 value aries.https.tls_handshakes.completed group secp521r1
 value aries.https.tls_handshakes.completed group x25519
 value aries.https.tls_handshakes.completed group x25519mlkem768
+value aries.https.tokens result dpop_alg
 value aries.https.tokens result dpop_busy
 value aries.https.tokens result dpop_key
 value aries.https.tokens result dpop_malformed

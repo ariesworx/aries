@@ -276,7 +276,7 @@ func (a *authServer) metadata(rw http.ResponseWriter, _ *http.Request) {
 	b := a.base()
 	meta := map[string]any{
 		"issuer": b, "token_endpoint": b + pathToken, "revocation_endpoint": b + pathRevoke,
-		"token_endpoint_auth_methods_supported": []string{"none"}, "dpop_signing_alg_values_supported": dpop.Algs(),
+		"token_endpoint_auth_methods_supported": []string{"none"}, "dpop_signing_alg_values_supported": dpop.Algs(a.s.cfg.LegacySigning),
 	}
 	var grants, scopes []string
 	if a.signsInPeople() {
@@ -510,6 +510,9 @@ func (a *authServer) verify(ctx context.Context, ps *pendingSignIn, code string)
 	if err == nil {
 		var id *oidc.Identity
 		if id, err = p.Check(ctx, raw, oidc.Expect{Nonce: ps.nonce, AuthAge: a.login.FreshAuth}); err == nil {
+			if perr := a.legacyToken(ctx, "id_token", id.Alg, p.Name()); perr != nil {
+				return nil, perr
+			}
 			return id, nil
 		}
 	}
@@ -604,6 +607,10 @@ func (a *authServer) token(rw http.ResponseWriter, r *http.Request) {
 		oauthError(rw, http.StatusBadRequest, "invalid_dpop_proof", proto.Errf(proto.CodeAuth, "run `aries login` again; check this machine's clock", err.Error()))
 		return
 	}
+	if perr := a.legacyProof(r, proof, "run `aries login` again"); perr != nil {
+		oauthError(rw, http.StatusBadRequest, "invalid_dpop_proof", perr)
+		return
+	}
 	if ic == nil || !now.Before(ic.until) || f.Get("client_id") != ClientCLI || f.Get("redirect_uri") != ic.redirect {
 		a.refused(r, "", "code")
 		a.failed(r)
@@ -647,6 +654,43 @@ func (a *authServer) legacyAlg(ctx context.Context, signed, alg, principal, prov
 	}
 	a.s.cfg.Logger.WarnContext(ctx, "signed with an algorithm to be refused", "event", logs.SignInLegacyAlg,
 		"principal", principal, "provider", provider, "grant", grant, "signed", signed, "alg", alg)
+}
+
+// legacyProof refuses proof, one dpop.Check passed, when it is signed
+// ES256 and crypto: legacy_signing: allow is not set (docs/design/pqc.md
+// §5.4, P3 R2), counting and logging the refusal as the token endpoint
+// does a proof's; again is the fix's first step.
+func (a *authServer) legacyProof(r *http.Request, proof dpop.Verified, again string) *proto.Error {
+	err := dpop.Accepted(proof, dpop.Algs(a.s.cfg.LegacySigning))
+	if err == nil {
+		return nil
+	}
+	a.refused(r, "", "dpop_"+string(dpop.ReasonAlg))
+	a.failed(r)
+	return legacyProofErr(err, again)
+}
+
+// legacyProofErr is the refusal of a DPoP proof dpop.Accepted refused:
+// a P-256 key's, which `aries login` of this release replaces with a
+// P-384 one, and an older aries never does.
+func legacyProofErr(err error, again string) *proto.Error {
+	return proto.Errf(proto.CodeAuth, again+", which makes a P-384 key (ES384); an aries older than this server signs ES256 alone: "+proto.FixUpgrade+" aries first; "+legacySigningFix,
+		err.Error()+": NIST disallows signing with P-256 after 2027")
+}
+
+// legacyToken refuses a provider's token, signed, an id_token or a
+// workload_token, that its provider signed ES256 (P-256), unless
+// crypto: legacy_signing: allow is set (docs/design/pqc.md §5.4, PQ-5):
+// the provider chooses, so the operator is told which in the log, by
+// signin.legacy_alg with no principal, and the person to ask them.
+func (a *authServer) legacyToken(ctx context.Context, signed, alg, provider string) *proto.Error {
+	if alg != jose.AlgES256 || a.s.cfg.LegacySigning {
+		return nil
+	}
+	a.legacyAlg(ctx, signed, alg, "", provider, "")
+	return proto.Errf(proto.CodeForbidden,
+		"ask the server's operator: the provider is to sign its tokens RS256 or ES384 (docs/server.md, Moving off ES256), "+legacySigningFix,
+		fmt.Sprintf("the provider %s signed its token ES256 (P-256), which this server refuses: NIST disallows signing with P-256 after 2027", provider))
 }
 
 // legacyAlgOnce is legacyAlg for a sign-in's DPoP proof, logged at most
@@ -819,6 +863,9 @@ func (a *authServer) admit(r *http.Request) (*proto.Frame, *signedIn, *proto.Err
 		}
 		return nil, nil, proto.Errf(proto.CodeAuth, again+"; the token and its key on this machine no longer match, or this machine's clock is off",
 			err.Error()), "dpop_" + string(e.Reason)
+	}
+	if err := dpop.Accepted(proof, dpop.Algs(a.s.cfg.LegacySigning)); err != nil {
+		return nil, nil, legacyProofErr(err, again), telemetry.DPoPAlg
 	}
 	a.legacyAlgOnce(r.Context(), proof.Alg, g.Principal, g.Provider, g.ID)
 	return &proto.Frame{T: proto.FrameBridge, Principal: g.Principal},

@@ -119,6 +119,10 @@ const (
 	// CryptoProfileProxy: crypto: profile: cnsa2 with the listener in
 	// mode proxy, whose TLS is the proxy's, warned at start.
 	CryptoProfileProxy Event = "crypto.profile_proxy"
+	// CryptoLegacySigning: crypto: legacy_signing: allow, which keeps
+	// Ed25519 and P-256 signatures until a release by 31 March 2027
+	// removes it (docs/design/pqc.md §5.4, P3 R2), warned at start.
+	CryptoLegacySigning Event = "crypto.legacy_signing_allowed"
 
 	// Sign-in (transport.md §6): a sign-in granted, a step of one refused
 	// (sampled per address before the provider, by code after it), a
@@ -213,7 +217,7 @@ var events = []Event{
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, AuthorizedKeysKeyType, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
-	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH, CryptoProfileProxy,
+	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH, CryptoProfileProxy, CryptoLegacySigning,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
 	DatabaseCheckFailed, DatabaseTLSUnverified,

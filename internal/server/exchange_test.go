@@ -247,15 +247,15 @@ func TestWorkloadExchange(t *testing.T) {
 	if g, _ := json.Marshal(meta["grant_types_supported"]); string(g) != `["`+grantTokenExchange+`"]` || meta["authorization_endpoint"] != nil {
 		t.Errorf("%s = %v, want token exchange alone", pathASMeta, meta)
 	}
-	// Both documents name the DPoP algorithms alike, ES384 first.
-	if g, _ := json.Marshal(meta["dpop_signing_alg_values_supported"]); string(g) != `["ES384","ES256"]` || strings.Join(wk.DPoPAlgs, " ") != "ES384 ES256" {
-		t.Errorf("DPoP's algorithms = %s in %s and %q in /.well-known/aries, want ES384 then ES256 in both", g, pathASMeta, wk.DPoPAlgs)
+	// Both documents name the DPoP algorithms alike: ES384 alone, since
+	// ES256 is refused by default (docs/design/pqc.md §5.4, P3 R2).
+	if g, _ := json.Marshal(meta["dpop_signing_alg_values_supported"]); string(g) != `["ES384"]` || strings.Join(wk.DPoPAlgs, " ") != "ES384" {
+		t.Errorf("DPoP's algorithms = %s in %s and %q in /.well-known/aries, want ES384 alone in both", g, pathASMeta, wk.DPoPAlgs)
 	}
-	// The stand-in platform signs ES256, which is reported (PQ-5); the
-	// job's proof is ES384, which is not.
-	if !regexp.MustCompile(`level=WARN .*event=signin.legacy_alg principal=ci-example provider=github-actions grant=g-\w+ signed=workload_token alg=ES256`).MatchString(log) ||
-		strings.Contains(log, "signed=dpop") {
-		t.Errorf("the log has no signin.legacy_alg line for the platform's ES256 token, or has one for the job's ES384 proof:\n%s", log)
+	// The stand-in platform signs ES384 and the job's proof is ES384:
+	// nothing is logged as legacy.
+	if strings.Contains(log, "signin.legacy_alg") {
+		t.Errorf("the log has a signin.legacy_alg line for an ES384 token and proof:\n%s", log)
 	}
 	if resp, err := w.client.Get(w.url + pathAuthorize); err != nil || resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET %s on a server that signs in no person = %v, %v; want 404", pathAuthorize, resp, err)
