@@ -100,7 +100,8 @@ func TestPrint(t *testing.T) {
 			Server: &proto.ServerStatus{Version: "v1.0.0", UptimeSeconds: 60, OpenStores: 1, OpenStoresMax: 64, ConnsMax: 1024,
 				Postgres: &proto.PostgresStatus{Version: "18.6", Conns: 14, ConnsMax: 100, DatabaseConns: 9,
 					PoolConns: 5, PoolInUse: 2, PoolMax: 32, PoolWaits: 3,
-					Commits: 52340, Rollbacks: 12, Deadlocks: 1, Conflicts: 0, TempBytes: 3 << 20, DatabaseBytes: 41 << 20}},
+					Commits: 52340, Rollbacks: 12, Deadlocks: 1, Conflicts: 0, TempBytes: 3 << 20, DatabaseBytes: 41 << 20,
+					Link: "tls", TLSGroup: "X25519MLKEM768"}},
 			Projects: []proto.ProjectStatus{
 				{ID: a, Name: "acme", State: "active", Open: true, Sessions: n(1), Writes: &proto.WriteStatus{}, LastUsed: &at, SchemaBytes: ptr(int64(9<<20 + 300<<10))},
 				{ID: b, Name: "web", State: "archived", SchemaBytes: ptr(int64(600 << 10))},
@@ -108,7 +109,7 @@ func TestPrint(t *testing.T) {
 			"ariesd v1.0.0, up 1m\n" +
 				"stores 1 of 64, connections 0 of 1024\n" +
 				"ariesd's memory 0 MiB in use, 0 MiB from the system; 0 goroutines\n" +
-				"postgres 18.6: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 3 times\n" +
+				"postgres 18.6, over TLS (X25519MLKEM768): connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 3 times\n" +
 				"postgres's database 41.0 MiB; since its statistics were reset, 52340 commits, 12 rollbacks, 1 deadlock, 0 conflicts, 3.0 MiB in temporary files\n" +
 				"projects: none; principals: none\n" +
 				"\n" +

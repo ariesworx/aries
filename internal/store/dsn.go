@@ -3,6 +3,8 @@ package store
 import (
 	"cmp"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -43,6 +45,34 @@ type DSN struct {
 	// parameters name, which hold the role's password and the key of
 	// its client certificate; empty when it names none.
 	Passfile, SSLKey string
+	// SSLMode is its sslmode parameter; empty when it names none, and pgx
+	// then reads PGSSLMODE, or takes prefer, which may mean no TLS.
+	SSLMode string
+	// OverNetwork reports whether it reaches Postgres over TCP at an
+	// address other than loopback: a host that is neither a unix
+	// socket's directory nor localhost, 127.0.0.0/8 or ::1. A DSN that
+	// names no host is not: pgx then takes the default socket.
+	OverNetwork bool
+}
+
+// overNetwork reports whether hosts, a comma-separated list as pgx reads
+// it, names a TCP address that is not loopback.
+func overNetwork(hosts string) bool {
+	for h := range strings.SplitSeq(hosts, ",") {
+		h = strings.TrimSpace(h)
+		if host, _, err := net.SplitHostPort(h); err == nil {
+			h = host
+		}
+		h = strings.Trim(h, "[]")
+		if h == "" || strings.HasPrefix(h, "/") || strings.EqualFold(h, "localhost") {
+			continue
+		}
+		if ip, err := netip.ParseAddr(h); err == nil && ip.IsLoopback() {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // ParseDSN parses dsn, in the format [Open] takes. It reads only the URL:
@@ -63,7 +93,9 @@ func ParseDSN(dsn string) (DSN, error) {
 	d.User = cmp.Or(q.Get("user"), d.User)
 	d.Database = cmp.Or(q.Get("dbname"), d.Database)
 	d.Password = d.Password || q.Has("password")
-	d.Passfile, d.SSLKey = q.Get("passfile"), q.Get("sslkey")
+	d.Passfile, d.SSLKey, d.SSLMode = q.Get("passfile"), q.Get("sslkey"), q.Get("sslmode")
+	// A host parameter wins over the URL's host, as pgx reads them.
+	d.OverNetwork = overNetwork(cmp.Or(q.Get("host"), u.Host))
 	if sp := q.Get("search_path"); sp != "" {
 		first, _, _ := strings.Cut(sp, ",")
 		d.Schema = strings.Trim(strings.TrimSpace(first), `"`)

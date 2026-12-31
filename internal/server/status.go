@@ -252,7 +252,7 @@ func (s *Server) postgresStatus(ctx, rctx context.Context, pg Postgres) *proto.P
 	out := &proto.PostgresStatus{Version: st.Version, Conns: st.Conns, ConnsMax: st.ConnsMax, DatabaseConns: st.DatabaseConns,
 		PoolConns: st.Pool.Conns, PoolInUse: st.Pool.InUse, PoolMax: st.Pool.Max, PoolWaits: st.Pool.Waits,
 		Commits: st.Commits, Rollbacks: st.Rollbacks, Deadlocks: st.Deadlocks, Conflicts: st.Conflicts,
-		TempBytes: st.TempBytes, DatabaseBytes: st.DatabaseBytes}
+		TempBytes: st.TempBytes, DatabaseBytes: st.DatabaseBytes, Link: st.Link, TLSGroup: st.TLSGroup}
 	switch {
 	case err == nil:
 	case rctx.Err() != nil && ctx.Err() == nil:

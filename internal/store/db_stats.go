@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
 )
 
 // Postgres's own figures, for the status report (design §15.4): what it
@@ -34,6 +36,41 @@ type DBStats struct {
 	Commits, Rollbacks, Deadlocks, Conflicts, TempBytes int64
 	// DatabaseBytes is the database's size on disk.
 	DatabaseBytes int64
+	// Link is how a connection of the pool reaches Postgres: LinkUnix,
+	// LinkTCP (no TLS) or LinkTLS; TLSGroup, with LinkTLS, the key
+	// exchange it negotiated as crypto/tls names it (X25519MLKEM768).
+	Link, TLSGroup string
+}
+
+// How a connection of the pool reaches Postgres (DBStats.Link).
+const (
+	LinkUnix = "unix"
+	LinkTCP  = "tcp"
+	LinkTLS  = "tls"
+)
+
+// linkOf says how nc, a connection to Postgres, reaches it, and with TLS
+// the group its key exchange negotiated.
+func linkOf(nc net.Conn) (link, group string) {
+	if tc, ok := nc.(*tls.Conn); ok {
+		return LinkTLS, tc.ConnectionState().CurveID.String()
+	}
+	if nc.RemoteAddr().Network() == "unix" {
+		return LinkUnix, ""
+	}
+	return LinkTCP, ""
+}
+
+// link reads how a connection of the pool reaches Postgres: TLS is
+// settled at connect, so any connection the pool holds says it for all.
+func (db *DB) link(ctx context.Context) (link, group string, err error) {
+	c, err := db.pool.Acquire(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("take a connection: %w", err)
+	}
+	defer c.Release()
+	link, group = linkOf(c.Conn().PgConn().Conn())
+	return link, group, nil
 }
 
 // PoolStats is what a [DB]'s pool holds, from memory: Conns is how many
@@ -68,6 +105,11 @@ FROM pg_stat_database d WHERE d.datname = current_database()`).Scan(&st.Version,
 		&st.DatabaseConns, &st.Commits, &st.Rollbacks, &st.Deadlocks, &st.Conflicts, &st.TempBytes, &st.DatabaseBytes); err != nil {
 		return DBStats{Pool: st.Pool}, fmt.Errorf("read Postgres's figures: %w", err)
 	}
+	link, group, err := db.link(ctx)
+	if err != nil {
+		return DBStats{Pool: st.Pool}, fmt.Errorf("read Postgres's figures: %w", err)
+	}
+	st.Link, st.TLSGroup = link, group
 	return st, nil
 }
 

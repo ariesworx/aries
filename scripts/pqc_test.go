@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -72,33 +73,9 @@ func TestHybridKeyExchangeHeld(t *testing.T) {
 				t.Errorf("%s:%d: %s turns off Go's hybrid key exchange (docs/design/pqc.md §5.2)", f, i+1, line)
 			}
 		}
-		if strings.HasSuffix(f, "_test.go") || !strings.Contains(string(src), "CurvePreferences") {
-			continue
+		if !strings.HasSuffix(f, "_test.go") {
+			checkCurves(t, fset, f, src)
 		}
-		file, err := parser.ParseFile(fset, f, src, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			var val ast.Expr
-			switch n := n.(type) {
-			case *ast.KeyValueExpr:
-				if id, ok := n.Key.(*ast.Ident); ok && id.Name == "CurvePreferences" {
-					val = n.Value
-				}
-			case *ast.AssignStmt:
-				for i, l := range n.Lhs {
-					if s, ok := l.(*ast.SelectorExpr); ok && s.Sel.Name == "CurvePreferences" && i < len(n.Rhs) {
-						val = n.Rhs[i]
-					}
-				}
-			}
-			if val != nil && !namesHybrid(val) {
-				t.Errorf("%s: CurvePreferences is set without a hybrid group (%s); Go's default offers X25519MLKEM768 first (docs/design/pqc.md §5.2)",
-					fset.Position(val.Pos()), strings.Join(hybridGroups, ", "))
-			}
-			return true
-		})
 	}
 	for _, f := range moduleFiles(t, "go.mod") {
 		src, err := os.ReadFile(f) //nolint:gosec // a file of this repository
@@ -107,6 +84,80 @@ func TestHybridKeyExchangeHeld(t *testing.T) {
 		}
 		if m := hybridDebug.FindString(string(src)); m != "" {
 			t.Errorf("%s sets %s, which turns off Go's hybrid key exchange (docs/design/pqc.md §5.2)", f, strings.TrimRight(m, " ="))
+		}
+	}
+}
+
+// checkCurves fails t for each CurvePreferences that f, whose text is
+// src, sets without a hybrid group.
+func checkCurves(t *testing.T, fset *token.FileSet, f string, src []byte) {
+	t.Helper()
+	if !strings.Contains(string(src), "CurvePreferences") {
+		return
+	}
+	file, err := parser.ParseFile(fset, f, src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		var val ast.Expr
+		switch n := n.(type) {
+		case *ast.KeyValueExpr:
+			if id, ok := n.Key.(*ast.Ident); ok && id.Name == "CurvePreferences" {
+				val = n.Value
+			}
+		case *ast.AssignStmt:
+			for i, l := range n.Lhs {
+				if s, ok := l.(*ast.SelectorExpr); ok && s.Sel.Name == "CurvePreferences" && i < len(n.Rhs) {
+					val = n.Rhs[i]
+				}
+			}
+		}
+		if val != nil && !namesHybrid(val) {
+			t.Errorf("%s: CurvePreferences is set without a hybrid group (%s); Go's default offers X25519MLKEM768 first (docs/design/pqc.md §5.2)",
+				fset.Position(val.Pos()), strings.Join(hybridGroups, ", "))
+		}
+		return true
+	})
+}
+
+// tlsModules are the modules the binaries link that make TLS
+// connections of their own: pgx to Postgres, x/crypto's autocert for
+// ACME, and nats.go for aries-relay's NATS adapter.
+var tlsModules = []string{"github.com/jackc/pgx/v5", "golang.org/x/crypto", "github.com/nats-io/nats.go"}
+
+// TestDependenciesKeepHybrid holds the modules that make TLS connections
+// to the check above: none may set CurvePreferences without a hybrid, so
+// an update that would drop it fails here (docs/design/pqc.md §5.2).
+func TestDependenciesKeepHybrid(t *testing.T) {
+	t.Parallel()
+	fset := token.NewFileSet()
+	for _, m := range tlsModules {
+		cmd := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", m)
+		cmd.Dir = ".."
+		out, err := cmd.Output()
+		dir := strings.TrimSpace(string(out))
+		if err != nil || dir == "" {
+			t.Fatalf("go list -m %s: %v; the module must be in go.mod and its cache (go mod download)", m, err)
+		}
+		n := 0
+		err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			src, err := os.ReadFile(p) //nolint:gosec // a file of the module cache
+			if err != nil {
+				return err
+			}
+			n++
+			checkCurves(t, fset, p, src)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			t.Errorf("%s: no Go files in %s", m, dir)
 		}
 	}
 }

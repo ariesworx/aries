@@ -518,6 +518,26 @@ default; P1 makes that a fact Aries checks and reports, not an accident.
 - **Maintainer's decisions:** PQ-12, decided: a TCP DSN without
   `verify-full` warns in R1 and is refused in R3.
 
+**As built (P1, 31 December 2026).**
+`scripts/pqc_test.go` holds the module's code (tests left out, which
+may set classical curves to check the counts), its `go.mod` files and
+`//go:debug` lines, and also the modules that make TLS connections of
+their own, pgx, x/crypto (autocert) and nats.go, none of which sets
+`CurvePreferences`; that covers item 5's TLS, which goes through
+nats.go's own `tls.Config`. The listener counts in
+`aries.https.tls_handshakes` (attribute `group`, a new instrument),
+from a `VerifyConnection` on a clone of the listener's `tls.Config`,
+so a resumed handshake counts and a proxy's mode counts nothing.
+`aries doctor` names TLS's group in `reach` and SSH's exchange in
+`access`, which is where the SSH handshake happens, each a warning
+when classical. The installer writes the `KexAlgorithms` line to a
+file of its own, `/etc/ssh/sshd_config.d/00-aries-kex.conf`, so that
+`00-aries.conf` is unchanged on servers set up before. The DSN warning
+exempts loopback, and "`aries doctor` on the server" is the status
+report instead: `aries admin status` and `ariesd status` say how the
+pool reaches Postgres (`unix`, `tcp` or `tls`) and, over TLS, its
+group, which pgx exposes through the connection.
+
 ### 5.3 P2: refuse classical-only key exchange, by a setting with a dated default
 
 What P1 reports, P2 refuses.

@@ -4013,6 +4013,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `clock.step_settled` | warn | For each database, a forward step was added to every live lease |
 | `clock.settle_failed` | error | A step could not be settled in the control store |
 | `database.check_failed` | error | A check of the database failed: the one for `/readyz`, or the one made before a connection's project store is opened, which is then not opened (`project`, `schema`) |
+| `database.tls_unverified` | warn | At start: the DSN reaches Postgres over the network, not a unix socket or loopback, without `sslmode=verify-full` (in the DSN or `PGSSLMODE`), so the connection may have no TLS, or TLS to a server it did not verify. Add `sslmode=verify-full` and `sslrootcert` ([Managed services](#managed-services)); a later release refuses such a DSN (docs/design/pqc.md §5.2) |
 | `telemetry.on`, `telemetry.off` | info | At start: what is exported and where, or that `OTEL_SDK_DISABLED` turned it off |
 | `telemetry.listening` | info | The loopback listener serves |
 | `telemetry.listener_error` | warn | The listener's HTTP server reported an error |
@@ -6018,6 +6019,20 @@ reached over the network with a password.
    ```yaml
    dsn: postgres://aries@db.example.com:5432/aries?sslmode=verify-full&sslrootcert=/etc/aries/postgres/root.crt&passfile=/etc/aries/postgres/pgpass
    ```
+
+   A DSN that reaches Postgres over the network (not a unix socket or
+   loopback) without `sslmode=verify-full`, in it or in `PGSSLMODE`, is
+   warned of at start (`database.tls_unverified`): pgx's default,
+   `prefer`, takes TLS only where the server offers it and verifies
+   nothing, so the connection may be in the clear. A later release
+   refuses such a DSN ([docs/design/pqc.md](design/pqc.md) §5.2,
+   PQ-12). `aries admin status` says how the pool reaches Postgres and,
+   over TLS, which key exchange it negotiated: ariesd offers
+   `X25519MLKEM768` first, so a service whose TLS offers it (OpenSSL 3.5
+   and later) negotiates the post-quantum hybrid, and an older one a
+   classical curve, which traffic recorded today could later be read
+   from. `ariesd upgrade` and `ariesd export` run `pg_dump` over the same
+   DSN, with libpq's TLS and the same `sslmode`.
 
 4. **No `CREATE` on the database: a schema made beforehand.** Where the
    role may not have a database of its own, the database's owner makes

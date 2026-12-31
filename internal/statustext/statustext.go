@@ -201,7 +201,16 @@ func postgresLines(pg proto.PostgresStatus) string {
 	if pg.Unknown != "" {
 		return fmt.Sprintf("postgres: unknown (%s); %s. Check Postgres on the server (docs/server.md, Troubleshooting)\n", esc(pg.Unknown), pool)
 	}
-	return fmt.Sprintf("postgres %s: connections %d of %d, %d in this database; %s\n", esc(pg.Version), pg.Conns, pg.ConnsMax, pg.DatabaseConns, pool) +
+	link := ""
+	switch pg.Link {
+	case "unix":
+		link = ", over a unix socket"
+	case "tcp":
+		link = ", over TCP without TLS"
+	case "tls":
+		link = ", over TLS (" + esc(pg.TLSGroup) + ")"
+	}
+	return fmt.Sprintf("postgres %s%s: connections %d of %d, %d in this database; %s\n", esc(pg.Version), link, pg.Conns, pg.ConnsMax, pg.DatabaseConns, pool) +
 		fmt.Sprintf("postgres's database %s; since its statistics were reset, %d commits, %s, %s, %s, %s in temporary files\n",
 			size(pg.DatabaseBytes), pg.Commits, plural(pg.Rollbacks, "rollback"), plural(pg.Deadlocks, "deadlock"), plural(pg.Conflicts, "conflict"), size(pg.TempBytes))
 }

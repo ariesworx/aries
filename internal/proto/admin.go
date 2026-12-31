@@ -710,7 +710,12 @@ type PostgresStatus struct {
 	Conflicts     int64  `json:"conflicts"`
 	TempBytes     int64  `json:"temp_bytes"`
 	DatabaseBytes int64  `json:"database_bytes"`
-	Unknown       string `json:"unknown,omitempty"`
+	// Link is how the pool reaches Postgres, "unix", "tcp" (no TLS) or
+	// "tls", and TLSGroup, over TLS, the key exchange it negotiated
+	// (docs/design/pqc.md §5.2); empty when not read.
+	Link     string `json:"link,omitempty"`
+	TLSGroup string `json:"tls_group,omitempty"`
+	Unknown  string `json:"unknown,omitempty"`
 }
 
 // TracesStatus is how people appear in the traces the server exports;
