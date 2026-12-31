@@ -706,7 +706,7 @@ func (r *runner) clientOptions() client.Options {
 		// and prime say it every time, and `aries mcp` once a session.
 		once := client.OnceWarn(r.env.Stderr)
 		r.kexWarn = func(w client.Warning) {
-			if offline.KexWarnDue(data, w.Server, r.env.Now()) {
+			if offline.KexWarnDue(data, w.Server, w.Transport, w.Profile, r.env.Now()) {
 				once(w)
 			}
 		}

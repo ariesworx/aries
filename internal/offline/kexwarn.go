@@ -3,6 +3,7 @@ package offline
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -33,24 +34,30 @@ type kexWarned struct {
 	At map[string]time.Time `json:"at"`
 }
 
-// KexWarnDue reports whether the warning of server, where the config
-// says it is, is due at now under root, the data directory ([DataDir]),
-// and records now as its time when it is. A record that cannot be read
-// or a directory that is not the user's own ([private]) says it is due,
-// so the warning is never lost to the record; a record that cannot be
-// written is not an error, and the warning is shown again the next time.
-func KexWarnDue(root, server string, now time.Time) bool {
+// maxKexWarnBytes bounds the record read: 32 entries take under 3 KiB.
+const maxKexWarnBytes = 8 << 10
+
+// KexWarnDue reports whether the warning of the server where the config
+// says it is (server), over transport and, for a profile that cannot
+// apply, under profile, is due at now under root, the data directory
+// ([DataDir]), and records now as its time when it is: each warning is
+// its own, so one does not silence another. A record that cannot be
+// read (not a regular file, too large, of another version, or not
+// JSON) or a directory that is not the user's own ([private]) says it
+// is due, so the warning is never lost to the record; a record that
+// cannot be written is not an error, and the warning is shown again
+// the next time.
+//
+// The read and the write take no lock: two processes at once may each
+// show the warning, or lose the other's entry, which only shows a
+// warning once more, as Local.replace's writes lose one's change.
+func KexWarnDue(root, server, transport, profile string, now time.Time) bool {
 	if root == "" || private(root) != nil {
 		return true
 	}
-	key := hashed("kex", server)
+	key := hashed("kex", server, transport, profile)
 	path := filepath.Join(root, kexWarnFile)
-	var w kexWarned
-	if b, err := os.ReadFile(path); err == nil { //nolint:gosec // aries's own file, in a directory checked to be the user's
-		if json.Unmarshal(b, &w) != nil || w.V != kexWarnVersion {
-			w = kexWarned{}
-		}
-	}
+	w := readKexWarned(path)
 	if at, ok := w.At[key]; ok && now.Sub(at) < KexWarnEvery && !at.After(now) {
 		return false
 	}
@@ -69,6 +76,28 @@ func KexWarnDue(root, server string, now time.Time) bool {
 	}
 	_ = writeKexWarned(root, path, w)
 	return true
+}
+
+// readKexWarned reads the record at path, or the empty record when it
+// is missing, is no regular file (a link is not followed, so a FIFO or
+// a device cannot hold a command up), is larger than maxKexWarnBytes,
+// or is not a record of this version.
+func readKexWarned(path string) kexWarned {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxKexWarnBytes {
+		return kexWarned{}
+	}
+	f, err := os.Open(path) //nolint:gosec // aries's own file, in a directory checked to be the user's
+	if err != nil {
+		return kexWarned{}
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxKexWarnBytes+1))
+	var w kexWarned
+	if err != nil || len(b) > maxKexWarnBytes || json.Unmarshal(b, &w) != nil || w.V != kexWarnVersion {
+		return kexWarned{}
+	}
+	return w
 }
 
 // writeKexWarned writes w to path through a temporary file, after
