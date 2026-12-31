@@ -1,0 +1,2785 @@
+# The Aries quickstart: a server to evaluate Aries on your own machine,
+# from released images, in one file (docs/quickstart.md). For
+# evaluation, not production: docs/deploy/ has the deployments.
+#
+#   mkdir aries-eval && cd aries-eval
+#   curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/deploy/quickstart/compose.yaml
+#   docker compose up -d --wait && cat aries-quickstart/next.txt
+#
+# Needs Docker with Compose 2.24 or later. Everything listens on
+# 127.0.0.1 alone. The first start makes a CA, the server's certificate,
+# your key and a first project; it writes .aries.yaml and
+# aries-quickstart/ beside this file, and next.txt says what to run.
+# Secrets stay on the volumes, mode 0600, and are never printed.
+#
+# Profiles, each optional:
+#
+#   docker compose --profile identity up -d --wait
+#       Keycloak, a local identity provider, so that `aries login` can be
+#       tried: http://keycloak.localhost:8180, two test people.
+#   QUICKSTART_OBSERVE=1 docker compose --profile observe up -d --wait
+#       ariesd's metrics, traces and logs, in Grafana with Aries's
+#       dashboards at http://127.0.0.1:3000 (a Collector, Prometheus,
+#       Tempo and Loki in one image).
+#
+# Variables, each optional:
+#   QUICKSTART_USER           your principal, alice by default; set it
+#                             before the first start
+#   QUICKSTART_PORT           the HTTPS port, 8443 by default
+#   QUICKSTART_IDENTITY_PORT  Keycloak's port, 8180 by default
+#   QUICKSTART_GRAFANA_PORT   Grafana's port, 3000 by default
+#   QUICKSTART_ARIESD         the ariesd image, for testing another build
+#
+# Stop with `docker compose down`; start over with `docker compose down
+# -v`, then delete .aries.yaml and aries-quickstart/.
+#
+# This file is generated from deploy/quickstart/compose.in.yaml, with the
+# scripts and settings it names written in as configs, by
+# `go test ./scripts/ -run TestQuickstartCompose -update`: edit those.
+name: aries-quickstart
+
+# The ariesd image of a release, pinned by digest. No release has
+# published one yet: until then QUICKSTART_ARIESD names a build
+# (docs/quickstart.md, "Before the first release").
+x-ariesd: &ariesd
+  image: ${QUICKSTART_ARIESD:?no release has published the ariesd image yet; set QUICKSTART_ARIESD to a build of it (docs/quickstart.md)}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:mode=1777
+    - /run/aries:uid=65532,gid=65532,mode=0700
+  volumes:
+    - etc:/etc/aries:ro
+    - home:/var/lib/aries
+
+services:
+  # The database: Docker's official image, given a superuser password
+  # nobody keeps and a role of ariesd's own with a generated password,
+  # as the Docker test server's is (deploy/docker/postgres). It
+  # publishes no port.
+  postgres:
+    # Docker's official image (Debian trixie); deploy/docker's digest
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    entrypoint: ["bash", "/opt/aries/postgres.sh"]
+    command: ["postgres"]
+    configs:
+      - source: postgres-entrypoint
+        target: /opt/aries/postgres.sh
+        mode: 0555
+      - source: postgres-init
+        target: /docker-entrypoint-initdb.d/aries.sh
+        mode: 0555
+    volumes:
+      - postgres:/var/lib/postgresql
+      - dbsecret:/aries-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U postgres -d postgres && test -s /aries-db/password"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 10s
+    restart: unless-stopped
+
+  # The first start's setup, and the config on every start
+  # (deploy/quickstart/setup.sh), on the Postgres image for its bash and
+  # openssl. It writes .aries.yaml and aries-quickstart/ into this
+  # file's directory, which it mounts.
+  setup:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    entrypoint: ["bash", "/opt/aries/setup.sh"]
+    user: root
+    environment:
+      QUICKSTART_USER: ${QUICKSTART_USER:-alice}
+      QUICKSTART_PORT: ${QUICKSTART_PORT:-8443}
+      QUICKSTART_IDENTITY_PORT: ${QUICKSTART_IDENTITY_PORT:-8180}
+      QUICKSTART_GRAFANA_PORT: ${QUICKSTART_GRAFANA_PORT:-3000}
+      QUICKSTART_OBSERVE: ${QUICKSTART_OBSERVE:-}
+    configs:
+      - source: setup
+        target: /opt/aries/setup.sh
+        mode: 0555
+    volumes:
+      - etc:/etc/aries
+      - dbsecret:/aries-db:ro
+      - identity:/run/aries-identity:ro
+      - .:/work
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+        required: false
+
+  # ariesd's own one-shot: the control store, the first project and
+  # your principal, from the file setup wrote. Safe to run again, so it
+  # runs on every start.
+  init:
+    <<: *ariesd
+    command: ["control", "init", "--name", "quickstart", "--authorized-keys", "/etc/aries/authorized_keys"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  # The server, over HTTPS alone.
+  aries:
+    <<: *ariesd
+    command: ["serve"]
+    environment:
+      # With QUICKSTART_OBSERVE=1, ariesd pushes metrics, traces and logs
+      # to the observe profile's collector, in this container's network.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${QUICKSTART_OBSERVE:+http://127.0.0.1:4318}
+      OTEL_LOGS_EXPORTER: ${QUICKSTART_OBSERVE:+otlp}
+    ports:
+      - 127.0.0.1:${QUICKSTART_PORT:-8443}:8443
+      # Grafana, with the observe profile; nothing answers here without it.
+      - 127.0.0.1:${QUICKSTART_GRAFANA_PORT:-3000}:3000
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ariesd", "status"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  # Keycloak, with the identity profile: the realm `aries`, two people
+  # and the clients, made by deploy/docker/identity/identity.sh, which
+  # keeps the passwords and secrets it generates in 0600 files on its
+  # volume.
+  keycloak:
+    profiles: [identity]
+    # deploy/docker's digest
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+    entrypoint: ["bash", "/opt/aries/identity.sh"]
+    init: true
+    environment:
+      ARIES_IDENTITY_PORT: ${QUICKSTART_IDENTITY_PORT:-8180}
+      ARIES_HTTPS_PORT: ${QUICKSTART_PORT:-8443}
+    configs:
+      - source: identity
+        target: /opt/aries/identity.sh
+        mode: 0555
+    ports:
+      - 127.0.0.1:${QUICKSTART_IDENTITY_PORT:-8180}:${QUICKSTART_IDENTITY_PORT:-8180}
+    networks:
+      default:
+        aliases: [keycloak.localhost]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - identity:/opt/keycloak/data
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/aries-identity-ready"]
+      start_period: 180s
+      start_interval: 1s
+      interval: 30s
+    restart: unless-stopped
+
+  # Grafana's all-in-one OpenTelemetry image, with the observe profile
+  # and QUICKSTART_OBSERVE=1: a Collector, Prometheus, Tempo and Loki,
+  # and Grafana with deploy/observability's dashboards at
+  # http://127.0.0.1:3000, in the server's network namespace, where
+  # ariesd answers on loopback. Grafana lets anyone who reaches it in as
+  # an admin; it is published on 127.0.0.1 alone.
+  observe:
+    profiles: [observe]
+    # deploy/docker's digest
+    image: grafana/otel-lgtm:0.43.0@sha256:6e5adca86c16a083ab3b0b64a2b023e0edf2ab4aafd2135482fabc2e0e443de2
+    network_mode: service:aries
+    depends_on:
+      aries:
+        condition: service_started
+    environment:
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/aries/dashboards/aries.json
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    configs:
+      - source: grafana-dashboards
+        target: /otel-lgtm/grafana/conf/provisioning/dashboards/aries.yaml
+      - source: dashboard
+        target: /etc/aries/dashboards/aries.json
+      - source: dashboard-requests
+        target: /etc/aries/dashboards/aries-requests.json
+      - source: dashboard-traces-logs
+        target: /etc/aries/dashboards/aries-traces-logs.json
+      - source: dashboard-work
+        target: /etc/aries/dashboards/aries-work.json
+      - source: agents-dashboard
+        target: /etc/aries/dashboards/aries-agents.json
+    volumes:
+      - observe:/data
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      start_period: 120s
+      start_interval: 2s
+      interval: 30s
+    restart: unless-stopped
+
+volumes:
+  etc:
+  home:
+  postgres:
+  dbsecret:
+  identity:
+  observe:
+
+# The files the services run and read, written in from the repository:
+# setup from deploy/quickstart/setup.sh, postgres-entrypoint and
+# postgres-init from deploy/docker/postgres, identity from
+# deploy/docker/identity/identity.sh, and the rest from
+# deploy/observability, each config named for its file. A `$` in them
+# is `$$` here, which Compose reads as `$`.
+configs:
+  setup:
+    content: |
+      #!/usr/bin/env bash
+      # The quickstart's setup (docs/quickstart.md): a one-shot container, on
+      # the official Postgres image for its bash and openssl, that the compose
+      # file runs before ariesd on every start. For evaluation, never
+      # production: docs/deploy/ has the deployments.
+      #
+      # On the first start it makes what a server needs and a person would
+      # otherwise make by hand: a CA and the listener's certificate for
+      # localhost, the first person's key, the first project's id, and the
+      # password file of ariesd's role, from the password Postgres's init
+      # generated. Every key is P-384, as docs/design/pqc.md asks. On every
+      # start it writes ariesd's config, which follows the profiles in use,
+      # and the files the person uses next to the compose file:
+      #
+      #   .aries.yaml                   the project, the server's URL, its CA
+      #                                 and the key, by paths in this directory
+      #   aries-quickstart/ca.pem       the CA, public
+      #   aries-quickstart/NAME.key     the person's key, mode 0600, theirs
+      #   aries-quickstart/next.txt     what to run next, also printed here
+      #
+      # Secrets (the CA's key, the server's key, the database's password)
+      # stay on the volumes, mode 0600, and are never printed; the person's
+      # key is a file of theirs, never printed either.
+      #
+      # QUICKSTART_USER is the first person's principal, alice by default;
+      # QUICKSTART_PORT the HTTPS port on 127.0.0.1, 8443 by default;
+      # QUICKSTART_OBSERVE=1 turns ariesd's telemetry on, for the observe
+      # profile. The identity profile is found by Keycloak's name on the
+      # network, so it needs no switch.
+      set -euo pipefail
+      umask 077
+
+      etc=/etc/aries
+      config=$$etc/ariesd.yaml
+      tls_dir=$$etc/tls
+      secret_dir=$$etc/secret
+      login_dir=$$etc/login
+      pgpass=$$etc/postgres/pgpass
+      authorized=$$etc/authorized_keys
+      project_file=$$etc/project
+      db_secret=/aries-db/password
+      identity_secrets=/run/aries-identity/aries
+      work=/work
+      out=$$work/aries-quickstart
+      # The uid ariesd runs as in its image (docs/deploy/ariesd-image.md).
+      ariesd_uid=65532
+
+      user=$${QUICKSTART_USER:-alice}
+      https_port=$${QUICKSTART_PORT:-8443}
+      identity_port=$${QUICKSTART_IDENTITY_PORT:-8180}
+      control_schema=aries_control
+      dsn="postgres://aries@postgres:5432/aries?sslmode=disable&passfile=$$pgpass"
+
+      name_re='^[a-z][a-z0-9._-]{0,63}$$'
+
+      log() { printf 'aries-quickstart: %s\n' "$$*" >&2; }
+
+      die() {
+        log "$$1"
+        log "fix: $$2"
+        exit 1
+      }
+
+      observe_on() { [[ $${QUICKSTART_OBSERVE:-} == 1 ]]; }
+
+      # identity_on: Keycloak's container is on the network, which the
+      # identity profile alone runs; the compose file starts this container
+      # once Keycloak is healthy when it runs.
+      identity_on() { getent hosts keycloak.localhost >/dev/null 2>&1; }
+
+      check_settings() {
+        [[ $$user =~ $$name_re ]] ||
+          die "QUICKSTART_USER is '$$user'" "use lowercase letters, digits, '.', '_' or '-', starting with a letter"
+        case $$user in ariesd | import | ariesd-upgrade)
+          die "QUICKSTART_USER '$$user' is a name the server keeps for itself" "choose another name" ;;
+        esac
+        [[ $$https_port =~ ^[1-9][0-9]{0,4}$$ ]] ||
+          die "QUICKSTART_PORT is '$$https_port'" "set it to a free port of this machine, such as 8443"
+        [[ $$identity_port =~ ^[1-9][0-9]{0,4}$$ ]] ||
+          die "QUICKSTART_IDENTITY_PORT is '$$identity_port'" "set it to a free port of this machine, such as 8180"
+        if [[ -n $${QUICKSTART_OBSERVE:-} ]] && ! observe_on; then
+          die "QUICKSTART_OBSERVE is '$${QUICKSTART_OBSERVE}'" "set it to 1 with the observe profile, or leave it unset"
+        fi
+        [[ -d $$work ]] || die "the compose file's directory is not mounted at $$work" "run docker compose from the directory that holds compose.yaml"
+      }
+
+      # install_pgpass writes the password file ariesd's DSN names, from the
+      # password Postgres's init generated, as Postgres reads one: for any
+      # host, port, database and role, with \ and : escaped. The password goes
+      # from file to file and is never an argument or printed.
+      install_pgpass() {
+        [[ -s $$db_secret ]] || die "Postgres left no password for ariesd's role in $$db_secret" \
+          "docker compose logs postgres; a volume from an earlier failed start is removed with docker compose down -v"
+        install -d -o root -g "$$ariesd_uid" -m 0750 "$$etc/postgres"
+        {
+          printf '*:*:*:*:'
+          sed -n '1{s/\\/\\\\/g;s/:/\\:/g;p;}' "$$db_secret"
+        } | install -o "$$ariesd_uid" -g "$$ariesd_uid" -m 0600 /dev/stdin "$$pgpass"
+      }
+
+      # make_tls makes, on the first start, a CA and a certificate it signs
+      # for localhost and 127.0.0.1, both P-384. The CA's key stays in the
+      # root-only directory; ariesd reads the certificate's key alone.
+      make_tls() {
+        install -d -o root -g root -m 0755 "$$tls_dir"
+        if [[ -s $$tls_dir/cert.pem && -s $$tls_dir/key.pem && -s $$tls_dir/ca.pem ]]; then
+          return 0
+        fi
+        local tmp
+        tmp=$$(mktemp -d)
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 -subj '/CN=Aries quickstart CA' \
+          -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
+          -keyout "$$tmp/ca.key" -out "$$tmp/ca.pem" 2>/dev/null || die "could not make the CA" "read openssl's error: docker compose run --rm setup"
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -subj '/CN=localhost' \
+          -keyout "$$tmp/key.pem" -out "$$tmp/req.pem" 2>/dev/null || die "could not make the certificate's key" "read openssl's error"
+        printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$$tmp/ext"
+        openssl x509 -req -in "$$tmp/req.pem" -CA "$$tmp/ca.pem" -CAkey "$$tmp/ca.key" -CAcreateserial -days 825 \
+          -extfile "$$tmp/ext" -out "$$tmp/cert.pem" 2>/dev/null || die "could not sign the certificate" "read openssl's error"
+        install -o root -g root -m 0600 "$$tmp/ca.key" "$$secret_dir/ca.key"
+        install -o root -g root -m 0644 "$$tmp/ca.pem" "$$tls_dir/ca.pem"
+        install -o root -g root -m 0644 "$$tmp/cert.pem" "$$tls_dir/cert.pem"
+        install -o "$$ariesd_uid" -g "$$ariesd_uid" -m 0600 "$$tmp/key.pem" "$$tls_dir/key.pem"
+        rm -rf "$$tmp"
+        log "made a P-384 CA and a certificate for localhost and 127.0.0.1"
+      }
+
+      # ssh_pub KEY prints the authorized_keys form of a P-384 key in PEM:
+      # the type, then the SSH wire form (RFC 5656 §3.1) in base64. The point
+      # is the last 97 bytes of the public key's DER, uncompressed.
+      ssh_pub() {
+        local type=ecdsa-sha2-nistp384 blob
+        blob=$$(
+          {
+            printf '\0\0\0\023%s\0\0\0\010%s\0\0\0\141' "$$type" nistp384
+            openssl pkey -in "$$1" -pubout -outform DER 2>/dev/null | tail -c 97
+          } | base64 -w0
+        )
+        printf '%s %s\n' "$$type" "$$blob"
+      }
+
+      # make_key makes the person's key on the first start, P-384, and keeps
+      # a copy in the root-only directory, from which a deleted
+      # aries-quickstart/ is made again.
+      make_key() {
+        local key=$$secret_dir/person.key
+        if [[ -s $$key ]]; then
+          return 0
+        fi
+        openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$$key.new" 2>/dev/null ||
+          die "could not make the person's key" "read openssl's error: docker compose run --rm setup"
+        chmod 0600 "$$key.new"
+        mv "$$key.new" "$$key"
+        log "made a P-384 key for $$user"
+      }
+
+      # install_principal writes the authorized_keys file control init reads,
+      # with the person's key under QUICKSTART_USER. It is the server's input,
+      # not sshd's: SSH is off.
+      install_principal() {
+        local pub
+        pub=$$(ssh_pub "$$secret_dir/person.key")
+        [[ $$pub == ecdsa-sha2-nistp384\ * ]] || die "could not read the person's public key" "remove the volumes (docker compose down -v) and start again"
+        printf 'restrict,command="/usr/local/bin/ariesd stdio --principal %s" %s %s\n' "$$user" "$$pub" "$$user" |
+          install -o "$$ariesd_uid" -g "$$ariesd_uid" -m 0600 /dev/stdin "$$authorized"
+      }
+
+      # kc_get PATH prints the body of what Keycloak answers to GET PATH, by
+      # its name. The image has no curl, so bash asks.
+      kc_get() {
+        (
+          exec 3<>"/dev/tcp/keycloak.localhost/$$identity_port" &&
+            printf 'GET %s HTTP/1.0\r\nHost: keycloak.localhost:%s\r\n\r\n' "$$1" "$$identity_port" >&3 &&
+            sed '1,/^\r$$/d' <&3
+        ) 2>/dev/null
+      }
+
+      # setup_login, with the identity profile, keeps for ariesd the server's
+      # client secret that Keycloak generated, mode 0600, and the realm's key
+      # set, so that ariesd fetches nothing to check a token.
+      setup_login() {
+        identity_on || return 0
+        install -d -o root -g "$$ariesd_uid" -m 0750 "$$login_dir"
+        local i jwks
+        for ((i = 0; i < 120; i++)); do
+          if [[ -s $$identity_secrets/aries-server.secret ]] && jwks=$$(kc_get /realms/aries/protocol/openid-connect/certs) && [[ $$jwks == *'"keys"'*'"ES256"'* ]]; then
+            install -o "$$ariesd_uid" -g "$$ariesd_uid" -m 0600 "$$identity_secrets/aries-server.secret" "$$login_dir/keycloak.secret"
+            printf '%s\n' "$$jwks" | install -o "$$ariesd_uid" -g "$$ariesd_uid" -m 0644 /dev/stdin "$$login_dir/keycloak-jwks.json"
+            log "sign-in at Keycloak: its client secret and key set are kept for ariesd"
+            return 0
+          fi
+          sleep 1
+        done
+        die "Keycloak's realm and client secret did not appear within 120s" "docker compose logs keycloak"
+      }
+
+      kc_issuer() { printf 'http://keycloak.localhost:%s/realms/aries' "$$identity_port"; }
+
+      # write_config writes ariesd's config, mode 0600, on every start: HTTPS
+      # alone with TLS 1.3, so that the key exchange is the hybrid Go offers
+      # first (docs/design/pqc.md), the first person as the server's admin,
+      # and sign-in and telemetry as the profiles in use ask.
+      write_config() {
+        {
+          printf 'dsn: %s\nproject: %s\nadmins: ["%s"]\ncontrol_schema: %s\ntransports: [https]\n' \
+            "$$dsn" "$$(cat "$$project_file")" "$$user" "$$control_schema"
+          printf 'https:\n  listen: ":8443"\n  public_urls: [https://localhost:%s]\n  tls:\n    min_version: "1.3"\n    mode: files\n    files:\n      cert: %s/cert.pem\n      key: %s/key.pem\n' \
+            "$$https_port" "$$tls_dir" "$$tls_dir"
+          printf 'telemetry:\n  principals_key: /var/lib/aries/telemetry/principals.key\n'
+          if observe_on; then
+            printf '  listen: 127.0.0.1:9464\n'
+          fi
+          if identity_on; then
+            local iss
+            iss=$$(kc_issuer)
+            printf 'login:\n  providers:\n    - name: keycloak\n      kind: oidc\n      issuer: %s\n      client_id: aries-server\n' "$$iss"
+            printf '      client_secret_file: %s/keycloak.secret\n      discovery: static\n' "$$login_dir"
+            printf '      authorization_endpoint: %s/protocol/openid-connect/auth\n      token_endpoint: %s/protocol/openid-connect/token\n' "$$iss" "$$iss"
+            printf '      jwks_file: %s/keycloak-jwks.json\n' "$$login_dir"
+          fi
+        } | install -o "$$ariesd_uid" -g "$$ariesd_uid" -m 0600 /dev/stdin "$$config"
+      }
+
+      # next_steps prints what the person runs next. It names files, never a
+      # secret's value.
+      next_steps() {
+        cat <<EOF
+      Aries quickstart is ready: for evaluation, not production.
+        server   https://localhost:$$https_port
+        project  $$(cat "$$project_file")
+        you      $$user, the server's admin, with the key aries-quickstart/$$user.key
+
+      In this directory (the one with compose.yaml), paste:
+
+        curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh
+        aries doctor
+        aries create "Try aries" -t task
+        aries ready
+
+      The first line installs aries into ~/.local/bin, and says what to add
+      to your PATH if that is not on it. .aries.yaml here names the server,
+      its CA and your key, so aries works in this directory and below it.
+      EOF
+        if identity_on; then
+          cat <<EOF
+
+      Sign-in (the identity profile): invite bob, then sign him in at Keycloak,
+      in a data directory of his own so that you stay $$user.
+
+        aries admin principal add bob --invite bob@example.com --provider keycloak
+        docker compose exec keycloak cat /opt/keycloak/data/aries/bob.pass; echo
+        ARIES_DATA_DIR="\$$PWD/aries-quickstart/bob" aries login
+        ARIES_DATA_DIR="\$$PWD/aries-quickstart/bob" aries whoami
+
+      Sign in as bob, with that password, in the browser that opens.
+      EOF
+        fi
+        if observe_on; then
+          cat <<EOF
+
+      Dashboards (the observe profile): http://127.0.0.1:$${QUICKSTART_GRAFANA_PORT:-3000}
+      EOF
+        fi
+        cat <<EOF
+
+      Stop: docker compose down. Start over: docker compose down -v, then
+      delete .aries.yaml and aries-quickstart/. More: docs/quickstart.md.
+      EOF
+      }
+
+      # install_out writes the person's files beside the compose file, owned
+      # by whoever owns that directory, so that they can read their key.
+      install_out() {
+        local owner
+        owner=$$(stat -c '%u:%g' "$$work")
+        if [[ -e $$work/.aries.yaml ]] && ! grep -q '^# Written by the Aries quickstart' "$$work/.aries.yaml"; then
+          die "$$work/.aries.yaml is not the quickstart's" "run the quickstart in a directory of its own"
+        fi
+        install -d -o "$${owner%:*}" -g "$${owner#*:}" -m 0755 "$$out"
+        install -o "$${owner%:*}" -g "$${owner#*:}" -m 0644 "$$tls_dir/ca.pem" "$$out/ca.pem"
+        install -o "$${owner%:*}" -g "$${owner#*:}" -m 0600 "$$secret_dir/person.key" "$$out/$$user.key"
+        {
+          printf '# Written by the Aries quickstart (docs/quickstart.md), on every start.\n'
+          printf 'project: %s\nserver:\n  url: https://localhost:%s\n  ca: aries-quickstart/ca.pem\nkey: aries-quickstart/%s.key\n' \
+            "$$(cat "$$project_file")" "$$https_port" "$$user"
+        } | install -o "$${owner%:*}" -g "$${owner#*:}" -m 0644 /dev/stdin "$$work/.aries.yaml"
+        next_steps | install -o "$${owner%:*}" -g "$${owner#*:}" -m 0644 /dev/stdin "$$out/next.txt"
+      }
+
+      main() {
+        check_settings
+        install -d -o root -g root -m 0755 "$$etc"
+        install -d -o root -g root -m 0700 "$$secret_dir"
+        if [[ ! -s $$project_file ]]; then
+          tr -d '\n' </proc/sys/kernel/random/uuid | install -o root -g root -m 0644 /dev/stdin "$$project_file"
+          log "the first project is $$(cat "$$project_file")"
+        fi
+        install_pgpass
+        make_tls
+        make_key
+        install_principal
+        setup_login
+        write_config
+        install_out
+        next_steps
+      }
+
+      if [[ $${BASH_SOURCE[0]} == "$$0" ]]; then
+        main "$$@"
+      fi
+  postgres-entrypoint:
+    content: |
+      #!/usr/bin/env bash
+      # The entrypoint of the Docker test server's Postgres (compose.yaml):
+      # the official image's own, given what it needs and nothing a person
+      # keeps. The image refuses to start without a superuser password; this
+      # generates one on the first start into a 0600 file on Postgres's volume,
+      # which nothing prints or uses again, as docs/server.md has no use for
+      # one either. It also makes the directory on the dbsecret volume where
+      # init/aries.sh keeps the password of ariesd's role, which only the
+      # postgres user can read and the server's container reads as root.
+      set -euo pipefail
+
+      # Only the file is made with umask 077: the image's entrypoint makes
+      # the data directory's parents, which the postgres user must traverse.
+      superuser=/var/lib/postgresql/superuser.pass
+      if [[ ! -s $$superuser ]]; then
+        (umask 077 && od -An -N24 -tx1 /dev/urandom | tr -d ' \n' >"$$superuser")
+        chown postgres:postgres "$$superuser"
+      fi
+      export POSTGRES_PASSWORD_FILE=$$superuser
+      install -d -o postgres -g postgres -m 0700 /aries-db
+
+      exec docker-entrypoint.sh "$$@"
+  postgres-init:
+    content: |
+      #!/usr/bin/env bash
+      # Run once, by the official image's entrypoint, as the postgres user,
+      # when the database cluster is made on a new volume: docs/server.md's
+      # step 2, as an administrator runs it for a Postgres ariesd reaches over
+      # TCP ("Managed services"), so ariesd's role has a password. The
+      # password is generated here into a 0600 file on the dbsecret volume,
+      # which the server's entrypoint copies into the password file its DSN
+      # names. It travels to Postgres on stdin, never in an argument, and is
+      # never printed.
+      set -euo pipefail
+      umask 077
+
+      secret=/aries-db/password
+      pw=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+      printf '%s\n' "$$pw" >"$$secret"
+      {
+        printf "CREATE ROLE aries LOGIN PASSWORD '%s';\n" "$$pw"
+        echo "CREATE DATABASE aries OWNER aries TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C';"
+        echo "REVOKE ALL ON DATABASE aries FROM PUBLIC;"
+      } | psql -X -q -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname postgres
+      echo "aries-docker: made the role aries, with a generated password, and its database aries"
+  identity:
+    content: |
+      #!/usr/bin/env bash
+      # The entrypoint of the compose file's `identity` profile: Keycloak, a
+      # local OpenID Connect provider for developing and testing sign-in with
+      # no account anywhere and no internet (docs/deploy/docker.md, "Sign-in
+      # with a local identity provider"). A test fixture, never production.
+      #
+      # It runs in Keycloak's own image, as Keycloak's user. On the first
+      # start it generates the bootstrap admin's password, two people's
+      # passwords and two client secrets, each in a 0600 file on the volume
+      # (secrets, below), and never prints, logs or passes one as an
+      # argument: they reach Keycloak in the environment of the process that
+      # needs them and in request bodies read from stdin. Then, on every
+      # start, it starts Keycloak and makes whatever the realm lacks with
+      # kcadm.sh: the realm, an ES256 key, the people and the three clients.
+      # What is already there is kept as it is, so a start changes nothing a
+      # person did in the admin console; to start over, remove the volume.
+      # Once all of it is there it touches the file the health check reads.
+      #
+      #   identity.sh          start Keycloak and set the realm up
+      #   identity.sh show     print the realm, its clients and its people,
+      #                        with no secret, for smoke.sh and for a person
+      set -euo pipefail
+      umask 077
+
+      port=$${ARIES_IDENTITY_PORT:-8180}
+      # The Aries server's HTTPS port on the host, whose callback the server's
+      # client redirects to.
+      https_port=$${ARIES_HTTPS_PORT:-8443}
+      # One issuer for everyone: a browser on the host reaches it on loopback,
+      # where *.localhost resolves, and the server's container by the
+      # compose network's alias of the same name.
+      host=keycloak.localhost
+      url=http://$$host:$$port
+      realm=aries
+      secrets=/opt/keycloak/data/aries
+      ready=/tmp/aries-identity-ready
+      kcadm=/opt/keycloak/bin/kcadm.sh
+      # What a workload asks its platform for, as identity.md's settings show
+      # it, and so the audience of the service principal's tokens.
+      workload_audience=aries.example.com
+
+      log() { printf 'aries-identity: %s\n' "$$*" >&2; }
+
+      die() {
+        log "$$1"
+        log "fix: $$2"
+        exit 1
+      }
+
+      random_hex() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
+
+      # secret NAME prints the secret in NAME's file, making it first if it is
+      # not there.
+      secret() {
+        local f=$$secrets/$$1
+        if [[ ! -s $$f ]]; then
+          random_hex >"$$f.new"
+          chmod 0600 "$$f.new"
+          mv "$$f.new" "$$f"
+        fi
+        cat "$$f"
+      }
+
+      # kc ARGS... runs kcadm.sh against this Keycloak with its own config
+      # file, which holds the admin's access token for the length of this
+      # script and is removed with it.
+      kc_config=
+      kc() { "$$kcadm" "$$@" --config "$$kc_config"; }
+
+      sign_in() {
+        kc_config=$$(mktemp -d)/kcadm.config
+        local i
+        for ((i = 0; i < 180; i++)); do
+          if KC_CLI_PASSWORD=$$(cat "$$secrets/admin.pass") \
+            "$$kcadm" config credentials --config "$$kc_config" --server "http://127.0.0.1:$$port" \
+            --realm master --user admin >/dev/null 2>&1; then
+            return 0
+          fi
+          if [[ -n $${kc_pid:-} ]] && ! kill -0 "$$kc_pid" 2>/dev/null; then
+            die "Keycloak exited while starting" "read its log above"
+          fi
+          sleep 1
+        done
+        die "could not sign in to Keycloak's admin API within 180s" "read its log above"
+      }
+
+      # id_of PATH QUERY... prints the id of the one object at PATH matching
+      # QUERY, or nothing.
+      id_of() {
+        local path=$$1
+        shift
+        kc get "$$path" -r "$$realm" "$$@" --fields id --format csv --noquotes 2>/dev/null | head -n 1
+      }
+
+      ensure_realm() {
+        if kc get "realms/$$realm" --fields realm >/dev/null 2>&1; then
+          return 0
+        fi
+        # Five minutes for a token: it is spent at once. The device grant's
+        # code lives ten minutes and is polled every two seconds.
+        kc create realms -f - >/dev/null <<EOF
+      {"realm": "$$realm", "enabled": true, "displayName": "Aries (test)",
+       "registrationAllowed": false, "loginWithEmailAllowed": true, "duplicateEmailsAllowed": false,
+       "accessTokenLifespan": 300, "oauth2DeviceCodeLifespan": 600, "oauth2DevicePollingInterval": 2}
+      EOF
+        log "made the realm $$realm"
+      }
+
+      # ensure_es256 adds an ES256 signing key beside the default RS256 one,
+      # as the spike did, so that ID tokens can be signed with either.
+      ensure_es256() {
+        if [[ -n $$(id_of components -q name=ecdsa-p256) ]]; then
+          return 0
+        fi
+        local parent
+        parent=$$(kc get "realms/$$realm" --fields id --format csv --noquotes)
+        kc create components -r "$$realm" -f - >/dev/null <<EOF
+      {"name": "ecdsa-p256", "providerId": "ecdsa-generated", "providerType": "org.keycloak.keys.KeyProvider",
+       "parentId": "$$parent", "config": {"priority": ["100"], "ecdsaEllipticCurveKey": ["P-256"]}}
+      EOF
+        log "made an ES256 signing key"
+      }
+
+      # ensure_person NAME FIRST makes NAME@example.com, with a verified
+      # address and the password in NAME.pass.
+      ensure_person() {
+        local name=$$1 first=$$2
+        if [[ -n $$(id_of users -q "username=$$name" -q exact=true) ]]; then
+          return 0
+        fi
+        kc create users -r "$$realm" -f - >/dev/null <<EOF
+      {"username": "$$name", "email": "$$name@example.com", "emailVerified": true, "enabled": true,
+       "firstName": "$$first", "lastName": "Example",
+       "credentials": [{"type": "password", "value": "$$(secret "$$name.pass")", "temporary": false}]}
+      EOF
+        log "made $$name@example.com; the password is in $$secrets/$$name.pass"
+      }
+
+      # ensure_client ID JSON makes the client ID from JSON on stdin.
+      ensure_client() {
+        local id=$$1 body
+        body=$$(cat)
+        if [[ -n $$(id_of clients -q "clientId=$$id") ]]; then
+          return 0
+        fi
+        kc create clients -r "$$realm" -f - >/dev/null <<<"$$body"
+        log "made the client $$id"
+      }
+
+      # The redirects of a native client: loopback on any port (RFC 8252
+      # §7.3), and Keycloak's own page that shows the code, for a sign-in
+      # finished by pasting it.
+      redirects='["http://127.0.0.1/*", "urn:ietf:wg:oauth:2.0:oob"]'
+
+      ensure_clients() {
+        # aries login: public, the code flow with PKCE, and the device grant,
+        # which is on here for testing and off by default on a server.
+        ensure_client aries-cli <<EOF
+      {"clientId": "aries-cli", "name": "aries login (test)", "protocol": "openid-connect", "publicClient": true,
+       "standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
+       "serviceAccountsEnabled": false, "consentRequired": false, "redirectUris": $$redirects,
+       "attributes": {"pkce.code.challenge.method": "S256", "oauth2.device.authorization.grant.enabled": "true",
+         "id.token.signed.response.alg": "ES256", "use.refresh.tokens": "false"}}
+      EOF
+        # The server: confidential, for a code exchanged by the server rather
+        # than by aries, with its one callback, the test server's
+        # (docs/server.md, "Sign-in"). Its secret is in aries-server.secret.
+        ensure_client aries-server <<EOF
+      {"clientId": "aries-server", "name": "The Aries server (test)", "protocol": "openid-connect", "publicClient": false,
+       "clientAuthenticatorType": "client-secret", "secret": "$$(secret aries-server.secret)",
+       "standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
+       "serviceAccountsEnabled": false, "consentRequired": false,
+       "redirectUris": ["https://localhost:$$https_port/auth/callback", "http://127.0.0.1/*", "urn:ietf:wg:oauth:2.0:oob"],
+       "attributes": {"pkce.code.challenge.method": "S256", "id.token.signed.response.alg": "ES256",
+         "use.refresh.tokens": "false"}}
+      EOF
+        # A service principal: the client-credentials grant only, its tokens
+        # for the workload audience, with made-up claims in the shape of a
+        # GitHub Actions token for trust rules to match. Its secret is in
+        # ci-example.secret.
+        ensure_client ci-example <<EOF
+      {"clientId": "ci-example", "name": "A CI workload (test)", "protocol": "openid-connect", "publicClient": false,
+       "clientAuthenticatorType": "client-secret", "secret": "$$(secret ci-example.secret)",
+       "standardFlowEnabled": false, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
+       "serviceAccountsEnabled": true, "consentRequired": false,
+       "attributes": {"use.refresh.tokens": "false"},
+       "protocolMappers": [
+        {"name": "aud", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "config": {"included.custom.audience": "$$workload_audience", "access.token.claim": "true", "id.token.claim": "false"}},
+        $$(claim repository_id 123456789), $$(claim repository example/app), $$(claim ref refs/heads/main),
+        $$(claim workflow_ref example/app/.github/workflows/ci.yml@refs/heads/main)]}
+      EOF
+      }
+
+      # claim NAME VALUE prints a mapper that puts NAME: VALUE in access tokens.
+      claim() {
+        printf '{"name": "%s", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-claim-mapper", "config": {"claim.name": "%s", "claim.value": "%s", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true"}}' "$$1" "$$1" "$$2"
+      }
+
+      setup() {
+        ensure_realm
+        ensure_es256
+        ensure_person alice Alice
+        ensure_person bob Bob
+        ensure_clients
+      }
+
+      # show prints one line for the realm, each client and each person, and
+      # the mode of each secret's file: what smoke.sh checks.
+      show() {
+        sign_in
+        local c id json
+        kc get "realms/$$realm" --fields realm,enabled --format csv --noquotes 2>/dev/null |
+          sed -n 's/^\([^,]*\),\(.*\)$$/realm \1 enabled=\2/p'
+        for c in aries-cli aries-server ci-example; do
+          id=$$(id_of clients -q "clientId=$$c")
+          if [[ -z $$id ]]; then
+            echo "client $$c missing"
+            continue
+          fi
+          # The client's representation holds its secret: only the fields
+          # named here are read from it, and it is never printed.
+          json=$$(kc get "clients/$$id" -r "$$realm" 2>/dev/null | tr -d ' \n')
+          echo "client $$c public=$$(field publicClient) code=$$(field standardFlowEnabled)" \
+            "service=$$(field serviceAccountsEnabled) password=$$(field directAccessGrantsEnabled)" \
+            "pkce=$$(field pkce.code.challenge.method) device=$$(field oauth2.device.authorization.grant.enabled)" \
+            "id_token=$$(field id.token.signed.response.alg)"
+        done
+        kc get users -r "$$realm" --fields username,email,emailVerified,enabled --format csv --noquotes 2>/dev/null |
+          sed -n 's/^\([^,]*\),\([^,]*\),\([^,]*\),\([^,]*\)$$/user \1 email=\2 email_verified=\3 enabled=\4/p'
+        (cd "$$secrets" && stat -c 'file %n %a' admin.pass alice.pass bob.pass aries-server.secret ci-example.secret)
+        stat -c 'dir %a' "$$secrets"
+      }
+
+      # field NAME prints the value of NAME, a boolean or a string, from json,
+      # or "-".
+      field() {
+        local v
+        v=$$(sed -n "s/.*\"$$1\":\"\{0,1\}\([A-Za-z0-9_-]*\).*/\1/p" <<<"$$json" | head -n 1)
+        echo "$${v:--}"
+      }
+
+      cleanup() {
+        if [[ -n $$kc_config ]]; then
+          rm -rf "$$(dirname "$$kc_config")"
+        fi
+      }
+      trap cleanup EXIT
+
+      run() {
+        rm -f "$$ready"
+        install -d -m 0700 "$$secrets"
+        local admin_pass
+        admin_pass=$$(secret admin.pass)
+        # The bootstrap admin is made on the first start alone, when the
+        # master realm has no admin; later starts ignore these two.
+        KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD=$$admin_pass \
+          KC_HTTP_PORT=$$port KC_HOSTNAME=$$url \
+          /opt/keycloak/bin/kc.sh start-dev &
+        kc_pid=$$!
+        unset admin_pass
+        trap 'kill -TERM "$$kc_pid" 2>/dev/null || true; wait "$$kc_pid" || true; exit 0' TERM INT
+        sign_in
+        setup
+        rm -rf "$$(dirname "$$kc_config")"
+        kc_config=
+        touch "$$ready"
+        cat >&2 <<EOF
+
+      Keycloak ready for sign-in tests (a test fixture, not for production)
+        issuer      $$url/realms/$$realm
+        discovery   $$url/realms/$$realm/.well-known/openid-configuration
+        admin       $$url/admin/ (user admin)
+        clients     aries-cli (public), aries-server (confidential), ci-example (client credentials)
+        people      alice@example.com, bob@example.com
+        secrets     $$secrets, one 0600 file each; print one with
+                    docker compose --profile identity exec keycloak cat $$secrets/alice.pass
+
+      EOF
+        local status=0
+        wait "$$kc_pid" || status=$$?
+        log "Keycloak exited with status $$status"
+        exit 1
+      }
+
+      case $${1:-} in
+      '') run ;;
+      show) show ;;
+      *) die "unknown argument '$$1'" "run it with no argument, or with show" ;;
+      esac
+  grafana-dashboards:
+    content: |
+      # Grafana's provisioning of the Aries dashboard, for the Docker test
+      # server's observe profile (docs/deploy/docker.md, "Observe"). The
+      # dashboard's datasource variable picks the image's Prometheus.
+      apiVersion: 1
+      providers:
+        - name: Aries
+          type: file
+          options:
+            path: /etc/aries/dashboards
+            foldersFromFilesStructure: false
+  dashboard:
+    content: |
+      {
+        "title": "Aries server",
+        "uid": "aries-server",
+        "description": "One Aries server: ariesd. An example that is tested, not a product (docs/server.md, Observability). It expects the scrape job ariesd.",
+        "schemaVersion": 39,
+        "editable": true,
+        "time": {
+          "from": "now-3h",
+          "to": "now"
+        },
+        "refresh": "30s",
+        "templating": {
+          "list": [
+            {
+              "name": "datasource",
+              "label": "Prometheus",
+              "type": "datasource",
+              "query": "prometheus"
+            }
+          ]
+        },
+        "panels": [
+          {
+            "id": 101,
+            "type": "stat",
+            "title": "Connections",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 4,
+              "w": 4,
+              "x": 0,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum(aries_connections)"
+              }
+            ],
+            "options": {
+              "reduceOptions": {
+                "calcs": [
+                  "lastNotNull"
+                ]
+              },
+              "colorMode": "value",
+              "graphMode": "area"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "noValue": "0"
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 102,
+            "type": "stat",
+            "title": "Open project stores",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 4,
+              "w": 4,
+              "x": 4,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "aries_stores_open"
+              }
+            ],
+            "options": {
+              "reduceOptions": {
+                "calcs": [
+                  "lastNotNull"
+                ]
+              },
+              "colorMode": "value",
+              "graphMode": "area"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "noValue": "0"
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 103,
+            "type": "stat",
+            "title": "Requests a second",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 4,
+              "w": 4,
+              "x": 8,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum(rate(aries_project_requests_total[5m]))"
+              }
+            ],
+            "options": {
+              "reduceOptions": {
+                "calcs": [
+                  "lastNotNull"
+                ]
+              },
+              "colorMode": "value",
+              "graphMode": "area"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps",
+                "noValue": "0",
+                "decimals": 2
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 104,
+            "type": "stat",
+            "title": "Refused or failed",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 4,
+              "w": 4,
+              "x": 12,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum(rate(aries_project_requests_total{result_class!=\"ok\"}[5m])) / sum(rate(aries_project_requests_total[5m]))"
+              }
+            ],
+            "options": {
+              "reduceOptions": {
+                "calcs": [
+                  "lastNotNull"
+                ]
+              },
+              "colorMode": "value",
+              "graphMode": "area"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit",
+                "noValue": "0",
+                "decimals": 2
+              },
+              "overrides": []
+            },
+            "description": "The share of requests in the last 5 minutes that were refused or failed"
+          },
+          {
+            "id": 105,
+            "type": "stat",
+            "title": "Request latency, 99th percentile",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 4,
+              "w": 4,
+              "x": 16,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "histogram_quantile(0.99, sum by (le) (rate(aries_request_duration_seconds_bucket[5m])))"
+              }
+            ],
+            "options": {
+              "reduceOptions": {
+                "calcs": [
+                  "lastNotNull"
+                ]
+              },
+              "colorMode": "value",
+              "graphMode": "area"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s",
+                "noValue": "0",
+                "decimals": 2
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 106,
+            "type": "stat",
+            "title": "Since the reaper last ran",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 4,
+              "w": 4,
+              "x": 20,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "time() - aries_reaper_last_run_time_seconds"
+              }
+            ],
+            "options": {
+              "reduceOptions": {
+                "calcs": [
+                  "lastNotNull"
+                ]
+              },
+              "colorMode": "value",
+              "graphMode": "area"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s",
+                "noValue": "0"
+              },
+              "overrides": []
+            },
+            "description": "The reaper ends lapsed claims; this should stay under a minute"
+          },
+          {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Requests a second, by result",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 4
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (result_class) (rate(aries_project_requests_total[5m]))",
+                "legendFormat": "{{result_class}}"
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "type": "timeseries",
+            "title": "Request latency",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 4
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "histogram_quantile(0.5, sum by (le) (rate(aries_request_duration_seconds_bucket[5m])))",
+                "legendFormat": "median"
+              },
+              {
+                "refId": "B",
+                "expr": "histogram_quantile(0.99, sum by (le) (rate(aries_request_duration_seconds_bucket[5m])))",
+                "legendFormat": "99th percentile"
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Write latency, with the wait for the writer",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 12
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "histogram_quantile(0.5, sum by (le) (rate(aries_store_write_duration_seconds_bucket[5m])))",
+                "legendFormat": "median write"
+              },
+              {
+                "refId": "B",
+                "expr": "histogram_quantile(0.99, sum by (le) (rate(aries_store_write_duration_seconds_bucket[5m])))",
+                "legendFormat": "99th percentile write"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "type": "timeseries",
+            "title": "Writes a second, and those retried",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 12
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "wps"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(rate(aries_store_write_duration_seconds_count[5m]))",
+                "legendFormat": "writes"
+              },
+              {
+                "refId": "B",
+                "expr": "sum(rate(aries_store_write_retries_total[5m]))",
+                "legendFormat": "retries"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Connections and open stores",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 20
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(aries_connections)",
+                "legendFormat": "connections"
+              },
+              {
+                "refId": "B",
+                "expr": "aries_stores_open",
+                "legendFormat": "open stores"
+              }
+            ]
+          },
+          {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Refusals at a limit, and connections the server closed",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 20
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (limit) (increase(aries_limit_refusals_total[5m]))",
+                "legendFormat": "refused at {{limit}}"
+              },
+              {
+                "refId": "B",
+                "expr": "sum by (reason) (increase(aries_connections_dropped_total[5m]))",
+                "legendFormat": "closed: {{reason}}"
+              }
+            ]
+          },
+          {
+            "id": 7,
+            "type": "timeseries",
+            "title": "Claims",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 28
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (event) (increase(aries_claims_total[5m]))",
+                "legendFormat": "{{event}}"
+              }
+            ]
+          },
+          {
+            "id": 8,
+            "type": "timeseries",
+            "title": "The server itself: reaper, clock and telemetry dropped",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 28
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "time() - aries_reaper_last_run_time_seconds",
+                "legendFormat": "seconds since the reaper ran"
+              },
+              {
+                "refId": "B",
+                "expr": "aries_clock_behind_seconds",
+                "legendFormat": "seconds the clock is behind history"
+              },
+              {
+                "refId": "C",
+                "expr": "sum by (signal) (increase(aries_telemetry_dropped_total[5m]))",
+                "legendFormat": "dropped: {{signal}}"
+              }
+            ]
+          },
+          {
+            "id": 9,
+            "type": "timeseries",
+            "title": "ariesd's own memory and goroutines",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 36
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "go_memory_used_bytes{job=\"ariesd\"}",
+                "legendFormat": "bytes in use"
+              },
+              {
+                "refId": "B",
+                "expr": "go_goroutine_count{job=\"ariesd\"}",
+                "legendFormat": "goroutines"
+              }
+            ]
+          },
+          {
+            "id": 10,
+            "type": "timeseries",
+            "title": "Connections to Postgres: ariesd's pool, and waits for it",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 36
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "aries_db_pool_conns",
+                "legendFormat": "held"
+              },
+              {
+                "refId": "B",
+                "expr": "aries_db_pool_in_use",
+                "legendFormat": "in use"
+              },
+              {
+                "refId": "C",
+                "expr": "rate(aries_db_pool_waits_total[5m])",
+                "legendFormat": "waits a second"
+              }
+            ]
+          },
+          {
+            "id": 11,
+            "type": "timeseries",
+            "title": "Gates: added, passed, failed, waived and rearmed",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 44
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (kind, event) (increase(aries_gates_total[5m]))",
+                "legendFormat": "{{kind}} {{event}}"
+              }
+            ]
+          },
+          {
+            "id": 12,
+            "type": "timeseries",
+            "title": "The HTTPS listener: connections, upgrades, key proofs and TLS",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 44
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "aries_https_connections",
+                "legendFormat": "connections open"
+              },
+              {
+                "refId": "B",
+                "expr": "sum by (result, reason) (increase(aries_https_upgrades_total[5m]))",
+                "legendFormat": "upgrade {{result}} {{reason}}"
+              },
+              {
+                "refId": "C",
+                "expr": "sum by (result) (increase(aries_https_key_proofs_total[5m]))",
+                "legendFormat": "key proof {{result}}"
+              },
+              {
+                "refId": "D",
+                "expr": "increase(aries_https_tls_handshakes_failed_total[5m])",
+                "legendFormat": "TLS handshakes failed"
+              },
+              {
+                "refId": "E",
+                "expr": "sum by (reason) (increase(aries_https_connections_refused_total[5m]))",
+                "legendFormat": "refused {{reason}}"
+              }
+            ]
+          },
+          {
+            "id": 13,
+            "type": "timeseries",
+            "title": "Tokens a second, by model and kind",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 52
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (model, kind) (rate(aries_usage_tokens_total[5m]))",
+                "legendFormat": "{{model}} {{kind}}"
+              }
+            ]
+          },
+          {
+            "id": 14,
+            "type": "timeseries",
+            "title": "Tokens in the last day, by model and kind",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 52
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (model, kind) (increase(aries_usage_tokens_total[1d]))",
+                "legendFormat": "{{model}} {{kind}}"
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "title": "Aries dashboards",
+            "type": "dashboards",
+            "tags": [
+              "aries"
+            ],
+            "asDropdown": false
+          }
+        ],
+        "tags": [
+          "aries"
+        ]
+      }
+  dashboard-requests:
+    content: |
+      {
+        "title": "Aries requests",
+        "uid": "aries-requests",
+        "tags": [
+          "aries"
+        ],
+        "schemaVersion": 39,
+        "time": {
+          "from": "now-3h",
+          "to": "now"
+        },
+        "refresh": "30s",
+        "links": [
+          {
+            "title": "Aries dashboards",
+            "type": "dashboards",
+            "tags": [
+              "aries"
+            ],
+            "asDropdown": false
+          }
+        ],
+        "templating": {
+          "list": [
+            {
+              "name": "datasource",
+              "label": "Prometheus",
+              "type": "datasource",
+              "query": "prometheus"
+            }
+          ]
+        },
+        "panels": [
+          {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Requests a second, by op",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum by (op) (rate(aries_request_duration_seconds_count[5m]))",
+                "legendFormat": "{{op}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 2,
+            "type": "timeseries",
+            "title": "Latency by op, 99th percentile",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "histogram_quantile(0.99, sum by (le, op) (rate(aries_request_duration_seconds_bucket[5m])))",
+                "legendFormat": "{{op}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Refusals and failures, by op and code",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 8
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum by (op, result) (rate(aries_request_duration_seconds_count{result!=\"ok\"}[5m]))",
+                "legendFormat": "{{op}} {{result}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              },
+              "overrides": []
+            },
+            "description": "Every result but ok: a refusal's code (invalid, conflict, forbidden, busy, ...) or a failure"
+          },
+          {
+            "id": 4,
+            "type": "timeseries",
+            "title": "Requests a second, by project and result",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 8
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum by (project, result_class) (rate(aries_project_requests_total[5m]))",
+                "legendFormat": "{{project}} {{result_class}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              },
+              "overrides": []
+            }
+          },
+          {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Handshakes, by result",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 16
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "sum by (result) (increase(aries_handshakes_total[5m]))",
+                "legendFormat": "{{result}}"
+              }
+            ]
+          },
+          {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Store writes by project: latency, 99th percentile",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 16
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "$${datasource}"
+                },
+                "expr": "histogram_quantile(0.99, sum by (le, project) (rate(aries_store_write_duration_seconds_bucket[5m])))",
+                "legendFormat": "{{project}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            }
+          }
+        ]
+      }
+  dashboard-traces-logs:
+    content: |
+      {
+        "title": "Aries traces and logs",
+        "uid": "aries-traces-logs",
+        "tags": [
+          "aries"
+        ],
+        "schemaVersion": 39,
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "refresh": "30s",
+        "links": [
+          {
+            "title": "Aries dashboards",
+            "type": "dashboards",
+            "tags": [
+              "aries"
+            ],
+            "asDropdown": false
+          }
+        ],
+        "templating": {
+          "list": [
+            {
+              "name": "traces",
+              "label": "Tempo",
+              "type": "datasource",
+              "query": "tempo"
+            },
+            {
+              "name": "logs",
+              "label": "Loki",
+              "type": "datasource",
+              "query": "loki"
+            }
+          ]
+        },
+        "panels": [
+          {
+            "id": 1,
+            "type": "table",
+            "title": "Recent traces",
+            "datasource": {
+              "type": "tempo",
+              "uid": "$${traces}"
+            },
+            "gridPos": {
+              "h": 10,
+              "w": 12,
+              "x": 0,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "tempo",
+                  "uid": "$${traces}"
+                },
+                "queryType": "traceql",
+                "query": "{resource.service.name=\"ariesd\"}",
+                "limit": 50
+              }
+            ],
+            "description": "Each request's trace; open one to see the wait for the writer, each attempt and the store beneath it"
+          },
+          {
+            "id": 2,
+            "type": "table",
+            "title": "Slow traces, over 250 ms",
+            "datasource": {
+              "type": "tempo",
+              "uid": "$${traces}"
+            },
+            "gridPos": {
+              "h": 10,
+              "w": 12,
+              "x": 12,
+              "y": 0
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "tempo",
+                  "uid": "$${traces}"
+                },
+                "queryType": "traceql",
+                "query": "{resource.service.name=\"ariesd\" && duration > 250ms}",
+                "limit": 50
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Log events, by event",
+            "datasource": {
+              "type": "loki",
+              "uid": "$${logs}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 10
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "loki",
+                  "uid": "$${logs}"
+                },
+                "expr": "sum by (event) (count_over_time({service_name=\"ariesd\"} | event != \"\" [5m]))",
+                "legendFormat": "{{event}}"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "type": "logs",
+            "title": "Warnings and errors",
+            "datasource": {
+              "type": "loki",
+              "uid": "$${logs}"
+            },
+            "gridPos": {
+              "h": 10,
+              "w": 12,
+              "x": 0,
+              "y": 18
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "loki",
+                  "uid": "$${logs}"
+                },
+                "expr": "{service_name=\"ariesd\"} | detected_level=~\"warn|error\""
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "type": "logs",
+            "title": "The audit stream",
+            "datasource": {
+              "type": "loki",
+              "uid": "$${logs}"
+            },
+            "gridPos": {
+              "h": 10,
+              "w": 12,
+              "x": 12,
+              "y": 18
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "loki",
+                  "uid": "$${logs}"
+                },
+                "expr": "{service_name=\"ariesd\"} | audit=\"true\""
+              }
+            ],
+            "description": "Access changes: projects, principals, keys, memberships, identities, sign-ins. People appear as stand-ins"
+          },
+          {
+            "id": 6,
+            "type": "logs",
+            "title": "Every log record",
+            "datasource": {
+              "type": "loki",
+              "uid": "$${logs}"
+            },
+            "gridPos": {
+              "h": 12,
+              "w": 24,
+              "x": 0,
+              "y": 28
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {
+                  "type": "loki",
+                  "uid": "$${logs}"
+                },
+                "expr": "{service_name=\"ariesd\"}"
+              }
+            ]
+          }
+        ]
+      }
+  dashboard-work:
+    content: |
+      {
+        "title": "Aries work",
+        "uid": "aries-work",
+        "tags": [
+          "aries"
+        ],
+        "schemaVersion": 39,
+        "time": {
+          "from": "now-7d",
+          "to": "now"
+        },
+        "refresh": "1m",
+        "links": [
+          {
+            "title": "Aries dashboards",
+            "type": "dashboards",
+            "tags": [
+              "aries"
+            ],
+            "asDropdown": false
+          }
+        ],
+        "templating": {
+          "list": [
+            {
+              "name": "datasource",
+              "label": "Prometheus",
+              "type": "datasource",
+              "query": "prometheus"
+            }
+          ]
+        },
+        "panels": [
+          {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Issues in progress, by project",
+            "description": "Issues with a claim, counted at each scrape from each project whose store is open.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 0
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (project) (aries_issues{status=\"in_progress\"})",
+                "legendFormat": "{{project}}"
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "type": "timeseries",
+            "title": "Issues open and blocked, by project",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 0
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (project, status) (aries_issues{status=~\"open|blocked\"})",
+                "legendFormat": "{{project}} {{status}}"
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Issues closed a day",
+            "description": "Closes of issues that had been started: an issue closed without a start is not counted.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 8
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (project) (increase(aries_issue_cycle_duration_seconds_count[1d]))",
+                "legendFormat": "{{project}}"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "type": "timeseries",
+            "title": "Start to close, mean by type",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 8
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (type) (increase(aries_issue_cycle_duration_seconds_sum[$$__range])) / sum by (type) (increase(aries_issue_cycle_duration_seconds_count[$$__range]))",
+                "legendFormat": "{{type}}"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Start to close, 50th and 90th percentile by type",
+            "description": "Estimated from buckets that run from 1 minute to 14 days.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 16
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "histogram_quantile(0.5, sum by (type, le) (increase(aries_issue_cycle_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{type}} p50"
+              },
+              {
+                "refId": "B",
+                "expr": "histogram_quantile(0.9, sum by (type, le) (increase(aries_issue_cycle_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{type}} p90"
+              }
+            ]
+          },
+          {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Tokens a second, by model and kind",
+            "description": "A model reads (other) until the server has a price for it: set one with aries admin prices.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 24
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (model, kind) (rate(aries_usage_tokens_total[5m]))",
+                "legendFormat": "{{model}} {{kind}}"
+              }
+            ]
+          },
+          {
+            "id": 7,
+            "type": "timeseries",
+            "title": "Tokens in the last day, by model and kind",
+            "description": "A model reads (other) until the server has a price for it: set one with aries admin prices.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 24
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (model, kind) (increase(aries_usage_tokens_total[1d]))",
+                "legendFormat": "{{model}} {{kind}}"
+              }
+            ]
+          },
+          {
+            "id": 8,
+            "type": "timeseries",
+            "title": "Queue time to first start, 50th and 90th percentile by type",
+            "description": "From creation, or defer_until if later, to the first start. Time spent behind a blocker counts. Estimated from buckets that run from 1 minute to 14 days.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 32
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "histogram_quantile(0.5, sum by (type, le) (increase(aries_issue_queue_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{type}} p50"
+              },
+              {
+                "refId": "B",
+                "expr": "histogram_quantile(0.9, sum by (type, le) (increase(aries_issue_queue_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{type}} p90"
+              }
+            ]
+          },
+          {
+            "id": 9,
+            "type": "timeseries",
+            "title": "Awaiting landing, 50th and 90th percentile by type",
+            "description": "From the last handoff with state done to the close by the closing pass: the wait for review and merge.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 32
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "histogram_quantile(0.5, sum by (type, le) (increase(aries_issue_landing_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{type}} p50"
+              },
+              {
+                "refId": "B",
+                "expr": "histogram_quantile(0.9, sum by (type, le) (increase(aries_issue_landing_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{type}} p90"
+              }
+            ]
+          },
+          {
+            "id": 10,
+            "type": "timeseries",
+            "title": "Gate wait, 50th and 90th percentile by kind",
+            "description": "From a gate's add, or last rearm, to its pass or waiver. A kind is human or ci.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 40
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "histogram_quantile(0.5, sum by (kind, le) (increase(aries_gate_wait_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{kind}} p50"
+              },
+              {
+                "refId": "B",
+                "expr": "histogram_quantile(0.9, sum by (kind, le) (increase(aries_gate_wait_duration_seconds_bucket[$$__range])))",
+                "legendFormat": "{{kind}} p90"
+              }
+            ]
+          },
+          {
+            "id": 11,
+            "type": "timeseries",
+            "title": "Issues closed a day, by reason",
+            "description": "landed: the closing pass of the check landed. forced: a close that overrode open items or checks. other: every other close.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 48
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (reason) (increase(aries_issues_closed_total[1d]))",
+                "legendFormat": "{{reason}}"
+              }
+            ]
+          },
+          {
+            "id": 12,
+            "type": "timeseries",
+            "title": "Revert rate",
+            "description": "Reopens by a failed check over closes that landed, a day at a time. Empty when nothing landed.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 56
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(increase(aries_issues_reopened_total{reason=\"check_failed\"}[1d])) / sum(increase(aries_issues_closed_total{reason=\"landed\"}[1d]))",
+                "legendFormat": "revert rate"
+              }
+            ]
+          },
+          {
+            "id": 13,
+            "type": "timeseries",
+            "title": "Reverts and landed closes a day",
+            "description": "The counts behind the revert rate.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 56
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(increase(aries_issues_reopened_total{reason=\"check_failed\"}[1d]))",
+                "legendFormat": "reverts"
+              },
+              {
+                "refId": "B",
+                "expr": "sum(increase(aries_issues_closed_total{reason=\"landed\"}[1d]))",
+                "legendFormat": "landed closes"
+              }
+            ]
+          },
+          {
+            "id": 14,
+            "type": "timeseries",
+            "title": "Reopen rate",
+            "description": "Reopens of every reason over closes of every reason, a day at a time.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 64
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(increase(aries_issues_reopened_total[1d])) / sum(increase(aries_issues_closed_total[1d]))",
+                "legendFormat": "reopen rate"
+              }
+            ]
+          },
+          {
+            "id": 15,
+            "type": "timeseries",
+            "title": "Reopens and closes a day",
+            "description": "The counts behind the reopen rate.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 64
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(increase(aries_issues_reopened_total[1d]))",
+                "legendFormat": "reopens"
+              },
+              {
+                "refId": "B",
+                "expr": "sum(increase(aries_issues_closed_total[1d]))",
+                "legendFormat": "closes"
+              }
+            ]
+          },
+          {
+            "id": 16,
+            "type": "timeseries",
+            "title": "Forced share of closes",
+            "description": "Closes that overrode open items or checks over all closes, a day at a time.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 72
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(increase(aries_issues_closed_total{reason=\"forced\"}[1d])) / sum(increase(aries_issues_closed_total[1d]))",
+                "legendFormat": "forced share"
+              }
+            ]
+          },
+          {
+            "id": 17,
+            "type": "timeseries",
+            "title": "Forced closes and closes a day",
+            "description": "The counts behind the forced share.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 72
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(increase(aries_issues_closed_total{reason=\"forced\"}[1d]))",
+                "legendFormat": "forced"
+              },
+              {
+                "refId": "B",
+                "expr": "sum(increase(aries_issues_closed_total[1d]))",
+                "legendFormat": "closes"
+              }
+            ]
+          },
+          {
+            "id": 18,
+            "type": "timeseries",
+            "title": "Live claims and ready issues against the slots",
+            "description": "Claims held and not expired, and issues Ready would list (counted at most once a minute), against the number of agents the coordinator runs at once. The slot line is a constant to edit in this panel: it is the coordinator's, not Aries's (the memory dispatch says 4). Ready issues with claims below the line are idle slots; an issue awaiting landing holds no claim.",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$${datasource}"
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 80
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              },
+              "overrides": [
+                {
+                  "matcher": {
+                    "id": "byName",
+                    "options": "slots"
+                  },
+                  "properties": [
+                    {
+                      "id": "custom.lineStyle",
+                      "value": {
+                        "fill": "dash",
+                        "dash": [
+                          10,
+                          10
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (project) (aries_claims_held)",
+                "legendFormat": "{{project}} claims"
+              },
+              {
+                "refId": "B",
+                "expr": "sum by (project) (aries_issues_ready)",
+                "legendFormat": "{{project}} ready"
+              },
+              {
+                "refId": "C",
+                "expr": "vector(4)",
+                "legendFormat": "slots"
+              }
+            ]
+          }
+        ]
+      }
+  agents-dashboard:
+    content: |
+      {
+        "title": "Aries agents",
+        "uid": "aries-agents",
+        "tags": ["aries"],
+        "schemaVersion": 39,
+        "time": {"from": "now-6h", "to": "now"},
+        "refresh": "30s",
+        "links": [{"title": "Aries dashboards", "type": "dashboards", "tags": ["aries"], "asDropdown": false}],
+        "templating": {
+          "list": [
+            {"name": "datasource", "label": "Prometheus", "type": "datasource", "query": "prometheus"},
+            {"name": "logs", "label": "Loki", "type": "datasource", "query": "loki"}
+          ]
+        },
+        "panels": [
+          {
+            "id": 1, "type": "timeseries", "title": "Tokens per minute, by model and type",
+            "description": "Claude Code's own metric, claude_code.token.usage: input, output and cache tokens",
+            "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+            "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+              "expr": "sum by (model, type) (rate(claude_code_token_usage_tokens_total{service_name=\"aries-agents\"}[5m])) * 60",
+              "legendFormat": "{{model}} {{type}}"}]
+          },
+          {
+            "id": 2, "type": "timeseries", "title": "Cost per hour in USD, by model",
+            "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+            "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+              "expr": "sum by (model) (increase(claude_code_cost_usage_USD_total{service_name=\"aries-agents\"}[1h]))",
+              "legendFormat": "{{model}}"}]
+          },
+          {
+            "id": 3, "type": "timeseries", "title": "Cost per hour in USD, by path",
+            "description": "aries_path is desktop (a person's session) or headless (an aries dispatch run)",
+            "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+            "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+              "expr": "sum by (aries_path) (increase(claude_code_cost_usage_USD_total{service_name=\"aries-agents\"}[1h]))",
+              "legendFormat": "{{aries_path}}"}]
+          },
+          {
+            "id": 4, "type": "timeseries", "title": "Sessions started per hour, by path",
+            "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+            "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+              "expr": "sum by (aries_path) (increase(claude_code_session_count_total{service_name=\"aries-agents\"}[1h]))",
+              "legendFormat": "{{aries_path}}"}]
+          },
+          {
+            "id": 5, "type": "timeseries", "title": "Run duration: active seconds per session, by path",
+            "description": "claude_code.active_time.total, summed for each session and path over the range; a run's session id is the one aries dispatch recorded",
+            "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+            "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+              "expr": "sum by (aries_path) (increase(claude_code_active_time_total_seconds_total{service_name=\"aries-agents\"}[1h])) / sum by (aries_path) (increase(claude_code_session_count_total{service_name=\"aries-agents\"}[1h]))",
+              "legendFormat": "{{aries_path}}"}]
+          },
+          {
+            "id": 6, "type": "table", "title": "Cost by issue, last 24 hours",
+            "description": "aries_issue is set on headless runs, which carry their issue as a resource attribute",
+            "datasource": {"type": "prometheus", "uid": "$${datasource}"},
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+            "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "$${datasource}"}, "instant": true, "format": "table",
+              "expr": "sort_desc(sum by (aries_issue) (increase(claude_code_cost_usage_USD_total{service_name=\"aries-agents\", aries_issue!=\"\"}[24h])))"}]
+          },
+          {
+            "id": 7, "type": "timeseries", "title": "Tool calls, by tool and outcome",
+            "description": "Events claude_code.tool_result: the tool's name and whether it succeeded; never its input or output, which are not exported",
+            "datasource": {"type": "loki", "uid": "$${logs}"},
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+            "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "$${logs}"},
+              "expr": "sum by (tool_name, success) (count_over_time({service_name=\"aries-agents\"} | event_name=\"claude_code.tool_result\" [5m]))",
+              "legendFormat": "{{tool_name}} {{success}}"}]
+          },
+          {
+            "id": 8, "type": "timeseries", "title": "API errors, by status",
+            "description": "Events claude_code.api_error: the status code, never the error's text",
+            "datasource": {"type": "loki", "uid": "$${logs}"},
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24},
+            "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "$${logs}"},
+              "expr": "sum by (status_code) (count_over_time({service_name=\"aries-agents\"} | event_name=\"claude_code.api_error\" [5m]))",
+              "legendFormat": "{{status_code}}"}]
+          }
+        ]
+      }

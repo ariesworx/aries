@@ -13,7 +13,7 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
-var updateBrief = flag.Bool("update", false, "record the brief template's new version in testdata/brief-versions.golden")
+var updateBrief = flag.Bool("update", false, "record the brief template's new version in testdata/brief-versions.golden, and write deploy/quickstart/compose.yaml from its template (quickstart_test.go)")
 
 const briefGolden = "testdata/brief-versions.golden"
 
