@@ -1352,8 +1352,10 @@ https_listen='[^ ]*:8443'
 https_tls='files, certificate ends [0-9-]+'
 # With TLS at ariesd, the line ends with its TLS handshakes, every one a
 # post-quantum hybrid, since aries's are (docs/design/pqc.md §5.2); a
-# proxy ends TLS itself, and ariesd counts none.
-https_handshakes='; [0-9]+ TLS handshakes?, 0 classical'
+# proxy ends TLS itself, and ariesd counts none. Then the listener's
+# key_exchange, any until a release makes hybrid the default
+# (docs/design/pqc.md §5.3); behind a proxy ariesd has none.
+https_handshakes='; [0-9]+ TLS handshakes?, 0 classical, key_exchange (any|hybrid)'
 if [[ -n $proxy ]]; then
   https_listen='127[.]0[.]0[.]1:8080'
   https_tls=proxy
