@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -49,6 +50,13 @@ func TestAdminStatus(t *testing.T) {
 	}
 
 	text := dana.ok("admin", "status")
+	// Over HTTPS, the TLS handshakes are as many as the connections
+	// made so far, every one the hybrid (docs/design/pqc.md §5.2).
+	tlsCount := regexp.MustCompile(`, \d+ TLS handshakes?, (\d+) classical(, [\d.]+%)?`)
+	if m := tlsCount.FindStringSubmatch(text); w.web != nil && (m == nil || m[1] != "0") {
+		t.Errorf("status over HTTPS says %q of TLS handshakes; want them counted, none classical:\n%s", m, text)
+	}
+	text = tlsCount.ReplaceAllString(text, "")
 	if strings.Contains(text, "protocol") {
 		t.Errorf("status names the protocol, which only a mismatch needs:\n%s", text)
 	}
