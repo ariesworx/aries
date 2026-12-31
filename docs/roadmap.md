@@ -124,9 +124,16 @@ The open epics and issues in the project's own Aries, as of 31 December
   v0.11.0, turned on; the dispatcher driving Codex CLI, then Gemini CLI
   and Cursor's CLI; and dispatcher routes from model labels to a
   harness, an endpoint and a model
-  ([open-weight-models.md](design/open-weight-models.md)).
+  ([open-weight-models.md](design/open-weight-models.md)), with a trial
+  of a local open-weight model under Claude Code on low-risk issues.
 - **The dispatcher's trial**: a live trial on cheap, low-risk work, and
-  a week of outcome records read before the merge rule widens.
+  a week of outcome records read before the merge rule widens; a daily
+  budget per model label, not only Opus.
+- **This repository's own factory**: `landed` reported from CI on every
+  push, and a cloud worker that starts `dockerd` and runs `smoke.sh`
+  itself.
+- **The server installer**: `install-server.sh --config`, its settings
+  taken from infrastructure code.
 - **Sign-in in production**: Microsoft 365 (Entra ID) sign-in on a real
   server, then people from outside one organization (several providers,
   guests, other tenants).

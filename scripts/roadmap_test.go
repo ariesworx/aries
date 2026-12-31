@@ -33,21 +33,25 @@ func roadmapReleases(text string) (status, rows []string) {
 func TestRoadmapReleases(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
+		name         string
 		text         string
 		status, rows []string
 	}{
-		{"v0.12.0 is the current release, and Aries is not ready", []string{"v0.12.0"}, nil},
-		{"| [v0.12.0](releases/v0.12.0.md) | Released 16 Dec 2026; current | Protocol 14 |", nil, []string{"v0.12.0"}},
-		{"| [v0.11.0](releases/v0.11.0.md) | Released 10 Dec 2026 | Protocol 13 |", nil, nil},
-		{"| [v0.13.0](releases/v0.13.0.md) | In progress, unreleased | current work |", nil, nil},
-		{"Aries says v0.12.0 is the current release.", nil, nil},
-		{"v0.12 is the current release", nil, nil},
-		{"", nil, nil},
+		{"status line", "v0.12.0 is the current release, and Aries is not ready", []string{"v0.12.0"}, nil},
+		{"current row", "| [v0.12.0](releases/v0.12.0.md) | Released 16 Dec 2026; current | Protocol 14 |", nil, []string{"v0.12.0"}},
+		{"released row", "| [v0.11.0](releases/v0.11.0.md) | Released 10 Dec 2026 | Protocol 13 |", nil, nil},
+		{"unreleased row", "| [v0.13.0](releases/v0.13.0.md) | In progress, unreleased | current work |", nil, nil},
+		{"mid-sentence", "Aries says v0.12.0 is the current release.", nil, nil},
+		{"short version", "v0.12 is the current release", nil, nil},
+		{"empty", "", nil, nil},
 	} {
-		status, rows := roadmapReleases(tc.text)
-		if !slices.Equal(status, tc.status) || !slices.Equal(rows, tc.rows) {
-			t.Errorf("roadmapReleases(%q) = %q, %q; want %q, %q", tc.text, status, rows, tc.status, tc.rows)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status, rows := roadmapReleases(tc.text)
+			if !slices.Equal(status, tc.status) || !slices.Equal(rows, tc.rows) {
+				t.Errorf("roadmapReleases(%q) = %q, %q; want %q, %q", tc.text, status, rows, tc.status, tc.rows)
+			}
+		})
 	}
 }
 

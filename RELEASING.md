@@ -168,6 +168,13 @@ prerelease.
    the latest or current one, or waits on a release that has now
    shipped ("until v0.7.0", "with v0.7.0"): fix each in the same pull
    request (`scripts/stalerelease_test.go`).
+   In it as well, name the new release in README.md's status line
+   (`scripts/readme_test.go`), and update
+   [docs/roadmap.md](docs/roadmap.md): its status line, an Upgrading
+   bullet for the release, its row in the Releases table marked
+   "Released DATE; current" with the one before no longer current, and
+   the next release's row rewritten for what is then on `main`
+   (`scripts/roadmap_test.go`).
 2. Make sure the commit to tag is on `main` and its CI is green. The
    `gate` job runs the same checks again on the tag, so a red commit
    stops there, but finding out first saves a tag.
