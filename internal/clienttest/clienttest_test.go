@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -248,6 +249,98 @@ func TestIsolateGit(t *testing.T) {
 	}
 	if got := os.Getenv("GIT_CONFIG_NOSYSTEM"); got != "" {
 		t.Errorf("GIT_CONFIG_NOSYSTEM after restore = %q, want what it was", got)
+	}
+}
+
+// Under Isolate and IsolateGit the git a test starts still trusts the
+// directories the user's own git trusts (safe.directory), and nothing
+// else of that configuration: a checkout owned by another user, as a
+// cloud worker's tests run as a user of their own, stays readable. The
+// entries go after those already in GIT_CONFIG_COUNT, from an empty value
+// on (which resets the list in git), and restore takes them away again.
+func TestIsolateKeepsSafeDirectory(t *testing.T) {
+	// Serial: sets the process's environment (t.Setenv, Isolate, IsolateGit).
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	for _, tc := range []struct {
+		name    string
+		isolate func() func()
+	}{{"Isolate", Isolate}, {"IsolateGit", IsolateGit}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Serial: sets the process's environment, as its parent does.
+			home := t.TempDir()
+			gitconfig := "[safe]\n\tdirectory = /dropped/by/the/reset\n\tdirectory =\n\tdirectory = /srv/checkout\n\tdirectory = *\n[user]\n\tname = Somebody Else\n"
+			if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+			t.Setenv("GIT_CONFIG_GLOBAL", "")
+			_ = os.Unsetenv("GIT_CONFIG_GLOBAL") // ~/.gitconfig, as a person has it
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1") // not the machine's, which the test cannot know
+			t.Setenv("GIT_CONFIG_COUNT", "1")
+			t.Setenv("GIT_CONFIG_KEY_0", "core.abbrev")
+			t.Setenv("GIT_CONFIG_VALUE_0", "12")
+			// A cloud session sets entries of its own: none past the first.
+			for i := 1; i < 8; i++ {
+				for _, k := range []string{"GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"} {
+					t.Setenv(k+strconv.Itoa(i), "")
+					_ = os.Unsetenv(k + strconv.Itoa(i))
+				}
+			}
+			get := func(key string) string {
+				// git config exits 1 when the key is not set.
+				cmd := exec.CommandContext(t.Context(), "git", "config", "--get-all", key)
+				cmd.Dir = home // not the checkout, whose own repository git would read first
+				out, _ := cmd.Output()
+				return strings.TrimSpace(string(out))
+			}
+			restore := tc.isolate()
+			if got, want := get("safe.directory"), "/srv/checkout\n*"; got != want {
+				t.Errorf("safe.directory under %s = %q, want %q", tc.name, got, want)
+			}
+			if got := get("user.name"); got != "" {
+				t.Errorf("user.name under %s = %q, want none of the user's own configuration", tc.name, got)
+			}
+			if got := get("core.abbrev"); got != "12" {
+				t.Errorf("core.abbrev under %s = %q, want the GIT_CONFIG_COUNT entry already there kept", tc.name, got)
+			}
+			if got := os.Getenv("GIT_CONFIG_COUNT"); got != "3" {
+				t.Errorf("GIT_CONFIG_COUNT under %s = %q, want 3", tc.name, got)
+			}
+			restore()
+			if got := os.Getenv("GIT_CONFIG_COUNT"); got != "1" {
+				t.Errorf("GIT_CONFIG_COUNT after restore = %q, want what it was", got)
+			}
+			for _, k := range []string{"GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"} {
+				if v, ok := os.LookupEnv(k); ok {
+					t.Errorf("%s = %q after restore, want it unset", k, v)
+				}
+			}
+		})
+	}
+}
+
+// Where the user's git trusts no directory, the isolation adds nothing
+// to GIT_CONFIG_COUNT: CI's environment, and a developer's own checkout,
+// are as they were.
+func TestIsolateAddsNoGitConfigWhenNothingIsTrusted(t *testing.T) {
+	// Serial: sets the process's environment (t.Setenv, IsolateGit).
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	t.Setenv("GIT_CONFIG_GLOBAL", "")
+	_ = os.Unsetenv("GIT_CONFIG_GLOBAL")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "")
+	_ = os.Unsetenv("GIT_CONFIG_COUNT")
+	restore := IsolateGit()
+	defer restore()
+	if v, ok := os.LookupEnv("GIT_CONFIG_COUNT"); ok {
+		t.Errorf("GIT_CONFIG_COUNT = %q under IsolateGit with nothing trusted, want it unset", v)
 	}
 }
 

@@ -21,6 +21,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +54,9 @@ func Isolate() (restore func()) {
 	// key of whoever runs it. And the proxy variables, which would
 	// otherwise send a test's connections through the proxy of the
 	// machine that runs it (internal/httpproxy).
+	// The directories the user's git trusts are read before HOME moves,
+	// which would take them away with the rest of ~/.gitconfig.
+	trust := trusted()
 	unset := setenv(map[string]string{"HOME": home, "USERPROFILE": home, "SSH_AUTH_SOCK": "", "ARIES_KEY_FILE": "", "ARIES_PRIVATE_KEY": "", "ARIES_KEY": "",
 		"ARIES_DATA_DIR": data, "ARIES_NO_QUEUE": "", "XDG_DATA_HOME": "",
 		"HTTPS_PROXY": "", "https_proxy": "", "NO_PROXY": "", "no_proxy": "", "ARIES_PROXY": "",
@@ -59,7 +65,9 @@ func Isolate() (restore func()) {
 		"CODEX_THREAD_ID": "", "CURSOR_CONVERSATION_ID": "", "CURSOR_AGENT": "",
 		"GEMINI_SESSION_ID": "", "GEMINI_CLI": "", "COPILOT_AGENT_SESSION_ID": "", "COPILOT_AGENT": "",
 		"OPENCODE_SESSION_ID": "", "AGENT_SESSION_ID": "", "CLINE_ACTIVE": "", "ROO_ACTIVE": "", "AI_AGENT": ""})
+	untrust := setenv(trust)
 	return func() {
+		untrust()
 		unset()
 		_ = os.RemoveAll(home)
 		_ = os.RemoveAll(data)
@@ -72,8 +80,64 @@ func Isolate() (restore func()) {
 // may sign commits, rewrite URLs or name another default branch, and the
 // machine's. A package whose tests make repositories calls it from
 // TestMain.
+//
+// Isolate and IsolateGit both keep one setting of that configuration:
+// the directories it trusts (safe.directory), so that a checkout owned by
+// another user, which the tests' own git reads, stays readable when they
+// run as a user of their own, as a cloud worker's do (trusted).
 func IsolateGit() (restore func()) {
-	return setenv(map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"})
+	trust := trusted()
+	unset := setenv(map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"})
+	untrust := setenv(trust)
+	return func() {
+		untrust()
+		unset()
+	}
+}
+
+// trusted is the environment that gives git the safe.directory entries
+// of the user's system and global configuration, in that order, as git
+// reads them, and nothing else of it: GIT_CONFIG_COUNT raised past the
+// entries already there, with a GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n
+// for each. git honors safe.directory from that scope, the command's, as
+// from the files. An empty value resets the list in git, so only what
+// follows the last one is kept. It is empty when nothing is trusted,
+// when git is not there, and when GIT_CONFIG_COUNT is not a count, which
+// git refuses whatever is added.
+func trusted() map[string]string {
+	var dirs []string
+	for _, scope := range []string{"--system", "--global"} {
+		// git config exits 1 when the key is not set.
+		cmd := exec.Command("git", "config", scope, "--get-all", "safe.directory")
+		cmd.Dir = os.TempDir() // no repository's own configuration
+		out, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		dirs = append(dirs, strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")...)
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if dirs[i] == "" {
+			dirs = dirs[i+1:]
+			break
+		}
+	}
+	if len(dirs) == 0 {
+		return nil
+	}
+	n := 0
+	if c := os.Getenv("GIT_CONFIG_COUNT"); c != "" {
+		var err error
+		if n, err = strconv.Atoi(c); err != nil || n < 0 {
+			return nil
+		}
+	}
+	set := map[string]string{"GIT_CONFIG_COUNT": strconv.Itoa(n + len(dirs))}
+	for i, d := range dirs {
+		set["GIT_CONFIG_KEY_"+strconv.Itoa(n+i)] = "safe.directory"
+		set["GIT_CONFIG_VALUE_"+strconv.Itoa(n+i)] = d
+	}
+	return set
 }
 
 // setenv sets each variable of set in the process's environment, or
