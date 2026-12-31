@@ -48,8 +48,8 @@ hook written before setup matched `fork` keeps its old matcher: add
 
 An agent signs in with a key. `aries login` is for a person.
 
-On this repository every cloud harness uses the principal
-`edward-cloud-worker`. Each vendor gets its own key on that principal.
+In this example every cloud harness uses one principal,
+`alice-cloud-worker`. Each vendor gets its own key on that principal.
 The Grok key stays the Grok environment's. An admin registers the
 Codex key. An agent cannot.
 
@@ -59,8 +59,8 @@ aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_codex.pub --expires 90d
 ```
 
-On this repository the principal already exists. Skip `principal add`
-and run `key add` for `edward-cloud-worker`.
+Where the principal already exists, skip `principal add`
+and run `key add` for `alice-cloud-worker`.
 
 Start Codex with `ARIES_KEY_FILE` set to that private key. Hooks do
 not read the MCP entry

@@ -1592,8 +1592,8 @@ from the agent's environment. `aries mcp` takes:
 | Codex | `CODEX_THREAD_ID` when the process has it; otherwise `threadId` on a tool call's metadata, when that value is a session id |
 | Cursor, in a cloud agent | the conversation id a shell command recorded under `~/.cache/aries/cloud-session`, which is `CURSOR_CONVERSATION_ID` |
 | Gemini CLI, Cursor IDE, VS Code | the same rule as a shell command, below, when the process has the id or the marker; otherwise one id per run |
-| Junie, AI Assistant | none set that `aries mcp` sees; it picks one per process (`m-…`) |
-| Claude Desktop | none set; each app launch is one `aries mcp` process, so one session (`m-…`) |
+| Junie, AI Assistant | none set that `aries mcp` sees; the entry's `ARIES_HARNESS` marks it, so it is `agent-NAME-` and the run's token (`agent-NAME` where the run cannot be named) |
+| Claude Desktop | none set; each app launch is one `aries mcp` process, marked by the entry's `ARIES_HARNESS`, so one session (`agent-NAME-…`) |
 | A person's own `aries` commands | `cli`, one per principal and machine |
 | Any | `ARIES_SESSION`, if set, wins (for example in the MCP entry's `env`) |
 
@@ -2231,9 +2231,9 @@ own copy of the key step: point it at this file, have it neither write
 bridge that script starts where it is. `ARIES_KEY` stays unread, as
 elsewhere.
 
-This repository's worker key is the principal `edward-cloud-worker`,
+In this example the worker key is the principal `alice-cloud-worker`,
 comment `aries-grok-worker`, fingerprint
-`SHA256:AKLezRVCMgr8b/+SvYomecpB0P0eNkTC96Y/uMYZ1BU`. Set
+`SHA256:3f9Qm7Vt2xKp8LwR4nZy6Hc1Jd5Ue0Ab9Gs7Tq2Wv4E`. Set
 `AWX_ARIES_KEY_FINGERPRINT` to that fingerprint and the wrapper refuses
 a different key. The secret's value is set on the Grok environment by
 a person. Nothing in the repository holds it.
@@ -2272,8 +2272,8 @@ run replaces the same files.
 sh /agent/repos/aries/scripts/cloud-agent-install.sh
 ```
 
-It downloads the current release (the README's status line; a client
-built from `main` speaks a newer protocol than that server accepts)
+It downloads the release the script pins, v0.11.0 (a client built from
+`main` speaks a newer protocol than that server accepts),
 with `install.sh` from that tag, puts the client at
 `/usr/local/libexec/aries`, the wrapper at `/usr/local/bin/aries`, and
 the boot helper at `/usr/local/libexec/aries-cloud/start`. Leave
@@ -2324,9 +2324,11 @@ and the docs use it as an example of that name.
 From v0.12.0, `aries` reaches the server through the `http://` proxy
 `HTTPS_PROXY` names, by a `CONNECT` tunnel, and directly where none is
 set ([Network](setup.md#3-network)). A Grok Build VM with open egress
-reaches the server directly, so the wrapper starts no `socat`; neither
-does a Claude Code cloud session need that bridge any longer, since
-`aries` uses its proxy.
+reaches the server directly, so the wrapper starts no `socat`. The
+client the cloud scripts pin is still v0.11.0, which dials the server
+itself and does not use a proxy, so a Claude Code cloud session still
+bridges the server with `socat` until the pin moves to v0.12.0 or
+later, which removes the need.
 
 ### Session
 
@@ -2587,4 +2589,6 @@ hook stores the id it was given, and a later command of that run reads
 it. Cursor's shell uses `CURSOR_CONVERSATION_ID` when the process has
 it. On a cloud VM the MCP server reads the file a shell recorded.
 Junie, JetBrains AI Assistant and Claude Desktop still have no id
-`aries mcp` can see, so each process picks its own (`m-…`).
+`aries mcp` can see; the `ARIES_HARNESS` setup puts in each entry's
+`env` marks the process, so its session is `agent-NAME-` and the run's
+token, or `agent-NAME` where the run cannot be named.

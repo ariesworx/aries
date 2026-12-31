@@ -40,8 +40,8 @@ sessions](agents.md#agents-in-claude-code-cloud-sessions).
 
 An agent signs in with a key. `aries login` is for a person.
 
-On this repository every cloud harness uses the principal
-`edward-cloud-worker`. Each vendor environment has its own key on that
+In this example every cloud harness uses one principal,
+`alice-cloud-worker`. Each vendor environment has its own key on that
 principal, so one vendor's key can be revoked alone. The Grok key is
 the one [Agents in Cursor and Grok cloud
 sessions](agents.md#agents-in-cursor-and-grok-cloud-sessions) records.
@@ -54,8 +54,8 @@ aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_claude.pub --expires 90d
 ```
 
-On this repository the principal already exists. Skip `principal add`
-and run `key add` for `edward-cloud-worker`.
+Where the principal already exists, skip `principal add`
+and run `key add` for `alice-cloud-worker`.
 
 A workstation starts Claude Code with `ARIES_KEY_FILE` set to that
 private key. A Claude Code cloud environment uses the same wrapper as

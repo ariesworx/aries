@@ -3,10 +3,10 @@
 Setup, the worker key, the session variables and the guard plan for
 Cursor and for a Grok Build cloud agent. The cloud steps below give a
 Grok Build environment the principal, the key and the MCP server. What
-the wrapper does, and this repository's fingerprint, are in
+the wrapper does, and the key's fingerprint, are in
 [Agents in Cursor and Grok cloud sessions](agents.md#agents-in-cursor-and-grok-cloud-sessions).
 Names in the commands (`alice`, `alice-cloud-worker`) are examples.
-On this repository the principal is `edward-cloud-worker`. This
+Every cloud harness uses the principal `alice-cloud-worker`. This
 environment has its own key on that principal. Claude Code, Gemini CLI
 and Codex each get a key of their own.
 
@@ -196,7 +196,7 @@ Then call `prime` through MCP. Together this takes under a minute.
 
 | Check | Passes when |
 |---|---|
-| `aries version` | `aries v0.11.0`, or a newer release. Install pins the release the README's status line names |
+| `aries version` | `aries v0.11.0`, or a newer release. Install pins the release `version=` in `scripts/cloud-agent-install.sh` names |
 | `command -v aries` | `/usr/local/bin/aries`, the wrapper |
 | `tail -2 ~/.cache/aries/cloud-key.log` | `cloud key accepted SHA256:…` and `project dir …` |
 | `aries whoami` | `principal` is the agent, `key` names `ARIES_PRIVATE_KEY`, `session` is this run's `bc-` id |
