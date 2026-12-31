@@ -49,7 +49,7 @@ pages, with a navigation in this map's order.
 | Guide | Covers |
 |---|---|
 | [Roadmap](roadmap.md) | The current release, the stages, every release and what is planned |
-| [Release notes](releases/v0.11.0.md) | What v0.11.0 adds, breaks and supports; earlier releases' notes are beside them |
+| [Release notes](releases/v0.12.0.md) | What v0.12.0 adds, breaks and supports; earlier releases' notes are beside them |
 | [Changelog](../CHANGELOG.md) | One entry per release, newest first, each linking its full notes |
 | [References](references.md) | Background reading on the dark factory, context engineering and multi-agent coordination |
 
@@ -123,7 +123,7 @@ the almanac's figures for it, a clock and a sextant, a navigator fixes
 their position with no signal from anyone else. Aries gives AI coding
 agents the same: one shared reference, on any machine and with any
 model, to fix where their work stands and chart the next step.
-The mark on that theme (Celestial Fix — Airy) lives in
+The project's mark, the Ariesworx ram, lives in
 [assets/icon](../assets/icon/README.md).
 
 - **Aries** is the coordination server and its client, `ariesd` and
