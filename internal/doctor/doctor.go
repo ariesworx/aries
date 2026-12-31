@@ -229,6 +229,9 @@ type Report struct {
 	// setup and only are Input's.
 	setup bool
 	only  string
+	// noHarness says no harness was found and mcp or hook, which setup
+	// mends, became a note, so the result line says how to set one up.
+	noHarness bool
 }
 
 // Run runs the steps, those aries needs in order until one fails, then
@@ -250,6 +253,15 @@ func Run(ctx context.Context, in Input) *Report {
 		switch {
 		case s.Kind == Agent:
 			r = stepFunc(s.Name)(ctx, st)
+			if st.harness == "" && readsHarness(s.Name) && (r.Status == Fail || r.Status == Warn) {
+				// No harness runs here, so what its files lack keeps no
+				// agent from aries: a person without one is told how to
+				// set one up, on the result line, not that aries failed.
+				r.Status = Note
+				r.Found = noHarness + r.Found
+				r.Fixes = nil
+				rep.noHarness = rep.noHarness || s.Name == "mcp" || s.Name == "hook"
+			}
 		case failed != "":
 			r = Result{Status: Skip, Found: "(needs " + failed + ")"}
 		case in.Setup && (s.Name == "credential" || s.Name == "access"):
@@ -347,7 +359,25 @@ func (r *Report) result() string {
 	if len(notSet) > 0 {
 		text += "; not set up for this harness: " + strings.Join(notSet, ", ")
 	}
+	if r.noHarness {
+		text += "; no agent harness found: to set one up, run aries setup claude-code --write in the checkout"
+	}
 	return text
+}
+
+// noHarness leads what a step that reads the harness's files found when
+// no harness was found.
+const noHarness = "no agent harness found, so not needed: "
+
+// readsHarness reports whether the agent's step named name checks the
+// harness's own files or settings, which matter only to a harness: git
+// and gh check the machine, and loaded is always a note.
+func readsHarness(name string) bool {
+	switch name {
+	case "mcp", "approval", "hook", "guard", "permissions":
+		return true
+	}
+	return false
 }
 
 func kindOf(name string) Kind {

@@ -108,6 +108,16 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
+// newClaudeFixture is newFixture run in a Claude Code session, so that
+// the agent's steps report as they do to an agent, with no note for a
+// harness not found.
+func newClaudeFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.in.Harness = "claude-code"
+	return f
+}
+
 // writeFile writes body to path, relative to root, making its directory.
 func writeFile(t *testing.T, root, path, body string) string {
 	t.Helper()

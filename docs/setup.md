@@ -20,7 +20,9 @@ environment, each step on its own
 the result: `aries works from here` when everything `aries` needs
 passed, followed by `; not set up for this harness: …` for the harness's
 parts that failed. Run it from the directory the agent's sessions start
-in, or with `-C` naming the checkout.
+in, or with `-C` naming the checkout. With no agent's harness found, as
+from a terminal, the steps that read a harness's files are notes, and
+the result line says how to set one up instead.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/setup-places-dark.svg">
@@ -67,11 +69,19 @@ committed setup files.
    aries doctor
    ```
 
-From a terminal, `doctor` checks Claude Code's files. For another
-harness, name it: `ARIES_HARNESS=codex aries doctor`. With a harness
-named, `doctor` prints as it would to an agent: every fix that is not
-the agent's begins `stop and tell the user:`, which from a terminal
-means you.
+From a terminal, with no agent's harness found, `doctor` checks Claude
+Code's files and reports what they lack as notes, beginning `no agent
+harness found, so not needed:`: `mcp`, `approval`, `hook`, `guard` and
+`permissions`, where each would fail or warn. It exits 0 when every
+step `aries` needs passed, and where `mcp` or `hook` found nothing set
+up, the result line ends `; no agent harness found: to set one up, run
+aries setup claude-code --write in the checkout`. To check a harness's
+files as an agent needs them, name it: `ARIES_HARNESS=claude-code aries
+doctor`, or `ARIES_HARNESS=codex aries doctor` for another. With a
+harness named, `doctor` prints as it would to an agent: those steps
+fail or warn as they do in its sessions, and every fix that is not the
+agent's begins `stop and tell the user:`, which from a terminal means
+you.
 
 ## A worktree
 
@@ -359,10 +369,11 @@ steps:
 ```
 
 When it does not work, run `aries doctor` in the job and read its
-result line: the chain's steps are the job's, and `mcp`, `hook` and the
-other steps of an agent's harness may fail or warn there, unless the
-checkout commits the harness's files. A failing `mcp` makes `doctor`
-exit 1 even when `aries` works.
+result line: the chain's steps are the job's. A job runs no agent's
+harness, so `mcp`, `hook` and the other steps that read a harness's
+files are notes there, and `doctor` exits 0 when `aries` works. A job
+that starts an agent names its harness (`ARIES_HARNESS`), and then a
+failing `mcp` makes `doctor` exit 1 even when `aries` works.
 
 ## Codex, Gemini CLI and Cursor
 
@@ -570,7 +581,7 @@ The names are kept from one release to the next.
 | Step | Checks |
 |---|---|
 | `version` | This `aries`'s version, and that it is the one first on `PATH` |
-| `harness` | The agent's harness, from its variables, and the directory it started in; never fails |
+| `harness` | The agent's harness, from its variables, and the directory it started in; never fails. With none found, Claude Code's files are read, and `mcp`, `approval`, `hook`, `guard` and `permissions` are notes where they would fail or warn |
 | `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down |
 | `config-file` | The file is valid and, on Linux and macOS, writable by no one else |
 | `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` |

@@ -103,14 +103,70 @@ func TestWorksFromHere(t *testing.T) {
 // and the result line says both.
 func TestToolsMissing(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newClaudeFixture(t)
 	f.serveHTTPS()
 	r, text, _ := f.run()
 	if !r.Usable || r.Exit() != 1 {
 		t.Errorf("Usable = %t, Exit() = %d, want true and 1\n%s", r.Usable, r.Exit(), text)
 	}
+	if s := step(t, r, "mcp"); s.Status != Fail || strings.Contains(s.Found, "no agent harness") || len(s.Fixes) == 0 {
+		t.Errorf("mcp = %s %q %v, want a failure with its fix, as to an agent", s.Status, s.Found, s.Fixes)
+	}
 	if !strings.HasSuffix(text, "result                 aries works from here; not set up for this harness: mcp\n") {
 		t.Errorf("text does not end with the result naming mcp:\n%s", text)
+	}
+}
+
+// TestNoHarness is the case of a person with no agent's harness, as an
+// evaluator from a terminal: aries works, so doctor exits 0, and what
+// the harness's files lack is a note, with the setup fix on the result
+// line once.
+func TestNoHarness(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serveHTTPS()
+	r, text, js := f.run()
+	if !r.Usable || r.Exit() != 0 {
+		t.Errorf("Usable = %t, Exit() = %d, want true and 0\n%s", r.Usable, r.Exit(), text)
+	}
+	for _, name := range []string{"mcp", "hook", "guard"} {
+		s := step(t, r, name)
+		if s.Status != Note || !strings.HasPrefix(s.Found, "no agent harness found, so not needed: ") || len(s.Fixes) != 0 {
+			t.Errorf("%s = %s %q %v, want a note saying no harness was found, with no fix", name, s.Status, s.Found, s.Fixes)
+		}
+	}
+	if s := step(t, r, "mcp"); !strings.Contains(s.Found, "no aries entry Claude Code reads from") {
+		t.Errorf("mcp = %q, want it to name the harness whose files were read", s.Found)
+	}
+	if !strings.HasSuffix(text, "result                 aries works from here; no agent harness found: to set one up, run aries setup claude-code --write in the checkout\n") {
+		t.Errorf("text does not end with the result and the setup fix:\n%s", text)
+	}
+	if !strings.Contains(js, `"doctor":1,"usable":true,`) || !strings.Contains(js, `{"step":"mcp","status":"note","found":"no agent harness found`) {
+		t.Errorf("JSON = %s, want version 1, usable and mcp a note", js)
+	}
+
+	// Set up, it says nothing of a harness on the result line.
+	f.setUpClaude()
+	r, text, _ = f.run()
+	if !strings.HasSuffix(text, "result                 aries works from here\n") || r.Exit() != 0 {
+		t.Errorf("set up: Exit() = %d, want 0 and the plain result:\n%s", r.Exit(), text)
+	}
+
+	// A harness named by ARIES_HARNESS is found: its files' steps fail
+	// or warn as they do to an agent.
+	h := newFixture(t)
+	h.serveHTTPS()
+	h.env["ARIES_HARNESS"] = "claude-code"
+	r, text, _ = h.run()
+	if s := step(t, r, "mcp"); s.Status != Fail || len(s.Fixes) == 0 || r.Exit() != 1 || strings.Contains(text, "no agent harness") {
+		t.Errorf("ARIES_HARNESS=claude-code: mcp = %s %v, Exit() = %d, want a failure with its fix, exit 1 and no note of a harness:\n%s", s.Status, s.Fixes, r.Exit(), text)
+	}
+
+	// The chain's failure still fails.
+	g := newFixture(t)
+	r, text, _ = g.run()
+	if r.Usable || r.Exit() != 1 || !strings.Contains(text, "aries does not work from here: config; no agent harness found") {
+		t.Errorf("no config: Usable = %t, Exit() = %d, want false and 1, and both on the result line:\n%s", r.Usable, r.Exit(), text)
 	}
 }
 
@@ -248,7 +304,7 @@ func TestOnlyStep(t *testing.T) {
 // so, and the agent's steps still run.
 func TestSetupMode(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newClaudeFixture(t)
 	f.serveHTTPS()
 	f.in.Setup = true
 	r, text, _ := f.run()

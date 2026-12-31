@@ -326,6 +326,20 @@ for these:
   are checked without tests of their own, Codex's TOML entry for `-C`,
   and permissions' `allow` rules.
 
+**As built (31 December 2026, ar-mwq2j4ym).** With no agent's harness
+found, as from a terminal or a CI job, `mcp` failed for want of Claude
+Code's files and `doctor` exited 1 though `aries` worked, so a person
+without an agent, an evaluator above all, was told it failed. Now, with
+no harness found, the steps that read a harness's files (`mcp`,
+`approval`, `hook`, `guard`, `permissions`) report a `note` where they
+would fail or warn, beginning `no agent harness found, so not needed:`
+and with no fix, as no note has one; where `mcp` or `hook` was one, the
+result line ends `; no agent harness found: to set one up, run aries
+setup claude-code --write in the checkout`. `git` and `gh` check the
+machine and are unchanged, and a harness found, `ARIES_HARNESS`
+included, changes nothing. The JSON's fields are unchanged, so its
+version stays 1.
+
 **As built (16 December 2026, ar-mtnb76ja, v0.12.0).** The maintainer
 reversed "`aries` connects directly and does not use `HTTPS_PROXY`"
 (§2.1's transport row, §3's `reach` row, row 3 of §3.5 and §4's hook

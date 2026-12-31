@@ -996,14 +996,23 @@ fix reads `stop and tell the user: …`. The last line is the result:
 does not work from here: STEP`, followed by `; not set up for this
 harness: STEP, …` for the agent's steps that failed. It exits 1 when any
 step failed and 0 otherwise, so with the tools not loaded it exits 1 and
-still says the CLI works.
+still says the CLI works. With no agent's harness found, as from a
+terminal or a CI job, nothing needs the harness's files: `mcp`,
+`approval`, `hook`, `guard` and `permissions` read Claude Code's, and
+where one would fail or warn it is a `note` beginning `no agent harness
+found, so not needed:`, with no fix. `doctor` then exits 0 when every
+step `aries` needs passed, and where `mcp` or `hook` found nothing set
+up, the result line ends `; no agent harness found: to set one up, run
+aries setup claude-code --write in the checkout`. A harness named by
+`ARIES_HARNESS` is found, so `ARIES_HARNESS=claude-code aries doctor`
+checks those files as an agent's session needs them.
 
 `--json` prints one document:
 `{"doctor": 1, "usable": BOOL, "steps": [{"step", "status", "found",
 "fixes": [{"fix", "who", "then"}]}]}`, with `status` in lowercase,
 `who` one of `agent`, `person` and `admin`, `then` one of `retry` (in
 this session), `restart` (in a new one) and `stop` (until a person
-acts), and `fixes` absent where there are none. `usable` is true only
+acts), and `fixes` absent where there are none, as on every `note`. `usable` is true only
 when every step `aries` needs ran, through `clock`, and passed. The
 step names are kept from one release to the next. `--step NAME` runs
 one step, after the steps it needs, and prints it alone: a recheck
