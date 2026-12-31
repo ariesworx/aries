@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -69,7 +68,7 @@ func TestCloudEnvironmentPinsTheRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`Status: (v\d+\.\d+\.\d+) is the current release`).Match(readme) {
+	if !readmeStatus.Match(readme) {
 		t.Fatal("README status line no longer names the current release")
 	}
 	install, err := os.ReadFile("cloud-agent-install.sh")

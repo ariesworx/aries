@@ -264,8 +264,9 @@ replace an `aries` that a package installed, and say what to do: on
 macOS, one that a package's receipt lists (`pkgutil --file-info`), unless
 run as root (`sudo aries upgrade`); on Windows, one in
 `%LOCALAPPDATA%\Programs\Aries` or `%ProgramFiles%\Aries`, where the
-`.msi` installs it. Download the new `.pkg` or `.msi` from the releases
-page instead, so the package's records name the version you run.
+`.msi` installs it. Releases do not carry a `.pkg` or an `.msi` yet: if
+a package from elsewhere installed `aries`, install the new version the
+same way, so the package's records name the version you run.
 `--check` still answers.
 
 **When the server is newer, or older.** A release that changes the

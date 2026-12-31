@@ -40,8 +40,8 @@ the project's settings, MCP server and hooks only in a trusted folder.
 
 An agent signs in with a key. `aries login` is for a person.
 
-On this repository every cloud harness uses the principal
-`edward-cloud-worker`. Each vendor gets its own key on that principal.
+In this example every cloud harness uses one principal,
+`alice-cloud-worker`. Each vendor gets its own key on that principal.
 The Grok key stays the Grok environment's. An admin registers the
 Gemini key. An agent cannot.
 
@@ -51,8 +51,8 @@ aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_gemini.pub --expires 90d
 ```
 
-On this repository the principal already exists. Skip `principal add`
-and run `key add` for `edward-cloud-worker`.
+Where the principal already exists, skip `principal add`
+and run `key add` for `alice-cloud-worker`.
 
 Start Gemini with `ARIES_KEY_FILE` set to that private key. The MCP
 entry and the hooks are separate processes. Hooks do not read the MCP
@@ -149,5 +149,5 @@ write cannot run `guard --hook=gemini`.
 |---|---|---|
 | No aries tools, no hook | The folder is not trusted | Trust the folder when Gemini asks, then rerun `aries setup gemini --check` |
 | `prime` names a person | `ARIES_KEY_FILE` is unset where Gemini started | Export it in that environment and start Gemini again |
-| Shell commands are the session `cli` | `GEMINI_CLI` is unset, so this is not Gemini's shell tool | Run `aries` from `run_shell_command`, or set `ARIES_AGENT=gemini` |
+| A shell command is refused: `an ancestor process is gemini` and `does not take a person's session cli` | `GEMINI_CLI` is unset, so the session fell back to `cli`, which aries refuses under Gemini | Run `aries` from `run_shell_command`, or set `ARIES_AGENT=gemini` |
 | `who` shows a new session after `/clear` | SessionStart `clear` stored a new id for the same process | Expected. The next shell command of that run takes the new id |

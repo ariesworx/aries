@@ -42,12 +42,12 @@ only against their own installation and gives us time to fix the problem.
 
 Until v1.0.0, which is held as long as possible, every release is a minor
 version, and only the newest minor release gets security fixes. A fix
-ships as a patch of it (v0.9.1, say), not to older minor releases.
+ships as a patch of it (v0.12.1, say), not to older minor releases.
 
 | Version | Supported |
 |---|---|
-| 0.9.x | Yes |
-| Earlier than 0.9 | No: upgrade to the newest release |
+| 0.12.x | Yes |
+| Earlier than 0.12 | No: upgrade to the newest release |
 
 Each release accepts the protocol of the release before it, so upgrade
 `ariesd` first and then `aries` on each machine
@@ -58,9 +58,9 @@ checksums verify against the signing key in the source
 
 ## Scope
 
-In scope: `aries`, `ariesd` and `sextant` as released from this
-repository; the installers (`install.sh`, `install-server.sh`); the
-release process and the signing key; and the deployment files in
+In scope: `aries` and `ariesd` as released from this repository, and
+`sextant`, which has no release yet, as built from it; the installers
+(`install.sh`, `install-server.sh`); the release process and the signing key; and the deployment files in
 `deploy/`.
 
 Aries is not ready for production use before v1.0.0 (see the status in the
