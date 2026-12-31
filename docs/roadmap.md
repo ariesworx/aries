@@ -136,7 +136,8 @@ The open epics and issues in the project's own Aries, as of 31 December
   server, then people from outside one organization (several providers,
   guests, other tenants).
 - **Kubernetes**: a design for `ariesd`, Sextant, workload sign-in from
-  pods and the dispatcher.
+  pods and the dispatcher ([kubernetes.md](design/kubernetes.md),
+  proposed), then the chart.
 - **Forges**: Bitbucket Cloud, and the dispatcher on a GitLab project.
 - **Packaging** ([packaging.md](design/packaging.md)): `aries.ico` and
   `aries.icns` (K1), the signed macOS `.pkg` (K3), the Windows `.msi`
