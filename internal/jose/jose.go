@@ -3,11 +3,13 @@
 // tokens identity providers sign (internal/oidc), and the DPoP proofs
 // aries signs for each token it presents (internal/dpop).
 //
-// It knows two algorithms, RS256 and ES256, which between them cover
-// every provider the design names (docs/design/identity.md §6.4); any
-// other is refused, "none" and the HMAC family above all, and so is any
-// critical header extension. A key is used only under the algorithm its
-// type is for, and an RSA key under 2,048 bits not at all.
+// It knows three algorithms: RS256 and ES256, which between them cover
+// every provider the design names (docs/design/identity.md §6.4), and
+// ES384, P-384 with SHA-384, which DPoP moves to before NIST disallows
+// signing with P-256 (docs/design/pqc.md §5.4). Any other is refused,
+// "none" and the HMAC family above all, and so is any critical header
+// extension. A key is used only under the algorithm its type and curve
+// are for, and an RSA key under 2,048 bits not at all.
 package jose
 
 import (
@@ -18,6 +20,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -30,7 +33,54 @@ import (
 const (
 	AlgRS256 = "RS256"
 	AlgES256 = "ES256"
+	AlgES384 = "ES384"
 )
+
+// ecAlg is what an ECDSA algorithm needs: its curve, the curve's name in
+// a JWK, the size of a coordinate (and of each half of a signature,
+// RFC 7518 §3.4), and its hash.
+type ecAlg struct {
+	alg   string
+	curve elliptic.Curve
+	crv   string
+	size  int
+	hash  func([]byte) []byte
+}
+
+var ecAlgs = []ecAlg{
+	{AlgES256, elliptic.P256(), "P-256", 32, func(b []byte) []byte { h := sha256.Sum256(b); return h[:] }},
+	{AlgES384, elliptic.P384(), "P-384", 48, func(b []byte) []byte { h := sha512.Sum384(b); return h[:] }},
+}
+
+// ecByAlg returns the ECDSA algorithm named alg.
+func ecByAlg(alg string) (ecAlg, bool) {
+	for _, a := range ecAlgs {
+		if a.alg == alg {
+			return a, true
+		}
+	}
+	return ecAlg{}, false
+}
+
+// ecByCurve returns the ECDSA algorithm of curve c.
+func ecByCurve(c elliptic.Curve) (ecAlg, bool) {
+	for _, a := range ecAlgs {
+		if a.curve == c {
+			return a, true
+		}
+	}
+	return ecAlg{}, false
+}
+
+// ecByCrv returns the ECDSA algorithm of the JWK curve name crv.
+func ecByCrv(crv string) (ecAlg, bool) {
+	for _, a := range ecAlgs {
+		if a.crv == crv {
+			return a, true
+		}
+	}
+	return ecAlg{}, false
+}
 
 // MaxToken bounds the size of a token this package looks at. Real ID
 // tokens are 1 to 3 KiB; Entra's with many groups can pass 8.
@@ -92,9 +142,9 @@ func Parse(token string) (*JWS, error) {
 		return nil, malformed("header: data after the object")
 	}
 	switch j.Header.Alg {
-	case AlgRS256, AlgES256:
+	case AlgRS256, AlgES256, AlgES384:
 	default:
-		return nil, malformed("algorithm %q is not accepted (RS256 or ES256)", j.Header.Alg)
+		return nil, malformed("algorithm %q is not accepted (RS256, ES256 or ES384)", j.Header.Alg)
 	}
 	if j.Header.Crit != nil {
 		return nil, malformed("critical header extensions are not accepted")
@@ -115,13 +165,29 @@ func enc(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // Verify checks the signature under key, which must be of the kind the
 // header's algorithm names: *rsa.PublicKey for RS256, a P-256
-// *ecdsa.PublicKey for ES256. The algorithm comes from the header and the
-// key's type must agree with it, so a key cannot be used under an
-// algorithm it was not published for.
+// *ecdsa.PublicKey for ES256 and a P-384 one for ES384. The algorithm
+// comes from the header and the key's type and curve must agree with it,
+// so a key cannot be used under an algorithm it was not published for.
 func (j *JWS) Verify(key crypto.PublicKey) error {
-	digest := sha256.Sum256([]byte(j.signed))
+	if a, ok := ecByAlg(j.Header.Alg); ok {
+		k, ok := key.(*ecdsa.PublicKey)
+		if !ok || k.Curve != a.curve {
+			return fmt.Errorf("%s needs a %s key, not %T", a.alg, a.crv, key)
+		}
+		// A JWS carries R||S, each the curve's size, not ASN.1.
+		if len(j.sig) != 2*a.size {
+			return fmt.Errorf("an %s signature of %d bytes, not %d", a.alg, len(j.sig), 2*a.size)
+		}
+		r := new(big.Int).SetBytes(j.sig[:a.size])
+		s := new(big.Int).SetBytes(j.sig[a.size:])
+		if !ecdsa.Verify(k, a.hash([]byte(j.signed)), r, s) {
+			return errors.New("bad signature")
+		}
+		return nil
+	}
 	switch j.Header.Alg {
 	case AlgRS256:
+		digest := sha256.Sum256([]byte(j.signed))
 		k, ok := key.(*rsa.PublicKey)
 		if !ok {
 			return fmt.Errorf("RS256 needs an RSA key, not %T", key)
@@ -133,38 +199,24 @@ func (j *JWS) Verify(key crypto.PublicKey) error {
 			return errors.New("bad signature")
 		}
 		return nil
-	case AlgES256:
-		k, ok := key.(*ecdsa.PublicKey)
-		if !ok || k.Curve != elliptic.P256() {
-			return fmt.Errorf("ES256 needs a P-256 key, not %T", key)
-		}
-		// A JWS carries R||S, 32 bytes each (RFC 7518 §3.4), not ASN.1.
-		if len(j.sig) != 64 {
-			return fmt.Errorf("an ES256 signature of %d bytes, not 64", len(j.sig))
-		}
-		r := new(big.Int).SetBytes(j.sig[:32])
-		s := new(big.Int).SetBytes(j.sig[32:])
-		if !ecdsa.Verify(k, digest[:], r, s) {
-			return errors.New("bad signature")
-		}
-		return nil
 	}
 	return fmt.Errorf("algorithm %q is not accepted", j.Header.Alg)
 }
 
 // Sign returns claims, marshaled as JSON, signed by key in the compact
 // form: RS256 for an *rsa.PrivateKey, ES256 for a P-256
-// *ecdsa.PrivateKey. h.Alg is set from the key; the rest of h is sent as
-// given.
+// *ecdsa.PrivateKey and ES384 for a P-384 one. h.Alg is set from the
+// key; the rest of h is sent as given.
 func Sign(key crypto.Signer, h Header, claims any) (string, error) {
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
 		h.Alg = AlgRS256
 	case *ecdsa.PrivateKey:
-		if k.Curve != elliptic.P256() {
-			return "", errors.New("ES256 signs with a P-256 key")
+		a, ok := ecByCurve(k.Curve)
+		if !ok {
+			return "", errors.New("ECDSA signs with a P-256 key (ES256) or a P-384 key (ES384)")
 		}
-		h.Alg = AlgES256
+		h.Alg = a.alg
 	default:
 		return "", fmt.Errorf("cannot sign with a %T", key)
 	}
@@ -181,31 +233,35 @@ func Sign(key crypto.Signer, h Header, claims any) (string, error) {
 
 // sign appends the signature of signed, header.payload, under key.
 func sign(signed string, key crypto.Signer) (string, error) {
-	digest := sha256.Sum256([]byte(signed))
 	var sig []byte
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
+		digest := sha256.Sum256([]byte(signed))
 		s, err := rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, digest[:])
 		if err != nil {
 			return "", fmt.Errorf("sign: %w", err)
 		}
 		sig = s
 	case *ecdsa.PrivateKey:
-		r, s, err := ecdsa.Sign(rand.Reader, k, digest[:])
+		a, ok := ecByCurve(k.Curve)
+		if !ok {
+			return "", errors.New("cannot sign with an ECDSA key not of P-256 or P-384")
+		}
+		r, s, err := ecdsa.Sign(rand.Reader, k, a.hash([]byte(signed)))
 		if err != nil {
 			return "", fmt.Errorf("sign: %w", err)
 		}
-		sig = make([]byte, 64)
-		r.FillBytes(sig[:32])
-		s.FillBytes(sig[32:])
+		sig = make([]byte, 2*a.size)
+		r.FillBytes(sig[:a.size])
+		s.FillBytes(sig[a.size:])
 	default:
 		return "", fmt.Errorf("cannot sign with a %T", key)
 	}
 	return signed + "." + enc(sig), nil
 }
 
-// JWK is one key of a JSON Web Key Set (RFC 7517), as far as RS256 and
-// ES256 need.
+// JWK is one key of a JSON Web Key Set (RFC 7517), as far as RS256,
+// ES256 and ES384 need.
 type JWK struct {
 	Kty string `json:"kty"`
 	Kid string `json:"kid,omitempty"`
@@ -223,18 +279,22 @@ type Set struct {
 	Keys []JWK `json:"keys"`
 }
 
-// PublicJWK describes key, an *rsa.PublicKey or a P-256
+// PublicJWK describes key, an *rsa.PublicKey or a P-256 or P-384
 // *ecdsa.PublicKey, as a JWK with id kid (empty for none).
 func PublicJWK(key crypto.PublicKey, kid string) (JWK, error) {
 	switch k := key.(type) {
 	case *rsa.PublicKey:
 		return JWK{Kty: "RSA", Kid: kid, N: enc(k.N.Bytes()), E: enc(big.NewInt(int64(k.E)).Bytes())}, nil
 	case *ecdsa.PublicKey:
-		b, err := k.Bytes() // 0x04 ‖ X ‖ Y for P-256
-		if err != nil || k.Curve != elliptic.P256() {
-			return JWK{}, errors.New("a JWK here is of a P-256 key")
+		a, ok := ecByCurve(k.Curve)
+		if !ok {
+			return JWK{}, errors.New("a JWK here is of a P-256 or P-384 key")
 		}
-		return JWK{Kty: "EC", Kid: kid, Crv: "P-256", X: enc(b[1:33]), Y: enc(b[33:])}, nil
+		b, err := k.Bytes() // 0x04 ‖ X ‖ Y
+		if err != nil {
+			return JWK{}, fmt.Errorf("a JWK of a %s key: %w", a.crv, err)
+		}
+		return JWK{Kty: "EC", Kid: kid, Crv: a.crv, X: enc(b[1 : 1+a.size]), Y: enc(b[1+a.size:])}, nil
 	}
 	return JWK{}, fmt.Errorf("no JWK for a %T", key)
 }
@@ -273,18 +333,19 @@ func (k JWK) PublicKey() (crypto.PublicKey, error) {
 		}
 		return pub, nil
 	case "EC":
-		if k.Alg != "" && k.Alg != AlgES256 {
-			return nil, fmt.Errorf("key %q: an EC key for %q, not ES256", k.Kid, k.Alg)
+		a, ok := ecByCrv(k.Crv)
+		if !ok {
+			return nil, fmt.Errorf("key %q: curve %q is not accepted (P-256 or P-384)", k.Kid, k.Crv)
 		}
-		if k.Crv != "P-256" {
-			return nil, fmt.Errorf("key %q: curve %q is not accepted", k.Kid, k.Crv)
+		if k.Alg != "" && k.Alg != a.alg {
+			return nil, fmt.Errorf("key %q: a %s key for %q, not %s", k.Kid, a.crv, k.Alg, a.alg)
 		}
 		x, err1 := b64(k.X)
 		y, err2 := b64(k.Y)
-		if err1 != nil || err2 != nil || len(x) != 32 || len(y) != 32 {
+		if err1 != nil || err2 != nil || len(x) != a.size || len(y) != a.size {
 			return nil, fmt.Errorf("key %q: bad point", k.Kid)
 		}
-		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		pub, err := ecdsa.ParseUncompressedPublicKey(a.curve, append(append([]byte{4}, x...), y...))
 		if err != nil {
 			return nil, fmt.Errorf("key %q: %w", k.Kid, err)
 		}

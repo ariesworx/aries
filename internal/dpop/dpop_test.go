@@ -54,16 +54,62 @@ func forged(t *testing.T, k *ecdsa.PrivateKey, h jose.Header, c map[string]any) 
 	return p
 }
 
+// p256Key is a P-256 key, which an older aries's sign-in holds.
+func p256Key(t *testing.T) *ecdsa.PrivateKey {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// TestNewKey: aries makes P-384 keys (ES384) for a server that lists
+// ES384, and P-256 ones (ES256) for an older server, which lists ES256
+// alone or nothing.
+func TestNewKey(t *testing.T) {
+	t.Parallel()
+	if k := newKey(t); k.Curve != elliptic.P384() {
+		t.Errorf("NewKey() = a key of %s, want P-384", k.Curve.Params().Name)
+	}
+	for _, tc := range []struct {
+		algs []string
+		want elliptic.Curve
+	}{
+		{Algs, elliptic.P384()},
+		{[]string{jose.AlgES384}, elliptic.P384()},
+		{[]string{jose.AlgES256, jose.AlgES384}, elliptic.P384()},
+		{[]string{jose.AlgES256}, elliptic.P256()},
+		{nil, elliptic.P256()},
+	} {
+		k, err := NewKeyFor(tc.algs)
+		if err != nil || k.Curve != tc.want {
+			t.Errorf("NewKeyFor(%q) = %v, %v; want a key of %s", tc.algs, k, err, tc.want.Params().Name)
+		}
+	}
+	if _, err := NewKeyFor([]string{"EdDSA"}); err == nil {
+		t.Error(`NewKeyFor(["EdDSA"]) = nil error, want a refusal: aries signs ES384 or ES256`)
+	}
+	if Algs[0] != jose.AlgES384 || len(Algs) != 2 || Algs[1] != jose.AlgES256 {
+		t.Errorf("Algs = %q, want ES384 before ES256", Algs)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	t.Parallel()
+	for _, k := range []*ecdsa.PrivateKey{newKey(t), p256Key(t)} {
+		p, err := Check(proof(t, k, "GET", connect, token, t0), "GET", []string{connect}, token, t0)
+		if err != nil {
+			t.Fatalf("Check(a good proof by a %s key) = %v", k.Curve.Params().Name, err)
+		}
+		if want := Thumbprint(&k.PublicKey); p.JKT != want {
+			t.Errorf("Check = thumbprint %s, want the key's, %s", p.JKT, want)
+		}
+		if want := map[elliptic.Curve]string{elliptic.P384(): jose.AlgES384, elliptic.P256(): jose.AlgES256}[k.Curve]; p.Alg != want {
+			t.Errorf("Check(a proof by a %s key) = alg %q, want %q", k.Curve.Params().Name, p.Alg, want)
+		}
+	}
 	k := newKey(t)
-	p, err := Check(proof(t, k, "GET", connect, token, t0), "GET", []string{connect}, token, t0)
-	if err != nil {
-		t.Fatalf("Check(a good proof) = %v", err)
-	}
-	if want := Thumbprint(&k.PublicKey); p.JKT != want {
-		t.Errorf("Check = thumbprint %s, want the key's, %s", p.JKT, want)
-	}
 	// htu is compared without its query, with the host's case and the
 	// default port as they come.
 	if _, err := Check(proof(t, k, "GET", "https://Aries.Example.com:443/v1/connect?x=1", token, t0), "GET", []string{connect}, token, t0); err != nil {
@@ -160,6 +206,8 @@ func TestCheckRefuses(t *testing.T) {
 		{"another typ", forged(t, k, jose.Header{Typ: "JWT"}, good), ReasonMalformed},
 		{"no key", strings.Join([]string{base64.RawURLEncoding.EncodeToString([]byte(`{"typ":"dpop+jwt","alg":"ES256"}`)), "e30", "eA"}, "."), ReasonMalformed},
 		{"an RSA key", rsa, ReasonMalformed},
+		{"an ES256 header with a P-384 key", esOver(t, jose.AlgES256, k), ReasonMalformed},
+		{"an ES384 header with a P-256 key", esOver(t, jose.AlgES384, p256Key(t)), ReasonMalformed},
 		{"signed by another key than it carries", forged(t, k, jose.Header{Typ: "dpop+jwt", JWK: &jwk}, good), ReasonSignature},
 		{"another method", forged(t, k, typ, with("htm", "POST")), ReasonRequest},
 		{"another URL", forged(t, k, typ, with("htu", "https://evil.example.com/v1/connect")), ReasonRequest},
@@ -181,6 +229,22 @@ func TestCheckRefuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// esOver is a proof whose header names alg and carries k's key, signed
+// by nothing that verifies: what a key used under its other curve's
+// algorithm would send.
+func esOver(t *testing.T, alg string, k *ecdsa.PrivateKey) string {
+	t.Helper()
+	j, err := jose.PublicJWK(&k.PublicKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := json.Marshal(jose.Header{Typ: "dpop+jwt", Alg: alg, JWK: &j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(h) + ".e30." + base64.RawURLEncoding.EncodeToString(make([]byte, 64))
 }
 
 // TestReplay: a proof is spent once, for the window in which its iat
@@ -245,19 +309,21 @@ func BenchmarkSpendFull(b *testing.B) {
 
 func TestKeyFile(t *testing.T) {
 	t.Parallel()
-	k := newKey(t)
-	b, err := MarshalKey(k)
-	if err != nil {
-		t.Fatal(err)
+	// A P-384 key, and the P-256 key an older aries's sign-in keeps.
+	for _, k := range []*ecdsa.PrivateKey{newKey(t), p256Key(t)} {
+		b, err := MarshalKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := ParseKey(b)
+		if err != nil || !back.Equal(k) {
+			t.Fatalf("ParseKey(MarshalKey(a %s key)) = %v, %v; want the key", k.Curve.Params().Name, back, err)
+		}
 	}
-	back, err := ParseKey(b)
-	if err != nil || !back.Equal(k) {
-		t.Fatalf("ParseKey(MarshalKey(k)) = %v, %v; want k", back, err)
-	}
-	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if b, err := MarshalKey(p384); err == nil {
+	p521, _ := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if b, err := MarshalKey(p521); err == nil {
 		if _, err := ParseKey(b); err == nil {
-			t.Error("ParseKey(a P-384 key) = nil error, want a refusal")
+			t.Error("ParseKey(a P-521 key) = nil error, want a refusal")
 		}
 	}
 	if _, err := ParseKey([]byte("not a key")); err == nil {
@@ -272,6 +338,12 @@ func FuzzVerify(f *testing.F) {
 	}
 	p, _ := Proof(k, "GET", connect, token, t0)
 	f.Add(p)
+	k256, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		f.Fatal(err)
+	}
+	p256, _ := Proof(k256, "GET", connect, token, t0)
+	f.Add(p256)
 	f.Add("eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2In0.e30.eA")
 	f.Add("..")
 	f.Fuzz(func(t *testing.T, proof string) {

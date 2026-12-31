@@ -26,6 +26,15 @@ var keys = sync.OnceValues(func() (*rsa.PrivateKey, *ecdsa.PrivateKey) {
 	return rk, ek
 })
 
+// p384 is a P-384 key, made once for the package's tests.
+var p384 = sync.OnceValue(func() *ecdsa.PrivateKey {
+	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		panic(err) // a test helper: the system's randomness failed
+	}
+	return k
+})
+
 // signRaw signs header and payload, given as JSON text, as Sign would,
 // so that a test can sign a header Sign would never write.
 func signRaw(t *testing.T, header, payload string, key crypto.Signer) string {
@@ -53,8 +62,17 @@ func TestSignAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Sign(EC) = %v", err)
 	}
+	pk := p384()
+	es384, err := Sign(pk, Header{Kid: "p"}, claims)
+	if err != nil {
+		t.Fatalf("Sign(P-384) = %v", err)
+	}
 	// The ES256 header over an RSA signature: an algorithm switch.
 	switched := signRaw(t, `{"alg":"ES256"}`, `{"sub":"alice"}`, rk)
+	// The ES256 header over a P-384 signature, and ES384's over P-256's:
+	// a key used under its other curve's algorithm.
+	es256OverP384 := signRaw(t, `{"alg":"ES256"}`, `{"sub":"alice"}`, pk)
+	es384OverP256 := signRaw(t, `{"alg":"ES384"}`, `{"sub":"alice"}`, ek)
 	parts := strings.Split(rs, ".")
 	tampered := parts[0] + "." + enc([]byte(`{"sub":"mallory"}`)) + "." + parts[2]
 
@@ -67,6 +85,11 @@ func TestSignAndVerify(t *testing.T) {
 		{"RS256", rs, &rk.PublicKey, true},
 		{"ES256", es, &ek.PublicKey, true},
 		{"ES256 under another key", es, &other.PublicKey, false},
+		{"ES384", es384, &pk.PublicKey, true},
+		{"ES384 under a P-256 key", es384, &ek.PublicKey, false},
+		{"ES256 under a P-384 key", es, &pk.PublicKey, false},
+		{"an ES256 header over a P-384 signature", es256OverP384, &pk.PublicKey, false},
+		{"an ES384 header over a P-256 signature", es384OverP256, &ek.PublicKey, false},
 		{"RS256 with its payload changed", tampered, &rk.PublicKey, false},
 		{"RS256 under an EC key", rs, &ek.PublicKey, false},
 		{"an ES256 header over an RSA signature", switched, &rk.PublicKey, false},
@@ -91,16 +114,19 @@ func TestSignAndVerify(t *testing.T) {
 	if err := json.Unmarshal(j.Payload, &got); err != nil || got["sub"] != "alice" || j.Header.Kid != "e" || j.Header.Typ != "JWT" || j.Header.Alg != AlgES256 {
 		t.Errorf("Parse(Sign(EC)) = header %+v, claims %v, %v; want kid e, typ JWT, ES256 and sub alice", j.Header, got, err)
 	}
+	if j, err := Parse(es384); err != nil || j.Header.Alg != AlgES384 || len(j.sig) != 96 {
+		t.Errorf("Parse(Sign(P-384)) = %+v, %v; want ES384 and a signature of 96 bytes", j, err)
+	}
 }
 
 func TestSignRefuses(t *testing.T) {
 	t.Parallel()
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Sign(p384, Header{}, struct{}{}); err == nil {
-		t.Error("Sign(P-384 key) = nil error, want a refusal: ES256 is P-256's")
+	if _, err := Sign(p521, Header{}, struct{}{}); err == nil {
+		t.Error("Sign(P-521 key) = nil error, want a refusal: only P-256 and P-384 sign")
 	}
 }
 
@@ -112,6 +138,7 @@ func TestParseRefuses(t *testing.T) {
 		{"alg none", enc([]byte(`{"alg":"none"}`)) + "." + enc([]byte(`{}`)) + ".", "not accepted"},
 		{"HS256", enc([]byte(`{"alg":"HS256"}`)) + body, "not accepted"},
 		{"RS512", enc([]byte(`{"alg":"RS512"}`)) + body, "not accepted"},
+		{"ES512", enc([]byte(`{"alg":"ES512"}`)) + body, "not accepted"},
 		{"no alg", enc([]byte(`{}`)) + body, "not accepted"},
 		{"crit", enc([]byte(`{"alg":"RS256","crit":["b64"]}`)) + body, "critical"},
 		{"an empty crit", enc([]byte(`{"alg":"RS256","crit":[]}`)) + body, "critical"},
@@ -143,7 +170,7 @@ func TestParseRefuses(t *testing.T) {
 func TestJWKRoundTrip(t *testing.T) {
 	t.Parallel()
 	rk, ek := keys()
-	for _, k := range []crypto.PublicKey{&rk.PublicKey, &ek.PublicKey} {
+	for _, k := range []crypto.PublicKey{&rk.PublicKey, &ek.PublicKey, &p384().PublicKey} {
 		j, err := PublicJWK(k, "kid-1")
 		if err != nil {
 			t.Fatalf("PublicJWK(%T) = %v", k, err)
@@ -173,7 +200,11 @@ func TestJWKRefuses(t *testing.T) {
 		{"an even exponent", JWK{Kty: "RSA", N: enc(append([]byte{0x80}, make([]byte, 255)...)), E: "Ag"}},
 		{"an exponent of five bytes", JWK{Kty: "RSA", N: enc(append([]byte{0x80}, make([]byte, 255)...)), E: enc([]byte{1, 0, 0, 0, 1})}},
 		{"an RSA key for ES256", JWK{Kty: "RSA", Alg: AlgES256, N: enc(append([]byte{0x80}, make([]byte, 255)...)), E: "AQAB"}},
-		{"P-384", JWK{Kty: "EC", Crv: "P-384", X: enc(make([]byte, 48)), Y: enc(make([]byte, 48))}},
+		{"P-521", JWK{Kty: "EC", Crv: "P-521", X: enc(make([]byte, 66)), Y: enc(make([]byte, 66))}},
+		{"a P-384 point not on the curve", JWK{Kty: "EC", Crv: "P-384", X: enc(make([]byte, 48)), Y: enc(make([]byte, 48))}},
+		{"a P-384 point of P-256's size", JWK{Kty: "EC", Crv: "P-384", X: enc(make([]byte, 32)), Y: enc(make([]byte, 32))}},
+		{"a P-384 key for ES256", p384JWK(AlgES256)},
+		{"a P-256 key for ES384", p256JWK(AlgES384)},
 		{"a point not on the curve", JWK{Kty: "EC", Crv: "P-256", X: enc(make([]byte, 32)), Y: enc(make([]byte, 32))}},
 		{"oct", JWK{Kty: "oct"}},
 	} {
@@ -183,6 +214,39 @@ func TestJWKRefuses(t *testing.T) {
 				t.Errorf("JWK(%s).PublicKey() = nil error, want a refusal", tc.name)
 			}
 		})
+	}
+}
+
+// p384JWK is the test P-384 key's JWK, marked for alg.
+func p384JWK(alg string) JWK {
+	j, err := PublicJWK(&p384().PublicKey, "")
+	if err != nil {
+		panic(err) // a test helper: PublicJWK is tested above
+	}
+	j.Alg = alg
+	return j
+}
+
+// p256JWK is the test P-256 key's JWK, marked for alg.
+func p256JWK(alg string) JWK {
+	_, ek := keys()
+	j, err := PublicJWK(&ek.PublicKey, "")
+	if err != nil {
+		panic(err) // a test helper: PublicJWK is tested above
+	}
+	j.Alg = alg
+	return j
+}
+
+func TestJWKAlg(t *testing.T) {
+	t.Parallel()
+	for _, alg := range []string{"", AlgES384} {
+		if _, err := p384JWK(alg).PublicKey(); err != nil {
+			t.Errorf("a P-384 JWK with alg %q: PublicKey() = %v, want the key", alg, err)
+		}
+	}
+	if j := p384JWK(""); j.Crv != "P-384" || len(j.X) != 64 || len(j.Y) != 64 {
+		t.Errorf("PublicJWK(P-384) = %+v, want crv P-384 and coordinates of 48 bytes", j)
 	}
 }
 
@@ -209,7 +273,7 @@ func FuzzParse(f *testing.F) {
 			}
 			return
 		}
-		if j.Header.Alg != AlgRS256 && j.Header.Alg != AlgES256 {
+		if j.Header.Alg != AlgRS256 && j.Header.Alg != AlgES256 && j.Header.Alg != AlgES384 {
 			t.Fatalf("Parse(%q) accepted algorithm %q", token, j.Header.Alg)
 		}
 		if j.Header.Crit != nil {

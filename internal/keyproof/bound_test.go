@@ -29,7 +29,7 @@ func exporter(b byte) []byte { return bytes.Repeat([]byte{b}, ExporterSize) }
 func TestSignVerifyV2(t *testing.T) {
 	t.Parallel()
 	nonce := NewNonce()
-	for _, kind := range []string{"ed25519", "ecdsa", "rsa"} {
+	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			s := signer(t, kind)
