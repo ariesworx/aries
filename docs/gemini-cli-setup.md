@@ -149,5 +149,5 @@ write cannot run `guard --hook=gemini`.
 |---|---|---|
 | No aries tools, no hook | The folder is not trusted | Trust the folder when Gemini asks, then rerun `aries setup gemini --check` |
 | `prime` names a person | `ARIES_KEY_FILE` is unset where Gemini started | Export it in that environment and start Gemini again |
-| Shell commands are the session `cli` | `GEMINI_CLI` is unset, so this is not Gemini's shell tool | Run `aries` from `run_shell_command`, or set `ARIES_AGENT=gemini` |
+| A shell command is refused: `an ancestor process is gemini` and `does not take a person's session cli` | `GEMINI_CLI` is unset, so the session fell back to `cli`, which aries refuses under Gemini | Run `aries` from `run_shell_command`, or set `ARIES_AGENT=gemini` |
 | `who` shows a new session after `/clear` | SessionStart `clear` stored a new id for the same process | Expected. The next shell command of that run takes the new id |

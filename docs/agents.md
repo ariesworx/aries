@@ -31,7 +31,7 @@ session-start hook. For Claude Code the hook file also gets the
 | Agent | MCP config | Pointer | Hooks | You still |
 |---|---|---|---|---|
 | `claude-code` | `.mcp.json` | `CLAUDE.md` | `.claude/settings.json`: session start, usage on Stop, SubagentStop and SessionEnd, and in a project [the guard](#the-guard-claude-code) on PreToolUse with its `permissions.deny` | approve the project's MCP server when Claude Code asks |
-| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json`: session start. [The guard](codex-cli-setup.md#guard) on PreToolUse is built and not installed until the image pins a client that reads `--hook=codex` | trust the project, and the hooks with `/hooks` |
+| `codex` | `.codex/config.toml` | `AGENTS.md` | `.codex/hooks.json`: session start. [The guard](codex-cli-setup.md#guard) on PreToolUse is built and not installed until a change of its own turns it on (`CodexGuardHooksEnabled`) | trust the project, and the hooks with `/hooks` |
 | `gemini` | `.gemini/settings.json` | `GEMINI.md` | `.gemini/settings.json` | trust the folder when Gemini CLI asks |
 | `cursor` | `.cursor/mcp.json` | `.cursor/rules/aries.mdc` | `.cursor/hooks.json` | turn Aries on in Cursor Settings › MCP |
 | `vscode` | `.vscode/mcp.json` | `.github/copilot-instructions.md` | `.github/hooks/aries.json` (Preview) | trust the server; hooks run only where VS Code's Preview hooks are on |
@@ -50,9 +50,10 @@ its own page: [Claude Code](claude-code-setup.md),
   `<!-- aries:end -->`. It leads with the MCP tools as the way to track
   work, never the `aries` command in a shell, and says why: a tool call
   needs no permission prompt, returns typed results and carries the
-  session's identity. It ends that sentence with
-  [the fallback](#when-the-tools-did-not-load) for a session whose tools
-  did not load. Then it tells the agent to `prime`, to `start` an
+  session's identity. Then it says the tools load only in a session
+  started in the checkout (or set up with `--global --dir`), and ends
+  with [the fallback](#when-the-tools-did-not-load) for a session whose
+  tools did not load. Then it tells the agent to `prime`, to `start` an
   issue, and to end with `handoff` (state `done`),
   or with `finish` where nothing waits on a check, a review or a person.
   The rest of the file is left alone. `aries setup AGENT --write` updates
@@ -163,7 +164,8 @@ app's config:
 | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
 
-The entry is named `aries-<directory name>` and runs
+The entry is named `aries-<directory name>` (lowercased, each run of
+other characters a hyphen, at most 40 characters) and runs
 `/absolute/path/to/aries -C /path/to/repo mcp`, because the app starts
 servers without your shell's `PATH`. The path is your `aries` on `PATH` (for
 example Homebrew's link, which survives upgrades) or else the running
@@ -275,9 +277,11 @@ answers in text. Aries says so where the agent acts, in three places:
   `reopen`, `dep`, `label`, `comment`, `comments`, `history`, `start`,
   `finish`, `handoff`, `inbox`, `send`, `digest`, `who`, `remember`, `recall`
   (and its alias `memories`), `forget`, `org` and `prime`, the commands the MCP has a
-  tool for. It is printed only when the process has a harness's session
-  or name (`ARIES_SESSION`, `CLAUDE_CODE_SESSION_ID`, `ARIES_HARNESS`,
-  `CLAUDECODE=1` or `GEMINI_CLI=1`) and stdout and stdin are not both a
+  tool for. It is printed only after a command that succeeded, when the
+  process has a harness's session id, agent marker or name (such as
+  `ARIES_SESSION`, `CLAUDE_CODE_SESSION_ID`, `ARIES_AGENT`,
+  `ARIES_HARNESS` or `CLAUDECODE=1`; [Sessions](#sessions) lists them
+  all) and stdout and stdin are not both a
   terminal, never with `--json`, whose output stays one document, never with
   `--force`, which the tools cannot do, and never in a hook. A command with no tool (`admin`, `setup`, `login`,
   `lock`, `guard` and the rest) prints none.
@@ -306,9 +310,10 @@ admin operations are refused by the server unless the principal is an
 admin. An agent on a person's own key may be one, so a project that
 wants the guard to refuse `aries admin` adds that to its policy.
 
-A hook belongs to Aries only when its whole command is the one setup
-writes, `aries prime --hook[=AGENT]` or `aries usage --hook[=AGENT]` through
-`aries` or the `--command` program. Other hooks, including your own
+A hook belongs to Aries only when its whole command is one setup
+writes: `aries prime`, `usage` or `guard` with `--hook[=AGENT]`, with or
+without `-C DIR`, through `aries` or the `--command` program, and the
+guard's captured form and its fallback. Other hooks, including your own
 commands that end in `aries prime --hook`, are never touched.
 
 ## Token usage hooks (Claude Code)
@@ -356,8 +361,8 @@ might not finish. Each run:
 **Only counts leave your machine.** The transcripts hold your whole
 conversation, but `aries` reads them locally and keeps only the fields
 above; no prompt, reply, tool input or file content is sent, stored or
-printed. The connection is the same SSH connection every `aries` command
-uses.
+printed. The connection is the same one every `aries` command uses,
+over HTTPS or SSH.
 
 The hook exits 0 whatever happens and prints nothing outside an Aries
 repository or when there is nothing new. Otherwise it writes one line to
@@ -392,7 +397,8 @@ command, file text, error message or API body. Claude Code redacts them
 unless a variable asks: `OTEL_LOG_USER_PROMPTS`,
 `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_SYSTEM_PROMPTS`,
 `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
-`OTEL_LOG_RAW_API_BODIES`, and the beta traces.
+`OTEL_LOG_RAW_API_BODIES`, `OTEL_LOG_MANAGED_SETTINGS`, and those that
+turn traces on (`OTEL_TRACES_EXPORTER` and the beta tracing variables).
 Aries sets none of them, and `internal/agenttel`'s tests fail if it
 does. Do not set them in your own environment either: a telemetry
 pipeline is copied and forwarded. The identity attributes of an account
@@ -450,10 +456,12 @@ Codex gets the same policy, deny only, as `aries guard --hook=codex`
 ([Codex CLI](codex-cli-setup.md#guard)), Gemini CLI the same as
 `aries guard --hook=gemini`
 ([Gemini CLI](gemini-cli-setup.md#guard)), and Cursor an adapter.
-Setup installs none of those three until the cloud image pins a client
-that reads the flag ([Prime, and the guard](#prime-and-the-guard)).
-`aries guard --hook` is a PreToolUse hook that checks each Bash, Edit and
-Write call an agent makes against one policy file, the repository's
+Setup installs none of those three until a change of its own turns each
+on (`CodexGuardHooksEnabled`, `GeminiGuardHooksEnabled`,
+`CursorGuardHooksEnabled`); the client the cloud image pins already
+reads the flag ([Prime, and the guard](#prime-and-the-guard)).
+`aries guard --hook` is a PreToolUse hook that checks each Bash, Edit,
+Write and NotebookEdit call an agent makes against one policy file, the repository's
 `.aries/guard.yaml`, in headless runs and Desktop sessions alike
 ([design](design/guard.md)). It reads a Bash command as `sh` with its own
 parser, through `VAR=value`, wrappers (`env`, `timeout`, `xargs`,
@@ -964,14 +972,19 @@ identity, printing the session key or reading `~/.ssh`, writing
 git's files, under `~/.ssh` or to popt's alias files (`~/.popt`,
 `/etc/popt`, `/etc/popt.d`), gh's sign-in (`gh auth login`, `gh
 auth token`, `gh config set`, writing gh's configuration directory),
-and an ssh `-o` that runs a command)
-and decides nothing else. When it
+and an ssh `-o` that runs a command), and the rules below that hold
+with or without a policy file (gh's `-R` held to origin, the programs
+git runs, `git credential`, `git send-pack`, `git http-push` and `git
+subtree push`, glab's merges, API and new repositories, and rsync's,
+scp's and sftp's programs). It allows nothing. When it
 cannot read its snapshot, or its input,
 it denies every call in a headless run. In a Desktop session it says so
 in one line, and in a repository that uses the guard, one with
 `.aries/guard.yaml` or an `.aries.yaml`, it denies every shell command,
 with the fix, and applies the built-in denies to the file tools; in a
-repository that uses neither, it applies the built-in denies. So a
+repository that uses neither, it applies the built-in denies. When it
+cannot read its input there, it cannot tell the tool, so it denies the
+call whatever it is. So a
 `.aries/guard.yaml` on the default branch that does not load refuses
 every shell command of every Desktop session in that repository until
 it is fixed there. `prime --hook` says at the session's start when the
@@ -1007,14 +1020,15 @@ and a coarse copy of the policy's denies in `permissions.deny`, in
 Claude Code's own form (`Bash(gh pr merge *)`, `Bash(git push * --force*)`,
 `Edit(.mcp.json)`), which Claude Code applies even when the guard does
 not run and in a folder it does not trust. It starts with
-`Read(//**/.ssh/**)`, `Edit(//**/.ssh/**)` and
-`Read(//proc/**/environ)`: Claude Code applies a Read rule to Read,
-Grep and Glob, which it does not send to the hook, and an Edit rule to
-Edit and Write, so those tools stay out of `~/.ssh`, and the reading
-ones out of a process's environ, wherever the directory sits. Then
-`Edit(//**/.popt)`, `Edit(//etc/popt)`, `Edit(//etc/popt.d/**)` and
-their `//private/etc` twins keep Edit and Write off popt's alias
-files. A hook's
+`Read(//**/.ssh/**)` and `Edit(//**/.ssh/**)`: Claude Code applies a
+Read rule to Read, Grep and Glob, which it does not send to the hook,
+and an Edit rule to Edit and Write, so those tools stay out of
+`~/.ssh` wherever the directory sits. Then `Edit(//**/.popt)`,
+`Edit(//etc/popt)`, `Edit(//etc/popt.d/**)` and their `//private/etc`
+twins keep Edit and Write off popt's alias files, and
+`Edit(//**/.config/gh/**)` and `Edit(//**/GitHub CLI/**)` out of gh's
+configuration directory. `Read(//proc/**/environ)` keeps the reading
+tools out of a process's environ. A hook's
 allow cannot loosen a deny rule, so `gh api` is not `Bash(gh api *)`
 there but every form that can write and those the guard never allows:
 an option first, `graphql`, `-X`, `--method`, `-f`, `-F`, `--field`,
@@ -1042,7 +1056,8 @@ still renders it. It keeps your own rules and
 hooks, writes no `permissions.allow` (the guard's allow is the one allow
 list; the CI reads above are a project's to add by hand), and `--check` reports the hook or any of the rules missing; a
 rule the policy drops stays until you remove it, since it reads the same
-as one of yours. Not with `--global`: the policy is a project's. A
+as one of yours. Not with `--global` alone: the policy is a project's;
+`--global --dir` sets it up for that checkout. A
 dispatched run gets the hook through `--settings`, failing closed, and
 the same lists in `--allowedTools` and `--disallowedTools`
 ([What a run may run](cli.md#the-dispatcher-experimental)).
@@ -1060,8 +1075,8 @@ since sessions read the default branch's copy. It is a warning, not a
 failure: `--check` exits 0 when everything is in place, so a CI that runs
 it keeps passing, and one that wants the file tests for it. `--write`
 does not write the file, since a policy is a pull request for the
-maintainer's review. It is not said for `--global`, `--remove` or a
-harness without the guard.
+maintainer's review. It is not said for `--global` without `--dir`,
+for `--remove` or for a harness without the guard.
 
 **When aries cannot run: the hook fails closed.** In a repository that
 uses the guard, the hook refuses the call when the guard cannot decide
@@ -1110,7 +1125,7 @@ dispatched run's own hook has no fallback and fails closed too.
 
 **What the maintainer reviews.** `.aries/guard.yaml` decides what every
 unattended run and every Desktop session may run, so a change to it is a
-pull request for the maintainer's review (a CODEOWNERS entry), as is a
+pull request for the maintainer's review (give it a CODEOWNERS entry), as is a
 change to `.aries/brief.txt`, whose commands it must allow. In such a
 pull request, read the deny rules and their fixes, any new `allow:`
 entry (a program there may run anything it is given, as `git` and `go`
@@ -1152,7 +1167,8 @@ A session's way through the tools, on work the workflow checks:
   on.">
 </picture>
 
-- **Results are compact.** Writes return `{id, rev}`, and lists return the
+- **Results are compact.** Writes return `{id, rev}`, or only `id` where
+  the write has no revision (`dep`, `label`, `comment`), and lists return the
   id, title, status and priority. A result is capped at about 2,000 tokens;
   `prime` and `digest` at 1,500.
 - **Refusals say what to do next.** A refusal is a tool error with the
@@ -1164,8 +1180,9 @@ A session's way through the tools, on work the workflow checks:
   cause: `no .aries.yaml from this directory`, `aries has no credential
   here`, `aries cannot reach the server`, or `aries could not sign in to
   the server`; where the cause is a key, the agent is told never to
-  change `ARIES_KEY_FILE`, `key:` or its keys itself, nor to run an
-  admin command. When the server itself failed the request, the fix
+  change `ARIES_KEY_FILE`, `ARIES_PRIVATE_KEY`, `key:` or its keys
+  itself; when the server refused the key, the fix also says never to
+  run an admin command. When the server itself failed the request, the fix
   ends with the request's id for the user to pass on to whoever runs
   the server.
 - **Text from others is marked.** Results that hold text other people
@@ -1200,9 +1217,9 @@ A session's way through the tools, on work the workflow checks:
   (`cost $8.35`, `, some unpriced` when a model has no price, or `cost
   unpriced`; no cost at all when the server has no prices), tokens for
   the five largest models, and whether any were split by time with
-  other work. `digest` gives the window's `usage` line, with the hours
-  logged, the tokens no issue was held for and whether any were split by
-  time.
+  other work, and `partial` when the counts were capped. `digest` gives
+  the window's `usage` line, with the hours logged, the cost, the tokens
+  no issue was held for and whether any were split by time.
   No tool sets an account; people do that with `aries update --account`.
 - **Files come from git, not from the agent.** `aries mcp` reads the paths
   each held issue's work touched from the repository it was started in,
@@ -1280,7 +1297,7 @@ A session's way through the tools, on work the workflow checks:
   Either close needs every required check passed, however many the
   workflow requires: a check a person waived leaves the issue for
   them to close, and the pass's inbox item says so. `ticked` and
-  `waived` on `handoff` need state `done`; before protocol 9 (v0.5.0)
+  `waived` on `handoff` need state `done`; before protocol 9 (v0.6.0)
   only `finish` took them, so an agent that handed off without them left
   its issue open after landing. `prime` lists such issues as `awaiting landing`, with what
   each waits for ([Required checks](concepts.md#the-workflow)), and
@@ -1303,9 +1320,10 @@ A session's way through the tools, on work the workflow checks:
   sessions). They are shown, never ticked, and are dropped before the
   result is, if its 2,000 tokens are short.
 
-One SSH connection serves an MCP session. It opens on the first tool call
-and is redialed if it drops. Reads, `create`, `comment`, `finish`,
-`handoff`, `inbox`, `remember` and `forget` are retried on the new
+One connection to the server, over HTTPS or SSH, serves an MCP session.
+It opens on the first tool call and is redialed if it drops. Reads,
+`create`, `comment`, `finish`, `handoff`, `inbox`, `remember`, `forget`
+and `gate` are retried on the new
 connection, since a retry cannot write twice. `start`, `update`, `close`, `reopen`, `dep`,
 `label` and `send` report that they may have applied. A `send` has no
 idempotency key, so one lost after it went out is reported as maybe
@@ -1425,7 +1443,7 @@ session).
 
 ### When the server cannot be reached
 
-When `create`, `comment`, `handoff`, `remember`, `finish`, `update` with
+When `create`, `comment` (not a proposal), `handoff`, `remember`, `finish`, `update` with
 a `rev`, `dep` (adding) or `label` cannot reach the server, `aries mcp`
 keeps the write in the outbox on the machine
 ([When the server cannot be reached](cli.md#when-the-server-cannot-be-reached))
@@ -1447,7 +1465,9 @@ to carry on: it finishes what it holds and files what it finds.
 
 A server whose sshd closes the connection before the SSH handshake, as
 it does for a while to an address with failed connections, counts as
-away too: writes are queued as above. Any other tool call fails with
+away too: writes are queued as above, and reads answer from the cache
+or are refused as they are with the server away (below). Any other tool
+call fails with
 `unavailable: HOST:PORT closed the connection before the ssh handshake`
 and a fix telling the agent not to call aries tools again in a loop,
 to carry on with the work it holds and to tell the user, quoting aries
@@ -1507,7 +1527,7 @@ session of the connection that sends it ([Delivery](cli.md#when-the-server-canno
   comment, handoff, remember, finish, update with a rev, dep, label) in
   the outbox on the machine and answers queued; prime, show, inbox and
   digest answer from the machine's cache, marked cached; start, ready,
-  blocked, list, who and an update without a rev are refused. The
+  blocked, list, who, org and an update without a rev are refused. The
   session's next connection sends what waits first, in order, and a late
   finish or handoff whose claim was taken meanwhile is kept as a
   comment.">
@@ -1552,7 +1572,7 @@ on with the work it holds, with its acceptance items and last handoff
 same prime from the cache, marked the same way. A tool that asks for
 something the session never read fails as before.
 
-`ready`, `blocked`, `list` and `who` are refused with the server away,
+`ready`, `blocked`, `list`, `who` and `org` are refused with the server away,
 whatever was read before: from a copy, what others are doing now would be
 wrong in the way that has two sessions take the same work. The refusal
 says when the server was last reached, and its fix is to carry on with
@@ -1642,7 +1662,7 @@ never be `cli`. It takes, in order:
    255 characters, letters, digits and `.` `_` `:` `-`. It may be `cli`
    or `ci`. A value that is not a session id is skipped.
 2. The harness's own session id, where it sets one: Claude Code's
-   `CLAUDE_CODE_SESSION_ID`, Codex's `CODEX_THREAD_ID` (not
+   `CLAUDE_CODE_SESSION_ID` (or its older spelling `CLAUDE_SESSION_ID`), Codex's `CODEX_THREAD_ID` (not
    `CODEX_SESSION_ID`, which a thread's subagents share), Cursor's
    `CURSOR_CONVERSATION_ID`, Gemini's `GEMINI_SESSION_ID` when the
    process has it, GitHub Copilot CLI's `COPILOT_AGENT_SESSION_ID`,
@@ -1747,8 +1767,9 @@ a strong variable, at a terminal or not, `ARIES_SESSION=ci` fails with
 `forbidden` before `aries` connects unless `CI` is `true`. A weak
 variable alone does not refuse it, and neither does no harness.
 claude-code-action, which runs Claude Code with `CI=true`, keeps `ci`,
-and so does `aries land` in a CI job, which takes `ci` only where
-`CI=true`:
+and so does `aries land` in a CI job, which takes `ci` where
+`ARIES_SESSION=ci`, or where `CI=true` and no harness names a session,
+and `cli` anywhere else:
 
 ```
 aries: aries runs under an agent harness (CLAUDE_CODE_SESSION_ID is set) outside a CI job, and does not take a CI job's session ci there
@@ -2062,7 +2083,8 @@ so does a change to this section.
   last, marked `awaiting landing`: leave it to the landed report, or
   check its pull request before starting a session on it. A `prime`
   notice that a check has gone unreported for over a day means the
-  landed report has stopped: run it before trusting `ready`.
+  landed report has stopped: tell a project admin, who runs it, and do
+  not trust `ready` until it is reported.
 - **Pull requests.** A cloud session reaches GitHub through `gh api`'s
   REST calls alone: GraphQL, and with it `gh pr`, is refused. A worker
   reads pull requests, their checks and their runs with the `gh api`
@@ -2107,8 +2129,9 @@ so does a change to this section.
   "Bash(aries lock release dispatch/runs/*)"
   ```
 
-  The wildcard lets a worker name only its own principal's lock: the
-  server refuses a slot of another principal's. Until the rules are
+  The wildcard matches any principal's lock, and the server does not
+  check whose a lock is: a worker names its own principal's lock by
+  convention alone. Until the rules are
   there, a worker the classifier refuses does not rephrase or retry the
   command; it works without a slot and says so in its handoff, and the
   coordinator counts it against the principal's slots itself.
@@ -2124,8 +2147,9 @@ so does a change to this section.
   since a worker takes its slot some minutes after its session is made.
   It refuses the start when that sum reaches the lock's capacity (the
   lock's own while anyone holds it, else `--capacity`, default 4), or
-  while `dispatch/pause` is held. A capacity above 64, the most it
-  counts, counts as 64. Every other call, and a start without the tag,
+  while `dispatch/pause` is held. A lock's capacity above 64, the most
+  it counts, counts as 64; a `--capacity` above 64 is a setting the hook
+  refuses, and it then refuses every worker's start. Every other call, and a start without the tag,
   it leaves to the harness's own permissions. It fails closed: a server
   it cannot reach, an answer that takes longer than 20 seconds in all, a
   project it cannot name, a starts file or data directory it cannot
@@ -2281,8 +2305,8 @@ not `AWX_ARIES_KEY_B64`, the wrapper passes it on untouched; with
 either beside `AWX_ARIES_KEY_B64`, it refuses and names both. `version` and
 `guard`, including `guard --hook`, still run: Claude Code's PreToolUse
 hook treats a non-zero `aries guard --hook` as a denial of the edit, so
-a refused key must not do that. A command that signs in or writes
-(`whoami`, `prime`, `start`, `comment`) refuses. The reason is one line
+a refused key must not do that. Every other command refuses, `whoami`,
+`prime` and `doctor` among them. The reason is one line
 on stderr and in that log: which check failed, and the computed
 fingerprint against the expected one. It never contains the key. On
 the next agent, read the last line of `~/.cache/aries/cloud-key.log`.
@@ -2399,7 +2423,8 @@ From a new agent, after the secret is set:
 
 1. `aries version` prints the pinned release.
 2. `aries whoami` names the principal, the transport HTTPS, and the key
-   fingerprint above. The first lines of `prime` say the same.
+   fingerprint above. The first two lines of `prime` name the principal
+   and the key.
 3. `prime`, then `start` on the issue, and end with `handoff` (state
    `done`) or `finish` where nothing waits on a check, a review or a
    person.
@@ -2428,7 +2453,8 @@ up:
    alone: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/aries_agent`. Give it
    a name of its own, not a default one such as `id_ed25519`.
 2. Have an admin add a principal for it with the public half: `aries admin
-   principal add alice-agent --pubkey ~/.ssh/aries_agent.pub`
+   principal add alice-agent --kind agent --owner alice --pubkey
+   ~/.ssh/aries_agent.pub`
    ([Managing access](server.md#managing-access)).
 3. Start the agent with `ARIES_KEY_FILE` holding the private key's
    path:
@@ -2450,8 +2476,9 @@ private key's text, or the base64 of the whole text on one line for a
 settings page that drops newlines (`base64 -w0 ~/.ssh/aries_agent` on
 Linux, `base64 -i ~/.ssh/aries_agent` on macOS). `aries` reads it
 directly, offers that key and no other, and says `from
-ARIES_PRIVATE_KEY (SHA256:…)` in `whoami`, `prime` and `doctor`,
-nothing more of the key. It comes before `ARIES_KEY_FILE`, and the two
+ARIES_PRIVATE_KEY (SHA256:…)` in `whoami` and `doctor`, and `signed in
+with key SHA256:… from ARIES_PRIVATE_KEY` in `prime`, nothing more of
+the key. It comes before `ARIES_KEY_FILE`, and the two
 set together are refused; a value that is no unencrypted private key is
 refused without being repeated ([A key in the environment](cli.md#a-key-in-the-environment)).
 Setting, changing and unsetting it is yours: an agent never does.
@@ -2539,8 +2566,8 @@ system's roots for that server and replaces none of them
 does not verify is refused with a fix that names `server.ca`.
 
 To use SSH where both are named, set `ARIES_TRANSPORT=ssh` in the agent's
-environment. `ARIES_TRANSPORT=https` insists on the URL and refuses to
-fall back.
+environment. `ARIES_TRANSPORT=https` uses the URL, and is refused when
+`.aries.yaml` names no `server.url`.
 
 `aries login` is optional for an agent. It signs a person in through a
 company identity provider, and an agent that holds its own key does not

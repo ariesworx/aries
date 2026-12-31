@@ -72,7 +72,8 @@ Read [What this costs](#what-this-costs) before you set it up.
    [Google Cloud IAP](cli.md#servers-without-a-public-ip-google-cloud-iap)
    with `gcloud` signed in within the job.
 
-3. **The gates.** Whoever plans the work adds them; agents cannot:
+3. **The gates.** Whoever plans the work adds them; the agents' `gate`
+   tool adds only human gates:
 
    ```sh
    # ar-c3d4 waits until CI reports build passed on ar-a1b2's branch
@@ -94,7 +95,7 @@ Read [What this costs](#what-this-costs) before you set it up.
 `aries gate pass --check build --from-branch` reads the branch from the CI
 system's variables (`GITHUB_HEAD_REF`, `GITHUB_REF_NAME`,
 `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, `CI_COMMIT_BRANCH`, in that
-order), since CI checks out a detached HEAD, and else from git. The
+order; `GITHUB_REF_NAME` only where `GITHUB_REF_TYPE` is `branch`), since CI checks out a detached HEAD, and else from git. The
 server reads the issue from the branch with the project's prefix, as
 `aries start --new-branch` names one: `feature/ar-a1b2-parse-the-config` is
 `ar-a1b2`, and so is `alice/feature/ar-a1b2`.
@@ -172,9 +173,10 @@ A pass closes the gate, and the issues it held become ready. A pass of a
 closed gate changes nothing, so a rerun is harmless. A failure keeps its
 evidence (`--sha`, `--url`, `--reason`), leaves the gate open, and puts
 a `gate.failed` item, with the evidence, in the inbox of the issue's
-holder, in the session that holds it, or of its assignee when nobody
-holds it. A later pass tells them too. A failure on a gate that had
-passed, from a later commit, reopens it. Evidence is at most the
+holder, in the session that holds it, and of its assignee if that is
+someone else. A later pass tells them too. A failure on a gate that had
+passed reopens it, unless it comes from an older run. A failure on a
+gate an admin waived is refused: rearm it first. Evidence is at most the
 server's `gate_evidence_bytes` (1,024 bytes) in all, a URL is `http` or
 `https` with no user or password, and evidence that looks like a secret
 is refused. `gate.fail` and every other gate command fail at once when
@@ -194,8 +196,9 @@ closed: a failure of the very commit that last passed (`--sha`, whole
 or abbreviated) reopens the gate whatever its run. A report that loses
 so exits 0, changes nothing, and says which run it lost to. Reports
 without a number are taken in the order they arrive, as before, and
-`aries gate rearm` starts the order again, for a workflow whose
-numbering started over. GitHub numbers each workflow's runs on their
+`aries gate rearm` starts the order again for a gate that passed or was
+waived, for a workflow whose numbering started over; it refuses an open
+gate. GitHub numbers each workflow's runs on their
 own, so report a check from one workflow only.
 
 <picture>
@@ -225,6 +228,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make test # your build and tests
@@ -233,6 +237,7 @@ jobs:
     needs: build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write # the job's OIDC token, which aries exchanges
@@ -444,8 +449,8 @@ What it does, and what it does not:
   first push of the branch has no commit before it, which GitHub sends
   as forty zeros: `aries land` then reads HEAD alone.
 - **From the session `ci`.** Where `CI=true` and no agent harness names
-  a session, `aries land` reports from the session `ci`, which a
-  sign-in of scope `ci` needs; on a person's machine it reports from
+  a session, `aries land` reports from the session `ci`, which only a
+  sign-in of scope `ci` (or `cli`) may take; on a person's machine it reports from
   the session `cli`, as before. The events name `ci-landed`.
 - **A second report changes nothing.** A pass of a gate already passed
   is a no-op, so this job, a person's `aries land`, the `post-merge`
@@ -670,6 +675,7 @@ policy, and report it the way `build` is reported, with the check
 ```yaml
   deps:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make deps # your policy: allowlist, cooldown, pins
@@ -734,8 +740,8 @@ recommends them for one maintainer:
    role `@admins` (`ci: ["@admins"]`), which lets whoever is a project
    admin when the commit lands report it, as a person from their own
    terminal (never a service principal, an agent or a CI job), and keeps
-   a person's name out of a committed file, and the report is a person's act, so it is made from the session `cli` even
-   when an agent's environment says otherwise (in a CI job, where
+   a person's name out of a committed file, and the report is a person's act, so it is made from the session `cli` whatever session an agent
+   harness names, and it is refused under an agent harness (in a CI job, where
    `CI=true`, it is the job's, from the session `ci`: [Landed from CI
    on every push](#landed-from-ci-on-every-push)). What a pass is worth is
    what your checkout of the default branch saw, as much as your key.
@@ -863,7 +869,7 @@ put it:
   minutes of being issued, and only with the key its audience names.
   `aries admin trust disable NAME` stops a rule at once, and ends the
   sign-ins it gave, with their connections; every sign-in names its
-  rule and the run it was for (`run_id`, `workflow_ref`, `actor_id`,
+  rule and the run it was for (`run_id`, `run_attempt`, `workflow_ref`, `actor_id`,
   `event_name`, `ref`) in the audit stream.
 - **A stored key lasts until it ends or is revoked.** Where a CI system
   has no workload identity, it holds a private key in its secret store.

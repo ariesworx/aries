@@ -262,7 +262,7 @@ none is on `PATH`.
 scope, each running `aries -C /home/alice/app`
 ([One checkout for every session](agents.md#one-checkout-for-every-session---global---dir)).
 `doctor --setup` skips `credential` and `access`, which need the
-variables, and its result line reads `aries reaches its server from
+variables, and so `clock`, and its result line reads `aries reaches its server from
 here; credential and access are checked in the session`. `|| true`
 keeps a failure there from failing the setup; the session's own
 `doctor` finds it.
@@ -342,8 +342,8 @@ key in its secret store ([CI gates](ci.md),
 [Service principals](server.md#service-principals)).
 
 On GitHub Actions, the job keeps the sign-in in the runner's temporary
-directory, which `aries login --workload github-actions` requires where
-`RUNNER_TEMP` is set, since a self-hosted runner's home outlives the
+directory, which `aries login --workload github-actions` requires, by
+`ARIES_DATA_DIR`, where `RUNNER_TEMP` is set, since a self-hosted runner's home outlives the
 job, and ends it at the job's end. Its first step sets `ARIES_DATA_DIR`
 for every later step, since a job's `env` has no `runner` context:
 
@@ -360,8 +360,9 @@ steps:
 
 When it does not work, run `aries doctor` in the job and read its
 result line: the chain's steps are the job's, and `mcp`, `hook` and the
-other steps of an agent's harness fail or warn there, since a job has
-none, which makes `doctor` exit 1 even when `aries` works.
+other steps of an agent's harness may fail or warn there, unless the
+checkout commits the harness's files. A failing `mcp` makes `doctor`
+exit 1 even when `aries` works.
 
 ## Codex, Gemini CLI and Cursor
 
@@ -382,8 +383,8 @@ ARIES_HARNESS=codex aries doctor
 Run in the harness's session, `doctor` finds the harness itself; from a
 terminal, `ARIES_HARNESS` makes it print a person's fixes as an agent
 is told them, `stop and tell the user: …`. The
-`guard` and `permissions` steps are Claude Code's and note that the
-others have none.
+`guard` and `permissions` steps check Claude Code's files alone; for
+another harness they print a note and check nothing.
 
 Each harness has a page of its own, with its setup, sign-in, session
 variables, guard and troubleshooting: [Codex CLI](codex-cli-setup.md),
@@ -510,9 +511,11 @@ person's or an admin's fix as `stop and tell the user: …`.
 | No `prime` in the session's context: the hook printed nothing | `hook` | person | restart | as for `mcp`; the hook says nothing outside an Aries repository unless `aries` was wanted there ([Session-start hooks](agents.md#session-start-hooks)) |
 | The tools refuse: `no .aries.yaml from this directory`; `.aries.yaml not found here or above` | `config` | agent, person | retry, restart | the agent passes `-C` the checkout that `doctor` names one directory down; the person starts sessions in the checkout, or runs `--global --dir`; a project admin prints the file for a checkout that has none |
 | `-C DIR: no such directory` | `config` | agent | retry | pass `-C` the checkout's directory as it is on this machine |
+| `the session's directory DIR does not exist` | `config` | person | restart | start the session in the checkout that holds `.aries.yaml` |
 | `.aries.yaml` refused: a bad value, or writable by other users | `config-file` | person | retry | the refusal's own fix, such as `chmod go-w .aries.yaml` |
 | A transport the file does not name, as `ARIES_TRANSPORT=ssh` with only `server.url` | `transport` | person | retry | the refusal's fix: name the server for that transport, or unset the variable |
-| `cannot resolve HOST`; `cannot connect to HOST:PORT` | `reach` | person | stop | check the host in `.aries.yaml`; let this machine reach it (a firewall, the network's allow list), or set `HTTPS_PROXY` to the network's proxy |
+| `cannot resolve HOST`; `cannot connect to HOST:PORT` | `reach` | person | stop | check the host in `.aries.yaml`, and that this network resolves it; let this machine reach it (a firewall, the network's allow list), or give it a direct route or a bridge to the server; where the network has a proxy, set `HTTPS_PROXY` to it |
+| `cannot resolve the proxy at http://PROXY` | `reach` | person | stop | check the proxy `HTTPS_PROXY` names, or bypass it with `NO_PROXY` or `ARIES_PROXY=off` where there is a direct route |
 | `cannot connect to the proxy at http://PROXY`; the proxy `wants credentials` (407) or `refused CONNECT` | `reach` | person | stop | check `HTTPS_PROXY`, with the proxy's credentials in its URL; have the proxy allow `CONNECT` to the server; or bypass it with `NO_PROXY` or `ARIES_PROXY=off` where there is a direct route |
 | `through the proxy at http://PROXY, which appears to terminate TLS` | `reach`, `access` | person | stop | exempt the server's host from the proxy's inspection, or bypass the proxy (`NO_PROXY`, `ARIES_PROXY=off`); `aries` never sends a key proof bound to nothing |
 | `ARIES_PROXY takes only off …; it is "…"`; `HTTPS_PROXY names a proxy of scheme …`; `… is not an HTTP proxy` | `reach` | person | retry, stop | set `ARIES_PROXY` to `off` or unset it; have `HTTPS_PROXY` name an `http://` proxy, by its URL and port |
@@ -529,6 +532,8 @@ person's or an admin's fix as `stop and tell the user: …`.
 | Another `aries` first on `PATH`, or none on it | `version` | person | restart | keep one `aries`, or `aries upgrade` |
 | The project's MCP server turned off | `approval` | person | restart | approve it when Claude Code asks, or enable it with `/mcp` |
 | The guard has no copy of the policy, or `origin` is not fetched | `guard` | agent, person | retry, restart | the agent runs `git fetch origin`; the person starts a new session |
+| `this checkout has no remote named origin` | `guard` | person | restart | add the origin remote, or clone from it, and start a new session |
+| `.aries/guard.yaml in origin/BRANCH does not load` | `guard` | person | stop | mend `.aries/guard.yaml` by pull request |
 | The git configuration, the checkout's or the user's, could send a push to origin elsewhere (a `pushurl`, a URL rewrite, an include, a `config.worktree`, `core.sshCommand`, submodules pushed with it), so the guard refuses every push | `guard` | person | restart | remove it from the git configuration and start a new session |
 | The guard refuses `gh api` and suggests `gh pr checks`, which the session refuses; the classifier refuses with no fix | `guard`, `permissions` | person | stop | for that need alone: allow a way in `.aries/guard.yaml` by pull request, or narrow the `permissions.deny` rule, or have the coordinator do it |
 | No git author; Unverified commits where the committer is overridden | `git` | person | restart | set `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`; unset `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` |

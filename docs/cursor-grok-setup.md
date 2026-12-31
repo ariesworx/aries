@@ -249,9 +249,10 @@ and Write and Delete from `preToolUse`, with the same policy as Claude
 Code. A denial is `permission: "deny"` with the reason and the fix. A
 call the policy does not decide is `{"continue":true}` with no
 `permission`. Setup writes those two hooks only while
-`CursorGuardHooksEnabled` is true. The constant is false until the
-change in [step 4](#4-add-the-mcp-server) pins a client release that
-accepts `--hook=cursor` and sets the constant. What the adapter does,
+`CursorGuardHooksEnabled` is true. The constant is false until a change
+of its own sets it and updates `.cursor/hooks.json`
+([step 4](#4-add-the-mcp-server)); the pinned client already accepts
+`--hook=cursor`. What the adapter does,
 and why it stays out of the file until then, is in
 [Prime, and the guard](agents.md#prime-and-the-guard).
 
@@ -263,7 +264,7 @@ and why it stays out of the file until then, is in
 | `whoami` names a person, and the key file is `~/.ssh/id_ed25519` | A personal key is still a default identity, or `aries` on `PATH` is not the wrapper | Install the wrapper, then [remove the personal key](#7-remove-a-personal-key) |
 | MCP reports `.aries.yaml not found here or in any parent directory` | The MCP working directory is `/agent`. The wrapper is not installed, or more than one directory under `/agent/repos` has a `.aries.yaml` | Install the wrapper. When several checkouts have a `.aries.yaml`, set `ARIES_PROJECT_DIR` to this one |
 | A refusal line in `~/.cache/aries/cloud-key.log` | `AWX_ARIES_KEY_B64` is not the base64 or the PEM of the unencrypted private key, or `AWX_ARIES_KEY_FINGERPRINT` is a different fingerprint | Set both from the key you registered. The line names the computed fingerprint and the expected one, and contains no key |
-| Every shell command is denied | `.cursor/hooks.json` runs `aries guard --hook=cursor` against a client that rejects the flag. v0.10.0 exits 2 (`invalid boolean value "cursor" for -hook`), and the fallback denies the call in a repository that has `.aries.yaml` | Take the guard hooks out of `.cursor/hooks.json`. They go back in the same change that pins a release whose `aries guard --hook=cursor` accepts the flag ([above](#4-add-the-mcp-server)) |
+| Every shell command is denied | `.cursor/hooks.json` runs `aries guard --hook=cursor` against a client that rejects the flag. v0.10.0 exits 2 (`invalid boolean value "cursor" for -hook`), and the fallback denies the call in a repository that has `.aries.yaml` | Take the guard hooks out of `.cursor/hooks.json`. They go back in the change that sets `CursorGuardHooksEnabled`; the pinned client accepts the flag ([above](#4-add-the-mcp-server)) |
 
 ## Known limitation
 
