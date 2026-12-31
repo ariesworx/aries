@@ -1,10 +1,11 @@
 # Releasing Aries
 
 A release is a pushed `vMAJOR.MINOR.PATCH` tag, and then the maintainer's
-word. The `release` workflow does it in three jobs over two runs. The
-pushed tag starts the first run, which is `gate` and then `build`, and
-stops there. The maintainer starts the second by hand at the same tag,
-naming the first, and it is `sign-and-publish`:
+word. The `release` workflow does it in five jobs over two runs. The
+pushed tag starts the first run, which is `gate` and then `build` and
+`container`, and stops there. The maintainer starts the second by hand
+at the same tag, naming the first, and it is `sign-and-publish`, then
+`publish-container`:
 
 | Job | Secrets | Does |
 |---|---|---|
@@ -80,7 +81,7 @@ they agree:
 | `internal/version/postgres.sha256` | The one line: the SHA-256 of the source archive, named `vVERSION/postgresql-VERSION.tar.gz` |
 | `.github/workflows/ci.yml` | `POSTGRES_MAJOR`, when the major version changes |
 | `.github/workflows/soak.yml` | `POSTGRES_MAJOR`, with ci.yml's |
-| `CONTRIBUTING.md` | The release `scripts/install-postgres.sh` builds, and the major version under "What you need" |
+| `CONTRIBUTING.md` | The release `scripts/install-postgres.sh` builds, and the major version in the table of tools under "From a clone to a passing gate" |
 | `install-server.sh` | `pg_major`, the package the installer installs from the PostgreSQL project's apt repository, when the major version changes; and `pg_min` with `PostgresMin` |
 | `docs/server.md` | Step 1's `apt-get install -y postgresql-MAJOR`, and the cluster's name (`postgresql@MAJOR-main`) where the guide gives it, when the major version changes |
 | `deploy/docker/compose.yaml` | The `postgres` image: its tag, the new release, and its digest, from Docker's official image of that release. Dependabot proposes this one for a new minor release |
@@ -126,7 +127,7 @@ test](docs/deploy/docker.md#run-the-smoke-test) against the new image.
 When to cut the first one is the maintainer's call.
 
 Until v1.0.0, which is held as long as possible, every release is a
-plain minor version: v0.5.0 next, then v0.6.0 and on, not
+plain minor version, each the next after the last, not
 `v1.0.0-beta.N` or `-rc.N` (decision 93). The exception is a security
 fix, which ships as a patch of the newest minor release
 ([SECURITY.md](SECURITY.md#supported-versions)), such as v0.9.1.
@@ -159,7 +160,9 @@ prerelease.
    edit the changelog, so that the merge queue has nothing to conflict
    on. In it too, name the new minor release in the table of
    [SECURITY.md](SECURITY.md#supported-versions), which
-   `scripts/stalerelease_test.go` holds to the changelog's newest entry.
+   `scripts/stalerelease_test.go` holds to the changelog's newest entry,
+   and point the Release notes row of [docs/README.md](docs/README.md)
+   at the new notes, which `scripts/docsmap_test.go` holds to it too.
    `scripts/changelog_test.go` fails on a tag with no entry or no
    notes file, on entries out of order and on a link that does not
    resolve. Once the entry names the new release, `go test ./scripts/`

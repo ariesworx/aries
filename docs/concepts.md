@@ -14,7 +14,8 @@ how the guides qualify the words that have more than one.
   cannot claim to be anyone else
   ([Security](security-model.md#identity-comes-from-ssh-keys)). A key
   belongs to one principal, and a principal may have several. Nobody adds
-  or removes a key of their own account: an admin does
+  a key to their own account: an admin does. You may remove a key of
+  your own, but not the one you are signed in with
   ([Principals](server.md#principals)).
 - A **person** signs in, or uses a key an admin added. An **agent** is a
   worker run for a person, its owner (the sponsor): it has a key of its
@@ -434,8 +435,9 @@ does.
 **When the server is away.** The server is the one authority, and
 nothing on your machine stands in for it. A session that cannot reach
 it finishes what it holds and files new work: `finish`, `handoff`,
-`comment`, `create`, `remember` and logged hours are kept in an outbox on
-the machine and sent, once each, when the server answers. It starts
+`comment`, `create`, `update`, `remember`, labels, `dep add`, ticked
+acceptance items and logged hours are kept in an outbox on the machine
+and sent, once each, when the server answers. It starts
 nothing new: `start` takes a claim, and no claim is made without the
 server. A lease still runs out on the server's clock while you are
 away (`aries away` extends yours before a planned absence). A queued
@@ -446,7 +448,9 @@ issue was closed, it is kept as a comment on the issue, a `finish`'s
 discovered issues are still filed, and you and the session that holds
 the issue now are told in your inboxes. Nothing written is thrown
 away, and nothing applies over someone else's claim. Reads
-need the server: there is no local copy of the project
+need the server: there is no local copy of the project, only a cache of
+what this machine last read, which `prime`, `show`, `inbox` and `digest`
+answer from while the server is away, saying so
 ([When the server cannot be reached](cli.md#when-the-server-cannot-be-reached)).
 
 ## Files: what an issue touches
@@ -807,6 +811,14 @@ joins none, and `prime` shows none from outside the set. The scope is
 stored, and `recall --scope` filters by it, now. An agent remembers in `project` scope unless the
 memory is the person's own preference, when it uses `user` and asks if
 unsure, and uses `team` only when someone chose it.
+
+**Organization memory** is apart from the three scopes: notes kept by
+the server, on a server of many projects, for the projects an org admin
+or a server admin grants them to (the audience). Only those admins
+record them, with `aries admin memory set` from their own terminal; a
+member reads them with `aries org` or the MCP `org` tool, which return
+nothing outside the audience, and `prime` shows the pinned ones first
+([Memory](cli.md#memory)).
 
 **Keys and revisions.** A key names one memory in its scope. Each
 memory has a revision, `rev`, that every change raises. `remember`

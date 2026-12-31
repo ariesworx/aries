@@ -7,7 +7,8 @@
 #   scripts/gate.sh
 #
 # Run with -h for the options. Needs go, golangci-lint, shellcheck and
-# git (CONTRIBUTING.md, "What you need"); it gets Postgres itself.
+# git (CONTRIBUTING.md, "From a clone to a passing gate"); it gets
+# Postgres itself.
 set -eu
 
 usage() {
@@ -86,7 +87,7 @@ export GOTOOLCHAIN GOFLAGS
 
 for tool in go gofmt golangci-lint shellcheck git awk; do
 	have "$tool" || die "$tool is not installed, or not on PATH" \
-		"install it at the version in CONTRIBUTING.md (\"What you need\"); with mise, run: mise install"
+		"install it at the version in CONTRIBUTING.md (\"From a clone to a passing gate\"); with mise, run: mise install"
 done
 if [ "$pgtest_lock" = 1 ]; then
 	have aries || die "aries is not installed, or not on PATH, and --pgtest-lock needs it" \
@@ -256,14 +257,14 @@ run() {
 	[ "$(wc -l <"$log")" -le 60 ] || printf '    (the last 60 lines; all of it is in %s)\n' "$log"
 	case $kind:$rc in
 	empty:*) printf '    fix: these files are not formatted; run gofmt -w on them\n' ;;
-	*:127) printf '    fix: a tool is missing; see CONTRIBUTING.md, "What you need"\n' ;;
+	*:127) printf '    fix: a tool is missing; see CONTRIBUTING.md, "From a clone to a passing gate"\n' ;;
 	vuln:*) [ -z "$newer" ] || printf "    fix: every finding is in the standard library and fixed by Go %s: move go.mod's toolchain line to go%s, with mise.toml, internal/tools/pin/go.mod and the Docker image (internal/version holds them together)\n" "$newer" "$newer" ;;
 	esac
 	[ "$keep_going" = 1 ] || stopped=1
 }
 
 # The gate. Each "both" and "gate" line is one command of AGENTS.md's
-# Commands block, in its order, and a test (scripts/scripts_test.go)
+# Commands block, in its order, and a test (scripts/gate_test.go)
 # fails when the two lists differ: change them together, and ci.yml with
 # them. "both" also runs under --quick; "gate" does not. "also" runs a
 # command that is not CI's.

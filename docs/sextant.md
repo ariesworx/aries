@@ -9,15 +9,16 @@ endpoint. It changes nothing in Aries, never touches the database, and
 reads with its principal's rights, as a person would.
 [docs/design/sextant.md](design/sextant.md) is the design.
 
-**What is built (slice X0).** The binary, its config, signing in by key
-or as a service principal, the poll loop against one `ariesd`, OTLP
-and Prometheus out, its own failures as `sextant.scrape.errors`, and
-its limits. It exports one figure of cost: each project's list-price
-cost over the window, by model. Cost by account, tokens, hours,
-amortized plans and unpriced tokens (X1), the flow of issues (X2), a
-dashboard and alert rules (X3) and a release of its own with an
-installer line, a systemd unit and an AppArmor profile (X5) are not
-built. Until X5, Sextant has no release: build it from a checkout.
+**What is built (slices X0, X1 and X3).** The binary, its config,
+signing in by key or as a service principal, the poll loop against one
+`ariesd`, OTLP and Prometheus out, its own failures as
+`sextant.scrape.errors`, and its limits (X0); each project's list-price
+cost over the window by model and by account, its tokens, the hours
+logged and the unpriced tokens (X1); and alert rules and a dashboard
+for them (X3). Amortized cost, the flow of issues (X2), the rules that
+wait for it, and a release of its own with an installer line, a systemd
+unit and an AppArmor profile (X5) are not built. Until X5, Sextant has
+no release: build it from a checkout.
 
 ## Build it
 
