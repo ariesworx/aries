@@ -3,6 +3,7 @@ package client
 import (
 	"cmp"
 	"context"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -56,6 +57,9 @@ type ServerInfo struct {
 	Auth       []string       `json:"auth"`
 	Providers  []ProviderInfo `json:"providers"`
 	Workloads  []WorkloadInfo `json:"workloads"`
+	// DPoPAlgs are the algorithms of the DPoP proofs the server accepts,
+	// the one it prefers first; a server older than ES384 sends none.
+	DPoPAlgs []string `json:"dpop_algs"`
 	// Date is the time the server's Date header gave, or zero; it is no
 	// part of the document.
 	Date time.Time `json:"-"`
@@ -160,17 +164,42 @@ type Login struct {
 	redirect string
 	state    string
 	verifier string
+	key      *ecdsa.PrivateKey
+}
+
+// dpopKey makes the DPoP key of a sign-in at the server info describes:
+// P-384 where it lists ES384, P-256 where it lists ES256 alone or
+// nothing (a server older than ES384). Algorithms this aries does not
+// know are passed over; a list with neither is refused, before the
+// browser is sent anywhere.
+func dpopKey(info *ServerInfo) (*ecdsa.PrivateKey, error) {
+	var algs []string
+	if info != nil {
+		algs = info.DPoPAlgs
+	}
+	k, err := dpop.NewKeyFor(algs)
+	if err != nil {
+		return nil, proto.Errf(proto.CodeVersion, proto.FixUpgrade+" aries to match the server, or ask the server's operator which aries it takes",
+			fmt.Sprintf("the server accepts DPoP proofs in %s alone, and this aries signs them in ES384 or ES256",
+				safetext.From(strings.Join(algs, ", ")).Cut(maxStatus)))
+	}
+	return k, nil
 }
 
 // StartLogin begins a sign-in at the provider of cfg's server named
 // provider, whose browser comes back to redirect, a loopback address
-// this aries listens on.
-func StartLogin(cfg *Config, provider, redirect string) (*Login, error) {
+// this aries listens on. info is what the server said of itself
+// (FetchServerInfo), by which the sign-in's DPoP key is chosen.
+func StartLogin(cfg *Config, info *ServerInfo, provider, redirect string) (*Login, error) {
 	base, err := serverURL(cfg)
 	if err != nil {
 		return nil, err
 	}
-	l := &Login{cfg: cfg, base: base, provider: provider, redirect: redirect, state: rand.Text(), verifier: rand.Text() + rand.Text()}
+	key, err := dpopKey(info)
+	if err != nil {
+		return nil, err
+	}
+	l := &Login{cfg: cfg, base: base, provider: provider, redirect: redirect, state: rand.Text(), verifier: rand.Text() + rand.Text(), key: key}
 	sum := sha256.Sum256([]byte(l.verifier))
 	v := url.Values{
 		"response_type": {"code"}, "client_id": {ClientID}, "redirect_uri": {redirect}, "state": {l.state},
@@ -183,19 +212,16 @@ func StartLogin(cfg *Config, provider, redirect string) (*Login, error) {
 
 // Finish takes the address the browser came back to, checks that it is
 // this sign-in's and this server's, and exchanges its code, with a proof
-// by a new DPoP key, for the sign-in, which the caller keeps
-// (SaveSignIn). machine names this machine to the server, as a hello
-// does, and flow how the browser came back: loopback, or url, its
+// by the sign-in's new DPoP key, for the sign-in, which the caller
+// keeps (SaveSignIn). machine names this machine to the server, as a
+// hello does, and flow how the browser came back: loopback, or url, its
 // address pasted.
 func (l *Login) Finish(ctx context.Context, address, machine, flow string) (*SignIn, error) {
 	q, err := l.callback(address)
 	if err != nil {
 		return nil, err
 	}
-	key, err := dpop.NewKey()
-	if err != nil {
-		return nil, err
-	}
+	key := l.key
 	tokenURL := l.base + "/oauth/token"
 	proof, err := dpop.Proof(key, http.MethodPost, tokenURL, "", time.Now())
 	if err != nil {

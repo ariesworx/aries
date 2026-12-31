@@ -125,7 +125,7 @@ func WorkloadLogin(ctx context.Context, cfg *Config, info *ServerInfo, kind, pro
 	if err != nil {
 		return nil, err
 	}
-	key, err := dpop.NewKey()
+	key, err := dpopKey(info)
 	if err != nil {
 		return nil, err
 	}
