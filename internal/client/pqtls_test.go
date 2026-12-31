@@ -133,7 +133,12 @@ func TestDialHTTPSKeyExchange(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Dial = %v", err)
 			}
+			// prime says it every time, whatever stderr showed.
+			notices := c.Notices("")
 			_ = c.Close()
+			if got := slices.ContainsFunc(notices, func(n string) bool { return strings.Contains(n, "not post-quantum") }); got != tc.warns {
+				t.Errorf("Notices = %q; want the key exchange's warning %v", notices, tc.warns)
+			}
 			said := w.all()
 			if tc.warns != (len(said) == 1) || len(said) > 1 {
 				t.Fatalf("warned %q; want a warning %v", said, tc.warns)
@@ -144,8 +149,8 @@ func TestDialHTTPSKeyExchange(t *testing.T) {
 						t.Errorf("warning %q does not say %q", said[0], s)
 					}
 				}
-				if wn := w.first(); wn.Transport != TransportHTTPS || wn.KeyExchange != "X25519" || wn.Profile != "" {
-					t.Errorf("warning's fields %+v; want https and X25519", wn)
+				if wn := w.first(); wn.Transport != TransportHTTPS || wn.KeyExchange != "X25519" || wn.Profile != "" || wn.Server != hostOf(cfg.Server.URL) {
+					t.Errorf("warning's fields %+v; want https, X25519 and the server", wn)
 				}
 			}
 		})

@@ -24,6 +24,10 @@
 // what it holds exists nowhere else, so it is not kept where a system
 // may clear files.
 //
+// At its top, kex-warned.json (0600) says when each server, by a hash of
+// where the config says it is, was last warned of on stderr for a key
+// exchange that is not post-quantum: once a day ([KexWarnDue]).
+//
 // In it there is one directory for each server and project, named by a
 // hash of a host key the config pinned when it was made and the
 // project's id, with:

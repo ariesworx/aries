@@ -689,11 +689,16 @@ classical curves, not put first, and the 768 hybrids are off.
   `.aries.yaml`, which Sextant's and aries-relay's `server:` blocks
   take as they are (their own `crypto:` is not read, so cnsa2 does not
   reach them). Under `any`, a classical TLS group or SSH exchange is
-  warned of once a process: on stderr for `aries` (not under a hook,
-  nor in `aries doctor`, which reports it itself, nor in `aries tui`,
-  whose terminal is raw), and once for each project in Sextant's and
-  the relay's logs, with a fixed message and the transport and
-  exchange as fields. `crypto: profile: cnsa2` over SSH is warned of
+  warned of as the maintainer decided (option C, 31 December 2026):
+  `aries doctor` and `prime`'s notices say it every time; an ordinary
+  command says it on stderr once a day for each server, by
+  `kex-warned.json` at the top of the data directory (a hash of where
+  the config says the server is and when it was last shown, 0600, in a
+  directory of the user's own, at most 32 servers, the one warned of
+  longest ago going first); `aries mcp` says it once a session;
+  `aries tui` and a hook print nothing of it on stderr; Sextant and the
+  relay log it once a process for each project, with a fixed message
+  and the transport and exchange as fields. `crypto: profile: cnsa2` over SSH is warned of
   the same way, as the server warns of it. Under `hybrid` it is
   refused, a setup error and never unreachable, so nothing is queued:
   the WebSocket, and `aries login`'s and a workload's sign-in requests

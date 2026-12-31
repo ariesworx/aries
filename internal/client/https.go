@@ -189,9 +189,10 @@ func openWS(ctx context.Context, cfg *Config, opts Options, header http.Header) 
 		}
 		return nil, nil, upgradeFailed(ctx, u, hostOf(u), p, resp, err, opts)
 	}
-	if cs := ws.TLS(); cs != nil && !pqtls.PostQuantum(cs.CurveID) {
-		opts.warn(Warning{Transport: TransportHTTPS, KeyExchange: cs.CurveID.String(), Text: fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
-			hostOf(u), cs.CurveID, tlsClassicalFix, ConfigFile, pqtls.Removal)})
+	if cs := ws.TLS(); cs != nil {
+		if w, ok := kexWarning(cfg, TransportHTTPS, hostOf(u), cs.CurveID.String()); ok {
+			opts.warn(w)
+		}
 	}
 	return ws, p, nil
 }
@@ -233,6 +234,9 @@ func greet(ctx context.Context, ws *wsconn.Conn, cfg *Config, opts Options) (*Co
 	c.trace, c.overHTTPS = opts.Trace, true
 	if cs := ws.TLS(); cs != nil {
 		c.keyExchange = cs.CurveID.String()
+		if w, ok := kexWarning(cfg, TransportHTTPS, far, c.keyExchange); ok {
+			c.kexNotice = w.Text
+		}
 	}
 	if err := c.enc.Encode(&proto.Frame{T: proto.FrameHello, Version: opts.Version, Proto: proto.Proto,
 		Project: cfg.Project, Session: opts.Session, Machine: opts.Machine, Harness: opts.Harness}); err != nil {

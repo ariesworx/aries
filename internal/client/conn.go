@@ -89,7 +89,11 @@ type Options struct {
 // to a person's terminal.
 type Warning struct {
 	Transport, KeyExchange, Profile string
-	Text                            string
+	// Server is where the config says the server is (a URL's host and
+	// port, or SSH's address): what a once-a-day record is keyed by,
+	// never for a log.
+	Server string
+	Text   string
 }
 
 // OnceWarn is an Options.Warn that writes to w, after "aries: ", the
@@ -130,9 +134,12 @@ type Conn struct {
 	// keyExchange is the key exchange the connection negotiated: TLS's
 	// group, or SSH's exchange (KeyExchange).
 	keyExchange string
-	enc         *proto.Encoder
-	dec         *proto.Decoder
-	stderr      *capBuffer
+	// kexNotice is the key exchange's warning, or "" (kexWarning), which
+	// Notices gives prime.
+	kexNotice string
+	enc       *proto.Encoder
+	dec       *proto.Decoder
+	stderr    *capBuffer
 	// kill closes the transport, ending the reader and any call.
 	kill   func() error
 	onPush func(proto.Push)
@@ -365,15 +372,13 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile,
 			fmt.Sprintf("ssh handshake with %s failed: %s", addr, errText(err)))
 	}
+	// The warning is told at the handshake, before the hello, so a
+	// session the server then refuses is warned of too.
+	var kexNote Warning
 	if m, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
-		switch kex := m.Algorithms().KeyExchange; {
-		case kex != ssh.KeyExchangeMLKEM768X25519:
-			opts.warn(Warning{Transport: TransportSSH, KeyExchange: kex, Text: fmt.Sprintf("the SSH key exchange with %s is %s, not post-quantum, which is refused after %s; fix: %s",
-				far, safetext.From(kex), pqtls.Removal, sshClassicalFix)})
-		case cfg.KeyExchange().Profile == pqtls.CNSA2:
-			// x/crypto has no ML-KEM-1024 exchange (PQ-0b).
-			opts.warn(Warning{Transport: TransportSSH, KeyExchange: kex, Profile: pqtls.CNSA2, Text: fmt.Sprintf("crypto: profile: cnsa2 cannot apply over SSH to %s, whose key exchange is %s, not ML-KEM-1024; fix: connect over HTTPS (server.url in %s) to meet CNSA 2.0",
-				far, kex, ConfigFile)})
+		if w, ok := kexWarning(cfg, TransportSSH, far, m.Algorithms().KeyExchange); ok {
+			kexNote = w
+			opts.warn(w)
 		}
 	}
 	client := ssh.NewClient(cc, chans, reqs)
@@ -388,7 +393,34 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if m, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
 		c.keyExchange = m.Algorithms().KeyExchange
 	}
+	c.kexNotice = kexNote.Text
 	return c, nil
+}
+
+// kexWarning is the warning of a connection to far over transport that
+// negotiated kex under cfg's policy, and true, or false when there is
+// none (docs/design/pqc.md §5.3): a key exchange that is not
+// post-quantum, or crypto: profile: cnsa2 over SSH, which x/crypto
+// cannot meet (PQ-0b). An unknown kex warns of nothing.
+func kexWarning(cfg *Config, transport, far, kex string) (Warning, bool) {
+	w := Warning{Transport: transport, Server: far, KeyExchange: kex}
+	switch {
+	case kex == "":
+		return Warning{}, false
+	case transport == TransportHTTPS && !HybridKeyExchange(kex):
+		w.Text = fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
+			far, safetext.From(kex), tlsClassicalFix, ConfigFile, pqtls.Removal)
+	case transport == TransportSSH && kex != ssh.KeyExchangeMLKEM768X25519:
+		w.Text = fmt.Sprintf("the SSH key exchange with %s is %s, not post-quantum, which is refused after %s; fix: %s",
+			far, safetext.From(kex), pqtls.Removal, sshClassicalFix)
+	case transport == TransportSSH && cfg.KeyExchange().Profile == pqtls.CNSA2:
+		w.Profile = pqtls.CNSA2
+		w.Text = fmt.Sprintf("crypto: profile: cnsa2 cannot apply over SSH to %s, whose key exchange is %s, not ML-KEM-1024; fix: connect over HTTPS (server.url in %s) to meet CNSA 2.0",
+			far, kex, ConfigFile)
+	default:
+		return Warning{}, false
+	}
+	return w, true
 }
 
 // Key says which key signed this connection in.
@@ -717,11 +749,19 @@ func (c *Conn) Err() error {
 // Notices returns the one-line version notices for an agent or person:
 // this client older than the server. The welcome's latest, the release
 // an operator typed in by hand, is no longer read (decision 88).
+//
+// It also says, every time, the connection's key exchange warning, if
+// it has one: prime says it whenever the warning holds, whatever was
+// shown on stderr (docs/design/pqc.md §5.3, the maintainer's option C).
 func (c *Conn) Notices(clientVersion string) []string {
+	var out []string
 	if n := proto.OlderClientWarning(clientVersion, c.Welcome.Version); n != "" {
-		return []string{n}
+		out = append(out, n)
 	}
-	return nil
+	if c.kexNotice != "" {
+		out = append(out, c.kexNotice)
+	}
+	return out
 }
 
 // Warning returns a one-line notice for the person when this client is

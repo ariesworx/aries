@@ -1210,18 +1210,25 @@ a=$last
 hint_out=$(aries_as alice show "$a" 2>&1 >/dev/null) || fail "show $a exited $?" "$hint_out"
 grep -qF -- "${mcp_hint}show\` does this" <<<"$hint_out" || fail "show in a session does not name the MCP tool on stderr" "$hint_out"
 # Over SSH to this sshd, the classical key exchange is warned of on
-# stderr with its date and fix; over HTTPS, a hybrid, it is not.
+# stderr with its date and fix, once a day for each server, by a record
+# in the data directory: a fresh one warns, and the next command with it
+# does not. Over HTTPS, a hybrid, nothing is warned of.
+kex_out=$(smoke_data=$work/data-kex aries_as alice show "$a" 2>&1 >/dev/null) || fail "show $a exited $?" "$kex_out"
 if [[ -n $ssh ]]; then
-  grep -E -- "^${kex_warn}localhost:[0-9]+ is \"curve25519-sha256\", not post-quantum, which is refused after 31 March 2027; fix: connect over HTTPS" <<<"$hint_out" >/dev/null ||
-    fail "show over SSH does not warn of the classical key exchange on stderr" "$hint_out"
-elif grep -qF -- "not post-quantum" <<<"$hint_out"; then
-  fail "show over HTTPS warns of a classical key exchange" "$hint_out"
+  grep -E -- "^${kex_warn}localhost:[0-9]+ is \"curve25519-sha256\", not post-quantum, which is refused after 31 March 2027; fix: connect over HTTPS" <<<"$kex_out" >/dev/null ||
+    fail "show over SSH does not warn of the classical key exchange on stderr" "$kex_out"
+  kex_out=$(smoke_data=$work/data-kex aries_as alice show "$a" 2>&1 >/dev/null) || fail "show $a exited $?" "$kex_out"
+  if grep -qF -- "$kex_warn" <<<"$kex_out"; then
+    fail "a second command the same day warns of the key exchange again" "$kex_out"
+  fi
+elif grep -qF -- "not post-quantum" <<<"$kex_out"; then
+  fail "show over HTTPS warns of a classical key exchange" "$kex_out"
 fi
 hint_out=$(aries_as alice --json show "$a" 2>&1) || fail "show --json $a exited $?" "$hint_out"
 if grep -qF -- "$mcp_hint" <<<"$hint_out"; then
   fail "show --json names the MCP tool" "$hint_out"
 fi
-passed=$((passed + 3))
+passed=$((passed + 4))
 expect "create" '^ar-[a-z0-9]+$' alice create "Add a sign-out button" -p 2 -t feature
 b=$last
 expect "dep add" '' alice dep add "$b" "$a"

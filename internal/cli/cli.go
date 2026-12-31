@@ -290,8 +290,9 @@ type runner struct {
 	cacheable bool
 	cachedAt  time.Time
 	// kexWarn is told of a connection that negotiated no post-quantum
-	// key exchange, and writes the first to stderr (client.OnceWarn):
-	// once a process, however often it connects.
+	// key exchange, and writes the first to stderr (client.OnceWarn)
+	// when the server was not warned of in the last day
+	// (offline.KexWarnDue).
 	kexWarn func(client.Warning)
 	// moved is the line that says the server took this connection's key
 	// for another principal than before, whose queued writes it leaves
@@ -700,7 +701,15 @@ func (r *runner) clientOptions() client.Options {
 	// A hook's output is its harness's, which prints no stderr of ours;
 	// doctor names the key exchange in its own report.
 	if r.kexWarn == nil && !r.hook {
-		r.kexWarn = client.OnceWarn(r.env.Stderr)
+		// Once a day for each server, by a record in the data directory
+		// (the maintainer's option C, docs/design/pqc.md §5.3); doctor
+		// and prime say it every time, and `aries mcp` once a session.
+		once := client.OnceWarn(r.env.Stderr)
+		r.kexWarn = func(w client.Warning) {
+			if offline.KexWarnDue(data, w.Server, r.env.Now()) {
+				once(w)
+			}
+		}
 	}
 	return client.Options{Version: r.env.Version, Session: session,
 		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, UserHomeDir: r.env.UserHomeDir,
