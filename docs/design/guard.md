@@ -539,7 +539,9 @@ until then.
 
 Cursor's hooks were read on 10 December 2026 and the adapter is built
 (§14). Codex's guard is built, deny only, and not installed until the
-image's pin moves (§14, As built (Codex)). VS Code's agent hooks and Junie were not; `aries setup` keeps
+image's pin moves (§14, As built (Codex)); the image pins v0.11.0 now,
+and the hook is turned on in a change of its own, ar-n3c6rrf4 (31 Dec
+2026). VS Code's agent hooks and Junie were not; `aries setup` keeps
 writing only their SessionStart hooks, and says the guard is not
 installed for them.
 
@@ -1880,7 +1882,10 @@ Gemini's shape. The same policy decides. Where this departs from §9:
   `GeminiGuardHooksEnabled` is false, for Cursor's reason: v0.10.0
   rejects `--hook=gemini` with exit 2, which the fallback turns into a
   denial of every call in a repository with `.aries.yaml`. It is set
-  with the pin bump; `--write` then probes `guard --hook=gemini`.
+  with the pin bump; `--write` then probes `guard --hook=gemini`. (31
+  Dec 2026: the pin moved to v0.11.0, which takes the flag, and the
+  constant stays false until a change of its own sets it, ar-n3c6rrf4,
+  as Cursor's does.)
 - **Tests.** `TestHookGemini`, `TestHookGeminiFails`,
   `TestHookGeminiDirPath` and `TestHookGeminiDeniesUnreadable` hold the
   payloads and answers. `TestGeminiGuardHookFailsClosed` runs the hook
@@ -2253,7 +2258,9 @@ session has run the hook. Where this departs from §9:
   (above), `aries setup codex` writes SessionStart alone while
   `CodexGuardHooksEnabled` is false. The pinned v0.10.0 exits 2 on
   `--hook=codex`, which `onFailure: "block"` turns into a denial of
-  every call. The hook is turned on with the pin bump. Remove takes a
+  every call. The hook is turned on with the pin bump. (31 Dec 2026:
+  the pin moved to v0.11.0, and the constant stays false until a change
+  of its own sets it, ar-n3c6rrf4.) Remove takes a
   guard hook out either way. `TestSetupCodexOmitsGuardHook` holds setup
   to the constant, and the writer's tests render the hook with it on.- **Project only.** `--global` writes SessionStart alone, as Claude
   Code's guard is a project's; `--global --remove` takes a guard there

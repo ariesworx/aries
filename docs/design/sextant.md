@@ -6,6 +6,9 @@ tracing, cost and usage reporting. This is its first slice. The
 maintainer answered §7 on 19 October 2026 (decision 98), and decided
 the same day that it starts before v1.0.0 (decision 100), not after it
 as decision 90 had it. X0 is built (§5, As built); X1 to X5 are not.
+(31 Dec 2026: X0 shipped in v0.6.0; X1, without amortized cost, and X3,
+without the rules that wait on flow, are built too (§5, As built: X1
+and X3) and shipped in v0.7.0. X2, X4 and X5 are not.)
 [docs/sextant.md](../sextant.md) is the guide to running it.
 
 ## 1. Why
@@ -184,8 +187,11 @@ departs from §2 and §3:
   nothing closed in a week wait for X2, and the `observe` profile does
   not run Sextant.
 - **Not built:** a release, an installer line, a systemd unit and an
-  AppArmor profile (X5); `deploy/observability`'s dashboard and rules
-  (X3); and the Docker test server's `observe` profile does not run it.
+  AppArmor profile (X5); flow (X2) and X3's rules that wait on it; and
+  the Docker test server's `observe` profile does not run Sextant,
+  though its Prometheus loads `alerts-sextant.yaml`. (This bullet said
+  X3's dashboard and rules were not built; they are, as the bullet
+  above says. Corrected 31 Dec 2026, ar-axeehkxb.)
 
 ## 6. Recommendations
 

@@ -1,6 +1,6 @@
 # Transport for v1.0.0: HTTPS first, SSH kept, and sign-in on both
 
-15 Oct 2026. **Status: accepted (decision 87); slices T1, T2 and N5 built, 16 Oct 2026 ([T1](#as-built-16-oct-2026-slice-t1), [T2](#as-built-16-oct-2026-slice-t2), [N5](#as-built-16-oct-2026-slice-n5)).** It records decision 86 ([aries.md](aries.md) §14), which the maintainer made on this date, and turns it into a plan; everything else it proposes waits on the questions of [§16](#16-decisions-for-the-maintainer).
+15 Oct 2026. **Status: accepted (decision 87); slices T1, T2 and N5 built, 16 Oct 2026 ([T1](#as-built-16-oct-2026-slice-t1), [T2](#as-built-16-oct-2026-slice-t2), [N5](#as-built-16-oct-2026-slice-n5)).** It records decision 86 ([aries.md](aries.md) §14), which the maintainer made on this date, and turns it into a plan; everything else it proposes waits on the questions of [§16](#16-decisions-for-the-maintainer). (31 Dec 2026, ar-axeehkxb: N1 and S1 are built too, by their As built notes in §15; all five shipped in v0.5.0, and the client through a `CONNECT` proxy in v0.12.0. Where a note says a slice "is on its branch", it has since merged. T3, the remote MCP endpoint, N6 and N7 are not built, and ACME has run only against a test CA.)
 
 **Names revised by decision 88 (15 Oct 2026):** a sign-in's lifetime is `login.token_lifetime` and `login.max_token_lifetime`, the pair `workload:` uses too ([surface-review.md](surface-review.md) §9).
 

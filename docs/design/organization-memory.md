@@ -2,6 +2,9 @@
 
 **Design, 3 December 2026, proposed for v0.10.0 (aries-iakie56e).
 The maintainer answered §8 the same day.** Nothing in it is built.
+(31 Dec 2026: built and shipped in v0.10.0, with W5's server workflow;
+§9, As built, says where the build departs from the design and what is
+not built.)
 
 Organization memory is guidance written once and read by many projects
 on one server. Decision 93 pulled it forward into the minor releases
@@ -1000,3 +1003,54 @@ proposed the same day, the change is named.
     member. An org admin or a server admin still reads every row, on a
     connection they already have.
     *Answered:* yes.
+
+## 9. As built
+
+**As built (v0.10.0, 3 December 2026; checked against `main` 31
+December 2026, ar-axeehkxb).** Organization memory, the `org-admin`
+role, the project audience and W5's server workflow shipped in v0.10.0
+([notes](../releases/v0.10.0.md)), with control migration
+`0008_organization_memory` as §3 gives it, line for line, and the
+limits `org_memories_per_scope` (1000) and `org_admins_per_server`
+(20). §1's Later item for `workflow.set` of the server document and the
+merge at `create` did not miss v0.10.0: both shipped in it. Where the
+build departs from the sections above:
+
+- **A seventh op, `org_admin.list`** (`internal/proto/org.go`), behind
+  `aries admin org-admin list`, which §4's CLI names but its ops table
+  leaves out. A person who is an org admin or a server admin reads it
+  from the session `cli`; it is never kept offline.
+- **`rev` 0 on a live key replaces.** The store keeps §2's invariant 3
+  (rev 0 creates, and a live key refuses it as a conflict), but the
+  server reads the key's rev first and sends that, so a `remember`
+  without a rev replaces, as §4's CLI text says; a change between the
+  read and the write is a `conflict`.
+- **A forgotten key's reviver is its author**, not the principal of the
+  first `remember` (§2, Aggregates).
+- **The floor (§6).** `Floor` keeps each approver of a review or an
+  approval and each `ci` principal, which §6 does not list, and does
+  not keep a type's acceptance items: a project that names a type
+  replaces them. It is two functions, not one: `workflow.set` refuses
+  through `proto.Floor`, and `create` merges with `proto.ApplyFloor`,
+  which never fails. A create's event records `workflow: {rev, server,
+  type, applied}`, the project's rev as `rev` and the merged document as
+  `applied`, not `{server, project, type}`.
+- **The server workflow is not in the in-memory index**: each
+  `workflow.set` reads it from Postgres. On a server of one project,
+  `workflow.set --server` is refused with a message that still says the
+  server's workflow is not built (ar-bmtwl2qi); the memory ops use §4's
+  wording. `aries workflow set --server` works beside §6's `aries admin
+  workflow set --server`, and the refusal's fix names the first.
+- **Offline (§4).** The outbox does not read a memory's scope: a
+  `remember` of scope `server` is queueable, and `aries admin org`
+  keeps it out of the outbox by calling the server directly; `pin` and
+  the grant and revoke ops are never queued.
+- **A refused grant hides whether the project exists**: one who may
+  not grant is told `forbidden`, never `not_found`.
+- **Since v0.10.0.** The MCP tool-schema budget is 3,200 estimated
+  tokens, raised from §4's 3,100 in v0.12.0 (messages.md, slice B); protocol 15
+  on `main` accepts 14, so v0.10.0's protocol 12 clients are refused.
+- **Not built:** the memory kind `lesson` (the check admits `note`
+  alone), a scope between the server and a project, the `policy` role,
+  search by meaning, a proposal approved before it is recorded, and a
+  `history` of an organization memory.
