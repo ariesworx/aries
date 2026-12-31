@@ -413,9 +413,17 @@ sidecar (an init container with `restartPolicy: Always`), because a
 copy taken once would never see cert-manager's renewal; that was found
 in review. The watch reads every source again each D (1s to 1h, 30s in
 the chart; polling, so no inotify and no new dependency), and writes
-only a copy whose source changed, by the same 0600 file and rename.
-ariesd then reads the pair again at the next handshake, so §4's
-renewal with no restart holds. A pass that fails is one fixed line on
+a new pass when a source changed. DIR is laid out as kubelet lays out
+a Secret volume: each pass's files, 0600, in a directory `..N` of their
+own, `..data` a link to it swapped by one rename, and each name a link
+through `..data`, which ariesd's checks follow. A pass that a kubelet
+update crossed between two reads (the sources' `..data` links read
+before and after differ) is dropped, so a certificate is never copied
+with another's key; review found that copying file by file could, which
+would log `tls.cert_reload_failed` and fire its alert on a healthy
+renewal. ariesd then reads the pair again at the next handshake, so
+§4's renewal with no restart holds; kind.sh checks it by a handshake
+through the Service. A pass that fails is one fixed line on
 stderr and keeps every last copy; the watch never removes one. It ends
 cleanly on SIGTERM. Each source is read through an `os.Root` of its
 own directory and stat'ed before it is opened, so kubelet's `..data`

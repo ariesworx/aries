@@ -89,17 +89,29 @@ func secretsCmd(ctx context.Context, env adminEnv, args []string) error {
 		seen[name] = true
 		names[i] = name
 	}
-	// Read everything first, so that a refusal writes nothing.
-	bodies, err := readSecrets(srcs)
-	if err != nil {
-		return err
+	c := &secretCopies{env: env, to: to, srcs: srcs, names: names}
+	// Read everything first, so that a refusal writes nothing; a read
+	// that a kubelet update crossed is read again.
+	var bodies [][]byte
+	for range 3 {
+		b, whole, err := c.read()
+		if err != nil {
+			return err
+		}
+		if whole {
+			bodies = b
+			break
+		}
+	}
+	if bodies == nil {
+		return fmt.Errorf("the Secrets changed during each of 3 reads; fix: run the copy again once kubelet has updated them")
 	}
 	root, err := privateDir(to)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	c := &secretCopies{env: env, root: root, to: to, srcs: srcs, names: names, last: make([][]byte, len(srcs))}
+	c.root = root
 	if err := c.write(bodies); err != nil {
 		return err
 	}
@@ -110,21 +122,13 @@ func secretsCmd(ctx context.Context, env adminEnv, args []string) error {
 	return nil
 }
 
-// readSecrets reads every source, or none.
-func readSecrets(srcs []string) ([][]byte, error) {
-	bodies := make([][]byte, len(srcs))
-	for i, src := range srcs {
-		b, err := readSecret(src)
-		if err != nil {
-			return nil, err
-		}
-		bodies[i] = b
-	}
-	return bodies, nil
-}
-
 // secretCopies is the copies of one run: where they are, and what was
-// last written of each.
+// last written.
+//
+// DIR is laid out as kubelet lays out a Secret volume, so that a reader
+// never sees part of a pass: each pass's files in a directory of their
+// own, ..N, the link ..data to it, swapped by one rename, and each name
+// a link through ..data. ariesd follows the links.
 type secretCopies struct {
 	env   adminEnv
 	root  *os.Root
@@ -132,27 +136,152 @@ type secretCopies struct {
 	srcs  []string
 	names []string
 	last  [][]byte
+	// onRead, if set, is called after each source is read: a test's
+	// hook to change a volume between two reads.
+	onRead func(i int)
 }
 
-// write writes each body that differs from the last one written.
-func (c *secretCopies) write(bodies [][]byte) error {
-	for i, name := range c.names {
-		if c.last[i] != nil && bytes.Equal(c.last[i], bodies[i]) {
+// stamps returns where each source's directory's ..data link points, by
+// directory: kubelet swaps it at once on every update of a Secret. A
+// directory with no such link (not a Secret volume) has none.
+func (c *secretCopies) stamps() map[string]string {
+	s := map[string]string{}
+	for _, src := range c.srcs {
+		dir := filepath.Dir(src)
+		if _, ok := s[dir]; ok {
 			continue
 		}
-		if err := writeSecret(c.root, name, bodies[i]); err != nil {
-			return fmt.Errorf("write %s: %w; fix: check that %s is a writable emptyDir and run the copy again (it is safe to rerun)", filepath.Join(c.to, name), err, c.to)
+		target, err := os.Readlink(filepath.Join(dir, "..data"))
+		if err != nil {
+			target = ""
 		}
-		c.last[i] = bodies[i]
+		s[dir] = target
+	}
+	return s
+}
+
+// read reads every source, and says whether no volume was updated while
+// it read: an update between two reads would pair one file's old body
+// with another's new one, such as a certificate with another's key.
+func (c *secretCopies) read() ([][]byte, bool, error) {
+	before := c.stamps()
+	bodies := make([][]byte, len(c.srcs))
+	for i, src := range c.srcs {
+		b, err := readSecret(src)
+		if err != nil {
+			return nil, false, err
+		}
+		bodies[i] = b
+		if c.onRead != nil {
+			c.onRead(i)
+		}
+	}
+	after := c.stamps()
+	for dir, s := range before {
+		if after[dir] != s {
+			return bodies, false, nil
+		}
+	}
+	return bodies, true, nil
+}
+
+// dataLink is the link to the current pass's directory in DIR.
+const dataLink = "..data"
+
+// write writes a pass of every body, if any differs from the last one
+// written, into a new directory, and swaps ..data to it. A pass that
+// fails removes what it wrote and leaves the last one in place.
+func (c *secretCopies) write(bodies [][]byte) error {
+	var changed []string
+	for i, name := range c.names {
+		if c.last == nil || !bytes.Equal(c.last[i], bodies[i]) {
+			changed = append(changed, name)
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	if err := c.swap(bodies); err != nil {
+		return fmt.Errorf("write the copies in %s: %w; fix: check that %s is a writable emptyDir and run the copy again (it is safe to rerun)", c.to, err, c.to)
+	}
+	c.last = bodies
+	for _, name := range changed {
 		_, _ = fmt.Fprintf(c.env.stdout, "copied %s\n", filepath.Join(c.to, name))
 	}
 	return nil
 }
 
+// swap writes bodies into a new pass directory, points ..data at it,
+// makes each name a link through ..data, and removes earlier passes.
+func (c *secretCopies) swap(bodies [][]byte) error {
+	gen := fmt.Sprintf("..%d", time.Now().UnixNano())
+	if err := c.root.Mkdir(gen, 0o700); err != nil {
+		return err
+	}
+	for i, name := range c.names {
+		if err := writeSecret(c.root, filepath.Join(gen, name), bodies[i]); err != nil {
+			_ = c.root.RemoveAll(gen)
+			return err
+		}
+	}
+	if err := replaceLink(c.root, gen, dataLink); err != nil {
+		_ = c.root.RemoveAll(gen)
+		return err
+	}
+	for _, name := range c.names {
+		if err := replaceLink(c.root, filepath.Join(dataLink, name), name); err != nil {
+			return err
+		}
+	}
+	// Earlier passes, a crashed run's included; never the current one.
+	entries, err := fs.ReadDir(c.root.FS(), ".")
+	if err != nil {
+		return nil //nolint:nilerr // the pass is in place; a stale directory is only space
+	}
+	for _, e := range entries {
+		if n := e.Name(); e.IsDir() && n != gen && isPassDir(n) {
+			_ = c.root.RemoveAll(n)
+		}
+	}
+	return nil
+}
+
+// isPassDir reports whether name is a pass directory's: .. and digits.
+func isPassDir(name string) bool {
+	digits, ok := strings.CutPrefix(name, "..")
+	if !ok || digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// replaceLink makes name a link to target, replacing what was there by
+// a rename, so that name always resolves.
+func replaceLink(root *os.Root, target, name string) error {
+	if cur, err := root.Readlink(name); err == nil && cur == target {
+		return nil
+	}
+	tmp := tmpPrefix + strings.ReplaceAll(name, "/", "_")
+	_ = root.Remove(tmp)
+	if err := root.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := root.Rename(tmp, name); err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
 // watch reads the sources again each interval until ctx is done, and
-// writes those that changed. A pass that fails is logged on stderr and
-// leaves every copy as it was: kubelet swaps a Secret's files at once,
-// so the next pass reads the whole update.
+// writes a new pass when any changed. A pass that fails is logged on
+// stderr and leaves the last copies as they were; a pass that a kubelet
+// update crossed is dropped, and the next one reads the whole update.
 func (c *secretCopies) watch(ctx context.Context, interval time.Duration) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
@@ -162,8 +291,11 @@ func (c *secretCopies) watch(ctx context.Context, interval time.Duration) {
 			return
 		case <-tick.C:
 		}
-		bodies, err := readSecrets(c.srcs)
-		if err == nil {
+		bodies, whole, err := c.read()
+		switch {
+		case err == nil && !whole:
+			continue
+		case err == nil:
 			err = c.write(bodies)
 		}
 		if err != nil {
@@ -259,13 +391,10 @@ func privateDir(dir string) (*os.Root, error) {
 	return root, nil
 }
 
-// writeSecret writes name in root at 0600: a new temporary file, synced,
-// then renamed over any copy a last run left, so a reader sees the old
-// file or the new and never part of one.
+// writeSecret writes the new file name in root at 0600, synced. It is in
+// a pass directory no reader sees until ..data is swapped to it.
 func writeSecret(root *os.Root, name string, b []byte) error {
-	tmp := tmpPrefix + name
-	_ = root.Remove(tmp)
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -277,13 +406,7 @@ func writeSecret(root *os.Root, name string, b []byte) error {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = root.Chmod(tmp, 0o600)
-	}
-	if werr == nil {
-		werr = root.Rename(tmp, name)
-	}
-	if werr != nil {
-		_ = root.Remove(tmp)
+		werr = root.Chmod(name, 0o600)
 	}
 	return werr
 }

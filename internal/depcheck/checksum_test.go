@@ -78,7 +78,21 @@ func checkDownload(text, version, sha string) []error {
 	}
 	check := `echo "$` + sha + `  ` + m[1] + `" | sha256sum -c -`
 	if !strings.Contains(text, check) {
-		errs = append(errs, fmt.Errorf("the download %s is not checked by `%s`", m[1], check))
+		return append(errs, fmt.Errorf("the download %s is not checked by `%s`", m[1], check))
+	}
+	// The check is the next line after the download to name the file, so
+	// that nothing uses it before it is checked.
+	_, after, _ := strings.Cut(text, m[0])
+	_, after, _ = strings.Cut(after, "\n")
+	file := regexp.MustCompile(`(^|[\s"/])` + regexp.QuoteMeta(m[1]) + `($|[\s"])`)
+	for line := range strings.Lines(after) {
+		if !file.MatchString(strings.TrimRight(line, "\r\n")) {
+			continue
+		}
+		if !strings.Contains(line, check) {
+			errs = append(errs, fmt.Errorf("%s is used (%q) before `%s` checks it", m[1], strings.TrimSpace(line), check))
+		}
+		break
 	}
 	return errs
 }
@@ -95,6 +109,8 @@ func TestCheckDownload(t *testing.T) {
 		{"another file checked", "curl -fsSLo kind \"https://example.com/$V/kind\"\necho \"$S  other\" | sha256sum -c -\n", true},
 		{"a literal URL", "curl -fsSLo kind \"https://example.com/v1.0.0/kind\"\necho \"$S  kind\" | sha256sum -c -\n", true},
 		{"plain http", "curl -fsSLo kind \"http://example.com/$V/kind\"\necho \"$S  kind\" | sha256sum -c -\n", true},
+		{"used before the check", "curl -fsSLo kind \"https://example.com/$V/kind\"\ninstall -m 0755 kind \"$bin/kind\"\necho \"$S  kind\" | sha256sum -c -\n", true},
+		{"used after the check", good + "install -m 0755 kind \"$bin/kind\"\n", false},
 	}
 	for _, tt := range tests {
 		if errs := checkDownload(tt.text, "V", "S"); (len(errs) > 0) != tt.bad {

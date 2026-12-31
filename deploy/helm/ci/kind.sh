@@ -82,7 +82,8 @@ esac
 # and a loaded image has a tag there and no digest: give it one, the
 # manifest's, and check that the CRI now resolves it.
 if ! docker exec "$node" crictl inspecti "$repository@$digest" >/dev/null 2>&1; then
-	docker exec "$node" ctr -n k8s.io images tag "$ref" "$repository@$digest"
+	docker exec "$node" ctr -n k8s.io images tag "$ref" "$repository@$digest" ||
+		die "could not tag $ref as $repository@$digest in the node" "read the ctr error above"
 fi
 docker exec "$node" crictl inspecti "$repository@$digest" >/dev/null ||
 	die "the node's CRI does not resolve $repository@$digest" "read crictl images --digests on $node"
@@ -209,7 +210,29 @@ while [ "$i" -lt 60 ]; do
 	i=$((i + 1))
 done
 [ -n "$renewed" ] || die "the sidecar did not copy the renewed certificate within 5 minutes" "read kubectl logs $pod -c secrets-watch"
+
+# A TLS handshake through the Service, from the runner: the node's
+# kubectl forwards a port on the node's address, and the certificate
+# served must be the renewed one.
+docker exec -d "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf -n "$ns" \
+	port-forward --address 0.0.0.0 service/"$release" 8443:443
+addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$node")
+want=$(openssl x509 -in "$work/tls.crt" -noout -fingerprint -sha256)
+got=
+i=0
+while [ "$i" -lt 30 ]; do
+	got=$(openssl s_client -connect "$addr:8443" -servername aries.example.com </dev/null 2>/dev/null |
+		openssl x509 -noout -fingerprint -sha256 2>/dev/null || true)
+	[ "$got" = "$want" ] && break
+	sleep 2
+	i=$((i + 1))
+done
+[ "$got" = "$want" ] || die "ariesd serves ${got:-no certificate}, not the renewed one ($want)" "read ariesd's log for tls.cert_reload_failed"
+kubectl -n "$ns" logs "$pod" -c ariesd | grep -q 'tls.cert_reloaded' ||
+	die "ariesd served the renewed certificate without logging tls.cert_reloaded" "read its log"
+if kubectl -n "$ns" logs "$pod" -c ariesd | grep -q 'tls.cert_reload_failed'; then
+	die "ariesd logged tls.cert_reload_failed during the renewal" "read its log: the copies were read as a mixed pair"
+fi
 restarts=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="ariesd")].restartCount}')
 [ "$restarts" = 0 ] || die "ariesd restarted $restarts times during the run" "read its log"
-kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe ready --config /etc/aries/ariesd.yaml
-printf 'kind.sh: %s is ready in %s on kind, and took a renewed certificate with no restart\n' "$release" "$cluster"
+printf 'kind.sh: %s is ready in %s on kind, and serves a renewed certificate with no restart\n' "$release" "$cluster"

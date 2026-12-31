@@ -68,7 +68,12 @@ func TestSecretsCopy(t *testing.T) {
 	}
 	for name, body := range map[string]string{"tls.crt": tlsCertBody, "tls.key": tlsKeyBody, "principals.key": standInBody} {
 		p := filepath.Join(to, name)
-		fi, err := os.Lstat(p)
+		// A link through ..data, as in a Secret volume, to a regular
+		// file 0600, as ariesd's checks read it.
+		if target, err := os.Readlink(p); err != nil || target != filepath.Join("..data", name) {
+			t.Errorf("%s: link to %q (%v), want ..data/%s", p, target, err, name)
+		}
+		fi, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,8 +100,14 @@ func TestSecretsCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 3 {
-		t.Errorf("%s holds %d entries, want 3 (no temporary file left)", to, len(entries))
+	// The three links, ..data and one pass directory: no temporary
+	// file and no earlier pass left.
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(entries) != 5 {
+		t.Errorf("%s holds %q, want the three names, ..data and one pass directory", to, names)
 	}
 }
 

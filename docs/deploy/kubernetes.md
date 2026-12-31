@@ -127,7 +127,7 @@ other setting of `ariesd.yaml`:
 | `tls.mode`, `tls.secretName` | `files`, from a `kubernetes.io/tls` Secret | `files`, none (required) |
 | `dsn.secretName`, `dsn.key` | The Secret and key that hold the DSN | none (required), `dsn` |
 | `principalsKey.secretName`, `principalsKey.key` | The stand-in key's Secret | none (required), `principals.key` |
-| `secretsWatch.interval`, `secretsWatch.resources` | How often the sidecar reads the Secrets again (1s to 1h), and its requests and limits, which the one-shot copy shares | 30s; 5m and 16 MiB, at most 64 MiB |
+| `secretsWatch.interval`, `secretsWatch.resources` | How often the sidecar reads the Secrets again (1s to 1h; the install refuses anything else, which would leave the sidecar crash-looping), and its requests and limits, which the one-shot copy shares | 30s; 5m and 16 MiB, at most 64 MiB |
 | `admins` | The server's admins, by principal | `[]` |
 | `controlSchema` | The control store's schema | `aries_control` |
 | `config` | Any other setting ([Settings](../server.md#settings)), checked by ariesd at start | `{}` |
@@ -189,8 +189,10 @@ checkout and loads it into the node, starts a throwaway Postgres from
 `deploy/helm/ci/postgres.yaml`, makes the three Secrets, installs the
 chart, runs `control init` as a Job, and waits until the pod is ready by
 its probes. It sets `appArmor.enabled: false`, since the kind node
-cannot enforce a profile. Then it puts a new certificate in the TLS Secret and waits
-until the sidecar has copied it, with ariesd not restarted. kind, helm
+cannot enforce a profile. Then it puts a new certificate in the TLS
+Secret, waits until the sidecar has copied it, and makes a TLS
+handshake through the Service until ariesd serves the new certificate,
+with ariesd not restarted and no failed reload in its log. kind, helm
 and the node image are pinned by checksum and digest.
 
 That Postgres is a **test fixture, never a recommended setup**: one pod
