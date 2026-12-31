@@ -1,0 +1,142 @@
+{
+  "cases": [
+    {
+      "name": "ok_sdk",
+      "record": {
+        "harness": "sdk",
+        "request_id": "req-sdk",
+        "model": "example-model",
+        "at": "2026-12-31T12:00:00Z",
+        "granularity": "request",
+        "input": 12
+      },
+      "ok": true
+    },
+    {
+      "name": "bad_harness",
+      "record": {
+        "harness": "SDK",
+        "request_id": "req-1",
+        "model": "example-model",
+        "at": "2026-12-31T12:00:00Z",
+        "granularity": "request"
+      },
+      "ok": false,
+      "field": "harness",
+      "error": "harness must be 1-32 lowercase letters, digits or hyphens"
+    },
+    {
+      "name": "bad_request_id",
+      "record": {
+        "harness": "sdk",
+        "request_id": "-bad",
+        "model": "example-model",
+        "at": "2026-12-31T12:00:00Z",
+        "granularity": "request"
+      },
+      "ok": false,
+      "field": "request_id",
+      "error": "request_id must be 1-255 ASCII letters, digits or _.:/+=@-, starting with a letter or digit"
+    },
+    {
+      "name": "bad_model",
+      "record": {
+        "harness": "sdk",
+        "request_id": "req-1",
+        "model": "",
+        "at": "2026-12-31T12:00:00Z",
+        "granularity": "request"
+      },
+      "ok": false,
+      "field": "model",
+      "error": "model must be 1-128 ASCII letters, digits or _.:/+@-, starting with a letter or digit"
+    },
+    {
+      "name": "bad_granularity",
+      "record": {
+        "harness": "sdk",
+        "request_id": "req-1",
+        "model": "example-model",
+        "at": "2026-12-31T12:00:00Z",
+        "granularity": "minute"
+      },
+      "ok": false,
+      "field": "granularity",
+      "error": "granularity must be request, turn or session"
+    },
+    {
+      "name": "request_with_span",
+      "record": {
+        "harness": "sdk",
+        "request_id": "req-1",
+        "model": "example-model",
+        "at": "2026-12-31T12:00:00Z",
+        "granularity": "request",
+        "span_start": "2026-12-31T12:00:00Z"
+      },
+      "ok": false,
+      "field": "span_start",
+      "error": "span_start is for turn and session records; a request has none"
+    }
+  ],
+  "granularity": [
+    "request",
+    "turn",
+    "session"
+  ],
+  "harness_pattern": "^[a-z0-9-]{1,32}$",
+  "max_count": 1000000000000,
+  "max_span": "168h0m0s",
+  "model_pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/+@-]{0,127}$",
+  "request_id_pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/+=@-]{0,254}$",
+  "valid": [
+    {
+      "harness": "langchain",
+      "request_id": "req-langchain",
+      "model": "example-model",
+      "at": "2026-12-31T12:00:00Z",
+      "granularity": "request",
+      "input": 12
+    },
+    {
+      "harness": "langgraph",
+      "request_id": "req-langgraph",
+      "model": "example-model",
+      "at": "2026-12-31T12:00:00Z",
+      "granularity": "request",
+      "input": 12
+    },
+    {
+      "harness": "crewai",
+      "request_id": "req-crewai",
+      "model": "example-model",
+      "at": "2026-12-31T12:00:00Z",
+      "granularity": "request",
+      "input": 12
+    },
+    {
+      "harness": "autogen",
+      "request_id": "req-autogen",
+      "model": "example-model",
+      "at": "2026-12-31T12:00:00Z",
+      "granularity": "request",
+      "input": 12
+    },
+    {
+      "harness": "adk",
+      "request_id": "req-adk",
+      "model": "example-model",
+      "at": "2026-12-31T12:00:00Z",
+      "granularity": "request",
+      "input": 12
+    },
+    {
+      "harness": "sdk",
+      "request_id": "req-sdk",
+      "model": "example-model",
+      "at": "2026-12-31T12:00:00Z",
+      "granularity": "request",
+      "input": 12
+    }
+  ]
+}

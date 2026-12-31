@@ -141,6 +141,9 @@ const (
 
 	// The database.
 	DatabaseCheckFailed Event = "database.check_failed"
+	// DatabaseTLSUnverified: at start, a DSN that reaches Postgres over
+	// the network without sslmode=verify-full (docs/design/pqc.md §5.2).
+	DatabaseTLSUnverified Event = "database.tls_unverified"
 
 	// Telemetry.
 	TelemetryOn              Event = "telemetry.on"
@@ -206,7 +209,7 @@ var events = []Event{
 	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
-	DatabaseCheckFailed,
+	DatabaseCheckFailed, DatabaseTLSUnverified,
 	TelemetryOn, TelemetryOff, TelemetryStopFailed, TelemetryExportFailed, TelemetryExportRecovered, TelemetrySDKError,
 	TelemetryScrapeFailed, TelemetryListening, TelemetryListenerError, TelemetryListenerStopped,
 	TelemetryKeyMade, TelemetryKeyFound, TelemetryKeyUnavailable,

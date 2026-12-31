@@ -32,6 +32,7 @@ func TestDBStats(t *testing.T) {
 		{"commits counted", st.Commits >= 3},
 		{"rollbacks, deadlocks, conflicts, temporary bytes not negative", st.Rollbacks >= 0 && st.Deadlocks >= 0 && st.Conflicts >= 0 && st.TempBytes >= 0},
 		{"the database has a size", st.DatabaseBytes > 0},
+		{"pgtest's socket is a unix one, with no TLS", st.Link == LinkUnix && st.TLSGroup == ""},
 	} {
 		if !c.ok {
 			t.Errorf("Stats() = %+v: want %s", st, c.name)

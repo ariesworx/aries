@@ -100,7 +100,8 @@ func TestPrint(t *testing.T) {
 			Server: &proto.ServerStatus{Version: "v1.0.0", UptimeSeconds: 60, OpenStores: 1, OpenStoresMax: 64, ConnsMax: 1024,
 				Postgres: &proto.PostgresStatus{Version: "18.6", Conns: 14, ConnsMax: 100, DatabaseConns: 9,
 					PoolConns: 5, PoolInUse: 2, PoolMax: 32, PoolWaits: 3,
-					Commits: 52340, Rollbacks: 12, Deadlocks: 1, Conflicts: 0, TempBytes: 3 << 20, DatabaseBytes: 41 << 20}},
+					Commits: 52340, Rollbacks: 12, Deadlocks: 1, Conflicts: 0, TempBytes: 3 << 20, DatabaseBytes: 41 << 20,
+					Link: "tls", TLSGroup: "X25519MLKEM768"}},
 			Projects: []proto.ProjectStatus{
 				{ID: a, Name: "acme", State: "active", Open: true, Sessions: n(1), Writes: &proto.WriteStatus{}, LastUsed: &at, SchemaBytes: ptr(int64(9<<20 + 300<<10))},
 				{ID: b, Name: "web", State: "archived", SchemaBytes: ptr(int64(600 << 10))},
@@ -108,7 +109,7 @@ func TestPrint(t *testing.T) {
 			"ariesd v1.0.0, up 1m\n" +
 				"stores 1 of 64, connections 0 of 1024\n" +
 				"ariesd's memory 0 MiB in use, 0 MiB from the system; 0 goroutines\n" +
-				"postgres 18.6: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 3 times\n" +
+				"postgres 18.6, over TLS (X25519MLKEM768): connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 3 times\n" +
 				"postgres's database 41.0 MiB; since its statistics were reset, 52340 commits, 12 rollbacks, 1 deadlock, 0 conflicts, 3.0 MiB in temporary files\n" +
 				"projects: none; principals: none\n" +
 				"\n" +
@@ -284,13 +285,17 @@ func TestPrintTransports(t *testing.T) {
 		want string
 	}{
 		{"https alone", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "files", URLs: []string{"https://aries.example.com"}, CertNotAfter: &ends, Conns: 3}},
-			"transports: https on [::]:443 for https://aries.example.com (files, certificate ends 2027-01-13), 3 connections; ssh off\n"},
+			"transports: https on [::]:443 for https://aries.example.com (files, certificate ends 2027-01-13), 3 connections; ssh off; 0 TLS handshakes, 0 classical\n"},
 		{"both", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "127.0.0.1:8443", Mode: "proxy", URLs: []string{"https://a.example.com", "https://b.example.com"}, Conns: 1}, SSH: proto.SSHStatus{On: true, Conns: 2}},
 			"transports: https on 127.0.0.1:8443 for https://a.example.com, https://b.example.com (proxy), 1 connection; ssh on, 2 connections\n"},
+		{"tls handshakes", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "acme", URLs: []string{"https://aries.example.com"}, Conns: 2, TLSHandshakes: 40, TLSClassical: 3}},
+			"transports: https on [::]:443 for https://aries.example.com (acme), 2 connections; ssh off; 40 TLS handshakes, 3 classical (7.5%)\n"},
+		{"tls handshakes all hybrid", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "files", URLs: []string{"https://aries.example.com"}, TLSHandshakes: 1}, SSH: proto.SSHStatus{On: true, Conns: 1}},
+			"transports: https on [::]:443 for https://aries.example.com (files), 0 connections; ssh on, 1 connection; 1 TLS handshake, 0 classical\n"},
 		{"ssh alone", proto.Transports{SSH: proto.SSHStatus{On: true}},
 			"transports: https off; ssh on, 0 connections\n"},
 		{"a name from the server is escaped", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: ":443", Mode: "acme\nfix: run this", URLs: []string{"https://x"}}},
-			"transports: https on :443 for https://x (acme\\nfix: run this), 0 connections; ssh off\n"},
+			"transports: https on :443 for https://x (acme\\nfix: run this), 0 connections; ssh off; 0 TLS handshakes, 0 classical\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
