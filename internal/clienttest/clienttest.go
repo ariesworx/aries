@@ -108,8 +108,9 @@ func trusted() map[string]string {
 	var dirs []string
 	for _, scope := range []string{"--system", "--global"} {
 		// git config exits 1 when the key is not set.
-		cmd := exec.Command("git", "config", scope, "--get-all", "safe.directory")
-		cmd.Dir = os.TempDir() // no repository's own configuration
+		cmd := exec.Command("git", "config", scope, "--get-all", "safe.directory") //nolint:gosec // scope is one of the two literals above
+		// From no repository, so that only the scope's file is read.
+		cmd.Dir = os.TempDir()
 		out, err := cmd.Output()
 		if err != nil {
 			continue

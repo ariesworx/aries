@@ -105,6 +105,36 @@ this linked worktree)`. A worktree whose main checkout has no
 `.aries.yaml` fails `config` as not found: put the file at the main
 checkout's top.
 
+An agent's worktree goes at `wt/ID` under the main checkout's top, ID
+the issue's id, on a directory the repository ignores (Aries's own
+`.gitignore` has `wt/`):
+
+```sh
+git -C /home/alice/app worktree add -b fix/ar-1-export /home/alice/app/wt/ar-1 origin/main
+```
+
+There it is inside the session's directory, so Claude Code keeps a
+`cd` into it and its Edit and Write tools treat its files as the
+project's, and the guard allows each step: making it, writing files,
+committing, pushing and removing it. Not under `.claude/worktrees`,
+which is Claude Code's own for subagents: the guard's path rule on
+`.claude/**` and Claude Code's `Edit(.claude/**)` refuse writing
+there. Not beside the checkout either (`/home/alice/app-wt`), where a
+`cd` does not last past the call. Push in either of these forms:
+
+```sh
+git -C wt/ar-1 push -u origin fix/ar-1-export
+```
+
+or `cd wt/ar-1` in a call of its own, then `git push -u origin HEAD`.
+The guard refuses `cd wt/ar-1 && git push` in one command
+([The guard](agents.md#the-guard-claude-code)).
+
+Run the gate in the worktree, never in the main checkout: `gofmt -l .`
+there walks into `wt/` and judges the worktrees' files as the
+checkout's, though
+`go ./...` and the linter skip them as modules of their own.
+
 ## A Claude Code cloud session
 
 A Claude Code cloud session runs in a container started fresh for each
@@ -290,6 +320,10 @@ entry and warns of "Conflicting scopes", which is harmless, since both
 reach the same project. A session on several repositories starts in
 their parent directory and reads no project's files, and the user-scope
 entries still load the tools and the hooks.
+
+A worker's worktree goes at `wt/ID` under the checkout the session
+started in, as [A worktree](#a-worktree) says, and is pushed from
+there with `git -C` or after a `cd` of its own.
 
 ### 6. Check from the session
 

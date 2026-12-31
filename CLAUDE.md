@@ -8,11 +8,19 @@
   set (`internal/client/session.go`).
 - This repository commits no `.aries.yaml` (`.gitignore` keeps it out):
   a contributor who dogfoods Aries keeps their own, untracked, at the top
-  of their main checkout, and `aries` in a worktree under
-  `.claude/worktrees` reads that one. Without it, `aries setup
-  claude-code` finds none and refuses. Try setup changes in a scratch
-  repository that has one, with `aries -C DIR setup claude-code`; it only
-  prints unless given `--write`.
+  of their main checkout, and `aries` in a worktree of it reads that
+  one. Without it, `aries setup claude-code` finds none and refuses. Try
+  setup changes in a scratch repository that has one, with `aries -C DIR
+  setup claude-code`; it only prints unless given `--write`.
+- Make your worktree at `wt/ID` under the main checkout's top, ID the
+  issue's id: `git worktree add -b BRANCH wt/ID origin/main`. `.gitignore`
+  keeps `wt/` out, and the guard and Claude Code's permissions allow
+  every step there. `.claude/worktrees` is Claude Code's own, for
+  subagents: the guard and `Edit(.claude/**)` refuse writing there.
+  Push with `git -C wt/ID push -u origin BRANCH`, or `cd wt/ID` in a
+  call of its own and then `git push -u origin HEAD`: the guard refuses
+  `cd DIR && git push` in one command
+  ([docs/claude-code-setup.md](docs/claude-code-setup.md#guard)).
 - `aries prime --hook` is Claude Code's SessionStart hook, and
   `--hook=AGENT` the other harnesses'. It always exits 0, prints nothing
   outside an Aries repository, and otherwise prints one JSON document in

@@ -292,8 +292,9 @@ func TestIsolateKeepsSafeDirectory(t *testing.T) {
 			}
 			get := func(key string) string {
 				// git config exits 1 when the key is not set.
-				cmd := exec.CommandContext(t.Context(), "git", "config", "--get-all", key)
-				cmd.Dir = home // not the checkout, whose own repository git would read first
+				cmd := exec.CommandContext(t.Context(), "git", "config", "--get-all", key) //nolint:gosec // key is one of the test's literals
+				// Not the checkout, whose own repository git would read first.
+				cmd.Dir = home
 				out, _ := cmd.Output()
 				return strings.TrimSpace(string(out))
 			}
