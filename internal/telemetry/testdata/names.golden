@@ -207,6 +207,7 @@ value aries.https.key_proofs result disabled
 value aries.https.key_proofs result failed
 value aries.https.key_proofs result invalid
 value aries.https.key_proofs result key_ended
+value aries.https.key_proofs result key_type
 value aries.https.key_proofs result ok
 value aries.https.key_proofs result unknown_key
 value aries.https.key_proofs result url

@@ -591,8 +591,12 @@ type ServerStatus struct {
 	Projects      map[string]int `json:"projects"`
 	Principals    map[string]int `json:"principals"`
 	Identities    map[string]int `json:"identities,omitempty"`
-	KeysFile      *KeysFile      `json:"keys_file,omitempty"`
-	Clock         *ClockStatus   `json:"clock,omitempty"`
+	// KeyTypes counts the control store's live keys by type, as
+	// authorized_keys names it (docs/design/pqc.md §5.4); nil from a
+	// server from before it.
+	KeyTypes map[string]int `json:"key_types,omitempty"`
+	KeysFile *KeysFile      `json:"keys_file,omitempty"`
+	Clock    *ClockStatus   `json:"clock,omitempty"`
 	// Traces is how people appear in the traces the server exports;
 	// nil when it exports none.
 	Traces *TracesStatus `json:"traces,omitempty"`

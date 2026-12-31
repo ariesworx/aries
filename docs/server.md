@@ -3284,6 +3284,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `project` | The project's UUID, in lowercase. A client naming another project is refused. With `control_schema`: the project `control init` adopts, and the one `import-bd`, `export-bd` and the health check of `upgrade` use by default | required | `--project`, `ARIESD_PROJECT` |
 | `control_schema` | The schema of the control store, in the database `dsn` names and as its role. Setting it makes this a server of [many projects](#serving-many-projects), each in a schema ariesd names `project_NAME` ([Opt in](#opt-in), step 3). A lowercase letter, then lowercase letters, digits and underscores; not the schema `dsn` names, and not starting `project_` | none: one project | `ARIESD_CONTROL_SCHEMA` |
 | `transports` | What `serve` serves: `[https]`, `[https, ssh]` or `[ssh]` ([SSH on and off](#ssh-on-and-off)). With SSH off, ariesd writes no keys file and refuses the bridge | `[https]` | |
+| `keys` | `accept`: the SSH key types the server takes, as `authorized_keys` names them (`ecdsa-sha2-nistp384`, `ssh-mldsa-65`, `ssh-ed25519`, ...): `aries admin key add` refuses another type, and the keys file and the key proof leave a stored key of another type out ([Moving off Ed25519 and P-256](#moving-off-ed25519-and-p-256)) | every type | |
 | `https` | The HTTPS listener: `listen`, `public_urls` and `tls` ([The HTTPS listener](#the-https-listener)). Required when `transports` names `https` | none | |
 | `https.refuse_key_proof_v1` | Refuse the key proof of `aries` of protocol 8 (v0.5.0), which is not bound to the TLS session ([How aries signs in over HTTPS](#how-aries-signs-in-over-https)). Set it once every client is v0.6.0 or later; it is off until `ProtoMin` moves to 9 | `false` | |
 | `keys_file` | With `control_schema` and SSH on: the file ariesd writes the control store's keys to, for sshd ([Keys from the store](#keys-from-the-store)). A relative path is under the home directory of the user ariesd runs as | `.ssh/aries_keys` | `ARIESD_KEYS_FILE` |
@@ -3969,7 +3970,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `keys_file.written` | info | The keys file was written |
 | `keys_file.write_failed` | error | The keys file could not be written: sshd reads the old one. Every 30 seconds until a write succeeds. Alert on it |
 | `keys_file.key_held_back` | warn | A key of the store is left out of the keys file because `authorized_keys` gives it to another principal |
-| `keys_file.key_left_out` | error | A key's row in the store does not check out, and is left out of the keys file |
+| `keys_file.key_left_out` | error | A key's row in the store does not check out, and is left out of the keys file; at warn, a key of a type the server does not take (`keys: accept:`, or a security key after 31 December 2027) is left out |
 | `keys_file.removed` | info | SSH is off, so the keys file ariesd wrote was removed |
 | `key.expired` | info | A key of the store reached its end (`aries admin key add --expires`): its line left the keys file, and the connections it signed in, `connections`, over SSH or HTTPS, were closed. Once per key |
 | `https.listening` | info | The HTTPS listener serves: its address, TLS mode and URLs |
@@ -4427,7 +4428,7 @@ number of series cannot grow with what clients send:
 | `result` | `ok`, or the refusal's code: `not_found`, `conflict`, `exists`, `cycle`, `invalid`, `acceptance`, `forbidden`, `unavailable`, `version`, `auth`, `busy`, `stale`. For a handshake also `failed`: it ended without a refusal to name, as when a frame could not be read. For the keys file and the certificate's reloads: `ok` or `failed` |
 | `result` of an upgrade | `ok`, or `refused` |
 | `reason` of an upgrade | `none` for one upgraded; for one refused, `origin` (a browser's page, 403), `auth_failures` (the address past `auth_failures_per_minute`, 429), `token` (a sign-in's token or its DPoP proof refused, 401, or 503 for `dpop_busy`) or `bad_request` (not a WebSocket upgrade, 400, or one that could not be completed) |
-| `result` of a key proof | `ok`; `invalid` (no key offer, or a malformed proof), `url` (a proof for a URL `public_urls` does not name), `unknown_key` (no key offered is known), `key_ended` (a key offered is the server's and past its end, proved), `bad_proof` (the signature does not verify), `disabled` (a disabled principal's key, proved); `failed` (the client left, or said nothing within `upgrade_timeout`) |
+| `result` of a key proof | `ok`; `invalid` (no key offer, or a malformed proof), `url` (a proof for a URL `public_urls` does not name), `unknown_key` (no key offered is known), `key_ended` (a key offered is the server's and past its end, proved), `bad_proof` (the signature does not verify), `disabled` (a disabled principal's key, proved), `key_type` (a key of the server's, proved, of a type it does not take: [Moving off Ed25519 and P-256](#moving-off-ed25519-and-p-256)); `failed` (the client left, or said nothing within `upgrade_timeout`) |
 | `result` of a token | `ok`; the token: `token_scheme` (not presented as DPoP), `token_missing`, `token_unknown` (never issued, or its sign-in ended and was pruned), `token_ended`, `token_bearer` (bound to no key), `token_no_login` (the server has no `login:`); its DPoP proof: `dpop_missing`, `dpop_malformed`, `dpop_signature` (not signed by the key it carries), `dpop_request` (for another method or URL), `dpop_token` (for another token), `dpop_time` (too far from the server's time), `dpop_replayed`, `dpop_busy` (past `dpop_proofs_per_server`), `dpop_key` (signed by another key than the token's) |
 | `reason` of a connection the HTTPS listener refused | `untrusted`, `limit` |
 | `result_class` | `ok`; `error` for `unavailable`, which is the server's failure; `refused` for every other refusal, which is the request's |
@@ -5544,8 +5545,9 @@ Postgres it was tested with.
 
 ## Rotating the host key
 
-Every `.aries.yaml` pins the server's ED25519 host key, and `aries`
-refuses a server that presents another. To change the key without
+Every `.aries.yaml` pins the server's host key, Ed25519 or, from this
+release, also P-384 ([Adding a P-384 host key](#adding-a-p-384-host-key)),
+and `aries` refuses a server that presents another. To change the key without
 refusing every client at once, list the new key beside the old before
 sshd presents it, and remove the old one after. `aries` connects when the
 server presents any key the file pins (`server.host_keys`, [Connect a
@@ -5617,6 +5619,83 @@ server as a new one once the old key is removed, as for a server
 rebuilt with a new key: what it had queued under the old key waits
 there, never sent by itself, and `aries outbox` lists it for its owner to
 move or drop.
+
+### Adding a P-384 host key
+
+`aries` asks for an ML-DSA-87, ML-DSA-65, P-384 or Ed25519 host key, in
+that order, and sshd presents the first of them it holds ([Moving off
+Ed25519 and P-256](#moving-off-ed25519-and-p-256)). An sshd with
+Ubuntu's own keys (Ed25519, P-256 and RSA) presents Ed25519; one that
+also holds a P-384 key presents that to this release's `aries`, and
+Ed25519 to an older one, which asks for Ed25519 alone. So **pin the
+new key's fingerprint beside the Ed25519 key's before sshd serves it**,
+and keep both:
+
+1. Make the key, which sshd does not serve yet, and print its
+   fingerprint:
+
+   ```sh
+   ssh-keygen -q -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key
+   ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub
+   ```
+
+2. Pin it beside the Ed25519 key in every `.aries.yaml`, as step 2
+   above does, and wait for clients to pick it up, as step 3 does.
+
+3. Serve it. Any `HostKey` line stops sshd loading its default keys, so
+   name them too, and other users of the machine's sshd see no change.
+   Save this as `/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`:
+
+   ```text
+   HostKey /etc/ssh/ssh_host_rsa_key
+   HostKey /etc/ssh/ssh_host_ecdsa_key
+   HostKey /etc/ssh/ssh_host_ed25519_key
+   HostKey /etc/ssh/ssh_host_ecdsa384_key
+   ```
+
+   ```sh
+   sshd -t && systemctl try-reload-or-restart ssh
+   ssh-keyscan -t ecdsa-sha2-nistp384 localhost | ssh-keygen -lf -
+   ```
+
+   The last command prints the P-384 fingerprint, the one this release's
+   `aries` now sees. Keep the Ed25519 pin while any `aries` older than
+   this release connects.
+
+## Moving off Ed25519 and P-256
+
+NIST disallows signing with Ed25519 and P-256 after 31 December 2027,
+and Aries refuses them sooner, with one release's notice ([the
+post-quantum plan,
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)).
+This release takes every key type, as before, and says what is coming:
+
+- **User keys.** `aries admin key add` of an Ed25519 or P-256 key
+  takes it, with a warning that the release after next refuses those
+  types by default; `aries admin status` counts the store's keys by
+  type and says how many are of a type to be refused. A person makes a
+  P-384 key with `ssh-keygen -t ecdsa -b 384` and has an admin add it.
+  An ML-DSA key verifies, but OpenSSH writes none: `aries` reads one
+  only as a PKCS #8 PEM file named by `ARIES_KEY_FILE` or `key:`.
+- **`keys: accept:`** lists the types the server takes, now: `aries
+  admin key add` refuses another type with a fix, the keys file leaves
+  a stored key of another type out (logged as `keys_file.key_left_out`,
+  at warn), and the key proof over HTTPS refuses it once proved
+  (`key_type`). Leave it out to take every type.
+- **Security keys** (`sk-ssh-ed25519@openssh.com`,
+  `sk-ecdsa-sha2-nistp256@openssh.com`) are Ed25519 and P-256, and no
+  security key of another algorithm exists. They are taken, with a
+  warning, until **31 December 2027**, whatever `keys: accept:` says
+  of the rest: each one's line in the keys file ends then
+  (`expiry-time`), so that sshd refuses it on time, and `aries admin key
+  add` and the key proof refuse them from 1 January 2028, on the
+  store's clock.
+- **Host keys.** This release's `aries` asks for ML-DSA and P-384 host
+  keys before Ed25519 ([Adding a P-384 host
+  key](#adding-a-p-384-host-key)).
+- **The release after next** refuses Ed25519 and P-256 keys by
+  default, with a setting that allows them for one more release; the
+  release that ships by 31 March 2027 removes that setting.
 
 ## Backups and restore
 

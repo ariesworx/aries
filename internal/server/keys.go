@@ -218,6 +218,7 @@ func (s *Server) keyLines() (lines []byte, n int, held []store.PrincipalKey) {
 	var b bytes.Buffer
 	b.WriteString(keysFileHeader)
 	_, owner := s.handLocked()
+	now := s.storeNow()
 	for _, k := range s.cfg.Control.AuthorizedKeys() {
 		if o, ok := owner[k.Fingerprint]; ok && o != k.Principal {
 			held = append(held, k)
@@ -234,9 +235,22 @@ func (s *Server) keyLines() (lines []byte, n int, held []store.PrincipalKey) {
 			s.cfg.Logger.Error("a key of the control store is left out of the keys file", "event", logs.KeysFileLeftOut, "fingerprint", k.Fingerprint, "err", err)
 			continue
 		}
+		// A type the server does not take is the operator's choice, not
+		// a fault: left out, and said at warn.
+		if perr := s.keyTypeRefusal(pub.Type(), now); perr != nil {
+			s.cfg.Logger.Warn("a key of the control store is left out of the keys file", "event", logs.KeysFileLeftOut, "fingerprint", k.Fingerprint, "err", perr.Message)
+			continue
+		}
 		b.WriteString("restrict,")
-		if k.ExpiresAt != nil {
-			b.WriteString(expiryTime(*k.ExpiresAt))
+		// A security key's line ends at SecurityKeysEnd, or its own end
+		// before it, so that sshd refuses it then without a rewrite.
+		end := k.ExpiresAt
+		if securityKey(pub.Type()) && (end == nil || end.After(SecurityKeysEnd)) {
+			e := SecurityKeysEnd
+			end = &e
+		}
+		if end != nil {
+			b.WriteString(expiryTime(*end))
 		}
 		fmt.Fprintf(&b, "command=\"%s stdio --principal %s --key %s\" %s\n",
 			s.cfg.Bridge, k.Principal, k.Fingerprint, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))))

@@ -349,7 +349,10 @@ func TestKeyOps(t *testing.T) {
 	// changes nothing.
 	bobs := fingerprintOf(t, "bob")
 	add := mustAsk[proto.KeyResult](conns["alice"], proto.OpKeyAdd, proto.KeyAddArgs{Name: "bob", Key: keyLine(t, "bob")})
-	if add != (proto.KeyResult{Fingerprint: bobs, Principal: "bob", Type: "ssh-ed25519", Comment: "bob@example.com", Change: "added"}) {
+	// An Ed25519 key is taken, with the warning that the release after
+	// next refuses it by default (keytypes.go).
+	if add != (proto.KeyResult{Fingerprint: bobs, Principal: "bob", Type: "ssh-ed25519", Comment: "bob@example.com", Change: "added",
+		Warning: keyTypeWarning("ssh-ed25519", time.Time{})}) {
 		t.Errorf("key.add bob by alice = %+v", add)
 	}
 	if again := mustAsk[proto.KeyResult](conns["dana"], proto.OpKeyAdd, proto.KeyAddArgs{Name: "bob", Key: keyLine(t, "bob")}); again.Change != "unchanged" || again.Fingerprint != bobs {

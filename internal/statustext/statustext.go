@@ -64,7 +64,11 @@ func Print(w io.Writer, res proto.StatusResult) {
 		if si := s.SignIn; si != nil {
 			p("%s", signInLines(*si))
 		}
-		p("projects: %s; principals: %s%s\n\n", byState(s.Projects), byState(s.Principals), ids)
+		p("projects: %s; principals: %s%s\n", byState(s.Projects), byState(s.Principals), ids)
+		if len(s.KeyTypes) > 0 {
+			p("%s", keyTypesLines(s.KeyTypes))
+		}
+		p("\n")
 	}
 	if len(res.Projects) == 0 {
 		p("no projects\n")
@@ -249,6 +253,34 @@ func byState(counts map[string]int) string {
 		parts = append(parts, fmt.Sprintf("%d %s", counts[state], esc(state)))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// The key types the next releases refuse (docs/design/pqc.md §5.4):
+// Ed25519 and P-256 by default from the release after next, and
+// security keys after 31 December 2027.
+var (
+	refusedFromR2 = []string{"ssh-ed25519", "ecdsa-sha2-nistp256"}
+	securityKeys  = []string{"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"}
+)
+
+// keyTypesLines counts the store's keys by type, and says how many are
+// of a type to be refused, and when.
+func keyTypesLines(types map[string]int) string {
+	out := "keys by type: " + byState(types) + "\n"
+	sum := func(of []string) int {
+		n := 0
+		for _, t := range of {
+			n += types[t]
+		}
+		return n
+	}
+	if n := sum(refusedFromR2); n > 0 {
+		out += fmt.Sprintf("keys refused by default from the release after next: %d Ed25519 or P-256; have their holders add a P-384 key (docs/server.md, Moving off Ed25519 and P-256)\n", n)
+	}
+	if n := sum(securityKeys); n > 0 {
+		out += fmt.Sprintf("security keys, refused after 31 December 2027: %d\n", n)
+	}
+	return out
 }
 
 // clockLines says what the server has seen of its clock, and nothing
