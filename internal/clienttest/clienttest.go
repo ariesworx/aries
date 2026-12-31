@@ -23,7 +23,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,7 +68,9 @@ func Isolate() (restore func()) {
 		"GEMINI_SESSION_ID": "", "GEMINI_CLI": "", "COPILOT_AGENT_SESSION_ID": "", "COPILOT_AGENT": "",
 		"OPENCODE_SESSION_ID": "", "AGENT_SESSION_ID": "", "CLINE_ACTIVE": "", "ROO_ACTIVE": "", "AI_AGENT": ""})
 	untrust := carry(trust)
+	isolations++
 	return func() {
+		isolations--
 		untrust()
 		unset()
 		_ = os.RemoveAll(home)
@@ -92,19 +93,21 @@ func IsolateGit() (restore func()) {
 	trust := trusted()
 	unset := setenv(map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"})
 	untrust := carry(trust)
+	isolations++
 	return func() {
+		isolations--
 		untrust()
 		unset()
 	}
 }
 
-// carrying counts the isolations whose safe.directory entries are in
-// the environment now. While one is, another adds none: Isolate then
-// IsolateGit would otherwise read the system's entries a second time and
-// put them after the user's list, trusting again what an empty value in
-// ~/.gitconfig had reset. Only TestMain calls the two, one after the
-// other, so it needs no lock.
-var carrying int
+// isolations counts the isolations in place now, whether or not their
+// read of safe.directory found anything. While one is, another reads
+// none: the first read the user's configuration before it moved HOME or
+// left out the system's, and a second read would see only what is left,
+// the system's without the user's reset of it when the first read failed.
+// Only TestMain calls the two, one after the other, so it needs no lock.
+var isolations int
 
 // trusted is the directories the user's git trusts (safe.directory), as
 // git reads them: the system configuration's, then the global's,
@@ -114,11 +117,10 @@ var carrying int
 // expanded against the home it was read under, which Isolate then moves.
 // It is nil when the files name none, when git is not there or does not
 // answer within a few seconds, when GIT_CONFIG_COUNT is not a count,
-// which git refuses whatever is added, and while another isolation's
-// entries are in place (carrying); empty, not nil, when a reset in them
-// leaves none.
+// which git refuses whatever is added, and while another isolation is in
+// place (isolations); empty, not nil, when a reset leaves none.
 func trusted() []string {
-	if carrying > 0 {
+	if isolations > 0 {
 		return nil
 	}
 	n, ok := configCount()
@@ -153,24 +155,32 @@ func trusted() []string {
 	for i, d := range dirs {
 		switch {
 		case home == "":
-		case d == "~":
-			dirs[i] = home
-		case strings.HasPrefix(d, "~/"):
-			dirs[i] = filepath.Join(home, d[2:])
+		case d == "~", strings.HasPrefix(d, "~/"):
+			dirs[i] = home + d[1:] // as git expands it: the home put in front, nothing cleaned
 		}
 	}
 	return dirs
 }
 
 // configCount is GIT_CONFIG_COUNT, 0 when unset, and false when it is not
-// a count.
+// a count or, as git refuses it then, a GIT_CONFIG_KEY_n below it is
+// missing; the check stops at the first missing key, so a huge count
+// costs nothing.
 func configCount() (int, bool) {
 	c := os.Getenv("GIT_CONFIG_COUNT")
 	if c == "" {
 		return 0, true
 	}
 	n, err := strconv.Atoi(c)
-	return n, err == nil && n >= 0
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	for i := range n {
+		if _, ok := os.LookupEnv("GIT_CONFIG_KEY_" + strconv.Itoa(i)); !ok {
+			return 0, false
+		}
+	}
+	return n, true
 }
 
 // readSafe is scope's safe.directory values in git's order, an empty one
@@ -182,6 +192,7 @@ func readSafe(scope string) []string {
 	cmd := exec.CommandContext(ctx, "git", "config", scope, "--includes", "-z", "--get-all", "safe.directory") //nolint:gosec // scope is --system or --global
 	// From no repository, so that only the scope's file is read.
 	cmd.Dir = os.TempDir()
+	cmd.WaitDelay = time.Second // past the timeout, stop waiting for its output too
 	out, err := cmd.Output()
 	if err != nil || len(out) == 0 {
 		return nil
@@ -210,9 +221,9 @@ func gitBool(v string) bool {
 // otherwise trust again what a global reset dropped), then one for each
 // directory. git honors safe.directory from that scope as from the
 // files: git 2.43 does, which a run of ./scripts as a user who does not
-// own the checkout shows; this was not checked against an older git. The
-// entries are counted in carrying while they are there; restore takes
-// them away again. With nil it does nothing; with an empty list, which a
+// own the checkout shows; this was not checked against an older git.
+// Restore takes the entries away again. With nil it does nothing; with
+// an empty list, which a
 // reset in the files leaves, it sets the reset alone.
 func carry(dirs []string) (restore func()) {
 	n, ok := configCount()
@@ -234,7 +245,6 @@ func carry(dirs []string) (restore func()) {
 		put("GIT_CONFIG_VALUE_"+strconv.Itoa(n+i), d)
 	}
 	put("GIT_CONFIG_COUNT", strconv.Itoa(n+1+len(dirs)))
-	carrying++
 	return func() {
 		for k, w := range old {
 			if w.set {
@@ -243,7 +253,6 @@ func carry(dirs []string) (restore func()) {
 				_ = os.Unsetenv(k)
 			}
 		}
-		carrying--
 	}
 }
 

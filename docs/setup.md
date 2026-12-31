@@ -120,9 +120,10 @@ committing, pushing and removing it. Not under `.claude/worktrees`,
 which is Claude Code's own for subagents: from the main checkout the
 guard's path rule on `.claude/**` refuses `git worktree add` there and
 writes into it (it exempts a real linked worktree only for a call made
-inside it), and Claude Code's `Edit(.claude/**)` refuses every edit
-there. Not beside the checkout either (`/home/alice/app-wt`), where a
-`cd` does not last past the call. Push in either of these forms:
+inside it), and Claude Code's `Edit(.claude/**)` refuses edits there
+from the main checkout. Not beside the checkout either
+(`/home/alice/app-wt`), where a `cd` does not last past the call.
+Push in either of these forms:
 
 ```sh
 git -C wt/ar-1 push -u origin fix/ar-1-export

@@ -17,7 +17,8 @@
   keeps `wt/` out, and the guard and Claude Code's permissions allow
   every step there. `.claude/worktrees` is Claude Code's own, for
   subagents: the guard refuses `git worktree add` into it from the main
-  checkout, and Claude Code's `Edit(.claude/**)` refuses edits there.
+  checkout, and from there Claude Code's `Edit(.claude/**)` refuses
+  edits in it.
   Push with `git -C wt/ID push -u origin BRANCH`, or `cd wt/ID` in a
   call of its own and then `git push -u origin HEAD`: the guard refuses
   `cd DIR && git push` in one command

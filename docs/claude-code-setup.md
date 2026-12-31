@@ -108,9 +108,10 @@ editing in it, committing, pushing and removing it. Under
 the guard's `.claude/**` rule refuses `git worktree add` and writes
 made from the main checkout (it exempts a real linked worktree only
 for a call made inside it), and the coarse copy's `Edit(.claude/**)`
-refuses every edit. Push with `git -C wt/ID push -u origin BRANCH`, or
-after a `cd wt/ID` in a call of its own; the guard refuses `git push`
-after a `cd` in the same command.
+refuses edits there from the main checkout. Push with
+`git -C wt/ID push -u origin BRANCH`, or after a `cd wt/ID` in a call
+of its own; the guard refuses `git push` after a `cd` in the same
+command.
 
 ## Troubleshooting
 
