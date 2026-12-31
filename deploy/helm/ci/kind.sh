@@ -90,8 +90,10 @@ docker exec "$node" crictl inspecti "$repository@$digest" >/dev/null ||
 # The fixture's passwords, the DSN, the stand-in key (D15) and a test
 # certificate, P-384 as PQ-0 sets it.
 umask 077
-openssl rand -hex 24 >"$work/superuser"
-openssl rand -hex 24 >"$work/aries"
+# No newline: the Secret takes a file whole, and the role's password
+# would end in one that the DSN, built by $(cat), does not.
+openssl rand -hex 24 | tr -d '\n' >"$work/superuser"
+openssl rand -hex 24 | tr -d '\n' >"$work/aries"
 printf 'postgres://aries:%s@postgres.%s.svc.cluster.local:5432/aries?sslmode=disable' "$(cat "$work/aries")" "$ns" >"$work/dsn"
 openssl rand -hex 32 >"$work/principals.key"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 2 \
