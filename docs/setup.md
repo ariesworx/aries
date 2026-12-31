@@ -126,7 +126,7 @@ principal of kind `agent`, owned by you, with no admin role, a member of
 only the projects the work needs, and a key that has an end:
 
 ```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/alice_cloud
+ssh-keygen -t ecdsa -b 384 -N '' -f ~/.ssh/alice_cloud
 aries admin principal add alice-cloud --kind agent --owner alice
 aries admin key add alice-cloud ~/.ssh/alice_cloud.pub --expires 90d
 ```

@@ -49,7 +49,7 @@ Claude Code gets a different key. An admin registers it. An agent
 cannot.
 
 ```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/aries_claude
+ssh-keygen -t ecdsa -b 384 -N '' -f ~/.ssh/aries_claude
 aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_claude.pub --expires 90d
 ```

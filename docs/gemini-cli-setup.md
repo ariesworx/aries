@@ -46,7 +46,7 @@ The Grok key stays the Grok environment's. An admin registers the
 Gemini key. An agent cannot.
 
 ```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/aries_gemini
+ssh-keygen -t ecdsa -b 384 -N '' -f ~/.ssh/aries_gemini
 aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_gemini.pub --expires 90d
 ```
