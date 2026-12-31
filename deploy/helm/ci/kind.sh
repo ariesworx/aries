@@ -193,7 +193,14 @@ kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe ready --co
 kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd status --config /etc/aries/ariesd.yaml
 
 # A renewal: a new certificate in the Secret reaches the copies by the
-# sidecar, once kubelet has updated the volume, with no restart.
+# sidecar, once kubelet has updated the volume, with no restart. The
+# sidecar's start writes no pass beside the init copy's same files, so
+# its log may hold no copied line yet: count them before, and wait for
+# one more.
+copied() {
+	kubectl -n "$ns" logs "$pod" -c secrets-watch | grep -c 'copied /run/pod/secrets/tls.key' || true
+}
+n0=$(copied)
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 2 \
 	-subj /CN=aries.example.com -addext subjectAltName=DNS:aries.example.com \
 	-keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
@@ -201,8 +208,8 @@ secret kubernetes.io/tls aries-tls "tls.crt=$work/tls.crt" "tls.key=$work/tls.ke
 renewed=
 i=0
 while [ "$i" -lt 60 ]; do
-	n=$(kubectl -n "$ns" logs "$pod" -c secrets-watch | grep -c 'copied /run/pod/secrets/tls.key' || true)
-	if [ "$n" -ge 2 ]; then
+	n=$(copied)
+	if [ "$n" -gt "$n0" ]; then
 		renewed=1
 		break
 	fi
