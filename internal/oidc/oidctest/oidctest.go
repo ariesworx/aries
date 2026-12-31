@@ -132,7 +132,7 @@ func New(t testing.TB, opts ...Option) *Issuer {
 	// purpose; that is not for the test's output.
 	i.srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	if o.classical {
-		i.srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
+		i.srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12} //nolint:gosec // G402: a stand-in for a provider without TLS 1.3, on purpose
 	}
 	i.srv.StartTLS()
 	t.Cleanup(i.srv.Close)
