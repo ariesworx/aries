@@ -18,13 +18,16 @@
 package clienttest
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Isolate gives the process an empty home directory of its own and no
@@ -65,7 +68,7 @@ func Isolate() (restore func()) {
 		"CODEX_THREAD_ID": "", "CURSOR_CONVERSATION_ID": "", "CURSOR_AGENT": "",
 		"GEMINI_SESSION_ID": "", "GEMINI_CLI": "", "COPILOT_AGENT_SESSION_ID": "", "COPILOT_AGENT": "",
 		"OPENCODE_SESSION_ID": "", "AGENT_SESSION_ID": "", "CLINE_ACTIVE": "", "ROO_ACTIVE": "", "AI_AGENT": ""})
-	untrust := setenv(trust)
+	untrust := carry(trust)
 	return func() {
 		untrust()
 		unset()
@@ -84,38 +87,62 @@ func Isolate() (restore func()) {
 // Isolate and IsolateGit both keep one setting of that configuration:
 // the directories it trusts (safe.directory), so that a checkout owned by
 // another user, which the tests' own git reads, stays readable when they
-// run as a user of their own, as a cloud worker's do (trusted).
+// run as a user of their own, as a cloud worker's do (trusted, carry).
 func IsolateGit() (restore func()) {
 	trust := trusted()
 	unset := setenv(map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"})
-	untrust := setenv(trust)
+	untrust := carry(trust)
 	return func() {
 		untrust()
 		unset()
 	}
 }
 
-// trusted is the environment that gives git the safe.directory entries
-// of the user's system and global configuration, in that order, as git
-// reads them, and nothing else of it: GIT_CONFIG_COUNT raised past the
-// entries already there, with a GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n
-// for each. git honors safe.directory from that scope, the command's, as
-// from the files. An empty value resets the list in git, so only what
-// follows the last one is kept. It is empty when nothing is trusted,
-// when git is not there, and when GIT_CONFIG_COUNT is not a count, which
-// git refuses whatever is added.
-func trusted() map[string]string {
+// carrying counts the isolations whose safe.directory entries are in
+// the environment now. While one is, another adds none: Isolate then
+// IsolateGit would otherwise read the system's entries a second time and
+// put them after the user's list, trusting again what an empty value in
+// ~/.gitconfig had reset. Only TestMain calls the two, one after the
+// other, so it needs no lock.
+var carrying int
+
+// trusted is the directories the user's git trusts (safe.directory), as
+// git reads them: the system configuration's, then the global's,
+// includes followed, then any the command scope already names in
+// GIT_CONFIG_COUNT's entries, and from the last empty value on, which
+// resets the list in git. A value that begins `~/`, or is `~`, is
+// expanded against the home it was read under, which Isolate then moves.
+// It is nil when the files name none, when git is not there or does not
+// answer within a few seconds, when GIT_CONFIG_COUNT is not a count,
+// which git refuses whatever is added, and while another isolation's
+// entries are in place (carrying); empty, not nil, when a reset in them
+// leaves none.
+func trusted() []string {
+	if carrying > 0 {
+		return nil
+	}
+	n, ok := configCount()
+	if !ok {
+		return nil
+	}
+	home, _ := os.UserHomeDir()
+	scopes := []string{"--global"}
+	if !gitBool(os.Getenv("GIT_CONFIG_NOSYSTEM")) {
+		// git config --system reads the system file whatever
+		// GIT_CONFIG_NOSYSTEM says, though git itself then does not.
+		scopes = []string{"--system", "--global"}
+	}
 	var dirs []string
-	for _, scope := range []string{"--system", "--global"} {
-		// git config exits 1 when the key is not set.
-		cmd := exec.Command("git", "config", scope, "--get-all", "safe.directory") //nolint:gosec // scope is one of the two literals above
-		// From no repository, so that only the scope's file is read.
-		cmd.Dir = os.TempDir()
-		out, err := cmd.Output()
-		if err != nil {
-			continue
+	for _, scope := range scopes {
+		dirs = append(dirs, readSafe(scope)...)
+	}
+	if len(dirs) == 0 {
+		return nil // nothing in the files: the command scope is as it was
+	}
+	for i := range n {
+		if strings.EqualFold(os.Getenv("GIT_CONFIG_KEY_"+strconv.Itoa(i)), "safe.directory") {
+			dirs = append(dirs, os.Getenv("GIT_CONFIG_VALUE_"+strconv.Itoa(i)))
 		}
-		dirs = append(dirs, strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")...)
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
 		if dirs[i] == "" {
@@ -123,22 +150,101 @@ func trusted() map[string]string {
 			break
 		}
 	}
-	if len(dirs) == 0 {
-		return nil
-	}
-	n := 0
-	if c := os.Getenv("GIT_CONFIG_COUNT"); c != "" {
-		var err error
-		if n, err = strconv.Atoi(c); err != nil || n < 0 {
-			return nil
+	for i, d := range dirs {
+		switch {
+		case home == "":
+		case d == "~":
+			dirs[i] = home
+		case strings.HasPrefix(d, "~/"):
+			dirs[i] = filepath.Join(home, d[2:])
 		}
 	}
-	set := map[string]string{"GIT_CONFIG_COUNT": strconv.Itoa(n + len(dirs))}
-	for i, d := range dirs {
-		set["GIT_CONFIG_KEY_"+strconv.Itoa(n+i)] = "safe.directory"
-		set["GIT_CONFIG_VALUE_"+strconv.Itoa(n+i)] = d
+	return dirs
+}
+
+// configCount is GIT_CONFIG_COUNT, 0 when unset, and false when it is not
+// a count.
+func configCount() (int, bool) {
+	c := os.Getenv("GIT_CONFIG_COUNT")
+	if c == "" {
+		return 0, true
 	}
-	return set
+	n, err := strconv.Atoi(c)
+	return n, err == nil && n >= 0
+}
+
+// readSafe is scope's safe.directory values in git's order, an empty one
+// for a reset: none when the key is not set (git config exits 1), and
+// none when git is not there or takes longer than a few seconds.
+func readSafe(scope string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "config", scope, "--includes", "-z", "--get-all", "safe.directory") //nolint:gosec // scope is --system or --global
+	// From no repository, so that only the scope's file is read.
+	cmd.Dir = os.TempDir()
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	// -z ends each value with a NUL, so a value with a newline in it
+	// stays one value.
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+}
+
+// gitBool reports whether v is true as git reads a boolean variable:
+// true, yes or on in any case, or a nonzero integer.
+func gitBool(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true", "yes", "on":
+		return true
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	return err == nil && n != 0
+}
+
+// carry gives git dirs, which trusted returned, in the command scope,
+// and nothing else of the user's configuration: GIT_CONFIG_COUNT raised
+// past the entries already there, with a GIT_CONFIG_KEY_n and
+// GIT_CONFIG_VALUE_n for an empty value first, which resets what git
+// read from the files (Isolate leaves the system's to git, and it would
+// otherwise trust again what a global reset dropped), then one for each
+// directory. git honors safe.directory from that scope as from the
+// files: git 2.43 does, which a run of ./scripts as a user who does not
+// own the checkout shows; this was not checked against an older git. The
+// entries are counted in carrying while they are there; restore takes
+// them away again. With nil it does nothing; with an empty list, which a
+// reset in the files leaves, it sets the reset alone.
+func carry(dirs []string) (restore func()) {
+	n, ok := configCount()
+	if dirs == nil || !ok {
+		return func() {}
+	}
+	type was struct {
+		v   string
+		set bool
+	}
+	old := map[string]was{}
+	put := func(k, v string) {
+		cur, set := os.LookupEnv(k)
+		old[k] = was{cur, set}
+		_ = os.Setenv(k, v) // an empty value too: the reset is one
+	}
+	for i, d := range append([]string{""}, dirs...) {
+		put("GIT_CONFIG_KEY_"+strconv.Itoa(n+i), "safe.directory")
+		put("GIT_CONFIG_VALUE_"+strconv.Itoa(n+i), d)
+	}
+	put("GIT_CONFIG_COUNT", strconv.Itoa(n+1+len(dirs)))
+	carrying++
+	return func() {
+		for k, w := range old {
+			if w.set {
+				_ = os.Setenv(k, w.v)
+			} else {
+				_ = os.Unsetenv(k)
+			}
+		}
+		carrying--
+	}
 }
 
 // setenv sets each variable of set in the process's environment, or

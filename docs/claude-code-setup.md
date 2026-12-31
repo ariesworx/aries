@@ -105,8 +105,10 @@ An agent's worktree goes at `wt/ID` under the main checkout's top
 ([A worktree](setup.md#a-worktree)), where the guard allows making it,
 editing in it, committing, pushing and removing it. Under
 `.claude/worktrees`, the path the harness uses for its own subagents,
-the guard's `.claude/**` rule and the coarse copy's `Edit(.claude/**)`
-refuse every write. Push with `git -C wt/ID push -u origin BRANCH`, or
+the guard's `.claude/**` rule refuses `git worktree add` and writes
+made from the main checkout (it exempts a real linked worktree only
+for a call made inside it), and the coarse copy's `Edit(.claude/**)`
+refuses every edit. Push with `git -C wt/ID push -u origin BRANCH`, or
 after a `cd wt/ID` in a call of its own; the guard refuses `git push`
 after a `cd` in the same command.
 

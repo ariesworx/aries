@@ -117,8 +117,10 @@ There it is inside the session's directory, so Claude Code keeps a
 `cd` into it and its Edit and Write tools treat its files as the
 project's, and the guard allows each step: making it, writing files,
 committing, pushing and removing it. Not under `.claude/worktrees`,
-which is Claude Code's own for subagents: the guard's path rule on
-`.claude/**` and Claude Code's `Edit(.claude/**)` refuse writing
+which is Claude Code's own for subagents: from the main checkout the
+guard's path rule on `.claude/**` refuses `git worktree add` there and
+writes into it (it exempts a real linked worktree only for a call made
+inside it), and Claude Code's `Edit(.claude/**)` refuses every edit
 there. Not beside the checkout either (`/home/alice/app-wt`), where a
 `cd` does not last past the call. Push in either of these forms:
 
@@ -132,8 +134,9 @@ The guard refuses `cd wt/ar-1 && git push` in one command
 
 Run the gate in the worktree, never in the main checkout: `gofmt -l .`
 there walks into `wt/` and judges the worktrees' files as the
-checkout's, though
-`go ./...` and the linter skip them as modules of their own.
+checkout's, though `go vet ./...`, `go test ./...` and the linter
+skip them as modules of their own, and the tests that walk the
+checkout leave `wt/` out.
 
 ## A Claude Code cloud session
 
