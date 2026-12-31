@@ -20,12 +20,19 @@ them one server that says who holds what, what is ready, what was
 learned and what has really landed. Agents reach it through MCP (Model
 Context Protocol); people use the same tracker from the command line.
 
-> **Status: v0.11.0 is the current release.** Aries is pre-1.0 and not
+It is for a developer running agents on their own repositories, a team
+running one server for its people and agents, and anyone weighing
+whether to adopt it: [Where to start](#where-to-start) has a path for
+each.
+
+> **Status: v0.12.0 is the current release.** Aries is pre-1.0 and not
 > ready for production use yet. A release authenticates people and
 > services by keys; sign-in at an identity provider is built but not
 > part of what a release promises
-> ([decision 91](docs/design/aries.md#14-decisions)). The
-> [roadmap](docs/roadmap.md) says what is built.
+> ([decision 91](docs/design/aries.md#14-decisions)). Since v0.12.0,
+> `main` has gained event export, below. The
+> [changelog](CHANGELOG.md) says what each release added, and the
+> [roadmap](docs/roadmap.md) what is built.
 
 ## How it works
 
@@ -42,6 +49,22 @@ Context Protocol); people use the same tracker from the command line.
 server for agents. `ariesd` (Linux) applies every change in order and
 records each as an event in Postgres. [How Aries works](docs/concepts.md)
 explains the ideas.
+
+**The agents it works with.** `aries setup` writes the MCP config, an
+instruction pointer and a session-start hook for Claude Code, Codex
+CLI, Gemini CLI and Cursor, and also for VS Code, Junie, JetBrains AI
+Assistant and Claude Desktop
+([Set up an agent](docs/agents.md#set-up-an-agent)). Any other agent
+that speaks MCP over stdio can run `aries mcp` itself, without the hook.
+
+**Event export** (on `main`, not yet in a release). `ariesd` can POST
+each request it answers, each usage write and each event of a
+project's log as CloudEvents to one URL, off until `events.url` is set
+([Event export](docs/server.md#event-export)). `aries events` reads a
+project's event log by sequence number, as a feed does, and
+`aries-relay`, a binary of its own, carries both to a bus; it has only
+a stdout adapter so far, and a NATS adapter is coming
+([Running aries-relay](docs/relay.md)).
 
 ## What adopting Aries means
 
@@ -173,7 +196,8 @@ source, see [Installing Aries](docs/install.md).
 ## More
 
 [The documentation map](docs/README.md) lists every guide, and each
-thing Aries does with its command.
+thing Aries does with its command, and the
+[changelog](CHANGELOG.md) what each release added.
 [CONTRIBUTING.md](CONTRIBUTING.md) gets you from a clone to a passing
 gate and a pull request, and [AGENTS.md](AGENTS.md) holds the rules
 every contributor follows, person or agent. Aries is an independent
