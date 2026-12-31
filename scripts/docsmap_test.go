@@ -1,6 +1,7 @@
 package scripts_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,9 +36,8 @@ func TestDocsMapListsEveryGuide(t *testing.T) {
 			t.Errorf("docs/README.md links %s, which is not there", target)
 		}
 	}
-	notes := "releases/" + newestRelease(t) + ".md"
-	if !linked[notes] {
-		t.Errorf("docs/README.md's Release notes row does not link %s, the newest release's notes in CHANGELOG.md", notes)
+	if p := releaseNotesRowProblem(string(md), newestRelease(t)); p != "" {
+		t.Error(p)
 	}
 	for _, dir := range []string{"", "deploy"} {
 		pages, err := filepath.Glob(filepath.Join("..", "docs", dir, "*.md"))
@@ -55,6 +55,46 @@ func TestDocsMapListsEveryGuide(t *testing.T) {
 			if !linked[name] {
 				t.Errorf("docs/README.md does not list docs/%s: add it to the map with a line saying what it holds", name)
 			}
+		}
+	}
+}
+
+// releaseNotesRow is the map's Release notes row: the notes it links,
+// and the release its text says they are of.
+var releaseNotesRow = regexp.MustCompile(`(?m)^\| \[Release notes\]\(releases/([^)#]+)\.md\) \| What (v\d+\.\d+\.\d+) adds`)
+
+// releaseNotesRowProblem says what is wrong with the map's Release notes
+// row, given the newest release, or "" when the row links that release's
+// notes and its text names it.
+func releaseNotesRowProblem(md, newest string) string {
+	m := releaseNotesRow.FindStringSubmatch(md)
+	switch {
+	case m == nil:
+		return "docs/README.md has no row | [Release notes](releases/vX.Y.Z.md) | What vX.Y.Z adds …"
+	case m[1] != newest:
+		return fmt.Sprintf("docs/README.md's Release notes row links releases/%s.md; the newest release in CHANGELOG.md is %s", m[1], newest)
+	case m[2] != newest:
+		return fmt.Sprintf("docs/README.md's Release notes row says what %s adds; the newest release in CHANGELOG.md is %s", m[2], newest)
+	}
+	return ""
+}
+
+func TestReleaseNotesRowProblem(t *testing.T) {
+	t.Parallel()
+	const row = "| [Release notes](releases/%s.md) | What %s adds, breaks and supports |\n"
+	for _, tc := range []struct {
+		name, md string
+		ok       bool
+	}{
+		{"current", fmt.Sprintf(row, "v0.12.0", "v0.12.0"), true},
+		{"stale row", fmt.Sprintf(row, "v0.11.0", "v0.11.0"), false},
+		{"stale row, newest linked elsewhere", fmt.Sprintf(row, "v0.11.0", "v0.11.0") + "See [v0.12.0](releases/v0.12.0.md).\n", false},
+		{"link current, text stale", fmt.Sprintf(row, "v0.12.0", "v0.11.0"), false},
+		{"no row", "See [v0.12.0](releases/v0.12.0.md).\n", false},
+	} {
+		got := releaseNotesRowProblem(tc.md, "v0.12.0")
+		if (got == "") != tc.ok {
+			t.Errorf("%s: releaseNotesRowProblem = %q, want ok %v", tc.name, got, tc.ok)
 		}
 	}
 }

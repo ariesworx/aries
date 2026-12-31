@@ -127,7 +127,7 @@ test](docs/deploy/docker.md#run-the-smoke-test) against the new image.
 When to cut the first one is the maintainer's call.
 
 Until v1.0.0, which is held as long as possible, every release is a
-plain minor version, each the next after the last (v0.12.0, then v0.13.0), not
+plain minor version, each the next after the last, not
 `v1.0.0-beta.N` or `-rc.N` (decision 93). The exception is a security
 fix, which ships as a patch of the newest minor release
 ([SECURITY.md](SECURITY.md#supported-versions)), such as v0.9.1.
@@ -160,7 +160,9 @@ prerelease.
    edit the changelog, so that the merge queue has nothing to conflict
    on. In it too, name the new minor release in the table of
    [SECURITY.md](SECURITY.md#supported-versions), which
-   `scripts/stalerelease_test.go` holds to the changelog's newest entry.
+   `scripts/stalerelease_test.go` holds to the changelog's newest entry,
+   and point the Release notes row of [docs/README.md](docs/README.md)
+   at the new notes, which `scripts/docsmap_test.go` holds to it too.
    `scripts/changelog_test.go` fails on a tag with no entry or no
    notes file, on entries out of order and on a link that does not
    resolve. Once the entry names the new release, `go test ./scripts/`

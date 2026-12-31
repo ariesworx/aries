@@ -123,7 +123,7 @@ the almanac's figures for it, a clock and a sextant, a navigator fixes
 their position with no signal from anyone else. Aries gives AI coding
 agents the same: one shared reference, on any machine and with any
 model, to fix where their work stands and chart the next step.
-The project's mark, the Ariesworx ram, lives in
+The project's mark, a ram, lives in
 [assets/icon](../assets/icon/README.md).
 
 - **Aries** is the coordination server and its client, `ariesd` and
