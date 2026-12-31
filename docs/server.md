@@ -3612,9 +3612,9 @@ as a user that owns its own binary, its config file and its
 | Profile | Runs | May |
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
-| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
+| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, `migrations --plan`, `probe`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and with `events.url` set read its header and CA files in `/etc/aries/events` and POST to the target ([Event export](#event-export)). No program |
-| `ariesd-admin` | `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
+| `ariesd-admin` | `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, `status --schema`, `migrations --plan` and `probe`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -4361,6 +4361,21 @@ that does not:
 
 `/healthz` says only that the process answers. A daemon that is healthy
 and not ready is usually waiting for Postgres.
+
+**`ariesd probe live` and `ariesd probe ready`** ask the listener for
+`/healthz` and `/readyz` from the same machine, for a container whose
+image has no shell and no `curl`, as a Kubernetes exec probe: the
+listener stays loopback-only, and the probe runs in the pod's network
+namespace, where loopback is the listener's. It reads the address from
+the settings `serve` reads (`telemetry: listen:`, or
+`$ARIESD_TELEMETRY_LISTEN`), prints the answer's first line, and exits 0
+on a 200 and 1 otherwise: on a 503, on no answer within `--timeout`
+(default 1s, kubelet's own default, at most 1m), on nothing listening,
+or with no address set, each of the last three with a `fix:`. It
+follows no redirect and uses no proxy. Give kubelet's `timeoutSeconds`
+at least `--timeout`. With SSH on, run it under the operator's profile
+(`aa-exec -p ariesd-admin -- ariesd probe ready`), since the bridge's,
+on the binary's path, reaches no network.
 
 To have Prometheus scrape it:
 
@@ -5232,6 +5247,30 @@ ariesd v0.11.0, and the schemas as their tables record them:
   control store behind this binary, as after an upgrade not yet
   restarted, or ahead of it, as after a rollback. `upgrade --check`
   lists them the same way.
+
+**Whether a binary would migrate** is `ariesd migrations --plan`: the
+same reads and comparison, with the decision in its exit status, for a
+step that runs a new binary or image before it replaces the old one
+(a Kubernetes pre-upgrade Job) and must know whether to take a dump
+first. It writes nothing and runs beside the daemon, as the operator's,
+like `status --schema`.
+
+```text
+ariesd v0.13.0 runs 1 migration at its start: take a dump first
+  project api (schema project_api): 0006_example
+```
+
+| Exit | Means | Prints |
+|---|---|---|
+| 0 | No migration to run, so no dump is needed | `ariesd vX runs no migration at its start: no dump is needed` |
+| 10 | Migrations to run: take a dump first | How many, then a line for each schema with its migrations, archived projects' included, since they run at the start too |
+| 11 | A schema is newer than this binary, which refuses it at its start | On stderr, a line for each such schema, then `fix: run the release that migrated it, or restore the dump taken before that release` |
+| 1 | The database could not be read | The refusal with its `fix:`, as `status --schema`'s |
+| 2 | A mistake on the command line | The usage |
+
+`--json` prints one document, `status --schema --json`'s with `plan`
+added (`none`, `migrate` or `newer`), and exits as the table says; one
+that could not read the database prints `{"error": …}` and exits 1.
 
 ## Upgrades
 
@@ -6145,6 +6184,8 @@ outside it.
 | `export [--project UUID] -o FILE` | Write one project's schema with `pg_dump` |
 | `upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--socket PATH]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
 | `migrations` | Print the migrations this binary carries; `upgrade` asks a staged release this |
+| `migrations --plan [--json] [--config FILE] [--dsn DSN]` | Compare this binary's migrations with each schema's (the control store's and every active or archived project's), read only and beside the running daemon, and say by the exit status what this binary would do at its start: 0 runs no migration, so no dump is needed; 10 runs migrations, printed by schema, so take a dump first; 11 refuses a schema newer than this binary, with a fix; 1 could not read the database. A Job that runs a new image before it replaces the old one decides on it ([ariesd status](#ariesd-status)) |
+| `probe live\|ready [--config FILE] [--timeout D]` | GET `/healthz` or `/readyz` on the telemetry listener that `telemetry: listen:` (or `$ARIESD_TELEMETRY_LISTEN`) names, through no proxy, and print the answer's first line: exit 0 on a 200, and 1 on any other answer, on none within `--timeout` (default 1s, at most 1m) or with no listen address set. An exec probe for a container whose image has no shell, where the listener stays loopback-only ([Observability](#observability)) |
 | `protocols` | Print the protocols this binary accepts; `upgrade --check` asks a staged release this |
 | `status [--json] [--config FILE] [--socket PATH]` | Print the running daemon's [status report](#ariesd-status), as the user ariesd runs as |
 | `status --schema [--json] [--config FILE] [--dsn DSN]` | Read from the database how far each schema has migrated ([ariesd status](#ariesd-status)) |

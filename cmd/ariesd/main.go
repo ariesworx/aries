@@ -10,9 +10,11 @@
 //	ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
 //	ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
 //	ariesd migrations
+//	ariesd migrations --plan [--json] [--config FILE] [--dsn DSN]
 //	ariesd protocols
 //	ariesd status [--json] [--config FILE] [--socket PATH]
 //	ariesd status --schema [--json] [--config FILE] [--dsn DSN]
+//	ariesd probe live|ready [--config FILE] [--timeout D]
 //	ariesd version
 //
 // serve is the long-running daemon: it owns the Postgres store and serves
@@ -40,7 +42,11 @@
 // restarting it on the previous binary after. migrations
 // lists the migrations this binary carries, which upgrade asks of the
 // release it is about to install; after a restart, upgrade reads each
-// schema again and prints the migrations it records as run. status
+// schema again and prints the migrations it records as run; migrations
+// --plan compares this binary's with the database's and says by its exit
+// status whether it would run any at its start, so whether to take a
+// dump first. probe live and probe ready ask the telemetry listener for
+// /healthz or /readyz, as a container's exec probe. status
 // asks the running daemon, over its socket and as its own user, for the
 // report `aries admin status` gives a server admin; status --schema
 // reads the database instead, for the migrations each schema records.
@@ -93,9 +99,11 @@ const usage = `usage:
   ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
   ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
   ariesd migrations
+  ariesd migrations --plan [--json] [--config FILE] [--dsn DSN]
   ariesd protocols
   ariesd status [--json] [--config FILE] [--socket PATH]
   ariesd status --schema [--json] [--config FILE] [--dsn DSN]
+  ariesd probe live|ready [--config FILE] [--timeout D]
   ariesd version
 
 The database DSN, a postgres:// URL, comes from --dsn (no password
@@ -155,7 +163,12 @@ alone. status prints what the running daemon knows of itself and its
 projects; run it as the user ariesd runs as. status --schema reads the
 database instead, daemon or not, for each schema's last migration and
 what this binary would run at its start; under the AppArmor profiles it
-needs the operator's (aa-exec -p ariesd-admin).
+needs the operator's (aa-exec -p ariesd-admin). migrations --plan reads
+the same and exits 0 when this binary would run no migration at its
+start, 10 when it would (take a dump first), and 11 when a schema is
+newer than it, which it refuses. probe live|ready GETs /healthz or
+/readyz on the telemetry listener and exits 0 on a 200, 1 otherwise or
+with no answer within --timeout (default 1s).
 
 Every command that opens the store refuses a server older than Postgres
 16, and a database role that is a superuser or holds rights beyond its
@@ -230,9 +243,11 @@ func run(ctx context.Context, args []string) error {
 	case "status":
 		return statusCmd(ctx, osEnv(), args[1:])
 	case "migrations":
-		return migrationsCmd(osEnv(), args[1:])
+		return migrationsCmd(ctx, osEnv(), args[1:])
 	case "protocols":
 		return protocolsCmd(osEnv(), args[1:])
+	case "probe":
+		return probeCmd(ctx, osEnv(), args[1:])
 	case "version", "--version":
 		fmt.Printf("ariesd %s\n", version.Version)
 		return nil
