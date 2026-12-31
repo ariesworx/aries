@@ -72,7 +72,7 @@ trusts.
 ```yaml
 server:                      # as .aries.yaml's server: (docs/aries.md)
   url: https://aries.example.com
-key: /etc/aries-relay/id_ed25519   # the only key it offers
+key: /etc/aries-relay/id_ecdsa     # the only key it offers (ssh-keygen -t ecdsa -b 384)
 # workload:                  # or as a service principal
 #   kind: google             # azure, github-actions or google
 #   provider: gcp            # the server's workload provider, if it has several
@@ -271,7 +271,7 @@ The NATS user the relay signs in as needs to publish on
 ```yaml
 server:
   url: https://aries.example.com
-key: /etc/aries-relay/id_ed25519
+key: /etc/aries-relay/id_ecdsa
 data_dir: /var/lib/aries-relay
 projects:
   - 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b

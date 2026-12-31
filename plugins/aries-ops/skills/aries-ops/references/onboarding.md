@@ -62,7 +62,7 @@ key of its own, not a person's (docs/agents.md#give-an-agent-its-own-identity,
 docs/deploy/team.md#build-it, steps 4 and 6).
 
 - **The key is made where it will be kept,** by a person: on their
-  machine for a local agent (`ssh-keygen -t ed25519 -N '' -f
+  machine for a local agent (`ssh-keygen -t ecdsa -b 384 -N '' -f
   ~/.ssh/aries_agent`, run by them), or once for CI with the private
   half going straight into the CI's secret store and both files then
   deleted. You run neither command and see neither private file. Never

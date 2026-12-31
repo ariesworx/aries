@@ -11,7 +11,7 @@ docs/server.md#the-daily-dump and docs/server.md#restore.
 |---|---|---|
 | The database: the control store and every project, in one dump | A daily `pg_dump` of the whole database, by a systemd timer on the server, carried off the machine every day | docs/server.md#the-daily-dump |
 | `/etc/aries/ariesd.yaml`, and `/etc/aries/postgres` where it exists | With the operator's other secrets, by their own tool. You never copy or print them | references/remote.md |
-| `/etc/ssh/ssh_host_ed25519_key*` and `~aries/.ssh/authorized_keys` | The same | docs/server.md#backups-and-restore |
+| `/etc/ssh/ssh_host_ed25519_key*`, `/etc/ssh/ssh_host_ecdsa384_key*` where it exists, and `~aries/.ssh/authorized_keys` | The same | docs/server.md#backups-and-restore |
 | The disks | Snapshots. Restore from a dump: a snapshot of a running Postgres holds its files as a crash leaves them | docs/deploy/team.md#choices-this-example-makes |
 
 ## Set up the daily dump

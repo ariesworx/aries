@@ -237,6 +237,9 @@ type endingControl struct {
 
 func (c *endingControl) Now() time.Time { return time.Now().UTC() }
 
+// AuthorizedKeys is none: no security key to end at SecurityKeysEnd.
+func (c *endingControl) AuthorizedKeys() []store.PrincipalKey { return nil }
+
 func (c *endingControl) KeyEnds() (ended []store.PrincipalKey, next time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

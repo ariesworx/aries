@@ -27,7 +27,7 @@ default identity such as `id_ed25519`
 ([Give an agent its own identity](agents.md#give-an-agent-its-own-identity)):
 
 ```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/aries_cloud_worker
+ssh-keygen -t ecdsa -b 384 -N '' -f ~/.ssh/aries_cloud_worker
 ```
 
 Add a principal of kind `agent`, owned by the person who sponsors it,

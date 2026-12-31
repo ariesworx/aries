@@ -200,11 +200,16 @@ signed out of https://aries.example.com (sign-in g-7f3a2c9d1e4b5a60)
 ### The host key is pinned
 
 `aries` checks the server's host key on every connection and never trusts a
-key on first use. Get the fingerprint from the server's admin, or read it
-yourself over a channel you trust:
+key on first use. `aries` asks for an ML-DSA, P-384 or Ed25519 host
+key, in that order, and the server presents the first it holds: pin
+that one, and Ed25519 too while an older `aries`, which asks for
+Ed25519 alone, connects. A server [the installer](server.md#with-the-installer)
+set up serves P-384 and Ed25519, and its first `.aries.yaml` pins both.
+Get the fingerprints from the server's admin, or read them yourself
+over a channel you trust:
 
 ```sh
-ssh-keyscan -t ed25519 aries.example.com | ssh-keygen -lf -
+ssh-keyscan -t ecdsa-sha2-nistp384,ssh-ed25519 aries.example.com | ssh-keygen -lf -
 ```
 
 On a cloud server, prefer a value the server publishes through its
@@ -233,8 +238,8 @@ A server that presents none of the pinned keys is refused, with the key
 it presented and the ones pinned:
 
 ```text
-aries: host key mismatch for aries.example.com: the server presented SHA256:…, but .aries.yaml pins SHA256:… and SHA256:…
-fix: if the server's host key was changed, confirm its new key with the admin out of band, then add it to server.host_keys; otherwise do not connect
+aries: host key mismatch for aries.example.com: the server presented SHA256:…, a ecdsa-sha2-nistp384 key, but .aries.yaml pins SHA256:… and SHA256:…
+fix: if the server's host key was changed or added, confirm the key it presents with the admin out of band, then add it to server.host_keys (docs/server.md, Adding a P-384 host key); otherwise do not connect
 ```
 
 ### Your key is your identity

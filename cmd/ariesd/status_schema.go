@@ -19,8 +19,10 @@ import (
 // and, where the AppArmor profiles are loaded, under the operator's,
 // since the bridge's, which plain `ariesd status` runs under with SSH
 // on, reaches no database.
-const schemaFix = "fix: run it as the user ariesd runs as, under the operator's AppArmor profile where the profiles are loaded: " +
-	"sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd status --schema'"
+func schemaFix(cmd string) string {
+	return "fix: run it as the user ariesd runs as, under the operator's AppArmor profile where the profiles are loaded: " +
+		"sudo -u aries -H sh -c 'cd /var/lib/aries && aa-exec -p ariesd-admin -- ariesd " + cmd + "'"
+}
 
 // pgFix is the fix for a database `status --schema` could not read that
 // refused it nothing.
@@ -29,12 +31,16 @@ const pgFix = "fix: check that Postgres is running and that the DSN ariesd's con
 // schemaRefusal gives err a fix where it has none: the operator's
 // profile for a permission refused, which is what the bridge's AppArmor
 // profile does to a connection, and otherwise Postgres itself.
-func schemaRefusal(err error) error {
+func schemaRefusal(err error) error { return schemaRefusalFor(err, "status --schema") }
+
+// schemaRefusalFor is schemaRefusal for the command cmd ("migrations
+// --plan"), which the operator's fix runs again.
+func schemaRefusalFor(err error, cmd string) error {
 	switch {
 	case err == nil || strings.Contains(err.Error(), "fix:"):
 		return err
 	case errors.Is(err, fs.ErrPermission):
-		return fmt.Errorf("read the schemas: %w; %s", err, schemaFix)
+		return fmt.Errorf("read the schemas: %w; %s", err, schemaFix(cmd))
 	}
 	return fmt.Errorf("read the schemas: %w; %s", err, pgFix)
 }

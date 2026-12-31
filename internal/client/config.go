@@ -51,7 +51,7 @@ type Config struct {
 		Port int `yaml:"port"`
 		// User is the SSH account ariesd runs as. Default "aries".
 		User string `yaml:"user"`
-		// HostKey is the server's pinned ED25519 fingerprint, SHA256:…,
+		// HostKey is the server's pinned host key fingerprint, SHA256:…,
 		// when one key is pinned. Pinned is what the client checks.
 		HostKey string `yaml:"host_key"`
 		// HostKeys are the fingerprints pinned when there are several,
@@ -652,7 +652,7 @@ func listedHostKey(b []byte) bool {
 
 // fingerprintHow says what a pinned host key is and where it comes
 // from, for a refusal.
-const fingerprintHow = "the server's ED25519 fingerprint (SHA256:…, from `ssh-keyscan -t ed25519 HOST | ssh-keygen -lf -`)"
+const fingerprintHow = "the fingerprint of the host key the server presents first, P-384 where it has one (SHA256:…, from `ssh-keyscan -t ecdsa-sha2-nistp384,ssh-ed25519 HOST | ssh-keygen -lf -`, pinning each key it prints)"
 
 // validateHostKeys checks the pin: host_key, or host_keys, never both,
 // since a config that sets both says two things and nothing tells which

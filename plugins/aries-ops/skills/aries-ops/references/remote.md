@@ -79,6 +79,6 @@ Run these freely; add `sudo -n` where they need root.
 | The config, without the password | `sudo -n grep -vi dsn /etc/aries/ariesd.yaml` and `sudo -n stat -c '%a %U:%G' /etc/aries/ariesd.yaml` (must be `600 aries:aries`) |
 | sshd's view of the account | `sudo -n sshd -T -C user=aries \| grep -i authorizedkeys` |
 | The keys file | `sudo -n ls -l /var/lib/aries/.ssh/` and `sudo -n ssh-keygen -lf /var/lib/aries/.ssh/aries_keys` |
-| The host key | `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` |
+| The host keys | `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub` where sshd serves a P-384 key (`/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`) |
 | AppArmor | `sudo -n aa-status --enabled; echo $?`, and `test -f /etc/systemd/system/ariesd.service.d/apparmor.conf` |
 | Listening ports | `ss -ltn` |

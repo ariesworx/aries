@@ -129,6 +129,7 @@ says how to change that key later without refusing every client.
 | `--acme-email ADDR`, `--acme-directory URL` | With `acme`: an address the ACME server may write to, and an internal ACME server's directory URL in place of Let's Encrypt's |
 | `--trusted ADDRS` | With `proxy`: the proxy's addresses or networks, comma-separated, which alone may connect. Default `127.0.0.1` |
 | `--port PORT` | With SSH on: sshd's port, for `.aries.yaml`, if not 22 |
+| `--host-key TYPE` | With SSH on: `p384` or `ed25519`. By default, a run on a machine it sets up first makes a P-384 host key, serves it beside the default keys there are (`/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`) and pins it and Ed25519 in `.aries.yaml`, P-384 first; a run on a server it set up before, SSH on then or not, leaves its host keys as they are. `p384` serves it there, once it is pinned; `ed25519` serves Ed25519 alone ([Adding a P-384 host key](#adding-a-p-384-host-key)) |
 | `--plan` | Print what the options serve and which files the run would write, and stop: before it checks the machine, so it runs anywhere |
 | `--project NAME` | The name the first project is adopted under (`control init --name`). Default `first` |
 | `--prefix P` | What the first project's issue ids start with, written to the config file as `prefix:`. Default `ar`. An adopted project keeps its prefix: a rerun with another stops, and changes nothing |
@@ -151,7 +152,7 @@ Its steps, and the sections of this guide each one follows:
 | 6 | Set up TLS | [Certificates](#certificates): the files of `--cert` and `--key`, or ACME's cache; behind a proxy, nothing ([Behind a proxy](#behind-a-proxy)). Skipped with `ssh-only` |
 | 7 | Run ariesd under systemd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd), with the directory of the key for principals' stand-ins and its drop-in; the drop-ins of [Certificates](#certificates) for a port below 1024 and for ACME; with SSH, [Keys from the store](#keys-from-the-store) step 1. It lets the HTTPS port through `ufw` when `ufw` is active, except behind a proxy, and says so |
 | 8 | Let the first admin in | With SSH, [6. Let the first principal in](#6-let-the-first-principal-in); without, the line in `/etc/aries/admin.keys` ([SSH on and off](#ssh-on-and-off)) |
-| 9 | Have sshd read the keys file | With SSH, [Keys from the store](#keys-from-the-store) step 2, and step 6's drop-in; skipped without ([SSH on and off](#ssh-on-and-off)) |
+| 9 | Have sshd read the keys file | With SSH, [Keys from the store](#keys-from-the-store) step 2, step 6's drop-in, and on a new SSH server the P-384 host key ([Adding a P-384 host key](#adding-a-p-384-host-key)); skipped without ([SSH on and off](#ssh-on-and-off)) |
 | 10 | Confine ariesd with AppArmor | [Confine ariesd with AppArmor](#confine-ariesd-with-apparmor), with `--apparmor` |
 | 11 | Adopt the database as the first project | [Opt in](#opt-in) step 2, with the first admin's key from step 8's file; with `--disable-ssh`, also the keys of the `aries` account's `authorized_keys` |
 | 12 | Remove what served SSH | With `--disable-ssh`, [SSH on and off](#ssh-on-and-off): sshd's drop-in, `authorized_keys`, the keys file and its drop-in, and the bridge's AppArmor profile; skipped without |
@@ -3448,6 +3449,7 @@ the config file (`/etc/aries/ariesd.yaml`, or `--config FILE`, or
 | `project` | The project's UUID, in lowercase. A client naming another project is refused. With `control_schema`: the project `control init` adopts, and the one `import-bd`, `export-bd` and the health check of `upgrade` use by default | required | `--project`, `ARIESD_PROJECT` |
 | `control_schema` | The schema of the control store, in the database `dsn` names and as its role. Setting it makes this a server of [many projects](#serving-many-projects), each in a schema ariesd names `project_NAME` ([Opt in](#opt-in), step 3). A lowercase letter, then lowercase letters, digits and underscores; not the schema `dsn` names, and not starting `project_` | none: one project | `ARIESD_CONTROL_SCHEMA` |
 | `transports` | What `serve` serves: `[https]`, `[https, ssh]` or `[ssh]` ([SSH on and off](#ssh-on-and-off)). With SSH off, ariesd writes no keys file and refuses the bridge | `[https]` | |
+| `keys` | `accept`: the SSH key types the server takes, as `authorized_keys` names them (`ecdsa-sha2-nistp384`, `ssh-mldsa-65`, `ssh-ed25519`, ...): `aries admin key add` refuses another type, and the keys file and the key proof leave a stored key of another type out ([Moving off Ed25519 and P-256](#moving-off-ed25519-and-p-256)) | every type | |
 | `https` | The HTTPS listener: `listen`, `public_urls` and `tls` ([The HTTPS listener](#the-https-listener)). Required when `transports` names `https` | none | |
 | `https.tls.key_exchange` | `any`, Go's default groups, a classical curve where the client offers no hybrid, warned at start; or `hybrid`, the three ML-KEM hybrids alone and TLS 1.3 ([Key exchange](#key-exchange)). Refused in mode `proxy`, and beside `min_version: "1.2"` under `hybrid`. The next release makes `hybrid` the default; a release by 31 March 2027 removes `any` | `any` | |
 | `crypto.profile` | `nist`, or `cnsa2`, which narrows every `key_exchange` of the server to `SecP384r1MLKEM1024` or `MLKEM1024`, and warns while SSH is on, which cannot meet it ([Key exchange](#key-exchange)) | `nist` | |
@@ -3726,9 +3728,9 @@ as a user that owns its own binary, its config file and its
 | Profile | Runs | May |
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
-| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
+| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, `migrations --plan`, `probe`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and with `events.url` set read its header and CA files in `/etc/aries/events` and POST to the target ([Event export](#event-export)). No program |
-| `ariesd-admin` | `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
+| `ariesd-admin` | `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, `status --schema`, `migrations --plan` and `probe`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -4139,7 +4141,8 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `keys_file.written` | info | The keys file was written |
 | `keys_file.write_failed` | error | The keys file could not be written: sshd reads the old one. Every 30 seconds until a write succeeds. Alert on it |
 | `keys_file.key_held_back` | warn | A key of the store is left out of the keys file because `authorized_keys` gives it to another principal |
-| `keys_file.key_left_out` | error | A key's row in the store does not check out, and is left out of the keys file |
+| `keys_file.key_left_out` | error | A key's row in the store does not check out, and is left out of the keys file; at warn, with `reason` `key_type`, `subject` and `fingerprint`, a key of a type the server does not take (`keys: accept:`, or a security key after 31 December 2027) is left out, said when the keys left out change |
+| `authorized_keys.key_type` | warn | A line of the hand-maintained `authorized_keys` file has a key of a type the server does not take (`fingerprint`, `reason` `key_type`): the key proof refuses it, and sshd still reads the line. Said when the file or the setting changes |
 | `keys_file.removed` | info | SSH is off, so the keys file ariesd wrote was removed |
 | `key.expired` | info | A key of the store reached its end (`aries admin key add --expires`): its line left the keys file, and the connections it signed in, `connections`, over SSH or HTTPS, were closed. Once per key |
 | `https.listening` | info | The HTTPS listener serves: its address, TLS mode and URLs |
@@ -4482,6 +4485,24 @@ that does not:
 `/healthz` says only that the process answers. A daemon that is healthy
 and not ready is usually waiting for Postgres.
 
+**`ariesd probe live` and `ariesd probe ready`** ask the listener for
+`/healthz` and `/readyz` from the same machine, for a container whose
+image has no shell and no `curl`, as a Kubernetes exec probe: the
+listener stays loopback-only, and the probe runs in the pod's network
+namespace, where loopback is the listener's. It reads the address from
+the settings `serve` reads (`telemetry: listen:`, or
+`$ARIESD_TELEMETRY_LISTEN`), prints the answer's first line, and exits 0
+on a 200 and 1 otherwise: on any other status, a redirect included,
+which it does not follow; on no whole answer within `--timeout`
+(default 800ms, at most 1m); on nothing listening; or with no address
+set, each of the last three with a `fix:`. It uses no proxy. The
+timeout starts once the process has read its settings, so kubelet's
+`timeoutSeconds` must be more than `--timeout`, or kubelet kills the
+probe before it says why: the default leaves room under kubelet's
+default of 1s. With SSH on, run it under the operator's profile
+(`aa-exec -p ariesd-admin -- ariesd probe ready`), since the bridge's,
+on the binary's path, reaches no network.
+
 To have Prometheus scrape it:
 
 ```yaml
@@ -4605,7 +4626,7 @@ number of series cannot grow with what clients send:
 | `result` | `ok`, or the refusal's code: `not_found`, `conflict`, `exists`, `cycle`, `invalid`, `acceptance`, `forbidden`, `unavailable`, `version`, `auth`, `busy`, `stale`. For a handshake also `failed`: it ended without a refusal to name, as when a frame could not be read. For the keys file and the certificate's reloads: `ok` or `failed` |
 | `result` of an upgrade | `ok`, or `refused` |
 | `reason` of an upgrade | `none` for one upgraded; for one refused, `origin` (a browser's page, 403), `auth_failures` (the address past `auth_failures_per_minute`, 429), `token` (a sign-in's token or its DPoP proof refused, 401, or 503 for `dpop_busy`) or `bad_request` (not a WebSocket upgrade, 400, or one that could not be completed) |
-| `result` of a key proof | `ok`; `invalid` (no key offer, or a malformed proof), `url` (a proof for a URL `public_urls` does not name), `unknown_key` (no key offered is known), `key_ended` (a key offered is the server's and past its end, proved), `bad_proof` (the signature does not verify), `disabled` (a disabled principal's key, proved); `failed` (the client left, or said nothing within `upgrade_timeout`) |
+| `result` of a key proof | `ok`; `invalid` (no key offer, or a malformed proof), `url` (a proof for a URL `public_urls` does not name), `unknown_key` (no key offered is known), `key_ended` (a key offered is the server's and past its end, proved), `bad_proof` (the signature does not verify), `disabled` (a disabled principal's key, proved), `key_type` (a key of the server's, proved, of a type it does not take: [Moving off Ed25519 and P-256](#moving-off-ed25519-and-p-256)); `failed` (the client left, or said nothing within `upgrade_timeout`) |
 | `result` of a token | `ok`; the token: `token_scheme` (not presented as DPoP), `token_missing`, `token_unknown` (never issued, or its sign-in ended and was pruned), `token_ended`, `token_bearer` (bound to no key), `token_no_login` (the server has no `login:`); its DPoP proof: `dpop_missing`, `dpop_malformed`, `dpop_signature` (not signed by the key it carries), `dpop_request` (for another method or URL), `dpop_token` (for another token), `dpop_time` (too far from the server's time), `dpop_replayed`, `dpop_busy` (past `dpop_proofs_per_server`), `dpop_key` (signed by another key than the token's) |
 | `reason` of a connection the HTTPS listener refused | `untrusted`, `limit` |
 | `group` | The key exchange of a TLS handshake: the hybrids `x25519mlkem768`, `secp256r1mlkem768`, `secp384r1mlkem1024`; `mlkem1024`, ML-KEM-1024 alone; the classical curves `x25519`, `secp256r1`, `secp384r1`, `secp521r1`; `other` for any other |
@@ -5356,6 +5377,31 @@ ariesd v0.11.0, and the schemas as their tables record them:
   restarted, or ahead of it, as after a rollback. `upgrade --check`
   lists them the same way.
 
+**Whether a binary would migrate** is `ariesd migrations --plan`: the
+same reads and comparison, with the decision in its exit status, for a
+step that runs a new binary or image before it replaces the old one
+(a Kubernetes pre-upgrade Job) and must know whether to take a dump
+first. It writes nothing and runs beside the daemon, as the operator's,
+like `status --schema`.
+
+```text
+ariesd v0.13.0 runs 1 migration at its start: take a dump first
+  project api (schema project_api): 0006_example
+```
+
+| Exit | Means | Prints |
+|---|---|---|
+| 0 | No migration to run, so no dump is needed | `ariesd vX runs no migration at its start: no dump is needed` |
+| 10 | Migrations to run: take a dump first | How many, then a line for each schema with its migrations, archived projects' included, since they run at the start too |
+| 11 | A schema is newer than this binary, which refuses it at its start | On stderr, a line for each such schema, then `fix: run the release that migrated it, or restore the dump taken before that release` |
+| 1 | The database could not be read | The refusal with its `fix:`, as `status --schema`'s |
+| 2 | A mistake on the command line | The usage |
+
+`--json` prints one document, `status --schema --json`'s with `plan`
+added (`none`, `migrate` or `newer`), and with `newer` the `fix` too,
+and exits as the table says; one
+that could not read the database prints `{"error": …}` and exits 1.
+
 ## Upgrades
 
 **From v0.4.x or earlier, there is no upgrade in place.** v0.5.0 has
@@ -5723,8 +5769,10 @@ Postgres it was tested with.
 
 ## Rotating the host key
 
-Every `.aries.yaml` pins the server's ED25519 host key, and `aries`
-refuses a server that presents another. To change the key without
+Every `.aries.yaml` pins the server's host key, Ed25519 or, from R1 of
+the post-quantum plan, also P-384 ([Adding a P-384 host
+key](#adding-a-p-384-host-key)), and `aries` refuses a server that
+presents another. To change the key without
 refusing every client at once, list the new key beside the old before
 sshd presents it, and remove the old one after. `aries` connects when the
 server presents any key the file pins (`server.host_keys`, [Connect a
@@ -5797,6 +5845,106 @@ rebuilt with a new key: what it had queued under the old key waits
 there, never sent by itself, and `aries outbox` lists it for its owner to
 move or drop.
 
+### Adding a P-384 host key
+
+From R1 of the post-quantum plan, `aries` asks for an ML-DSA-87,
+ML-DSA-65, P-384 or Ed25519 host key, in that order, and sshd presents
+the first of them it holds ([Moving off Ed25519 and
+P-256](#moving-off-ed25519-and-p-256)). An sshd with Ubuntu's own keys
+(Ed25519, P-256 and RSA) presents Ed25519; one that also holds a P-384
+key presents that to an R1 `aries`, and Ed25519 to an older one, which
+asks for Ed25519 alone. So **pin the new key's fingerprint beside the
+Ed25519 key's before sshd serves it**, and keep both.
+
+[The installer](#with-the-installer) does this on a machine it sets up
+for the first time, with SSH on: it makes the P-384 key, serves it, and
+pins both fingerprints, P-384 first, in the first project's
+`.aries.yaml`; `--host-key ed25519` leaves it out. On a server it set up
+before, SSH on or not then, it leaves the host keys as they are, since
+clients may pin Ed25519 alone: a server that served SSH and was turned
+off with `--disable-ssh` still has their pins. Follow the steps below,
+then run it with `--host-key p384`, or not at all.
+
+By hand, make the key, which sshd does not serve yet, and print its
+fingerprint:
+
+```sh
+ssh-keygen -q -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key
+ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub
+```
+
+Pin it beside the Ed25519 key in every `.aries.yaml`, as step 2 above
+does, and wait for clients to pick it up, as step 3 does. Then serve
+it. Any `HostKey` line stops sshd loading its default keys, so the file
+names those there are too, and other users of the machine's sshd see
+no change; one an admin removed is left out, and stays removed. The
+installer writes one line for each of `ssh_host_rsa_key`,
+`ssh_host_ecdsa_key` and `ssh_host_ed25519_key` there is, in that
+order, then the P-384 key's, and refuses, with the fix `ssh-keygen -A`,
+only when the Ed25519 key, the one pinned beside it, is missing. With
+Ubuntu's three, save this as
+`/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`:
+
+```text
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa384_key
+```
+
+```sh
+sshd -t && systemctl try-reload-or-restart ssh
+ssh-keyscan -t ecdsa-sha2-nistp384 localhost | ssh-keygen -lf -
+```
+
+The last command prints the P-384 fingerprint, the one an R1 `aries`
+now sees. Keep the Ed25519 pin while any `aries` older than R1
+connects.
+
+## Moving off Ed25519 and P-256
+
+NIST disallows signing with Ed25519 and P-256 after 31 December 2027;
+Aries's deadline is 31 March 2027, with one release's notice ([the
+post-quantum plan,
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)),
+in three releases the plan calls R1, R2 and R3. R1 takes every key type,
+as before, and says what is coming:
+
+- **User keys.** `aries admin key add` of an Ed25519 or P-256 key
+  takes it, with a warning that R2 refuses those types by default;
+  `aries admin status` counts the store's keys by
+  type and says how many are of a type to be refused. A person makes a
+  P-384 key with `ssh-keygen -t ecdsa -b 384` and has an admin add it.
+  An ML-DSA key verifies, but OpenSSH writes none: `aries` reads one
+  only as a PKCS #8 PEM file named by `ARIES_KEY_FILE` or `key:`.
+- **`keys: accept:`** lists the types the server takes, now: `aries
+  admin key add` refuses another type with a fix, the keys file leaves
+  a stored key of another type out (logged as `keys_file.key_left_out`,
+  at warn, when the keys it leaves out change), the handshake refuses a
+  connection such a key signed in by a keys file written before, and
+  the key proof over HTTPS refuses it once proved (`key_type`). A key of
+  the hand-maintained `authorized_keys` file of another type is refused
+  by the key proof too, and logged as `authorized_keys.key_type` when
+  the file or the setting changes; sshd still reads that file as you
+  wrote it, so remove the line to keep the key out over SSH. `ariesd
+  control init` imports every key it reads, and says which are of a
+  type the server will not take or that is to be refused. Leave the
+  setting out to take every type.
+- **Security keys** (`sk-ssh-ed25519@openssh.com`,
+  `sk-ecdsa-sha2-nistp256@openssh.com`) are Ed25519 and P-256, and no
+  security key of another algorithm exists. They are taken, with a
+  warning, until **31 December 2027**, unless `keys: accept:` lists types
+  and leaves theirs out, which refuses them as any type it leaves out.
+  Each one's line in the keys file ends then (`expiry-time`), so that
+  sshd refuses it on time; from 1 January 2028, on the store's clock,
+  the connections they signed in are closed, and `aries admin key add`,
+  the handshake and the key proof refuse them.
+- **Host keys.** From R1, `aries` asks for ML-DSA and P-384 host keys
+  before Ed25519, and the installer serves a P-384 key on a new server
+  ([Adding a P-384 host key](#adding-a-p-384-host-key)).
+- **R2** refuses Ed25519 and P-256 keys by default, with a setting that
+  allows them until R3, which ships by 31 March 2027 and removes it.
+
 ## Backups and restore
 
 Back up three things:
@@ -5805,7 +5953,7 @@ Back up three things:
 |---|---|---|
 | The database | Every project's issues, comments and events, and, with `control_schema`, the control store's projects, principals, keys and memberships | A daily dump of the whole database, below, carried off the machine |
 | `/etc/aries/ariesd.yaml`, and `/etc/aries/postgres` where it exists | The project UUID; with a Postgres on another machine, the role's password | With your other secrets |
-| `~aries/.ssh/authorized_keys` and `/etc/ssh/ssh_host_ed25519_key*` | Who may connect by a line of their own, and the host key every `.aries.yaml` pins | With your other secrets |
+| `~aries/.ssh/authorized_keys`, `/etc/ssh/ssh_host_ed25519_key*` and `/etc/ssh/ssh_host_ecdsa384_key*` where it exists | Who may connect by a line of their own, and the host keys every `.aries.yaml` pins | With your other secrets |
 
 ### The daily dump
 
@@ -6283,6 +6431,8 @@ outside it.
 | `export [--project UUID] -o FILE` | Write one project's schema with `pg_dump` |
 | `upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--socket PATH]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
 | `migrations` | Print the migrations this binary carries; `upgrade` asks a staged release this |
+| `migrations --plan [--json] [--config FILE] [--dsn DSN]` | Compare this binary's migrations with each schema's (the control store's and every active or archived project's), read only and beside the running daemon, and say by the exit status what this binary would do at its start: 0 runs no migration, so no dump is needed; 10 runs migrations, printed by schema, so take a dump first; 11 refuses a schema newer than this binary, with a fix; 1 could not read the database. A Job that runs a new image before it replaces the old one decides on it ([ariesd status](#ariesd-status)) |
+| `probe live\|ready [--config FILE] [--timeout D]` | GET `/healthz` or `/readyz` on the telemetry listener that `telemetry: listen:` (or `$ARIESD_TELEMETRY_LISTEN`) names, through no proxy, and print the answer's first line: exit 0 on a 200, and 1 on any other answer, on none within `--timeout` (default 800ms, at most 1m; kubelet's `timeoutSeconds` must be more) or with no listen address set. An exec probe for a container whose image has no shell, where the listener stays loopback-only ([Observability](#observability)) |
 | `protocols` | Print the protocols this binary accepts; `upgrade --check` asks a staged release this |
 | `status [--json] [--config FILE] [--socket PATH]` | Print the running daemon's [status report](#ariesd-status), as the user ariesd runs as |
 | `status --schema [--json] [--config FILE] [--dsn DSN]` | Read from the database how far each schema has migrated ([ariesd status](#ariesd-status)) |

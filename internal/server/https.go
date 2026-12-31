@@ -582,8 +582,21 @@ func (w *web) prove(c *wsconn.Conn, exporter []byte) (*proto.Frame, *proto.Error
 			fmt.Sprintf("this server is not %s, so a key proof for it is refused", offer.URL)), "url"
 	}
 	key, principal, fingerprint := -1, "", ""
+	// A key of a type the server does not take (keys: accept:, or a
+	// security key past SecurityKeysEnd), the store's or the
+	// hand-maintained file's, is passed over, as the keys file leaves the
+	// store's out, and told so once proved, as an ended key is, should no
+	// other key be taken.
+	var refusedType *proto.Error
+	refusedAt, now := -1, w.s.storeNow()
 	for i, k := range offer.Keys {
 		if p, fp, ok := w.s.keyOwner(k); ok {
+			if perr := w.s.keyTypeRefusal(k.Type(), now); perr != nil {
+				if refusedAt < 0 {
+					refusedAt, refusedType = i, perr
+				}
+				continue
+			}
 			key, principal, fingerprint = i, p, fp
 			break
 		}
@@ -605,6 +618,11 @@ func (w *web) prove(c *wsconn.Conn, exporter []byte) (*proto.Frame, *proto.Error
 		if perr := w.s.endedKey(offer.Keys[i]); perr != nil {
 			key, ended = i, perr
 		}
+	}
+	if key >= 0 {
+		refusedType = nil
+	} else if refusedAt >= 0 {
+		key = refusedAt
 	}
 	if key < 0 {
 		return nil, proto.Errf(proto.CodeAuth,
@@ -639,6 +657,9 @@ func (w *web) prove(c *wsconn.Conn, exporter []byte) (*proto.Frame, *proto.Error
 	}
 	if ended != nil {
 		return nil, ended, telemetry.ProofKeyEnded
+	}
+	if refusedType != nil {
+		return nil, refusedType, telemetry.ProofKeyType
 	}
 	_ = c.SetDeadline(time.Time{})
 	c.SetMax(w.s.cfg.Limits.WSMessageBytes)

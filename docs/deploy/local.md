@@ -45,6 +45,11 @@ your machine
    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
    ```
 
+   Where the machine also has a P-384 host key that sshd serves
+   (`/etc/ssh/ssh_host_ecdsa384_key.pub`, [Adding a P-384 host
+   key](../server.md#adding-a-p-384-host-key)), `aries` is shown that one
+   first: read its fingerprint too, and pin both under `host_keys`.
+
 4. In each repository, commit a `.aries.yaml` that points at
    `localhost`:
 

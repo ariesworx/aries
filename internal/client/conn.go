@@ -304,16 +304,14 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		Config:            ssh.Config{KeyExchanges: sshKeyExchanges(cfg.KeyExchange())},
 		User:              cfg.Server.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(id.signers...)},
-		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
+		HostKeyAlgorithms: hostKeyAlgorithms(),
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			shown = true
 			// Which pinned key matched is not kept: any of them is the
 			// server, and nothing else depends on which.
 			got := ssh.FingerprintSHA256(key)
 			if pinned := cfg.Pinned(); !slices.Contains(pinned, got) {
-				hostKeyErr = proto.Errf(proto.CodeAuth,
-					"if the server's host key was changed, confirm its new key with the admin out of band, then add it to server.host_keys; otherwise do not connect",
-					fmt.Sprintf("host key mismatch for %s: the server presented %s, but %s pins %s", cfg.Server.Host, got, ConfigFile, andList(pinned)))
+				hostKeyErr = hostKeyMismatch(cfg.Server.Host, key, pinned)
 				return hostKeyErr
 			}
 			return nil

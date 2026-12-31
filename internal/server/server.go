@@ -53,6 +53,11 @@ type Config struct {
 	// names: RecordMachineName, RecordMachineHash or RecordMachineOff
 	// (machine.go, Settings.RecordMachine). Empty is RecordMachineName.
 	RecordMachine string
+	// KeyTypes are the SSH key types the server takes (keys: accept:):
+	// the control store's new keys, the keys file's lines and the key
+	// proof's keys. Empty takes every type; a security key is refused
+	// after SecurityKeysEnd either way (keytypes.go).
+	KeyTypes []string
 	// Open opens the store of one of Control's projects; the server
 	// closes it. Required with Control. See [ProjectOpener].
 	Open func(context.Context, store.Project) (Store, error)

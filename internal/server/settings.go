@@ -166,6 +166,9 @@ type Settings struct {
 	// TransportHTTPS, TransportSSH or both. Default [https]: SSH is off
 	// until an operator turns it on.
 	Transports []string `yaml:"transports"`
+	// Keys says which SSH key types the server takes (KeysSettings):
+	// default every type it knows.
+	Keys KeysSettings `yaml:"keys"`
 	// HTTPS is the HTTPS listener's, which serve needs when Transports
 	// names https (CheckServe).
 	HTTPS HTTPSSettings `yaml:"https"`
@@ -821,6 +824,10 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if err := out.resolveCoordinators(file.Coordinators); err != nil {
 		return Settings{}, err
 	}
+	if err := file.Keys.resolve(); err != nil {
+		return Settings{}, err
+	}
+	out.Keys = file.Keys
 	if err := out.Limits.Validate(); err != nil {
 		return Settings{}, err
 	}

@@ -76,6 +76,15 @@ commits, and writes it to /etc/aries/first-project.aries.yaml.
   --trusted ADDRS    proxy: the proxy's addresses or networks, comma-
                      separated, which alone may connect (default 127.0.0.1)
   --port PORT        sshd's port, if not 22, for .aries.yaml
+  --host-key TYPE    p384 or ed25519, with SSH on: whether sshd also
+                     serves a P-384 host key, which this release's aries
+                     takes before Ed25519. Default: p384 where this run
+                     sets SSH up first, and pinned beside the Ed25519
+                     key; on a server that served SSH before, the host
+                     keys are left as they are, since its clients pin
+                     Ed25519 alone (docs/server.md, Adding a P-384 host
+                     key). p384 there serves it once it is pinned;
+                     ed25519 serves Ed25519 alone
   --project NAME     the code name of the first project (default: first)
   --prefix P         what the first project's issue ids start with
                      (default: ar)
@@ -171,16 +180,17 @@ have() { _have=$(command -v "$1" 2>&1) && [ -n "$_have" ]; }
 admin='' admin_key='' host='' port='' project=first prefix='' version='' dry=0 apparmor=0
 dsn_opt='' db_password_file=''
 profile=internet enable_ssh=0 disable_ssh=0 plan=0 url='' listen='' tls='' cert_opt='' key_opt='' acme_email='' acme_directory='' trusted=''
+host_key='' serve_p384=0 sshd_dir=/etc/ssh
 releases=${ARIES_RELEASES:-}
 while [ $# -gt 0 ]; do
 	case $1 in
 	--admin | --admin-key | --host | --port | --project | --prefix | --version | --releases | --dsn | --db-password-file | \
-		--profile | --url | --listen | --tls | --cert | --key | --acme-email | --acme-directory | --trusted)
+		--profile | --url | --listen | --tls | --cert | --key | --acme-email | --acme-directory | --trusted | --host-key)
 		[ $# -ge 2 ] || usage_die "$1 needs a value" "run with -h for the options"
 		_opt=$1 _val=$2
 		shift ;;
 	--admin=* | --admin-key=* | --host=* | --port=* | --project=* | --prefix=* | --version=* | --releases=* | --dsn=* | --db-password-file=* | \
-		--profile=* | --url=* | --listen=* | --tls=* | --cert=* | --key=* | --acme-email=* | --acme-directory=* | --trusted=*)
+		--profile=* | --url=* | --listen=* | --tls=* | --cert=* | --key=* | --acme-email=* | --acme-directory=* | --trusted=* | --host-key=*)
 		_opt=${1%%=*} _val=${1#*=} ;;
 	--apparmor | --dry-run | --enable-ssh | --disable-ssh | --plan) _opt=$1 ;;
 	-h | --help) usage; exit 0 ;;
@@ -206,6 +216,7 @@ while [ $# -gt 0 ]; do
 	--acme-email) acme_email=$_val ;;
 	--acme-directory) acme_directory=$_val ;;
 	--trusted) trusted=$_val ;;
+	--host-key) host_key=$_val ;;
 	--apparmor) apparmor=1 ;;
 	--dry-run) dry=1 ;;
 	--enable-ssh) enable_ssh=1 ;;
@@ -386,6 +397,13 @@ fi
 if [ "$ssh_on" = 0 ] && [ -n "$port" ]; then
 	usage_die "--port is sshd's, and SSH is off" "leave it out, or give --enable-ssh"
 fi
+case $host_key in
+'' | p384 | ed25519) ;;
+*) usage_die "--host-key $host_key is not p384 or ed25519" "see docs/server.md, Adding a P-384 host key" ;;
+esac
+if [ "$ssh_on" = 0 ] && [ -n "$host_key" ]; then
+	usage_die "--host-key is sshd's, and SSH is off" "leave it out, or give --enable-ssh"
+fi
 if [ "$https_on" = 1 ] && [ -z "$url" ]; then
 	case $host in *:*)
 		usage_die "--host $host is an IPv6 address, which a URL needs in brackets" "give the server's URL with --url, such as https://[2001:db8::5]" ;;
@@ -459,6 +477,11 @@ print_plan() {
 		say "  /etc/ssh/sshd_config.d/00-aries.conf"
 		say "  /etc/ssh/sshd_config.d/00-aries-kex.conf (only where sshd -T does not list mlkem768x25519-sha256 and sshd takes it)"
 		say "  ($keys_file)"
+		case $host_key in
+		p384) say "  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it" ;;
+		ed25519) ;;
+		*) say "  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it with the default keys there are, on a machine this run installs first" ;;
+		esac
 	else
 		say "  $admin_keys"
 	fi
@@ -765,6 +788,19 @@ Match User aries
 EOF
 }
 
+# sshd_hostkeys prints /etc/ssh/sshd_config.d/00-aries-hostkeys.conf
+# (docs/server.md, Adding a P-384 host key): a HostKey line for each of
+# Ubuntu's default host keys there is, in sshd's order, since any
+# HostKey line stops sshd loading them, and one for the P-384 key. A
+# default key an admin removed stays removed. sshd_dir is /etc/ssh, and
+# a test's directory in scripts/installserver_hostkeys_test.go.
+sshd_hostkeys() {
+	for _k in rsa ecdsa ed25519; do
+		[ ! -f "$sshd_dir/ssh_host_${_k}_key" ] || printf 'HostKey %s\n' "$sshd_dir/ssh_host_${_k}_key"
+	done
+	printf 'HostKey %s\n' "$sshd_dir/ssh_host_ecdsa384_key"
+}
+
 # file: /etc/ssh/sshd_config.d/00-aries-kex.conf
 sshd_kex_dropin() {
 	cat <<'EOF'
@@ -846,6 +882,40 @@ the_dsn() {
 
 #############################################################################
 
+# decide_host_keys sets serve_p384, whether step 9 serves the P-384
+# host key (docs/server.md, Adding a P-384 host key), and says which
+# path this run takes. It is served on a machine this run installs
+# first, or once a run served it, or with --host-key p384; never added
+# unasked to a server whose clients may pin Ed25519 alone, which they
+# would then refuse. A server set up before may have served SSH and
+# been turned off since (--disable-ssh removes sshd's drop-in, the keys
+# files and the first project's pin), so anything an earlier run left,
+# the config file first, counts as set up before. Ed25519, the key
+# pinned beside P-384, is checked before it.
+decide_host_keys() {
+	serve_p384=0 _before=0
+	for _f in "$config" "$sshd_dir/sshd_config.d/00-aries.conf" "$keys_file" "$authorized"; do
+		[ ! -e "$_f" ] || _before=1
+	done
+	if [ -f "$first_project" ] && grep -q '^  host_key' "$first_project"; then
+		_before=1
+	fi
+	[ "$ssh_on" = 1 ] || return 0
+	[ ! -e "$sshd_dir/sshd_config.d/00-aries-hostkeys.conf" ] || serve_p384=1
+	case $host_key in
+	p384) serve_p384=1 ;;
+	ed25519) serve_p384=0 ;;
+	*) [ "$_before" = 1 ] || serve_p384=1 ;;
+	esac
+	if [ "$serve_p384" = 1 ]; then
+		ok "host keys: P-384 served beside Ed25519, and pinned first in .aries.yaml"
+	elif [ "$host_key" = ed25519 ]; then
+		ok "host keys: Ed25519 alone (--host-key ed25519)"
+	else
+		note "host keys left as they are: this server was set up before, and its clients may pin Ed25519 alone; to serve a P-384 key too, pin it first (docs/server.md, Adding a P-384 host key), then run this with --host-key p384"
+	fi
+}
+
 check_machine() {
 	step 1 'Check the machine'
 	ok "Ubuntu $os_version ($os_codename)"
@@ -873,6 +943,7 @@ check_machine() {
 	[ -f /etc/ssh/ssh_host_ed25519_key.pub ] ||
 		die "sshd has no ED25519 host key" "make the host keys: ssh-keygen -A"
 	ok "sshd's ED25519 host key"
+	decide_host_keys
 	ssh-keygen -lf "$admin_key" >/dev/null 2>&1 ||
 		die "ssh-keygen cannot read --admin-key $admin_key" "name the admin's public key file, such as id_ed25519.pub"
 	ok "the admin's key: $(ssh-keygen -lf "$admin_key" | cut -d' ' -f2)"
@@ -1484,23 +1555,49 @@ serve_ssh() {
 		fi
 		return 0
 	fi
+	# The P-384 host key's drop-in comes before 00-aries.conf, so that a
+	# run stopped between them serves it when run again: the drop-in's
+	# presence is what says a run served it. A first run stopped before
+	# this step leaves the config file, and a rerun then counts the
+	# server as set up before, and serves Ed25519 alone, which is safe.
+	_hostkeys_new=0
+	if [ "$serve_p384" = 1 ]; then
+		if [ -f /etc/ssh/ssh_host_ecdsa384_key ]; then
+			ok /etc/ssh/ssh_host_ecdsa384_key
+		else
+			act ssh-keygen -q -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key
+		fi
+		put /etc/ssh/sshd_config.d/00-aries-hostkeys.conf 644 root root sshd_hostkeys
+		_hostkeys_new=$wrote
+	elif [ "$host_key" = ed25519 ]; then
+		drop /etc/ssh/sshd_config.d/00-aries-hostkeys.conf sshd_hostkeys
+		_hostkeys_new=$dropped
+	fi
 	put /etc/ssh/sshd_config.d/00-aries.conf 644 root root sshd_dropin
 	_sshd_new=$wrote
+	_reload=$_sshd_new
+	[ "$_hostkeys_new" = 0 ] || _reload=1
 	if [ -d /run/sshd ]; then
 		ok /run/sshd
 	else
 		act install -d -m 0755 /run/sshd
 	fi
 	kex_hybrid
+	# sshd is reloaded when this run changed any of its drop-ins: this
+	# step's, the host key's, or the key exchange's (kex_hybrid).
+	[ "$_kex_new" = 0 ] || _reload=1
 	if [ "$dry" = 1 ]; then
-		if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
-			say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
-		fi
+		[ "$_reload" = 0 ] || say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
 		return 0
 	fi
 	if ! /usr/sbin/sshd -t; then
-		if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
+		_hostkeys_wrote=0
+		[ "$serve_p384" = 0 ] || _hostkeys_wrote=$_hostkeys_new
+		if [ "$_sshd_new" = 1 ] || [ "$_hostkeys_wrote" = 1 ] || [ "$_kex_new" = 1 ]; then
+			# Every drop-in this run wrote is removed again; one it dropped
+			# (--host-key ed25519) is not put back.
 			[ "$_sshd_new" = 0 ] || rm -f /etc/ssh/sshd_config.d/00-aries.conf
+			[ "$_hostkeys_wrote" = 0 ] || rm -f /etc/ssh/sshd_config.d/00-aries-hostkeys.conf
 			[ "$_kex_new" = 0 ] || rm -f /etc/ssh/sshd_config.d/00-aries-kex.conf
 			die "sshd -t refuses the configuration with the files this run wrote; they were removed again and sshd was not reloaded" \
 				"correct what sshd says above, and run this again"
@@ -1508,7 +1605,7 @@ serve_ssh() {
 		die "sshd -t refuses the configuration; sshd was not reloaded" "correct what sshd says above, and run this again"
 	fi
 	ok "sshd -t"
-	if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
+	if [ "$_reload" = 1 ]; then
 		act systemctl try-reload-or-restart ssh
 	fi
 }
@@ -1759,13 +1856,29 @@ the_aries_yaml() {
 		SHA256:?*) ;;
 		*) return 1 ;;
 		esac
+		# With the P-384 key served, this release's aries sees it, and an
+		# older one Ed25519: both are pinned, P-384 first.
+		_fpr384=
+		if [ "$serve_p384" = 1 ] && [ "$dry" = 1 ] && [ ! -e /etc/ssh/ssh_host_ecdsa384_key.pub ]; then
+			_fpr384='SHA256:<the P-384 key step 9 would make>'
+		elif [ "$serve_p384" = 1 ]; then
+			_fpr384=$(ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub 2>/dev/null | cut -d' ' -f2)
+			case $_fpr384 in
+			SHA256:?*) ;;
+			*) return 1 ;;
+			esac
+		fi
 	fi
 	printf 'project: %s\nserver:\n' "$1"
 	[ "$https_on" = 0 ] || printf '  url: %s\n' "$(the_url)"
 	if [ "$ssh_on" = 1 ]; then
 		printf '  host: %s\n' "$(the_host)"
 		[ -z "$port" ] || [ "$port" = 22 ] || printf '  port: %s\n' "$port"
-		printf '  host_key: %s\n' "$_fpr"
+		if [ -n "$_fpr384" ]; then
+			printf '  host_keys:\n    - %s\n    - %s\n' "$_fpr384" "$_fpr"
+		else
+			printf '  host_key: %s\n' "$_fpr"
+		fi
 	fi
 }
 
@@ -1775,8 +1888,8 @@ the_aries_yaml() {
 # the serial console. It is rewritten when what it says changes, such as
 # SSH turned on.
 write_aries_yaml() {
-	the_aries_yaml "$1" >"$tmp/new" || die "cannot read the fingerprint of sshd's host key, /etc/ssh/ssh_host_ed25519_key.pub; $first_project was not written" \
-		"check that file (ssh-keygen -lf), and run this again"
+	the_aries_yaml "$1" >"$tmp/new" || die "cannot read the fingerprint of sshd's host key, /etc/ssh/ssh_host_ed25519_key.pub or /etc/ssh/ssh_host_ecdsa384_key.pub; $first_project was not written" \
+		"check those files (ssh-keygen -lf), and run this again"
 	if [ -f "$first_project" ] && [ ! -L "$first_project" ] && cmp -s "$tmp/new" "$first_project"; then
 		ok "$first_project"
 		meta "$first_project" 644 root root

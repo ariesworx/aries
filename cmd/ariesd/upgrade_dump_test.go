@@ -263,7 +263,7 @@ func TestUpgradeCheckListsMigrations(t *testing.T) {
 func TestMigrationsCommand(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	if err := migrationsCmd(adminEnv{stdout: &out}, nil); err != nil {
+	if err := migrationsCmd(t.Context(), adminEnv{stdout: &out}, nil); err != nil {
 		t.Fatal(err)
 	}
 	m, err := parseMigrations(out.Bytes())
