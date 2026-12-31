@@ -14,6 +14,7 @@ pages, with a navigation in this map's order.
 
 | Guide | Covers |
 |---|---|
+| [Quickstart](quickstart.md) | Try Aries in Docker in a few minutes, for evaluation: one compose file from released images, with optional sign-in and dashboards |
 | [Installing Aries](install.md) | Install options, manual downloads, building from source, verifying releases, upgrades and uninstalling |
 | [Set up an environment](setup.md) | A recipe for each place an agent runs (a laptop, a worktree, a cloud session, a CI job, Claude Desktop), each ending in `aries doctor`, and every `doctor` failure with its fix |
 | [Claude Code](claude-code-setup.md) | Setup, the per-vendor worker key, the session variables, the guard and troubleshooting |

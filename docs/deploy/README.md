@@ -34,8 +34,10 @@ Encrypt and no SSH for Aries, the operator reaching it through IAP,
 sign-in secrets from Secret Manager, and a config file your
 infrastructure code can own.
 
-To try Aries, or test a branch, on any machine with Docker, use the
-[Docker test server](docker.md). It is for testing, not a deployment.
+To evaluate Aries on any machine with Docker, from released images
+and one downloaded file, use the [Quickstart](../quickstart.md). To
+test a branch, use the [Docker test server](docker.md), built from a
+checkout. Neither is a deployment.
 A release also publishes a [production ariesd image](ariesd-image.md)
 for `linux/amd64` and `linux/arm64`.
 

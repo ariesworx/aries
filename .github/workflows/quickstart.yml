@@ -1,0 +1,72 @@
+name: quickstart
+# The quickstart (docs/quickstart.md) as a person runs it, every night on
+# main, by hand, and on a pull request that changes it or a file it
+# writes in: deploy/quickstart/check.sh copies the compose file alone
+# into an empty directory, starts it, runs the commands next.txt prints
+# and removes everything. Until a release publishes the ariesd image,
+# the image is built from the checkout and named by QUICKSTART_ARIESD.
+# Not a required check; it costs the merge queue nothing.
+on:
+  schedule:
+    - cron: '50 4 * * *'  # every day, 04:50 UTC, after smoke
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - deploy/quickstart/**
+      - deploy/docker/ariesd.Dockerfile
+      - deploy/docker/postgres/**
+      - deploy/docker/identity/**
+      - deploy/observability/**
+      - .github/workflows/quickstart.yml
+permissions:
+  contents: read
+
+env:
+  # As ci.yml has it; setup-go sets GOTOOLCHAIN=local itself.
+  GOFLAGS: -mod=readonly
+
+jobs:
+  quickstart:
+    name: quickstart (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    # Building the image, pulling Postgres, Keycloak or the observability
+    # image, and two starts: a few minutes. This bounds a hang well past it.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [https, identity, observe]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Go at go.mod's toolchain line
+        uses: ./.github/actions/go-toolchain
+      - name: aries and the ariesd image from the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/aries" ./cmd/aries
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          docker build -q -f deploy/docker/ariesd.Dockerfile \
+            --build-arg VERSION=quickstart --build-arg "REVISION=$GITHUB_SHA" \
+            -t ariesd-quickstart:ci .
+      - name: check.sh
+        env:
+          QUICKSTART_ARIESD: ariesd-quickstart:ci
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -o pipefail
+          log=$RUNNER_TEMP/quickstart.log
+          status=0
+          deploy/quickstart/check.sh "$MODE" 2>&1 | tee "$log" || status=$?
+          {
+            echo "### quickstart, $MODE: $([ "$status" = 0 ] && echo passed || echo "failed ($status)")"
+            echo '```'
+            tail -n 20 "$log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"

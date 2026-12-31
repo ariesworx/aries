@@ -38,7 +38,7 @@ func renderQuickstart(t *testing.T) []byte {
 			out.WriteString(line)
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(m[2])))
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(m[2]))) //nolint:gosec // a file of this repository, named by its template
 		if err != nil {
 			t.Fatalf("%s includes %s: %v", quickstartTemplate, m[2], err)
 		}
@@ -66,15 +66,11 @@ func TestQuickstartCompose(t *testing.T) {
 	want := renderQuickstart(t)
 	path := filepath.Join("..", quickstartCompose)
 	if *updateBrief {
-		if err := os.WriteFile(path, want, 0o644); err != nil {
+		if err := os.WriteFile(path, want, 0o644); err != nil { //nolint:gosec // a file of this repository, which people download
 			t.Fatal(err)
 		}
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
+	if got := read(t, quickstartCompose); got != string(want) {
 		t.Errorf("%s is not what %s and the files it includes make: run go test ./scripts/ -run TestQuickstartCompose -update", quickstartCompose, quickstartTemplate)
 	}
 }
@@ -103,12 +99,8 @@ func TestQuickstartConfigsRoundTrip(t *testing.T) {
 		t.Fatalf("the template includes %d files under configs, and the generated file has %d configs", len(found), len(doc.Configs))
 	}
 	for _, m := range found {
-		want, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(m[2])))
-		if err != nil {
-			t.Fatal(err)
-		}
 		got := strings.ReplaceAll(doc.Configs[m[1]].Content, "$$", "$")
-		if got != string(want) {
+		if got != read(t, m[2]) {
 			t.Errorf("config %s is not %s as Compose reads it", m[1], m[2])
 		}
 	}
@@ -121,12 +113,8 @@ var pinnedImage = regexp.MustCompile(`^[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a
 // imageLines returns the values of the image: lines of a compose file.
 func imageLines(t *testing.T, path string) []string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", path))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var images []string
-	for _, m := range regexp.MustCompile(`(?m)^ +image: (\S.*)$`).FindAllStringSubmatch(string(b), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^ +image: (\S.*)$`).FindAllStringSubmatch(read(t, path), -1) {
 		images = append(images, m[1])
 	}
 	return images
@@ -203,14 +191,14 @@ func TestQuickstartSetupPublicKey(t *testing.T) {
 	}
 	dir := t.TempDir()
 	key := filepath.Join(dir, "person.key")
-	if out, err := exec.Command("openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-384", "-out", key).CombinedOutput(); err != nil {
+	if out, err := exec.Command("openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-384", "-out", key).CombinedOutput(); err != nil { //nolint:gosec // a file in the test's directory
 		t.Fatalf("openssl genpkey: %v: %s", err, out)
 	}
 	script, err := filepath.Abs(filepath.Join("..", "deploy", "quickstart", "setup.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("bash", "-c", `source "$1" && ssh_pub "$2"`, "bash", script, key).Output()
+	out, err := exec.Command("bash", "-c", `source "$1" && ssh_pub "$2"`, "bash", script, key).Output() //nolint:gosec // the repository's script, on a key the test made
 	if err != nil {
 		t.Fatalf("ssh_pub: %v", err)
 	}
@@ -224,7 +212,7 @@ func TestQuickstartSetupPublicKey(t *testing.T) {
 	if pub.Type() != ssh.KeyAlgoECDSA384 {
 		t.Errorf("ssh_pub's key is %s, not %s", pub.Type(), ssh.KeyAlgoECDSA384)
 	}
-	pem, err := os.ReadFile(key)
+	pem, err := os.ReadFile(key) //nolint:gosec // the key the test made
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,15 +231,11 @@ func TestQuickstartSetupPublicKey(t *testing.T) {
 func TestQuickstartNamesNoOne(t *testing.T) {
 	t.Parallel()
 	for _, f := range []string{quickstartTemplate, "deploy/quickstart/setup.sh"} {
-		b, err := os.ReadFile(filepath.Join("..", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range regexp.MustCompile(`https?://([a-z0-9.-]+)`).FindAllStringSubmatch(string(b), -1) {
-			switch host := m[1]; {
-			case host == "127.0.0.1", host == "localhost", host == "keycloak.localhost", host == "raw.githubusercontent.com":
+		for _, m := range regexp.MustCompile(`https?://([a-z0-9.-]+)`).FindAllStringSubmatch(read(t, f), -1) {
+			switch m[1] {
+			case "127.0.0.1", "localhost", "keycloak.localhost", "raw.githubusercontent.com":
 			default:
-				t.Errorf("%s names the host %s: %s", f, host, m[0])
+				t.Errorf("%s names the host %s: %s", f, m[1], m[0])
 			}
 		}
 	}

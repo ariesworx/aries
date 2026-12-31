@@ -25,6 +25,8 @@ oci://ghcr.io/ariesworx/ariesd@sha256:… --repo ariesworx/aries`).
 
 The first publish creates the GHCR package. The maintainer sets its
 visibility; until then a pull needs a token that can read packages.
+The [Quickstart](../quickstart.md) runs this image, and pins the first
+public release's digest once there is one.
 
 ## What the image is
 
