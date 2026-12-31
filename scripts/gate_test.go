@@ -178,12 +178,12 @@ func TestGovulncheckPin(t *testing.T) {
 
 // TestAgentsListsPolicy keeps the dependency policy where every agent
 // reads it at the start of a session: AGENTS.md's rule 4 names the
-// allowlist, and the allowlist exists.
+// allowlist, the person's check of a new line, and the allowlist exists.
 func TestAgentsListsPolicy(t *testing.T) {
 	t.Parallel()
 	_, rule, _ := strings.Cut(read(t, "AGENTS.md"), "\n4. **Keep the binaries small and auditable.**")
 	rule, _, _ = strings.Cut(rule, "\n5. ")
-	for _, want := range []string{"`deps.allow`", "14 days", "never adds"} {
+	for _, want := range []string{"`deps.allow`", "14 days", "where its name was checked", "the maintainer's review"} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("AGENTS.md's rule 4 does not say %q", want)
 		}

@@ -70,7 +70,7 @@ func checkDirect(product, tools []string, allow allowlist) []error {
 	for _, m := range product {
 		switch e, ok := allow[m]; {
 		case !ok:
-			errs = append(errs, fmt.Errorf("go.mod requires %s directly, and deps.allow has no line for it; a person adds one (AGENTS.md, rule 4)", m))
+			errs = append(errs, fmt.Errorf("go.mod requires %s directly, and deps.allow has no line for it; add one in this pull request (AGENTS.md, rule 4)", m))
 		case e.scope == scopeActions:
 			errs = append(errs, fmt.Errorf("go.mod requires %s directly, which deps.allow scopes actions (line %d)", m, e.line))
 		}
@@ -78,7 +78,7 @@ func checkDirect(product, tools []string, allow allowlist) []error {
 	for _, m := range tools {
 		switch e, ok := allow[m]; {
 		case !ok:
-			errs = append(errs, fmt.Errorf("%s requires %s, and deps.allow has no line for it; a person adds one (AGENTS.md, rule 4)", toolsModFile, m))
+			errs = append(errs, fmt.Errorf("%s requires %s, and deps.allow has no line for it; add one in this pull request (AGENTS.md, rule 4)", toolsModFile, m))
 		case e.scope != scopeTools:
 			errs = append(errs, fmt.Errorf("%s requires %s, which deps.allow scopes %s, not tools (line %d)", toolsModFile, m, e.scope, e.line))
 		}
@@ -128,9 +128,9 @@ owner/action  actions  MIT  2026-10-16  an Action
 	}{
 		{name: "all listed", product: []string{"example.com/lib", "example.com/testonly"}, tools: []string{"example.com/vet"}},
 		{name: "a module with no line", product: []string{"example.com/lib", "example.com/testonly", "example.com/new"}, tools: []string{"example.com/vet"},
-			want: []string{"go.mod requires example.com/new directly, and deps.allow has no line for it"}},
+			want: []string{"go.mod requires example.com/new directly, and deps.allow has no line for it; add one in this pull request (AGENTS.md, rule 4)"}},
 		{name: "a tool with no line", product: []string{"example.com/lib", "example.com/testonly"}, tools: []string{"example.com/vet", "example.com/lint"},
-			want: []string{toolsModFile + " requires example.com/lint, and deps.allow has no line for it"}},
+			want: []string{toolsModFile + " requires example.com/lint, and deps.allow has no line for it; add one in this pull request (AGENTS.md, rule 4)"}},
 		{name: "a tool scoped to a binary", product: []string{"example.com/lib", "example.com/testonly"}, tools: []string{"example.com/vet", "example.com/lib"},
 			want: []string{toolsModFile + " requires example.com/lib, which deps.allow scopes both, not tools"}},
 		{name: "an Action in go.mod", product: []string{"example.com/lib", "example.com/testonly", "owner/action"}, tools: []string{"example.com/vet"},

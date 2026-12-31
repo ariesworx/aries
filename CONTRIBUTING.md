@@ -239,9 +239,11 @@ up in a Linux VM you can throw away.
    (the table below).
 5. Fill in the [template](.github/pull_request_template.md): why, what,
    tests, the gate, docs, and dependencies: "None", or for each one
-   added its reason and its line in [deps.allow](deps.allow). A
-   dependency is admitted as [rule 4](AGENTS.md#rules) says, and a
-   person reviews it; `go test ./internal/depcheck/` fails until
+   added its reason and its line in [deps.allow](deps.allow), which
+   you add, agent or person, in the same pull request. A dependency is
+   admitted as [rule 4](AGENTS.md#rules) says: the maintainer reviews
+   it, checks its name and license and ticks the template's line that
+   says so before merging; `go test ./internal/depcheck/` fails until
    `deps.allow` lists it, and asks for `-update` when what `aries` or
    `ariesd` links changes.
 

@@ -27,6 +27,8 @@ section that does not apply says so in a word. -->
 
 ## Dependencies
 
-<!-- "None", or for each module, tool or Action added or moved to a new major version: why the standard library would not do and what was tried, its line in deps.allow (scope, license, date, reason), where its name was checked, and that the version is at least 14 days old or the advisory it fixes (AGENTS.md, rule 4). -->
+<!-- "None", or for each module, tool or Action added or moved to a new major version: why the standard library would not do and what was tried, its line in deps.allow (scope, license, date, reason), where its name was checked, and that the version is at least 14 days old or the advisory it fixes (AGENTS.md, rule 4). The line below is the maintainer's: they tick it before merging a pull request that adds one. -->
 
 None.
+
+- [ ] Name and license checked by the maintainer
