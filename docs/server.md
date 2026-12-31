@@ -1142,8 +1142,8 @@ the metadata, `/oauth/token` and `/oauth/revoke` alone.
 #### Moving off ES256
 
 NIST disallows signing with P-256, and so ES256, after 31 December
-2027, and Aries refuses it sooner (the post-quantum plan,
-`docs/design/pqc.md`, §5.4):
+2027, and Aries refuses it sooner ([the post-quantum plan,
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)):
 
 - **DPoP proofs.** This release's `aries` makes a P-384 key and proves
   ES384 at a server that lists `ES384`; the server still accepts ES256.
