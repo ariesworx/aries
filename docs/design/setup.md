@@ -1,9 +1,13 @@
 # Setting up an agent: the map, `aries doctor` and the cloud path
 
 Design, 7 December 2026, proposed, following the plan the maintainer
-approved the same day (ar-fkmvq524, epic ar-nuv4zy53). Nothing in it is
-built yet; each slice in [§9](#9-slices) is an issue of its own and
-gets an **As built** note here when it lands. The maintainer's answers
+approved the same day (ar-fkmvq524, epic ar-nuv4zy53). Each slice in
+[§9](#9-slices) is an issue of its own and gets an **As built** note
+here when it lands. As of 31 December 2026, slices 2 to 4 are built and
+shipped in v0.11.0 (§3.6, §4 and §6.2, As built), but for §6.1's
+warning of a shared environment (ar-a5ytllsd, open); slice 5,
+[docs/setup.md](../setup.md), shipped in v0.12.0, as did the client
+through a `CONNECT` proxy (§3.6, As built, 16 December 2026). The maintainer's answers
 to the questions its review raised are in
 [§8](#8-the-maintainers-answers).
 

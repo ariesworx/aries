@@ -1,7 +1,8 @@
 # The outcome record: what each run of an issue led to
 
 **Design, 19 October 2026 (aries-4x4vo7cq, L0 of the learning loop,
-epic aries-dmqqolg4).** Nothing in it is built. The maintainer answered
+epic aries-dmqqolg4).** O1 alone is built, and shipped in v0.7.0; O2
+and O3 are not (31 Dec 2026). The maintainer answered
 every question of §14 on 19 Oct 2026: Q5, Q7 and Q8 first (capture
 with a CLI-only command, `brief:` comments from the coordinator now,
 tokens per run deferred), then the rest as recommended. O1, the
