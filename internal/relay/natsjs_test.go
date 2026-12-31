@@ -66,7 +66,7 @@ func readStream(t *testing.T, js jetstream.JetStream) []stored {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := int(info.State.Msgs)
+	n := int(min(info.State.Msgs, 1<<20)) // a test's stream holds a few
 	if n == 0 {
 		return nil
 	}

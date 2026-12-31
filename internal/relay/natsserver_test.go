@@ -54,7 +54,7 @@ func (s *natsServer) start() {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.Command(s.bin, "-a", "127.0.0.1", "-p", strconv.Itoa(s.port), "-js", "-sd", s.store, "--http_port", "0")
+	cmd := exec.Command(s.bin, "-a", "127.0.0.1", "-p", strconv.Itoa(s.port), "-js", "-sd", s.store, "--http_port", "0") //nolint:gosec // nats-server from PATH, the test's own arguments
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		s.t.Fatal(err)
