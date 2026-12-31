@@ -109,6 +109,13 @@ func TestNoCommonCipherNotKexRefusal(t *testing.T) {
 // connection, and returns what the server's handshake failed with.
 func dialOneServer(t *testing.T, sc *ssh.ServerConfig) (serverErr, err error) {
 	t.Helper()
+	return dialOneServerWith(t, sc, nil)
+}
+
+// dialOneServerWith is dialOneServer with Dial's options edited by edit,
+// when it is not nil.
+func dialOneServerWith(t *testing.T, sc *ssh.ServerConfig, edit func(*Options)) (serverErr, err error) {
+	t.Helper()
 	host := newKeyPair(t)
 	signer, err := ssh.NewSignerFromKey(host.priv)
 	if err != nil {
@@ -134,8 +141,12 @@ func dialOneServer(t *testing.T, sc *ssh.ServerConfig) (serverErr, err error) {
 	cfg := &Config{Project: testProject, Key: "id", Root: t.TempDir()}
 	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, "aries", []string{host.fingerprint()}
 	newKeyPair(t).write(t, cfg.Root, "id", "", false)
-	c, err := Dial(t.Context(), cfg, Options{Timeout: patience, Getenv: noEnv,
-		UserHomeDir: func() (string, error) { return cfg.Root, nil }})
+	opts := Options{Timeout: patience, Getenv: noEnv,
+		UserHomeDir: func() (string, error) { return cfg.Root, nil }}
+	if edit != nil {
+		edit(&opts)
+	}
+	c, err := Dial(t.Context(), cfg, opts)
 	if err == nil {
 		_ = c.Close()
 	}

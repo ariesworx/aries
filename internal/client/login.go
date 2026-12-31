@@ -87,6 +87,9 @@ func httpClient(cfg *Config) (*http.Client, *httpproxy.Proxy, error) {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	// The server's sign-in paths are the listener the WebSocket meets,
+	// held to the same key exchange.
+	cfg.KeyExchange().Apply(tr.TLSClientConfig)
 	tr.Proxy = nil
 	tr.DialContext = dialVia(p)
 	return &http.Client{Transport: tr, Timeout: loginTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {

@@ -103,6 +103,16 @@ const (
 	TLSCertReloaded     Event = "tls.cert_reloaded"
 	TLSCertReloadFailed Event = "tls.cert_reload_failed"
 
+	// Key exchange (docs/design/pqc.md §5.3): the listener's
+	// key_exchange is any, which serves a client that offers no
+	// post-quantum hybrid a classical key exchange, warned at start; a
+	// TLS client of ariesd's (OIDC, the event sink) that negotiated a
+	// classical group with a peer, once per group; and a crypto:
+	// profile: SSH cannot meet (cnsa2) with SSH on.
+	TLSKeyExchangeAny Event = "tls.key_exchange_any"
+	TLSPeerClassical  Event = "tls.peer_classical"
+	CryptoProfileSSH  Event = "crypto.profile_ssh"
+
 	// Sign-in (transport.md §6): a sign-in granted, a step of one refused
 	// (sampled per address before the provider, by code after it), a
 	// sign-in ended with the connections it closed, a provider that could
@@ -193,6 +203,7 @@ var events = []Event{
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, KeyExpired,
 	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
+	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
 	DatabaseCheckFailed,

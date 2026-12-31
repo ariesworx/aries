@@ -57,6 +57,12 @@ type Relay struct {
 	pending map[string]bool // projects not yet read once
 	ready   chan struct{}
 
+	// kexWarned holds the projects whose server's classical key
+	// exchange was logged (warnKex), at most one entry for each of
+	// cfg's projects.
+	kexMu     sync.Mutex
+	kexWarned map[string]bool
+
 	// dial and signInFn are client.Dial and signIn; tests replace them.
 	dial     func(ctx context.Context, project string, onPush func(proto.Push)) (conn, error)
 	signInFn func(ctx context.Context) (int, error)
@@ -249,6 +255,22 @@ func (s *connSource) ready(ctx context.Context) error {
 	return nil
 }
 
+// warnKex logs, once a process for project, a connection to its server
+// that negotiated no post-quantum key exchange (docs/design/pqc.md
+// §5.3): msg is the client's, with its fix.
+func (rl *Relay) warnKex(project, msg string) {
+	rl.kexMu.Lock()
+	defer rl.kexMu.Unlock()
+	if rl.kexWarned[project] {
+		return
+	}
+	if rl.kexWarned == nil {
+		rl.kexWarned = map[string]bool{}
+	}
+	rl.kexWarned[project] = true
+	rl.log.Warn("relay: "+msg, "event", EventKeyExchangeClassical, "project", project)
+}
+
 // dialClient connects to project's server as the relay's principal.
 func (rl *Relay) dialClient(ctx context.Context, project string, onPush func(proto.Push)) (conn, error) {
 	cc, err := rl.cfg.Client(project)
@@ -256,7 +278,7 @@ func (rl *Relay) dialClient(ctx context.Context, project string, onPush func(pro
 		return nil, err
 	}
 	opts := client.Options{Version: rl.env.Version, Machine: rl.env.Machine, Getenv: rl.getenv, UserHomeDir: noHome,
-		Timeout: rl.cfg.Limits.RequestTimeout, Now: rl.env.Now, OnPush: onPush}
+		Timeout: rl.cfg.Limits.RequestTimeout, Now: rl.env.Now, OnPush: onPush, Warn: func(msg string) { rl.warnKex(project, msg) }}
 	if rl.cfg.Workload != nil {
 		opts.DataDir = rl.cfg.DataDir
 	}

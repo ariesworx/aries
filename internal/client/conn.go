@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -70,6 +71,26 @@ type Options struct {
 	// Now is the time a sign-in's end and a DPoP proof are taken at.
 	// Default time.Now.
 	Now func() time.Time
+	// Warn, when set, is told, in a line that ends with its fix, of what
+	// Dial let through and a later release refuses: a key exchange with
+	// no post-quantum hybrid under server.key_exchange: any
+	// (docs/design/pqc.md §5.3). It is called at most once a Dial; a
+	// caller that dials again keeps it to once a process ([OnceWarn]).
+	Warn func(string)
+}
+
+// OnceWarn is an Options.Warn that writes to w, after "aries: ", the
+// first warning it is given, and drops the rest.
+func OnceWarn(w io.Writer) func(string) {
+	var once sync.Once
+	return func(s string) { once.Do(func() { _, _ = fmt.Fprintf(w, "aries: %s\n", s) }) }
+}
+
+// warn tells opts.Warn of msg, when it is set.
+func (opts Options) warn(msg string) {
+	if opts.Warn != nil {
+		opts.Warn(msg)
+	}
 }
 
 // Conn is one session with ariesd. Calls are serialized. A reader
@@ -169,13 +190,39 @@ var keyExchanges = []string{
 	ssh.KeyExchangeECDHP256,
 }
 
+// sshKeyExchanges are the SSH key exchanges the client offers under p:
+// the hybrid alone under pqtls.Hybrid, whatever the profile, since
+// x/crypto has no ML-KEM-1024 exchange (PQ-0b), and otherwise
+// [keyExchanges], the hybrid first, a classical one warned of (PQ-4).
+func sshKeyExchanges(p pqtls.Policy) []string {
+	if p.IsHybrid() {
+		return []string{ssh.KeyExchangeMLKEM768X25519}
+	}
+	return keyExchanges
+}
+
+// sshClassicalFix is what to do about an SSH key exchange that is not
+// post-quantum (PQ-4): HTTPS, or an sshd that has the hybrid.
+const sshClassicalFix = "connect over HTTPS, the default transport (server.url in " + ConfigFile + "), or have the server's operator update sshd to OpenSSH 9.9 or later, which has mlkem768x25519-sha256"
+
 // kexRefused is the refusal of a server that offered no key exchange in
 // [keyExchanges], or nil when err is not that. No later attempt gets
 // past it, so it is never [Unreachable] and nothing is queued for it.
-func kexRefused(addr string, err error) error {
+func kexRefused(addr string, err error) error { return kexRefusedBy(addr, err, pqtls.Default) }
+
+// kexRefusedBy is kexRefused for the exchanges p offers
+// ([sshKeyExchanges]): under pqtls.Hybrid, the fix is HTTPS, a newer
+// sshd or the opt-out, never a classical exchange.
+func kexRefusedBy(addr string, err error, p pqtls.Policy) error {
 	ne, ok := errors.AsType[*ssh.AlgorithmNegotiationError](err)
 	if !ok || ne.What != "key exchange" {
 		return nil
+	}
+	if p.IsHybrid() {
+		return &setupError{pe: proto.Errf(proto.CodeUnavailable,
+			sshClassicalFix+"; or set server.key_exchange: any in "+ConfigFile+" to allow a classical exchange until a release by "+pqtls.Removal+" removes it",
+			fmt.Sprintf("%s offers no post-quantum key exchange (it offers %s), and server.key_exchange: hybrid offers %s alone",
+				addr, safetext.From(strings.Join(ne.RequestedAlgorithms, ",")).Cut(maxStatus), ssh.KeyExchangeMLKEM768X25519))}
 	}
 	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
 		"ask the server's operator to add curve25519-sha256 to sshd's KexAlgorithms (`KexAlgorithms +curve25519-sha256`), and mlkem768x25519-sha256 where `ssh -Q kex` on that machine lists it (OpenSSH 9.9 and later); `sshd -T | grep kexalgorithms` shows what sshd offers",
@@ -241,7 +288,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	// after that was not turned away before the handshake.
 	var shown bool
 	sc := &ssh.ClientConfig{
-		Config:            ssh.Config{KeyExchanges: keyExchanges},
+		Config:            ssh.Config{KeyExchanges: sshKeyExchanges(cfg.KeyExchange())},
 		User:              cfg.Server.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(id.signers...)},
 		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
@@ -280,7 +327,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		if hostKeyErr != nil {
 			return nil, hostKeyErr
 		}
-		if e := kexRefused(addr, err); e != nil {
+		if e := kexRefusedBy(addr, err, cfg.KeyExchange()); e != nil {
 			return nil, e
 		}
 		if e := id.refusedKeys(addr, err); e != nil {
@@ -306,6 +353,12 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		}
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile,
 			fmt.Sprintf("ssh handshake with %s failed: %s", addr, errText(err)))
+	}
+	if m, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
+		if kex := m.Algorithms().KeyExchange; kex != ssh.KeyExchangeMLKEM768X25519 {
+			opts.warn(fmt.Sprintf("the SSH key exchange with %s is %s, not post-quantum, which is refused after %s; fix: %s",
+				far, safetext.From(kex), pqtls.Removal, sshClassicalFix))
+		}
 	}
 	client := ssh.NewClient(cc, chans, reqs)
 	c, err := start(ctx, client, tr, far, cfg, opts)

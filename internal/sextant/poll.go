@@ -67,6 +67,28 @@ type Poller struct {
 	// polled is closed after the first poll, whatever it found.
 	polled chan struct{}
 	once   sync.Once
+
+	// kexWarned holds the projects whose server's classical key
+	// exchange was logged (warnKex), at most one entry for each of
+	// cfg's projects.
+	kexMu     sync.Mutex
+	kexWarned map[string]bool
+}
+
+// warnKex logs, once a process for project, a connection to its server
+// that negotiated no post-quantum key exchange (docs/design/pqc.md
+// §5.3): msg is the client's, with its fix.
+func (p *Poller) warnKex(project, msg string) {
+	p.kexMu.Lock()
+	defer p.kexMu.Unlock()
+	if p.kexWarned[project] {
+		return
+	}
+	if p.kexWarned == nil {
+		p.kexWarned = map[string]bool{}
+	}
+	p.kexWarned[project] = true
+	p.log.Warn("sextant: "+msg, "event", EventKeyExchangeClassical, "project", project)
 }
 
 // NewPoller makes a Poller of cfg's projects that reports to sink.
@@ -260,7 +282,7 @@ func (p *Poller) conn(ctx context.Context, project string) (*client.Conn, error)
 		return nil, err
 	}
 	opts := client.Options{Version: p.env.Version, Machine: p.env.Machine, Getenv: p.getenv, UserHomeDir: noHome,
-		Timeout: p.cfg.Limits.RequestTimeout, Now: p.env.Now}
+		Timeout: p.cfg.Limits.RequestTimeout, Now: p.env.Now, Warn: func(msg string) { p.warnKex(project, msg) }}
 	if p.cfg.Workload != nil {
 		opts.DataDir = p.cfg.DataDir
 	}
@@ -397,4 +419,8 @@ const (
 	EventStop            = "sextant.stop"
 	EventScrapeFailed    = "sextant.scrape.failed"
 	EventScrapeRecovered = "sextant.scrape.recovered"
+	// EventKeyExchangeClassical: a project's server negotiated no
+	// post-quantum key exchange, logged once a process for each project
+	// (docs/design/pqc.md §5.3).
+	EventKeyExchangeClassical = "sextant.key_exchange.classical"
 )

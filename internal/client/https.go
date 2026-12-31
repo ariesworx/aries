@@ -19,6 +19,7 @@ import (
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/httpproxy"
 	"github.com/ariesworx/aries/internal/keyproof"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 	"github.com/ariesworx/aries/internal/wsconn"
@@ -178,11 +179,36 @@ func openWS(ctx context.Context, cfg *Config, opts Options, header http.Header) 
 	for k, v := range header {
 		h[k] = v
 	}
-	ws, resp, err := wsconn.DialWith(ctx, dialVia(p), keyproof.ConnectURL(u), &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, h, 0)
+	kex := cfg.KeyExchange()
+	tc := &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	kex.Apply(tc)
+	ws, resp, err := wsconn.DialWith(ctx, dialVia(p), keyproof.ConnectURL(u), tc, h, 0)
 	if err != nil {
+		if kex.IsHybrid() && pqtls.Refused(err) {
+			return nil, nil, hybridRefused(hostOf(u), err)
+		}
 		return nil, nil, upgradeFailed(ctx, u, hostOf(u), p, resp, err, opts)
 	}
+	if cs := ws.TLS(); cs != nil && !pqtls.PostQuantum(cs.CurveID) {
+		opts.warn(fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
+			hostOf(u), cs.CurveID, tlsClassicalFix, ConfigFile, pqtls.Removal))
+	}
 	return ws, p, nil
+}
+
+// tlsClassicalFix is what to do about a server whose TLS negotiated no
+// post-quantum hybrid: ariesd offers X25519MLKEM768 by default since
+// v0.1.0, so the likely cause is a proxy that ends TLS before it.
+const tlsClassicalFix = "have the server's operator offer X25519MLKEM768 and TLS 1.3, ariesd's default, on any proxy that ends TLS before it, or upgrade ariesd (https: tls: key_exchange, docs/server.md)"
+
+// hybridRefused is the refusal, under server.key_exchange: hybrid, of a
+// server whose TLS shares no post-quantum group or TLS 1.3 with aries
+// (err, its alert). No later attempt gets past it, so it is never
+// [Unreachable] and nothing is queued for it.
+func hybridRefused(far string, err error) error {
+	msg := fmt.Sprintf("%s's TLS offers no post-quantum key exchange or no TLS 1.3, and server.key_exchange: hybrid refuses a classical one: %s", far, errText(err))
+	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
+		tlsClassicalFix+"; or set server.key_exchange: any in "+ConfigFile+" to allow a classical exchange until a release by "+pqtls.Removal+" removes it", msg)}
 }
 
 // gone words a WebSocket that ended while the server was to do step.

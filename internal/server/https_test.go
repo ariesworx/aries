@@ -452,6 +452,32 @@ func TestHTTPSPaths(t *testing.T) {
 	}
 }
 
+// A connection that negotiated ACME's challenge protocol, which may have
+// met Go's default groups rather than key_exchange's (PQ-3), carries no
+// request: net/http closes a connection whose protocol is neither
+// HTTP/1 nor one of TLSNextProto's without reading from it, which
+// acmeChallengeConfig relies on.
+func TestHTTPSRefusesACMEChallengeRequests(t *testing.T) {
+	t.Parallel()
+	_, u, pool := httpsServer(t, func(h *HTTPS) { h.TLS.NextProtos = []string{"http/1.1", ACMEChallengeProto} })
+	c, err := tls.Dial("tcp", strings.TrimPrefix(u, "https://"), &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12, NextProtos: []string{ACMEChallengeProto}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if p := c.ConnectionState().NegotiatedProtocol; p != ACMEChallengeProto {
+		t.Fatalf("negotiated %q; want %s", p, ACMEChallengeProto)
+	}
+	if _, err := io.WriteString(c, "GET /.well-known/aries HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(patience))
+	b, err := io.ReadAll(c)
+	if len(b) > 0 || err != nil && !errors.Is(err, io.EOF) {
+		t.Errorf("GET over acme-tls/1 read %q, %v; want the connection closed with no answer", b, err)
+	}
+}
+
 // Behind a proxy that terminates TLS, the listener speaks plain HTTP to
 // the addresses it trusts and closes a connection from any other.
 func TestHTTPSBehindProxy(t *testing.T) {

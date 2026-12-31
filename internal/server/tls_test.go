@@ -172,6 +172,60 @@ func TestTLSACME(t *testing.T) {
 	}
 }
 
+// key_exchange: and crypto: profile: set the listener's groups and
+// least version (docs/design/pqc.md §5.3); any with nist leaves Go's
+// defaults.
+func TestTLSKeyExchange(t *testing.T) {
+	t.Parallel()
+	cert, key := writeCert(t, t.TempDir(), "aries.example.com", time.Now().Add(time.Hour))
+	for _, tc := range []struct {
+		kex, profile, min string
+		groups            []tls.CurveID
+		version           uint16
+	}{
+		{"any", "nist", "1.2", nil, tls.VersionTLS12},
+		{"hybrid", "nist", "1.3", []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}, tls.VersionTLS13},
+		{"hybrid", "cnsa2", "1.3", []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}, tls.VersionTLS13},
+		{"", "", "1.2", nil, tls.VersionTLS12},
+	} {
+		cfg, err := HTTPSSettings{TLS: TLSSettings{Mode: TLSModeFiles, MinVersion: tc.min, KeyExchange: tc.kex, Profile: tc.profile,
+			Files: TLSFiles{Cert: cert, Key: key}}}.TLSConfig(slogTo(&syncBuffer{}), nil)
+		if err != nil {
+			t.Fatalf("TLSConfig(%s, %s) = %v", tc.kex, tc.profile, err)
+		}
+		if !slices.Equal(cfg.TLS.CurvePreferences, tc.groups) || cfg.TLS.MinVersion != tc.version {
+			t.Errorf("TLSConfig(%s, %s): groups %v, version %x; want %v, %x", tc.kex, tc.profile, cfg.TLS.CurvePreferences, cfg.TLS.MinVersion, tc.groups, tc.version)
+		}
+	}
+}
+
+// Under a hybrid listener in ACME mode, the CA's validator, whose
+// ClientHello offers acme-tls/1 alone, keeps Go's default groups and
+// TLS 1.2 (PQ-3); every other ClientHello, one that offers acme-tls/1
+// beside another protocol included, gets the listener's hybrid groups.
+func TestTLSACMEChallengeExempt(t *testing.T) {
+	t.Parallel()
+	h := HTTPSSettings{TLS: TLSSettings{Mode: TLSModeACME, MinVersion: "1.3", KeyExchange: "hybrid", Profile: "nist",
+		ACME: ACMESettings{Domains: []string{"aries.example.com"}, Cache: filepath.Join(t.TempDir(), "acme")}}}
+	cfg, err := h.TLSConfig(slogTo(&syncBuffer{}), nil)
+	if err != nil {
+		t.Fatalf("TLSConfig(acme, hybrid) = %v", err)
+	}
+	if len(cfg.TLS.CurvePreferences) != 3 || cfg.TLS.MinVersion != tls.VersionTLS13 || cfg.TLS.GetConfigForClient == nil {
+		t.Fatalf("TLSConfig(acme, hybrid): groups %v, version %x; want the hybrids, TLS 1.3 and a validator's exemption", cfg.TLS.CurvePreferences, cfg.TLS.MinVersion)
+	}
+	got, err := cfg.TLS.GetConfigForClient(&tls.ClientHelloInfo{ServerName: "aries.example.com", SupportedProtos: []string{"acme-tls/1"}})
+	if err != nil || got == nil || got.CurvePreferences != nil || got.MinVersion != tls.VersionTLS12 || !slices.Equal(got.NextProtos, []string{"acme-tls/1"}) {
+		t.Fatalf("the validator's ClientHello got %+v, %v; want Go's groups, TLS 1.2 and acme-tls/1 alone", got, err)
+	}
+	for _, protos := range [][]string{nil, {"http/1.1"}, {"h2", "http/1.1"}, {"acme-tls/1", "http/1.1"}, {"http/1.1", "acme-tls/1"}} {
+		got, err := cfg.TLS.GetConfigForClient(&tls.ClientHelloInfo{ServerName: "aries.example.com", SupportedProtos: protos})
+		if got != nil || err != nil {
+			t.Errorf("a ClientHello offering %q got %+v, %v; want the listener's own configuration", protos, got, err)
+		}
+	}
+}
+
 // Behind a proxy the listener has no TLS of its own.
 func TestTLSProxy(t *testing.T) {
 	t.Parallel()

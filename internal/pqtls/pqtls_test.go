@@ -179,7 +179,7 @@ func TestHybridRefusesClassicalClient(t *testing.T) {
 	if got, err := handshake(t, scfg, ccfg); err == nil || !Refused(err) {
 		t.Fatalf("handshake = %v, %v; want a refusal", got, err)
 	}
-	ccfg =&tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12} //nolint:gosec // a test of the key exchange alone
+	ccfg = &tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12} //nolint:gosec // a test of the key exchange alone
 	if got, err := handshake(t, scfg, ccfg); err == nil {
 		t.Fatalf("TLS 1.2 handshake negotiated %v; want a refusal", got)
 	}

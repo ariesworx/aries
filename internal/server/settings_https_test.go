@@ -111,6 +111,21 @@ func TestResolveSettingsHTTPS(t *testing.T) {
 		{name: "proxy trusting a name", body: "https:\n  listen: 127.0.0.1:8443\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: proxy\n    proxy:\n      trusted: [proxy.example.com]\n", err: "proxy.example.com"},
 		{name: "an unknown TLS version", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    min_version: \"1.1\"\n", 1), err: "min_version"},
 		{name: "an unknown key", body: files + "  client_ca: /etc/aries/ca.pem\n", err: "client_ca"},
+		// key_exchange: (docs/design/pqc.md §5.3): any, the default for
+		// now; hybrid, which implies TLS 1.3; never behind a proxy.
+		{name: "key_exchange's default", body: files, check: func(s Settings) bool {
+			return s.HTTPS.TLS.KeyExchange == "any" && s.HTTPS.TLS.Profile == "nist" && s.Crypto.Profile == "nist"
+		}},
+		{name: "key_exchange hybrid", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: hybrid\n", 1),
+			check: func(s Settings) bool { return s.HTTPS.TLS.KeyExchange == "hybrid" && s.HTTPS.TLS.MinVersion == "1.3" }},
+		{name: "key_exchange hybrid with TLS 1.3", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: hybrid\n    min_version: \"1.3\"\n", 1),
+			check: func(s Settings) bool { return s.HTTPS.TLS.MinVersion == "1.3" }},
+		{name: "key_exchange hybrid with TLS 1.2", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: hybrid\n    min_version: \"1.2\"\n", 1), err: "needs TLS 1.3"},
+		{name: "an unknown key_exchange", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    key_exchange: pq\n", 1), err: `key_exchange: "pq"`},
+		{name: "key_exchange behind a proxy", body: "https:\n  listen: 127.0.0.1:8443\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: proxy\n    key_exchange: any\n    proxy:\n      trusted: [127.0.0.1]\n", err: "mode proxy"},
+		{name: "the CNSA 2.0 profile", body: "crypto:\n  profile: cnsa2\n" + files,
+			check: func(s Settings) bool { return s.Crypto.Profile == "cnsa2" && s.HTTPS.TLS.Profile == "cnsa2" }},
+		{name: "an unknown profile", body: "crypto:\n  profile: cnsa\n" + files, err: `crypto: profile: "cnsa"`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

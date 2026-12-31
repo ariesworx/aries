@@ -289,6 +289,10 @@ type runner struct {
 	// copy was kept.
 	cacheable bool
 	cachedAt  time.Time
+	// kexWarn is told of a connection that negotiated no post-quantum
+	// key exchange, and writes the first to stderr (client.OnceWarn):
+	// once a process, however often it connects.
+	kexWarn func(string)
 	// moved is the line that says the server took this connection's key
 	// for another principal than before, whose queued writes it leaves
 	// unsent; "" when it did not.
@@ -693,9 +697,14 @@ func (r *runner) clientOptions() client.Options {
 	// A sign-in kept in the data directory is presented in place of a
 	// key over HTTPS; with no data directory, there is none to find.
 	data, _ := offline.DataDir(r.env.GOOS, r.env.Getenv, r.env.UserHomeDir)
+	// A hook's output is its harness's, which prints no stderr of ours;
+	// doctor names the key exchange in its own report.
+	if r.kexWarn == nil && !r.hook {
+		r.kexWarn = client.OnceWarn(r.env.Stderr)
+	}
 	return client.Options{Version: r.env.Version, Session: session,
 		Machine: host, Harness: id.Harness, Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, UserHomeDir: r.env.UserHomeDir,
-		Trace: client.TraceFromEnv(r.env.Getenv), OnPush: r.onPush, DataDir: data, Now: r.env.Now}
+		Trace: client.TraceFromEnv(r.env.Getenv), OnPush: r.onPush, DataDir: data, Now: r.env.Now, Warn: r.kexWarn}
 }
 
 // call runs one operation, and keeps its answer when the cache keeps

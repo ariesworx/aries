@@ -19,6 +19,7 @@ import (
 	"github.com/ariesworx/aries/internal/forge"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/lazyregexp"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -61,7 +62,19 @@ type Config struct {
 		// IAP, when set, reaches the server through Google Cloud IAP TCP
 		// forwarding instead of dialing Host directly.
 		IAP *IAP `yaml:"iap"`
+		// KeyExchange is pqtls.Any, the default for now, which warns of
+		// a server that negotiates no post-quantum hybrid, or
+		// pqtls.Hybrid, which refuses one, over HTTPS and SSH alike
+		// (docs/design/pqc.md §5.3). The next release makes Hybrid the
+		// default, and Any is removed by pqtls.Removal.
+		KeyExchange string `yaml:"key_exchange"`
 	} `yaml:"server"`
+	// Crypto is crypto:. Profile is pqtls.NIST, the default, or
+	// pqtls.CNSA2, which narrows TLS to CNSA 2.0's ML-KEM-1024 groups;
+	// SSH has no such exchange, and keeps the one hybrid it has.
+	Crypto struct {
+		Profile string `yaml:"profile"`
+	} `yaml:"crypto"`
 	// Key is an optional key file inside the repository, relative to its
 	// root (KeyPath). It is then the only key offered; without it, and
 	// without EnvKeyFile, ssh-agent's keys are.
@@ -515,6 +528,12 @@ func (c *Config) validate() error {
 	case c.Server.URL == "" && !c.sshNamed():
 		return errors.New("server.url, the server's https:// URL, is not set, nor server.host and server.host_key for SSH; set one of them")
 	}
+	if _, err := pqtls.Parse(c.Server.KeyExchange, ""); err != nil {
+		return fmt.Errorf("server.%w", err)
+	}
+	if _, err := pqtls.Parse("", c.Crypto.Profile); err != nil {
+		return fmt.Errorf("crypto: %w", err)
+	}
 	if c.Server.URL != "" {
 		u, err := keyproof.NormalizeURL(c.Server.URL)
 		if err != nil {
@@ -534,6 +553,17 @@ func (c *Config) validate() error {
 		return nil
 	}
 	return c.validateSSH()
+}
+
+// KeyExchange is the key exchange policy of server.key_exchange and
+// crypto: profile, the defaults where they are not set. A Config that
+// did not pass validate is taken at the defaults.
+func (c *Config) KeyExchange() pqtls.Policy {
+	p, err := pqtls.Parse(c.Server.KeyExchange, c.Crypto.Profile)
+	if err != nil {
+		return pqtls.Default
+	}
+	return p
 }
 
 // sshNamed reports whether the config names the server for SSH.
@@ -692,9 +722,21 @@ func (c *Config) ForProject(project string) ([]byte, error) {
 			HostKey  string   `yaml:"host_key,omitempty"`
 			HostKeys []string `yaml:"host_keys,omitempty"`
 			IAP      *iap     `yaml:"iap,omitempty"`
+			// KeyExchange is carried as it was set: a server that
+			// refuses classical clients is refused classically too.
+			KeyExchange string `yaml:"key_exchange,omitempty"`
 		} `yaml:"server"`
+		Crypto *struct {
+			Profile string `yaml:"profile"`
+		} `yaml:"crypto,omitempty"`
 	}
 	out.Project, out.Server.URL, out.Server.CA = project, c.Server.URL, c.Server.CA
+	out.Server.KeyExchange = c.Server.KeyExchange
+	if c.Crypto.Profile != "" {
+		out.Crypto = &struct {
+			Profile string `yaml:"profile"`
+		}{c.Crypto.Profile}
+	}
 	if c.sshNamed() {
 		out.Server.Host = c.Server.Host
 		// One key is written as every config before the list had it,

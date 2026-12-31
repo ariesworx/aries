@@ -75,6 +75,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/logs"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/sdnotify"
 	"github.com/ariesworx/aries/internal/server"
 	"github.com/ariesworx/aries/internal/store"
@@ -403,6 +404,7 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	if err != nil {
 		return err
 	}
+	warnKeyExchange(ctx, log, s)
 	note := sdnotify.New(getenv, os.Getpid())
 	progress := &startProgress{note: note, log: log}
 	d, err := openDaemonWith(ctx, s, log, hooks{tel: tel, events: server.NewExporter(events, tel), https: web, heartbeatEvery: note.WatchdogEvery(), heartbeat: func() {
@@ -504,6 +506,24 @@ func listenHTTPS(ctx context.Context, s server.Settings, log *slog.Logger, tel *
 	}
 	return &server.HTTPS{Listener: l, TLS: lt.TLS, Trusted: trusted, URLs: s.HTTPS.PublicURLs, Mode: lt.Mode, NotAfter: lt.NotAfter,
 		RefuseKeyProofV1: s.HTTPS.RefuseKeyProofV1}, nil
+}
+
+// warnKeyExchange warns, at start, of what docs/design/pqc.md §5.3
+// announces: an HTTPS listener with TLS at ariesd whose key_exchange is
+// any, which serves a classical key exchange to a client that offers no
+// hybrid, until the next release makes hybrid the default and a release
+// by 31 March 2027 removes any; and crypto: profile: cnsa2 with SSH on,
+// whose exchange cannot be ML-KEM-1024 (PQ-0b).
+func warnKeyExchange(ctx context.Context, log *slog.Logger, s server.Settings) {
+	tl := s.HTTPS.TLS
+	if s.HTTPSOn() && tl.Mode != server.TLSModeProxy && tl.KeyExchange != pqtls.Hybrid {
+		log.WarnContext(ctx, "https: tls: key_exchange is any, so a client that offers no post-quantum hybrid gets a classical key exchange; the next release makes hybrid and TLS 1.3 the default, and a release by 31 March 2027 removes any; fix: set key_exchange: hybrid once aries admin status counts no classical TLS handshakes (docs/server.md, Key exchange)",
+			"event", logs.TLSKeyExchangeAny, "key_exchange", pqtls.Any)
+	}
+	if s.SSH() && s.Crypto.Profile == pqtls.CNSA2 {
+		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to SSH, whose library offers no ML-KEM-1024 key exchange, only mlkem768x25519-sha256; fix: serve HTTPS alone (transports: [https]) to meet CNSA 2.0 (docs/server.md, Key exchange)",
+			"event", logs.CryptoProfileSSH, "profile", pqtls.CNSA2)
+	}
 }
 
 // startProgress tells systemd, at most every 10 seconds, that the start

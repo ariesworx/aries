@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -55,6 +56,8 @@ type fakeHTTPS struct {
 	// its address: one only a proxy resolves (httpproxytest), and one
 	// its certificate names (httptest's names example.com).
 	name string
+	// groups, when set, are the only key exchanges the fake's TLS takes.
+	groups []tls.CurveID
 }
 
 func newFakeHTTPS(t *testing.T, edit func(*fakeHTTPS)) *fakeHTTPS {
@@ -65,6 +68,9 @@ func newFakeHTTPS(t *testing.T, edit func(*fakeHTTPS)) *fakeHTTPS {
 	}
 	f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
 	f.srv.Config.ErrorLog = log.New(io.Discard, "", 0) // a client that refuses the certificate is a case under test
+	if f.groups != nil {
+		f.srv.TLS = &tls.Config{CurvePreferences: f.groups} //nolint:gosec // httptest sets the version
+	}
 	f.srv.StartTLS()
 	t.Cleanup(f.srv.Close)
 	return f
