@@ -617,6 +617,17 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
   tunnels that drop idle connections.
 - A `Match` block in a drop-in file applies to that file only (OpenSSH 9.6
   and 10.2 checked).
+- `aries` offers only the hybrid and elliptic key exchanges,
+  `mlkem768x25519-sha256`, `curve25519-sha256` and
+  `ecdh-sha2-nistp384`, `-nistp521` and `-nistp256`, and no
+  finite-field Diffie-Hellman group (`diffie-hellman-*`), which NIST
+  no longer allows. An sshd whose
+  `KexAlgorithms` lists only those groups is refused, and `aries` says
+  so with a fix naming `KexAlgorithms`. Both supported Ubuntu releases
+  offer `curve25519-sha256` by default, and 26.04's OpenSSH 10.2
+  `mlkem768x25519-sha256` first, so their defaults need nothing; a
+  drop-in that sets `KexAlgorithms` must keep one of them
+  (`sshd -T | grep kexalgorithms` shows what sshd offers).
 - On a machine whose admins all sign in with keys, also add
   `PasswordAuthentication no` above the `Match` line.
 
