@@ -237,13 +237,14 @@ Aries quickstart is ready: for evaluation, not production.
 In this directory (the one with compose.yaml), paste:
 
   curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh
-  aries doctor --step clock
+  aries doctor
   aries create "Try aries" -t task
   aries ready
 
 The first line installs aries into ~/.local/bin, and says what to add
 to your PATH if that is not on it. The second checks that aries reaches
-the server and signs in. .aries.yaml here names the server, its CA and
+the server and signs in; with no agent set up, it notes the agent's
+files and still passes. .aries.yaml here names the server, its CA and
 your key, so aries works in this directory and below it.
 
 Using an agent? Set Claude Code up in this directory, then check all of it:

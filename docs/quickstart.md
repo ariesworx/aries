@@ -78,7 +78,7 @@ them, and are never printed.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ariesworx/aries/main/install.sh | sh
-aries doctor --step clock
+aries doctor
 aries create "Try aries" -t task
 aries ready
 ```
@@ -86,14 +86,15 @@ aries ready
 The first line installs `aries` into `~/.local/bin` and checks its
 signature ([Installing Aries](install.md)). If it says that directory is
 not on your `PATH`, run the line it prints, then the rest. `aries
-doctor --step clock` checks that `aries` reaches the server, trusts its
-certificate and signs in with your key, `aries create` files your
-first issue, and `aries ready` lists what is ready to work on.
+doctor` checks that `aries` reaches the server, trusts its certificate
+and signs in with your key, `aries create` files your first issue, and
+`aries ready` lists what is ready to work on.
 
-Plain `aries doctor` also checks an agent's setup, so it reports a
-failure until one is set up. If you use an agent, `next.txt` has a
-second block for it, which sets Claude Code up in this folder and then
-checks everything:
+With no agent set up, `aries doctor` reports an agent's files as notes,
+beginning `no agent harness found, so not needed:`, and its last line
+says how to set one up. If you use an agent, `next.txt` has a second
+block for it, which sets Claude Code up in this folder and then checks
+everything:
 
 ```sh
 aries setup claude-code --write
@@ -188,8 +189,7 @@ A port is set on every start, so give the same value each time.
 | `QUICKSTART_USER is '…', and this quickstart was started as '…'` | Start with the first name, or start over (below) to use another |
 | `.aries.yaml is not the quickstart's` in `docker compose logs setup` | The folder already had a `.aries.yaml`: start the quickstart in a new, empty folder |
 | `docker compose up --wait` fails | `docker compose logs setup init aries` shows what the start did; each error ends with a `fix:` line |
-| `aries doctor` reports `FAIL mcp` and you use no agent | Expected: plain `doctor` checks an agent's setup too. `aries doctor --step clock` checks `aries` alone |
-| `aries doctor` fails otherwise | It prints a fix for each failure ([When something fails](setup.md#when-something-fails)) |
+| `aries doctor` fails | It prints a fix for each failure ([When something fails](setup.md#when-something-fails)) |
 | `aries` is not found after the install | Run the `export PATH=…` line the installer printed, or open a new terminal |
 
 ## Before the first release
