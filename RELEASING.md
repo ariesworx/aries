@@ -157,7 +157,10 @@ prerelease.
    the schema) and a link to the notes, newest first; take
    "(unreleased)" off its heading. An ordinary pull request does not
    edit the changelog, so that the merge queue has nothing to conflict
-   on. `scripts/changelog_test.go` fails on a tag with no entry or no
+   on. In it too, name the new minor release in the table of
+   [SECURITY.md](SECURITY.md#supported-versions), which
+   `scripts/stalerelease_test.go` holds to the changelog's newest entry.
+   `scripts/changelog_test.go` fails on a tag with no entry or no
    notes file, on entries out of order and on a link that does not
    resolve. Once the entry names the new release, `go test ./scripts/`
    also fails on a shipped file (a script, Go code other than a test, a

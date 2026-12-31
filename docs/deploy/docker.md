@@ -40,7 +40,7 @@ SSH on, sshd reads the keys file ariesd writes
 the control store sign in over HTTPS too
 ([How aries signs in over HTTPS](../server.md#how-aries-signs-in-over-https)). So you can
 try `aries admin project add`, and add a person with `aries admin principal
-add NAME --key FILE` and no restart.
+add NAME --pubkey FILE` and no restart.
 
 [Troubleshooting](#troubleshooting) has what to do when a build fails
 or a key is refused.
@@ -122,6 +122,9 @@ on the volume.
 | `ARIES_TZ` | unset, UTC | The zone sshd and ariesd run in, as `TZ`: a POSIX zone such as `ARIES-14`, fourteen hours east of UTC, since the image holds no zone files. sshd reads a key's `expiry-time` without its `Z` in this zone; the smoke test runs the server at UTC+14 to show the `Z` is written ([Keys that end](../server.md#keys-that-end)) |
 | `ARIES_GRAFANA_PORT` | `3000` | Grafana's port on 127.0.0.1, with the `observe` profile ([Observe](#observe)) |
 | `ARIES_PROXY` | unset | `1` makes ariesd serve plain HTTP on loopback, for the `proxy` profile's nginx to pass requests to ([Behind a proxy](#behind-a-proxy)). Unset, ariesd serves TLS itself, as before |
+| `ARIES_IDENTITY` | unset | `1` has ariesd sign people in at the `identity` profile's Keycloak ([Sign in at it](#sign-in-at-it)) |
+| `ARIES_IDENTITY_PORT` | `8180` | Keycloak's port on 127.0.0.1, with the `identity` profile, which its issuer names |
+| `ARIES_IMAGE` | `aries-dev:local` | The server's image to run |
 
 Both ports are published on 127.0.0.1 alone, so nothing beyond your
 machine can reach them.
@@ -260,7 +263,7 @@ docker compose --profile telemetry logs -f collector
 
 - **The images are pinned by tag and digest** in the compose file
   (`name:tag@sha256:…`; the digest is what Docker pulls): the
-  Collector's core distribution at 0.162.0, and Prometheus at 3.16.0.
+  Collector's core distribution at 0.162.0, and Prometheus at 3.17.0.
   Dependabot proposes a new digest when a tag is rebuilt and a new tag
   when one is released, after a cooldown. Two tags are bumped by hand,
   and Dependabot keeps only their digests current: the Collector's,
@@ -655,8 +658,9 @@ the handle of the key's principal, which `whois` resolves, and the key
 is refused, by sshd with SSH on and saying when it ended over
 HTTPS. It removes its server and volumes, prints one line (on 16
 October 2026: 156 checks over HTTPS, 169 with SSH on), and exits
-non-zero on the first failure. CI
-does not run it; `scripts/gate.sh --smoke` runs it after the gate. It
+non-zero on the first failure. No pull request runs it; CI runs it
+every night on `main`, as above, and `scripts/gate.sh --smoke` runs it
+after the gate. It
 hides ssh-agent from `aries`, so the keys you hold play no part. Arguments
 go to `docker build`; behind a proxy that
 intercepts TLS, pass its CA with `--secret id=ca,src=FILE`, which never

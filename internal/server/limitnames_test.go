@@ -1,13 +1,19 @@
 package server
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ariesworx/aries/internal/proto"
 )
 
 // limitNames are the keys of limits: as v0.5.0 settled them (decision
@@ -111,6 +117,169 @@ func TestLimitsTable(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(rows, want) {
 		t.Errorf("docs/server.md's Limits table has rows for\n%q\nwant one for each key of limits:\n%q", rows, want)
+	}
+}
+
+// yamlValues returns the YAML keys of v's fields, inlined structs'
+// among them, with each field's value.
+func yamlValues(v reflect.Value) map[string]reflect.Value {
+	out := map[string]reflect.Value{}
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		name, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		switch {
+		case opts == "inline":
+			maps.Copy(out, yamlValues(v.Field(i)))
+		case name != "" && name != "-":
+			out[name] = v.Field(i)
+		}
+	}
+	return out
+}
+
+// TestLimitsTableDefaults holds the Default column of docs/server.md's
+// Limits table to DefaultLimits: a count as its number, a duration in
+// the form a limit is written in (`7d`, `10m`, `10s`).
+func TestLimitsTableDefaults(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "server.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(b), "\n## Limits\n")
+	if !ok {
+		t.Fatal("docs/server.md has no section Limits")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	defaults := yamlValues(reflect.ValueOf(DefaultLimits))
+	for line := range strings.Lines(section) {
+		if !strings.HasPrefix(line, "| `") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if len(cells) < 3 {
+			continue
+		}
+		// A row of two keys gives their defaults in the same order.
+		names := strings.Split(strings.TrimSpace(cells[1]), ", ")
+		docs := strings.Split(strings.TrimSpace(cells[2]), ", ")
+		if len(docs) != len(names) {
+			docs = slices.Repeat([]string{strings.TrimSpace(cells[2])}, len(names))
+		}
+		for i, name := range names {
+			name, doc := strings.Trim(name, "`"), docs[i]
+			v, ok := defaults[name]
+			if !ok {
+				continue // TestLimitsTable reports it
+			}
+			var want string
+			switch x := v.Interface().(type) {
+			case Duration:
+				if d := time.Duration(x); d < time.Minute {
+					want = fmt.Sprintf("`%ds`", int(d/time.Second))
+				} else {
+					want = "`" + proto.Span(d) + "`"
+				}
+			case float64:
+				want = strconv.FormatFloat(x, 'f', -1, 64)
+			default:
+				want = fmt.Sprint(x)
+			}
+			if doc != want {
+				t.Errorf("docs/server.md's Limits table gives %s the default %q; DefaultLimits has %s", name, doc, want)
+			}
+		}
+	}
+}
+
+// TestSettingsTable holds the table of docs/server.md, Settings, to
+// Settings: a row for each key at the top of the config file (or rows
+// for keys under it), one for each key under telemetry: and events:,
+// and none for a key there is not; and the ARIESD_ variables the code
+// reads, both ways.
+func TestSettingsTable(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "server.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(b), "\n## Settings\n")
+	if !ok {
+		t.Fatal("docs/server.md has no section Settings")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	rows := map[string]bool{}
+	for line := range strings.Lines(section) {
+		cell, ok := strings.CutPrefix(line, "| `")
+		if !ok {
+			continue
+		}
+		cell, _, _ = strings.Cut(cell, "`")
+		rows[cell] = true
+	}
+	known := map[string]bool{}
+	for _, k := range yamlKeys(reflect.TypeFor[Settings]()) {
+		known[k] = true
+		if rows[k] {
+			continue
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(rows)), func(r string) bool { return strings.HasPrefix(r, k+".") }) {
+			t.Errorf("docs/server.md, Settings: no row for the key %s", k)
+		}
+	}
+	for prefix, typ := range map[string]reflect.Type{"telemetry": reflect.TypeFor[TelemetrySettings](), "events": reflect.TypeFor[EventsSettings]()} {
+		for _, k := range yamlKeys(typ) {
+			known[prefix+"."+k] = true
+			if !rows[prefix+"."+k] {
+				t.Errorf("docs/server.md, Settings: no row for the key %s.%s", prefix, k)
+			}
+		}
+	}
+	for _, k := range yamlKeys(reflect.TypeFor[LoginSettings]()) {
+		known["login."+k] = true
+	}
+	for _, k := range yamlKeys(reflect.TypeFor[HTTPSSettings]()) {
+		known["https."+k] = true
+	}
+	for r := range rows {
+		if !known[r] {
+			t.Errorf("docs/server.md, Settings has a row for %s, which is not a key of the config file", r)
+		}
+	}
+
+	// The variables, from the package's source: Settings reads every
+	// ARIESD_ variable (Resolve); cmd/ariesd names only ARIESD_DSN, which
+	// is one of them.
+	ariesdVar := regexp.MustCompile(`"ARIESD_[A-Z_]+"`)
+	vars := map[string]bool{}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f) //nolint:gosec // a source file of this package, from Glob
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ariesdVar.FindAllString(string(src), -1) {
+			vars[strings.Trim(m, `"`)] = true
+		}
+	}
+	if len(vars) == 0 {
+		t.Fatal("found no ARIESD_ variable in the package's source")
+	}
+	for v := range vars {
+		if !strings.Contains(section, "`"+v+"`") {
+			t.Errorf("docs/server.md, Settings does not name the variable %s, which ariesd reads", v)
+		}
+	}
+	for _, m := range ariesdVar.FindAllString(strings.ReplaceAll(section, "`", `"`), -1) {
+		if v := strings.Trim(m, `"`); !vars[v] {
+			t.Errorf("docs/server.md, Settings names the variable %s, which ariesd does not read", v)
+		}
 	}
 }
 
