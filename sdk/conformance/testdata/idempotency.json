@@ -1,0 +1,15 @@
+{
+  "example": "sdk-0123456789abcdef0123456789abcdef",
+  "format": "sdk- plus 32 lowercase hex digits (16 random bytes)",
+  "note": "One key per logical write. A retry of that write reuses the same key. The SDK does not queue writes: when the server is not reached, the call returns an error.",
+  "ops": [
+    "comment",
+    "handoff",
+    "finish",
+    "accept",
+    "remember",
+    "usage"
+  ],
+  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+  "prefix": "sdk"
+}

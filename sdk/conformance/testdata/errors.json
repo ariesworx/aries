@@ -1,0 +1,70 @@
+{
+  "codes": [
+    {
+      "c": "not_found",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "conflict",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "exists",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "cycle",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "invalid",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "acceptance",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "forbidden",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "unavailable",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "version",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "auth",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "busy",
+      "fix": "the next action",
+      "m": "the cause"
+    },
+    {
+      "c": "stale",
+      "fix": "the next action",
+      "m": "the cause"
+    }
+  ],
+  "note": "A result error is {c, m, fix}. The SDK surfaces the code and the fix. Every refusal says what to do next.",
+  "shape": {
+    "c": "invalid",
+    "m": "the cause",
+    "fix": "the next action"
+  }
+}

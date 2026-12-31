@@ -1,0 +1,190 @@
+{
+  "baseline_protocol": 14,
+  "hellos": [
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "sdk"
+      },
+      "protocol": 14
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 15,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "sdk"
+      },
+      "protocol": 15
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "langchain"
+      },
+      "harness": "langchain",
+      "protocol": 14
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "langgraph"
+      },
+      "harness": "langgraph",
+      "protocol": 14
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "crewai"
+      },
+      "harness": "crewai",
+      "protocol": 14
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "autogen"
+      },
+      "harness": "autogen",
+      "protocol": 14
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "adk"
+      },
+      "harness": "adk",
+      "protocol": 14
+    },
+    {
+      "frame": {
+        "t": "hello",
+        "v": "v0.12.0",
+        "p": 14,
+        "proj": "00000000-0000-4000-8000-000000000001",
+        "s": "run-alice-1",
+        "m": "harness",
+        "h": "sdk"
+      },
+      "harness": "sdk",
+      "protocol": 14
+    }
+  ],
+  "note": "The SDK speaks protocol 14. v0.12.0 accepts 13 to 14; main and the next release accept 14 to 15. A client outside the welcome's range is refused with code version and the connection closes. There is no step-down.",
+  "refusals": [
+    {
+      "client_protocol": 13,
+      "frame": {
+        "t": "welcome",
+        "err": {
+          "c": "version",
+          "m": "aries speaks protocol 13; the server (dev) needs protocols 14 to 15",
+          "fix": "upgrade this client: run `aries upgrade`, or install the latest release (docs/install.md), then restart any agent that runs `aries mcp`"
+        },
+        "v": "dev",
+        "min": 14,
+        "max": 15
+      },
+      "server_max": 15,
+      "server_min": 14
+    },
+    {
+      "client_protocol": 16,
+      "frame": {
+        "t": "welcome",
+        "err": {
+          "c": "version",
+          "m": "aries speaks protocol 16; the server (dev) is older and accepts protocols 14 to 15",
+          "fix": "ask the server admin to run `ariesd upgrade`, or install the aries release that matches the server"
+        },
+        "v": "dev",
+        "min": 14,
+        "max": 15
+      },
+      "server_max": 15,
+      "server_min": 14
+    },
+    {
+      "client_protocol": 15,
+      "frame": {
+        "t": "welcome",
+        "err": {
+          "c": "version",
+          "m": "aries speaks protocol 15; the server (v0.12.0) is older and accepts protocols 13 to 14",
+          "fix": "ask the server admin to run `ariesd upgrade`, or install the aries release that matches the server"
+        },
+        "v": "v0.12.0",
+        "min": 13,
+        "max": 14
+      },
+      "server_max": 14,
+      "server_min": 13
+    }
+  ],
+  "welcomes": [
+    {
+      "accepts": [
+        13,
+        14
+      ],
+      "frame": {
+        "t": "welcome",
+        "v": "v0.12.0",
+        "min": 13,
+        "max": 14,
+        "s": "run-alice-1",
+        "pr": "alice"
+      },
+      "server": "v0.12.0"
+    },
+    {
+      "accepts": [
+        14,
+        15
+      ],
+      "frame": {
+        "t": "welcome",
+        "v": "dev",
+        "min": 14,
+        "max": 15,
+        "s": "run-alice-1",
+        "pr": "alice"
+      },
+      "server": "main"
+    }
+  ]
+}
