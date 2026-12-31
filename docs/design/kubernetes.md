@@ -423,9 +423,14 @@ with another's key; review found that copying file by file could, which
 would log `tls.cert_reload_failed` and fire its alert on a healthy
 renewal. ariesd then reads the pair again at the next handshake, so
 §4's renewal with no restart holds; kind.sh checks it by a handshake
-through the Service. A pass that fails is one fixed line on
-stderr and keeps every last copy; the watch never removes one. It ends
-cleanly on SIGTERM. Each source is read through an `os.Root` of its
+through the Service. A pass that fails is one fixed line on stderr
+(`copy failed; will retry`) and is tried again: one that fails before
+the swap leaves the last pass current, and the swap is the only step
+that changes what a reader sees. A run beside copies of the same
+sources writes no pass, so the sidecar's first pass after the init
+copy is no false renewal, and the pass before the current one is kept
+until the next, for a reader that went through `..data` just before a
+swap. It ends cleanly on SIGTERM. Each source is read through an `os.Root` of its
 own directory and stat'ed before it is opened, so kubelet's `..data`
 links resolve, and a link out of the volume, a FIFO, a file that is not
 regular and an unreadable file are each refused with their own fix.

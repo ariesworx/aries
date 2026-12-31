@@ -242,4 +242,6 @@ if kubectl -n "$ns" logs "$pod" -c ariesd | grep -q 'tls.cert_reload_failed'; th
 fi
 restarts=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="ariesd")].restartCount}')
 [ "$restarts" = 0 ] || die "ariesd restarted $restarts times during the run" "read its log"
+kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe ready --config /etc/aries/ariesd.yaml
+docker exec "$node" pkill -f 'kubectl.*port-forward' || true
 printf 'kind.sh: %s is ready in %s on kind, and serves a renewed certificate with no restart\n' "$release" "$cluster"

@@ -44,8 +44,8 @@ const (
 // --watch it copies, then reads every source again each D until ctx is
 // done, and replaces a copy whose source changed: a native sidecar runs
 // it so that a renewed certificate reaches ariesd, which reads the pair
-// again when its files change. A read that fails then is logged and the
-// last copies are kept.
+// again when its files change. A read that fails then is logged, writes
+// nothing and is tried again.
 func secretsCmd(ctx context.Context, env adminEnv, args []string) error {
 	if len(args) == 0 || args[0] != "copy" {
 		return usageError("secrets needs copy: ariesd secrets copy --to DIR [--watch D] SRC...")
@@ -112,6 +112,7 @@ func secretsCmd(ctx context.Context, env adminEnv, args []string) error {
 	}
 	defer func() { _ = root.Close() }()
 	c.root = root
+	c.last = c.current()
 	if err := c.write(bodies); err != nil {
 		return err
 	}
@@ -224,26 +225,47 @@ func (c *secretCopies) swap(bodies [][]byte) error {
 			return err
 		}
 	}
+	prev, _ := c.root.Readlink(dataLink)
 	if err := replaceLink(c.root, gen, dataLink); err != nil {
 		_ = c.root.RemoveAll(gen)
 		return err
 	}
 	for _, name := range c.names {
 		if err := replaceLink(c.root, filepath.Join(dataLink, name), name); err != nil {
-			return err
+			return fmt.Errorf("the new pass is current, but %s does not yet link to it: %w", name, err)
 		}
 	}
-	// Earlier passes, a crashed run's included; never the current one.
+	// Earlier passes, a crashed run's included. The current one stays,
+	// and so does the one before it, for one pass more: a reader that
+	// went through ..data for the certificate just before the swap
+	// still finds the key beside it.
 	entries, err := fs.ReadDir(c.root.FS(), ".")
 	if err != nil {
 		return nil //nolint:nilerr // the pass is in place; a stale directory is only space
 	}
 	for _, e := range entries {
-		if n := e.Name(); e.IsDir() && n != gen && isPassDir(n) {
+		if n := e.Name(); e.IsDir() && n != gen && n != prev && isPassDir(n) {
 			_ = c.root.RemoveAll(n)
 		}
 	}
 	return nil
+}
+
+// current reads the copies DIR holds now, through ..data, or returns nil
+// if it holds no whole pass: a run that starts beside earlier copies (the
+// sidecar after the init container, or either after a restart in the same
+// pod) writes no pass that would be the same, which ariesd would read as
+// a renewal.
+func (c *secretCopies) current() [][]byte {
+	bodies := make([][]byte, len(c.names))
+	for i, name := range c.names {
+		b, err := c.root.ReadFile(filepath.Join(dataLink, name))
+		if err != nil {
+			return nil
+		}
+		bodies[i] = b
+	}
+	return bodies
 }
 
 // isPassDir reports whether name is a pass directory's: .. and digits.
@@ -280,7 +302,9 @@ func replaceLink(root *os.Root, target, name string) error {
 
 // watch reads the sources again each interval until ctx is done, and
 // writes a new pass when any changed. A pass that fails is logged on
-// stderr and leaves the last copies as they were; a pass that a kubelet
+// stderr and tried again at the next interval: one that fails before its
+// swap leaves the last pass current, and one that fails after it leaves
+// the new pass current with a name not yet linked to it; a pass that a kubelet
 // update crossed is dropped, and the next one reads the whole update.
 func (c *secretCopies) watch(ctx context.Context, interval time.Duration) {
 	tick := time.NewTicker(interval)
@@ -299,7 +323,7 @@ func (c *secretCopies) watch(ctx context.Context, interval time.Duration) {
 			err = c.write(bodies)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintf(c.env.stderr, "secrets copy: kept the last copies: %v\n", err)
+			_, _ = fmt.Fprintf(c.env.stderr, "secrets copy: copy failed; will retry: %v\n", err)
 		}
 	}
 }

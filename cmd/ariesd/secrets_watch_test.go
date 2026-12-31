@@ -195,14 +195,14 @@ func TestSecretsWatchKeepsLastOnBadUpdate(t *testing.T) {
 		copied := filepath.Join(w.to, "tls.key")
 		updateVolume(t, vol, "12", map[string]string{"other": "x"})
 		passes(1)
-		if !strings.Contains(w.errOut.String(), "kept the last copies") {
+		if !strings.Contains(w.errOut.String(), "copy failed; will retry") {
 			t.Fatalf("a bad update logged %q, want the watch's fixed line", w.errOut)
 		}
 		if got := contents(t, copied); got != "good" {
 			t.Errorf("after a bad update the copy holds %q, want the last good one", got)
 		}
 		for line := range strings.Lines(w.errOut.String()) {
-			if !strings.HasPrefix(line, "secrets copy: kept the last copies: ") {
+			if !strings.HasPrefix(line, "secrets copy: copy failed; will retry: ") {
 				t.Errorf("stderr line %q is not the watch's fixed line", line)
 			}
 		}

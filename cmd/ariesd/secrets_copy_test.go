@@ -134,6 +134,59 @@ func TestSecretsCopyRerun(t *testing.T) {
 	}
 }
 
+// A run beside copies of the same sources (the sidecar after the init
+// container, or either after a restart in the same pod) writes no pass,
+// which ariesd would read as a renewal.
+func TestSecretsCopyRerunSameWritesNothing(t *testing.T) {
+	t.Parallel()
+	to := filepath.Join(t.TempDir(), "secrets")
+	vol := secretVolume(t, map[string]string{"tls.crt": "c", "tls.key": "k"})
+	srcs := []string{filepath.Join(vol, "tls.crt"), filepath.Join(vol, "tls.key")}
+	if _, _, err := runSecrets(append([]string{"copy", "--to", to}, srcs...)...); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Readlink(filepath.Join(to, "..data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runSecrets(append([]string{"copy", "--to", to}, srcs...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Readlink(filepath.Join(to, "..data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != after || out != "" {
+		t.Errorf("a rerun on the same sources made a pass (..data %s, then %s) and printed %q", before, after, out)
+	}
+}
+
+// One pass before the current one is kept, for a reader that went
+// through ..data just before the swap; none older.
+func TestSecretsCopyKeepsOnePreviousPass(t *testing.T) {
+	t.Parallel()
+	to := filepath.Join(t.TempDir(), "secrets")
+	var gens []string
+	for i, body := range []string{"one", "two", "three"} {
+		vol := secretVolume(t, map[string]string{"tls.key": body})
+		if _, _, err := runSecrets("copy", "--to", to, filepath.Join(vol, "tls.key")); err != nil {
+			t.Fatalf("copy %d: %v", i, err)
+		}
+		gen, err := os.Readlink(filepath.Join(to, "..data"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gens = append(gens, gen)
+	}
+	for i, want := range []bool{false, true, true} {
+		_, err := os.Stat(filepath.Join(to, gens[i]))
+		if got := err == nil; got != want {
+			t.Errorf("pass %d (%s) there %v, want %v", i+1, gens[i], got, want)
+		}
+	}
+}
+
 func TestSecretsCopyRefuses(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

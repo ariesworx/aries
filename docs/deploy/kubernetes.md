@@ -87,8 +87,8 @@ the Secret changes; the sidecar reads the files again every
 `secretsWatch.interval` (30s), replaces the copies that changed, and
 ariesd reads the pair again at the next handshake, so a renewal reaches
 it with no restart. A read that fails, such as a Secret missing a key,
-is logged in the sidecar's log (`secrets copy: kept the last copies:`)
-and leaves the last copies in place.
+is logged in the sidecar's log (`secrets copy: copy failed; will
+retry:`), writes nothing and leaves the last copies in place.
 
 ## Install
 
