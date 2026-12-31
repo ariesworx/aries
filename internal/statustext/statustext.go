@@ -144,6 +144,14 @@ func transportsLine(tr proto.Transports) string {
 		if h.CertNotAfter != nil {
 			how += ", certificate ends " + h.CertNotAfter.UTC().Format(time.DateOnly)
 		}
+		if h.TLSHandshakes > 0 {
+			// The classical ones are the clients a hybrid-only listener
+			// would refuse (docs/design/pqc.md §5.2).
+			how += fmt.Sprintf(", %s, %d classical", plural(h.TLSHandshakes, "TLS handshake"), h.TLSClassical)
+			if h.TLSClassical > 0 {
+				how += fmt.Sprintf(", %.1f%%", 100*float64(h.TLSClassical)/float64(h.TLSHandshakes))
+			}
+		}
 		out = fmt.Sprintf("transports: https on %s for %s (%s), %s", esc(h.Addr), strings.Join(urls, ", "), how, plural(int64(h.Conns), "connection"))
 	}
 	if !tr.SSH.On {

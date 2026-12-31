@@ -166,6 +166,9 @@ type Server struct {
 	// auth is the authorization server of Config.Login and
 	// Config.Workload, or nil.
 	auth *authServer
+	// tlsGroups counts the HTTPS listener's TLS handshakes by whether
+	// they negotiated a hybrid (countTLSGroup).
+	tlsGroups tlsGroups
 
 	mu sync.Mutex
 	// conns holds the open connections, and for each one past its

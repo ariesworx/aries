@@ -232,6 +232,8 @@ func (s *Server) transportsStatus() *proto.Transports {
 	out := &proto.Transports{SSH: proto.SSHStatus{On: !s.cfg.NoSSH, Conns: by[TransportSSH]}}
 	if h := s.cfg.HTTPS; h != nil {
 		out.HTTPS = &proto.HTTPSStatus{Addr: h.Listener.Addr().String(), Mode: h.Mode, URLs: h.URLs, Conns: by[TransportHTTPS]}
+		classical := s.tlsGroups.classical.Load()
+		out.HTTPS.TLSHandshakes, out.HTTPS.TLSClassical = s.tlsGroups.hybrid.Load()+classical, classical
 		if h.NotAfter != nil {
 			if t := h.NotAfter(); !t.IsZero() {
 				t = t.UTC()

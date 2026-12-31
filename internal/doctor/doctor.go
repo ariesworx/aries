@@ -118,6 +118,9 @@ type Access struct {
 	// Now is the server's time, where the connection read it (who's now,
 	// over SSH); zero otherwise.
 	Now time.Time
+	// KeyExchange is the key exchange the connection negotiated, as
+	// client.Conn.KeyExchange names it; empty when not known.
+	KeyExchange string
 }
 
 // Input is what doctor reads: the process's directory and environment,

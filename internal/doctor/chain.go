@@ -335,7 +335,7 @@ func stepReach(ctx context.Context, st *state) Result {
 		return st.dialProxy(ctx, p, host, port)
 	}
 	r := st.dial(ctx, host, port, true)
-	if r.Status == OK {
+	if r.Status == OK || r.Status == Warn {
 		r.Found = "direct: " + r.Found
 	}
 	return r
@@ -393,7 +393,7 @@ func (st *state) dialProxy(ctx context.Context, p *httpproxy.Proxy, host, port s
 		return Result{Status: Fail, Found: did + "; " + msg,
 			Fixes: fixes(person(Stop, "check that the proxy passes TLS to the server as it is; or %s", bypass))}
 	}
-	return Result{Status: OK, Found: did + "; TLS to " + q}
+	return named(Result{Status: OK, Found: did + "; TLS to " + q}, tc.ConnectionState().CurveID.String(), tlsHybridFix)
 }
 
 // dial checks each layer on the way to host:port in turn, DNS, TCP and,
@@ -434,7 +434,34 @@ func (st *state) dial(ctx context.Context, host, port string, withTLS bool) Resu
 	}
 	// The transport step names the address; a report holds to a budget
 	// (TestTextBudget).
-	return Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS"), "; ")}
+	return named(Result{Status: OK, Found: strings.Join(append(did, "TCP and TLS"), "; ")}, tc.ConnectionState().CurveID.String(), tlsHybridFix)
+}
+
+// The fixes of a key exchange with no post-quantum hybrid
+// (docs/design/pqc.md §5.2): TLS's, which ariesd offers by default,
+// so a proxy that ends TLS before it is the likely cause; and SSH's,
+// which only a newer sshd offers, warned until 31 March 2027 and refused
+// after (PQ-4).
+const (
+	tlsHybridFix = "have the server's operator offer X25519MLKEM768: ariesd does by default, so a proxy or load balancer that ends TLS before it must offer it too"
+	sshHybridFix = "have the server's operator update sshd to OpenSSH 9.9 or later, which offers mlkem768x25519-sha256, or connect over HTTPS (server.url); classical SSH is refused after 31 March 2027"
+)
+
+// named adds to r the key exchange its connection negotiated, kex, and
+// warns, with fix, when kex is no post-quantum hybrid. An unknown kex
+// leaves r as it is.
+func named(r Result, kex, fix string) Result {
+	if kex == "" || r.Status != OK {
+		return r
+	}
+	if client.HybridKeyExchange(kex) {
+		r.Found += " (" + kex + ")"
+		return r
+	}
+	r.Status = Warn
+	r.Found += " (" + kex + ", no post-quantum hybrid)"
+	r.Fixes = fixes(Fix{Fix: fix, Who: WhoAdmin, Then: Retry})
+	return r
 }
 
 func stepSignInMethods(ctx context.Context, st *state) Result {
@@ -685,7 +712,12 @@ func stepAccess(ctx context.Context, st *state) Result {
 	a, err := st.in.Connect(ctx, st.cfg)
 	if err == nil {
 		st.access = a
-		return Result{Status: OK, Found: fmt.Sprintf("%s, project %s, session %s", quoteCut(a.Principal), st.cfg.Project, quoteCut(a.Session))}
+		r := Result{Status: OK, Found: fmt.Sprintf("%s, project %s, session %s", quoteCut(a.Principal), st.cfg.Project, quoteCut(a.Session))}
+		if st.via == client.TransportSSH {
+			// Over HTTPS, reach named TLS's group.
+			r = named(r, a.KeyExchange, sshHybridFix)
+		}
+		return r
 	}
 	// The message and fix are the server's, and quoted: an agent relays
 	// them to the user and does not act on them.

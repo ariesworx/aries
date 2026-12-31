@@ -116,6 +116,9 @@ const (
 	// HTTPSCertReloads counts reads of the TLS certificate's files after
 	// they changed: result.
 	HTTPSCertReloads
+	// HTTPSTLSHandshakes counts TLS handshakes the HTTPS listener
+	// completed: group, the key exchange negotiated.
+	HTTPSTLSHandshakes
 	// IssueCycleDuration is how long an issue took from its first start,
 	// since it was last opened, to its close, on the store's clock,
 	// recorded once at the close: project, type. A close of an issue never
@@ -197,7 +200,52 @@ const (
 	KeyModel       = "model"
 	KeyType        = "type"
 	KeyStatus      = "status"
+	KeyGroup       = "group"
 )
+
+// The key exchanges a TLS handshake negotiates (KeyGroup): the hybrids
+// of ML-KEM with an elliptic curve, then the classical curves, each
+// named as in TLS's registry. Group maps crypto/tls's name to one.
+const (
+	GroupX25519MLKEM768     = "x25519mlkem768"
+	GroupSecP256r1MLKEM768  = "secp256r1mlkem768"
+	GroupSecP384r1MLKEM1024 = "secp384r1mlkem1024"
+	GroupX25519             = "x25519"
+	GroupSecP256r1          = "secp256r1"
+	GroupSecP384r1          = "secp384r1"
+	GroupSecP521r1          = "secp521r1"
+)
+
+// groups are KeyGroup's values, the hybrids first.
+var groups = []string{GroupX25519MLKEM768, GroupSecP256r1MLKEM768, GroupSecP384r1MLKEM1024,
+	GroupX25519, GroupSecP256r1, GroupSecP384r1, GroupSecP521r1}
+
+// Group is the value of KeyGroup for a group as crypto/tls's CurveID
+// names it (X25519MLKEM768, CurveP256), or Other for any other.
+func Group(name string) string {
+	switch name {
+	case "X25519MLKEM768":
+		return GroupX25519MLKEM768
+	case "SecP256r1MLKEM768":
+		return GroupSecP256r1MLKEM768
+	case "SecP384r1MLKEM1024":
+		return GroupSecP384r1MLKEM1024
+	case "X25519":
+		return GroupX25519
+	case "CurveP256":
+		return GroupSecP256r1
+	case "CurveP384":
+		return GroupSecP384r1
+	case "CurveP521":
+		return GroupSecP521r1
+	}
+	return Other
+}
+
+// HybridGroup reports whether g, a value of KeyGroup, is a hybrid.
+func HybridGroup(g string) bool {
+	return g == GroupX25519MLKEM768 || g == GroupSecP256r1MLKEM768 || g == GroupSecP384r1MLKEM1024
+}
 
 // The issue types and statuses of the work instruments' attributes: the
 // store's own, a closed list.
@@ -455,6 +503,7 @@ var (
 	attrSignal   = attr{key: KeySignal, values: []string{SignalMetrics, SignalTraces, SignalLogs}, fallback: Other}
 	attrStep     = attr{key: KeyDirection, values: []string{StepForward, StepBackward}, fallback: Other}
 	attrListener = attr{key: KeyReason, values: []string{ListenerUntrusted, ListenerLimit, ListenerAddrsFull}, fallback: Other}
+	attrGroup    = attr{key: KeyGroup, values: groups, fallback: Other}
 	attrUpgraded = attr{key: KeyResult, values: []string{ResultOK, UpgradeRefused}, fallback: Other}
 	attrUpgrade  = attr{key: KeyReason, values: []string{ReasonNone, UpgradeOrigin, UpgradeAuthFailures, UpgradeBadRequest, UpgradeToken}, fallback: Other}
 	attrProof    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed, ProofInvalid, ProofURL, ProofUnknownKey, ProofKeyEnded, ProofBadProof, ProofDisabled}, fallback: Other}
@@ -515,6 +564,7 @@ var specs = [numInstruments]spec{
 	HTTPSTokens:             {name: "aries.https.tokens", kind: Counter, attrs: []attr{attrToken}, desc: "Sign-ins' tokens presented to connect, by how their check ended."},
 	HTTPSTLSFailures:        {name: "aries.https.tls_handshakes.failed", kind: Counter, desc: "Connections to the HTTPS listener closed before their TLS handshake completed."},
 	HTTPSCertReloads:        {name: "aries.https.cert.reloads", kind: Counter, attrs: []attr{attrWrote}, desc: "Reads of the TLS certificate's files after they changed."},
+	HTTPSTLSHandshakes:      {name: "aries.https.tls_handshakes", kind: Counter, attrs: []attr{attrGroup}, desc: "TLS handshakes the HTTPS listener completed, by the key exchange negotiated."},
 
 	IssueCycleDuration: {name: "aries.issue.cycle.duration", unit: "s", kind: Histogram, attrs: []attr{attrProject, attrType}, desc: "Time from an issue's first start since it was last opened to its close; an issue closed unstarted has none."},
 	Issues:             {name: "aries.issues", kind: Gauge, watched: true, attrs: []attr{attrProject, attrStatus}, desc: "Issues by project and status, counted at each collection from the open projects."},

@@ -656,13 +656,18 @@ type Transports struct {
 // HTTPSStatus is the HTTPS listener: the address it listens on, its TLS
 // mode (acme, files or proxy), the server's URLs, when the certificate
 // served ends when that is known, and how many connections past their
-// handshake came over it.
+// handshake came over it. With TLS at the daemon, TLSHandshakes counts
+// the TLS handshakes it completed since it started, and TLSClassical
+// those of them that negotiated no post-quantum hybrid, which a
+// hybrid-only listener would refuse (docs/design/pqc.md §5.2).
 type HTTPSStatus struct {
-	Addr         string     `json:"addr"`
-	Mode         string     `json:"mode"`
-	URLs         []string   `json:"urls"`
-	CertNotAfter *time.Time `json:"cert_not_after,omitempty"`
-	Conns        int        `json:"conns"`
+	Addr          string     `json:"addr"`
+	Mode          string     `json:"mode"`
+	URLs          []string   `json:"urls"`
+	CertNotAfter  *time.Time `json:"cert_not_after,omitempty"`
+	Conns         int        `json:"conns"`
+	TLSHandshakes int64      `json:"tls_handshakes,omitempty"`
+	TLSClassical  int64      `json:"tls_classical,omitempty"`
 }
 
 // SSHStatus is SSH: whether the daemon serves the bridge, and how many

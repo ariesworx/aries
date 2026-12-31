@@ -4372,6 +4372,7 @@ seconds and `_total` to a counter, and gives a histogram `_bucket`,
 | `aries.https.tokens` | `aries_https_tokens_total` | counter | `result` |
 | `aries.https.tls_handshakes.failed` | `aries_https_tls_handshakes_failed_total` | counter | none |
 | `aries.https.cert.reloads` | `aries_https_cert_reloads_total` | counter | `result` |
+| `aries.https.tls_handshakes` | `aries_https_tls_handshakes_total` | counter | `group` |
 
 What each counts:
 
@@ -4417,6 +4418,7 @@ What each counts:
 | `https.tokens` | Each [sign-in](#sign-in)'s token presented to connect, with its DPoP proof: accepted, or refused and why; a refused one is also an upgrade refused with reason `token`. Counted before the refusal or the upgrade is answered. A connection that brought a token proves no key |
 | `https.tls_handshakes.failed` | With TLS at ariesd: each connection closed before its TLS handshake completed, whatever the cause: a client that does not trust the certificate, a scanner, plain HTTP sent to the port, a load balancer's TCP check. A steady rate is the internet's noise; a jump with complaints from clients is a certificate they do not trust |
 | `https.cert.reloads` | With `tls: mode: files`: each time the certificate's files changed and were read again, or could not be, once for each change. ACME's renewals are not counted |
+| `https.tls_handshakes` | With TLS at ariesd: each TLS handshake completed, a resumed one included, by the `group` of its key exchange: a post-quantum hybrid, `x25519mlkem768` (what `aries` and Go clients negotiate), `secp256r1mlkem768` or `secp384r1mlkem1024`; or a classical curve, `x25519`, `secp256r1`, `secp384r1` or `secp521r1`; `other` for any other (a TLS 1.2 handshake with no curve). The classical ones are the clients a hybrid-only listener would refuse ([docs/design/pqc.md](design/pqc.md) §5.3); `aries admin status` shows their share. Behind a proxy, which ends TLS itself, nothing is counted |
 
 Every attribute's values come from a fixed list in the code, so the
 number of series cannot grow with what clients send:
@@ -4430,6 +4432,7 @@ number of series cannot grow with what clients send:
 | `result` of a key proof | `ok`; `invalid` (no key offer, or a malformed proof), `url` (a proof for a URL `public_urls` does not name), `unknown_key` (no key offered is known), `key_ended` (a key offered is the server's and past its end, proved), `bad_proof` (the signature does not verify), `disabled` (a disabled principal's key, proved); `failed` (the client left, or said nothing within `upgrade_timeout`) |
 | `result` of a token | `ok`; the token: `token_scheme` (not presented as DPoP), `token_missing`, `token_unknown` (never issued, or its sign-in ended and was pruned), `token_ended`, `token_bearer` (bound to no key), `token_no_login` (the server has no `login:`); its DPoP proof: `dpop_missing`, `dpop_malformed`, `dpop_signature` (not signed by the key it carries), `dpop_request` (for another method or URL), `dpop_token` (for another token), `dpop_time` (too far from the server's time), `dpop_replayed`, `dpop_busy` (past `dpop_proofs_per_server`), `dpop_key` (signed by another key than the token's) |
 | `reason` of a connection the HTTPS listener refused | `untrusted`, `limit` |
+| `group` | The key exchange of a TLS handshake: the hybrids `x25519mlkem768`, `secp256r1mlkem768`, `secp384r1mlkem1024`; the classical curves `x25519`, `secp256r1`, `secp384r1`, `secp521r1`; `other` for any other |
 | `result_class` | `ok`; `error` for `unavailable`, which is the server's failure; `refused` for every other refusal, which is the request's |
 | `project` | The project's UUID, only for a project a connection was admitted to. At most as many as the `projects_per_server` limit, and `other` past that |
 | `reason` of a dropped connection | `membership`, `disabled`, `archived`, `key` (the access that let it in ended), `expired` (the key that signed it in reached its end), `idle` (`idle_timeout`), `limit` (a socket past twice `conns_per_server`), `access` (the access ended while the handshake ran), `signin` (its sign-in ended: at its end, a logout, or an admin's word) |

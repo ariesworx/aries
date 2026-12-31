@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -177,7 +178,6 @@ func (s *Server) serveHTTPS(ctx context.Context) error {
 		// headers as a new one has: an idle one holds a place in
 		// https_conns_per_addr and https_conns_per_server for no traffic.
 		IdleTimeout: time.Duration(lim.HTTPSHeaderTimeout),
-		TLSConfig:   h.TLS,
 		// What net/http would print is a scanner's failed handshake or a
 		// client's malformed request: noise, with text that is the
 		// peer's, so none of it reaches the log.
@@ -188,6 +188,9 @@ func (s *Server) serveHTTPS(ctx context.Context) error {
 			countTLSFailure(s.cfg.Telemetry, c, st)
 			w.connState(c, st)
 		},
+	}
+	if h.TLS != nil {
+		srv.TLSConfig = withGroupCount(h.TLS, s.cfg.Telemetry, &s.tlsGroups)
 	}
 	errc := make(chan error, 1)
 	go func() {
@@ -220,6 +223,37 @@ func (s *Server) serveHTTPS(ctx context.Context) error {
 	_ = h.Listener.Close()
 	w.closeAll()
 	return failed
+}
+
+// tlsGroups counts TLS handshakes the HTTPS listener completed: those
+// that negotiated a post-quantum hybrid, and the classical rest, which a
+// hybrid-only listener would refuse (docs/design/pqc.md §5.2).
+type tlsGroups struct {
+	hybrid, classical atomic.Int64
+}
+
+// withGroupCount is cfg, cloned, counting each handshake it completes
+// by its group: in tel (HTTPSTLSHandshakes) and in g. A resumed handshake
+// counts too, as it negotiates a key exchange of its own in TLS 1.3.
+func withGroupCount(cfg *tls.Config, tel *telemetry.Telemetry, g *tlsGroups) *tls.Config {
+	out := cfg.Clone()
+	next := cfg.VerifyConnection
+	out.VerifyConnection = func(cs tls.ConnectionState) error {
+		if next != nil {
+			if err := next(cs); err != nil {
+				return err
+			}
+		}
+		group := telemetry.Group(cs.CurveID.String())
+		tel.Count(telemetry.HTTPSTLSHandshakes, group)
+		if telemetry.HybridGroup(group) {
+			g.hybrid.Add(1)
+		} else {
+			g.classical.Add(1)
+		}
+		return nil
+	}
+	return out
 }
 
 // countTLSFailure counts a connection net/http closed before its TLS
