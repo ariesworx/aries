@@ -83,9 +83,10 @@ func refuse(r Reason, format string, a ...any) *Error {
 	return &Error{Reason: r, msg: fmt.Sprintf(format, a...)}
 }
 
-// Algs are the algorithms a server accepts for proofs, the one it
-// prefers first: what it advertises.
-var Algs = []string{jose.AlgES384, jose.AlgES256}
+// Algs returns the algorithms a server accepts for proofs, the one it
+// prefers first: what it advertises. Each call returns a new slice, so
+// that no caller can change what another serves.
+func Algs() []string { return []string{jose.AlgES384, jose.AlgES256} }
 
 // curveOf is the curve of alg, an algorithm accepted; a function, not
 // a package variable, so that nothing is set up as a binary starts.

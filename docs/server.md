@@ -1076,8 +1076,8 @@ login:
   copied off the machine is useless. The key is P-384, its proofs ES384;
   an `aries` older than ES384, or one signing in at a server older than
   it, makes a P-256 key and proves ES256, which the server accepts until
-  the release after next refuses it ([Moving off
-  ES256](#moving-off-es256)). It lasts `token_lifetime` and nothing
+  R2, the release after the one that added ES384, refuses it ([Moving
+  off ES256](#moving-off-es256)). It lasts `token_lifetime` and nothing
   renews it (decision 58): the next day, `aries login` again. A
   sign-in's scopes are those `aries login` asks for, `cli` and `mcp`; a
   client may ask for either alone. An op is checked
@@ -1143,28 +1143,31 @@ the metadata, `/oauth/token` and `/oauth/revoke` alone.
 
 NIST disallows signing with P-256, and so ES256, after 31 December
 2027, and Aries refuses it sooner ([the post-quantum plan,
-§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)):
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)),
+in three releases the plan calls R1, R2 and R3:
 
-- **DPoP proofs.** This release's `aries` makes a P-384 key and proves
-  ES384 at a server that lists `ES384`; the server still accepts ES256.
-  **The release after next refuses ES256 proofs by default**, with a
-  setting that allows them for one more release: a sign-in bound to a
-  P-256 key is then refused, and its holder runs `aries login` again
-  with an `aries` of this release or later.
+- **DPoP proofs.** From R1, the release that added ES384, `aries` makes
+  a P-384 key and proves ES384 at a server that lists `ES384`, and the
+  server still accepts ES256. **R2 refuses ES256 proofs by default**,
+  with a setting that allows them until R3, which ships by 31 March
+  2027 and removes the setting: a sign-in bound to a P-256 key is then
+  refused, and its holder runs `aries login` again with an `aries` of
+  R1 or later.
 - **Providers' tokens.** An ID token or a workload token a provider or
   a platform signed ES256 is accepted until **31 March 2027**, and
-  refused from the release that ships by then; ask the provider to sign
-  RS256 or ES384, which are accepted after it.
+  refused from R3; ask the provider to sign RS256 or ES384, which are
+  accepted after it.
 
-Until then the server logs each ES256 signature it accepts as
+Until then the server logs ES256 signatures it accepts as
 `signin.legacy_alg`, at warn: `signed` says what was signed (`dpop` at
-a sign-in's grant and at each connection it makes, `id_token` or
-`workload_token` at a sign-in), with the sign-in's `principal`,
-`provider` and `grant`, and never a token. To find whom to have sign in
-again, and which providers to ask:
+a sign-in's grant, and then at most once an hour at the connections it
+makes; `id_token` or `workload_token` at a sign-in), with the sign-in's
+`principal`, `provider` and `grant`, and never a token. To find whom to
+have sign in again, and which providers to ask, with `log_format` text
+or json:
 
 ```sh
-journalctl -u ariesd -g 'event=signin.legacy_alg'
+journalctl -u ariesd -g 'signin\.legacy_alg'
 ```
 
 `aries admin signin list` shows a `grant`'s sign-in, and `aries admin
@@ -4014,7 +4017,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `signin.granted` | info | A person signed in (`principal`, `provider`, `grant`, `flow`), or a service principal by a workload's token (`flow` `workload`, and `trust_rule`) |
 | `signin.refused` | info | A step of a sign-in was refused (`reason`, `provider`): before the provider, sampled per address; after it, by the refusal's code |
 | `signin.ended` | info | A sign-in ended before its end (`grant`, `reason`: `logout`, `revoked`, `identity_removed`, `trust_rule_changed`, `trust_rule_removed`), with the `connections` it closed; or the reaper closed the `connections` of sign-ins no longer live, which no request had closed (`reason`: `swept`, no `grant`). A disabled principal's sign-ins end with its connections, which `conn.dropped` counts |
-| `signin.legacy_alg` | warn | A signature in ES256, which is to be refused ([Moving off ES256](#moving-off-es256)): a sign-in's DPoP proof, at its grant and at each connection it makes (`signed` `dpop`), or a provider's ID token or a platform's workload token at a sign-in (`id_token`, `workload_token`); with `principal`, `provider`, `grant` and `alg` |
+| `signin.legacy_alg` | warn | A signature in ES256, which is to be refused ([Moving off ES256](#moving-off-es256)): a sign-in's DPoP proof, at its grant and then at most once an hour at the connections it makes (`signed` `dpop`), or a provider's ID token or a platform's workload token at a sign-in (`id_token`, `workload_token`); with `principal`, `provider`, `grant` and `alg` |
 | `signin.announce_failed` | error | A sign-in could not be announced in the inbox of one of its principal's projects (`principal`, `grant`, and `project` when it was one project's store), which could not be opened or written. The sign-in stands, and the audit stream has it |
 | `signin.provider_failed` | warn | A provider's discovery document, keys or token endpoint could not be reached or read (`provider`, `err`), sampled per provider. Sign-ins at it fail until it answers; `aries admin status` shows the failure |
 | `signin.provider_reloaded` | info | At a `SIGHUP`, a provider's files (`client_secret_file`, `ca_file`, `jwks_file`) were read again, and it uses them from its next request (`provider`) |

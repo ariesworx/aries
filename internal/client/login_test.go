@@ -179,17 +179,20 @@ func TestLoginKeyByAlgs(t *testing.T) {
 		{"an unknown one first", &ServerInfo{DPoPAlgs: []string{"ML-DSA-65", "ES384", "ES256"}}, elliptic.P384()},
 		{"an unknown one beside ES256", &ServerInfo{DPoPAlgs: []string{"ML-DSA-65", "ES256"}}, elliptic.P256()},
 	} {
-		l, err := StartLogin(cfg, tc.info, "corp", redirect)
-		if err != nil || l.key.Curve != tc.want {
-			t.Errorf("StartLogin(%s) = %v; want a %s key", tc.name, err, tc.want.Params().Name)
-			continue
-		}
-		if tc.want == elliptic.P256() {
-			s, err := l.Finish(t.Context(), follow(t, f, l.URL, redirect), "laptop", "loopback")
-			if err != nil || s.Key.Curve != elliptic.P256() {
-				t.Errorf("Finish(%s) = %v, %v; want the sign-in, with its P-256 key", tc.name, s, err)
+		t.Run(tc.name, func(t *testing.T) {
+			// Serial: the stand-in issues one code, code-1, which each
+			// sign-in spends in turn.
+			l, err := StartLogin(cfg, tc.info, "corp", redirect)
+			if err != nil || l.key.Curve != tc.want {
+				t.Fatalf("StartLogin = %v; want a %s key", err, tc.want.Params().Name)
 			}
-		}
+			if tc.want == elliptic.P256() {
+				s, err := l.Finish(t.Context(), follow(t, f, l.URL, redirect), "laptop", "loopback")
+				if err != nil || s.Key.Curve != elliptic.P256() {
+					t.Errorf("Finish = %v, %v; want the sign-in, with its P-256 key", s, err)
+				}
+			}
+		})
 	}
 	_, err := StartLogin(cfg, &ServerInfo{DPoPAlgs: []string{"ML-DSA-65", "EdDSA"}}, "corp", redirect)
 	var perr *proto.Error

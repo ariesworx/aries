@@ -73,25 +73,37 @@ func TestNewKey(t *testing.T) {
 		t.Errorf("NewKey() = a key of %s, want P-384", k.Curve.Params().Name)
 	}
 	for _, tc := range []struct {
+		name string
 		algs []string
 		want elliptic.Curve
 	}{
-		{Algs, elliptic.P384()},
-		{[]string{jose.AlgES384}, elliptic.P384()},
-		{[]string{jose.AlgES256, jose.AlgES384}, elliptic.P384()},
-		{[]string{jose.AlgES256}, elliptic.P256()},
-		{nil, elliptic.P256()},
+		{"what this server advertises", Algs(), elliptic.P384()},
+		{"ES384 alone", []string{jose.AlgES384}, elliptic.P384()},
+		{"ES384 after ES256", []string{jose.AlgES256, jose.AlgES384}, elliptic.P384()},
+		{"an older server, ES256 alone", []string{jose.AlgES256}, elliptic.P256()},
+		{"an older server, nothing", nil, elliptic.P256()},
+		{"an unknown one beside ES384", []string{"ML-DSA-65", jose.AlgES384}, elliptic.P384()},
 	} {
-		k, err := NewKeyFor(tc.algs)
-		if err != nil || k.Curve != tc.want {
-			t.Errorf("NewKeyFor(%q) = %v, %v; want a key of %s", tc.algs, k, err, tc.want.Params().Name)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, err := NewKeyFor(tc.algs)
+			if err != nil || k.Curve != tc.want {
+				t.Errorf("NewKeyFor(%q) = %v, %v; want a key of %s", tc.algs, k, err, tc.want.Params().Name)
+			}
+		})
 	}
 	if _, err := NewKeyFor([]string{"EdDSA"}); err == nil {
 		t.Error(`NewKeyFor(["EdDSA"]) = nil error, want a refusal: aries signs ES384 or ES256`)
 	}
-	if Algs[0] != jose.AlgES384 || len(Algs) != 2 || Algs[1] != jose.AlgES256 {
-		t.Errorf("Algs = %q, want ES384 before ES256", Algs)
+	algs := Algs()
+	if len(algs) != 2 || algs[0] != jose.AlgES384 || algs[1] != jose.AlgES256 {
+		t.Errorf("Algs() = %q, want ES384 before ES256", algs)
+	}
+	// Each call is a new slice: a caller that changes one changes no
+	// other's.
+	algs[0] = "none"
+	if Algs()[0] != jose.AlgES384 {
+		t.Error("Algs() returned a slice another caller changed")
 	}
 }
 

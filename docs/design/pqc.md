@@ -297,7 +297,7 @@ none of them, and `go.mod` has no `godebug` line.
 | JWS verification | `internal/jose/jose.go` (`ecAlgs`, `Verify`, `PublicKey`); RSA floor 2048 | RS256, ES256, ES384 (P3 R1, below); each EC key only under its own curve's algorithm | Aries (the only three it reads) | Later | P-256 if ES256 (RSA not listed) |
 | ID tokens of `login: providers` | `internal/oidc/verify.go` (`Verify`, which records `Claims.Alg`), `internal/oidc/provider.go` (`Identity.Alg`) | RS256, ES256 or ES384, as the provider signs; an ES256 one is logged as `signin.legacy_alg` | Identity provider | Later | P-256 if ES256 |
 | Workload tokens (GitHub Actions, Google Cloud, Azure) | `internal/oidc/workload.go` | As the platform signs, within RS256, ES256 and ES384; ES256 logged as above | Platform | Later | as above |
-| DPoP proofs | `internal/dpop/dpop.go` (`NewKey`, `NewKeyFor`, `Proof`, `Check`); advertised as `dpop.Algs` in `/.well-known/aries`'s `dpop_algs`, `internal/server/signin.go`'s metadata and `internal/server/https.go`'s `WWW-Authenticate` | ES384 with P-384 by an R1 `aries`; ES256 with P-256 by an older one or at an older server, accepted and logged as `signin.legacy_alg` until R2 | Aries, both ends | Later (a stolen token used with a forged proof) | P-256 while ES256 is accepted |
+| DPoP proofs | `internal/dpop/dpop.go` (`NewKey`, `NewKeyFor`, `Proof`, `Check`); advertised as `dpop.Algs()` in `/.well-known/aries`'s `dpop_algs`, `internal/server/signin.go`'s metadata and `internal/server/https.go`'s `WWW-Authenticate` | ES384 with P-384 by an R1 `aries`; ES256 with P-256 by an older one or at an older server, accepted and logged as `signin.legacy_alg` until R2 | Aries, both ends | Later (a stolen token used with a forged proof) | P-256 while ES256 is accepted |
 | DPoP key on disk | `internal/client/signin.go`, read by `dpop.ParseKey` | The P-384 private key (P-256 for a sign-in made before R1, or at an older server), 0600 in a 0700 directory | Aries | Later | P-256 for those |
 | Key proof over HTTPS | `internal/keyproof/keyproof.go` (`Sign`, `SignV2`, `verify`); checked at `internal/server/https.go` | The SSH key's own signature (Ed25519, ECDSA, ML-DSA, RSA with SHA-256 or SHA-512; P-384, ML-DSA-65 and ML-DSA-87 held by `TestSignVerify` and `TestSignVerifyV2`) over a v2 transcript bound to the TLS exporter; a v1 proof, from protocol 8's aries, binds no TLS session and is accepted unless `https: refuse_key_proof_v1` is set | The person's key type | Later | Ed25519, P-256 |
 
@@ -670,6 +670,13 @@ operator asks the peer to move.
 5. **Identity providers and workloads.** `internal/jose` accepts ES384
    and RS256 as now; `aries admin status` reports which algorithms
    providers signed with, so an operator can ask theirs to move.
+   **As built, 31 Dec 2026 (PR 647):** not in `aries admin status`, as
+   the maintainer decided: the server logs each ID or workload token
+   signed ES256 as `signin.legacy_alg` (`signed` `id_token` or
+   `workload_token`, with the principal, the provider and the sign-in),
+   and docs/server.md, Moving off ES256, says how an operator finds the
+   lines. DPoP proofs in ES256 are logged the same way, at a sign-in's
+   grant and at most once an hour at its connections.
 
 - **Breaks:** in R2, every Ed25519 and P-256 key not covered by the
   allow setting, and at its removal every one; R1's announcement and

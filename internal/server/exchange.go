@@ -255,7 +255,7 @@ func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *o
 	a.s.Audit(r.Context())
 	a.s.cfg.Logger.InfoContext(r.Context(), "signed in", "event", logs.SignInGranted, "principal", g.Principal, "provider", g.Provider,
 		"grant", g.ID, "flow", g.Flow, logs.KeyTrustRule, rule.Name)
-	a.legacyAlg(r.Context(), "dpop", proof.Alg, g.Principal, g.Provider, g.ID)
+	a.legacyAlgOnce(r.Context(), proof.Alg, g.Principal, g.Provider, g.ID)
 	a.legacyAlg(r.Context(), "workload_token", c.Alg, g.Principal, g.Provider, g.ID)
 	writeJSON(rw, http.StatusOK, map[string]any{
 		"access_token": tok, "issued_token_type": tokenTypeAccess, "token_type": "DPoP", "expires_in": int(g.EndsAt.Sub(a.now()).Seconds()),

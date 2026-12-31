@@ -3,6 +3,7 @@ package oidc
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -51,6 +52,29 @@ func jwksFile(t *testing.T, iss *oidctest.Issuer) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A provider that signs ES384 with a P-384 key, published with alg
+// ES384, is verified, and its token's Alg says so (docs/design/pqc.md
+// §5.4).
+func TestVerifyES384(t *testing.T) {
+	t.Parallel()
+	iss := oidctest.New(t, oidctest.ES384())
+	clk := newClock()
+	v, err := NewFileVerifier(baseConfig(iss, clk.Now), jwksFile(t, iss))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set jose.Set
+	if err := json.Unmarshal(iss.JWKS(), &set); err != nil || len(set.Keys) != 1 || set.Keys[0].Crv != "P-384" || set.Keys[0].Alg != jose.AlgES384 {
+		t.Fatalf("the stand-in's key set = %s, %v; want one P-384 key for ES384", iss.JWKS(), err)
+	}
+	now := clk.Now()
+	c, err := v.Verify(t.Context(), iss.Sign(map[string]any{"iss": iss.URL, "sub": "alice-sub", "aud": oidctest.ClientID,
+		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "nonce": "n-1", "auth_time": now.Unix()}), Expect{Nonce: "n-1"})
+	if err != nil || c.Sub != "alice-sub" || c.Alg != jose.AlgES384 {
+		t.Errorf("Verify(an ES384 token) = %+v, %v; want sub alice-sub, signed ES384", c, err)
+	}
 }
 
 func TestVerifyClaims(t *testing.T) {

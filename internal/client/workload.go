@@ -265,7 +265,7 @@ func envToken(kind, audience string, env WorkloadEnv) (string, error) {
 	auds, ok := tokenAudiences(tok)
 	if !ok {
 		// The token is never quoted.
-		return "", proto.Errf(proto.CodeInvalid, "have the platform give the job its OIDC ID token, signed RS256 or ES256, in "+WorkloadTokenEnv+" (docs/ci.md)",
+		return "", proto.Errf(proto.CodeInvalid, "have the platform give the job its OIDC ID token, signed RS256, ES256 or ES384, in "+WorkloadTokenEnv+" (docs/ci.md)",
 			fmt.Sprintf("the token in %s cannot be read as a signed JWT aries takes, so aries does not send it", WorkloadTokenEnv))
 	}
 	if audience == "" || !slices.Contains(auds, audience) {

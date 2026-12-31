@@ -265,6 +265,17 @@ func FuzzParse(f *testing.F) {
 	f.Add("eyJhbGciOiJub25lIn0.e30.")
 	f.Add("eyJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyJ9fQ.e30.eA")
 	f.Add("..")
+	// An ES384 token with a P-384 key in its header, signed for real.
+	pk := p384()
+	j, err := PublicJWK(&pk.PublicKey, "")
+	if err != nil {
+		f.Fatal(err)
+	}
+	es384, err := Sign(pk, Header{Typ: "dpop+jwt", JWK: &j}, map[string]string{"sub": "alice"})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(es384)
 	f.Fuzz(func(t *testing.T, token string) {
 		j, err := Parse(token)
 		if err != nil {

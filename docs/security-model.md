@@ -861,7 +861,7 @@ What holds, and what bounds it:
   only the SHA-256; it carries nothing, and ending it is a row at once.
   It is bound to a P-384 key aries makes at each sign-in (DPoP, RFC
   9449; ES384, or a P-256 key and ES256 against a server older than
-  ES384, accepted until the release after next refuses it, as
+  ES384, accepted until R2 of the post-quantum plan refuses it, as
   [Moving off ES256](server.md#moving-off-es256) says): each connection proves the key, by a proof for `/v1/connect` at
   the server's configured URL, never the request's `Host`, made within a
   minute, for this token (`ath`), and used once. A token leaked alone,

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -130,7 +131,23 @@ type authServer struct {
 
 	mu   sync.Mutex
 	held *signInHolds // guarded by mu
+
+	// legacyMu guards legacySeen: when each sign-in's ES256 proof was
+	// last logged, so that a sign-in's connections log it once a
+	// legacyWindow, not once each (legacyAlgOnce).
+	legacyMu   sync.Mutex
+	legacySeen map[string]time.Time
 }
+
+// legacyWindow is how often a sign-in's ES256 proofs are logged at
+// connections; maxLegacySeen bounds the sign-ins remembered for it
+// (rule 18). Live sign-ins are bounded already, so it is a constant,
+// not a setting: past it, those logged a window ago are forgotten, and
+// if none was, all are, which logs each again once.
+const (
+	legacyWindow  = time.Hour
+	maxLegacySeen = 10000
+)
 
 // pendingSignIn is a sign-in sent to the provider and not yet back.
 type pendingSignIn struct {
@@ -254,7 +271,7 @@ func (a *authServer) metadata(rw http.ResponseWriter, _ *http.Request) {
 	b := a.base()
 	meta := map[string]any{
 		"issuer": b, "token_endpoint": b + pathToken, "revocation_endpoint": b + pathRevoke,
-		"token_endpoint_auth_methods_supported": []string{"none"}, "dpop_signing_alg_values_supported": dpop.Algs,
+		"token_endpoint_auth_methods_supported": []string{"none"}, "dpop_signing_alg_values_supported": dpop.Algs(),
 	}
 	var grants, scopes []string
 	if a.signsInPeople() {
@@ -615,6 +632,34 @@ func (a *authServer) legacyAlg(ctx context.Context, signed, alg, principal, prov
 		"principal", principal, "provider", provider, "grant", grant, "signed", signed, "alg", alg)
 }
 
+// legacyAlgOnce is legacyAlg for a sign-in's DPoP proof, logged at most
+// once a legacyWindow for each sign-in, at its grant or its first
+// connection in the window: an agent's sign-in connects for every tool
+// call, and one line a sign-in tells the operator as much as thousands.
+func (a *authServer) legacyAlgOnce(ctx context.Context, alg, principal, provider, grant string) {
+	if alg != jose.AlgES256 {
+		return
+	}
+	now := a.now()
+	a.legacyMu.Lock()
+	if at, ok := a.legacySeen[grant]; ok && now.Sub(at) < legacyWindow {
+		a.legacyMu.Unlock()
+		return
+	}
+	if a.legacySeen == nil {
+		a.legacySeen = map[string]time.Time{}
+	}
+	if len(a.legacySeen) >= maxLegacySeen {
+		maps.DeleteFunc(a.legacySeen, func(_ string, at time.Time) bool { return now.Sub(at) >= legacyWindow })
+		if len(a.legacySeen) >= maxLegacySeen {
+			clear(a.legacySeen)
+		}
+	}
+	a.legacySeen[grant] = now
+	a.legacyMu.Unlock()
+	a.legacyAlg(ctx, "dpop", alg, principal, provider, grant)
+}
+
 // grant has the store record the sign-in, and answers with its token.
 func (a *authServer) grant(rw http.ResponseWriter, r *http.Request, ic *issuedCode, proof dpop.Verified) {
 	jkt := proof.JKT
@@ -645,7 +690,7 @@ func (a *authServer) grant(rw http.ResponseWriter, r *http.Request, ic *issuedCo
 	a.s.Audit(r.Context())
 	a.s.cfg.Logger.InfoContext(r.Context(), "signed in", "event", logs.SignInGranted, "principal", g.Principal, "provider", g.Provider,
 		"grant", g.ID, "flow", g.Flow)
-	a.legacyAlg(r.Context(), "dpop", proof.Alg, g.Principal, g.Provider, g.ID)
+	a.legacyAlgOnce(r.Context(), proof.Alg, g.Principal, g.Provider, g.ID)
 	a.legacyAlg(r.Context(), "id_token", ic.id.Alg, g.Principal, g.Provider, g.ID)
 	a.s.announceSignIn(r.Context(), g) // before the token is answered, so before it can be used
 	writeJSON(rw, http.StatusOK, map[string]any{
@@ -758,7 +803,7 @@ func (a *authServer) admit(r *http.Request) (*proto.Frame, *signedIn, *proto.Err
 		return nil, nil, proto.Errf(proto.CodeAuth, again+"; the token and its key on this machine no longer match, or this machine's clock is off",
 			err.Error()), "dpop_" + string(e.Reason)
 	}
-	a.legacyAlg(r.Context(), "dpop", proof.Alg, g.Principal, g.Provider, g.ID)
+	a.legacyAlgOnce(r.Context(), proof.Alg, g.Principal, g.Provider, g.ID)
 	return &proto.Frame{T: proto.FrameBridge, Principal: g.Principal},
 		&signedIn{grant: g.ID, hash: hashOf(tok), identity: g.Identity, provider: g.Provider, scopes: g.Scopes, ends: g.EndsAt}, nil, ""
 }
