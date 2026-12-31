@@ -616,7 +616,11 @@ and this file sorts before `00-aries.conf` and the machine's own. Where
 the hybrid is not listed, write nothing: the exchange is then
 classical, which `aries doctor` warns of until 31 March 2027, and which
 is refused after; update OpenSSH, or use HTTPS, the default transport.
-After the reload below, `sshd -T | grep ^kexalgorithms` shows what sshd
+`ssh -Q kex` lists what the machine's ssh client supports, not sshd;
+on Ubuntu, `openssh-server` depends on an `openssh-client` of the same
+version, so it stands for sshd there, and `sshd -t` below refuses a
+line sshd does not know (the installer then removes the file again and
+does not reload sshd). After the reload below, `sshd -T | grep ^kexalgorithms` shows what sshd
 offers, and `aries doctor`'s `access` step names the exchange a client
 negotiated.
 
@@ -2669,10 +2673,10 @@ for a database that does not answer
 ```text
 ariesd v0.5.0, up 3d 4h
 stores 2 of 64, connections 14 of 1024
-transports: https on :443 for https://aries.example.com (files, certificate ends 2027-01-13), 12 connections; ssh on, 2 connections
+transports: https on :443 for https://aries.example.com (files, certificate ends 2027-01-13), 12 connections; ssh on, 2 connections; 4810 TLS handshakes, 37 classical (0.8%)
 keys file /var/lib/aries/.ssh/aries_keys: 31 keys, written 2026-10-11 09:12 UTC
 ariesd's memory 42 MiB in use, 78 MiB from the system; 112 goroutines
-postgres 18.6: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 0 times
+postgres 18.6, over a unix socket: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 0 times
 postgres's database 41.0 MiB; since its statistics were reset, 52340 commits, 12 rollbacks, 0 deadlocks, 0 conflicts, 0 KiB in temporary files
 projects: 2 active, 1 archived; principals: 12 active, 1 disabled; identities: 1 lapsed, 3 pending
 
@@ -2686,13 +2690,13 @@ BY HAND: connections sshd let in by the server's hand-maintained authorized_keys
 | Figure | What it is |
 |---|---|
 | stores, connections | How many are open, beside the limit that caps each (`open_stores_per_server`, `conns_per_server`) |
-| `transports:` | Each transport, on or off, with its connections; for HTTPS its address, URLs, TLS mode and the certificate's end ([The HTTPS listener](#the-https-listener)) |
+| `transports:` | Each transport, on or off, with its connections; for HTTPS its address, URLs, TLS mode and the certificate's end ([The HTTPS listener](#the-https-listener)). With TLS at ariesd, the line ends with the TLS handshakes the listener completed since ariesd started, and how many were classical, with their share: the clients a hybrid-only listener would refuse ([docs/design/pqc.md](design/pqc.md) §5.2). `--json` has them as `tls_handshakes` and `tls_classical` |
 | keys file | The file ariesd writes for sshd ([Keys from the store](#keys-from-the-store)): its path, how many keys ariesd last put in it, and when it was last written. `THE LAST WRITE FAILED` means sshd may be reading an older list than the control store holds; ariesd's log says why |
 | `clock:` | Shown once the clock has been set while ariesd ran: how many times, in which direction, and the last step's size and time. Each is a `clock stepped` line in the log ([The server's clock](#the-servers-clock)) |
 | `CLOCK BEHIND HISTORY` | The clock is behind the latest event of the database named, by how much and since when. ariesd's time runs on from the history at half speed until the clock has caught up. With `clock_behind: stop` it adds that ariesd will not start again until the clock is corrected: check `timedatectl` on the server before any restart |
 | `events:` | Shown when the [event sink](#event-export) is on: the host and port it sends to, never the URL's path or query; the events waiting in its queue; and the events sent and dropped since ariesd started. ariesd's log says why any were dropped (`events.dropped`). `--json` has them as `events` with `host`, `queued`, `sent` and `dropped` |
 | ariesd's memory | The Go heap in use and all the memory ariesd has from the operating system (`HeapAlloc` and `Sys`). Not Postgres's |
-| `postgres` | What Postgres says of itself, read with ariesd's own role, which needs no `pg_monitor`: its version; the client connections on the whole server against its `max_connections`, and those in ariesd's database; ariesd's [pool](#one-writer-for-each-project), its connections in use and held against `db_conns_per_server`, and how often a request waited for one; the database's size; and, since Postgres last reset its statistics, its commits, rollbacks, deadlocks, conflicts (queries a standby canceled) and what its queries wrote to temporary files. `postgres: unknown` says why Postgres did not answer, with the pool's figures alone |
+| `postgres` | What Postgres says of itself, read with ariesd's own role, which needs no `pg_monitor`: its version, and how the pool reaches it (a unix socket, TCP without TLS, or TLS with the key exchange it negotiated; [Managed services](#managed-services)); the client connections on the whole server against its `max_connections`, and those in ariesd's database; ariesd's [pool](#one-writer-for-each-project), its connections in use and held against `db_conns_per_server`, and how often a request waited for one; the database's size; and, since Postgres last reset its statistics, its commits, rollbacks, deadlocks, conflicts (queries a standby canceled) and what its queries wrote to temporary files. `postgres: unknown` says why Postgres did not answer, with the pool's figures alone |
 | projects, principals, identities | The control store's rows, by state; identities, shown once there are any, as `bound`, and invitations `pending` or `lapsed` ([Identities and invitations](#identities-and-invitations)) |
 | STORE | Whether the project's store is open. The figures after SIZE exist only while it is, and start from zero each time it opens |
 | SIZE | The project's schema on disk, its tables and indexes, whether its store is open or not; 0 KiB for one made and never migrated. Shown by a server that reads it |

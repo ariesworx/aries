@@ -1473,7 +1473,9 @@ serve_ssh() {
 		act install -d -m 0755 /run/sshd
 	fi
 	if [ "$dry" = 1 ]; then
-		[ "$_sshd_new" = 0 ] && [ "$_kex_new" = 0 ] || say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
+		if [ "$_sshd_new" = 1 ] || [ "$_kex_new" = 1 ]; then
+			say "   would run: sshd -t, and only if it passes: systemctl try-reload-or-restart ssh"
+		fi
 		return 0
 	fi
 	if ! /usr/sbin/sshd -t; then

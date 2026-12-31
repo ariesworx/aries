@@ -132,9 +132,12 @@ func Print(w io.Writer, res proto.StatusResult) {
 
 // transportsLine says which transports the server serves: HTTPS with
 // its address, URLs, TLS mode and the certificate's end when known, and
-// SSH on or off, each with its connections.
+// SSH on or off, each with its connections; then, after the rest, the
+// HTTPS listener's TLS handshakes and how many were classical, the
+// clients a hybrid-only listener would refuse (docs/design/pqc.md §5.2).
 func transportsLine(tr proto.Transports) string {
 	out := "transports: https off"
+	var handshakes string
 	if h := tr.HTTPS; h != nil {
 		urls := make([]string, len(h.URLs))
 		for i, u := range h.URLs {
@@ -144,20 +147,18 @@ func transportsLine(tr proto.Transports) string {
 		if h.CertNotAfter != nil {
 			how += ", certificate ends " + h.CertNotAfter.UTC().Format(time.DateOnly)
 		}
+		out = fmt.Sprintf("transports: https on %s for %s (%s), %s", esc(h.Addr), strings.Join(urls, ", "), how, plural(int64(h.Conns), "connection"))
 		if h.TLSHandshakes > 0 {
-			// The classical ones are the clients a hybrid-only listener
-			// would refuse (docs/design/pqc.md §5.2).
-			how += fmt.Sprintf(", %s, %d classical", plural(h.TLSHandshakes, "TLS handshake"), h.TLSClassical)
+			handshakes = fmt.Sprintf("; %s, %d classical", plural(h.TLSHandshakes, "TLS handshake"), h.TLSClassical)
 			if h.TLSClassical > 0 {
-				how += fmt.Sprintf(", %.1f%%", 100*float64(h.TLSClassical)/float64(h.TLSHandshakes))
+				handshakes += fmt.Sprintf(" (%.1f%%)", 100*float64(h.TLSClassical)/float64(h.TLSHandshakes))
 			}
 		}
-		out = fmt.Sprintf("transports: https on %s for %s (%s), %s", esc(h.Addr), strings.Join(urls, ", "), how, plural(int64(h.Conns), "connection"))
 	}
 	if !tr.SSH.On {
-		return out + "; ssh off\n"
+		return out + "; ssh off" + handshakes + "\n"
 	}
-	return out + "; ssh on, " + plural(int64(tr.SSH.Conns), "connection") + "\n"
+	return out + "; ssh on, " + plural(int64(tr.SSH.Conns), "connection") + handshakes + "\n"
 }
 
 // keysFile says what the server last did with the file of keys it
