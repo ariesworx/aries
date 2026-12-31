@@ -107,7 +107,7 @@ func cmdLogin(ctx context.Context, r *runner, args []string) error {
 		return fmt.Errorf("listen on loopback for the browser's return: %w", err)
 	}
 	redirect := "http://" + l.Addr().String() + callbackPath
-	login, err := client.StartLogin(cfg, name, redirect)
+	login, err := client.StartLogin(cfg, info, name, redirect)
 	if err != nil {
 		_ = l.Close()
 		return err

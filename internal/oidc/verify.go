@@ -301,6 +301,10 @@ type Claims struct {
 	AuthTime int64    `json:"auth_time"`
 	Nonce    string   `json:"nonce"`
 	All      map[string]any
+	// Alg is the algorithm the token was signed with, from its header:
+	// what the server reports of a provider that signs ES256, which is
+	// refused from 31 March 2027 (docs/design/pqc.md §5.4, PQ-5).
+	Alg string `json:"-"`
 }
 
 // String is a claim's value when it is a string, and empty otherwise.
@@ -367,6 +371,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string, want Expect) (*Claims
 	if err := v.check(&c, want); err != nil {
 		return nil, err
 	}
+	c.Alg = j.Header.Alg
 	return &c, nil
 }
 

@@ -510,6 +510,8 @@ type Identity struct {
 	// AuthTime is when the person last authenticated at the provider,
 	// or zero when the token does not say.
 	AuthTime time.Time
+	// Alg is the algorithm the provider signed the token with (Claims).
+	Alg string
 }
 
 // Check verifies an ID token of the provider and returns who it names.
@@ -524,7 +526,7 @@ func (p *Provider) Check(ctx context.Context, raw string, want Expect) (*Identit
 	if err != nil {
 		return nil, err
 	}
-	id := &Identity{Issuer: p.issuer, Subject: c.Sub, Address: c.String("email")}
+	id := &Identity{Issuer: p.issuer, Subject: c.Sub, Address: c.String("email"), Alg: c.Alg}
 	if c.AuthTime != 0 {
 		id.AuthTime = time.Unix(c.AuthTime, 0).UTC()
 	}
