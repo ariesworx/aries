@@ -14,7 +14,7 @@ import (
 
 // Under login: key_exchange: hybrid, the default from R2 (docs/design/
 // pqc.md §5.3), a sign-in provider or a workload platform whose TLS
-// offers X25519 alone fails its handshake, and the server says why
+// offers no hybrid (TLS 1.2 alone) fails its handshake, and the server says why
 // with a fix naming the setting and its opt-out (rule 11), not "retry";
 // under any, or for another failure, it says nothing of the sort.
 func TestPeerKexFix(t *testing.T) {
